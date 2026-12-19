@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { CloudProgressClient, personalHash } from '@/application/progression/cloudProgress'
 
 const identity = () => ({ requestCredential: vi.fn(async () => 'google-id-token'), clearCredentialState: vi.fn(async () => undefined) })
-const account = () => Response.json({ userId: 'player', progress: null })
+const account = () => Response.json({ userId: '1001', progress: null })
 const digestId = 'a'.repeat(64)
 const content = '{"name":"Test track"}'
 const listing = async (body = content) => ({ trackId: digestId, revision: await personalHash(body), name: 'Test track', author: 'Driver', publishedAt: 1_800_000_000_000, isOwner: true })
@@ -56,7 +56,7 @@ it('does not publish under a different account if the user switches during hashi
   try {
     const pending = client.publishPublicTrack('local-1', content, '2026-12-03')
     await client.signOut()
-    fetcher.mockResolvedValueOnce(Response.json({ userId: 'other-player', progress: null }))
+    fetcher.mockResolvedValueOnce(Response.json({ userId: '1004', progress: null }))
     await client.signIn()
     const requests = fetcher.mock.calls.length
     release(new Uint8Array(32).buffer)

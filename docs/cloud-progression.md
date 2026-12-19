@@ -322,3 +322,15 @@ win-only notifications. A missing car stays unknown. All other receipts,
 including historical builds, stay unclassified. The v2 partition starts from
 retained history automatically. Leave activity-daily-v1 and its checkpoint
 untouched. The economy projection does not replay.
+
+### Native guest recovery storage
+
+Android stores the guest recovery credential in a dedicated encrypted,
+no-backup AtomicFile using a separate Android Keystore key. A process-wide
+monitor and a file lock serialize create-if-absent across callers and app
+processes; a failed write is rolled back and an existing credential is never
+replaced. Explicit forget can clear only an exact matching credential under the
+same lock; failed comparisons leave it untouched. This slot is independent of the Google device session. Browser and
+Windows guest recovery remain unavailable because their existing stores do not
+provide the required atomic secure create operation. Uninstalling the app
+removes the Android credential; it cannot be recovered from Android backup.

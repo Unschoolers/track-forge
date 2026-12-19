@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { readCurrentPartitionItem, requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -33,7 +34,7 @@ function validLeaderIdentity(row: Leader, configuration: WeeklyCupConfiguration)
   const cup = configuration.snapshot
   if (row.kind !== 'casual-cup-best' || !row._etag || !isDigest(row.projectionId) ||
       row.revision !== configuration.revision || row.car !== cup.car ||
-      !/^[0-9]{1,128}$/.test(row.userId) || row.creatorKey !== creatorSafetyKey(row.userId) ||
+      !isPlayerId(row.userId) || row.creatorKey !== creatorSafetyKey(row.userId) ||
       !validCupName(row.name) || row.points !== cup.trackIds.length * 10 ||
       !Array.isArray(row.rounds) || row.rounds.length !== cup.trackIds.length) return false
   const address = verifiedCupScoreAddress(row.userId, cup.week)

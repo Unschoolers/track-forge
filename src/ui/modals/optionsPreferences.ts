@@ -27,7 +27,7 @@ function createProfileAction(
   return control
 }
 
-export function appendProfileOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {
+export function appendProfileOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions, guest = false): void {
   const profile = createUiSurface('section', 'setup-section')
   const nameRow = element('div', 'options-name-row')
   const nameCopy = element('div', 'options-name-copy')
@@ -42,12 +42,12 @@ export function appendProfileOptions(frame: ModalFrame, state: AppSnapshot, acti
   nameRow.append(nameCopy, edit)
   profile.append(nameRow)
   frame.body.append(profile)
-  const context = profileAvatarContext(state)
+  const context = guest ? {} : profileAvatarContext(state)
   const avatarId = selectedProfileAvatarId(context)
   const avatarOption = profileAvatarOptions(context).find(option => option.id === avatarId)
   const identity = state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY
   frame.body.append(
-    createProfileAction('Avatar', avatarOption?.label ?? 'Default avatar',
+    createProfileAction('Avatar', guest ? 'Secure your account to choose' : avatarOption?.label ?? 'Default avatar',
       createRacerPortrait(state.preferences.displayName ?? '?', avatarOption?.portrait),
       'edit-profile-avatar', () => actions.editAvatar?.()),
     createProfileAction('Topper', `${TOPPER_ICONS[identity.icon]} · ${identity.color}`,

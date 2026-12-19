@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { Container } from '@azure/cosmos'
 import { randomUUID } from 'node:crypto'
@@ -12,7 +13,7 @@ const DAILY_LIMIT = 10
 export type Edge = { id: string; peer: string; state: FriendState; createdAt: number }
 type State = { id: string; userId: string; owner: string; kind: 'friend-list'; edges: Edge[]; day: number; sent: number; _etag?: string }
 const idFor = (owner: string) => `friends:${digest(owner)}`
-const validOwner = (owner: unknown): owner is string => typeof owner === 'string' && /^[0-9]{1,128}$/.test(owner)
+const validOwner = (owner: unknown): owner is string => isPlayerId(owner)
 
 function validate(row: State, owner: string): void {
   if (row.id !== idFor(owner) || row.userId !== FRIEND_PARTITION || row.owner !== owner ||

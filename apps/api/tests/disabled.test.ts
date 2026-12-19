@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { handler, sessionHandler, connectivityHandler } from '../src/index.js'
 import { getConfig } from '../src/infrastructure/config.js'
-import { gameUser } from '../src/auth/auth.js'
+import { gamePrincipal } from '../src/auth/auth.js'
 import { eligibleChallengeAnnouncements } from '../src/admin/adminInboxStore.js'
 import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions } from '../src/progression/repository.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 vi.mock('../src/cups/featuredPaintResolution.js', () => ({ resolveFeaturedPaintCar: vi.fn(async () => 'green') }))
 vi.mock('../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
-vi.mock('../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('../src/auth/auth.js', () => ({ gamePrincipal: vi.fn() }))
 vi.mock('../src/admin/adminInboxStore.js', async importOriginal => ({ ...await importOriginal<typeof import('../src/admin/adminInboxStore.js')>(), eligibleChallengeAnnouncements: vi.fn() }))
 vi.mock('../src/progression/repository.js', () => ({
   readProgress: vi.fn(), ensurePaintLedger: vi.fn(), changeProgressWithReceipt: vi.fn(), listPaintTransactions: vi.fn(), initializeProgress: vi.fn(), changeProgress: vi.fn(), checkPlayersConnectivity: vi.fn(), commitVerifiedActivity: vi.fn(),
@@ -29,7 +29,7 @@ describe('disabled cloud progression', () => {
         if (method !== 'OPTIONS') expect(result.jsonBody).toEqual({ error: 'Cloud service temporarily unavailable.' })
       }
     }
-    for (const dependency of [getConfig, gameUser, readProgress, initializeProgress, changeProgress, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions]) {
+    for (const dependency of [getConfig, gamePrincipal, readProgress, initializeProgress, changeProgress, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions]) {
       expect(dependency).not.toHaveBeenCalled()
     }
   })
@@ -42,11 +42,11 @@ it.each([undefined, 'false', 'true'])('always advertises Friends and challenges 
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   vi.stubEnv('TRACKFORGE_ENABLED', 'false')
   expect((await sessionHandler(request, context)).status).toBe(503)
-  expect(gameUser).not.toHaveBeenCalled()
+  expect(gamePrincipal).not.toHaveBeenCalled()
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
-  vi.mocked(gameUser).mockResolvedValue('123')
-  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true })
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
+  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', accountKind: 'registered', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true })
   expect(initializeProgress).not.toHaveBeenCalled()
   expect(readProgress).not.toHaveBeenCalled()
 })
@@ -67,13 +67,13 @@ it('reports the read-only connectivity probe without exposing storage details', 
 it('derives the account partition exclusively from the verified Google subject', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
-  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
   const request = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ userId: 'victim' }) } as unknown as HttpRequest
   const context = { error: vi.fn() } as unknown as InvocationContext
   await handler('initialize')(request, context)
   expect(initializeProgress).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number))
   vi.clearAllMocks()
-  vi.mocked(gameUser).mockResolvedValue('456')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '456', kind: 'registered' })
   expect((await handler('initialize')(request, context)).status).toBe(200)
   expect(initializeProgress).toHaveBeenCalledWith(expect.anything(), '456', expect.any(Number))
 })
@@ -82,7 +82,7 @@ it('returns an empty event catalog when no events are configured', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.stubEnv('TRACKFORGE_EVENT_CATALOG', '[]')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
-  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
   vi.mocked(readProgress).mockResolvedValue(null)
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   vi.mocked(eligibleChallengeAnnouncements).mockResolvedValue([])
@@ -133,7 +133,7 @@ it('keeps deployment CORS restricted to native WebView origins, with desktop opt
   for (const forbidden of ['https://untrusted.example', 'https://tauri.localhost', 'null', '*']) {
     expect((await sessionHandler(preflight(forbidden), context)).status).toBe(403)
   }
-  expect(gameUser).not.toHaveBeenCalled()
+  expect(gamePrincipal).not.toHaveBeenCalled()
   expect(readProgress).not.toHaveBeenCalled()
   vi.stubEnv('TRACKFORGE_ENABLED', 'false')
   expect((await sessionHandler(preflight(origin), context)).status).toBe(204)
@@ -141,16 +141,16 @@ it('keeps deployment CORS restricted to native WebView origins, with desktop opt
   expect(maintenance).toMatchObject({ status: 503, jsonBody: { error: 'Cloud service temporarily unavailable.' },
     headers: { 'Access-Control-Allow-Origin': origin } })
   expect((await sessionHandler(preflight('https://untrusted.example'), context)).status).toBe(403)
-  expect(gameUser).not.toHaveBeenCalled()
+  expect(gamePrincipal).not.toHaveBeenCalled()
 })
 
 it('advertises inventory availability only when explicitly enabled without reading player data', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
-  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   const context = { error: vi.fn() } as unknown as InvocationContext
-  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true })
+  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', accountKind: 'registered', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true })
   expect(readProgress).not.toHaveBeenCalled()
   expect(initializeProgress).not.toHaveBeenCalled()
 })
@@ -158,7 +158,7 @@ it('advertises inventory availability only when explicitly enabled without readi
 it('advertises ranked racing only when the existing submission gate is enabled', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
-  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
   vi.mocked(ensurePaintLedger).mockResolvedValue(null)
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   const context = { error: vi.fn() } as unknown as InvocationContext
@@ -176,11 +176,11 @@ it('advertises Cup practice only to the authenticated configured owner', async (
   vi.mocked(ensurePaintLedger).mockResolvedValue(null)
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   const context = { error: vi.fn() } as unknown as InvocationContext
-  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
   const owner = (await handler('inventory')(request, context)).jsonBody
   expect(owner).toHaveProperty('cupPracticeAllowed', true)
   expect(owner).not.toHaveProperty('featureLab')
-  vi.mocked(gameUser).mockResolvedValue('456')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '456', kind: 'registered' })
   expect((await handler('inventory')(request, context)).jsonBody).not.toHaveProperty('cupPracticeAllowed')
 })
 
@@ -191,8 +191,8 @@ it('advertises private sync without accepting offline inventory imports', async 
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   const context = { error: vi.fn() } as unknown as InvocationContext
   for (const userId of ['123', '456']) {
-    vi.mocked(gameUser).mockResolvedValue(userId)
-    expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId, progress: null, trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true })
+    vi.mocked(gamePrincipal).mockResolvedValue({ userId, kind: 'registered' })
+    expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId, accountKind: 'registered', progress: null, trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true })
   }
   expect(initializeProgress).not.toHaveBeenCalled()
 })
@@ -201,7 +201,7 @@ it('advertises private sync without accepting offline inventory imports', async 
 it('accepts casual activity only for the authenticated player and rejects invalid events', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' })
-  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
   const activity = { id: 'race-123', occurredAt: Date.now() - 1000, event: { kind: 'race', activities: ['finish', 'win'] } }
   const context = { error: vi.fn() } as unknown as InvocationContext
   const request = (body: unknown) => ({ method: 'POST', headers: new Headers(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
@@ -217,7 +217,7 @@ it('accepts casual activity only for the authenticated player and rejects invali
 it('rejects unsigned offline wallet initialization', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
-  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
   vi.mocked(readProgress).mockResolvedValue(null)
   const request = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ legacy: { version: 3 } }) } as unknown as HttpRequest
   expect((await handler('initialize')(request, { error: vi.fn() } as unknown as InvocationContext)).status).toBe(400)
@@ -228,7 +228,7 @@ it('rejects unsigned offline wallet initialization', async () => {
 it('scopes paint history to the verified account and rejects invalid cursors', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
-  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
   vi.mocked(listPaintTransactions).mockResolvedValue({ items: [] })
   const context = { error: vi.fn() } as unknown as InvocationContext
   const request = (query: string) => ({ method: 'GET', headers: new Headers(), query: new URLSearchParams(query) }) as unknown as HttpRequest
@@ -236,4 +236,33 @@ it('scopes paint history to the verified account and rejects invalid cursors', a
   expect(listPaintTransactions).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number), 10)
   expect((await handler('paint-history')(request('before=NaN'), context)).status).toBe(400)
   expect(listPaintTransactions).toHaveBeenCalledTimes(1)
+})
+
+
+it('advertises guest capabilities and rejects locked cosmetics before progression storage', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_RANKED_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: 'guest_123', kind: 'guest' })
+  vi.mocked(ensurePaintLedger).mockResolvedValue(null)
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const request = { method: 'GET', headers: new Headers() } as HttpRequest
+  expect((await sessionHandler(request, context)).jsonBody).toMatchObject({ accountKind: 'guest', inboxAllowed: false, trackChallengesAllowed: false, friendsAllowed: false })
+  expect((await handler('inventory')(request, context)).jsonBody).toMatchObject({ accountKind: 'guest', trackBackupsAllowed: true, personalRecordsAllowed: true, friendsAllowed: false })
+  expect((await handler('inventory')(request, context)).jsonBody).not.toHaveProperty('rankedRacingAllowed')
+  expect((await handler('avatar')(request, context)).status).toBe(403)
+  expect(changeProgressWithReceipt).not.toHaveBeenCalled()
+})
+
+it('blocks guest non-stock outfits before storage while allowing stock selection to reach revision checks', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: 'guest_123', kind: 'guest' })
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const request = (outfitId: string) => ({ method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ car: 'green', outfitId, expectedRevision: 1 }) }) as unknown as HttpRequest
+  expect((await handler('outfit')(request('legendary-skin'), context)).status).toBe(403)
+  expect(changeProgressWithReceipt).not.toHaveBeenCalled()
+  vi.mocked(changeProgressWithReceipt).mockRejectedValueOnce(new Error('revision check reached'))
+  expect((await handler('outfit')(request('green:stock-vehicle'), context)).status).toBe(500)
+  expect(changeProgressWithReceipt).toHaveBeenCalledOnce()
 })

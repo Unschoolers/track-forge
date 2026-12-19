@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import type { CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import type { WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { HttpError } from '../http/httpError.js'
@@ -28,7 +29,7 @@ export interface ErasedParticipant {
 }
 
 export function participantId(ref: OrderedAttemptRef): string {
-  if (!/^[0-9]{1,128}$/.test(ref.userId)) throw new Error('Invalid Cup participant.')
+  if (!isPlayerId(ref.userId)) throw new Error('Invalid Cup participant.')
   return digest(JSON.stringify(['cup-participant-v1', ref.week, ref.userId]))
 }
 

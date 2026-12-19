@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { getConfig } from '../../src/infrastructure/config.js'
-import { gameUser } from '../../src/auth/auth.js'
+import { gameUser, registeredGameUser } from '../../src/auth/auth.js'
 import { HttpError } from '../../src/http/http.js'
 import { publicRankedRace } from '../../src/racing/publicRankedRaceFactory.js'
 import { ownedTrackRace } from '../../src/racing/ownedTrackRaceFactory.js'
@@ -10,7 +10,7 @@ import { MAX_REPLAY_BYTES } from '../../src/verification/replayContract.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
-vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('../../src/auth/auth.js', () => { const gameUser = vi.fn(); return { gameUser, registeredGameUser: vi.fn((...args: unknown[]) => gameUser(...args)) } })
 vi.mock('../../src/racing/publicRankedRaceFactory.js', () => ({ publicRankedRace: vi.fn() }))
 vi.mock('../../src/racing/ownedTrackRaceFactory.js', () => ({ ownedTrackRace: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
@@ -143,4 +143,17 @@ it('uses owned revision proof routes independently of the public ranked switch',
   expect(publicRankedRace).not.toHaveBeenCalled()
   expect(issue).toHaveBeenCalledExactlyOnceWith('111', trackId, revision, 'blue')
   expect(submit).toHaveBeenCalledExactlyOnceWith('111', sessionId, proof)
+})
+
+
+it('denies guest public ranked requests before race factory while preserving private owned-track authentication', async () => {
+  enabled()
+  vi.mocked(registeredGameUser).mockRejectedValue(new HttpError(403, 'Secure your account.'))
+  expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(403)
+  expect((await rankedSubmissionHandler('submit')(request(proof), context)).status).toBe(403)
+  expect(publicRankedRace).not.toHaveBeenCalled()
+  const issue = vi.fn(async () => ({ sessionId }))
+  vi.mocked(ownedTrackRace).mockReturnValue({ issue } as unknown as ReturnType<typeof ownedTrackRace>)
+  expect((await rankedSubmissionHandler('issue', 'owned')(request(JSON.stringify(input)), context)).status).toBe(201)
+  expect(issue).toHaveBeenCalledOnce()
 })

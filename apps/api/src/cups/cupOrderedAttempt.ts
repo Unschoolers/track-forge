@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/httpError.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
@@ -58,7 +59,7 @@ export function newOrderedCupAttempt(attempt: CupAttempt): OrderedCupAttempt {
 }
 
 function validAttemptIdentity(attempt: CupAttempt, ref: OrderedAttemptRef): boolean {
-  return !!attempt && attempt.userId === ref.userId && /^[0-9]{1,128}$/.test(ref.userId) &&
+  return !!attempt && attempt.userId === ref.userId && isPlayerId(ref.userId) &&
     attempt.week === ref.week && uuidPattern.test(attempt.id) && isDigest(attempt.revision) &&
     isDigest(attempt.physicsVersion) && isCarId(attempt.car) && Number.isSafeInteger(attempt.issuedAt) &&
     Number.isSafeInteger(attempt.endsAt) && attempt.issuedAt >= 0 && attempt.issuedAt < attempt.endsAt

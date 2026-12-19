@@ -94,3 +94,12 @@ it('enforces daily issuance under contention, preserves midnight sessions and pr
   await service.issue(makeSession('111', later), later)
   expect(rows.get('111')?.ledger.entries).toHaveLength(2)
 })
+
+it('persists and claims sessions for a guest player ID while rejecting malformed IDs', async () => {
+  const { service } = fixture()
+  const userId = `guest_${'a'.repeat(32)}`
+  const session = makeSession(userId)
+  await service.issue(session, now)
+  await expect(service.claim(userId, session.sessionId, proof(session), now + 3000)).resolves.toMatchObject({ status: 'verify' })
+  await expect(service.issue(makeSession('guest_bad'), now)).rejects.toThrow('Invalid race ledger context.')
+})

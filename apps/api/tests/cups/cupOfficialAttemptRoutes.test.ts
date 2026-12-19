@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { WEEKLY_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { gameUser } from '../../src/auth/auth.js'
+import { registeredGameUser } from '../../src/auth/auth.js'
 import { HttpError } from '../../src/http/httpError.js'
 import { cosmosPublicContentSafety } from '../../src/moderation/publicContentSafety.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
@@ -17,7 +17,7 @@ import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/
 import { cupOfficialAttemptHandler } from '../../src/cups/cupOfficialAttemptRoutes.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
-vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('../../src/auth/auth.js', () => ({ registeredGameUser: vi.fn() }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))
 vi.mock('../../src/moderation/publicContentSafety.js', () => ({ creatorSafetyKey: vi.fn(() => 'creator'), cosmosPublicContentSafety: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
@@ -44,7 +44,7 @@ function request(body: Record<string, unknown>, method = 'POST') {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
-  vi.mocked(gameUser).mockResolvedValue('111')
+  vi.mocked(registeredGameUser).mockResolvedValue('111')
   vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(week), snapshot, revision, _etag: '1', admission: 'locked' })
   vi.mocked(withEffectiveCupWindow).mockImplementation(async (_config, selection) => selection)
   vi.mocked(readOfficialAttemptView).mockResolvedValue(null)
@@ -54,7 +54,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs() })
 
 it('checks authentication and protocol before inspecting Cup storage', async () => {
-  vi.mocked(gameUser).mockRejectedValueOnce(new HttpError(401, 'Sign in'))
+  vi.mocked(registeredGameUser).mockRejectedValueOnce(new HttpError(401, 'Sign in'))
   expect((await cupOfficialAttemptHandler(request({ ...base, action: 'read' }), context)).status).toBe(401)
   expect((await cupOfficialAttemptHandler(request({ ...base, protocol: 0, action: 'issue' }), context)).status).toBe(426)
   expect(readCupManifest).not.toHaveBeenCalled()
@@ -147,4 +147,14 @@ it('keeps unpublished new-epoch attempts unavailable and preserves suspended acc
   expect(issuePartitionedCupRound).not.toHaveBeenCalled()
   expect((await cupOfficialAttemptHandler(request({ ...command, action: 'resume' }), context)).status).toBe(200)
   expect(resumePartitionedCupRound).toHaveBeenCalledWith(expect.anything(), { userId: '111', week: command.week })
+})
+
+
+it('rejects guest Cup actions before reading manifests or starting verification', async () => {
+  vi.mocked(registeredGameUser).mockRejectedValue(new HttpError(403, 'Secure your account.'))
+  for (const action of ['issue', 'resume', 'submit']) {
+    expect((await cupOfficialAttemptHandler(request({ ...base, action }), context)).status).toBe(403)
+  }
+  expect(readCupManifest).not.toHaveBeenCalled()
+  expect(submitOfficialCupRound).not.toHaveBeenCalled()
 })

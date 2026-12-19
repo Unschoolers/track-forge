@@ -4,7 +4,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS } from '../../../../src/domain/community/publicContentPolicy.js'
 import { isRaceReaction } from '../../../../src/domain/progression/trackChallenge.js'
-import { gameUser } from '../auth/auth.js'
+import { registeredGameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
@@ -46,7 +46,7 @@ export async function trackChallengeHandler(request: HttpRequest, context: Invoc
     if (process.env.TRACKFORGE_ENABLED !== 'true')
       return response(HTTP_STATUS.serviceUnavailable, { error: 'Track challenges unavailable.' }, origin)
     const config = getConfig()
-    const owner = await gameUser(request, config.googleClientId)
+    const owner = await registeredGameUser(request, config.googleClientId)
     const now = Date.now()
     const id = request.params.messageId
     if (request.method === 'GET' && id)
@@ -80,3 +80,4 @@ registerHttp('trackForgeSendChallenge', { methods: ['POST', 'OPTIONS'], authLeve
   route: 'trackforge/inbox/challenges', handler: trackChallengeHandler })
 registerHttp('trackForgeOpenChallenge', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/inbox/challenges/{messageId}', handler: trackChallengeHandler })
+

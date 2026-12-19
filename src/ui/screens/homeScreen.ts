@@ -17,6 +17,7 @@ import { createMenuAction } from '@/ui/menu/menuControls'
 import { createMenuDock, createMenuLayout } from '@/ui/menu/menuLayout'
 
 interface HomeActions {
+  readonly guest?: boolean
   readonly edit: () => void
   readonly race: () => void
   readonly raceAgain: () => void
@@ -47,7 +48,7 @@ export function createHomeScreen(
   const trackArt = element('div', 'home-artwork')
   trackArt.setAttribute('aria-hidden', 'true')
   media.append(trackArt)
-  const racer = menuRacer(state.quests)
+  const racer = actions.guest ? undefined : menuRacer(state.quests)
   if (racer) {
     const image = createAvatarSticker(racer.artwork, 'home-racer-avatar', state.preferences.avatarPlacements?.home)
     setRacerImage(image, racer.artwork, racerArtwork(racer.car))

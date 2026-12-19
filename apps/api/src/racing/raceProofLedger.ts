@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomUUID } from 'node:crypto'
 import { HttpError } from '../http/http.js'
@@ -41,7 +42,7 @@ type Claim = { readonly status: 'verify'; readonly session: RaceProofSession; re
   | { readonly status: 'complete'; readonly receipt: RaceProofReceipt }
 
 function validateOwner(userId: string, now: number): void {
-  if (!/^[0-9]{1,128}$/.test(userId) || !Number.isSafeInteger(now) || now < 0) throw new Error('Invalid race ledger context.')
+  if (!isPlayerId(userId) || !Number.isSafeInteger(now) || now < 0) throw new Error('Invalid race ledger context.')
 }
 function validSession(session: RaceProofSession, userId: string): boolean {
   return session.userId === userId && sessionIdPattern.test(session.sessionId) && isDigest(session.trackId) &&

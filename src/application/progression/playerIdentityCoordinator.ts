@@ -90,6 +90,7 @@ export class PlayerIdentityCoordinator {
     const cloud = this.dependencies.cloudProgress
     const account = cloud?.snapshot()
     const id = this.state.preferences.profileAvatarId
+    if (account?.accountKind === 'guest') return
     if (!cloud?.equipProfileAvatar || !account?.progress || (id !== null && !isStarterAvatarId(id)) ||
         !this.avatarImportAvailable(cloud)) return
     const owner = account.userId
@@ -103,16 +104,21 @@ export class PlayerIdentityCoordinator {
     this.avatarRegistrationPending = true
     const started = this.dependencies.runCloudMutation(async service => {
         const current = service.snapshot()
-        if (this.dependencies.isDestroyed() || current?.userId !== owner || service.accountEpoch?.() !== epoch ||
+        if (current?.accountKind === 'guest' ||
+            this.dependencies.isDestroyed() || current?.userId !== owner || service.accountEpoch?.() !== epoch ||
             this.state.preferences.profileAvatarPendingOwner !== owner || this.state.preferences.profileAvatarId !== id || !current.progress) return
         if (current.progress.profileAvatarId === undefined && selectedProfileAvatarId(current.progress) === null) {
           if (!service.equipProfileAvatar) throw new Error('Profile avatar changes are unavailable.')
           await service.equipProfileAvatar(id)
         }
-        if (!this.dependencies.isDestroyed() && service.snapshot()?.userId === owner && service.accountEpoch?.() === epoch &&
-            this.state.preferences.profileAvatarPendingOwner === owner && this.state.preferences.profileAvatarId === id) this.consumeLocalAvatar()
+        if (this.avatarImportStillCurrent(service, owner, epoch, id)) this.consumeLocalAvatar()
     }, () => { this.avatarRegistrationPending = false })
     if (!started) { this.avatarRegistrationPending = false; this.avatarRegistrationKey = undefined }
+  }
+
+  private avatarImportStillCurrent(service: CloudProgressPort, owner: string, epoch: number | undefined, id: string | null | undefined): boolean {
+    return !this.dependencies.isDestroyed() && service.snapshot()?.userId === owner && service.accountEpoch?.() === epoch &&
+      this.state.preferences.profileAvatarPendingOwner === owner && this.state.preferences.profileAvatarId === id
   }
 
   private avatarImportAvailable(cloud: CloudProgressPort): boolean {
@@ -146,7 +152,8 @@ export class PlayerIdentityCoordinator {
       this.dependencies.update({ ...this.state, notice: 'Choose a name of 2–24 letters, numbers or simple punctuation.' })
       return
     }
-    const starter = !this.state.preferences.displayName && (avatarId === null || isStarterAvatarId(avatarId)) ? avatarId : undefined
+    const guest = this.dependencies.cloudProgress?.snapshot()?.accountKind === 'guest'
+    const starter = !guest && !this.state.preferences.displayName && (avatarId === null || isStarterAvatarId(avatarId)) ? avatarId : undefined
     this.reserveOrPersistName(name, starter)
   }
 

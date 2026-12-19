@@ -7,7 +7,7 @@ const older = { id: studioSkinId('red:firebird', 'b'.repeat(64)), label: 'Older 
 const blue = { id: studioSkinId('blue:sky', 'c'.repeat(64)), label: 'Sky' }
 
 async function signedIn(allowed = true) {
-  const account = { userId: 'owner', progress: null, cupPracticeAllowed: allowed }
+  const account = { userId: '1002', progress: null, cupPracticeAllowed: allowed }
   const transport = vi.fn<typeof fetch>(async () => Response.json(account))
   const client = new CloudProgressClient('https://game.example/api', {
     requestCredential: async () => 'test-token', clearCredentialState: async () => undefined,

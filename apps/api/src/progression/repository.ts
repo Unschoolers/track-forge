@@ -1,3 +1,4 @@
+import { guestActivityFence } from '../auth/guestActivityFence.js'
 import { validStudioSkins } from '../../../../src/domain/progression/vehicleOwnership.js'
 import type { OperationInput } from '@azure/cosmos'
 import { isGiftKey } from './giftReceipt.js'
@@ -24,6 +25,8 @@ import { HttpError } from "../http/http.js";
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from "../infrastructure/cosmosErrors.js";
 import { createProgress, decodeLiveEventProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
 import { advanceSeasonal, readSeasonalCatalog } from "./seasonal.js";
+import { resolveAccountKind } from '../auth/identityStore.js';
+import { requireRegisteredReward } from './rewardEligibility.js';
 import { eligibleChallengeAnnouncements } from '../admin/adminInboxStore.js';
 import { advanceLiveEventProgress, claimLiveEvent, liveEventStatus } from './liveChallengeProgress.js';
 import type { LiveEvent } from '../../../../src/domain/progression/liveChallenge.js';
@@ -83,6 +86,8 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
   const existing = await readProgress(config, userId);
   if (existing) return existing;
   const proposed = createProgress(userId, now, legacy);
+  const fence = await guestActivityFence(config, userId);
+  if (fence.length) return initializeGuestProgress(config, proposed, fence);
   try {
     const result = await container(config).items.create(proposed);
     if (!result.resource) throw new Error("Progress initialization returned no resource.");
@@ -93,6 +98,19 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
     if (!winner) throw error;
     return winner;
   }
+}
+
+/** Guest initialization and its lifecycle guard share the owner partition. */
+async function initializeGuestProgress(config: ApiConfig, proposed: PlayerProgress, firstFence: OperationInput[]): Promise<PlayerProgress> {
+  let fence = firstFence
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const create: OperationInput = { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(proposed)) }
+    if (await writePlayerOwnerBatch(config, proposed.userId, [create, ...fence])) return proposed
+    const existing = await readProgress(config, proposed.userId)
+    if (existing) return existing
+    fence = await guestActivityFence(config, proposed.userId)
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Inventory initialization changed; retry.')
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
@@ -200,15 +218,17 @@ export function paintGiftOperations(current: StoredProgress, inventory: PaintInv
 }
 
 /** Shared atomic receipt + ETag-protected projection commit. Unknown outcomes must be retried by stable ID. */
-async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt: { id: string; userId: string }, document: PlayerProgress): Promise<boolean> {
+async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt: { id: string; userId: string }, document: PlayerProgress, activityAt?: number): Promise<boolean> {
+  const fence = await guestActivityFence(config, current.userId, activityAt);
   try {
     const result = await container(config).items.batch([
       { operationType: 'Create', resourceBody: { ...receipt } },
       { operationType: 'Replace', id: 'progress', ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
+      ...fence,
     ], current.userId);
     const statuses = result.result?.map(operation => operation.statusCode) ?? [];
-    if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return true;
-    if (statuses.includes(409) || statuses.includes(412)) return false;
+    if (statuses.length === 2 + fence.length && statuses.every(code => code >= 200 && code < 300)) return true;
+    if (statuses.includes(409) || statuses.includes(412) || statuses.includes(404)) return false;
     throw new Error(`Receipt transaction failed: ${statuses.join(',')}`);
   } catch (error) {
     const cause = error instanceof Error ? error.cause : undefined;
@@ -259,7 +279,8 @@ export async function changeFencedProgress(config: ApiConfig, userId: string,
       throw new Error('Fenced progression must not change paint or account identity.')
     if (next === current) return current
     const document = nextDocument(current, next)
-    if (await writePlayerOwnerBatch(config, userId, [guard, { operationType: 'Replace', id: current.id,
+    const guestFence = await guestActivityFence(config, userId)
+    if (await writePlayerOwnerBatch(config, userId, [guard, ...guestFence, { operationType: 'Replace', id: current.id,
       ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) }])) return document
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Fenced progression changed; retry.')
@@ -307,6 +328,13 @@ async function tryProgressChange(config: ApiConfig, userId: string, change: (cur
   const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
   if (Object.keys(delta).length) {
     return commitInventoryChange(config, current, document, delta, { economy, now });
+  }
+  const guestFence = await guestActivityFence(config, userId);
+  if (guestFence.length) {
+    const operations: OperationInput[] = [...guestFence, { operationType: 'Replace', id: current.id,
+      ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) }];
+    if (await writePlayerOwnerBatch(config, userId, operations)) return { progress: document };
+    return;
   }
   try {
     await container(config).item("progress", userId).replace(document, {
@@ -387,11 +415,12 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);
     const quest = recordVerifiedActivity(current, now, activity.id, activity.event);
-    const seasonal = advanceSeasonal(quest, catalog, activity.occurredAt, activity.event);
+    const seasonal = catalog.length && await resolveAccountKind(config, userId) === 'registered'
+      ? advanceSeasonal(quest, catalog, activity.occurredAt, activity.event) : quest;
     const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : [];
     const next = advanceLiveEventProgress(seasonal, liveEvents, activity, now);
     const document = nextDocument(current, next);
-    if (await commitReceipt(config, current, receipt, document)) return document;
+    if (await commitReceipt(config, current, receipt, document, casual ? now : undefined)) return document;
   }
   throw new HttpError(HTTP_STATUS.conflict, "Activity transaction changed; retry the same activity ID.");
 }
@@ -411,7 +440,8 @@ export async function claimLiveEventReward(config: ApiConfig, userId: string, ev
 }
 
 /** Future verified event/purchase integration; never directly callable by HTTP clients. */
-export function commitVerifiedOutfit(config: ApiConfig, userId: string, outfitId: string) {
+export async function commitVerifiedOutfit(config: ApiConfig, userId: string, outfitId: string) {
+  await requireRegisteredReward(config, userId);
   return changeProgress(config, userId, current => grantVerifiedOutfit(current, outfitId));
 }
 
@@ -476,13 +506,25 @@ async function ensureReward(config: ApiConfig, userId: string, spec: RewardSpec,
   if (existing) return existing;
   const row: RewardEntitlement = { id, userId, kind: 'reward-entitlement', schemaVersion: 1,
     spec, recordedAt: now, status: 'pending', attempts: 0, lastAttemptAt: 0, ttl: -1 };
+  const fence = await guestActivityFence(config, userId);
+  if (fence.length) return ensureGuestReward(config, row, fence);
   try { await container(config).items.create(row); }
   catch (error) { if (!isConflictError(error)) throw error; }
   const saved = await readReward(config, userId, id);
   if (!saved) throw new Error('Reward entitlement not readable after creation.');
   return saved;
 }
+async function ensureGuestReward(config: ApiConfig, row: RewardEntitlement, fence: OperationInput[]): Promise<RewardEntitlement> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const guard = attempt === 0 ? fence : await guestActivityFence(config, row.userId);
+    if (await writePlayerOwnerBatch(config, row.userId, [...guard, { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(row)) }])) return row;
+    const winner = await readReward(config, row.userId, row.id);
+    if (winner) return winner;
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Reward entitlement changed; retry.');
+}
 export async function recordWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number, completedAt?: number): Promise<void> {
+  await requireRegisteredReward(config, userId);
   const definition = weeklyCup(week);
   if (completedAt !== undefined && (!Number.isSafeInteger(completedAt) || completedAt < definition.startsAt || completedAt >= definition.endsAt || completedAt > now)) throw new Error('Invalid weekly completion time.');
   await ensureReward(config, userId, { source: 'weekly-cup', week, outfitId: definition.reward, ...(completedAt === undefined ? {} : { completedAt }) }, now);
@@ -513,6 +555,7 @@ async function readOutfitReceipt(config: ApiConfig, row: RewardEntitlement): Pro
   } catch (error) { if (isNotFoundError(error)) return null; throw error; }
 }
 async function deliverOutfit(config: ApiConfig, row: RewardEntitlement, now: number): Promise<number> {
+  await requireRegisteredReward(config, row.userId);
   if (row.spec.source !== 'weekly-cup' || !isCollectibleOutfit(row.spec.outfitId)) throw new Error('Invalid outfit entitlement.');
   const outfitId = row.spec.outfitId;
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -553,20 +596,29 @@ async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: num
   }
   await settleRewardProjection(config, row, now, grantedAt);
 }
+/** Conditional projection updates share the identity transaction for guests;
+ * background processing must never advance the activity timestamp. */
+async function replaceRewardProjection(config: ApiConfig, latest: RewardEntitlement, document: RewardEntitlement): Promise<boolean> {
+  const etag = requireRewardEtag(latest._etag);
+  const fence = await guestActivityFence(config, latest.userId);
+  if (fence.length) return writePlayerOwnerBatch(config, latest.userId, [...fence,
+    { operationType: 'Replace', id: latest.id, ifMatch: etag, resourceBody: JSON.parse(JSON.stringify(document)) }]);
+  try {
+    await container(config).item(latest.id, latest.userId).replace(document,
+      { accessCondition: { type: 'IfMatch', condition: etag } });
+    return true;
+  } catch (error) { if (isPreconditionFailedError(error)) return false; throw error; }
+}
+
 async function settleRewardProjection(config: ApiConfig, row: RewardEntitlement, now: number, grantedAt: number): Promise<void> {
   // The authoritative receipt and inventory were committed atomically.
-  // A separate, retryable status projection cannot duplicate delivery.
   for (let attempt = 0; attempt < 5; attempt++) {
     const latest = await readReward(config, row.userId, row.id);
     if (!latest) throw new Error('Reward entitlement disappeared.');
     if (latest.status === 'granted') return;
     const { _etag, lastFailure: _lastFailure, ...document } = latest;
-    try {
-      await container(config).item(row.id, row.userId).replace({ ...document, status: 'granted', grantedAt: Math.max(grantedAt, latest.recordedAt),
-        attempts: (latest.attempts ?? 0) + 1, lastAttemptAt: now },
-        { accessCondition: { type: 'IfMatch', condition: requireRewardEtag(_etag) } });
-      return;
-    } catch (error) { if (!isPreconditionFailedError(error)) throw error; }
+    if (await replaceRewardProjection(config, latest, { ...document, status: 'granted',
+      grantedAt: Math.max(grantedAt, latest.recordedAt), attempts: (latest.attempts ?? 0) + 1, lastAttemptAt: now })) return;
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Reward status changed; retry.');
 }
@@ -576,12 +628,8 @@ async function recordRewardFailure(config: ApiConfig, row: RewardEntitlement, no
     if (!latest) throw new Error('Reward entitlement disappeared.');
     if (latest.status === 'granted') return;
     const { _etag, ...document } = latest;
-    try {
-      await container(config).item(row.id, row.userId).replace({ ...document, attempts: (latest.attempts ?? 0) + 1,
-        lastAttemptAt: now, lastFailure: error instanceof HttpError && error.status === 409 ? 'conflict' : 'unavailable' },
-        { accessCondition: { type: 'IfMatch', condition: requireRewardEtag(_etag) } });
-      return;
-    } catch (cause) { if (!isPreconditionFailedError(cause)) throw cause; }
+    if (await replaceRewardProjection(config, latest, { ...document, attempts: (latest.attempts ?? 0) + 1,
+      lastAttemptAt: now, lastFailure: error instanceof HttpError && error.status === 409 ? 'conflict' : 'unavailable' })) return;
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Reward failure status changed; retry.');
 }

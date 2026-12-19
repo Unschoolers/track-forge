@@ -71,3 +71,11 @@ it('rejects multi-lap stages even when the frozen manifest is otherwise valid', 
     { ...snapshot.roundSettings[1], laps: 5 as const }] as const }
   expect(() => createCupAttempt({ ...source, configuration: configuration(changed) })).toThrow('lap count')
 })
+
+it('accepts persistent guest player IDs and rejects malformed IDs', () => {
+  const userId = `guest_${'a'.repeat(32)}`
+  const attempt = createCupAttempt({ ...source, userId })
+  expect(attempt.userId).toBe(userId)
+  expect(cupRoundAuthorization(attempt, { ...context, userId }).race.cup?.attemptId).toBe(attempt.id)
+  expect(() => createCupAttempt({ ...source, userId: 'guest_bad' })).toThrow('source')
+})

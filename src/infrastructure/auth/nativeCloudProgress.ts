@@ -3,6 +3,8 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { CloudProgressClient, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { DeviceSessionClient, SessionRejected } from '@/application/progression/deviceSession'
+import { prepareGuestRecovery, type GuestRecoveryStorage } from '@/application/progression/guestRecoveryCredential'
+import { createNativeGuestRecoveryStorage } from './nativeGuestRecovery'
 import { installedClientHeader } from '@/application/updates/clientBuild'
 
 interface NativeGoogleIdentity {
@@ -40,6 +42,121 @@ function desktopIdentity(): NativeGoogleIdentity | undefined {
 export { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 
+async function googleToken(plugin: NativeGoogleIdentity): Promise<string> {
+  const result = await plugin.requestCredential({ mode: 'interactive' })
+  if (!result.idToken) throw new Error('Google did not return a credential.')
+  return result.idToken
+}
+
+function createCredentialRequester(plugin: NativeGoogleIdentity, sessions: DeviceSessionClient,
+  guestStorage: GuestRecoveryStorage | undefined, remembered: () => string | null, epoch: { value: number }) {
+  async function recoverGuest(owner: string, current: () => void): Promise<string> {
+    if (!guestStorage) throw new SessionRejected()
+    const guest = await prepareGuestRecovery(guestStorage, 'guest')
+    current()
+    if (guest.expectedUserId !== owner) throw new Error('Cloud account changed.')
+    const access = await sessions.acquireGuest(guest.secret, owner)
+    current()
+    return access
+  }
+  return async function credential(mode: 'interactive' | 'automatic'): Promise<string> {
+    const generation = ++epoch.value
+    const owner = remembered()
+    const current = () => {
+      if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
+    }
+    if (owner) {
+      try {
+        const restored = await sessions.restore(owner)
+        current()
+        if (restored) return restored
+        if (owner.startsWith('guest_') && guestStorage) {
+          return recoverGuest(owner, current)
+        }
+      } catch (error) {
+        current()
+        if (error instanceof SessionRejected && owner.startsWith('guest_') && guestStorage) {
+          return recoverGuest(owner, current)
+        }
+        if (!(error instanceof SessionRejected) || mode === 'automatic') throw error
+        await sessions.signOut()
+        current()
+      }
+    } else {
+      // Explicit account switch clears the previous secure session before Google.
+      await sessions.signOut()
+      current()
+    }
+    const result = await sessions.observe(mode === 'automatic' ? 'google-automatic' : 'google-interactive', async () => {
+      const value = await plugin.requestCredential({ mode })
+      if (!value.idToken) throw new Error('Google did not return a credential.')
+      return value.idToken
+    })
+    current()
+    const access = await sessions.exchange(result, owner ?? undefined)
+    current()
+    return access
+  }
+}
+
+function createNativeIdentity(storage: KeyValueStore, plugin: NativeGoogleIdentity, sessions: DeviceSessionClient) {
+  const guestStorage = createNativeGuestRecoveryStorage()
+  const epoch = { value: 0 }
+  const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
+  const credential = createCredentialRequester(plugin, sessions, guestStorage, remembered, epoch)
+  return {
+    ...(guestStorage ? {
+      async hasGuestRecovery() { return (await guestStorage.read()) !== undefined },
+      async forgetGuestCredential() {
+        const raw = await guestStorage.read()
+        if (raw !== undefined && !await guestStorage.clearIfMatches(raw)) throw new Error('Guest credential changed. Retry.')
+      },
+      async recoverLinkedGuestCredential(owner: string) {
+        const generation = epoch.value
+        const token = await googleToken(plugin)
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
+        const access = await sessions.exchange(token, owner)
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
+        return access
+      },
+      async switchGuestCredential() {
+        const generation = epoch.value
+        const owner = remembered()
+        const token = await googleToken(plugin)
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
+        const access = await sessions.exchange(token)
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
+        return access
+      },
+      async requestGuestCredential() {
+        const generation = ++epoch.value
+        const guest = await prepareGuestRecovery(guestStorage, null)
+        if (generation !== epoch.value || (remembered() && remembered() !== guest.expectedUserId)) throw new Error('Sign-in changed.')
+        if (!storage.set(STORAGE_KEYS.rememberedCloudAccount, guest.expectedUserId)) throw new Error('Could not remember this account on the device.')
+        const access = await sessions.acquireGuest(guest.secret, guest.expectedUserId)
+        if (generation !== epoch.value || remembered() !== guest.expectedUserId) throw new Error('Sign-in changed.')
+        return access
+      },
+      async linkGuestCredential(owner: string, token: string) {
+        const generation = epoch.value
+        const idToken = await googleToken(plugin)
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
+        const access = await sessions.linkGuest(idToken, owner, token)
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
+        return access
+      },
+    } : {}),
+    sessionDiagnostics: () => sessions.diagnostics(),
+    requestCredential: () => credential('interactive'),
+    requestAutomaticCredential: () => credential('automatic'),
+    async clearCredentialState() {
+      ++epoch.value
+      try { await sessions.signOut() }
+      finally { await plugin.clearCredentialState() }
+    },
+  }
+}
+
 /** Both native platforms share session renewal and account ownership; browser builds remain offline-only. */
 export function createNativeCloudProgress(storage: KeyValueStore): CloudProgressPort | undefined {
   const android = Capacitor.getPlatform() === 'android'
@@ -60,50 +177,8 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
     write: data => plugin.writeSession({ data }),
     clear: () => plugin.clearSession(),
   }, versionedFetch, undefined, android)
-  let epoch = 0
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
-  async function credential(mode: 'interactive' | 'automatic'): Promise<string> {
-    const generation = ++epoch
-    const owner = remembered()
-    const current = () => {
-      if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
-    }
-    if (owner) {
-      try {
-        const restored = await sessions.restore(owner)
-        current()
-        if (restored) return restored
-      } catch (error) {
-        current()
-        if (!(error instanceof SessionRejected) || mode === 'automatic') throw error
-        await sessions.signOut()
-        current()
-      }
-    } else {
-      // Explicit account switch clears the previous secure session before Google.
-      await sessions.signOut()
-      current()
-    }
-    const result = await sessions.observe(mode === 'automatic' ? 'google-automatic' : 'google-interactive', async () => {
-      const value = await plugin.requestCredential({ mode })
-      if (!value.idToken) throw new Error('Google did not return a credential.')
-      return value.idToken
-    })
-    current()
-    const access = await sessions.exchange(result, owner ?? undefined)
-    current()
-    return access
-  }
-  return new CloudProgressClient(api, {
-    sessionDiagnostics: () => sessions.diagnostics(),
-    requestCredential: () => credential('interactive'),
-    requestAutomaticCredential: () => credential('automatic'),
-    async clearCredentialState() {
-      ++epoch
-      try { await sessions.signOut() }
-      finally { await plugin.clearCredentialState() }
-    },
-  }, sessions.fetch, { mode: 'discover', remembered: {
+  return new CloudProgressClient(api, createNativeIdentity(storage, plugin, sessions), sessions.fetch, { mode: 'discover', remembered: {
     read: remembered,
     write: userId => storage.set(STORAGE_KEYS.rememberedCloudAccount, userId),
     clear: () => storage.remove(STORAGE_KEYS.rememberedCloudAccount),

@@ -1,3 +1,4 @@
+import { purgeAccountData } from '../../src/account/accountPurge.js'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import type { HttpRequest, InvocationContext, Timer } from '@azure/functions'
 import { OAuth2Client } from 'google-auth-library'
@@ -68,7 +69,9 @@ function batchReplacement(op: AccountBatchOperation, current: Item | undefined):
   if (op.operationType === 'Delete') return
   if (op.operationType === 'Replace') return op.resourceBody
   const patch = op.resourceBody.operations[0]
-  if (patch?.op !== 'set' || patch.path !== '/accountDeletionRequestedAt') throw new Error('Unexpected account deletion patch.')
+  if (patch?.op !== 'set') throw new Error('Unexpected account deletion patch.')
+  if (patch.path === '/state') return { ...current, state: patch.value }
+  if (patch.path !== '/accountDeletionRequestedAt') throw new Error('Unexpected account deletion patch.')
   return { ...current, accountDeletionRequestedAt: patch.value }
 }
 
@@ -118,8 +121,8 @@ function setup() {
         else items = items.filter(row => row.userId === params['@user'] && (params['@kind'] === undefined || row.kind === params['@kind']))
         if (spec.query.includes('NOT IS_DEFINED(c.erasureComplete)')) items = items.filter(row => row.erasureComplete === undefined)
         if (params['@week'] !== undefined) items = items.filter(row => row.week === params['@week'])
-        const excludedId = spec.query.match(/c\.id\s*(?:!=|<>)\s*(@\w+)/)?.[1]
-        if (excludedId) items = items.filter(row => row.id !== params[excludedId])
+        const excludedIds = [...spec.query.matchAll(/c\.id\s*(?:!=|<>)\s*(@\w+)/g)].map(match => match[1])
+        for (const excludedId of excludedIds) if (excludedId) items = items.filter(row => row.id !== params[excludedId])
         const after = params['@after']
         if (typeof after === 'string') items = items.filter(row => row.id > after)
         if (spec.query.includes('ORDER BY c.id')) items.sort((a, b) => a.id < b.id ? -1 : Number(a.id > b.id))
@@ -425,6 +428,7 @@ it('exposes bounded refresh timings to allowed origins without changing rotation
   const body = { refreshToken: device.refreshToken, nextRefreshToken, nextAccessToken }
   const result = await deviceSessionHandler('refresh')(request(undefined, body, origin), context)
   expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ userId: owner, accountKind: 'registered' })
   const headers = new Headers(result.headers)
   expect(headers.get('Access-Control-Expose-Headers')).toBe('Server-Timing')
   expect(headers.get('Access-Control-Allow-Origin')).toBe(origin)
@@ -503,4 +507,73 @@ it('invalidates the originating progress ETag in the same transaction as the del
   expect(progress?.accountDeletionRequestedAt).toEqual(expect.any(Number))
   expect((await accountDeletionHandler(request(token, { confirm: true }, origin), context)).status).toBe(202)
   expect(rows.players.get(`${owner}:progress`)?._etag).toBe(progress?._etag)
+})
+
+
+it('preserves the purging guest tombstone across repeated coordinated sweeps', async () => {
+  const { rows, seed } = setup()
+  const guest = `guest_${'a'.repeat(32)}`
+  const registered = `guest_${'b'.repeat(32)}`
+  seed('players', { id: 'guest-identity', userId: guest, kind: 'guest', state: 'purging' })
+  seed('players', { id: deletionJobId, userId: guest, kind: 'guest-account-deletion-job' })
+  seed('players', { id: 'progress', userId: guest })
+  seed('players', { id: 'guest-identity', userId: registered, kind: 'registered', state: 'active' })
+  seed('players', { id: 'progress', userId: registered })
+  const config = getConfig()
+  for (let sweep = 0; sweep < 2; sweep++) {
+    let checkpoint: Awaited<ReturnType<typeof purgeAccountData>> = { stage: 0 }
+    for (let attempt = 0; checkpoint && attempt < 100; attempt++) checkpoint = await purgeAccountData(config, guest, checkpoint, true)
+    expect(checkpoint).toBeUndefined()
+    expect(rows.players.get(`${guest}:guest-identity`)).toMatchObject({ kind: 'guest', state: 'purging' })
+    expect(rows.players.get(`${guest}:${deletionJobId}`)).toBeDefined()
+    expect(rows.players.get(`${guest}:progress`)).toBeUndefined()
+    expect(rows.players.get(`${registered}:progress`)).toBeDefined()
+    expect(rows.players.get(`${registered}:guest-identity`)).toMatchObject({ kind: 'registered' })
+  }
+  await expect(purgeAccountData(config, guest)).rejects.toThrow('Invalid account owner')
+  await expect(purgeAccountData(config, registered, { stage: 0 }, true)).rejects.toThrow('identity fence')
+})
+
+it('refresh returns the durable guest classification and denies a purging identity', async () => {
+  const { seed } = setup()
+  const userId = `guest_${'b'.repeat(32)}`
+  const identity = { id: 'guest-identity', userId, kind: 'guest', state: 'active', lastActiveAt: Date.now() }
+  seed('players', identity)
+  const device = await issueSession(sessionStore(getConfig()), userId, Date.now(), 'guest')
+  const id = device.refreshToken.split('.')[1]
+  const body = { refreshToken: device.refreshToken, nextRefreshToken: `tf1r.${id}.${randomBytes(32).toString('base64url')}`,
+    nextAccessToken: `tf1a.${id}.${randomBytes(32).toString('base64url')}` }
+  const result = await deviceSessionHandler('refresh')(request(undefined, body), context)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ userId, accountKind: 'guest' })
+  seed('players', { ...identity, kind: 'registered', linkSubject: '123' })
+  expect((await deviceSessionHandler('refresh')(request(undefined, body), context)).status).toBe(401)
+  seed('players', { ...identity, state: 'purging' })
+  expect((await deviceSessionHandler('refresh')(request(undefined, body), context)).status).toBe(401)
+})
+
+
+it('accepts explicit guest deletion with a durable guest tombstone', async () => {
+  const { seed, marker, rows } = setup()
+  const userId = `guest_${'a'.repeat(32)}`
+  seed('players', { id: 'guest-identity', userId, kind: 'guest', state: 'active', lastActiveAt: Date.now() })
+  const device = await issueSession(sessionStore(getConfig()), userId, Date.now(), 'guest')
+  const result = await accountDeletionHandler(request(device.accessToken, { confirm: true }), context)
+  expect(result.status).toBe(202)
+  expect(marker(userId)).toMatchObject({ kind: 'guest-account-deletion-job' })
+  expect(rows.players.get(`${userId}:guest-identity`)).toMatchObject({ kind: 'guest', state: 'purging' })
+})
+
+
+it('accepts explicit deletion of a linked registered owner without touching numeric accounts', async () => {
+  const { seed, marker, rows } = setup()
+  const userId = `guest_${'b'.repeat(32)}`
+  seed('players', { id: 'guest-identity', userId, kind: 'registered', state: 'active', linkSubject: '333', lastActiveAt: Date.now() })
+  seed('players', { id: 'progress', userId: owner })
+  const device = await issueSession(sessionStore(getConfig()), userId)
+  const result = await accountDeletionHandler(request(device.accessToken, { confirm: true }), context)
+  expect(result.status).toBe(202)
+  expect(marker(userId)).toMatchObject({ accountKind: 'registered', linkSubject: '333' })
+  expect(rows.players.get(`${userId}:guest-identity`)).toMatchObject({ kind: 'registered', state: 'purging' })
+  expect(rows.players.get(`${owner}:progress`)).toBeDefined()
 })
