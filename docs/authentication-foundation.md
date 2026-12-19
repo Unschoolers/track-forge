@@ -74,12 +74,13 @@ Choosing the existing account issues its registered session and leaves the
 unregistered guest subject to the ordinary inactivity rule. Choosing the guest
 keeps its stable player ID, archives the incumbent profile behind a durable
 owner fence and moves the verified provider binding. Neither path transfers
-XP, cans, items, race proofs or saved tracks between player partitions. An
-archive is not an inactivity deletion job: no automatic permanent erasure of
-previously registered accounts is enabled. Recovery of a displaced archive
-requires separately authorized operator reconciliation; there is no self-service
-restore yet. Normal account deletion for the current profile does not yet
-automatically erase historical archives; establish that policy before release.
+XP, cans, items, race proofs or saved tracks between player partitions. A
+displaced registered profile is scheduled for permanent erasure after a separate
+30-day retention period. The period cannot start before its replacement is
+committed. Its old sessions stay fenced during retention. This is not an
+inactivity rule and does not expire an ordinary registered account. There is
+no self-service restore. A request to delete the current account must not
+interfere with scheduled erasure of displaced profiles.
 
 The replacement is a retriable multi-partition state machine, not a Cosmos
 cross-partition transaction. Conditional binding transitions fence incumbent
@@ -87,11 +88,28 @@ sessions, reserve the target, then make archival and final binding activation
 retryable. The old owner has a create-only marker at the account-deletion
 fence address; archival invalidates its progress ETag and (for registered
 former guests) its active identity. Only matching committed provider bindings
-admit registered guest-derived sessions. The ordinary deletion worker does not
-process archive markers. If interrupted, the same verified provider can resume
-the durable intent; ambiguous conflicts fail closed and need reconciliation.
+admit registered guest-derived sessions. A dedicated archive cleanup path
+uses the existing bounded, checkpointed account purge, preserving the provider
+binding and a durable fence for the displaced owner. If interrupted, the same
+verified provider can resume the durable intent; ambiguous conflicts fail closed and need reconciliation.
 Never revert a binding while another attempt may have archived its old owner.
 No change is needed for existing accounts that do not select replacement.
+
+The cleanup schedule is not a Cosmos document TTL: deleting a fence before
+owner data are fully purged would allow stale writes and could resurrect an old
+profile. The worker must prove the replacement committed, erase only the
+displaced stable owner, and retain a minimal fence after both cleanup sweeps.
+The 30-day period is a minimum retention interval; bounded timer work and the
+existing second-pass safety window can delay completed erasure. A later
+replacement or deletion of the selected account must not stop earlier
+displaced accounts from being erased. Historical records whose owner cannot
+be established without guessing remain outside automated erasure.
+
+**Cup eligibility (release decision pending).** Replacing a participating
+profile must not give one provider two competitive entries in the same Cup.
+The old score remains until the normal erasure path removes or anonymizes it;
+the new profile does not currently inherit a Cup admission restriction.
+Complete and test the agreed live-Cup policy before release.
 
 **Release and rollback:** old APIs do not understand the new replacement
 states. Do not deploy an older API after any replacement has been committed;

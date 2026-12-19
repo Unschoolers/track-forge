@@ -14,3 +14,11 @@ Investigate the continuation and data before resetting the cursor; a reset
 restarts discovery, and already claimed identities cannot be claimed again.
 Monitor scan errors and the age of the cursor for stalled discovery. No new
 Cosmos container is required.
+
+The same five-minute timer also processes a separately bounded queue for
+displaced registered profiles. These are not inactivity candidates. The archive
+worker checks durable replacement evidence before erasure, waits at least 30
+days from commitment, and reuses checkpointed deletion with a second sweep.
+The permanent owner fence is not a disposable queue item; it must remain
+after the payload has been erased. Do not clear archive markers to resolve a
+stalled job. Investigate the provider binding and the exact displaced owner.
