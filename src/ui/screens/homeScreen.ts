@@ -17,6 +17,7 @@ import { createMenuAction } from '@/ui/menu/menuControls'
 import { createMenuDock, createMenuLayout } from '@/ui/menu/menuLayout'
 
 interface HomeActions {
+  readonly guest?: boolean
   readonly edit: () => void
   readonly race: () => void
   readonly raceAgain: () => void
