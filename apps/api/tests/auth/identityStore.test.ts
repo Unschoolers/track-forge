@@ -6,7 +6,7 @@ const storage = vi.hoisted(() => ({ read: vi.fn(), replace: vi.fn(), containerRe
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
   cosmosContainer: () => ({ item: () => ({ read: storage.read, replace: storage.replace }), read: storage.containerRead }),
 }))
-import { guestIdentityId, readGuestIdentity, replaceGuestIdentity, resolveAccountKind, resolveGooglePlayerId } from '../../src/auth/identityStore.js'
+import { guestIdentityId, readGuestIdentity, replaceGuestIdentity, resolveAccountKind, resolveGooglePlayerId, touchGuestActivity } from '../../src/auth/identityStore.js'
 
 const config: ApiConfig = { cosmosEndpoint: 'https://example.test/', databaseId: 'test', googleClientId: 'test' }
 const userId = 'guest_' + 'a'.repeat(32)
@@ -66,4 +66,13 @@ describe('verified Google owner lookup', () => {
     await expect(resolveGooglePlayerId(config, '123')).rejects.toThrow('Invalid or incomplete')
     await expect(resolveGooglePlayerId(config, '123')).rejects.toThrow('not registered')
   })
+})
+
+it('fences successful activity against concurrent purge and never revives a purging guest', async () => {
+  storage.read.mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
+    .mockResolvedValueOnce({ resource: { ...row, state: 'purging', _etag: 'e2' } })
+  storage.replace.mockRejectedValueOnce({ code: 412 })
+  await expect(touchGuestActivity(config, userId, 456)).rejects.toMatchObject({ status: 401 })
+  expect(storage.replace).toHaveBeenCalledTimes(1)
+  expect(storage.replace).toHaveBeenCalledWith({ ...row, lastActiveAt: 456 }, { accessCondition: { type: 'IfMatch', condition: 'e1' } })
 })
