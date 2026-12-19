@@ -128,16 +128,16 @@ it('checks the account creation key before publishing without exposing it', () =
 })
 
 it.each([
-  ['"4852.1"', 'github/4852.1', true, '401', ''],
-  ['null', 'github/1.1', true, '401', ''],
-  ['""', 'github/1.1', true, '401', ''],
-  ['"invalid"', '', false, '401', ''],
-  ['"0.1"', '', false, '401', ''],
-  ['42', '', false, '401', ''],
-  ['"4852.1"', 'github/4852.1', false, '426', ''],
-  ['"4852.1"', 'github/4852.1', false, '200', ''],
-  ['"4852.1"', 'github/4852.1', false, '401', 'bad-origin'],
-  ['"4852.1"', 'github/4852.1', false, '401', 'bad-error'],
+  ['["4852.1"]', 'github/4852.1', true, '401', ''],
+  ['[]', 'github/1.1', true, '401', ''],
+  ['[""]', 'github/1.1', true, '401', ''],
+  ['["invalid"]', '', false, '401', ''],
+  ['["0.1"]', '', false, '401', ''],
+  ['[42]', '', false, '401', ''],
+  ['["4852.1"]', 'github/4852.1', false, '426', ''],
+  ['["4852.1"]', 'github/4852.1', false, '200', ''],
+  ['["4852.1"]', 'github/4852.1', false, '401', 'bad-origin'],
+  ['["4852.1"]', 'github/4852.1', false, '401', 'bad-error'],
   ['lookup-failed', '', false, '401', ''],
 ] as const)('checks production authentication with the release floor %s (%s, success %s)', (minimum, header, valid, responseStatus, responseMode) => {
   const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
