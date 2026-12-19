@@ -54,11 +54,23 @@ export async function resolveAccountKind(config: ApiConfig, userId: string): Pro
   return row.kind
 }
 
+function allowedTransition(previous: GuestIdentity, next: GuestIdentity): boolean {
+  if (previous.state === 'purging' || next.state === 'purging') return false
+  if (previous.kind === 'registered')
+    return next.kind === 'registered' && next.state === 'active' && next.linkSubject === previous.linkSubject
+  if (previous.state === 'active') return next.kind === 'guest' && (next.state === 'active' || next.state === 'linking')
+  return (next.kind === 'guest' && next.state === 'active') ||
+    (next.kind === 'registered' && next.state === 'active' && next.linkSubject === previous.linkSubject)
+}
+
 /** Use the observed ETag to serialize activity, linking and cleanup admission.
  * Purge must additionally create its deletion marker in the same partition batch;
  * this helper alone is not a purge admission transaction. */
 export async function replaceGuestIdentity(config: ApiConfig, row: GuestIdentity, etag: string): Promise<boolean> {
   if (!validGuestIdentity(row, row.userId) || !etag) throw new Error('Invalid guest identity update.')
+  const previous = await readGuestIdentity(config, row.userId)
+  if (!previous || previous._etag !== etag) return false
+  if (!allowedTransition(previous, row)) throw new Error('Invalid guest identity transition.')
   try {
     await withCosmosRetry(() => cosmosContainer(config, 'players').item(guestIdentityId, row.userId)
       .replace(row, { accessCondition: { type: 'IfMatch', condition: etag } }))
