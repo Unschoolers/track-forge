@@ -2,7 +2,8 @@ import { isCarId, type CarId } from '../carId.js'
 
 export const VINTAGE_SKIN_ID = 'yellow:vintage'
 export const MONSTER_TRUCK_SKIN_ID = 'green:monster-truck'
-export type BundledVehicleSkinId = typeof VINTAGE_SKIN_ID | typeof MONSTER_TRUCK_SKIN_ID
+export const SLEIGH_SKIN_ID = 'green:santas-sleigh'
+export type BundledVehicleSkinId = typeof VINTAGE_SKIN_ID | typeof MONSTER_TRUCK_SKIN_ID | typeof SLEIGH_SKIN_ID
 export type StudioSkinId = `studio:${string}@${string}`
 export type VehicleSkinId = BundledVehicleSkinId | StudioSkinId
 export type VehiclePreviewSkinId = BundledVehicleSkinId

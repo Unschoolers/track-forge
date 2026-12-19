@@ -1,5 +1,4 @@
-import { RACE_REACTIONS, isRaceReaction, type RaceReaction } from '../progression/raceReactions.js'
-import { CAREER_REACTIONS, isCareerReactionId } from '../progression/careerReactions.js'
+import { RACE_REACTIONS, isRaceReaction, REACTION_GRIDS, isGridReaction, type RaceReaction } from '../progression/raceReactions.js'
 import { TOPPER_ICONS, type TopperIcon } from '../playerTopper.js'
 
 const topperId = (icon: TopperIcon): string => `game:topper:${icon.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`
@@ -12,9 +11,9 @@ export function bundledTopperIcon(id: string): TopperIcon | undefined {
 }
 export function bundledStudioCosmetics() {
   const reactions = (Object.keys(RACE_REACTIONS) as RaceReaction[]).map(id => {
-    const career = isCareerReactionId(id) ? CAREER_REACTIONS[id] : undefined
-    const columns = career?.columns ?? 9
-    return { id: `game:reaction:${id}`, kind: 'reaction', label: career?.label ?? id.charAt(0).toUpperCase() + id.slice(1), rarity: 'Common', car: 'blue', artwork: { type: 'bundled' }, frames: career ? columns * columns : 9, columns, fps: 10 } as const
+    const grid = isGridReaction(id) ? REACTION_GRIDS[id] : undefined
+    const columns = grid?.columns ?? 9
+    return { id: `game:reaction:${id}`, kind: 'reaction', label: grid?.label ?? id.charAt(0).toUpperCase() + id.slice(1), rarity: 'Common', car: 'blue', artwork: { type: 'bundled' }, frames: grid ? columns * columns : 9, columns, fps: 10 } as const
   })
   const toppers = (Object.keys(TOPPER_ICONS) as TopperIcon[]).map(icon => ({ id: topperId(icon), kind: 'topper', label: TOPPER_ICONS[icon], rarity: 'Common', car: 'blue', artwork: { type: 'bundled' } } as const))
   return [...reactions, ...toppers]

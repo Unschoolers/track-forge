@@ -1,3 +1,4 @@
+import { FORGE_PASS } from './winterEdition.js'
 import type { CarId } from '../carId.js'
 import { isPaintColor, type PaintColor } from './paintColors.js'
 import { periodIds } from './quests.js'
@@ -14,21 +15,17 @@ export interface ForgeProgress {
   readonly days: readonly number[]
   readonly spins: readonly (ForgeSpin & { readonly color: PaintColor })[]
 }
-export const FORGE_PASS = {
-  id: 'winter-legends-2026',
-  title: 'Winter Legends',
-  startsAt: Date.UTC(2026, 11, 25),
-  endsAt: Date.UTC(2027, 0, 22),
-  levels: 20,
-} as const
+export { FORGE_PASS } from './winterEdition.js'
 export const FORGE_LANES = ['free', 'founder'] as const
+const SNOWMAN_DAY = 10
+const CARD_INTERVAL = 4
 const cars = ['blue', 'green', 'red', 'yellow'] as const
 export function forgeReward(day: number, lane: ForgeLane): ForgeReward | undefined {
   if (!Number.isInteger(day) || day < 0 || day > FORGE_PASS.levels) return undefined
   if (day === 0) return lane === 'founder' ? { kind: 'reaction', id: 'happy-santa' } : undefined
-  if (day === 10 && lane === 'free') return { kind: 'reaction', id: 'cheeky-snowman' }
+  if (day === SNOWMAN_DAY && lane === 'free') return { kind: 'reaction', id: 'cheeky-snowman' }
   if (day === FORGE_PASS.levels && lane === 'founder') return { kind: 'sleigh' }
-  const car = cars[(day - (lane === 'free' ? 1 : 4)) / 4]
+  const car = cars[(day - (lane === 'free' ? 1 : CARD_INTERVAL)) / CARD_INTERVAL]
   return car ? { kind: 'card', car, rarity: lane === 'free' ? 'Common' : 'Legendary' } : { kind: 'spin' }
 }
 

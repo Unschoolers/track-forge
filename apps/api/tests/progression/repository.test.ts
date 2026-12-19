@@ -1,3 +1,7 @@
+import { FORGE_PASS, forgeSpinSourceId } from "../../../../src/domain/progression/forgePass.js"
+import { winterCardOutfit } from "../../../../src/domain/progression/winterCards.js"
+import { publicProgress } from "../../src/progression/progress.js"
+import { claimForgeSpin } from "../../src/progression/forgeSpin.js"
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { authorizeDriverRace, recordDriverFinish, readDriverReceipt, claimDriverLevel } from '../../src/progression/driverProgressRepository.js'
 import type { PlayerProgress } from '../../src/progression/progress.js'
@@ -625,4 +629,85 @@ it('does not initialize guest inventory after cleanup wins admission', async () 
   fake.race.claimBeforeBatch = true
   await expect(initializeProgress(config, guest, now)).rejects.toMatchObject({ status: 401 })
   expect(fake.documents.has(guest)).toBe(false)
+})
+
+const DAY_MS = 86_400_000
+const firstSpin = { seasonId: FORGE_PASS.id, day: 1, lane: 'founder' } as const
+
+async function completeDailySet(userId: string, time: number) {
+  const race = (id: string, activities: readonly ('win' | 'finish' | 'ghost' | 'multiplayer')[]) =>
+    commitVerifiedActivity(config, userId, time, { id: `${id}-${time}`, occurredAt: time, event: { kind: 'race', activities } })
+  await race('friends', ['finish', 'multiplayer'])
+  await race('solo', ['finish', 'win'])
+  await race('ghost', ['finish', 'ghost'])
+  return commitVerifiedActivity(config, userId, time, {
+    id: `editor-${time}`, occurredAt: time, event: { kind: 'build', trackId: `track-${time}` },
+  })
+}
+
+it('grants Winter Legends rewards once per complete UTC daily set, without requiring a quest claim or Cup result', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const start = FORGE_PASS.startsAt
+  await initializeProgress(config, '111', start - DAY_MS)
+  expect((await completeDailySet('111', start - DAY_MS)).forgePass).toBeUndefined()
+  const joined = await commitVerifiedActivity(config, '111', start, verifiedWin('first', start))
+  expect(joined.forgePass).toEqual({ seasonId: FORGE_PASS.id, days: [], spins: [] })
+  expect(joined.ownedOutfits).toEqual([])
+  const dayOne = await completeDailySet('111', start)
+  expect(dayOne.forgePass?.days).toEqual([periodIds(start).daily])
+  expect(dayOne.ledger.daily.claimed).toEqual([])
+  expect(dayOne.ownedOutfits).toEqual([winterCardOutfit('blue', 'Common')])
+  const extra = await commitVerifiedActivity(config, '111', start, verifiedWin('extra', start))
+  expect(extra.forgePass).toEqual(dayOne.forgePass)
+  for (let day = 2; day < FORGE_PASS.levels; day++) await completeDailySet('111', start + day * DAY_MS)
+  const nineteen = await readProgress(config, '111')
+  expect(nineteen?.forgePass?.days).toHaveLength(19)
+  expect(nineteen?.sleighSkin).toBeUndefined()
+  const finished = await completeDailySet('111', FORGE_PASS.endsAt - 1)
+  expect(finished.forgePass?.days).toHaveLength(20)
+  expect(finished.sleighSkin).toBe('owned')
+  expect(finished.racerCards).toBeUndefined()
+  expect(finished.ownedOutfits).toHaveLength(8)
+  expect(publicProgress(finished).avatarRewards).toContainEqual(expect.objectContaining({ outfitId: winterCardOutfit('yellow', 'Legendary'), rarity: 'Legendary' }))
+  expect((await completeDailySet('111', FORGE_PASS.endsAt)).forgePass).toEqual(finished.forgePass)
+  await initializeProgress(config, '222', FORGE_PASS.endsAt)
+  expect((await completeDailySet('222', FORGE_PASS.endsAt)).forgePass).toBeUndefined()
+})
+
+it('keeps a guest’s normal daily progress without granting registered Forge rewards', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const guest = `guest_${'e'.repeat(32)}`
+  const start = FORGE_PASS.startsAt
+  fake.receipts.set(`${guest}:guest-identity`, { id: 'guest-identity', userId: guest, kind: 'guest', state: 'active', lastActiveAt: start, _etag: 'identity' })
+  await initializeProgress(config, guest, start)
+  const player = await completeDailySet(guest, start)
+  expect(player.forgePass).toBeUndefined()
+  expect(player.ownedOutfits).toEqual([])
+  expect(player.ledger.daily.counts.finish).toBe(3)
+})
+
+it('commits one paint can per earned spin with a replayable receipt, including concurrent claims after expiry', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const start = FORGE_PASS.startsAt
+  await initializeProgress(config, '111', start)
+  const roll = (spin: Record<string, unknown>) => claimForgeSpin(config, '111', spin, FORGE_PASS.endsAt, 'green')
+  await expect(roll(firstSpin)).rejects.toMatchObject({ status: 409 })
+  await completeDailySet('111', start)
+  for (const invalid of [{ ...firstSpin, lane: 'free' }, { ...firstSpin, day: 0 }, { ...firstSpin, day: 1.1 },
+    { ...firstSpin, seasonId: 'wrong' }, { ...firstSpin, color: 'gold' }, { ...firstSpin, lane: 'premium' }]) {
+    await expect(roll(invalid)).rejects.toMatchObject({ status: 400 })
+  }
+  await expect(roll({ ...firstSpin, day: 2 })).rejects.toMatchObject({ status: 409 })
+  const [first, concurrent] = await Promise.all([roll(firstSpin), roll(firstSpin)])
+  expect(concurrent.transaction).toEqual(first.transaction)
+  const retry = await roll(firstSpin)
+  expect(retry.transaction).toEqual(first.transaction)
+  expect(retry.transaction.sourceId).toBe(forgeSpinSourceId(firstSpin))
+  const { progress } = retry
+  const [spin] = progress.forgePass?.spins ?? []
+  expect(progress.forgePass?.spins).toHaveLength(1)
+  expect(retry.transaction.delta).toEqual({ [spin.color]: 1 })
+  expect(progress.ledger.balance).toBe(1)
+  expect(progress.ledger.inventory[spin.color]).toBe(1)
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true, scanned: 2 })
 })

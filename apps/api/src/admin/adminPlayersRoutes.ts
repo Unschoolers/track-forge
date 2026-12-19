@@ -26,6 +26,7 @@ function readOnlyProgress(progress: NonNullable<Awaited<ReturnType<typeof readPr
     ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
     vintageSkin: progress.vintageSkin ?? null,
     monsterTruckSkin: progress.monsterTruckSkin ?? null,
+    sleighSkin: progress.sleighSkin ?? null,
     seasonalProgress: progress.seasonalProgress ?? [],
     racerCards: progress.racerCards ?? [],
     driverProgress: progress.driverProgress ?? null,

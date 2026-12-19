@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { FORGE_PASS } from '../../../../src/domain/progression/forgePass.js'
+import { createProgress } from '../../src/progression/progress.js'
 import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 import { requireAccountNotDeleting } from '../../src/account/accountDeletionStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
@@ -133,4 +135,16 @@ it('does not resume a pending operation while either account is being deleted', 
   vi.mocked(requireAccountNotDeleting).mockRejectedValue(new Error('Account deleting'))
   await expect(replyTrackChallenge(config, '111', reply, now + day)).rejects.toThrow('Account deleting')
   expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(0)
+})
+
+it('checks the sender’s saved pass before allowing seasonal reactions on a reply', async () => {
+  const { rows, id } = setup()
+  const reply = { id, content: 'reply', reaction: 'happy-santa' as const, operationId }
+  await expect(replyTrackChallenge(config, '111', reply, now)).rejects.toMatchObject({ status: 403 })
+  rows.set('111/progress', { ...createProgress('111', now), _etag: '1', kind: 'progress',
+    forgePass: { seasonId: FORGE_PASS.id, days: [], spins: [] } })
+  await expect(replyTrackChallenge(config, '111', { ...reply, reaction: 'cheeky-snowman' }, now)).rejects.toMatchObject({ status: 403 })
+  expect(rows.get('111/challenge-quota:send')).toBeUndefined()
+  await replyTrackChallenge(config, '111', reply, now)
+  expect(rows.get('111/challenge-quota:send')?.count).toBe(1)
 })

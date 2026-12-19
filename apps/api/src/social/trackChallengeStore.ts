@@ -1,5 +1,5 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { isCareerReaction, ownsReaction } from '../../../../src/domain/progression/reactionLoadout.js'
+import { ownsReaction, reactionEntitlement } from '../../../../src/domain/progression/reactionLoadout.js'
 import { readProgress } from '../progression/repository.js'
 import type { ItemDefinition } from '@azure/cosmos'
 import { INBOX_RETENTION_MS, inboxId } from '../../../../src/domain/progression/inbox.js'
@@ -135,9 +135,9 @@ function checkReplyReceipt(receipt: ReplyReceipt, sender: string, reply: Challen
 
 export async function replyTrackChallenge(config: ApiConfig, sender: string, reply: ChallengeReply, now: number): Promise<void> {
   const { id, content, reaction, operationId } = reply
-  if (reaction && isCareerReaction(reaction)) {
+  if (reaction && !ownsReaction(reaction)) {
     const progress = await readProgress(config, sender)
-    if (!ownsReaction(reaction, progress?.driverProgress)) throw new HttpError(HTTP_STATUS.forbidden, 'Reaction is locked in Career.')
+    if (!ownsReaction(reaction, reactionEntitlement(progress))) throw new HttpError(HTTP_STATUS.forbidden, 'Reaction is locked.')
   }
   const saved = operationId
     ? await read<ReplyReceipt>(config, sender, `challenge-sent:${replySourceId(sender, operationId)}`)

@@ -1,3 +1,6 @@
+import { FORGE_PASS, forgeSpinSourceId } from '../../../src/domain/progression/forgePass.js'
+import { periodIds } from '../../../src/domain/progression/quests.js'
+import { createProgress } from '../src/progression/progress.js'
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
@@ -21,7 +24,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 describe('disabled cloud progression', () => {
   it.each([undefined, 'false', '0', 'TRUE'])('fails closed for flag %s', async flag => {
     vi.stubEnv('TRACKFORGE_ENABLED', flag)
-    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity', 'paint-history'] as const) {
+    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity', 'paint-history', 'forge-pass/spin'] as const) {
       for (const method of ['GET', 'POST', 'OPTIONS']) {
         const request = { method, headers: new Headers() } as HttpRequest
         const result = await handler(action)(request, {} as InvocationContext)
@@ -265,4 +268,39 @@ it('blocks guest non-stock outfits before storage while allowing stock selection
   vi.mocked(changeProgressWithReceipt).mockRejectedValueOnce(new Error('revision check reached'))
   expect((await handler('outfit')(request('green:stock-vehicle'), context)).status).toBe(500)
   expect(changeProgressWithReceipt).toHaveBeenCalledOnce()
+})
+
+it('rejects a guest Forge spin before any inventory mutation', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: 'guest_123', kind: 'guest' })
+  const request = { method: 'POST', headers: new Headers() } as HttpRequest
+  const result = await handler('forge-pass/spin')(request, {} as InvocationContext)
+  expect(result.status).toBe(403)
+  expect(changeProgressWithReceipt).not.toHaveBeenCalled()
+})
+
+it('returns the authenticated player’s Forge color, receipt and refreshed account together', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: '123', kind: 'registered' })
+  const spin = { seasonId: FORGE_PASS.id, day: 1, lane: 'founder' } as const
+  const sourceId = forgeSpinSourceId(spin)
+  const request = (body: unknown) => ({ method: 'POST', headers: new Headers(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const send = handler('forge-pass/spin')
+  expect((await send(request({ ...spin, userId: 'other' }), context)).status).toBe(400)
+  expect(changeProgressWithReceipt).not.toHaveBeenCalled()
+  vi.mocked(changeProgressWithReceipt).mockImplementationOnce(async (_config, userId, change) => {
+    const progress = change({ ...createProgress(userId, FORGE_PASS.startsAt),
+      forgePass: { seasonId: spin.seasonId, days: [periodIds(FORGE_PASS.startsAt).daily], spins: [] } })
+    const color = progress.forgePass?.spins[0]?.color
+    if (!color) throw new Error('Missing awarded color')
+    return { progress, transaction: { id: `paint:${sourceId}`, kind: 'paint-transaction', type: 'live-event-reward', sourceId,
+      sequence: 2, schemaVersion: 1, economyVersion: 1, delta: { [color]: 1 }, timestamp: Date.now() } }
+  })
+  const result = await send(request(spin), context)
+  expect(changeProgressWithReceipt).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Function), { type: 'live-event-reward', sourceId }, expect.any(Number))
+  expect(result).toMatchObject({ status: 200, jsonBody: { userId: '123', accountKind: 'registered', transaction: { sourceId },
+    progress: { ledger: { balance: 1 }, featuredPaintCar: 'green', forgePass: { spins: [{ ...spin, color: expect.any(String) }] } } } })
 })

@@ -10,9 +10,9 @@ describe('bundled studio cosmetics', () => {
     const all = bundledStudioCosmetics()
     const reactions = all.filter(item => item.kind === 'reaction')
     const toppers = all.filter(item => item.kind === 'topper')
-    expect(reactions).toHaveLength(16)
+    expect(reactions).toHaveLength(18)
     expect(toppers).toHaveLength(11)
-    expect(new Set(all.map(item => item.id)).size).toBe(27)
+    expect(new Set(all.map(item => item.id)).size).toBe(29)
     expect(reactions.map(item => bundledReactionId(item.id))).toEqual(Object.keys(RACE_REACTIONS))
     expect(toppers.map(item => bundledTopperIcon(item.id))).toEqual(Object.keys(TOPPER_ICONS))
     for (const item of all) {
@@ -24,7 +24,8 @@ describe('bundled studio cosmetics', () => {
     for (const item of reactions) {
       const id = bundledReactionId(item.id)
       if (!id) throw new Error('Missing bundled reaction ID')
-      const columns = isCareerReactionId(id) ? CAREER_REACTIONS[id].columns : 9
+      const seasonal = id === 'happy-santa' || id === 'cheeky-snowman'
+      const columns = isCareerReactionId(id) ? CAREER_REACTIONS[id].columns : seasonal ? 3 : 9
       expect(item).toMatchObject({ columns, frames: isCareerReactionId(id) ? columns ** 2 : 9, fps: 10 })
     }
     expect(bundledReactionId('reaction:smile')).toBeUndefined()

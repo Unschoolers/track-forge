@@ -2,7 +2,7 @@ import { isGiftKey, MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY } from './g
 import { INBOX_RETENTION_MS } from './inbox.js'
 import { isCareerReactionId, type CareerReaction } from './careerReactions.js'
 import { isPaintColor, type PaintColor } from './carPaint.js'
-import { VEHICLE_SKINS, type BundledVehicleSkinId } from './vehicleSkins.js'
+import { isGiftableVehicleSkin, type GiftableSkinId } from './vehicleSkins.js'
 import { isWeeklyCupId } from '../race/cupLeaderboard.js'
 import { decodeAvatarRewards } from './seasonalQuest.js'
 import type { AvatarReward } from './seasonalFeature.js'
@@ -18,7 +18,7 @@ type GiftViewBase = {
   readonly message?: string
 }
 export type GiftView = GiftViewBase & (
-  | { readonly rewardKind: 'vehicle-skin'; readonly skinId: BundledVehicleSkinId; readonly releaseWeek: number }
+  | { readonly rewardKind: 'vehicle-skin'; readonly skinId: GiftableSkinId; readonly releaseWeek: number }
   | { readonly rewardKind: 'racer-card'; readonly rewardId: string; readonly release: number; readonly reward: AvatarReward }
   | { readonly rewardKind: 'avatar'; readonly rewardId: string; readonly release: string; readonly reward: AvatarReward }
   | { readonly rewardKind: 'reaction'; readonly reactionId: CareerReaction }
@@ -27,7 +27,7 @@ export type GiftView = GiftViewBase & (
 )
 type GiftCommandBase = { readonly key: string; readonly message?: string }
 export type GiftIssueCommand = GiftCommandBase & (
-  | { readonly rewardKind: 'vehicle-skin'; readonly skinId: BundledVehicleSkinId; readonly releaseWeek: number }
+  | { readonly rewardKind: 'vehicle-skin'; readonly skinId: GiftableSkinId; readonly releaseWeek: number }
   | { readonly rewardKind: 'racer-card'; readonly rewardId: string; readonly release: number }
   | { readonly rewardKind: 'avatar'; readonly rewardId: string; readonly release: string }
   | { readonly rewardKind: 'reaction'; readonly reactionId: CareerReaction }
@@ -102,8 +102,8 @@ function rewardMetadata(value: Record<string, unknown>): AvatarReward | undefine
 function decodeReward(value: Record<string, unknown>, common: GiftViewBase): GiftView | undefined {
   switch (value.rewardKind) {
     case 'vehicle-skin':
-      if (typeof value.skinId === 'string' && Object.hasOwn(VEHICLE_SKINS, value.skinId) && isWeeklyCupId(value.releaseWeek))
-        return { ...common, rewardKind: 'vehicle-skin', skinId: value.skinId as BundledVehicleSkinId, releaseWeek: value.releaseWeek }
+      if (isGiftableVehicleSkin(value.skinId) && isWeeklyCupId(value.releaseWeek))
+        return { ...common, rewardKind: 'vehicle-skin', skinId: value.skinId, releaseWeek: value.releaseWeek }
       return
     case 'racer-card':
     case 'avatar':

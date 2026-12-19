@@ -1,5 +1,6 @@
+import { decodeForgeProgress, isForgeActive } from '../../../../src/domain/progression/forgePass.js'
 import { guestActivityFence } from '../auth/guestActivityFence.js'
-import { validStudioSkins } from '../../../../src/domain/progression/vehicleOwnership.js'
+import { decodeSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
 import type { OperationInput } from '@azure/cosmos'
 import { isGiftKey } from './giftReceipt.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
@@ -12,7 +13,6 @@ import { awardOutfit, decodeRacerCardAwards } from '../../../../src/domain/progr
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../../src/domain/progression/paintTransaction.js';
 import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS, type PaintInventory } from '../../../../src/domain/progression/carPaint.js';
-import { randomInt } from 'node:crypto';
 import { claimableRewards, periodIds, rewardCans, QUEST_REWARDS, type QuestPeriod, type QuestReward } from '../../../../src/domain/progression/quests.js';
 import { resolveFeaturedPaintCar } from '../cups/featuredPaintResolution.js';
 import { addRandomCans } from '../../../../src/domain/progression/carPaint.js';
@@ -23,7 +23,7 @@ import { cosmosContainer } from "../infrastructure/cloudCosmos.js";
 import type { ApiConfig } from "../infrastructure/config.js";
 import { HttpError } from "../http/http.js";
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from "../infrastructure/cosmosErrors.js";
-import { createProgress, decodeLiveEventProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
+import { advanceForgePass, paintDraw, createProgress, decodeLiveEventProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
 import { advanceSeasonal, readSeasonalCatalog } from "./seasonal.js";
 import { resolveAccountKind } from '../auth/identityStore.js';
 import { requireRegisteredReward } from './rewardEligibility.js';
@@ -46,9 +46,7 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number };
 function validateStoredCosmetics(resource: StoredProgress): void {
   if (resource.profileAvatarId !== undefined && resource.profileAvatarId !== null && typeof resource.profileAvatarId !== 'string') throw new Error('Invalid profile avatar selection.');
-  if (resource.studioSkins !== undefined && !validStudioSkins(resource.studioSkins, resource)) throw new Error('Invalid Studio vehicle skin ownership.')
-  if (resource.monsterTruckSkin !== undefined && resource.monsterTruckSkin !== 'owned' && resource.monsterTruckSkin !== 'equipped') throw new Error('Invalid Monster Truck skin state.');
-  if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
+  if (!decodeSkinOwnership(resource)) throw new Error('Invalid vehicle skin state.');
   if (resource.racerCards !== undefined) {
     const cards = decodeRacerCardAwards(resource.racerCards);
     if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
@@ -57,6 +55,7 @@ function validateStoredCosmetics(resource: StoredProgress): void {
 }
 
 function validateStoredCollections(resource: StoredProgress): void {
+  if (resource.forgePass !== undefined && !decodeForgeProgress(resource.forgePass)) throw new Error('Invalid Forge Pass progress.')
   if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
   validateStoredCosmetics(resource);
   if (resource.liveEventProgress !== undefined && !decodeLiveEventProgress(resource.liveEventProgress)) throw new Error('Invalid live event progress.');
@@ -378,10 +377,12 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.weeklyCupXp === undefined ? {} : { weeklyCupXp: next.weeklyCupXp }),
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.giftedAvatarRewards === undefined ? {} : { giftedAvatarRewards: next.giftedAvatarRewards }),
+    ...(next.forgePass ? { forgePass: next.forgePass } : {}),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.studioSkins ? { studioSkins: next.studioSkins } : {}),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
     ...(next.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: next.monsterTruckSkin }),
+    ...(next.sleighSkin === undefined ? {} : { sleighSkin: next.sleighSkin }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }),
     ...(current.accountDeletionRequestedAt === undefined ? {} : { accountDeletionRequestedAt: current.accountDeletionRequestedAt }) };
 }
@@ -415,8 +416,8 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);
     const quest = recordVerifiedActivity(current, now, activity.id, activity.event);
-    const seasonal = catalog.length && await resolveAccountKind(config, userId) === 'registered'
-      ? advanceSeasonal(quest, catalog, activity.occurredAt, activity.event) : quest;
+    const registered = (catalog.length > 0 || isForgeActive(now)) && await resolveAccountKind(config, userId) === 'registered'
+    const seasonal = registered ? advanceSeasonal(advanceForgePass(quest, now), catalog, activity.occurredAt, activity.event) : quest;
     const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : [];
     const next = advanceLiveEventProgress(seasonal, liveEvents, activity, now);
     const document = nextDocument(current, next);
@@ -583,7 +584,7 @@ async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: num
     const result = await changeProgressWithReceipt(config, row.userId, current => {
       const count = rewardCans(spec.period, spec.reward);
       if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(HTTP_STATUS.conflict, 'Inventory limit reached.');
-      const inventory = addRandomCans(current.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32,
+      const inventory = addRandomCans(current.ledger.inventory, count, paintDraw,
         featured, spec.period === 'weekly');
       // Mark the old period claimed if it has not yet been rolled over.
       const old = current.ledger[spec.period];

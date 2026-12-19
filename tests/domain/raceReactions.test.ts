@@ -1,17 +1,34 @@
+import { FORGE_PASS } from '@/domain/progression/forgePass'
+import { giftCandidates } from '@/domain/progression/giftCatalog'
 import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { CAREER_REACTIONS, DEFAULT_REACTION_LOADOUT, decodeReactionLoadout, equippedReactions, ownsReaction, replaceReactionSlot } from '@/domain/progression/reactionLoadout'
 import { decodeTrackChallengeEvent, isRaceReaction, RACE_REACTIONS } from '@/domain/progression/trackChallenge'
 
-it('preserves the eight existing free reaction IDs and appends Career reactions', () => {
-  expect(Object.keys(RACE_REACTIONS)).toEqual([...DEFAULT_REACTION_LOADOUT, ...Object.keys(CAREER_REACTIONS)])
+it('preserves the eight existing free reaction IDs and appends Career and Forge Pass reactions', () => {
+  expect(Object.keys(RACE_REACTIONS)).toEqual([...DEFAULT_REACTION_LOADOUT, ...Object.keys(CAREER_REACTIONS), 'happy-santa', 'cheeky-snowman'])
   expect(RACE_REACTIONS).toMatchObject({ cool: '😎', taunt: '😜' })
   expect(isRaceReaction('cool')).toBe(true)
   expect(isRaceReaction('taunt')).toBe(true)
   expect(isRaceReaction('custom')).toBe(false)
 })
 
-it.each(['cool', 'taunt', 'trash-talk', 'off-the-rails'] as const)('roundtrips %s through challenge metadata decoding', reaction => {
+it('uses committed pass milestones independently of Career XP, old levels, and local settings', () => {
+  const veteran = { totalXp: 118000, legacyReactionLevel: 50 }
+  const enrolled = { totalXp: 0, forgePass: { seasonId: FORGE_PASS.id, days: [], spins: [] } }
+  const progress = { ...enrolled.forgePass, days: Array.from({ length: 10 }, (_, i) => i) }
+  expect(ownsReaction('happy-santa', veteran)).toBe(false)
+  expect(ownsReaction('happy-santa', enrolled)).toBe(true)
+  expect(ownsReaction('cheeky-snowman', { ...veteran, forgePass: { ...progress, days: progress.days.slice(1) } })).toBe(false)
+  expect(ownsReaction('cheeky-snowman', { totalXp: 0, forgePass: { ...progress, seasonId: 'other' } })).toBe(false)
+  const ids = requireFixture(replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 0, 'cheeky-snowman', { totalXp: 0, forgePass: progress }))
+  expect(equippedReactions({ owner: 'one', ids }, 'one', enrolled)).toEqual(DEFAULT_REACTION_LOADOUT)
+  expect(equippedReactions({ owner: 'one', ids }, 'two', { totalXp: 0, forgePass: progress })).toEqual(DEFAULT_REACTION_LOADOUT)
+  const giftIds = giftCandidates().filter(candidate => candidate.kind === 'reaction').map(candidate => candidate.id)
+  expect(giftIds).toEqual(Object.keys(CAREER_REACTIONS))
+})
+
+it.each(['cool', 'taunt', 'trash-talk', 'off-the-rails', 'happy-santa', 'cheeky-snowman'] as const)('roundtrips %s through challenge metadata decoding', reaction => {
   const event = { kind: 'track-challenge', sender: 'Julien', senderKey: 'a'.repeat(64), trackName: 'Rally',
     revision: 'b'.repeat(64), targetTime: 42, reaction }
   expect(decodeTrackChallengeEvent(event)).toEqual(event)
