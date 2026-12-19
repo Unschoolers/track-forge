@@ -23,7 +23,7 @@ export const adminContentStudioHandler = createAdminRouteHandler({
   methods: ['GET', 'POST'], errorMessage: 'Content Studio unavailable.',
   async handle(request, _context, origin) {
     if (request.method === 'GET') return response(HTTP_STATUS.ok, await list(request.query), origin)
-    const body = await readBody(request, 1_100_000)
+    const body = await readBody(request, 1_250_000)
     const keys = body.action === 'save' ? ['action', 'content', ...(Object.hasOwn(body, 'thumbnail') ? ['thumbnail'] : [])] :
       body.action === 'read' || body.action === 'publish' || body.action === 'delete' ? ['action', 'id', 'revision'] : []
     if (!keys.length || Object.keys(body).length !== keys.length || keys.some(key => !Object.hasOwn(body, key)))

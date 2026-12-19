@@ -1,7 +1,7 @@
 import { decodePaintImage, paintedImage } from './studioPaint'
 import './studioLibrary.css'
 import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
-import { bundledStudioSkins, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary, type StudioThumbnail } from '@/domain/contentStudio/catalog'
+import { bundledStudioSkins, LEGACY_STUDIO_THUMBNAIL_DIMENSION, STUDIO_THUMBNAIL_DIMENSION, STUDIO_THUMBNAIL_DATA_LIMIT, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary, type StudioThumbnail } from '@/domain/contentStudio/catalog'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
 import { bundledStudioCosmetics } from '@/domain/contentStudio/bundledCosmetics'
 import { createBundledReactionVisual } from './studioBundledReaction'
@@ -22,16 +22,23 @@ export async function createStudioThumbnail(content: StudioContent): Promise<Stu
   const columns = content.kind === 'reaction' ? content.columns ?? content.frames ?? 1 : 1
   const rows = content.kind === 'reaction' ? Math.ceil((content.frames ?? 1) / columns) : 1
   const width = image.naturalWidth / columns, height = image.naturalHeight / rows
-  const scale = Math.min(1, 128 / width, 128 / height)
+  const maxDimension = content.kind === 'vehicle-skin' ? STUDIO_THUMBNAIL_DIMENSION : LEGACY_STUDIO_THUMBNAIL_DIMENSION
+  const scale = Math.min(1, maxDimension / width, maxDimension / height)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale))
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Thumbnail creation is unavailable.')
   const mask = content.artwork.paintMask
   const bitmap = mask ? await paintedImage(image, content.car, await decodePaintImage(mask), content.car) : image
+  context.imageSmoothingQuality = 'high'
   context.drawImage(bitmap, 0, 0, width, height, 0, 0, canvas.width, canvas.height)
-  const dataUrl = canvas.toDataURL('image/webp', 0.7)
-  return dataUrl.length <= 32 * 1024 ? { dataUrl, width: canvas.width, height: canvas.height } : undefined
+  const qualities = content.kind === 'vehicle-skin' ? [0.95, 0.9, 0.85, 0.7] : [0.7]
+  const limit = content.kind === 'vehicle-skin' ? STUDIO_THUMBNAIL_DATA_LIMIT : 32 * 1024
+  for (const quality of qualities) {
+    const dataUrl = canvas.toDataURL('image/webp', quality)
+    if (dataUrl.length <= limit) return { dataUrl, width: canvas.width, height: canvas.height }
+  }
+  return undefined
 }
 function page(value: unknown): { items: StudioSummary[]; nextCursor?: string } {
   if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items) || value.items.length > 50) throw new Error('Invalid studio list')
@@ -64,13 +71,50 @@ function addGameCosmetics(grid: HTMLElement, seen: Set<string>, query: string, c
 function matchesCategory(item: StudioSummary, category: AssetCategory): boolean {
   return category === 'legacy' ? item.kind === 'racer-card' || item.kind === 'avatar' : item.kind === category
 }
-function appendSavedItems(grid: HTMLElement, items: StudioSummary[], category: AssetCategory, seenIds: Set<string>, open: (item: StudioSummary) => Promise<void>): void {
+type SavedTile = { item: StudioSummary; node: HTMLElement }
+function appendSavedItems(grid: HTMLElement, items: StudioSummary[], category: AssetCategory, seenIds: Set<string>, open: (item: StudioSummary) => Promise<void>): SavedTile[] {
+  const tiles: SavedTile[] = []
   for (const item of items.filter(item => matchesCategory(item, category) && !seenIds.has(item.id))) {
     seenIds.add(item.id)
     grid.querySelector(`[data-bundled-cosmetic="${item.id}"]`)?.remove()
-    grid.append(card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state === 'published' ? 'Published' : 'Draft'} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) }))
+    const node = card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state === 'published' ? 'Published' : 'Draft'} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) })
+    grid.append(node); tiles.push({ item, node })
   }
+  return tiles
 }
+async function readSavedItem(request: Request, item: StudioSummary): Promise<StudioRecord> {
+  const response = await request({ action: 'read', id: item.id, revision: item.revision }, ROUTE)
+  if (!response || typeof response !== 'object' || !('record' in response)) throw new Error('Invalid studio response')
+  const record = decodeStudioRecord(response.record)
+  if (record.content.id !== item.id || record.revision !== item.revision) throw new Error('Unexpected content revision.')
+  return record
+}
+
+function needsThumbnailUpgrade(item: StudioSummary): boolean {
+  return item.kind === 'vehicle-skin' && item.state === 'published' && !bundledImages[item.id] &&
+    Math.max(item.thumbnail?.width ?? 0, item.thumbnail?.height ?? 0) <= LEGACY_STUDIO_THUMBNAIL_DIMENSION
+}
+
+async function refreshThumbnail(request: Request, item: StudioSummary, current: () => boolean): Promise<StudioThumbnail | undefined> {
+  const record = await readSavedItem(request, item)
+  if (!current() || record.state !== 'published' || record.content.artwork.type !== 'upload') return undefined
+  if (record.thumbnail && !needsThumbnailUpgrade({ ...item, thumbnail: record.thumbnail })) return record.thumbnail
+  const thumbnail = await createStudioThumbnail(record.content)
+  if (!current() || !thumbnail) return undefined
+  if (record.thumbnail && Math.max(thumbnail.width, thumbnail.height) <= Math.max(record.thumbnail.width, record.thumbnail.height)) return record.thumbnail
+  const response = await request({ action: 'save', content: record.content, thumbnail }, ROUTE)
+  if (!response || typeof response !== 'object' || !('record' in response)) throw new Error('Invalid thumbnail response.')
+  const saved = decodeStudioRecord(response.record)
+  if (saved.revision !== record.revision || saved.content.id !== item.id || saved.state !== 'published') throw new Error('Unexpected thumbnail revision.')
+  return saved.thumbnail
+}
+
+function displayThumbnail(node: HTMLElement, thumbnail: StudioThumbnail): void {
+  const img = element('img')
+  img.src = thumbnail.dataUrl; img.alt = ''
+  node.firstElementChild?.replaceWith(img)
+}
+
 function listRoute(category: AssetCategory, query: string, cursor?: string): string {
   const params = new URLSearchParams()
   if (category !== 'legacy') params.set('kind', category)
@@ -96,17 +140,26 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
       if (active && token === generation) { status.textContent = ''; options.onOpen(record) }
     } catch (error) { if (active && token === generation) status.textContent = error instanceof Error ? error.message : 'Could not open content.' }
   }
+  async function upgradeTiles(tiles: SavedTile[], token: number): Promise<void> {
+    const current = () => active && token === generation
+    for (const { item, node } of tiles.filter(tile => needsThumbnailUpgrade(tile.item))) {
+      if (!current()) return
+      const thumbnail = await refreshThumbnail(options.request, item, current)
+      if (thumbnail && current()) displayThumbnail(node, thumbnail)
+    }
+  }
   async function load(after?: string): Promise<void> {
     const token = ++generation; status.textContent = 'Loading content…'; next.hidden = true
     if (!after) { grid.replaceChildren(); seenIds.clear(); cursor = undefined }
     try {
       const result = page(await options.request(undefined, listRoute(category, query, after)))
       if (!active || token !== generation) return
-      appendSavedItems(grid, result.items, category, seenIds, open)
+      const tiles = appendSavedItems(grid, result.items, category, seenIds, open)
       cursor = result.nextCursor; next.hidden = !cursor
       if (!cursor && category === 'vehicle-skin') addGameSkins(grid, seenIds, query, options.onImport)
       if (!after && (category === 'reaction' || category === 'topper')) addGameCosmetics(grid, seenIds, query, category, options.onImport)
       status.textContent = grid.childElementCount ? '' : query ? 'No matching content.' : 'No saved items yet.'
+      await upgradeTiles(tiles, token)
     } catch (error) { if (active && token === generation) { status.textContent = error instanceof Error ? error.message : 'Could not load content.'; retry.hidden = false } }
   }
   const retry = button('Retry', 'studio-library-retry', () => { retry.hidden = true; void load() }, 'tf-menu-action'); retry.hidden = true

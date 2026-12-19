@@ -111,3 +111,16 @@ it('applies asset kind and search within the paginated database query', async ()
   await listStudio()
   expect(db.query).toMatchObject({ parameters: expect.arrayContaining([{ name: '@contentKind', value: '' }]) })
 })
+
+it('upgrades an old thumbnail without changing a published skin or permitting a downgrade', async () => {
+  const content = bundledStudioSkins()[0]
+  const small = { dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII=', width: 2, height: 1 }
+  const large = { dataUrl: 'data:image/webp;base64,UklGRhgBAABXRUJQVlA4IAwBAABQGACdASoAAsAAPpFIoU0lpCMiICgAsBIJaW7hd2EaHAAAE94JyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIiB5OQ99snIe+2TkPfbKBl4uTkPfbJyHvtk5D34AgHvtk5D32ych77ZOREDych77ZOQ99snIe+2UDLxcnIe+2TkPfbJyHvwBAPfbJyHvtk5D32yciIHk5D32ych77ZOQ99soGXi5OQ99snIe+2TkPfgCAe+2TkPfbJyHvtkxAAD+/68UX//Ys5bAvH//+5wP+5wP+5wP424WMlNoFlRJsBAh5vmKh8xzvmOd8xzvmOd8xzvmOd8xzvmOd8wAAAAA', width: 512, height: 192 }
+  const saved = await saveStudio(content, small)
+  const published = await publishStudio(saved.content.id, saved.revision)
+  const upgraded = await saveStudio(content, large)
+  expect(upgraded).toEqual({ ...published, thumbnail: large })
+  const writes = db.writes
+  expect(await saveStudio(content, small)).toEqual(upgraded)
+  expect(db.writes).toBe(writes)
+})

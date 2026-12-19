@@ -14,6 +14,10 @@ export type StudioContent = { readonly id: string; readonly kind: StudioKind; re
 export type StudioThumbnail = { readonly dataUrl: string; readonly width: number; readonly height: number }
 export type StudioRecord = { readonly thumbnail?: StudioThumbnail;  readonly content: StudioContent; readonly revision: string; readonly state: 'draft' | 'published'; readonly updatedAt: number; readonly publishedAt?: number }
 
+export const STUDIO_THUMBNAIL_DIMENSION = 512
+export const STUDIO_THUMBNAIL_DATA_LIMIT = 128 * 1024
+export const LEGACY_STUDIO_THUMBNAIL_DIMENSION = 128
+
 const MAX_BYTES = 768 * 1024
 const MAX_DIMENSION = 2048
 const MAX_FRAMES = 64
@@ -73,9 +77,9 @@ function validatedPaintMask(raw: unknown, width: number, height: number, size: n
 }
 export function decodeStudioThumbnail(raw: unknown): StudioThumbnail {
   const value = object(raw, ['dataUrl', 'width', 'height'], 'thumbnail')
-  if (typeof value.dataUrl !== 'string' || value.dataUrl.length > 32 * 1024) throw new Error('Invalid thumbnail size')
+  if (typeof value.dataUrl !== 'string' || value.dataUrl.length > STUDIO_THUMBNAIL_DATA_LIMIT) throw new Error('Invalid thumbnail size')
   const image = artwork({ type: 'upload', ...value })
-  if (image.type !== 'upload' || image.width > 128 || image.height > 128) throw new Error('Invalid thumbnail dimensions')
+  if (image.type !== 'upload' || image.width > STUDIO_THUMBNAIL_DIMENSION || image.height > STUDIO_THUMBNAIL_DIMENSION) throw new Error('Invalid thumbnail dimensions')
   return { dataUrl: image.dataUrl, width: image.width, height: image.height }
 }
 function point(raw: unknown): StudioPoint {
