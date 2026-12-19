@@ -105,11 +105,13 @@ replacement or deletion of the selected account must not stop earlier
 displaced accounts from being erased. Historical records whose owner cannot
 be established without guessing remain outside automated erasure.
 
-**Cup eligibility (release decision pending).** Replacing a participating
-profile must not give one provider two competitive entries in the same Cup.
-The old score remains until the normal erasure path removes or anonymizes it;
-the new profile does not currently inherit a Cup admission restriction.
-Complete and test the agreed live-Cup policy before release.
+**Cup eligibility.** Replacing a profile that already entered the current
+Cup must not give the same provider two competitive entries. The selected
+profile is eligible for competition again in the next Cup; a profile that had
+not entered remains eligible. Practice and read-only standings remain
+available. The old result is not transferred to the new profile, and its
+placement is not recomputed just because of account replacement. Normal
+erasure later removes or anonymizes its personal results.
 
 **Release and rollback:** old APIs do not understand the new replacement
 states. Do not deploy an older API after any replacement has been committed;

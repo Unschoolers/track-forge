@@ -33,7 +33,7 @@ function createComparison(comparison: AccountChoiceComparison) {
     guest.setAttribute('aria-pressed', String(choice === 'guest'))
     existing.setAttribute('aria-pressed', String(choice === 'existing'))
     consequence.textContent = choice === 'guest'
-      ? 'Your existing account will be archived and permanently deleted 30 days after confirmation. The profiles will not be merged.'
+      ? 'Your existing account will be archived and permanently deleted 30 days after confirmation. The profiles will not be merged. If your existing account already entered this Cup, you can compete again in the next Cup.'
       : 'This guest profile will expire after 30 days of inactivity. The profiles will not be merged.'
   }
   const guest = profileChoice('guest', comparison.guest, () => select('guest'))

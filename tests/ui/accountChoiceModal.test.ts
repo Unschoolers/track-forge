@@ -32,7 +32,10 @@ it('compares both profiles, selects higher XP and requires explicit confirmation
   expect(choose).not.toHaveBeenCalled()
   expect(modal.textContent).toContain('Your existing account will be archived and permanently deleted 30 days after confirmation.')
   expect(modal.textContent).toContain('The profiles will not be merged.')
+  const cupWarning = 'If your existing account already entered this Cup, you can compete again in the next Cup.'
+  expect(modal.textContent).toContain(cupWarning)
   existing.click()
+  expect(modal.textContent).not.toContain(cupWarning)
   expect(modal.textContent).toContain('This guest profile will expire after 30 days of inactivity.')
   expect(choose).not.toHaveBeenCalled()
   action(modal, 'confirm').click()
