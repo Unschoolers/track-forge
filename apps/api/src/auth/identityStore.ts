@@ -14,6 +14,7 @@ export interface GuestIdentity {
   kind: AccountKind
   state: GuestIdentityState
   lastActiveAt: number
+  linkSubject?: string
 }
 export type StoredGuestIdentity = GuestIdentity & { _etag: string }
 
@@ -22,7 +23,11 @@ function validGuestIdentity(row: GuestIdentity, userId: string): boolean {
     (row.kind === 'guest' || row.kind === 'registered') &&
     (row.state === 'active' || row.state === 'linking' || row.state === 'purging') &&
     Number.isSafeInteger(row.lastActiveAt) && row.lastActiveAt >= 0 &&
-    (row.kind === 'guest' || row.state === 'active')
+    (row.kind === 'guest' || row.state === 'active') &&
+    (row.linkSubject === undefined || /^[0-9]{1,128}$/.test(row.linkSubject)) &&
+    (row.state !== 'linking' || row.linkSubject !== undefined) &&
+    (row.kind !== 'registered' || row.linkSubject !== undefined) &&
+    (row.kind !== 'guest' || row.state !== 'active' || row.linkSubject === undefined)
 }
 
 /** Missing, malformed, and inaccessible identity records never imply registration. */
