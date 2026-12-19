@@ -25,7 +25,7 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { createProgress, decodeLiveEventProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
 import { advanceSeasonal, readSeasonalCatalog } from "./seasonal.js";
 import { resolveAccountKind } from '../auth/identityStore.js';
-import { canEarnSeasonalAvatar, requireRegisteredReward } from './rewardEligibility.js';
+import { requireRegisteredReward } from './rewardEligibility.js';
 import { eligibleChallengeAnnouncements } from '../admin/adminInboxStore.js';
 import { advanceLiveEventProgress, claimLiveEvent, liveEventStatus } from './liveChallengeProgress.js';
 import type { LiveEvent } from '../../../../src/domain/progression/liveChallenge.js';
@@ -389,7 +389,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);
     const quest = recordVerifiedActivity(current, now, activity.id, activity.event);
-    const seasonal = catalog.length && canEarnSeasonalAvatar(await resolveAccountKind(config, userId))
+    const seasonal = catalog.length && await resolveAccountKind(config, userId) === 'registered'
       ? advanceSeasonal(quest, catalog, activity.occurredAt, activity.event) : quest;
     const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : [];
     const next = advanceLiveEventProgress(seasonal, liveEvents, activity, now);
