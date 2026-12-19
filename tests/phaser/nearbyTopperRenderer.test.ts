@@ -41,9 +41,9 @@ describe('nearby player topper rendering', () => {
     const { graphics, calls } = recordingGraphics()
     renderGhostVehicle(graphics, pose)
     const colors = calls.filter(({ name }) => name === 'fillStyle').map(({ args }) => args)
-    expect(colors).toContainEqual([0x99ecff, 0.28])
+    expect(colors).toContainEqual([0xbef7ff, 0.42])
     expect(colors).not.toContainEqual([TOPPER_COLORS.violet, 1])
-    expect(calls.some(({ name }) => name === 'lineStyle')).toBe(false)
+    expect(calls).toContainEqual({ name: 'lineStyle', args: [0.8, 0x20b9d5, 0.9] })
     expect(calls).toContainEqual({
       name: 'scaleCanvas', args: [VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE],
     })

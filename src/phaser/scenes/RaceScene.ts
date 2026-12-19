@@ -271,7 +271,7 @@ export class RaceScene extends Phaser.Scene {
     const skin = seasonalVehicleBitmap(racePlayerSkin(setup?.car ?? snapshot.preferences.car, snapshot.quests, setup?.skinTrial))
     this.topperSprites = new TopperSpriteRenderer(this, reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
-      { nearbyPaints: this.remoteVehicleArtwork(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
+      { ghost: this.raceSession.snapshot().ghost ?? undefined, nearbyPaints: this.remoteVehicleArtwork(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
       }, neonColor: snapshot.preferences.neonColor })
   }
