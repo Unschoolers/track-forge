@@ -18,6 +18,7 @@ export async function gameUser(request: HttpRequest, clientId: string, options?:
     if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Device sessions temporarily unavailable.')
     const config = getConfig()
     const userId = await sessionUser(sessionStore(config), token)
+    if (!/^[0-9]{1,128}$/.test(userId)) await resolveAccountKind(config, userId)
     if (!options?.allowDeletionPending) {
       requireCurrentClient(request)
       await requireAccountNotDeleting(config, userId)
