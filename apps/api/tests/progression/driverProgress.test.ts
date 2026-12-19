@@ -22,6 +22,23 @@ it('consumes the online authorization together with the award and exposes only p
     .toThrow('XP race finish facts changed.')
 })
 
+it('reconciles only matching retained facts without consuming a later authorization', () => {
+  const first = issueDriverRace(emptyDriverProgress(), setup, now)
+  const id = requireFixture(first.active).id
+  const settled = finishDriverRace(first, id, finish, now + 25_000)
+  const later = issueDriverRace(settled, setup, now + 30_000)
+  expect(finishDriverRace(later, id, finish, now + DRIVER_SESSION_MS)).toBe(later)
+  for (const changed of [
+    { ...finish, elapsedMs: 20_001 }, { ...finish, playerTime: 19 },
+    { ...finish, competitiveWin: false }, { ...finish, recoveryFree: false },
+    { ...finish, ghostBeaten: true },
+  ]) {
+    expect(() => finishDriverRace(later, id, changed, now + 31_000)).toThrow('XP race finish facts changed.')
+  }
+  const legacy = { ...later, receipts: [{ raceId: id, xp: 865, newStars: 3, totalXp: 865 }] }
+  expect(() => finishDriverRace(legacy, id, finish, now + 31_000)).toThrow('XP race finish facts changed.')
+})
+
 it('does not grant offline, expired, superseded or implausibly fast submissions', () => {
   expect(() => finishDriverRace(emptyDriverProgress(), 'unknown', finish, now)).toThrow()
   const started = issueDriverRace(emptyDriverProgress(), setup, now)
