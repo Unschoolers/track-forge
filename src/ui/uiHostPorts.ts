@@ -24,6 +24,7 @@ export interface UiControllerPort {
 }
 
 export interface UiRuntime {
+  readonly secureAccount?: () => Promise<void>
   readonly cloudProgress?: CloudProgressPort
   readonly syncDevice?: (recoverMissing?: boolean) => Promise<string>
   readonly cloudSyncInfo?: () => CloudSyncInfo

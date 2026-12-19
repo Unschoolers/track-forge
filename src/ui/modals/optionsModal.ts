@@ -30,7 +30,7 @@ export function createOptionsModal(
     else frame.body.append(element('p', 'modal-subtitle', 'Install the latest official Track Forge release.'))
     return frame.overlay
   }
-  capture('profile', () => { appendProfileOptions(frame, state, actions); return undefined })
+  capture('profile', () => { appendProfileOptions(frame, state, actions, navigation.cloudProgress?.snapshot()?.accountKind === 'guest'); return undefined })
   if (!inRace) capture('race', () => { appendRaceOptions(frame, state, actions); return undefined })
   capture('audio', () => { appendAudioOptions(frame, state, actions); return undefined })
   capture('display', () => { appendDisplayOptions(frame, state, actions); return undefined })

@@ -1,3 +1,6 @@
+import { downloadNearbyDiagnostics } from './nearbyDiagnosticsExport'
+import { guestNavigationController } from './guestNavigation'
+import { GuestAccountPrompt } from './guestAccountPrompt'
 import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { garageSkinTrialActions } from './garageSkinTrialActions'
@@ -70,6 +73,8 @@ function flyoverAppearance(state: AppSnapshot, car: CarId) {
 }
 
 export class DomUiHost implements UiHost {
+  private readonly controller: UiControllerPort
+  private readonly guestPrompt = new GuestAccountPrompt()
   private readonly inboxIndicator: InboxIndicator
   private readonly cupResults: CupResultsPresenter
   private unsubscribe: Unsubscribe | undefined
@@ -110,10 +115,18 @@ export class DomUiHost implements UiHost {
 
   constructor(
     private readonly root: HTMLElement,
-    private readonly controller: UiControllerPort,
+    controller: UiControllerPort,
     private readonly runtime: UiRuntime,
   ) {
-    this.cupResults = new CupResultsPresenter(controller, runtime, {
+    this.controller = guestNavigationController(controller, () =>
+      runtime.cloudProgress?.snapshot()?.accountKind === 'guest',
+    () => {
+      if (runtime.secureAccount) this.guestPrompt.show(this.root, runtime.secureAccount, () => {
+        if (this.mounted) this.render(this.controller.snapshot())
+      })
+      else this.showTransientNotice('Securing accounts is not available yet.')
+    })
+    this.cupResults = new CupResultsPresenter(this.controller, runtime, {
       getCleanup: () => this.overlayCleanup,
       setCleanup: cleanup => { this.overlayCleanup = cleanup },
       isMounted: () => this.mounted,
@@ -163,6 +176,7 @@ export class DomUiHost implements UiHost {
     this.paintReceipt = undefined
     this.cancelRacePreparation()
     this.flyover.destroy()
+    this.guestPrompt.close(false)
     this.dialogs.destroy()
     this.updates.destroy()
     this.previousOverlayType = 'none'
@@ -228,26 +242,8 @@ export class DomUiHost implements UiHost {
     this.noticeTimers.add(timer)
   }
 
-  private async downloadNearbyDiagnostics(nearby: NearbyRace, includeRacePerformance = false): Promise<boolean> {
-    const capturedAt = new Date().toISOString()
-    // Capture the local frame report and JS network counters before any async work.
-    // The results overlay can remain visible while the next round is being prepared.
-    const performance = includeRacePerformance && nearby.snapshot().phase === 'racing' &&
-      this.runtime.raceSession.snapshot().setup?.mode === 'nearby'
-      ? this.runtime.frameDiagnostics?.() ?? null : null
-    const network = await nearby.diagnostics()
-    let storage: Record<string, unknown>
-    try {
-      const estimate = await navigator.storage?.estimate?.()
-      storage = estimate ? { status: 'available', usageBytes: estimate.usage ?? null, quotaBytes: estimate.quota ?? null }
-        : { status: 'unavailable' }
-    } catch (error) {
-      console.error('Could not estimate browser storage.', error)
-      storage = { status: 'failed' }
-    }
-    const report = { capturedAt, ...network, performance: network.performance ?? performance, storage }
-    const timestamp = capturedAt.replace(/[:.]/g, '-')
-    return saveJsonFile({ filename: `trackforge-nearby-${timestamp}.json`, content: JSON.stringify(report, null, 2) })
+  private downloadNearbyDiagnostics(nearby: NearbyRace, includeRacePerformance = false): Promise<boolean> {
+    return downloadNearbyDiagnostics(this.runtime, nearby, includeRacePerformance)
   }
 
   private openTrackShare(track: Track, challengeOverride?: CreatorGhostChallenge, friendId?: string): void {
@@ -347,6 +343,9 @@ export class DomUiHost implements UiHost {
   }
 
   private render(state: AppSnapshot): void {
+    if (this.guestPrompt.isOpen() && this.previousSnapshot?.mode === state.mode &&
+        this.previousSnapshot.overlay.type === state.overlay.type && this.runtime.cloudProgress?.snapshot()?.accountKind === 'guest') return
+    this.guestPrompt.close(false)
     this.root.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
     const previous = this.previousSnapshot
     this.previousSnapshot = state
@@ -825,7 +824,8 @@ export class DomUiHost implements UiHost {
   }
   private renderPlayerNameOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createPlayerNameModal(state, (name, avatarId) =>
-      this.controller.dispatch({ type: 'set-player-name', name, ...(avatarId === undefined ? {} : { avatarId }) }), close, this.runtime.cloudProgress?.snapshot()?.userId)
+      this.controller.dispatch({ type: 'set-player-name', name, ...(avatarId === undefined ? {} : { avatarId }) }), close, this.runtime.cloudProgress?.snapshot()?.userId,
+      this.runtime.cloudProgress?.snapshot()?.accountKind === 'guest')
   }
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
