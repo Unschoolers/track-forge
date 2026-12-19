@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { activePlayerActivity, activePlayerIds } from '../../src/auth/playerPresence.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 
@@ -9,6 +9,7 @@ vi.mock('../../src/infrastructure/cosmosErrors.js', () => ({
   isPreconditionFailedError: () => false,
   withCosmosRetry: (run: () => Promise<unknown>) => run(),
 }))
+beforeEach(() => vi.stubEnv('TRACKFORGE_SESSIONS_ENABLED', 'false'))
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 
 const now = 1_800_000_000_000

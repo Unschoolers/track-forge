@@ -1,6 +1,7 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
+import type { AccountCreationAdmission } from './accountCreationPolicy.js'
 import { existingGoogleOwner, linkGuestGoogleIdentity, replaceGoogleOwner, reserveLegacyGoogleOwner } from './guestLink.js'
 
 /** Provider subjects identify credentials, not player owners or device sessions. */
@@ -12,8 +13,14 @@ function googleSubject(identity: VerifiedProviderIdentity): string {
   return identity.subject
 }
 
-export function resolveRegisteredIdentity(config: ApiConfig, identity: VerifiedProviderIdentity): Promise<string> {
-  return reserveLegacyGoogleOwner(config, googleSubject(identity))
+// Existing-only callers must never create an account if its binding changed.
+const rejectUnexpectedCreation: AccountCreationAdmission = async () => {
+  throw new HttpError(HTTP_STATUS.conflict, 'Account changed. Restart sign-in.')
+}
+
+export function resolveRegisteredIdentity(config: ApiConfig, identity: VerifiedProviderIdentity,
+  beforeCreate: AccountCreationAdmission = rejectUnexpectedCreation): Promise<string> {
+  return reserveLegacyGoogleOwner(config, googleSubject(identity), beforeCreate)
 }
 
 export function linkRegisteredIdentity(config: ApiConfig, userId: string, identity: VerifiedProviderIdentity, assertUnclaimed: (owner: string) => Promise<void>) {

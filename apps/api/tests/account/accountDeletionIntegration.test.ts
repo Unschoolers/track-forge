@@ -81,6 +81,7 @@ const fields = { players: 'userId', tracks: 'trackId', records: 'leaderboardId',
 type Name = keyof typeof fields
 
 function setup() {
+  vi.stubEnv('TRACKFORGE_ACCOUNT_CREATION_KEY', 'a'.repeat(64))
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.stubEnv('TRACKFORGE_SESSIONS_ENABLED', 'true')
   vi.stubEnv('TRACKFORGE_ACCOUNT_DELETION_ENABLED', 'true')

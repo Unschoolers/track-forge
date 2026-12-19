@@ -33,7 +33,7 @@ function sameVerifier(left: string | undefined, right: string): boolean {
 
 /** The secret must be generated with a CSPRNG and persisted by the client before the request.
  * A 32-byte base64url format is enforced, but entropy cannot be checked by the server. */
-export async function recoverGuest(store: GuestRecoveryStore, secret: unknown, expectedUserId: unknown, now = Date.now()) {
+export async function recoverGuest(store: GuestRecoveryStore, secret: unknown, expectedUserId: unknown, now = Date.now(), beforeCreate?: (userId: string) => Promise<void>) {
   if (typeof secret !== 'string' || !RECOVERY_SECRET.test(secret) ||
       Buffer.from(secret, 'base64url').toString('base64url') !== secret || !Number.isSafeInteger(now) || now < 0)
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid guest recovery credential.')
@@ -41,7 +41,10 @@ export async function recoverGuest(store: GuestRecoveryStore, secret: unknown, e
   if (expectedUserId !== userId) throw forbidden()
   const recoveryVerifier = digest('trackforge:guest-recovery:v1', secret)
   const identity: RecoveryIdentity = { id: guestIdentityId, userId, kind: 'guest', state: 'active', lastActiveAt: now, recoveryVerifier }
-  try { await store.create(identity) } catch (error) { if (!isConflictError(error)) throw error }
+  if (!await store.read(userId)) {
+    await beforeCreate?.(userId)
+    try { await store.create(identity) } catch (error) { if (!isConflictError(error)) throw error }
+  }
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const current = await store.read(userId)
     if (current?.kind !== 'guest' || current.state !== 'active' || !sameVerifier(current.recoveryVerifier, recoveryVerifier)) throw forbidden()

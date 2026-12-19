@@ -267,3 +267,43 @@ it('lets the replacement enter when the incumbent did not enter and preserves a 
   await admitGoogleCupParticipation(config, guest, week)
   expect(memory.rows.get('123/google-identity')?.cupParticipation).toEqual({ week, owner: guest })
 })
+
+it('rejects a new Google owner before writing a binding when creation is denied', async () => {
+  const beforeCreate = vi.fn(async () => { throw new Error('creation denied') })
+  await expect(reserveLegacyGoogleOwner(config, '123', beforeCreate)).rejects.toThrow('creation denied')
+  expect(beforeCreate).toHaveBeenCalledWith('123')
+  expect(memory.rows.has('123/google-identity')).toBe(false)
+})
+
+it('resolves an existing legacy or linked Google owner without charging creation', async () => {
+  await reserveLegacyGoogleOwner(config, '123')
+  await linkGuestGoogleIdentity(config, guest, '456', async () => {})
+  const beforeCreate = vi.fn(async () => { throw new Error('creation denied') })
+  await expect(reserveLegacyGoogleOwner(config, '123', beforeCreate)).resolves.toBe('123')
+  await expect(reserveLegacyGoogleOwner(config, '456', beforeCreate)).resolves.toBe(guest)
+  expect(beforeCreate).not.toHaveBeenCalled()
+})
+
+it('keeps a pending link intact when claiming a new legacy owner is denied', async () => {
+  await expect(linkGuestGoogleIdentity(config, guest, '456', async () => { throw new Error('audit unavailable') }))
+    .rejects.toThrow('audit unavailable')
+  const beforeCreate = vi.fn(async () => { throw new Error('creation denied') })
+  await expect(reserveLegacyGoogleOwner(config, '456', beforeCreate)).rejects.toThrow('creation denied')
+  expect(beforeCreate).toHaveBeenCalledWith('456')
+  expect(memory.rows.get('456/google-identity')).toMatchObject({ state: 'pending', playerId: guest })
+  expect(memory.rows.get(guestKey)).toMatchObject({ kind: 'guest', state: 'active' })
+})
+
+it('resumes a confirmed replacement under a denied new-account policy without allowing a competing owner', async () => {
+  await reserveLegacyGoogleOwner(config, '123')
+  archive.run.mockRejectedValueOnce(new Error('unknown archive outcome'))
+  await expect(replaceGoogleOwner(config, '123', guest, '123')).rejects.toThrow('unknown archive outcome')
+  const beforeCreate = vi.fn(async () => { throw new Error('creation denied') })
+
+  await expect(reserveLegacyGoogleOwner(config, '123', beforeCreate)).resolves.toBe(guest)
+  await expect(reserveLegacyGoogleOwner(config, '789', beforeCreate)).rejects.toThrow('creation denied')
+
+  expect(beforeCreate).toHaveBeenCalledExactlyOnceWith('789')
+  expect(memory.rows.get('123/google-identity')).toMatchObject({ state: 'bound', playerId: guest })
+  expect(memory.rows.has('789/google-identity')).toBe(false)
+})
