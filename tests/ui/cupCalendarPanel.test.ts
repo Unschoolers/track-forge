@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createCupSkinChoices } from '@/ui/admin/contentStudio/cupSkinChoices'
+import { studioSkinId } from '@/domain/progression/vehicleSkinId'
 import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
@@ -270,5 +272,28 @@ it('edits the racer only for an eligible future Cup with a confirmed revision', 
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-racer"]')?.click()
     expect(apply).toHaveBeenCalledWith({ action: 'edit-racer-reward', week: week + 7, revision: 'a'.repeat(64), confirmed: true, expectedRacer: { id: 'other', label: 'Other', revision, avatar: { car: 'red', rarity: 'Common' } },
       racerReward: { id: 'nova', label: 'Nova', avatar: racer.definition.avatar, revision } })
+  } finally { confirm.mockRestore() }
+})
+
+it('changes a scheduled Red Cup to the selected published skin revision', async () => {
+  const initial = calendar()
+  const next = requireFixture(initial.slots[1])
+  const snapshot = { ...next.configuration.snapshot, car: 'red' as const, reward: 'red:world-cup-racer', podiumReward: podiumOutfit('red'), extraReward: undefined }
+  const configuration = { ...next.configuration, source: 'published' as const, snapshot }
+  const firebird = { id: 'red:firebird', kind: 'vehicle-skin', car: 'red', updatedAt: 1, label: 'Firebird', rarity: 'Legendary', state: 'published', publishedAt: 2, revision: 'c'.repeat(64) } as const
+  const skins = createCupSkinChoices({ listAssets: async () => [firebird] })
+  await skins.refresh()
+  const apply = vi.fn()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const panel = createCupCalendarPanel(async () => ({ ...initial, slots: initial.slots.map((slot, index) =>
+      index === 1 ? { ...slot, configuration, admission: 'open' as const, rewardEditAvailable: true } : slot) }), () => true, vi.fn(), apply, { skins })
+    await panel.refresh()
+    const skin = requireFixture(panel.element.querySelector<HTMLSelectElement>('[aria-label="Optional extra vehicle skin"]'))
+    const skinId = studioSkinId(firebird.id, firebird.revision)
+    skin.value = skinId
+    skin.dispatchEvent(new Event('change'))
+    requireFixture(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-reward"]')).click()
+    expect(apply).toHaveBeenCalledWith(expect.objectContaining({ expectedReward: null, reward: { skinId, topRank: 3 } }))
   } finally { confirm.mockRestore() }
 })

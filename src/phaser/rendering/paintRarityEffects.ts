@@ -2,7 +2,7 @@ import type Phaser from 'phaser'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import type { CarId } from '@/domain/model'
 import { paintEffectTier, resolvePaintNeon, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
-import { MONSTER_TRUCK_SKIN_ID, type VehiclePreviewSkinId } from '@/domain/progression/vehicleSkinId'
+import { MONSTER_TRUCK_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { paintVehicleNeon, VEHICLE_NEON_TEXTURE_SIZE, vehicleNeonAlpha, vehicleNeonSize } from '@/presentation/vehicleNeon'
 import { cloudOpacity } from './cloudParticleArt'
 import { particleTexture } from './nativeRaceParticles'
@@ -121,7 +121,7 @@ export class PaintRarityEffects {
   }
 
   /** Each skin selects its cosmetic trail without affecting the simulation. */
-  drawLegendarySkin(pose: PaintEffectPose, moving: boolean, skin: VehiclePreviewSkinId): void {
+  drawLegendarySkin(pose: PaintEffectPose, moving: boolean, skin: VehicleSkinId): void {
     if (!moving || !this.emit) return
     if (skin === MONSTER_TRUCK_SKIN_ID) this.emitSmoke(pose)
     else this.emitStar(pose, true)

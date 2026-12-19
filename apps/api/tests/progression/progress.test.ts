@@ -180,3 +180,25 @@ it('only permits equipping an earned, revealed tier avatar variant', () => {
   expect(equipProfileAvatar(revealed, { avatarId: 'racer:nova:rare' }).profileAvatarId).toBe('racer:nova:rare')
   expect(() => equipProfileAvatar(revealed, { avatarId: 'racer:nova' })).toThrow()
 })
+
+it('grants a Studio revision once and switches skins for just one car', () => {
+  const id = `studio:green:trail@${'a'.repeat(64)}` as const
+  const other = `studio:red:firebird@${'b'.repeat(64)}` as const
+  const initial = createProgress('owner', now)
+  const select = { car: 'green', outfitId: id }
+  expect(() => equipOutfit(initial, select)).toThrow('not owned')
+  const truck = equipOutfit(grantVehicleSkin(initial, 'green:monster-truck'), { car: 'green', outfitId: 'green:monster-truck' })
+  const owned = grantVehicleSkin(grantVehicleSkin(truck, id), other)
+  expect(() => equipOutfit(owned, { ...select, car: 'blue' })).toThrow('not owned')
+  expect(() => equipOutfit(owned, { ...select, revealWeek: 1 })).toThrow('not owned')
+  const green = equipOutfit(owned, select)
+  expect(green.monsterTruckSkin).toBe('owned')
+  expect(grantVehicleSkin(green, id)).toBe(green)
+  const both = equipOutfit(green, { car: 'red', outfitId: other })
+  expect(publicProgress(both).studioSkins).toEqual({ [id]: 'equipped', [other]: 'equipped' })
+  const bundled = equipOutfit(both, { car: 'green', outfitId: 'green:monster-truck' })
+  expect(bundled.monsterTruckSkin).toBe('equipped')
+  expect(bundled.studioSkins).toEqual({ [id]: 'owned', [other]: 'equipped' })
+  const stock = equipOutfit(bundled, { car: 'red', outfitId: 'red:stock-vehicle' })
+  expect(stock.studioSkins?.[other]).toBe('owned')
+})

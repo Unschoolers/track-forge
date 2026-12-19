@@ -9,7 +9,7 @@ import { confirmCupRelease, releasePolicyLabel } from './cupPublicationPreview'
 import { createCupAdvancePanel, type CupAdvanceRequest } from './cupAdvancePanel'
 import type { CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { CAR_SPECS } from '@/domain/config'
-import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { createCupSkinChoices, type CupSkinChoices, type SkinChoice } from './contentStudio/cupSkinChoices'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { adminStatus } from './adminComponents'
 import { adminDate, adminTime } from './adminTime'
@@ -51,7 +51,7 @@ function appendSlotActions(card: HTMLElement, slot: AdminCupCalendarSlot, active
   if (cancel) card.append(button('Cancel scheduled Cup', 'admin-cup-cancel', cancel, 'tf-menu-action button-danger'))
 }
 
-function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, selectDate: (date: string) => void, cancel?: () => void): HTMLElement {
+function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, skins: CupSkinChoices, actions: { selectDate: (date: string) => void; cancel: (() => void) | undefined }): HTMLElement {
   const { configuration, admission } = slot
   const cup = configuration.snapshot
   const card = element('details', 'admin-calendar-slot')
@@ -76,9 +76,9 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   const extra = cupExtraReward(configuration)
   card.append(heading,
     dates,
-    element('p', 'admin-muted', `${cup.trackIds.length} rounds · ${slot.racerReward ? `${slot.racerReward.label} racer cards` : 'Top 3 · Legendary racer cards'}${extra ? ` · Top ${extra.topRank}: ${VEHICLE_SKINS[extra.skinId].label}` : ''}`))
+    element('p', 'admin-muted', `${cup.trackIds.length} rounds · ${slot.racerReward ? `${slot.racerReward.label} racer cards` : 'Top 3 · Legendary racer cards'}${extra ? ` · Top ${extra.topRank}: ${skins.label(extra.skinId)}` : ''}`))
   appendVerification(card, slot.verification)
-  appendSlotActions(card, slot, active, selectDate, cancel)
+  appendSlotActions(card, slot, active, actions.selectDate, actions.cancel)
   return card
 }
 
@@ -106,20 +106,25 @@ function renameEditor(slot: AdminCupCalendarSlot, apply: ((body: Record<string, 
   return details
 }
 
-function rewardEditor(slot: AdminCupCalendarSlot, apply: (body: Record<string, unknown>) => void, current: () => boolean): HTMLElement {
+function appendRewardEditor(card: HTMLElement, slot: AdminCupCalendarSlot, apply: (body: Record<string, unknown>) => void, current: () => boolean, available: readonly SkinChoice[]): void {
   const configuration = slot.configuration
   const expectedReward = cupExtraReward(configuration) ?? null
+  if (!available.length && !expectedReward) return
   const details = element('details')
   const skin = element('select', 'admin-announcement-input')
   skin.setAttribute('aria-label', 'Optional extra vehicle skin')
   const none = element('option', '', 'No extra vehicle skin')
   none.value = ''
   skin.append(none)
-  for (const [id, definition] of Object.entries(VEHICLE_SKINS)) {
-    if (definition.car !== configuration.snapshot.car) continue
-    const option = element('option', '', definition.label)
+  for (const { id, label } of available) {
+    const option = element('option', '', label)
     option.value = id
     skin.append(option)
+  }
+  if (expectedReward && !available.some(item => item.id === expectedReward.skinId)) {
+    const existing = element('option', '', 'Current skin · unavailable in catalog')
+    existing.value = expectedReward.skinId
+    skin.append(existing)
   }
   skin.value = expectedReward?.skinId ?? ''
   const rank = element('select', 'admin-announcement-input')
@@ -145,7 +150,7 @@ function rewardEditor(slot: AdminCupCalendarSlot, apply: (body: Record<string, u
   rankLabel.append(rank)
   details.append(element('summary', '', 'Edit rewards'), skinLabel, rankLabel, save)
   update()
-  return details
+  card.append(details)
 }
 
 function racerEditor(slot: AdminCupCalendarSlot, apply: (body: Record<string, unknown>) => void, current: () => boolean, client: Pick<RacerClient, 'listRacers'>): HTMLElement {
@@ -222,8 +227,8 @@ function automaticRotationControl(slot: AdminCupCalendarSlot, policy: CupPublica
   return container
 }
 
-export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void, options: { advance?: CupAdvanceRequest; racerClient?: Pick<RacerClient, 'listRacers'> } = {}) {
-  const { advance, racerClient } = options
+export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void, options: { skins?: CupSkinChoices; advance?: CupAdvanceRequest; racerClient?: Pick<RacerClient, 'listRacers'> } = {}) {
+  const { advance, racerClient, skins = createCupSkinChoices() } = options
   const panel = createUiSurface('section', 'admin-cup-section admin-calendar', 'dense')
   const status = element('p', 'admin-muted', 'Loading calendar…')
   status.setAttribute('role', 'status')
@@ -269,11 +274,12 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       const racers = racerClient ? { listRacers: () => racerList ??= racerClient.listRacers() } : undefined
       const cards = calendar.slots.map((slot, index) => {
         const card = slotCard(slot, index === 0, calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car,
-          selectDate, cancellationAction(slot, calendar.releasePolicy, cancel))
+          skins, { selectDate, cancel: cancellationAction(slot, calendar.releasePolicy, cancel) })
         const rename = index === 0 && slot.verification && slot.configuration.calendarAdjusted ? undefined : renameEditor(slot, cancel)
         if (rename) card.append(rename)
         if (index > 0 && slot.admission === 'open' && slot.rewardEditAvailable && cancel) {
-          card.append(rewardEditor(slot, cancel, () => current() && token === generation))
+          const choices = skins.forCar(slot.configuration.snapshot.car)
+          appendRewardEditor(card, slot, cancel, () => current() && token === generation, choices)
         }
         if (index > 0 && slot.admission === 'open' && (slot.racerEditAvailable ?? slot.rewardEditAvailable) && cancel && racers)
           card.append(racerEditor(slot, cancel, () => current() && token === generation, racers))

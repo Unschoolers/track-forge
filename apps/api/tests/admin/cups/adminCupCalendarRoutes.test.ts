@@ -105,8 +105,7 @@ it('shows the projected adjusted new-epoch calendar without resolving an unpubli
 })
 
 
-it('allows future racer edits independently of the featured car skin catalog', () => {
-  expect(rewardEditActions(true, 'blue')).toEqual({ racerEditAvailable: true })
-  expect(rewardEditActions(false, 'blue')).toEqual({})
-  expect(rewardEditActions(true, 'yellow')).toEqual({ racerEditAvailable: true, rewardEditAvailable: true })
+it('enables both prize editors for future unused Cups, including cars with only catalog skins', () => {
+  expect(rewardEditActions(false)).toEqual({})
+  expect(rewardEditActions(true)).toEqual({ racerEditAvailable: true, rewardEditAvailable: true })
 })

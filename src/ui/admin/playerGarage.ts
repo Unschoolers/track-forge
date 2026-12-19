@@ -1,7 +1,7 @@
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { isPaintColor, PAINT_COLORS, PAINT_IDS, type PaintColor } from '@/domain/progression/carPaint'
-import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, VEHICLE_SKINS, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { createUiSurface, element } from '@/ui/dom'
 import './playerGarage.css'
@@ -101,7 +101,7 @@ function carCard(car: CarId, paint: PlayerPaint, inventory: Record<string, unkno
   return card
 }
 
-function appendSkin(root: HTMLElement, value: unknown, id: VehicleSkinId): void {
+function appendSkin(root: HTMLElement, value: unknown, id: BundledVehicleSkinId): void {
   if (value !== 'owned' && value !== 'equipped') return
   const skin = createUiSurface('article', 'admin-player-garage__skin', 'dense')
   skin.dataset.skinId = id

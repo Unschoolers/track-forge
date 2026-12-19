@@ -1,6 +1,6 @@
 import { decodePaintImage, paintedImage, paintSelector } from './studioPaint'
 import type { StudioContent, StudioLightAnchors } from '@/domain/contentStudio/catalog'
-import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { VEHICLE_SKINS, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { drawVehicleArtworkOnCanvas, resolveVehicleLightAnchors } from '@/presentation/vehicleArtwork'
 import { loadVehicleBitmapArt, SEASONAL_VEHICLE_ART, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -8,10 +8,10 @@ import { bindLightAlignment } from './lightAlignment'
 import { importStudioArtwork } from './artworkImport'
 import './vehiclePreview.css'
 
-type Artwork = { image: HTMLImageElement; bounds: ReturnType<typeof vehicleBitmapBounds>; skin: VehicleSkinId | undefined }
+type Artwork = { image: HTMLImageElement; bounds: ReturnType<typeof vehicleBitmapBounds>; skin: BundledVehicleSkinId | undefined }
 async function loadArtwork(content: StudioContent): Promise<Artwork> {
   await loadVehicleBitmapArt()
-  const skin = content.id in VEHICLE_SKINS ? content.id as VehicleSkinId : undefined
+  const skin = content.id in VEHICLE_SKINS ? content.id as BundledVehicleSkinId : undefined
   let bounds = vehicleBitmapBounds(content.car)
   if (content.artwork.type === 'bundled') {
     if (!skin || VEHICLE_SKINS[skin].car !== content.car) throw new Error('No bundled artwork for this vehicle')
@@ -31,7 +31,7 @@ async function loadArtwork(content: StudioContent): Promise<Artwork> {
 /** Copy the original bundled image into portable, validated upload artwork. */
 export async function copyBundledVehicleArtwork(content: StudioContent) {
   if (content.artwork.type !== 'bundled' || !(content.id in VEHICLE_SKINS)) throw new Error('No bundled artwork for this vehicle')
-  const skin = content.id as VehicleSkinId
+  const skin = content.id as BundledVehicleSkinId
   if (VEHICLE_SKINS[skin].car !== content.car) throw new Error('No bundled artwork for this vehicle')
   const response = await fetch(SEASONAL_VEHICLE_ART[skin].url)
   if (!response.ok) throw new Error('Could not load bundled artwork')

@@ -1,3 +1,4 @@
+import { checkPublishedPrize } from '../../cups/publishedSkin.js'
 import { isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireCupVerifiedRelease, requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
@@ -40,6 +41,7 @@ async function assertStoredCourses(config: ApiConfig, ids: readonly string[], di
 }
 
 async function certifyDraftCourses(config: ApiConfig, draft: CupDraft, ids: readonly string[]) {
+  await checkPublishedPrize(draft.definition.extraReward)
   const certification = await readDraftCertification(config, draft)
   if (!certification.complete)
     throw new HttpError(HTTP_STATUS.conflict, 'Server-certify every round of this exact draft first.')

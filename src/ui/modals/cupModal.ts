@@ -2,8 +2,8 @@ import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '@/domain/progression/weeklyCupXp'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
-import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
-import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { bindVehicleSkin } from '@/ui/components/vehicleSkinPreview'
+import { vehicleSkinDefinition, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CircuitCup } from '@/application/race/circuitCup'
@@ -38,11 +38,6 @@ export interface CupMenuActions {
   readonly racerCards?: () => void
   readonly resume: () => void
   readonly hostNearby?: () => void
-}
-
-const skinArtwork: Record<VehicleSkinId, string> = {
-  'yellow:vintage': SEASONAL_VEHICLE_ART['yellow:vintage'].url,
-  'green:monster-truck': SEASONAL_VEHICLE_ART['green:monster-truck'].url,
 }
 
 function createCupProgress(checkpoint: CircuitCup, resume: () => void): HTMLElement {
@@ -83,16 +78,19 @@ function createCupRewardTiers(car: CarId, includeXp: boolean): HTMLElement {
   return result
 }
 
-function createSpecialCupReward(reward: { skinId: VehicleSkinId; topRank: number }, artwork: Record<VehicleSkinId, string>): HTMLElement {
-  const collectible = VEHICLE_SKINS[reward.skinId]
+function createSpecialCupReward(reward: { skinId: VehicleSkinId; topRank: number }): HTMLElement {
+  const collectible = vehicleSkinDefinition(reward.skinId)
   const special = createUiSurface('section', 'cup-weekly-reward')
   special.dataset.featuredCar = collectible.car
   const details = element('div', 'cup-reward-copy')
   const skin = element('img', 'cup-racer-preview racer-preview')
-  skin.src = artwork[reward.skinId]
-  skin.alt = `${collectible.label} vehicle skin`
+  const title = element('h3', 'cup-reward-title')
+  bindVehicleSkin(reward.skinId, skin, label => {
+    title.textContent = label
+    skin.alt = `${label} vehicle skin`
+  })
   skin.style.objectFit = 'contain'
-  details.append(element('span', 'cup-eyebrow', 'Limited special event'), element('h3', 'cup-reward-title', collectible.label), element('p', 'cup-format-note', `Top ${reward.topRank} final standings unlock this permanent ${capitalize(collectible.car)} vehicle skin, in addition to racer cards. Same vehicle stats.`))
+  details.append(element('span', 'cup-eyebrow', 'Limited special event'), title, element('p', 'cup-format-note', `Top ${reward.topRank} final standings unlock this permanent ${capitalize(collectible.car)} vehicle skin, in addition to racer cards. Same vehicle stats.`))
   special.append(details, skin)
   return special
 }
@@ -297,16 +295,24 @@ function appendFeaturedCup(context: CupModalContext): void {
     copy.append(element('span', 'cup-eyebrow', weekly.special ? 'Special event' : 'Featured event'),
       element('strong', 'cup-featured-title', weekly.title), createWeeklyRank())
     const details = element('span', 'cup-featured-details')
+    const prize = element('span', 'cup-featured-prize', weekly.week >= PODIUM_CUP_START ? 'Racer cards · Top 3 Legendary' : 'Racer cards next week')
     details.append(
       element('span', 'cup-format-note', `${capitalize(weekly.car)} only · ${weekly.trackIds.length} solo time trials · Global competition`),
       createEventDeadline(weekly.endsAt),
-      element('span', 'cup-featured-prize', extraReward ? `Exclusive ${VEHICLE_SKINS[extraReward.skinId].label} · Top ${extraReward.topRank}` : weekly.week >= PODIUM_CUP_START ? 'Racer cards · Top 3 Legendary' : 'Racer cards next week'))
+      prize)
     const art = element('span', 'cup-featured-art')
-    if (weekly.special || weekly.week >= PODIUM_CUP_START) {
+    if (extraReward || weekly.special || weekly.week >= PODIUM_CUP_START) {
       const eventArt = element('img', 'cup-featured-racer')
-      eventArt.src = extraReward ? skinArtwork[extraReward.skinId] : racerArtwork(weekly.car)
-      eventArt.alt = extraReward ? `${VEHICLE_SKINS[extraReward.skinId].label} vehicle skin` : `${capitalize(weekly.car)} racer card`
-      if (extraReward) art.classList.add('cup-featured-skin')
+      if (extraReward) {
+        art.classList.add('cup-featured-skin')
+        bindVehicleSkin(extraReward.skinId, eventArt, label => {
+          eventArt.alt = `${label} vehicle skin`
+          prize.textContent = `Exclusive ${label} · Top ${extraReward.topRank}`
+        })
+      } else {
+        eventArt.src = racerArtwork(weekly.car)
+        eventArt.alt = `${capitalize(weekly.car)} racer card`
+      }
       art.append(eventArt)
     } else art.append(cupIcon('weekly'))
     const enter = element('span', 'cup-featured-enter', 'Enter Cup')
@@ -408,7 +414,7 @@ function appendWeeklyReward(context: CupDetailContext): void {
     if (weekly.week >= PODIUM_CUP_START && actions.racerCards) {
       reward.append(createMenuAction(unread ? `Reveal earned cards · ${unread}` : 'View racer cards', 'cup-racer-cards', actions.racerCards))
     }
-    if (extraReward) frame.body.append(createSpecialCupReward(extraReward, skinArtwork))
+    if (extraReward) frame.body.append(createSpecialCupReward(extraReward))
     frame.body.append(reward)
   }
 }

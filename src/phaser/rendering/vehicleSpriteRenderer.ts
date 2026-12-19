@@ -8,7 +8,7 @@ import type { PaintEffectPose, PaintRarityEffects } from './paintRarityEffects'
 import { VehicleMetallicReflections, type MetallicReflectionLight } from './vehicleMetallicReflections'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { getVehicleBitmap, seasonalVehicleBitmap, vehicleBitmapBounds, type SeasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
-import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, type VehiclePreviewSkinId, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 
 import { MonsterTruckTreads } from './monsterTruckTreads'
 
@@ -29,7 +29,11 @@ export interface VehicleBodyPainter {
   drawPlayer?(car: CarId, x: number, y: number, options: { angle: number; scaleX: number; scaleY: number; depth: number; moving?: boolean | undefined; speed?: number | undefined }): boolean
 }
 
-const skinNormalKey = (skin: SeasonalVehicleBitmap) => skin.id === VINTAGE_SKIN_ID ? 'vintage' as const : skin.id
+// Uploaded artwork inherits the base car's lighting profile until it has an authored normal map.
+function skinNormalKey(skin: SeasonalVehicleBitmap) {
+  if (skin.id === VINTAGE_SKIN_ID) return 'vintage' as const
+  return skin.id === MONSTER_TRUCK_SKIN_ID ? skin.id : skin.car
+}
 const skinTextureKey = (skin: SeasonalVehicleBitmap): string => `trackforge-vehicle-${skin.id.replace(':', '-')}`
 const textureKey = (car: CarId): string => `trackforge-vehicle-${car}`
 function bodyKey(car: CarId, paint: PaintChoice, skin?: SeasonalVehicleBitmap): string {
@@ -54,7 +58,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private used = 0
   private readonly playerPaints = new Map<CarId, PaintChoice>()
   private readonly paintKeys = new Set<string>()
-  private readonly skins = new Map<VehiclePreviewSkinId, SeasonalVehicleBitmap>()
+  private readonly skins = new Map<VehicleSkinId, SeasonalVehicleBitmap>()
   private readonly treads: MonsterTruckTreads | undefined
   private readonly metallic: VehicleMetallicReflections | undefined
 
@@ -230,7 +234,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     moving: boolean
     neonColor: PaintColor | undefined
     alpha: number
-    skin: VehiclePreviewSkinId | undefined
+    skin: VehicleSkinId | undefined
   }): void {
     if (!this.rarityEffects) return
     if (skin !== undefined) this.rarityEffects.drawLegendarySkin(pose, moving && alpha === 1, skin)

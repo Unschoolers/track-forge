@@ -1,5 +1,6 @@
 import { decodeRacerRef, type RacerRef } from '@/domain/contentStudio/racers'
-import { decodeWeeklyCupConfiguration, isVerifiedCup } from '@/domain/race/weeklyCupConfiguration'
+import { cupSkinLabel } from './contentStudio/cupSkinChoices'
+import { cupExtraReward, decodeWeeklyCupConfiguration, isVerifiedCup } from '@/domain/race/weeklyCupConfiguration'
 import { decodeCupPublicationPolicy, type CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { MAX_REPLAY_BYTES, MAX_REPLAY_TICKS } from '@/domain/race/replayContract'
 import { formatRaceTime } from '@/ui/format'
@@ -110,6 +111,8 @@ export function publicationPreview(value: unknown, draftId: string, publish?: Pu
     element('p', '', racerReward ? `Racer reward: ${racerReward.label} · ${racerReward.revision.slice(0, 12)}` : 'Racer reward: featured vehicle racer'),
     element('p', 'admin-muted', `Validated configuration revision: ${configuration.revision.slice(0, 12)}`),
     element('p', 'admin-muted', practice ? 'Legacy practice recorded (not server-certified).' : 'Legacy practice not recorded.'))
+  const reward = cupExtraReward(configuration)
+  if (reward) panel.append(element('p', '', `Top ${reward.topRank} · ${cupSkinLabel(reward.skinId)}`))
   appendCertification(panel, certification)
   panel.append(element('p', 'admin-muted', policy ? `Enforced release policy: ${releasePolicyLabel(policy)}` :
     'Publishing is not available until compatible minimum versions are enforced for released clients.'))

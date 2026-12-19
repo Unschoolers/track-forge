@@ -1,8 +1,10 @@
+import { needsStudioArt } from './vehicleSkinPreview'
+import { loadStudioSkin } from '@/application/progression/loadStudioSkin'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
-import { equippedVehicleSkin, VEHICLE_SKINS, type VehicleSkinOwnership, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
-import { getVehicleBodyBitmap, vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
+import { equippedVehicleSkin, vehicleSkinDefinition, type VehicleSkinOwnership, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { getVehicleBodyBitmap, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type { GhostSetup } from '@/application/race/ghostReplay'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
@@ -10,7 +12,7 @@ import { button, element } from '@/ui/dom'
 
 function carSilhouette(car: CarId, skin: VehicleSkinId | undefined): HTMLImageElement {
   const image = document.createElement('img')
-  image.src = skin ? SEASONAL_VEHICLE_ART[skin].url : vehicleBitmapUrl(car)
+  image.src = vehicleSkinUrl(car, skin)
   image.alt = ''
   image.setAttribute('aria-hidden', 'true')
   image.classList.add('car-silhouette')
@@ -38,10 +40,8 @@ export function appendCarMasteryIndicator(choice: HTMLElement): void {
   choice.title = description
 }
 
-function appendPaintLabel(choice: HTMLButtonElement, car: CarId, paint: PaintChoice | undefined, skin: VehicleSkinId | undefined): void {
-  const label = paint && paint !== 'factory' ? `${PAINT_COLORS[paint].label} paint` : undefined
-  if (label) choice.append(element('span', 'car-choice-paint', label))
-  if (label || skin) choice.setAttribute('aria-label', [CAR_SPECS[car].name, skin && VEHICLE_SKINS[skin].label, label].filter(Boolean).join(', '))
+function paintLabel(choice: HTMLButtonElement, car: CarId, label: string | undefined, skin: VehicleSkinId | undefined): void {
+  if (label || skin) choice.setAttribute('aria-label', [CAR_SPECS[car].name, skin && vehicleSkinDefinition(skin).label, label].filter(Boolean).join(', '))
 }
 
 export function createCarPicker(
@@ -98,11 +98,21 @@ function createCarChoice(
     `car-choice${car === selected ? ' active' : ''}`)
   choice.disabled = options.disabled ?? false
   const skin = equippedVehicleSkin(options.ownership ?? (options.vintage ? { vintageSkin: 'equipped' } : undefined), car)
-  choice.prepend(carArtwork(car, skin, options.paints?.[car]))
+  const paint = options.paints?.[car]
+  const label = paint && paint !== 'factory' ? `${PAINT_COLORS[paint].label} paint` : undefined
+  const image = carArtwork(car, skin, paint)
+  choice.prepend(image)
+  if (needsStudioArt(car, skin)) {
+    void loadStudioSkin(skin).then(() => {
+      image.replaceWith(carArtwork(car, skin, paint))
+      paintLabel(choice, car, label, skin)
+    }, () => { image.title = 'Skin preview unavailable' })
+  }
   choice.dataset.car = car
   choice.style.setProperty('--car-color', spec.color)
   choice.setAttribute('aria-pressed', String(car === selected))
-  appendPaintLabel(choice, car, options.paints?.[car], skin)
+  if (label) choice.append(element('span', 'car-choice-paint', label))
+  paintLabel(choice, car, label, skin)
   const ghostLaps = options.ghostSetups?.filter(setup => setup.car === car).map(setup => setup.laps)
   if (ghostLaps?.length) appendAvailableGhost(choice, ghostLaps)
   if (options.masteredCars?.includes(car)) appendCarMasteryIndicator(choice)

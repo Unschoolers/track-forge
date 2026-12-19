@@ -1,7 +1,7 @@
 import { isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
-import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { matchesVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { CAR_IDS, type CarId, type LightingMode } from '@/domain/model'
 import { NEARBY_START_GRID_SIZE } from '@/domain/race/startGrid'
 import { isPlayerIdentity, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
@@ -80,14 +80,10 @@ function validPaint(value: unknown): value is PaintChoice {
   return value === 'factory' || isPaintColor(value)
 }
 
-function validSkin(value: unknown): value is VehicleSkinId {
-  return typeof value === 'string' && Object.hasOwn(VEHICLE_SKINS, value)
-}
-
 function validLineupSkins(skins: unknown, cars: readonly (CarId | null)[]): boolean {
   return skins === undefined || Array.isArray(skins) && skins.length === MAX_PLAYERS &&
     skins.every((skin, index) => cars[index] === null ? skin === null : skin === null ||
-      validSkin(skin) && VEHICLE_SKINS[skin].car === cars[index])
+      matchesVehicleSkin(skin, cars[index]))
 }
 
 function validLineupNeonColors(colors: unknown, cars: readonly (CarId | null)[]): boolean {
@@ -173,7 +169,7 @@ function validPrepare(message: ControlRecord): boolean {
 function validReady(message: ControlRecord): boolean {
   return isCar(message.car) && isPlayerIdentity(message.identity) &&
     (message.paint === undefined || validPaint(message.paint)) &&
-    (message.skin === undefined || validSkin(message.skin) && VEHICLE_SKINS[message.skin].car === message.car) &&
+    (message.skin === undefined || matchesVehicleSkin(message.skin, message.car)) &&
     (message.neonColor === undefined || isPaintColor(message.neonColor)) &&
     validProtocolVersion(message.protocolVersion) &&
     (message.name === undefined || normalizeDisplayName(message.name) === message.name) &&

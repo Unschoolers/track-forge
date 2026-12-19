@@ -1,3 +1,4 @@
+import { validStudioSkins, type StudioSkinOwnership } from '@/domain/progression/vehicleOwnership'
 import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
 import type { ProgressionHistory } from '@/domain/progression/progressionHistory'
@@ -46,6 +47,7 @@ export interface CloudProgress {
   readonly equippedOutfits: OutfitSelection
   readonly vintageSkin?: VintageSkinState
   readonly monsterTruckSkin?: VintageSkinState
+  readonly studioSkins?: StudioSkinOwnership
   readonly revision: number
   readonly legacyImported: boolean
 }
@@ -508,14 +510,16 @@ function validQuestLedger(ledger: Record<string, unknown>): boolean {
     (ledger.paintGarage === undefined || Boolean(decodePaintGarage(ledger.paintGarage)))
 }
 
-function decodeSkinOwnership(value: Record<string, unknown>): Pick<CloudProgress, 'vintageSkin' | 'monsterTruckSkin'> | undefined {
+function decodeSkinOwnership(value: Record<string, unknown>): Pick<CloudProgress, 'vintageSkin' | 'monsterTruckSkin' | 'studioSkins'> | undefined {
   const { vintageSkin, monsterTruckSkin } = value
   if (vintageSkin !== undefined && !isVintageSkinState(vintageSkin)) return undefined
   if (monsterTruckSkin !== undefined && !isVintageSkinState(monsterTruckSkin)) return undefined
-  return { ...(vintageSkin === undefined ? {} : { vintageSkin }), ...(monsterTruckSkin === undefined ? {} : { monsterTruckSkin }) }
+  const bundled = { ...(vintageSkin === undefined ? {} : { vintageSkin }), ...(monsterTruckSkin === undefined ? {} : { monsterTruckSkin }) }
+  if (value.studioSkins === undefined) return bundled
+  return validStudioSkins(value.studioSkins, bundled) ? { ...bundled, studioSkins: value.studioSkins } : undefined
 }
 
-function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<CloudProgress, 'driverProgress' | 'featuredPaintCar' | 'vintageSkin' | 'monsterTruckSkin'> | undefined {
+function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<CloudProgress, 'driverProgress' | 'featuredPaintCar' | 'vintageSkin' | 'monsterTruckSkin' | 'studioSkins'> | undefined {
   const ownership = decodeSkinOwnership(value)
   if (!ownership) return undefined
   const featured = value.featuredPaintCar

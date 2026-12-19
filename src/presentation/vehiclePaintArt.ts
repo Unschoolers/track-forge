@@ -77,6 +77,13 @@ function readMask(image: HTMLImageElement, width: number, height: number) {
   return context.getImageData(0, 0, width, height).data
 }
 
+const paintSources = new WeakMap<HTMLImageElement, { source: HTMLImageElement; mask: HTMLImageElement | undefined }>()
+
+/** Repaint from the untouched authoring asset to avoid accumulating shifts and losing neutral shades. */
+export function registerPaintSource(factory: HTMLImageElement, source: HTMLImageElement, mask: HTMLImageElement | undefined): void {
+  paintSources.set(factory, { source, mask })
+}
+
 /** Paint canvases and reflection masks are prepared outside the race render tick. */
 export function createPaintedVehicleBitmap(
   image: HTMLImageElement, car: CarId, paint: PaintColor,
@@ -87,10 +94,13 @@ export function createPaintedVehicleBitmap(
     onMetallicMask?: ((mask: HTMLCanvasElement) => void) | undefined
   } = {},
 ): HTMLCanvasElement {
+  const original = paintSources.get(image)
   const width = image.naturalWidth
   const height = image.naturalHeight
   const context = createVehiclePaintContext(width, height)
-  context.drawImage(image, 0, 0)
+  context.drawImage(original?.source ?? image, 0, 0)
+  // Unmasked uploads are fixed artwork, identical to the Studio preview.
+  if (original && !original.mask) return context.canvas
   const pixels = context.getImageData(0, 0, width, height)
   const metallic = paintRarity(car, paint) === 'Super rare'
   let mask: ImageData | undefined
@@ -99,7 +109,8 @@ export function createPaintedVehicleBitmap(
   } else {
     if (metallic) mask = context.createImageData(width, height)
     const source = skin === MONSTER_TRUCK_SKIN_ID ? MONSTER_TRUCK_HUE : FACTORY_HUE[car]
-    const keyed = paintMask && readMask(paintMask, width, height)
+    const key = paintMask ?? original?.mask
+    const keyed = key && readMask(key, width, height)
     recolorBodyPixels(pixels.data, car, paint, mask?.data, keyed ?? source)
   }
   context.putImageData(pixels, 0, 0)

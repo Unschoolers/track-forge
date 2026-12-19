@@ -218,7 +218,7 @@ describe('race flyover renderer', () => {
     const geometry = new TrackGeometryService().get(track)
     const source = document.createElement('img')
     const painted = document.createElement('canvas')
-    vi.spyOn(vehicleBitmaps, 'getVehicleBodyBitmap').mockReturnValue(source)
+    vi.spyOn(vehicleBitmaps, 'getVehicleBodyBitmap').mockImplementation(car => car === 'blue' ? source : undefined)
     const paint = vi.spyOn(vehiclePaint, 'createPaintedVehicleBitmap').mockReturnValue(painted)
     const render = createRaceFlyoverRenderer(geometry, track, 'night')
     const frame = canvas()

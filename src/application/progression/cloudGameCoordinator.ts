@@ -272,6 +272,7 @@ export class CloudGameCoordinator {
       ledger: progress.ledger, featuredPaintCar: progress.featuredPaintCar ?? null, readOnly: this.cloudBusy || Boolean(this.cloudError),
       ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
+      ...(progress.studioSkins ? { studioSkins: progress.studioSkins } : {}),
       ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
       ...(progress.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: progress.monsterTruckSkin }),
       ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
