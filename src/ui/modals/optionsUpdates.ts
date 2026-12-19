@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { retryPendingReplySaves } from '@/ui/components/savedChallengeReplyActions'
 import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
 import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
@@ -62,7 +63,26 @@ function appendWindowsUpdates(frame: ModalFrame, availableUpdate: UpdateInfo | n
   if (availableUpdate) showAvailableUpdate(availableUpdate)
 }
 
+/** A failed local draft may belong to an account that is signed out. Retrying
+ * this save is device-local and never shares the draft or sends the reply. */
+function appendPendingSaveRecovery(frame: ModalFrame): void {
+  if (!hasPendingUpdateWrites()) return
+  const status = element('p', 'modal-subtitle', 'A completed race result still needs to be saved on this device.')
+  status.setAttribute('role', 'status')
+  const retry = button('Retry saving pending result', 'retry-pending-result-save', () => {
+    retry.disabled = true
+    void retryPendingReplySaves().then(() => {
+      if (hasPendingUpdateWrites()) status.textContent = 'Still saving your race result. Please wait.'
+      else { status.remove(); retry.remove() }
+    }).catch((error: unknown) => {
+      status.textContent = updateError(error, 'Could not save the pending result. Try again.')
+    }).finally(() => { retry.disabled = false })
+  }, 'button')
+  frame.body.append(status, retry)
+}
+
 export function appendUpdateOptions(frame: ModalFrame, navigation: OptionsNavigation): boolean {
+  appendPendingSaveRecovery(frame)
   if (navigation.requiredUpdate && navigation.availableUpdate?.store === 'play') {
     appendPlayUpdate(frame)
     return true
