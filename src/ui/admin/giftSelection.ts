@@ -2,7 +2,7 @@ import type { GiftIssueCommand } from '@/domain/progression/giftWire'
 import { isGiftKey, MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, type GiftCatalogPage, type GiftableReward, type GiftReleaseSource } from '@/domain/progression/gifting'
 import { isCareerReactionId } from '@/domain/progression/careerReactions'
 import { isPaintColor } from '@/domain/progression/carPaint'
-import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { VEHICLE_SKINS, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkins'
 
 export interface GiftOption {
   readonly candidate: GiftableReward
@@ -43,7 +43,7 @@ export function createGiftCommand(option: GiftOption, key: string, quantity: num
   throw new Error('Invalid gift selection.')
 }
 
-function isVehicleSkinId(id: string): id is VehicleSkinId {
+function isVehicleSkinId(id: string): id is BundledVehicleSkinId {
   return Object.hasOwn(VEHICLE_SKINS, id)
 }
 

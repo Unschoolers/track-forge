@@ -14,7 +14,6 @@ import { HttpError, response } from '../../http/http.js'
 import { cupCalendarReleasePolicy, cupPublicationReleasePolicy, cupShiftedAdvanceReleasePolicy } from '../../cups/cupPublicationRelease.js'
 import type { CupManifest } from '../../cups/cupManifestRecord.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
-import { VEHICLE_SKINS } from '../../../../../src/domain/progression/vehicleSkins.js'
 import { createCupRepository } from '../../cups/cupPartitionRepository.js'
 import { readPartitionedCupGate, scheduledCupRewardEditable } from '../../cups/cupPartitionSchedule.js'
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
@@ -85,9 +84,9 @@ async function rewardEditable(config: ApiConfig, slot: AdminCupCalendarSlot, now
   return !!gate && gate.document.revision === revision && scheduledCupRewardEditable(gate.document.effectiveWindow, gate.document.state, now)
 }
 
-export function rewardEditActions(editable: boolean, car: AdminCupCalendarSlot['configuration']['snapshot']['car']) {
-  return { ...(editable ? { racerEditAvailable: true } : {}),
-    ...(editable && Object.values(VEHICLE_SKINS).some(skin => skin.car === car) ? { rewardEditAvailable: true } : {}) }
+// The admin catalog supplies compatible options. Calendar authority depends only on the Cup gate.
+export function rewardEditActions(editable: boolean) {
+  return editable ? { racerEditAvailable: true, rewardEditAvailable: true } : {}
 }
 
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {
@@ -100,7 +99,7 @@ export async function readAdminCupCalendar(config: ApiConfig, now: number): Prom
     const editable = index > 0 && await rewardEditable(config, slot, now)
     return { ...slot,
       ...(canReschedule(slot, selected[index - 1], now, index) ? { rescheduleAvailable: true } : {}),
-      ...rewardEditActions(editable, slot.configuration.snapshot.car) }
+      ...rewardEditActions(editable) }
   }))
   const active = slots[0]
   const endEditAvailable = usesCupPartition(currentWeek) ? canEditDedicatedEnd(active, slots[1], now) :

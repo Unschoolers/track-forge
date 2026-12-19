@@ -17,7 +17,7 @@ Creator suspension reversal remains available using the existing terminal operat
 
 ## Content Studio (owner-only)
 
-Content Studio provides owner-only authoring and previews for racers, vehicle skins, reactions and toppers. Racer rewards can be selected in Cup Studio; other newly authored content remains catalog-only until its runtime and grant adapters are available. Previews do not grant rewards or change progression. See [Content Studio](content-studio.md) for the workflow and release boundaries.
+Content Studio provides owner-only authoring and previews for racers, vehicle skins, reactions and toppers. Cup Studio supports published racer rewards and published vehicle skins for the featured car. Reactions and toppers remain catalog-only. Previews do not grant rewards or change progression. See [Content Studio](content-studio.md) for the workflow and release boundaries.
 
 ### Mandatory seasonal and reveal contracts
 

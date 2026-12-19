@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
+import { registerStudioSkin, studioSkinId } from '@/domain/progression/vehicleSkins'
+import * as skinLoader from '@/presentation/loadStudioSkin'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
@@ -501,4 +503,26 @@ it('keeps server-reported pending Cup rewards visible beyond the grace window wi
     const clear = createCupModal(state([]), callbacks, undefined, { account, integrity: { ...integrity, cupFinalization: { weeks: [], more: false } } })
     expect(clear.querySelector('.cup-settlement-notice')).toBeNull()
   } finally { vi.useRealTimers() }
+})
+
+it('refreshes the featured and weekly skin titles after loading a published Studio reward', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const skinId = studioSkinId('red:fury', 'e'.repeat(64))
+  const load = vi.spyOn(skinLoader, 'loadStudioSkin').mockImplementation(async () => {
+    await Promise.resolve()
+    registerStudioSkin(skinId, 'Silver Edge')
+  })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 14))
+    const week = Date.now() / 86400000
+    const snapshot = { ...weeklyCup(week), car: 'red' as const, title: 'Red Fury' }
+    const initial: AppSnapshot = { ...state([]), weeklyCupMenu: { week, status: 'ready', courses: [],
+      configuration: { schemaVersion: 1, source: 'published', revision: 'b'.repeat(64), snapshot, rewardOverride: { skinId, topRank: 2 } } } }
+    const hub = createCupModal(initial, actions())
+    const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, actions())
+    expect(load).toHaveBeenCalledWith(skinId)
+    await Promise.all(load.mock.results.map(result => result.value))
+    expect(hub.querySelector('.cup-featured-prize')?.textContent).toBe('Exclusive Silver Edge · Top 2')
+    expect(weekly.querySelector('.cup-reward-title')?.textContent).toBe('Silver Edge')
+  } finally { load.mockRestore(); vi.useRealTimers() }
 })

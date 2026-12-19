@@ -1,3 +1,5 @@
+import { studioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
+import { checkPublishedPrize } from '../../src/cups/publishedSkin.js'
 import { releaseRacer } from '../../src/admin/racerStore.js'
 import * as progressRepository from '../../src/progression/repository.js'
 import type { PlayerProgress } from '../../src/progression/progress.js'
@@ -48,6 +50,7 @@ import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
 const safety = vi.hoisted(() => ({ report: vi.fn(), setBlock: vi.fn(), blocked: vi.fn(async () => []), suspendedAmong: vi.fn(async () => new Set<string>()) }))
+vi.mock('../../src/cups/publishedSkin.js', () => ({ checkPublishedPrize: vi.fn() }))
 vi.mock('../../src/admin/racerStore.js', () => ({ requirePublishedRacer: vi.fn(async () => ({})), releaseRacer: vi.fn(async () => {}) }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn(async () => '222') }))
@@ -733,4 +736,16 @@ it('edits a future racer under the same gate while preserving race identity and 
   await expect(editScheduledCupRacer(config, { ...command, expectedRacer: racerReward, racerReward: null }, () => effectiveWindow.startsAt)).rejects.toMatchObject({ status: 409 })
   const removed = await editScheduledCupRacer(config, { ...command, expectedRacer: racerReward, racerReward: null }, () => now)
   expect(removed.racerReward).toBeUndefined()
+})
+
+it('checks publication before replacing a scheduled prize and preserves the exact Studio revision in the manifest', async () => {
+  const { command, manifest } = await scheduledRewardFixture(monster)
+  const skinId = studioSkinId('green:forest', 'b'.repeat(64))
+  const reward = { skinId, topRank: 2 }
+  vi.mocked(checkPublishedPrize).mockRejectedValueOnce(new Error('Not published'))
+  await expect(editScheduledCupReward(config, { ...command, reward }, () => now)).rejects.toThrow('Not published')
+  expect(cupExtraReward(requireFixture(await readCupManifest(config, week)))).toEqual(monster)
+  await editScheduledCupReward(config, { ...command, reward }, () => now)
+  expect(checkPublishedPrize).toHaveBeenCalledWith(reward)
+  await expect(readCupManifest(config, week)).resolves.toMatchObject({ revision: manifest.revision, rewardOverride: reward })
 })

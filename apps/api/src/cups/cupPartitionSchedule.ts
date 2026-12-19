@@ -1,3 +1,4 @@
+import { checkPublishedPrize } from './publishedSkin.js'
 import { requirePublishedRacer } from '../admin/racerStore.js'
 import { decodeRacerRef, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -178,6 +179,7 @@ function nextScheduledReward(previous: CupManifest, command: ReturnType<typeof r
 
 export async function editScheduledCupReward(config: ApiConfig, body: Record<string, unknown>, clock = Date.now): Promise<CupManifest> {
   const command = rewardEditCommand(body)
+  await checkPublishedPrize(command.reward)
   return editScheduledPrize(config, command, clock, previous => nextScheduledReward(previous, command))
 }
 

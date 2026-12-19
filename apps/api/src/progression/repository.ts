@@ -1,3 +1,4 @@
+import { validStudioSkins } from '../../../../src/domain/progression/vehicleOwnership.js'
 import type { OperationInput } from '@azure/cosmos'
 import { isGiftKey } from './giftReceipt.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
@@ -42,6 +43,7 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number };
 function validateStoredCosmetics(resource: StoredProgress): void {
   if (resource.profileAvatarId !== undefined && resource.profileAvatarId !== null && typeof resource.profileAvatarId !== 'string') throw new Error('Invalid profile avatar selection.');
+  if (resource.studioSkins !== undefined && !validStudioSkins(resource.studioSkins, resource)) throw new Error('Invalid Studio vehicle skin ownership.')
   if (resource.monsterTruckSkin !== undefined && resource.monsterTruckSkin !== 'owned' && resource.monsterTruckSkin !== 'equipped') throw new Error('Invalid Monster Truck skin state.');
   if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
   if (resource.racerCards !== undefined) {
@@ -349,6 +351,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.giftedAvatarRewards === undefined ? {} : { giftedAvatarRewards: next.giftedAvatarRewards }),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
+    ...(next.studioSkins ? { studioSkins: next.studioSkins } : {}),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
     ...(next.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: next.monsterTruckSkin }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }),

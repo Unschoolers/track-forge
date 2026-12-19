@@ -1,3 +1,4 @@
+import { preloadEquippedSkins } from '@/presentation/loadStudioSkin'
 import { menuRacer } from '@/presentation/racerArtwork'
 import { createNativeCloudProgress, TRACKFORGE_API_BASE } from '@/infrastructure/auth/nativeCloudProgress'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -381,6 +382,7 @@ function preloadCupAfterAccountChange(): void {
   if (owner) queueMicrotask(() => controller.preloadWeeklyCup())
 }
 const stopSceneSync = controller.subscribe((snapshot) => {
+  preloadEquippedSkins(snapshot.quests?.studioSkins)
   sceneHost.start(snapshot.mode)
   syncAudio(snapshot)
   if (snapshot.mode === 'home') preloadCupAfterAccountChange()

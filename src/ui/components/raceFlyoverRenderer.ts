@@ -1,5 +1,5 @@
 import { resolvePaintNeon, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
-import { VINTAGE_SKIN_ID, VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { VINTAGE_SKIN_ID, matchesVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { TREE_SIZE, sceneryScale, sceneryRotation } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
@@ -8,7 +8,7 @@ import { buildBridgePresentation } from '@/phaser/rendering/bridgeRenderer'
 import { bridgePaintCommands, paintBridgeCanvas } from '@/presentation/environments/bridgeMaterials'
 import { getMeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getNightHeadlightBeam, NIGHT_HEADLIGHT } from '@/presentation/nightLighting'
-import { getVehicleBodyBitmap, SEASONAL_VEHICLE_ART, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
+import { getVehicleBodyBitmap, vehicleSkinBounds } from '@/presentation/vehicleBitmapArt'
 import { paintVehicleNeon, VEHICLE_NEON_TEXTURE_SIZE, vehicleNeonAlpha, vehicleNeonSize } from '@/presentation/vehicleNeon'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { drawVehicleArtworkOnCanvas, VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
@@ -193,6 +193,7 @@ function createFlyoverRoute(geometry: TrackGeometry) {
 
 function createFlyoverCarPainter(night: boolean) {
   let cachedKey = ''
+  let cachedSource: HTMLImageElement | undefined
   let bitmap: HTMLCanvasElement | undefined
   let glowColor: PaintColor | undefined
   let glow: HTMLCanvasElement | undefined
@@ -211,14 +212,15 @@ function createFlyoverCarPainter(night: boolean) {
   }
 
   function drawPlayer(ctx: CanvasRenderingContext2D, car: CarId, { vintage, skin = vintage ? VINTAGE_SKIN_ID : undefined, paint = 'factory', neonColor }: FlyoverAppearance): void {
-    const validSkin = skin && VEHICLE_SKINS[skin].car === car ? skin : undefined
+    const validSkin = matchesVehicleSkin(skin, car) ? skin : undefined
     const key = `${car}:${validSkin ?? ''}:${paint}`
-    if (key !== cachedKey) {
+    const image = getVehicleBodyBitmap(car, validSkin)
+    if (key !== cachedKey || cachedSource !== image) {
       cachedKey = key
-      const image = getVehicleBodyBitmap(car, validSkin)
+      cachedSource = image
       bitmap = image && paint !== 'factory' ? createPaintedVehicleBitmap(image, car, paint, { skin: validSkin, night }) : undefined
     }
-    const bounds = validSkin ? SEASONAL_VEHICLE_ART[validSkin].bounds() : vehicleBitmapBounds(car)
+    const bounds = vehicleSkinBounds(car, validSkin)
     const color = resolvePaintNeon(car, paint, neonColor)
     if (color !== glowColor) {
       glowColor = color

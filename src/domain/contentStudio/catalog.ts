@@ -1,7 +1,7 @@
 import { bundledStudioCosmetics } from './bundledCosmetics.js'
 import { pngDimensions, webpDimensions } from './raster.js'
 import { isCarId, type CarId } from '../carId.js'
-import { VEHICLE_SKINS, type VehicleSkinId } from '../progression/vehicleSkins.js'
+import { VEHICLE_SKINS, type BundledVehicleSkinId } from '../progression/vehicleSkins.js'
 
 export const STUDIO_KINDS = ['vehicle-skin', 'avatar', 'racer-card', 'reaction', 'topper'] as const
 export const STUDIO_RARITIES = ['Common', 'Rare', 'Super Rare', 'Legendary'] as const
@@ -92,7 +92,7 @@ function lightAnchors(raw: unknown): StudioLightAnchors {
   return { headlights: pair(value.headlights), taillights: pair(value.taillights) }
 }
 export function bundledStudioSkins(): readonly StudioContent[] {
-  return (Object.keys(VEHICLE_SKINS) as VehicleSkinId[]).map(id => ({ id, kind: 'vehicle-skin', label: VEHICLE_SKINS[id].label, rarity: 'Legendary', car: VEHICLE_SKINS[id].car, artwork: { type: 'bundled' } }))
+  return (Object.keys(VEHICLE_SKINS) as BundledVehicleSkinId[]).map(id => ({ id, kind: 'vehicle-skin', label: VEHICLE_SKINS[id].label, rarity: 'Legendary', car: VEHICLE_SKINS[id].car, artwork: { type: 'bundled' } }))
 }
 type StudioIdentity = Pick<StudioContent, 'id' | 'kind' | 'label' | 'rarity' | 'car'>
 export type StudioSummary = StudioIdentity & Pick<StudioRecord, 'revision' | 'state' | 'updatedAt' | 'publishedAt' | 'thumbnail'>

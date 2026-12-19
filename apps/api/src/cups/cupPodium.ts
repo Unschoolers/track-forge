@@ -23,13 +23,8 @@ import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { pendingCupProofFence, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { changeFencedProgress, changeProgress } from '../progression/repository.js'
 import { grantRacerCard, grantVintageSkin, grantVehicleSkin, type PlayerProgress } from '../progression/progress.js'
-import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkins.js'
+import { VINTAGE_SKIN_ID } from '../../../../src/domain/progression/vehicleSkinId.js'
 import { PODIUM_CUP_START, weeklyCup, isWeeklyCupId, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../../src/domain/race/cupLeaderboard.js'
-
-const skinGrants: Record<VehicleSkinId, (progress: PlayerProgress) => PlayerProgress> = {
-  'yellow:vintage': grantVintageSkin,
-  'green:monster-truck': progress => grantVehicleSkin(progress, 'green:monster-truck'),
-}
 
 type Difficulty = CupSubmission['difficulty']
 type Candidate = { id: string; userId: string; kind: 'cup-podium-candidate'; week: number; difficulty: Difficulty; status: 'pending' | 'settled'; lastCheckedAt?: number; _etag?: string }
@@ -164,7 +159,8 @@ async function grantPodiumProgress(config: ApiConfig, userId: string,
   const updateProgress = (current: PlayerProgress): PlayerProgress => {
     const placement = current.racerCards?.find(card => card.week === week) ?? award
     const next = grantRacerCard(grantWeeklyCupXp(current, week, placement), award)
-    return reward.skinId ? skinGrants[reward.skinId](next) : next
+    if (reward.skinId === VINTAGE_SKIN_ID) return grantVintageSkin(next)
+    return reward.skinId ? grantVehicleSkin(next, reward.skinId) : next
   }
   if (usesCupPartition(week)) {
     await rewardStep('inventory', () => changeFencedProgress(config, userId, updateProgress,

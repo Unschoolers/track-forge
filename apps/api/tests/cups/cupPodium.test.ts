@@ -487,3 +487,17 @@ it('settles the amended dedicated Cup skin without changing its certified revisi
   await settlePodium(config, '222', next, 'normal', snapshot.endsAt + 300000)
   expect(grants.has('222:green:monster-truck')).toBe(false)
 })
+
+it('settles only the pinned Studio skin revision at or above its configured podium cutoff', async () => {
+  const next = FIRST_PARTITIONED_CUP_WEEK
+  const skinId = `studio:red:firebird@${'a'.repeat(64)}` as const
+  const snapshot = { ...weeklyCup(next), car: 'red' as const, scoring: VERIFIED_CUP_SCORING, extraReward: undefined, reward: 'red:world-cup-racer', podiumReward: podiumOutfit('red') }
+  const configuration = { schemaVersion: 1 as const, source: 'published' as const, snapshot, revision: cupSnapshotRevision(snapshot),
+    rewardOverride: { skinId, topRank: 1 as const } }
+  for (const timeMs of [100, 200]) {
+    vi.mocked(readPartitionedPlacement).mockResolvedValue({ configuration, frozenTimes: [100, 200, 300, 400], timeMs })
+    await settlePodium(config, String(timeMs), next, 'normal', snapshot.endsAt + 300000)
+  }
+  expect(grants.has(`100:${skinId}`)).toBe(true)
+  expect(grants.has(`200:${skinId}`)).toBe(false)
+})

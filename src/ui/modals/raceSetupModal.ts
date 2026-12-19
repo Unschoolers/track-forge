@@ -364,7 +364,7 @@ function createSetupCarPickerUpdater(frame: SetupFrame, selectCar: (car: AppSnap
   const ownership = state.quests
   const paints = Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped]))
   const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
-  const pickerKey = `${JSON.stringify(masteredCars ?? [])}:${state.preferences.car}:${ownership?.vintageSkin}:${ownership?.monsterTruckSkin}:${JSON.stringify(savedSetups)}:${JSON.stringify(paints)}`
+  const pickerKey = `${JSON.stringify(masteredCars ?? [])}:${state.preferences.car}:${ownership?.vintageSkin}:${ownership?.monsterTruckSkin}:${JSON.stringify(ownership?.studioSkins)}:${JSON.stringify(savedSetups)}:${JSON.stringify(paints)}`
   if (pickerKey !== previousPickerKey) {
     previousPickerKey = pickerKey
     const picker = frame.body.querySelector('.race-preparation-picker')

@@ -1,4 +1,7 @@
-import { MONSTER_TRUCK_SKIN_ID, VEHICLE_SKIN_FEATURES, VINTAGE_SKIN_ID, type VehiclePreviewSkinId } from '@/domain/progression/vehicleSkins'
+import type { StudioContent, StudioLightAnchors } from '@/domain/contentStudio/catalog'
+import { isStudioSkinId, parseStudioSkinId, type BundledVehicleSkinId, type StudioSkinId, type VehicleSkinId } from '@/domain/progression/vehicleSkinId'
+import { createPaintedVehicleBitmap, registerPaintSource } from './vehiclePaintArt'
+import { MONSTER_TRUCK_SKIN_ID, VEHICLE_SKIN_FEATURES, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import blueUrl from '@/assets/vehicles/blue.webp?url&no-inline'
 import redUrl from '@/assets/vehicles/red.webp?url&no-inline'
@@ -28,7 +31,7 @@ export function vehicleBitmapBounds(car: CarId, vintage = false): { x: number; y
 
 let artwork: ReadonlyMap<CarId, HTMLImageElement> | undefined
 let loading: Promise<void> | undefined
-const seasonalArtwork = new Map<VehiclePreviewSkinId, HTMLImageElement>()
+const seasonalArtwork = new Map<BundledVehicleSkinId, HTMLImageElement>()
 export function getVintageBitmap(): HTMLImageElement | undefined { return seasonalArtwork.get(VINTAGE_SKIN_ID) }
 /** Shared image decoding contract for stock and seasonal artwork. */
 function decodeVehicleBitmap(url: string, pixels: readonly [number, number], label: string): Promise<HTMLImageElement> {
@@ -48,7 +51,7 @@ function decodeVehicleBitmap(url: string, pixels: readonly [number, number], lab
 }
 
 async function loadSeasonalBitmaps(): Promise<void> {
-  for (const id of Object.keys(SEASONAL_VEHICLE_ART) as VehiclePreviewSkinId[]) {
+  for (const id of Object.keys(SEASONAL_VEHICLE_ART) as BundledVehicleSkinId[]) {
     const { url, pixels } = SEASONAL_VEHICLE_ART[id]
     seasonalArtwork.set(id, await decodeVehicleBitmap(url, pixels, id))
   }
@@ -71,22 +74,22 @@ export function getVehicleBitmap(car: CarId): HTMLImageElement | undefined {
 }
 
 export interface SeasonalVehicleBitmap {
-  readonly id: VehiclePreviewSkinId
+  readonly id: VehicleSkinId
   readonly car: CarId
   readonly bitmap: HTMLImageElement
   readonly bounds: ReturnType<typeof vehicleBitmapBounds>
 }
 
 /** Skin artwork preserves the stock center and the source image's aspect ratio. */
-function seasonalBounds(id: VehiclePreviewSkinId, pixels: readonly [number, number], visualScale: number): ReturnType<typeof vehicleBitmapBounds> {
-  const stock = vehicleBitmapBounds(VEHICLE_SKIN_FEATURES[id].definition.car)
+function seasonalBounds(car: CarId, pixels: readonly [number, number], visualScale: number): ReturnType<typeof vehicleBitmapBounds> {
+  const stock = vehicleBitmapBounds(car)
   const width = stock.width * visualScale
   const height = width * pixels[1] / pixels[0]
   return { x: stock.x + (stock.width - width) / 2, y: -height / 2, width, height }
 }
 
-function seasonalAdapter(id: VehiclePreviewSkinId, url: string, pixels: readonly [number, number], visualScale = 1) {
-  return { url, pixels, bitmap: () => seasonalArtwork.get(id), bounds: () => seasonalBounds(id, pixels, visualScale) }
+function seasonalAdapter(id: BundledVehicleSkinId, url: string, pixels: readonly [number, number], visualScale = 1) {
+  return { url, pixels, bitmap: () => seasonalArtwork.get(id), bounds: () => seasonalBounds(VEHICLE_SKIN_FEATURES[id].definition.car, pixels, visualScale) }
 }
 
 const MONSTER_TRUCK_VISUAL_SCALE = 1.4
@@ -95,18 +98,69 @@ const MONSTER_TRUCK_VISUAL_SCALE = 1.4
 export const SEASONAL_VEHICLE_ART = {
   [VINTAGE_SKIN_ID]: seasonalAdapter(VINTAGE_SKIN_ID, VINTAGE_BITMAP_URL, [256, 116]),
   [MONSTER_TRUCK_SKIN_ID]: seasonalAdapter(MONSTER_TRUCK_SKIN_ID, monsterTruckUrl, [768, 611], MONSTER_TRUCK_VISUAL_SCALE),
-} satisfies Record<VehiclePreviewSkinId, ReturnType<typeof seasonalAdapter>>
+} satisfies Record<BundledVehicleSkinId, ReturnType<typeof seasonalAdapter>>
 
-export function seasonalVehicleBitmap(id: VehiclePreviewSkinId | undefined): SeasonalVehicleBitmap | undefined {
+export function seasonalVehicleBitmap(id: VehicleSkinId | undefined): SeasonalVehicleBitmap | undefined {
   if (id === undefined) return undefined
+  if (isStudioSkinId(id)) return studioArt.get(id)
   const adapter = SEASONAL_VEHICLE_ART[id]
   const bitmap = adapter.bitmap()
   if (!bitmap) throw new Error(`Seasonal vehicle artwork is not loaded: ${id}`)
   return { id, car: VEHICLE_SKIN_FEATURES[id].definition.car, bitmap, bounds: adapter.bounds() }
 }
 
-/** Resolve the actual body before painting. Pre-boot UI can still use its image URL. */
-export function getVehicleBodyBitmap(car: CarId, skin?: VehiclePreviewSkinId): HTMLImageElement | undefined {
-  if (skin && VEHICLE_SKIN_FEATURES[skin].definition.car === car) return SEASONAL_VEHICLE_ART[skin].bitmap()
-  return getVehicleBitmap(car)
+interface StudioArt extends SeasonalVehicleBitmap {
+  readonly lights?: StudioLightAnchors | undefined
+}
+
+const studioArt = new Map<StudioSkinId, StudioArt>()
+
+/** Decode a verified, immutable revision before exposing any part of it to the render loop. */
+export async function registerStudioVehicleArt(id: StudioSkinId, content: StudioContent): Promise<void> {
+  const ref = parseStudioSkinId(id)
+  const { artwork: upload, car } = content
+  if (ref?.id !== content.id || ref.car !== car || content.kind !== 'vehicle-skin' || upload.type !== 'upload') {
+    throw new Error('Mismatched Studio vehicle artwork')
+  }
+  if (studioArt.has(id)) return
+  const pixels = [upload.width, upload.height] as const
+  const source = await decodeVehicleBitmap(upload.dataUrl, pixels, id)
+  let bitmap = source
+  const paintMask = upload.paintMask ? await decodeVehicleBitmap(upload.paintMask, pixels, id) : undefined
+  if (paintMask) {
+    const factory = createPaintedVehicleBitmap(source, car, car, { paintMask })
+    bitmap = await decodeVehicleBitmap(factory.toDataURL('image/png'), pixels, id)
+  }
+  registerPaintSource(bitmap, source, paintMask)
+  studioArt.set(id, { id, car, bitmap, bounds: seasonalBounds(car, pixels, 1), lights: content.lights })
+}
+
+export function studioVehicleArt(car: CarId, skin: StudioSkinId): StudioArt | undefined {
+  const entry = studioArt.get(skin)
+  return entry?.car === car ? entry : undefined
+}
+
+function bodyAdapter(car: CarId, skin?: VehicleSkinId) {
+  if (!skin) return undefined
+  if (isStudioSkinId(skin)) return studioVehicleArt(car, skin)
+  return VEHICLE_SKIN_FEATURES[skin].definition.car === car ? SEASONAL_VEHICLE_ART[skin] : undefined
+}
+
+export function vehicleSkinUrl(car: CarId, skin?: VehicleSkinId): string {
+  const adapter = bodyAdapter(car, skin)
+  if (!adapter) return vehicleBitmapUrl(car)
+  return 'url' in adapter ? adapter.url : adapter.bitmap.src
+}
+
+export function vehicleSkinBounds(car: CarId, skin?: VehicleSkinId) {
+  const adapter = bodyAdapter(car, skin)
+  if (!adapter) return vehicleBitmapBounds(car)
+  return 'url' in adapter ? adapter.bounds() : adapter.bounds
+}
+
+/** Missing Studio assets leave the stock body usable while the revision loads. */
+export function getVehicleBodyBitmap(car: CarId, skin?: VehicleSkinId): HTMLImageElement | undefined {
+  const adapter = bodyAdapter(car, skin)
+  if (!adapter) return getVehicleBitmap(car)
+  return 'url' in adapter ? adapter.bitmap() : adapter.bitmap
 }

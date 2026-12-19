@@ -1,3 +1,6 @@
+import { studioSkinId } from '../../../../../src/domain/progression/vehicleSkinId.js'
+import type { StudioRecord } from '../../../../../src/domain/contentStudio/catalog.js'
+import { readStudio } from '../../../src/admin/contentStudioStore.js'
 import { requirePublishedRacer } from '../../../src/admin/racerStore.js'
 import { expect, it, vi } from 'vitest'
 import { prepareCupDraft, draftSummary, saveCupDraft, deleteCupDraft } from '../../../src/admin/cups/adminCupDrafts.js'
@@ -5,6 +8,7 @@ import { cosmosContainer } from '../../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 import type { validatePublication } from '../../../src/tracks/publicationValidation.js'
 
+vi.mock('../../../src/admin/contentStudioStore.js', () => ({ readStudio: vi.fn() }))
 vi.mock('../../../src/admin/racerStore.js', () => ({ requirePublishedRacer: vi.fn(async () => ({})) }))
 vi.mock('../../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 const now = Date.UTC(2026, 11, 6)
@@ -80,4 +84,24 @@ it('freezes only an exact published racer reference in the draft', async () => {
   await expect(prepareCupDraft({ ...input, racerReward: { ...racerReward, revision: 'bad' } }, now, validate)).rejects.toMatchObject({ status: 400 })
   vi.mocked(requirePublishedRacer).mockRejectedValueOnce(new Error('not published'))
   await expect(prepareCupDraft({ ...input, racerReward }, now, validate)).rejects.toThrow('not published')
+})
+
+it('pins a published upload to its exact revision and featured car', async () => {
+  const id = 'red:firebird', revision = 'f'.repeat(64)
+  const extraReward = { skinId: studioSkinId(id, revision), topRank: 2 }
+  const body = { ...input, car: 'red', extraReward }
+  const record: StudioRecord = { state: 'published', revision, updatedAt: now, publishedAt: now, content: {
+    kind: 'vehicle-skin', car: 'red', id, label: 'Firebird', rarity: 'Legendary',
+    artwork: { type: 'upload', dataUrl: 'test', width: 128, height: 64 },
+  } }
+  vi.mocked(readStudio).mockResolvedValueOnce(record)
+  const draft = await prepareCupDraft(body, now, validate)
+  expect(readStudio).toHaveBeenCalledWith(id, revision)
+  expect(draft.definition.extraReward).toEqual(extraReward)
+  await expect(prepareCupDraft({ ...body, car: 'green' }, now, validate)).rejects.toMatchObject({ status: 400 })
+  expect(readStudio).toHaveBeenCalledTimes(1)
+  vi.mocked(readStudio).mockResolvedValueOnce({ ...record, state: 'draft' })
+  await expect(prepareCupDraft(body, now, validate)).rejects.toMatchObject({ status: 404 })
+  vi.mocked(readStudio).mockResolvedValueOnce({ ...record, content: { ...record.content, artwork: { type: 'bundled' } } })
+  await expect(prepareCupDraft(body, now, validate)).rejects.toMatchObject({ status: 404 })
 })

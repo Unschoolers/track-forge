@@ -128,14 +128,14 @@ it('shows category-specific fields and defaults oversized image normalization on
   root.dispose()
 })
 
-it('explains catalog-only publication for a new car skin and hides a deleted draft', async () => {
+it('explains Cup reward availability for a new car skin and hides a deleted draft', async () => {
   const draft = record(uploaded())
   const request = vi.fn(async () => ({ record: { ...draft, state: 'published', publishedAt: 2 } }))
   const root = createContentStudioPanel(request); mocks.options?.onOpen(draft)
   click(root, 'studio-publish')
-  expect(root.textContent).toContain('not available in Cups or Garage')
+  expect(root.textContent).toContain('selectable in Cup Studio')
   click(root, 'studio-confirm-publish'); await tick()
-  expect(status(root)).toContain('owner catalog only')
+  expect(status(root)).toContain('Players earn the skin through Cup placement.')
   mocks.options?.onOpen(draft)
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   click(root, 'studio-delete')

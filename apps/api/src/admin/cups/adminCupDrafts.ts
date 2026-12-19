@@ -1,3 +1,4 @@
+import { checkPublishedPrize } from '../../cups/publishedSkin.js'
 import { decodeRacerRef, type RacerRef } from '../../../../../src/domain/contentStudio/racers.js'
 import { requirePublishedRacer } from '../racerStore.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -46,7 +47,7 @@ function reward(value: unknown, car: CarId): CupReward | undefined {
   if (value === undefined) return undefined
   const row = object(value)
   if (!validCupReward(row, car))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Select a registered skin for the featured car and a podium rank from 1 to 3.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Select a published or bundled skin for the featured car and a podium rank from 1 to 3.')
   return { skinId: row.skinId, topRank: row.topRank }
 }
 async function prepareTracks(value: readonly string[], validate: Validator, settings?: readonly CupRoundSettings[]): Promise<DraftTrack[]> {
@@ -116,6 +117,7 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   if (!Number.isFinite(startsAt) || (!replacingCurrent && startsAt <= now) || startsAt > now + 366 * DAY)
     throw new HttpError(HTTP_STATUS.badRequest, 'Choose a future Monday within one year or an unlocked current Cup.')
   const extraReward = reward(body.extraReward, car)
+  await checkPublishedPrize(extraReward)
   const racerReward = await draftRacerReward(body.racerReward)
   const { tracks: exports, settings } = draftRounds(body)
   // Reject occupied dates and IDs before expensive track validation.

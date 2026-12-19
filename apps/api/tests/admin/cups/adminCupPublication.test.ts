@@ -1,3 +1,5 @@
+import { studioSkinId } from '../../../../../src/domain/progression/vehicleSkinId.js'
+import { checkPublishedPrize } from '../../../src/cups/publishedSkin.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { cupDraftRevision, type CupDraft } from '../../../src/admin/cups/adminCupDrafts.js'
@@ -16,6 +18,7 @@ import { checkDedicatedCupStorage } from '../../../src/cups/cupStorageReadiness.
 import { withCupScheduleLock } from '../../../src/cups/cupScheduleLock.js'
 import { requireCupVerifiedRelease } from '../../../src/cups/cupPublicationRelease.js'
 
+vi.mock('../../../src/cups/publishedSkin.js', () => ({ checkPublishedPrize: vi.fn() }))
 vi.mock('../../../src/cups/cupStorageReadiness.js', () => ({ checkDedicatedCupStorage: vi.fn() }))
 vi.mock('../../../src/cups/cupScheduleLock.js', () => ({ withCupScheduleLock: vi.fn() }))
 vi.mock('../../../src/cups/cupPartitionCalendar.js', async importOriginal => ({
@@ -172,5 +175,18 @@ it('does not create a selection if the scheduling lock is already held', async (
   const { verified, command } = verifiedDraft()
   vi.mocked(withCupScheduleLock).mockRejectedValueOnce(new Error('Scheduling busy'))
   await expect(publishCertifiedPartitionedDraft(config, verified, command, () => before)).rejects.toThrow('Scheduling busy')
+  expect(initializePartitionedCupSchedule).not.toHaveBeenCalled()
+})
+
+it('rechecks a frozen uploaded skin before publication writes any courses', async () => {
+  const { verified } = verifiedDraft()
+  const extraReward = { skinId: studioSkinId('green:forest', 'b'.repeat(64)), topRank: 3 }
+  const definition = { ...verified.definition, extraReward }
+  const selected = { ...verified, definition, id: cupDraftRevision(definition, tracks) }
+  const command = { confirmed: selected.id, revision: cupSnapshotRevision(snapshotFromDraft(selected)), expectedRevision: null }
+  vi.mocked(checkPublishedPrize).mockRejectedValueOnce(new Error('Not published'))
+  await expect(publishCertifiedPartitionedDraft(config, selected, command, () => before)).rejects.toThrow('Not published')
+  expect(checkPublishedPrize).toHaveBeenCalledWith(extraReward)
+  expect(storeDraftCupCourses).not.toHaveBeenCalled()
   expect(initializePartitionedCupSchedule).not.toHaveBeenCalled()
 })

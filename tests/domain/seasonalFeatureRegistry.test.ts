@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/carId'
 import { seasonalFeatureRegistry } from '@/domain/progression/seasonalFeatureRegistry'
 import { RED_FURY_CHALLENGE } from '@/domain/progression/liveChallenge'
-import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { vehicleSkinDefinition, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { racerCardRarity, racerCardOutfit, decodeRacerCardAwards } from '@/domain/progression/racerCards'
 import { weeklyPlacementReward, placementRewardForCup } from '@/domain/progression/weeklyPlacementReward'
@@ -71,7 +71,8 @@ it('keeps registered Cup events and reward skins linked to production definition
     expect(weeklyCalendar.eventAt(week)).toBe(event)
     expect(registered.find(feature => feature.kind === 'weekly-cup' && feature.id === event.id)?.definition).toBe(event)
     if (!event.extraReward) continue
-    const skin = VEHICLE_SKINS[event.extraReward.skinId]
+    expect(Object.hasOwn(VEHICLE_SKINS, event.extraReward.skinId)).toBe(true)
+    const skin = vehicleSkinDefinition(event.extraReward.skinId)
     expect(skin.car).toBe(event.car)
     const wrongCar = CAR_IDS.find(car => car !== skin.car)
     if (!wrongCar) throw new Error('Missing alternate car')

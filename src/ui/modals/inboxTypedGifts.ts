@@ -4,7 +4,7 @@ import { createRewardReveal } from '@/ui/components/racerReveal'
 import { giftReceiptArtwork } from '@/ui/components/giftArtwork'
 import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
 import { PAINT_COLORS, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
-import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { vehicleSkinDefinition } from '@/domain/progression/vehicleSkins'
 import { CAREER_REACTIONS } from '@/domain/progression/careerReactions'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -16,7 +16,7 @@ export interface TypedGiftAccess {
 
 function giftTitle(gift: GiftView): string {
   switch (gift.rewardKind) {
-    case 'vehicle-skin': return VEHICLE_SKINS[gift.skinId].label
+    case 'vehicle-skin': return vehicleSkinDefinition(gift.skinId).label
     case 'reaction': return CAREER_REACTIONS[gift.reactionId].label
     case 'avatar':
     case 'racer-card': return `${gift.reward.label} · ${gift.reward.rarity}`

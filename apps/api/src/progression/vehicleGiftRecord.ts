@@ -1,4 +1,5 @@
-import { VEHICLE_SKINS, type VehicleSkinId } from '../../../../src/domain/progression/vehicleSkins.js'
+import type { BundledVehicleSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
+import { VEHICLE_SKINS } from '../../../../src/domain/progression/vehicleSkins.js'
 import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { HttpError } from '../http/http.js'
@@ -9,14 +10,14 @@ import { giftId, isGiftKey, isGiftEvidenceDigest, validGiftWindow, validGiftIssu
 const REQUEST_FIELDS = 3
 export interface VehicleGiftRequest {
   readonly key: string
-  readonly skinId: VehicleSkinId
+  readonly skinId: BundledVehicleSkinId
   readonly releaseWeek: number
 }
 export interface VehicleGiftRecord extends GiftReceipt {
   readonly kind: 'vehicle-gift'
   readonly schemaVersion: 1
   readonly ttl: -1
-  readonly skinId: VehicleSkinId
+  readonly skinId: BundledVehicleSkinId
   readonly releaseWeek: number
   readonly releaseRevision: string
 }
@@ -25,7 +26,7 @@ export type StoredVehicleGift = VehicleGiftRecord & { readonly _etag: string }
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
-function isSkinId(value: unknown): value is VehicleSkinId {
+function isSkinId(value: unknown): value is BundledVehicleSkinId {
   return typeof value === 'string' && Object.hasOwn(VEHICLE_SKINS, value)
 }
 export const vehicleGiftId = giftId

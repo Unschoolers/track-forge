@@ -112,7 +112,7 @@ function bindEditorInputs(fields: ReturnType<typeof editorFields>, callbacks: { 
 }
 function publicationDetail(content: StudioContent): string {
   if (content.kind === 'vehicle-skin' && !(content.id in VEHICLE_SKINS))
-    return 'This publishes to the owner catalog only. It is not available in Cups or Garage and does not grant ownership.'
+    return 'Publishing makes this revision selectable in Cup Studio for its base car. Players earn the skin through Cup placement.'
   if (content.kind === 'reaction' || content.kind === 'topper')
     return 'This publishes to the owner catalog only. It does not make the item available to players or grant ownership.'
   return 'This publishes to the owner catalog and does not grant ownership or change existing availability.'
