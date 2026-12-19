@@ -10,8 +10,9 @@ import { guestDeletionJobKind } from './guestCleanupStore.js'
 
 const MAX_READY_JOBS = 4
 const MAX_FAILURES = 8
-const RETRY_INTERVAL_MS = 5 * 60_000
-const MAX_RETRY_MS = 60 * 60_000
+const RETRY_INTERVAL_MS = 300_000
+const MAX_RETRY_MS = 3_600_000
+const RETRY_MULTIPLIER = 2
 
 export type GuestDeletionJob = {
   id: typeof deletionJobId; userId: string; kind: typeof guestDeletionJobKind
@@ -80,7 +81,7 @@ export async function retryGuestDeletion(config: ApiConfig, job: GuestDeletionJo
   if (!validGuestJob(job) || !Number.isSafeInteger(now) || now < 0) throw new Error('Invalid guest deletion job.')
   const { _etag, ...value } = job
   const failures = Math.min(MAX_FAILURES, job.failures + 1)
-  const delay = Math.min(MAX_RETRY_MS, RETRY_INTERVAL_MS * 2 ** (failures - 1))
+  const delay = Math.min(MAX_RETRY_MS, RETRY_INTERVAL_MS * RETRY_MULTIPLIER ** (failures - 1))
   await withCosmosRetry(() => jobItem(config, job).replace({ ...value, failures, nextAttempt: now + delay },
     { accessCondition: { type: 'IfMatch', condition: _etag } }))
 }
