@@ -115,10 +115,9 @@ async function reserveBinding(config: ApiConfig, userId: string, subject: string
       await releaseGuest(config, userId, subject)
       throw new HttpError(HTTP_STATUS.conflict, 'Google identity already belongs to another account.')
     }
-    try { await assertUnclaimed(subject) } catch (error) {
-      await releaseGuest(config, userId, subject)
-      throw error
-    }
+    // Do not release the guest on an uncertain failure: a concurrent retry
+    // may already have created a reservation in the other partition.
+    await assertUnclaimed(subject)
     if (await createBinding(config, { id: BINDING_ID, userId: subject, playerId: userId, state: 'pending' })) continue
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Google identity changed. Retry.')
