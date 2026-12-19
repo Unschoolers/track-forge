@@ -44,12 +44,12 @@ export async function recoverGuest(store: GuestRecoveryStore, secret: unknown, e
   try { await store.create(identity) } catch (error) { if (!isConflictError(error)) throw error }
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const current = await store.read(userId)
-    if (!current || current.kind !== 'guest' || current.state !== 'active' || !sameVerifier(current.recoveryVerifier, recoveryVerifier)) throw forbidden()
+    if (current?.kind !== 'guest' || current.state !== 'active' || !sameVerifier(current.recoveryVerifier, recoveryVerifier)) throw forbidden()
     const session = await store.issue(userId, now)
     const { _etag, ...row } = current
     try {
       if (await store.activate({ ...row, recoveryVerifier, lastActiveAt: Math.max(row.lastActiveAt, now) }, _etag))
-        return { ...session, kind: 'guest' as const }
+        return { ...session, accountKind: 'guest' as const }
     } catch (error) {
       await store.revoke(session.refreshToken, now)
       throw error
