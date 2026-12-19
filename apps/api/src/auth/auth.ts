@@ -15,7 +15,7 @@ export interface PlayerPrincipal { userId: string; kind: AccountKind }
 
 /** Resolve durable identity once and admit authenticated guest activity before handler work. */
 export async function gamePrincipal(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<PlayerPrincipal> {
-  const token = /^Bearer ([^\\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+  const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
   if (token?.startsWith('tf1a.')) {
     if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Device sessions temporarily unavailable.')
     const config = getConfig()
