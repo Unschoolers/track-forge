@@ -126,3 +126,58 @@ it('checks the account creation key before publishing without exposing it', () =
   })
   expect(unavailable.status).toBe(1)
 })
+
+it.each([
+  ['"4852.1"', 'github/4852.1', true],
+  ['null', 'github/1.1', true],
+  ['""', 'github/1.1', true],
+  ['"invalid"', '', false],
+  ['"0.1"', '', false],
+  ['42', '', false],
+  ['"4852.1"', 'github/4852.1', false, '426'],
+  ['"4852.1"', 'github/4852.1', false, '200'],
+  ['"4852.1"', 'github/4852.1', false, '401', 'bad-origin'],
+  ['"4852.1"', 'github/4852.1', false, '401', 'bad-error'],
+  ['lookup-failed', '', false],
+] as const)('checks production authentication with the release floor %s (%s, success %s)', (minimum, header, valid, responseStatus = '401', responseMode = '') => {
+  const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
+  const runBlock = workflow.split('      - name: Verify deployed production routes and Android authentication\n')[1]?.split('        run: |\n')[1]
+  if (runBlock === undefined) throw new Error('Production authentication guard is missing its run block.')
+  const script = runBlock.split('\n').map(line => line.replace(/^ {10}/, '')).join('\n')
+  const mock = [
+    'az() { [[ "$TEST_MINIMUM" != lookup-failed ]] && printf "%s" "$TEST_MINIMUM"; }',
+    'sleep() { :; }',
+    'curl() {',
+    '  local method= header= headers= output=',
+    '  while (( $# )); do',
+    '    case "$1" in',
+    '      -X) method="$2"; shift ;;',
+    '      -H) [[ "$2" != X-TrackForge-Client:* ]] || header="$2"; shift ;;',
+    '      -D) headers="$2"; shift ;;',
+    '      -o) output="$2"; shift ;;',
+    '    esac',
+    '    shift',
+    '  done',
+    '  if [[ "$method" == OPTIONS ]]; then',
+    '    printf "Access-Control-Allow-Origin: https://trackforge.local\\nAccess-Control-Allow-Headers: authorization,x-trackforge-client\\n" > "$headers"',
+    '    printf 204; return',
+    '  fi',
+    '  [[ "$header" == "X-TrackForge-Client: $TEST_HEADER" ]] || { printf 426; return; }',
+    '  origin=https://trackforge.local',
+    '  error="Google sign-in required."',
+    '  [[ "$TEST_MODE" != bad-origin ]] || origin=https://wrong.example',
+    '  [[ "$TEST_MODE" != bad-error ]] || error="Other error."',
+    '  printf "Access-Control-Allow-Origin: %s\\n" "$origin" > "$headers"',
+    '  printf \'{"error":"%s"}\' "$error" > "$output"',
+    '  printf "%s" "$TEST_STATUS"',
+    '}',
+    'RUNNER_TEMP=$(mktemp -d)',
+    'trap \'rm -rf "$RUNNER_TEMP"\' EXIT',
+  ].join('\n')
+  const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `${mock}\n${script}`], {
+    env: { ...process.env, TEST_MINIMUM: minimum, TEST_HEADER: header, TEST_STATUS: responseStatus, TEST_MODE: responseMode,
+      APP_URL: 'https://example.azurewebsites.net', RESOURCE_GROUP: 'test', APP_NAME: 'test' }, encoding: 'utf8',
+  })
+  expect(result.status, result.stdout + result.stderr).toBe(valid ? 0 : 1)
+  expect(result.stdout.includes('Production authentication routes and Android CORS verified.')).toBe(valid)
+})
