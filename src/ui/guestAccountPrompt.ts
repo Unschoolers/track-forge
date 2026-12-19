@@ -5,19 +5,21 @@ import { createSecureAccountModal } from '@/ui/modals/secureAccountModal'
 export class GuestAccountPrompt {
   private closeCurrent: (() => void) | undefined
 
-  show(root: HTMLElement, link: () => Promise<void>): void {
+  show(root: HTMLElement, link: () => Promise<void>, onClose: () => void = () => {}): void {
     if (this.closeCurrent) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     const children = [...root.children].filter((child): child is HTMLElement => child instanceof HTMLElement)
     const inert = children.map(child => child.inert)
     for (const child of children) child.inert = true
     const close = () => {
+      if (!this.closeCurrent) return
       document.removeEventListener('keydown', onKey, true)
       detachGlass()
       modal.remove()
       children.forEach((child, index) => { child.inert = inert[index] ?? false })
       this.closeCurrent = undefined
       if (previous?.isConnected) previous.focus()
+      onClose()
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -40,5 +42,6 @@ export class GuestAccountPrompt {
     modal.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus()
   }
 
+  isOpen(): boolean { return this.closeCurrent !== undefined }
   close(): void { this.closeCurrent?.() }
 }
