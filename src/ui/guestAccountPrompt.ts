@@ -20,7 +20,11 @@ export class GuestAccountPrompt {
       if (previous?.isConnected) previous.focus()
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); return }
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopImmediatePropagation()
+        if (!modal.querySelector<HTMLButtonElement>('[data-action="secure-account-dismiss"]')?.disabled) close()
+        return
+      }
       if (event.key !== 'Tab') return
       const controls = [...modal.querySelectorAll<HTMLButtonElement>('button:not([disabled]):not([hidden])')]
       const first = controls[0], last = controls.at(-1)
