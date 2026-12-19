@@ -6,7 +6,7 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 export function createAccountWelcomeModal(client: CloudProgressPort, close: () => void, enableDeviceSync?: (owner: string) => void): HTMLElement {
   const frame = createModalFrame('Welcome to Track Forge', 'Your race. Your garage.', undefined, 'account-welcome-modal')
   frame.body.classList.add('menu-buttons')
-  frame.body.append(element('p', 'modal-subtitle', 'Connect your Google account to earn paint cans, complete missions and privately sync your saved tracks, records and ghosts. Racing and the track editor remain available offline.'))
+  frame.body.append(element('p', 'modal-subtitle', 'Connect your Google account to earn paint cans, complete missions and privately sync your tracks, records and ghosts. Offline, you can race and edit tracks, but do not earn progression, XP or paint, and have no cloud saves.'))
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const signIn = button('Continue with Google', 'welcome-google-sign-in', () => {

@@ -2533,7 +2533,7 @@ describe('cloud gameplay inventory', () => {
         transaction = { id: `paint:${sourceId}`, kind: 'paint-transaction', type: 'quest-reward', schemaVersion: 1,
           economyVersion: 1, sequence: 3, sourceId, timestamp: 500, delta: { cyan: 10 } }
       }
-      return new Response(JSON.stringify({ userId: 'cloud-player',
+      return new Response(JSON.stringify({ userId: '1003',
         progress: { ledger, revision, ownedOutfits: [], legacyImported: true }, ...(transaction ? { transaction } : {}) }))
     })
     const cloud = new CloudProgressClient('https://game.example/api', {
@@ -2670,7 +2670,7 @@ describe('cloud gameplay inventory', () => {
 describe('startup cloud lifecycle', () => {
   function startupFixture(consent = true, needsSync?: () => boolean, now?: () => number) {
     let pendingCupWeek: number | undefined
-    let remembered = 'player'
+    let remembered = '1001'
     const rewardResponse = () => Response.json({
       recovered: 0, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
       audited: false, missingReceipts: null, missingOutfits: null, inventoryRevision: 1,
@@ -2683,7 +2683,7 @@ describe('startup cloud lifecycle', () => {
         return rewardResponse()
       }
       return Response.json({
-        userId: 'player', trackBackupsAllowed: true, personalRecordsAllowed: true,
+        userId: '1001', trackBackupsAllowed: true, personalRecordsAllowed: true,
         progress: { ledger: newQuestLedger(500), revision: 1, ownedOutfits: [], legacyImported: false },
       })
     })
