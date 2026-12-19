@@ -7,7 +7,7 @@ import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { DELETION_GRACE_MS, deletionJobId } from './accountDeletionContract.js'
 import { progressDeletionFence } from './accountDeletionStore.js'
 import { GUEST_RETENTION_AGE_MS } from '../../../../src/domain/progression/guestRetention.js'
-import { GUEST_CLEANUP_BATCH_SIZE, isInactiveGuest, type GuestCleanupRepository } from './guestCleanup.js'
+import { GUEST_CLEANUP_BATCH_SIZE, isInactiveGuest, type GuestCleanupCandidate, type GuestCleanupRepository } from './guestCleanup.js'
 
 /** Deliberately excluded from the existing account deletion worker. Integrating
  * this queue requires a worker that retains the purging identity tombstone
@@ -35,9 +35,8 @@ export function createGuestCleanupRepository(config: ApiConfig): GuestCleanupRep
   }
 }
 
-
 /** Atomically fence an active guest and schedule its coordinated erasure. */
-export async function claimGuestDeletion(config: ApiConfig, candidate: import('./guestCleanup.js').GuestCleanupCandidate, cutoff: number, now: number): Promise<boolean> {
+export async function claimGuestDeletion(config: ApiConfig, candidate: GuestCleanupCandidate, cutoff: number, now: number): Promise<boolean> {
   if (!isInactiveGuest(candidate, cutoff) || !Number.isSafeInteger(now) || now < cutoff) throw new Error('Invalid guest deletion request.')
   const purgeAfter = now + DELETION_GRACE_MS
   if (!Number.isSafeInteger(purgeAfter)) throw new Error('Invalid guest cleanup deadline.')
