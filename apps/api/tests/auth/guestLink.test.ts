@@ -1,6 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
+vi.mock('../../src/infrastructure/partitionSessionFence.js', () => ({
+  readCurrentPartitionItem: (container: { item: (id: string, partition: string) => { read: () => Promise<unknown> } }, _field: string, partition: string, id: string) => container.item(id, partition).read(),
+}))
+
 const memory = vi.hoisted(() => ({ rows: new Map<string, Record<string, unknown>>(), revision: 0, failBind: false }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
   cosmosContainer: () => ({
