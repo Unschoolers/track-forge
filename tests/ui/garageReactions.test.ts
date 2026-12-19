@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it, vi } from 'vitest'
 import { DEFAULT_REACTION_LOADOUT } from '@/domain/progression/reactionLoadout'
@@ -57,4 +58,27 @@ it('lets a downgraded player equip a grandfathered reaction without unlocking la
   expect(control('overheated').disabled).toBe(true)
   control('brake-failure').click()
   expect(equipped[0]).toBe('brake-failure')
+})
+
+it('previews both winter sheets and only equips earned pass reactions', () => {
+  let equipped: readonly RaceReaction[] = DEFAULT_REACTION_LOADOUT
+  const save = vi.fn((ids: readonly RaceReaction[]) => { equipped = ids; return true })
+  const days: number[] = []
+  const forgePass = { seasonId: FORGE_PASS.id, days, spins: [] }
+  const panel = createGarageReactionPanel({ read: () => ({ totalXp: 0, forgePass, equipped, canEdit: true }), save })
+  const choice = (id: string) => requireFixture(panel.root.querySelector<HTMLButtonElement>(`[data-action="equip-reaction-${id}"]`))
+  for (const id of ['happy-santa', 'cheeky-snowman']) {
+    const sprite = requireFixture(choice(id).querySelector<HTMLElement>('.race-reaction'))
+    expect(sprite.dataset.reactionGrid).toBe('3')
+    expect(sprite.style.getPropertyValue('--reaction-atlas')).toContain(`${id}.webp`)
+  }
+  expect(choice('cheeky-snowman').disabled).toBe(true)
+  expect(choice('cheeky-snowman').getAttribute('aria-label')).toBe('Cheeky Snowman · Forge Pass')
+  choice('happy-santa').click()
+  expect(equipped[0]).toBe('happy-santa')
+  days.push(...Array.from({ length: 10 }, (_, i) => i))
+  panel.refresh()
+  choice('cheeky-snowman').click()
+  expect(equipped[0]).toBe('cheeky-snowman')
+  expect(save).toHaveBeenCalledTimes(2)
 })

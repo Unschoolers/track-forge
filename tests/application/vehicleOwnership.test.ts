@@ -14,3 +14,13 @@ it('keeps exact Studio revisions and rejects malformed ownership or competing eq
     expect(decodeProgress({ ...base, studioSkins: invalid })).toBeUndefined()
   }
 })
+
+it('keeps every unlocked Green body but rejects multiple equipped bodies, including the Sleigh', () => {
+  const base = { ledger: newQuestLedger(0), ownedOutfits: [], revision: 1, legacyImported: false }
+  const progress = { ...base, sleighSkin: 'equipped', monsterTruckSkin: 'owned', vintageSkin: 'equipped' }
+  expect(decodeProgress(progress)).toMatchObject({ sleighSkin: 'equipped', monsterTruckSkin: 'owned', vintageSkin: 'equipped' })
+  expect(decodeProgress({ ...progress, sleighSkin: 'preview' })).toBeUndefined()
+  expect(decodeProgress({ ...progress, monsterTruckSkin: 'equipped' })).toBeUndefined()
+  const studioSkins = { [studioSkinId('green:trail', 'a'.repeat(64))]: 'equipped' }
+  expect(decodeProgress({ ...progress, studioSkins })).toBeUndefined()
+})

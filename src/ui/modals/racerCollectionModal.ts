@@ -83,6 +83,8 @@ export function createRacerCollectionModal(initial: QuestSnapshot | undefined, a
           if (display) display.textContent = 'Display at home'
           reveal.dataset.collectionGift = reward.outfitId
           frame.body.append(reveal)
+          frame.body.scrollTop = 0
+          reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus({ preventScroll: true })
         },
       })
     attachHomeControl(gallery, content, snapshot, actions)

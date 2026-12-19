@@ -219,3 +219,21 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .racer-reveal[data-fullscreen='true'] { background: #0a1019; }
 }
+
+/* Artwork shares the existing reveal. Keep Continue and Display visible above the fold. */
+.racer-reveal[data-edition] .racer-reveal-stage { width: min(78vw, 22rem, calc((100svh - 14rem) * .75)); }
+@media (orientation: landscape) and (max-height: 32rem) {
+  .racer-reveal[data-edition] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template-rows: 1fr 1fr;
+    max-width: 32rem;
+    margin-inline: auto;
+    align-items: center;
+  }
+  .racer-reveal[data-edition] .racer-reveal-stage {
+    width: min(100%, calc((100svh - 7.5rem) * .75));
+    grid-area: 1 / 1 / -1 / 2;
+  }
+  .racer-reveal[data-edition] .modal-subtitle { align-self: end; }
+  .racer-reveal[data-edition] .racer-reveal-actions { align-self: start; }
+}

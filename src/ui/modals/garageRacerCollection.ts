@@ -1,3 +1,5 @@
+import { winterCard } from '@/domain/progression/winterCards'
+import { winterOutfitArtwork } from '@/presentation/winterArtwork'
 import { applyRacerTint } from '@/ui/components/racerTint'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { CAR_SPECS } from '@/domain/config'
@@ -5,7 +7,7 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { awardOutfit, racerCardOutfit, RACER_CARD_RARITIES, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
 import { availableOutfits, canonicalOwnedOutfits, defaultOutfit, equippedAvatar, legendaryOutfit } from '@/domain/progression/outfits'
 import { seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
-import { racerArtwork, racerRewardArtwork, setRacerImage, racerCardKey, selectedRacerAward } from '@/presentation/racerArtwork'
+import { menuRacer, racerArtwork, racerRewardArtwork, setRacerImage, racerCardKey, selectedRacerAward } from '@/presentation/racerArtwork'
 import { racerCardWeek } from '@/ui/components/racerReveal'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -47,10 +49,12 @@ function describeCollection(selected: CarId, snapshot: QuestSnapshot | undefined
   const current = activeCard ? racerCardKey(activeCard) : active ?? ''
   const activeAvatar = equippedAvatar(snapshot?.equippedOutfits, owned)
   const canEquip = Boolean(equip && !snapshot?.readOnly && !snapshot?.unavailable)
-  const giftedCards = (snapshot?.avatarRewards ?? []).filter(reward =>
+  const gifts = (snapshot?.avatarRewards ?? []).filter(reward =>
     owned.includes(reward.outfitId) && !selectedAwards.some(award => awardOutfit(award) === reward.outfitId) &&
     RACER_CARD_RARITIES.some(rarity => racerCardOutfit(selected, rarity) === reward.outfitId && rarity === reward.rarity))
-  return { selected, snapshot, awards, unopened, groups, giftedCards, owned, legendary, current, activeAvatar, canEquip }
+  const editions = owned.map(winterCard).filter(card => card !== undefined).filter(card => card.car === selected)
+  const collectibles = [...gifts, ...editions]
+  return { selected, snapshot, awards, unopened, groups, collectibles, owned, legendary, current, activeAvatar, canEquip }
 }
 type Collection = ReturnType<typeof describeCollection>
 
@@ -97,9 +101,8 @@ function createAccountAvatar(model: Collection, equip: OutfitAction | undefined,
   const activeSeasonal = snapshot?.avatarRewards?.find(reward => reward.outfitId === activeAvatar.outfitId)
   const activeLabel = activeAward ? `${activeAward.racerReward?.label ?? racerCardRarity(activeAward.rank, activeAward.entrants)} card` : activeSeasonal?.label ?? (activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary racer' : 'artwork')
   const portrait = element('img', 'garage-equipped-avatar-art')
-  const rarity = activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) : activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary' : activeSeasonal?.rarity
-  const fallback = racerArtwork(activeAvatar.car, rarity)
-  setRacerImage(portrait, activeAward?.racerReward && rarity ? racerRewardArtwork(activeAward.racerReward, rarity) : fallback, fallback)
+  const fallback = racerArtwork(activeAvatar.car, activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) : activeSeasonal?.rarity)
+  setRacerImage(portrait, menuRacer(snapshot)?.artwork ?? fallback, fallback)
   portrait.alt = ''
   portrait.draggable = false
   const clearAvatar = createMenuAction(compact ? 'Remove' : 'Remove from home', 'garage-clear-avatar', () => equip?.(activeAvatar.car, defaultOutfit(activeAvatar.car)))
@@ -163,7 +166,7 @@ function createCupHistory(revealed: RacerCardAward[]): HTMLElement {
   return log
 }
 
-function createGiftedCardTile(model: Collection, reward: Collection['giftedCards'][number], actions: RacerCollectionActions, gallery = false): HTMLElement {
+function createCollectibleTile(model: Collection, reward: Collection['collectibles'][number], actions: RacerCollectionActions, gallery = false): HTMLElement {
   const { selected, current, canEquip } = model
   const tile = createUiSurface('article', 'racer-collection-card', 'artwork')
   tile.dataset.rarity = reward.rarity
@@ -171,25 +174,26 @@ function createGiftedCardTile(model: Collection, reward: Collection['giftedCards
   const art = element('img', 'racer-collection-art')
   art.alt = ''
   art.loading = 'lazy'
-  art.src = racerArtwork(selected, reward.rarity)
+  const edition = winterCard(reward.outfitId)
+  art.src = winterOutfitArtwork(reward.outfitId) ?? racerArtwork(selected, reward.rarity)
   const metadata = element('span', 'racer-collection-metadata')
   metadata.append(element('span', 'racer-collection-rarity', reward.rarity),
-    element('strong', 'racer-collection-rank', 'Gifted card'),
+    element('strong', 'racer-collection-rank', edition ? 'Winter ’26' : 'Gifted card'),
     element('span', 'garage-racer-status', current === reward.outfitId ? 'Displayed' : 'Collected'))
   const triggerAction = `garage-reveal-seasonal-${reward.outfitId}`
-  const inspectGift = () => {
-    const reveal = seasonalAvatarReveal({ ...reward, label: `Gifted ${reward.rarity} racer card` }, true)
+  const inspectReward = () => {
+    const reveal = seasonalAvatarReveal(edition ?? { ...reward, label: `Gifted ${reward.rarity} racer card` }, true)
     if (reveal.kind === 'avatar') actions.inspectAvatar(reveal, triggerAction)
   }
   if (gallery) {
     if (current === reward.outfitId) metadata.append(element('span', 'garage-equipped-badge', 'Displayed'))
-    const inspect = artworkTrigger(`View gifted ${reward.rarity} card${current === reward.outfitId ? ', displayed at home' : ''}`, triggerAction, inspectGift)
+    const inspect = artworkTrigger(`View ${edition?.label ?? 'gifted'} ${reward.rarity} card${current === reward.outfitId ? ', displayed at home' : ''}`, triggerAction, inspectReward)
     applyRacerTint(art, tile)
     inspect.append(art, metadata)
     tile.append(inspect)
     return tile
   }
-  const inspect = createMenuAction('View gift card', triggerAction, inspectGift)
+  const inspect = createMenuAction(edition ? 'View card' : 'View gift card', triggerAction, inspectReward)
   const equip = createMenuAction(current === reward.outfitId ? 'Displayed' : 'Display at home',
     `garage-outfit-${reward.outfitId}`, () => actions.equip?.(selected, reward.outfitId))
   equip.disabled = !canEquip || current === reward.outfitId
@@ -200,19 +204,19 @@ function createGiftedCardTile(model: Collection, reward: Collection['giftedCards
 
 function createCardCollection(model: Collection, actions: RacerCollectionActions): HTMLElement {
   const collection = createUiSurface('section', 'racer-collection', 'artwork')
-  collection.append(element('h3', 'garage-racer-section-title', 'Season 1 · Racer cards'))
-  if (!model.groups.size && !model.giftedCards.length) collection.append(element('p', 'garage-racer-status', 'Cards earned in Weekly Cup events appear here.'))
+  collection.append(element('h3', 'garage-racer-section-title', 'Racer cards'))
+  if (!model.groups.size && !model.collectibles.length) collection.append(element('p', 'garage-racer-status', 'Cards earned in Weekly Cup events appear here.'))
   for (const [id, history] of model.groups) {
     const tile = createCardTile(id, history, model.current, actions.inspectCard)
     if (tile) collection.append(tile)
   }
-  for (const reward of model.giftedCards) collection.append(createGiftedCardTile(model, reward, actions))
+  for (const reward of model.collectibles) collection.append(createCollectibleTile(model, reward, actions))
   return collection
 }
 
 function appendOtherOutfits(panel: HTMLElement, model: Collection, actions: RacerCollectionActions): void {
   const { selected, owned, legendary, current, snapshot, canEquip } = model
-  for (const outfitId of availableOutfits(selected, owned).filter(id => id !== legendary && id !== defaultOutfit(selected) && !model.awards.some(award => awardOutfit(award) === id) && !model.giftedCards.some(reward => reward.outfitId === id))) {
+  for (const outfitId of availableOutfits(selected, owned).filter(id => id !== legendary && id !== defaultOutfit(selected) && !model.awards.some(award => awardOutfit(award) === id) && !model.collectibles.some(reward => reward.outfitId === id))) {
     const equipped = current === outfitId
     const avatar = snapshot?.avatarRewards?.find(reward => reward.outfitId === outfitId)
     const label = avatar?.label ?? outfitId.split(':')[1]
@@ -244,7 +248,7 @@ export function renderGarageRacerCollection(panel: HTMLElement, selected: CarId,
   }
   panel.append(createCardCollection(model, actions))
   // A historical entitlement may not have a dated card receipt. Never fabricate one.
-  if ((!dedicated || model.owned.includes(model.legendary)) && !model.awards.some(award => awardOutfit(award) === model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) panel.append(createLegendaryPreview(model, actions.equip))
+  if ((!dedicated || model.owned.includes(model.legendary)) && !model.awards.some(award => awardOutfit(award) === model.legendary) && !model.collectibles.some(reward => reward.outfitId === model.legendary)) panel.append(createLegendaryPreview(model, actions.equip))
   appendOtherOutfits(panel, model, actions)
   if (showFeatured) panel.append(createAccountAvatar(model, actions.equip))
 }
@@ -266,8 +270,8 @@ export function renderRacerGallery(panel: HTMLElement, snapshot: QuestSnapshot |
       const tile = createCardTile(id, history, model.current, actions.inspectCard, true)
       if (tile) entries.push({ node: tile, week: Math.max(...history.filter(card => card.revealed).map(card => card.week), 0) })
     }
-    for (const reward of model.giftedCards) entries.push({ node: createGiftedCardTile(model, reward, actions, true), week: 0 })
-    if (model.owned.includes(model.legendary) && !model.awards.some(award => awardOutfit(award) === model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) {
+    for (const reward of model.collectibles) entries.push({ node: createCollectibleTile(model, reward, actions, true), week: 0 })
+    if (model.owned.includes(model.legendary) && !model.awards.some(award => awardOutfit(award) === model.legendary) && !model.collectibles.some(reward => reward.outfitId === model.legendary)) {
       entries.push({ node: createLegendaryPreview(model, actions.equip, true), week: 0 })
     }
     const other = element('div')

@@ -1,11 +1,11 @@
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
-import { parseStudioSkinId, studioSkinId, vehicleSkinDefinition, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { BUNDLED_SKIN_IDS, isCupSkin, parseStudioSkinId, studioSkinId, vehicleSkinDefinition, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { element } from '@/ui/dom'
 import type { RacerClient } from './racerClient'
 
 export type SkinChoice = Pick<StudioSummary, 'id' | 'car' | 'label'>
 const REVISION_PREFIX = 8
-const bundled: SkinChoice[] = Object.entries(VEHICLE_SKINS).map(([id, definition]) => ({ id, ...definition }))
+const bundled: SkinChoice[] = BUNDLED_SKIN_IDS.filter(isCupSkin).map(id => ({ id, ...VEHICLE_SKINS[id] }))
 
 export function cupSkinLabel(id: string, choices: readonly SkinChoice[] = bundled): string {
   const selected = choices.find(item => item.id === id)

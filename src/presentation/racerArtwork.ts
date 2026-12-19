@@ -1,3 +1,5 @@
+import { winterCard } from '@/domain/progression/winterCards'
+import { winterOutfitArtwork } from './winterArtwork'
 import { avatarAsset, type RacerRef } from '@/domain/contentStudio/racers'
 import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
@@ -71,7 +73,7 @@ export function menuRacerAvatar(progress: { readonly ownedOutfits?: readonly str
   const selected = equippedAvatar(progress?.equippedOutfits, progress?.ownedOutfits ?? [])
   if (!selected) return undefined
   const { car, outfitId } = selected
-  const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfitId)
+  const rarity = winterCard(outfitId)?.rarity ?? RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfitId)
     ?? progress?.avatarRewards?.find(reward => reward.outfitId === outfitId)?.rarity
     ?? (() => { const card = selectedRacerAward(progress?.racerCards, outfitId); return card ? racerCardRarity(card.rank, card.entrants) : undefined })()
   return rarity ? { car, rarity } : undefined
@@ -81,6 +83,8 @@ export function menuRacer(progress: Parameters<typeof menuRacerAvatar>[0]): { ca
   const avatar = menuRacerAvatar(progress)
   if (!avatar) return undefined
   const selected = equippedAvatar(progress?.equippedOutfits, progress?.ownedOutfits ?? [])
+  const winter = winterOutfitArtwork(selected?.outfitId)
+  if (winter) return { car: avatar.car, artwork: winter }
   const award = selectedRacerAward(progress?.racerCards, selected?.outfitId)
   return { car: avatar.car, artwork: award?.racerReward ? racerRewardArtwork(award.racerReward, avatar.rarity) : racerArtwork(avatar.car, avatar.rarity) }
 }

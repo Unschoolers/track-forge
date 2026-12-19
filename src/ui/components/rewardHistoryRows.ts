@@ -1,9 +1,10 @@
+import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { CAR_SPECS } from '@/domain/config'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { canonicalOwnedOutfits, isCollectibleOutfit, outfitCar } from '@/domain/progression/outfits'
 import { awardOutfit, racerCardRarity } from '@/domain/progression/racerCards'
 import { isStudioSkinId } from '@/domain/progression/vehicleSkinId'
-import { VEHICLE_SKINS, vehicleSkinDefinition, VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID } from '@/domain/progression/vehicleSkins'
+import { VEHICLE_SKINS, vehicleSkinDefinition, VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import type { CollectibleHistoryMetadata, OutfitHistorySource, ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { racerCardWeek } from '@/ui/components/racerReveal'
 import { createUiSurface, element } from '@/ui/dom'
@@ -44,16 +45,7 @@ export function collectibleHistoryRows(snapshot: QuestSnapshot, metadata: Collec
     if (!car) continue
     rows.push({ id: `outfit:${outfitId}`, title: `${CAR_SPECS[car].name} · Racer outfit`, detail: sourceDescription(sources.get(outfitId)) })
   }
-  if (snapshot.vintageSkin) rows.push({ id: `skin:${VINTAGE_SKIN_ID}`, title: VEHICLE_SKINS[VINTAGE_SKIN_ID].label,
-    detail: metadata.vintageCup
-      ? `Vehicle skin · Qualifying ${metadata.vintageCup.title} · ${racerCardWeek(metadata.vintageCup.week)} · Acquisition date unavailable`
-      : 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
-  if (snapshot.monsterTruckSkin) rows.push({ id: `skin:${MONSTER_TRUCK_SKIN_ID}`, title: VEHICLE_SKINS[MONSTER_TRUCK_SKIN_ID].label,
-    detail: 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
-  for (const id of Object.keys(snapshot.studioSkins ?? {}).filter(isStudioSkinId)) {
-    rows.push({ id: `skin:${id}`, title: vehicleSkinDefinition(id).label,
-      detail: 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
-  }
+  appendSkinHistory(rows, snapshot, metadata)
   for (const grant of metadata.legacyCupGrants ?? []) {
     const car = outfitCar(grant.outfitId)
     if (!car) continue
@@ -61,6 +53,21 @@ export function collectibleHistoryRows(snapshot: QuestSnapshot, metadata: Collec
       detail: `Weekly Cup · ${racerCardWeek(grant.week)} · Acquired ${new Date(grant.at).toLocaleString()} · No longer equippable` })
   }
   return rows
+}
+
+function appendSkinHistory(rows: RewardHistoryRow[], snapshot: QuestSnapshot, metadata: CollectibleHistoryMetadata): void {
+  if (snapshot.vintageSkin) rows.push({ id: `skin:${VINTAGE_SKIN_ID}`, title: VEHICLE_SKINS[VINTAGE_SKIN_ID].label,
+    detail: metadata.vintageCup
+      ? `Vehicle skin · Qualifying ${metadata.vintageCup.title} · ${racerCardWeek(metadata.vintageCup.week)} · Acquisition date unavailable`
+      : 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
+  if (snapshot.sleighSkin) rows.push({ id: `skin:${SLEIGH_SKIN_ID}`, title: VEHICLE_SKINS[SLEIGH_SKIN_ID].label,
+    detail: `Vehicle skin · ${FORGE_PASS.title} Forge Pass · Day ${FORGE_PASS.levels}` })
+  if (snapshot.monsterTruckSkin) rows.push({ id: `skin:${MONSTER_TRUCK_SKIN_ID}`, title: VEHICLE_SKINS[MONSTER_TRUCK_SKIN_ID].label,
+    detail: 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
+  for (const id of Object.keys(snapshot.studioSkins ?? {}).filter(isStudioSkinId)) {
+    rows.push({ id: `skin:${id}`, title: vehicleSkinDefinition(id).label,
+      detail: 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
+  }
 }
 
 export function progressionHistoryRows(history: ProgressionHistory): RewardHistoryRow[] {

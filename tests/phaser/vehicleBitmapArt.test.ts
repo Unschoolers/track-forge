@@ -19,7 +19,7 @@ describe('shared vehicle bitmap assets', () => {
         this.url = url
         for (const adapter of Object.values(SEASONAL_VEHICLE_ART)) {
           if (![adapter.url, adapter.keyUrl, adapter.maskUrl].includes(url)) continue
-          this.naturalHeight = adapter === SEASONAL_VEHICLE_ART['yellow:vintage'] ? 348 : 611
+          this.naturalHeight = adapter.pixels[1]
           this.onload?.()
           return
         }
@@ -34,10 +34,14 @@ describe('shared vehicle bitmap assets', () => {
       const loading = loadVehicleBitmapArt()
       expect(loadVehicleBitmapArt()).toBe(loading)
       await loading
-      expect(created).toHaveLength(10)
+      expect(created).toHaveLength(11)
       for (const adapter of Object.values(SEASONAL_VEHICLE_ART)) {
         const factory = adapter.bitmap()
         if (!factory) throw new Error('Missing factory artwork')
+        if (adapter === SEASONAL_VEHICLE_ART['green:santas-sleigh']) {
+          expect(vehiclePaintSource(factory)).toEqual({ source: factory, mask: undefined })
+          continue
+        }
         expect(vehiclePaintSource(factory)).toMatchObject({ source: { url: adapter.keyUrl }, mask: { url: adapter.maskUrl } })
       }
       const truck = created.find(item => item.url === SEASONAL_VEHICLE_ART['green:monster-truck'].url)
@@ -54,12 +58,15 @@ describe('shared vehicle bitmap assets', () => {
         drawVehicleArtworkOnCanvas(ctx, car)
         expect(drawImage).toHaveBeenLastCalledWith(bitmap, bounds.x, bounds.y, bounds.width, bounds.height)
       }
+      const sleigh = created.find(item => item.url === SEASONAL_VEHICLE_ART['green:santas-sleigh'].url)
+      drawVehicleArtworkOnCanvas(ctx, 'green', false, 'green:santas-sleigh')
+      expect(drawImage).toHaveBeenLastCalledWith(sleigh, -24, -12.15625, 48, 24.3125)
       drawVehicleArtworkOnCanvas(ctx, 'green', false, 'green:monster-truck')
       expect(drawImage).toHaveBeenLastCalledWith(truck, -monsterLength / 2, -monsterHeight / 2, monsterLength, monsterHeight)
       drawVehicleArtworkOnCanvas(ctx, 'yellow', false, true)
       const bounds = vehicleBitmapBounds('yellow', true)
       expect(drawImage).toHaveBeenLastCalledWith(vintage, bounds.x, bounds.y, bounds.width, bounds.height)
-      expect(drawImage).toHaveBeenCalledTimes(CAR_IDS.length + 2)
+      expect(drawImage).toHaveBeenCalledTimes(CAR_IDS.length + 3)
     } finally {
       vi.unstubAllGlobals()
     }

@@ -8,7 +8,7 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
   PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
-import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, vehicleSkinDefinition, VEHICLE_SKIN_SLOTS, equippedVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { BUNDLED_SKIN_IDS, VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, vehicleSkinDefinition, VEHICLE_SKIN_SLOTS, equippedVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { isStudioSkinId } from '@/domain/progression/vehicleSkinId'
 import { bindVehicleSkin, needsStudioArt } from '@/ui/components/vehicleSkinPreview'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
@@ -382,15 +382,13 @@ async function loadSkinCatalog({ state, actions, update }: GarageContext): Promi
   if (!state.lifetime.signal.aborted && state.activeTab === 'paint') update()
 }
 
-const bundledSkins = [VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID] as const
-
 function ownsSkin(snapshot: QuestSnapshot | undefined, id: VehicleSkinId): boolean {
   return Boolean(isStudioSkinId(id) ? snapshot?.studioSkins?.[id] : snapshot?.[VEHICLE_SKIN_SLOTS[id].field])
 }
 
 function garageSkins({ state, actions }: GarageContext, snapshot: QuestSnapshot | undefined): GarageSkin[] {
   const choices = new Map<VehicleSkinId, GarageSkin>()
-  for (const id of [...bundledSkins, ...Object.keys(snapshot?.studioSkins ?? {}).filter(isStudioSkinId)]) {
+  for (const id of [...BUNDLED_SKIN_IDS, ...Object.keys(snapshot?.studioSkins ?? {}).filter(isStudioSkinId)]) {
     const { car, label } = vehicleSkinDefinition(id)
     if (car !== state.selected) continue
     if (ownsSkin(snapshot, id) || actions.previewCatalog) choices.set(id, { id, label })
@@ -482,7 +480,7 @@ function garageSkinChoice(context: GarageContext, item: GarageSkin, owned: boole
   const car = state.selected
   const equipped = equippedVehicleSkin(snapshot, car) === id
   const selected = state.preview?.id === id
-  const action = isStudioSkinId(id) ? `garage-skin-${id}` : id === VINTAGE_SKIN_ID ? 'garage-vintage-skin' : 'garage-monster-truck-skin'
+  const action = id === VINTAGE_SKIN_ID ? 'garage-vintage-skin' : id === MONSTER_TRUCK_SKIN_ID ? 'garage-monster-truck-skin' : `garage-skin-${id}`
   const image = element('img', 'garage-skin-preview')
   image.alt = ''
   image.draggable = false
@@ -690,10 +688,11 @@ function syncVehicleArtwork({ tab, key, previousKey, target, car, paint, skin, n
   if (tab !== 'paint') { target.replaceChildren(); return }
   if (previousKey === key) return
   const bitmap = getVehicleBodyBitmap(car, skin)
-  const preview = bitmap && paint !== 'factory' ? createPaintedVehicleBitmap(bitmap, car, paint, { skin }) : element('img')
+  const painted = paint !== 'factory' && skin !== SLEIGH_SKIN_ID
+  const preview = bitmap && painted ? createPaintedVehicleBitmap(bitmap, car, paint, { skin }) : element('img')
   preview.classList.add('garage-car-art')
   const bodyName = skin ? vehicleSkinDefinition(skin).label : name
-  const label = paint === 'factory' ? bodyName : `${bodyName} in ${PAINT_COLORS[paint].label}`
+  const label = painted ? `${bodyName} in ${PAINT_COLORS[paint].label}` : bodyName
   if (preview instanceof HTMLImageElement) {
     preview.src = vehicleSkinUrl(car, skin)
     preview.alt = label

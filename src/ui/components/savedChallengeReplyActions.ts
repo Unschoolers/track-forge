@@ -3,7 +3,7 @@ import { holdUpdateUntilSaved } from '@/application/updates/updatePersistenceGat
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { hasAcceptedCommunityPolicy, rememberCommunityPolicy } from '@/application/progression/communityConsent'
-import { ownsReaction } from '@/domain/progression/reactionLoadout'
+import { ownsReaction, reactionEntitlement } from '@/domain/progression/reactionLoadout'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
@@ -168,7 +168,7 @@ export function savedReplyAction(draft: SavedReplyDraft, cloud: CloudProgressPor
       action.status = 'sending'
       try {
         if (!current()) throw new Error('Challenge account changed.')
-        if (!ownsReaction(reaction, cloud.snapshot()?.progress?.driverProgress) ||
+        if (!ownsReaction(reaction, reactionEntitlement(cloud.snapshot()?.progress)) ||
             (!draft.value?.reaction && !equippedReactions().includes(reaction))) throw new Error('Reaction is not equipped or unlocked.')
         await draft.intent(reaction)
         if (!current()) throw new Error('Challenge account changed.')

@@ -3,7 +3,7 @@ import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
-import { equippedVehicleSkin, vehicleSkinDefinition, type VehicleSkinOwnership, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { SLEIGH_SKIN_ID, equippedVehicleSkin, vehicleSkinDefinition, type VehicleSkinOwnership, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { getVehicleBodyBitmap, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type { GhostSetup } from '@/application/race/ghostReplay'
@@ -98,7 +98,7 @@ function createCarChoice(
     `car-choice${car === selected ? ' active' : ''}`)
   choice.disabled = options.disabled ?? false
   const skin = equippedVehicleSkin(options.ownership ?? (options.vintage ? { vintageSkin: 'equipped' } : undefined), car)
-  const paint = options.paints?.[car]
+  const paint = skin === SLEIGH_SKIN_ID ? 'factory' : options.paints?.[car]
   const label = paint && paint !== 'factory' ? `${PAINT_COLORS[paint].label} paint` : undefined
   const image = carArtwork(car, skin, paint)
   choice.prepend(image)

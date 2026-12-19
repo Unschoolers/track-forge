@@ -10,7 +10,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 
 const ROUTE = 'content-studio'
 const labels: Record<StudioKind, string> = { 'vehicle-skin': 'Vehicle skin', avatar: 'Avatar', 'racer-card': 'Racer card', reaction: 'Reaction', topper: 'Topper' }
-const bundledImages: Record<string, string> = { 'yellow:vintage': SEASONAL_VEHICLE_ART['yellow:vintage'].url, 'green:monster-truck': SEASONAL_VEHICLE_ART['green:monster-truck'].url }
+const bundledImages: Record<string, string> = Object.fromEntries(Object.entries(SEASONAL_VEHICLE_ART).map(([id, art]) => [id, art.url]))
 type Request = (body?: Record<string, unknown>, route?: string) => Promise<unknown>
 export type AssetCategory = 'vehicle-skin' | 'reaction' | 'topper' | 'legacy'
 export interface StudioLibrary extends HTMLElement { refresh(): Promise<void>; suspend(): void; resume(): void; setCategory(category: AssetCategory): void }
