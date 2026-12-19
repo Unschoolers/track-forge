@@ -150,3 +150,19 @@ it('keeps the update hold if explicit Inbox deletion of a committed result fails
   expect(rows.has(saved.operationId)).toBe(false)
   expect(hasPendingUpdateWrites()).toBe(false)
 })
+
+it('does not abandon a retry while its local write is still in progress', async () => {
+  const { store } = memoryStore()
+  let finish: (() => void) | undefined
+  vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('write blocked'))
+    .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+  const draft = stageSavedReply(store, 'owner', async () => row())
+  await expect(draft.save()).rejects.toThrow('write blocked')
+  const retry = draft.retry()
+  await discardFailedPendingReplySaves()
+  expect(hasPendingUpdateWrites()).toBe(true)
+  if (!finish) throw new Error('Retry did not begin')
+  finish()
+  await retry
+  expect(hasPendingUpdateWrites()).toBe(false)
+})

@@ -27,6 +27,7 @@ export class SavedReplyDraft {
   private intentRelease: (() => void) | undefined
   private desiredReaction: RaceReaction | undefined
   private discarded = false
+  private discarding = false
   private committed: boolean
   failed = false
   onChange: (() => void) | undefined
@@ -38,8 +39,9 @@ export class SavedReplyDraft {
 
   start(): void { void this.save().catch(error => console.error('Could not save winning ghost', error)) }
   async save(): Promise<void> {
-    if (this.discarded) throw new Error('Saved reply was discarded.')
+    if (this.discarded || this.discarding) throw new Error('Saved reply was discarded.')
     if (this.pending !== undefined) return this.pending
+    this.failed = false
     unfinished.add(this)
     this.release ??= holdUpdateUntilSaved()
     this.pending = (async () => {
@@ -57,17 +59,17 @@ export class SavedReplyDraft {
   }
   get value(): SavedChallengeReply | undefined { return this.record }
   async intent(reaction: RaceReaction): Promise<SavedChallengeReply> {
-    if (this.discarded) throw new Error('Saved reply was discarded.')
+    if (this.discarded || this.discarding) throw new Error('Saved reply was discarded.')
     this.desiredReaction ??= reaction
     this.intentRelease ??= holdUpdateUntilSaved()
     await this.save()
-    if (this.discarded) throw new Error('Saved reply was discarded.')
+    if (this.discarded || this.discarding) throw new Error('Saved reply was discarded.')
     if (!this.record) throw new Error('Saved reply unavailable.')
     if (!this.record.reaction) {
       this.record = { ...this.record, reaction: this.desiredReaction, policyVersion: COMMUNITY_POLICY_VERSION }
       await this.save()
     }
-    if (this.discarded) throw new Error('Saved reply was discarded.')
+    if (this.discarded || this.discarding) throw new Error('Saved reply was discarded.')
     this.intentRelease()
     this.intentRelease = undefined
     this.desiredReaction = undefined
@@ -78,13 +80,13 @@ export class SavedReplyDraft {
     else await this.save()
   }
   async updatePolicy(): Promise<SavedChallengeReply> {
-    if (this.discarded) throw new Error('Saved reply was discarded.')
+    if (this.discarded || this.discarding) throw new Error('Saved reply was discarded.')
     if (!this.record) throw new Error('Saved reply unavailable.')
     if (this.record.policyVersion !== COMMUNITY_POLICY_VERSION) {
       this.record = { ...this.record, policyVersion: COMMUNITY_POLICY_VERSION }
       await this.save()
     }
-    if (this.discarded) throw new Error('Saved reply was discarded.')
+    if (this.discarded || this.discarding) throw new Error('Saved reply was discarded.')
     return this.record
   }
   async remove(): Promise<void> {
@@ -104,13 +106,20 @@ export class SavedReplyDraft {
     unfinished.delete(this)
   }
   async abandonUnsaved(): Promise<void> {
+    this.discarding = true
     await this.waitForWrite()
     this.finishDiscard()
   }
   async discard(): Promise<void> {
-    await this.waitForWrite()
-    if (this.committed) await this.remove()
-    this.finishDiscard()
+    this.discarding = true
+    try {
+      await this.waitForWrite()
+      if (this.committed) await this.remove()
+      this.finishDiscard()
+    } catch (error) {
+      this.discarding = false
+      throw error
+    }
   }
 
 }
