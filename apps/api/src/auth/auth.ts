@@ -6,6 +6,7 @@ import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
 import { sessionStore, sessionPrincipal } from './deviceSessions.js'
 import { authenticateGuestIdentity, type AccountKind } from './identityStore.js'
+import { admitLegacyGoogleSession, reserveLegacyGoogleOwner } from './guestLink.js'
 import { accountDeletionEnabled, requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 
 const google = new OAuth2Client()
@@ -21,6 +22,7 @@ export async function gamePrincipal(request: HttpRequest, clientId: string, opti
     const config = getConfig()
     const issued = await sessionPrincipal(sessionStore(config), token)
     const { userId } = issued
+    if (/^[0-9]{1,128}$/.test(userId)) await admitLegacyGoogleSession(config, userId)
     const kind = /^[0-9]{1,128}$/.test(userId) ? 'registered' : await authenticateGuestIdentity(config, userId)
     if (kind !== issued.kind) throw new HttpError(HTTP_STATUS.unauthorized, 'Device session expired or revoked.')
     if (!options?.allowDeletionPending) {
@@ -29,9 +31,10 @@ export async function gamePrincipal(request: HttpRequest, clientId: string, opti
     }
     return { userId, kind }
   }
-  const userId = await verifyGoogleUser(request, clientId)
+  const subject = await verifyGoogleUser(request, clientId)
+  if (!options?.allowDeletionPending) requireCurrentClient(request)
+  const userId = await reserveLegacyGoogleOwner(getConfig(), subject)
   if (!options?.allowDeletionPending) {
-    requireCurrentClient(request)
     if (accountDeletionEnabled()) await requireAccountNotDeleting(getConfig(), userId)
   }
   return { userId, kind: 'registered' }

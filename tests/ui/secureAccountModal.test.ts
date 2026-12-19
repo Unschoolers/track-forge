@@ -81,3 +81,18 @@ it('switches accounts only after the player selects the conflict choice', async 
   await vi.waitFor(() => expect(switchAccount).toHaveBeenCalledOnce())
   modal.remove()
 })
+
+it('offers explicit recovery after a link error without switching accounts', async () => {
+  const recover = vi.fn(async () => undefined)
+  const switchAccount = vi.fn(async () => undefined)
+  const modal = createSecureAccountModal(async () => { throw new Error('Network error') }, vi.fn(), switchAccount, recover)
+  document.body.append(modal)
+  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="secure-account-link"]')).click()
+  const choice = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="secure-account-recover"]'))
+  await vi.waitFor(() => expect(choice.hidden).toBe(false))
+  expect(recover).not.toHaveBeenCalled()
+  choice.click()
+  await vi.waitFor(() => expect(recover).toHaveBeenCalledOnce())
+  expect(switchAccount).not.toHaveBeenCalled()
+  modal.remove()
+})

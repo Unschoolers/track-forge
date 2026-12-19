@@ -5,6 +5,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
+import { admitLegacyGoogleSession, reserveLegacyGoogleOwner } from './guestLink.js'
 import { authenticateGuestIdentity, type AccountKind } from './identityStore.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -28,6 +29,7 @@ async function refreshSession(store: SessionStore, body: Record<string, unknown>
   let accountKind: AccountKind = 'registered'
   const result = await measure('refresh-total', () => rotateSession(timedStore, body, Date.now(),
     (userId, issuedKind) => measure('deletion-check', async () => {
+      if (/^[0-9]{1,128}$/.test(userId)) await admitLegacyGoogleSession(config, userId)
       accountKind = /^[0-9]{1,128}$/.test(userId) ? 'registered' : await authenticateGuestIdentity(config, userId)
       if (accountKind !== issuedKind) throw new HttpError(HTTP_STATUS.unauthorized, 'Device session expired or revoked.')
       await requireAccountNotDeleting(config, userId)
@@ -53,7 +55,8 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
         // Desktop Google tokens are accepted only for exchange into a Track Forge device session.
         const desktopClientId = process.env.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID?.trim()
         const audiences = desktopClientId ? [config.googleClientId, desktopClientId] : [config.googleClientId]
-        const userId = await verifyGoogleUser(request, audiences)
+        const subject = await verifyGoogleUser(request, audiences)
+        const userId = await reserveLegacyGoogleOwner(config, subject)
         requireCurrentClient(request)
         const body = await readBody(request)
         if (body.expectedUserId !== undefined && body.expectedUserId !== userId) throw new HttpError(HTTP_STATUS.forbidden, 'Cloud account changed.')

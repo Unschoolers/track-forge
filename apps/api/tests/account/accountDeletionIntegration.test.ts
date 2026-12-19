@@ -69,7 +69,9 @@ function batchReplacement(op: AccountBatchOperation, current: Item | undefined):
   if (op.operationType === 'Delete') return
   if (op.operationType === 'Replace') return op.resourceBody
   const patch = op.resourceBody.operations[0]
-  if (patch?.op !== 'set' || patch.path !== '/accountDeletionRequestedAt') throw new Error('Unexpected account deletion patch.')
+  if (patch?.op !== 'set') throw new Error('Unexpected account deletion patch.')
+  if (patch.path === '/state') return { ...current, state: patch.value }
+  if (patch.path !== '/accountDeletionRequestedAt') throw new Error('Unexpected account deletion patch.')
   return { ...current, accountDeletionRequestedAt: patch.value }
 }
 
@@ -548,4 +550,30 @@ it('refresh returns the durable guest classification and denies a purging identi
   expect((await deviceSessionHandler('refresh')(request(undefined, body), context)).status).toBe(401)
   seed('players', { ...identity, state: 'purging' })
   expect((await deviceSessionHandler('refresh')(request(undefined, body), context)).status).toBe(401)
+})
+
+
+it('accepts explicit guest deletion with a durable guest tombstone', async () => {
+  const { seed, marker, rows } = setup()
+  const userId = `guest_${'a'.repeat(32)}`
+  seed('players', { id: 'guest-identity', userId, kind: 'guest', state: 'active', lastActiveAt: Date.now() })
+  const device = await issueSession(sessionStore(getConfig()), userId, Date.now(), 'guest')
+  const result = await accountDeletionHandler(request(device.accessToken, { confirm: true }), context)
+  expect(result.status).toBe(202)
+  expect(marker(userId)).toMatchObject({ kind: 'guest-account-deletion-job' })
+  expect(rows.players.get(`${userId}:guest-identity`)).toMatchObject({ kind: 'guest', state: 'purging' })
+})
+
+
+it('accepts explicit deletion of a linked registered owner without touching numeric accounts', async () => {
+  const { seed, marker, rows } = setup()
+  const userId = `guest_${'b'.repeat(32)}`
+  seed('players', { id: 'guest-identity', userId, kind: 'registered', state: 'active', linkSubject: '333', lastActiveAt: Date.now() })
+  seed('players', { id: 'progress', userId: owner })
+  const device = await issueSession(sessionStore(getConfig()), userId)
+  const result = await accountDeletionHandler(request(device.accessToken, { confirm: true }), context)
+  expect(result.status).toBe(202)
+  expect(marker(userId)).toMatchObject({ accountKind: 'registered', linkSubject: '333' })
+  expect(rows.players.get(`${userId}:guest-identity`)).toMatchObject({ kind: 'registered', state: 'purging' })
+  expect(rows.players.get(`${owner}:progress`)).toBeDefined()
 })

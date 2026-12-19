@@ -5,8 +5,10 @@ const mocks = vi.hoisted(() => ({
   sessionPrincipal: vi.fn(),
   authenticate: vi.fn(),
   deletion: vi.fn(),
+  admitLegacy: vi.fn(),
 }))
 vi.mock('../../src/auth/deviceSessions.js', () => ({ sessionStore: () => ({}), sessionPrincipal: mocks.sessionPrincipal }))
+vi.mock('../../src/auth/guestLink.js', () => ({ admitLegacyGoogleSession: mocks.admitLegacy, reserveLegacyGoogleOwner: vi.fn() }))
 vi.mock('../../src/auth/identityStore.js', () => ({ authenticateGuestIdentity: mocks.authenticate }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 vi.mock('../../src/auth/clientVersion.js', () => ({ requireCurrentClient: () => {} }))
@@ -43,6 +45,7 @@ it('preserves the numeric session path without guest identity storage', async ()
   mocks.sessionPrincipal.mockResolvedValue({ userId: '123', kind: 'registered' })
   await expect(gamePrincipal(request, 'audience')).resolves.toEqual({ userId: '123', kind: 'registered' })
   expect(mocks.authenticate).not.toHaveBeenCalled()
+  expect(mocks.admitLegacy).toHaveBeenCalledWith({}, '123')
 })
 
 

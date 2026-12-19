@@ -1,18 +1,18 @@
 # Guest implementation checkpoint — 2026-12-19
 
-This draft contains guest infrastructure and component-level UX. It is not yet an end-to-end release. No feature flag, live data migration, production cleanup, or deployment has been performed.
+## Integrated contract
+- Android supports online guest acquisition, recovery and progression through the authoritative cloud economy. Offline play has no new progression. Browser/desktop guest acquisition remains unavailable until equivalent secure recovery storage exists.
+- Existing numeric Google owners retain their original partitions and progression. No migration or automatic merging. A guest linking to an existing Google account receives a conflict with an explicit switch/cancel choice.
+- A new Google subject can bind to the immutable guest owner. Subject reservations, conditional identity transitions and issued session kinds fence new-code sign-in and upgrade races. The old guest token and recovery secret cannot authorize registered gameplay. A verified matching Google proof can recover a partially completed link.
+- Only **unregistered** guests expire after 30 inactive days plus the one-hour activity-write grace. Existing Google owners and upgraded registered accounts never qualify. Explicit deletion uses conditional owner jobs and durable tombstones for guest-derived IDs; linked deletion also retires the matching Google binding. The timer scans one bounded page at a time with a persisted continuation and processes queued jobs independently.
+- Guest profile uses initials and registered-only features show the shared secure-account prompt. Confirmed local reset or account switching never silently merges progress.
 
-## Integrated foundations
-- Preserve all existing numeric Google player IDs and registered progress. No automatic merges with pre-existing Google accounts.
-- Separate durable guest identity, acquisition/recovery, bounded admission, conditional activity and cleanup claims, tombstones, shared owner validation, and registered-only capability gates.
-- Guest-only inactivity worker and conservative 30-day-plus-one-hour cutoff. Worker and acquisition route are not registered with public/timer entry points.
-- Typed account-kind client compatibility, credential preparation, initial-only profile, reusable Liquid Glass lock prompt, and optional welcome presentation. Guest startup and secure linking are not wired to the actual client transport.
+## Compatibility and limitations
+- Numeric Google sessions are admitted under a durable legacy reservation before new-code writes; existing sessions keep numeric ownership. This adds a binding lookup to authenticated legacy requests.
+- Legacy footprint audit checks candidate-attributable records, sessions and player data. Orphan verified ghosts without owner/leaderboard information cannot be attributed and are left untouched. The audit is not a global snapshot. Legacy requests already admitted by an old deployment may commit after a scan; a detected collision fails closed, preserving both partitions rather than silently switching ownership. A committing collision may require operator reconciliation after verifying quiescence; do not automatically delete or rewrite either partition. Deploy backend before releasing the compatible APK and avoid overlapping old backend instances during rollout.
+- Cleanup uses the established grace and two bounded sweeps with a permanent guest tombstone. A pre-admitted cross-container write could still commit after both sweeps; tombstones prevent renewed access, not mathematical proof of physical erasure of arbitrarily delayed writes. No production cleanup is run from tests.
+- Native Android credential storage uses an isolated Keystore alias and no-backup file; native compile and device smoke tests are required before publishing an APK. Guest is not activated on itch.io or desktop.
+- No new feature flag, live migration, or production deployment has been performed by this PR.
 
-## Remaining release blockers
-1. Establish a single authoritative Google-subject reservation used by every verified sign-in, device exchange, existing session and account deletion path. Read-only footprint audit is advisory, not admission proof. An ownerless legacy ghost cannot be assigned or ignored without evidence. Existing Google players must continue to use their original owner partition; unresolved collisions fail closed without overwriting guest or registered progress.
-2. Implement retryable binding/compensation across partitions, explicit existing-account conflict UX, and deletion semantics for linked accounts; validate failure/retry and races in fixtures before activating public guest acquisition.
-3. Implement native atomic credential storage, guest acquisition transport and secure-link transport. Wire optional welcome/prompt callbacks and verify actual online guest progression, restoration, upgrade and cancellation. Web storage/origin security requires independent verification before itch.io guest rollout.
-4. Wire cleanup timer only after full lifecycle compatibility and bounded dry-run verification; test concurrent guest writes, linking, and cleanup on the integrated path. Never run production cleanup from CI.
-5. Full application integration and APK smoke tests; no merge until reviewed.
-
-The draft must remain unmerged and cannot be described as release-ready. The separate experimental linking branch is not included because its admission contract has not passed safety review.
+## Verification
+Run the complete frontend/API suites, standards preflight against main, dependency graph, Android compile and relevant mobile component tests. See PR #1076 for exact results and outstanding environment limitations.

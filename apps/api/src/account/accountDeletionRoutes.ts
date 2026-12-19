@@ -3,12 +3,15 @@ import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomBytes } from 'node:crypto'
 import type { HttpRequest, InvocationContext, Timer } from '@azure/functions'
-import { gameUser, verifyGoogleUser } from '../auth/auth.js'
-import { getConfig } from '../infrastructure/config.js'
+import { gamePrincipal, verifyGoogleUser, type PlayerPrincipal } from '../auth/auth.js'
+import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { deletionPage, parseDeletionRequest } from './accountDeletionContract.js'
 import { accountDeletionEnabled, checkpointAccountDeletion, finishAccountDeletion, readyAccountDeletions, requestAccountDeletion, retryAccountDeletion } from './accountDeletionStore.js'
 import { purgeAccountData } from './accountPurge.js'
+import { readGuestIdentity } from '../auth/identityStore.js'
+import { reserveLegacyGoogleOwner } from '../auth/guestLink.js'
+import { claimGuestDeletion, claimLinkedDeletion } from './guestCleanupStore.js'
 
 function websiteOrigin(): string | undefined {
   const value = process.env.TRACKFORGE_ACCOUNT_DELETION_WEB_ORIGIN
@@ -42,17 +45,32 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
       } }
     }
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
-    const userId = isWeb
-      ? await verifyGoogleUser(request, config.googleClientId)
-      : await gameUser(request, config.googleClientId, { allowDeletionPending: true })
+    const principal = isWeb
+      ? { userId: await reserveLegacyGoogleOwner(config, await verifyGoogleUser(request, config.googleClientId)), kind: 'registered' as const }
+      : await gamePrincipal(request, config.googleClientId, { allowDeletionPending: true })
     if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(HTTP_STATUS.badRequest, 'Explicit account deletion confirmation required.')
-    await requestAccountDeletion(config, userId)
+    await requestOwnerDeletion(config, principal)
     return response(HTTP_STATUS.accepted, { accepted: true }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     logBackendException(context, 'Track Forge account deletion request failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Account deletion temporarily unavailable.' }, origin)
   }
+}
+
+async function requestOwnerDeletion(config: ApiConfig, principal: PlayerPrincipal): Promise<void> {
+  const { userId } = principal
+  if (principal.kind === 'guest') {
+    const identity = await readGuestIdentity(config, userId)
+    const now = Date.now()
+    if (identity?.kind !== 'guest' || identity.state !== 'active' ||
+        !await claimGuestDeletion(config, { ...identity, kind: 'guest', state: 'active' }, now, now))
+      throw new HttpError(HTTP_STATUS.conflict, 'Account changed while requesting deletion. Retry.')
+  } else if (userId.startsWith('guest_')) {
+    const identity = await readGuestIdentity(config, userId)
+    if (!identity || !await claimLinkedDeletion(config, identity, Date.now()))
+      throw new HttpError(HTTP_STATUS.conflict, 'Account changed while requesting deletion. Retry.')
+  } else await requestAccountDeletion(config, userId)
 }
 
 export async function processAccountDeletions(_timer: Timer, context: InvocationContext) {

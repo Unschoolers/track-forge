@@ -4,6 +4,10 @@ import { OAuth2Client } from 'google-auth-library'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gameUser, verifyGoogleUser } from '../../src/auth/auth.js'
 
+vi.mock('../../src/auth/guestLink.js', () => ({ admitLegacyGoogleSession: vi.fn(), reserveLegacyGoogleOwner: vi.fn(async (_config, subject) => subject) }))
+vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
+import { reserveLegacyGoogleOwner } from '../../src/auth/guestLink.js'
+
 const audience = 'trackforge.apps.googleusercontent.com'
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const other = generateKeyPairSync('rsa', { modulusLength: 2048 })
@@ -20,6 +24,7 @@ function request(token: string) {
   return { headers: new Headers({ Authorization: `Bearer ${token}` }) } as HttpRequest
 }
 beforeEach(() => {
+  vi.mocked(reserveLegacyGoogleOwner).mockClear()
   vi.spyOn(OAuth2Client.prototype, 'getFederatedSignonCertsAsync').mockResolvedValue({ certs: { test: cert }, format: 'PEM' } as Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>)
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
@@ -55,6 +60,7 @@ it('enforces the published minimum on valid credentials, without blocking accoun
   vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '3648.2')
   const old = request(jwt())
   await expect(gameUser(old, audience)).rejects.toMatchObject({ status: 426 })
+  expect(reserveLegacyGoogleOwner).not.toHaveBeenCalled()
   await expect(gameUser(old, audience, { allowDeletionPending: true })).resolves.toBe('1234567')
   old.headers.set('X-TrackForge-Client', 'github/3648.2')
   await expect(gameUser(old, audience)).resolves.toBe('1234567')

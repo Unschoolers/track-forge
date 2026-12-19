@@ -1,7 +1,7 @@
 import { GUEST_RETENTION_AGE_MS } from '../../../../src/domain/progression/guestRetention.js'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
-import { createGuestCleanupRepository, guestDeletionJobKind } from '../../src/account/guestCleanupStore.js'
+import { claimLinkedDeletion, createGuestCleanupRepository, guestDeletionJobKind } from '../../src/account/guestCleanupStore.js'
 import { GUEST_CLEANUP_BATCH_SIZE } from '../../src/account/guestCleanup.js'
 import { DELETION_GRACE_MS, deletionJobId } from '../../src/account/accountDeletionContract.js'
 
@@ -28,6 +28,8 @@ beforeEach(() => {
   mocks.batch.mockResolvedValue(true)
 })
 
+afterEach(() => vi.restoreAllMocks())
+
 describe('guest cleanup Cosmos adapter', () => {
   it('reads one bounded guest-only indexed page and advances the cursor', async () => {
     const repository = createGuestCleanupRepository(config)
@@ -43,8 +45,10 @@ describe('guest cleanup Cosmos adapter', () => {
   })
 
   it('atomically claims the observed identity, fences progress, and creates an isolated marker', async () => {
+    const claimAt = now + 300_000
+    vi.spyOn(Date, 'now').mockReturnValue(claimAt)
     expect(await createGuestCleanupRepository(config).claimAndEnqueue(candidate, cutoff)).toBe(true)
-    expect(mocks.progress).toHaveBeenCalledWith(config, candidate.userId, now, 'session')
+    expect(mocks.progress).toHaveBeenCalledWith(config, candidate.userId, claimAt, 'session')
     const [actualConfig, owner, operations] = mocks.batch.mock.calls[0] ?? []
     expect(actualConfig).toBe(config)
     expect(owner).toBe(candidate.userId)
@@ -56,7 +60,7 @@ describe('guest cleanup Cosmos adapter', () => {
     expect(operations[1]).toMatchObject({ id: 'progress', ifMatch: 'p1' })
     expect(operations[2]).toEqual({ operationType: 'Create', resourceBody: {
       id: deletionJobId, userId: candidate.userId, kind: guestDeletionJobKind,
-      purgeAfter: now + DELETION_GRACE_MS, nextAttempt: now + DELETION_GRACE_MS, releaseAfter: null, failures: 0,
+      purgeAfter: claimAt + DELETION_GRACE_MS, nextAttempt: claimAt + DELETION_GRACE_MS, releaseAfter: null, failures: 0,
     } })
   })
 
@@ -76,4 +80,15 @@ describe('guest cleanup Cosmos adapter', () => {
     await expect(repository.claimAndEnqueue(candidate, cutoff)).rejects.toThrow('storage unavailable')
     expect(mocks.batch).not.toHaveBeenCalled()
   })
+})
+
+
+it('only explicitly claims the observed linked identity with its subject and ETag', async () => {
+  const identity = { ...candidate, kind: 'registered' as const, linkSubject: '123' }
+  expect(await claimLinkedDeletion(config, identity, now)).toBe(true)
+  const operations = mocks.batch.mock.calls[0]?.[2]
+  expect(operations[0]).toMatchObject({ id: 'guest-identity', ifMatch: 'v1' })
+  expect(operations[0].resourceBody.condition).toContain('c.kind = "registered"')
+  expect(operations[2].resourceBody).toMatchObject({ kind: guestDeletionJobKind, accountKind: 'registered', linkSubject: '123' })
+  await expect(claimLinkedDeletion(config, { ...identity, state: 'linking' }, now)).rejects.toThrow('Invalid linked account')
 })

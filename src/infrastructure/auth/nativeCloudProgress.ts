@@ -3,7 +3,7 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { CloudProgressClient, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { DeviceSessionClient, SessionRejected } from '@/application/progression/deviceSession'
-import { prepareGuestRecovery } from '@/application/progression/guestRecoveryCredential'
+import { prepareGuestRecovery, type GuestRecoveryStorage } from '@/application/progression/guestRecoveryCredential'
 import { createNativeGuestRecoveryStorage } from './nativeGuestRecovery'
 import { installedClientHeader } from '@/application/updates/clientBuild'
 
@@ -48,10 +48,8 @@ async function googleToken(plugin: NativeGoogleIdentity): Promise<string> {
   return result.idToken
 }
 
-function createNativeIdentity(storage: KeyValueStore, plugin: NativeGoogleIdentity, sessions: DeviceSessionClient) {
-  const guestStorage = createNativeGuestRecoveryStorage()
-  let epoch = 0
-  const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
+function createCredentialRequester(plugin: NativeGoogleIdentity, sessions: DeviceSessionClient,
+  guestStorage: GuestRecoveryStorage | undefined, remembered: () => string | null, epoch: { value: number }) {
   async function recoverGuest(owner: string, current: () => void): Promise<string> {
     if (!guestStorage) throw new SessionRejected()
     const guest = await prepareGuestRecovery(guestStorage, 'guest')
@@ -61,11 +59,11 @@ function createNativeIdentity(storage: KeyValueStore, plugin: NativeGoogleIdenti
     current()
     return access
   }
-  async function credential(mode: 'interactive' | 'automatic'): Promise<string> {
-    const generation = ++epoch
+  return async function credential(mode: 'interactive' | 'automatic'): Promise<string> {
+    const generation = ++epoch.value
     const owner = remembered()
     const current = () => {
-      if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+      if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
     }
     if (owner) {
       try {
@@ -99,40 +97,52 @@ function createNativeIdentity(storage: KeyValueStore, plugin: NativeGoogleIdenti
     current()
     return access
   }
+}
+
+function createNativeIdentity(storage: KeyValueStore, plugin: NativeGoogleIdentity, sessions: DeviceSessionClient) {
+  const guestStorage = createNativeGuestRecoveryStorage()
+  const epoch = { value: 0 }
+  const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
+  const credential = createCredentialRequester(plugin, sessions, guestStorage, remembered, epoch)
   return {
     ...(guestStorage ? {
+      async hasGuestRecovery() { return (await guestStorage.read()) !== undefined },
+      async forgetGuestCredential() {
+        const raw = await guestStorage.read()
+        if (raw !== undefined && !await guestStorage.clearIfMatches(raw)) throw new Error('Guest credential changed. Retry.')
+      },
       async recoverLinkedGuestCredential(owner: string) {
-        const generation = epoch
+        const generation = epoch.value
         const token = await googleToken(plugin)
-        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
         const access = await sessions.exchange(token, owner)
-        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
         return access
       },
       async switchGuestCredential() {
-        const generation = epoch
+        const generation = epoch.value
         const owner = remembered()
         const token = await googleToken(plugin)
-        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
         const access = await sessions.exchange(token)
-        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
         return access
       },
       async requestGuestCredential() {
-        const generation = ++epoch
+        const generation = ++epoch.value
         const guest = await prepareGuestRecovery(guestStorage, null)
-        if (generation !== epoch || (remembered() && remembered() !== guest.expectedUserId)) throw new Error('Sign-in changed.')
+        if (generation !== epoch.value || (remembered() && remembered() !== guest.expectedUserId)) throw new Error('Sign-in changed.')
         if (!storage.set(STORAGE_KEYS.rememberedCloudAccount, guest.expectedUserId)) throw new Error('Could not remember this account on the device.')
         const access = await sessions.acquireGuest(guest.secret, guest.expectedUserId)
-        if (generation !== epoch || remembered() !== guest.expectedUserId) throw new Error('Sign-in changed.')
+        if (generation !== epoch.value || remembered() !== guest.expectedUserId) throw new Error('Sign-in changed.')
         return access
       },
       async linkGuestCredential(owner: string, token: string) {
-        const generation = epoch
+        const generation = epoch.value
         const idToken = await googleToken(plugin)
-        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
         const access = await sessions.linkGuest(idToken, owner, token)
-        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
         return access
       },
     } : {}),
@@ -140,7 +150,7 @@ function createNativeIdentity(storage: KeyValueStore, plugin: NativeGoogleIdenti
     requestCredential: () => credential('interactive'),
     requestAutomaticCredential: () => credential('automatic'),
     async clearCredentialState() {
-      ++epoch
+      ++epoch.value
       try { await sessions.signOut() }
       finally { await plugin.clearCredentialState() }
     },

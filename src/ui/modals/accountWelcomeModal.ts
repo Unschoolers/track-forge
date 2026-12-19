@@ -4,6 +4,7 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 
 export interface AccountWelcomeOptions {
   readonly startGuest?: () => Promise<void>
+  readonly forgetGuest?: () => Promise<void>
 }
 
 /** Never starts sign-in automatically; existing local gameplay remains accessible. */
@@ -19,6 +20,19 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
   const controls: HTMLButtonElement[] = []
   const setBusy = (busy: boolean) => { for (const control of controls) control.disabled = busy }
   if (options?.startGuest) {
+    const reset = button('Reset unavailable guest', 'welcome-reset-guest', () => {
+      if (!options.forgetGuest || !window.confirm('This permanently removes the guest recovery data from this device. Guest progress may be lost and cannot be recovered. Continue?')) return
+      setBusy(true)
+      status.textContent = 'Resetting guest…'
+      void options.forgetGuest().then(() => {
+        status.textContent = 'Guest data removed. You can start a new guest.'
+        reset.hidden = true
+      }).catch((error: unknown) => {
+        status.textContent = error instanceof Error ? error.message : 'Could not reset guest data.'
+      }).finally(() => setBusy(false))
+    }, 'button button-secondary')
+    reset.hidden = true
+    controls.push(reset)
     const startGuest = options.startGuest
     const guest = button('Start racing as guest', 'welcome-start-guest', () => {
       setBusy(true)
@@ -27,11 +41,12 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
         if (frame.overlay.isConnected) close()
       }).catch((error: unknown) => {
         status.textContent = error instanceof Error ? error.message : 'Guest play unavailable.'
+        reset.hidden = !options.forgetGuest
         setBusy(false)
       })
     }, 'button button-primary')
     controls.push(guest)
-    frame.body.append(guest)
+    frame.body.append(guest, reset)
   }
   const signIn = button('Continue with Google', 'welcome-google-sign-in', () => {
     setBusy(true)
