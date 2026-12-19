@@ -79,7 +79,7 @@ export class CloudProgressClient implements CloudProgressPort {
       remembered?: RememberedCloudAccount | undefined
       httpOptions?: CloudHttpOptions | undefined
     } = {}) {
-    this.hasGuestRecovery = identity.hasGuestRecovery?.bind(identity)
+    if (identity.hasGuestRecovery) this.hasGuestRecovery = identity.hasGuestRecovery.bind(identity)
     const forgetGuest = identity.forgetGuestCredential?.bind(identity)
     const startGuest = identity.requestGuestCredential?.bind(identity)
     const linkGuest = identity.linkGuestCredential?.bind(identity)
