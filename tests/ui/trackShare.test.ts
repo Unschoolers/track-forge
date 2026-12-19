@@ -7,8 +7,10 @@ import type { Track, TrackId } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { RaceResult } from '@/application/race/raceSession'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
+import type { SavedChallengeReply, SavedChallengeReplyStore } from '@/application/progression/savedChallengeReplies'
 
 vi.mock('@/infrastructure/storage/trackSigningKeyStore', async () => {
   const { createTrackSigningKey } = await import('@/application/library/trackSignature')
@@ -121,9 +123,15 @@ it('sends directly from a restored track only for the receiving account', async 
     playerPlace: 1, playerTime: 4, newRecord: false, standings: [], highScores: [], ghostTime: 5 }
   let owner = 'account-b'
   let epoch = 1
-  const send = vi.fn(async () => {})
+  const send = vi.fn().mockRejectedValueOnce(new CloudHttpError('http', 426)).mockResolvedValue(undefined)
   const cloud = { snapshot: () => ({ userId: owner }), accountEpoch: () => epoch, replyTrackChallenge: send } as unknown as CloudProgressPort
-  const presenter = new InboxGhostReply()
+  const rows = new Map<string, SavedChallengeReply>()
+  const store: SavedChallengeReplyStore = {
+    put: async row => { rows.set(row.operationId, row) },
+    list: async user => [...rows.values()].filter(row => row.owner === user),
+    remove: async id => { rows.delete(id) },
+  }
+  const presenter = new InboxGhostReply(store)
   expect(presenter.action(restored, ghost(4), result, cloud)).toBeUndefined()
   owner = origin.owner
   epoch++
@@ -134,7 +142,23 @@ it('sends directly from a restored track only for the receiving account', async 
   expect(send).not.toHaveBeenCalled()
   reply.reaction = 'skull'
   await reply.send()
-  await reply.send()
-  expect(reply.status).toBe('sent')
-  expect(send).toHaveBeenCalledExactlyOnceWith(origin.id, expect.any(String), 'skull')
+  expect(reply.status).toBe('failed')
+  const first = send.mock.calls[0]
+  expect(first).toEqual([origin.id, expect.any(String), 'skull', undefined,
+    expect.objectContaining({ operationId: expect.any(String), policyVersion: expect.any(String) })])
+  expect(rows.size).toBe(1)
+  vi.resetModules()
+  const { savedReplyDrafts, savedReplyAction } = await import('@/ui/components/savedChallengeReplyActions')
+  expect(await savedReplyDrafts(store, 'other-account')).toHaveLength(0)
+  const drafts = await savedReplyDrafts(store, origin.owner)
+  expect(send).toHaveBeenCalledTimes(1)
+  const restoredDraft = drafts[0]
+  if (!restoredDraft) throw new Error('Missing saved winning ghost')
+  const retry = savedReplyAction(restoredDraft, cloud, () => owner === origin.owner, () => ['skull'])
+  expect(retry.reaction).toBe('skull')
+  await retry.send()
+  expect(retry.status).toBe('sent')
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(send.mock.calls[1]).toEqual(first)
+  expect(rows.size).toBe(0)
 })
