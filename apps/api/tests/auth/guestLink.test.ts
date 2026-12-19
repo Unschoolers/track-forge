@@ -108,3 +108,30 @@ it('preserves both owners if numeric data appears after the subject enters commi
   await expect(admitLegacyGoogleSession(config, '456')).rejects.toMatchObject({ status: 409 })
   await expect(reserveLegacyGoogleOwner(config, '456')).rejects.toMatchObject({ status: 409 })
 })
+
+
+it('rejects a new Google owner before writing a binding when creation is denied', async () => {
+  const beforeCreate = vi.fn(async () => { throw new Error('creation denied') })
+  await expect(reserveLegacyGoogleOwner(config, '123', beforeCreate)).rejects.toThrow('creation denied')
+  expect(beforeCreate).toHaveBeenCalledWith('123')
+  expect(memory.rows.has('123/google-identity')).toBe(false)
+})
+
+it('resolves an existing legacy or linked Google owner without charging creation', async () => {
+  await reserveLegacyGoogleOwner(config, '123')
+  await linkGuestGoogleIdentity(config, guest, '456', async () => {})
+  const beforeCreate = vi.fn(async () => { throw new Error('creation denied') })
+  await expect(reserveLegacyGoogleOwner(config, '123', beforeCreate)).resolves.toBe('123')
+  await expect(reserveLegacyGoogleOwner(config, '456', beforeCreate)).resolves.toBe(guest)
+  expect(beforeCreate).not.toHaveBeenCalled()
+})
+
+it('keeps a pending link intact when claiming a new legacy owner is denied', async () => {
+  await expect(linkGuestGoogleIdentity(config, guest, '456', async () => { throw new Error('audit unavailable') }))
+    .rejects.toThrow('audit unavailable')
+  const beforeCreate = vi.fn(async () => { throw new Error('creation denied') })
+  await expect(reserveLegacyGoogleOwner(config, '456', beforeCreate)).rejects.toThrow('creation denied')
+  expect(beforeCreate).toHaveBeenCalledWith('456')
+  expect(memory.rows.get('456/google-identity')).toMatchObject({ state: 'pending', playerId: guest })
+  expect(memory.rows.get(guestKey)).toMatchObject({ kind: 'guest', state: 'active' })
+})

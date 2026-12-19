@@ -131,3 +131,14 @@ or report=activity, days and end (YYYY-MM-DD). A request without report keeps
 the original rolling activity response for Overview. Reports read a checkpoint
 and a bounded date range in one analytics partition, returning aggregate counts
 only. Shares use summed counts across the entire window.
+
+
+## Account creation limits
+
+Incidents & Health exposes the network, installation daily/monthly and global
+new-account quotas. Save changes explicitly; stale revisions require refresh.
+These settings govern creation across all supported providers, not normal
+sign-in, refresh or linking an existing player. Only quota definitions are
+cached briefly; atomic consumption is shared across API instances.
+See [authentication and stable player identity](authentication-foundation.md#account-creation-abuse-policy)
+for storage, cache, privacy, and rollout requirements.

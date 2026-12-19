@@ -61,3 +61,34 @@ it('fails closed when a stored verifier does not match the recovery credential',
   await expect(recoverGuest(f.store, key, id, 2)).rejects.toMatchObject({ status: 401 })
   expect(f.issue).toHaveBeenCalledTimes(1)
 })
+
+
+it('rejects a new guest before persisting identity or issuing a session when creation is denied', async () => {
+  const f = fixture(), key = secret(), id = owner(key)
+  const beforeCreate = vi.fn(async () => { throw new Error('creation denied') })
+  const create = vi.spyOn(f.store, 'create')
+  await expect(recoverGuest(f.store, key, id, 1, beforeCreate)).rejects.toThrow('creation denied')
+  expect(beforeCreate).toHaveBeenCalledWith(id)
+  expect(create).not.toHaveBeenCalled()
+  expect(await f.store.read(id)).toBeNull()
+  expect(f.issue).not.toHaveBeenCalled()
+})
+
+it('charges creation once and lets an existing guest recover when creation is denied', async () => {
+  const f = fixture(), key = secret(), id = owner(key)
+  const beforeCreate = vi.fn(async () => {})
+  await recoverGuest(f.store, key, id, 1, beforeCreate)
+  beforeCreate.mockRejectedValue(new Error('creation denied'))
+  await expect(recoverGuest(f.store, key, id, 2, beforeCreate)).resolves.toMatchObject({ userId: id })
+  expect(beforeCreate).toHaveBeenCalledTimes(1)
+  expect(f.issue).toHaveBeenCalledTimes(2)
+})
+
+it('does not charge creation for invalid recovery credentials', async () => {
+  const f = fixture(), key = secret()
+  const beforeCreate = vi.fn(async () => {})
+  await expect(recoverGuest(f.store, key, 'guest_wrong', 1, beforeCreate)).rejects.toMatchObject({ status: 401 })
+  await expect(recoverGuest(f.store, 'short', owner(key), 1, beforeCreate)).rejects.toMatchObject({ status: 400 })
+  expect(beforeCreate).not.toHaveBeenCalled()
+  expect(f.issue).not.toHaveBeenCalled()
+})

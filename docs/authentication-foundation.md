@@ -25,6 +25,86 @@ player ID and its Track Forge session, not the provider's email or credential.
   Google credential acquisition and exchange stay within the infrastructure
   adapter; reconnect and request ownership checks still use the server player ID.
 
+## Account creation abuse policy
+
+Before reserving a new guest or registered provider owner, run the same
+provider-neutral creation policy. Existing durable owners, device-session
+refresh, and linking a verified provider to an existing guest do not consume
+new-account quota. Keep the existing guest request admission as independent
+protection against anonymous recovery floods. Historical numeric Google owners
+with an existing player progress document are grandfathered; a subject without
+a binding or progress is treated as a new reservation.
+
+| Scope | Default quota |
+| --- | --- |
+| Network (IPv4 address or IPv6 /64) | 10 new-owner reservations / hour |
+| Installation hint | 3 / day and 5 / 30 days |
+| All providers, service-wide | 100 / hour |
+
+Use `rate-limiter-flexible` for the fixed-window admission decision, with a
+Cosmos adapter for conditional writes and item TTL in the existing `sessions`
+container (partition key `/id`, per-item TTL enabled). Windows start at the
+first admitted attempt for each key, not calendar boundaries, and do not slide.
+Store only bounded, server-keyed hashes of scope and candidate; never persist
+raw IPs, installation IDs, provider subjects or OTP credentials in limiter
+records. Known candidates are idempotent within each installation window; network and
+global retry receipts also bind the network and installation signal, so rotating
+hints does not create unlimited long-lived counter records. Network admission
+precedes global admission, which precedes installation admission. A multi-scope
+reservation is conservative: if a later scope denies creation or a subsequent
+identity write fails, earlier charges are not refunded. Storage errors fail
+closed for new creations. Normal authentication remains available. The
+installation hint is resettable and spoofable; it is not device attestation.
+
+The direct Azure App Service ingress supplies the overwritten `Client-IP`
+header. Ignore arbitrary forwarded headers. Unavailable/invalid addresses share
+one fallback quota rather than bypassing protection. If adding a reverse proxy
+later (NGINX, Front Door or similar), restrict access to the origin and revisit
+the trusted peer-address contract before deploying it. Proxy request throttling
+complements rather than replaces creation quotas; the proxy cannot determine
+whether a sign-in creates a new player. Existing request telemetry exposes
+429 responses; avoid logging identifiers.
+
+### Operator settings and caching
+
+The owner can read and change the four limits in the Admin **Incidents &
+Health** screen. Defaults apply until the first save. One versioned document,
+`account-creation-policy-v1`, in `sessions` persists the rules with item
+TTL `-1` (never expires); no other database or feature flag is needed.
+Only the authorized Admin owner can save, with integer limits between 1 and
+1,000, daily no higher than monthly, network no higher than global, and a
+required expected revision. Concurrent or stale edits return 409; refresh
+before retrying. Window lengths are fixed and counter keys do not include
+the maximum, so editing a threshold does not restart quotas.
+
+Only the rules are cached per process for 30 seconds. Admin reads are fresh;
+a successful save updates the local cache, and other instances may continue
+using the previous revision until their cache expires. A failed refresh is
+not silently ignored and blocks new creations rather than using expired
+settings. Counters are always read/written through Cosmos, never cached in
+process memory. Raising a limit permits additional reservations within the
+current window; lowering it prevents further ones once the refreshed limit
+is reached. The privacy key remains exclusively in Azure Function settings.
+
+### Rollout
+
+- Before deploying this backend, set `TRACKFORGE_ACCOUNT_CREATION_KEY` to a
+  secret 32-byte cryptographically random key encoded as 64 lowercase hex
+  characters in Function App settings (do not commit the key). Missing or
+  malformed configuration denies new owners with 503. Verify the key is stable
+  across replicas and deployment slots handling the same database; rotation
+  resets quotas. No feature flag or new Azure resource is required.
+- Confirm the `sessions` container's per-item TTL is enabled, and verify the
+  direct Azure ingress overwrites `Client-IP` for an actual request. Verify
+  new-account, existing sign-in, guest recovery and rejected attempts on the API.
+- Deploy backend CORS support for `X-TrackForge-Installation` before releasing
+  clients that send it. Older clients remain supported by network/global quotas.
+- No account data is migrated. Reverting the code leaves short-lived
+  limiter records that expire automatically and the one persisted policy document,
+  which may be retained for a future rollout. Play Integrity, Turnstile, OTP
+  delivery/verification and additional social/reward abuse policies remain
+  separate follow-up slices requiring review.
+
 ## Next slices: passwordless email OTP
 
 Email OTP is the agreed next sign-in provider, not a second factor and not

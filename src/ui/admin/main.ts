@@ -13,6 +13,7 @@ import { createMarketPanel } from './marketPanel'
 import type { MarketPanelElement } from './marketPanel'
 import { createDataAnalytics } from './dataAnalytics'
 import { createOperationsPanel } from './operations/operationsPanel'
+import { AccountCreationPolicyConflict, createAccountCreationPolicyPanel } from './security/accountCreationPolicyPanel'
 import { createPlayersPanel } from './playersPanel'
 import { createRaceInspector } from './races/raceInspector'
 import type { RaceLookup } from './races/raceEvidence'
@@ -131,9 +132,11 @@ function createAnalyticsTool(_send: () => Promise<unknown>, valid: () => boolean
 }
 function createHealthTool(send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) {
   const session = epoch
-  return createOperationsPanel(send, valid, (route, body) => request(body, route), incidentFilters, () => {
+  const panel = createOperationsPanel(send, valid, (route, body) => request(body, route), incidentFilters, () => {
     if (session === epoch && authenticated && !authBusy) void live.refreshIncidents(true)
   })
+  panel.insertBefore(createAccountCreationPolicyPanel(body => request(body, 'account-creation-policy'), valid), panel.children[1] ?? null)
+  return panel
 }
 let raceLookup: RaceLookup | undefined
 const panelCache = new AdminPanelCache<'races', HTMLElement>()
@@ -316,6 +319,7 @@ async function invalidateSession(message: string): Promise<void> {
 }
 async function decodeAdminResponse(response: Response, route: string): Promise<unknown> {
   if (response.status === 401 || response.status === 403) throw new AdminSessionError(response.status, 'Sign-in expired or administrator access denied.')
+  if (route === 'account-creation-policy' && response.status === 409) throw new AccountCreationPolicyConflict()
   if (response.status === 204) return undefined
   const result = await response.json() as { error?: string; diagnostic?: unknown; execution?: unknown }
   if (!response.ok) {

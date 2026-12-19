@@ -5,6 +5,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { verifyGoogleIdentity } from './googleIdentity.js'
+import { googleAccountCreationAdmission } from './accountCreationPolicy.js'
 import { resolveRegisteredIdentity } from './registeredIdentity.js'
 import { admitLegacyGoogleSession } from './guestLink.js'
 import { authenticateGuestIdentity, type AccountKind } from './identityStore.js'
@@ -58,7 +59,7 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
         const audiences = desktopClientId ? [config.googleClientId, desktopClientId] : [config.googleClientId]
         const identity = await verifyGoogleIdentity(request, audiences)
         requireCurrentClient(request)
-        const userId = await resolveRegisteredIdentity(config, identity)
+        const userId = await resolveRegisteredIdentity(config, identity, googleAccountCreationAdmission(config, request))
         const body = await readBody(request)
         if (body.expectedUserId !== undefined && body.expectedUserId !== userId) throw new HttpError(HTTP_STATUS.forbidden, 'Cloud account changed.')
         await requireAccountNotDeleting(config, userId)

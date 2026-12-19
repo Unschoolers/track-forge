@@ -87,10 +87,11 @@ export async function admitLegacyGoogleSession(config: ApiConfig, subject: strin
   throw new HttpError(HTTP_STATUS.conflict, 'Google identity changed. Retry.')
 }
 
-async function resolveLinkedBinding(config: ApiConfig, binding: GoogleBinding, subject: string): Promise<string | undefined> {
+async function resolveLinkedBinding(config: ApiConfig, binding: GoogleBinding, subject: string, beforeCreate?: (subject: string) => Promise<void>): Promise<string | undefined> {
   if (binding.state === 'retired') throw new HttpError(HTTP_STATUS.conflict, 'Google identity is unavailable.')
   const guest = await readGuestIdentity(config, binding.playerId)
   if (binding.state === 'committing' && (!guest || (guest.kind === 'guest' && guest.state === 'purging'))) {
+    await beforeCreate?.(subject)
     return await transitionBinding(config, binding, 'legacy', subject) ? subject : undefined
   }
   if (!guest || guest.linkSubject !== subject ||
@@ -105,18 +106,19 @@ async function resolveLinkedBinding(config: ApiConfig, binding: GoogleBinding, s
 }
 
 /** Requires freshly verified Google proof; never call with a device token alone. */
-export async function reserveLegacyGoogleOwner(config: ApiConfig, subject: string): Promise<string> {
+export async function reserveLegacyGoogleOwner(config: ApiConfig, subject: string, beforeCreate?: (subject: string) => Promise<void>): Promise<string> {
   if (!/^[0-9]{1,128}$/.test(subject)) throw new HttpError(HTTP_STATUS.unauthorized, 'Invalid Google identity.')
   for (let attempt = 0; attempt < RETRIES; attempt++) {
     const binding = await readBinding(config, subject)
     if (!binding || binding.state === 'pending') {
+      await beforeCreate?.(subject)
       const claimed = binding ? await transitionBinding(config, binding, 'legacy', subject) :
         await createBinding(config, { id: BINDING_ID, userId: subject, playerId: subject, state: 'legacy' })
       if (claimed) return subject
       continue
     }
     if (binding.state === 'legacy') return subject
-    const owner = await resolveLinkedBinding(config, binding, subject)
+    const owner = await resolveLinkedBinding(config, binding, subject, beforeCreate)
     if (owner) return owner
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Google identity changed. Retry.')

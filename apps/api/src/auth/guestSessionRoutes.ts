@@ -6,6 +6,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { admitGuestRequest, guestAdmissionStore } from './guestAdmission.js'
 import { guestRecoveryStore, recoverGuest } from './guestRecovery.js'
+import { accountCreationAdmission } from './accountCreationPolicy.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 
 /** The recovery secret never enters logs. */
@@ -24,7 +25,7 @@ export async function guestAcquireHandler(request: HttpRequest, context: Invocat
     const config = getConfig()
     const now = Date.now()
     await admitGuestRequest(guestAdmissionStore(config), now)
-    const session = await recoverGuest(guestRecoveryStore(config), body.secret, body.expectedUserId, now)
+    const session = await recoverGuest(guestRecoveryStore(config), body.secret, body.expectedUserId, now, accountCreationAdmission(config, request, 'guest'))
     return response(HTTP_STATUS.ok, session, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)

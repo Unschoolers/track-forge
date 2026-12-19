@@ -5,6 +5,7 @@ import { CloudProgressClient, type CloudProgressPort, type PlayerAuthenticationP
 import { DeviceSessionClient, SessionRejected } from '@/application/progression/deviceSession'
 import { prepareGuestRecovery, type GuestRecoveryStorage } from '@/application/progression/guestRecoveryCredential'
 import { createNativeGuestRecoveryStorage } from './nativeGuestRecovery'
+import { withInstallationHint } from './installationId'
 import { installedClientHeader } from '@/application/updates/clientBuild'
 
 interface NativeGoogleIdentity {
@@ -190,7 +191,7 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
     read: async () => (await plugin.readSession()).data,
     write: data => plugin.writeSession({ data }),
     clear: () => plugin.clearSession(),
-  }, versionedFetch, undefined, android)
+  }, withInstallationHint(versionedFetch, storage, api), undefined, android)
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
   return new CloudProgressClient(api, createNativeIdentity(storage, createGoogleProvider(plugin, sessions), sessions), sessions.fetch, { mode: 'discover', remembered: {
     read: remembered,
