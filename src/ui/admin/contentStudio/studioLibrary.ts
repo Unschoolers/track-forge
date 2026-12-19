@@ -1,3 +1,4 @@
+import { decodePaintImage, paintedImage } from './studioPaint'
 import './studioLibrary.css'
 import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { bundledStudioSkins, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary, type StudioThumbnail } from '@/domain/contentStudio/catalog'
@@ -26,7 +27,9 @@ export async function createStudioThumbnail(content: StudioContent): Promise<Stu
   canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale))
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Thumbnail creation is unavailable.')
-  context.drawImage(image, 0, 0, width, height, 0, 0, canvas.width, canvas.height)
+  const mask = content.artwork.paintMask
+  const bitmap = mask ? await paintedImage(image, content.car, await decodePaintImage(mask), content.car) : image
+  context.drawImage(bitmap, 0, 0, width, height, 0, 0, canvas.width, canvas.height)
   const dataUrl = canvas.toDataURL('image/webp', 0.7)
   return dataUrl.length <= 32 * 1024 ? { dataUrl, width: canvas.width, height: canvas.height } : undefined
 }

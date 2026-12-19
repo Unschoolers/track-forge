@@ -93,12 +93,12 @@ function writeLights(coords: HTMLInputElement[], lights: StudioLightAnchors): vo
   const points = [...lights.headlights, ...lights.taillights]
   coords.forEach((input, index) => { const point = points[Math.floor(index / 2)]; if (point) input.value = String(index % 2 ? point.y : point.x) })
 }
-function artworkImporter(upload: HTMLInputElement, normalize: HTMLInputElement, callbacks: { start: () => void; success: (artwork: StudioContent['artwork']) => void; fail: (error: unknown) => void; finish: () => void }) {
+function artworkImporter(kind: HTMLSelectElement, upload: HTMLInputElement, normalize: HTMLInputElement, callbacks: { start: () => void; success: (artwork: StudioContent['artwork']) => void; fail: (error: unknown) => void; finish: () => void }) {
   let token = 0
   upload.addEventListener('change', () => {
     const file = upload.files?.[0]; if (!file) return
     upload.value = ''; const current = ++token; callbacks.start()
-    void importStudioArtwork(file, { normalize: normalize.checked }).then(value => { if (current === token) callbacks.success(value) })
+    void importStudioArtwork(file, { normalize: normalize.checked, vehicle: kind.value === 'vehicle-skin' }).then(value => { if (current === token) callbacks.success(value) })
       .catch(error => { if (current === token) callbacks.fail(error) })
       .finally(() => { if (current === token) callbacks.finish() })
   })
@@ -165,7 +165,7 @@ function updatePublicationActions(controls: ReturnType<typeof buildEditor>, sele
 }
 function showStockCosmeticControls(fields: ReturnType<typeof editorFields>, controls: ReturnType<typeof buildEditor>, stockCosmetic: boolean): void {
   controls.save.hidden = controls.publish.hidden = stockCosmetic
-  controls.guide.textContent = stockCosmetic ? 'Published · Original game artwork' : 'Add a name and artwork, then review the preview before saving.'
+  controls.guide.textContent = stockCosmetic ? 'Published · Original game artwork' : fields.kind.value === 'vehicle-skin' ? 'Use magenta (#FF00FF) for paintable bodywork. The mask is saved with the skin.' : 'Add a name and artwork, then review the preview before saving.'
   for (const field of [fields.label, fields.rarity, fields.upload]) { const wrapper = field.closest('label'); if (wrapper) wrapper.hidden = stockCosmetic }
   fields.advanced.hidden = stockCosmetic
   controls.duplicate.textContent = fields.kind.value === 'vehicle-skin' ? 'Duplicate as new skin' : 'Duplicate as new draft'
@@ -287,7 +287,7 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
   const operations = editorOperations(request, content, () => selected, (record, message) => { populate(record.content, record); status.textContent = message })
   bindEditorInputs(f, { change: () => changed(), id: () => { manualId = id.value !== ''; changed() },
     lights: () => { lightsOverride = true; changed() }, car: () => { lightsOverride = false; defaults(); changed() } })
-  const importer = artworkImporter(upload, normalize, {
+  const importer = artworkImporter(kind, upload, normalize, {
     start: () => { uploadError = false; selected = undefined; dirty = true; importing = true; status.textContent = 'Loading artwork…'; confirmation.hidden = true; actions() },
     success: value => { artwork = value; changed() },
     fail: error => { uploadError = true; status.textContent = error instanceof Error ? error.message : 'Image failed.' },

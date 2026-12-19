@@ -9,7 +9,7 @@ export type StudioKind = (typeof STUDIO_KINDS)[number]
 export type StudioRarity = (typeof STUDIO_RARITIES)[number]
 export type StudioPoint = { readonly x: number; readonly y: number }
 export type StudioLightAnchors = { readonly headlights: readonly [StudioPoint, StudioPoint]; readonly taillights: readonly [StudioPoint, StudioPoint] }
-export type StudioArtwork = { readonly type: 'bundled' } | { readonly type: 'upload'; readonly dataUrl: string; readonly width: number; readonly height: number }
+export type StudioArtwork = { readonly type: 'bundled' } | { readonly type: 'upload'; readonly paintMask?: string; readonly dataUrl: string; readonly width: number; readonly height: number }
 export type StudioContent = { readonly id: string; readonly kind: StudioKind; readonly label: string; readonly rarity: StudioRarity; readonly car: CarId; readonly artwork: StudioArtwork; readonly lights?: StudioLightAnchors; readonly frames?: number; readonly columns?: number; readonly fps?: number }
 export type StudioThumbnail = { readonly dataUrl: string; readonly width: number; readonly height: number }
 export type StudioRecord = { readonly thumbnail?: StudioThumbnail;  readonly content: StudioContent; readonly revision: string; readonly state: 'draft' | 'published'; readonly updatedAt: number; readonly publishedAt?: number }
@@ -44,7 +44,7 @@ function decodeBytes(data: string): Uint8Array {
   return bytes
 }
 function artwork(raw: unknown): StudioArtwork {
-  const value = object(raw, ['type', 'dataUrl', 'width', 'height'], 'artwork')
+  const value = object(raw, ['type', 'dataUrl', 'width', 'height', 'paintMask'], 'artwork')
   if (value.type === 'bundled') {
     if (Object.keys(value).length !== 1) throw new Error('Invalid bundled artwork')
     return { type: 'bundled' }
@@ -57,7 +57,19 @@ function artwork(raw: unknown): StudioArtwork {
   const bytes = decodeBytes(value.dataUrl.slice(prefix.length))
   const [actualWidth, actualHeight] = prefix.includes('png') ? pngDimensions(bytes) : webpDimensions(bytes)
   if (width !== actualWidth || height !== actualHeight) throw new Error('Image dimensions do not match')
-  return { type: 'upload', dataUrl: value.dataUrl, width, height }
+  const upload = { type: 'upload' as const, dataUrl: value.dataUrl, width, height }
+  if (value.paintMask === undefined) return upload
+  return { ...upload, paintMask: validatedPaintMask(value.paintMask, width, height, bytes.length) }
+}
+
+function validatedPaintMask(raw: unknown, width: number, height: number, size: number): string {
+  const prefix = 'data:image/png;base64,'
+  if (typeof raw !== 'string' || !raw.startsWith(prefix)) throw new Error('Expected a PNG paint mask')
+  const bytes = decodeBytes(raw.slice(prefix.length))
+  if (size + bytes.length > MAX_BYTES) throw new Error('Artwork and paint mask exceed 768 KiB. Use a smaller image.')
+  const [w, h] = pngDimensions(bytes)
+  if (w !== width || h !== height) throw new Error('Paint mask dimensions do not match')
+  return raw
 }
 export function decodeStudioThumbnail(raw: unknown): StudioThumbnail {
   const value = object(raw, ['dataUrl', 'width', 'height'], 'thumbnail')
@@ -117,6 +129,7 @@ export function decodeStudioContent(raw: unknown): StudioContent {
   const value = object(raw, ['id', 'kind', 'label', 'rarity', 'car', 'artwork', 'lights', 'frames', 'columns', 'fps'], 'content')
   const base = identity(value)
   const image = artwork(value.artwork)
+  if (image.type === 'upload' && image.paintMask && base.kind !== 'vehicle-skin') throw new Error('Only vehicles support paint masks')
   validateContentFields(base, image, value)
   return { ...base, artwork: image,
     ...(value.lights === undefined ? {} : { lights: lightAnchors(value.lights) }),
