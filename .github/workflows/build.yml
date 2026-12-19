@@ -68,7 +68,7 @@ jobs:
         run: npm run verify:complexity
       - name: Verify release policy promotion
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node --test scripts/promote-client-version.test.mjs scripts/verify-play-promotion.test.mjs scripts/verify-standards.test.mjs
+        run: node --test scripts/promote-client-version.test.mjs scripts/verify-play-promotion.test.mjs scripts/verify-standards.test.mjs scripts/player-release-notes.test.mjs
       - name: Enforce shared UI material
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
@@ -547,6 +547,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -664,11 +665,12 @@ jobs:
                 fi
                 sleep "$((attempt * 3))"
               done
+              node scripts/player-release-notes.mjs generated-notes.md "$GH_REPO" > player-notes.md
             else
-              printf "## What's Changed\n\nFirst published Android build.\n" > generated-notes.md
+              printf "## What's Changed\n\nFirst published Android build.\n" > player-notes.md
             fi
             {
-              cat generated-notes.md
+              cat player-notes.md
               printf '\n### Build details\n\nTrackForge %s (Android version code %s).\n\n' "$VERSION_NAME" "$VERSION_CODE"
               printf 'Both Android APKs are signed with the fixed original TrackForge certificate. trackforge-debug.apk includes optional Google account sign-in and server-controlled cloud sync. trackforge-preview.apk remains a separate compatibility update channel. Normal players should download trackforge-debug.apk. Windows portable EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same local network; Android Nearby wireless mode is still available.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             } > release-notes.md
