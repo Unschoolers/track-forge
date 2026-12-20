@@ -10,6 +10,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { activeWeeklyCup } from '@/application/race/weeklyCupMenuCache'
 import { CLAIM_GRACE_MS, eventEndsAt, type LiveEventProgress } from '@/domain/progression/liveChallenge'
 
 const questIcons = { build: 'curated', finish: 'classic', win: 'weekly', multiplayer: 'nearby', ghost: 'ghost' } as const
@@ -116,11 +117,15 @@ function forgeQuestNote(period: QuestPeriod, snapshot: QuestSnapshot, now: numbe
   }
   const row = element('div', 'quest-row')
   const detail = element('div', 'quest-detail')
+  const cups = snapshot.forgePass?.cups ?? []
+  const cup = snapshot.weeklyCup
+  const earned = Boolean(cup && activeWeeklyCup(cup, now) && cups.includes(cup.snapshot.week))
   const description = complete ? 'Forge Pass complete' : '+1 Forge Pass level per Cup, awarded automatically'
   detail.append(element('strong', 'quest-label', 'Finish a Weekly Cup'), element('span', 'quest-reset', description))
   row.append(createRaceIcon('weekly', 'quest-kind-icon'), detail)
-  const count = snapshot.forgePass?.cups?.length ?? 0
-  if (count > 0) row.append(element('span', 'quest-reset', `${count} ${count === 1 ? 'level' : 'levels'} earned`))
+  if (earned) row.append(element('span', 'quest-reset', 'Earned for this Cup'))
+  else if (cups.length > 0) row.append(element('span', 'quest-reset',
+    `${cups.length} ${cups.length === 1 ? 'level' : 'levels'} earned this season`))
   return row
 }
 

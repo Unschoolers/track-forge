@@ -683,6 +683,26 @@ it('grants Winter Legends rewards at three daily quests without changing the pai
   expect((await completeDailySet('222', FORGE_PASS.endsAt)).forgePass).toBeUndefined()
 })
 
+it('preserves both credits when a daily set and a Weekly Cup finish update the account together', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const now = FORGE_PASS.startsAt
+  const { daily, weekly } = periodIds(now)
+  await initializeProgress(config, '111', now)
+  await commitVerifiedActivity(config, '111', now, verifiedWin('daily-win', now))
+  await commitVerifiedActivity(config, '111', now, {
+    id: 'daily-build', occurredAt: now, event: { kind: 'build', trackId: 'new-track' },
+  })
+  await Promise.all([
+    commitVerifiedActivity(config, '111', now, {
+      id: 'daily-ghost', occurredAt: now, event: { kind: 'race', activities: ['finish', 'ghost'] },
+    }),
+    changeProgress(config, '111', current => grantWeeklyCupRewards(current, weekly, now), undefined, now),
+  ])
+  const progress = await readProgress(config, '111')
+  expect(progress?.forgePass).toMatchObject({ days: [daily], cups: [weekly] })
+  expect(progress?.ownedOutfits).toEqual([winterCardOutfit('blue', 'Common')])
+})
+
 it('keeps a guest’s normal daily progress without granting registered Forge rewards', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   const guest = `guest_${'e'.repeat(32)}`
