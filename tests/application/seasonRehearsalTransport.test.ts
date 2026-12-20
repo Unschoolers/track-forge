@@ -101,7 +101,7 @@ it('rejects unverified rehearsal metadata and scoped responses on live routes', 
   transport.mockResolvedValueOnce(Response.json({ ...response(1, true), ownerPremium: false }))
   await expect(client.startSeasonRehearsal()).rejects.toThrow('Invalid season rehearsal response')
   expect(client.rehearsalKey()).toBeUndefined()
-  transport.mockResolvedValueOnce(Response.json(response(0, true)))
+  transport.mockResolvedValueOnce(Response.json(response(1, true)))
   await expect(client.refresh()).rejects.toThrow('Season rehearsal changed')
   expect(client.rehearsalKey()).toBeUndefined()
 })
