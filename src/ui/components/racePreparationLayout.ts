@@ -3,7 +3,7 @@ import type { CarId } from '@/domain/model'
 import type { GhostSetup } from '@/application/race/ghostReplay'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import { createCarPicker } from '@/ui/components/carPicker'
-import { element } from '@/ui/dom'
+import { button, element } from '@/ui/dom'
 
 interface RacePreparationOptions {
   readonly car: CarId
@@ -30,4 +30,16 @@ export function populateRacePreparation(body: HTMLElement, options: RacePreparat
   sections.append(...options.sections)
   columns.append(picker, sections)
   body.append(columns)
+}
+
+/** Attach the shared Garage action next to the car picker heading. */
+export function addGarageShortcut(body: HTMLElement, garage: (() => void) | undefined, disabled = false, action = 'setup-garage'): void {
+  if (!garage) return
+  const heading = body.querySelector('.race-preparation-picker > .setup-label')
+  if (!heading) return
+  const pickerHeader = element('div', 'setup-car-heading')
+  const shortcut = button('Garage', action, garage, 'button garage-setup-link')
+  shortcut.disabled = disabled
+  heading.replaceWith(pickerHeader)
+  pickerHeader.append(heading, shortcut)
 }

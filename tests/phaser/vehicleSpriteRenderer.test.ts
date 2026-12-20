@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { studioSkinId } from '@/domain/progression/vehicleSkinId'
-import { racePlayerSkin, REPLAY_GHOST_ALPHA, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
+import { racePlayerSkin, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
 import { vehicleBitmapBounds, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import * as vehicleBitmapArt from '@/presentation/vehicleBitmapArt'
 import { createGhostVehicleArtwork } from '@/phaser/rendering/ghostVehicleArtwork'
@@ -250,11 +250,11 @@ it.each([
     expect(renderer.playerSkinId).toBe(id)
     expect(local?.displayWidth).toBe(skin.bounds.width)
     expect(sun.texture).toHaveBeenCalledWith(local?.texture.key, normal)
-    expect(effects.drawLegendarySkin.mock.calls.map(call => call.slice(1))).toEqual([[true, id], [true, id], [false, id]])
+    expect(effects.drawLegendarySkin.mock.calls.map(call => call.slice(1))).toEqual([[true, id], [true, id]])
     expect(effects.draw.mock.calls.map(call => [call[1], call[3].neonColor, call[3].moving])).toEqual([
-      [paint, 'cyan', false], [peerPaint, 'magenta', false], [paint, 'orange', false], [paint, undefined, true],
+      [paint, 'cyan', false], [peerPaint, 'magenta', false], [paint, undefined, true],
     ])
-    expect(effects.draw.mock.calls[2]?.[3].alpha).toBe(REPLAY_GHOST_ALPHA)
+    expect(replay?.setAlpha).toHaveBeenLastCalledWith(1)
     renderer.beginFrame()
     renderer.drawPlayer(car, 0, 0, pose)
     expect(painter).toHaveBeenCalledTimes(3)

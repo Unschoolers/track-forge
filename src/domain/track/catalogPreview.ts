@@ -1,8 +1,9 @@
+import { isSurfaceId, type SurfaceId } from '../model.js'
 import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from './trackEnvironmentId.js'
 
 export const MAX_CATALOG_PREVIEW_POINTS = 128
 const PREVIEW_EXTENT = 1000
-type Point = { x: number; y: number }
+type Point = { x: number; y: number; surface?: SurfaceId }
 export type TrackCatalogPreview = {
   points: Point[]
   closed: boolean
@@ -28,7 +29,8 @@ export function createCatalogPreview(path: { points: readonly Point[]; closed: b
     const point = points[index]
     if (!point) throw new Error('Missing preview point.')
     sampled.push({ x: Math.round((point.x - minX) / extent * PREVIEW_EXTENT),
-      y: Math.round((point.y - minY) / extent * PREVIEW_EXTENT) })
+      y: Math.round((point.y - minY) / extent * PREVIEW_EXTENT),
+      ...(point.surface === undefined ? {} : { surface: point.surface }) })
   }
   return { points: sampled, closed, environmentId: normalizeTrackEnvironmentId(environmentId) }
 }
@@ -45,10 +47,11 @@ export function decodeCatalogPreview(value: unknown): TrackCatalogPreview | unde
       raw.points.length > MAX_CATALOG_PREVIEW_POINTS) throw new Error('Invalid catalog preview.')
   const points = raw.points.map((point: unknown) => {
     if (!point || typeof point !== 'object') throw new Error('Invalid catalog preview point.')
-    const { x, y } = point as Record<string, unknown>
+    const { x, y, surface } = point as Record<string, unknown>
     if (typeof x !== 'number' || typeof y !== 'number' || !Number.isInteger(x) || !Number.isInteger(y) ||
         x < 0 || y < 0 || x > PREVIEW_EXTENT || y > PREVIEW_EXTENT) throw new Error('Invalid catalog preview point.')
-    return { x, y }
+    if (surface !== undefined && !isSurfaceId(surface)) throw new Error('Invalid catalog preview surface.')
+    return { x, y, ...(surface === undefined ? {} : { surface }) }
   })
   return { points, closed: raw.closed, environmentId: normalizeTrackEnvironmentId(raw.environmentId) }
 }

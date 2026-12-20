@@ -10,7 +10,7 @@ import { CAR_IDS, type LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppSnapshot } from '@/application/appState'
-import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
+import { addGarageShortcut, populateRacePreparation } from '@/ui/components/racePreparationLayout'
 import { createCarPicker } from '@/ui/components/carPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -107,15 +107,6 @@ export function createRaceSetupModal(
     return createFriendChallengeModal(initial.currentTrack, actions, flyover, existing)
   }
   return createSoloRaceSetupModal(initial, actions, availability, { flyover, availableSetups, existing })
-}
-
-function addGarageShortcut(body: HTMLElement, garage: Actions['garage']): void {
-  if (!garage) return
-  const heading = body.querySelector('.race-preparation-picker > .setup-label')
-  if (!heading) return
-  const pickerHeader = element('div', 'setup-car-heading')
-  heading.replaceWith(pickerHeader)
-  pickerHeader.append(heading, button('Garage', 'setup-garage', garage, 'button garage-setup-link'))
 }
 
 function createSoloRaceSetupModal(

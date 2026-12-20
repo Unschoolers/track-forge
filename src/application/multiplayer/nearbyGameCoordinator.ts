@@ -72,8 +72,9 @@ export class NearbyGameCoordinator {
     dependencies.nearby?.setSkinProvider?.(car => equippedVehicleSkin(this.state.quests, car))
     dependencies.nearby?.setDisplayName(this.state.preferences.displayName)
     this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, weather, gridSlot, startsAt }) => {
-      if (this.state.overlay.type !== 'nearby' &&
-          !(this.showingRaceResults)) return
+      const overlay = this.state.overlay
+      const inNearbyGarage = overlay.type === 'garage' && overlay.returnTo === 'nearby'
+      if (overlay.type !== 'nearby' && !inNearbyGarage && !this.showingRaceResults) return
       this.nearbyQuestWinRecorded = false
       if (this.beforeNearbyTrack === undefined) this.beforeNearbyTrack = this.state.currentTrack
       dependencies.raceSession.start(track, {
@@ -90,6 +91,7 @@ export class NearbyGameCoordinator {
       if (status?.phase === 'racing' && this.recordNearbyQuestWin() && this.state.overlay.type === 'results') {
         this.dependencies.update({ ...this.state, notice: null })
       }
+      if (this.handleNearbyGarageDisconnect(status)) return
       if (this.nearbyOverlay) {
         this.refreshNearbyOverlay(status)
         return
@@ -105,6 +107,14 @@ export class NearbyGameCoordinator {
         this.leaveFailedRace(status.error)
       }
     })
+  }
+
+  private handleNearbyGarageDisconnect(status: ReturnType<NearbyRace['snapshot']> | undefined): boolean {
+    const overlay = this.state.overlay
+    if (overlay.type !== 'garage' || overlay.returnTo !== 'nearby' || status?.phase !== 'idle' || !status.error) return false
+    if (this.inNearbyRace) this.leaveFailedRace(status.error)
+    else this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: status.error })
+    return true
   }
 
   private refreshNearbyOverlay(status: ReturnType<NearbyRace['snapshot']> | undefined): void {

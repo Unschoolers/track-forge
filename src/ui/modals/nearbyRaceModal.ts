@@ -16,6 +16,7 @@ type NearbyModalActions = {
   close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void;
   saveTrack: () => void; declineTrack: () => void; connectByIp: (ip: string) => void;
   downloadDiagnostics: () => Promise<boolean>;
+  garage?: () => void
 }
 type NearbyModalSnapshot = ReturnType<NearbyRace['snapshot']>
 type NearbyModalContext = {
@@ -75,6 +76,9 @@ export function createNearbyRaceModal(
     frame.body.append(message)
   }
   nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, frame, snapshot })
+  if (actions.garage && phase === 'idle') {
+    frame.footer.prepend(button('Garage', 'nearby-garage', actions.garage))
+  }
   appendNearbyDiagnostics(frame, snapshot, error, actions.downloadDiagnostics)
   appendNearbyBackButton(frame, phase, actions.close)
   return frame.overlay
@@ -221,8 +225,8 @@ function renderNearbyWaiting({ frame, snapshot }: NearbyModalContext): void {
         : 'Waiting for the host to start the race.'))
 }
 
-function renderNearbyLobby({ frame, nearby, snapshot, preview }: NearbyModalContext): void {
-  populateNearbyLobby(frame, nearby, snapshot, preview)
+function renderNearbyLobby({ frame, nearby, snapshot, preview, actions }: NearbyModalContext): void {
+  populateNearbyLobby(frame, nearby, snapshot, preview, actions.garage)
 }
 
 function renderNearbyPreparing({ frame, snapshot }: NearbyModalContext): void {

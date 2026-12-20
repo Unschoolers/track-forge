@@ -12,6 +12,14 @@ import * as bitmapArt from '@/presentation/vehicleBitmapArt'
 import * as paintArt from '@/presentation/vehiclePaintArt'
 
 describe('garage modal', () => {
+  it('explains the stock-performance rule in multiplayer Garage', () => {
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn() }, {
+      multiplayer: true, initialPaint: { ledger: newQuestLedger(0), error: null },
+    })
+    expect(modal.dataset.garageView).toBe('paint')
+    expect(modal.textContent).toContain('Multiplayer uses stock performance. Saved tuning applies to solo races.')
+  })
+
   it.each([
     ['yellow', 'vintageSkin', 'red', 'blue', 'white', 'yellow:vintage', 'Vintage 1920'],
     ['green', 'monsterTruckSkin', 'green', 'yellow', 'lime', 'green:monster-truck', 'Monster Truck 1980'],

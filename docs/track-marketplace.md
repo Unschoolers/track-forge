@@ -29,7 +29,7 @@ Votes are separate documents in the existing track partition; an ETag-protected 
 
 ## Shared track tile layout
 
-Public discovery reuses the Track Garage's two-column grid, track-card identity, environment dot, sampled-centerline SVG renderer and visibility-limited Liquid Glass optics. Voting and download controls replace the local favorite and management actions. The validated server route generates a thumbnail (at most 128 normalized points), included in the catalog metadata projection. Browsing does not fetch signed payloads or ghosts. Existing publications lacking this optional metadata display a preview-unavailable placeholder until the author updates the publication.
+Public discovery reuses the Track Garage's two-column grid, track-card identity, environment dot, sampled-centerline SVG renderer and visibility-limited Liquid Glass optics. Voting and download controls replace the local favorite and management actions. The validated server route generates a thumbnail (at most 128 normalized points), included in the catalog metadata projection. Simple previews color each outgoing road segment by its surface: street is near-black, dirt is brown and ice is light blue. New validated catalog thumbnails retain optional sampled surface metadata. Older thumbnails remain readable and use street coloring until the publication is updated; no stored data is migrated. Browsing does not fetch signed payloads or ghosts. Existing publications lacking this optional metadata display a preview-unavailable placeholder until the author updates the publication.
 
 ## Search and ownership
 

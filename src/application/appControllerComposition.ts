@@ -153,6 +153,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
   const garage = new GarageFlow({
     raceSession: dependencies.raceSession,
     preferencesStore: dependencies.preferencesStore,
+    nearby: dependencies.nearby,
     cloud,
     nearbyActive: () => wiring.nearbyFlow().activeRace,
     rememberRace: () => race.rememberRace(),

@@ -1,5 +1,7 @@
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Preferences, PreferencesStore } from '@/application/ports/storage'
+import { nearbyGarageAvailable } from '@/application/multiplayer/nearbyGaragePolicy'
+import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
@@ -11,6 +13,7 @@ interface GarageFlowDependencies {
   readonly preferencesStore: PreferencesStore
   readonly cloud: Pick<CloudGameCoordinator, 'refreshCloudGameplay' | 'economyAvailable' | 'runCloudMutation'>
   readonly nearbyActive: () => boolean
+  readonly nearby: Pick<NearbyRace, 'snapshot'> | undefined
   readonly rememberRace: () => void
   readonly snapshot: () => AppSnapshot
   readonly update: (state: AppSnapshot) => void
@@ -25,6 +28,14 @@ export class GarageFlow {
   private openGarage(command: Extract<AppCommand, { type: 'open-garage' }>): void {
     if (command.returnTo === 'results' || command.returnTo === 'pause') {
       this.openRaceGarage(command.returnTo)
+      return
+    }
+    if (command.returnTo === 'nearby') {
+      const car = this.nearbyGarageCar()
+      if (car) {
+        this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'nearby', car }, notice: null })
+        this.dependencies.cloud.refreshCloudGameplay()
+      }
       return
     }
     if (this.canOpenGarage(command.returnTo)) {
@@ -107,6 +118,14 @@ export class GarageFlow {
     const { draft, ...savedOverlay } = overlay
     void draft
     this.dependencies.update({ ...this.state, preferences, overlay: { ...savedOverlay, car: command.car }, notice: 'Garage builds saved.' })
+  }
+
+  private nearbyGarageCar(): Preferences['car'] | undefined {
+    const overlay = this.state.overlay
+    const nearby = this.dependencies.nearby?.snapshot()
+    if (overlay.type !== 'nearby' || overlay.confirmLeave || overlay.shareReturnTo || !nearby) return undefined
+    if (!nearbyGarageAvailable(nearby)) return undefined
+    return nearby.phase === 'lobby' ? nearby.localCar : this.state.preferences.car
   }
 
   private canOpenGarage(returnTo: 'home' | 'race-setup'): boolean {
