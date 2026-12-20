@@ -230,7 +230,7 @@ it('offers placement for an equipped racer even when driving a different car', (
   expect(menuRacer({ ...quests, ownedOutfits: [] })).toBeUndefined()
 })
 
-it('features the owned Legendary Purple season cutout on Home and clears only its display', () => {
+it('features the owned Legendary Yellow season cutout on Home and clears only its display', () => {
   const outfit = winterCardOutfit('yellow', 'Legendary')
   const placement = { x: .2, y: .65, scale: .45, hidden: false }
   const preferences = { ...state.preferences, car: 'green' as const, avatarPlacements: { home: placement, start: placement } }

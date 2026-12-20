@@ -3,10 +3,15 @@ import { CAR_IDS, type CarId } from '@/domain/carId'
 import { STARTER_AVATARS } from '@/domain/progression/starterAvatars'
 import { STUDIO_RARITIES, type StudioSummary } from '@/domain/contentStudio/catalog'
 import type { RacerAvatar, RacerDefinition, RacerRecord } from '@/domain/contentStudio/racers'
+import { WINTER_DRIVER_LABEL } from '@/domain/progression/winterCards'
+import { FORGE_PASS } from '@/domain/progression/winterEdition'
+import { winterPortrait } from '@/presentation/winterArtwork'
 import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
 import { racerPortrait } from '@/presentation/racerArtwork'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { builtInPortrait, loadRacerPortrait } from './racerEditorArtwork'
+import { winterCupAssetCar, winterCupId } from './winterCupCopy'
+import { createRacerArtworkSets } from './racerArtworkSets'
 import { createRacerEditor } from './racerEditor'
 import type { RacerClient } from './racerClient'
 
@@ -21,14 +26,14 @@ function avatarKey(avatar: RacerAvatar): string {
 }
 
 function availableAvatars(assets: readonly StudioSummary[]): Entry[] {
-  const entries: Entry[] = assets.map(item => ({
+  const entries: Entry[] = assets.filter(item => !winterCupAssetCar(item.id)).map(item => ({
     label: item.label, avatar: { id: item.id, revision: item.revision }, portrait: item.thumbnail?.dataUrl,
   }))
-  for (const { id, label } of STARTER_AVATARS) entries.push({ label, avatar: { starterId: id }, portrait: starterAvatarArtwork(id) })
   for (const car of CAR_IDS) {
-    const label = car[0]?.toUpperCase() + car.slice(1)
+    const label = WINTER_DRIVER_LABEL[car]
     entries.push({ label: `${label} Racer`, avatar: { car, rarity: 'Common' }, portrait: racerPortrait(car, 'Common'), bundled: car })
   }
+  for (const { id, label } of STARTER_AVATARS) entries.push({ label, avatar: { starterId: id }, portrait: starterAvatarArtwork(id) })
   return entries
 }
 
@@ -37,24 +42,37 @@ async function stableId(avatar: RacerAvatar): Promise<string> {
   return Array.from(new Uint8Array(digest, 0, MAX_DIGEST_BYTES), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** One tile per racer identity, not per pose or immutable revision. */
-async function catalog(records: readonly RacerRecord[], assets: readonly StudioSummary[]): Promise<Entry[]> {
+type Candidate = { entry: Entry; id: string }
+
+/** Older poses are still part of the racer even after its active avatar changes. */
+function linkedAvatars(records: readonly RacerRecord[]) {
+  const used = new Set<string>()
+  for (const { definition } of records) {
+    used.add(avatarKey(definition.avatar))
+    for (const variant of Object.values(definition.avatarVariants ?? {})) {
+      if (variant && 'id' in variant) used.add(avatarKey(variant))
+    }
+  }
+  return used
+}
+
+/** One tile per racer identity, grouping all artwork and immutable revisions. */
+function catalog(records: readonly RacerRecord[], assets: readonly StudioSummary[], candidates: Candidate[]): Entry[] {
   const entries = new Map<string, Entry>()
-  const usedAvatars = new Set<string>()
+  const usedAvatars = linkedAvatars(records)
   const thumbnails = new Map(assets.map(item => [item.revision, item.thumbnail?.dataUrl]))
   for (const record of records) {
     const { id, avatar, label } = record.definition
-    if (entries.has(id)) continue
+    if (entries.has(id) || CAR_IDS.some(car => id === winterCupId(car))) continue
     const portrait = 'id' in avatar ? thumbnails.get(avatar.revision) : builtInPortrait(avatar)
     entries.set(id, { label, avatar, portrait, record })
-    usedAvatars.add(avatarKey(avatar))
-    for (const variant of Object.values(record.definition.avatarVariants ?? {})) {
-      if (variant && 'id' in variant) usedAvatars.add(avatarKey(variant))
-    }
   }
-  const candidates = await Promise.all(availableAvatars(assets).map(async entry => ({ entry, id: await stableId(entry.avatar) })))
   for (const { entry, id } of candidates) {
-    if (!entries.has(id) && !usedAvatars.has(avatarKey(entry.avatar))) entries.set(id, entry)
+    const saved = entries.get(id)
+    if (entry.bundled) {
+      // A saved vehicle racer keeps its Winter set even after changing its portrait or name.
+      entries.set(id, saved ? { ...saved, bundled: entry.bundled } : entry)
+    } else if (!saved && !usedAvatars.has(avatarKey(entry.avatar))) entries.set(id, entry)
   }
   return [...entries.values()]
 }
@@ -100,15 +118,37 @@ async function definitionFor(entry: Entry): Promise<RacerDefinition> {
   }
 }
 
+function matchesRacer(entry: Entry, query: string): boolean {
+  if (entry.label.toLowerCase().includes(query)) return true
+  const car = entry.bundled
+  return !!car && `${car} racer ${FORGE_PASS.title} Christmas`.toLowerCase().includes(query)
+}
+
+function portraitStack(entry: Entry): HTMLElement {
+  const main = entry.portrait ? element('img') : element('span', 'racer-initial', entry.label.slice(0, 1))
+  if (entry.portrait && main instanceof HTMLImageElement) {
+    main.alt = ''
+    main.loading = 'lazy'
+    main.src = entry.portrait
+  }
+  if (!entry.bundled) return main
+  const portraits = element('span', 'racer-portrait-stack')
+  const winter = element('img')
+  winter.alt = ''
+  winter.loading = 'lazy'
+  winter.src = winterPortrait(entry.bundled, 'Common')
+  portraits.append(main, winter)
+  return portraits
+}
+
 function avatarTile(entry: Entry, choose: () => void) {
   const tile = button('', 'racer-open', choose, 'tf-menu-action racer-tile')
-  const image = element('img')
-  image.alt = ''; image.loading = 'lazy'
-  if (entry.portrait) image.src = entry.portrait
   const state = entry.record?.state
   const status = state === 'published' || !state && entry.bundled ? 'Published' : state === 'draft' || entry.suggestedCards ? 'Draft' : 'Unpublished'
   tile.dataset.state = status.toLowerCase()
-  tile.append(entry.portrait ? image : element('span', 'racer-initial', entry.label.slice(0, 1)), element('strong', '', entry.label), element('small', '', status))
+  tile.append(portraitStack(entry), element('strong', '', entry.label))
+  if (entry.bundled) tile.append(element('span', 'racer-sets-label', `Cup · ${FORGE_PASS.title}`))
+  tile.append(element('small', '', status))
   return tile
 }
 
@@ -131,11 +171,12 @@ export function createRacerLibrary(options: Options) {
   const { row, search, filters, grid, status } = controls(options.addAvatar)
   let entries: Entry[] = [], filter = 'All', generation = 0
   let ready: Entry[] = []
-  let editor: ReturnType<typeof createRacerEditor> | undefined
+  let records: readonly RacerRecord[] = []
+  let editor: (HTMLElement & { dirty(): boolean; dispose(): void }) | undefined
   function draw() {
     const query = search.value.trim().toLowerCase()
     const source = filter === 'Cup ready' ? ready : entries
-    const matches = source.filter(item => item.label.toLowerCase().includes(query) &&
+    const matches = source.filter(item => matchesRacer(item, query) &&
       (filter !== 'No cards' || !item.bundled && !item.record?.definition.cards.Common && !item.suggestedCards?.Common))
     grid.replaceChildren(...matches.map(item => avatarTile(item, () => { void open(item) })))
     status.textContent = matches.length ? '' : 'No matching racers.'
@@ -152,7 +193,8 @@ export function createRacerLibrary(options: Options) {
       const definition = await definitionFor(entry)
       const portrait = entry.portrait ?? await loadRacerPortrait(options.client, entry.avatar)
       if (token !== generation) return
-      editor = createRacerEditor({ client: options.client, definition, portrait, onBack: back, ...(entry.record ? { record: entry.record } : {}) })
+      const cup = createRacerEditor({ client: options.client, definition, portrait, onBack: back, ...(entry.record ? { record: entry.record } : {}) })
+      editor = entry.bundled ? createRacerArtworkSets(options.client, entry.bundled, cup, records) : cup
       list.hidden = true; options.editing(true); root.append(editor)
       root.closest('.tf-menu-content')?.scrollTo?.(0, 0)
     } catch (error) { if (token === generation) status.textContent = error instanceof Error ? error.message : 'Could not open racer.' }
@@ -162,12 +204,14 @@ export function createRacerLibrary(options: Options) {
     const token = ++generation
     status.textContent = 'Loading racers…'; retry.hidden = true
     try {
-      const [records, assets, cards] = await Promise.all([options.client.listRacers(), options.client.listAssets('avatar'), options.client.listAssets('racer-card')])
+      const [latest, assets, cards] = await Promise.all([options.client.listRacers(), options.client.listAssets('avatar'), options.client.listAssets('racer-card')])
       if (token !== generation) return
-      const [all, published] = await Promise.all([catalog(records, assets), catalog(records.filter(item => item.state === 'published'), assets)])
+      const candidates = await Promise.all(availableAvatars(assets).map(async entry => ({ entry, id: await stableId(entry.avatar) })))
       if (token !== generation) return
-      entries = applyCardSuggestions(all, records, cards)
-      ready = published.filter(entry => entry.record)
+      records = latest
+      entries = applyCardSuggestions(catalog(records, assets, candidates), records, cards)
+      const published = catalog(records.filter(item => item.state === 'published'), assets, candidates)
+      ready = published.filter(entry => entry.record || entry.bundled)
       draw()
     } catch (error) {
       if (token !== generation) return

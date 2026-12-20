@@ -60,7 +60,7 @@ it('previews without granting, rejects conflicting avatar metadata, and reserves
   const card = winterCardReveal('yellow', 'Common', true)
   const preview = createRewardReveal(card, vi.fn())
   expect(preview.textContent).toContain('Preview only')
-  expect(preview.querySelector('img')?.getAttribute('src')).toContain('yellow-purple.webp')
+  expect(preview.querySelector('img')?.getAttribute('src')).toContain('yellow.webp')
   expect(preview.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden).toBe(true)
   const id = winterCardOutfit('yellow', 'Common')
   expect(selectProfileAvatar({ profileAvatarId: id, ownedOutfits: [] })).toBeUndefined()
@@ -72,7 +72,7 @@ it.each([
   ['blue', 'Blue', 1, 4],
   ['green', 'Green', 5, 8],
   ['red', 'Red', 9, 12],
-  ['yellow', 'Purple', 13, 16],
+  ['yellow', 'Yellow', 13, 16],
 ] as const)('flips both %s editions to the correct pass level and track without a Cup rank', (car, label, free, founder) => {
   for (const rarity of ['Common', 'Legendary'] as const) {
     const isFree = rarity === 'Common'

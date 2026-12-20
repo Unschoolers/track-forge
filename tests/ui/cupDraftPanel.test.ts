@@ -273,7 +273,8 @@ it('opens on the schedule when a calendar is available and keeps creation one ta
 
 it('offers published racers independently of the vehicle and previews the Common card', async () => {
   const revision = 'a'.repeat(64)
-  const racer = { definition: { id: 'nova', label: 'Nova', avatar: { car: 'blue' as const, rarity: 'Common' as const }, cards: { Common: { id: 'nova-card', revision } } }, revision, state: 'published' as const, updatedAt: 1 }
+  const racer = { definition: { id: 'nova', label: 'Nova', avatar: { car: 'blue' as const, rarity: 'Common' as const }, cards: { Common: { id: 'nova-card', revision } },
+    scenes: { Common: { background: 'hearth' as const, framing: { x: 0.2, y: -0.25, scale: 1.3 } } } }, revision, state: 'published' as const, updatedAt: 1 }
   const older = { ...racer, revision: 'b'.repeat(64), updatedAt: 0 }
   const client = { listRacers: vi.fn().mockResolvedValue([older, racer, { ...racer, definition: { ...racer.definition, id: 'draft' }, state: 'draft' }]),
     readAsset: vi.fn().mockResolvedValue({ state: 'draft', content: { kind: 'racer-card', car: 'blue', rarity: 'Common', artwork: { type: 'upload', dataUrl: 'data:image/png;base64,AA==' } } }) }
@@ -287,13 +288,20 @@ it('offers published racers independently of the vehicle and previews the Common
   await vi.waitFor(() => expect(panel.element.querySelector<HTMLImageElement>('img[alt="Nova Common racer card"]')?.hidden).toBe(false))
   expect(client.readAsset).toHaveBeenCalledWith(racer.definition.cards.Common)
   expect(panel.element.querySelector('img[alt="Nova avatar"]')?.getAttribute('src')).toBeTruthy()
+  const face = panel.element.querySelector<HTMLElement>('.admin-cup-racer-preview .racer-reveal-front')
+  expect(face?.dataset.cupBackground).toBe('custom')
+  expect(face?.style.getPropertyValue('--card-background')).toContain('hearth')
+  expect(face?.style.getPropertyValue('--driver-x')).toBe('20%')
+  expect(face?.style.getPropertyValue('--driver-y')).toBe('-25%')
+  expect(face?.style.getPropertyValue('--driver-scale')).toBe('1.3')
 })
 
 it('previews bundled Common card and its Common avatar variant without requesting remote card art', async () => {
   const revision = 'c'.repeat(64)
   const racer = { definition: { id: 'spark', label: 'Spark', avatar: { car: 'blue' as const, rarity: 'Common' as const },
     avatarVariants: { Common: { car: 'red' as const, rarity: 'Legendary' as const } },
-    cards: { Common: { car: 'green' as const, rarity: 'Legendary' as const } } }, revision, state: 'published' as const, updatedAt: 1 }
+    cards: { Common: { car: 'green' as const, rarity: 'Legendary' as const } },
+    scenes: { Common: { background: 'circuit' as const, framing: { x: -0.1, y: 0.1, scale: 1.1 } } } }, revision, state: 'published' as const, updatedAt: 1 }
   const client = { listRacers: vi.fn().mockResolvedValue([racer]), readAsset: vi.fn() }
   const panel = createCupDraftPanel(vi.fn().mockResolvedValue({ items: [] }), () => true, undefined, undefined, { racerClient: client })
   await panel.refresh()
@@ -307,6 +315,10 @@ it('previews bundled Common card and its Common avatar variant without requestin
   const { racerArtwork, racerPortrait } = await import('@/presentation/racerArtwork')
   expect(panel.element.querySelector<HTMLImageElement>('img[alt="Spark Common racer card"]')?.getAttribute('src')).toBe(racerArtwork('green', 'Legendary'))
   expect(panel.element.querySelector<HTMLImageElement>('img[alt="Spark avatar"]')?.getAttribute('src')).toBe(racerPortrait('red', 'Legendary'))
+  const face = panel.element.querySelector<HTMLElement>('.admin-cup-racer-preview .racer-reveal-front')
+  expect(face?.dataset.cupBackground).toBe('circuit')
+  expect(face?.style.getPropertyValue('--driver-x')).toBe('-10%')
+  expect(face?.style.getPropertyValue('--driver-scale')).toBe('1.1')
   expect(client.readAsset).not.toHaveBeenCalled()
   select.value = ''
   select.dispatchEvent(new Event('change'))

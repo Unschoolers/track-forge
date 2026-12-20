@@ -9,7 +9,7 @@ import { racerPreviewController, uploadRacerCard } from './racerEditorArtwork'
 import type { RacerClient } from './racerClient'
 import { createRacerSceneEditor, withRacerScene } from './racerEditorScene'
 
-type Options = { client: RacerClient; definition: RacerDefinition; record?: RacerRecord; portrait: string; onBack: () => void }
+type Options = { client: RacerClient; definition: RacerDefinition; record?: RacerRecord; portrait: string; backLabel?: string; onBack: () => void }
 
 function identityFields(options: Options) {
   const identity = element('div', 'racer-editor__identity')
@@ -193,7 +193,7 @@ function bindUpload(upload: HTMLInputElement, draft: ReturnType<typeof createRac
   })
 }
 
-export function createRacerEditor(options: Options): HTMLElement & { dirty(): boolean; dispose(): void } {
+export function createRacerEditor(options: Options): HTMLElement & { dirty(): boolean; dispose(): void; leave(): void } {
   const root = createUiSurface('section', 'racer-editor', 'dense')
   const { identity, name, portrait } = identityFields(options)
   const { artwork, detail, caption, upload, picker } = artworkFields()
@@ -206,7 +206,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   const sceneEditor = createRacerSceneEditor(options.client, draft, preview, render, status)
   const { isDirty } = draft; const avatarEditor = createRacerAvatarEditor(options.client, draft, portrait, render)
   const rarities = rarityOptions(rarity => { draft.selected = rarity; render() })
-  const back = button('‹ Racers', 'racer-back', () => {
+  const back = button(options.backLabel ?? '‹ Racers', 'racer-back', () => {
     if (!isDirty() || window.confirm('Discard unsaved changes?')) options.onBack()
   }, 'tf-menu-action')
   const remove = button('Remove artwork', 'racer-remove', () => setCard(), 'tf-menu-action')
@@ -270,5 +270,5 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   showcase.append(preview, rarities.tabs)
   artwork.append(sceneEditor.button, sceneEditor.reset, remove, dismiss)
   root.append(header, identity, showcase, avatarEditor.root, artwork, confirmation.root, actions); render()
-  return Object.assign(root, { dirty: isDirty, dispose: () => { sceneEditor.dispose(); draft.dispose(); previewController.dispose() } })
+  return Object.assign(root, { dirty: isDirty, leave: () => back.click(), dispose: () => { sceneEditor.dispose(); draft.dispose(); previewController.dispose() } })
 }
