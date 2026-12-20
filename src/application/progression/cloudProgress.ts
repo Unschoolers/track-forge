@@ -822,6 +822,24 @@ export class CloudProgressClient implements CloudProgressPort {
     return false
   }
 
+  private acceptAccountResponse(action: string, scope: SeasonRehearsal | undefined, sequence: number,
+    result: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
+    const { value, userId, accountKind, progress, transaction, rehearsal } = result
+    const changingScope = this.validateRehearsalResponse(action, scope, rehearsal)
+    const previous = this.account?.progress
+    if (!changingScope && (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision)))) {
+      throw new Error('Stale cloud inventory response. Refresh before retrying.')
+    }
+    if (changingScope) this.advanceGeneration()
+    this.acceptedSequence = sequence
+    this.userId = userId
+    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, accountKind, progress, transaction, rehearsal })
+    if (changingScope && rehearsal) this.scheduleRehearsalExpiry(rehearsal)
+    if (action === 'inventory' && !rehearsal) this.liveRefreshRequired = false
+    if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
+    return this.account
+  }
+
   private async request(action: string, body?: unknown, signal?: AbortSignal): Promise<CloudAccount> {
     signal?.throwIfAborted()
     if (!this.allowsAction(action)) throw new Error('Cloud inventory is disabled in the authentication preview.')
@@ -842,22 +860,11 @@ export class CloudProgressClient implements CloudProgressPort {
     signal?.throwIfAborted()
     this.expireRehearsalIfNeeded()
     if (generation !== this.generation) throw new Error('Account changed.')
-    const changingScope = this.validateRehearsalResponse(action, scope, rehearsal)
-    const previous = this.account?.progress
-    if (!changingScope && (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision)))) {
-      throw new Error('Stale cloud inventory response. Refresh before retrying.')
-    }
-    if (changingScope) this.advanceGeneration()
-    this.acceptedSequence = sequence
-    this.userId = userId
-    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, accountKind, progress, transaction, rehearsal })
-    if (changingScope && rehearsal) this.scheduleRehearsalExpiry(rehearsal)
-    if (action === 'inventory' && !rehearsal) this.liveRefreshRequired = false
-    if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
+    const account = this.acceptAccountResponse(action, scope, sequence, { value, userId, accountKind, progress, transaction, rehearsal })
     // An accepted mutation also contains a complete authoritative inventory.
     this.lastInventoryReadAt = Date.now()
     if (body === undefined) this.lastInventoryReadMs = Math.max(0, Date.now() - started)
-    return this.account
+    return account
   }
 }
 
