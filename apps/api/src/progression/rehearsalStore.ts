@@ -60,19 +60,30 @@ function validRunId(value: string): boolean {
   return /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
 }
 
+function validIdentity(run: RehearsalRun, userId: string): boolean {
+  return run.id === ID && run.kind === 'season-rehearsal' && run.userId === userId &&
+    run.seasonId === FORGE_PASS.id && run.expiresAt === FORGE_PASS.startsAt && validRunId(run.runId)
+}
+
+function validProgress(run: RehearsalRun, userId: string): boolean {
+  const { progress } = run
+  return progress.id === 'progress' && progress.userId === userId && progress.schemaVersion === 1 &&
+    Boolean(progress.forgePass?.rehearsal && decodeForgeProgress(progress.forgePass, true)) &&
+    Number.isSafeInteger(progress.revision) && progress.revision >= 1 &&
+    progress.ledger.balance === paintTotal(progress.ledger.inventory)
+}
+
+function validReceipts(run: RehearsalRun, userId: string): boolean {
+  if (!Array.isArray(run.transactions) || !Array.isArray(run.activities)) return false
+  return run.transactions.length <= MAX_TRANSACTIONS && run.activities.length <= MAX_ACTIVITIES &&
+    new Set(run.transactions.map(item => item.id)).size === run.transactions.length &&
+    new Set(run.activities.map(item => item.id)).size === run.activities.length &&
+    run.activities.every(item => item.userId === userId && item.kind === 'activity-receipt') &&
+    run.transactions.every(item => Boolean(decodePaintTransaction(item)))
+}
+
 function validate(run: RehearsalRun, userId: string): void {
-  if (run.id !== ID || run.kind !== 'season-rehearsal' || run.userId !== userId ||
-      run.seasonId !== FORGE_PASS.id || run.expiresAt !== FORGE_PASS.startsAt || !validRunId(run.runId) ||
-      run.progress.id !== 'progress' || run.progress.userId !== userId || run.progress.schemaVersion !== 1 ||
-      !run.progress.forgePass?.rehearsal || !decodeForgeProgress(run.progress.forgePass, true) ||
-      !Number.isSafeInteger(run.progress.revision) || run.progress.revision < 1 ||
-      run.progress.ledger.balance !== paintTotal(run.progress.ledger.inventory) ||
-      !Array.isArray(run.transactions) || run.transactions.length > MAX_TRANSACTIONS ||
-      !Array.isArray(run.activities) || run.activities.length > MAX_ACTIVITIES ||
-      new Set(run.transactions.map(item => item.id)).size !== run.transactions.length ||
-      new Set(run.activities.map(item => item.id)).size !== run.activities.length ||
-      run.activities.some(item => item.userId !== userId || item.kind !== 'activity-receipt') ||
-      run.transactions.some(item => !decodePaintTransaction(item)) ||
+  if (!validIdentity(run, userId) || !validProgress(run, userId) || !validReceipts(run, userId) ||
       Object.keys(run.cupAttempts ?? {}).length > 64 || Buffer.byteLength(JSON.stringify(run), 'utf8') > 1_700_000)
     throw new Error('Invalid season rehearsal data.')
 }

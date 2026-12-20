@@ -45,18 +45,29 @@ export function rehearsalCupView(row: RehearsalCupAttempt | undefined, now: numb
     roundRestartRequired: Boolean(row.roundIssued || session), ...(publicSession ? { session: publicSession } : {}) }
 }
 
+function reuseRehearsalSession(row: RehearsalCupAttempt, now: number, replaceId?: string): boolean {
+  const active = Boolean(row.session && now < row.session.expiresAt)
+  if (!replaceId) return active
+  if (row.replacedSessionId === replaceId && active) return true
+  if (row.session?.sessionId !== replaceId) return cupConflict('Cup round session changed.')
+  return false
+}
+
+function requireRehearsalSessionIdentity(row: RehearsalCupAttempt, session: RaceProofSession, now: number): void {
+  const cup = session.setup.cup
+  if (session.userId !== row.attempt.userId || !cup || cup.attemptId !== row.attempt.id ||
+      cup.roundIndex !== row.rounds.length || session.issuedAt !== now)
+    cupConflict('Cup round changed.')
+}
+
 export function issueRehearsalCupRound(row: RehearsalCupAttempt, session: RaceProofSession, now: number, replaceId?: string) {
   if (row.abandoned || row.rounds.length >= row.attempt.rounds.length || now >= row.attempt.endsAt)
     return cupConflict('Rehearsal Cup attempt is closed.')
-  if (replaceId && row.replacedSessionId === replaceId && row.session && now < row.session.expiresAt) return row
-  if (replaceId && row.session?.sessionId !== replaceId) return cupConflict('Cup round session changed.')
-  if (!replaceId && row.session && now < row.session.expiresAt) return row
+  if (reuseRehearsalSession(row, now, replaceId)) return row
   if (row.issuedCount >= MAX_OFFICIAL_CUP_SESSIONS) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Cup session quota reached.')
   const restartsUsed = row.restartsUsed + (row.roundIssued || row.session ? 1 : 0)
   if (restartsUsed > MAX_VERIFIED_CUP_RESTARTS) return cupConflict('No Cup restarts remaining.')
-  if (session.userId !== row.attempt.userId || session.setup.cup?.attemptId !== row.attempt.id ||
-      session.setup.cup.roundIndex !== row.rounds.length || session.issuedAt !== now)
-    return cupConflict('Cup round changed.')
+  requireRehearsalSessionIdentity(row, session, now)
   const { replacedSessionId: _previous, ...rest } = row
   return { ...rest, session, issuedCount: row.issuedCount + 1, restartsUsed, roundIssued: true as const,
     ...(row.session ? { replacedSessionId: row.session.sessionId } : {}) }

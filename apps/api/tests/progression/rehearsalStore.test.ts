@@ -25,37 +25,57 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
     read: async () => ({ resource: structuredClone(fake.rows.get(id)) }),
   }) }),
 }))
-vi.mock('../../src/infrastructure/playerOwnerBatch.js', () => ({
-  writePlayerOwnerBatch: async (_config: unknown, _userId: string, operations: {
-    operationType: string; id?: string; ifMatch?: string; resourceBody?: {
-      id?: string; kind?: string; runId?: string; expiresAt?: number; condition?: string
-      operations?: { op: string; path: string; value?: unknown }[]
+type FakeRow = Record<string, unknown>
+interface FakeOperation {
+  operationType: string
+  id?: string
+  ifMatch?: string
+  resourceBody?: {
+    id?: string
+    condition?: string
+    operations?: { op: string; path: string; value?: unknown }[]
+  }
+}
+
+function applyPatch(rows: Map<string, FakeRow>, operation: FakeOperation): boolean {
+  const row = rows.get(operation.id ?? '')
+  const body = operation.resourceBody
+  if (!row || !body) return false
+  if (operation.ifMatch && row._etag !== operation.ifMatch) return false
+  if (Number(row.expiresAt) <= Date.now() || !body.condition?.includes(JSON.stringify(row.runId))) return false
+  for (const patch of body.operations ?? []) {
+    const key = patch.path.slice(1)
+    if (patch.op === 'remove') delete row[key]
+    else row[key] = structuredClone(patch.value)
+  }
+  row._etag = String(++fake.etag)
+  return true
+}
+
+function applyOperation(rows: Map<string, FakeRow>, operation: FakeOperation): boolean {
+  const body = operation.resourceBody
+  switch (operation.operationType) {
+    case 'Create':
+      if (!body?.id || rows.has(body.id)) return false
+      rows.set(body.id, { ...body, _etag: String(++fake.etag) })
+      return true
+    case 'Delete': {
+      const row = rows.get(operation.id ?? '')
+      if (!row || operation.ifMatch && row._etag !== operation.ifMatch) return false
+      rows.delete(operation.id ?? '')
+      return true
     }
-  }[]) => {
+    case 'Patch': return applyPatch(rows, operation)
+    default: throw new Error('Unexpected operation.')
+  }
+}
+
+vi.mock('../../src/infrastructure/playerOwnerBatch.js', () => ({
+  writePlayerOwnerBatch: async (_config: unknown, _userId: string, operations: FakeOperation[]) => {
     if (fake.deleted) return false
     if (fake.failOnce) { fake.failOnce = false; return false }
     const rows = structuredClone(fake.rows)
-    for (const operation of operations) {
-      const body = operation.resourceBody
-      if (operation.operationType === 'Create') {
-        if (!body?.id || rows.has(body.id)) return false
-        rows.set(body.id, { ...body, _etag: String(++fake.etag) })
-      } else if (operation.operationType === 'Delete') {
-        const row = rows.get(operation.id ?? '')
-        if (!row || operation.ifMatch && row._etag !== operation.ifMatch) return false
-        rows.delete(operation.id ?? '')
-      } else if (operation.operationType === 'Patch') {
-        const row = rows.get(operation.id ?? '')
-        if (!row || operation.ifMatch && row._etag !== operation.ifMatch ||
-            Number(row.expiresAt) <= Date.now() || !body?.condition?.includes(JSON.stringify(row.runId))) return false
-        for (const patch of body.operations ?? []) {
-          const key = patch.path.slice(1)
-          if (patch.op === 'remove') delete row[key]
-          else row[key] = structuredClone(patch.value)
-        }
-        row._etag = String(++fake.etag)
-      } else throw new Error('Unexpected operation.')
-    }
+    if (!operations.every(operation => applyOperation(rows, operation))) return false
     fake.rows = rows
     return true
   },

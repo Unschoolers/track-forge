@@ -152,7 +152,7 @@ export function rehearsalHandler(action: Action) {
 }
 
 for (const action of ['start', 'close', 'initialize', 'driver-start', 'driver-finish', ...readActions, ...mutationActions] as const) {
-  registerHttp(`trackForgeRehearsal_${action.replaceAll(/[/\-]/g, '_')}`, {
+  registerHttp(`trackForgeRehearsal_${action.replaceAll('/', '_').replaceAll('-', '_')}`, {
     methods: [isReadAction(action) ? 'GET' : 'POST', 'OPTIONS'], authLevel: 'anonymous',
     route: action === 'start' ? 'trackforge/rehearsal/start' : `trackforge/rehearsal/{runId}/${action}`,
     handler: rehearsalHandler(action),

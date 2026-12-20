@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isExpectedRehearsalTransition, type RehearsalAccount, type RehearsalAction } from '@/ui/rehearsalTransition'
+import { FORGE_PASS } from '@/domain/progression/forgePass'
+import { canShowRehearsalControls, isExpectedRehearsalTransition, type RehearsalAccount, type RehearsalAction } from '@/ui/rehearsalTransition'
 
 const owner = 'player'
 const live = { userId: owner }
@@ -31,4 +32,13 @@ describe('rehearsal navigation transitions', () => {
     expect(check('start', before, first, second, 5)).toBe(false)
     expect(check('close', { epoch: 5, runId: 'first' }, live, null, 6)).toBe(false)
   })
+})
+
+it('shows controls for an active scoped response without an availability marker', () => {
+  const now = FORGE_PASS.startsAt - 2
+  expect(canShowRehearsalControls({ rehearsalAvailable: true }, now)).toBe(true)
+  expect(canShowRehearsalControls({ rehearsal: { expiresAt: now + 1 } }, now)).toBe(true)
+  expect(canShowRehearsalControls({ rehearsal: { expiresAt: now } }, now)).toBe(false)
+  expect(canShowRehearsalControls({}, now)).toBe(false)
+  expect(canShowRehearsalControls({ rehearsalAvailable: true }, FORGE_PASS.startsAt)).toBe(false)
 })
