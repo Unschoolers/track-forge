@@ -63,15 +63,22 @@ describe('reward provenance panel', () => {
       .mockResolvedValueOnce({ items: [testGrant], includeTest: true, coverage })
       .mockResolvedValueOnce({ items: [{ ...grant, userId: '987' }], includeTest: true, coverage })
     const panel = createRewardProvenancePanel(request, userId, () => true)
-    click(panel, 'admin-provenance-toggle')
-    await vi.waitFor(() => expect(panel.textContent).toContain('Invalid reward provenance receipt.'))
-    const checkbox = panel.querySelector<HTMLInputElement>('input[type=checkbox]')
-    if (!checkbox) throw new Error('Missing test control')
-    checkbox.click()
-    await vi.waitFor(() => expect(panel.textContent).toContain('Test run · run-1'))
-    expect(request).toHaveBeenNthCalledWith(2, { userId, includeTest: true })
-    click(panel, 'admin-provenance-winter')
-    await vi.waitFor(() => expect(panel.textContent).toContain('Invalid reward provenance receipt.'))
+    // Native checkbox change events require a connected DOM element in jsdom.
+    document.body.append(panel)
+    try {
+      click(panel, 'admin-provenance-toggle')
+      await vi.waitFor(() => expect(panel.textContent).toContain('Invalid reward provenance receipt.'))
+      const checkbox = panel.querySelector<HTMLInputElement>('input[type=checkbox]')
+      if (!checkbox) throw new Error('Missing test control')
+      checkbox.click()
+      expect(checkbox.checked).toBe(true)
+      expect(request).toHaveBeenNthCalledWith(2, { userId, includeTest: true })
+      await vi.waitFor(() => expect(panel.textContent).toContain('Test run · run-1'))
+      click(panel, 'admin-provenance-winter')
+      await vi.waitFor(() => expect(panel.textContent).toContain('Invalid reward provenance receipt.'))
+    } finally {
+      panel.remove()
+    }
   })
 
   it('retries failed requests and rejects missing coverage', async () => {
