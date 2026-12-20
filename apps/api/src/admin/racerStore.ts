@@ -5,7 +5,8 @@ import { getConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/http.js'
 import { readStudio } from './contentStudioStore.js'
-import { avatarAsset, cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, racerRef, type RacerDefinition, type RacerRecord, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
+import { requirePublishedBackground } from './cardBackgrounds.js'
+import { avatarAsset, cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, publishedRacerScenes, racerRef, type RacerDefinition, type RacerRecord, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import type { StudioRarity } from '../../../../src/domain/contentStudio/catalog.js'
 
 const partition = 'admin-racers-v1'
@@ -31,6 +32,9 @@ export async function readRacer(id: unknown, revision: unknown): Promise<RacerRe
   return verify(r, id, revision as string)
 }
 async function validateAssets(definition: RacerDefinition) {
+  for (const scene of Object.values(definition.scenes ?? {})) {
+    if (scene?.background) await requirePublishedBackground(scene.background)
+  }
   const avatars = [definition.avatar, ...Object.values(definition.avatarVariants ?? {})]
   const refs = [
     ...avatars.filter(ref => ref && 'id' in ref).map(ref => ({ ref, kind: 'avatar' })),
@@ -102,13 +106,21 @@ export async function releaseRacer(ref: RacerRef): Promise<void> {
   try { await withCosmosRetry(() => container().items.create({ id: `release-${address(ref.id, ref.revision)}`, userId: partition, kind: 'racer-release', racerId: ref.id, revision: ref.revision, ttl: -1 })) }
   catch (e) { if (!isConflictError(e)) throw e }
 }
-export async function releasedArtwork(id: string, revision: string, slot: string) {
+async function releasedRacer(id: string, revision: string): Promise<RacerRecord> {
   check(id, revision)
   let marker: { kind: string; racerId: string; revision: string } | undefined
   try { marker = (await withCosmosRetry(() => container().item(`release-${address(id, revision)}`, partition).read<{ kind: string; racerId: string; revision: string }>())).resource }
   catch (e) { if (!isNotFoundError(e)) throw e }
   if (marker?.kind !== 'racer-release' || marker.racerId !== id || marker.revision !== revision) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
   const record = await readRacer(id, revision)
+  if (record.state !== 'published') throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
+  return record
+}
+export async function releasedScenes(id: string, revision: string) {
+  return publishedRacerScenes((await releasedRacer(id, revision)).definition)
+}
+export async function releasedArtwork(id: string, revision: string, slot: string) {
+  const record = await releasedRacer(id, revision)
   const rarities: Record<string, StudioRarity> = { common: 'Common', rare: 'Rare', 'super-rare': 'Super Rare', legendary: 'Legendary' }
   const avatarSlot = slot === 'avatar' || slot.startsWith('avatar-')
   const tierSlot = slot.startsWith('avatar-') ? slot.slice(7) : slot

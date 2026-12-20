@@ -20,6 +20,19 @@ describe('season card framing', () => {
     expect(decodeSeasonCardFraming({ revision: 0, cards: {} })).toEqual({ revision: 0, cards: {} })
   })
 
+  it('decodes shared and per-card backgrounds without changing legacy documents', () => {
+    const upload = { id: 'snow-scene', revision: 'a'.repeat(64) }
+    const value = { revision: 3, cards: { [id]: DEFAULT_CARD_FRAMING }, background: 'circuit',
+      backgrounds: { [other]: upload } }
+    expect(decodeSeasonCardFraming(value)).toEqual(value)
+    for (const invalid of [
+      { ...value, background: 'unknown' },
+      { ...value, backgrounds: { [other]: { ...upload, revision: 'bad' } } },
+      { ...value, backgrounds: { unknown: 'hearth' } },
+      { ...value, backgrounds: null },
+    ]) expect(decodeSeasonCardFraming(invalid)).toBeUndefined()
+  })
+
   it.each([
     null, [], {}, { x: 0, y: 0 }, { x: 0, y: 0, scale: 1, extra: true },
     { x: 0.51, y: 0, scale: 1 }, { x: 0, y: -0.51, scale: 1 },
