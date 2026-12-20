@@ -33,6 +33,15 @@ describe('Winter Legends', () => {
     expect(forgeSpinCount(progress)).toBe(0)
     expect(decodeForgeProgress(progress)).toEqual(progress)
   })
+  it('counts only free-track spins and receipts when advanced rewards are disabled', () => {
+    const days = Array.from({ length: 20 }, (_, index) => day + index)
+    const spins = [
+      { seasonId, day: 2, lane: 'free', color: 'green' },
+      { seasonId, day: 1, lane: 'founder', color: 'gold' },
+    ] as const
+    expect(forgeSpinCount({ seasonId, days, spins })).toBe(28)
+    expect(forgeSpinCount({ seasonId, days, spins }, false)).toBe(14)
+  })
   it.each([
     { days: [day, day] }, { days: [day + 28] }, { days: [day - 1] }, { spins: [spin, spin] },
     { spins: [{ ...spin, day: 2 }] }, { spins: [{ ...spin, lane: 'free' }] }, { spins: [{ ...spin, color: 'none' }] },

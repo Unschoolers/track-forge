@@ -249,7 +249,7 @@ export class CloudGameCoordinator {
           const count = transaction.delta[color] ?? 0
           return count > 0 ? [{ color, count }] : []
         })
-        this.dependencies.update({ ...this.state, questRedemption: receipt })
+        this.dependencies.update({ ...this.state, questRedemption: receipt, questRedemptionSource: 'live' })
       }
     })
   }

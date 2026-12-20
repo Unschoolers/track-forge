@@ -18,7 +18,7 @@ function action(root: HTMLElement, name: string): HTMLButtonElement {
 
 function continueReveal(root: HTMLElement): void {
   if (root.querySelector<HTMLElement>('.racer-reveal-card')?.dataset.revealed !== 'true')
-    action(root, 'racer-reveal-flip').click()
+    action(root, 'racer-reveal-skip').click()
   action(root, 'racer-reveal-flip').click()
 }
 

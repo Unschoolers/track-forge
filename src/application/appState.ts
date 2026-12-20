@@ -80,6 +80,7 @@ export type AppOverlay =
   | { readonly type: 'forge-pass'; readonly owner: string }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
   | CareerOverlay
+  | { readonly type: 'season-reward'; readonly owner: string; readonly outfitId: string }
   | { readonly type: 'racer-reward'; readonly owner: string; readonly week: number }
   | { readonly type: 'account-welcome' }
   | { readonly type: 'none' }
@@ -149,6 +150,7 @@ export interface AppSnapshot {
   readonly questCompletion?: { readonly count: number }
   /** Ephemeral receipt of confirmed cloud quest claims; identity changes per batch. */
   readonly questRedemption?: readonly PaintReward[]
+  readonly questRedemptionSource?: QuestPeriod | 'mixed' | 'live'
 }
 
 export type EditorSceneryChoice = 'tree' | SceneryPropKind | 'erase-scenery'

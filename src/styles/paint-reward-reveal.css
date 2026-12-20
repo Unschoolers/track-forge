@@ -1,0 +1,147 @@
+/* Artwork overlay. The scene remains visible beneath the dim scrim. */
+.paint-reward-reveal {
+  --reward-swatch: #ffca70;
+  --rarity-ink: #d5ecff;
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: rgb(5 12 22 / 77%);
+  color: #f4f8ff;
+  text-align: center;
+  cursor: pointer;
+  isolation: isolate;
+  overscroll-behavior: contain;
+}
+.paint-reward-content {
+  display: grid;
+  justify-items: center;
+  align-content: space-between;
+  gap: .45rem;
+  width: min(100%, 42rem);
+  min-height: min(82dvh, 43rem);
+  padding-block: .2rem;
+}
+.paint-reward-header, .paint-reward-details { display: grid; justify-items: center; gap: .4rem; min-width: 0; }
+.paint-reward-source, .paint-reward-rarity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  margin: 0;
+  color: #ffdd98;
+  font-size: .72rem;
+  font-weight: 850;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+.paint-reward-source::before, .paint-reward-source::after,
+.paint-reward-rarity::before, .paint-reward-rarity::after {
+  content: '';
+  width: clamp(1.5rem, 10vw, 3.5rem);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, currentColor);
+}
+.paint-reward-source::after, .paint-reward-rarity::after { transform: rotate(180deg); }
+.paint-reward-title, .paint-reward-card[data-front='true'] {
+  font-family: var(--race-display, 'Track Forge Title', system-ui, sans-serif);
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  line-height: 1;
+  letter-spacing: -.035em;
+  text-shadow: 0 3px 9px #040912d9;
+}
+.paint-reward-title {
+  margin: 0;
+  color: #ffe5ac;
+  font-size: clamp(1.7rem, 9.8vw, 3rem);
+  transform: rotate(-3deg);
+}
+.paint-reward-stage {
+  position: relative;
+  width: min(90vw, 31rem);
+  height: min(34dvh, 70vw, 19rem);
+  isolation: isolate;
+}
+.paint-reward-stage::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -25% -15%;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--reward-swatch) 30%, transparent), transparent 66%);
+  pointer-events: none;
+}
+.paint-reward-can {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: var(--fan-size);
+  aspect-ratio: 1;
+  transform-origin: 50% 88%;
+  transform: translateX(-50%) rotate(var(--fan-angle));
+  animation: paint-can-fan 580ms cubic-bezier(.18, .8, .25, 1.18) var(--can-delay) both;
+}
+.paint-reward-can[data-front='true'] { z-index: 2; }
+.paint-reward-can .paint-can-sprite {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-image: url('../assets/ui/reward-cans.webp');
+  filter: drop-shadow(0 .4rem .4rem #050913b0);
+}
+.paint-reward-rarity { color: var(--rarity-ink); }
+.paint-reward-details:has([data-paint-rarity='Uncommon'][data-front='true']) { --rarity-ink: #83f6bd; }
+.paint-reward-details:has([data-paint-rarity='Rare'][data-front='true']) { --rarity-ink: #dfb1ff; }
+.paint-reward-details:has([data-paint-rarity='Super rare'][data-front='true']) { --rarity-ink: #ffdc78; }
+.paint-reward-card[data-front='true'] {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  gap: .08em .22em;
+  color: color-mix(in srgb, var(--reward-swatch) 65%, white);
+  font-size: clamp(1.7rem, 8.5vw, 2.8rem);
+}
+.paint-reward-car { font: 600 .7rem/1.3 system-ui, sans-serif; color: #c1cbd9; }
+.paint-reward-card[data-front='true'] .paint-reward-car { grid-column: 1 / -1; font-size: .65rem; text-transform: none; letter-spacing: normal; }
+.paint-reward-others { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem .75rem; max-width: 25rem; }
+.paint-reward-card[data-front='false'] { display: flex; align-items: center; gap: .2rem; font-size: .8rem; font-weight: 700; }
+.paint-reward-card[data-front='false']::before {
+  content: '';
+  flex: none;
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: var(--reward-swatch);
+}
+.paint-reward-quantity { font-variant-numeric: tabular-nums; }
+.paint-reward-total { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.paint-reward-reveal[data-single='true'] .paint-reward-title { display: none; }
+.paint-reward-reveal[data-single='true'] .paint-reward-stage { height: min(41dvh, 72vw, 22rem); }
+@keyframes paint-can-fan {
+  from { opacity: 0; transform: translateX(-50%) translateY(1.8rem) rotate(0deg) scale(.55); }
+  70% { opacity: 1; }
+  to { opacity: 1; transform: translateX(-50%) rotate(var(--fan-angle)) scale(1); }
+}
+@media (max-height: 500px) {
+  .paint-reward-content { min-height: 0; gap: .2rem; }
+  .paint-reward-stage, .paint-reward-reveal[data-single='true'] .paint-reward-stage { height: min(38dvh, 52vw, 12rem); }
+  .paint-reward-title { font-size: clamp(1.4rem, 6vh, 2rem); }
+  .paint-reward-card[data-front='true'] { font-size: clamp(1.3rem, 6vh, 2rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paint-reward-can { animation: none; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .paint-reward-reveal { background: #080f19; }
+}
+
+/* Only soften the static, inert screen. The reward art and live game canvas stay sharp. */
+@media (prefers-reduced-transparency: no-preference) {
+  #app:not([data-graphics-quality='low']) :is(.forge-pass, .quests-modal):has(.paint-reward-reveal) [inert] {
+    filter: blur(2px);
+  }
+}

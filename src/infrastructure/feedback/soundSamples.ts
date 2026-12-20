@@ -11,7 +11,13 @@ import ice from '../../../art/sound-design/ice.wav?url&no-inline'
 import foil from '../../../art/sound-design/legendary-foil.wav?url&no-inline'
 import open from '../../../art/sound-design/open.wav?url&no-inline'
 import paint from '../../../art/sound-design/paint.wav?url&no-inline'
+import paintBatch from '../../../art/sound-design/paint-batch.mp3?url&no-inline'
+import paintJackpot from '../../../art/sound-design/paint-jackpot.mp3?url&no-inline'
+import paintPop from '../../../art/sound-design/paint-pop.mp3?url&no-inline'
 import record from '../../../art/sound-design/record.wav?url&no-inline'
+import rewardAvatar from '../../../art/sound-design/reward-avatar.mp3?url&no-inline'
+import rewardCharge from '../../../art/sound-design/reward-charge.mp3?url&no-inline'
+import rewardFlip from '../../../art/sound-design/reward-flip.mp3?url&no-inline'
 import slide from '../../../art/sound-design/slide.wav?url&no-inline'
 import select from '../../../art/sound-design/switch.wav?url&no-inline'
 import upshift from '../../../art/sound-design/upshift.wav?url&no-inline'
@@ -24,6 +30,12 @@ const MENU = {
   'garage-lock': { url: lock, gain: .115 },
   'card-turn': { url: turn, gain: .067 },
   'legendary-foil': { url: foil, gain: .112 },
+  'paint-pop': { url: paintPop, gain: .078 },
+  'paint-jackpot': { url: paintJackpot, gain: .102 },
+  'paint-batch': { url: paintBatch, gain: .092 },
+  'reward-charge': { url: rewardCharge, gain: .078 },
+  'reward-flip': { url: rewardFlip, gain: .112 },
+  'reward-avatar': { url: rewardAvatar, gain: .075 },
 } satisfies Record<UiSound, { url: string; gain: number }>
 
 const RACE = {
@@ -95,12 +107,17 @@ export class SoundSamples {
     }
   }
 
-  private voice(name: Sample, buffer: AudioBuffer): Voice {
+  private voice(name: Sample, buffer: AudioBuffer, signal?: AbortSignal): Voice {
     const source = this.context.createBufferSource()
     const gain = this.context.createGain()
     source.buffer = buffer
     source.connect(gain).connect(this.output)
+    const cancel = () => {
+      if (this.voices.get(name)?.source === source) this.stop(name)
+    }
+    signal?.addEventListener('abort', cancel, { once: true })
     source.onended = () => {
+      signal?.removeEventListener('abort', cancel)
       source.disconnect()
       gain.disconnect()
       if (this.voices.get(name)?.source === source) this.voices.delete(name)
@@ -110,11 +127,11 @@ export class SoundSamples {
     return voice
   }
 
-  play(name: Cue, options?: { offset?: number; rate?: number }): boolean {
+  play(name: Cue, options?: { offset?: number; rate?: number; signal?: AbortSignal }): boolean {
     const buffer = this.buffers.get(name)
     if (!buffer) return false
     this.stop(name)
-    const { source, gain } = this.voice(name, buffer)
+    const { source, gain } = this.voice(name, buffer, options?.signal)
     gain.gain.value = CUES[name].gain
     source.playbackRate.value = options?.rate ?? 1
     source.start(0, options?.offset ?? 0)
@@ -122,7 +139,9 @@ export class SoundSamples {
     return true
   }
 
-  menu(sound: UiSound, confirm: boolean): boolean {
+  menu(sound: UiSound, confirm: boolean, signal?: AbortSignal): boolean {
+    if (sound === 'reward-flip' || sound === 'back') this.stop('reward-charge')
+    if (signal) return this.play(sound, { signal })
     if (sound === 'legendary-foil') {
       const turn = this.play('card-turn')
       return this.play(sound) || turn

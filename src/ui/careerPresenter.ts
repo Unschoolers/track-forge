@@ -1,6 +1,5 @@
 import type { AppSnapshot } from '@/application/appState'
 import { createCareerModal } from '@/ui/modals/careerModal'
-import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createUiSurface } from '@/ui/dom'
 import type { PlayVictoryFireworks } from '@/ui/components/victoryCelebration'
@@ -13,17 +12,20 @@ export class CareerPresenter {
   render(state: AppSnapshot, controller: Pick<UiControllerPort, 'dispatch'>, close: () => void): HTMLElement | undefined {
     const { overlay, career, careerRedemption: receipt } = state
     if (overlay.type !== 'career' || !career || career.owner !== overlay.owner) return undefined
-    if (receipt?.owner === career.owner) {
-      const frame = createModalFrame(`Level ${receipt.level} rewards`, 'Career milestone claimed', close, 'career-modal career-reveal')
-      frame.body.append(createPaintRewardReveal(receipt.paints, () => controller.dispatch({ type: 'dismiss-career-reward' })))
-      return frame.overlay
-    }
-    return createCareerModal(career, state.careerMastery, overlay.tab, {
+    const modal = createCareerModal(career, state.careerMastery, overlay.tab, {
       close, select: tab => controller.dispatch({ type: 'select-career-tab', tab }),
       claim: level => controller.dispatch({ type: 'claim-driver-level', level }),
       refresh: () => controller.dispatch({ type: 'refresh-career' }),
       race: trackId => controller.dispatch({ type: 'race-mastery-challenge', trackId }),
     })
+    if (receipt?.owner === career.owner) {
+      const card = modal.querySelector<HTMLElement>('.modal-card')
+      if (card) card.inert = true
+      modal.classList.add('career-reveal')
+      modal.append(createPaintRewardReveal(receipt.paints, () => controller.dispatch({ type: 'dismiss-career-reward' }),
+        { source: `Career · Level ${receipt.level}` }))
+    }
+    return modal
   }
 
   attach(overlay: HTMLElement | undefined, state: AppSnapshot, previous: AppSnapshot['overlay']['type'], play: PlayVictoryFireworks | undefined): (() => void) | undefined {

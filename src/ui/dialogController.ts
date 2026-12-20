@@ -10,7 +10,7 @@ function focusable(dialog: Element): HTMLElement[] {
       'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), summary:not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
     ),
   ].filter(control => {
-    if (control.closest('[hidden]')) return false
+    if (control.closest('[hidden], [inert]')) return false
     // A closed disclosure exposes only its first summary, not its body or nested disclosures.
     for (let parent = control.parentElement; parent; parent = parent.parentElement) {
       if (parent.tagName === 'DETAILS' && !parent.hasAttribute('open') &&
@@ -115,9 +115,11 @@ export class DialogController {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
     if (!dialog) return
+    const paint = document.querySelector<HTMLElement>('.paint-reward-reveal')
+    if (paint && handleEscape(event, paint, () => rewardBackControl(document)?.click())) return
     if (handleEscape(event, dialog, this.close)) return
     if (event.key !== 'Tab' || dialog.matches('[data-navigation-screen]')) return
-    const controls = focusable(dialog)
+    const controls = focusable(paint ?? dialog)
     if (controls.length === 0) return
     const first = controls[0]
     const last = controls.at(-1)
@@ -141,13 +143,18 @@ export class DialogController {
   }
 }
 
+/** Use the on-screen action for both hardware Back and Escape, including disabled pending draws. */
+export function rewardBackControl(root: ParentNode): HTMLButtonElement | null {
+  return root.querySelector<HTMLButtonElement>('.paint-reward-reveal [data-action="dismiss-paint-reward"]') ??
+    root.querySelector<HTMLButtonElement>('.racer-reward-modal [data-action="racer-reveal-skip"]:not([hidden]), .racer-reward-modal [data-action="racer-reveal-flip"]:not([hidden])') ??
+    root.querySelector<HTMLButtonElement>('.forge-pass .modal-back, [data-navigation-screen] .modal-back')
+}
+
 function handleEscape(event: KeyboardEvent, dialog: HTMLElement, close: (() => void) | undefined): boolean {
   if (event.key !== 'Escape') return false
   if (dialog.getAttribute('aria-label') === 'Race paused') return true
   event.preventDefault()
-  const back = dialog.matches('[data-navigation-screen]')
-    ? dialog.querySelector<HTMLButtonElement>('.modal-back')
-    : null
+  const back = rewardBackControl(dialog.closest('.modal-overlay') ?? dialog)
   if (back) back.click()
   else close?.()
   return true

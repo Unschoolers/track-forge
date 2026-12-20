@@ -28,6 +28,8 @@ const DUCK_RELEASE_MS = 640
 const DUCK_CUES: Readonly<Record<string, { gain: number; hold: number }>> = {
   'garage-lock': { gain: 0.79, hold: 140 },
   'legendary-foil': { gain: 0.708, hold: 350 },
+  'paint-jackpot': { gain: 0.79, hold: 240 },
+  'reward-flip': { gain: 0.708, hold: 550 },
   'boost-ready': { gain: 0.84, hold: 180 },
   'boost-release': { gain: 0.79, hold: 1000 },
   record: { gain: 0.708, hold: 350 },

@@ -171,24 +171,42 @@
   justify-content: center;
   padding-block: clamp(.7rem, 2.7svh, 2rem) max(2.5svh, env(safe-area-inset-bottom));
 }
-#app .forge-pass:has(.forge-wheel-view) .modal-footer button.tf-menu-action--primary {
-  --wheel-button: linear-gradient(#ff7356eb, #ed1d26e6 45%, #b00319e6 51%, #de0b19eb 90%, #ff4121);
-  --lg-tint: var(--wheel-button);
-  --menu-optical-rim: #ffe596;
-  --lg-shadow-2: 0 0 0 2px #ffa939, 0 4px 0 1px #893400, 0 6px 16px #180411;
-  max-width: 29rem;
-  min-height: clamp(48px, 8svh, 4.25rem);
-  border: 2px solid transparent;
-  border-radius: 3rem;
-  background: var(--wheel-button) padding-box,
-    linear-gradient(#fff9bc, #ffb434 55%, #ac5010 75%, #ffdb7c) border-box;
-  box-shadow: inset 0 0 0 2px #830210, inset 0 3px 4px #fff8, 0 3px #924310, 0 5px 16px #180411;
-  color: #fff8d7;
-  text-shadow: 0 2px #7c1014;
-  font: italic 850 clamp(1.3rem, 5vw, 1.8rem)/1 'Track Forge Title', system-ui, sans-serif;
-  text-transform: uppercase;
-  letter-spacing: .025em;
+#app .forge-pass:has(.forge-wheel-view) .modal-footer button.forge-choice {
+  --lg-tint: linear-gradient(160deg, #832a37de, #44111fbf);
+  --menu-optical-rim: #fff5e57a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .2rem;
+  height: clamp(3.15rem, 9svh, 4rem);
+  padding: 0;
+  border: 1px solid #e5af83b3;
+  border-radius: 1.35rem;
+  box-shadow: 0 2px 0 #40061c, inset 0 1px #fffce436;
+  background: linear-gradient(165deg, #8a3f44, #4a1024);
+  color: #fff7e3;
+  text-shadow: none;
+  text-transform: none;
 }
+#app .forge-pass:has(.forge-wheel-view) .modal-footer button.forge-choice[data-action='forge-spin-ten'] {
+  --lg-tint: linear-gradient(160deg, #ffe495, #ffbf4e);
+  --menu-optical-rim: #ffefa0;
+  color: #3d1d07;
+  background: linear-gradient(165deg, #ffeba9, #ffbf4f);
+  border-color: #ffeb98;
+  box-shadow: 0 2px 0 #ac5813, inset 0 1px #fffce4;
+}
+#app .forge-pass:has(.forge-wheel-view) .modal-footer button.forge-choice:disabled {
+  --lg-tint: #392632;
+  color: #ddcbcf;
+  background: #392632;
+  border-color: #a78787;
+  box-shadow: none;
+}
+.forge-choice strong { display: flex; align-items: center; gap: .15rem; font: italic 900 1.3rem/1.05 'Track Forge Title', system-ui, sans-serif; text-transform: uppercase; }
+.forge-choice small { font: 600 .75rem/1.3 var(--menu-control-font); }
+.forge-bolt { width: .85em; height: .92em; background: currentColor; clip-path: polygon(55% 4%,10% 60%,42% 60%,36% 96%,88% 38%,54% 38%,64% 4%); }
 @media (prefers-reduced-motion: no-preference) {
   .forge-wheel:has([data-rolling])::before {
     z-index: 1;

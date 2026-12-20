@@ -1,0 +1,14 @@
+.reward-dismiss {
+  min-height: 44px;
+  padding: .4rem .75rem;
+  border: 0;
+  background: transparent;
+  color: #e6eef9;
+  font: 650 .88rem/1.2 system-ui, sans-serif;
+  cursor: pointer;
+  text-shadow: 0 1px 4px #000;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reward-dismiss { animation: reward-hint-enter 250ms ease-out 280ms both; }
+}
+@keyframes reward-hint-enter { from { opacity: 0; } to { opacity: 1; } }

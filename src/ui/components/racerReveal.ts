@@ -1,6 +1,7 @@
 import '@/styles/winter-flurry.css'
-import { FORGE_PASS } from '@/domain/progression/forgePass'
-import { winterCard } from '@/domain/progression/winterCards'
+import trackForgeLogo from '../../../public/icons/icon-512.png?url'
+import { FORGE_PASS, forgeCardSlot } from '@/domain/progression/forgePass'
+import { winterCard, WINTER_DRIVER_LABEL } from '@/domain/progression/winterCards'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
 import { showReleasedCupScene } from './cardScene'
 import { applySeasonCardScene } from './seasonCardScene'
@@ -16,6 +17,9 @@ import { element, createUiSurface } from '@/ui/dom'
 import { applyRacerTint } from './racerTint'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
+import { rewardDismiss } from './rewardDismiss'
+import { createCardCelebration } from './cardCelebration'
+import { createRacerPortrait } from './racerPortrait'
 
 export function racerCardWeek(week: number): string {
   const format = (time: number) => new Date(time).toISOString().slice(0, 10)
@@ -55,6 +59,21 @@ function createCardFront(rarity: string, collected: boolean, winter: boolean) {
   return { front, art, caption, badge }
 }
 
+function createCardBack(winter: boolean) {
+  const back = element('div', 'racer-reveal-back')
+  back.classList.add('reward-card-back')
+  const title = element('span', 'reward-card-back-title', 'Track Forge')
+  const seal = element('span', 'reward-card-seal')
+  const logo = element('img', 'reward-card-logo')
+  logo.src = trackForgeLogo
+  logo.alt = ''
+  logo.draggable = false
+  seal.append(logo)
+  back.append(title, seal)
+  if (winter) back.append(element('span', 'reward-card-back-edition', FORGE_PASS.title))
+  return back
+}
+
 export function cupStamp(week: number): string {
   const cup = weeklyCup(week)
   const format = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
@@ -83,6 +102,7 @@ interface RevealDisplay {
   neutral: boolean
   artworkOverride?: string
   continueLabel?: string
+  celebration?: boolean
 }
 
 function setRewardArt(art: HTMLImageElement, reward: RewardReveal, winter: ReturnType<typeof winterCard>, artworkOverride?: string) {
@@ -93,12 +113,12 @@ function setRewardArt(art: HTMLImageElement, reward: RewardReveal, winter: Retur
   setRacerImage(art, reward.preview && artworkOverride ? artworkOverride : src, fallback)
 }
 
-function createRevealStage(reward: RewardReveal, collected: boolean, artworkOverride?: string) {
+function createRevealStage(reward: RewardReveal, collected: boolean, celebrating: boolean, artworkOverride?: string) {
   const { rarity } = reward
   const winter = reward.kind === 'avatar' ? winterCard(reward.outfitId) : undefined
   const stage = element('div', 'racer-reveal-stage')
   const card = createUiSurface('div', 'racer-reveal-card', 'artwork')
-  const back = element('div', 'racer-reveal-back', 'TRACK FORGE')
+  const back = createCardBack(Boolean(winter))
   const { front, art, caption, badge } = createCardFront(rarity, collected, Boolean(winter))
   if (winter) applySeasonCardScene(front, art, winter.outfitId)
   if (winter && rarity === 'Legendary') front.append(element('span', 'winter-flurry'))
@@ -111,8 +131,34 @@ function createRevealStage(reward: RewardReveal, collected: boolean, artworkOver
   caption.textContent = rarity
   if (reward.kind === 'card') badge.textContent = (reward.preview ? 'Example #' : 'World #') + reward.award.rank
   else badge.textContent = winter ? FORGE_PASS.title : 'Avatar'
-  if (winter && reward.revealed) attachCardFlip(stage, seasonCardBack(winter), 'Show season details', !reward.preview)
+  if (winter && reward.revealed && !celebrating) attachCardFlip(stage, seasonCardBack(winter), 'Show season details', !reward.preview)
   return { stage, card, front, back, winter }
+}
+
+function pairedPortrait(reward: RewardReveal, winter: ReturnType<typeof winterCard>) {
+  const custom = reward.kind === 'card' ? reward.award.racerReward : undefined
+  const name = winter ? WINTER_DRIVER_LABEL[winter.car] : custom?.label ?? CAR_SPECS[reward.car].name
+  const title = custom ? custom.label : reward.kind === 'avatar' && !winter ? reward.label : `${name} Racer`
+  const portrait = createRacerPortrait(name, {
+    car: reward.car, rarity: reward.rarity,
+    ...(winter ? { edition: FORGE_PASS.id } : {}),
+    ...(custom ? { racerReward: custom } : {}),
+  }, winter ? winterCardArtwork(winter.car, winter.rarity) : undefined)
+  portrait.classList.add('reward-paired-portrait')
+  if (winter) portrait.classList.add('reward-paired-winter')
+  portrait.hidden = true
+  return { portrait, title }
+}
+
+function celebrationHeading(reward: RewardReveal, winter: ReturnType<typeof winterCard>) {
+  const heading = element('div', 'reward-celebration-heading')
+  const slot = winter && forgeCardSlot(winter.car, winter.rarity)
+  const label = slot ? `Level ${slot.day}` : reward.kind === 'card' ? `World #${reward.award.rank}` : 'Avatar reward'
+  const kicker = element('span', 'reward-celebration-kicker', label)
+  const rarity = element('strong', 'reward-celebration-rarity', reward.rarity)
+  rarity.hidden = true
+  heading.append(kicker, rarity)
+  return { heading, rarity }
 }
 
 function revealSurface(reward: RewardReveal, fullscreen: boolean, winter: boolean) {
@@ -128,62 +174,160 @@ function revealSurface(reward: RewardReveal, fullscreen: boolean, winter: boolea
   return root
 }
 
-/** One animation, rarity styling, inspection and accessibility contract for cards and avatars. */
-export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false, display: boolean | RevealDisplay = false): HTMLElement {
-  const options: RevealDisplay = typeof display === 'boolean' ? { fullscreen: display, neutral: false } : display
-  const { fullscreen, neutral, artworkOverride, continueLabel } = options
+type RevealParts = ReturnType<typeof createRevealStage>
+type PortraitPair = ReturnType<typeof pairedPortrait>
+type CelebrationHeading = ReturnType<typeof celebrationHeading>
+
+interface RevealInteractionOptions {
+  reward: RewardReveal
+  close: () => void
+  equip: (() => void) | undefined
+  options: RevealDisplay
+  root: HTMLElement
+  parts: RevealParts
+  pair: PortraitPair | undefined
+  heading: CelebrationHeading | undefined
+  celebrating: boolean
+}
+
+function createRevealInteraction({ reward, close, equip, options, root, parts, pair, heading, celebrating }: RevealInteractionOptions) {
+  const { stage, card, front, back, winter } = parts
+  const { fullscreen, neutral, continueLabel } = options
   const collected = neutral && reward.revealed
-  const { stage, card, front, back, winter } = createRevealStage(reward, collected, artworkOverride)
-  const root = revealSurface(reward, fullscreen, Boolean(winter))
+  let sequence: ReturnType<typeof createCardCelebration> | undefined
+  let started = false
   const status = element('p', 'modal-subtitle')
   status.setAttribute('aria-live', 'polite')
+  if (heading) status.hidden = true
 
   function reveal(skip = false): void {
     card.dataset.instant = String(skip)
     card.dataset.revealed = 'true'
+    if (heading) heading.rarity.hidden = false
+    flip.hidden = Boolean(heading && !skip)
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
     renderRewardStatus(status, reward, fullscreen, neutral, winter?.label)
-    flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : continueLabel ?? 'Continue'
-    skipButton.hidden = true
+    if (!options.celebration) flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : continueLabel ?? 'Continue'
+    skipButton.hidden = !flip.hidden
     equipButton.hidden = !equip
     if (skip) flip.focus()
-    if (!skip && !reward.preview && root.isConnected) {
+    if (!skip && !celebrating && !reward.preview && root.isConnected) {
       emitMenuSound(root, reward.rarity === 'Legendary' ? 'legendary-foil' : 'card-turn')
     }
   }
 
-  const flip = createMenuAction('Tap to reveal', 'racer-reveal-flip', () => {
-    if (card.dataset.revealed === 'true') {
-      if (root.isConnected && !reward.preview) emitMenuSound(flip, 'back')
-      close()
-    }
-    else reveal()
-  }, collected ? 'secondary' : 'primary')
-  const skipButton = createMenuAction('Skip', 'racer-reveal-skip', () => reveal(true))
-  skipMenuClick(flip)
-  skipMenuClick(skipButton)
+  function showPair() {
+    if (!pair) return
+    skipButton.hidden = true
+    pair.portrait.hidden = false
+    status.hidden = false
+    flip.hidden = false
+    const detail = reward.kind === 'avatar' && !winterCard(reward.outfitId) ? 'Avatar unlocked' : 'Card + avatar unlocked'
+    status.replaceChildren(element('strong', 'racer-reveal-title', pair.title),
+      element('span', 'racer-reveal-detail', detail))
+  }
+
+  function begin() {
+    if (started) return
+    started = true
+    if (!celebrating) { reveal(); return }
+    if (heading) flip.hidden = true
+    sequence = createCardCelebration(root, stage, reward.rarity)
+    sequence.start(() => reveal(), showPair)
+  }
+
+  function skip() {
+    sequence?.cancel()
+    started = true
+    reveal(true)
+    if (celebrating) showPair()
+  }
+
+  function dismiss() {
+    sequence?.cancel()
+    if (root.isConnected && !reward.preview) emitMenuSound(flip, 'back')
+    close()
+  }
+
+  const onFlip = () => {
+    if (card.dataset.revealed === 'true') dismiss()
+    else begin()
+  }
+  const flip = options.celebration ? rewardDismiss('racer-reveal-flip', onFlip)
+    : createMenuAction('Tap to reveal', 'racer-reveal-flip', onFlip, collected ? 'secondary' : 'primary')
+  if (options.celebration) flip.hidden = true
+  const skipButton = createMenuAction('Skip', 'racer-reveal-skip', skip)
   const equipButton = createMenuAction('Equip', 'racer-reveal-equip', () => equip?.())
-  skipMenuClick(equipButton)
+  for (const button of [flip, skipButton, equipButton]) skipMenuClick(button)
+  equipButton.hidden = true
+  return { status, flip, skipButton, equipButton, reveal, begin, dismiss }
+}
+
+function attachCelebrationDismiss(root: HTMLElement, card: HTMLElement, pair: PortraitPair, dismiss: () => void) {
+  root.addEventListener('click', event => {
+    if (event.target instanceof Element && event.target.closest('button')) return
+    if (card.dataset.revealed === 'true' && !pair.portrait.hidden) dismiss()
+  })
+}
+
+function prepareReveal(reward: RewardReveal, options: RevealDisplay) {
+  const celebrating = !reward.preview && (options.celebration === true || !reward.revealed)
+  const collected = options.neutral && reward.revealed
+  const parts = createRevealStage(reward, collected && !celebrating, celebrating, options.artworkOverride)
+  const root = revealSurface(reward, options.fullscreen || options.celebration === true, Boolean(parts.winter))
+  const pair = celebrating ? pairedPortrait(reward, parts.winter) : undefined
+  const heading = options.celebration && celebrating ? celebrationHeading(reward, parts.winter) : undefined
+  if (heading) {
+    root.dataset.celebrationLayout = 'true'
+    root.dataset.rarity = reward.rarity
+  }
+  if (pair) parts.stage.append(pair.portrait)
+  return { celebrating, collected, parts, root, pair, heading }
+}
+
+function mountReveal(
+  prepared: ReturnType<typeof prepareReveal>, controls: ReturnType<typeof createRevealInteraction>, options: RevealDisplay,
+) {
+  const { root, parts: { stage, front }, collected, celebrating, heading } = prepared
+  const { status, flip, skipButton, equipButton } = controls
   const actions = element('div', 'racer-reveal-actions')
-  if (collected && fullscreen && !winter) {
+  if (collected && options.fullscreen && !prepared.parts.winter && !celebrating) {
     front.querySelector('.collection-card-scene')?.append(status)
     actions.append(equipButton)
     root.append(stage, actions)
-  } else {
-    actions.append(flip, skipButton, equipButton)
-    root.append(stage, status, actions)
+    return
   }
+  actions.append(flip, skipButton, equipButton)
+  if (heading) root.append(heading.heading)
+  root.append(stage, status, actions)
+}
+
+function initializeReveal(
+  prepared: ReturnType<typeof prepareReveal>, controls: ReturnType<typeof createRevealInteraction>,
+  reward: RewardReveal, options: RevealDisplay, autoReveal: boolean,
+) {
+  const { root, parts: { card, front, back }, celebrating, pair } = prepared
   card.dataset.instant = 'true'
   card.dataset.revealed = 'false'
   front.setAttribute('aria-hidden', 'true')
   back.setAttribute('aria-hidden', 'false')
-  status.textContent = reward.preview ? 'Simulated reward reveal' : reward.kind === 'card' ? 'Weekly Cup complete' : 'Avatar reward'
-  equipButton.hidden = true
-  if (reward.revealed) reveal(true)
-  else if (autoReveal) requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (root.isConnected && card.dataset.revealed !== 'true') reveal()
+  controls.status.textContent = reward.preview ? 'Simulated reward reveal' : reward.kind === 'card' ? 'Weekly Cup complete' : 'Avatar reward'
+  if (reward.revealed && !celebrating) controls.reveal(true)
+  else if (autoReveal || options.celebration) requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (root.isConnected && card.dataset.revealed !== 'true') controls.begin()
   }))
+  if (options.celebration && pair) attachCelebrationDismiss(root, card, pair, controls.dismiss)
+}
+
+/** One animation, rarity styling, inspection and accessibility contract for cards and avatars. */
+export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false, display: boolean | RevealDisplay = false): HTMLElement {
+  const options: RevealDisplay = typeof display === 'boolean' ? { fullscreen: display, neutral: false } : display
+  const prepared = prepareReveal(reward, options)
+  const { root, parts, pair, heading, celebrating } = prepared
+  const controls = createRevealInteraction({ reward, close, equip, options, root, parts, pair, heading, celebrating })
+  mountReveal(prepared, controls, options)
+  initializeReveal(prepared, controls, reward, options, autoReveal)
   if (reward.kind === 'card' && !reward.preview) showReleasedCupScene(root, reward.award.racerReward, reward.rarity)
   return root
 }

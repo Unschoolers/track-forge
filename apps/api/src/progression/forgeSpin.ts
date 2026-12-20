@@ -1,12 +1,12 @@
-import { confirmWheelReceipt } from '../../../../src/domain/progression/forgePassReceipt.js'
+import { confirmWheelBatchReceipts, confirmWheelReceipt } from '../../../../src/domain/progression/forgePassReceipt.js'
 import { paintDraw, type PlayerProgress } from './progress.js'
 import type { CarId } from '../../../../src/domain/carId.js'
 import { addRandomCans, paintRewardSummary, paintTotal } from '../../../../src/domain/progression/carPaint.js'
-import { isForgeSpin, forgeLevel, forgeSpinSourceId, type ForgeSpin } from '../../../../src/domain/progression/forgePass.js'
+import { decodeForgeSpinBatch, isForgeSpin, forgeLevel, forgeSpinSourceId, type ForgeSpin } from '../../../../src/domain/progression/forgePass.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { ApiConfig } from '../infrastructure/config.js'
-import { changeProgressWithReceipt, readPaintTransaction } from './repository.js'
+import { changeProgressWithLiveReceipts, changeProgressWithReceipt, readPaintTransaction } from './repository.js'
 
 const SPIN_FIELDS = 3
 
@@ -20,18 +20,34 @@ function matchingSpin(player: PlayerProgress, spin: ForgeSpin) {
   return player.forgePass?.spins.find(item => item.day === spin.day && item.lane === spin.lane)
 }
 
-function applySpin(player: PlayerProgress, spin: ForgeSpin, featured: CarId): PlayerProgress {
+function applySpin(player: PlayerProgress, spin: ForgeSpin, featured: CarId, draw = paintDraw): PlayerProgress {
   const pass = player.forgePass
   if (!pass || pass.seasonId !== spin.seasonId || forgeLevel(pass) < spin.day)
     throw new HttpError(HTTP_STATUS.conflict, 'Earn more Forge Pass levels to unlock this spin.')
   if (matchingSpin(player, spin)) return player
   const { ledger } = player
   if (ledger.balance >= Number.MAX_SAFE_INTEGER) throw new HttpError(HTTP_STATUS.conflict, 'Paint inventory limit reached.')
-  const inventory = addRandomCans(ledger.inventory, 1, paintDraw, featured)
+  const inventory = addRandomCans(ledger.inventory, 1, draw, featured)
   const [can] = paintRewardSummary(ledger.inventory, inventory)
   if (can?.count !== 1) throw new Error('Missing Forge Pass paint can.')
   return { ...player, ledger: { ...ledger, inventory, balance: paintTotal(inventory) },
     forgePass: { ...pass, spins: [...pass.spins, { ...spin, color: can.color }] } }
+}
+
+/** All ten slots and their individual receipts commit together. Reuse draws
+ * across ETag retries; a replay reads the original committed receipts. */
+export async function claimForgeSpinBatch(config: ApiConfig, userId: string, body: Record<string, unknown>, now: number, featured: CarId) {
+  const spins = Object.keys(body).length === 1 ? decodeForgeSpinBatch(body.spins) : undefined
+  if (!spins) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Forge Pass spin batch.')
+  const draws: number[] = []
+  const result = await changeProgressWithLiveReceipts(config, userId, spins.map(forgeSpinSourceId), (player, index) => {
+    const spin = spins[index]
+    if (!spin) throw new Error('Missing Forge Pass spin.')
+    if (matchingSpin(player, spin)) throw new HttpError(HTTP_STATUS.conflict, 'Some spins were already used. Reopen the pass to refresh.')
+    return applySpin(player, spin, featured, () => draws[index] ??= paintDraw())
+  }, now)
+  confirmWheelBatchReceipts(spins, result.progress.forgePass, result.transactions)
+  return result
 }
 
 /** Spin rights earned during the season survive expiry. The fixed receipt key,

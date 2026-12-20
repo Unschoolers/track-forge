@@ -3,7 +3,9 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { AppController } from '@/application/appController'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
 import { asTrackId } from '@/domain/model'
-import { FORGE_PASS, forgeSpinSourceId } from '@/domain/progression/forgePass'
+import { winterCardOutfit } from '@/domain/progression/winterCards'
+import { rewardBackControl } from '@/ui/dialogController'
+import { FORGE_PASS, FORGE_REWARD_SLOTS, forgeSpinSourceId } from '@/domain/progression/forgePass'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { configurePromotionHistory } from '@/infrastructure/storage/promotionHistory'
 import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
@@ -23,12 +25,12 @@ const transaction = {
   timestamp: FORGE_PASS.startsAt, schemaVersion: 1, economyVersion: 1, delta: { gold: 1 },
 }
 
-async function fixture(now: number) {
+async function fixture(now: number, seed = { ...progress, forgePassV2: { ...progress.forgePassV2, days: [] as number[] } }) {
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
   onTestFinished(() => clock.mockRestore())
   window.localStorage.clear()
   configurePromotionHistory(new BrowserStorage())
-  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: '1001', progress }))
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: '1001', progress: seed }))
   const cloud = new CloudProgressClient('https://game.example/api', {
     requestCredential: async () => 'credential', clearCredentialState: async () => undefined,
   }, transport)
@@ -61,11 +63,12 @@ it('opens from the Home promo, lands on the receipted paint and updates Home on 
   tap('forge-wheel')
   transport.mockResolvedValueOnce(Response.json({ userId: '1001', progress: committed, transaction }))
   tap('forge-spin')
-  await vi.waitFor(() => expect(root.querySelector('.forge-wheel-disc')?.getAttribute('data-landed')).toBe('Super rare'))
+  await vi.waitFor(() => expect(root.querySelector('.paint-reward-card[data-paint-color=gold]')?.getAttribute('data-paint-rarity')).toBe('Super rare'))
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin',
     expect.objectContaining({ method: 'POST' }))
   expect(JSON.parse(String(transport.mock.calls.at(-1)?.[1]?.body))).toEqual(spin)
-  tap('close-dialog')
+  tap('dismiss-paint-reward')
+  expect(root.querySelector('[data-reward-state=won] [data-paint-color=gold]')).not.toBeNull()
   tap('close-dialog')
   await Promise.resolve()
   expect(controller.snapshot().overlay.type).toBe('none')
@@ -81,4 +84,72 @@ it('keeps earned spins after expiry and rejects a mismatched receipt before chan
   transport.mockResolvedValueOnce(Response.json({ userId: '1001', progress: committed, transaction: { ...transaction, delta: { green: 1 } } }))
   await expect(cloud.spinForgeWheel(spin)).rejects.toThrow('Wheel result')
   expect(cloud.snapshot()?.progress?.revision).toBe(1)
+})
+
+it('spends ten slots once, returns directly to their receipt and keeps the history on the road', async () => {
+  const pass = { ...progress.forgePassV2, days: Array.from({ length: 9 }, (_, i) => ledger.daily.id + i) }
+  const { root, tap, transport, controller } = await fixture(FORGE_PASS.startsAt, { ...progress, forgePassV2: pass })
+  const slots = FORGE_REWARD_SLOTS.filter(slot => slot.reward?.kind === 'spin').slice(0, 10)
+    .map(({ day, lane }) => ({ seasonId: FORGE_PASS.id, day, lane }))
+  const transactions = slots.map((slot, i) => {
+    const sourceId = forgeSpinSourceId(slot)
+    return { ...transaction, sourceId, id: `paint:${sourceId}`, sequence: i + 1 }
+  })
+  const updated = { ...progress, revision: 2,
+    ledger: { ...ledger, balance: 10, inventory: { ...ledger.inventory, gold: 10 } },
+    forgePassV2: { ...pass, spins: slots.map(slot => ({ ...slot, color: 'gold' })) } }
+  transport.mockResolvedValueOnce(Response.json({ userId: '1001', progress: updated, transactions }))
+  tap('open-promotion')
+  tap('forge-wheel')
+  tap('forge-spin-ten')
+  expect(rewardBackControl(root)?.disabled).toBe(true)
+  rewardBackControl(root)?.click()
+  expect(controller.snapshot().overlay.type).toBe('forge-pass')
+  await vi.waitFor(() => expect(root.querySelector('.paint-reward-reveal[data-instant=true]')).not.toBeNull())
+  expect(root.querySelector('.paint-reward-quantity')?.textContent).toBe('×10')
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin-batch',
+    expect.objectContaining({ method: 'POST' }))
+  expect(JSON.parse(String(transport.mock.calls.at(-1)?.[1]?.body))).toEqual({ spins: slots })
+  rewardBackControl(root)?.click()
+  expect(root.querySelector('.paint-reward-reveal')).toBeNull()
+  expect(root.querySelectorAll('[data-reward-state=won] [data-paint-color=gold]')).toHaveLength(10)
+  tap('close-dialog')
+  expect(controller.snapshot().quests?.ledger.inventory.gold).toBe(10)
+})
+
+it('queues newly owned season cards in level order until Home, then skips repeats', async () => {
+  const { root, controller, cloud, tap } = await fixture(FORGE_PASS.startsAt)
+  tap('open-promotion')
+  const account = requireFixture(cloud.snapshot())
+  const ownedOutfits = [winterCardOutfit('blue', 'Legendary'), winterCardOutfit('green', 'Common')]
+  const forgePass = { seasonId: FORGE_PASS.id, days: Array.from({ length: 5 }, (_, i) => ledger.daily.id + i), spins: [] }
+  vi.spyOn(cloud, 'snapshot').mockReturnValue({
+    ...account, progress: { ...requireFixture(account.progress), ownedOutfits, forgePass },
+  })
+  controller.connectivityChanged(false)
+  expect(controller.snapshot().overlay.type).toBe('forge-pass')
+  tap('close-dialog')
+  for (const outfitId of ownedOutfits) {
+    expect(controller.snapshot().overlay).toEqual({ type: 'season-reward', owner: account.userId, outfitId })
+    expect(root.querySelector('.racer-reward-modal .reward-card-logo')).not.toBeNull()
+    controller.dispatch({ type: 'close-overlay' })
+  }
+  controller.connectivityChanged(false)
+  expect(controller.snapshot().overlay.type).toBe('none')
+})
+
+it('blocks a stale wheel before sending a draw when featured odds change', async () => {
+  const { root, controller, cloud, tap, transport } = await fixture(FORGE_PASS.startsAt)
+  tap('open-promotion')
+  tap('forge-wheel')
+  const account = requireFixture(cloud.snapshot())
+  vi.spyOn(cloud, 'snapshot').mockReturnValue({
+    ...account, progress: { ...requireFixture(account.progress), featuredPaintCar: 'green' },
+  })
+  transport.mockClear()
+  tap('forge-spin')
+  await vi.waitFor(() => expect(root.textContent).toContain('Wheel odds have changed'))
+  expect(transport).not.toHaveBeenCalled()
+  rewardBackControl(root)?.click()
+  expect(controller.snapshot().overlay.type).toBe('forge-pass')
 })

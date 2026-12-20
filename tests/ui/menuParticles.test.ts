@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
+import { createRewardParticles } from '@/ui/components/rewardParticles'
 import { MenuParticles } from '@/ui/components/menuParticles'
 
 afterEach(() => {
@@ -45,6 +46,7 @@ it('animates redeemed cans and removes all effects on destroy', () => {
 
 it('does not create particles with reduced motion enabled', () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  expect(createRewardParticles('gold', 'paint').children).toHaveLength(0)
   const effects = new MenuParticles(document.createElement('div'))
   effects.sparkle({ x: 10, y: 10 })
   effects.redeem({ x: 10, y: 10 }, { x: 20, y: 20 }, 2)

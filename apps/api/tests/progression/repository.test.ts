@@ -1,8 +1,8 @@
-import { FORGE_PASS, forgeSpinSourceId } from "../../../../src/domain/progression/forgePass.js"
+import { FORGE_PASS, forgeReward, forgeSpinSourceId, type ForgeSpin } from "../../../../src/domain/progression/forgePass.js"
 import { winterCardOutfit } from "../../../../src/domain/progression/winterCards.js"
 import { publicProgress } from "../../src/progression/progress.js"
 import { grantWeeklyCupRewards } from '../../src/cups/weeklyCupXp.js'
-import { claimForgeSpin } from "../../src/progression/forgeSpin.js"
+import { claimForgeSpin, claimForgeSpinBatch } from "../../src/progression/forgeSpin.js"
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { authorizeDriverRace, recordDriverFinish, readDriverReceipt, claimDriverLevel } from '../../src/progression/driverProgressRepository.js'
 import type { PlayerProgress } from '../../src/progression/progress.js'
@@ -52,7 +52,20 @@ const fake = vi.hoisted(() => {
     receipts.set(`${userId}:${guard.id}`, { ...identity, _etag: String(++etag) })
     return { result: [{ statusCode: 201 }, { statusCode: 200 }] }
   }
+  const multiReceiptBatch = (operations: unknown, userId: string) => {
+      const all = operations as { resourceBody: Record<string, unknown>; ifMatch?: string }[]
+      const creates = all.slice(0, -1)
+      const replace = all.at(-1)
+      const current = documents.get(userId)
+      if (!replace || !current || current._etag !== replace.ifMatch) return { result: [{ statusCode: 412 }] }
+      if (creates.some(op => receipts.has(`${userId}:${op.resourceBody.id}`))) return { result: [{ statusCode: 409 }] }
+      if (creates.some(op => op.resourceBody.userId !== userId) || replace.resourceBody.userId !== userId) throw Error('Partition mismatch')
+      for (const op of creates) receipts.set(`${userId}:${op.resourceBody.id}`, structuredClone(op.resourceBody))
+      documents.set(userId, { ...structuredClone(replace.resourceBody), _etag: String(++etag) } as PlayerProgress & { _etag: string })
+      return { result: [...creates.map(() => ({ statusCode: 201 })), { statusCode: 200 }] }
+  }
   const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }, { id: string; ifMatch: string; resourceBody: { operations: { value: number }[] } }?], userId: string) => {
+    if (Number(operations.length) > 3) return multiReceiptBatch(operations, userId)
     const [create, replace, fence] = operations
     if (create.resourceBody.kind === 'session-observation') return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': 'synthetic-session' } }
     if (create.resourceBody.id === 'progress') return initializeBatch(create, replace, userId)
@@ -742,5 +755,52 @@ it('commits one paint can per Cup-earned spin with a replayable receipt, includi
   expect(retry.transaction.delta).toEqual({ [spin.color]: 1 })
   expect(progress.ledger.balance).toBe(1)
   expect(progress.ledger.inventory[spin.color]).toBe(1)
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true, scanned: 2 })
+})
+
+async function batchSpins() {
+  const start = FORGE_PASS.startsAt
+  await initializeProgress(config, '111', start)
+  const day = periodIds(start).daily
+  await changeProgress(config, '111', current => ({
+    ...current, forgePass: { seasonId: FORGE_PASS.id, days: Array.from({ length: 19 }, (_, index) => day + index), spins: [] },
+  }), undefined, start)
+  const spins: ForgeSpin[] = []
+  for (let day = 1; day <= 19; day++) {
+    for (const lane of ['free', 'founder'] as const) {
+      if (forgeReward(day, lane)?.kind === 'spin') spins.push({ seasonId: FORGE_PASS.id, day, lane })
+    }
+  }
+  return spins
+}
+
+it('atomically commits ten individual receipts and safely replays concurrent batches', async () => {
+  const spins = (await batchSpins()).slice(0, 10)
+  const roll = () => claimForgeSpinBatch(config, '111', { spins }, FORGE_PASS.endsAt, 'green')
+  const [first, concurrent] = await Promise.all([roll(), roll()])
+  expect(concurrent.transactions).toEqual(first.transactions)
+  expect((await roll()).transactions).toEqual(first.transactions)
+  expect(first.transactions.map(tx => tx.sourceId)).toEqual(spins.map(forgeSpinSourceId))
+  expect(first.transactions.map(tx => tx.sequence)).toEqual(Array.from({ length: 10 }, (_, index) => index + 2))
+  expect(first.progress.forgePass?.spins).toHaveLength(10)
+  expect(first.progress.ledger.balance).toBe(10)
+  for (const tx of first.transactions) expect(Object.values(tx.delta)).toEqual([1])
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true, scanned: 11 })
+})
+
+it('rejects invalid, locked and partially spent batches without changing the wallet', async () => {
+  const available = await batchSpins()
+  const spins = available.slice(0, 10)
+  const roll = (value: unknown) => claimForgeSpinBatch(config, '111', { spins: value }, FORGE_PASS.endsAt, 'green')
+  await expect(roll(spins.slice(1))).rejects.toMatchObject({ status: 400 })
+  await expect(roll([...spins.slice(0, 9), spins[0]])).rejects.toMatchObject({ status: 400 })
+  await expect(roll([...spins.slice(0, 9), { ...spins[9], color: 'gold' }])).rejects.toMatchObject({ status: 400 })
+  await expect(roll([...spins.slice(0, 9), { seasonId: FORGE_PASS.id, day: 20, lane: 'free' }])).rejects.toMatchObject({ status: 409 })
+  expect((await readProgress(config, '111'))?.ledger.balance).toBe(0)
+  const first = spins[0]
+  if (!first) throw new Error('Missing spin')
+  await claimForgeSpin(config, '111', { ...first }, FORGE_PASS.endsAt, 'green')
+  await expect(roll(spins)).rejects.toMatchObject({ status: 409 })
+  expect((await readProgress(config, '111'))?.forgePass?.spins).toHaveLength(1)
   expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true, scanned: 2 })
 })

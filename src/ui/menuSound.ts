@@ -1,6 +1,13 @@
 import type { FeedbackPort, UiSound } from '@/application/ports/feedback'
 
 export const MENU_SOUND_EVENT = 'menu-sound'
+const charges = new WeakMap<HTMLElement, AbortController>()
+
+/** Skip and removal must still stop the tension sound once the reveal has left the DOM. */
+export function cancelRewardSound(element: HTMLElement): void {
+  charges.get(element)?.abort()
+  charges.delete(element)
+}
 
 /** Send a sound from the active UI subtree to the host. */
 export function emitMenuSound(element: HTMLElement, sound: UiSound): void {
@@ -34,7 +41,15 @@ function buttonEmphasis(button: HTMLButtonElement): 'normal' | 'confirm' | 'dang
 export function attachMenuSounds(root: HTMLElement, feedback: FeedbackPort): () => void {
   const unlock = () => feedback.unlock()
   const onSound = (event: Event) => {
-    feedback.handle({ type: 'ui', emphasis: 'normal', sound: (event as CustomEvent<UiSound>).detail })
+    const sound = (event as CustomEvent<UiSound>).detail
+    if (sound === 'reward-charge' && event.target instanceof HTMLElement) {
+      cancelRewardSound(event.target)
+      const charge = new AbortController()
+      charges.set(event.target, charge)
+      feedback.handle({ type: 'ui', emphasis: 'normal', sound, signal: charge.signal })
+      return
+    }
+    feedback.handle({ type: 'ui', emphasis: 'normal', sound })
   }
   const onClick = (event: Event) => {
     const button = (event.target as Element | null)?.closest('button')

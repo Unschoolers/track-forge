@@ -278,6 +278,8 @@ describe('DomUiHost', () => {
       })
       root.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')?.click()
       expect(root.querySelector('[data-action="claim-daily-build"]')).toBeNull()
+      expect(root.querySelector('.paint-reward-source')?.textContent).toBe('Daily quest')
+      expect(root.querySelector<HTMLElement>('.quests-modal .modal-card')?.inert).toBe(true)
       expect(root.querySelector('.paint-reward-total')?.textContent).toContain('+10')
       const reward = root.querySelector('.paint-reward-card[data-paint-rarity="Super rare"]')
       expect(reward?.textContent).toContain('×10')

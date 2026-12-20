@@ -75,8 +75,8 @@ export function rewardGallery(progress: ForgeProgress | undefined, previews: Sea
   }
   for (const { day, lane, reward } of FORGE_REWARD_SLOTS) {
     if (!reward || reward.kind === 'spin') continue
-    const earned = Boolean(progress && day <= forgeLevel(progress))
-    const when = day ? `Level ${day} · ${lane}` : 'First activity'
+    const earned = Boolean(progress && day <= forgeLevel(progress) && (previews.advanced || lane === 'free'))
+    const when = day ? `Level ${day} · ${lane === 'free' ? 'Free' : 'Advanced'}` : 'First activity'
     const state = earned ? 'Unlocked' : 'Locked'
     const tile = createMenuAction('', `season-reward-${day}-${lane}`, () => inspect(reward, `${when} · ${state}`, previews))
     tile.dataset.earned = String(earned)

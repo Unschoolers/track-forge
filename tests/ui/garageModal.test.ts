@@ -448,7 +448,8 @@ it('inspects existing racer cards without starting a new reward reveal', () => {
   expect(modal.querySelector('.garage-racer-card')).toBeNull()
 })
 
-it('automatically flips an earned card after mounting, without acknowledging it before Continue', () => {
+it('automatically charges and flips an earned card without acknowledging it before Continue', () => {
+  vi.useFakeTimers()
   const frames: FrameRequestCallback[] = []
   const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback))
   const close = vi.fn()
@@ -461,14 +462,20 @@ it('automatically flips an earned card after mounting, without acknowledging it 
     expect(card?.getAttribute('data-revealed')).toBe('false')
     requireFixture(frames.shift())(0)
     requireFixture(frames.shift())(16)
+    expect(card?.getAttribute('data-revealed')).toBe('false')
+    expect(reveal.dataset.celebration).toBe('charge')
+    vi.advanceTimersByTime(1400)
     expect(card?.getAttribute('data-revealed')).toBe('true')
     expect(card?.getAttribute('data-instant')).toBe('false')
+    vi.advanceTimersByTime(550)
+    expect(reveal.querySelector<HTMLElement>('.reward-paired-portrait')?.hidden).toBe(false)
     expect(close).not.toHaveBeenCalled()
     requireFixture(reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')).click()
     expect(close).toHaveBeenCalledOnce()
   } finally {
     reveal.remove()
     raf.mockRestore()
+    vi.useRealTimers()
   }
 })
 

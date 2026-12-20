@@ -75,7 +75,7 @@ function renderGiftReceipts(reveal: HTMLElement, receipts: GiftView[], dismiss: 
       const artwork = giftReceiptArtwork(receipt)
       if (artwork) reveal.append(artwork)
     }
-    reveal.append(summary, rewards.length ? createPaintRewardReveal(rewards, dismiss) : button('Continue', 'inbox-typed-continue', dismiss))
+    reveal.append(summary, rewards.length ? createPaintRewardReveal(rewards, dismiss, { source: 'Inbox gift' }) : button('Continue', 'inbox-typed-continue', dismiss))
   }
   next()
 }

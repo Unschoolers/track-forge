@@ -435,6 +435,9 @@ export class CloudProgressClient implements CloudProgressPort {
     return { event: result.event, transaction: result.transaction }
   }
   spinForgeWheel(spin: import('@/domain/progression/forgePass').ForgeSpin) { return this.request('forge-pass/spin', spin) }
+  spinForgeWheelBatch(spins: readonly import('@/domain/progression/forgePass').ForgeSpin[]) {
+    return this.request('forge-pass/spin-batch', { spins })
+  }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
   claimDriverLevel(level: number) { return this.request('driver-claim', { level }) }
   startCareerRace(setup: CareerRaceStart, signal?: AbortSignal) {
@@ -711,6 +714,11 @@ export class CloudProgressClient implements CloudProgressPort {
     if (preserveProtocolError(path) || isChallengeRoute(path) || isLiveEventRoute(path)) throw error
     if (error.category === 'conflict') {
       this.lastInventoryReadAt = null
+      if (path === 'forge-pass/spin-batch') {
+        // Another device may have spent a subset. Reload receipts without drawing replacement slots.
+        await this.refresh(undefined, false)
+        throw new Error('Your spins changed. Reopen the pass to see the latest rewards.', { cause: error })
+      }
       throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
     }
     if (accountRoute && ['network', 'timeout', 'throttled', 'server', 'not-found'].includes(error.category)) {

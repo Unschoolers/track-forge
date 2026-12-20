@@ -9,9 +9,10 @@ import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
 import { CareerPresenter } from './careerPresenter'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
-import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
-import { createRacerReveal } from '@/ui/components/racerReveal'
-import { getCarPaint, type PaintColor, type PaintReward } from '@/domain/progression/carPaint'
+import { MenuParticles } from './components/menuParticles'
+import { renderCardAward } from './cardAwardPresenter'
+import { QuestRewardPresenter } from './questRewardPresenter'
+import { getCarPaint, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim } from '@/domain/progression/quests'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
@@ -86,7 +87,8 @@ export class DomUiHost implements UiHost {
   private touchCleanup: (() => void) | undefined
   private soundCleanup: (() => void) | undefined
   private readonly careerPresenter = new CareerPresenter()
-  private paintReceipt: readonly PaintReward[] | undefined
+  private readonly questRewards = new QuestRewardPresenter()
+  private particles: MenuParticles | undefined
   private racePreparation: { track: Track; lighting: LightingMode; snow: boolean; cancel: () => void } | undefined
   private readonly flyover = new RaceFlyoverLifecycle()
   private mounted = false
@@ -148,6 +150,7 @@ export class DomUiHost implements UiHost {
   mount(): void {
     if (this.unsubscribe) return
     this.touchCleanup = attachGlassTouch(this.root)
+    this.particles = new MenuParticles(this.root)
     this.soundCleanup = attachMenuSounds(this.root, this.runtime.feedback)
     this.mounted = true
     this.updates.mount()
@@ -171,7 +174,9 @@ export class DomUiHost implements UiHost {
     this.materialCleanup = undefined
     this.touchCleanup?.()
     this.touchCleanup = undefined
-    this.paintReceipt = undefined
+    this.particles?.destroy()
+    this.particles = undefined
+    this.questRewards.reset()
     this.cancelRacePreparation()
     this.flyover.destroy()
     this.guestPrompt.close(false)
@@ -331,7 +336,7 @@ export class DomUiHost implements UiHost {
     const previous = this.previousSnapshot
     this.previousSnapshot = state
     this.inboxIndicator.sync(state)
-    this.updateQuestReceipt(state, previous)
+    this.questRewards.update(previous, state)
     this.syncNotices(state, previous)
     const required = state.mode === 'home' ? this.updates.required : null
     const shown = this.root.querySelector<HTMLElement>('[data-required-update]')
@@ -355,15 +360,8 @@ export class DomUiHost implements UiHost {
     if (!overlay) offerHomePromotion(state, this.controller, this.runtime.cloudProgress, () => this.mounted && !this.updates.required)
   }
 
-  private updateQuestReceipt(state: AppSnapshot, previous: AppSnapshot | undefined): void {
-    if (state.overlay.type !== 'quests' || previous?.quests?.source !== state.quests?.source) this.paintReceipt = undefined
-    if (state.overlay.type === 'quests' && state.questRedemption && state.questRedemption !== previous?.questRedemption) {
-      this.paintReceipt = state.questRedemption
-    }
-  }
-
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
-    if (reuseCampaign(previous, state, this.root)) return true
+    if (this.questRewards.showing(previous, state, this.root) || reuseCampaign(previous, state, this.root)) return true
     if (this.careerPresenter.canReuse(previous, state, this.root)) return true
     if (this.canReuseInbox(previous, state) || this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
     if (this.profileCollection.refresh(previous, state, this.runtime.cloudProgress, this.root) || this.refreshExistingGarage(previous, state)) return true
@@ -389,6 +387,7 @@ export class DomUiHost implements UiHost {
   }
 
   private canReuseRacerReward(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+    if (state.overlay.type === 'season-reward') return previous?.overlay === state.overlay && Boolean(this.root.querySelector('.racer-reward-modal'))
     return Boolean(previous?.overlay.type === 'racer-reward' && state.overlay.type === 'racer-reward' &&
       previous.overlay.owner === state.overlay.owner && previous.overlay.week === state.overlay.week &&
       this.root.querySelector('.racer-reward-modal'))
@@ -539,7 +538,8 @@ export class DomUiHost implements UiHost {
     switch (state.overlay.type) {
       case 'none': return undefined
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
-      case 'racer-reward': return this.renderRacerRewardOverlay(state, state.overlay, close)
+      case 'season-reward':
+      case 'racer-reward': return renderCardAward(state, state.overlay, this.controller, this.runtime.readCardFraming)
       case 'inbox': return this.renderInboxOverlay(close)
       case 'friends': return this.renderFriendsOverlay(close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
@@ -645,31 +645,14 @@ export class DomUiHost implements UiHost {
       registerCleanup: cleanup => { this.overlayCleanup = () => { trialController.abort(); cleanup() } },
     }, { notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, initialNeon: state.preferences.neonColor, multiplayer: overlay.returnTo === 'nearby', rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
   }
-  private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void): HTMLElement | undefined {
-    const { week } = overlay
-    const award = state.quests?.racerCards?.find(card => card.week === week)
-    if (!award) return undefined
-    const frame = createModalFrame('Racer card earned', 'Weekly World Cup results', close, 'racer-reward-modal')
-    frame.body.append(createRacerReveal(award.car, () => {
-      this.controller.dispatch({ type: 'racer-card-revealed', week })
-      close()
-    }, award, { equip: undefined, autoReveal: true }))
-    return frame.overlay
-  }
   private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {
-    if (this.paintReceipt?.length) {
-      const frame = createModalFrame('Rewards received', '', close, 'quests-modal')
-      frame.body.append(createPaintRewardReveal(this.paintReceipt, () => {
-        this.paintReceipt = undefined
-        if (this.previousSnapshot) this.render(this.previousSnapshot)
-      }))
-      return frame.overlay
-    }
-    return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim]),
+    if (!state.quests) return
+    const modal = createQuestsModal(state.quests, close, claim => this.redeemQuests([claim]),
       { selected: overlay.period, select: period => this.controller.dispatch({ type: 'select-quest-period', period }),
       claimAll: (claims, period) => this.redeemQuests(claims, period),
       reconnect: () => this.controller.dispatch({ type: 'open-options', returnTo: 'home', tab: 'profile' }),
-      onClaimEvent: eventId => this.controller.dispatch({ type: 'claim-live-event', eventId }) }) : undefined
+      onClaimEvent: eventId => this.controller.dispatch({ type: 'claim-live-event', eventId }) })
+    return this.questRewards.attach(modal, state, () => { if (this.previousSnapshot) this.render(this.previousSnapshot) })
   }
   private renderAccountWelcomeOverlay(close: () => void): HTMLElement | undefined {
     const client = this.runtime.cloudProgress
