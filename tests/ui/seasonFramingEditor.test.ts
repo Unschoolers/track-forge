@@ -21,8 +21,16 @@ const send = vi.fn(async (body?: Record<string, unknown>): Promise<unknown> => {
   if (postMode === 'conflict') throw new Error('Placement revision conflict')
   if (postMode === 'mismatch') return structuredClone(state)
   if (postMode === 'wrong-source') return { revision: state.revision + 1, cards: { [common]: body.framing } }
+  if (!body.outfitId) {
+    state = { ...state, revision: state.revision + 1, background: body.background as 'hearth' | 'circuit' }
+    return structuredClone(state)
+  }
   const id = String(body.outfitId)
-  state = { revision: state.revision + 1, cards: { ...state.cards, [id]: body.framing as typeof original } }
+  const backgrounds = { ...state.backgrounds }
+  if (body.background === null) delete backgrounds[id]
+  else if (body.background !== undefined) backgrounds[id] = body.background as 'hearth' | 'circuit'
+  state = { ...state, revision: state.revision + 1, cards: { ...state.cards, [id]: body.framing as typeof original },
+    ...(body.background === undefined ? {} : { backgrounds }) }
   return structuredClone(state)
 })
 
@@ -159,4 +167,52 @@ describe('Season Studio card placement', () => {
     expect(scene().style.getPropertyValue('--driver-scale')).toBe('1.2')
     expect(action('frame-publish').disabled).toBe(true)
   })
+})
+
+function chooseBackground(value: string) {
+  const picker = document.querySelector<HTMLSelectElement>('select[aria-label="Card background"]')
+  if (!picker) throw new Error('Missing background picker')
+  picker.value = value
+  picker.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+it('publishes the season default and a card override independently, then clears the override', async () => {
+  action('season-background').click()
+  await vi.waitFor(() => expect(status()).toBe('Published placement'))
+  chooseBackground('circuit')
+  expect(posts()).toEqual([])
+  action('frame-publish').click()
+  await vi.waitFor(() => expect(status()).toBe('Published for all players.'))
+  expect(posts()).toEqual([{ background: 'circuit', expectedRevision: 7 }])
+  action('frame-cancel').click()
+  action('season-reward-4-founder').click()
+  action('season-place').click()
+  await vi.waitFor(() => expect(status()).toBe('Published placement'))
+  chooseBackground('hearth')
+  action('frame-publish').click()
+  await vi.waitFor(() => expect(status()).toBe('Published for all players.'))
+  expect(posts()[1]).toEqual({ outfitId: legendary, framing: original, expectedRevision: 8, background: 'hearth' })
+  chooseBackground('')
+  action('frame-publish').click()
+  await vi.waitFor(() => expect(status()).toBe('Published for all players.'))
+  expect(posts()[2]).toEqual({ outfitId: legendary, framing: original, expectedRevision: 9, background: null })
+  expect(state.background).toBe('circuit')
+  expect(state.backgrounds?.[legendary]).toBeUndefined()
+  expect(state.cards[common]).toEqual(other)
+})
+
+it('keeps uploaded scenes pinned across placement edits and rejects a mismatched publication', async () => {
+  const upload = { id: 'card-background:lodge', revision: 'a'.repeat(64) }
+  const older = { ...upload, revision: 'b'.repeat(64) }
+  state = { ...state, background: older, backgrounds: { [legendary]: upload } }
+  await openEditor()
+  expect(scene().style.getPropertyValue('--card-background')).toContain(upload.revision)
+  action('frame-in').click()
+  action('frame-publish').click()
+  await vi.waitFor(() => expect(status()).toBe('Published for all players.'))
+  expect(posts()[0]).not.toHaveProperty('background')
+  expect(state.backgrounds?.[legendary]).toEqual(upload)
+  const wrong = createFramingClient(async () => ({ ...state, revision: state.revision + 1 }))
+  await expect(wrong.publishBackground(upload, state.revision)).rejects.toThrow('Could not confirm')
+  await expect(wrong.publish(legendary, original, state.revision, older)).rejects.toThrow('Could not confirm')
 })

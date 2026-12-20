@@ -189,7 +189,10 @@ export function studioSections(client: RacerClient, library: import('./studioLib
   const root = element('div', 'racer-library')
   const tabs = createUiSurface('nav', 'studio-sections', 'dense'); tabs.setAttribute('aria-label', 'Content categories')
   const racers = createRacerLibrary({ client, addAvatar, editing: value => { tabs.hidden = value } })
-  const categories = [ ['Racers', 'racers'], ['Car skins', 'vehicle-skin'], ['Reactions', 'reaction'], ['Toppers', 'topper'] ] as const
+  const categories = [
+    ['Racers', 'racers'], ['Car skins', 'vehicle-skin'], ['Reactions', 'reaction'], ['Toppers', 'topper'],
+    ['Backgrounds', 'card-background'],
+  ] as const
   type Category = (typeof categories)[number][1] | 'legacy'
   let selected: Category = 'racers'
   const buttons = categories.map(([label, value]) => button(label, `studio-${value}`, () => select(value), 'tf-menu-action'))

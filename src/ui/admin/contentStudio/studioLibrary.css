@@ -11,3 +11,19 @@
 .studio-library h4 { margin: 0.25rem 0 0; }
 
 .studio-library-card .studio-library-bundled-visual { width: 80px; height: 80px; flex: 0 0 80px; align-self: center; }
+.studio-library-grid[data-category='card-background'] {
+  grid-template-columns: repeat(auto-fill, minmax(min(9rem, 45%), 1fr));
+}
+.admin .studio-library-grid[data-category='card-background'] .studio-library-card {
+  align-items: center;
+  justify-content: flex-start;
+  padding: .55rem;
+  text-align: center;
+  font-size: .9rem;
+}
+.studio-library-grid[data-category='card-background'] :is(img, .studio-library-placeholder) {
+  height: auto;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: .65rem;
+}

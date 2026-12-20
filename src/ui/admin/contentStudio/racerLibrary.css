@@ -12,4 +12,7 @@
 .racer-tile small { font-size: .8rem; color: #a7dafe; margin-top: auto; }
 .racer-tile[data-state='draft'] small { color: #ffd489; }
 .racer-tile[data-state='published'] small { color: #80e4be; }
-@media (max-width: 35rem) { .studio-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 44rem) {
+  .studio-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .studio-sections > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}

@@ -9,6 +9,13 @@ import { createStudioCollectiblePreview } from '@/ui/admin/contentStudio/collect
 const base: StudioContent = { id: 'test', kind: 'racer-card', label: 'Test', car: 'blue', rarity: 'Legendary', artwork: { type: 'upload', dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 } }
 
 describe('studio collectible preview', () => {
+  it('shows the same upload in both card crops without a driver or reward controls', () => {
+    const root = createStudioCollectiblePreview({ ...base, kind: 'card-background' })
+    expect(Array.from(root.querySelectorAll('figcaption'), label => label.textContent)).toEqual(['Cup', 'Season Pass'])
+    const images = Array.from(root.querySelectorAll('img'), image => image.getAttribute('src'))
+    expect(images).toEqual(['data:image/png;base64,AAAA', 'data:image/png;base64,AAAA'])
+    expect(root.querySelector('button, .racer-reveal, .topper-marker')).toBeNull()
+  })
   it('shows the collected card by default and offers a separate simulated reveal', () => {
     const root = createStudioCollectiblePreview(base)
     const card = root.querySelector<HTMLElement>('.racer-card-preview .racer-reveal-card')

@@ -106,12 +106,27 @@ function appendCosmeticPreview(root: HTMLElement, content: StudioContent, option
   root.append(element('span', 'studio-preview-label', `Preview only · ${content.label}`))
 }
 
+function backgroundCrops(artwork: string): HTMLElement {
+  const crops = element('div', 'studio-background-crops')
+  for (const title of ['Cup', 'Season Pass']) {
+    const figure = element('figure')
+    const scene = element('img')
+    scene.src = artwork; scene.alt = ''
+    figure.append(scene, element('figcaption', 'studio-preview-label', title))
+    crops.append(figure)
+  }
+  return crops
+}
+
 /** A purely presentational preview; it never creates or equips an award. */
 export function createStudioCollectiblePreview(content: StudioContent, options: CosmeticOptions = {}): HTMLElement {
   const root = createUiSurface('section', 'studio-collectible-preview', 'artwork')
   root.setAttribute('aria-label', `${content.label} preview`)
   const artwork = content.artwork.type === 'upload' ? content.artwork.dataUrl : undefined
-  if (content.kind === 'racer-card') {
+  if (content.kind === 'card-background') {
+    if (!artwork) throw new Error('Choose an uploaded background.')
+    root.append(backgroundCrops(artwork))
+  } else if (content.kind === 'racer-card') {
     const preview = createRacerEditorPreview({ content, revision: '', state: 'draft', updatedAt: 0 }, content.rarity)
     root.append(preview)
     const replay = button('Replay reveal', 'studio-replay-reveal', () => {

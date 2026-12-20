@@ -1,11 +1,13 @@
 import './racerEditor.css'
 import { STUDIO_RARITIES, type StudioRarity, type StudioSummary } from '@/domain/contentStudio/catalog'
 import { cardAsset, type RacerDefinition, type RacerRecord, type AssetRef, type RacerAvatar, type RacerCardSource } from '@/domain/contentStudio/racers'
+import type { CardScene } from '@/domain/contentStudio/cardScenes'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createStudioEditorControls, createStudioPublishConfirmation } from './studioEditorControls'
 import { createRacerAvatarEditor } from './racerEditorAvatar'
 import { racerPreviewController, uploadRacerCard } from './racerEditorArtwork'
 import type { RacerClient } from './racerClient'
+import { createRacerSceneEditor, withRacerScene } from './racerEditorScene'
 
 type Options = { client: RacerClient; definition: RacerDefinition; record?: RacerRecord; portrait: string; onBack: () => void }
 
@@ -101,6 +103,10 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
     else { const avatarVariants = { ...definition.avatarVariants }; if (value) avatarVariants[selected] = value; else delete avatarVariants[selected]; definition = { ...definition, avatarVariants } }
     failedUpload = false; status.textContent = 'Unsaved changes'
   }
+  function setScene(rarity: StudioRarity, scene: CardScene) {
+    definition = withRacerScene(definition, rarity, scene)
+    status.textContent = 'Unsaved changes'
+  }
   async function persist() {
     if (busy || failedUpload) return
     busy = true
@@ -152,7 +158,7 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
       catch (error) { if (!disposed) status.textContent = error instanceof Error ? error.message : 'Could not delete draft.' }
       finally { busy = false; if (!disposed) refresh() }
     },
-    setCard, setAvatar, persist, isDirty,
+    setCard, setAvatar, setScene, persist, isDirty,
   }
 }
 
@@ -179,6 +185,14 @@ function initialStatus(options: Options): string {
   return options.record || Object.keys(options.definition.cards).length ? 'Draft' : 'Unpublished'
 }
 
+function bindUpload(upload: HTMLInputElement, draft: ReturnType<typeof createRacerDraft>, importCard: (file: File) => Promise<void>): void {
+  upload.addEventListener('change', () => {
+    const file = upload.files?.[0]
+    upload.value = ''
+    if (file && !draft.busy) void importCard(file)
+  })
+}
+
 export function createRacerEditor(options: Options): HTMLElement & { dirty(): boolean; dispose(): void } {
   const root = createUiSurface('section', 'racer-editor', 'dense')
   const { identity, name, portrait } = identityFields(options)
@@ -189,6 +203,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   const preview = element('div', 'racer-editor__preview')
   const previewController = racerPreviewController(preview, options.client)
   const draft = createRacerDraft(options, name, status, renderControls)
+  const sceneEditor = createRacerSceneEditor(options.client, draft, preview, render, status)
   const { isDirty } = draft; const avatarEditor = createRacerAvatarEditor(options.client, draft, portrait, render)
   const rarities = rarityOptions(rarity => { draft.selected = rarity; render() })
   const back = button('‹ Racers', 'racer-back', () => {
@@ -226,6 +241,8 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
     publish.textContent = published && !isDirty() ? 'Published' : 'Publish'
     dismiss.disabled = busy
     remove.disabled = busy || failedUpload
+    sceneEditor.button.disabled = busy || failedUpload || !cardAsset(definition, draft.selected)
+    sceneEditor.render(busy || failedUpload)
     save.disabled = busy || failedUpload || !name.value.trim() || published && !isDirty()
     publish.disabled = save.disabled || !definition.cards.Common || !draft.record || isDirty() || published
     for (const { tab } of rarities.buttons) tab.disabled = busy || failedUpload
@@ -240,7 +257,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
     remove.textContent = selected === 'Common' ? 'Remove artwork' : 'Use Common instead'
     picker.value = ''
     renderControls()
-    void previewController.show(cardAsset(definition, selected), selected)
+    void previewController.show(cardAsset(definition, selected), selected, definition)
   }
   name.addEventListener('input', () => {
     confirmation.hide()
@@ -248,14 +265,10 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
     renderControls()
   })
   bindCardPicker(picker, options.client, status, draft, setCard)
-  upload.addEventListener('change', () => {
-    const file = upload.files?.[0]
-    upload.value = ''
-    if (file && !draft.busy) void importCard(file)
-  })
+  bindUpload(upload, draft, importCard)
   actions.classList.add('racer-editor__actions'); header.append(back)
   showcase.append(preview, rarities.tabs)
-  artwork.append(remove, dismiss)
+  artwork.append(sceneEditor.button, sceneEditor.reset, remove, dismiss)
   root.append(header, identity, showcase, avatarEditor.root, artwork, confirmation.root, actions); render()
-  return Object.assign(root, { dirty: isDirty, dispose: () => { draft.dispose(); previewController.dispose() } })
+  return Object.assign(root, { dirty: isDirty, dispose: () => { sceneEditor.dispose(); draft.dispose(); previewController.dispose() } })
 }

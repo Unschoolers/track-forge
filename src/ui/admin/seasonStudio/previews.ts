@@ -4,8 +4,7 @@ import { renderChampionshipStandings } from '@/ui/components/seasonChampionshipP
 import { CAR_PALETTE, PAINT_RARITIES } from '@/domain/progression/carPaint'
 import { FORGE_PASS, forgeLevel } from '@/domain/progression/forgePass'
 import type { QuestPeriod } from '@/domain/progression/quests'
-import { element } from '@/ui/dom'
-import { attachMenuGlass } from '@/ui/menu/menuGlass'
+import { previewDialog } from '../previewDialog'
 import { createForgePassModal } from '@/ui/modals/forgePassModal'
 import { showForgeWheel } from '@/ui/modals/forgePassWheel'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -20,50 +19,6 @@ import '@/styles/quests.css'
 import '@/styles/menu-dialogs.css'
 
 export type PracticeOutcome = 'Random' | typeof PAINT_RARITIES[number]
-
-/** Keep the game dialog outside the admin shell so it gets its own focus and glass surfaces. */
-function previewDialog(refresh: () => void) {
-  const dialog = element('dialog', 'season-preview')
-  dialog.id = 'ui-root'
-  dialog.setAttribute('aria-label', 'Season preview')
-  let dismissGlass: (() => void) | undefined
-
-  let cancel = close
-  function suspend() {
-    cancel = close
-    dismissGlass?.()
-    dismissGlass = undefined
-    if (dialog.open) dialog.close()
-    dialog.replaceChildren()
-    dialog.remove()
-  }
-
-  function close() {
-    suspend()
-    refresh()
-  }
-
-  dialog.addEventListener('cancel', event => {
-    event.preventDefault()
-    cancel()
-  })
-
-  function show(screen: HTMLElement, onCancel = close) {
-    cancel = onCancel
-    dismissGlass?.()
-    dialog.replaceChildren(screen)
-    if (!dialog.open) {
-      const app = document.getElementById('app')
-      if (!app) throw new Error('Missing admin shell')
-      app.append(dialog)
-      dialog.showModal()
-    }
-    dismissGlass = attachMenuGlass(dialog, screen)
-    screen.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
-  }
-
-  return { show, close, suspend }
-}
 
 export function createSeasonPreviews(session: SeasonSession, refresh: () => void, framing?: FramingClient) {
   const { show, close, suspend } = previewDialog(refresh)
