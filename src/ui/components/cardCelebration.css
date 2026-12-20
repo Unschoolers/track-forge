@@ -100,10 +100,11 @@
   isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto;
+  grid-template-rows: minmax(clamp(3.2rem, 15vw, 4.5rem), auto) auto minmax(3.5rem, auto) minmax(3rem, auto);
   justify-items: center;
   align-content: center;
-  gap: clamp(.3rem, 1.4svh, .75rem);
+  gap: clamp(.35rem, 2.7svh, 1.5rem);
+  align-items: center;
   min-height: 100%;
   padding: max(.5rem, env(safe-area-inset-top)) .75rem max(.5rem, env(safe-area-inset-bottom));
   background: transparent;
@@ -143,7 +144,7 @@
 }
 .reward-celebration-kicker::after { transform: rotate(180deg); }
 .reward-celebration-rarity {
-  font: italic 900 clamp(1.65rem, 8vw, 3rem)/1 'Track Forge Title', system-ui, sans-serif;
+  font: italic 900 clamp(1.75rem, 10vw, 3rem)/1 'Track Forge Title', system-ui, sans-serif;
   text-transform: uppercase;
   text-shadow: 0 2px 12px #0009;
 }
@@ -153,7 +154,7 @@
 .racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] .racer-reveal-stage {
   grid-column: auto;
   grid-row: auto;
-  width: min(72vw, 22rem, max(7rem, calc((100svh - 13rem) * .75)));
+  width: min(67vw, 22rem, max(7rem, calc((100svh - 16rem) * .75)));
 }
 .racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] .modal-subtitle {
   grid-column: auto;
@@ -162,7 +163,7 @@
 }
 .racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] .racer-reveal-actions {
   grid-column: auto;
-  grid-row: auto;
+  grid-row: 4;
 }
 .racer-reveal[data-celebration-layout='true'] .reward-paired-portrait {
   border-color: var(--celebration-ink);
@@ -170,14 +171,9 @@
 }
 .racer-reveal[data-celebration-layout='true'] .racer-reveal-title {
   color: #fff9e9;
-  font-size: clamp(1.2rem, 5vw, 2rem);
+  font-size: clamp(1.3rem, 6.7vw, 2rem);
 }
 .racer-reveal[data-celebration-layout='true'] .racer-reveal-detail { color: var(--celebration-ink); }
-.racer-reveal[data-celebration-layout='true'] [data-action='racer-reveal-flip'] {
-  background: transparent;
-  border-color: transparent;
-  color: #e2e8ef;
-}
 @media (orientation: landscape) and (max-height: 32rem) {
   .racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -209,9 +205,33 @@
   top: 3.125%;
   border-radius: 0;
 }
-#app .racer-reveal[data-celebration-layout='true'] [data-action='racer-reveal-flip'] {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: #e2e8ef;
+
+/* The flash sits behind the whole stage so the card retains its 3D faces. */
+@media (prefers-reduced-motion: no-preference) {
+  .racer-reveal[data-celebration='flip'] .racer-reveal-stage::before {
+    content: '';
+    position: absolute;
+    inset: -18%;
+    pointer-events: none;
+    background: radial-gradient(ellipse, #fff 5%, var(--celebration-ink, #ffe8b0) 25%, transparent 70%);
+    animation: reward-card-flash .5s ease-out both;
+  }
+  .racer-reveal[data-celebration='complete'] .racer-reveal-front::after {
+    content: '';
+    position: absolute;
+    inset: -20%;
+    z-index: 3;
+    pointer-events: none;
+    background: linear-gradient(115deg, transparent 38%, #fffa 47%, white 49%, #fff3 54%, transparent 62%);
+    animation: reward-card-shine .94s ease-in-out both;
+  }
+}
+@keyframes reward-card-flash {
+  0% { opacity: 0; transform: scale(.65); }
+  27% { opacity: .9; }
+  100% { opacity: 0; transform: scale(1.4); }
+}
+@keyframes reward-card-shine {
+  from { transform: translateX(-86%); }
+  to { transform: translateX(86%); }
 }

@@ -16,6 +16,7 @@ import { element, createUiSurface } from '@/ui/dom'
 import { applyRacerTint } from './racerTint'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
+import { rewardDismiss } from './rewardDismiss'
 import { createCardCelebration } from './cardCelebration'
 import { createRacerPortrait } from './racerPortrait'
 
@@ -206,8 +207,8 @@ function createRevealInteraction({ reward, close, equip, options, root, parts, p
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
     renderRewardStatus(status, reward, fullscreen, neutral, winter?.label)
-    flip.textContent = options.celebration ? 'Tap to continue' : fullscreen && reward.revealed ? 'Back to collection' : continueLabel ?? 'Continue'
-    skipButton.hidden = true
+    if (!options.celebration) flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : continueLabel ?? 'Continue'
+    skipButton.hidden = !flip.hidden
     equipButton.hidden = !equip
     if (skip) flip.focus()
     if (!skip && !celebrating && !reward.preview && root.isConnected) {
@@ -217,6 +218,7 @@ function createRevealInteraction({ reward, close, equip, options, root, parts, p
 
   function showPair() {
     if (!pair) return
+    skipButton.hidden = true
     pair.portrait.hidden = false
     status.hidden = false
     flip.hidden = false
@@ -247,10 +249,13 @@ function createRevealInteraction({ reward, close, equip, options, root, parts, p
     close()
   }
 
-  const flip = createMenuAction('Tap to reveal', 'racer-reveal-flip', () => {
+  const onFlip = () => {
     if (card.dataset.revealed === 'true') dismiss()
     else begin()
-  }, collected ? 'secondary' : 'primary')
+  }
+  const flip = options.celebration ? rewardDismiss('racer-reveal-flip', onFlip)
+    : createMenuAction('Tap to reveal', 'racer-reveal-flip', onFlip, collected ? 'secondary' : 'primary')
+  if (options.celebration) flip.hidden = true
   const skipButton = createMenuAction('Skip', 'racer-reveal-skip', skip)
   const equipButton = createMenuAction('Equip', 'racer-reveal-equip', () => equip?.())
   for (const button of [flip, skipButton, equipButton]) skipMenuClick(button)

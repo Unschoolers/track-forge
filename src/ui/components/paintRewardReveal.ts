@@ -1,6 +1,7 @@
 import { PAINT_COLORS, PAINT_RARITIES, paintOwner, paintRarity, type PaintReward } from '@/domain/progression/carPaint'
-import { button, createUiSurface, element } from '@/ui/dom'
-import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
+import { rewardDismiss } from './rewardDismiss'
+import { createUiSurface, element } from '@/ui/dom'
+import { emitMenuSound } from '@/ui/menuSound'
 import { createSprayCanIcon } from './sprayCanIcon'
 import { createRewardParticles } from './rewardParticles'
 import '@/styles/paint-reward-reveal.css'
@@ -55,7 +56,7 @@ function entryLabel(entry: Entry, front: boolean): HTMLElement {
   const car = `${entry.car.charAt(0).toUpperCase()}${entry.car.slice(1)} car`
   item.append(element('span', 'paint-reward-name', PAINT_COLORS[entry.color].label),
     element('strong', 'paint-reward-quantity', `×${entry.count}`),
-    element('span', 'paint-reward-car', car))
+    element('span', front ? 'paint-reward-car' : 'visually-hidden', car))
   return item
 }
 
@@ -91,7 +92,8 @@ export function createPaintRewardReveal(rewards: readonly PaintReward[], close: 
   const header = element('header', 'paint-reward-header')
   header.append(element('p', 'paint-reward-source', options.source ?? 'Paint reward'),
     element('h3', 'paint-reward-title', `+${total} paint ${total === 1 ? 'can' : 'cans'}`))
-  const status = element('p', 'paint-reward-total', `+${total} cans added to your collection`)
+  const status = element('p', 'paint-reward-total')
+  status.textContent = `+${total} ${total === 1 ? 'can' : 'cans'} added to your collection`
   status.setAttribute('role', 'status')
   const stage = fan(entries)
   if (front) stage.prepend(createRewardParticles(PAINT_COLORS[front.color].swatch, 'paint'))
@@ -102,8 +104,7 @@ export function createPaintRewardReveal(rewards: readonly PaintReward[], close: 
     for (const entry of entries.slice(1)) others.append(entryLabel(entry, false))
     if (entries.length > 1) details.append(others)
   }
-  const dismiss = button('Tap anywhere to continue', 'dismiss-paint-reward', () => undefined, 'paint-reward-dismiss')
-  skipMenuClick(dismiss)
+  const dismiss = rewardDismiss('dismiss-paint-reward', () => undefined)
   root.addEventListener('click', () => {
     emitMenuSound(root, 'back')
     close()
