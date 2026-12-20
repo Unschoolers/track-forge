@@ -6,6 +6,7 @@ import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import { createForgePassModal, type ForgePassProps } from '@/ui/modals/forgePassModal'
 import { createPromotionModal, shouldShowPromotion, winterPromotion } from '@/ui/modals/promotion'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
+import { isExpectedRehearsalTransition, type RehearsalAccount, type RehearsalAction } from './rehearsalTransition'
 
 type CampaignOverlay = Extract<AppOverlay, { type: 'promotion' | 'forge-pass' }>
 
@@ -66,25 +67,30 @@ function rehearsalControls(cloud: CloudProgressPort, controller: UiControllerPor
   const account = cloud.snapshot()
   if (!account?.rehearsalAvailable || now >= FORGE_PASS.startsAt) return undefined
   const active = activeSeasonRehearsal(cloud, now)
-  const run = async (action: () => Promise<{ userId: string }>, closeAfter: boolean) => {
-    const epoch = cloud.accountEpoch?.()
-    if (cloud.snapshot()?.userId !== overlay.owner || controller.snapshot().overlay !== overlay)
+  const initialEpoch = cloud.accountEpoch?.()
+  const runId = account.rehearsal?.runId
+  const run = async (kind: RehearsalAction, action: () => Promise<RehearsalAccount>) => {
+    const current = cloud.snapshot()
+    if (initialEpoch === undefined || cloud.accountEpoch?.() !== initialEpoch ||
+        current?.userId !== overlay.owner || current.rehearsal?.runId !== runId ||
+        controller.snapshot().overlay !== overlay)
       throw new Error('Account changed. Reopen the pass.')
     const result = await action()
-    if (result.userId !== overlay.owner || cloud.snapshot()?.userId !== overlay.owner ||
-        cloud.accountEpoch?.() !== epoch || controller.snapshot().overlay !== overlay)
+    const before = { owner: overlay.owner, epoch: initialEpoch, runId }
+    const after = { result, current: cloud.snapshot(), epoch: cloud.accountEpoch?.() }
+    if (!isExpectedRehearsalTransition(kind, before, after) || controller.snapshot().overlay !== overlay)
       throw new Error('Account changed. Reopen the pass.')
     controller.dispatch({ type: 'close-overlay' })
-    if (!closeAfter) controller.dispatch({ type: 'open-forge-pass' })
+    if (kind !== 'close') controller.dispatch({ type: 'open-forge-pass' })
   }
   const start = cloud.startSeasonRehearsal?.bind(cloud)
   const advance = cloud.advanceSeasonRehearsal?.bind(cloud)
   const close = cloud.closeSeasonRehearsal?.bind(cloud)
-  if (!active) return start ? { active: false, start: () => run(start, false) } : undefined
+  if (!active) return start ? { active: false, start: () => run('start', start) } : undefined
   return {
     active: true, expiresAt: account.rehearsal?.expiresAt,
-    ...(advance ? { advance: () => run(advance, false) } : {}),
-    ...(close ? { close: () => run(close, true) } : {}),
+    ...(advance ? { advance: () => run('advance', advance) } : {}),
+    ...(close ? { close: () => run('close', close) } : {}),
   }
 }
 

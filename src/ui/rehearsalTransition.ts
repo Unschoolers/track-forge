@@ -6,9 +6,11 @@ export interface RehearsalAccount {
 
 /** Start and close change the account generation. Advancement stays in the
  * same run and generation. Check both the response and the current snapshot. */
-export function isExpectedRehearsalTransition(kind: RehearsalAction, owner: string, epoch: number,
-  previousRun: string | undefined, result: RehearsalAccount, current: RehearsalAccount | null | undefined,
-  currentEpoch: number | undefined): boolean {
+export function isExpectedRehearsalTransition(kind: RehearsalAction,
+  before: { owner: string; epoch: number; runId: string | undefined },
+  after: { result: RehearsalAccount; current: RehearsalAccount | null | undefined; epoch: number | undefined }): boolean {
+  const { owner, epoch, runId: previousRun } = before
+  const { result, current, epoch: currentEpoch } = after
   if (result.userId !== owner || current?.userId !== owner) return false
   const nextRun = result.rehearsal?.runId
   if (current.rehearsal?.runId !== nextRun) return false
