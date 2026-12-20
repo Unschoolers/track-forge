@@ -51,6 +51,12 @@ it('accepts exact player and season with explicit test opt-in, returning non-cac
   expect(listRewardProvenance).toHaveBeenCalledWith(getConfig(), body)
 })
 
+it('accepts a stable guest player ID', async () => {
+  const userId = 'guest_' + 'a'.repeat(32)
+  expect(await adminRewardProvenanceHandler(request({ userId }), context)).toMatchObject({ status: 200 })
+  expect(listRewardProvenance).toHaveBeenCalledWith(getConfig(), { userId })
+})
+
 it('rejects ambiguous IDs, invalid season or test filters, unknown fields and methods', async () => {
   for (const body of [{ userId: ' 111' }, { userId: 'name' }, { userId: '111', seasonId: '' },
     { userId: '111', seasonId: 'a:b' }, { userId: '111', cursor: null }, { userId: '111', includeTest: 'true' },
