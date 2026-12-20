@@ -1,4 +1,5 @@
-import { buildCloudAccount, decodeAccountResponse } from '@/application/progression/cloudProgressWire'
+import { FORGE_PASS } from '@/domain/progression/forgePass'
+import { buildCloudAccount, decodeAccountResponse, decodeProgress } from '@/application/progression/cloudProgressWire'
 import { INBOX_RETENTION_MS } from '@/domain/progression/inbox'
 import { requireFixture } from '../fixtures/requireFixture'
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
@@ -1066,4 +1067,17 @@ it('fences a pending Career request while a guest links, and ignores its late 40
   await expect(old).resolves.toBeInstanceOf(Error)
   await expect(client.refresh()).resolves.toMatchObject({ userId: owner, accountKind: 'registered' })
   expect(client.snapshot()).toMatchObject({ userId: owner, accountKind: 'registered' })
+})
+
+it('accepts either pass wire version and rejects ambiguous or malformed rewards', () => {
+  const ledger = newQuestLedger(FORGE_PASS.startsAt)
+  const base = { ledger, ownedOutfits: [], revision: 1, legacyImported: false }
+  const legacy = { seasonId: FORGE_PASS.id, days: [ledger.daily.id + 4], spins: [] }
+  const current = { ...legacy, days: [ledger.daily.id], cups: [20815],
+    spins: [{ seasonId: FORGE_PASS.id, day: 2, lane: 'free', color: 'gold' }] }
+  expect(decodeProgress({ ...base, forgePass: legacy })?.forgePass).toEqual(legacy)
+  expect(decodeProgress({ ...base, forgePassV2: current })?.forgePass).toEqual(current)
+  expect(decodeProgress({ ...base, forgePass: legacy, forgePassV2: current })).toBeUndefined()
+  expect(decodeProgress({ ...base, forgePassV2: { ...current, cups: [] } })).toBeUndefined()
+  expect(decodeProgress({ ...base, forgePassV2: null })).toBeUndefined()
 })

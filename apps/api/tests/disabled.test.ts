@@ -301,6 +301,7 @@ it('returns the authenticated player’s Forge color, receipt and refreshed acco
   })
   const result = await send(request(spin), context)
   expect(changeProgressWithReceipt).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Function), { type: 'live-event-reward', sourceId }, expect.any(Number))
+  expect(result.jsonBody).not.toHaveProperty('progress.forgePass')
   expect(result).toMatchObject({ status: 200, jsonBody: { userId: '123', accountKind: 'registered', transaction: { sourceId },
-    progress: { ledger: { balance: 1 }, featuredPaintCar: 'green', forgePass: { spins: [{ ...spin, color: expect.any(String) }] } } } })
+    progress: { ledger: { balance: 1 }, featuredPaintCar: 'green', forgePassV2: { spins: [{ ...spin, color: expect.any(String) }] } } } })
 })

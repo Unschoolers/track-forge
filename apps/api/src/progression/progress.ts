@@ -277,7 +277,8 @@ export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId
   return { ledger: current.ledger, ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: canonicalOwnedOutfits(current.ownedOutfits),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.profileAvatarId === undefined ? {} : { profileAvatarId: current.profileAvatarId }),
-    ...(current.forgePass ? { forgePass: current.forgePass } : {}),
+    // Earlier APKs reject the entire inventory on a new UTC date or Cup-earned spin.
+    ...(current.forgePass ? { forgePassV2: current.forgePass } : {}),
     ...(current.studioSkins ? { studioSkins: current.studioSkins } : {}),
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
     ...(current.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: current.monsterTruckSkin }),

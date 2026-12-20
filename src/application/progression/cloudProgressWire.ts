@@ -567,6 +567,14 @@ function decodeProfileCollections(value: Record<string, unknown>, ownedOutfits: 
   return { cards, avatarRewards }
 }
 
+function decodePassFields({ forgePass, forgePassV2 }: Record<string, unknown>) {
+  if (forgePass !== undefined && forgePassV2 !== undefined) return null
+  const raw = forgePassV2 === undefined ? forgePass : forgePassV2
+  if (raw === undefined) return {}
+  const decoded = decodeForgeProgress(raw)
+  return decoded ? { forgePass: decoded } : null
+}
+
 export function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (value === null) return null
   if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
@@ -578,13 +586,13 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   const collections = decodeProfileCollections(value, ownedOutfits, value.ownedOutfits)
   if (!collections) return undefined
   const { cards, avatarRewards } = collections
-  const forgePass = decodeForgeProgress(value.forgePass)
-  if (value.forgePass !== undefined && !forgePass) return undefined
+  const pass = decodePassFields(value)
+  if (!pass) return undefined
   const career = decodeOptionalProgressMetadata(value)
   if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
     ...(value.profileAvatarId === undefined ? {} : { profileAvatarId: value.profileAvatarId as string | null }),
-    ...(forgePass ? { forgePass } : {}),
+    ...pass,
     ...career,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards: avatarRewards.filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId) } : {}),
