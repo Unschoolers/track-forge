@@ -56,7 +56,7 @@ function describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, g
   if (creatorChallenge) return ghostAvailable ? 'Beat both times for personal ghost credit.' : 'Creator race · Set your first time.'
   if (ghostAvailable) return `Best ghost: ${formatRaceTime(ghostTime ?? 0)}. Ghost Race is you against your replay; ${openRoute ? 'Race AI' : 'Normal Race'} has AI opponents.`
   if (ghost.kind === 'different-setup') return `Saved ghost: ${CAR_SPECS[ghost.setup.car].name} · ${openRoute ? 'single run' : `${ghost.setup.laps} ${ghost.setup.laps === 1 ? 'lap' : 'laps'}`}.`
-  return 'Set personal best · Finish a race on this layout to save a ghost.'
+  return 'Finish a race on this layout to save a ghost.'
 }
 
 function syncCarIndicators(choice: HTMLButtonElement, next: HTMLButtonElement): void {
@@ -129,7 +129,8 @@ function createSoloRaceSetupModal(
   let state = initial
   const frame = createModalFrame('Race setup', state.currentTrack?.name ?? 'Selected track', actions.close,
     'race-setup-modal race-preparation-modal solo-setup')
-  const options = button('⚙', 'setup-options', actions.options, 'button tf-menu-icon-action setup-options-link')
+  const options = button('', 'setup-options', actions.options, 'button tf-menu-icon-action setup-options-link')
+  options.append(createHomeNavigationIcon('options'))
   options.setAttribute('aria-label', 'Options')
   frame.header.append(options)
   const read = () => state
@@ -139,7 +140,7 @@ function createSoloRaceSetupModal(
   const lapControls = createSetupLaps(actions, read)
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
   const showcase = populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
-  modeControls.mode.after(modeControls.opponents.group)
+  modeControls.mode.after(modeControls.opponents.group, modeControls.description)
   const start = button('Start Race', 'setup-start', () => {
     const opponent = modeControls.opponents.creatorSelected() ? 'creator' : undefined
     if (state.raceAgainSelection) actions.start(opponent, displayedMode)
@@ -196,7 +197,7 @@ function createSetupMode(actions: Actions, read: () => AppSnapshot) {
   const description = element('p', 'modal-subtitle')
   description.id = 'ghost-availability'
   modeButton.setAttribute('aria-describedby', description.id)
-  mode.append(modeButton, description)
+  mode.append(modeButton)
 
   function updateMode(state: AppSnapshot, availability: GhostAvailability | number | null) {
   const ghost = typeof availability === 'number' ? { kind: 'exact' as const, time: availability } : availability ?? { kind: 'none' as const }
@@ -220,7 +221,7 @@ function createSetupMode(actions: Actions, read: () => AppSnapshot) {
   description.textContent = describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, ghostTime, openRoute })
     return { ghost, creatorChallenge, openRoute, raceMode }
   }
-  return { mode, updateMode, opponents }
+  return { mode, updateMode, opponents, description }
 }
 
 function createSetupLaps(actions: Actions, read: () => AppSnapshot) {

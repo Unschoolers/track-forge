@@ -25,29 +25,28 @@ const state: AppSnapshot = {
 
 describe('home track outline', () => {
   it('uses the rematch ID even when the current track has the same name', () => {
-    const icon = createHomeTrackIcon({ ...state, ...raceAgainTrackFields(second) }, geometry)
+    const icon = requireFixture(createHomeTrackIcon({ ...state, ...raceAgainTrackFields(second) }, geometry))
     const preview = createTrackPreview(geometry.get(second).path)
     expect(icon.classList.contains('home-track-icon')).toBe(true)
     expect(icon.getAttribute('aria-hidden')).toBe('true')
     expect(icon.querySelectorAll('path')).toHaveLength(1)
     expect(icon.querySelector('path')?.getAttribute('d')).toBe(preview.querySelector('.track-preview-halo')?.getAttribute('d'))
-    expect(icon.getAttribute('color')).toBe('#fff')
     expect(icon.querySelector('path')?.getAttribute('stroke')).toBe('currentColor')
   })
 
   it('resolves an official course absent from the local library', () => {
     const official = requireFixture(OFFICIAL_COURSES[0]).track
-    const icon = createHomeTrackIcon({ ...state, tracks: [], ...raceAgainTrackFields(official) }, geometry)
+    const icon = requireFixture(createHomeTrackIcon({ ...state, tracks: [], ...raceAgainTrackFields(official) }, geometry))
     const preview = createTrackPreview(geometry.get(official).path)
     expect(icon.querySelector('path')?.getAttribute('d')).toBe(preview.querySelector('.track-preview-halo')?.getAttribute('d'))
   })
 
-  it('uses the generic flag when the ID is absent or unavailable, regardless of name', () => {
+  it('leaves the existing race flag alone when the ID is absent or unavailable, regardless of name', () => {
     const fallback = createHomeTrackIcon({ ...state, raceAgainTrackName: first.name }, geometry)
     const missing = createHomeTrackIcon({ ...state, raceAgainTrackName: first.name, raceAgainTrackId: asTrackId('missing') }, geometry)
-    expect(fallback.querySelectorAll('path').length).toBeGreaterThan(1)
-    expect(missing.outerHTML).toBe(fallback.outerHTML)
-    expect(createHomeTrackIcon({ ...state, ...raceAgainTrackFields(first) }).outerHTML).toBe(fallback.outerHTML)
+    expect(fallback).toBeUndefined()
+    expect(missing).toBeUndefined()
+    expect(createHomeTrackIcon({ ...state, ...raceAgainTrackFields(first) })).toBeUndefined()
     expect(raceAgainTrackFields(undefined)).toEqual({ raceAgainTrackName: undefined, raceAgainTrackId: undefined })
   })
 })

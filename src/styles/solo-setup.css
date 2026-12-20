@@ -28,9 +28,9 @@
 .selected-car-art {
   position: absolute;
   top: 6%;
-  right: 1%;
-  width: 59%;
-  height: 88%;
+  right: 2%;
+  width: 56%;
+  height: 85%;
   object-fit: contain;
   pointer-events: none;
   transform: rotate(-7deg);
@@ -49,8 +49,10 @@
   display: flex;
   align-items: center;
   gap: .35rem;
+  width: fit-content;
   max-width: 100%;
-  padding-inline: .6rem;
+  margin-top: 0;
+  padding-inline: .75rem;
 }
 .selected-race-car .home-navigation-icon { width: 1.15rem; height: 1.15rem; }
 .solo-setup .race-preparation-picker > .setup-label,
@@ -77,7 +79,15 @@
   height: clamp(7rem, 17svh, 11rem);
   padding: .75rem 3.75rem 1.5rem;
 }
-.solo-setup .race-preparation-sections { gap: .5rem; }
+.solo-setup .race-overview-marker { stroke: #ffbc64; stroke-width: 4px; }
+.solo-setup .race-overview-marker.start { stroke: #61e7ae; }
+.solo-setup .race-preparation-sections { gap: .65rem; }
+.solo-setup .setup-settings-group > .modal-subtitle {
+  grid-column: 1 / -1;
+  color: #d1deeb;
+  text-align: center;
+}
+.solo-setup .race-preparation-picker .car-choice:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .solo-setup .setup-settings-group { --menu-neutral-tint: rgb(7 14 23 / 70%); }
 .solo-setup .modal-footer .button-primary {
   display: flex;
@@ -94,5 +104,15 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: repeat(3, max-content);
   }
+  .selected-car-name { font-size: clamp(1.85rem, 4vw, 2.6rem); }
   .solo-setup .race-preparation-body:has(> .race-flyover-panel) .setup-vehicle { grid-area: vehicle; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .solo-setup .modal-header { padding-block: .25rem; }
+  .solo-setup .modal-title { font-size: 1.3rem; }
+  .solo-setup .modal-footer { padding-block: .35rem; margin-bottom: .35rem; }
+  .solo-setup .selected-race-car { min-height: 0; padding-block: .4rem; }
+  .solo-setup .race-preparation-picker .car-silhouette { height: 1.8rem; }
+  .solo-setup .race-preparation-picker .car-choice { min-height: 48px; }
 }

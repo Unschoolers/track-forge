@@ -27,7 +27,7 @@ function soloPanel(state: AppSnapshot, actions: HomeActions) {
     const repeat = primary('Race again', 'race-again', actions.raceAgain, flag, name)
     repeat.setAttribute('aria-label', `Race again · ${name}`)
     const outline = createHomeTrackIcon(state, actions.geometry)
-    if (outline.classList.contains('home-track-map')) repeat.append(outline)
+    if (outline) repeat.append(outline)
     panel.append(repeat)
   } else panel.append(primary('Race', 'race', actions.race, flag, 'Choose a track to race'))
   return panel

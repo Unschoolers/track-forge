@@ -64,7 +64,7 @@ function appendHomeShortcuts(header: HTMLElement, actions: HomeActions): void {
   if (actions.inbox) {
     const shortcut = element('div', 'home-quest-shortcut')
     shortcut.dataset.inboxShortcut = ''
-    shortcut.append(createHeaderIcon('Inbox', 'inbox', actions.inbox, 'M3 5h18v14H3z M3 6l9 7 9-7'))
+    shortcut.append(createHeaderIcon('Inbox', 'inbox', actions.inbox, createHomeNavigationIcon('inbox')))
     const badge = element('span', 'home-quest-badge inbox-badge')
     badge.setAttribute('aria-hidden', 'true')
     shortcut.append(badge)
@@ -73,7 +73,7 @@ function appendHomeShortcuts(header: HTMLElement, actions: HomeActions): void {
   }
   if (actions.friends && (!actions.inbox || actions.guest)) shortcuts.append(createHeaderIcon('Friends', 'friends', actions.friends, createSocialIcon('friends')))
   const optionsShortcut = element('div', 'home-quest-shortcut')
-  optionsShortcut.append(createHeaderIcon('Options', 'options', actions.options, 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10 2h4l.5 3 2 .8 2.5-1.8 2.8 2.8-1.8 2.5.8 2 3 .5v4l-3 .5-.8 2 1.8 2.5-2.8 2.8-2.5-1.8-2 .8-.5 3h-4l-.5-3-2-.8-2.5 1.8-2.8-2.8 1.8-2.5-.8-2-3-.5v-4l3-.5.8-2-1.8-2.5 2.8-2.8 2.5 1.8 2-.8z', '-1 0 26 28'))
+  optionsShortcut.append(createHeaderIcon('Options', 'options', actions.options, createHomeNavigationIcon('options')))
   const syncBadge = element('span', 'home-sync-badge')
   syncBadge.hidden = true
   syncBadge.setAttribute('aria-hidden', 'true')
@@ -83,27 +83,11 @@ function appendHomeShortcuts(header: HTMLElement, actions: HomeActions): void {
   header.append(shortcuts)
 }
 
-function createHeaderIcon(label: string, actionId: string, invoke: () => void, iconPath: string | SVGSVGElement, viewBox = '0 0 24 24'): HTMLButtonElement {
+function createHeaderIcon(label: string, actionId: string, invoke: () => void, icon: SVGSVGElement): HTMLButtonElement {
   const action = createMenuAction(label, actionId, invoke)
   action.classList.add('tf-menu-icon-action')
   action.setAttribute('aria-label', label)
   action.title = label
-  if (typeof iconPath !== 'string') {
-    action.replaceChildren(iconPath)
-    return action
-  }
-  const ns = 'http://www.w3.org/2000/svg'
-  const icon = document.createElementNS(ns, 'svg')
-  icon.setAttribute('viewBox', viewBox)
-  icon.setAttribute('aria-hidden', 'true')
-  icon.setAttribute('fill', 'none')
-  icon.setAttribute('stroke', 'currentColor')
-  icon.setAttribute('stroke-width', '1.8')
-  icon.setAttribute('stroke-linecap', 'round')
-  icon.setAttribute('stroke-linejoin', 'round')
-  const path = document.createElementNS(ns, 'path')
-  path.setAttribute('d', iconPath)
-  icon.append(path)
   action.replaceChildren(icon)
   return action
 }

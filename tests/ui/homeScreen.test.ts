@@ -68,6 +68,7 @@ describe('home screen', () => {
     expect(home.querySelector('.home-track-name')?.textContent).toBe('City Sprint')
     expect(home.querySelector('[data-action="race-again"]')?.getAttribute('aria-label')).toBe('Race again · City Sprint')
     expect(home.querySelector('[data-action="race"]')).toBeNull()
+    expect(home.querySelectorAll('[data-action="race-again"] svg')).toHaveLength(1)
     expect(home.querySelector('[data-action="race-again"] .home-track-name')?.textContent).toBe('City Sprint')
     expect(home.querySelector('[data-action="home-mode-cup"] svg')).not.toBeNull()
     expect(home.querySelectorAll('.home-modes [aria-pressed="true"]')).toHaveLength(1)
