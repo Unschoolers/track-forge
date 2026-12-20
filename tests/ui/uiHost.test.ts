@@ -22,6 +22,7 @@ import {
   type UiControllerPort,
   type UiRuntime,
 } from '@/ui/uiHost'
+import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
 import { createUiRuntime } from './uiRuntime'
 import { clampDetachedScrollTopForTest } from './domScrollBehavior'
 
@@ -288,6 +289,30 @@ describe('DomUiHost', () => {
       host.destroy()
     }
     expect(document.querySelector('.menu-particle-layer')).toBeNull()
+  })
+
+  it('plays navigation sounds and handles dedicated sounds once', () => {
+    const runtime = createUiRuntime()
+    const feedback = vi.spyOn(runtime.feedback, 'handle')
+    const { root, host, update } = setup('home', undefined, undefined, undefined, runtime)
+    try {
+      root.querySelector<HTMLButtonElement>('[data-action="garage"]')?.click()
+      expect(feedback).toHaveBeenLastCalledWith({ type: 'ui', emphasis: 'normal', sound: 'open' })
+      update({ ...snapshot('home'), overlay: { type: 'garage', returnTo: 'home' }, quests: { ledger: newQuestLedger(0), error: null } })
+      root.querySelector<HTMLButtonElement>('[data-action="garage-collection-tab"]')?.click()
+      expect(feedback).toHaveBeenLastCalledWith({ type: 'ui', emphasis: 'normal', sound: 'open' })
+      root.querySelector<HTMLButtonElement>('[data-action="garage-collection-back"]')?.click()
+      expect(feedback).toHaveBeenLastCalledWith({ type: 'ui', emphasis: 'normal', sound: 'back' })
+
+      const dedicated = document.createElement('button')
+      skipMenuClick(dedicated)
+      dedicated.addEventListener('click', () => emitMenuSound(dedicated, 'card-turn'))
+      root.append(dedicated)
+      feedback.mockClear()
+      dedicated.click()
+      expect(feedback).toHaveBeenCalledOnce()
+      expect(feedback).toHaveBeenCalledWith({ type: 'ui', emphasis: 'normal', sound: 'card-turn' })
+    } finally { host.destroy() }
   })
 
   it('uses semantic action intent for home and legacy modal click feedback', () => {

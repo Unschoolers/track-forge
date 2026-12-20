@@ -15,6 +15,7 @@ import { racerArtwork, racerRewardArtwork, setRacerImage } from '@/presentation/
 import { element, createUiSurface } from '@/ui/dom'
 import { applyRacerTint } from './racerTint'
 import { createMenuAction } from '@/ui/menu/menuControls'
+import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
 
 export function racerCardWeek(week: number): string {
   const format = (time: number) => new Date(time).toISOString().slice(0, 10)
@@ -110,7 +111,7 @@ function createRevealStage(reward: RewardReveal, collected: boolean, artworkOver
   caption.textContent = rarity
   if (reward.kind === 'card') badge.textContent = (reward.preview ? 'Example #' : 'World #') + reward.award.rank
   else badge.textContent = winter ? FORGE_PASS.title : 'Avatar'
-  if (winter && reward.revealed) attachCardFlip(stage, seasonCardBack(winter), 'Show season details')
+  if (winter && reward.revealed) attachCardFlip(stage, seasonCardBack(winter), 'Show season details', !reward.preview)
   return { stage, card, front, back, winter }
 }
 
@@ -147,14 +148,23 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     skipButton.hidden = true
     equipButton.hidden = !equip
     if (skip) flip.focus()
+    if (!skip && !reward.preview && root.isConnected) {
+      emitMenuSound(root, reward.rarity === 'Legendary' ? 'legendary-foil' : 'card-turn')
+    }
   }
 
   const flip = createMenuAction('Tap to reveal', 'racer-reveal-flip', () => {
-    if (card.dataset.revealed === 'true') close()
+    if (card.dataset.revealed === 'true') {
+      if (root.isConnected && !reward.preview) emitMenuSound(flip, 'back')
+      close()
+    }
     else reveal()
   }, collected ? 'secondary' : 'primary')
   const skipButton = createMenuAction('Skip', 'racer-reveal-skip', () => reveal(true))
+  skipMenuClick(flip)
+  skipMenuClick(skipButton)
   const equipButton = createMenuAction('Equip', 'racer-reveal-equip', () => equip?.())
+  skipMenuClick(equipButton)
   const actions = element('div', 'racer-reveal-actions')
   if (collected && fullscreen && !winter) {
     front.querySelector('.collection-card-scene')?.append(status)

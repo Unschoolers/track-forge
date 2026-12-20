@@ -1,3 +1,4 @@
+import type { FeedbackPort } from '@/application/ports/feedback'
 import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
@@ -10,6 +11,7 @@ import type { CupStore, KeyValueStore, LastRaceStore, PreferencesStore, ScoreSto
 import type { TrackId } from '@/domain/model'
 
 export interface AppControllerDependencies {
+  readonly feedback?: Pick<FeedbackPort, 'handle'> | undefined
   readonly nearby?: NearbyRace | undefined
   readonly lastRaceStore?: LastRaceStore
   readonly weeklyCupMenuStorage?: KeyValueStore

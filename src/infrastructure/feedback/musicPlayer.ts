@@ -23,11 +23,44 @@ interface MusicDeck {
 
 const CROSSFADE_MS = 1500
 const MIX_FADE_MS = 300
+const DUCK_ATTACK_MS = 60
+const DUCK_RELEASE_MS = 640
+const DUCK_CUES: Readonly<Record<string, { gain: number; hold: number }>> = {
+  'garage-lock': { gain: 0.79, hold: 140 },
+  'legendary-foil': { gain: 0.708, hold: 350 },
+  'boost-ready': { gain: 0.84, hold: 180 },
+  'boost-release': { gain: 0.79, hold: 1000 },
+  record: { gain: 0.708, hold: 350 },
+}
+
+interface DuckEnvelope {
+  readonly start: number
+  readonly from: number
+  readonly gain: number
+  readonly holdUntil: number
+}
+
+interface MixTransition<Track> {
+  readonly start: number
+  readonly duration: number
+  readonly mix: { track: Track; deck: MusicDeck; from: number; to: number }[]
+}
+
+function duckGain(envelope: DuckEnvelope, now: number): number {
+  const attackProgress = Math.min((now - envelope.start) / DUCK_ATTACK_MS, 1)
+  if (attackProgress < 1) return envelope.from + (envelope.gain - envelope.from) * attackProgress
+  if (now <= envelope.holdUntil) return envelope.gain
+  const releaseProgress = Math.min((now - envelope.holdUntil) / DUCK_RELEASE_MS, 1)
+  return envelope.gain + (1 - envelope.gain) * releaseProgress
+}
 
 export class BrowserMusicPlayer<MusicTrack extends string> {
   private readonly decks = new Map<MusicTrack, MusicDeck>()
   private readonly positions = new Map<MusicTrack, number>()
   private frame: number | undefined
+  private transition: MixTransition<MusicTrack> | undefined
+  private duckEnvelope: DuckEnvelope | undefined
+  private duckLevel = 1
   private track: MusicTrack | null = null
   private level = 1
   private volume = 0
@@ -65,6 +98,30 @@ export class BrowserMusicPlayer<MusicTrack extends string> {
     this.updatePlayback()
   }
 
+  duck(cue: string): void {
+    if (!this.active || !this.track || !Object.hasOwn(DUCK_CUES, cue)) return
+    const settings = DUCK_CUES[cue]
+    if (!settings) return
+    const now = performance.now()
+    const current = this.duckEnvelope ? duckGain(this.duckEnvelope, now) : 1
+    const previousHold = this.duckEnvelope?.holdUntil ?? now
+    this.duckEnvelope = {
+      start: now,
+      from: current,
+      gain: Math.min(current, this.duckEnvelope?.gain ?? 1, settings.gain),
+      holdUntil: Math.max(previousHold, now + DUCK_ATTACK_MS + settings.hold),
+    }
+    this.renderMix()
+  }
+
+  clearDuck(): void {
+    if (!this.duckEnvelope && this.duckLevel === 1) return
+    this.duckEnvelope = undefined
+    this.duckLevel = 1
+    for (const deck of this.decks.values()) this.applyVolume(deck)
+    if (!this.transition) this.cancelFade()
+  }
+
   destroy(): void {
     this.destroyed = true
     this.stopPlayback()
@@ -77,12 +134,13 @@ export class BrowserMusicPlayer<MusicTrack extends string> {
   }
 
   private applyVolume(deck: MusicDeck): void {
-    deck.sound.setVolume(this.volume * deck.level)
+    deck.sound.setVolume(this.volume * deck.level * this.duckLevel)
   }
 
   private cancelFade(): void {
     if (this.frame !== undefined) cancelAnimationFrame(this.frame)
     this.frame = undefined
+    this.transition = undefined
   }
 
   private stopPlayback(): void {
@@ -93,6 +151,7 @@ export class BrowserMusicPlayer<MusicTrack extends string> {
       this.applyVolume(deck)
       if (track !== this.track) this.release(track)
     }
+    this.clearDuck()
   }
 
   private release(track: MusicTrack): void {
@@ -139,6 +198,7 @@ export class BrowserMusicPlayer<MusicTrack extends string> {
       const quietest = [...this.decks].sort((a, b) => a[1].level - b[1].level)[0]
       if (quietest) this.release(quietest[0])
       for (const deck of this.decks.values()) deck.target = deck.level
+      if (this.duckEnvelope) this.renderMix()
     }
     let sound: MusicSound
     try {
@@ -168,16 +228,31 @@ export class BrowserMusicPlayer<MusicTrack extends string> {
     const changingTrack = mix.some(({ deck, from }) => deck !== incoming && from > 0)
     const duration = changingTrack ? CROSSFADE_MS : MIX_FADE_MS
     for (const { deck, to } of mix) deck.target = to
-    const start = performance.now()
-    const render = (): void => {
-      const progress = audible ? Math.min((performance.now() - start) / duration, 1) : 1
-      for (const { track, deck, from, to } of mix) {
-        deck.level = progress === 1 ? to : from + (to - from) * progress
-        this.applyVolume(deck)
-        if (progress === 1 && to === 0 && track !== this.track) this.release(track)
-      }
-      this.frame = progress < 1 ? requestAnimationFrame(render) : undefined
+    this.transition = { start: performance.now(), duration: audible ? duration : 0, mix }
+    this.renderMix()
+  }
+
+  private advanceTransition(now: number): void {
+    const transition = this.transition
+    if (!transition) return
+    const progress = transition.duration === 0 ? 1 : Math.min((now - transition.start) / transition.duration, 1)
+    for (const { track, deck, from, to } of transition.mix) {
+      deck.level = progress === 1 ? to : from + (to - from) * progress
+      if (progress === 1 && to === 0 && track !== this.track) this.release(track)
     }
-    render()
+    if (progress === 1) this.transition = undefined
+  }
+
+  private readonly renderMix = (): void => {
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame)
+    this.frame = undefined
+    const now = performance.now()
+    if (this.duckEnvelope) {
+      this.duckLevel = duckGain(this.duckEnvelope, now)
+      if (this.duckLevel === 1 && now >= this.duckEnvelope.holdUntil) this.duckEnvelope = undefined
+    }
+    this.advanceTransition(now)
+    for (const deck of this.decks.values()) this.applyVolume(deck)
+    if (this.transition || this.duckEnvelope) this.frame = requestAnimationFrame(this.renderMix)
   }
 }

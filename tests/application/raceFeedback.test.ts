@@ -50,3 +50,19 @@ it('plays the jump impact when the player touches grass, then resumes the grass 
   routeRaceFeedback(feedback, landed, input, { events: [], peakLanding: 0 })
   expect(vibrate).toHaveBeenLastCalledWith([expect.any(Number)])
 })
+
+it('routes the local drift state before ignition and drops road contact even on a non-jump crest', () => {
+  const track = createStarterTrack(asTrackId('drift-audio'), 1)
+  const state = createRace({ path: buildRoadPath(track.points, track.terrain), playerCar: 'green', difficulty: 'normal', laps: 1 })
+  const feedback: FeedbackPort = { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() }
+  const driftBoost = { phase: 'active' as const, charge: 0, remainingTicks: 59 }
+  const vehicles = state.vehicles.map(vehicle => vehicle.player
+    ? { ...vehicle, grounded: false, speed: 220, slip: 36, driftBoost }
+    : vehicle)
+  routeRaceFeedback(feedback, { ...state, vehicles }, { steering: .2, throttle: 1, braking: false },
+    { events: [], peakLanding: 0, boostIgnited: true })
+  expect(feedback.handle).toHaveBeenNthCalledWith(1, expect.objectContaining({ type: 'engine', boost: driftBoost }))
+  expect(feedback.handle).toHaveBeenCalledWith(expect.objectContaining({ type: 'surface', speedRatio: 0 }))
+  expect(feedback.handle).toHaveBeenCalledWith(expect.objectContaining({ type: 'tire-slip', strength: 0 }))
+  expect(feedback.handle).toHaveBeenLastCalledWith({ type: 'boost-ignition' })
+})
