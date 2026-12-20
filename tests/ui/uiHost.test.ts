@@ -142,39 +142,47 @@ describe('DomUiHost', () => {
       for (const listener of listeners) listener()
     }
     const gear = root.querySelector<HTMLButtonElement>('[data-action="options"]')
-    const badge = root.querySelector<HTMLElement>('.home-sync-badge')
+    const badge = requireFixture(root.querySelector<HTMLElement>('.home-sync-badge'))
     try {
-      expect(badge?.hidden).toBe(true)
+      expect(badge.hidden).toBe(true)
       publish({ busy: true })
-      expect(badge?.dataset.status).toBe('connecting')
+      expect(badge.dataset.status).toBe('connecting')
+      expect(badge.hidden).toBe(true)
       expect(gear?.getAttribute('aria-label')).toContain('Connecting')
       account = { userId: 'player', progress: { ledger: newQuestLedger(0), ownedOutfits: [],
         equippedOutfits: {}, revision: 1, legacyImported: false } }
       publish({})
-      expect(badge?.dataset.status).toBe('syncing')
+      expect(badge.dataset.status).toBe('syncing')
+      expect(badge.hidden).toBe(true)
       publish({ busy: false, lastError: 'Sync failed' })
-      expect(badge?.textContent).toBe('!')
+      expect(badge.textContent).toBe('⚠')
+      expect(badge.hidden).toBe(false)
       expect(gear?.getAttribute('aria-label')).toContain('needs attention')
       gear?.click()
       expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-options', returnTo: 'home', tab: 'profile' })
       publish({ lastError: null, lastSuccess: 1, pendingActivities: 2 })
-      expect(badge?.dataset.status).toBe('pending')
+      expect(badge.dataset.status).toBe('pending')
+      expect(badge.hidden).toBe(true)
       publish({ pendingActivities: 0 })
-      expect(badge?.textContent).toBe('✓')
+      expect(badge.textContent).toBe('')
+      expect(badge.hidden).toBe(true)
       accountFailure = { route: 'inventory', status: 503 }
       publish({})
-      expect(badge?.textContent).toBe('!')
+      expect(badge.textContent).toBe('⚠')
+      expect(badge.hidden).toBe(false)
       accountFailure = undefined
       reconnect = true
       publish({})
-      expect(badge?.textContent).toBe('!')
+      expect(badge.textContent).toBe('⚠')
+      expect(badge.hidden).toBe(false)
       reconnect = false
       publish({})
-      expect(badge?.textContent).toBe('✓')
+      expect(badge.textContent).toBe('')
+      expect(badge.hidden).toBe(true)
       expect(root.querySelector('[data-action="options"]')).toBe(gear)
       account = undefined
       publish({ lastSuccess: null })
-      expect(badge?.hidden).toBe(true)
+      expect(badge.hidden).toBe(true)
       update(snapshot('editor'))
       expect(listeners.size).toBe(0)
       update(snapshot('home'))
@@ -226,6 +234,7 @@ describe('DomUiHost', () => {
       expect(garage).not.toBeNull()
       expect(quests).not.toBeNull()
       garage?.click()
+      expect(quests?.closest('[hidden]')).toBeNull()
       quests?.click()
       expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-garage', returnTo: 'home' })
       expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-quests' })
@@ -471,8 +480,11 @@ describe('DomUiHost', () => {
 
     expect(root.querySelector('h1')?.textContent).toContain('TRACKFORGE')
     expect(race?.textContent).toContain('Race')
+    root.querySelector<HTMLButtonElement>('[data-action="tracks"]')?.click()
     editor?.click()
+    root.querySelector<HTMLButtonElement>('[data-action="home-back"]')?.click()
     race?.click()
+    root.querySelector<HTMLButtonElement>('[data-action="home-mode-cup"]')?.click()
     root.querySelector<HTMLButtonElement>('[data-action="arcade-cup"]')?.click()
 
     expect(port.dispatch).toHaveBeenNthCalledWith(1, {
@@ -486,6 +498,8 @@ describe('DomUiHost', () => {
     expect(port.dispatch).toHaveBeenNthCalledWith(3, { type: 'open-cup' })
     root.querySelector<HTMLButtonElement>('[data-action="options"]')?.click()
     expect(port.dispatch).toHaveBeenNthCalledWith(4, { type: 'open-options', returnTo: 'home' })
+    root.querySelector<HTMLButtonElement>('[data-action="profile"]')?.click()
+    expect(port.dispatch).toHaveBeenNthCalledWith(5, { type: 'open-options', returnTo: 'home', tab: 'profile' })
   })
 
   it('requires a verified update at Home, preserves offline play, and restores the gate on reconnect', async () => {

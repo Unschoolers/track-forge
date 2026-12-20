@@ -1,5 +1,7 @@
 import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
+import { bindHomeCupClock } from './screens/homePlay'
+import type { HomeMode } from './screens/homeActions'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'
@@ -13,6 +15,7 @@ import type { InboxIndicator } from '@/ui/components/inboxIndicator'
 interface ScreenContext {
   controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>
   runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls'>
+  lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
   availableUpdate: boolean
   editorDiagnosticsMemo: ReturnType<typeof createEditorDiagnosticsMemo>
@@ -41,11 +44,15 @@ function connectedSyncStatus(account: CloudAccount | undefined, info: CloudSyncI
   return info?.lastSuccess != null ? 'synced' : 'connected'
 }
 
-function bindHomeSyncStatus(screen: HTMLElement, context: ScreenContext): void {
+function bindHomeIndicators(screen: HTMLElement, context: ScreenContext): void {
   const refresh = () => updateOptionsSyncBadge(screen, homeSyncStatus(context.runtime))
   refresh()
   const unsubscribe = context.runtime.subscribeCloudSync?.(refresh)
-  if (unsubscribe) context.setCleanup(unsubscribe)
+  const stopClock = bindHomeCupClock(screen)
+  context.setCleanup(() => {
+    unsubscribe?.()
+    stopClock?.()
+  })
 }
 
 export function createHostScreen(state: AppSnapshot, context: ScreenContext): HTMLElement {
@@ -80,6 +87,9 @@ function createHostHomeScreen(
   const guest = context.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
   const screen = createHomeScreen(state, {
         guest,
+        lobby: context.lobby,
+        geometry: context.runtime.geometry,
+        profile: () => context.controller.dispatch({ type: 'open-options', returnTo: 'home', tab: 'profile' }),
         edit: () => openLibrary('edit'),
         race: () => openLibrary('race'),
         discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
@@ -116,7 +126,7 @@ function createHostHomeScreen(
             tab: 'updates',
           }) : undefined,
       })
-  bindHomeSyncStatus(screen, context)
+  bindHomeIndicators(screen, context)
   return screen
 }
 

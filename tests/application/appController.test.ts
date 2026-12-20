@@ -12,6 +12,7 @@ import { CUP_RANKING, PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeade
 import { WeeklyCupMenuCache } from '@/application/race/weeklyCupMenuCache'
 import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
+import { raceAgainPreferences } from '@/application/race/raceSetup'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, createWeeklyCup, createSoloWeeklyCup, completedCupSubmission, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -1371,6 +1372,62 @@ describe('AppController', () => {
     expect(controller.snapshot().newTimeMedal).toBeNull()
     expect(forTrack).not.toHaveBeenCalled()
     expect(record).not.toHaveBeenCalled()
+  })
+
+  it('prepares the remembered race without starting or changing saved preferences', () => {
+    const track = createStarterTrack(asTrackId('remembered'), 1)
+    const trackStore = new TrackMemory()
+    trackStore.tracks.set(track.id, track)
+    const scoreStore: ScoreStore = { forTrack: () => [], record: () => true, removeTrack: () => true }
+    const session = new RaceSession({ scoreStore, random: { next: () => 0.5 }, feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() } })
+    const start = vi.spyOn(session, 'start')
+    const save = vi.fn(() => true)
+    const saveLast = vi.fn(() => true)
+    const lastRaceStore = { load: () => ({ trackId: track.id, course: courseIdentity(track), setup: {
+      car: 'red' as const, difficulty: 'hard' as const, laps: 3, mode: 'normal' as const,
+      lighting: 'night' as const, weather: 'thunderstorm' as const,
+    } }), save: saveLast }
+    const controller = new AppController({ trackStore, scoreStore, lastRaceStore,
+      preferencesStore: { load: () => preferences, save }, raceSession: session, geometry: new TrackGeometryService() })
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'race-again' })
+    const state = controller.snapshot()
+    expect(state).toMatchObject({ mode: 'home', overlay: { type: 'race-setup' }, currentTrack: track,
+      raceLighting: 'night', raceWeather: 'thunderstorm', preferences })
+    expect(raceAgainPreferences(state)).toMatchObject({ car: 'red', difficulty: 'hard', raceLaps: 3, raceMode: 'normal' })
+    expect(start).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    expect(saveLast).not.toHaveBeenCalled()
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' }, preferences })
+    expect(controller.snapshot().raceAgainSelection).toBeUndefined()
+    controller.dispatch({ type: 'race-again' })
+    controller.dispatch({ type: 'open-options', returnTo: 'race-setup' })
+    controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, musicVolume: 0.5 } })
+    expect(controller.snapshot().preferences).toMatchObject({ car: 'blue', difficulty: 'normal', musicVolume: 0.5 })
+    controller.dispatch({ type: 'set-preferences', preferences: { ...controller.snapshot().preferences, difficulty: 'normal' }, raceDifficulty: true })
+    expect(controller.snapshot().raceAgainSelection?.choices.difficulty).toBe('normal')
+    controller.dispatch({ type: 'close-overlay' })
+    expect(raceAgainPreferences(controller.snapshot()).difficulty).toBe('normal')
+    controller.dispatch({ type: 'set-preferences', preferences: { ...raceAgainPreferences(controller.snapshot()), difficulty: 'hard' } })
+    expect(save).toHaveBeenCalledTimes(2)
+    controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' })
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'race-setup', car: 'red' })
+    controller.dispatch({ type: 'save-player-builds', builds: DEFAULT_PLAYER_BUILDS, car: 'green' })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(raceAgainPreferences(controller.snapshot()).car).toBe('green')
+    expect(save).toHaveBeenCalledTimes(3)
+    controller.dispatch({ type: 'set-preferences', preferences: { ...raceAgainPreferences(controller.snapshot()), raceLaps: 4, raceMode: 'ghost' } })
+    expect(controller.snapshot().preferences).toEqual({ ...preferences, musicVolume: 0.5, playerBuilds: DEFAULT_PLAYER_BUILDS })
+    controller.dispatch({ type: 'start-race', setupMode: 'ghost' })
+    expect(start).not.toHaveBeenCalled()
+    expect(controller.snapshot().notice).toContain('ghost is no longer available')
+    controller.dispatch({ type: 'start-race', setupMode: 'normal' })
+    expect(start).toHaveBeenCalledWith(track, expect.objectContaining({
+      car: 'green', difficulty: 'hard', laps: 4, mode: 'normal', lighting: 'night', weather: 'thunderstorm',
+    }))
+    expect(save).toHaveBeenCalledTimes(3)
+    expect(saveLast).toHaveBeenCalledOnce()
   })
 
   it('rechecks a remembered track when Race Again is tapped', () => {

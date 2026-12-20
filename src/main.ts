@@ -284,7 +284,16 @@ const onAndroidBack = (event: Event): void => {
     back.click()
     return
   }
-  if (handleAndroidBack(controller.snapshot(), (command) => controller.dispatch(command))) {
+  const state = controller.snapshot()
+  if (state.mode === 'home' && state.overlay.type === 'none') {
+    const close = uiRoot.querySelector<HTMLButtonElement>('.home-destinations:not([hidden]) [data-action="home-back"]')
+    if (close) {
+      event.preventDefault()
+      close.click()
+      return
+    }
+  }
+  if (handleAndroidBack(state, (command) => controller.dispatch(command))) {
     event.preventDefault()
   }
 }

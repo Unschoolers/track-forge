@@ -72,21 +72,8 @@ export function createTrackPreview(path: PreviewPath, firstPoint?: Vector2, envi
     }
     return svg
   }
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const point of points) {
-    minX = Math.min(minX, point.x)
-    minY = Math.min(minY, point.y)
-    maxX = Math.max(maxX, point.x)
-    maxY = Math.max(maxY, point.y)
-  }
-  const width = Math.max(maxX - minX, 1)
-  const height = Math.max(maxY - minY, 1)
-  const padding = Math.max(width, height) * 0.1
-  svg.setAttribute('viewBox', `${minX - padding} ${minY - padding} ${width + padding * 2} ${height + padding * 2}`)
-  const routeData = `${points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')}${closed ? ' Z' : ''}`
+  svg.setAttribute('viewBox', previewViewBox(points))
+  const routeData = previewRouteData(points, closed)
   const halo = createPreviewPath(routeData)
   halo.classList.add('track-preview-halo')
   halo.setAttribute('stroke-width', '5.5')
@@ -108,6 +95,41 @@ export function createTrackPreview(path: PreviewPath, firstPoint?: Vector2, envi
     svg.append(route)
   }
   return svg
+}
+
+/** Render a single decorative centerline using the same projection as track previews. */
+export function createTrackOutline(path: PreviewPath): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+  svg.setAttribute('viewBox', previewViewBox(path.points))
+  const outline = createPreviewPath(previewRouteData(path.points, path.closed))
+  outline.setAttribute('stroke', 'currentColor')
+  outline.setAttribute('stroke-width', '2.5')
+  svg.append(outline)
+  return svg
+}
+
+function previewRouteData(points: readonly PreviewPoint[], closed: boolean): string {
+  return `${points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')}${closed ? ' Z' : ''}`
+}
+
+function previewViewBox(points: readonly PreviewPoint[]): string {
+  if (!points.length) return '0 0 100 50'
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const point of points) {
+    minX = Math.min(minX, point.x)
+    minY = Math.min(minY, point.y)
+    maxX = Math.max(maxX, point.x)
+    maxY = Math.max(maxY, point.y)
+  }
+  const width = Math.max(maxX - minX, 1)
+  const height = Math.max(maxY - minY, 1)
+  const padding = Math.max(width, height) * 0.1
+  return `${minX - padding} ${minY - padding} ${width + padding * 2} ${height + padding * 2}`
 }
 
 function createPreviewPath(data: string): SVGPathElement {

@@ -8,6 +8,8 @@ import { CloudProgressClient } from '@/application/progression/cloudProgress'
 import { stageSavedReply } from '@/ui/components/savedChallengeReplyActions'
 import type { SavedChallengeReplyStore } from '@/application/progression/savedChallengeReplies'
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
+import { createStarterTrack } from '@/domain/track/starterTrack'
+import { asTrackId } from '@/domain/model'
 
 const native = vi.hoisted(() => ({
   current: vi.fn(),
@@ -473,6 +475,22 @@ it('keeps the Options shell stable, restores tab scroll and exposes race setting
   expect(paused.querySelector('input[aria-label="Music"]')).not.toBeNull()
   expect(paused.querySelector('input[aria-label="Sound Effects"]')).not.toBeNull()
   expect(paused.querySelector('[data-action="pedalMode-manual"]')).not.toBeNull()
+})
+
+it('shows rematch difficulty and reports an explicit choice matching the global setting', () => {
+  const track = createStarterTrack(asTrackId('options-rematch'), 1)
+  const preferences = { car: 'blue' as const, difficulty: 'normal' as const,
+    audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }
+  const setDifficulty = vi.fn()
+  const save = vi.fn()
+  const root = createOptionsModal({
+    overlay: { type: 'options', returnTo: 'race-setup' }, currentTrack: track, preferences,
+    raceAgainSelection: { trackId: track.id, choices: { car: 'red', difficulty: 'hard' } },
+  } as AppSnapshot, { close: vi.fn(), editPlayerName: vi.fn(), preferences: save, setDifficulty, previewVolume: vi.fn(), setVolume: vi.fn() })
+  expect(root.querySelector('[data-action="difficulty-hard"]')?.getAttribute('aria-pressed')).toBe('true')
+  root.querySelector<HTMLButtonElement>('[data-action="difficulty-normal"]')?.click()
+  expect(setDifficulty).toHaveBeenCalledWith('normal')
+  expect(save).not.toHaveBeenCalled()
 })
 
 it('exposes only installation controls when an update is mandatory', async () => {

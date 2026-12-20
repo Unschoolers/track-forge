@@ -7,7 +7,7 @@ import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
-import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
+import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup, updateRaceAgainSelection } from '@/application/race/raceSetup'
 import { retainRaceSetupReturn } from '@/application/race/trackSelectionPolicy'
 
 interface GarageFlowDependencies {
@@ -42,7 +42,11 @@ export class GarageFlow {
       return
     }
     if (this.canOpenGarage(command.returnTo)) {
-      this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo, ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
+      const selection = this.state.raceAgainSelection
+      const car = command.returnTo === 'race-setup' && selection?.trackId === this.state.currentTrack?.id
+        ? selection?.choices.car : undefined
+      this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo,
+        ...(car ? { car } : {}), ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
       this.dependencies.cloud.refreshCloudGameplay()
     }
   }
@@ -131,7 +135,11 @@ export class GarageFlow {
     }
     const { draft, ...savedOverlay } = overlay
     void draft
-    this.dependencies.update({ ...this.state, preferences, overlay: { ...savedOverlay, car: command.car }, notice: 'Garage builds saved.' })
+    const selection = this.state.raceAgainSelection
+    const rematch = overlay.returnTo === 'race-setup' && selection && selection.trackId === this.state.currentTrack?.id
+      ? updateRaceAgainSelection(selection, { ...selection.choices, car: command.car }) : selection
+    this.dependencies.update({ ...this.state, preferences, raceAgainSelection: rematch,
+      overlay: { ...savedOverlay, car: command.car }, notice: 'Garage builds saved.' })
   }
 
   private nearbyGarageCar(): Preferences['car'] | undefined {

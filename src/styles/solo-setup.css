@@ -1,0 +1,118 @@
+/* The full-size car is content, separate from the picker and its glass controls. */
+#app .solo-setup {
+  --destination-scrim: linear-gradient(#09121a9e, #0a152197 52%, #070d16c2);
+}
+.solo-setup .race-preparation-body {
+  gap: .5rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: .5rem;
+}
+.setup-vehicle { display: grid; min-width: 0; gap: .55rem; }
+.selected-race-car {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 42%) 1fr;
+  justify-items: start;
+  align-content: center;
+  gap: .35rem;
+  min-height: clamp(8rem, 16svh, 11rem);
+  padding: .55rem .8rem;
+  border-radius: 1rem;
+  color: #fff;
+  background:
+    linear-gradient(105deg, #08101bef 30%, transparent 75%),
+    repeating-linear-gradient(115deg, #fff0 0 13px, #ffffff06 13px 15px),
+    radial-gradient(ellipse 54% 110% at 74% 55%, color-mix(in srgb, var(--car-color) 45%, #13202e), #0c1620);
+}
+.selected-car-art {
+  position: absolute;
+  top: 6%;
+  right: 2%;
+  width: 56%;
+  height: 85%;
+  object-fit: contain;
+  pointer-events: none;
+  transform: rotate(-7deg);
+  filter: drop-shadow(0 .6rem .35rem #000a);
+}
+.selected-car-info { display: grid; gap: .1rem; overflow-wrap: anywhere; }
+.selected-car-name {
+  font: italic 850 clamp(1.8rem, 8vw, 2.75rem)/1 'Track Forge Title', var(--menu-control-font);
+  letter-spacing: -.02em;
+  text-transform: uppercase;
+}
+.selected-car-role, .selected-car-finish { font-size: .76rem; font-weight: 650; line-height: 1.25; }
+.selected-car-finish { color: #ffdf9f; }
+.selected-race-car .garage-setup-link {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 0;
+  padding-inline: .75rem;
+}
+.selected-race-car .home-navigation-icon { width: 1.15rem; height: 1.15rem; }
+.solo-setup .race-preparation-picker > .setup-label,
+.solo-setup .car-summary > :is(.car-summary-title, .modal-subtitle) { display: none; }
+.solo-setup .race-preparation-picker .car-choice { min-height: 56px; padding-block: .2rem; }
+.solo-setup .race-preparation-picker .car-choice.active {
+  outline: 2px solid var(--car-color);
+  outline-offset: 0;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--car-color) 20%, #162332);
+  box-shadow: none;
+}
+.solo-setup .car-summary {
+  background: #09121ee0;
+  border-radius: .75rem;
+  padding: .35rem .6rem;
+}
+.solo-setup .race-preparation-picker .car-stats { gap: .85rem; }
+.solo-setup .race-preparation-picker .car-stat { gap: .22rem; padding-block: .05rem; }
+.solo-setup .car-stat .label { order: -1; }
+.solo-setup .race-preparation-picker .car-stat .label { font-size: .67rem; color: #dce4ed; }
+.solo-setup .car-stat-segment:not(.filled) { background: #495768; }
+.solo-setup .race-flyover-overview {
+  height: clamp(7rem, 17svh, 11rem);
+  padding: .75rem 3.75rem 1.5rem;
+}
+.solo-setup .race-overview-marker { stroke: #ffbc64; stroke-width: 4px; }
+.solo-setup .race-overview-marker.start { stroke: #61e7ae; }
+.solo-setup .race-preparation-sections { gap: .65rem; }
+.solo-setup .setup-settings-group > .modal-subtitle {
+  grid-column: 1 / -1;
+  color: #d1deeb;
+  text-align: center;
+}
+.solo-setup .race-preparation-picker .car-choice:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.solo-setup .setup-settings-group { --menu-neutral-tint: rgb(7 14 23 / 70%); }
+.solo-setup .modal-footer .button-primary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .5em;
+  font: italic 850 clamp(1.15rem, 5.8vw, 1.65rem)/1.1 'Track Forge Title', var(--menu-control-font);
+  text-transform: uppercase;
+}
+.solo-setup .button-primary .home-hero-icon { width: 1.25em; height: 1.25em; }
+@media (min-width: 640px) {
+  .solo-setup .race-preparation-body:has(> .race-flyover-panel) {
+    grid-template-areas: "vehicle meta" "vehicle preview" "vehicle preparation";
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(3, max-content);
+  }
+  .selected-car-name { font-size: clamp(1.85rem, 4vw, 2.6rem); }
+  .solo-setup .race-preparation-body:has(> .race-flyover-panel) .setup-vehicle { grid-area: vehicle; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .solo-setup .modal-header { padding-block: .25rem; }
+  .solo-setup .modal-title { font-size: 1.3rem; }
+  .solo-setup .modal-footer { padding-block: .35rem; margin-bottom: .35rem; }
+  .solo-setup .selected-race-car { min-height: 0; padding-block: .4rem; }
+  .solo-setup .race-preparation-picker .car-silhouette { height: 1.8rem; }
+  .solo-setup .race-preparation-picker .car-choice { min-height: 48px; }
+}

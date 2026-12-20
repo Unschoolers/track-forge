@@ -12,6 +12,7 @@ test('championship scrolls and curated Cup starts on its first grid', async ({ p
     await page.goto('/?qa')
     await enterTrackForge(page)
     await page.getByRole('button', { name: 'Cup', exact: true }).click()
+    await page.locator('[data-action="arcade-cup"]').click()
     const body = page.locator('.cup-modal .modal-body')
     const hubLeaders = body.locator('[data-action="cup-select-leaderboard"]')
     await expect(hubLeaders).toBeAttached()

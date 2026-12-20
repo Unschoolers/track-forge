@@ -2,6 +2,7 @@ import type { ReceivedChallengeGhostStore } from '@/application/library/received
 import { restoreLastChallenge } from './restoreLastChallenge'
 import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
+import { raceAgainTrackFields } from '@/application/appState'
 import type { Track } from '@/domain/model'
 import type { LastRace, LastRaceStore, ScoreEntry, TrackStore } from '@/application/ports/storage'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -18,7 +19,7 @@ import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import { courseIdentity, timeMedal, promotedTimeMedal } from './raceRecords'
 import { recordCupResult, retryCupRace, cupWeeklyResolver, type CircuitCup } from './circuitCup'
 import { matchesVehicleSkin } from '@/domain/progression/vehicleSkins'
-import { personalRematch, raceSetupFromPreferences, skinTrialAvailable, withFreshStartGrid } from './raceSetup'
+import { personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
 
 interface RaceGameDependencies {
   readonly raceSession: RaceSessionPort
@@ -131,14 +132,15 @@ export class RaceGameCoordinator {
   }
 
   private repeatSavedRace(): void {
+    if (this.state.mode !== 'home' || this.state.overlay.type !== 'none' || this.dependencies.nearbyActive()) return
     const saved = this.resolveLastRace()
     if (!saved) {
-      this.dependencies.update({ ...this.state, mode: 'home', raceAgainTrackName: undefined, overlay: { type: 'track-library', purpose: 'race' }, ...this.dependencies.librarySnapshot(), notice: 'Last race is no longer available. Choose a track.' })
+      this.dependencies.update({ ...this.state, mode: 'home', ...raceAgainTrackFields(undefined), overlay: { type: 'track-library', purpose: 'race' }, ...this.dependencies.librarySnapshot(), notice: 'Last race is no longer available. Choose a track.' })
       return
     }
     if (saved.race.challenge) {
       void this.resumeSavedChallenge(saved)
-    } else this.startSavedRace(saved)
+    } else this.prepareSavedRace(saved)
   }
 
   private startSkinTrial(command: Extract<AppCommand, { type: 'test-drive-skin' }>): void {
@@ -166,7 +168,7 @@ export class RaceGameCoordinator {
         // A Nearby lobby must never launch a solo race, even via stale UI commands.
         if (this.state.overlay.type === 'nearby' ||
             (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'nearby-host')) break
-        this.startRace(command.ghostOpponent)
+        this.startRace(command.ghostOpponent, command.setupMode)
         break
       case 'set-race-lighting':
         if (this.state.overlay.type === 'race-setup' && !locked) this.dependencies.update({ ...this.state, raceLighting: command.lighting })
@@ -266,12 +268,14 @@ export class RaceGameCoordinator {
     return true
   }
 
-  private startSavedRace(saved: { race: LastRace; track: Track }): void {
-    this.dependencies.raceSession.start(saved.track, withFreshStartGrid(saved.race.setup, Math.random))
-    this.rememberRace()
+  private prepareSavedRace(saved: { race: LastRace; track: Track }): void {
+    const { setup } = saved.race
     this.dependencies.update({ ...this.state, currentTrack: saved.track,
       editor: createEditorState(saved.track.points, saved.track.trees, saved.track.start, saved.track.terrain, saved.track),
-      mode: 'race', paused: false, cup: null, overlay: { type: 'none' }, notice: null })
+      raceAgainSelection: raceAgainSelection(saved.track, setup),
+      raceLighting: setup.lighting ?? saved.track.lighting,
+      raceWeather: setup.weather ?? DEFAULT_WEATHER,
+      mode: 'home', paused: false, cup: null, overlay: { type: 'race-setup' }, notice: null })
   }
 
   private async resumeSavedChallenge(saved: { race: LastRace; track: Track }): Promise<void> {
@@ -284,10 +288,10 @@ export class RaceGameCoordinator {
     try {
       const track = await restoreLastChallenge(saved.race, saved.track, this.dependencies.receivedGhosts, this.dependencies.localSigner)
       if (!current()) return
-      this.startSavedRace({ race: saved.race, track })
+      this.prepareSavedRace({ race: saved.race, track })
     } catch (error) {
       console.error('Saved challenge could not be reopened.', error)
-      if (current()) this.dependencies.update({ ...this.state, raceAgainTrackName: undefined, notice: 'Challenge unavailable. Reopen it from your inbox.' })
+      if (current()) this.dependencies.update({ ...this.state, ...raceAgainTrackFields(undefined), notice: 'Challenge unavailable. Reopen it from your inbox.' })
     } finally {
       this.restoringChallenge = false
     }
@@ -312,10 +316,15 @@ export class RaceGameCoordinator {
     return { race, track }
   }
 
-  private soloSetup(track: Track, ghostOpponent?: RaceSetup['ghostOpponent'], trial?: Extract<AppCommand, { type: 'test-drive-skin' }>): RaceSetup {
+  private soloSetup(track: Track, ghostOpponent?: RaceSetup['ghostOpponent'], trial?: Extract<AppCommand, { type: 'test-drive-skin' }>,
+    setupMode?: AppSnapshot['preferences']['raceMode']): RaceSetup {
     const { overlay, preferences: saved, raceLighting, raceWeather } = this.state
     const preparing = overlay.type === 'race-setup' || (trial && overlay.type === 'garage' && overlay.returnTo === 'race-setup')
-    const preferences = trial ? { ...saved, car: trial.car, raceMode: 'normal' as const } : saved
+    const selected = raceAgainPreferences(this.state)
+    const fallback = this.state.raceAgainSelection?.trackId === track.id && selected.raceMode === 'ghost' &&
+      (setupMode === 'normal' || setupMode === 'time-trial') && !track.inboxChallengeOrigin
+    const preferences = trial ? { ...saved, car: trial.car, raceMode: 'normal' as const }
+      : fallback ? { ...selected, raceMode: setupMode } : selected
     const setup = raceSetupFromPreferences(track, preferences, preparing ? raceLighting ?? track.lighting : track.lighting,
       Math.random, preparing ? raceWeather : DEFAULT_WEATHER)
     if (trial) return { ...setup, skinTrial: trial.skin }
@@ -323,7 +332,7 @@ export class RaceGameCoordinator {
     return setup
   }
 
-  private startRace(ghostOpponent?: 'personal' | 'creator'): void {
+  private startRace(ghostOpponent?: 'personal' | 'creator', setupMode?: AppSnapshot['preferences']['raceMode']): void {
     this.dependencies.ranked.cancel()
     const track = this.state.currentTrack
     if (!track) {
@@ -341,13 +350,20 @@ export class RaceGameCoordinator {
     const { path } = this.dependencies.geometry.get(track)
     const validation = validateTrack(track, path.totalLength, path)
     if (validation.ready) {
-      this.dependencies.raceSession.start(track, this.soloSetup(track, ghostOpponent))
+      const setup = this.soloSetup(track, ghostOpponent, undefined, setupMode)
+      if (this.state.raceAgainSelection?.trackId === track.id && setup.mode === 'ghost' &&
+          this.dependencies.raceSession.ghostTime?.(track, setup) == null) {
+        this.dependencies.update({ ...this.state, notice: 'This ghost is no longer available. Choose another race mode.' })
+        return
+      }
+      this.dependencies.raceSession.start(track, setup)
       this.rememberRace()
     }
     this.dependencies.update(
       validation.ready
         ? {
             ...this.state,
+            raceAgainSelection: undefined,
             mode: 'race',
             paused: false,
             overlay: { type: 'none' },

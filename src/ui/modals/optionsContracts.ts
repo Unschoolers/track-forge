@@ -11,6 +11,7 @@ export interface OptionsActions {
   readonly editTopper?: () => void
   readonly editPlayerName: () => void
   readonly preferences: (preferences: AppSnapshot['preferences']) => void
+  readonly setDifficulty?: (difficulty: AppSnapshot['preferences']['difficulty']) => void
   readonly previewVolume: (setting: AudioVolumeSetting, volume: number) => void
   readonly setVolume: (setting: AudioVolumeSetting, volume: number) => void
 }

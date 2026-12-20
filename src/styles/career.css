@@ -1,24 +1,8 @@
 /* Career: pit-lane typography, a continuous illuminated route, and collectible nodes.
    Only functional controls receive optical glass. The path is painted content. */
-.career-shortcut.tf-menu-action {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
-  gap: .8rem; text-align: left; width: min(100%, 28rem); padding: .65rem .85rem;
-  border-radius: 1.25rem; min-height: 76px; margin-bottom: .25rem;
-  background: #15202cda; border: 1px solid #8497ac73; color: #f5f1ed;
-}
-.career-level-mark {
-  display: grid; place-items: center; align-content: center;
-  width: 3.25rem; aspect-ratio: 1; border-radius: .85rem;
-  background: linear-gradient(150deg, #72422e, #322820);
-  border: 1px solid #ffc29870; color: #ffe2c2;
-}
-.career-level-mark small { font: 700 .58rem/1.1 system-ui, sans-serif; letter-spacing: .12em; }
-.career-level-mark strong { font: italic 850 1.65rem/1 'Track Forge Title', system-ui, sans-serif; }
-.career-shortcut-main, .career-hero-info { display: grid; gap: .4rem; min-width: 0; }
-.career-shortcut-heading { display: flex; align-items: center; justify-content: space-between; gap: .4rem; flex-wrap: wrap; }
+.career-hero-info { display: grid; gap: .4rem; min-width: 0; }
 /* Solid badge ink must not inherit the surrounding glass label shadow. */
 .career-ready-badge { color: #1d120e; background: #ffb181; border-radius: 999px; padding: .22rem .5rem; font-size: .78rem; font-weight: 750; line-height: 1.2; text-shadow: none; }
-.career-chevron { color: #dce7f1; font-size: 1.65rem; line-height: 1; }
 .career-progress { overflow: hidden; height: .38rem; border-radius: 99px; background: #c6d8ee24; }
 .career-progress-fill { display: block; height: 100%; background: linear-gradient(90deg,#d96d37,#ffd4a4); border-radius: inherit; }
 .career-xp-copy { margin: 0; color: #c0cbd7; font: 600 .76rem/1.4 var(--menu-control-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

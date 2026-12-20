@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { enterTrackForge } from '../enter-game.mjs'
+import { enterTrackForge, openTrackCreator } from '../enter-game.mjs'
 import { advanceCountdown } from './advance-countdown.mjs'
 import { EDITOR_FIXTURE_NAME, seedEditorFixture } from './editor-fixture.mjs'
 import { contact, releaseTouches, touch } from './touch.mjs'
@@ -21,7 +21,7 @@ async function launch(page) {
 }
 
 async function enterEditor(page) {
-  await page.getByRole('button', { name: 'Create' }).click()
+  await openTrackCreator(page)
   await page.getByRole('button', { name: `Edit ${EDITOR_FIXTURE_NAME}`, exact: true }).click()
   await expect(page.locator('[data-screen="editor"]')).toBeVisible()
   await expect.poll(async () => (await telemetry(page)).camera).not.toBeNull()

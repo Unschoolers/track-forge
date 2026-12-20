@@ -252,6 +252,27 @@ describe('Ghost Race setup', () => {
     expect(open.querySelector('[data-action="laps-increase"]')).toBeNull()
   })
 
+  it('previews the selected car before the course and keeps the controls mounted when switching', () => {
+    const callbacks = { ...actions(), garage: vi.fn() }
+    const modal = createRaceSetupModal(state, callbacks)
+    const car = modal.querySelector('.selected-race-car')
+    const red = modal.querySelector<HTMLButtonElement>('[data-action="car-red"]')
+    expect(modal.querySelector('.race-preparation-body')?.firstElementChild?.firstElementChild).toBe(car)
+    expect(car?.querySelector('.selected-car-name')?.textContent).toBe('Blue')
+    const garage = car?.querySelector('[data-action="setup-garage"]')
+    red?.click()
+    const preferences = { ...state.preferences, car: 'red' as const }
+    expect(callbacks.preferences).toHaveBeenCalledWith(preferences)
+    createRaceSetupModal({ ...state, preferences }, callbacks, null, { existing: modal })
+    expect(modal.querySelector('.selected-race-car')).toBe(car)
+    expect(car?.querySelector('.selected-car-name')?.textContent).toBe('Red')
+    expect(car?.querySelector('img')?.src).toBe(red?.querySelector('img')?.src)
+    expect(red?.getAttribute('aria-pressed')).toBe('true')
+    expect(modal.querySelector('.car-choice.active')).toBe(red)
+    expect(modal.querySelector('[data-action="setup-garage"]')).toBe(garage)
+    expect(callbacks.start).not.toHaveBeenCalled()
+  })
+
   it('uses a single standard race action and a neutral garage label', () => {
     const callbacks = { ...actions(), garage: vi.fn() }
     const modal = createRaceSetupModal(state, callbacks)
@@ -273,7 +294,7 @@ describe('Ghost Race setup', () => {
     expect(context?.querySelector('.setup-context-route')?.textContent).toBe('Circuit')
     expect(context?.querySelector('.setup-context-difficulty')?.textContent).toBe('Difficulty · Medium')
     expect(context?.getAttribute('aria-label')).toBe('Circuit. Difficulty: Medium')
-    expect(circuit.querySelector('.race-preparation-body')?.firstElementChild).toBe(context)
+    expect(circuit.querySelector('.setup-vehicle')?.nextElementSibling).toBe(context)
 
     const pointToPoint = createRaceSetupModal({ ...state,
       currentTrack: { ...track, routeKind: 'point-to-point' },
@@ -362,6 +383,32 @@ describe('Ghost Race setup', () => {
     tap('ghost-personal')
     expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...preferences, raceMode: 'normal' })
   })
+  it('restores the creator opponent for a prepared rematch and records an explicit switch', () => {
+    const challenged = { ...track, creatorChallenge: { car: 'red' as const, laps: 1 as const, time: 61.25, frames: [] } }
+    const preferences = { ...state.preferences, raceMode: 'ghost' as const, raceLaps: 1 as const }
+    const initial = { ...state, currentTrack: challenged, preferences,
+      raceAgainSelection: { trackId: track.id, choices: preferences, ghostOpponent: 'creator' as const } }
+    const callbacks = actions()
+    const modal = createRaceSetupModal(initial, callbacks, null)
+    const creator = modal.querySelector<HTMLButtonElement>('[data-action="ghost-creator"]')
+    expect(creator?.getAttribute('aria-pressed')).toBe('true')
+    modal.querySelector<HTMLButtonElement>('[data-action="setup-start"]')?.click()
+    expect(callbacks.start).toHaveBeenCalledWith('creator', 'ghost')
+    modal.querySelector<HTMLButtonElement>('[data-action="ghost-personal"]')?.click()
+    expect(callbacks.preferences).toHaveBeenCalledWith(expect.objectContaining({ raceMode: 'normal' }), 'personal')
+  })
+  it.each([['circuit', 'normal'], ['point-to-point', 'time-trial']] as const)(
+    'starts the displayed fallback for a %s rematch without a matching ghost', (routeKind, mode) => {
+      const preferences = { ...state.preferences, raceMode: 'ghost' as const }
+      const initial = { ...state, currentTrack: { ...track, routeKind }, preferences,
+        raceAgainSelection: { trackId: track.id, choices: preferences } }
+      const callbacks = actions()
+      const modal = createRaceSetupModal(initial, callbacks, null)
+      expect(modal.querySelector<HTMLElement>('[data-action="mode-cycle"]')?.dataset.raceMode).toBe(mode)
+      modal.querySelector<HTMLButtonElement>('[data-action="setup-start"]')?.click()
+      expect(callbacks.start).toHaveBeenCalledWith(undefined, mode)
+    },
+  )
   it('offers and invokes the best ghost action when available', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [] }

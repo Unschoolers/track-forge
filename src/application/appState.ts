@@ -120,7 +120,14 @@ export interface AppSnapshot {
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
   readonly raceLighting?: LightingMode
   readonly raceWeather?: WeatherId
+  /** Temporary choices for a Home rematch, discarded when setup closes. */
+  readonly raceAgainSelection?: {
+    readonly trackId: TrackId
+    readonly choices: Pick<Preferences, 'car' | 'difficulty' | 'raceLaps' | 'raceMode'>
+    readonly ghostOpponent?: 'personal' | 'creator'
+  } | undefined
   readonly raceAgainTrackName?: string | undefined
+  readonly raceAgainTrackId?: TrackId | undefined
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
   readonly cupPublishing?: boolean
@@ -151,6 +158,11 @@ export interface AppSnapshot {
   /** Ephemeral receipt of confirmed cloud quest claims; identity changes per batch. */
   readonly questRedemption?: readonly PaintReward[]
   readonly questRedemptionSource?: QuestPeriod | 'mixed' | 'live'
+}
+
+/** Project the resolved rematch together so its label and identity stay in sync. */
+export function raceAgainTrackFields(track: Track | undefined): Pick<AppSnapshot, 'raceAgainTrackName' | 'raceAgainTrackId'> {
+  return { raceAgainTrackName: track?.name, raceAgainTrackId: track?.id }
 }
 
 export type EditorSceneryChoice = 'tree' | SceneryPropKind | 'erase-scenery'
@@ -215,7 +227,7 @@ export type AppCommand =
   | { readonly type: 'open-editor' }
   | { readonly type: 'race-current-track' }
   | { readonly type: 'test-drive-skin'; readonly car: CarId; readonly skin: VehicleSkinId }
-  | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator' }
+  | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator'; readonly setupMode?: Preferences['raceMode'] }
   | { readonly type: 'start-ranked-race' }
   | { readonly type: 'submit-ranked-race' }
   | { readonly type: 'open-nearby' }
@@ -337,6 +349,8 @@ export type AppCommand =
   | {
       readonly type: 'set-preferences'
       readonly preferences: Preferences
+      readonly ghostOpponent?: 'personal' | 'creator'
+      readonly raceDifficulty?: true
     }
 
 export type AppEvent = {

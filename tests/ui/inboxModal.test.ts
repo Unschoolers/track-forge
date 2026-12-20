@@ -5,12 +5,50 @@ import { createInboxModal } from '@/ui/modals/inboxModal'
 import { decodeInboxMessage, inboxAction, type InboxMessage, type InboxPage } from '@/domain/progression/inbox'
 import { updateInboxShortcut } from '@/ui/screens/homeScreen'
 import type { PaintTransaction } from '@/domain/progression/paintTransaction'
+import { AppNavigation } from '@/application/appNavigation'
+import type { AppSnapshot } from '@/application/appState'
 
 const now = 1_800_000_000_000
 const message: InboxMessage = { id: `${now}:${'a'.repeat(64)}`, createdAt: now, readAt: null,
   event: { kind: 'quest-reward', receiptId: 'paint:quest:daily:123:finish', paintCans: 2 } }
 
 describe('inbox typed events', () => {
+  it('opens Friends from the labeled shortcut only when available', () => {
+    const access = { list: async () => ({ items: [], unread: 0 }), read: vi.fn(), navigate: vi.fn(), changed: vi.fn(), current: () => true }
+    const available = createInboxModal({ ...access, showFriends: true }, vi.fn())
+    const unavailable = createInboxModal(access, vi.fn())
+    try {
+      const shortcut = available.element.querySelector<HTMLButtonElement>('[data-action="inbox-friends"]')
+      expect(shortcut?.textContent).toBe('Friends')
+      expect(unavailable.element.querySelector('[data-action="inbox-friends"]')).toBeNull()
+      shortcut?.click()
+      expect(access.navigate).toHaveBeenCalledExactlyOnceWith({ kind: 'view-friends' })
+    } finally {
+      available.dispose()
+      unavailable.dispose()
+    }
+  })
+
+  it('opens Friends from Inbox and closes it with Back', () => {
+    let state = { mode: 'home', overlay: { type: 'inbox' } } as AppSnapshot
+    const navigation = new AppNavigation({
+      snapshot: () => state,
+      update: (next: AppSnapshot) => { state = next },
+      nearbyFlow: { closeNearbyOverlay: () => false },
+    } as unknown as ConstructorParameters<typeof AppNavigation>[0])
+    const modal = createInboxModal({
+      list: async () => ({ items: [], unread: 0 }), read: vi.fn(),
+      navigate: action => { navigation.dispatch({ type: 'open-inbox-action', action }) },
+      changed: vi.fn(), current: () => true, showFriends: true,
+    }, vi.fn())
+    try {
+      modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-friends"]')?.click()
+      expect(state.overlay.type).toBe('friends')
+      navigation.dispatch({ type: 'close-overlay' })
+      expect(state.overlay.type).toBe('none')
+    } finally { modal.dispose() }
+  })
+
   it('rejects unknown event types and derives navigation from validated data', () => {
     expect(decodeInboxMessage({ ...message, event: { kind: 'open-url', url: 'https://example.com' } })).toBeNull()
     expect(decodeInboxMessage(message)).toEqual(message)

@@ -19,10 +19,11 @@ interface RacePreparationOptions {
 }
 
 /** Shared visual structure only; each race mode owns its controls and policy. */
-export function populateRacePreparation(body: HTMLElement, options: RacePreparationOptions): void {
+export function populateRacePreparation(body: HTMLElement, options: RacePreparationOptions) {
   body.classList.add('race-preparation-body')
   if (options.preview) body.append(options.preview)
-  body.append(element('p', 'modal-subtitle race-preparation-meta', options.metadata))
+  const metadata = element('p', 'modal-subtitle race-preparation-meta', options.metadata)
+  body.append(metadata)
   const columns = element('div', 'race-preparation-columns')
   const picker = createCarPicker(options.car, options.selectCar, { disabled: options.carLocked ?? false, ghostSetups: options.ghostSetups, vintage: options.vintage, ownership: options.ownership, paints: options.paints })
   picker.classList.add('race-preparation-picker')
@@ -30,6 +31,11 @@ export function populateRacePreparation(body: HTMLElement, options: RacePreparat
   sections.append(...options.sections)
   columns.append(picker, sections)
   body.append(columns)
+  return { picker, metadata }
+}
+
+export function createGarageShortcut(garage: () => void, action = 'setup-garage') {
+  return button('Garage', action, garage, 'button garage-setup-link')
 }
 
 /** Attach the shared Garage action next to the car picker heading. */
@@ -38,7 +44,7 @@ export function addGarageShortcut(body: HTMLElement, garage: (() => void) | unde
   const heading = body.querySelector('.race-preparation-picker > .setup-label')
   if (!heading) return
   const pickerHeader = element('div', 'setup-car-heading')
-  const shortcut = button('Garage', action, garage, 'button garage-setup-link')
+  const shortcut = createGarageShortcut(garage, action)
   shortcut.disabled = disabled
   heading.replaceWith(pickerHeader)
   pickerHeader.append(heading, shortcut)

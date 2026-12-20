@@ -1,7 +1,7 @@
 import { selectRaceMode } from './race-choice.mjs'
 import { expect, test } from '@playwright/test'
 import { readSavedTracks } from './saved-tracks.mjs'
-import { enterTrackForge } from '../enter-game.mjs'
+import { enterTrackForge, openTrackCreator } from '../enter-game.mjs'
 
 // Checkpoint placement, persistence and results use logical coordinates; high-DPI touch is covered separately.
 test.use({ deviceScaleFactor: 1 })
@@ -27,7 +27,7 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   }, trackId)
   await page.goto('/?qa')
   await enterTrackForge(page)
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await openTrackCreator(page)
   await page.getByRole('button', { name: 'Edit Open Stage', exact: true }).click()
   await page.getByRole('button', { name: 'Editor menu' }).click()
   await page.getByRole('combobox', { name: 'Route type' }).selectOption('point-to-point')

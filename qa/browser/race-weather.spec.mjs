@@ -77,6 +77,11 @@ test('High storm renders in a real night race and retains weather on replay', as
   await page.reload()
   await enterTrackForge(page)
   await page.getByRole('button', { name: /RACE AGAIN.*Harbor Grid/i }).click()
+  const rematch = page.getByRole('dialog', { name: 'Race setup' })
+  await expect(rematch).toBeVisible()
+  await expect(rematch.locator('button[data-car="red"]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(rematch.locator('[data-action="weather-toggle"]')).toHaveAttribute('data-weather', 'thunderstorm')
+  await rematch.getByRole('button', { name: 'Start Race', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({
     car: original.car, lighting: original.lighting, weather: original.weather,
     difficulty: original.difficulty, laps: original.laps, mode: original.mode,

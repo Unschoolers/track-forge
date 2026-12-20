@@ -1,6 +1,10 @@
-export type HomeNavigationIconKind = 'discover' | 'editor' | 'garage' | 'collection'
+export type HomeNavigationIconKind = 'tracks' | 'quests' | 'discover' | 'editor' | 'garage' | 'collection' | 'inbox' | 'options'
 
 const iconMarkup: Record<HomeNavigationIconKind, string[]> = {
+  inbox: ['M3 5h18v14H3z M3 6l9 7 9-7'],
+  options: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10 2h4l.5 3 2 .8 2.5-1.8 2.8 2.8-1.8 2.5.8 2 3 .5v4l-3 .5-.8 2 1.8 2.5-2.8 2.8-2.5-1.8-2 .8-.5 3h-4l-.5-3-2-.8-2.5 1.8-2.8-2.8 1.8-2.5-.8-2-3-.5v-4l3-.5.8-2-1.8-2.5 2.8-2.8 2.5 1.8 2-.8z'],
+  tracks: ['M8 6H17a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h9', 'M8 6a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z M21 18a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z'],
+  quests: ['M3 9h18v4H3z M5 13v8h14v-8 M12 9v12 M12 9C1 9 6 0 10 5l2 4c11 0 6-9 2-4Z'],
   collection: [
     'M5 16H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2',
     'M8 7h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z',
@@ -53,7 +57,8 @@ function createHomeIcon(viewBox: string, className: string, strokeWidth: string)
 }
 
 export function createHomeNavigationIcon(kind: HomeNavigationIconKind): SVGSVGElement {
-  const svg = createHomeIcon('0 0 24 24', 'home-navigation-icon', '1.5')
+  const box = kind === 'options' ? '-1 0 26 28' : '0 0 24 24'
+  const svg = createHomeIcon(box, 'home-navigation-icon', kind === 'options' || kind === 'inbox' ? '1.8' : '1.5')
 
   for (const pathData of iconMarkup[kind]) {
     const path = document.createElementNS(svg.namespaceURI, 'path')
