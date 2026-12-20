@@ -105,18 +105,20 @@ interface GarageContext {
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
   actions: GarageActions,
-  { notice = null, initialPaint, showCards = false, initialNeon, rematch = false }: {
+  { notice = null, initialPaint, showCards = false, initialNeon, rematch = false, multiplayer = false }: {
     notice?: (string | null) | undefined
     initialPaint?: QuestSnapshot | undefined
     showCards?: boolean | undefined
     initialNeon?: PaintColor | undefined
     rematch?: GarageMode | undefined
+    multiplayer?: boolean | undefined
   } = {}): HTMLElement {
   const mode = garageModePresentation(rematch, initialCar)
-  const frame = createModalFrame(mode.title, mode.subtitle, () => requestGarageBack(context), 'garage-modal', 'screen')
+  const subtitle = multiplayer ? 'Multiplayer uses stock performance. Saved tuning applies to solo races.' : mode.subtitle
+  const frame = createModalFrame(mode.title, subtitle, () => requestGarageBack(context), 'garage-modal', 'screen')
   const saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
   const state: GarageState = {
-    paintSnapshot: initialPaint, neonColor: initialNeon, activeTab: showCards && !mode.tuneOnly ? 'outfits' : 'performance',
+    paintSnapshot: initialPaint, neonColor: initialNeon, activeTab: multiplayer ? 'paint' : showCards && !mode.tuneOnly ? 'outfits' : 'performance',
     history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection', saved, draft: { ...saved }, selected: initialCar,
     lifetime: new AbortController(), artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
   }
