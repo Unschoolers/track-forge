@@ -114,3 +114,14 @@ sequence gaps and native congestion counters in matched host/guest captures.
 Nearby and LAN share the existing reliable control channel for the six preset race reactions. Any racer with a recorded terminal result can send one every two seconds until the round changes. The host verifies the sender's assigned slot, round, finished state, sequence and cooldown, then broadcasts to every connected peer; guests trust only host relays. Unknown reaction IDs, stale rounds and replayed sequences are rejected. Guest sending waits until the existing finish delivery succeeds, so a reaction cannot overtake the finish. Reactions admit at most one native send per connected peer at a time, with at most one newest pending event per sender (eight per peer). Healthy peers drain independently; obsolete round or room events are discarded. Native failures are diagnosed without blocking rematches or altering standings. Each client coalesces pending display events to the newest per sender.
 
 The results screen uses one shared Liquid Glass reaction dock with static sprite previews and touch targets of at least 44px. Hosts and guests share the same ranked player tiles, with an independent active animation and at most one newest pending reaction per player. Up to eight players can animate simultaneously, without obscuring standings or disabling another player's animation. The picker remains in the fixed action footer; tiles use two columns on phones and up to four on wider screens. Effects last three seconds, respect reduced motion, and are disposed when leaving results or starting another round. No persistent data, custom messages, backend or additional renderer. Rollback is an ordinary revert of the additive control and UI changes.
+
+## Garage in multiplayer
+
+The Multiplayer menu and an unready race lobby open the existing Garage.
+Returning restores the same room and lobby. Cancel Ready and wait for the host
+to confirm the change before opening Garage. The host's car-and-paint rule
+continues to apply when enabled. Equipped appearance is read when readiness
+is sent and when the host builds the lineup.
+
+Nearby and LAN races use stock vehicle performance. Garage tuning remains
+saved for solo races. Multiplayer access does not change the race protocol.
