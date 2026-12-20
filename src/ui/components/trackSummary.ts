@@ -1,10 +1,19 @@
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import type { Vector2 } from '@/domain/model'
+import type { SurfaceId, Vector2 } from '@/domain/model'
 import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { element } from '@/ui/dom'
 
+type PreviewPoint = Vector2 & { readonly surface?: SurfaceId }
+type PreviewPath = { readonly points: readonly PreviewPoint[]; readonly closed: boolean }
+
+const PREVIEW_SURFACES: Readonly<Record<SurfaceId, string>> = {
+  street: '#17191b',
+  dirt: '#95633b',
+  ice: '#9bdcf1',
+}
+
 export interface TrackSummaryOptions {
-  readonly path?: { readonly points: readonly Vector2[]; readonly closed: boolean }
+  readonly path?: PreviewPath
   readonly firstPoint?: Vector2 | undefined
   readonly environmentId?: TrackEnvironmentId
   readonly title: string
@@ -44,7 +53,7 @@ export function createTrackSummary(options: TrackSummaryOptions): TrackSummaryPa
 }
 
 /** Render the same sampled centerline used by the race and editor. */
-export function createTrackPreview(path: { points: readonly Vector2[]; closed: boolean }, firstPoint?: Vector2, environmentId?: TrackEnvironmentId): SVGSVGElement {
+export function createTrackPreview(path: PreviewPath, firstPoint?: Vector2, environmentId?: TrackEnvironmentId): SVGSVGElement {
   const { points, closed } = path
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.classList.add('track-preview')
@@ -77,20 +86,60 @@ export function createTrackPreview(path: { points: readonly Vector2[]; closed: b
   const height = Math.max(maxY - minY, 1)
   const padding = Math.max(width, height) * 0.1
   svg.setAttribute('viewBox', `${minX - padding} ${minY - padding} ${width + padding * 2} ${height + padding * 2}`)
-  const route = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  route.setAttribute('d', `${points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')}${closed ? ' Z' : ''}`)
-  route.setAttribute('fill', 'none')
-  route.setAttribute('stroke', 'currentColor')
-  route.setAttribute('stroke-width', '2.5')
-  route.setAttribute('vector-effect', 'non-scaling-stroke')
-  route.setAttribute('stroke-linecap', 'round')
-  route.setAttribute('stroke-linejoin', 'round')
-  const halo = route.cloneNode(false) as SVGPathElement
+  const routeData = `${points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')}${closed ? ' Z' : ''}`
+  const halo = createPreviewPath(routeData)
   halo.classList.add('track-preview-halo')
-  halo.setAttribute('stroke-width', '8')
-  route.classList.add('track-preview-route')
-  svg.append(halo, route)
+  halo.setAttribute('stroke-width', '5.5')
+  // A light shoulder keeps dark street segments visible on dark screens.
+  halo.setAttribute('stroke', '#d5dce2')
+  halo.style.setProperty('stroke', '#d5dce2')
+  halo.style.setProperty('opacity', '.9')
+  halo.style.setProperty('display', 'inline')
+  halo.style.setProperty('filter', 'none')
+  svg.append(halo)
+  for (const run of previewSurfaceRuns(points, closed, routeData)) {
+    const route = createPreviewPath(run.data)
+    route.classList.add('track-preview-route')
+    route.setAttribute('stroke', PREVIEW_SURFACES[run.surface])
+    // Screen styles also color the route; keep the surface palette authoritative.
+    route.style.setProperty('stroke', PREVIEW_SURFACES[run.surface])
+    route.dataset.surface = run.surface
+    route.setAttribute('stroke-width', '2.5')
+    svg.append(route)
+  }
   return svg
+}
+
+function createPreviewPath(data: string): SVGPathElement {
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', data)
+  path.setAttribute('fill', 'none')
+  path.setAttribute('vector-effect', 'non-scaling-stroke')
+  path.setAttribute('stroke-linecap', 'round')
+  path.setAttribute('stroke-linejoin', 'round')
+  return path
+}
+
+/** Each point owns the outgoing segment, including the closing edge. */
+function previewSurfaceRuns(points: readonly PreviewPoint[], closed: boolean, routeData: string) {
+  const runs: { surface: SurfaceId; data: string }[] = []
+  const first = points[0]
+  if (first && points.length === 1) return [{ surface: first.surface ?? 'street', data: routeData }]
+  const segmentCount = closed ? points.length : points.length - 1
+  for (let index = 0; index < segmentCount; index++) {
+    const start = points[index]
+    const end = points[(index + 1) % points.length]
+    if (!start || !end) continue
+    const surface = start.surface ?? 'street'
+    const last = runs.at(-1)
+    const target = `L ${end.x} ${end.y}`
+    if (last?.surface === surface) last.data += ` ${target}`
+    else runs.push({ surface, data: `M ${start.x} ${start.y} ${target}` })
+  }
+  // Retain the closed join for a single-surface circuit.
+  const only = runs[0]
+  if (only && runs.length === 1) only.data = routeData
+  return runs
 }
 
 /** Shared track tile typography and author/environment identity. */
