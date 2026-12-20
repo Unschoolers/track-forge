@@ -41,7 +41,9 @@ function dateLabel(time: number): string {
 function appendSlotActions(card: HTMLElement, slot: AdminCupCalendarSlot, active: boolean, selectDate: (date: string) => void, cancel?: () => void): void {
   const { admission, configuration } = slot
   if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
-  if (admission === 'unpublished') card.append(element('p', 'admin-muted', 'Forecast only. Competition is not published.'))
+  if (admission === 'unpublished') card.append(element('p', 'admin-muted', active
+    ? 'Forecast only. Competition is not published.'
+    : 'Forecast only. Leave this week unpublished to use three Classic or Curated tracks, the featured car and standard rewards. Auto-scheduling starts five minutes before the Cup.'))
   const editable = admission === 'open' && !slot.verification
   const futureDraft = !active && (admission === 'automatic' || admission === 'unpublished')
   if (editable || futureDraft) {

@@ -119,7 +119,7 @@ these endpoints. Race Inspector is under Operations (More on mobile); Players ca
 
 Home puts the review queue, Cup shortcut and everyday tasks first. Expand Activity, health & recent updates for operational detail. Queue timing lives under Reports. Home, Players and Reports stay in the dock. More groups the remaining destinations. Tap the active destination to return to the top. Short phones in landscape use a side dock.
 
-Cup Studio opens on Schedule when the calendar is available. Expand a week to inspect exact UTC times and actions. The current week starts open. Drafts remain private until publication. Player and race searches share an exact-name or numeric account ID field.
+Cup Studio opens on Schedule when the calendar is available. Expand a week to inspect exact UTC times and actions. The current week starts open. Drafts remain private until publication. An [unpublished verified week](weekly-cup-authoring.md#automatic-rotation-for-verified-cups) uses three rotating Classic or Curated tracks and standard rewards when the previous Cup reaches its five-minute cutoff. Player and race searches share an exact-name or numeric account ID field.
 
 Home and Cup Studio both read the owner Cup calendar. Swipe or use the arrows to browse its eight weeks, then open the selected week in Studio. Dates use the device time zone. Expand a timestamp for exact UTC. Scheduling controls and confirmation times retain their explicit UTC labels. Calendar errors offer a retry and never substitute an estimated rotation.
 

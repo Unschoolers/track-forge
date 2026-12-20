@@ -4,11 +4,12 @@ import { decodeRacerRef, type RacerRef } from '../../../../src/domain/contentStu
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { decodeWeeklyCupConfiguration, isVerifiedCup, cupDisplayTitle, cupExtraReward, validCupRewardOverride, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeWeeklyCupConfiguration, VERIFIED_CUP_SCORING, isVerifiedCup, cupDisplayTitle, cupExtraReward, validCupRewardOverride, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
-import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
+import { storeOfficialCupCourses } from './weeklyCupCourseStore.js'
+import { defaultWeeklyCup, isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import type { CupReward } from '../../../../src/domain/race/weeklyEvents.js'
-import { cupPartitionId, usesCupPartition } from './cupStorageLocation.js'
+import { cupPartitionId, PARTITION_PUBLICATION_BUFFER_MS, usesCupPartition } from './cupStorageLocation.js'
 import { createCupRepository, type CupRepository, type CupWrite } from './cupPartitionRepository.js'
 import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type StoredManifest } from './cupManifestRecord.js'
 import { isDigest } from '../tracks/trackBackup.js'
@@ -18,7 +19,6 @@ import { decodeCupHandoff, sameCupHandoff, type CupHandoff } from './cupHandoffI
 
 const GATE_ID = 'lifecycle-v1'
 const GATE_KIND = 'weekly-cup-lifecycle'
-const PUBLICATION_BUFFER_MS = 300_000
 const WEEK_MS = 7 * 86_400_000
 
 interface PartitionGate {
@@ -141,7 +141,7 @@ export async function renamePartitionedCup(config: ApiConfig, correction: CupTit
 
 /** Reward edits share the effective publication cutoff and require an unused gate. */
 export function scheduledCupRewardEditable(window: CupEffectiveWindow, state: CupLifecycle | undefined, now: number): boolean {
-  return Boolean(state && Number.isSafeInteger(now) && now + PUBLICATION_BUFFER_MS < window.startsAt &&
+  return Boolean(state && Number.isSafeInteger(now) && now + PARTITION_PUBLICATION_BUFFER_MS < window.startsAt &&
     state.writers.length === 0 && !state.finalization && !state.committed && state.advanceToken === null)
 }
 
@@ -244,20 +244,36 @@ export async function editScheduledCupRacer(config: ApiConfig, body: Record<stri
   return editScheduledPrize(config, command, clock, previous => nextScheduledRacer(previous, command))
 }
 
-/** Internal create-only primitive. The future publication service must certify
- * courses and supply the authoritative effective window. No public caller is
- * enabled until competitive persistence and account deletion are integrated. */
+/** Owner submissions still require certification and a future slot outside the buffer. */
 export async function initializePartitionedCupSchedule(config: ApiConfig, snapshot: CupSnapshot,
   effectiveWindow: CupEffectiveWindow, now: number, racerReward?: RacerRef): Promise<CupManifest> {
-  const manifest = { ...openManifest(snapshot, true), ...(racerReward ? { racerReward } : {}) }
-  const week = manifest.snapshot.week
-  cupPartitionId(week)
-  if (!isVerifiedCup(manifest.snapshot) || !selectionWindow(manifest, effectiveWindow) || !Number.isSafeInteger(now) ||
-      effectiveWindow.startsAt <= now + PUBLICATION_BUFFER_MS)
+  if (!Number.isSafeInteger(now) || effectiveWindow.startsAt <= now + PARTITION_PUBLICATION_BUFFER_MS)
     throw new HttpError(HTTP_STATUS.conflict, 'Only a future certified Cup can initialize partitioned storage.')
+  return createSelection(config, { ...openManifest(snapshot, true), ...(racerReward ? { racerReward } : {}) }, effectiveWindow)
+}
+
+/** The scheduler can only stage built-in courses. No caller-supplied draft,
+ * replacement, reward override or unverified scoring can enter this path. */
+export async function prepareDefaultCupSelection(config: ApiConfig, week: number) {
+  const forecast = defaultWeeklyCup(week)
+  const trackIds = await storeOfficialCupCourses(config, forecast.trackIds)
+  const manifest = openManifest({ ...forecast, trackIds, scoring: VERIFIED_CUP_SCORING }, true)
+  return (window: CupEffectiveWindow, now: number, beforeWrite: () => void) => {
+    if (!Number.isSafeInteger(now) || now + PARTITION_PUBLICATION_BUFFER_MS < window.startsAt || now >= window.endsAt)
+      throw new Error('Automatic Cup is outside its scheduling window.')
+    return createSelection(config, manifest, window, beforeWrite)
+  }
+}
+
+async function createSelection(config: ApiConfig, manifest: CupManifest, effectiveWindow: CupEffectiveWindow,
+  beforeWrite?: () => void): Promise<CupManifest> {
+  const week = manifest.snapshot.week
+  if (!isVerifiedCup(manifest.snapshot) || !selectionWindow(manifest, effectiveWindow))
+    throw new HttpError(HTTP_STATUS.conflict, 'Invalid verified Cup selection or effective window.')
   const gate: PartitionGate = { cupId: cupPartitionId(week), id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1,
     revision: manifest.revision, effectiveWindow, state: newCupLifecycle(week) }
   const repository = createCupRepository(config, week)
+  beforeWrite?.()
   if (!await repository.commit([
     { kind: 'create', document: manifest },
     { kind: 'create', document: cupRevisionRecord(manifest) },

@@ -20,7 +20,7 @@ export function isWeeklyCupBoard(board: CupBoard): board is 'weekly-v1' | 'weekl
 export const PODIUM_CUP_START = WEEKLY_CUP_START
 const DAY_MS = 86_400_000
 export const PODIUM_SETTLEMENT_GRACE_MS = 5 * 60_000
-const WEEKLY_TRACKS = [...CUP_BOARDS['classic-v1'], 'official-rally-finale'] as const
+const WEEKLY_TRACKS = [...new Set([...CUP_BOARDS['classic-v1'], ...CUP_BOARDS['curated-v1']])]
 
 export function weeklyCupId(now: number): number { return periodIds(now).weekly }
 /** Resolve a week against an explicit calendar; the bundled catalog is the legacy default. */
@@ -37,6 +37,11 @@ export function resolveWeeklyCupFromCalendar(week: number, calendar: typeof week
     reward: `${car}:world-cup-racer`, podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
 }
 export function weeklyCup(week: number) { return resolveWeeklyCupFromCalendar(week, weeklyCalendar) }
+
+/** Keep the calendar car, but never inherit a special event's tracks, rules or prizes. */
+export function defaultWeeklyCup(week: number) {
+  return resolveWeeklyCupFromCalendar(week, { featuredCar: weeklyCalendar.featuredCar, eventAt: () => undefined })
+}
 
 export type WeeklyCupSnapshot = ReturnType<typeof weeklyCup>
 export type ResolveWeeklyCup = (week: number) => WeeklyCupSnapshot

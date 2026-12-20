@@ -1,13 +1,22 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { digest } from '../../src/tracks/trackBackup.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { createCupRepository, type CupRepository, type CupWrite } from '../../src/cups/cupPartitionRepository.js'
 import { readPartitionedCupGate, commitPartitionedCupMutation, type ObservedCupGate } from '../../src/cups/cupPartitionSchedule.js'
-import { requireOpenGate, partitionSelection } from '../../src/cups/cupPartitionParticipant.js'
+import { requireOpenGate, partitionSelection, partitionSelectionWithReward } from '../../src/cups/cupPartitionParticipant.js'
 import { preparePartitionedHandoff, recoverPartitionedHandoff } from '../../src/cups/cupPartitionHandoff.js'
-import { naturalPartitionedWindow, partitionedNaturalWeekAt, projectedPartitionedWindow } from '../../src/cups/cupPartitionCalendar.js'
+import { naturalPartitionedWindow, partitionedNaturalWeekAt, projectedPartitionedWindow, requireNaturalPublicationWindow } from '../../src/cups/cupPartitionCalendar.js'
+import { activeCupWeek } from '../../src/cups/cupEffectiveSchedule.js'
+import { maintainVerifiedCupFallback } from '../../src/cups/automaticVerifiedCup.js'
+import { readAdminCupCalendar } from '../../src/admin/cups/adminCupCalendarRoutes.js'
+import { decodeAdminCupCalendar } from '../../../../src/domain/race/adminCupCalendar.js'
+import { cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
+import { storeOfficialCupCourses } from '../../src/cups/weeklyCupCourseStore.js'
+import { cupVerifiedReleasePolicy } from '../../src/cups/cupPublicationRelease.js'
+import { checkDedicatedCupStorage } from '../../src/cups/cupStorageReadiness.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
 import { reschedulePublishedCup } from '../../src/admin/cups/adminPartitionedCupReschedule.js'
-import { withCupScheduleLock } from '../../src/cups/cupScheduleLock.js'
+import { CUP_SCHEDULE_LOCK_ID, readCupScheduleTail, withCupScheduleLock } from '../../src/cups/cupScheduleLock.js'
 import { executePartitionedCupAdvance, previewPartitionedCupAdvance } from '../../src/admin/cups/adminPartitionedCupAdvance.js'
 import { editPartitionedCupEnd } from '../../src/admin/cups/adminPartitionedCupEnd.js'
 import { openManifest } from '../../src/cups/cupManifestRecord.js'
@@ -17,7 +26,18 @@ import { VERIFIED_CUP_SCORING, decodeWeeklyCupConfiguration } from '../../../../
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 
 vi.mock('../../src/cups/cupPartitionRepository.js', () => ({ createCupRepository: vi.fn() }))
-vi.mock('../../src/cups/cupPublicationRelease.js', () => ({ requireCupCalendarRelease: vi.fn(), requireCupShiftedAdvanceRelease: vi.fn(), cupShiftedAdvanceReleasePolicy: () => ({ github: '5000.1', play: null }) }))
+vi.mock('../../src/cups/cupPublicationRelease.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/cups/cupPublicationRelease.js')>(),
+  requireCupCalendarRelease: vi.fn(), requireCupShiftedAdvanceRelease: vi.fn(),
+  cupShiftedAdvanceReleasePolicy: () => ({ github: '5000.1', play: null }),
+  cupVerifiedReleasePolicy: vi.fn(() => ({ github: '5000.1', play: null })),
+  cupPublicationReleasePolicy: () => ({ github: '5000.1', play: null }),
+}))
+vi.mock('../../src/cups/weeklyCupCourseStore.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/cups/weeklyCupCourseStore.js')>(),
+  storeOfficialCupCourses: vi.fn(),
+}))
+vi.mock('../../src/cups/cupStorageReadiness.js', () => ({ checkDedicatedCupStorage: vi.fn() }))
 
 const config = {} as ApiConfig
 const week = FIRST_PARTITIONED_CUP_WEEK
@@ -87,10 +107,23 @@ beforeEach(() => {
   const revision = seed(week), nextRevision = seed(nextWeek)
   command = { week, revision, nextRevision, cutoff, originalEnd: currentWindow.endsAt }
   vi.mocked(createCupRepository).mockImplementation((_config, id) => repository(id))
+  vi.mocked(checkDedicatedCupStorage).mockResolvedValue(true)
+  vi.mocked(storeOfficialCupCourses).mockImplementation(async (_config, ids) =>
+    ids.map(id => `official-event-${digest(id)}`))
 })
 
 async function gate(week: number) {
   return requireFixture(await readPartitionedCupGate(repository(week), week))
+}
+
+async function commitTail(week: number, endsAt = naturalPartitionedWindow(week).endsAt) {
+  await withCupScheduleLock(config, { action: 'publish', week }, async (_mark, guard) => {
+    guard.setTail({ week, endsAt })
+  })
+}
+
+function useOnlyCurrentCup() {
+  partitions.set(nextWeek, new Map())
 }
 
 it('shortens only the predecessor and preserves accepted reservations and the successor end', async () => {
@@ -273,4 +306,136 @@ it('rejects rescheduling the immediate successor through the future-only action'
     precedingRevision: command.revision, expectedStart: successorWindow.startsAt, startsAt: cutoff }
   await expect(reschedulePublishedCup(config, body, () => now)).rejects.toMatchObject({ status: 409 })
   expect((await gate(week)).document.effectiveWindow).toEqual(currentWindow)
+})
+
+it('publishes the missing Blue successor before Red closes and exposes the next unpublished slot', async () => {
+  useOnlyCurrentCup()
+  await commitTail(week)
+  const boundary = currentWindow.endsAt
+  expect((await partitionSelection(repository(week), await gate(week))).snapshot.car).toBe('red')
+  await expect(maintainVerifiedCupFallback(config, () => boundary - 300_001)).resolves.toBeUndefined()
+  expect(partition(nextWeek).size).toBe(0)
+  await expect(maintainVerifiedCupFallback(config, () => boundary - 240_000)).resolves.toBe(nextWeek)
+
+  const selected = await gate(nextWeek)
+  const { configuration, racerReward } = await partitionSelectionWithReward(repository(nextWeek), selected)
+  expect(configuration.snapshot).toMatchObject({ week: nextWeek, car: 'blue', scoring: VERIFIED_CUP_SCORING })
+  expect(configuration.snapshot.trackIds.every(id => /^official-event-[a-f0-9]{64}$/.test(id))).toBe(true)
+  expect(configuration.snapshot.extraReward).toBeUndefined()
+  expect(configuration.rewardOverride).toBeUndefined()
+  expect(racerReward).toBeUndefined()
+  expect(selected.document).toMatchObject({ revision: cupSnapshotRevision(configuration.snapshot),
+    effectiveWindow: successorWindow, state: newCupLifecycle(nextWeek) })
+  expect(await repository(nextWeek).read(`revision:${configuration.revision}`)).toBeDefined()
+  expect((await repository(week).read(CUP_SCHEDULE_LOCK_ID))?.document).toMatchObject({
+    tail: { week: nextWeek, endsAt: successorWindow.endsAt },
+  })
+  await expect(activeCupWeek(config, boundary - 1)).resolves.toBe(week)
+  await expect(activeCupWeek(config, boundary)).resolves.toBe(nextWeek)
+  await expect(maintainVerifiedCupFallback(config, () => boundary)).resolves.toBeUndefined()
+  expect(vi.mocked(storeOfficialCupCourses)).toHaveBeenCalledTimes(1)
+
+  const calendar = requireFixture(decodeAdminCupCalendar(await readAdminCupCalendar(config, boundary)))
+  expect(calendar.currentWeek).toBe(nextWeek)
+  expect(calendar.slots[0]).toMatchObject({ admission: 'locked', configuration: { revision: configuration.revision } })
+  expect(calendar.slots[1]).toMatchObject({ admission: 'unpublished', configuration: { snapshot: { week: nextWeek + 7 } } })
+  expect(calendar.slots.at(-1)).toMatchObject({ admission: 'unpublished',
+    configuration: { snapshot: { week: nextWeek + 7 * (calendar.slots.length - 1) } } })
+  await expect(requireNaturalPublicationWindow(config, nextWeek + 7, boundary)).resolves.toEqual(naturalPartitionedWindow(nextWeek + 7))
+})
+
+it('continues the default car rotation over successive weekly rollovers', async () => {
+  useOnlyCurrentCup()
+  await commitTail(week)
+  for (const [index, car] of ['blue', 'red', 'green', 'yellow'].entries()) {
+    const target = nextWeek + index * 7
+    const window = naturalPartitionedWindow(target)
+    partitions.set(target, new Map())
+    await expect(maintainVerifiedCupFallback(config, () => window.startsAt - 240_000)).resolves.toBe(target)
+    const selected = await gate(target)
+    const configuration = await partitionSelection(repository(target), selected)
+    expect(configuration.snapshot).toMatchObject({ week: target, car, scoring: VERIFIED_CUP_SCORING })
+    expect(configuration.snapshot.extraReward).toBeUndefined()
+    expect(selected.document.effectiveWindow).toEqual(window)
+    await expect(activeCupWeek(config, window.startsAt)).resolves.toBe(target)
+  }
+})
+
+it('uses the shifted effective boundary for the next fallback and subsequent owner publication', async () => {
+  await commitTail(nextWeek)
+  await editPartitionedCupEnd(config, { week, revision: command.revision, expectedEnd: currentWindow.endsAt, endsAt: cutoff }, () => now)
+  const shiftedEnd = cutoff + 7 * 86_400_000
+  const thirdWeek = nextWeek + 7
+  partitions.set(thirdWeek, new Map())
+  await expect(maintainVerifiedCupFallback(config, () => shiftedEnd - 240_000)).resolves.toBe(thirdWeek)
+  const selected = await gate(thirdWeek)
+  expect(selected.document.effectiveWindow).toEqual({ startsAt: shiftedEnd, endsAt: shiftedEnd + 7 * 86_400_000 })
+  await expect(activeCupWeek(config, shiftedEnd - 1)).resolves.toBe(nextWeek)
+  await expect(activeCupWeek(config, shiftedEnd)).resolves.toBe(thirdWeek)
+  await expect(requireNaturalPublicationWindow(config, thirdWeek + 7, shiftedEnd)).resolves.toEqual({
+    startsAt: shiftedEnd + 7 * 86_400_000, endsAt: shiftedEnd + 14 * 86_400_000,
+  })
+})
+
+it('keeps the first publication owner-controlled and never supersedes a published successor', async () => {
+  const tick = () => currentWindow.endsAt
+  const owner = await gate(nextWeek)
+  await expect(maintainVerifiedCupFallback(config, tick)).resolves.toBeUndefined()
+  await commitTail(nextWeek)
+  await expect(maintainVerifiedCupFallback(config, tick)).resolves.toBeUndefined()
+  expect(storeOfficialCupCourses).not.toHaveBeenCalled()
+  expect((await gate(nextWeek)).document).toEqual(owner.document)
+})
+
+it('rechecks the owner selection after staging the automatic courses', async () => {
+  useOnlyCurrentCup()
+  await commitTail(week)
+  vi.mocked(storeOfficialCupCourses).mockImplementationOnce(async (_config, ids) => {
+    seed(nextWeek)
+    await commitTail(nextWeek)
+    return ids.map(id => `official-event-${digest(id)}`)
+  })
+  await expect(maintainVerifiedCupFallback(config, () => currentWindow.endsAt - 300_000)).resolves.toBeUndefined()
+  expect((await gate(nextWeek)).document.revision).toBe(command.nextRevision)
+  expect(await readCupScheduleTail(config)).toEqual({ week: nextWeek, endsAt: successorWindow.endsAt })
+})
+
+it('recovers a delayed tick without extending the Cup or hiding a storage failure', async () => {
+  useOnlyCurrentCup()
+  await commitTail(week)
+  const tick = () => currentWindow.endsAt + 120_000
+  vi.mocked(storeOfficialCupCourses).mockRejectedValueOnce(new Error('Frozen course unavailable'))
+  await expect(maintainVerifiedCupFallback(config, tick)).rejects.toThrow('Frozen course unavailable')
+  expect(partition(nextWeek).size).toBe(0)
+  await expect(maintainVerifiedCupFallback(config, tick)).resolves.toBe(nextWeek)
+  const active = await gate(nextWeek)
+  expect(active.document.effectiveWindow).toEqual(successorWindow)
+  expect(() => requireOpenGate(active, tick())).not.toThrow()
+  expect(() => requireOpenGate(active, successorWindow.endsAt)).toThrow('not active')
+})
+
+it('refuses to select an expired week, uncertified client release or invalid storage', async () => {
+  useOnlyCurrentCup()
+  await commitTail(week)
+  const tick = () => currentWindow.endsAt - 300_000
+  vi.mocked(cupVerifiedReleasePolicy).mockReturnValueOnce(null)
+  await expect(maintainVerifiedCupFallback(config, tick)).resolves.toBeUndefined()
+  expect(checkDedicatedCupStorage).not.toHaveBeenCalled()
+  vi.mocked(checkDedicatedCupStorage).mockResolvedValueOnce(false)
+  await expect(maintainVerifiedCupFallback(config, tick)).rejects.toThrow('Invalid dedicated Cup storage')
+  expect(storeOfficialCupCourses).not.toHaveBeenCalled()
+  await expect(maintainVerifiedCupFallback(config, () => successorWindow.endsAt)).rejects.toThrow('outside its scheduling window')
+  expect(partition(nextWeek).size).toBe(0)
+  expect(await readCupScheduleTail(config)).toEqual({ week, endsAt: currentWindow.endsAt })
+})
+
+it('retains the scheduling lock on a lost selection acknowledgement', async () => {
+  useOnlyCurrentCup()
+  await commitTail(week)
+  fault = { week: nextWeek, afterCommit: true }
+  const tick = () => currentWindow.endsAt - 300_000
+  await expect(maintainVerifiedCupFallback(config, tick)).rejects.toThrow('lost acknowledgement')
+  const stored = await gate(nextWeek)
+  await expect(maintainVerifiedCupFallback(config, tick)).rejects.toMatchObject({ status: 409 })
+  expect((await gate(nextWeek)).document).toEqual(stored.document)
 })

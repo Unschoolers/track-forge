@@ -9,7 +9,7 @@ import { FIRST_PARTITIONED_CUP_WEEK } from './cupStorageLocation.js'
 export const CUP_SCHEDULE_LOCK_ID = 'schedule-operation-v1'
 
 interface ScheduleOperation {
-  readonly action: 'publish' | 'end-edit' | 'recover' | 'advance' | 'reschedule' | 'reset' | 'reward-edit'
+  readonly action: 'publish' | 'fallback' | 'end-edit' | 'recover' | 'advance' | 'reschedule' | 'reset' | 'reward-edit'
   readonly week: number
 }
 export interface CupScheduleTail {
@@ -41,13 +41,25 @@ function validTail(tail: CupScheduleTail): boolean {
     Number.isSafeInteger(tail.endsAt) && tail.endsAt > 0 && tail.endsAt <= (tail.week + 7) * 86_400_000
 }
 
-async function acquire(repository: CupRepository, operation: ScheduleOperation) {
+async function readSchedule(repository: CupRepository) {
   const previous = await repository.read<ScheduleRecord>(CUP_SCHEDULE_LOCK_ID)
   if (previous && (previous.document.kind !== 'cup-schedule-lock' || previous.document.ttl !== -1))
     throw new Error('Invalid Cup scheduling record.')
-  if (previous?.document.token !== undefined) throw new CupScheduleBusyError()
   const tail = previous?.document.tail
   if (tail && !validTail(tail)) throw new Error('Invalid committed Cup calendar tail.')
+  return previous
+}
+
+/** Discovery hint only. Recheck the boundary under the same lock as owner publication. */
+export async function readCupScheduleTail(config: ApiConfig): Promise<CupScheduleTail | undefined> {
+  const record = await readSchedule(createCupRepository(config, FIRST_PARTITIONED_CUP_WEEK))
+  return record?.document.tail
+}
+
+async function acquire(repository: CupRepository, operation: ScheduleOperation) {
+  const previous = await readSchedule(repository)
+  if (previous?.document.token !== undefined) throw new CupScheduleBusyError()
+  const tail = previous?.document.tail
   const lock: ScheduleRecord = { ...operation, id: CUP_SCHEDULE_LOCK_ID, kind: 'cup-schedule-lock',
     token: randomUUID(), startedAt: Date.now(), ttl: -1, ...(tail ? { tail } : {}) }
   const write = previous ? { kind: 'replace' as const, document: lock, etag: previous.etag } :

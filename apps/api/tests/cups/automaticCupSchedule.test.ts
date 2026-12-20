@@ -4,7 +4,7 @@ import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLead
 import { cupSnapshotRevision, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
 import { archiveClosedLegacyCup, createFutureCupManifest, readCupManifest, type CupManifest } from '../../src/cups/weeklyCupManifestStore.js'
 import { initializeAutomaticCup, maintainAutomaticCups } from '../../src/cups/automaticCupSchedule.js'
-import { automaticCupScheduleTimer } from '../../src/cups/automaticCupScheduleTimer.js'
+import { automaticCupScheduleTimer, verifiedCupFallbackTimer } from '../../src/cups/automaticCupScheduleTimer.js'
 import { archiveLegacyCupClosure } from '../../src/cups/legacyCupClosure.js'
 import { getConfig, type ApiConfig } from '../../src/infrastructure/config.js'
 import { HttpError } from '../../src/http/http.js'
@@ -111,6 +111,12 @@ it('does not access storage from the timer before the GitHub client floor is enf
   await automaticCupScheduleTimer({} as Timer, { log: vi.fn() } as unknown as InvocationContext)
   expect(getConfig).not.toHaveBeenCalled()
   expect(readCupManifest).not.toHaveBeenCalled()
+})
+
+it('does not touch dedicated storage without the verified racing release floor', async () => {
+  vi.stubEnv('TRACKFORGE_CUP_VERIFIED_GITHUB_BUILD', '')
+  await verifiedCupFallbackTimer({} as Timer, { log: vi.fn() } as unknown as InvocationContext)
+  expect(getConfig).not.toHaveBeenCalled()
 })
 
 it('initializes a GitHub-only schedule without requiring a Play release', async () => {

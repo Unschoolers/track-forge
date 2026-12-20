@@ -32,6 +32,7 @@ it('covers every actual HTTP registration from both entrypoints without a second
   expect(registered).toContain('/api/trackforge/gifts')
   expect(registered).toContain('/api/internal/replay/verify')
   expect(initialTimers).toContain('trackForgeAutomaticCupSchedule')
+  expect(initialTimers).toContain('trackForgeVerifiedCupFallback')
 })
 
 it('automatically monitors a new parameterized route and never exports its concrete identifiers', () => {
