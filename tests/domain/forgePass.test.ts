@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { advanceForgeCupProgress, advanceForgeProgress, decodeForgeProgress, forgeLevel, FORGE_LANES, FORGE_PASS, forgeReward, forgeSpinCount, isForgeActive } from '@/domain/progression/forgePass'
 import { seasonalFeatureRegistry } from '@/domain/progression/seasonalFeatureRegistry'
-import { isRewardComplete, newQuestLedger, periodIds } from '@/domain/progression/quests'
+import { claimQuestReward, isRewardComplete, newQuestLedger, periodIds, QUEST_KINDS, QUEST_RULES, type QuestKind } from '@/domain/progression/quests'
 
 const seasonId = FORGE_PASS.id
 const day = periodIds(FORGE_PASS.startsAt).daily
@@ -80,4 +80,36 @@ it('requires in-season acceptance and stops combined progress at level 20', () =
   expect(forgeLevel(complete)).toBe(20)
   expect(advanceForgeCupProgress(complete, cup + 7, now)).toBe(complete)
   expect(decodeForgeProgress({ ...complete, cups: [cup, cup + 7] })).toBeUndefined()
+})
+
+const dailySets: QuestKind[][] = [[]]
+for (const kind of QUEST_KINDS) dailySets.push(...dailySets.map(set => [...set, kind]))
+
+it.each(dailySets.map(completed => ({ completed })))('separates level eligibility from the paint bonus for $completed', ({ completed }) => {
+  const now = FORGE_PASS.startsAt
+  const ledger = newQuestLedger(now)
+  const counts = { ...ledger.daily.counts }
+  for (const kind of QUEST_KINDS) counts[kind] = QUEST_RULES[kind].daily.target - Number(!completed.includes(kind))
+  const daily = { ...ledger.daily, counts }
+  const pass = advanceForgeProgress(undefined, daily, now)
+  expect(pass?.days).toEqual(completed.length >= 3 ? [day] : [])
+  expect(advanceForgeProgress(pass, { ...daily, claimed: completed }, now + 1)).toBe(pass)
+  const bonus = claimQuestReward({ ...ledger, daily }, now, { period: 'daily', periodId: day, reward: 'bonus' }, () => 0)
+  expect(bonus.balance).toBe(completed.length === 5 ? 10 : 0)
+})
+
+it('credits consecutive UTC days across midnight without replaying the earlier ledger', () => {
+  const midnight = FORGE_PASS.startsAt + 86_400_000
+  const dailyAt = (now: number) => {
+    const daily = newQuestLedger(now).daily
+    return { ...daily, counts: { ...daily.counts, ghost: 1, finish: 3, win: 1 } }
+  }
+  const yesterday = dailyAt(midnight - 1)
+  const today = dailyAt(midnight)
+  const first = advanceForgeProgress(undefined, yesterday, midnight - 1)
+  expect(advanceForgeProgress(first, yesterday, midnight)).toBe(first)
+  expect(advanceForgeProgress(first, today, midnight - 1)).toBe(first)
+  const second = advanceForgeProgress(first, today, midnight)
+  expect(second?.days).toEqual([day, day + 1])
+  expect(advanceForgeProgress(second, dailyAt(FORGE_PASS.endsAt), FORGE_PASS.endsAt)).toBe(second)
 })

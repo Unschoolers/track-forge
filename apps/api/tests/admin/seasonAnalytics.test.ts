@@ -47,3 +47,40 @@ it('distinguishes no projection from no players, and never publishes incomplete 
   await expect(projectSeason(large.players, large.store, now)).rejects.toThrow(/budget/)
   expect(large.upsert).not.toHaveBeenCalled()
 })
+
+it('rebuilds a snapshot after recovery, retries and deletion without accumulating credits', async () => {
+  const pages = [[{ days: 16, cups: 3 }, { days: 3, cups: 0 }]]
+  const { players, store } = fixture(pages)
+  await projectSeason(players, store, now)
+  const final = FORGE_PASS.endsAt
+  for (const time of [final, final + 1]) {
+    pages.push([{ days: 16, cups: 4 }])
+    await projectSeason(players, store, time)
+    expect(await analyticsReport(store, request, time)).toMatchObject({
+      dailyLevels: 16, cupLevels: 4, cupDrivers: 1, caughtUpAt: time,
+      levels: [...Array(20).fill(0), 1],
+    })
+  }
+})
+
+it.each([{ days: -1, cups: 2 }, { days: 3, cups: -1 }, { days: 0.5, cups: 0.5 }, { days: 19, cups: 2 }])(
+  'preserves the last good snapshot when a later page has invalid credit counts %j', async invalid => {
+    const pages = [[{ days: 1, cups: 0 }]]
+    const { players, store, upsert } = fixture(pages)
+    await projectSeason(players, store, now)
+    const saved = await analyticsReport(store, request, now)
+    pages.push([{ days: 1, cups: 1 }], [invalid])
+    await expect(projectSeason(players, store, now + 1)).rejects.toThrow(/level/)
+    expect(upsert).toHaveBeenCalledOnce()
+    expect(await analyticsReport(store, request, now + 1)).toEqual(saved)
+  })
+
+it('publishes the final allowed page and withholds the whole next refresh if it exceeds the budget', async () => {
+  const pages = Array.from({ length: 20 }, () => [{ days: 0, cups: 1 }])
+  const { players, store, upsert } = fixture(pages)
+  await projectSeason(players, store, now)
+  pages.push(...Array.from({ length: 21 }, () => [{ days: 2, cups: 0 }]))
+  await expect(projectSeason(players, store, now + 1)).rejects.toThrow(/budget/)
+  expect(upsert).toHaveBeenCalledOnce()
+  expect(await analyticsReport(store, request, now + 1)).toMatchObject({ caughtUpAt: now, cupDrivers: 20, dailyLevels: 0 })
+})

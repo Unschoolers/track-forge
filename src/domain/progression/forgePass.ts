@@ -2,7 +2,7 @@ import { FORGE_PASS } from './winterEdition.js'
 import type { CarId } from '../carId.js'
 import { isPaintColor, type PaintColor } from './paintColors.js'
 import { completedQuests, periodIds, type QuestProgress } from './quests.js'
-import { isWeeklyCupId } from '../race/cupLeaderboard.js'
+import { isWeeklyCupId } from '../race/weeklyEvents.js'
 
 export type ForgeLane = 'free' | 'founder'
 export type ForgeReward =

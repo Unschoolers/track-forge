@@ -2,7 +2,7 @@ import type { GiftingPolicy } from './gifting.js'
 import type { CarId } from '../carId.js'
 import type { WeeklyEventDefinition } from '../race/weeklyEventDefinition.js'
 import type { QuestKind } from './questKinds.js'
-import type { SEASON_CHAMPIONSHIP } from '../race/seasonChampionship.js'
+import type { SEASON_CHAMPIONSHIP } from './winterEdition.js'
 import type { LiveChallenge } from './liveChallengeDefinition.js'
 
 export const RACER_CARD_RARITIES = ['Common', 'Rare', 'Super Rare', 'Legendary'] as const

@@ -17,6 +17,16 @@ The reference contracts are [quests](../../quests.md), [Cup rules](../../cup-mod
 
 ## Phase 2 · Integration and review
 
-- [ ] Integrate each branch in dependency order. Review shared Cup routes, client ports, admin navigation and the completion handoff. Validate new seasonal mechanics in the registry and simulator. Avoid feature flags and new reward paths.
-- [ ] Run focused Vitest tests in both packages, `npm run verify:standards -- origin/main`, then combined frontend, API and admin builds and regression suites. Keep cyclomatic complexity at most 20 and cognitive complexity at most 15. Verify 320px portrait and short landscape touch access.
-- [ ] Check a single integration PR against current main. Record remaining release checks, including the minimum compatible client for new spin eligibility, live Cosmos query costs and real-device replay behavior. Deployment and merging are separate decisions.
+- [x] Integrate each branch in dependency order. Review shared Cup routes, client ports, admin navigation and the completion handoff. Validate new seasonal mechanics in the registry and simulator. Avoid feature flags and new reward paths.
+- [x] Run focused Vitest tests in both packages, `npm run verify:standards -- origin/main`, then combined frontend, API and admin builds and regression suites. Keep cyclomatic complexity at most 20 and cognitive complexity at most 15. Verify 320px portrait and short landscape touch access.
+- [x] Check [integration PR 1087](https://github.com/Unschoolers/track-forge/pull/1087) against current main. Record remaining release checks, including the minimum compatible client for new spin eligibility, live Cosmos query costs and real-device replay behavior. Deployment and merging are separate decisions.
+
+
+## Regression and release checks
+
+- Cover all 32 possible sets of completed daily quests. Exercise the daily and Cup grants in both orders at the cap, and recover an accepted submission after expiry.
+- Validate points at each position, dropped results in every week, shared ranks, and malformed standings against the same scoring rule.
+- Replace the rival projection, suspend the racer or revoke friendship during replay retrieval. Ensure no ineligible replay is served.
+- Check analytics across repeat attempts, missing data, retry and deletion. Preserve the last complete snapshot on bad data or excess pages.
+- Send the same mixed-source progress response to both client decoders. Only updated builds display the pass. The prior build can still load inventory. Publish the client and promote the compatible minimums before relying on the new season experience.
+- Measure live Cosmos costs and check an installed Android build during rollout. The standings trophy is visual. The reward failure count measures requests across all modes.

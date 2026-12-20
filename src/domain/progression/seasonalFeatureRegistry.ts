@@ -1,4 +1,4 @@
-import { SEASON_CHAMPIONSHIP } from '../race/seasonChampionship.js'
+import { SEASON_CHAMPIONSHIP } from './winterEdition.js'
 import { FORGE_PASS } from './forgePass.js'
 import { WEEKLY_PAINT_BOOST_FEATURE } from './carPaint.js'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES } from './racerCards.js'

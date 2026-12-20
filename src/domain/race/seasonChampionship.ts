@@ -1,14 +1,6 @@
-import { FORGE_PASS } from '../progression/winterEdition.js'
+import { SEASON_CHAMPIONSHIP } from '../progression/winterEdition.js'
+export { SEASON_CHAMPIONSHIP } from '../progression/winterEdition.js'
 import { validCupName } from './cupLeaderboard.js'
-
-export const SEASON_CHAMPIONSHIP = {
-  id: FORGE_PASS.id,
-  title: `${FORGE_PASS.title} Championship`,
-  startsAt: FORGE_PASS.startsAt,
-  weeks: [20815, 20822, 20829, 20836],
-  countedCups: 3,
-  points: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
-} as const
 
 export const CHAMPIONSHIP_BOARD_LIMIT = 25
 
@@ -59,7 +51,7 @@ export function rankFrozenFinish(times: readonly number[], time: number): number
   return start + 1
 }
 
-function countedResults(finishes: readonly Finish[]): Omit<Score, 'rank'> {
+function countedResults(finishes: readonly Omit<Finish, 'racer'>[]): Omit<Score, 'rank'> {
   const ordered = [...finishes].sort((before, after) => before.place - after.place || before.week - after.week)
   const results = ordered.map(({ week, place }, index) =>
     ({ week, place, points: SEASON_CHAMPIONSHIP.points[place - 1] ?? 0, counted: index < SEASON_CHAMPIONSHIP.countedCups }))
@@ -117,10 +109,10 @@ function validEntry(value: unknown, cups: readonly ChampionshipCup[]): value is 
   if (!record(value) || !validCupName(value.name) || typeof value.mine !== 'boolean' || typeof value.rank !== 'number' ||
       !Number.isSafeInteger(value.rank) || value.rank < 1 || !Array.isArray(value.results) || !value.results.every(result => validResult(result, cups))) return false
   const results: Result[] = value.results
-  const counted = results.filter(result => result.counted)
-  return new Set(results.map(result => result.week)).size === results.length &&
-    counted.length === Math.min(results.length, SEASON_CHAMPIONSHIP.countedCups) && counted.length > 0 &&
-    counted.reduce((sum, result) => sum + result.points, 0) === value.total
+  if (!results.length || new Set(results.map(result => result.week)).size !== results.length) return false
+  const expected = countedResults(results)
+  return expected.total === value.total &&
+    results.every(result => result.counted === expected.results.find(item => item.week === result.week)?.counted)
 }
 
 function validCup(value: unknown, week: number | undefined): value is ChampionshipCup {
