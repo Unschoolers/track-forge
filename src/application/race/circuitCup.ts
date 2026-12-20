@@ -43,7 +43,7 @@ export const CURATED_CUP_ROUNDS = [
 ] as const
 export const CURATED_CUP_TRACK_IDS = CURATED_CUP_ROUNDS.map(({ trackId }) => trackId)
 
-export type CupMenuView = 'classic' | 'curated' | 'custom' | 'weekly' | 'leaderboard' | 'nearby' | 'completed' | 'practice'
+export type CupMenuView = 'classic' | 'curated' | 'custom' | 'weekly' | 'leaderboard' | 'nearby' | 'completed' | 'practice' | 'championship'
 
 /** Browsing a preset must not replace the player's editable lineup. */
 export function cupLineupForView(view: CupMenuView | undefined, lineup: readonly string[]): readonly string[] {

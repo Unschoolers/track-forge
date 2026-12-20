@@ -21,6 +21,7 @@ const seasonalGiftAdapters = {
   'paint-boost': () => [],
   'forge-pass': () => [],
   'live-challenge': () => [],
+  'season-championship': () => [],
 } satisfies SeasonalFeatureAdapters<GiftableReward[]>
 
 type NonSeasonalGiftKind = Exclude<GiftRewardKind, 'vehicle-skin' | 'racer-card' | 'avatar'>

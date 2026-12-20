@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/carId'
 import { seasonalFeatureRegistry } from '@/domain/progression/seasonalFeatureRegistry'
+import { SEASON_CHAMPIONSHIP } from '@/domain/race/seasonChampionship'
 import { RED_FURY_CHALLENGE } from '@/domain/progression/liveChallenge'
 import { vehicleSkinDefinition, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
@@ -66,6 +67,9 @@ it('rejects invalid quest preview time and target boundaries', () => {
 it('keeps registered Cup events and reward skins linked to production definitions', () => {
   const registered = seasonalFeatureRegistry()
   expect(registered.find(feature => feature.kind === 'live-challenge')?.definition).toBe(RED_FURY_CHALLENGE)
+  expect(registered.find(feature => feature.kind === 'season-championship')).toMatchObject({
+    definition: SEASON_CHAMPIONSHIP, gifting: 'not-giftable',
+  })
   for (const event of WEEKLY_EVENTS) {
     const week = Date.parse(`${event.date}T00:00:00Z`) / 86_400_000
     expect(weeklyCalendar.eventAt(week)).toBe(event)

@@ -11,7 +11,8 @@ import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { formatRaceTime } from '@/ui/format'
 import type { AppSnapshot } from '@/application/appState'
 import { createCupPracticeEntry, createCupPracticePicker, createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
-import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
+import { createSeasonChampionshipPanel } from '@/ui/components/seasonChampionshipPanel'
+import { createCupModal, nextCupPresentationBoundary, type CupMenuActions } from '@/ui/modals/cupModal'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, type CircuitCup } from '@/application/race/circuitCup'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -180,11 +181,7 @@ export class CupResultsPresenter {
       moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
       start: () => this.controller.dispatch({ type: 'start-cup' }),
       racerCards: () => this.controller.dispatch({ type: 'open-racer-cards' }),
-      startWeekly: week => this.controller.dispatch({ type: 'prepare-weekly-cup', week }),
-      readVerified: configuration => this.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
-        ? Promise.resolve(null) : this.readVerifiedAttempt(configuration),
-      restartVerified: (week, attemptId) => this.controller.dispatch({ type: 'restart-verified-cup', week, attemptId }),
-      abandonVerified: (week, attemptId) => this.controller.dispatch({ type: 'abandon-verified-cup', week, attemptId }),
+      ...this.weeklyCupActions(state),
       resume: () => this.controller.dispatch({ type: 'resume-cup' }),
       ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
     }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,
@@ -194,10 +191,42 @@ export class CupResultsPresenter {
     this.appendPracticeEntry(modal, state, overlay)
     if (overlay.view === 'completed') this.appendPendingCupResults(modal, state)
     if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
+    if (overlay.view === 'championship') {
+      const panel = createSeasonChampionshipPanel(this.runtime.cloudProgress)
+      modal.querySelector('.modal-body')?.append(panel.element)
+      this.ports.setCleanup(panel.cleanup)
+      return modal
+    }
     if (modal.dataset.cupView === 'hub' || modal.dataset.cupView === 'weekly') {
       this.ports.setCleanup(this.attachCupClock(modal))
     }
     return modal
+  }
+  private weeklyCupActions(state: AppSnapshot): Pick<CupMenuActions,
+    'startWeekly' | 'readVerified' | 'restartVerified' | 'abandonVerified' | 'pinnedRival' | 'listRivalFriends'> {
+    const cloud = this.runtime.cloudProgress
+    const owner = cloud?.snapshot()?.userId
+    const epoch = cloud?.accountEpoch?.()
+    const current = () => cloud?.snapshot()?.userId === owner && cloud?.accountEpoch?.() === epoch
+    const listFriends = cloud?.friends?.bind(cloud)
+    return {
+      startWeekly: (week, rival) => {
+        if (current()) this.controller.dispatch({ type: 'prepare-weekly-cup', week, ...(rival ? { rival } : {}) })
+      },
+      pinnedRival: state.verifiedCupRival?.epoch === epoch ? state.verifiedCupRival : undefined,
+      readVerified: configuration => cloud?.snapshot()?.accountKind === 'guest'
+        ? Promise.resolve(null) : this.readVerifiedAttempt(configuration),
+      restartVerified: (week, attemptId, rival) => {
+        if (current()) this.controller.dispatch({ type: 'restart-verified-cup', week, attemptId, ...(rival ? { rival } : {}) })
+      },
+      ...(owner && listFriends ? { listRivalFriends: async () => {
+        if (!current()) throw new Error('Cup account changed.')
+        const friends = await listFriends()
+        if (!current()) throw new Error('Cup account changed.')
+        return friends
+      } } : {}),
+      abandonVerified: (week, attemptId) => this.controller.dispatch({ type: 'abandon-verified-cup', week, attemptId }),
+    }
   }
   private async readVerifiedAttempt(configuration: WeeklyCupConfiguration) {
     const cloud = this.runtime.cloudProgress

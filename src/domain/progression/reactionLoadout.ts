@@ -1,6 +1,6 @@
 import { driverLevel, type DriverProgressSnapshot } from './driverXp.js'
 import { isGridReaction, isRaceReaction, REACTION_GRIDS, type RaceReaction } from './raceReactions.js'
-import { FORGE_LANES, FORGE_PASS, forgeReward, type ForgeProgress } from './forgePass.js'
+import { FORGE_LANES, FORGE_PASS, forgeLevel, forgeReward, type ForgeProgress } from './forgePass.js'
 import { CAREER_REACTIONS, isCareerReactionId, type CareerReaction } from './careerReactions.js'
 
 export { CAREER_REACTIONS, type CareerReaction } from './careerReactions.js'
@@ -24,7 +24,7 @@ export function reactionEntitlement(progress?: { driverProgress?: DriverReaction
 /** Resolve milestones from the actual reward schedule, without manufacturing XP or gifts. */
 function ownsPassReaction(id: RaceReaction, pass?: ForgeProgress): boolean {
   if (pass?.seasonId !== FORGE_PASS.id) return false
-  for (let day = 0; day <= pass.days.length; day++) {
+  for (let day = 0; day <= forgeLevel(pass); day++) {
     for (const lane of FORGE_LANES) {
       const reward = forgeReward(day, lane)
       if (reward?.kind === 'reaction' && reward.id === id) return true

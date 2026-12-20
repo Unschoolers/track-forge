@@ -1,6 +1,7 @@
 import { FORGE_PASS, forgeSpinSourceId } from "../../../../src/domain/progression/forgePass.js"
 import { winterCardOutfit } from "../../../../src/domain/progression/winterCards.js"
 import { publicProgress } from "../../src/progression/progress.js"
+import { grantWeeklyCupRewards } from '../../src/cups/weeklyCupXp.js'
 import { claimForgeSpin } from "../../src/progression/forgeSpin.js"
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { authorizeDriverRace, recordDriverFinish, readDriverReceipt, claimDriverLevel } from '../../src/progression/driverProgressRepository.js'
@@ -8,7 +9,7 @@ import type { PlayerProgress } from '../../src/progression/progress.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
 import { acceptCommunityPolicy, claimReward, equipPaint, requireRevision, exchangePaint, decodePaintConversion } from '../../src/progression/progress.js'
 import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, claimLiveEventReward, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet, recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from '../../src/progression/repository.js'
-import { periodIds } from '../../../../src/domain/progression/quests.js'
+import { isRewardComplete, periodIds } from '../../../../src/domain/progression/quests.js'
 import { audienceMember, ANNOUNCEMENT_PARTITION } from '../../src/social/announcementAudience.js'
 import type { LiveEvent } from '../../../../src/domain/progression/liveChallenge.js'
 import { createPaintInventory, paintTotal } from '../../../../src/domain/progression/carPaint.js'
@@ -645,7 +646,7 @@ async function completeDailySet(userId: string, time: number) {
   })
 }
 
-it('grants Winter Legends rewards once per complete UTC daily set, without requiring a quest claim or Cup result', async () => {
+it('grants Winter Legends rewards at three daily quests without changing the paint bonus', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   const start = FORGE_PASS.startsAt
   await initializeProgress(config, '111', start - DAY_MS)
@@ -653,10 +654,18 @@ it('grants Winter Legends rewards once per complete UTC daily set, without requi
   const joined = await commitVerifiedActivity(config, '111', start, verifiedWin('first', start))
   expect(joined.forgePass).toEqual({ seasonId: FORGE_PASS.id, days: [], spins: [] })
   expect(joined.ownedOutfits).toEqual([])
-  const dayOne = await completeDailySet('111', start)
+  const two = await commitVerifiedActivity(config, '111', start, {
+    id: 'multiplayer', occurredAt: start, event: { kind: 'race', activities: ['finish', 'multiplayer'] },
+  })
+  expect(two.forgePass?.days).toEqual([])
+  const dayOne = await commitVerifiedActivity(config, '111', start, {
+    id: 'third-finish', occurredAt: start, event: { kind: 'race', activities: ['finish'] },
+  })
+  expect(isRewardComplete(dayOne.ledger.daily, 'daily', 'bonus')).toBe(false)
   expect(dayOne.forgePass?.days).toEqual([periodIds(start).daily])
   expect(dayOne.ledger.daily.claimed).toEqual([])
   expect(dayOne.ownedOutfits).toEqual([winterCardOutfit('blue', 'Common')])
+  expect(isRewardComplete((await completeDailySet('111', start)).ledger.daily, 'daily', 'bonus')).toBe(true)
   const extra = await commitVerifiedActivity(config, '111', start, verifiedWin('extra', start))
   expect(extra.forgePass).toEqual(dayOne.forgePass)
   for (let day = 2; day < FORGE_PASS.levels; day++) await completeDailySet('111', start + day * DAY_MS)
@@ -674,6 +683,26 @@ it('grants Winter Legends rewards once per complete UTC daily set, without requi
   expect((await completeDailySet('222', FORGE_PASS.endsAt)).forgePass).toBeUndefined()
 })
 
+it('preserves both credits when a daily set and a Weekly Cup finish update the account together', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const now = FORGE_PASS.startsAt
+  const { daily, weekly } = periodIds(now)
+  await initializeProgress(config, '111', now)
+  await commitVerifiedActivity(config, '111', now, verifiedWin('daily-win', now))
+  await commitVerifiedActivity(config, '111', now, {
+    id: 'daily-build', occurredAt: now, event: { kind: 'build', trackId: 'new-track' },
+  })
+  await Promise.all([
+    commitVerifiedActivity(config, '111', now, {
+      id: 'daily-ghost', occurredAt: now, event: { kind: 'race', activities: ['finish', 'ghost'] },
+    }),
+    changeProgress(config, '111', current => grantWeeklyCupRewards(current, weekly, now), undefined, now),
+  ])
+  const progress = await readProgress(config, '111')
+  expect(progress?.forgePass).toMatchObject({ days: [daily], cups: [weekly] })
+  expect(progress?.ownedOutfits).toEqual([winterCardOutfit('blue', 'Common')])
+})
+
 it('keeps a guest’s normal daily progress without granting registered Forge rewards', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   const guest = `guest_${'e'.repeat(32)}`
@@ -686,13 +715,17 @@ it('keeps a guest’s normal daily progress without granting registered Forge re
   expect(player.ledger.daily.counts.finish).toBe(3)
 })
 
-it('commits one paint can per earned spin with a replayable receipt, including concurrent claims after expiry', async () => {
+it('commits one paint can per Cup-earned spin with a replayable receipt, including concurrent claims after expiry', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   const start = FORGE_PASS.startsAt
   await initializeProgress(config, '111', start)
   const roll = (spin: Record<string, unknown>) => claimForgeSpin(config, '111', spin, FORGE_PASS.endsAt, 'green')
   await expect(roll(firstSpin)).rejects.toMatchObject({ status: 409 })
-  await completeDailySet('111', start)
+  const week = periodIds(start).weekly
+  const advanced = await changeProgress(config, '111', current => grantWeeklyCupRewards(current, week, start), undefined, start)
+  expect(advanced.ownedOutfits).toEqual([winterCardOutfit('blue', 'Common')])
+  expect(advanced.forgePass?.days).toEqual([])
+  expect(advanced.forgePass?.cups).toEqual([week])
   for (const invalid of [{ ...firstSpin, lane: 'free' }, { ...firstSpin, day: 0 }, { ...firstSpin, day: 1.1 },
     { ...firstSpin, seasonId: 'wrong' }, { ...firstSpin, color: 'gold' }, { ...firstSpin, lane: 'premium' }]) {
     await expect(roll(invalid)).rejects.toMatchObject({ status: 400 })

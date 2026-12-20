@@ -11,7 +11,7 @@ import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
 import { UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { rewardStep } from '../progression/rewardFailure.js'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '../../../../src/domain/progression/weeklyCupXp.js'
-import { grantWeeklyCupXp } from './weeklyCupXp.js'
+import { grantWeeklyCupRewards } from './weeklyCupXp.js'
 import { placementRewardForCup } from '../../../../src/domain/progression/weeklyPlacementReward.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { closedCupCandidateWeek, CupFinalizingError, requireCupSettlementReady } from './cupEffectiveSchedule.js'
@@ -60,14 +60,14 @@ async function registerFencedCandidate(config: ApiConfig, row: Candidate, proof:
 }
 
 /** The leaderboard publication must already be durable before this is called. */
-export async function awardWeeklyCupCompletion(config: ApiConfig, userId: string, week: number, proof?: CupProofJobRef): Promise<number | undefined> {
+export async function awardWeeklyCupCompletion(config: ApiConfig, userId: string, week: number, proof?: CupProofJobRef, forgeAcceptedAt?: number): Promise<number | undefined> {
   await requireRegisteredReward(config, userId)
   if (!weeklyCupXpEligible(week)) return undefined
   if (proof) {
     if (proof.userId !== userId) throw new Error('Cup XP owner differs from proof.')
-    await rewardStep('inventory', () => changeFencedProgress(config, userId, current => grantWeeklyCupXp(current, week),
+    await rewardStep('inventory', () => changeFencedProgress(config, userId, current => grantWeeklyCupRewards(current, week, forgeAcceptedAt),
       () => pendingCupProofFence(config, proof, week)))
-  } else await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => grantWeeklyCupXp(current, week))))
+  } else await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => grantWeeklyCupRewards(current, week, forgeAcceptedAt))))
   return WEEKLY_CUP_XP.Common
 }
 
@@ -131,11 +131,11 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
 async function settlePartitionedPodium(config: ApiConfig, ref: { userId: string; week: number }, now: number) {
   const placement = await readPartitionedPlacement(config, ref, now)
   if (!placement) return null
-  const { configuration, frozenTimes, timeMs, racerReward } = placement
+  const { configuration, frozenTimes, timeMs, racerReward, forgeAcceptedAt } = placement
   const { entrants, faster } = frozenCupCounts(frozenTimes, timeMs)
   const reward = placementRewardForCup({ ...configuration.snapshot, extraReward: cupExtraReward(configuration) }, faster + 1, entrants, racerReward)
   if (racerReward) await releaseRacer(racerReward)
-  await grantPodiumProgress(config, ref.userId, configuration, reward)
+  await grantPodiumProgress(config, ref.userId, configuration, reward, forgeAcceptedAt)
   return reward.cardOutfitId
 }
 
@@ -156,14 +156,14 @@ async function verifiedPodiumFence(config: ApiConfig, userId: string,
 }
 
 async function grantPodiumProgress(config: ApiConfig, userId: string,
-  configuration: Awaited<ReturnType<typeof resolveCupConfiguration>>, reward: ReturnType<typeof placementRewardForCup>): Promise<void> {
+  configuration: Awaited<ReturnType<typeof resolveCupConfiguration>>, reward: ReturnType<typeof placementRewardForCup>, forgeAcceptedAt?: number): Promise<void> {
   await requireRegisteredReward(config, userId)
   const week = configuration.snapshot.week
   // The week and permanent ownership keys make replay idempotent.
   const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
   const updateProgress = (current: PlayerProgress): PlayerProgress => {
     const placement = current.racerCards?.find(card => card.week === week) ?? award
-    const next = grantRacerCard(grantWeeklyCupXp(current, week, placement), award)
+    const next = grantRacerCard(grantWeeklyCupRewards(current, week, forgeAcceptedAt, placement), award)
     if (reward.skinId === VINTAGE_SKIN_ID) return grantVintageSkin(next)
     return reward.skinId ? grantVehicleSkin(next, reward.skinId) : next
   }

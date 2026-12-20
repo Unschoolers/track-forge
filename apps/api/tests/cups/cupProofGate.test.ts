@@ -886,6 +886,8 @@ it('returns one pinned verified leader round without exposing owner proof identi
   expect(leader).not.toHaveProperty('userId')
   expect(leader).not.toHaveProperty('jobId')
   expect(JSON.parse(leader?.content ?? '{}')).toMatchObject({ time: 0.1 })
+  await expect(readVerifiedLeaderGhost(config, { ...input, viewer: userId, rival: { mode: 'personal' } })).resolves.toEqual(leader)
+  await expect(readVerifiedLeaderGhost(config, { ...input, rival: { mode: 'nearest' } })).resolves.toBeNull()
   await expect(readVerifiedLeaderGhost(config, { ...input, expectedProjectionId: digest('other projection') })).rejects.toMatchObject({ status: 409 })
   save('records', { ...publicRecord, moderated: true })
   await expect(readVerifiedLeaderGhost(config, input)).resolves.toBeNull()

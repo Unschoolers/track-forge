@@ -2,7 +2,7 @@ import { confirmWheelReceipt } from '../../../../src/domain/progression/forgePas
 import { paintDraw, type PlayerProgress } from './progress.js'
 import type { CarId } from '../../../../src/domain/carId.js'
 import { addRandomCans, paintRewardSummary, paintTotal } from '../../../../src/domain/progression/carPaint.js'
-import { isForgeSpin, forgeSpinSourceId, type ForgeSpin } from '../../../../src/domain/progression/forgePass.js'
+import { isForgeSpin, forgeLevel, forgeSpinSourceId, type ForgeSpin } from '../../../../src/domain/progression/forgePass.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -22,8 +22,8 @@ function matchingSpin(player: PlayerProgress, spin: ForgeSpin) {
 
 function applySpin(player: PlayerProgress, spin: ForgeSpin, featured: CarId): PlayerProgress {
   const pass = player.forgePass
-  if (!pass || pass.seasonId !== spin.seasonId || pass.days.length < spin.day)
-    throw new HttpError(HTTP_STATUS.conflict, 'Complete more daily sets to earn this spin.')
+  if (!pass || pass.seasonId !== spin.seasonId || forgeLevel(pass) < spin.day)
+    throw new HttpError(HTTP_STATUS.conflict, 'Earn more Forge Pass levels to unlock this spin.')
   if (matchingSpin(player, spin)) return player
   const { ledger } = player
   if (ledger.balance >= Number.MAX_SAFE_INTEGER) throw new HttpError(HTTP_STATUS.conflict, 'Paint inventory limit reached.')

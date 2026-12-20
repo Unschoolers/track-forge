@@ -86,6 +86,12 @@ export async function challengeFriend(config: ApiConfig, owner: string, recipien
   await requireAvailable(config, owner, peer)
   return peer
 }
+/** Resolves only an accepted relationship ID owned by the requesting player. */
+export async function availableFriendByRelationship(config: ApiConfig, owner: string, relationship: string, now: number): Promise<string | undefined> {
+  const edges = await friendEdges(cosmosContainer(config, 'players'), owner, now)
+  const peer = edges.find(edge => edge.id === relationship && edge.state === 'accepted')?.peer
+  if (peer && await available(config, owner, peer)) return peer
+}
 export async function requireAcceptedFriend(config: ApiConfig, owner: string, peer: string, now: number): Promise<void> {
   const edges = await friendEdges(cosmosContainer(config, 'players'), owner, now)
   if (!edges.some(edge => edge.peer === peer && edge.state === 'accepted')) throw new HttpError(HTTP_STATUS.notFound, 'Friendship unavailable.')

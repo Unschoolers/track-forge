@@ -9,6 +9,7 @@ export interface CompletionIntent {
   readonly week: number
   readonly revision: string
   readonly projectionId: string
+  readonly forgeAcceptedAt?: number
 }
 
 export function completionId(ref: OrderedAttemptRef) {

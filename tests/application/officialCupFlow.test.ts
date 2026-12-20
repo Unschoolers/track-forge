@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import type { AppSnapshot } from '@/application/appState'
+import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { OfficialCupFlow } from '@/application/race/officialCupFlow'
 import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
@@ -57,7 +57,8 @@ async function fixture(count = 1) {
       default: throw new Error('Unexpected attempt request.')
     }
   })
-  const cloud = { snapshot: () => ({ userId: owner }), officialCupAttempt: request,
+  const rivalRound = vi.fn<NonNullable<CloudProgressPort['verifiedCupLeaderRound']>>()
+  const cloud = { verifiedCupLeaderRound: rivalRound, snapshot: () => ({ userId: owner }), officialCupAttempt: request,
     weeklyCupCourse: async (_week: number, _revision: string, id: string) => courses.find(course => course.trackId === id) } as unknown as CloudProgressPort
   let captured: RaceSessionSnapshot
   let capture: ProofCaptureResult | null = null
@@ -70,8 +71,8 @@ async function fixture(count = 1) {
   let state = { mode: 'home', overlay: { type: 'cup' }, currentTrack: original, cup: null,
     weeklyCupMenu: { week, status: 'ready', configuration, courses: tracks }, preferences: {}, notice: null } as unknown as AppSnapshot
   const flow = new OfficialCupFlow({ cloud, race, snapshot: () => state, update: next => { state = next } })
-  async function start() {
-    expect(flow.dispatch({ type: 'prepare-weekly-cup', week })).toBe(true)
+  async function start(rival?: Extract<AppCommand, { type: 'prepare-weekly-cup' }>['rival']) {
+    expect(flow.dispatch({ type: 'prepare-weekly-cup', week, ...(rival ? { rival } : {}) })).toBe(true)
     await vi.waitFor(() => expect(state.cupPractice?.status).toBe('racing'))
   }
   function finish() {
@@ -79,7 +80,7 @@ async function fixture(count = 1) {
     flow.observe({ ...race.snapshot(), result: { outcome: 'finished', playerTime: 99 } } as unknown as RaceSessionSnapshot)
     expect(state.cupPractice?.status).toBe('ready')
   }
-  return { flow, week, original, base, sessions, request, startProofCapture, start, finish, state: () => state, pause: () => { state = { ...state, paused: true, overlay: { type: 'pause' } } },
+  return { flow, week, original, base, rivalRound, ids, sessions, request, startProofCapture, start, finish, state: () => state, pause: () => { state = { ...state, paused: true, overlay: { type: 'pause' } } },
     switchAccount: () => { owner = '222' } }
 }
 
@@ -165,4 +166,30 @@ it('does not resubmit a permanently expired tape after authoritative readback', 
   await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('retry'))
   expect(f.state().notice).toContain('session ended')
   expect(f.request.mock.calls.filter(([body]) => body.action === 'submit')).toHaveLength(1)
+})
+
+it('pins the chosen rival and projection through a paused-round restart', async () => {
+  const f = await fixture()
+  const projection = 'a'.repeat(64)
+  const content = JSON.stringify({ version: 1, leaderboardId: projection, car: f.sessions[0]?.setup.car,
+    time: 2, frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null }, { t: 2, x: 1, y: 0, angle: 0, z: 0, structureRunId: null }] })
+  f.rivalRound.mockResolvedValue({ rival: 'personal', leader: { projectionId: projection, roundIndex: 0, trackId: f.ids[0],
+    revision: f.base.revision, name: 'Racer', content } })
+  await f.start({ kind: 'personal' })
+  f.pause()
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: [],
+    session: { ...f.sessions[0], sessionId: '33333333-3333-4333-8333-333333333333' } } })
+  f.flow.dispatch({ type: 'restart-race' })
+  await vi.waitFor(() => expect(f.startProofCapture).toHaveBeenCalledTimes(2))
+  expect(f.rivalRound).toHaveBeenNthCalledWith(1, f.week, 0, undefined, expect.anything(), { kind: 'personal' })
+  expect(f.rivalRound).toHaveBeenNthCalledWith(2, f.week, 0, projection, expect.anything(), { kind: 'personal' })
+})
+
+it.each([{ rival: 'nearest', leader: null }, { leader: null }])('announces the solo fallback for an unavailable or legacy rival %j', async response => {
+  const f = await fixture()
+  f.rivalRound.mockResolvedValue(response)
+  await f.start()
+  expect(f.rivalRound).toHaveBeenCalledWith(f.week, 0, undefined, expect.anything(), { kind: 'nearest' })
+  expect(f.startProofCapture).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined)
+  expect(f.state().notice).toContain('Racing solo')
 })

@@ -1,4 +1,4 @@
-import { advanceForgeProgress, FORGE_LANES, forgeReward, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
+import { advanceForgeCupProgress, advanceForgeProgress, FORGE_LANES, forgeLevel, forgeReward, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
 import { winterCard, winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
 import { isStudioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import type { StudioSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
@@ -243,18 +243,25 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
   return { ...refreshed, ledger, activityIds: [...refreshed.activityIds, activityId] };
 }
 
-/** Called only inside the registered account activity transaction. Daily completion,
- * including the first full set, is independent of quest reward redemptions. */
 export function advanceForgePass(current: PlayerProgress, now: number): PlayerProgress {
-  const pass = advanceForgeProgress(current.forgePass, current.ledger.daily, now)
+  return grantForgeLevel(current, advanceForgeProgress(current.forgePass, current.ledger.daily, now))
+}
+
+export function advanceForgePassFromCup(current: PlayerProgress, cup: number, receivedAt: number): PlayerProgress {
+  return grantForgeLevel(current, advanceForgeCupProgress(current.forgePass, cup, receivedAt))
+}
+
+/** Commits enrollment and milestone ownership alongside the qualifying activity. */
+function grantForgeLevel(current: PlayerProgress, pass: ForgeProgress | undefined): PlayerProgress {
   if (!pass || pass === current.forgePass) return current
   let next: PlayerProgress = { ...current, forgePass: pass }
-  if (!pass.days.length) return next
+  const level = forgeLevel(pass)
+  if (!level) return next
   for (const lane of FORGE_LANES) {
-    const reward = forgeReward(pass.days.length, lane)
+    const reward = forgeReward(level, lane)
     if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
     if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
-    // Reactions derive from enrollment and earned days. Spins require their own paint receipt.
+    // Reactions derive from enrollment and earned levels. Spins require their own paint receipt.
   }
   return next
 }

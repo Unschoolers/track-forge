@@ -1,4 +1,4 @@
-import { FORGE_LANES, FORGE_PASS, forgeReward, type ForgeProgress, type ForgeReward } from '@/domain/progression/forgePass'
+import { FORGE_LANES, FORGE_PASS, forgeLevel, forgeReward, type ForgeProgress, type ForgeReward } from '@/domain/progression/forgePass'
 import { reactionLabel } from '@/domain/progression/reactionLoadout'
 import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { WINTER_DRIVER_LABEL, winterCardReveal } from '@/domain/progression/winterCards'
@@ -56,7 +56,7 @@ export function rewardGallery(progress: ForgeProgress | undefined, previews: Sea
   grid.setAttribute('aria-label', 'Collectible rewards')
   for (const { day, lane, reward } of slots) {
     if (!reward || reward.kind === 'spin') continue
-    const earned = Boolean(progress && day <= progress.days.length)
+    const earned = Boolean(progress && day <= forgeLevel(progress))
     const when = day ? `Day ${day} · ${lane}` : 'First activity'
     const state = earned ? 'Unlocked' : 'Locked'
     const tile = createMenuAction('', `season-reward-${day}-${lane}`, () => inspect(reward, `${when} · ${state}`, previews))

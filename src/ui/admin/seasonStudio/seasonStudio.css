@@ -66,6 +66,7 @@
 .admin .season-row h3, .admin .season-game h3 { font-size: 1.12rem; line-height: 1.25; margin: 0; }
 .season-row > span { color: var(--frost); font-size: .85rem; font-weight: 650; }
 .season-actions, .season-scenarios { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: .55rem; }
+.season-actions > [data-action="season-complete-cup"] { grid-column: 1 / -1; }
 #app .season-stage .tf-menu-action { padding-inline: .55rem; font-size: .89rem; min-height: 44px; }
 .season-clock .reward-progress-row { grid-template-columns: auto minmax(2rem, 1fr) auto; }
 .season-clock .reward-progress-label { grid-column: auto; font-size: .82rem; color: var(--tf-muted); }

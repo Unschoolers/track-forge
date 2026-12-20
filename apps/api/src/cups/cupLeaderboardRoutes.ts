@@ -1,4 +1,5 @@
-import { readVerifiedLeaderGhost } from './cupVerifiedLeaderGhost.js'
+import { relationshipId } from '../../../../src/domain/progression/friends.js'
+import { readVerifiedLeaderGhost, type VerifiedCupRival } from './cupVerifiedLeaderGhost.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { isRetiredCupScore } from './cupScoreRecordKinds.js'
@@ -192,17 +193,29 @@ async function readLeaderGhost(store: CupReadStore, origin: string | undefined) 
   return response(HTTP_STATUS.ok, { leader }, origin)
 }
 
+function requestedRival(query: HttpRequest['query']): VerifiedCupRival | undefined {
+  const mode = query.get('rival')
+  const friend = query.get('friendId')
+  if (mode === 'friend' && relationshipId(friend)) return { mode, relationship: friend }
+  if (friend === null) {
+    if (mode === null) return
+    if (mode === 'leader' || mode === 'nearest' || mode === 'personal') return { mode }
+  }
+  throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verified Cup rival.')
+}
+
 async function readVerifiedGhostRound(store: CupReadStore, query: HttpRequest['query'], origin: string | undefined) {
-  const { board, week, currentWeek, configuration, config, userId } = store
+  const { board, week, currentWeek, configuration, config, userId, now } = store
   const rawRound = query.get('round')
   const roundIndex = Number(rawRound)
   const expectedProjectionId = query.get('projection')
   if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek || !configuration ||
       rawRound === null || String(roundIndex) !== rawRound)
     throw new HttpError(HTTP_STATUS.badRequest, 'Current verified Cup round required.')
-  const leader = await readVerifiedLeaderGhost(config, { viewer: userId, configuration, roundIndex,
-    ...(expectedProjectionId !== null ? { expectedProjectionId } : {}) })
-  return response(HTTP_STATUS.ok, { leader }, origin)
+  const rival = requestedRival(query)
+  const leader = await readVerifiedLeaderGhost(config, { viewer: userId, configuration, roundIndex, now,
+    ...(rival ? { rival } : {}), ...(expectedProjectionId !== null ? { expectedProjectionId } : {}) })
+  return response(HTTP_STATUS.ok, { leader, ...(rival ? { rival: rival.mode } : {}) }, origin)
 }
 
 async function reportOrBlock(store: CupReadStore, body: Record<string, unknown>, origin: string | undefined) {

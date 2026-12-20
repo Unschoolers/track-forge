@@ -28,7 +28,7 @@ function latency(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? `${Math.round(value)} ms` : 'Unknown'
 }
 
-function decode(value: unknown) {
+export function decodeServiceObservations(value: unknown) {
   const data = playerRecord(value)
   if (data?.schemaVersion !== 1 || data.status !== 'available' || !Array.isArray(data.evidence) ||
     data.evidence.length > METRIC_LIMIT || typeof data.from !== 'string' || typeof data.to !== 'string' ||
@@ -77,7 +77,7 @@ export function createServiceObservations(request: DetailRequest, isCurrent: () 
     element('p', 'admin-muted', 'Request telemetry, not end-to-end health. Cosmos RU and cost are unknown.'))
   async function load() {
     try {
-      const result = decode(await request({}))
+      const result = decodeServiceObservations(await request({}))
       if (!isCurrent()) return
       state.textContent = `24-hour window · ${result.from} – ${result.to} (local time)`
       renderServices(grid, result.rows, true)

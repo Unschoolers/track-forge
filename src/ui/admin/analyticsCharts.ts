@@ -13,14 +13,15 @@ function section(title: string) {
   return node
 }
 
-function breakdown(title: string, entries: Entry[]) {
+export function breakdown(title: string, entries: Entry[], order: 'share' | 'given' = 'share') {
   const card = section(title)
   const total = entries.reduce((sum, row) => sum + row.value, 0)
   if (!total) {
     card.append(element('p', 'admin-muted', 'No data for this period.'))
     return card
   }
-  for (const item of entries.sort((a, b) => b.value - a.value)) {
+  if (order === 'share') entries.sort((a, b) => b.value - a.value)
+  for (const item of entries) {
     const row = element('div', 'data-row')
     const share = item.value / total * 100
     const track = element('span', 'data-track')

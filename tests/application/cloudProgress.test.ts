@@ -58,6 +58,23 @@ it('requests a rank-only Cup response and decodes exact rank or unranked status'
   await expect(client.cupRank('weekly-v2', 'normal', undefined, 20700)).resolves.toEqual({ ranking: 'time-v1', rank: null })
 })
 
+it('sends the selected verified Cup rival and pinned projection using the existing authenticated endpoint', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const friendId = '11111111-1111-4111-8111-111111111111'
+  const projection = 'a'.repeat(64)
+  const response = { rival: 'friend', leader: null }
+  transport.mockResolvedValueOnce(Response.json(response))
+  await expect(client.verifiedCupLeaderRound(20700, 1, projection, undefined, { kind: 'friend', friendId })).resolves.toEqual(response)
+  const request = new URL(String(transport.mock.calls.at(-1)?.[0]))
+  expect(request.pathname).toBe('/api/trackforge/cup-leaderboard')
+  expect(Object.fromEntries(request.searchParams)).toEqual({
+    board: 'weekly-v2', difficulty: 'normal', week: '20700', response: 'verified-leader-ghost', round: '1',
+    projection, rival: 'friend', friendId,
+  })
+})
+
 it('adapts an older full-board Cup response for the rank hero', async () => {
   const transport = vi.fn<typeof fetch>(async () => reply())
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)

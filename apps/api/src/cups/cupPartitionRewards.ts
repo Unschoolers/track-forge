@@ -3,6 +3,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { PODIUM_SETTLEMENT_GRACE_MS, isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
+import { FORGE_PASS, isForgeActive } from '../../../../src/domain/progression/forgePass.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { createCupRepository } from './cupPartitionRepository.js'
 import { partitionSelectionWithReward, requirePartitionGate } from './cupPartitionParticipant.js'
@@ -14,7 +15,7 @@ import { CupFinalizingError } from './cupEffectiveSchedule.js'
 import { isDigest } from '../tracks/trackBackup.js'
 import { cupOwnerRewardFence, markCupCompletionChecked, cupOwnerInventoryId } from './cupOwnerInventory.js'
 import { changeFencedProgress } from '../progression/repository.js'
-import { grantWeeklyCupXp } from './weeklyCupXp.js'
+import { grantWeeklyCupRewards } from './weeklyCupXp.js'
 import { usesCupPartition } from './cupStorageLocation.js'
 import type { OrderedAttemptRef } from './cupOrderedAttempt.js'
 
@@ -27,7 +28,7 @@ async function rewardEvidence(config: ApiConfig, ref: OrderedAttemptRef) {
   const intent = (await repository.read<CompletionIntent>(id, gate.sessionToken))?.document
   if (intent && (intent.id !== id || intent.kind !== 'cup-completion-intent' || intent.ttl !== -1 ||
       intent.userId !== ref.userId || intent.week !== ref.week || intent.revision !== selection.revision ||
-      !isDigest(intent.projectionId))) throw new Error('Invalid Cup completion entitlement.')
+      !isDigest(intent.projectionId) || (intent.forgeAcceptedAt !== undefined && !isForgeActive(intent.forgeAcceptedAt)))) throw new Error('Invalid Cup completion entitlement.')
   return { repository, gate, selection, intent, racerReward }
 }
 
@@ -45,7 +46,8 @@ export async function readPartitionedPlacement(config: ApiConfig, ref: OrderedAt
   if (!score || score.kind === UNRANKED_CUP_RETIREMENT || score.erased) return null
   if (!intent) throw new Error('Missing Cup completion entitlement.')
   const timeMs = placementTime(score, address, ref, selection)
-  return { configuration: selection, timeMs, frozenTimes: finalization.frozenTimes, racerReward }
+  return { configuration: selection, timeMs, frozenTimes: finalization.frozenTimes, racerReward,
+    ...(intent.forgeAcceptedAt === undefined ? {} : { forgeAcceptedAt: intent.forgeAcceptedAt }) }
 }
 
 function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAttemptRef,
@@ -60,13 +62,21 @@ function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAt
 
 async function reconcileCompletion(config: ApiConfig, ref: OrderedAttemptRef, now: number) {
   const { intent, gate } = await rewardEvidence(config, ref)
+  let granted = false
   if (intent) {
-    await changeFencedProgress(config, ref.userId, current => grantWeeklyCupXp(current, ref.week),
-      () => cupOwnerRewardFence(config, ref))
+    await changeFencedProgress(config, ref.userId, current => {
+      const next = grantWeeklyCupRewards(current, ref.week, intent.forgeAcceptedAt)
+      granted = next !== current
+      return next
+    }, () => cupOwnerRewardFence(config, ref))
   }
-  const terminal = !!intent || gate.document.state.finalization?.frozenTimes !== undefined
+  const { effectiveWindow, state } = gate.document
+  // A previously delivered XP award does not close a Cup that still overlaps the Pass.
+  const overlapsForge = effectiveWindow.startsAt < FORGE_PASS.endsAt && effectiveWindow.endsAt > FORGE_PASS.startsAt
+  const terminal = state.finalization?.frozenTimes !== undefined ||
+    Boolean(intent && (!overlapsForge || intent.forgeAcceptedAt !== undefined))
   await markCupCompletionChecked(config, ref, terminal, now)
-  return Boolean(intent)
+  return granted
 }
 
 const LIMIT = 10
