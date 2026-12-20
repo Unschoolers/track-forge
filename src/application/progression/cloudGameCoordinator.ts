@@ -62,6 +62,7 @@ export class CloudGameCoordinator {
       gameplayQuests: () => this.gameplayQuests(),
       hasCupPractice: () => this.hasCupPractice(),
       owner: () => dependencies.cloudProgress?.snapshot()?.userId,
+      presentationScope: () => dependencies.cloudProgress?.rehearsalKey?.(),
       runCloudMutation: operation => this.runCloudMutation(operation),
     })
     this.automatic = new AutomaticCloudSync({
