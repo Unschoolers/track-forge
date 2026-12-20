@@ -329,9 +329,13 @@
 @media (pointer: coarse) {
   /* The wheel is feedback, not the thumb's target. Keep the drag hint low. */
   #ui-root .race-controls[data-layout='drag'] .steering-pad {
+    --touch-steering-inset: 24px;
     font-size: min(2rem, 8vh, 9cqi);
-    transform: translateY(-2.25rem);
+    transform: translate(var(--touch-steering-inset), -2.25rem);
     pointer-events: none;
+  }
+  #ui-root .race-controls[data-layout='drag'][data-hand='right'] .steering-pad {
+    --touch-steering-inset: -24px;
   }
   /* Reserve both pedal targets in manual mode, including on narrow screens. */
   #ui-root .race-controls[data-layout='drag']:has(.race-pedals.manual) .steering-pad {
