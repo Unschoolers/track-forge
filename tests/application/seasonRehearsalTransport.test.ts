@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
+import { PlayerIdentityCoordinator } from '@/application/progression/playerIdentityCoordinator'
+import type { AppSnapshot } from '@/application/appState'
 import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { decodeAccountResponse } from '@/application/progression/cloudProgressWire'
@@ -66,6 +68,7 @@ it('blocks unrelated mutations while scoped and never sends them to the live API
   await client.startSeasonRehearsal()
   const count = transport.mock.calls.length
   await expect(client.requestAccountDeletion()).rejects.toThrow('unavailable during a season rehearsal')
+  await expect(client.ensurePlayerName('Player')).rejects.toThrow('unavailable during a season rehearsal')
   await expect(client.reservePlayerName('Player')).rejects.toThrow('unavailable during a season rehearsal')
   await expect(client.reconcileRewards()).rejects.toThrow('unavailable during a season rehearsal')
   expect(transport).toHaveBeenCalledTimes(count)
@@ -139,4 +142,54 @@ it('rejects scoped inventory without rehearsal evidence', async () => {
   const progress = { ...scoped.progress, forgePassV2: undefined }
   await expect(decodeAccountResponse(Response.json({ ...scoped, progress }), 'inventory', () => '1001'))
     .rejects.toThrow('Invalid cloud inventory response')
+})
+
+function identityFixture(client: CloudProgressClient) {
+  let state = { preferences: { displayName: 'Racer QC' }, overlay: { type: 'none' }, notice: null } as unknown as AppSnapshot
+  const identity = new PlayerIdentityCoordinator({
+    cloudProgress: client, preferencesStore: { load: vi.fn(), save: vi.fn(() => true) },
+    nearby: undefined, library: {} as never, createCreatorId: undefined, isOnline: () => true,
+    snapshot: () => state, update: next => { state = next }, isDestroyed: () => false,
+    cloudBusy: () => false, persistencePending: () => false, canRegister: () => true,
+    cloudOwner: () => client.snapshot()?.userId, isEditorDirty: () => false, persist: vi.fn(),
+    runCloudMutation: vi.fn(() => false),
+  })
+  return { identity, state: () => state, edit: () => {
+    state = { ...state, overlay: { type: 'player-name', returnTo: { type: 'options', returnTo: 'home' } } }
+  } }
+}
+
+it('defers automatic name registration until returning to the live account', async () => {
+  const { client, transport } = setup()
+  await client.signIn()
+  await client.startSeasonRehearsal()
+  const { identity, state } = identityFixture(client)
+  const ensure = vi.spyOn(client, 'ensurePlayerName')
+  identity.registerLocalPlayerName()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(state().notice).toBeNull()
+  expect(ensure).not.toHaveBeenCalled()
+  await client.closeSeasonRehearsal()
+  transport.mockResolvedValueOnce(Response.json({ name: 'Racer QC' }))
+  identity.registerLocalPlayerName()
+  await vi.advanceTimersByTimeAsync(0)
+  identity.registerLocalPlayerName()
+  expect(ensure).toHaveBeenCalledExactlyOnceWith('Racer QC')
+  expect(String(transport.mock.calls.at(-1)?.[0])).toBe('https://game.example/api/trackforge/profile/name/ensure')
+  expect(state().notice).toBeNull()
+})
+
+it('keeps an explicit rename draft and explains how to leave rehearsal before saving', async () => {
+  const { client } = setup()
+  await client.signIn()
+  await client.startSeasonRehearsal()
+  const { identity, edit, state } = identityFixture(client)
+  const reserve = vi.spyOn(client, 'reservePlayerName')
+  edit()
+  identity.setPlayerName('New Racer')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(state().overlay).toMatchObject({ type: 'player-name', draft: 'New Racer' })
+  expect(state().notice).toMatch(/rehearsal/i)
+  expect(state().preferences.displayName).toBe('Racer QC')
+  expect(reserve).not.toHaveBeenCalled()
 })

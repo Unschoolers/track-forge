@@ -1,6 +1,6 @@
 import { isStarterAvatarId, selectedProfileAvatarId } from '@/domain/progression/profileAvatars'
 import type { AppSnapshot } from '@/application/appState'
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { Persistence, PreferencesStore } from '@/application/ports/storage'
 import type { TrackLibraryService } from '@/application/library/trackLibraryService'
@@ -42,11 +42,13 @@ export class PlayerIdentityCoordinator {
   /** One claim per connected account/name; retry transient failures on the next
    * foreground/online follow-up, not on every UI render. */
   registerLocalPlayerName(): void {
-    this.registerLocalAvatar()
     const cloud = this.dependencies.cloudProgress
     const account = cloud?.snapshot()
+    // Live identity setup must not claim a name or consume a pending starter in a disposable run.
+    if (!cloud || !account || account.rehearsal) return
+    this.registerLocalAvatar(cloud, account)
     const name = normalizeDisplayName(this.state.preferences.displayName)
-    if (!cloud?.ensurePlayerName || !account || !name || this.nameRegistrationPending ||
+    if (!cloud.ensurePlayerName || !name || this.nameRegistrationPending ||
         this.dependencies.cloudBusy() || this.dependencies.persistencePending() || !this.dependencies.canRegister() || cloud.requiresReconnect?.()) return
     const epoch = cloud.accountEpoch?.()
     const key = JSON.stringify([account.userId, epoch, name])
@@ -86,12 +88,10 @@ export class PlayerIdentityCoordinator {
 
   /** Import a device's free starter only into an account that has never selected
    * an avatar. Never overwrite an existing or legacy cloud identity. */
-  private registerLocalAvatar(): void {
-    const cloud = this.dependencies.cloudProgress
-    const account = cloud?.snapshot()
+  private registerLocalAvatar(cloud: CloudProgressPort, account: CloudAccount): void {
     const id = this.state.preferences.profileAvatarId
-    if (account?.accountKind === 'guest') return
-    if (!cloud?.equipProfileAvatar || !account?.progress || (id !== null && !isStarterAvatarId(id)) ||
+    if (account.accountKind === 'guest') return
+    if (!cloud.equipProfileAvatar || !account.progress || (id !== null && !isStarterAvatarId(id)) ||
         !this.avatarImportAvailable(cloud)) return
     const owner = account.userId
     const boundOwner = this.state.preferences.profileAvatarPendingOwner
@@ -152,7 +152,16 @@ export class PlayerIdentityCoordinator {
       this.dependencies.update({ ...this.state, notice: 'Choose a name of 2–24 letters, numbers or simple punctuation.' })
       return
     }
-    const guest = this.dependencies.cloudProgress?.snapshot()?.accountKind === 'guest'
+    const account = this.dependencies.cloudProgress?.snapshot()
+    if (account?.rehearsal) {
+      const overlay = this.state.overlay
+      if (overlay.type === 'player-name' && !overlay.saving) {
+        this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: name },
+          notice: 'Finish your rehearsal before changing your player name.' })
+      }
+      return
+    }
+    const guest = account?.accountKind === 'guest'
     const starter = !guest && !this.state.preferences.displayName && (avatarId === null || isStarterAvatarId(avatarId)) ? avatarId : undefined
     this.reserveOrPersistName(name, starter)
   }
