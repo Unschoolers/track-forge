@@ -205,10 +205,10 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   drawGhost(pose: GhostPose, scale: number, depth: number): boolean {
     const appearance = pose.appearance
     if (!appearance || !this.ghostKey) return false
-    const { paint, skin: skinId, neonColor } = appearance
+    const { paint, skin: skinId } = appearance
     const skin = this.matchSkin(pose.car, skinId)
     if (this.ghostKey !== `trackforge-ghost-${skin?.id ?? pose.car}`) return false
-    return this.drawBody(pose.car, pose.x, pose.y, { angle: pose.angle, scaleX: scale, scaleY: scale, depth, skin, paint, moving: false, neonColor, alpha: REPLAY_GHOST_ALPHA })
+    return this.drawBody(pose.car, pose.x, pose.y, { angle: pose.angle, scaleX: scale, scaleY: scale, depth, skin, paint, moving: false, alpha: REPLAY_GHOST_ALPHA })
   }
 
   private drawBody(car: CarId, x: number, y: number, { angle, scaleX, scaleY, depth, skin: renderedSkin, paint = 'factory', moving = false, neonColor, alpha = 1, treadSpeed }: {
@@ -235,8 +235,9 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       .setPosition(x, y).setRotation(angle)
       .setDisplaySize(bounds.width * scaleX, bounds.height * scaleY)
       .setAlpha(ghost ? 1 : alpha).setVisible(true)
+    if (ghost) return true
     if (renderedSkin?.id === MONSTER_TRUCK_SKIN_ID && treadSpeed !== undefined) this.treads?.draw(sprite, key, treadSpeed)
-    if (!ghost) this.metallic?.draw(key, sprite, depth - 0.1 / (this.used + 0.5), alpha)
+    this.metallic?.draw(key, sprite, depth - 0.1 / (this.used + 0.5), alpha)
     const effectPose = { x: x + Math.cos(angle) * (bounds.x + bounds.width / 2) * scaleX, y: y + Math.sin(angle) * (bounds.x + bounds.width / 2) * scaleX, angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX / 2, depth }
     this.drawRarityEffects(car, paint, effectPose, { moving, neonColor, alpha, skin: renderedSkin?.id })
     return true
@@ -277,7 +278,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   }): void {
     if (!this.rarityEffects) return
     if (skin !== undefined) this.rarityEffects.drawLegendarySkin(pose, moving && alpha === 1, skin)
-    // Legendary trails replace glitter, while both solid and translucent bodies keep neon.
+    // Legendary trails replace glitter for solid cars.
     if (paint !== 'factory') this.rarityEffects.draw(car, paint, pose, { moving: !skin && moving && alpha === 1, neonColor, alpha })
   }
 
