@@ -8,10 +8,12 @@ function fixture(id: string | null, progress: Record<string, unknown> = {}) {
   let state = { preferences: { profileAvatarId: id }, overlay: { type: 'none' } } as unknown as AppSnapshot
   let owner = 'one'
   let epoch = 1
+  let rehearsing = false
   let accountKind: 'guest' | 'registered' = 'registered'
   let operation: ((service: CloudProgressPort) => Promise<void>) | undefined
   const equip = vi.fn(async () => ({ userId: owner, progress }))
-  const cloud = { snapshot: () => ({ userId: owner, progress, accountKind }), accountEpoch: () => epoch, equipProfileAvatar: equip } as unknown as CloudProgressPort
+  const cloud = { snapshot: () => ({ userId: owner, progress, accountKind,
+    ...(rehearsing ? { rehearsal: { runId: 'preview' } } : {}) }), accountEpoch: () => epoch, equipProfileAvatar: equip } as unknown as CloudProgressPort
   const save = vi.fn(() => true)
   const identity = new PlayerIdentityCoordinator({ cloudProgress: cloud, preferencesStore: { save, load: vi.fn() },
     nearby: undefined, library: {} as never, createCreatorId: undefined, isOnline: () => true,
@@ -20,7 +22,7 @@ function fixture(id: string | null, progress: Record<string, unknown> = {}) {
     cloudOwner: () => owner, isEditorDirty: () => false, persist: () => {},
     runCloudMutation: work => { operation = work; return true },
   })
-  return { identity, cloud, equip, save, state: () => state, run: () => operation?.(cloud), switchOwner: () => { owner = 'two'; epoch++ }, setGuest: () => { accountKind = 'guest' } }
+  return { identity, cloud, equip, save, setRehearsal: (active: boolean) => { rehearsing = active; epoch++ }, state: () => state, run: () => operation?.(cloud), switchOwner: () => { owner = 'two'; epoch++ }, setGuest: () => { accountKind = 'guest' } }
 }
 
 describe('account-bound starter import', () => {
@@ -70,4 +72,19 @@ it('never imports a starter portrait for a guest, including a queued mutation', 
   pending.setGuest()
   await pending.run()
   expect(pending.equip).not.toHaveBeenCalled()
+})
+
+it('preserves the pending starter avatar for the live account across rehearsal', async () => {
+  const f = fixture('starter:rebel')
+  f.setRehearsal(true)
+  f.identity.registerLocalPlayerName()
+  await f.run()
+  expect(f.save).not.toHaveBeenCalled()
+  expect(f.equip).not.toHaveBeenCalled()
+  expect(f.state().preferences.profileAvatarId).toBe('starter:rebel')
+  f.setRehearsal(false)
+  f.identity.registerLocalPlayerName()
+  await f.run()
+  expect(f.equip).toHaveBeenCalledExactlyOnceWith('starter:rebel')
+  expect(f.state().preferences.profileAvatarId).toBeUndefined()
 })
