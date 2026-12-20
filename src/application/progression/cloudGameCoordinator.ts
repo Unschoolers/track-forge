@@ -264,12 +264,17 @@ export class CloudGameCoordinator {
   }
 
   /** Offline gameplay remains available; only the reward economy is disabled. */
+  activityScope(): string {
+    const cloud = this.dependencies.cloudProgress
+    return JSON.stringify([cloud?.snapshot()?.userId, cloud?.accountEpoch?.(), cloud?.rehearsalKey?.()])
+  }
+
   recordQuestActivity(event: QuestEvent): void {
     if (!this.economyAvailable()) return
     const cloud = this.dependencies.cloudProgress
     const owner = cloud?.snapshot()?.userId
     if (owner && this.dependencies.cloudActivityQueue && cloud?.recordActivity) {
-      try { this.dependencies.cloudActivityQueue.enqueue(owner, this.dependencies.now(), event) }
+      try { this.dependencies.cloudActivityQueue.enqueue(owner, this.dependencies.now(), event, cloud.rehearsalKey?.()) }
       catch (error) { this.cloudError = error instanceof Error ? error.message : 'Could not save cloud activity.' }
     }
   }
@@ -321,7 +326,7 @@ export class CloudGameCoordinator {
   }
 
   queueWeeklyReward(cup: CircuitCup): void {
-    if (!cup.rewardOwner || cup.completedAt === undefined || !this.dependencies.cloudRewardQueue) return
+    if (this.dependencies.cloudProgress?.rehearsalKey?.() || !cup.rewardOwner || cup.completedAt === undefined || !this.dependencies.cloudRewardQueue) return
     const submission = decodeWeeklyRewardSubmission({ run: completedCupSubmission(cup), completedAt: cup.completedAt })
     if (submission) this.dependencies.cloudRewardQueue.enqueue(cup.rewardOwner, submission)
   }
@@ -371,7 +376,7 @@ export class CloudGameCoordinator {
     if (!owner) return { pendingActivities: null, pendingRewards: null, queueError: null }
     try {
       return {
-        pendingActivities: this.dependencies.cloudActivityQueue?.pendingCount(owner) ?? null,
+        pendingActivities: this.dependencies.cloudActivityQueue?.pendingCount(owner, this.dependencies.cloudProgress?.rehearsalKey?.()) ?? null,
         pendingRewards: this.dependencies.cloudRewardQueue?.pendingCount(owner) ?? null,
         queueError: null,
       }

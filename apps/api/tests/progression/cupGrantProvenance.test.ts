@@ -86,3 +86,21 @@ it('uses nominal season membership and keeps separate weeks distinct', () => {
 it('rejects cross-account comparisons', () => {
   expect(() => cupRewardGrants(player(), createProgress('other', at), at)).toThrow('Cup reward owner changed.')
 })
+
+it('keeps rehearsal Cup grants separate and attributes private weeks to the rehearsal season', () => {
+  const week = WEEKLY_CUP_XP_START
+  const initial = player()
+  const completed = grantWeeklyCupXp(initial, week)
+  const runId = 'rehearsal-run'
+  const [testGrant] = cupRewardGrants(initial, completed, at, undefined, runId)
+  const [liveGrant] = cupRewardGrants(initial, completed, at)
+  expect(testGrant).toMatchObject({ isTest: true, testRunId: runId, seasonId: SEASON_CHAMPIONSHIP.id,
+    sourceType: 'cup', sourceId: `cup:${week}:xp:completion` })
+  expect(testGrant?.id).not.toBe(liveGrant?.id)
+  const card = grantRacerCard(initial, award(week))
+  expect(cupRewardGrants(initial, card, at, MONSTER_TRUCK_SKIN_ID, runId)[0]).toMatchObject({
+    isTest: true, testRunId: runId, items: [
+      { kind: 'card', quantity: 1 }, { kind: 'skin', rewardId: MONSTER_TRUCK_SKIN_ID, quantity: 1 },
+    ],
+  })
+})

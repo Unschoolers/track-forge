@@ -87,6 +87,7 @@ export interface RaceSessionDependencies {
   readonly monotonicNow?: () => number
   readonly step?: RaceStep
   readonly geometry?: TrackGeometryService
+  readonly rehearsalKey?: () => string | undefined
   readonly ghostStore?: GhostStore
   readonly captureAppearance?: (car: CarId) => GhostAppearance
 }
@@ -161,6 +162,7 @@ export class RaceSession implements RaceSessionPort {
   private startsAt: number | undefined
   private localCountdownCuePending = false
   private nearbyTimingOffset = 0
+  private rehearsalRun = false
   private rivalFinishRemaining = 0
   private destroyed = false
   private readonly geometry: TrackGeometryService
@@ -200,6 +202,7 @@ export class RaceSession implements RaceSessionPort {
     const prepared = this.prepareSetup(enforceFriendChallengeSetup(track, setup))
     if (!prepared) return
     setup = prepared
+    this.rehearsalRun = Boolean(this.dependencies.rehearsalKey?.())
     this.recoveryCooldownUntilTick = 0
     this.playerRecovered = false
     this.proofCapture = proofCapture ?? null
@@ -520,7 +523,7 @@ export class RaceSession implements RaceSessionPort {
     if (state.phase !== 'finished') return null
     return this.current.result ?? createRaceResult({
       track: this.current.track, setup: this.current.setup, state, terminalReason,
-      scoreStore: this.dependencies.scoreStore, now: this.now, splits: this.timing.accepted,
+      scoreStore: this.dependencies.scoreStore, recordScores: this.canSaveRaceRecords(), now: this.now, splits: this.timing.accepted,
       bestGhostTime: this.bestGhost?.time,
       ...(this.bestGhost?.playerTuning ? { ghostPlayerTuning: this.bestGhost.playerTuning } : {}),
     })
@@ -552,6 +555,10 @@ export class RaceSession implements RaceSessionPort {
     return result
   }
 
+  private canSaveRaceRecords(): boolean {
+    return !this.rehearsalRun && !this.dependencies.rehearsalKey?.()
+  }
+
   private saveFinishedGhost(result: RaceResult, state: RaceState): RaceResult {
     const { track, setup } = this.current
     const player = state.vehicles.find((vehicle) => vehicle.player)
@@ -559,7 +566,7 @@ export class RaceSession implements RaceSessionPort {
     if (!track || !setup || setup.skinTrial || setup.mode === 'nearby' || setup.mode === 'boost-practice' ||
         !player || (!store && !setup.cupPractice) || result.outcome !== 'finished' || result.playerTime === null) return result
     const captured = this.captureFinishedGhost(track, setup, player, result.playerTime)
-    if (!captured || setup.cupPractice || !store) return result
+    if (!captured || setup.cupPractice || !store || !this.canSaveRaceRecords()) return result
     const { frames, splits, conditions, appearance } = captured
     const previous = store.load(track, setup)
     const saved = store.record(track, { ...setup, conditions, ...(appearance ? { appearance } : {}) }, result.playerTime, frames, splits)

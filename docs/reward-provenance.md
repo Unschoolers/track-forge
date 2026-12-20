@@ -33,7 +33,11 @@ Open Players, look up the exact account ID, and expand Reward provenance to
 filter all sources or Winter Legends, page recorded rewards, and explicitly
 include test grants. Name lookups do not disclose the resolved account ID.
 
-## Phase 2 — full owner rehearsal (separate release gate)
+## Phase 2 — full owner rehearsal
+
+The owner opens Winter Legends before public launch and selects **Start rehearsal** in the actual in-game pass. The regular authenticated identity remains unchanged, but scoped gameplay uses a private same-partition run with a disposable copy of the starting inventory. Each explicit Advance level command grants the real next slot on both lanes without fabricating an activity. Normal casual daily quests, Career race receipts, and verified private season Cup completions can earn credits and the normal rewards. The run can be closed manually and cannot be accessed or mutated at the published opening instant. Real public boards, competitive podium awards, social writes, personal cloud backup and live reward reconciliation stay outside the rehearsal. Test grant provenance remains separately labeled for owner history while the disposable inventory and receipts expire. No new database container is required. Winter's founder rewards remain free; the verified owner premium policy is separate from future purchase verification.
+
+Scope is explicit in `trackforge/rehearsal/{runId}/...` paths, rather than an implicit account-wide time change. Old or expired requests never fall through to live APIs. Only the accepted owner run may read upcoming published season Cup content or finish its private verified attempts.
 
 The owner requested real game access before the public season, an Advance
 level control, future Premium entitlement independent of purchase, and

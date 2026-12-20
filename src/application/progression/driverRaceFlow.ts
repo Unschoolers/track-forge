@@ -127,7 +127,7 @@ export class DriverRaceFlow {
   }
 
   private record(run: Run, status: CareerDiagnosticStatus, receipt?: CareerRaceReceipt): void {
-    if (run.diagnostic && this.sameAccount(run)) this.journal.record(run.owner, {
+    if (run.diagnostic && !this.cloud?.rehearsalKey?.() && this.sameAccount(run)) this.journal.record(run.owner, {
       ...run.diagnostic, status, ...(receipt ? { receipt } : {}),
     })
   }

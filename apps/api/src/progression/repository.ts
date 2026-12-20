@@ -116,7 +116,7 @@ async function initializeGuestProgress(config: ApiConfig, proposed: PlayerProgre
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
-type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'live-event-reward'; sourceId: string } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string } | { type: 'driver-level-reward'; sourceId: string; level: number };
+export type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'live-event-reward'; sourceId: string } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string } | { type: 'driver-level-reward'; sourceId: string; level: number };
 
 type LedgerEntryCommand = EconomyCommand | { type: 'opening-balance'; sourceId: 'opening' };
 
@@ -316,6 +316,19 @@ function classifyInventoryChange(current: PlayerProgress, next: PlayerProgress, 
   if (!command || (command.type !== 'paint-conversion' && amounts.some(amount => command?.type === 'paint-purchase' ? amount > 0 : amount < 0)))
     throw new Error('Unclassified inventory change.');
   return command;
+}
+
+/** Shared paint ledger derivation; an isolated rehearsal embeds the receipt in its
+ * own run document rather than creating a live paint-transaction item. */
+export function prepareScopedPaintChange(current: PlayerProgress, next: PlayerProgress, now: number, economy?: EconomyCommand): {
+  progress: PlayerProgress; transaction?: PaintTransaction
+} {
+  const delta = paintDelta(current.ledger.inventory, next.ledger.inventory)
+  if (!Object.keys(delta).length) return { progress: next }
+  const command = classifyInventoryChange(current, next, delta, economy)
+  const transaction = decodePaintTransaction(entry(current, next, now, command))
+  if (!transaction) throw new Error('Invalid proposed scoped paint transaction.')
+  return { progress: { ...next, paintSequence: transaction.sequence }, transaction }
 }
 
 // A competing identical exchange can commit after the receipt lookup but before

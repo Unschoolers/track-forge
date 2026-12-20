@@ -31,7 +31,7 @@ interface RaceGameDependencies {
   readonly trackStore: Pick<TrackStore, 'find'>
   readonly geometry: TrackGeometryService
   readonly ranked: Pick<RankedGameCoordinator, 'cancel' | 'observe'>
-  readonly cloud: Pick<CloudGameCoordinator, 'recordQuestActivity' | 'hasCupPractice'>
+  readonly cloud: Pick<CloudGameCoordinator, 'recordQuestActivity' | 'hasCupPractice'> & Partial<Pick<CloudGameCoordinator, 'activityScope'>>
   readonly cupFlow: () => Pick<CupFlow, 'persistCup'>
   readonly nearbyActive: () => boolean
   readonly recordNearbyQuestWin: () => boolean
@@ -45,6 +45,8 @@ interface RaceGameDependencies {
 /** Orchestrates solo starts, race lifecycle, last-race persistence and terminal presentation. */
 export class RaceGameCoordinator {
   private lastQuestRunId: number | undefined
+  private activityRunId: number | undefined
+  private activityScope: string | undefined
   private restoringChallenge = false
 
   constructor(private readonly dependencies: RaceGameDependencies) {}
@@ -52,6 +54,10 @@ export class RaceGameCoordinator {
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
   handleRaceSnapshot(snapshot: RaceSessionSnapshot): void {
+    if (snapshot.runId !== undefined && this.activityRunId !== snapshot.runId) {
+      this.activityRunId = snapshot.runId
+      this.activityScope = this.dependencies.cloud.activityScope?.()
+    }
     this.dependencies.ranked.observe(snapshot)
     const result = snapshot.result
     if (!result || this.state.mode !== 'race' || this.state.overlay.type === 'nearby') return
@@ -66,7 +72,8 @@ export class RaceGameCoordinator {
     const questEvent = questEventForRace(result, snapshot.setup?.car)
     if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
       this.lastQuestRunId = snapshot.runId
-      this.dependencies.cloud.recordQuestActivity(questEvent)
+      if (this.activityScope === this.dependencies.cloud.activityScope?.())
+        this.dependencies.cloud.recordQuestActivity(questEvent)
     }
     if (result.mode === 'nearby') this.dependencies.recordNearbyQuestWin()
     if (result.mode === 'nearby' || result.mode === 'boost-practice') {

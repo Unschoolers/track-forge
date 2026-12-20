@@ -188,6 +188,7 @@ export class CloudAccountSync {
       report: CloudSyncProgress | undefined
     },
   ): Promise<number | undefined> {
+    if (cloud.rehearsalKey?.()) return undefined
     if (!explicit && !this.dependencies.canRunAutomaticSync()) return undefined
     if (!account.progress || !cloud.reconcileRewards) return 0
     phase('rewards')
@@ -245,7 +246,7 @@ export class CloudAccountSync {
   ): Promise<{ result: string; fullSync: boolean }> {
     const sync = this.dependencies.personalSync
     const inventoryResult = 'Cloud inventory and activities synchronized.'
-    if (!account.trackBackupsAllowed) {
+    if (account.rehearsal || !account.trackBackupsAllowed) {
       if (history) {
         history.lastError = null
         history.errorPhase = null

@@ -138,6 +138,7 @@ if (!trackStore.isInRecoveryMode()) {
   }
 }
 const raceSession = new RaceSession({
+  rehearsalKey: () => cloudProgress?.rehearsalKey?.(),
   nearby,
   scoreStore,
   ghostStore,
