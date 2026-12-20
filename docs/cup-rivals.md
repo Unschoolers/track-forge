@@ -1,0 +1,17 @@
+# Weekly Cup rivals
+
+The current verified Weekly Cup supports four replay targets. Nearest chooses the closest eligible Cup finish strictly faster than the player’s published verified best. Personal best replays the player’s own published best for that Cup. Friend looks up an accepted friend’s published verified best. World leader uses the existing first-place replay selection. Equal elapsed times share placement. If a target has no available replay, the round can be raced solo.
+
+## Server contract
+
+The authenticated Cup board GET accepts optional parameters on `response=verified-leader-ghost`. The request still requires the current `weekly-v2` event and a zero-based `round`.
+
+| Parameter | Meaning |
+| --- | --- |
+| `rival` | `nearest`, `personal`, `friend`, or `leader`. With no parameter the response keeps its legacy world-leader behavior and shape. |
+| `friendId` | Required for `friend` only. This is the viewer’s opaque accepted friendship ID from the Friends response. |
+| `projection` | Optional projection ID from a prior round. A different eligible target returns HTTP 409 so later rounds cannot silently change opponents. |
+
+An explicit rival request echoes its mode in the response alongside `leader`. The existing `leader` field contains either one bounded, verified replay or `null` when an eligible replay is unavailable. The nearest lookup is limited to eight faster candidates in the Cup partition. Anonymous finishes keep their rank and have no replay. Moderated or blocked identities cannot supply rival ghosts, and friend reads recheck acceptance, suspension, and blocks in both directions before delivery.
+
+The replay is bound to the selected Cup revision, course, round, and published proof receipt. Its frames are visual and do not affect racing physics, verification, standings, XP, or rewards. The endpoint returns no account or proof identifiers. Historical Cup boards retain their existing behavior and follow the existing replay retention policy.

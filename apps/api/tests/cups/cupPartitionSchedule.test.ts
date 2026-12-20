@@ -28,6 +28,7 @@ import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttem
 import { newOrderedCupAttempt, issueOrderedCupSession } from '../../src/cups/cupOrderedAttempt.js'
 import { cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
 import { digest } from '../../src/tracks/trackBackup.js'
+import { creatorSafetyKey } from '../../src/moderation/publicContentSafety.js'
 import { processPartitionedCupProof } from '../../src/cups/cupPartitionProof.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
 import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../../src/verification/replayVerification.js'
@@ -49,7 +50,7 @@ import { changeCupLifecycle, readCupLifecycle, readLegacyCupLifecycle } from '..
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
-const safety = vi.hoisted(() => ({ report: vi.fn(), setBlock: vi.fn(), blocked: vi.fn(async () => []), suspendedAmong: vi.fn(async () => new Set<string>()) }))
+const safety = vi.hoisted(() => ({ report: vi.fn(), setBlock: vi.fn(), blocked: vi.fn(async (_viewer: string): Promise<{ key: string }[]> => []), suspendedAmong: vi.fn(async () => new Set<string>()) }))
 vi.mock('../../src/cups/publishedSkin.js', () => ({ checkPublishedPrize: vi.fn() }))
 vi.mock('../../src/admin/racerStore.js', () => ({ requirePublishedRacer: vi.fn(async () => ({})), releaseRacer: vi.fn(async () => {}) }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
@@ -456,6 +457,60 @@ it('keeps the displayed rank and nearby ties aligned with dedicated Cup settleme
   const { entrants, faster } = frozenCupCounts(placement.frozenTimes, placement.timeMs)
   expect([faster + 1, entrants]).toEqual([board.personalRank, board.totalPlayers])
   expect(racerCardRarity(faster + 1, entrants)).toBe('Common')
+})
+
+it('selects the closest faster verified Cup result without using tied or hidden targets', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const time = effectiveWindow.startsAt + 10_000
+  for (const [player, elapsed] of [['111', 100_000], ['333', 150_000], ['444', 200_000], ['222', 200_000]] as const) {
+    const round = await finishRound(player, elapsed, time)
+    await commitPartitionedCupOutcome(config, round.proofRef)
+  }
+
+  const request = (rival?: string, extra: Record<string, string> = {}) =>
+    cupLeaderboardHandler(boardRequest('GET', 'verified-leader-ghost', undefined, { round: '0', ...(rival ? { rival } : {}), ...extra }), boardContext)
+  expect((await request()).jsonBody).toMatchObject({ leader: { timeMs: 100 } })
+  expect((await request('leader')).jsonBody).toMatchObject({ rival: 'leader', leader: { timeMs: 100 } })
+  const closest = requireFixture(rows.get(verifiedCupScoreAddress('333', week).id))
+  expect((await request('nearest')).jsonBody).toMatchObject({ rival: 'nearest', leader: { timeMs: 150, projectionId: closest.projectionId } })
+  expect((await request('personal')).jsonBody).toMatchObject({ leader: { timeMs: 200 } })
+  expect((await request('nearest', { projection: digest('stale') })).status).toBe(409)
+  expect((await request('arbitrary')).status).toBe(400)
+  expect((await request('friend', { friendId: '111' })).status).toBe(400)
+
+  rows.set(closest.id, { ...closest, moderated: true })
+  expect((await request('nearest')).jsonBody).toMatchObject({ leader: { timeMs: 100 } })
+  expect((await request('nearest', { projection: String(closest.projectionId) })).status).toBe(409)
+  await withdrawPartitionedCup(config, { userId: '222', week })
+  expect((await request('nearest')).jsonBody).toEqual({ leader: null, rival: 'nearest' })
+  expect((await request('personal')).jsonBody).toEqual({ leader: null, rival: 'personal' })
+})
+
+it('delivers a friend replay only while the opaque relationship is accepted and publicly visible', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const time = effectiveWindow.startsAt + 10_000
+  const first = await finishRound('111', 100_000, time)
+  await commitPartitionedCupOutcome(config, first.proofRef)
+  const friendId = 'b4311ce9-984a-4f0a-9158-1e7b91a0b307'
+  const id = `friends:${digest('222')}`
+  const score = requireFixture(rows.get(verifiedCupScoreAddress('111', week).id))
+  const friendship = { id, cupId, _etag: 'friends', kind: 'friend-list', userId: 'friendship-registry-v1', owner: '222', day: 0, sent: 0 }
+  const friend = (state: string) => ({ ...friendship, edges: [{ id: friendId, peer: '111', state, createdAt: time }] })
+  const request = () => cupLeaderboardHandler(boardRequest('GET', 'verified-leader-ghost', undefined,
+    { round: '0', rival: 'friend', friendId }), boardContext)
+  rows.set(id, friend('outgoing'))
+  expect((await request()).jsonBody).toEqual({ leader: null, rival: 'friend' })
+  rows.set(id, friend('accepted'))
+  const selected = await request()
+  expect(selected.jsonBody).toMatchObject({ rival: 'friend', leader: { timeMs: 100, projectionId: score.projectionId } })
+  expect(selected.jsonBody).not.toHaveProperty('leader.userId')
+
+  safety.suspendedAmong.mockResolvedValueOnce(new Set([String(score.creatorKey)]))
+  expect((await request()).jsonBody).toEqual({ leader: null, rival: 'friend' })
+  safety.blocked.mockImplementationOnce(async () => []).mockResolvedValueOnce([{ key: creatorSafetyKey('222') }])
+  expect((await request()).jsonBody).toEqual({ leader: null, rival: 'friend' })
+  rows.delete(id)
+  expect((await request()).jsonBody).toEqual({ leader: null, rival: 'friend' })
 })
 
 it('offers a public ghost for a racer tied with a retired first-place finish', async () => {
