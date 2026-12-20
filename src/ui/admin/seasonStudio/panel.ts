@@ -1,5 +1,5 @@
 import { PAINT_RARITIES } from '@/domain/progression/carPaint'
-import { FORGE_PASS, forgeSpinCount } from '@/domain/progression/forgePass'
+import { FORGE_DAILY_QUESTS, FORGE_PASS, forgeLevel, forgeSpinCount } from '@/domain/progression/forgePass'
 import { completedQuests, isRewardComplete, periodIds, QUEST_KINDS, QUEST_RULES } from '@/domain/progression/quests'
 import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createRewardProgress } from '@/ui/components/rewardRow'
@@ -38,30 +38,35 @@ function simulationControls(session: SeasonSession, update: () => void) {
   const section = createUiSurface('section', 'season-clock', 'dense')
   const complete = isRewardComplete(session.ledger.daily, 'daily', 'bonus')
   const finalDay = session.day === calendarDays
-  const days = session.progress?.days.length ?? 0
+  const level = forgeLevel(session.progress)
   const header = element('div', 'season-row')
   const today = session.ended ? 'Season ended' : `Day ${session.day} of ${calendarDays}`
   header.append(element('h3', '', today), element('span', '', `${date.format(session.now)} UTC`))
-  const meter = createRewardProgress('Days completed', days, FORGE_PASS.levels)
+  const meter = createRewardProgress('Forge Pass levels', level, FORGE_PASS.levels)
   const finish = createMenuAction(complete ? 'Complete next day' : 'Complete day', 'season-complete', () => {
     if (complete) session.nextDay()
     session.completeDay()
     update()
   }, 'primary')
-  finish.disabled = session.ended || (complete && finalDay) || days === FORGE_PASS.levels
+  finish.disabled = session.ended || (complete && finalDay) || level === FORGE_PASS.levels
   const next = createMenuAction(finalDay ? 'End season' : 'Next day', 'season-next-day', () => {
     session.nextDay()
     update()
   })
   next.disabled = session.ended
   const controls = element('div', 'season-actions')
-  controls.append(finish, next)
+  const cup = createMenuAction('Complete Weekly Cup', 'season-complete-cup', () => {
+    session.completeCup()
+    update()
+  })
+  cup.disabled = !session.canCompleteCup
+  controls.append(finish, next, cup)
   const status = element('p', 'season-hint')
   status.setAttribute('role', 'status')
-  if (days === FORGE_PASS.levels) status.textContent = 'Pass complete. Santa’s Sleigh is unlocked.'
+  if (level === FORGE_PASS.levels) status.textContent = 'Pass complete. Santa’s Sleigh is unlocked.'
   else if (session.ended) status.textContent = 'New unlocks have ended. You can still use earned spins.'
-  else if (complete) status.textContent = 'Day credited. View the pass to try your new rewards.'
-  else status.textContent = 'Finish every daily quest to earn one day. Missed days are allowed.'
+  else if (complete) status.textContent = 'Today’s quests are complete. View the pass to try your rewards.'
+  else status.textContent = `Complete any ${FORGE_DAILY_QUESTS} daily quests or simulate a Cup finish to earn a level.`
   section.append(header, meter, controls, status)
   return section
 }
@@ -70,11 +75,11 @@ function scenarioControls(session: SeasonSession, reset: (level: number) => void
   const controls = element('div', 'season-scenarios')
   const select = element('select')
   select.setAttribute('aria-label', 'Load a season scenario')
-  select.append(new Option('Load scenario…', ''), new Option(`Full pass · Day ${FORGE_PASS.levels}`, String(FORGE_PASS.levels)))
+  select.append(new Option('Load scenario…', ''), new Option(`Full pass · Level ${FORGE_PASS.levels}`, String(FORGE_PASS.levels)))
   if (!session.ended) select.append(new Option('Last day · Keep progress', 'last'), new Option('Season ended · Keep progress', 'end'))
   const milestones = element('optgroup')
   milestones.label = 'Start fresh at a milestone'
-  for (let day = 1; day < FORGE_PASS.levels; day++) milestones.append(new Option(`After day ${day}`, String(day)))
+  for (let day = 1; day < FORGE_PASS.levels; day++) milestones.append(new Option(`After level ${day}`, String(day)))
   select.append(milestones)
   select.addEventListener('change', () => {
     if (!select.value) return
@@ -124,7 +129,7 @@ function games(session: SeasonSession, previews: SeasonPreviews) {
   earned.disabled = count === 0
   group.append(tile, picker.element, play, earned)
   if (!count) {
-    const closed = session.ended || session.progress?.days.length === FORGE_PASS.levels
+    const closed = session.ended || forgeLevel(session.progress) === FORGE_PASS.levels
     group.append(element('p', 'season-hint', closed ? 'No pass spins left. Try a practice spin.' : 'Complete a day in Progress to earn a pass spin.'))
   }
   return group

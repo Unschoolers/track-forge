@@ -1,6 +1,6 @@
 import type { CarId } from '@/domain/carId'
 import { addRandomCans, createPaintInventory, featuredPaintCar, paintRewardSummary, paintTotal, type PaintColor, type PaintInventory } from '@/domain/progression/carPaint'
-import { advanceForgeProgress, FORGE_PASS, forgeSpinSourceId, isForgeActive, isForgeSpin, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
+import { advanceForgeCupProgress, advanceForgeProgress, FORGE_PASS, forgeLevel, forgeSpinSourceId, isForgeActive, isForgeSpin, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
 import {
   advanceQuests, claimQuestReward, newQuestLedger, periodIds, QUEST_KINDS, QUEST_RULES,
   refreshQuestLedger, type QuestClaim, type QuestKind, type QuestLedger,
@@ -34,6 +34,13 @@ export class SeasonSession {
   get ledger(): QuestLedger { return this.quests }
   get progress() { return this.pass }
   get featured() { return featuredPaintCar(this.quests.weekly.id) }
+  get canCompleteCup() {
+    return !this.ended && forgeLevel(this.pass) < FORGE_PASS.levels && !this.pass?.cups?.includes(this.quests.weekly.id)
+  }
+
+  completeCup() {
+    this.pass = advanceForgeCupProgress(this.pass, this.quests.weekly.id, this.now)
+  }
 
   completeTask(kind: QuestKind) {
     if (this.ended) return
@@ -76,7 +83,7 @@ export class SeasonSession {
   }
 
   spin(spin: ForgeSpin): PaintColor {
-    if (!isForgeSpin(spin) || !this.pass || spin.day > this.pass.days.length) throw new Error('Spin unavailable in this preview.')
+    if (!isForgeSpin(spin) || !this.pass || spin.day > forgeLevel(this.pass)) throw new Error('Spin unavailable in this preview.')
     const source = forgeSpinSourceId(spin)
     const receipt = this.pass.spins.find(item => forgeSpinSourceId(item) === source)
     if (receipt) return receipt.color

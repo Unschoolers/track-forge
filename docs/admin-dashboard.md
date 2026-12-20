@@ -20,7 +20,7 @@ Creator suspension reversal remains available using the existing terminal operat
 Open **Season Studio** from Home or the Studio group under More. The preview starts on December 25, 2026 UTC with an empty Winter Legends pass. It runs locally even outside the live season.
 
 - **Preview banner** opens the player promotion, including its opt-out and link to Forge Pass. The label tracks whether it would appear on Home. After expiry the button replays the last day.
-- **Progress** lets you finish individual daily quests, redeem simulated quest rewards, skip dates or complete days. Both tracks advance once per UTC date with all five daily quests complete. Use **Load scenario** to start fresh at any of the 20 milestones. The last-day and season-ended options keep your progress and earned spins.
+- **Progress** lets you finish individual daily quests, redeem simulated quest rewards, skip dates or complete days. Both tracks advance once per UTC date after any three daily quests, and **Complete Weekly Cup** adds one simulated level per preview Cup. All five daily quests still unlock the separate paint bonus. Use **Load scenario** to start fresh at any of the 20 milestones. The last-day and season-ended options keep your progress and earned spins.
 - **Games** runs Paint Wheel. Practice with normal odds or choose a rarity. Practice never spends a pass spin. Use a pass spin to check the award and its receipt in the preview inventory.
 - **Rewards** shows all eight cards and matching avatars, both reactions and Santa’s Sleigh, including locked items. Open Forge Pass to check both tracks in the player view.
 

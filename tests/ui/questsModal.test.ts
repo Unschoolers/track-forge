@@ -2,6 +2,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
+import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import { CLAIM_GRACE_MS, eventEndsAt, type LiveEventProgress } from '@/domain/progression/liveChallenge'
 
@@ -222,4 +223,21 @@ it('shows confirmed remote paint odds instead of the bundled Blue forecast', () 
   expect(unavailable.textContent).toContain('Weekly paint boost unavailable')
   expect(unavailable.querySelector('.paint-collection-featured')).toBeNull()
   expect(unavailable.querySelector('.paint-collection-rarity')?.textContent).not.toContain('%')
+})
+
+it('shows Cup catch-up only in Weekly and keeps the existing five-quest paint bonus', () => {
+  const now = FORGE_PASS.startsAt
+  const ledger = newQuestLedger(now)
+  const snapshot = { accountKind: 'registered' as const, ledger, error: null }
+  const modal = createQuestsModal(snapshot, vi.fn(), vi.fn(), { now })
+  const daily = modal.querySelector('.quest-period:not([hidden])')
+  expect(daily?.textContent).toContain('any 3 of 5')
+  expect(daily?.textContent).not.toContain('Finish a Weekly Cup')
+  modal.querySelector<HTMLButtonElement>('[data-action="quest-period-weekly"]')?.click()
+  const weekly = modal.querySelector('.quest-period:not([hidden])')
+  expect(weekly?.textContent).toContain('Finish a Weekly Cup')
+  expect(weekly?.textContent).toContain('Complete all five · 0/5')
+  expect(weekly?.querySelectorAll('.quest-progress')).toHaveLength(5)
+  const guest = createQuestsModal({ ...snapshot, accountKind: 'guest' }, vi.fn(), vi.fn(), { now })
+  expect(guest.textContent).not.toContain('Finish a Weekly Cup')
 })

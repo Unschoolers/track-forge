@@ -95,9 +95,12 @@ describe('Winter Legends pass', () => {
     }
   })
 
-  it('shows the final reachable day and permits only unspent spins after closing', () => {
-    const late = fixture({ now: FORGE_PASS.endsAt - 1 })
-    expect(late.modal.textContent).toContain('reach day 2')
+  it('shows Cup-earned levels and permits only unspent spins after closing', () => {
+    const late = fixture({ now: FORGE_PASS.endsAt - 1, progress: { ...progress, days: [], cups: [periodIds(now).weekly] } })
+    expect(late.modal.textContent).toContain('any 3 of 5 daily quests')
+    expect(late.modal.textContent).toContain('Weekly Cup')
+    expect(late.modal.querySelector('[aria-label="Level 1 · Earned"]')).toBeTruthy()
+    expect(late.button('forge-wheel-1-founder')).toBeTruthy()
     const ended = fixture({ now: FORGE_PASS.endsAt })
     expect(ended.modal.querySelector('[data-action="forge-quests"]')).toBeNull()
     expect(ended.button('forge-wheel')).toBeTruthy()

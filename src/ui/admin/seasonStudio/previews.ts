@@ -1,5 +1,5 @@
 import { CAR_PALETTE, PAINT_RARITIES } from '@/domain/progression/carPaint'
-import { FORGE_PASS } from '@/domain/progression/forgePass'
+import { FORGE_PASS, forgeLevel } from '@/domain/progression/forgePass'
 import type { QuestPeriod } from '@/domain/progression/quests'
 import { element } from '@/ui/dom'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
@@ -72,11 +72,13 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
   }
 
   function quests(back = close, selected?: QuestPeriod) {
-    show(createQuestsModal({ ledger: session.ledger, error: null, featuredPaintCar: session.featured }, back, claim => {
+    const { ledger, progress, featured, now } = session
+    show(createQuestsModal({ ledger, error: null, featuredPaintCar: featured, accountKind: 'registered',
+      ...(progress ? { forgePass: progress } : {}) }, back, claim => {
       session.claim(claim)
       quests(back, claim.period)
     }, {
-      selected, claimAll: (claims, period) => {
+      now, selected, claimAll: (claims, period) => {
         for (const claim of claims) session.claim(claim)
         quests(back, period)
       },
@@ -119,7 +121,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
     get bannerState() {
       if (session.ended) return 'Last day replay'
       if (hidden) return 'Hidden by player'
-      if (session.progress?.days.length === FORGE_PASS.levels) return 'Pass complete'
+      if (forgeLevel(session.progress) === FORGE_PASS.levels) return 'Pass complete'
       return seenOn === session.day ? 'Seen today' : 'Ready on Home'
     },
     reset() { outcome = 'Random'; hidden = false; seenOn = undefined; suspend() },

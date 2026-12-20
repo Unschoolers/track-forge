@@ -58,6 +58,21 @@ it('opens the real banner, pass and quest redemption flow with local preferences
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it('previews Cup catch-up in isolation and carries the level into the pass and Weekly quests', () => {
+  action('season-complete-cup').click()
+  expect(action('season-complete-cup').disabled).toBe(true)
+  expect(action('open-forge-pass').textContent).toContain('1/20')
+  action('season-quests').click()
+  action('quest-period-weekly').click()
+  expect(document.querySelector('.quest-period:not([hidden])')?.textContent).toContain('1 level earned')
+  close()
+  action('season-reset').click()
+  expect(action('open-forge-pass').textContent).toContain('0/20')
+  expect(action('season-complete-cup').disabled).toBe(false)
+  expect(Storage.prototype.setItem).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
 it('separates unlimited practice from pass spins, including after the season ends', async () => {
   action('season-complete').click()
   choose('Games')

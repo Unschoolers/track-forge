@@ -1,4 +1,4 @@
-import { FORGE_PASS } from '@/domain/progression/forgePass'
+import { FORGE_DAILY_QUESTS, FORGE_PASS } from '@/domain/progression/forgePass'
 import { periodIds } from '@/domain/progression/quests'
 import { promotionHistory } from '@/infrastructure/storage/promotionHistory'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -26,7 +26,7 @@ export const winterPromotion: Promotion = {
   artwork: winterArtwork,
   effect: 'snow',
   artworkAlt: 'Four Winter Legends racers with Santa’s Sleigh in the snow.',
-  description: `Earn driver cards and paint spins. Finish all daily quests on ${FORGE_PASS.levels} days to unlock Santa’s Sleigh.`,
+  description: `Complete any ${FORGE_DAILY_QUESTS} daily quests or finish a Weekly Cup to earn levels. Unlock Santa’s Sleigh at level ${FORGE_PASS.levels}.`,
   actionLabel: 'View Forge Pass',
 }
 

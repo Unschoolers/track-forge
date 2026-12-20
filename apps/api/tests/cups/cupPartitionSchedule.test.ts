@@ -2,7 +2,8 @@ import { studioSkinId } from '../../../../src/domain/progression/vehicleSkinId.j
 import { checkPublishedPrize } from '../../src/cups/publishedSkin.js'
 import { releaseRacer } from '../../src/admin/racerStore.js'
 import * as progressRepository from '../../src/progression/repository.js'
-import type { PlayerProgress } from '../../src/progression/progress.js'
+import { createProgress, type PlayerProgress } from '../../src/progression/progress.js'
+import { FORGE_PASS, forgeLevel } from '../../../../src/domain/progression/forgePass.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { cupLeaderboardHandler } from '../../src/cups/cupLeaderboardRoutes.js'
 import { cupLeaderboardAvatars } from '../../src/cups/cupLeaderboardAvatars.js'
@@ -314,6 +315,38 @@ it('commits best, terminal proof and one completion intent together; restarts im
   await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([100, 100])
   await withdrawPartitionedCup(config, other.proofRef)
   await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt + 1)).resolves.toEqual([100, 100])
+})
+
+it('recovers one Forge level after an in-season finish of a Cup first completed before the season', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const beforeSeason = effectiveWindow.startsAt + 10_000
+  const first = await finishRound('111', 100_000, beforeSeason)
+  const completed = await commitPartitionedCupOutcome(config, first.proofRef)
+  const intent = () => requireFixture([...rows.values()].find(row => row.kind === 'cup-completion-intent' && row.userId === '111'))
+  expect(intent()).not.toHaveProperty('forgeAcceptedAt')
+
+  await restartPartitionedCup(config, first.proofRef, completed.attempt.id, () => FORGE_PASS.startsAt)
+  const duringSeason = await finishRound('111', 200_000, FORGE_PASS.startsAt)
+  await commitPartitionedCupOutcome(config, duringSeason.proofRef)
+  await commitPartitionedCupOutcome(config, duringSeason.proofRef)
+  expect(intent().forgeAcceptedAt).toBe(FORGE_PASS.startsAt + 1000)
+  expect(rows.get(verifiedCupScoreAddress('111', week).id)?.timeMs).toBe(100)
+
+  let progress = createProgress('111', now)
+  const grant = vi.spyOn(progressRepository, 'changeFencedProgress').mockImplementation(async (_config, _user, change) => {
+    progress = change(progress)
+    return progress
+  })
+  try {
+    const closed = effectiveWindow.endsAt + 300_000
+    await finalizePartitionedCup(config, week, () => closed)
+    await settlePodium(config, '111', week, 'normal', closed)
+    await settlePodium(config, '111', week, 'normal', closed)
+    expect(progress.forgePass).toMatchObject({ days: [], cups: [week] })
+    expect(forgeLevel(progress.forgePass)).toBe(1)
+  } finally {
+    grant.mockRestore()
+  }
 })
 
 it('resolves the authoritative shifted window without touching legacy storage and rejects inconsistent gate data', async () => {

@@ -2,7 +2,7 @@ import { MAX_HISTORY_CUPS } from '../../../../src/domain/progression/progression
 import { WEEKLY_CUP_XP, weeklyCupXpEligible, weeklyCupXpTotal, validHistoricalCupXp } from '../../../../src/domain/progression/weeklyCupXp.js'
 import type { RacerCardAward } from '../../../../src/domain/progression/racerCards.js'
 import { emptyDriverProgress, preserveLegacyReactions } from '../progression/driverProgress.js'
-import type { PlayerProgress } from '../progression/progress.js'
+import { advanceForgePassFromCup, type PlayerProgress } from '../progression/progress.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/httpError.js'
 
@@ -37,4 +37,11 @@ export function grantWeeklyCupXp(current: PlayerProgress, week: number, settleme
   if (!Number.isSafeInteger(totalXp)) throw new HttpError(HTTP_STATUS.conflict, 'Lifetime XP limit reached.')
   return { ...current, driverProgress: { ...driver, totalXp },
     weeklyCupXp: { ...receipts, [String(week)]: { xp, settled: Boolean(settlement) } } }
+}
+
+/** XP and the seasonal milestone share the same player transaction. */
+export function grantWeeklyCupRewards(current: PlayerProgress, week: number, forgeAcceptedAt?: number,
+  settlement?: Pick<RacerCardAward, 'rank' | 'entrants'>): PlayerProgress {
+  const progress = grantWeeklyCupXp(current, week, settlement)
+  return forgeAcceptedAt === undefined ? progress : advanceForgePassFromCup(progress, week, forgeAcceptedAt)
 }

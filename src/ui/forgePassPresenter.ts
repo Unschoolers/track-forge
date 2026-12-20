@@ -1,6 +1,6 @@
 import type { AppCommand, AppOverlay, AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import { FORGE_PASS, forgeSpinCount, isForgeActive, type ForgeSpin } from '@/domain/progression/forgePass'
+import { FORGE_PASS, forgeLevel, forgeSpinCount, isForgeActive, type ForgeSpin } from '@/domain/progression/forgePass'
 import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import { createForgePassModal } from '@/ui/modals/forgePassModal'
 import { createPromotionModal, shouldShowPromotion, winterPromotion } from '@/ui/modals/promotion'
@@ -11,7 +11,7 @@ type CampaignOverlay = Extract<AppOverlay, { type: 'promotion' | 'forge-pass' }>
 const campaigns = [{
   promotion: winterPromotion,
   eligible: (state: AppSnapshot, cloud: CloudProgressPort) =>
-    Boolean(cloud.spinForgeWheel) && state.quests?.forgePass?.days.length !== FORGE_PASS.levels,
+    Boolean(cloud.spinForgeWheel) && forgeLevel(state.quests?.forgePass) !== FORGE_PASS.levels,
   action: { type: 'open-forge-pass' } satisfies AppCommand,
 }]
 
