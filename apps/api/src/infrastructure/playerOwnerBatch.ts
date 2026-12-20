@@ -6,9 +6,13 @@ import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 
 const MAX_BATCH_BYTES = 1_950_000
 
-export async function writePlayerOwnerBatch(config: ApiConfig, owner: string, operations: OperationInput[]): Promise<boolean> {
+export function assertPlayerOwnerBatchBudget(operations: readonly OperationInput[]): void {
   if (Buffer.byteLength(JSON.stringify(operations), 'utf8') > MAX_BATCH_BYTES)
     throw new Error('Player owner transaction exceeds storage budget.')
+}
+
+export async function writePlayerOwnerBatch(config: ApiConfig, owner: string, operations: OperationInput[]): Promise<boolean> {
+  assertPlayerOwnerBatchBudget(operations)
   try {
     const response = await withCosmosRetry(() => cosmosContainer(config, 'players').items.batch(operations, owner))
     const statuses = response.result?.map(item => item.statusCode) ?? []
