@@ -20,11 +20,12 @@ const PAINT_REWARD_TYPES = ['quest-reward', 'inbox-gift', 'driver-level-reward',
 export interface RewardProvenanceFilter {
   readonly userId: string
   readonly seasonId?: string
+  readonly includeTest?: boolean
   readonly cursor?: string
 }
 
-function scope({ userId, seasonId }: RewardProvenanceFilter): string {
-  return createHash('sha256').update(JSON.stringify(['reward-provenance-v1', userId, seasonId ?? null])).digest('hex')
+function scope({ userId, seasonId, includeTest }: RewardProvenanceFilter): string {
+  return createHash('sha256').update(JSON.stringify(['reward-provenance-v1', userId, seasonId ?? null, includeTest === true])).digest('hex')
 }
 
 function validToken(value: unknown): value is string {
@@ -65,6 +66,7 @@ function normalize(raw: unknown, filter: RewardProvenanceFilter): RewardGrant {
   let grant: RewardGrant | undefined
   if (raw.kind === 'reward-provenance') {
     grant = decodeRewardGrant(raw)
+    if (grant?.isTest && !filter.includeTest) throw new Error('Unexpected test reward provenance.')
   } else if (raw.kind === 'vehicle-gift' || raw.kind === 'outfit-gift' || raw.kind === 'reaction-gift') {
     if (!isGiftKey(raw.key)) throw new Error('Invalid reward gift key.')
     const gift = validateGiftRecord(raw, filter.userId, raw.key)
@@ -95,13 +97,14 @@ export function rewardProvenancePage(rows: readonly unknown[], filter: RewardPro
   })
 }
 
-function querySpec({ userId, seasonId }: RewardProvenanceFilter) {
+function querySpec({ userId, seasonId, includeTest }: RewardProvenanceFilter) {
   const paintTypes = PAINT_REWARD_TYPES.map((_, index) => '@paint' + index)
+  const testClause = includeTest ? '' : ' AND c.isTest = false'
   const seasonClause = seasonId === undefined ? '' : ' AND c.seasonId = @season'
   const paintSeasonClause = seasonId === undefined ? '' : ' AND c.type = @live AND STARTSWITH(c.sourceId, @spinPrefix)'
   const giftClause = seasonId === undefined ? ' OR (c.kind IN (@vehicleGift, @outfitGift, @reactionGift) AND c.status = @claimed)' : ''
   return {
-    query: 'SELECT * FROM c WHERE c.userId = @user AND ((c.kind = @grant' + seasonClause +
+    query: 'SELECT * FROM c WHERE c.userId = @user AND ((c.kind = @grant' + testClause + seasonClause +
       ') OR (c.kind = @paint AND c.type IN (' + paintTypes.join(', ') + ')' + paintSeasonClause + ')' + giftClause + ')',
     parameters: [
       { name: '@user', value: userId }, { name: '@grant', value: 'reward-provenance' },
@@ -128,6 +131,7 @@ export async function listRewardProvenance(config: ApiConfig, filter: RewardProv
   if (page.continuationToken && page.continuationToken === token) throw new Error('Reward provenance continuation did not advance.')
   return {
     items,
+    includeTest: filter.includeTest === true,
     ...(page.continuationToken ? { nextCursor: encodeCursor(filter, page.continuationToken) } : {}),
     coverage: { nonPaint: 'recorded-provenance-and-claimed-gifts', paint: 'recorded-reward-transactions',
       historical: 'paint-and-claimed-cosmetic-gifts' },
