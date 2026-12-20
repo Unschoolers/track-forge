@@ -8,7 +8,7 @@ const clients: CloudProgressClient[] = []
 
 function response(revision: number, scoped = false) {
   return { userId: '1001', accountKind: 'registered', ownerPremium: true,
-    ...(scoped ? { rehearsal: { runId: RUN, seasonId: FORGE_PASS.id, expiresAt: FORGE_PASS.startsAt } }
+    ...(scoped ? { rehearsalAvailable: true, rehearsal: { runId: RUN, seasonId: FORGE_PASS.id, expiresAt: FORGE_PASS.startsAt } }
       : { rehearsalAvailable: true }),
     progress: { ledger: newQuestLedger(FORGE_PASS.startsAt), ownedOutfits: [],
       revision, legacyImported: false } }
