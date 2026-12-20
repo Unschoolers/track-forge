@@ -12,13 +12,15 @@ const PLAYER_ID = /^[0-9]{1,128}$/
 const SEASON_ID = /^[A-Za-z0-9_-]{1,128}$/
 
 function parseFilter(body: Record<string, unknown>): RewardProvenanceFilter {
-  if (Object.keys(body).some(key => !['userId', 'seasonId', 'cursor'].includes(key)) ||
+  if (Object.keys(body).some(key => !['userId', 'seasonId', 'cursor', 'includeTest'].includes(key)) ||
       typeof body.userId !== 'string' || !PLAYER_ID.test(body.userId) ||
       (body.seasonId !== undefined && (typeof body.seasonId !== 'string' || !SEASON_ID.test(body.seasonId))) ||
-      (body.cursor !== undefined && typeof body.cursor !== 'string'))
+      (body.cursor !== undefined && typeof body.cursor !== 'string') ||
+      (body.includeTest !== undefined && typeof body.includeTest !== 'boolean'))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid reward provenance request.')
   return { userId: body.userId, ...(body.seasonId === undefined ? {} : { seasonId: body.seasonId }),
-    ...(body.cursor === undefined ? {} : { cursor: body.cursor }) }
+    ...(body.cursor === undefined ? {} : { cursor: body.cursor }),
+    ...(body.includeTest === undefined ? {} : { includeTest: body.includeTest }) }
 }
 
 export const adminRewardProvenanceHandler = createAdminRouteHandler({
