@@ -1,4 +1,4 @@
-import { FORGE_PASS } from './winterEdition.js'
+import { FORGE_PASS, SEASON_CHAMPIONSHIP } from './winterEdition.js'
 import type { CarId } from '../carId.js'
 import { isPaintColor, type PaintColor } from './paintColors.js'
 import { completedQuests, periodIds, type QuestProgress } from './quests.js'
@@ -16,6 +16,8 @@ export interface ForgeProgress {
   readonly seasonId: string
   readonly days: readonly number[]
   readonly cups?: readonly number[]
+  /** Evidence accepted only inside an authorized, isolated rehearsal. */
+  readonly rehearsal?: { readonly dailyDays: readonly number[]; readonly adminLevels: number }
   readonly spins: readonly (ForgeSpin & { readonly color: PaintColor })[]
 }
 export { FORGE_PASS } from './winterEdition.js'
@@ -47,8 +49,9 @@ export function isForgeActive(now: number): boolean {
   return typeof now === 'number' && now >= FORGE_PASS.startsAt && now < FORGE_PASS.endsAt
 }
 
-export function forgeLevel(progress: Pick<ForgeProgress, 'days' | 'cups'> | undefined): number {
-  return progress ? progress.days.length + (progress.cups?.length ?? 0) : 0
+export function forgeLevel(progress: Pick<ForgeProgress, 'days' | 'cups' | 'rehearsal'> | undefined): number {
+  return progress ? progress.days.length + (progress.cups?.length ?? 0) +
+    (progress.rehearsal?.dailyDays.length ?? 0) + (progress.rehearsal?.adminLevels ?? 0) : 0
 }
 
 function enrollForgePass(): ForgeProgress {
@@ -132,11 +135,25 @@ function decodeSpins(value: unknown, level: number): ForgeProgress['spins'] | un
   return spins
 }
 
-export function decodeForgeProgress(value: unknown): ForgeProgress | undefined {
+function decodeRehearsal(value: unknown): ForgeProgress['rehearsal'] | undefined {
+  if (!record(value) || Object.keys(value).length !== 2 || !Array.isArray(value.dailyDays) ||
+      !Number.isSafeInteger(value.adminLevels) || typeof value.adminLevels !== 'number' || value.adminLevels < 0) return undefined
+  const firstSeasonDay = periodIds(FORGE_PASS.startsAt).daily
+  const days = value.dailyDays
+  if (days.length > FORGE_PASS.levels || new Set(days).size !== days.length ||
+      !days.every(day => typeof day === 'number' && Number.isSafeInteger(day) && day >= 0 && day < firstSeasonDay)) return undefined
+  return { dailyDays: days, adminLevels: value.adminLevels }
+}
+
+export function decodeForgeProgress(value: unknown, allowRehearsal = false): ForgeProgress | undefined {
   if (!record(value) || value.seasonId !== FORGE_PASS.id || !validDays(value.days)) return undefined
   const { days, cups } = value
   if (cups !== undefined && !validCups(cups, FORGE_PASS.levels - days.length)) return undefined
-  const credits = { days, ...(cups === undefined ? {} : { cups }) }
+  const rehearsal = value.rehearsal === undefined ? undefined : allowRehearsal ? decodeRehearsal(value.rehearsal) : undefined
+  if (value.rehearsal !== undefined && !rehearsal) return undefined
+  if (rehearsal && cups?.some(cup => !SEASON_CHAMPIONSHIP.weeks.some(week => week === cup))) return undefined
+  const credits = { days, ...(cups === undefined ? {} : { cups }), ...(rehearsal ? { rehearsal } : {}) }
+  if (forgeLevel(credits) > FORGE_PASS.levels) return undefined
   const spins = decodeSpins(value.spins, forgeLevel(credits))
   return spins ? { seasonId: FORGE_PASS.id, ...credits, spins } : undefined
 }

@@ -1,9 +1,10 @@
-import { advanceForgeCupProgress, advanceForgeProgress, FORGE_LANES, forgeLevel, forgeReward, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
+import { advanceForgeCupProgress, advanceForgeProgress, FORGE_LANES, FORGE_PASS, FORGE_DAILY_QUESTS, forgeLevel, forgeReward, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
 import { winterCard, winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
 import { isStudioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import type { StudioSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
 import { profileAvatarOptions, selectedProfileAvatarId } from '../../../../src/domain/progression/profileAvatars.js';
 import { HTTP_STATUS } from '../http/httpStatus.js'
+import { SEASON_CHAMPIONSHIP } from '../../../../src/domain/progression/winterEdition.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js';
 import { SLEIGH_SKIN_ID, VINTAGE_SKIN_ID, matchesVehicleSkin, VEHICLE_SKIN_SLOTS, vehicleSkinSelection, equippedVehicleSkin, type VehicleSkinId, type VintageSkinState } from '../../../../src/domain/progression/vehicleSkins.js';
 import { awardOutfit, type RacerCardAward } from '../../../../src/domain/progression/racerCards.js';
@@ -12,7 +13,7 @@ import { CAR_IDS, isCarId, type CarId } from "../../../../src/domain/carId.js";
 import { HttpError } from "../http/http.js";
 import { canonicalOwnedOutfits, canonicalOutfit, canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../../src/domain/progression/outfits.js";
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, PAINT_CONVERSION_COST } from "../../../../src/domain/progression/carPaint.js";
-import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../../src/domain/progression/quests.js";
+import { advanceQuests, claimQuestReward, completedQuests, newQuestLedger, periodIds, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../../src/domain/progression/quests.js";
 
 import { emptyDriverProgress, publicDriverProgress, type DriverProgress } from './driverProgress.js';
 import type { SeasonalProgress } from './seasonalProgress.js';
@@ -251,19 +252,61 @@ export function advanceForgePassFromCup(current: PlayerProgress, cup: number, re
   return grantForgeLevel(current, advanceForgeCupProgress(current.forgePass, cup, receivedAt))
 }
 
-/** Commits enrollment and milestone ownership alongside the qualifying activity. */
+/** Commits every crossed milestone alongside the qualifying activity. */
 function grantForgeLevel(current: PlayerProgress, pass: ForgeProgress | undefined): PlayerProgress {
   if (!pass || pass === current.forgePass) return current
   let next: PlayerProgress = { ...current, forgePass: pass }
-  const level = forgeLevel(pass)
-  if (!level) return next
-  for (const lane of FORGE_LANES) {
-    const reward = forgeReward(level, lane)
-    if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
-    if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
-    // Reactions derive from enrollment and earned levels. Spins require their own paint receipt.
+  for (let level = forgeLevel(current.forgePass) + 1; level <= forgeLevel(pass); level++) {
+    for (const lane of FORGE_LANES) {
+      const reward = forgeReward(level, lane)
+      if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
+      if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
+      // Reactions derive from earned levels. Spins require their own paint receipt.
+    }
   }
   return next
+}
+
+/** Internal only. The caller must provide an authorized isolated rehearsal snapshot. */
+export function enrollRehearsalPass(current: PlayerProgress): PlayerProgress {
+  if (current.forgePass) {
+    if (!current.forgePass.rehearsal) throw new Error('Expected isolated rehearsal progress.')
+    return current
+  }
+  return grantForgeLevel(current, { seasonId: FORGE_PASS.id, days: [], spins: [],
+    rehearsal: { dailyDays: [], adminLevels: 0 } })
+}
+
+/** Administrative evidence is bounded and never creates quest or Cup records. */
+export function advanceRehearsalLevel(current: PlayerProgress): PlayerProgress {
+  const enrolled = enrollRehearsalPass(current)
+  const pass = enrolled.forgePass
+  if (!pass?.rehearsal) throw new Error('Missing rehearsal progress.')
+  if (forgeLevel(pass) >= FORGE_PASS.levels) return enrolled
+  return grantForgeLevel(enrolled, { ...pass, rehearsal: { ...pass.rehearsal, adminLevels: pass.rehearsal.adminLevels + 1 } })
+}
+
+/** Credit a real completed UTC day before launch, at most once per day. */
+export function advanceRehearsalDaily(current: PlayerProgress, now: number): PlayerProgress {
+  const day = periodIds(now).daily
+  const daily = current.ledger.daily
+  if (!Number.isSafeInteger(now) || now < 0 || now >= FORGE_PASS.startsAt || daily.id !== day ||
+      completedQuests(daily, 'daily') < FORGE_DAILY_QUESTS) return current
+  const enrolled = enrollRehearsalPass(current)
+  const pass = enrolled.forgePass
+  if (!pass?.rehearsal) throw new Error('Missing rehearsal progress.')
+  if (forgeLevel(pass) >= FORGE_PASS.levels || pass.rehearsal.dailyDays.includes(day)) return enrolled
+  return grantForgeLevel(enrolled, { ...pass, rehearsal: { ...pass.rehearsal, dailyDays: [...pass.rehearsal.dailyDays, day] } })
+}
+
+/** Internal only. Caller must independently verify the real Cup completion proof. */
+export function advanceRehearsalCup(current: PlayerProgress, cup: number): PlayerProgress {
+  if (!SEASON_CHAMPIONSHIP.weeks.some(week => week === cup)) return current
+  const enrolled = enrollRehearsalPass(current)
+  const pass = enrolled.forgePass
+  if (!pass?.rehearsal) throw new Error('Missing rehearsal progress.')
+  if (forgeLevel(pass) >= FORGE_PASS.levels || pass.cups?.includes(cup)) return enrolled
+  return grantForgeLevel(enrolled, { ...pass, cups: [...(pass.cups ?? []), cup] })
 }
 
 export function acceptCommunityPolicy(current: PlayerProgress, version: unknown, now: number): PlayerProgress {
