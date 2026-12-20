@@ -15,7 +15,7 @@ export function seasonCardBack(card: NonNullable<ReturnType<typeof winterCard>>)
   heading.append(createRacerPortrait(card.label, { car, rarity, edition: FORGE_PASS.id }), identity)
   const milestone = element('div', 'season-milestone')
   milestone.append(element('small', '', 'Forge Pass'), element('strong', '', `Level ${slot.day}`),
-    element('span', '', slot.lane === 'founder' ? 'Founder track' : 'Free track'))
+    element('span', '', slot.lane === 'founder' ? 'Advanced track' : 'Free track'))
   face.append(heading, milestone, element('strong', 'season-back-title', FORGE_PASS.title),
     element('span', 'season-dates', dates.formatRange(FORGE_PASS.startsAt, FORGE_PASS.endsAt - 1)),
     element('small', 'season-return', 'Tap to return'))

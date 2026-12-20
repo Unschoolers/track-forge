@@ -269,3 +269,9 @@ The race HUD uses painted glass with no live canvas refraction. Keep the elapsed
 ## Player toppers
 
 Profile → Topper opens a dedicated editor with a car artwork preview, eleven selectable emblems and six accent colors. Changes are draft-only until Save; Back cancels, and device persistence failures retain the draft and show feedback. Existing six icon IDs remain valid with updated artwork. Five new racing-themed icons are free choices, not unlockable rewards. All 66 combinations are packed into a single 1408×768 WebP sprite atlas with alpha; menu thumbnails and the pooled Phaser images share the same frame mapping. In race, emblems stay upright relative to the camera and retain the vehicle layer; the small ornament sits on a roof antenna fixed in vehicle coordinates, rotating and scaling with the car. The editor uses the same mount and size. In turns, a damped visual spring lets the tip trail the car and rebound as steering straightens. Pause freezes the spring and reduced motion leaves the antenna rigid. No per-frame texture creation, no pose-packet or physics changes.
+
+## Reward reveals
+
+Use the shared racer reveal for both Cup and season awards. The back uses the Track Forge app logo. The charge, sparks, flip, foil and portrait follow the awarded rarity. Skip cancels the charge and brings up the final artwork immediately. Collection browsing and pass previews keep their inspection controls. Only the award flow plays the full celebration.
+
+Paint rewards use a transparent artwork layer over the originating screen with a tap-anywhere dismissal. Keep the underlying controls inert until dismissal. The stack puts the rarest can in front and lists every color and quantity beneath it. Present only confirmed draws and claims. All cues use the existing game sound setting. Reduced motion keeps the result readable without waiting through a spin or flip.

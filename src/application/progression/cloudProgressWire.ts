@@ -1,6 +1,6 @@
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
-import { decodeForgeProgress, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
-import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
+import { decodeForgeProgress, FORGE_SPIN_BATCH_SIZE, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
+import { confirmWheelBatchReceipts, confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import type { AccountChoice, AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { decodeAccountKind, type AccountKind } from './accountKind'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
@@ -314,6 +314,7 @@ export interface CloudProgressPort {
   downloadReceivedReplay?(reference: ReceivedReplayReference, signal?: AbortSignal): Promise<string>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
   spinForgeWheel?(spin: ForgeSpin): Promise<CloudAccount>
+  spinForgeWheelBatch?(spins: readonly ForgeSpin[]): Promise<CloudAccount>
   liveEvents?(signal?: AbortSignal): Promise<readonly LiveEventProgress[]>
   claimLiveEvent?(eventId: string, signal?: AbortSignal): Promise<LiveEventClaim>
   backupTrack?(content: string): Promise<CloudTrackRevision>
@@ -377,8 +378,16 @@ export async function decodeAccountResponse(response: Response, action: string, 
   if (progress === undefined) throw new Error('Invalid cloud inventory response.')
   const transaction = decodeAccountTransaction(value.transaction, action, progress)
   if (action === 'forge-pass/spin') confirmWheelReceipt(requestBody, progress?.forgePass, transaction)
+  if (action === 'forge-pass/spin-batch') validateWheelBatch(requestBody, value.transactions, progress)
   if (action === 'paint-convert') validateConversionAcknowledgement(requestBody, progress, transaction)
   return { value, userId: value.userId, accountKind, progress, transaction }
+}
+
+function validateWheelBatch(body: unknown, raw: unknown, progress: CloudProgress | null): void {
+  if (!object(body) || !Array.isArray(raw) || raw.length !== FORGE_SPIN_BATCH_SIZE) throw new Error('Invalid Forge Pass batch receipt.')
+  const transactions = raw.map(decodePaintTransaction)
+  if (transactions.some(item => item === null)) throw new Error('Invalid Forge Pass batch receipt.')
+  confirmWheelBatchReceipts(body.spins, progress?.forgePass, transactions as PaintTransaction[])
 }
 
 function validateConversionAcknowledgement(body: unknown, progress: CloudProgress | null, transaction: PaintTransaction | undefined): void {

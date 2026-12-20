@@ -67,7 +67,6 @@
 .career-node[data-reward-state='claimed'] .career-node-status { color: #a2e1bc; }
 .career-reward-row .tf-menu-action { min-width: 64px; min-height: 44px; padding-inline: .7rem; }
 .career-mastery-stars { color: #ffd0a9; white-space: nowrap; letter-spacing: .08em; }
-.career-reveal .paint-reward-reveal { position: relative; isolation: isolate; }
 .career-fireworks { position: absolute; inset: 0 0 auto; height: min(320px, 100%); width: 100%; z-index: -1; overflow: hidden; pointer-events: none; }
 .career-fireworks canvas { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none; }
 @media (max-width: 420px) {

@@ -182,6 +182,24 @@ describe('race music transitions', () => {
     expect(menu.volume).toBe(1)
   })
 
+  it('keeps ordinary paint sounds light and gives the flip priority through the avatar ping', async () => {
+    music.setTrack('menu')
+    await advance(0)
+    const menu = deckFor('menu')
+    music.duck('paint-pop')
+    await advance(100)
+    expect(menu.volume).toBe(1)
+    music.duck('paint-jackpot')
+    await advance(100)
+    expect(menu.volume).toBeCloseTo(0.79)
+    music.duck('reward-flip')
+    await advance(550)
+    music.duck('reward-avatar')
+    expect(menu.volume).toBeCloseTo(0.708)
+    await advance(800)
+    expect(menu.volume).toBe(1)
+  })
+
   it('preserves volume settings and crossfade levels during overlapping cues', async () => {
     music.setTrack('menu')
     await advance(0)

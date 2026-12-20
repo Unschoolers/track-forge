@@ -1,0 +1,217 @@
+/* The reverse is artwork. The installed Track Forge mark anchors its center. */
+.racer-reveal-back.reward-card-back,
+.racer-reveal[data-edition] .reward-card-back {
+  display: grid;
+  grid-template-rows: 1fr 3fr 1fr;
+  place-items: center;
+  padding: 8% 5%;
+  border-color: var(--foil-edge, #ffc878);
+  background:
+    repeating-conic-gradient(from 45deg, #ffffff08 0 25%, transparent 0 50%) 0 0 / 19% 14%,
+    radial-gradient(ellipse at 50% 48%, #30313a, #15161d 62%, #291b15);
+  box-shadow: inset 0 0 0 3px #201916, inset 0 0 0 4px var(--foil-edge, #ffc878);
+  color: #ffce84;
+}
+.reward-card-back-title,
+.reward-card-back-edition {
+  text-transform: uppercase;
+  font: italic 800 clamp(.65rem, 3.5vw, 1.25rem)/1 'Track Forge Title', system-ui, sans-serif;
+  text-shadow: 0 1px 5px #000;
+}
+.reward-card-back-edition {
+  font: 800 clamp(.45rem, 2vw, .7rem)/1 system-ui, sans-serif;
+  letter-spacing: .17em;
+}
+.reward-card-seal {
+  display: grid;
+  place-items: center;
+  width: 74%;
+  aspect-ratio: 1;
+  border: 1px solid var(--foil-edge, #ffc878);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #17151a, 0 0 0 4px var(--foil-edge, #ffc878), 0 0 1rem #ffab4466;
+}
+.reward-card-logo { width: 87%; height: 87%; border-radius: 50%; object-fit: cover; }
+.racer-reveal-stage:has(.reward-paired-portrait) { position: relative; }
+.reward-paired-portrait {
+  position: absolute;
+  z-index: 4;
+  right: -9%;
+  top: 51%;
+  width: 36%;
+  height: auto;
+  aspect-ratio: 1;
+  border: 2px solid #ffd484;
+  border-radius: 50%;
+  box-shadow: 0 4px 14px #000a, 0 0 18px #ffb54d77;
+  pointer-events: none;
+}
+.reward-paired-portrait[hidden] { display: none; }
+.reward-paired-portrait img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.racer-reveal[data-celebration='complete'] .reward-paired-portrait {
+  animation: reward-portrait-pop .5s cubic-bezier(.15,.85,.25,1.4) both;
+}
+.racer-reveal[data-celebration='charge'] .racer-reveal-card {
+  animation: reward-card-charge 1.4s ease-in both;
+}
+.racer-reveal-card[data-rarity='Common'] { --charge-shake: 1px; }
+.racer-reveal-card[data-rarity='Rare'] { --charge-shake: 2px; }
+.racer-reveal-card[data-rarity='Super Rare'] { --charge-shake: 3px; }
+.racer-reveal-card[data-rarity='Legendary'] { --charge-shake: 4px; }
+.racer-reveal[data-celebration='flip'] .racer-reveal-card,
+.racer-reveal[data-celebration='complete'] .racer-reveal-card {
+  transition: transform .65s cubic-bezier(.23,.7,.22,1.15);
+}
+.racer-reveal[data-celebration][data-fullscreen='true'] {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+.racer-reveal[data-celebration][data-fullscreen='true']::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, #283044a8, #080d18d9 72%);
+}
+.racer-reveal[data-celebration='complete'][data-fullscreen='true'] { cursor: pointer; }
+@keyframes reward-card-charge {
+  0% { transform: translateY(25%) scale(.76) rotate(-6deg); opacity: 0; }
+  17% { transform: translateY(0) scale(1.02) rotate(-4deg); opacity: 1; }
+  45% { transform: scale(.96) rotate(-3deg); }
+  62% { transform: translateX(calc(-1 * var(--charge-shake))) scale(.96) rotate(-4deg); }
+  65%, 71%, 77%, 83%, 89% { transform: translateX(var(--charge-shake)) scale(.96) rotate(-1deg); }
+  68%, 74%, 80%, 86%, 92% { transform: translateX(calc(-1 * var(--charge-shake))) scale(.96) rotate(-5deg); }
+  100% { transform: scale(1) rotate(-2deg); }
+}
+@keyframes reward-portrait-pop {
+  from { opacity: 0; transform: translate(20%, 30%) scale(.25) rotate(-15deg); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .racer-reveal[data-celebration] .racer-reveal-card,
+  .racer-reveal[data-celebration] .reward-paired-portrait { animation: none; transition: none; }
+}
+
+.racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] {
+  --celebration-ink: #a8d6ff;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto;
+  justify-items: center;
+  align-content: center;
+  gap: clamp(.3rem, 1.4svh, .75rem);
+  min-height: 100%;
+  padding: max(.5rem, env(safe-area-inset-top)) .75rem max(.5rem, env(safe-area-inset-bottom));
+  background: transparent;
+  text-align: center;
+}
+.racer-reveal[data-celebration-layout='true'][data-rarity='Rare'] { --celebration-ink: #a5e8ff; }
+.racer-reveal[data-celebration-layout='true'][data-rarity='Super Rare'] { --celebration-ink: #dfb1ff; }
+.racer-reveal[data-celebration-layout='true'][data-rarity='Legendary'] { --celebration-ink: #ffda85; }
+.racer-reveal[data-fullscreen='true'][data-celebration-layout='true']::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 44%, #332e30a6, #080d18da 74%);
+}
+.reward-celebration-heading {
+  display: grid;
+  justify-items: center;
+  gap: .25rem;
+  color: var(--celebration-ink);
+}
+.reward-celebration-kicker {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  font: 800 clamp(.65rem, 2.5vw, .85rem)/1.1 system-ui, sans-serif;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+.reward-celebration-kicker::before,
+.reward-celebration-kicker::after {
+  content: '';
+  width: clamp(1.2rem, 10vw, 4rem);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--celebration-ink));
+}
+.reward-celebration-kicker::after { transform: rotate(180deg); }
+.reward-celebration-rarity {
+  font: italic 900 clamp(1.65rem, 8vw, 3rem)/1 'Track Forge Title', system-ui, sans-serif;
+  text-transform: uppercase;
+  text-shadow: 0 2px 12px #0009;
+}
+.reward-celebration-rarity[hidden],
+.racer-reveal[data-celebration-layout='true'] .modal-subtitle[hidden],
+.racer-reveal[data-celebration-layout='true'] button[hidden] { display: none; }
+.racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] .racer-reveal-stage {
+  grid-column: auto;
+  grid-row: auto;
+  width: min(72vw, 22rem, max(7rem, calc((100svh - 13rem) * .75)));
+}
+.racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] .modal-subtitle {
+  grid-column: auto;
+  grid-row: auto;
+  gap: .3rem;
+}
+.racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] .racer-reveal-actions {
+  grid-column: auto;
+  grid-row: auto;
+}
+.racer-reveal[data-celebration-layout='true'] .reward-paired-portrait {
+  border-color: var(--celebration-ink);
+  box-shadow: 0 4px 14px #000a, 0 0 18px color-mix(in srgb, var(--celebration-ink) 55%, transparent);
+}
+.racer-reveal[data-celebration-layout='true'] .racer-reveal-title {
+  color: #fff9e9;
+  font-size: clamp(1.2rem, 5vw, 2rem);
+}
+.racer-reveal[data-celebration-layout='true'] .racer-reveal-detail { color: var(--celebration-ink); }
+.racer-reveal[data-celebration-layout='true'] [data-action='racer-reveal-flip'] {
+  background: transparent;
+  border-color: transparent;
+  color: #e2e8ef;
+}
+@media (orientation: landscape) and (max-height: 32rem) {
+  .racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    column-gap: 1rem;
+  }
+  .racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] .racer-reveal-stage {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    width: min(94%, 22rem, calc((100svh - 2rem) * .75));
+  }
+  .racer-reveal[data-fullscreen='true'][data-celebration-layout='true'] :is(.reward-celebration-heading, .modal-subtitle, .racer-reveal-actions) {
+    grid-column: 2;
+    grid-row: auto;
+  }
+}
+
+/* Crop the same full-size driver artwork used by the card, keeping the face centered. */
+.racer-reveal .reward-paired-winter {
+  overflow: hidden;
+  background: #32475a;
+}
+.racer-reveal .reward-paired-winter .racer-portrait-image {
+  position: absolute;
+  width: 215.625%;
+  height: auto;
+  max-width: none;
+  left: -67.1875%;
+  top: 3.125%;
+  border-radius: 0;
+}
+#app .racer-reveal[data-celebration-layout='true'] [data-action='racer-reveal-flip'] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: #e2e8ef;
+}

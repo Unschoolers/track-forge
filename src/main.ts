@@ -13,6 +13,7 @@ import { selectNearbyConnection } from '@/infrastructure/multiplayer/selectNearb
 import { validateTrack } from '@/domain/track/trackValidation'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import { handleBackground } from '@/application/backgroundLifecycle'
+import { rewardBackControl } from '@/ui/dialogController'
 import { handleAndroidBack } from '@/application/androidBackNavigation'
 import { audioVolumes, musicGain, type AudioVolumeSetting } from '@/application/audioVolume'
 import { createApplication } from '@/app/createApplication'
@@ -276,7 +277,7 @@ application.start()
 // Android sends system Back through this cancelable event. When game navigation
 // handles it, preventDefault suppresses the native exit confirmation.
 const onAndroidBack = (event: Event): void => {
-  const back = uiRoot.querySelector<HTMLButtonElement>('[data-navigation-screen] .modal-back')
+  const back = rewardBackControl(uiRoot)
   if (back) {
     event.preventDefault()
     back.click()

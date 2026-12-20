@@ -26,16 +26,26 @@ function click(root: HTMLElement, action: string) {
 afterEach(() => {
   document.body.replaceChildren()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
-it.each([[26, 'card-turn'], [1, 'legendary-foil']] as const)('plays the %s placement sound only on the first reveal', (rank, sound) => {
+it.each([26, 1])('charges, flips and reveals the paired avatar for rank %s once', rank => {
+  vi.useFakeTimers()
   const close = vi.fn()
   const root = createRewardReveal(cardReward(rank), close)
   const sounds = mount(root)
   click(root, 'racer-reveal-flip')
-  expect(sounds).toEqual([sound])
+  expect(sounds).toEqual(['reward-charge'])
+  expect(root.querySelector<HTMLElement>('.racer-reveal-card')?.dataset.revealed).toBe('false')
+  vi.advanceTimersByTime(1400)
+  expect(sounds).toEqual(['reward-charge', 'reward-flip'])
+  expect(root.querySelector<HTMLElement>('.racer-reveal-card')?.dataset.revealed).toBe('true')
+  expect(root.querySelector<HTMLElement>('.reward-paired-portrait')?.hidden).toBe(true)
+  vi.advanceTimersByTime(550)
+  expect(sounds).toEqual(['reward-charge', 'reward-flip', 'reward-avatar'])
+  expect(root.querySelector<HTMLElement>('.reward-paired-portrait')?.hidden).toBe(false)
   click(root, 'racer-reveal-flip')
-  expect(sounds).toEqual([sound, 'back'])
+  expect(sounds).toEqual(['reward-charge', 'reward-flip', 'reward-avatar', 'back'])
   expect(close).toHaveBeenCalledOnce()
 })
 
@@ -56,6 +66,7 @@ it('keeps skips, previews and already revealed cards silent', () => {
 })
 
 it('plays auto reveals only while attached and does not replay after a skip', () => {
+  vi.useFakeTimers()
   const frames: FrameRequestCallback[] = []
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length })
   const frame = () => requireFixture(frames.shift())(0)
@@ -63,7 +74,7 @@ it('plays auto reveals only while attached and does not replay after a skip', ()
   const sounds = mount(root)
   frame()
   frame()
-  expect(sounds).toEqual(['legendary-foil'])
+  expect(sounds).toEqual(['reward-charge'])
 
   const skipped = createRewardReveal(cardReward(26), vi.fn(), undefined, true)
   const skippedSounds = mount(skipped)
@@ -79,6 +90,52 @@ it('plays auto reveals only while attached and does not replay after a skip', ()
   frame()
   expect(detachedSounds).toEqual([])
   expect(detached.querySelector<HTMLElement>('.racer-reveal-card')?.dataset.revealed).toBe('false')
+})
+
+it('celebrates an already-revealed seasonal award only when explicitly requested', () => {
+  vi.useFakeTimers()
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length })
+  const close = vi.fn()
+  const root = createRewardReveal(winterCardReveal('yellow', 'Legendary', false), close, undefined, false,
+    { fullscreen: true, neutral: false, celebration: true })
+  const sounds = mount(root)
+  const card = requireFixture(root.querySelector<HTMLElement>('.racer-reveal-card'))
+  const logo = requireFixture(root.querySelector<HTMLImageElement>('.reward-card-logo'))
+  expect(logo.src).toContain('/icons/icon-512.png')
+  expect(card.dataset.revealed).toBe('false')
+  requireFixture(frames.shift())(0)
+  requireFixture(frames.shift())(0)
+  expect(sounds).toEqual(['reward-charge'])
+  vi.advanceTimersByTime(1950)
+  expect(sounds).toEqual(['reward-charge', 'reward-flip', 'reward-avatar'])
+  expect(root.textContent).toContain('Yellow Racer')
+  expect(root.textContent).toContain('Card + avatar unlocked')
+  root.click()
+  expect(close).toHaveBeenCalledOnce()
+
+  const collected = createRewardReveal(winterCardReveal('yellow', 'Legendary', false), vi.fn())
+  expect(mount(collected)).toEqual([])
+  expect(collected.querySelector<HTMLElement>('.racer-reveal-card')?.dataset.revealed).toBe('true')
+  expect(collected.querySelector('[data-action="collection-flip"]')).not.toBeNull()
+})
+
+it('cancels scheduled sounds on skip and when the reveal is detached', () => {
+  vi.useFakeTimers()
+  const root = createRewardReveal(cardReward(1), vi.fn())
+  const sounds = mount(root)
+  click(root, 'racer-reveal-flip')
+  click(root, 'racer-reveal-skip')
+  vi.runAllTimers()
+  expect(sounds).toEqual(['reward-charge'])
+  expect(root.querySelector<HTMLElement>('.reward-paired-portrait')?.hidden).toBe(false)
+
+  const detached = createRewardReveal(cardReward(1), vi.fn())
+  const detachedSounds = mount(detached)
+  click(detached, 'racer-reveal-flip')
+  detached.remove()
+  vi.runAllTimers()
+  expect(detachedSounds).toEqual(['reward-charge'])
 })
 
 it('uses only the paper sound for either side of an inspected Legendary card', () => {

@@ -27,7 +27,7 @@ interface MusicMix {
 export interface ToneSink {
   readonly muted?: boolean
   prepareRace?(): void
-  playMenu?(sound: UiSound, confirm: boolean): boolean
+  playMenu?(sound: UiSound, confirm: boolean, signal?: AbortSignal): boolean
   playRecord?(): boolean
   setBoost?(boost: DriftBoostSnapshot | undefined): void
   unlock(): void
@@ -129,8 +129,8 @@ export class BrowserToneSink implements ToneSink {
     if (this.foreground && this.volume > 0) void this.samples?.preload('race')
   }
 
-  playMenu(sound: UiSound, confirm: boolean): boolean {
-    return this.samples?.menu(sound, confirm) ?? false
+  playMenu(sound: UiSound, confirm: boolean, signal?: AbortSignal): boolean {
+    return this.samples?.menu(sound, confirm, signal) ?? false
   }
 
   playRecord(): boolean {
@@ -597,7 +597,8 @@ function playBoost(sink: ToneSink): void {
 const UI_TONE: Readonly<Record<string, number>> = { danger: 210, confirm: 620 }
 
 function playMenu(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'ui' }>): void {
-  if (event.emphasis !== 'danger' && sink.playMenu?.(event.sound ?? 'switch', event.emphasis === 'confirm')) return
+  if (event.signal?.aborted) return
+  if (event.emphasis !== 'danger' && sink.playMenu?.(event.sound ?? 'switch', event.emphasis === 'confirm', event.signal)) return
   sink.play(UI_TONE[event.emphasis] ?? 420, 0.06, 0.025, 'sine')
 }
 

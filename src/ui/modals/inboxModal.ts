@@ -344,7 +344,7 @@ function showInboxGiftReceipts(context: InboxContext, receipts: ReadonlyMap<stri
     filters.hidden = list.hidden = frame.footer.hidden = retry.hidden = status.hidden = false
     updateInboxControls(context)
     retry.focus()
-  })
+  }, { source: 'Inbox gift' })
   filters.hidden = list.hidden = frame.footer.hidden = retry.hidden = status.hidden = true
   frame.body.append(state.reveal)
   state.reveal.querySelector('button')?.focus()

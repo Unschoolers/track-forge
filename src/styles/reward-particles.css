@@ -1,0 +1,36 @@
+/* Reward art and sparks share a stage. The overlay never intercepts a tap. */
+.reward-particles {
+  position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 3;
+  --throw: min(34vw, 22svh, 11rem);
+  --charge: 0s;
+}
+.reward-particles[data-burst='card'] { --charge: 1.4s; --throw: min(39vw, 28svh, 15rem); }
+.reward-particles i {
+  position: absolute; left: 50%; top: 50%; width: 4px; height: 7px; opacity: 0;
+  --travel: translate(calc(var(--throw) * var(--dx)), calc(var(--throw) * var(--dy) * 1.23));
+  background: var(--spark-color); box-shadow: 0 0 5px var(--spark-color);
+  animation: reward-scatter .95s cubic-bezier(.12,.62,.32,1) calc(var(--charge) + var(--delay)) both;
+}
+.reward-particles i:nth-child(even) { background: #fffbe2; }
+.reward-particles i:nth-child(3n) {
+  width: 17px; height: 17px;
+  clip-path: polygon(50% 0, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0 50%, 39% 38%);
+  background: radial-gradient(white 20%, var(--spark-color));
+}
+.reward-particles[data-burst='card'] i {
+  animation: reward-gather 1.24s ease-in var(--delay) both,
+    reward-scatter 1.14s cubic-bezier(.12,.62,.32,1) calc(var(--charge) + var(--delay)) forwards;
+}
+@keyframes reward-gather {
+  0% { opacity: 0; transform: scale(1.32) var(--travel) rotate(var(--turn)); }
+  45%, 80% { opacity: .94; }
+  100% { opacity: 0; transform: scale(.6) var(--travel); }
+}
+@keyframes reward-scatter {
+  0% { opacity: 0; transform: scale(.15) rotate(var(--turn)); }
+  22% { opacity: 1; }
+  58% { opacity: .92; transform: var(--travel) rotate(var(--turn)); }
+  100% { opacity: 0; transform: translateY(2.5rem) var(--travel) scale(.15); }
+}
+#app[data-graphics-quality='low'] .reward-particles i:nth-child(n+10) { display: none; }
+@media (prefers-reduced-motion: reduce) { .reward-particles { display: none; } }

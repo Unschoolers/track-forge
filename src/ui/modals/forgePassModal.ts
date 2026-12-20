@@ -1,12 +1,13 @@
 import type { CarId } from '@/domain/carId'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
-import { FORGE_DAILY_QUESTS, FORGE_LANES, FORGE_PASS, forgeLevel, forgeReward, forgeSpinSourceId, type ForgeProgress, type ForgeReward, type ForgeSpin, isForgeActive } from '@/domain/progression/forgePass'
+import { FORGE_DAILY_QUESTS, FORGE_LANES, FORGE_PASS, FORGE_SPIN_BATCH_SIZE, forgeLevel, forgeReward, forgeSpinSourceId, type ForgeProgress, type ForgeReward, type ForgeSpin, isForgeActive } from '@/domain/progression/forgePass'
 import { completedQuests, periodIds, QUEST_KINDS, type QuestProgress } from '@/domain/progression/quests'
 import { reactionLabel } from '@/domain/progression/reactionLoadout'
 import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { winterCardReveal } from '@/domain/progression/winterCards'
 import { vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { seasonThumbnail, showPublishedFraming, type ReadFraming } from '@/ui/components/seasonCardScene'
+import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { createRaceReaction } from '@/ui/components/raceReaction'
 import { createRewardReveal } from '@/ui/components/racerReveal'
@@ -26,6 +27,8 @@ export interface ForgePassProps {
   readonly featured: CarId | null
   readonly initialView?: 'pass' | 'wheel'
   readonly spin: (spin: ForgeSpin) => Promise<PaintColor>
+  readonly spinTen?: ((spins: readonly ForgeSpin[]) => Promise<readonly PaintColor[]>) | undefined
+  readonly advanced?: boolean
   readonly feedback?: (emphasis: 'normal' | 'confirm') => void
   readonly close: () => void
   readonly quests: () => void
@@ -52,7 +55,7 @@ function overview(props: ForgePassProps, progress: ForgeProgress | undefined) {
   const meter = createRewardProgress('Forge Pass levels', level, FORGE_PASS.levels)
   const status = element('p')
   const today = periodIds(props.now).daily
-  if (level >= FORGE_PASS.levels) status.textContent = 'Pass complete. Equip your sleigh in the Green garage.'
+  if (level >= FORGE_PASS.levels) status.textContent = props.advanced === false ? 'Pass complete.' : 'Pass complete. Equip your sleigh in the Green garage.'
   else if (props.now >= FORGE_PASS.endsAt) status.textContent = 'Season ended. Your earned spins are still available.'
   else if (progress?.days.includes(today)) {
     status.textContent = 'Today’s level is earned. Finish a Weekly Cup for a catch-up level.'
@@ -65,20 +68,22 @@ function overview(props: ForgePassProps, progress: ForgeProgress | undefined) {
 
 interface RoadActions {
   readonly preview: (card: PassCard, earned: boolean) => void
-  readonly wheel: (spin: ForgeSpin) => void
-  readonly available: Map<string, ForgeSpin>
+  readonly wheel: () => void
+  readonly advanced: boolean
+  readonly available: ForgeSpin[]
   readonly receipts: ReadonlyMap<string, PaintColor>
   readonly ready: boolean
 }
 
-const rewardLabels = { earned: 'Earned', won: 'Won', locked: 'Locked', offline: 'Unspent' } as const
+const rewardLabels = { earned: 'Earned', won: 'Won', locked: 'Locked', offline: 'Unspent', preview: 'Preview' } as const
 
 /** A level is shared by both lanes, but each prize has its own receipt or unlock. */
 function rewardDetail(cell: HTMLElement, state: keyof typeof rewardLabels, title: string, subtitle?: string) {
   cell.dataset.rewardState = state
   const detail = element('span', 'forge-prize')
-  const status = element('span', 'forge-prize-status', rewardLabels[state])
-  if (state !== 'offline') status.prepend(createRaceIcon(state === 'locked' ? 'lock' : 'check', 'forge-status-icon'))
+  const status = element('span', 'forge-prize-status')
+  status.append(element('span', state === 'won' ? 'visually-hidden' : '', rewardLabels[state]))
+  if (state !== 'offline') status.prepend(createRaceIcon(state === 'locked' || state === 'preview' ? 'lock' : 'check', 'forge-status-icon'))
   detail.append(element('strong', '', title))
   if (subtitle) detail.append(element('small', '', subtitle))
   detail.append(status)
@@ -87,29 +92,23 @@ function rewardDetail(cell: HTMLElement, state: keyof typeof rewardLabels, title
 }
 
 function spinCell(spin: ForgeSpin, earned: boolean, actions: RoadActions) {
-  const key = forgeSpinSourceId(spin)
-  const color = actions.receipts.get(key)
-  if (color) {
-    const result = element('span', 'forge-cell')
-    result.append(createSprayCanIcon(color))
-    return rewardDetail(result, 'won', `+1 ${PAINT_COLORS[color].label}`)
+  const color = actions.receipts.get(forgeSpinSourceId(spin))
+  const cell = element('span', 'forge-cell')
+  if (earned && color) {
+    cell.append(createSprayCanIcon(color))
+    return rewardDetail(cell, 'won', `+1 ${PAINT_COLORS[color].label}`)
   }
-  if (earned) actions.available.set(key, spin)
-  const wheel = element('span', 'forge-wheel-icon')
-  if (!earned || !actions.ready) {
-    const cell = element('span', 'forge-cell')
-    cell.append(wheel)
-    return rewardDetail(cell, earned ? 'offline' : 'locked', '1 spin')
-  }
-  const action = createMenuAction('', `forge-wheel-${spin.day}-${spin.lane}`, () => actions.wheel(spin))
-  action.classList.add('forge-cell')
-  action.dataset.rewardState = 'ready'
-  action.append(wheel, element('strong', '', 'Spin now'))
-  action.setAttribute('aria-label', `Spin now · Level ${spin.day} · ${spin.lane} track`)
-  return action
+  if (earned) actions.available.push(spin)
+  cell.append(element('span', 'forge-wheel-icon'))
+  if (!earned || !actions.ready) return rewardDetail(cell, earned ? 'offline' : 'locked', '1 spin')
+  cell.dataset.rewardState = 'ready'
+  cell.append(element('strong', '', '1 spin'))
+  return cell
 }
 
-function rewardCell(slot: ForgeSpin, earned: boolean, actions: RoadActions) {
+function rewardCell(slot: ForgeSpin, reached: boolean, actions: RoadActions) {
+  const gated = reached && slot.lane === 'founder' && !actions.advanced
+  const earned = reached && !gated
   const reward = forgeReward(slot.day, slot.lane)
   if (!reward) return element('span', 'forge-start', earned ? 'Unlocked' : 'First activity')
   if (reward.kind === 'spin') return spinCell(slot, earned, actions)
@@ -119,7 +118,7 @@ function rewardCell(slot: ForgeSpin, earned: boolean, actions: RoadActions) {
     card.classList.add('forge-cell', 'forge-card-preview')
     card.append(seasonThumbnail(reward))
     card.setAttribute('aria-label', `View ${reward.car} ${reward.rarity} card and avatar · ${earned ? 'Earned' : 'Locked · Preview'}`)
-    return rewardDetail(card, state, reward.rarity, 'Card + avatar')
+    return rewardDetail(card, gated ? 'preview' : state, reward.rarity, 'Card + avatar')
   }
   const prize = element('span', 'forge-cell')
   if (reward.kind === 'reaction') {
@@ -141,10 +140,10 @@ function rewardSurface(cell: HTMLElement) {
 function levelRow(day: number, count: number, earned: boolean) {
   const row = element('li', 'forge-row')
   row.dataset.state = earned ? 'earned' : day === count + 1 ? 'next' : 'locked'
-  if (earned && day === count) row.setAttribute('aria-current', 'step')
+  if (day === count) row.setAttribute('aria-current', 'step')
   const label = day ? `Level ${day}` : 'First activity'
   row.setAttribute('aria-label', `${label} · ${earned ? 'Earned' : 'Locked'}`)
-  row.append(element('span', 'forge-level', day ? String(day) : 'Start'))
+  row.append(element('span', 'forge-level', String(day)))
   return row
 }
 
@@ -164,29 +163,83 @@ function rewardRoad(progress: ForgeProgress | undefined, actions: RoadActions) {
 function controls(frame: ModalFrame, props: ForgePassProps, actions: RoadActions) {
   const today = periodIds(props.now).daily
   const completed = props.daily.id === today ? completedQuests(props.daily, 'daily') : 0
-  const first = actions.available.values().next().value
+  const count = actions.available.length
   if (isForgeActive(props.now)) {
     const label = `Quests · ${Math.min(completed, FORGE_DAILY_QUESTS)}/${FORGE_DAILY_QUESTS}`
-    frame.footer.append(createMenuAction(label, 'forge-quests', props.quests, first ? 'secondary' : 'primary'))
+    frame.footer.append(createMenuAction(label, 'forge-quests', props.quests, count ? 'secondary' : 'primary'))
   }
-  if (!first) return
+  if (!count) return
   if (!actions.ready) {
     frame.footer.append(element('span', '', 'Refresh your account to spin.'))
     return
   }
-  const count = actions.available.size
-  const label = count === 1 ? '1 spin ready' : `${count} spins ready`
-  frame.footer.append(createMenuAction(label, 'forge-wheel', () => actions.wheel(first), 'primary'))
+  const wheel = createMenuAction('', 'forge-wheel', actions.wheel, 'primary')
+  wheel.dataset.rewardState = 'ready'
+  wheel.append(element('span', 'forge-wheel-icon'), element('strong', '', 'Paint wheel'), element('span', 'forge-count', spinCount(count)))
+  frame.footer.append(wheel)
+}
+
+function spinCount(count: number) {
+  return count === 1 ? '1 spin' : `${count} spins`
+}
+
+const HALF = .5
+
+function centerLevel(body: HTMLElement) {
+  const marker = body.querySelector<HTMLElement>('[aria-current=step]')
+  if (!marker?.previousElementSibling) {
+    body.scrollTop = 0
+    return
+  }
+  const row = marker.getBoundingClientRect()
+  const labels = body.querySelector('.forge-labels')?.clientHeight ?? 0
+  body.scrollTop += row.top - body.getBoundingClientRect().top + (row.height - body.clientHeight - labels) * HALF
+}
+
+function levelControl(body: HTMLElement, level: number) {
+  const jump = createMenuAction('', 'forge-level', () => centerLevel(body))
+  const numbers = element('span')
+  numbers.append(element('strong', '', String(level)), ` / ${FORGE_PASS.levels}`)
+  jump.setAttribute('aria-label', `Jump to current level ${level} of ${FORGE_PASS.levels}`)
+  jump.append(element('small', '', 'LEVEL'), numbers)
+  return jump
+}
+
+function roadLabels(advanced: boolean) {
+  const labels = element('div', 'forge-row forge-labels')
+  const lane = element('span', '', 'Advanced')
+  if (!advanced) lane.prepend(createRaceIcon('lock', 'forge-status-icon'))
+  labels.append(element('span', '', 'Level'), element('span', '', 'Free'), lane)
+  return labels
+}
+
+function presentPaint(frame: ModalFrame, colors: readonly PaintColor[]) {
+  const panes = [frame.header, frame.body, frame.footer]
+  const close = () => {
+    reveal.remove()
+    for (const pane of panes) pane.inert = false
+    const target = frame.footer.querySelector<HTMLButtonElement>('[data-action=forge-wheel]') ?? frame.header.querySelector('button')
+    target?.focus({ preventScroll: true })
+  }
+  const paints = colors.map(color => ({ color, count: 1 }))
+  const reveal = createPaintRewardReveal(paints, close, { source: 'Paint wheel', instant: colors.length > 1 })
+  for (const pane of panes) pane.inert = true
+  frame.footer.after(reveal)
+  reveal.querySelector('button')?.focus({ preventScroll: true })
 }
 
 export function createForgePassModal(props: ForgePassProps): HTMLElement {
   const progress = props.progress?.seasonId === seasonId ? props.progress : undefined
   const receipts = new Map(progress?.spins.map(spin => [forgeSpinSourceId(spin), spin.color]))
-  const available = new Map<string, ForgeSpin>()
+  const available: ForgeSpin[] = []
+  const advanced = props.advanced ?? true
   let returnPoint: { scroll: number; action?: string | undefined } | undefined
   const frame = createModalFrame(FORGE_PASS.title, '', back, 'forge-pass')
+  frame.overlay.dataset.passTier = advanced ? 'advanced' : 'regular'
+  const jump = levelControl(frame.body, forgeLevel(progress))
   function back() {
-    if (returnPoint && !frame.footer.querySelector('[aria-busy=true]')) road()
+    if (frame.footer.querySelector('[aria-busy=true]')) return
+    if (returnPoint) road()
     else props.close()
   }
   const dates = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -199,6 +252,7 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
   function detail(title: string, description: string) {
     const action = frame.overlay.querySelector<HTMLElement>(':focus')?.dataset.action
     returnPoint ??= { scroll: frame.body.scrollTop, action }
+    jump.remove()
     view(title, description)
   }
   function preview(card: PassCard, earned: boolean) {
@@ -209,33 +263,34 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
     showPublishedFraming(reveal, props.readCardFraming)
     reveal.querySelector('button')?.focus({ preventScroll: true })
   }
-  function wheel(spin: ForgeSpin) {
-    if (!props.featured) return
-    detail('Paint Wheel', `Day ${spin.day} · ${spin.lane} track`)
+  function wheel() {
+    const first = available[0]
+    if (!props.featured || !first) return
+    const count = available.length
+    const slots = available.slice(0, FORGE_SPIN_BATCH_SIZE)
+    const { spinTen } = props
+    detail('Paint Wheel', `${spinCount(count)} available`)
     showForgeWheel(frame, props.featured, {
-      turn: spin.day + Number(spin.lane === 'founder'),
-      request: () => props.spin(spin),
+      count, turn: first.day + Number(first.lane === 'founder'),
+      request: () => props.spin(first),
+      requestTen: spinTen && (() => spinTen(slots)),
       feedback: props.feedback,
-      record: color => {
-        const key = forgeSpinSourceId(spin)
-        receipts.set(key, color)
-        available.delete(key)
-        return available.size ? `Next spin (${available.size})` : 'Back to pass'
-      },
-      next: () => {
-        const next = available.values().next().value
-        if (next) wheel(next)
-        else road()
+      complete: colors => {
+        slots.forEach((spin, index) => {
+          const color = colors[index]
+          if (color) receipts.set(forgeSpinSourceId(spin), color)
+        })
+        road()
+        presentPaint(frame, colors)
       },
     })
   }
   function road() {
-    view(FORGE_PASS.title, `Forge Pass · ${dates.format(FORGE_PASS.startsAt)} – ${dates.format(FORGE_PASS.endsAt - 1)} UTC`)
-    available.clear()
-    const actions = { preview, wheel, receipts, available, ready: props.featured !== null }
-    const labels = element('div', 'forge-row forge-labels')
-    labels.append(element('span', '', 'Level'), element('span', '', 'Free'), element('span', '', 'Founder'))
-    frame.body.replaceChildren(overview(props, progress), labels, rewardRoad(progress, actions))
+    view(FORGE_PASS.title, `${dates.format(FORGE_PASS.startsAt)} – ${dates.format(FORGE_PASS.endsAt - 1)} UTC`)
+    frame.header.append(jump)
+    available.length = 0
+    const actions = { preview, wheel, receipts, available, advanced, ready: props.featured !== null }
+    frame.body.replaceChildren(overview(props, progress), roadLabels(advanced), rewardRoad(progress, actions))
     showPublishedFraming(frame.body, props.readCardFraming)
     controls(frame, props, actions)
     if (returnPoint) {
@@ -247,7 +302,7 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
     }
   }
   road()
-  const requested = props.initialView === 'wheel' && available.values().next().value
-  if (requested) wheel(requested)
+  if (props.initialView === 'wheel') wheel()
+  if (progress) queueMicrotask(() => { if (jump.isConnected) centerLevel(frame.body) })
   return frame.overlay
 }

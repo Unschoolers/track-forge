@@ -16,7 +16,7 @@ import './auth/clientVersionRoutes.js'
 import type { CarId } from '../../../src/domain/carId.js'
 import { resolveFeaturedPaintCar } from './cups/featuredPaintResolution.js'
 import { claimDriverLevel } from './progression/driverProgressRepository.js'
-import { claimForgeSpin } from './progression/forgeSpin.js'
+import { claimForgeSpin, claimForgeSpinBatch } from './progression/forgeSpin.js'
 import { progressionHistory } from './progression/progressionHistory.js'
 import { readOutfitHistory } from './progression/outfitHistory.js'
 import './account/accountDeletionRoutes.js'
@@ -69,8 +69,8 @@ import { readSeasonalCatalog, seasonalStatus } from './progression/seasonal.js'
 import { eligibleChallengeAnnouncements } from './admin/adminInboxStore.js'
 import { liveEventStatus } from './progression/liveChallengeProgress.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy' | 'forge-pass/spin'
-type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy' | 'forge-pass/spin' | 'forge-pass/spin-batch'
+type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction; transactions?: readonly PaintTransaction[] }
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history' | 'progression-history'>, request: HttpRequest,
   config: ApiConfig, userId: string, context: { now: number; featured: CarId; body?: Record<string, unknown> }): Promise<ProgressResponse> {
@@ -99,6 +99,8 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
       return claimDriverLevel(config, userId, body.level, now, featured)
     case 'forge-pass/spin':
       return claimForgeSpin(config, userId, body, now, featured)
+    case 'forge-pass/spin-batch':
+      return claimForgeSpinBatch(config, userId, body, now, featured)
     case 'paint-convert': {
       const command = decodePaintConversion(body)
       return changeProgressWithReceipt(config, userId, current => exchangePaint(current, command),
@@ -122,12 +124,14 @@ function paintHistoryCursor(request: HttpRequest): number | undefined {
   return before
 }
 
-function progressionResponse(principal: { userId: string; kind: 'guest' | 'registered' }, progress: Awaited<ReturnType<typeof resolveProgress>>['progress'], transaction: Awaited<ReturnType<typeof resolveProgress>>['transaction'], now: number, featured: CarId) {
+function progressionResponse(principal: { userId: string; kind: 'guest' | 'registered' }, result: ProgressResponse, now: number, featured: CarId) {
+  const { progress, transaction, transactions } = result
   const { userId, kind } = principal
   const registered = kind === 'registered'
   return { userId, accountKind: kind, progress: progress ? publicProgress(refreshProgress(progress, now), featured) : null,
         ...(isCupPracticeOwner(userId) ? { cupPracticeAllowed: true } : {}),
         ...(transaction ? { transaction } : {}),
+        ...(transactions ? { transactions } : {}),
         ...(progress?.communityPolicyAcceptance ? { acceptedCommunityPolicyVersion: progress.communityPolicyAcceptance.version } : {}),
         trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: registered, trackChallengesAllowed: registered, friendsAllowed: registered, ...(registered && rankedSubmissionEnabled() ? { rankedRacingAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }
 }
@@ -142,7 +146,7 @@ export function handler(action: Action) {
       const config = getConfig()
       const principal = await gamePrincipal(request, config.googleClientId)
       const { userId } = principal
-      if (principal.kind === 'guest' && (action === 'avatar' || action === 'accept-community-policy' || action === 'forge-pass/spin'))
+      if (principal.kind === 'guest' && (action === 'avatar' || action === 'accept-community-policy' || action === 'forge-pass/spin' || action === 'forge-pass/spin-batch'))
         throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const now = Date.now()
       if (action === 'events') {
@@ -162,8 +166,8 @@ export function handler(action: Action) {
       if (body && (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`))
         throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const featured = await resolveFeaturedPaintCar(config, now)
-      const { progress, transaction } = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
-      return response(HTTP_STATUS.ok, progressionResponse(principal, progress, transaction, now, featured), origin)
+      const result = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
+      return response(HTTP_STATUS.ok, progressionResponse(principal, result, now, featured), origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Track Forge progression failed', error)
@@ -174,6 +178,9 @@ export function handler(action: Action) {
 
 registerHttp('trackForgePassSpin', {
   methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/forge-pass/spin', handler: handler('forge-pass/spin'),
+})
+registerHttp('trackForgePassSpinBatch', {
+  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/forge-pass/spin-batch', handler: handler('forge-pass/spin-batch'),
 })
 
 for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'avatar', 'events', 'activity', 'paint-history', 'progression-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {

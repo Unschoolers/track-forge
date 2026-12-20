@@ -89,7 +89,7 @@ it.each([
     expect(back.querySelector('.season-back-heading strong')?.textContent).toBe(label)
     expect(back.querySelector('img')?.getAttribute('src')).toBe(winterPortrait(car, rarity))
     expect(back.querySelector('.season-milestone strong')?.textContent).toBe(`Level ${isFree ? free : founder}`)
-    expect(back.querySelector('.season-milestone span')?.textContent).toBe(isFree ? 'Free track' : 'Founder track')
+    expect(back.querySelector('.season-milestone span')?.textContent).toBe(isFree ? 'Free track' : 'Advanced track')
     expect(back.querySelector('.season-dates')?.textContent).toMatch(/Dec 21, 2026.+Jan 17, 2027/)
     expect(root.textContent).not.toMatch(/Cup|World #|Podiums|Best finish/)
     expect(flip.getAttribute('aria-label')).toBe('Show racer artwork')

@@ -1,7 +1,24 @@
 #app .forge-pass {
   --ice: #b5e7fc;
   --gold: #ffd37c;
+  --path-face: linear-gradient(145deg, #214f68, #163049);
+  --path-rim: #64bada;
+  --path-ink: #aeebff;
+  --path-track: repeating-linear-gradient(#8ae9ff 0 7px, #27637d 7px 13px);
+  --path-future: repeating-linear-gradient(#98a4b390 0 7px, #293849 7px 13px);
+  --path-light: #56c0ff85;
+  --path-current: linear-gradient(140deg, #e7fffe, #6bdbff);
+  --path-text: #082836;
   padding: 0;
+}
+#app .forge-pass[data-pass-tier='advanced'] {
+  --path-face: linear-gradient(145deg, #765733, #3d3020 54%, #524021);
+  --path-rim: #e3ad4d;
+  --path-ink: #ffdc88;
+  --path-track: repeating-linear-gradient(#ffdb86, #e9a93a 7px, #624a2c 7px 13px);
+  --path-light: #ffbd4666;
+  --path-current: linear-gradient(145deg, #fff8cc, #ffd97a 43%, #fab943 61%, #ffdc7c);
+  --path-text: #331f06;
 }
 #app .forge-pass [hidden] { display: none; }
 #app .forge-pass > .modal-card {
@@ -11,8 +28,35 @@
 }
 #app .forge-pass .modal-header {
   padding: max(.8rem, env(safe-area-inset-top)) max(.9rem, env(safe-area-inset-right)) .7rem max(.9rem, env(safe-area-inset-left));
-  gap: .75rem;
+  gap: .65rem;
 }
+#app .forge-pass[data-pass-tier='advanced'] .modal-header:has([data-action='forge-level']) {
+  background:
+    radial-gradient(ellipse at 92% 0%, #fece7844, transparent 53%),
+    linear-gradient(113deg, transparent 68%, #f0b96014 68% 70%, transparent 70% 71%, #f0b96022 71% 73%, transparent 73% 74%, #f0b96033 74% 76%, transparent 76%);
+}
+#app .forge-pass .modal-header:has([data-action='forge-level']) .modal-title { font-size: clamp(1.125rem, 6.5vw, 1.75rem); }
+#app .forge-pass .modal-header button[data-action='forge-level'] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: .125rem;
+  min-height: 50px;
+  min-width: 76px;
+  padding: .2rem .4rem;
+  --lg-tint: var(--path-face);
+  --menu-optical-rim: var(--path-rim);
+  background: var(--path-face);
+  border: 1px solid var(--path-rim);
+  border-radius: .95rem;
+  line-height: 1;
+  color: var(--path-ink);
+}
+[data-action='forge-level'] small { font-size: .625rem; letter-spacing: .1rem; font-weight: 790; }
+[data-action='forge-level'] span { font: italic 800 .95rem/1 'Track Forge Title', system-ui, sans-serif; }
+[data-action='forge-level'] strong { font-size: 1.5rem; line-height: .9; }
 #app .forge-pass .modal-subtitle { margin: .25rem 0 0; font-size: .8rem; color: var(--ice); }
 #app .forge-pass .modal-body {
   padding: 0 max(.75rem, env(safe-area-inset-right)) .8rem max(.75rem, env(safe-area-inset-left));
@@ -25,6 +69,24 @@
 }
 #app .forge-pass .modal-footer:empty { display: none; }
 #app .forge-pass .modal-footer .tf-menu-action { min-width: 0; min-height: 48px; flex: 1; }
+#app .forge-pass .modal-footer:has([data-action='forge-wheel']) {
+  background: linear-gradient(90deg,#172634,#0d1927);
+  border-top: 1px solid #ffffff1a;
+  padding-block: .75rem max(1rem, env(safe-area-inset-bottom));
+}
+#app .forge-pass .modal-footer [data-action='forge-quests'] { padding-inline: .25rem; font-size: .875rem; }
+#app .forge-pass .modal-footer [data-action='forge-wheel'] {
+  display: flex;
+  flex: 1.8;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  padding-inline: .25rem;
+  min-height: 52px;
+  font-size: .95rem;
+  --lg-tint: linear-gradient(160deg, #ffe495, #ffbf4e);
+}
+.forge-count { background: #442604db; color: #fff1c6; font-size: .75rem; border-radius: .6rem; padding: .3rem .45rem; white-space: nowrap; }
 .forge-hero {
   display: grid;
   grid-template-columns: 1fr 46%;
@@ -63,7 +125,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 2.5rem minmax(0, 1fr);
   align-items: center;
-  min-height: 3.4rem;
+  min-height: clamp(3.6rem, 8.25svh, 4.25rem);
   padding-block: .2rem;
   text-align: center;
   gap: .3rem;
@@ -84,16 +146,74 @@
   text-transform: uppercase;
 }
 .forge-labels > :first-child { color: #f5f7fb; }
-.forge-labels > :last-child { color: var(--gold); }
-.forge-row:where(li) { background: linear-gradient(#9eddff38, #9eddff38) center / 2px 100% no-repeat; }
+.forge-labels > :last-child { display: flex; align-items: center; justify-content: center; gap: .35rem; color: var(--gold); }
+[data-pass-tier='advanced'] .forge-labels { background: linear-gradient(90deg, #0c1b29 52%, #312b1f 93%); border-bottom-color: #d99a3655; }
+[data-pass-tier='advanced'] .forge-labels > :last-child::before {
+  content: '';
+  transform: skew(-23deg);
+  width: 1.1em;
+  height: .95em;
+  background: linear-gradient(90deg,#eab95b 0 23%,transparent 23% 38%,#ffe49d 38% 61%,transparent 61% 76%,#ffefc7 76%);
+}
+.forge-road .forge-row { position: relative; isolation: isolate; }
+.forge-road .forge-row:has(.forge-card-preview) { min-height: 5.125rem; }
+.forge-road .forge-row:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  inset: 0 1% auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #a6cde622 9% 38%, transparent 46% 54%, #a6cde622 62% 91%, transparent);
+}
+.forge-road .forge-row::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 50%;
+  z-index: -1;
+  transform: translateX(-50%);
+  width: 6px;
+  border-inline: 1px solid #818b9b40;
+  background: var(--path-future);
+}
+.forge-road .forge-row[data-state='earned']::after { background: var(--path-track); border-color: var(--path-rim); }
+.forge-road .forge-row[aria-current]::after {
+  background: var(--path-track) top / 100% 51% no-repeat, var(--path-future) bottom / 100% 50% no-repeat;
+}
+.forge-road .forge-row:last-child::after { bottom: 50%; background: var(--path-future); }
+.forge-road .forge-row:last-child[aria-current]::after { background: var(--path-track); }
+.forge-road .forge-row:first-child::after { top: 50%; background: var(--path-future); }
+.forge-road .forge-row:first-child:not([aria-current])::after { background: var(--path-track); }
 .forge-start { font-size: .75rem; color: var(--ice); }
-.forge-level { padding-block: .48rem; border-radius: .65rem; font-size: .85rem; font-weight: 750; color: var(--ice); background: #1b3448; }
-.forge-row[data-state='earned'] .forge-level { color: #cbf6ff; background: #205267; }
-.forge-row[aria-current='step'] .forge-level { background: #a1dfee; color: #061722; }
-.forge-row[data-state='next'] .forge-level { outline: 1px solid var(--ice); outline-offset: -1px; }
-.forge-row[data-state='locked'] .forge-level { color: #adbed0; }
+.forge-road .forge-level {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: .625rem;
+  font: italic 850 1.06rem/1 'Track Forge Title', system-ui, sans-serif;
+  color: #c8ced5;
+  background: #313a45;
+  border: 1px solid #768291;
+  transform: rotate(-5deg);
+}
+.forge-road [data-state='earned'] .forge-level {
+  background: var(--path-face);
+  border-color: var(--path-rim);
+  color: var(--path-ink);
+  box-shadow: inset 0 1px #fff3, 0 2px 3px #0003;
+}
+.forge-road [aria-current='step'] { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--path-rim) 19%, transparent), transparent); }
+.forge-road [aria-current='step'] .forge-level {
+  width: 3.125rem;
+  height: 3.125rem;
+  font-size: 1.75rem;
+  border-radius: .875rem;
+  color: var(--path-text);
+  background: var(--path-current);
+  border: 2px solid var(--path-ink);
+  box-shadow: 0 0 0 2px var(--path-text), 0 0 21px var(--path-light), inset 0 1px #fff9;
+}
 .forge-control { min-width: 0; }
-.forge-control:has([data-reward-state='ready']) { width: min(94%, 7.6rem); justify-self: center; }
 #app .forge-pass .forge-cell {
   min-width: 0;
   display: flex;
@@ -111,17 +231,34 @@
 .forge-cell > :is(.race-reaction, .quest-can-icon) { flex: none; font-size: 2rem; width: 2rem; height: 2rem; animation-iteration-count: 2; }
 .forge-cell img { width: 39%; height: 3rem; object-fit: contain; }
 .forge-prize { display: grid; gap: .13rem; min-width: 0; text-align: left; }
-.forge-cell[data-reward-state='ready'] strong { font-size: .84rem; }
-.forge-prize small { color: #cad9e8; font-size: .68rem; font-weight: 500; }
+.forge-cell .forge-wheel-icon { flex: none; }
 .forge-prize-status { display: inline-flex; align-items: center; gap: .18rem; font-size: .75rem; color: #84edc1; font-weight: 750; }
+.forge-cell[data-reward-state='ready'] { color: var(--gold); }
+.forge-cell[data-reward-state='ready'] strong { font-size: .875rem; }
+.forge-cell[data-reward-state='ready'] .forge-wheel-icon { box-shadow: 0 0 .6rem #ffb45431; }
+.forge-cell[data-reward-state='won'] .forge-prize { display: flex; align-items: center; gap: .25rem; color: #dce7ef; }
+.forge-cell[data-reward-state='won'] .forge-prize-status { font-size: .875rem; }
+.forge-cell[data-reward-state='won'] .quest-can-icon { width: 2.25rem; height: 2.25rem; }
+.forge-cell[data-reward-state='earned'] .season-mini { filter: saturate(.55) brightness(.92); }
+.forge-pass .forge-card-preview .season-mini { width: 2.75rem; }
+.forge-prize small { color: #cad9e8; font-size: .68rem; font-weight: 500; }
 .forge-status-icon { width: 1.2em; height: 1.2em; stroke-width: 2.3; flex: none; }
-.forge-cell[data-reward-state='locked'] .forge-prize { color: #c0cfde; }
-.forge-cell[data-reward-state='locked'] .forge-prize-status { color: #b2c2d4; }
-.forge-cell[data-reward-state='locked'] > :is(.race-reaction, .forge-wheel-icon, img) { filter: saturate(.35); opacity: .65; }
+.forge-cell:is([data-reward-state='locked'], [data-reward-state='preview']) .forge-prize { color: #a5b8c9; }
+.forge-cell:is([data-reward-state='locked'], [data-reward-state='preview']) .forge-prize-status { color: #9cb2c6; }
+.forge-cell[data-reward-state='locked'] > :is(.race-reaction, .forge-wheel-icon, .season-mini, img) { filter: grayscale(.98) blur(1px); opacity: .53; }
+.forge-cell[data-reward-state='preview'] .season-mini { filter: grayscale(.45); opacity: .8; }
 .forge-cell[data-reward-state='offline'] .forge-prize-status,
 .forge-control:last-child .forge-card-preview[data-reward-state='earned'] strong { color: var(--gold); }
-.forge-cell .forge-wheel-icon { flex: none; }
 @media (max-width: 360px) {
+  #app .forge-pass .modal-header { gap: .35rem; padding-inline: max(.5rem, env(safe-area-inset-left)) max(.5rem, env(safe-area-inset-right)); }
+  #app .forge-pass .modal-header:has([data-action='forge-level']) .modal-title { font-size: 6.2vw; }
+  #app .forge-pass .modal-footer:has([data-action='forge-wheel']) { gap: .35rem; }
+  #app .forge-pass .modal-footer [data-action='forge-wheel'] { gap: .3rem; font-size: .79rem; }
+  #app .forge-pass .modal-footer [data-action='forge-quests'] { font-size: .78rem; }
+  #app .forge-pass .forge-cell { gap: .15rem; }
+  .forge-count { padding: .3rem; font-size: .7rem; }
+  .forge-road [aria-current='step'] .forge-level { width: 2.6rem; height: 2.6rem; font-size: 1.4rem; }
+  .forge-cell[data-reward-state='won'] .quest-can-icon { width: 1.7rem; height: 1.7rem; }
   .forge-row { grid-template-columns: minmax(0, 1fr) 2.25rem minmax(0, 1fr); gap: .22rem; }
   .forge-labels { font-size: .62rem; letter-spacing: .05em; }
   .forge-prize small { font-size: .625rem; }

@@ -17,11 +17,14 @@ export const FEEDBACK_EVENT_TYPES = [
   'jump-takeoff',
 ] as const
 
-export type UiSound = 'switch' | 'open' | 'back' | 'paint' | 'garage-lock' | 'card-turn' | 'legendary-foil'
+export type UiSound =
+  | 'switch' | 'open' | 'back' | 'paint' | 'garage-lock' | 'card-turn' | 'legendary-foil'
+  | 'paint-pop' | 'paint-jackpot' | 'paint-batch'
+  | 'reward-charge' | 'reward-flip' | 'reward-avatar'
 
 export type FeedbackEvent =
   | { readonly type: 'countdown'; readonly cue: CountdownCue }
-  | { readonly type: 'ui'; readonly emphasis: 'normal' | 'confirm' | 'danger'; readonly sound?: UiSound }
+  | { readonly type: 'ui'; readonly emphasis: 'normal' | 'confirm' | 'danger'; readonly sound?: UiSound; readonly signal?: AbortSignal }
   | {
       readonly type: 'engine'
       readonly car: CarId

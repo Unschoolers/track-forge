@@ -14,6 +14,7 @@ import './seasonStudio.css'
 
 const calendarDays = periodIds(FORGE_PASS.endsAt).daily - periodIds(FORGE_PASS.startsAt).daily
 const date = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const tiers = ['Regular', 'Advanced'] as const
 const sections = ['Progress', 'Games', 'Rewards'] as const
 type Section = typeof sections[number]
 
@@ -30,12 +31,12 @@ function campaign(session: SeasonSession, previews: SeasonPreviews) {
   const banner = createMenuAction('Preview banner', 'season-banner', previews.banner)
   banner.append(element('small', '', previews.bannerState))
   const shortcut = createUiSurface('div', 'home-screen season-shortcut', 'dense')
-  shortcut.append(createPassShortcut(session.progress, () => previews.pass()))
+  shortcut.append(createPassShortcut(session.progress, () => previews.pass(), previews.advanced))
   area.append(poster, banner, shortcut, createMenuAction('Preview championship', 'season-championship-preview', previews.championship))
   return area
 }
 
-function simulationControls(session: SeasonSession, update: () => void) {
+function simulationControls(session: SeasonSession, advanced: boolean, update: () => void) {
   const section = createUiSurface('section', 'season-clock', 'dense')
   const complete = isRewardComplete(session.ledger.daily, 'daily', 'bonus')
   const finalDay = session.day === calendarDays
@@ -64,7 +65,7 @@ function simulationControls(session: SeasonSession, update: () => void) {
   controls.append(finish, next, cup)
   const status = element('p', 'season-hint')
   status.setAttribute('role', 'status')
-  if (level === FORGE_PASS.levels) status.textContent = 'Pass complete. Santa’s Sleigh is unlocked.'
+  if (level === FORGE_PASS.levels) status.textContent = advanced ? 'Pass complete. Santa’s Sleigh is unlocked.' : 'Pass complete.'
   else if (session.ended) status.textContent = 'New unlocks have ended. You can still use earned spins.'
   else if (complete) status.textContent = 'Today’s quests are complete. View the pass to try your rewards.'
   else status.textContent = `Complete any ${FORGE_DAILY_QUESTS} daily quests or simulate a Cup finish to earn a level.`
@@ -125,7 +126,7 @@ function games(session: SeasonSession, previews: SeasonPreviews) {
   const picker = createMenuChoices<PracticeOutcome>('Practice result', choices.map(value => ({ value, label: value })),
     previews.outcome, value => { previews.outcome = value })
   const play = createMenuAction('Play practice spin', 'season-practice', previews.practice, 'primary')
-  const count = session.progress ? forgeSpinCount(session.progress) : 0
+  const count = session.progress ? forgeSpinCount(session.progress, previews.advanced) : 0
   const earned = createMenuAction(`Use pass spin (${count})`, 'season-spin', () => previews.pass('wheel'))
   earned.disabled = count === 0
   group.append(tile, picker.element, play, earned)
@@ -146,7 +147,12 @@ export function createSeasonStudio(framing?: FramingClient) {
   const modes = createMenuChoices<Section>('Studio view', sections.map(value => ({ value, label: value })), 'Progress', paint)
   modes.element.classList.add('season-modes')
   const notice = element('p', 'season-notice', 'Preview only · No player data changes')
-  controls.append(modes.element, stage)
+  const tier = createMenuChoices('Preview pass access', tiers.map(value => ({ value, label: value })), 'Advanced', value => {
+    previews.advanced = value === 'Advanced'
+    render()
+    tier.element.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true })
+  })
+  controls.append(tier.element, modes.element, stage)
   let section: Section = 'Progress'
 
   function paint(next: Section) {
@@ -154,7 +160,7 @@ export function createSeasonStudio(framing?: FramingClient) {
     notice.textContent = framing && section === 'Rewards' ? 'Open a card to adjust and publish its placement.' : 'Preview only · No player data changes'
     if (section === 'Rewards') stage.replaceChildren(rewardGallery(session.progress, previews))
     else if (section === 'Games') stage.replaceChildren(games(session, previews))
-    else stage.replaceChildren(simulationControls(session, render), scenarioControls(session, reset, render),
+    else stage.replaceChildren(simulationControls(session, previews.advanced, render), scenarioControls(session, reset, render),
       tasks(session, previews, render))
   }
 

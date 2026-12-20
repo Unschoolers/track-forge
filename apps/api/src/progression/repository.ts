@@ -218,15 +218,19 @@ export function paintGiftOperations(current: StoredProgress, inventory: PaintInv
 
 /** Shared atomic receipt + ETag-protected projection commit. Unknown outcomes must be retried by stable ID. */
 async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt: { id: string; userId: string }, document: PlayerProgress, activityAt?: number): Promise<boolean> {
+  return commitReceipts(config, current, [receipt], document, activityAt)
+}
+
+async function commitReceipts(config: ApiConfig, current: StoredProgress, receipts: readonly { id: string; userId: string }[], document: PlayerProgress, activityAt?: number): Promise<boolean> {
   const fence = await guestActivityFence(config, current.userId, activityAt);
   try {
     const result = await container(config).items.batch([
-      { operationType: 'Create', resourceBody: { ...receipt } },
+      ...receipts.map(receipt => ({ operationType: 'Create' as const, resourceBody: { ...receipt } })),
       { operationType: 'Replace', id: 'progress', ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
       ...fence,
     ], current.userId);
     const statuses = result.result?.map(operation => operation.statusCode) ?? [];
-    if (statuses.length === 2 + fence.length && statuses.every(code => code >= 200 && code < 300)) return true;
+    if (statuses.length === receipts.length + 1 + fence.length && statuses.every(code => code >= 200 && code < 300)) return true;
     if (statuses.includes(409) || statuses.includes(412) || statuses.includes(404)) return false;
     throw new Error(`Receipt transaction failed: ${statuses.join(',')}`);
   } catch (error) {
@@ -351,6 +355,48 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
     if (committed) return committed;
   }
   throw new HttpError(HTTP_STATUS.conflict, "Inventory changed; retry.");
+}
+
+type LiveReceiptChange = (current: PlayerProgress, index: number) => PlayerProgress
+
+function prepareLiveReceipts(current: StoredProgress, sources: readonly string[], change: LiveReceiptChange, now: number) {
+  const transactions: PaintTransaction[] = []
+  const stored: StoredPaintTransaction[] = []
+  let next: PlayerProgress = current
+  for (const source of sources) {
+    const changed = change(next, transactions.length)
+    if (changed.userId !== current.userId || changed.id !== 'progress') throw new Error('Progress partition identity cannot change.')
+    const delta = paintDelta(next.ledger.inventory, changed.ledger.inventory)
+    const command = classifyInventoryChange(next, changed, delta, { type: 'live-event-reward', sourceId: source })
+    const transaction = entry(next, changed, now, command)
+    const decoded = decodePaintTransaction(transaction)
+    if (!decoded || Object.values(decoded.delta).reduce((sum, count) => sum + count, 0) !== 1)
+      throw new Error('Invalid individual reward transaction.')
+    stored.push(transaction)
+    transactions.push(decoded)
+    next = { ...changed, paintSequence: transaction.sequence }
+  }
+  const document = { ...nextDocument(current, next), paintSequence: next.paintSequence }
+  return { document, stored, transactions }
+}
+
+/** Commit a fixed set of live rewards and their individual receipts together.
+ * A mixed replay is rejected so callers cannot silently spend a different set of slots. */
+export async function changeProgressWithLiveReceipts(config: ApiConfig, userId: string, sources: readonly string[],
+  change: LiveReceiptChange, now: number): Promise<{ progress: PlayerProgress; transactions: readonly PaintTransaction[] }> {
+  if (!sources.length || new Set(sources).size !== sources.length) throw new Error('Invalid reward sources.')
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const existing = await Promise.all(sources.map(source => readPaintTransaction(config, userId, `paint:${source}`)))
+    const current = await ensurePaintLedger(config, userId, now)
+    if (!current) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
+    const found = existing.filter((receipt): receipt is PaintTransaction => receipt !== null)
+    if (found.length === sources.length) return { progress: current, transactions: found }
+    if (found.length) throw new HttpError(HTTP_STATUS.conflict, 'Some spins were already used. Reopen the pass to refresh.')
+    await preserveExpiredQuestRewards(config, current, now)
+    const { document, stored, transactions } = prepareLiveReceipts(current, sources, change, now)
+    if (await commitReceipts(config, current, stored, document)) return { progress: document, transactions }
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Inventory changed; retry.')
 }
 
 async function commitInventoryChange(config: ApiConfig, current: StoredProgress, document: PlayerProgress, delta: PaintTransaction['delta'],

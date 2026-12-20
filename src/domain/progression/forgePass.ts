@@ -11,6 +11,7 @@ export type ForgeReward =
   | { readonly kind: 'reaction'; readonly id: 'happy-santa' | 'cheeky-snowman' }
   | { readonly kind: 'sleigh' }
 export interface ForgeSpin { readonly seasonId: string; readonly day: number; readonly lane: ForgeLane }
+export const FORGE_SPIN_BATCH_SIZE = 10
 export interface ForgeProgress {
   readonly seasonId: string
   readonly days: readonly number[]
@@ -74,12 +75,12 @@ export function forgeSpinSourceId(spin: ForgeSpin): string {
   return `event:forge:${spin.seasonId}:${spin.day}:${spin.lane}`
 }
 
-export function forgeSpinCount(progress: ForgeProgress): number {
+export function forgeSpinCount(progress: ForgeProgress, advanced = true): number {
   let earned = 0
   for (let day = 1; day <= forgeLevel(progress); day++) {
-    for (const lane of FORGE_LANES) if (forgeReward(day, lane)?.kind === 'spin') earned++
+    for (const lane of FORGE_LANES) if ((advanced || lane === 'free') && forgeReward(day, lane)?.kind === 'spin') earned++
   }
-  return earned - progress.spins.length
+  return earned - progress.spins.filter(spin => advanced || spin.lane === 'free').length
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -89,6 +90,21 @@ function record(value: unknown): value is Record<string, unknown> {
 export function isForgeSpin(value: unknown): value is ForgeSpin {
   return record(value) && value.seasonId === FORGE_PASS.id && typeof value.day === 'number' &&
     (value.lane === 'free' || value.lane === 'founder') && forgeReward(value.day, value.lane)?.kind === 'spin'
+}
+
+/** A batch names ten distinct earned slots. Eligibility is checked against server progress. */
+export function decodeForgeSpinBatch(value: unknown): readonly ForgeSpin[] | undefined {
+  if (!Array.isArray(value) || value.length !== FORGE_SPIN_BATCH_SIZE) return undefined
+  const spins: ForgeSpin[] = []
+  const sources = new Set<string>()
+  for (const spin of value) {
+    if (!isForgeSpin(spin) || Object.keys(spin).length !== 3) return undefined
+    const source = forgeSpinSourceId(spin)
+    if (sources.has(source)) return undefined
+    sources.add(source)
+    spins.push(spin)
+  }
+  return spins
 }
 
 function validDays(days: unknown): days is number[] {

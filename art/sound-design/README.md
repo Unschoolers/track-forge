@@ -13,10 +13,13 @@ Give the controls the feel of a switch on a steering wheel. A single light click
 | Browse | Dry switch with a short metal ring | Once per accepted choice |
 | Equip in the garage | Ratchet and a solid catch | On successful equip |
 | Turn a collected card | Thumb on the edge, air, then paper settling | Follow the turn, even on repeat inspection |
-| Reveal a new Legendary | Card turn with a pitched metal strike and a bright foil tail | Let the foil sweep carry the accent. Skip and repeat views stay quiet |
+| Earn paint | A quick fan of cans and bright metal pings | Play one cue for the whole award, including ten spins |
+| Earn a card and avatar | An accelerating shuffle, a punchy turn, then a higher answering chime | The reveal owns the timing. Skipping cuts the buildup and cancels pending accents |
 | Drive | Rubber, loose grit and a smooth icy scrape | Follow speed, grip and surface contact. Leave space for the engine |
 | Drift and boost | Rising tension, a small catch at full charge, then an air release | Separate ready from activation. Cut the release short if interrupted |
 
 Use one sound for each action. Replace the shared click wherever a dedicated sound takes over. Keep the existing eight wheel ticks on their current timing. Let boost, rewards and results have the foreground one at a time.
+
+The six reward MP3s are original Track Forge effects synthesized for the paint and card animations. Filtered noise gives the cans their swish and the card its shuffle. Short pitch sweeps supply the impact, and detuned sine partials give the pings their metallic ring. Each cue is a separate stereo render with a short synthesized room tail. They use no external recordings or sample libraries.
 
 For a listening test, compare on a phone speaker at a fixed volume with and without the soundtrack. Try a fast series of taps, a second card inspection and a failed equip before judging the mix.

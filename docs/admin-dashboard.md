@@ -155,3 +155,7 @@ sign-in, refresh or linking an existing player. Only quota definitions are
 cached briefly; atomic consumption is shared across API instances.
 See [authentication and stable player identity](authentication-foundation.md#account-creation-abuse-policy)
 for storage, cache, privacy, and rollout requirements.
+
+### Season Studio pass preview
+
+Choose Regular to inspect the blue path and locked Advanced lane, or Advanced for the gold path and both lanes. Studio uses local simulated progress and the same wheel and receipt views as the game. Changing this selector never alters player entitlements. Both lanes remain included in Winter Legends.

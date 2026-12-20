@@ -23,13 +23,15 @@ export type PracticeOutcome = 'Random' | typeof PAINT_RARITIES[number]
 export function createSeasonPreviews(session: SeasonSession, refresh: () => void, framing?: FramingClient) {
   const { show, close, suspend } = previewDialog(refresh)
   let outcome: PracticeOutcome = 'Random'
+  let advanced = true
   let hidden = false
   let seenOn: number | undefined
 
   function pass(initialView: 'pass' | 'wheel' = 'pass') {
     show(createForgePassModal({
-      readCardFraming: framing?.read, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
-      spin: async spin => session.spin(spin), close, quests: () => quests(() => pass()),
+      advanced, readCardFraming: framing?.read, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
+      spin: async spin => session.spin(spin), spinTen: async spins => spins.map(spin => session.spin(spin)),
+      close, quests: () => quests(() => pass()),
     }))
   }
 
@@ -89,6 +91,8 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
 
   return {
     show, close, suspend, banner, pass, quests, practice, championship, framing,
+    get advanced() { return advanced },
+    set advanced(value: boolean) { advanced = value },
     get outcome() { return outcome },
     set outcome(value: PracticeOutcome) { outcome = value },
     get bannerState() {
