@@ -1,14 +1,17 @@
+import type { FeedbackPort } from '@/application/ports/feedback'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Preferences, PreferencesStore } from '@/application/ports/storage'
 import { nearbyGarageAvailable } from '@/application/multiplayer/nearbyGaragePolicy'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { RaceSessionPort } from '@/application/race/raceSession'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
 import { retainRaceSetupReturn } from '@/application/race/trackSelectionPolicy'
 
 interface GarageFlowDependencies {
+  readonly feedback?: Pick<FeedbackPort, 'handle'> | undefined
   readonly raceSession: RaceSessionPort
   readonly preferencesStore: PreferencesStore
   readonly cloud: Pick<CloudGameCoordinator, 'refreshCloudGameplay' | 'economyAvailable' | 'runCloudMutation'>
@@ -68,7 +71,7 @@ export class GarageFlow {
         break
       case 'select-car-paint':
         if (this.canCustomizeGarage()) {
-          this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
+          this.customize('paint', cloud => cloud.paint(command.car, command.paint))
         }
         break
       case 'open-racer-cards':
@@ -86,13 +89,24 @@ export class GarageFlow {
         return true
       case 'select-cloud-outfit':
         if (this.canCustomizeGarage() || (this.state.overlay.type === 'racer-collection' && this.dependencies.cloud.economyAvailable())) {
-          this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId, command.revealWeek) })
+          this.customize('garage-lock', cloud => cloud.equipOutfit(command.car, command.outfitId, command.revealWeek))
         }
         break
       default:
         return false
     }
     return true
+  }
+
+  private customize(sound: 'paint' | 'garage-lock', operation: (cloud: CloudProgressPort) => Promise<unknown>): void {
+    const origin = this.state.overlay
+    let saved = false
+    this.dependencies.cloud.runCloudMutation(async cloud => {
+      await operation(cloud)
+      saved = true
+    }, false, () => {
+      if (saved && this.state.overlay === origin) this.dependencies.feedback?.handle({ type: 'ui', emphasis: 'normal', sound })
+    })
   }
 
   private swapCarAndRetry(car: Preferences['car']): void {

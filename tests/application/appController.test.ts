@@ -101,7 +101,9 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
       events: [{ type: 'race-finished', reason: 'finished' }],
     }),
   }) : raceSession
+  const feedback = { handle: vi.fn() }
   const controller = new AppController({
+    feedback,
     ...(options.saveLastRace ? { lastRaceStore: { load: () => null, save: options.saveLastRace } } : {}),
     ...(cupStore ? { cupStore } : {}),
     ...(options.weeklyCupMenuStorage ? { weeklyCupMenuStorage: options.weeklyCupMenuStorage } : {}),
@@ -118,6 +120,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
     now: options.now ?? (() => 500),
   })
   return {
+    feedback,
     controller,
     trackStore,
     scoreStore,
@@ -2570,7 +2573,7 @@ describe('cloud gameplay inventory', () => {
   it('uses the cloud wallet in Garage and Quests, then disables rewards on explicit sign-out', async () => {
     const { cloud, transport, quests, save } = cloudFixture()
     await cloud.signIn()
-    const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
+    const { controller, feedback } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'open-garage', returnTo: 'home' })
     await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
@@ -2579,6 +2582,8 @@ describe('cloud gameplay inventory', () => {
     controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
     await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.paintGarage?.blue?.equipped).toBe('violet'))
     expect(controller.snapshot().quests?.ledger.balance).toBe(70)
+    expect(feedback.handle).toHaveBeenCalledOnce()
+    expect(feedback.handle).toHaveBeenCalledWith({ type: 'ui', emphasis: 'normal', sound: 'paint' })
     expect(save).not.toHaveBeenCalled()
     controller.dispatch({ type: 'close-overlay' })
     controller.dispatch({ type: 'open-quests' })
@@ -2638,7 +2643,7 @@ describe('cloud gameplay inventory', () => {
   it('does not debit local cans or fabricate a successful cloud paint after a rejected write', async () => {
     const { cloud, transport, quests, save } = cloudFixture()
     await cloud.signIn()
-    const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
+    const { controller, feedback } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'open-garage', returnTo: 'home' })
     await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
@@ -2647,6 +2652,7 @@ describe('cloud gameplay inventory', () => {
     await vi.waitFor(() => expect(controller.snapshot().quests?.error).toContain('409'))
     expect(controller.snapshot().quests?.ledger.balance).toBe(100)
     expect(controller.snapshot().quests?.readOnly).toBe(true)
+    expect(feedback.handle).not.toHaveBeenCalled()
     expect(save).not.toHaveBeenCalled()
   })
 

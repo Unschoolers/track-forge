@@ -46,6 +46,7 @@ import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
+import { attachMenuSounds } from '@/ui/menuSound'
 import { createTrackMarketModal, createTrackPublicationModal } from '@/ui/modals/trackMarketModal'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { button, element } from '@/ui/dom'
@@ -83,6 +84,7 @@ export class DomUiHost implements UiHost {
   private victoryCleanup: (() => void) | undefined
   private materialCleanup: (() => void) | undefined
   private touchCleanup: (() => void) | undefined
+  private soundCleanup: (() => void) | undefined
   private readonly careerPresenter = new CareerPresenter()
   private paintReceipt: readonly PaintReward[] | undefined
   private racePreparation: { track: Track; lighting: LightingMode; snow: boolean; cancel: () => void } | undefined
@@ -146,8 +148,7 @@ export class DomUiHost implements UiHost {
   mount(): void {
     if (this.unsubscribe) return
     this.touchCleanup = attachGlassTouch(this.root)
-    this.root.addEventListener('pointerdown', this.onIntent)
-    this.root.addEventListener('click', this.onClickFeedback)
+    this.soundCleanup = attachMenuSounds(this.root, this.runtime.feedback)
     this.mounted = true
     this.updates.mount()
     this.inboxIndicator.mount()
@@ -191,8 +192,8 @@ export class DomUiHost implements UiHost {
     this.toastStack.replaceChildren()
     this.root.replaceChildren()
     if (this.mounted) {
-      this.root.removeEventListener('pointerdown', this.onIntent)
-      this.root.removeEventListener('click', this.onClickFeedback)
+      this.soundCleanup?.()
+      this.soundCleanup = undefined
       this.mounted = false
     }
   }
@@ -286,23 +287,6 @@ export class DomUiHost implements UiHost {
     }
     if (!this.mounted || generation !== this.noticeGeneration) return
     await this.exportTrackFile(track, creatorChallenge)
-  }
-
-  private readonly onIntent = (): void => {
-    this.runtime.feedback.unlock()
-  }
-
-  private readonly onClickFeedback = (event: Event): void => {
-    const button = (event.target as Element | null)?.closest('button')
-    if (!button) return
-    this.runtime.feedback.handle({
-      type: 'ui',
-      emphasis: button.dataset.menuActionIntent === 'danger' || button.classList.contains('button-danger')
-        ? 'danger'
-        : button.dataset.menuActionIntent === 'primary' || button.classList.contains('button-primary') || button.classList.contains('tf-menu-action--primary')
-          ? 'confirm'
-          : 'normal',
-    })
   }
 
   private redeemQuests(claims: readonly QuestClaim[], restorePeriod?: QuestClaim['period']): void {

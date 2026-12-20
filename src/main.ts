@@ -106,7 +106,6 @@ const initialPreferences = new BrowserPreferencesRepository(storage)
 if (!trackStore.isInRecoveryMode() && !(await migrateTrackCreatorCredits(storage, trackStore, initialPreferences)).ok) {
   console.error('Track creator migration could not be persisted. It will be retried on the next launch.')
 }
-const toneSink = new BrowserToneSink(() => sceneHost.webAudio)
 const music = new BrowserMusicPlayer<'menu' | TrackEnvironmentId>({
   menu: menuMusic,
   grass: grassMusic,
@@ -114,6 +113,7 @@ const music = new BrowserMusicPlayer<'menu' | TrackEnvironmentId>({
   desert: desertMusic,
   'kids-room': kidsRoomMusic,
 }, new PhaserMusicBackend(() => sceneHost.webAudio))
+const toneSink = new BrowserToneSink(() => sceneHost.webAudio, music)
 const feedback = new FeedbackRouter({
   audio: new WebAudioAdapter(() => toneSink, true),
   haptics: new HapticsAdapter(
@@ -166,6 +166,7 @@ const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, tr
   await inboxMigration.consolidate(merges, owner)
 } }) : undefined
 const controller = new AppController({
+  feedback,
   nearby,
   cupStore,
   weeklyCupMenuStorage: storage,
@@ -264,6 +265,7 @@ function syncAudio(snapshot: ReturnType<typeof controller.snapshot>): void {
 }
 
 sceneHost.setRacePreparationForeground(!document.hidden)
+toneSink.setForeground(!document.hidden)
 music.setForeground(!document.hidden)
 syncAudio(controller.snapshot())
 await startupArtworkReady
@@ -504,6 +506,7 @@ function syncForeground(): void {
   sceneHost.setRacePreparationForeground(active)
   controller.setCloudForeground(active)
   if (active) toneSink.resume()
+  toneSink.setForeground(active)
   music.setForeground(active)
   if (active) requestStartupFollowupWhenOnline()
 }
@@ -516,6 +519,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => {
   sceneHost.setRacePreparationForeground(false)
   controller.setCloudForeground(false)
+  toneSink.setForeground(false)
   music.setForeground(false)
 })
 window.addEventListener('pageshow', syncForeground)

@@ -1,12 +1,12 @@
-# Track Forge sound audition
+# Track Forge sound effects
 
 Try listening with your phone face down. Can you tell when a part locks into place, when the car loses grip and when you earn something new?
 
-This is a sound study. The game and its audio settings are unchanged.
+These original effects play through Phaser’s shared Web Audio output. The [listening guide](Listening-guide.md) lists the events and mix levels.
 
 ## Direction
 
-Give the controls the feel of a switch on a steering wheel. A single light click means you touched something. A second, lower catch means the change stuck. Keep the everyday sounds short enough to use repeatedly. Give the rare moments more room.
+Give the controls the feel of a switch on a steering wheel. A single light click means you touched something. A lower catch means the change stuck. Keep the everyday sounds short enough to use repeatedly. Give the rare moments more room.
 
 | Moment | Sound | Timing |
 | --- | --- | --- |
@@ -19,4 +19,4 @@ Give the controls the feel of a switch on a steering wheel. A single light click
 
 Use one sound for each action. Replace the shared click wherever a dedicated sound takes over. Keep the existing eight wheel ticks on their current timing. Let boost, rewards and results have the foreground one at a time.
 
-For an in-game test, keep the shared Phaser output, independent effects volume, mute and pause behavior. Compare on a phone speaker at a fixed volume with and without the soundtrack. Try a fast series of taps, a second card inspection and a failed equip before judging the mix.
+For a listening test, compare on a phone speaker at a fixed volume with and without the soundtrack. Try a fast series of taps, a second card inspection and a failed equip before judging the mix.
