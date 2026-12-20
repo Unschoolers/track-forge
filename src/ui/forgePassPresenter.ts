@@ -76,8 +76,9 @@ function rehearsalControls(cloud: CloudProgressPort, controller: UiControllerPor
         controller.snapshot().overlay !== overlay)
       throw new Error('Account changed. Reopen the pass.')
     const result = await action()
-    if (!isExpectedRehearsalTransition(kind, overlay.owner, initialEpoch, runId, result,
-      cloud.snapshot(), cloud.accountEpoch?.()) || controller.snapshot().overlay !== overlay)
+    const before = { owner: overlay.owner, epoch: initialEpoch, runId }
+    const after = { result, current: cloud.snapshot(), epoch: cloud.accountEpoch?.() }
+    if (!isExpectedRehearsalTransition(kind, before, after) || controller.snapshot().overlay !== overlay)
       throw new Error('Account changed. Reopen the pass.')
     controller.dispatch({ type: 'close-overlay' })
     if (kind !== 'close') controller.dispatch({ type: 'open-forge-pass' })
