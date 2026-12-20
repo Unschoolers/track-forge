@@ -386,7 +386,7 @@ export async function decodeAccountResponse(response: Response, action: string, 
   if (action === 'session' && (value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
   if (action !== 'session' && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
   const rehearsal = value.rehearsal === undefined ? undefined : decodeSeasonRehearsal(value.rehearsal)
-  if ((value.rehearsal !== undefined && (!rehearsal || value.ownerPremium !== true || value.rehearsalAvailable === true)) ||
+  if ((value.rehearsal !== undefined && (!rehearsal || value.ownerPremium !== true)) ||
       (value.ownerPremium !== undefined && value.ownerPremium !== true) ||
       (value.rehearsalAvailable !== undefined && value.rehearsalAvailable !== true)) throw new Error('Invalid season rehearsal response.')
   const progress = decodeProgress(value.progress, Boolean(rehearsal))
