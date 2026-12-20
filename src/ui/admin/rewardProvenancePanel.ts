@@ -14,13 +14,21 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+function validCoverage(value: unknown): boolean {
+  return record(value) &&
+    value.nonPaint === 'recorded-provenance-and-claimed-gifts' &&
+    value.paint === 'recorded-reward-transactions' &&
+    value.historical === 'paint-and-claimed-cosmetic-gifts'
+}
+
+function validCursor(value: unknown): boolean {
+  return value === undefined ||
+    (typeof value === 'string' && value.length <= 8192 && /^[A-Za-z0-9_-]+$/.test(value))
+}
+
 function decodePage(raw: unknown, userId: string, seasonId: string | undefined, includeTest: boolean): Page {
-  if (!record(raw) || !Array.isArray(raw.items) || raw.includeTest !== includeTest || !record(raw.coverage) ||
-      raw.coverage.nonPaint !== 'recorded-provenance-and-claimed-gifts' ||
-      raw.coverage.paint !== 'recorded-reward-transactions' ||
-      raw.coverage.historical !== 'paint-and-claimed-cosmetic-gifts' ||
-      (raw.nextCursor !== undefined && (typeof raw.nextCursor !== 'string' ||
-        raw.nextCursor.length > 8192 || !/^[A-Za-z0-9_-]+$/.test(raw.nextCursor))))
+  if (!record(raw) || !Array.isArray(raw.items) || raw.includeTest !== includeTest ||
+      !validCoverage(raw.coverage) || !validCursor(raw.nextCursor))
     throw new Error('Invalid reward provenance response.')
   const items: RewardGrant[] = []
   const ids = new Set<string>()
