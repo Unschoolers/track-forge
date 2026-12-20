@@ -1,8 +1,8 @@
 import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
-import { setTextIfChanged, setHiddenIfChanged, setAttributeIfChanged } from './raceHudDom'
+import { raceActionButton, setTextIfChanged, setHiddenIfChanged, setAttributeIfChanged } from './raceHudDom'
 
 const ROUTE_PROGRESS_PERCENT = 100
 const RECENT_SPLIT_SECONDS = .85
@@ -44,7 +44,7 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
   const gap = element('span', 'label')
   gap.dataset.raceGhostGap = ''
   const nearbyRace = raceSession.snapshot().setup?.mode === 'nearby'
-  const pause = button(nearbyRace ? '☰' : 'Ⅱ', 'pause', pauseRace, 'icon-button race-pause')
+  const pause = raceActionButton(nearbyRace ? '☰' : 'Ⅱ', 'pause', pauseRace, 'icon-button race-pause')
   pause.setAttribute('aria-label', nearbyRace ? 'Race menu' : 'Pause race')
   rank.append(gap)
   timing.append(element('span', 'label', 'RACE TIME'), timeValue.element, lapTimes, splitTime)

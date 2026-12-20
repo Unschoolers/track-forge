@@ -73,6 +73,12 @@ The QA bridge is available via `?qa` on the **Vite development server only**.
 Browser tests can advance an unattended race through the normal fixed-step
 simulation. The point-to-point results test uses this for its straight run. A bounded countdown helper advances only until GO in mobile touch, Cup intro and storm scenarios. The storm still advances in real rendered frames after GO; Cup layout is measured before advancing. The ramp scenario drives with the same input and fixed tick to each original position threshold, checks grounding every tick, pauses for the original GPU pixel assertions and resumes for the next segment. This checks sampled visibility, not continuous frame pacing; live touch and the opt-in performance benchmark retain real-time coverage. The production smoke checks the actual countdown and game bundle. No production physics, tick rate, scoring, AI tuning or renderer change is required.
 
+## Simultaneous race controls
+
+Hold the wheel or a steering arrow while using the pedals. Each finger releases its own control. With both arrows held, the latest press wins and lifting it restores the other direction. In Boost Practice, holding Boost requests one activation until released.
+
+Tap Recover, the missed-checkpoint Reset Now action, or Pause with a second finger while driving. Each action must respond once on contact, even if the browser omits the click. After recovery or a solo pause, held inputs clear and require a fresh press. Check both hands, automatic and manual pedals, and portrait and short landscape.
+
 ## Drag steering and visible wheel feedback
 
 The drag layout shows the wheel on the selected steering side. On phones the wheel sits 24 CSS pixels inward from its original position, mirrored for right-hand steering. The wheel diameter still adapts to the space reserved for manual pedals. It stays above the drag hint and passes touches through to the canvas. The wheel and orange rim dot indicate the signed steering command up to ±100° of visual rotation. Drag anywhere on the exposed playfield or use the draggable desktop wheel.

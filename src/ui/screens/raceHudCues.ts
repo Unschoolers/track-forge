@@ -3,10 +3,10 @@ import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import { CURATED_CUP_ROUNDS, cupRoundCount } from '@/application/race/circuitCup'
 import { countdownCue, type RaceVehicle } from '@/domain/race/raceState'
 import { canRequestManualRecovery } from '@/application/race/manualRecoveryAvailability'
-import { button, element } from '@/ui/dom'
+import { element } from '@/ui/dom'
 import { driftCue } from '@/ui/screens/driftCue'
 import { RaceHudAnnouncements } from '@/ui/screens/raceHudAnnouncements'
-import { setAttributeIfChanged, setDisabledIfChanged, setHiddenIfChanged, setTextIfChanged } from './raceHudDom'
+import { raceActionButton, setAttributeIfChanged, setDisabledIfChanged, setHiddenIfChanged, setTextIfChanged } from './raceHudDom'
 
 export function createRaceHudCountdown(state: AppSnapshot) {
   const countdown = element('div', 'race-countdown')
@@ -57,16 +57,7 @@ export function createRaceHudCheckpoint(recoverMissedGate: () => void) {
   checkpointTimer.setAttribute('aria-hidden', 'true')
   const checkpointAnnouncement = element('span', 'visually-hidden')
   checkpointAnnouncement.setAttribute('aria-live', 'polite')
-  const resetNow = button('RESET NOW', 'reset-checkpoint', recoverMissedGate, 'button checkpoint-reset')
-  // Mobile input can cancel the synthesized click when a second racing finger
-  // holds steering/brake. Recover on the touch down itself; retain click for
-  // mouse, keyboard and assistive technology. The guard prevents a second reset.
-  resetNow.addEventListener('pointerdown', (event) => {
-    if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return
-    event.preventDefault()
-    event.stopPropagation()
-    recoverMissedGate()
-  })
+  const resetNow = raceActionButton('RESET NOW', 'reset-checkpoint', recoverMissedGate, 'button checkpoint-reset')
   checkpointWarning.append(checkpointMessage, checkpointTimer, resetNow)
   const updateCheckpointWarning = (snapshot: RaceSessionSnapshot): void => {
     const missed = snapshot.state?.missedCheckpoint
