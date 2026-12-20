@@ -66,7 +66,7 @@ export type OptionsOverlay = {
   readonly raceSetupReturn?: RaceSetupReturn
 }
 
-type GarageOverlay = { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
+type GarageOverlay = { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
 
 export type AppOverlay =
   | GarageOverlay
@@ -175,7 +175,7 @@ export interface EditorUiState {
 }
 
 export type AppCommand =
-  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' | 'pause' }
+  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' | 'pause' | 'nearby' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
   | { readonly type: 'garage-race-again' }
   | { readonly type: 'swap-car-and-retry'; readonly car: CarId }
