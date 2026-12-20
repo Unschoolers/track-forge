@@ -1,8 +1,9 @@
-import { outfitCar } from '@/domain/progression/outfits'
+import { showPublishedFraming, type ReadFraming } from '@/ui/components/seasonCardScene'
+import type { RewardReveal } from '@/domain/progression/rewardReveal'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import type { CarId } from '@/domain/model'
 import { awardOutfit } from '@/domain/progression/racerCards'
-import { defaultOutfit, equippedAvatar } from '@/domain/progression/outfits'
+import { defaultOutfit, equippedAvatar, outfitCar } from '@/domain/progression/outfits'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
@@ -11,6 +12,7 @@ import { renderRacerGallery } from './garageRacerCollection'
 import { createCollectionFilters, createHomeRemoveButton } from './collectionFilters'
 
 interface Actions {
+  readCardFraming?: ReadFraming | undefined
   close: () => void
   outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void
   revealCard?: (week: number) => void
@@ -35,13 +37,37 @@ function attachHomeControl(gallery: HTMLElement, content: HTMLElement, snapshot:
   ;(featured ?? content).append(remove)
 }
 
+function collectibleViewer(
+  reward: Extract<RewardReveal, { kind: 'avatar' }>, actions: Actions, snapshot: () => QuestSnapshot | undefined,
+  canDisplay: (id: string) => boolean, close: () => void,
+): GarageCardViewer {
+  const { car, outfitId } = reward
+  function display() {
+    if (!canDisplay(outfitId)) return
+    close()
+    actions.outfit?.(car, outfitId)
+  }
+  const root = createRewardReveal(reward, close, display, false, { fullscreen: false, neutral: true, continueLabel: 'Back to collection' })
+  const control = root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
+  function refresh() {
+    if (!snapshot()?.ownedOutfits?.includes(outfitId)) return false
+    if (control) {
+      control.textContent = 'Display at home'
+      control.hidden = control.disabled = !canDisplay(outfitId)
+    }
+    return true
+  }
+  refresh()
+  showPublishedFraming(root, actions.readCardFraming)
+  const focus = () => root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus({ preventScroll: true })
+  return { root, focus, dismiss: close, cancel: close, refresh }
+}
+
 export function createRacerCollectionModal(initial: QuestSnapshot | undefined, actions: Actions, notice?: string | null): HTMLElement {
   let snapshot = initial
   let viewer: GarageCardViewer | undefined
-  let activeGift: string | undefined
   const frame = createModalFrame('Collection', '', () => {
     if (viewer) viewer.dismiss()
-    else if (activeGift) { frame.body.querySelector('[data-collection-gift]')?.remove(); activeGift = undefined; content.hidden = false; render() }
     else actions.close()
   }, 'racer-collection-modal', 'screen')
   const status = element('p', 'racer-collection-notice')
@@ -52,43 +78,37 @@ export function createRacerCollectionModal(initial: QuestSnapshot | undefined, a
   frame.body.append(status, content)
   const canDisplay = (id: string) => Boolean(actions.outfit && snapshot && !snapshot.readOnly && !snapshot.unavailable &&
     snapshot.ownedOutfits?.includes(id) && equippedAvatar(snapshot.equippedOutfits, snapshot.ownedOutfits)?.outfitId !== id)
+  function closeViewer(triggerAction: string | undefined) {
+    viewer?.root.remove()
+    viewer = undefined
+    content.hidden = false
+    render()
+    content.querySelector<HTMLButtonElement>(`[data-action="${triggerAction}"]`)?.focus()
+  }
+  function openViewer(next: GarageCardViewer) {
+    viewer = next
+    content.hidden = true
+    frame.body.append(next.root)
+    frame.body.scrollTop = 0
+    next.focus()
+  }
   function render(): void {
-    content.replaceChildren()
-    content.append(filters.element)
+    content.replaceChildren(filters.categories, filters.element)
     const gallery = element('div', 'racer-collection-gallery')
     renderRacerGallery(gallery, snapshot, {
-        equip: actions.outfit,
-        inspectCard: (award, trigger) => {
-          const close = () => { viewer?.root.remove(); viewer = undefined; content.hidden = false; render(); content.querySelector<HTMLButtonElement>(`[data-action="${trigger.dataset.action}"]`)?.focus() }
-          viewer = createGarageCardViewer(award, {
-            snapshot: () => snapshot,
-            canEquip: card => canDisplay(awardOutfit(card)),
-            equip: card => actions.outfit?.(outfitCar(awardOutfit(card)) ?? card.car, awardOutfit(card), card.revealed ? undefined : card.week),
-            acknowledge: card => actions.revealCard?.(card.week), close, displayLabel: 'Display at home', neutral: true,
-          })
-          content.hidden = true
-          frame.body.append(viewer.root)
-          const display = viewer.root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
-          if (display) display.textContent = 'Display at home'
-          viewer.focus()
-        },
-        inspectAvatar: (reward, triggerAction) => {
-          activeGift = reward.outfitId
-          content.hidden = true
-          const reveal = createRewardReveal(reward, () => {
-            reveal.remove(); activeGift = undefined; content.hidden = false; render()
-            content.querySelector<HTMLButtonElement>(`[data-action="${triggerAction}"]`)?.focus()
-          }, canDisplay(reward.outfitId) ? () => actions.outfit?.(reward.car, reward.outfitId) : undefined, false, { fullscreen: false, neutral: true })
-          const display = reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
-          if (display) display.textContent = 'Display at home'
-          reveal.dataset.collectionGift = reward.outfitId
-          frame.body.append(reveal)
-          frame.body.scrollTop = 0
-          reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus({ preventScroll: true })
-        },
-      })
+      equip: actions.outfit,
+      inspectCard: (award, trigger) => openViewer(createGarageCardViewer(award, {
+        snapshot: () => snapshot,
+        canEquip: card => canDisplay(awardOutfit(card)),
+        equip: card => actions.outfit?.(outfitCar(awardOutfit(card)) ?? card.car, awardOutfit(card), card.revealed ? undefined : card.week),
+        acknowledge: card => actions.revealCard?.(card.week),
+        close: () => closeViewer(trigger.dataset.action), displayLabel: 'Display at home', neutral: true,
+      })),
+      inspectAvatar: (reward, trigger) => openViewer(collectibleViewer(reward, actions, () => snapshot, canDisplay, () => closeViewer(trigger))),
+    })
     attachHomeControl(gallery, content, snapshot, actions)
     filters.bind(gallery)
+    showPublishedFraming(gallery, actions.readCardFraming)
     content.append(gallery)
   }
   function refresh(next: QuestSnapshot | undefined, nextNotice: string | null): void {
@@ -96,18 +116,6 @@ export function createRacerCollectionModal(initial: QuestSnapshot | undefined, a
     status.textContent = nextNotice ?? (next?.error || (!next || next.readOnly || next.unavailable ? 'Cloud collection unavailable. Artwork changes are disabled.' : ''))
     status.hidden = !status.textContent
     if (viewer) { if (!viewer.refresh()) viewer.cancel(); return }
-    if (activeGift) {
-      if (!snapshot?.ownedOutfits?.includes(activeGift)) {
-        frame.body.querySelector('[data-collection-gift]')?.remove()
-        activeGift = undefined
-        content.hidden = false
-        render()
-        return
-      }
-      const control = frame.body.querySelector<HTMLButtonElement>('[data-collection-gift] [data-action="racer-reveal-equip"]')
-      if (control) control.disabled = !canDisplay(activeGift)
-      return
-    }
     render()
   }
   refreshers.set(frame.overlay, refresh)

@@ -28,7 +28,34 @@ export function createHomeRemoveButton(remove: () => void, disabled: boolean): H
   return control
 }
 
+type Category = 'cups' | 'season' | 'other'
+const labels: Record<Category, string> = { cups: 'Cups', season: 'Season Pass', other: 'Other' }
+const emptyMessages: Record<Category, string> = {
+  cups: 'No Cup cards yet. Cards and artwork you earn appear here.',
+  season: 'No season pass cards yet. Cards and artwork you earn appear here.',
+  other: 'No other artwork yet.',
+}
+
+function createCategoryControls(select: (category: Category) => void) {
+  const categories = createUiSurface('nav', 'collection-category-bar')
+  categories.setAttribute('aria-label', 'Collection categories')
+  const categoryButtons = (Object.keys(labels) as Category[]).map(id => {
+    const control = button(labels[id], `collection-category-${id}`, () => select(id), 'collection-category-option')
+    control.dataset.category = id
+    categories.append(control)
+    return control
+  })
+  return { categories, categoryButtons }
+}
+
 export function createCollectionFilters() {
+  let category: Category = 'cups'
+  let initialized = false
+  const { categories, categoryButtons } = createCategoryControls(id => {
+    category = id
+    initialized = true
+    apply()
+  })
   let selected = 'All'
   let rarityFirst = false
   const bar = createUiSurface('nav', 'collection-filter-bar')
@@ -40,17 +67,45 @@ export function createCollectionFilters() {
   bar.append(options)
   let gallery: HTMLElement | undefined
   let original: HTMLElement[] = []
+  let empty: HTMLElement | undefined
+  let optionKey = ''
   function apply(): void {
     if (!gallery) return
+    const inCategory = original.filter(node => node.dataset.collectionCategory === category)
+    const rarities = [...RACER_CARD_RARITIES].reverse().filter(r => inCategory.some(node => node.dataset.rarity === r))
+    if (selected !== 'All' && !rarities.some(tier => tier === selected)) selected = 'All'
+    bar.hidden = rarities.length <= 1
+    sort.hidden = bar.hidden
+    const nextKey = rarities.join(',')
+    if (optionKey !== nextKey) {
+      optionKey = nextKey
+      options.replaceChildren()
+      for (const rarity of ['All', ...rarities]) {
+        const control = button(rarity, `collection-filter-${rarity}`, () => { selected = rarity; apply() }, 'collection-filter-option')
+        control.dataset.rarity = rarity
+        options.append(control)
+      }
+    }
+    for (const control of categoryButtons) {
+      const id = control.dataset.category
+      control.hidden = id === 'other' && !original.some(node => node.dataset.collectionCategory === 'other')
+      control.setAttribute('aria-pressed', String(id === category))
+    }
     const tiers: readonly string[] = RACER_CARD_RARITIES
     const rank = (node: HTMLElement) => tiers.indexOf(node.dataset.rarity ?? '')
     const ordered = rarityFirst ? [...original].sort((a, b) => rank(b) - rank(a)) : original
     for (const node of ordered) {
-      node.hidden = selected !== 'All' && node.dataset.rarity !== selected
+      node.hidden = node.dataset.collectionCategory !== category || (selected !== 'All' && node.dataset.rarity !== selected)
       gallery.append(node)
     }
-    sort.setAttribute('aria-label', rarityFirst ? 'Sort by newest' : 'Sort by highest rarity')
-    sort.title = rarityFirst ? 'Sort by newest' : 'Sort by highest rarity'
+    empty?.remove()
+    if (!inCategory.length) {
+      empty = element('p', 'garage-racer-status collection-category-empty', emptyMessages[category])
+      gallery.append(empty)
+    }
+    const originalOrder = category === 'season' ? 'Sort by highest level' : 'Sort by newest'
+    sort.title = rarityFirst ? originalOrder : 'Sort by highest rarity'
+    sort.setAttribute('aria-label', sort.title)
     sort.setAttribute('aria-pressed', String(rarityFirst))
     for (const control of options.querySelectorAll<HTMLButtonElement>('button')) {
       control.setAttribute('aria-pressed', String(control.dataset.rarity === selected))
@@ -58,18 +113,15 @@ export function createCollectionFilters() {
   }
   function bind(next: HTMLElement): void {
     gallery = next.querySelector<HTMLElement>('.racer-collection') ?? undefined
-    original = gallery ? [...gallery.children].filter((node): node is HTMLElement => node instanceof HTMLElement) : []
-    const rarities = [...RACER_CARD_RARITIES].reverse().filter(r => original.some(node => node.dataset.rarity === r))
-    if (selected !== 'All' && !rarities.some(tier => tier === selected)) selected = 'All'
-    bar.hidden = rarities.length <= 1
-    sort.hidden = bar.hidden
-    options.replaceChildren()
-    for (const rarity of ['All', ...rarities]) {
-      const control = button(rarity, `collection-filter-${rarity}`, () => { selected = rarity; apply() }, 'collection-filter-option')
-      control.dataset.rarity = rarity
-      options.append(control)
+    empty = undefined
+    original = gallery ? [...gallery.children].filter((node): node is HTMLElement => node instanceof HTMLElement && Boolean(node.dataset.collectionCategory)) : []
+    if (!initialized && original.length) {
+      category = original.some(node => node.dataset.collectionCategory === 'cups') ? 'cups'
+        : original.some(node => node.dataset.collectionCategory === 'season') ? 'season' : 'other'
+      initialized = true
     }
+    if (category === 'other' && !original.some(node => node.dataset.collectionCategory === 'other')) category = 'cups'
     apply()
   }
-  return { element: bar, sort, bind }
+  return { categories, element: bar, sort, bind }
 }

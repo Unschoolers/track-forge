@@ -50,7 +50,7 @@ async function spinWheel(cloud: CloudProgressPort, owner: string, spin: ForgeSpi
   return confirmWheelReceipt(spin, account.progress?.forgePass, account.transaction)
 }
 
-export function renderCampaign(overlay: CampaignOverlay, controller: UiControllerPort, runtime: Pick<UiRuntime, 'cloudProgress' | 'feedback'>, close: () => void) {
+export function renderCampaign(overlay: CampaignOverlay, controller: UiControllerPort, runtime: Pick<UiRuntime, 'cloudProgress' | 'feedback' | 'readCardFraming'>, close: () => void) {
   const now = Date.now()
   const cloud = runtime.cloudProgress
   const account = cloud?.snapshot()
@@ -62,7 +62,7 @@ export function renderCampaign(overlay: CampaignOverlay, controller: UiControlle
   }
   const { forgePass, ledger, featuredPaintCar } = account.progress
   return createForgePassModal({
-    now, close, daily: ledger.daily, progress: forgePass, featured: featuredPaintCar ?? null,
+    now, close, readCardFraming: runtime.readCardFraming, daily: ledger.daily, progress: forgePass, featured: featuredPaintCar ?? null,
     spin: spin => spinWheel(cloud, overlay.owner, spin),
     feedback: emphasis => runtime.feedback.handle({ type: 'ui', emphasis }),
     quests: () => controller.dispatch({ type: 'open-quests' }),

@@ -551,7 +551,7 @@ export class DomUiHost implements UiHost {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
     if (isTrackOverlay(state.overlay)) return this.renderTrackOverlay(state, close)
     if (isProgressOverlay(state.overlay)) return this.renderProgressOverlay(state, close)
-    if (isProfileCollectionOverlay(state.overlay)) return this.profileCollection.render(state, this.controller, this.runtime.cloudProgress, close)
+    if (isProfileCollectionOverlay(state.overlay)) return this.profileCollection.render(state, this.controller, this.runtime.cloudProgress, close, this.runtime.readCardFraming)
     switch (state.overlay.type) {
       case 'none': return undefined
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)

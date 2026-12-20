@@ -27,6 +27,7 @@ import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { restoreRememberedAdminSession } from './adminSessionRestore'
 import { createContentStudioPanel, type ContentStudioPanelElement } from './contentStudio/studioPanel'
+import { createFramingClient } from './seasonStudio/cardFraming'
 import { createSeasonStudio } from './seasonStudio/panel'
 import { createLiveOverview } from './liveOverview'
 import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
@@ -224,7 +225,10 @@ function activePanel(): HTMLElement | undefined {
   if (tab === 'overview') return overviewView()
   if (tab === 'cups') return cupPanel?.element
   if (tab === 'announcements') return announcementPanel?.element
-  if (tab === 'seasons') { seasonStudio ??= createSeasonStudio(); return seasonStudio.element }
+  if (tab === 'seasons') {
+    seasonStudio ??= createSeasonStudio(createFramingClient(body => request(body, 'season-card-framing')))
+    return seasonStudio.element
+  }
   if (tab === 'content') { contentStudioPanel ??= createContentStudioPanel(request); return contentStudioPanel }
   return queue ? createModerationPanel(queue, showMonitoring, moderationActions()) : undefined
 }

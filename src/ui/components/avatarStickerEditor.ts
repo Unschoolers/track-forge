@@ -1,92 +1,40 @@
 import { DEFAULT_AVATAR_PLACEMENT, normalizeAvatarPlacement, type AvatarPlacement } from '@/application/avatarPlacement'
+import { applyAvatarPlacement } from '@/ui/components/avatarSticker'
+import { bindPlacementGestures } from '@/ui/components/placementGestures'
 import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
-import { applyAvatarPlacement } from '@/ui/components/avatarSticker'
 
-type Point = { x: number; y: number }
-type Gesture = { center: Point; distance: number; placement: AvatarPlacement }
-
-function gestureGeometry(points: ReadonlyMap<number, Point>, placement: AvatarPlacement): Gesture {
-  const [first, second] = Array.from(points.values())
-  if (!first) return { center: { x: 0, y: 0 }, distance: 0, placement }
-  return second ? {
-    center: { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 },
-    distance: Math.hypot(first.x - second.x, first.y - second.y),
-    placement,
-  } : { center: first, distance: 0, placement }
-}
-
-/** No global listeners, timers or rendering loop. Keep gesture changes local until Done. */
-function attachGestures(
+/** Preserve Home's available-travel coordinates and artwork sizing. */
+function attachAvatarGestures(
   stage: HTMLElement, image: HTMLImageElement, read: () => AvatarPlacement,
   preview: (value: AvatarPlacement) => void, enabled: () => boolean,
 ): () => void {
-  const points = new Map<number, Point>()
-  let baseline: Gesture | undefined
-  let original: AvatarPlacement | undefined
-  stage.addEventListener('pointerdown', event => {
-    if (!enabled() || event.button !== 0 || image.hidden || points.size >= 2) return
-    if (event.target instanceof Element && event.target.closest('button')) return
-    if (points.size === 0) {
-      if (event.target !== image) return
-      original = read()
-    }
-    event.preventDefault()
-    points.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    stage.setPointerCapture(event.pointerId)
-    baseline = gestureGeometry(points, read())
+  const gestures = bindPlacementGestures({
+    stage, read, preview, enabled,
+    canStart: (event, first) => !image.hidden && (!first || event.target === image),
+    move: (baseline, now) => {
+      const rect = stage.getBoundingClientRect()
+      const scale = baseline.distance > 0 && now.distance > 0
+        ? baseline.placement.scale * now.distance / baseline.distance
+        : baseline.placement.scale
+      const next = normalizeAvatarPlacement({ ...baseline.placement, scale })
+      const dx = now.center.x - baseline.center.x
+      const dy = now.center.y - baseline.center.y
+      const widthPerScale = image.offsetWidth / read().scale
+      const heightPerScale = image.offsetHeight / read().scale
+      const oldWidth = widthPerScale * baseline.placement.scale
+      const oldHeight = heightPerScale * baseline.placement.scale
+      const newWidth = widthPerScale * next.scale
+      const newHeight = heightPerScale * next.scale
+      return normalizeAvatarPlacement({
+        ...next,
+        x: (baseline.placement.x * (rect.width - oldWidth) + dx + (oldWidth - newWidth) / 2) / Math.max(1, rect.width - newWidth),
+        y: (baseline.placement.y * (rect.height - oldHeight) + dy + (oldHeight - newHeight) / 2) / Math.max(1, rect.height - newHeight),
+      })
+    },
   })
-  stage.addEventListener('pointermove', event => {
-    if (!points.has(event.pointerId) || !baseline) return
-    points.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    const now = gestureGeometry(points, read())
-    const rect = stage.getBoundingClientRect()
-    const scale = baseline.distance > 0 && now.distance > 0
-      ? baseline.placement.scale * now.distance / baseline.distance
-      : baseline.placement.scale
-    const next = normalizeAvatarPlacement({ ...baseline.placement, scale })
-    const dx = now.center.x - baseline.center.x
-    const dy = now.center.y - baseline.center.y
-    // Compensate for the changed travel distance when pinching.
-    const widthPerScale = image.offsetWidth / read().scale
-    const heightPerScale = image.offsetHeight / read().scale
-    const oldWidth = widthPerScale * baseline.placement.scale
-    const oldHeight = heightPerScale * baseline.placement.scale
-    const newWidth = widthPerScale * next.scale
-    const newHeight = heightPerScale * next.scale
-    preview(normalizeAvatarPlacement({
-      ...next,
-      x: (baseline.placement.x * (rect.width - oldWidth) + dx + (oldWidth - newWidth) / 2) / Math.max(1, rect.width - newWidth),
-      y: (baseline.placement.y * (rect.height - oldHeight) + dy + (oldHeight - newHeight) / 2) / Math.max(1, rect.height - newHeight),
-    }))
-  })
-  stage.addEventListener('pointerup', event => {
-    if (!points.delete(event.pointerId)) return
-    if (points.size) {
-      baseline = gestureGeometry(points, read())
-      return
-    }
-    baseline = undefined
-    original = undefined
-  })
-  const cancel = (event: PointerEvent) => {
-    if (!points.has(event.pointerId)) return
-    points.clear()
-    baseline = undefined
-    if (original) preview(original)
-    original = undefined
-  }
-  stage.addEventListener('pointercancel', cancel)
-  stage.addEventListener('lostpointercapture', cancel)
-  return () => {
-    const ids = [...points.keys()]
-    points.clear()
-    baseline = undefined
-    original = undefined
-    for (const id of ids) if (stage.hasPointerCapture?.(id)) stage.releasePointerCapture(id)
-  }
+  return gestures.reset
 }
-
 
 /** Attach to the real artwork and its actual positioning container, never a replica. */
 export function attachAvatarPlacement(
@@ -128,7 +76,7 @@ export function attachAvatarPlacement(
   toolbar.append(hint, controls, status)
   screen.append(toolbar)
 
-  const clearGestures = attachGestures(stage, image, () => draft, preview, () => editing)
+  const clearGestures = attachAvatarGestures(stage, image, () => draft, preview, () => editing)
   function begin(): void {
     if (editing) return
     editing = true

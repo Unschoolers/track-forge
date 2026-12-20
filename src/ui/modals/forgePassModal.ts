@@ -6,7 +6,7 @@ import { reactionLabel } from '@/domain/progression/reactionLoadout'
 import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { winterCardReveal } from '@/domain/progression/winterCards'
 import { vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
-import { winterCardArtwork } from '@/presentation/winterArtwork'
+import { seasonThumbnail, showPublishedFraming, type ReadFraming } from '@/ui/components/seasonCardScene'
 import { createRaceReaction } from '@/ui/components/raceReaction'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { createRewardProgress } from '@/ui/components/rewardRow'
@@ -18,6 +18,7 @@ import { createModalFrame, setModalTitle, type ModalFrame } from './modalFrame'
 import '@/styles/forge-pass.css'
 
 export interface ForgePassProps {
+  readonly readCardFraming?: ReadFraming | undefined
   readonly progress: ForgeProgress | undefined
   readonly now: number
   readonly daily: QuestProgress
@@ -93,8 +94,7 @@ function rewardCell(slot: ForgeSpin, earned: boolean, actions: RoadActions) {
   if (reward.kind === 'card') {
     const card = createMenuAction('', `forge-card-${slot.day}`, () => actions.preview(reward, earned))
     card.classList.add('forge-cell', 'forge-card-preview')
-    const image = artwork(winterCardArtwork(reward.car, reward.rarity))
-    image.loading = 'lazy'
+    const image = seasonThumbnail(reward)
     const label = element('span', 'forge-rarity', reward.rarity)
     label.append(element('small', '', 'Card + avatar'))
     card.append(image, label)
@@ -172,6 +172,7 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
     const reveal = createRewardReveal(winterCardReveal(card.car, card.rarity, !earned), road, undefined, true,
       { fullscreen: false, neutral: false, continueLabel: 'Back to pass' })
     frame.body.replaceChildren(reveal)
+    showPublishedFraming(reveal, props.readCardFraming)
     reveal.querySelector('button')?.focus({ preventScroll: true })
   }
   function wheel(spin: ForgeSpin) {
@@ -201,6 +202,7 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
     const labels = element('div', 'forge-row forge-labels')
     labels.append(element('span', '', 'Level'), element('span', '', 'Free'), element('span', '', 'Founder'))
     frame.body.replaceChildren(overview(props, progress), labels, rewardRoad(progress, actions))
+    showPublishedFraming(frame.body, props.readCardFraming)
     controls(frame, props, actions)
     if (returnPoint) {
       frame.body.scrollTop = returnPoint.scroll

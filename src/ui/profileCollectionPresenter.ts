@@ -3,7 +3,7 @@ import type { AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { createAvatarSelectionModal, refreshAvatarSelectionModal } from '@/ui/modals/avatarSelectionModal'
 import { createRacerCollectionModal, refreshRacerCollectionModal } from '@/ui/modals/racerCollectionModal'
-import type { UiControllerPort } from './uiHostPorts'
+import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
 export function isProfileCollectionOverlay(overlay: AppSnapshot['overlay']): boolean {
   return overlay.type === 'profile-avatar' || overlay.type === 'profile-topper' || overlay.type === 'racer-collection'
@@ -33,7 +33,7 @@ export class ProfileCollectionPresenter {
     return false
   }
 
-  render(state: AppSnapshot, controller: UiControllerPort, cloud: CloudProgressPort | undefined, close: () => void): HTMLElement {
+  render(state: AppSnapshot, controller: UiControllerPort, cloud: CloudProgressPort | undefined, close: () => void, readCardFraming?: UiRuntime['readCardFraming']): HTMLElement {
     this.owner = state.profileAvatarAccount ?? cloud?.snapshot()?.userId
     this.epoch = cloud?.accountEpoch?.()
     if (state.overlay.type === 'profile-topper') return createTopperSelectionModal(state, identity =>
@@ -41,7 +41,7 @@ export class ProfileCollectionPresenter {
     if (state.overlay.type === 'profile-avatar') return createAvatarSelectionModal(state, avatarId =>
       controller.dispatch({ type: 'set-profile-avatar', avatarId }), close)
     return createRacerCollectionModal(state.quests, {
-      close,
+      close, readCardFraming,
       outfit: (car, outfitId, revealWeek) => controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => controller.dispatch({ type: 'racer-card-revealed', week }),
     }, state.notice)
