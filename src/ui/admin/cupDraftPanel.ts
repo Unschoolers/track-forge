@@ -1,6 +1,8 @@
 import { populateRacerChoices } from './contentStudio/racerChoices'
 import { createBundledRacerPreview, createRacerEditorPreview, loadRacerPortrait } from './contentStudio/racerEditorArtwork'
 import { avatarAsset, cardAsset, decodeRacerRef, racerRef, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
+import { resolveRacerScene } from '@/domain/contentStudio/cardScenes'
+import { applyCupScene } from '@/ui/components/cardScene'
 import type { RacerClient } from './contentStudio/racerClient'
 import { confirmStatus } from './adminFeedback'
 import { VERIFIED_CUP_SCORING, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
@@ -241,6 +243,7 @@ function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'rea
       if (record && (record.content.kind !== 'racer-card' || record.content.artwork.type !== 'upload')) throw new Error('Published Common card artwork unavailable.')
       const card = 'car' in asset ? createBundledRacerPreview(asset, 'Common') : record ? createRacerEditorPreview(record, 'Common') : undefined
       if (!card) throw new Error('Common card artwork unavailable.')
+      applyCupScene(card, resolveRacerScene(selected.definition.scenes, 'Common'))
       const art = card.querySelector('img')
       if (art) art.alt = `${selected.definition.label} Common racer card`
       const identity = element('div')

@@ -1,5 +1,6 @@
 import { decodeStudioContent, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary } from '@/domain/contentStudio/catalog'
 import { decodeRacerDefinition, decodeRacerRecord, type AssetRef, type RacerDefinition, type RacerRecord } from '@/domain/contentStudio/racers'
+import { createFramingClient } from '../seasonStudio/cardFraming'
 import { createStudioThumbnail } from './studioLibrary'
 
 type Request = (body?: Record<string, unknown>, route?: string) => Promise<unknown>
@@ -48,11 +49,13 @@ export function verifyPublished(actual: AssetRef & { readonly state: string }, e
 }
 
 export function createRacerClient(request: Request) {
+  async function listAssets(kind: 'racer-card' | 'avatar' | 'vehicle-skin' | 'card-background'): Promise<readonly StudioSummary[]> {
+    return (await allPages(request, CONTENT, decodeStudioSummary, kind)).filter(item => item.kind === kind)
+  }
   return {
+    listAssets,
+    framing: createFramingClient(body => request(body, 'season-card-framing?scenes=1'), () => listAssets('card-background')),
     listRacers: (): Promise<readonly RacerRecord[]> => allPages(request, RACERS, decodeRacerRecord),
-    async listAssets(kind: 'racer-card' | 'avatar' | 'vehicle-skin' | 'card-background'): Promise<readonly StudioSummary[]> {
-      return (await allPages(request, CONTENT, decodeStudioSummary, kind)).filter(item => item.kind === kind)
-    },
     async readAsset({ id, revision }: AssetRef): Promise<StudioRecord> {
       const record = responseRecord(await request({ action: 'read', id, revision }, CONTENT))
       if (record.content.id !== id || record.revision !== revision) throw new Error('Unexpected artwork revision.')

@@ -6,8 +6,7 @@ import { winterCard } from '@/domain/progression/winterCards'
 const assets = import.meta.glob<string>('../../art/winter-legends-2026/{cards,avatars}/*/*.webp', { eager: true, import: 'default' })
 
 function artwork(kind: 'cards' | 'avatars', car: CarId, rarity: WinterRarity): string {
-  const name = car === 'yellow' ? 'yellow-purple' : car
-  const url = assets[`../../art/winter-legends-2026/${kind}/${rarity.toLowerCase()}/${name}.webp`]
+  const url = assets[`../../art/winter-legends-2026/${kind}/${rarity.toLowerCase()}/${car}.webp`]
   if (!url) throw new Error('Missing Winter Legends artwork')
   return url
 }

@@ -16,3 +16,14 @@
   .studio-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .studio-sections > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
+.racer-portrait-stack { width: min(95%, 8rem); display: grid; grid-template-columns: 40% 20% 40%; }
+.racer-portrait-stack :is(img, .racer-initial) { grid-row: 1; grid-column: 1 / 3; width: 100%; }
+.racer-portrait-stack img:last-child { grid-column: 2 / 4; align-self: end; width: 88%; justify-self: end; background: #1d2836; outline: 2px solid #2e4152; }
+.racer-sets-label { font-size: .74rem; line-height: 1.25; color: #c4d6eb; }
+.racer-artwork-sets, .racer-winter-set, .racer-copy-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+.racer-artwork-sets { width: min(100%, 48rem); margin-inline: auto; }
+.racer-winter-set { width: min(100%, 32rem); margin-inline: auto; }
+.racer-winter-set > h3 { margin: 0; }
+.racer-winter-set > span { font-size: .88rem; color: #c4d6eb; line-height: 1.4; }
+.racer-winter-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+.admin .studio-panel .racer-winter-cards .tf-menu-action { min-width: 0; height: auto; display: flex; flex-direction: column; padding: .35rem; gap: .4rem; font-size: .85rem; }

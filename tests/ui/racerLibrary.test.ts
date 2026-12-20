@@ -5,7 +5,7 @@ import { STARTER_AVATARS } from '@/domain/progression/starterAvatars'
 import { CAR_IDS } from '@/domain/carId'
 import { createRacerClient } from '@/ui/admin/contentStudio/racerClient'
 import { createRacerLibrary } from '@/ui/admin/contentStudio/racerLibrary'
-import type { RacerDefinition } from '@/domain/contentStudio/racers'
+import type { RacerDefinition, RacerRecord } from '@/domain/contentStudio/racers'
 
 const image = { type: 'upload', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII=', width: 2, height: 1 }
 const metadata = { car: 'blue', rarity: 'Common', state: 'draft', updatedAt: 1 }
@@ -18,7 +18,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
-function setup(extraCards: readonly (typeof card)[] = [], extraAvatars: readonly (typeof avatar)[] = []) {
+function setup(extraCards: readonly (typeof card)[] = [], extraAvatars: readonly (typeof avatar)[] = [], records: readonly RacerRecord[] = []) {
   let published = false
   const revised = { ...draft, definition: { ...definition, cards: { Common: { id: card.id, revision: card.revision } } }, revision: 'd'.repeat(64), updatedAt: 3 }
   const request = vi.fn(async (body?: Record<string, unknown>, route?: string) => {
@@ -31,7 +31,7 @@ function setup(extraCards: readonly (typeof card)[] = [], extraAvatars: readonly
       published = true
       return { record: { ...revised, state: 'published' } }
     }
-    if (route === 'racers') return { items: published ? [{ ...revised, state: 'published' }, draft] : [draft] }
+    if (route === 'racers') return { items: [...(published ? [{ ...revised, state: 'published' }, draft] : [draft]), ...records] }
     if (route === 'content-studio?kind=avatar') return { items: [], nextCursor: 'second' }
     if (route === 'content-studio?kind=avatar&cursor=second') return { items: [avatar, ...extraAvatars] }
     if (route === 'content-studio?kind=racer-card') return { items: [card, ...extraCards] }
@@ -41,7 +41,13 @@ function setup(extraCards: readonly (typeof card)[] = [], extraAvatars: readonly
   const root = createRacerLibrary({ client: createRacerClient(request), addAvatar: vi.fn(), editing })
   const tiles = () => [...root.querySelectorAll<HTMLButtonElement>('.racer-tile')]
   const filter = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('.racer-filters button')].find(button => button.textContent === name)?.click()
-  return { root, request, editing, tiles, filter }
+  const search = (value: string) => {
+    const input = root.querySelector<HTMLInputElement>('[aria-label="Search racers"]')
+    if (!input) throw new Error('Missing racer search')
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  return { root, request, editing, tiles, filter, search }
 }
 
 it('keeps every starter and one bundled racer per Cup car visible without writes', async () => {
@@ -54,7 +60,8 @@ it('keeps every starter and one bundled racer per Cup car visible without writes
   filter('No cards')
   expect(tiles()).toHaveLength(STARTER_AVATARS.length + 1)
   filter('Cup ready')
-  expect(tiles()).toHaveLength(0)
+  expect(tiles()).toHaveLength(CAR_IDS.length)
+  for (const car of CAR_IDS) expect(tiles().filter(tile => tile.textContent?.toLowerCase().includes(`${car} racer`))).toHaveLength(1)
   expect(request.mock.calls.every(([body]) => !body)).toBe(true)
   root.dispose()
 })
@@ -85,7 +92,7 @@ it('links an existing Common card to a thumbnail-less avatar, publishes one revi
   root.querySelector<HTMLButtonElement>('[data-action=racer-back]')?.click()
   await tick()
   filter('Cup ready')
-  await vi.waitFor(() => expect(tiles()).toHaveLength(1))
+  await vi.waitFor(() => expect(tiles()).toHaveLength(CAR_IDS.length + 1))
   tiles()[0]?.click()
   await tick()
   expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Common')
@@ -108,6 +115,60 @@ it('opens one bundled racer with its actual Common and Legendary cards and portr
   await vi.waitFor(() => expect(root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src).not.toBe(common))
   expect(root.dirty()).toBe(false)
   expect(request.mock.calls.every(([body]) => !body)).toBe(true)
+  root.dispose()
+})
+
+it('keeps copied Winter artwork inside its bundled tile and finds it by either set name', async () => {
+  const winterAvatar = { ...avatar, id: 'avatar:cup-winter-legends-2026-yellow-common', label: 'Winter Legends · Yellow' }
+  const winterCopy: RacerRecord = {
+    definition: {
+      id: 'cup-winter-legends-2026-yellow', label: 'Winter Legends · Yellow',
+      avatar: { id: winterAvatar.id, revision: winterAvatar.revision },
+      cards: { Common: { id: card.id, revision: card.revision } },
+    },
+    revision: 'e'.repeat(64), state: 'published', updatedAt: 4,
+  }
+  const { root, request, tiles, filter, search } = setup([], [winterAvatar], [winterCopy])
+  await root.refresh()
+  const yellow = tiles().filter(tile => tile.textContent?.includes('Yellow Racer'))
+  expect(yellow).toHaveLength(1)
+  expect(yellow[0]?.querySelectorAll('.racer-portrait-stack img')).toHaveLength(2)
+  expect(yellow[0]?.textContent).toContain('Winter Legends')
+  expect(tiles().some(tile => tile.textContent?.includes('Winter Legends · Yellow'))).toBe(false)
+  for (const query of ['Yellow', 'Christmas']) {
+    search(query)
+    expect(tiles()).toHaveLength(query === 'Yellow' ? 1 : CAR_IDS.length)
+    expect(tiles().filter(tile => tile.textContent?.includes('Yellow Racer'))).toHaveLength(1)
+  }
+  filter('Cup ready')
+  expect(tiles()).toHaveLength(CAR_IDS.length)
+  search('Yellow')
+  expect(tiles()).toHaveLength(1)
+  expect(tiles()[0]?.textContent).toContain('Yellow Racer')
+  expect(request.mock.calls.every(([body]) => !body)).toBe(true)
+  root.dispose()
+})
+
+it('opens the newer draft in All and the latest publication in Cup ready', async () => {
+  const published: RacerRecord = {
+    definition: { ...definition, id: 'comet', label: 'Published Comet', cards: { Common: { id: card.id, revision: card.revision } } },
+    revision: 'e'.repeat(64), state: 'published', updatedAt: 4,
+  }
+  const newer: RacerRecord = {
+    definition: { ...published.definition, label: 'Draft Comet' },
+    revision: 'f'.repeat(64), state: 'draft', updatedAt: 5,
+  }
+  const { root, tiles, filter } = setup([], [], [newer, published])
+  await root.refresh()
+  expect(tiles().filter(tile => tile.textContent?.includes('Comet'))).toHaveLength(1)
+  expect(tiles().find(tile => tile.textContent?.includes('Comet'))?.textContent).toContain('Draft Comet')
+  filter('Cup ready')
+  expect(tiles()).toHaveLength(CAR_IDS.length + 1)
+  const ready = tiles().find(tile => tile.textContent?.includes('Published Comet'))
+  if (!ready) throw new Error('Missing published racer')
+  ready.click()
+  await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[aria-label="Racer name"]')?.value).toBe('Published Comet'))
+  expect(root.querySelector('[data-action=racer-publish]')).toHaveProperty('disabled', true)
   root.dispose()
 })
 
