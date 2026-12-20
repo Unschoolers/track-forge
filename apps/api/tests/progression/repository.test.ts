@@ -747,10 +747,13 @@ it('preserves both credits when a daily set and a Weekly Cup finish update the a
   expect(progress?.ownedOutfits).toEqual([winterCardOutfit('blue', 'Common')])
   const grants = [...fake.receipts.values()].filter(row => row.kind === 'reward-provenance')
   expect(grants.filter(row => row.sourceType === 'season-pass')).toHaveLength(5)
-  expect(grants.filter(row => row.sourceType === 'cup')).toMatchObject([{
-    sourceId: `cup:${weekly}:xp:completion`, seasonId: FORGE_PASS.id,
+  const cupGrants = grants.filter(row => row.sourceType === 'cup')
+  expect(cupGrants).toMatchObject([{
+    sourceId: `cup:${weekly}:xp:completion`,
     items: [{ kind: 'xp', rewardId: 'career:xp', quantity: 250 }],
   }])
+  // The nominal Cup ending at the opening instant is not a championship Cup.
+  expect(cupGrants[0]).not.toHaveProperty('seasonId')
 })
 
 it('keeps a guest’s normal daily progress without granting registered Forge rewards', async () => {
