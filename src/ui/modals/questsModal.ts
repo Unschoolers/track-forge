@@ -1,5 +1,6 @@
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { paintRarity, paintOwner, PAINT_COLORS } from '@/domain/progression/carPaint'
+import { FORGE_DAILY_QUESTS, FORGE_PASS, forgeLevel, isForgeActive } from '@/domain/progression/forgePass'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createRewardProgress, createRewardStatus } from '@/ui/components/rewardRow'
@@ -9,6 +10,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { activeWeeklyCup } from '@/application/race/weeklyCupMenuCache'
 import { CLAIM_GRACE_MS, eventEndsAt, type LiveEventProgress } from '@/domain/progression/liveChallenge'
 
 const questIcons = { build: 'curated', finish: 'classic', win: 'weekly', multiplayer: 'nearby', ghost: 'ghost' } as const
@@ -43,6 +45,7 @@ const QUEST_PERIOD_VIEW = {
 } as const
 
 interface QuestModalOptions {
+  readonly now?: number | undefined
   readonly selected?: QuestPeriod | undefined
   readonly select?: ((period: QuestPeriod) => void) | undefined
   readonly claimAll?: ((requests: readonly QuestClaim[], period: QuestPeriod) => void) | undefined
@@ -103,6 +106,27 @@ function createQuestPeriodSection(period: QuestPeriod, progress: QuestProgress, 
   for (const kind of QUEST_KINDS) section.append(createQuestRow(kind, progress, period, claim))
   if (!(complete === 5 && bonusReady)) section.append(bonus)
   return section
+}
+
+function forgeQuestNote(period: QuestPeriod, snapshot: QuestSnapshot, now: number): HTMLElement | undefined {
+  if (snapshot.accountKind !== 'registered' || !isForgeActive(now)) return undefined
+  const complete = forgeLevel(snapshot.forgePass) === FORGE_PASS.levels
+  if (period === 'daily') {
+    return complete ? undefined : element('p', 'quest-reset',
+      `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_KINDS.length} for today’s Forge Pass level.`)
+  }
+  const row = element('div', 'quest-row')
+  const detail = element('div', 'quest-detail')
+  const cups = snapshot.forgePass?.cups ?? []
+  const cup = snapshot.weeklyCup
+  const earned = Boolean(cup && activeWeeklyCup(cup, now) && cups.includes(cup.snapshot.week))
+  const description = complete ? 'Forge Pass complete' : '+1 Forge Pass level per Cup, awarded automatically'
+  detail.append(element('strong', 'quest-label', 'Finish a Weekly Cup'), element('span', 'quest-reset', description))
+  row.append(createRaceIcon('weekly', 'quest-kind-icon'), detail)
+  if (earned) row.append(element('span', 'quest-reset', 'Earned for this Cup'))
+  else if (cups.length > 0) row.append(element('span', 'quest-reset',
+    `${cups.length} ${cups.length === 1 ? 'level' : 'levels'} earned this season`))
+  return row
 }
 
 function createQuestRewardRow(progress: QuestProgress, period: QuestPeriod, reward: QuestReward,
@@ -286,8 +310,8 @@ function createLiveEventsSection(events: readonly LiveEventProgress[] | undefine
   return section
 }
 
-function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
-  options: QuestModalOptions): HTMLElement {
+export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
+  options: QuestModalOptions = {}): HTMLElement {
   const { ledger, error } = snapshot
   const frame = createModalFrame('Quests', '', close, 'quests-modal')
   const title = frame.header.querySelector('.modal-title')
@@ -324,8 +348,11 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
     frame.body.append(message)
   }
   const periods = element('div', 'quest-periods')
+  const now = options.now ?? Date.now()
   for (const period of ['daily', 'weekly'] as const) {
     const section = createQuestPeriodSection(period, ledger[period], claim)
+    const forge = forgeQuestNote(period, snapshot, now)
+    if (forge) section.append(forge)
     tabs.addSection(period, section)
     periods.append(section)
   }
@@ -337,15 +364,4 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
   }
   tabs.setPeriod(active)
   return frame.overlay
-}
-
-export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
-  { selected, select, claimAll, reconnect, onClaimEvent }: {
-    selected?: QuestPeriod | undefined
-    select?: ((period: QuestPeriod) => void) | undefined
-    claimAll?: ((requests: readonly QuestClaim[], period: QuestPeriod) => void) | undefined
-    reconnect?: (() => void) | undefined
-    onClaimEvent?: ((eventId: string) => void) | undefined
-  } = {}): HTMLElement {
-  return renderQuestModal(snapshot, close, claim, { selected, select, claimAll, reconnect, onClaimEvent })
 }

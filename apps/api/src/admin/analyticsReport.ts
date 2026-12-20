@@ -1,4 +1,6 @@
+import { readSeasonAnalytics } from './seasonAnalytics.js'
 import type { Container } from '@azure/cosmos'
+import { readCupAnalytics } from './cupAnalyticsReport.js'
 import { paintTotal, PAINT_IDS } from '../../../../src/domain/progression/carPaint.js'
 import { CAR_IDS } from '../../../../src/domain/carId.js'
 import { HttpError } from '../http/http.js'
@@ -67,8 +69,10 @@ function activitySummary(rows: Map<string, Activity>) {
 }
 
 export async function analyticsReport(store: Container, params: URLSearchParams, now: number) {
-  const range = reportRange(params, now)
   const report = params.get('report')
+  if (report === 'season') return readSeasonAnalytics(store)
+  if (report === 'cup') return readCupAnalytics(store)
+  const range = reportRange(params, now)
   if (report === 'economy') {
     const { rows, caughtUpAt } = await readDays<EconomyDaily>(store, ECONOMY_PARTITION, range)
     return { report, caughtUpAt, ...economySummary(rows), trend: range.dates.map(date => {

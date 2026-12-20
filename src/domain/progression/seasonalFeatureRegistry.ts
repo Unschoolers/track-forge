@@ -1,3 +1,4 @@
+import { SEASON_CHAMPIONSHIP } from './winterEdition.js'
 import { FORGE_PASS } from './forgePass.js'
 import { WEEKLY_PAINT_BOOST_FEATURE } from './carPaint.js'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES } from './racerCards.js'
@@ -9,6 +10,11 @@ import type { SeasonalFeature, SeasonalFeatureKind } from './seasonalFeature.js'
 const LIVE_CHALLENGE_FEATURES = [
   { kind: 'live-challenge', gifting: 'not-giftable', id: RED_FURY_CHALLENGE_ID, definition: RED_FURY_CHALLENGE, preview: { mode: 'read-only', title: 'Red Fury' } },
 ] as const satisfies readonly SeasonalFeature<'live-challenge'>[]
+
+export const SEASON_CHAMPIONSHIP_FEATURE = {
+  id: SEASON_CHAMPIONSHIP.id, kind: 'season-championship', definition: SEASON_CHAMPIONSHIP,
+  gifting: 'not-giftable', preview: { places: [1, 2, 3, 4] },
+} as const satisfies SeasonalFeature<'season-championship'>
 
 /** The registry assembles authoritative production definitions, not a second seasonal catalog. */
 export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'seasonal-quest'>[] = []): readonly SeasonalFeature[] {
@@ -22,6 +28,7 @@ export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'season
     'forge-pass': [{ kind: 'forge-pass', id: FORGE_PASS.id, definition: FORGE_PASS, gifting: 'not-giftable',
       preview: { mode: 'read-only', title: FORGE_PASS.title } }],
     'live-challenge': LIVE_CHALLENGE_FEATURES,
+    'season-championship': [SEASON_CHAMPIONSHIP_FEATURE],
   } satisfies { [K in SeasonalFeatureKind]: readonly SeasonalFeature<K>[] }
   const features: SeasonalFeature[] = Object.values(sources).flat()
   const ids = new Set<string>()

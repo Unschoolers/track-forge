@@ -1,7 +1,8 @@
 import { FORGE_PASS } from './winterEdition.js'
 import type { CarId } from '../carId.js'
 import { isPaintColor, type PaintColor } from './paintColors.js'
-import { isRewardComplete, periodIds, type QuestProgress } from './quests.js'
+import { completedQuests, periodIds, type QuestProgress } from './quests.js'
+import { isWeeklyCupId } from '../race/weeklyEvents.js'
 
 export type ForgeLane = 'free' | 'founder'
 export type ForgeReward =
@@ -13,10 +14,12 @@ export interface ForgeSpin { readonly seasonId: string; readonly day: number; re
 export interface ForgeProgress {
   readonly seasonId: string
   readonly days: readonly number[]
+  readonly cups?: readonly number[]
   readonly spins: readonly (ForgeSpin & { readonly color: PaintColor })[]
 }
 export { FORGE_PASS } from './winterEdition.js'
 export const FORGE_LANES = ['free', 'founder'] as const
+export const FORGE_DAILY_QUESTS = 3
 const SNOWMAN_DAY = 10
 const CARD_INTERVAL = 4
 const cars = ['blue', 'green', 'red', 'yellow'] as const
@@ -30,15 +33,31 @@ export function forgeReward(day: number, lane: ForgeLane): ForgeReward | undefin
 }
 
 export function isForgeActive(now: number): boolean {
-  return now >= FORGE_PASS.startsAt && now < FORGE_PASS.endsAt
+  return typeof now === 'number' && now >= FORGE_PASS.startsAt && now < FORGE_PASS.endsAt
+}
+
+export function forgeLevel(progress: Pick<ForgeProgress, 'days' | 'cups'> | undefined): number {
+  return progress ? progress.days.length + (progress.cups?.length ?? 0) : 0
+}
+
+function enrollForgePass(): ForgeProgress {
+  return { seasonId: FORGE_PASS.id, days: [], spins: [] }
 }
 
 /** Use after a qualifying activity. Granting the resulting rewards remains server-only. */
 export function advanceForgeProgress(current: ForgeProgress | undefined, daily: QuestProgress, now: number): ForgeProgress | undefined {
   if (!isForgeActive(now) || daily.id !== periodIds(now).daily) return current
-  const pass: ForgeProgress = current ?? { seasonId: FORGE_PASS.id, days: [], spins: [] }
-  if (pass.days.length >= FORGE_PASS.levels || pass.days.includes(daily.id) || !isRewardComplete(daily, 'daily', 'bonus')) return pass
+  const pass = current ?? enrollForgePass()
+  if (forgeLevel(pass) >= FORGE_PASS.levels || pass.days.includes(daily.id) ||
+      completedQuests(daily, 'daily') < FORGE_DAILY_QUESTS) return pass
   return { ...pass, days: [...pass.days, daily.id] }
+}
+
+export function advanceForgeCupProgress(current: ForgeProgress | undefined, cup: number, receivedAt: number): ForgeProgress | undefined {
+  if (!isForgeActive(receivedAt) || !isWeeklyCupId(cup)) return current
+  const pass = current ?? enrollForgePass()
+  if (forgeLevel(pass) >= FORGE_PASS.levels || pass.cups?.includes(cup)) return pass
+  return { ...pass, cups: [...(pass.cups ?? []), cup] }
 }
 
 export function forgeSpinSourceId(spin: ForgeSpin): string {
@@ -47,7 +66,7 @@ export function forgeSpinSourceId(spin: ForgeSpin): string {
 
 export function forgeSpinCount(progress: ForgeProgress): number {
   let earned = 0
-  for (let day = 1; day <= progress.days.length; day++) {
+  for (let day = 1; day <= forgeLevel(progress); day++) {
     for (const lane of FORGE_LANES) if (forgeReward(day, lane)?.kind === 'spin') earned++
   }
   return earned - progress.spins.length
@@ -69,17 +88,29 @@ function validDays(days: unknown): days is number[] {
     days.every(day => typeof day === 'number' && Number.isInteger(day) && day >= start && day < end)
 }
 
-export function decodeForgeProgress(value: unknown): ForgeProgress | undefined {
-  if (!record(value) || value.seasonId !== FORGE_PASS.id || !validDays(value.days) ||
-    !Array.isArray(value.spins) || value.spins.length > value.days.length * FORGE_LANES.length) return undefined
+function validCups(cups: unknown, remaining: number): cups is number[] {
+  return Array.isArray(cups) && cups.length <= remaining && new Set(cups).size === cups.length && cups.every(isWeeklyCupId)
+}
+
+function decodeSpins(value: unknown, level: number): ForgeProgress['spins'] | undefined {
+  if (!Array.isArray(value) || value.length > level * FORGE_LANES.length) return undefined
   const spins: ForgeProgress['spins'][number][] = []
   const redeemed = new Set<string>()
-  for (const spin of value.spins) {
-    if (!isForgeSpin(spin) || spin.day > value.days.length || !('color' in spin) || !isPaintColor(spin.color)) return undefined
+  for (const spin of value) {
+    if (!isForgeSpin(spin) || spin.day > level || !('color' in spin) || !isPaintColor(spin.color)) return undefined
     const key = forgeSpinSourceId(spin)
     if (redeemed.has(key)) return undefined
     redeemed.add(key)
     spins.push({ seasonId: FORGE_PASS.id, day: spin.day, lane: spin.lane, color: spin.color })
   }
-  return { seasonId: FORGE_PASS.id, days: value.days, spins }
+  return spins
+}
+
+export function decodeForgeProgress(value: unknown): ForgeProgress | undefined {
+  if (!record(value) || value.seasonId !== FORGE_PASS.id || !validDays(value.days)) return undefined
+  const { days, cups } = value
+  if (cups !== undefined && !validCups(cups, FORGE_PASS.levels - days.length)) return undefined
+  const credits = { days, ...(cups === undefined ? {} : { cups }) }
+  const spins = decodeSpins(value.spins, forgeLevel(credits))
+  return spins ? { seasonId: FORGE_PASS.id, ...credits, spins } : undefined
 }

@@ -1,4 +1,4 @@
-import type { FeedOptions, OperationInput, SqlQuerySpec } from '@azure/cosmos'
+import type { FeedOptions, OperationInput, QueryIterator, SqlQuerySpec } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { conditionalBatchDelete } from '../infrastructure/conditionalBatchDelete.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -19,11 +19,14 @@ export type CupWrite =
   | { readonly kind: 'delete'; readonly id: string; readonly etag: string }
   | { readonly kind: 'patch'; readonly id: string; readonly etag: string; readonly body: Extract<OperationInput, { operationType: 'Patch' }>['resourceBody'] }
 
+type CupQueryOptions = Pick<FeedOptions, 'maxItemCount'> & { sessionToken: string }
+
 /** One repository instance is bound to one nominal Cup. Cross-Cup or
  * player-inventory operations cannot accidentally join its transaction. */
 export interface CupRepository {
   read<T extends Document>(id: string, sessionToken?: string): Promise<Stored<T> | undefined>
-  query<T>(spec: SqlQuerySpec, options: Pick<FeedOptions, 'maxItemCount'> & { sessionToken: string }): Promise<readonly T[]>
+  query<T>(spec: SqlQuerySpec, options: CupQueryOptions): Promise<readonly T[]>
+  queryIterator<T>(spec: SqlQuerySpec, options: CupQueryOptions): QueryIterator<T>
   commit(writes: readonly CupWrite[]): Promise<boolean>
 }
 
@@ -51,6 +54,10 @@ function conflict(error: unknown): boolean {
 export function createCupRepository(config: ApiConfig, week: number): CupRepository {
   const cupId = cupPartitionId(week)
   const container = cosmosContainer(config, 'cups')
+  const queryIterator = <T>(spec: SqlQuerySpec, options: CupQueryOptions) => {
+    if (!options.sessionToken) throw new Error('Cup partition query requires its observed session token.')
+    return container.items.query<T>(spec, { ...options, partitionKey: cupId })
+  }
   return {
     async read<T extends Document>(id: string, observedSession?: string): Promise<Stored<T> | undefined> {
       try {
@@ -64,9 +71,9 @@ export function createCupRepository(config: ApiConfig, week: number): CupReposit
         return { document: row, etag: row._etag, sessionToken }
       } catch (error) { if (!isNotFoundError(error)) throw error }
     },
-    async query<T>(spec: SqlQuerySpec, options: Pick<FeedOptions, 'maxItemCount'> & { sessionToken: string }): Promise<readonly T[]> {
-      if (!options.sessionToken) throw new Error('Cup partition query requires its observed session token.')
-      const result = await withCosmosRetry(() => container.items.query<T>(spec, { ...options, partitionKey: cupId }).fetchAll())
+    queryIterator,
+    async query<T>(spec: SqlQuerySpec, options: CupQueryOptions): Promise<readonly T[]> {
+      const result = await withCosmosRetry(() => queryIterator<T>(spec, options).fetchAll())
       return result.resources
     },
     async commit(writes) {

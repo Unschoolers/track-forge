@@ -1,4 +1,7 @@
+import { projectCupAnalytics } from '../admin/cupAnalyticsReport.js'
 import type { HttpRequest } from '@azure/functions'
+import { projectSeason } from '../admin/seasonAnalytics.js'
+import { FORGE_PASS } from '../../../../src/domain/progression/winterEdition.js'
 import { response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -34,3 +37,23 @@ function registerProjection(name: string, project: typeof projectEconomy) {
 
 registerProjection('trackForgeProjectEconomyDaily', projectEconomy)
 registerProjection('trackForgeProjectActivityDaily', projectActivity)
+
+registerTimer('trackForgeProjectSeason', {
+  schedule: '0 23 * * * *',
+  handler: async () => {
+    const now = Date.now()
+    // A nightly refresh after the season still picks up delayed verification and erasure.
+    if (process.env.TRACKFORGE_ENABLED !== 'true' || now < FORGE_PASS.startsAt ||
+      (now >= FORGE_PASS.endsAt && new Date(now).getUTCHours() !== 0)) return
+    const config = getConfig()
+    await projectSeason(cosmosContainer(config, 'players'), cosmosContainer(config, 'analytics'), now)
+  },
+})
+
+registerTimer('trackForgeProjectCupAnalytics', {
+  schedule: '0 2,17,32,47 * * * *',
+  handler: async () => {
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return
+    await projectCupAnalytics(getConfig(), Date.now())
+  },
+})

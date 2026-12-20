@@ -12,6 +12,12 @@ export const WEEKLY_ROTATION_FEATURE = {
 export const WEEKLY_CUP_START = WEEKLY_ROTATION_FEATURE.definition.startWeek
 import type { CupReward, WeeklyEventDefinition } from './weeklyEventDefinition.js'
 export type { CupReward, WeeklyEventDefinition } from './weeklyEventDefinition.js'
+
+export function isWeeklyCupId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= WEEKLY_CUP_START &&
+    value <= 2_000_000 && (value - WEEKLY_CUP_START) % 7 === 0
+}
+
 /** A podium reward must be registered for the featured car and a real podium position. */
 export function validCupReward(value: unknown, car: CarId | undefined): value is CupReward {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false

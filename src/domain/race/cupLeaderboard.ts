@@ -1,7 +1,7 @@
 import { MAX_CUP_ROUNDS } from './cupLineup.js'
 import { isCarId, type CarId } from '../carId.js'
-import { weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
-export { WEEKLY_CUP_START } from './weeklyEvents.js'
+import { isWeeklyCupId, weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
+export { isWeeklyCupId, WEEKLY_CUP_START } from './weeklyEvents.js'
 import { periodIds } from '../progression/quests.js'
 import { podiumOutfit } from '../progression/outfits.js'
 import { decodeProfileAvatar, type ProfileAvatar } from '../progression/profileAvatarIdentity.js'
@@ -22,10 +22,6 @@ const DAY_MS = 86_400_000
 export const PODIUM_SETTLEMENT_GRACE_MS = 5 * 60_000
 const WEEKLY_TRACKS = [...CUP_BOARDS['classic-v1'], 'official-rally-finale'] as const
 
-export function isWeeklyCupId(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= WEEKLY_CUP_START &&
-    value <= 2_000_000 && (value - WEEKLY_CUP_START) % 7 === 0
-}
 export function weeklyCupId(now: number): number { return periodIds(now).weekly }
 /** Resolve a week against an explicit calendar; the bundled catalog is the legacy default. */
 export function resolveWeeklyCupFromCalendar(week: number, calendar: typeof weeklyCalendar) {

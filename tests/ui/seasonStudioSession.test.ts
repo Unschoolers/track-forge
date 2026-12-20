@@ -43,7 +43,7 @@ describe('Season Studio rehearsal', () => {
   it('rehearses isolated quest claims and weekly resets without leaking state to another preview', () => {
     const session = new SeasonSession(() => 0)
     const other = new SeasonSession()
-    session.jump(3)
+    session.jump(7)
     const claim = { period: 'weekly', periodId: session.ledger.weekly.id, reward: 'build' } as const
     session.claim(claim)
     session.claim(claim)

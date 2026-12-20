@@ -1,7 +1,9 @@
+import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
+import { decodeChampionshipStandings, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import type { DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { CupBoardContext, CupMutationAction, CupMutationResult } from './cloudProgressWire'
@@ -20,6 +22,14 @@ export class CloudCupClient {
 
   cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {
     return this.cupBoardRequest({ board, difficulty, week }, { method: 'GET' }, signal)
+  }
+
+  seasonChampionship(signal?: AbortSignal): Promise<ChampionshipStandings> {
+    return this.request('season-championship', { method: 'GET' }, async response => {
+      const standings = decodeChampionshipStandings(await response.json())
+      if (!standings) throw new Error('Invalid season standings response.')
+      return standings
+    }, signal)
   }
 
   cupRank(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse> {
@@ -78,9 +88,10 @@ export class CloudCupClient {
     }, signal)
   }
 
-  verifiedCupLeaderRound(week: number, round: number, projection?: string, signal?: AbortSignal): Promise<unknown> {
+  verifiedCupLeaderRound(week: number, round: number, projection?: string, signal?: AbortSignal, rival?: VerifiedCupRival): Promise<unknown> {
     const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week),
-      response: 'verified-leader-ghost', round: String(round), ...(projection ? { projection } : {}) })
+      response: 'verified-leader-ghost', round: String(round), ...(projection ? { projection } : {}),
+      ...(rival ? { rival: rival.kind } : {}), ...(rival?.kind === 'friend' ? { friendId: rival.friendId } : {}) })
     return this.request(`cup-leaderboard?${query}`, { method: 'GET' }, response => response.json(), signal)
   }
 

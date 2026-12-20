@@ -1,3 +1,4 @@
+import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { isDigest, object, personalHash } from '@/application/progression/cloudProgressWire'
 import { decodeReplaySetup } from '@/domain/race/replayContract'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
@@ -103,8 +104,10 @@ export async function officialRoundTicket(attempt: OfficialAttempt, configuratio
 
 /** Only the server-selected replay may be rendered. Its frames never enter
  * the control tape or physics engine. Keep one projection pinned per run. */
-export function decodeOfficialLeader(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession, projection?: string) {
-  if (!object(value) || !Object.hasOwn(value, 'leader')) throw new Error('Invalid verified leader response.')
+export function decodeOfficialRival(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession,
+  rival: VerifiedCupRival, projection?: string) {
+  if (!object(value) || value.rival !== rival.kind || !Object.hasOwn(value, 'leader'))
+    throw new Error('Invalid verified Cup rival response.')
   if (value.leader === null) return null
   const leader = value.leader
   const index = ticket.setup.cup?.roundIndex
@@ -112,15 +115,15 @@ export function decodeOfficialLeader(value: unknown, configuration: WeeklyCupCon
       leader.trackId !== configuration.snapshot.trackIds[index] || leader.revision !== configuration.revision ||
       !isDigest(leader.projectionId) || (projection !== undefined && leader.projectionId !== projection) ||
       !validCupName(leader.name) || typeof leader.content !== 'string' || new TextEncoder().encode(leader.content).byteLength > 1_000_000)
-    throw new Error('Verified leader changed or is invalid.')
-  return { run: decodeLeaderFrames(leader.content, ticket), name: leader.name, projectionId: leader.projectionId }
+    throw new Error('Verified Cup rival changed or is invalid.')
+  return { run: decodeRivalFrames(leader.content, ticket), name: leader.name, projectionId: leader.projectionId }
 }
 
-function decodeLeaderFrames(raw: string, ticket: RankedRaceSession) {
+function decodeRivalFrames(raw: string, ticket: RankedRaceSession) {
   const content: unknown = JSON.parse(raw)
   if (!object(content) || content.version !== 1 || !isDigest(content.leaderboardId) || content.car !== ticket.setup.car)
-    throw new Error('Invalid verified leader replay.')
+    throw new Error('Invalid verified Cup rival replay.')
   const run = decodeCreatorGhostChallenge({ ...content, laps: ticket.setup.laps })
-  if (!run || run.time > 300) throw new Error('Invalid verified leader frames.')
+  if (!run || run.time > 300) throw new Error('Invalid verified Cup rival frames.')
   return run
 }

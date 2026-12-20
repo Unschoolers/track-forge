@@ -1,18 +1,20 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createAnalyticsPanel } from './analyticsPanel'
 import { decodeReport, type Report } from './analyticsData'
+import { renderCupAnalytics } from './cupAnalytics'
 import { renderReport } from './analyticsCharts'
+import { renderSeasonAnalytics } from './seasonAnalytics'
 import './dataAnalytics.css'
 
-type View = Report | 'players'
-const views = [['economy', 'Economy'], ['activity', 'Gameplay'], ['players', 'Players']] as const
+type View = Report | 'players' | 'cup' | 'season'
+const views = [['economy', 'Economy'], ['activity', 'Gameplay'], ['players', 'Players'], ['cup', 'Cups'], ['season', 'Season']] as const
 const periods = [1, 7, 30]
 const today = () => new Date().toISOString().slice(0, 10)
 
-export function createDataAnalytics(read: (path: string) => Promise<unknown>, current: () => boolean) {
+export function createDataAnalytics(read: (path: string) => Promise<unknown>, current: () => boolean, metrics?: () => Promise<unknown>) {
   const root = createUiSurface('section', 'data-analytics', 'dense')
   const controls = createUiSurface('div', 'data-controls')
-  const tabs = createUiSurface('div', 'data-tabs', 'dense')
+  const tabs = createUiSurface('div', 'data-tabs data-report-tabs', 'dense')
   const filters = createUiSurface('div', 'data-filters', 'dense')
   const range = createUiSurface('div', 'data-tabs', 'dense')
   const end = element('input', 'admin-announcement-input')
@@ -46,25 +48,39 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
     const active = () => current() && id === serial
     actions.forEach((action, index) => { action.setAttribute('aria-pressed', String(views[index]?.[0] === view)) })
     windows.forEach((action, index) => { action.setAttribute('aria-pressed', String(periods[index] === days)) })
+    const snapshot = view === 'cup' || view === 'season'
     filters.hidden = view === 'players'
+    range.hidden = label.hidden = snapshot
     if (view === 'players') {
       output.replaceChildren(createAnalyticsPanel(() => read('analytics'), active))
       return
     }
-    end.max = today()
-    if (!end.value || !end.validity.valid) {
+    if (!snapshot && !validEnd()) {
       output.replaceChildren(element('p', 'data-warning', 'Choose a valid date through today.'))
       return
     }
+    const selected = view
     output.replaceChildren(element('p', 'admin-muted', 'Loading report…'))
     try {
-      const query = new URLSearchParams({ report: view, days: String(days), end: end.value })
+      const query = snapshot ? `report=${selected}` : new URLSearchParams({ report: selected, days: String(days), end: end.value })
       const value = await read(`analytics?${query}`)
-      if (active()) output.replaceChildren(renderReport(decodeReport(value, view, days)))
+      if (active()) output.replaceChildren(render(value, selected, active))
     } catch (error) {
       if (active()) output.replaceChildren(element('p', 'data-warning', error instanceof Error ? error.message : 'Report unavailable.'))
     }
   }
+
+  function render(value: unknown, selected: Exclude<View, 'players'>, active: () => boolean) {
+    if (selected === 'cup') return renderCupAnalytics(value)
+    if (selected === 'season') return renderSeasonAnalytics(value, active, metrics)
+    return renderReport(decodeReport(value, selected, days))
+  }
+
+  function validEnd() {
+    end.max = today()
+    return Boolean(end.value) && end.validity.valid
+  }
+
   void load()
   return root
 }

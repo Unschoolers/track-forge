@@ -16,7 +16,7 @@ const sourceId = forgeSpinSourceId(spin)
 const ledger = newQuestLedger(FORGE_PASS.startsAt)
 const progress = {
   ledger, revision: 1, legacyImported: false, ownedOutfits: [], featuredPaintCar: 'red',
-  forgePass: { seasonId: FORGE_PASS.id, days: [ledger.daily.id], spins: [] },
+  forgePassV2: { seasonId: FORGE_PASS.id, days: [], cups: [20815], spins: [] },
 }
 const transaction = {
   type: 'live-event-reward', sourceId, id: `paint:${sourceId}`, sequence: 1, kind: 'paint-transaction',
@@ -35,7 +35,7 @@ async function fixture(now: number) {
   await cloud.signIn()
   const committed = { ...progress, revision: 2,
     ledger: { ...ledger, balance: 1, inventory: { ...ledger.inventory, gold: 1 } },
-    forgePass: { ...progress.forgePass, spins: [{ ...spin, color: 'gold' }] } }
+    forgePassV2: { ...progress.forgePassV2, spins: [{ ...spin, color: 'gold' }] } }
   const runtime = createUiRuntime()
   const controller = new AppController({
     cloudProgress: cloud, geometry: runtime.geometry, raceSession: runtime.raceSession,

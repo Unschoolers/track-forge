@@ -156,7 +156,7 @@ export async function projectVerifiedCupScore(config: ApiConfig, ref: CupProofJo
   await requireAccountNotDeleting(config, ref.userId)
   const current = await requireAdmittedCupProof(config, ref)
   if (current.resolution?.kind === 'cancelled') throw new Error('Cup attempt was withdrawn.')
-  await awardWeeklyCupCompletion(config, ref.userId, final.week, ref)
+  await awardWeeklyCupCompletion(config, ref.userId, final.week, ref, final.receivedAt)
   await acknowledgeScore(config, ref, score)
   return score
 }

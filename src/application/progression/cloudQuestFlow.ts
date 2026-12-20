@@ -96,9 +96,10 @@ export class CloudQuestFlow {
     const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
     const newlyReady = quests ? pendingQuestRewards(quests.ledger) - previousPending : 0
     const completed = Boolean(this.state.quests && quests && !quests.error && newlyReady > 0)
+    const menu = state.weeklyCupMenu
     let normalized: AppSnapshot = {
       ...state,
-      quests,
+      quests: quests && menu?.status === 'ready' ? { ...quests, weeklyCup: menu.configuration } : quests,
       cupPracticeAllowed: this.dependencies.hasCupPractice(),
       ...(!quests && state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}),
       ...(completed ? { questCompletion: { count: newlyReady } } : {}),

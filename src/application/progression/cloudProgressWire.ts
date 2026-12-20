@@ -1,3 +1,4 @@
+import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeForgeProgress, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
 import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import type { AccountChoice, AccountChoiceComparison } from '@/domain/progression/accountChoice'
@@ -33,6 +34,7 @@ import { isTrackShortCode, isTrackTag, type TrackTagId } from '@/domain/track/tr
 import type { RewardIntegrity, WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { isCarId } from '@/domain/carId'
+import type { ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { DeviceSessionDiagnostics } from './deviceSession'
 import type { CloudHttpDiagnostics } from './cloudHttp'
@@ -267,6 +269,7 @@ export interface CloudProgressPort {
   ensurePlayerName?(name: string, signal?: AbortSignal): Promise<string>
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
+  seasonChampionship?(signal?: AbortSignal): Promise<ChampionshipStandings>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
   cupRank?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse>
   moderateCupEntry?(board: CupBoardContext, target: CupEntryModeration,
@@ -278,7 +281,7 @@ export interface CloudProgressPort {
   cupPractice?(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   weeklyCupConfiguration?(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration>
   currentWeeklyCupConfiguration?(signal?: AbortSignal): Promise<WeeklyCupConfiguration>
-  verifiedCupLeaderRound?(week: number, round: number, projection?: string, signal?: AbortSignal): Promise<unknown>
+  verifiedCupLeaderRound?(week: number, round: number, projection?: string, signal?: AbortSignal, rival?: VerifiedCupRival): Promise<unknown>
   weeklyCupCourse?(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse>
   weeklyLeaderGhost?(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
@@ -564,6 +567,14 @@ function decodeProfileCollections(value: Record<string, unknown>, ownedOutfits: 
   return { cards, avatarRewards }
 }
 
+function decodePassFields({ forgePass, forgePassV2 }: Record<string, unknown>) {
+  if (forgePass !== undefined && forgePassV2 !== undefined) return null
+  const raw = forgePassV2 === undefined ? forgePass : forgePassV2
+  if (raw === undefined) return {}
+  const decoded = decodeForgeProgress(raw)
+  return decoded ? { forgePass: decoded } : null
+}
+
 export function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (value === null) return null
   if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
@@ -575,13 +586,13 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   const collections = decodeProfileCollections(value, ownedOutfits, value.ownedOutfits)
   if (!collections) return undefined
   const { cards, avatarRewards } = collections
-  const forgePass = decodeForgeProgress(value.forgePass)
-  if (value.forgePass !== undefined && !forgePass) return undefined
+  const pass = decodePassFields(value)
+  if (!pass) return undefined
   const career = decodeOptionalProgressMetadata(value)
   if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
     ...(value.profileAvatarId === undefined ? {} : { profileAvatarId: value.profileAvatarId as string | null }),
-    ...(forgePass ? { forgePass } : {}),
+    ...pass,
     ...career,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards: avatarRewards.filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId) } : {}),

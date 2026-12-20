@@ -1,6 +1,6 @@
 import type { CarId } from '@/domain/carId'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
-import { FORGE_LANES, FORGE_PASS, forgeReward, forgeSpinSourceId, type ForgeProgress, type ForgeReward, type ForgeSpin, isForgeActive } from '@/domain/progression/forgePass'
+import { FORGE_DAILY_QUESTS, FORGE_LANES, FORGE_PASS, forgeLevel, forgeReward, forgeSpinSourceId, type ForgeProgress, type ForgeReward, type ForgeSpin, isForgeActive } from '@/domain/progression/forgePass'
 import { completedQuests, periodIds, QUEST_KINDS, type QuestProgress } from '@/domain/progression/quests'
 import { reactionLabel } from '@/domain/progression/reactionLoadout'
 import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
@@ -41,20 +41,22 @@ function artwork(src: string) {
   return image
 }
 
-function overview(props: ForgePassProps, days: readonly number[]) {
+function overview(props: ForgePassProps, progress: ForgeProgress | undefined) {
   const hero = createUiSurface('section', 'forge-hero', 'artwork')
   const title = element('div', 'forge-headline')
-  title.append(element('span', '', `Day ${FORGE_PASS.levels} · Legendary`), element('strong', '', vehicle.label))
+  title.append(element('span', '', `Level ${FORGE_PASS.levels} · Legendary`), element('strong', '', vehicle.label))
   const sleigh = artwork(vehicleSkinUrl(vehicle.car, SLEIGH_SKIN_ID))
-  const meter = createRewardProgress('Days complete', days.length, FORGE_PASS.levels)
+  const level = forgeLevel(progress)
+  const meter = createRewardProgress('Forge Pass levels', level, FORGE_PASS.levels)
   const status = element('p')
   const today = periodIds(props.now).daily
-  const possible = days.length + periodIds(FORGE_PASS.endsAt).daily - today - Number(days.includes(today))
-  if (days.length >= FORGE_PASS.levels) status.textContent = 'Pass complete. Equip your sleigh in the Green garage.'
+  if (level >= FORGE_PASS.levels) status.textContent = 'Pass complete. Equip your sleigh in the Green garage.'
   else if (props.now >= FORGE_PASS.endsAt) status.textContent = 'Season ended. Your earned spins are still available.'
-  else if (possible < FORGE_PASS.levels) status.textContent = `You can still reach day ${possible}. The sleigh is out of reach this season.`
-  else if (days.includes(today)) status.textContent = 'Today’s set is complete. New quests arrive at midnight UTC.'
-  else status.textContent = 'Complete all daily quests to advance one day. Both tracks are free.'
+  else if (progress?.days.includes(today)) {
+    status.textContent = 'Today’s level is earned. Finish a Weekly Cup for a catch-up level.'
+  } else {
+    status.textContent = `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_KINDS.length} daily quests for a level. Finish a Weekly Cup for a catch-up level.`
+  }
   hero.append(title, sleigh, meter, status)
   return hero
 }
@@ -115,13 +117,13 @@ function rewardSurface(cell: HTMLElement) {
 
 function rewardRoad(progress: ForgeProgress | undefined, actions: RoadActions) {
   const road = createUiSurface('ol', 'forge-road', 'dense')
-  road.setAttribute('aria-label', 'Rewards by completed day')
-  const count = progress?.days.length ?? 0
+  road.setAttribute('aria-label', 'Rewards by Forge Pass level')
+  const count = forgeLevel(progress)
   for (let day = 0; day <= FORGE_PASS.levels; day++) {
     const row = element('li', 'forge-row')
     const earned = Boolean(progress) && day <= count
     row.dataset.state = earned ? 'earned' : day === count + 1 ? 'next' : 'locked'
-    const label = day ? `Day ${day}` : 'First activity'
+    const label = day ? `Level ${day}` : 'First activity'
     row.setAttribute('aria-label', `${label} · ${earned ? 'Earned' : 'Locked'}`)
     row.append(element('span', 'forge-level', day ? String(day) : 'Start'))
     for (const lane of FORGE_LANES) row.append(rewardSurface(rewardCell({ day, lane, seasonId }, earned, actions)))
@@ -135,7 +137,7 @@ function controls(frame: ModalFrame, props: ForgePassProps, actions: RoadActions
   const completed = props.daily.id === today ? completedQuests(props.daily, 'daily') : 0
   const first = actions.available.values().next().value
   if (isForgeActive(props.now)) {
-    const label = `Quests · ${completed}/${QUEST_KINDS.length}`
+    const label = `Quests · ${Math.min(completed, FORGE_DAILY_QUESTS)}/${FORGE_DAILY_QUESTS}`
     frame.footer.append(createMenuAction(label, 'forge-quests', props.quests, first ? 'secondary' : 'primary'))
   }
   if (!first) return
@@ -197,8 +199,8 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
     available.clear()
     const actions = { preview, wheel, receipts, available, ready: props.featured !== null }
     const labels = element('div', 'forge-row forge-labels')
-    labels.append(element('span', '', 'Day'), element('span', '', 'Free'), element('span', '', 'Founder'))
-    frame.body.replaceChildren(overview(props, progress?.days ?? []), labels, rewardRoad(progress, actions))
+    labels.append(element('span', '', 'Level'), element('span', '', 'Free'), element('span', '', 'Founder'))
+    frame.body.replaceChildren(overview(props, progress), labels, rewardRoad(progress, actions))
     controls(frame, props, actions)
     if (returnPoint) {
       frame.body.scrollTop = returnPoint.scroll

@@ -41,6 +41,7 @@ function repository(week: number): CupRepository {
       const row = partitions.get(week)?.get(id)
       return row ? { document: structuredClone(row) as unknown as T, etag: row._etag, sessionToken: String(version) } : undefined
     },
+    queryIterator: vi.fn(),
     query: vi.fn(),
     async commit(writes: readonly CupWrite[]) {
       const rows = partition(week)

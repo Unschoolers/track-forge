@@ -4,6 +4,8 @@ import { featuredPaintCar, paintTotal, selectCarPaint, type PaintChoice, type Pa
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { CarId } from '@/domain/model'
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, type QuestClaim, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
+import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import type { AccountKind } from './accountKind'
 import type { RaceResult } from '@/application/race/raceSession'
 
 export interface QuestStore {
@@ -17,6 +19,8 @@ export interface QuestSnapshot {
   readonly error: string | null
   readonly featuredPaintCar?: CarId | null
   readonly source?: 'cloud'
+  readonly accountKind?: AccountKind
+  readonly weeklyCup?: WeeklyCupConfiguration
   readonly readOnly?: boolean
   readonly unavailable?: boolean
   readonly racerCards?: readonly RacerCardAward[]

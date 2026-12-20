@@ -7,11 +7,12 @@ import type { RaceResult } from '@/application/race/raceSession'
 import { appendVerifiedCupActions } from '@/ui/modals/verifiedCupActions'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 
-function fixture(status: OfficialAttempt['status'] | null, remainingRestarts = 3) {
+type Actions = Parameters<typeof appendVerifiedCupActions>[1]
+function fixture(status: OfficialAttempt['status'] | null, remainingRestarts = 3, listFriends?: Actions['listFriends'], pinnedRival?: Actions['pinnedRival']) {
   const frame = { body: document.createElement('div'), footer: document.createElement('div') }
   const attempt: OfficialAttempt | null = status === null ? null : { attemptId: '11111111-1111-4111-8111-111111111111',
     physicsVersion: 'a'.repeat(64), status, roundTimesMs: [], remainingSessions: 10, remainingRestarts, roundRestartRequired: status === 'issued', session: undefined }
-  const actions = { enabled: true, rounds: 3, read: vi.fn(async () => attempt), continue: vi.fn(), restart: vi.fn(), abandon: vi.fn() }
+  const actions = { enabled: true, rounds: 3, read: vi.fn(async () => attempt), continue: vi.fn(), restart: vi.fn(), abandon: vi.fn(), listFriends, pinnedRival }
   appendVerifiedCupActions(frame, actions)
   const find = (action: string) => frame.footer.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
   return { frame, actions, find }
@@ -86,4 +87,94 @@ it('distinguishes private verification retry from a new race and never claims un
   expect(accepted.textContent).toContain('Retry verification')
   expect(accepted.textContent).toContain('Save and exit')
   expect(accepted.querySelector('[data-action="retry-cup-practice"]')).toBeNull()
+})
+
+it('defaults to the nearest faster racer and does not load friends until selected', async () => {
+  const listFriends = vi.fn(async () => [])
+  const { find, actions } = fixture(null, 3, listFriends)
+  await vi.waitFor(() => expect(find('prepare-weekly-cup')).not.toBeNull())
+  find('prepare-weekly-cup')?.click()
+  expect(actions.continue).toHaveBeenCalledExactlyOnceWith({ kind: 'nearest' })
+  expect(listFriends).not.toHaveBeenCalled()
+})
+
+it('lets players select only an accepted friend by opaque relationship ID', async () => {
+  const accepted = '11111111-1111-4111-8111-111111111111'
+  const { frame, find, actions } = fixture(null, 3, async () => [
+    { id: accepted, name: 'Racer', state: 'accepted' },
+    { id: '22222222-2222-4222-8222-222222222222', name: 'Pending racer', state: 'incoming' },
+  ])
+  const mode = () => frame.body.querySelector<HTMLSelectElement>('[data-action="cup-rival-mode"]')
+  await vi.waitFor(() => expect(mode()).not.toBeNull())
+  const picker = mode()
+  if (!picker) throw new Error('Missing Cup rival picker.')
+  picker.value = 'friend'
+  picker.dispatchEvent(new Event('change'))
+  expect(find('prepare-weekly-cup')?.disabled).toBe(true)
+  const friend = () => frame.body.querySelector<HTMLSelectElement>('[data-action="cup-rival-friend"]')
+  await vi.waitFor(() => expect(friend()?.options).toHaveLength(2))
+  expect(friend()?.textContent).not.toContain('Pending racer')
+  const selected = friend()
+  if (!selected) throw new Error('Missing Cup friend picker.')
+  selected.value = accepted
+  selected.dispatchEvent(new Event('change'))
+  find('prepare-weekly-cup')?.click()
+  expect(actions.continue).toHaveBeenCalledExactlyOnceWith({ kind: 'friend', friendId: accepted })
+})
+
+it('does not offer to replace a rival while continuing an issued attempt', async () => {
+  const { frame, find, actions } = fixture('issued', 3, async () => [])
+  await vi.waitFor(() => expect(find('prepare-weekly-cup')).not.toBeNull())
+  expect(frame.body.querySelector('[data-action="cup-rival-mode"]')).toBeNull()
+  expect(frame.body.textContent).toContain('Rival ghost: Nearest faster racer')
+  find('prepare-weekly-cup')?.click()
+  expect(actions.continue).toHaveBeenCalledExactlyOnceWith(undefined)
+})
+
+it.each([
+  ['11111111-1111-4111-8111-111111111111', 'Personal best'],
+  ['22222222-2222-4222-8222-222222222222', 'Nearest faster racer'],
+] as const)('shows the pinned opponent only for its own attempt %s', async (attemptId, label) => {
+  const { frame, find } = fixture('ready', 3, undefined, { attemptId, kind: 'personal' })
+  await vi.waitFor(() => expect(find('prepare-weekly-cup')?.textContent).toContain('Continue Cup'))
+  expect(frame.body.textContent).toContain(`Rival ghost: ${label}`)
+  expect(frame.body.querySelector('[data-action="cup-rival-mode"]')).toBeNull()
+})
+
+it('keeps a changed rival selection when the earlier friends request fails', async () => {
+  const { frame, find, actions } = fixture('complete', 3, async () => { throw new Error('Friends unavailable') })
+  await vi.waitFor(() => expect(find('restart-verified-cup')).not.toBeNull())
+  const picker = frame.body.querySelector<HTMLSelectElement>('[data-action="cup-rival-mode"]')
+  if (!picker) throw new Error('Missing Cup rival picker.')
+  picker.value = 'friend'
+  picker.dispatchEvent(new Event('change'))
+  expect(find('restart-verified-cup')?.disabled).toBe(true)
+  picker.value = 'leader'
+  picker.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(frame.body.textContent).toContain('Friends unavailable'))
+  expect(frame.body.querySelector<HTMLElement>('[data-action="retry-cup-rival-friends"]')?.hidden).toBe(true)
+  find('restart-verified-cup')?.click()
+  expect(actions.restart).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111', { kind: 'leader' })
+})
+
+it('hides the rival picker when the last restart was used', async () => {
+  const { frame, find } = fixture('complete', 0)
+  await vi.waitFor(() => expect(frame.body.textContent).toContain('No restarts left'))
+  expect(find('restart-verified-cup')).toBeNull()
+  expect(frame.body.querySelector('[data-action="cup-rival-mode"]')).toBeNull()
+})
+
+it('retries an unavailable attempt without issuing a race or duplicating the picker', async () => {
+  const frame = { body: document.createElement('div'), footer: document.createElement('div') }
+  const read = vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(null)
+  const actions = { enabled: true, rounds: 3, read, continue: vi.fn(), restart: vi.fn(), abandon: vi.fn() }
+  appendVerifiedCupActions(frame, actions)
+  await vi.waitFor(() => expect(frame.body.textContent).toContain('Offline'))
+  expect(frame.body.querySelector('[data-action="cup-rival-mode"]')).toBeNull()
+  frame.footer.querySelector<HTMLButtonElement>('[data-action="retry-verified-cup-status"]')?.click()
+  await vi.waitFor(() => expect(frame.body.querySelectorAll('[data-action="cup-rival-mode"]')).toHaveLength(1))
+  expect(frame.footer.querySelector('[data-action="retry-verified-cup-status"]')).toBeNull()
+  expect(read).toHaveBeenCalledTimes(2)
+  expect(actions.continue).not.toHaveBeenCalled()
+  expect(actions.restart).not.toHaveBeenCalled()
 })

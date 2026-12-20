@@ -1,3 +1,4 @@
+import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeAccountChoiceComparison, type AccountChoice, type AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { readCareerFinishRejection } from './careerFinishRecovery'
 import { readVehicleSkinCatalog } from './cloudVehicleSkins'
@@ -614,6 +615,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
+  seasonChampionship(signal?: AbortSignal) { return this.cup.seasonChampionship(signal) }
   cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) { return this.cup.cupLeaderboard(board, difficulty, signal, week) }
   cupRank(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse> { return this.cup.cupRank(board, difficulty, signal, week) }
   officialCupAttempt(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> { return this.cup.officialCupAttempt(body, signal) }
@@ -626,8 +628,8 @@ export class CloudProgressClient implements CloudProgressPort {
   weeklyLeaderGhost(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null> {
     return this.cup.weeklyLeaderGhost(week, signal, configuration)
   }
-  verifiedCupLeaderRound(week: number, round: number, projection?: string, signal?: AbortSignal): Promise<unknown> {
-    return this.cup.verifiedCupLeaderRound(week, round, projection, signal)
+  verifiedCupLeaderRound(week: number, round: number, projection?: string, signal?: AbortSignal, rival?: VerifiedCupRival): Promise<unknown> {
+    return this.cup.verifiedCupLeaderRound(week, round, projection, signal, rival)
   }
   weeklyCupCourse(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse> {
     return this.cup.weeklyCupCourse(week, revision, trackId, signal)

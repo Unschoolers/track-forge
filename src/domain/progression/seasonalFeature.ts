@@ -2,6 +2,7 @@ import type { GiftingPolicy } from './gifting.js'
 import type { CarId } from '../carId.js'
 import type { WeeklyEventDefinition } from '../race/weeklyEventDefinition.js'
 import type { QuestKind } from './questKinds.js'
+import type { SEASON_CHAMPIONSHIP } from './winterEdition.js'
 import type { LiveChallenge } from './liveChallengeDefinition.js'
 
 export const RACER_CARD_RARITIES = ['Common', 'Rare', 'Super Rare', 'Legendary'] as const
@@ -34,6 +35,10 @@ interface SeasonalFeatureTypes {
   'paint-boost': { definition: { readonly normal: readonly [number, number, number, number]; readonly featured: readonly [number, number, number, number] }; preview: { readonly mode: 'featured-car' } }
   'seasonal-quest': { definition: SeasonalQuestDefinition; preview: { readonly mode: 'activity' } }
   'forge-pass': { definition: { readonly id: string; readonly title: string; readonly startsAt: number; readonly endsAt: number; readonly levels: number }; preview: { readonly mode: 'read-only'; readonly title: string } }
+  'season-championship': {
+    definition: typeof SEASON_CHAMPIONSHIP
+    preview: { readonly places: readonly [number, number, number, number] }
+  }
   'live-challenge': { definition: LiveChallenge; preview: { readonly mode: 'read-only'; readonly title: string } }
 }
 export type SeasonalFeatureKind = keyof SeasonalFeatureTypes
@@ -56,6 +61,7 @@ export function visitSeasonalFeature<Result>(feature: SeasonalFeature, adapters:
     case 'seasonal-quest': return adapters['seasonal-quest'](feature)
     case 'forge-pass': return adapters['forge-pass'](feature)
     case 'live-challenge': return adapters['live-challenge'](feature)
+    case 'season-championship': return adapters['season-championship'](feature)
   }
   const unsupported: never = feature
   throw new Error(`Unregistered seasonal feature: ${String(unsupported)}`)
