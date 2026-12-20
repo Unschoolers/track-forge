@@ -12,6 +12,7 @@ export interface RaceResultInput {
   readonly setup: RaceSetup | null
   readonly terminalReason: RaceResult['outcome'] | undefined
   readonly scoreStore: ScoreStore
+  readonly recordScores?: boolean
   readonly now: () => number
   readonly splits: readonly RaceSplit[]
   readonly bestGhostTime: number | undefined
@@ -71,7 +72,7 @@ function raceResultTiming(track: Track, state: RaceState, splits: readonly RaceS
 }
 
 /** Record a completed race once, preserving category matching and write failures. */
-export function createRaceResult({ track, setup, state, terminalReason, scoreStore, now, splits, bestGhostTime, ghostPlayerTuning }: RaceResultInput): RaceResult | null {
+export function createRaceResult({ track, setup, state, terminalReason, scoreStore, recordScores = true, now, splits, bestGhostTime, ghostPlayerTuning }: RaceResultInput): RaceResult | null {
     if (!track || !setup) return null
     const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track.routeKind))
     const player = ranked.find((vehicle) => vehicle.player)
@@ -100,7 +101,7 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
     const comparable = (score: ScoreEntry) => sameCategory(score, category, setup)
     const previousBestTime = bestComparableTime(scoreStore.forTrack(track.id), comparable)
     const recordCandidate = isNewRecord(playerTime, previousBestTime)
-    const scoreSaved = recordPlayerTime(scoreStore, track, setup, { category, playerTime }, now)
+    const scoreSaved = recordScores && recordPlayerTime(scoreStore, track, setup, { category, playerTime }, now)
     return {
       ...identity, ...timing,
       mode: setup.mode ?? 'normal',
@@ -108,7 +109,7 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
       playerPlace: ranked.indexOf(player) + 1,
       newRecord: recordCandidate && scoreSaved,
       ...(previousBestTime !== undefined ? { previousBestTime } : {}),
-      ...(playerTime !== null && !scoreSaved ? { scoreSaveFailed: true } : {}),
+      ...(recordScores && playerTime !== null && !scoreSaved ? { scoreSaveFailed: true } : {}),
       standings: ranked.map((vehicle, index) =>
         toRaceStanding(vehicle, index),
       ),

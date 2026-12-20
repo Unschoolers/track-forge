@@ -53,3 +53,44 @@ it('serializes overlapping flushes and retains newer queued activities after a l
   expect(committed.size).toBe(2)
   expect(queue.pendingCount('player')).toBe(0)
 })
+
+it('keeps rehearsal activities in memory and never flushes live pending work into a rehearsal', async () => {
+  const values = new Map<string, string>()
+  const storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); return true }, remove: (key: string) => values.delete(key) }
+  let runId: string | undefined
+  let epoch = 1
+  let next = 0
+  const recordActivity = vi.fn(async () => ({}))
+  const cloud = { snapshot: () => ({ userId: 'player', progress: {} }), accountEpoch: () => epoch,
+    rehearsalKey: () => runId, recordActivity } as unknown as CloudProgressPort
+  const queue = new CloudActivityQueue(storage, () => `event-${++next}`)
+  queue.enqueue('player', now, { kind: 'race', activities: ['finish'] })
+  const saved = [...values]
+  runId = 'run-a'; epoch++
+  queue.enqueue('player', now, { kind: 'race', activities: ['finish'] }, runId)
+  expect([...values]).toEqual(saved)
+  await queue.flush(cloud, now)
+  expect(recordActivity).toHaveBeenLastCalledWith({ id: 'event-2', occurredAt: now, event: { kind: 'race', activities: ['finish'] } })
+  expect([...values]).toEqual(saved)
+  runId = undefined; epoch++
+  await queue.flush(cloud, now)
+  expect(recordActivity).toHaveBeenLastCalledWith({ id: 'event-1', occurredAt: now, event: { kind: 'race', activities: ['finish'] } })
+})
+
+it('rejects a late rehearsal acknowledgement after scope changes', async () => {
+  const values = new Map<string, string>()
+  const storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); return true }, remove: (key: string) => values.delete(key) }
+  let runId: string | undefined = 'run-a'
+  let epoch = 1
+  let release: (() => void) | undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const cloud = { snapshot: () => ({ userId: 'player', progress: {} }), accountEpoch: () => epoch,
+    rehearsalKey: () => runId, recordActivity: async () => { await gate; return {} } } as unknown as CloudProgressPort
+  const queue = new CloudActivityQueue(storage, () => 'event')
+  queue.enqueue('player', now, { kind: 'race', activities: ['finish'] }, runId)
+  const pending = queue.flush(cloud, now)
+  runId = undefined; epoch++
+  release?.()
+  await expect(pending).rejects.toThrow('Account changed.')
+  expect(values.size).toBe(0)
+})

@@ -124,3 +124,28 @@ it('blocks a new authorization when the pending record cannot be read', () => {
   expect(f.send).not.toHaveBeenCalled()
   recovery.destroy()
 })
+
+it('isolates rehearsal finishes from live pending storage across scope switches', async () => {
+  const f = fixture()
+  let runId: string | undefined
+  let epoch = 1
+  const cloud = { snapshot: () => ({ userId: 'a' }), accountEpoch: () => epoch,
+    rehearsalKey: () => runId, finishCareerRace: f.send } as unknown as CloudProgressPort
+  const recovery = new CareerFinishRecovery(f.storage, cloud, () => true, f.notify)
+  expect(recovery.save('a', finish)).toBe(true)
+  const live = [...f.data]
+  runId = 'run-a'; epoch++
+  expect(recovery.blocked('a')).toBe(false)
+  expect(recovery.save('a', finish)).toBe(true)
+  expect([...f.data]).toEqual(live)
+  let resolve!: (value: typeof receipt) => void
+  f.send.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+  recovery.retry()
+  runId = undefined; epoch++
+  resolve(receipt)
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledOnce())
+  expect([...f.data]).toEqual(live)
+  expect(recovery.blocked('a')).toBe(true)
+  expect(f.notify).not.toHaveBeenCalledWith('a', receipt)
+  recovery.destroy()
+})

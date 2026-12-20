@@ -45,6 +45,7 @@ function decodePending(raw: string): CareerRaceFinish {
 
 /** Only finishes captured while online are persisted here, never offline race facts. */
 export class CareerFinishRecovery {
+  private rehearsal: { owner: string; runId: string; raw: string } | undefined
   private flight = false
   private owner: string | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -55,6 +56,11 @@ export class CareerFinishRecovery {
 
   private key(owner: string): string { return `trackforge-career-pending-v1:${owner}` }
   private read(owner: string): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+    const runId = this.cloud?.rehearsalKey?.()
+    if (runId) {
+      const pending = this.rehearsal
+      return { ok: true, value: pending?.owner === owner && pending.runId === runId ? pending.raw : null }
+    }
     if (!this.storage) return { ok: false }
     return this.storage.getChecked?.(this.key(owner)) ?? { ok: true, value: this.storage.get(this.key(owner)) }
   }
@@ -66,7 +72,10 @@ export class CareerFinishRecovery {
 
   save(owner: string, finish: CareerRaceFinish): boolean {
     if (this.blocked(owner)) return false
-    return this.storage?.set(this.key(owner), JSON.stringify({ version: 1, finish })) === true
+    const raw = JSON.stringify({ version: 1, finish })
+    const runId = this.cloud?.rehearsalKey?.()
+    if (runId) { this.rehearsal = { owner, runId, raw }; return true }
+    return this.storage?.set(this.key(owner), raw) === true
   }
 
   retry(): void {
@@ -78,7 +87,7 @@ export class CareerFinishRecovery {
       if (this.timer) clearTimeout(this.timer)
       this.timer = undefined
     }
-    if (!owner || !this.storage || !this.cloud?.finishCareerRace) return
+    if (!owner || (!this.storage && !this.cloud?.rehearsalKey?.()) || !this.cloud?.finishCareerRace) return
     const saved = this.read(owner)
     if (!saved.ok || !saved.value) return
     const raw = saved.value
@@ -99,16 +108,21 @@ export class CareerFinishRecovery {
     return this.current(owner, epoch) && saved.ok && saved.value === raw
   }
 
+  private remove(owner: string): boolean {
+    if (this.cloud?.rehearsalKey?.()) { this.rehearsal = undefined; return true }
+    return this.storage?.remove(this.key(owner)) === true
+  }
+
   private async submit(owner: string, epoch: number | undefined, finish: CareerRaceFinish, raw: string): Promise<void> {
     try {
       const receipt = await this.cloud?.finishCareerRace?.(finish)
       if (!receipt || !this.pendingCurrent(owner, epoch, raw)) return
-      if (!this.storage?.remove(this.key(owner))) throw new Error('Career acknowledgement could not be saved.')
+      if (!this.remove(owner)) throw new Error('Career acknowledgement could not be saved.')
       this.attempts = 0
       this.notify(owner, receipt)
     } catch (error) {
       if (!this.pendingCurrent(owner, epoch, raw)) return
-      if (definitive(error) && this.storage?.remove(this.key(owner))) {
+      if (definitive(error) && this.remove(owner)) {
         this.attempts = 0
         this.notify(owner, undefined, true)
       } else {

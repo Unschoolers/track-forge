@@ -85,7 +85,7 @@ export class PersonalSync {
 
   enable(owner: string): void {
     const account = this.cloud.snapshot()
-    if (!account?.trackBackupsAllowed || account.userId !== owner) throw new Error('Cloud account changed or synchronization is unavailable.')
+    if (this.cloud.rehearsalKey?.() || !account?.trackBackupsAllowed || account.userId !== owner) throw new Error('Cloud account changed or synchronization is unavailable.')
     if (!this.storage.set(consentKey, owner)) throw new Error('Could not save sync preference.')
   }
 
@@ -97,13 +97,13 @@ export class PersonalSync {
 
   enabled(): boolean {
     const account = this.cloud.snapshot()
-    return Boolean(account?.trackBackupsAllowed && account.userId === this.storage.get(consentKey))
+    return Boolean(!this.cloud.rehearsalKey?.() && account?.trackBackupsAllowed && account.userId === this.storage.get(consentKey))
   }
 
   sync(explicit = false, recoverMissing = false, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
     const owner = this.cloud.snapshot()?.userId
     if (this.pending) return this.joinPendingSync(this.pending, owner, explicit, recoverMissing)
-    if (!owner || !this.cloud.snapshot()?.trackBackupsAllowed) return Promise.reject(new Error('Cloud track synchronization is disabled.'))
+    if (this.cloud.rehearsalKey?.() || !owner || !this.cloud.snapshot()?.trackBackupsAllowed) return Promise.reject(new Error('Cloud track synchronization is disabled.'))
     if (!explicit && !this.enabled()) return Promise.resolve('')
     if (explicit && !recoverMissing) {
       try { this.enable(owner) }
@@ -155,7 +155,7 @@ export class PersonalSync {
   }): Promise<string> {
     const check = () => {
       signal?.throwIfAborted()
-      if (this.cloud.accountEpoch?.() !== epoch || this.cloud.snapshot()?.userId !== owner ||
+      if (this.cloud.rehearsalKey?.() || this.cloud.accountEpoch?.() !== epoch || this.cloud.snapshot()?.userId !== owner ||
           (!recoverMissing && this.storage.get(consentKey) !== owner) || !this.canApply()) {
         throw new Error('Synchronization paused because the account or screen changed.')
       }

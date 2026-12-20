@@ -36,12 +36,12 @@ export class CloudRewardQueue {
   flush(cloud: CloudProgressPort, signal?: AbortSignal): Promise<number> {
     const owner = cloud.snapshot()?.userId
     const epoch = cloud.accountEpoch?.()
-    if (!owner || !cloud.submitWeeklyReward) return Promise.resolve(0)
+    if (cloud.rehearsalKey?.() || !owner || !cloud.submitWeeklyReward) return Promise.resolve(0)
     return this.flight.run({ owner, epoch }, async () => {
       let delivered = 0
       const check = () => {
         signal?.throwIfAborted()
-        if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) throw new Error('Account changed.')
+        if (cloud.rehearsalKey?.() || cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) throw new Error('Account changed.')
       }
       for (const submission of this.read(owner).pending) {
         check()
