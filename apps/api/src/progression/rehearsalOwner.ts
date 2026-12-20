@@ -15,8 +15,10 @@ export async function isRehearsalOwner(config: ApiConfig, principal: Principal):
   if (principal.kind !== 'registered') return false
   const { userId } = principal
   let subject: string | undefined
-  if (/^[0-9]{1,128}$/.test(userId)) subject = userId
-  else if (/^guest_[a-f0-9]{32}$/.test(userId)) {
+  // Legacy numeric principals have already passed gamePrincipal's legacy
+  // binding admission. resolveGooglePlayerId only handles linked bindings.
+  if (/^[0-9]{1,128}$/.test(userId)) return isCupPracticeOwner(userId)
+  if (/^guest_[a-f0-9]{32}$/.test(userId)) {
     const identity = await readGuestIdentity(config, userId)
     if (identity?.state !== 'active' || identity.kind !== 'registered') return false
     subject = identity.linkSubject
