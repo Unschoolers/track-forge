@@ -94,100 +94,87 @@ function officialTrack(design: CourseDesign): Track {
   }
 }
 
-export const OFFICIAL_CIRCUITS = [
-  {
-    // Long city boulevard, offset block and a sequence of right-angle bends.
-    track: officialTrack({
-      id: 'official-harbor-grid', name: 'Harbor Grid', environment: 'cityscape', scale: 16,
-      controls: [
-        [-15, -48], [30, -48], [63, -35], [70, -10], [58, 13],
-        [22, 13], [8, 27], [22, 48], [57, 48], [65, 68],
-        [43, 84, 'street', 'overpass'], [-57, 84], [-80, 63], [-80, -23], [-65, -48], [-15, -48],
-      ],
-      props: ['city-building', 'city-bus-stop', 'city-house', 'city-trash-bin',
-        'city-building', 'city-house', 'city-bus-stop', 'city-building',
-        'city-house', 'city-trash-bin', 'city-building', 'city-house'],
-      // Canal along the waterfront; the southern boulevard crosses on a bridge.
-      landforms: [['water', -6, 94, 10, 35]],
-      landmarks: [['city-building', -53, -23], ['city-building', -28, -23],
-        ['city-house', -48, 12], ['city-house', -24, 12], ['city-bus-stop', 14, -32],
-        ['city-building', -40, 55], ['city-building', 33, 65], ['city-trash-bin', 31, -15]],
-    }),
-    target: 30,
-  },
-  {
-    // Extended off-road sweeps and a wide rally switchback; mixed grip.
-    track: officialTrack({
-      id: 'official-canyon-run', name: 'Canyon Run', environment: 'desert', scale: 15,
-      controls: [
-        [-94, -26], [-61, -28, 'dirt'], [-26, -5, 'dirt'], [14, 4, 'dirt'],
-        [54, -24, 'dirt'], [110, -32], [136, -10], [136, 19], [106, 39],
-        [62, 42, 'dirt'], [22, 62, 'dirt'], [-19, 62, 'dirt'],
-        [-51, 34], [-102, 25], [-131, 12], [-140, -9], [-125, -24], [-94, -26],
-      ],
-      props: ['desert-cactus', 'desert-boulder', 'desert-rock-spire', 'desert-rock-cluster',
-        'desert-cactus', 'desert-boulder', 'desert-rock-spire', 'desert-cactus',
-        'desert-rock-cluster', 'desert-boulder', 'desert-cactus', 'desert-rock-spire'],
-      // Mesa ridge, dirt-road climb and a sheltered oasis inside the circuit.
-      landforms: [['hill', 88, -55, 36, 19], ['hill', -105, 53, 34, 20],
-        ['hill', 36, -11, 19, 14], ['hill', 100, 65, 27, 15], ['water', -5, 34, 16, 10]],
-      landmarks: [['desert-rock-spire', 80, -55], ['desert-rock-cluster', 110, -53],
-        ['desert-cactus', -24, 32], ['desert-cactus', 14, 38], ['desert-boulder', -104, 52],
-        ['desert-rock-spire', 102, 66], ['desert-cactus', -55, 9]],
-    }),
-    target: 30,
-  },
-  {
-    // Four actual rounded leaves with deep, non-intersecting inward notches.
-    // The four interior islands each have a distinct toy-room landmark.
-    track: officialTrack({
-      id: 'official-playroom-clover', name: 'Playroom Clover', environment: 'kids-room', scale: 15,
-      controls: [
-        [-26, -60], [0, -27], [26, -60], [53, -69], [69, -53],
-        [60, -26], [27, 0], [60, 26], [69, 53], [53, 69],
-        [26, 60], [0, 27], [-26, 60], [-53, 69], [-69, 53],
-        [-60, 26], [-27, 0], [-60, -26], [-69, -53], [-53, -69], [-26, -60],
-      ],
-      props: ['kids-blocks', 'kids-teddy', 'kids-dinosaur', 'kids-book',
-        'kids-crayons', 'kids-top', 'kids-blocks', 'kids-teddy',
-        'kids-book', 'kids-dinosaur', 'kids-top', 'kids-crayons'],
-      landforms: [['hill', 40, -40, 13, 11], ['hill', -40, 40, 13, 12],
-        ['water', 39, 39, 8, 7]],
-      landmarks: [['kids-teddy', -41, -41], ['kids-blocks', -34, -33],
-        ['kids-book', 40, -40], ['kids-crayons', 29, -30],
-        ['kids-dinosaur', -40, 40], ['kids-top', -28, 31],
-        ['kids-blocks', 28, 31], ['kids-crayons', 43, 24], ['kids-top', 0, 0]],
-    }),
-    target: 30,
-  },
-  {
-    // Sweeping countryside circuit with asymmetric bends and a broad downhill-shaped loop.
-    track: officialTrack({
-      id: 'official-greenway', name: 'Greenway GP', environment: 'grass', scale: 20,
-      controls: [
-        [-45, -40], [-18, -48], [36, -42], [78, -18], [82, 12],
-        [52, 36, 'street', 'overpass'], [8, 42], [-9, 70], [-45, 78], [-82, 55],
-        [-94, 24], [-89, -9], [-72, -31], [-45, -40],
-      ],
-      props: ['grass-shrub', 'grass-wildflowers', 'grass-boulder', 'grass-log',
-        'grass-wildflowers', 'grass-shrub', 'grass-boulder', 'grass-wildflowers',
-        'grass-log', 'grass-shrub', 'grass-wildflowers', 'grass-boulder'],
-      // Woodland, rolling slopes and the lake bridge on the east side.
-      landforms: [['hill', -80, 36, 22, 27], ['hill', 84, -30, 20, 17],
-        ['hill', -10, -15, 20, 15], ['water', 30, 40, 10, 17]],
-      landmarks: [['grass-wildflowers', -32, 12], ['grass-boulder', -78, 34],
-        ['grass-log', -60, 23], ['grass-shrub', 22, 15], ['grass-wildflowers', 45, 18]],
-      groves: [[-106, -44], [-97, -56], [-82, -58], [-64, -65], [-46, -60],
-        [-108, 2], [-105, 15], [-108, 42], [-97, 68], [-72, 88], [-49, 94], [-21, 91],
-        [88, 42], [97, 28], [83, -42], [68, -56], [41, -57], [-39, 25], [-27, 40], [-48, 45]],
-    }),
-    target: 30,
-  },
-] as const
+// Long city boulevard, offset block and a sequence of right-angle bends.
+const HARBOR_GRID: CourseDesign = {
+  id: 'official-harbor-grid', name: 'Harbor Grid', environment: 'cityscape', scale: 16,
+  controls: [
+    [-15, -48], [30, -48], [63, -35], [70, -10], [58, 13],
+    [22, 13], [8, 27], [22, 48], [57, 48], [65, 68],
+    [43, 84, 'street', 'overpass'], [-57, 84], [-80, 63], [-80, -23], [-65, -48], [-15, -48],
+  ],
+  props: ['city-building', 'city-bus-stop', 'city-house', 'city-trash-bin',
+    'city-building', 'city-house', 'city-bus-stop', 'city-building',
+    'city-house', 'city-trash-bin', 'city-building', 'city-house'],
+  // Canal along the waterfront; the southern boulevard crosses on a bridge.
+  landforms: [['water', -6, 94, 10, 35]],
+  landmarks: [['city-building', -53, -23], ['city-building', -28, -23],
+    ['city-house', -48, 12], ['city-house', -24, 12], ['city-bus-stop', 14, -32],
+    ['city-building', -40, 55], ['city-building', 33, 65], ['city-trash-bin', 31, -15]],
+}
 
-// The legacy Cup uses the four circuits above. Stages join the race catalog
-// without adding rounds to a saved Cup that omits its track IDs.
-export const RALLY_FINALE = officialTrack({
+// Extended off-road sweeps and a wide rally switchback; mixed grip.
+const CANYON_RUN: CourseDesign = {
+  id: 'official-canyon-run', name: 'Canyon Run', environment: 'desert', scale: 15,
+  controls: [
+    [-94, -26], [-61, -28, 'dirt'], [-26, -5, 'dirt'], [14, 4, 'dirt'],
+    [54, -24, 'dirt'], [110, -32], [136, -10], [136, 19], [106, 39],
+    [62, 42, 'dirt'], [22, 62, 'dirt'], [-19, 62, 'dirt'],
+    [-51, 34], [-102, 25], [-131, 12], [-140, -9], [-125, -24], [-94, -26],
+  ],
+  props: ['desert-cactus', 'desert-boulder', 'desert-rock-spire', 'desert-rock-cluster',
+    'desert-cactus', 'desert-boulder', 'desert-rock-spire', 'desert-cactus',
+    'desert-rock-cluster', 'desert-boulder', 'desert-cactus', 'desert-rock-spire'],
+  // Mesa ridge, dirt-road climb and a sheltered oasis inside the circuit.
+  landforms: [['hill', 88, -55, 36, 19], ['hill', -105, 53, 34, 20],
+    ['hill', 36, -11, 19, 14], ['hill', 100, 65, 27, 15], ['water', -5, 34, 16, 10]],
+  landmarks: [['desert-rock-spire', 80, -55], ['desert-rock-cluster', 110, -53],
+    ['desert-cactus', -24, 32], ['desert-cactus', 14, 38], ['desert-boulder', -104, 52],
+    ['desert-rock-spire', 102, 66], ['desert-cactus', -55, 9]],
+}
+
+// Four actual rounded leaves with deep, non-intersecting inward notches.
+// The four interior islands each have a distinct toy-room landmark.
+const PLAYROOM_CLOVER: CourseDesign = {
+  id: 'official-playroom-clover', name: 'Playroom Clover', environment: 'kids-room', scale: 15,
+  controls: [
+    [-26, -60], [0, -27], [26, -60], [53, -69], [69, -53],
+    [60, -26], [27, 0], [60, 26], [69, 53], [53, 69],
+    [26, 60], [0, 27], [-26, 60], [-53, 69], [-69, 53],
+    [-60, 26], [-27, 0], [-60, -26], [-69, -53], [-53, -69], [-26, -60],
+  ],
+  props: ['kids-blocks', 'kids-teddy', 'kids-dinosaur', 'kids-book',
+    'kids-crayons', 'kids-top', 'kids-blocks', 'kids-teddy',
+    'kids-book', 'kids-dinosaur', 'kids-top', 'kids-crayons'],
+  landforms: [['hill', 40, -40, 13, 11], ['hill', -40, 40, 13, 12],
+    ['water', 39, 39, 8, 7]],
+  landmarks: [['kids-teddy', -41, -41], ['kids-blocks', -34, -33],
+    ['kids-book', 40, -40], ['kids-crayons', 29, -30],
+    ['kids-dinosaur', -40, 40], ['kids-top', -28, 31],
+    ['kids-blocks', 28, 31], ['kids-crayons', 43, 24], ['kids-top', 0, 0]],
+}
+
+// Sweeping countryside circuit with asymmetric bends and a broad downhill-shaped loop.
+const GREENWAY: CourseDesign = {
+  id: 'official-greenway', name: 'Greenway GP', environment: 'grass', scale: 20,
+  controls: [
+    [-45, -40], [-18, -48], [36, -42], [78, -18], [82, 12],
+    [52, 36, 'street', 'overpass'], [8, 42], [-9, 70], [-45, 78], [-82, 55],
+    [-94, 24], [-89, -9], [-72, -31], [-45, -40],
+  ],
+  props: ['grass-shrub', 'grass-wildflowers', 'grass-boulder', 'grass-log',
+    'grass-wildflowers', 'grass-shrub', 'grass-boulder', 'grass-wildflowers',
+    'grass-log', 'grass-shrub', 'grass-wildflowers', 'grass-boulder'],
+  // Woodland, rolling slopes and the lake bridge on the east side.
+  landforms: [['hill', -80, 36, 22, 27], ['hill', 84, -30, 20, 17],
+    ['hill', -10, -15, 20, 15], ['water', 30, 40, 10, 17]],
+  landmarks: [['grass-wildflowers', -32, 12], ['grass-boulder', -78, 34],
+    ['grass-log', -60, 23], ['grass-shrub', 22, 15], ['grass-wildflowers', 45, 18]],
+  groves: [[-106, -44], [-97, -56], [-82, -58], [-64, -65], [-46, -60],
+    [-108, 2], [-105, 15], [-108, 42], [-97, 68], [-72, 88], [-49, 94], [-21, 91],
+    [88, 42], [97, 28], [83, -42], [68, -56], [41, -57], [-39, 25], [-27, 40], [-48, 45]],
+}
+
+const QUARRY_SPRINT: CourseDesign = {
   id: 'official-rally-finale', name: 'Quarry Sprint', environment: 'desert',
   routeKind: 'point-to-point', scale: 20,
   controls: [
@@ -205,7 +192,16 @@ export const RALLY_FINALE = officialTrack({
     ['hill', 61, -66, 25, 16], ['water', 123, 43, 29, 12]],
   landmarks: [['desert-rock-spire', -175, -62], ['desert-rock-cluster', -96, 50],
     ['desert-boulder', 61, -55], ['desert-cactus', 228, 6]],
-})
+}
 
-// The fixed Cup courses are independent of the additional event-course catalog.
-export const OFFICIAL_CUP_TRACKS = [...OFFICIAL_CIRCUITS.map(({ track }) => track), RALLY_FINALE] as const
+// Keep terrain generation out of ordinary server validation and marketplace imports.
+export function buildOfficialCupTracks() {
+  // Saved Classic Cups without track IDs still use only these four circuits.
+  const circuits = [
+    { track: officialTrack(HARBOR_GRID), target: 30 },
+    { track: officialTrack(CANYON_RUN), target: 30 },
+    { track: officialTrack(PLAYROOM_CLOVER), target: 30 },
+    { track: officialTrack(GREENWAY), target: 30 },
+  ] as const
+  return { circuits, rallyFinale: officialTrack(QUARRY_SPRINT) }
+}

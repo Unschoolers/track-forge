@@ -7,6 +7,7 @@ import { requireOpenGate, partitionSelection, partitionSelectionWithReward } fro
 import { preparePartitionedHandoff, recoverPartitionedHandoff } from '../../src/cups/cupPartitionHandoff.js'
 import { naturalPartitionedWindow, partitionedNaturalWeekAt, projectedPartitionedWindow, requireNaturalPublicationWindow } from '../../src/cups/cupPartitionCalendar.js'
 import { activeCupWeek } from '../../src/cups/cupEffectiveSchedule.js'
+import { finalizePartitionedCup } from '../../src/cups/cupPartitionClosure.js'
 import { maintainVerifiedCupFallback } from '../../src/cups/automaticVerifiedCup.js'
 import { readAdminCupCalendar } from '../../src/admin/cups/adminCupCalendarRoutes.js'
 import { decodeAdminCupCalendar } from '../../../../src/domain/race/adminCupCalendar.js'
@@ -414,7 +415,32 @@ it('recovers a delayed tick without extending the Cup or hiding a storage failur
   expect(() => requireOpenGate(active, successorWindow.endsAt)).toThrow('not active')
 })
 
-it('refuses to select an expired week, uncertified client release or invalid storage', async () => {
+it('closes a fully missed slot without entries and catches up on the next tick', async () => {
+  useOnlyCurrentCup()
+  await commitTail(week)
+  const current = nextWeek + 7
+  partitions.set(current, new Map())
+  const tick = () => successorWindow.endsAt
+  await expect(maintainVerifiedCupFallback(config, tick)).resolves.toBe(nextWeek)
+  const missed = await gate(nextWeek)
+  expect(missed.document.state.finalization).toEqual({ week: nextWeek, revision: missed.document.revision,
+    endsAt: successorWindow.endsAt })
+  expect(() => requireOpenGate(missed, successorWindow.startsAt)).toThrow('not active')
+  expect(partition(nextWeek).size).toBe(3)
+  const missedRepository = repository(nextWeek)
+  vi.mocked(missedRepository.query).mockResolvedValue([])
+  vi.mocked(createCupRepository).mockReturnValueOnce(missedRepository)
+  await expect(finalizePartitionedCup(config, nextWeek, tick)).resolves.toEqual([])
+  expect((await gate(nextWeek)).document.state.finalization?.frozenTimes).toEqual([])
+
+  await expect(maintainVerifiedCupFallback(config, tick)).resolves.toBe(current)
+  const active = await gate(current)
+  expect(() => requireOpenGate(active, tick())).not.toThrow()
+  await expect(activeCupWeek(config, tick())).resolves.toBe(current)
+  await expect(requireNaturalPublicationWindow(config, current + 7, tick())).resolves.toEqual(naturalPartitionedWindow(current + 7))
+})
+
+it('refuses to select a Cup for an uncertified client release or invalid storage', async () => {
   useOnlyCurrentCup()
   await commitTail(week)
   const tick = () => currentWindow.endsAt - 300_000
@@ -424,7 +450,6 @@ it('refuses to select an expired week, uncertified client release or invalid sto
   vi.mocked(checkDedicatedCupStorage).mockResolvedValueOnce(false)
   await expect(maintainVerifiedCupFallback(config, tick)).rejects.toThrow('Invalid dedicated Cup storage')
   expect(storeOfficialCupCourses).not.toHaveBeenCalled()
-  await expect(maintainVerifiedCupFallback(config, () => successorWindow.endsAt)).rejects.toThrow('outside its scheduling window')
   expect(partition(nextWeek).size).toBe(0)
   expect(await readCupScheduleTail(config)).toEqual({ week, endsAt: currentWindow.endsAt })
 })

@@ -2,7 +2,7 @@ import { CUP_REPLAY_TRACK_LIMITS } from '@/domain/race/replayContract'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { courseIdentity } from '@/domain/track/courseIdentity'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { OFFICIAL_CUP_TRACKS } from '@/domain/track/officialCupTracks'
+import { buildOfficialCupTracks } from '@/domain/track/officialCupTracks'
 import { proveInboxRetirement, flattenInboxRetirements, validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { challengeCourseLayout, hashCourseLayout, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
@@ -50,9 +50,13 @@ export async function prepareOwnedCupTrack(content: string, key: string) {
   return { content: exported, name: result.name, preview: result.preview }
 }
 
+let officialTracks: ReturnType<typeof buildOfficialCupTracks> | undefined
+
 /** Export only the fixed, bundled Cup courses through the normal track codec. */
 export function officialCupCourseExport(id: string): string | undefined {
-  const track = OFFICIAL_CUP_TRACKS.find(candidate => candidate.id === id)
+  officialTracks ??= buildOfficialCupTracks()
+  const { circuits, rallyFinale } = officialTracks
+  const track = id === rallyFinale.id ? rallyFinale : circuits.find(course => course.track.id === id)?.track
   if (!track) return undefined
   return JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(track), track })
 }

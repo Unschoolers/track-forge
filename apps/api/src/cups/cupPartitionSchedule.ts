@@ -5,7 +5,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { decodeWeeklyCupConfiguration, VERIFIED_CUP_SCORING, isVerifiedCup, cupDisplayTitle, cupExtraReward, validCupRewardOverride, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
+import { beginCupFinalization, decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { storeOfficialCupCourses } from './weeklyCupCourseStore.js'
 import { defaultWeeklyCup, isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import type { CupReward } from '../../../../src/domain/race/weeklyEvents.js'
@@ -249,7 +249,7 @@ export async function initializePartitionedCupSchedule(config: ApiConfig, snapsh
   effectiveWindow: CupEffectiveWindow, now: number, racerReward?: RacerRef): Promise<CupManifest> {
   if (!Number.isSafeInteger(now) || effectiveWindow.startsAt <= now + PARTITION_PUBLICATION_BUFFER_MS)
     throw new HttpError(HTTP_STATUS.conflict, 'Only a future certified Cup can initialize partitioned storage.')
-  return createSelection(config, { ...openManifest(snapshot, true), ...(racerReward ? { racerReward } : {}) }, effectiveWindow)
+  return createSelection(config, { ...openManifest(snapshot, true), ...(racerReward ? { racerReward } : {}) }, effectiveWindow, now)
 }
 
 /** The scheduler can only stage built-in courses. No caller-supplied draft,
@@ -259,19 +259,30 @@ export async function prepareDefaultCupSelection(config: ApiConfig, week: number
   const trackIds = await storeOfficialCupCourses(config, forecast.trackIds)
   const manifest = openManifest({ ...forecast, trackIds, scoring: VERIFIED_CUP_SCORING }, true)
   return (window: CupEffectiveWindow, now: number, beforeWrite: () => void) => {
-    if (!Number.isSafeInteger(now) || now + PARTITION_PUBLICATION_BUFFER_MS < window.startsAt || now >= window.endsAt)
+    if (!Number.isSafeInteger(now) || now + PARTITION_PUBLICATION_BUFFER_MS < window.startsAt)
       throw new Error('Automatic Cup is outside its scheduling window.')
-    return createSelection(config, manifest, window, beforeWrite)
+    return createSelection(config, manifest, window, now, beforeWrite)
   }
 }
 
-async function createSelection(config: ApiConfig, manifest: CupManifest, effectiveWindow: CupEffectiveWindow,
+/** A prolonged outage can leave a gap older than the active week. Admit no
+ * races into that gap and let ordinary recovery freeze the actual standings. */
+function initialSelectionState(manifest: CupManifest, endsAt: number, now: number): CupLifecycle {
+  const week = manifest.snapshot.week
+  const state = newCupLifecycle(week)
+  if (now < endsAt) return state
+  const closed = beginCupFinalization(state, { week, revision: manifest.revision, endsAt }, now)
+  if (!closed) throw new Error('Could not close the missed Cup window.')
+  return closed
+}
+
+async function createSelection(config: ApiConfig, manifest: CupManifest, effectiveWindow: CupEffectiveWindow, now: number,
   beforeWrite?: () => void): Promise<CupManifest> {
   const week = manifest.snapshot.week
   if (!isVerifiedCup(manifest.snapshot) || !selectionWindow(manifest, effectiveWindow))
     throw new HttpError(HTTP_STATUS.conflict, 'Invalid verified Cup selection or effective window.')
   const gate: PartitionGate = { cupId: cupPartitionId(week), id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1,
-    revision: manifest.revision, effectiveWindow, state: newCupLifecycle(week) }
+    revision: manifest.revision, effectiveWindow, state: initialSelectionState(manifest, effectiveWindow.endsAt, now) }
   const repository = createCupRepository(config, week)
   beforeWrite?.()
   if (!await repository.commit([

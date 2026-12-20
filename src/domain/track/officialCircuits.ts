@@ -1,7 +1,7 @@
 import { decodeTrack } from '@/domain/track/trackCodec'
-import { OFFICIAL_CIRCUITS, RALLY_FINALE } from './officialCupTracks'
+import { buildOfficialCupTracks } from './officialCupTracks'
 
-export { OFFICIAL_CIRCUITS, RALLY_FINALE } from './officialCupTracks'
+export const { circuits: OFFICIAL_CIRCUITS, rallyFinale: RALLY_FINALE } = buildOfficialCupTracks()
 
 // Frozen event courses are immutable built-ins, also available for practice.
 const eventCourseSources = import.meta.glob<unknown>('./courses/*.json', { eager: true, import: 'default' })

@@ -122,7 +122,7 @@ Before the first live publication:
 4. Check the production client-version policy and actual installed builds. The owner confirmation explicitly attests that the historical migration and compatible-device checks are complete. The API verifies the configured floors and their exact confirmation, not independent store availability or physical-device execution.
 5. Save the exact draft, practice all rounds, check readiness and confirm publication. Refresh the calendar after ambiguous responses rather than retrying blindly. The existing admission fence rejects stale or locked replacements.
 
-No new feature flag is used. Unscheduled automatic weeks without a persisted manifest still use the bundled fallback and cannot safely be replaced once active. The remaining automatic-materialization cutover must be completed before promising that every current Cup is editable. Until production verification, no live publication should be attempted.
+No new feature flag is used. Legacy weeks without a persisted manifest use the bundled fallback and cannot safely be replaced once active. Dedicated storage uses the verified rotation below. Until production verification, no live publication should be attempted.
 
 ## Automatic rotation for verified Cups
 
@@ -132,7 +132,7 @@ When the cutoff arrives, `trackForgeVerifiedCupFallback` fills only the next emp
 
 The server takes course bytes only from the built-in catalog. It applies the usual race-readiness and replay limits, stores immutable course snapshots and verifies their digests before taking the schedule lock. Custom drafts still require owner practice certification. The server rechecks the schedule under the lock and creates the selection, revision and admission record together. Player attempts use the usual replay verification and settlement paths. The timer requires the existing verified-client release policy and dedicated Cup storage.
 
-A delayed tick can fill the current empty slot until its original end, including after a calendar shift. A fully elapsed week or an ambiguous schedule write needs operator review. Follow the [Cup recovery procedure](cup-container-cutover-plan.md) before changing a lock. No read route creates a competition. No new configuration or data migration is required. Rolling back the timer preserves published selections. Schedule the next Cup manually before its cutoff if rolling back.
+A delayed tick fills the current empty slot without moving its end, including after a calendar shift. If an outage spans entire weeks, the timer records each fully missed week with race admission already closed, one week per tick. Normal recovery finalizes the standings. No scores or prizes are manufactured. An ambiguous schedule write still needs operator review. Follow the [Cup recovery procedure](cup-container-cutover-plan.md) before changing a lock. No read route creates a competition. No new configuration or data migration is required. Rolling back the timer preserves published selections. Schedule the next Cup manually before its cutoff if rolling back.
 
 ### Historical automatic scheduling
 
