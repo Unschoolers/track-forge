@@ -7,6 +7,7 @@ import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins
 import { winterCardReveal } from '@/domain/progression/winterCards'
 import { vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { seasonThumbnail, showPublishedFraming, type ReadFraming } from '@/ui/components/seasonCardScene'
+import { createRaceIcon } from '@/ui/components/raceIcon'
 import { createRaceReaction } from '@/ui/components/raceReaction'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { createRewardProgress } from '@/ui/components/rewardRow'
@@ -70,41 +71,63 @@ interface RoadActions {
   readonly ready: boolean
 }
 
+const rewardLabels = { earned: 'Earned', won: 'Won', locked: 'Locked', offline: 'Unspent' } as const
+
+/** A level is shared by both lanes, but each prize has its own receipt or unlock. */
+function rewardDetail(cell: HTMLElement, state: keyof typeof rewardLabels, title: string, subtitle?: string) {
+  cell.dataset.rewardState = state
+  const detail = element('span', 'forge-prize')
+  const status = element('span', 'forge-prize-status', rewardLabels[state])
+  if (state !== 'offline') status.prepend(createRaceIcon(state === 'locked' ? 'lock' : 'check', 'forge-status-icon'))
+  detail.append(element('strong', '', title))
+  if (subtitle) detail.append(element('small', '', subtitle))
+  detail.append(status)
+  cell.append(detail)
+  return cell
+}
+
 function spinCell(spin: ForgeSpin, earned: boolean, actions: RoadActions) {
   const key = forgeSpinSourceId(spin)
   const color = actions.receipts.get(key)
   if (color) {
     const result = element('span', 'forge-cell')
-    result.append(createSprayCanIcon(color), element('span', '', `+1 ${PAINT_COLORS[color].label}`))
-    return result
+    result.append(createSprayCanIcon(color))
+    return rewardDetail(result, 'won', `+1 ${PAINT_COLORS[color].label}`)
   }
   if (earned) actions.available.set(key, spin)
-  const cell = earned && actions.ready
-    ? createMenuAction('', `forge-wheel-${spin.day}-${spin.lane}`, () => actions.wheel(spin))
-    : element('span')
-  cell.classList.add('forge-cell')
-  cell.append(element('span', 'forge-wheel-icon'), element('span', '', earned && actions.ready ? 'Spin now' : '1 spin'))
-  return cell
+  const wheel = element('span', 'forge-wheel-icon')
+  if (!earned || !actions.ready) {
+    const cell = element('span', 'forge-cell')
+    cell.append(wheel)
+    return rewardDetail(cell, earned ? 'offline' : 'locked', '1 spin')
+  }
+  const action = createMenuAction('', `forge-wheel-${spin.day}-${spin.lane}`, () => actions.wheel(spin))
+  action.classList.add('forge-cell')
+  action.dataset.rewardState = 'ready'
+  action.append(wheel, element('strong', '', 'Spin now'))
+  action.setAttribute('aria-label', `Spin now · Level ${spin.day} · ${spin.lane} track`)
+  return action
 }
 
 function rewardCell(slot: ForgeSpin, earned: boolean, actions: RoadActions) {
   const reward = forgeReward(slot.day, slot.lane)
   if (!reward) return element('span', 'forge-start', earned ? 'Unlocked' : 'First activity')
   if (reward.kind === 'spin') return spinCell(slot, earned, actions)
+  const state = earned ? 'earned' : 'locked'
   if (reward.kind === 'card') {
     const card = createMenuAction('', `forge-card-${slot.day}`, () => actions.preview(reward, earned))
     card.classList.add('forge-cell', 'forge-card-preview')
-    const image = seasonThumbnail(reward)
-    const label = element('span', 'forge-rarity', reward.rarity)
-    label.append(element('small', '', 'Card + avatar'))
-    card.append(image, label)
-    card.setAttribute('aria-label', `View ${reward.car} ${reward.rarity} card and avatar · ${earned ? 'Earned' : 'Preview'}`)
-    return card
+    card.append(seasonThumbnail(reward))
+    card.setAttribute('aria-label', `View ${reward.car} ${reward.rarity} card and avatar · ${earned ? 'Earned' : 'Locked · Preview'}`)
+    return rewardDetail(card, state, reward.rarity, 'Card + avatar')
   }
   const prize = element('span', 'forge-cell')
-  if (reward.kind === 'reaction') prize.append(createRaceReaction(reward.id, true), element('span', '', reactionLabel(reward.id)))
-  else prize.append(artwork(vehicleSkinUrl(vehicle.car, SLEIGH_SKIN_ID)), element('span', '', vehicle.label))
-  return prize
+  if (reward.kind === 'reaction') {
+    prize.append(createRaceReaction(reward.id, true))
+    return rewardDetail(prize, state, reactionLabel(reward.id))
+  }
+  prize.append(artwork(vehicleSkinUrl(vehicle.car, SLEIGH_SKIN_ID)))
+  return rewardDetail(prize, state, vehicle.label)
 }
 
 /** Group lenses mount only while on screen, even with an entire season of unspent spins. */
@@ -123,6 +146,7 @@ function rewardRoad(progress: ForgeProgress | undefined, actions: RoadActions) {
     const row = element('li', 'forge-row')
     const earned = Boolean(progress) && day <= count
     row.dataset.state = earned ? 'earned' : day === count + 1 ? 'next' : 'locked'
+    if (earned && day === count) row.setAttribute('aria-current', 'step')
     const label = day ? `Level ${day}` : 'First activity'
     row.setAttribute('aria-label', `${label} · ${earned ? 'Earned' : 'Locked'}`)
     row.append(element('span', 'forge-level', day ? String(day) : 'Start'))
@@ -141,8 +165,13 @@ function controls(frame: ModalFrame, props: ForgePassProps, actions: RoadActions
     frame.footer.append(createMenuAction(label, 'forge-quests', props.quests, first ? 'secondary' : 'primary'))
   }
   if (!first) return
-  if (actions.ready) frame.footer.append(createMenuAction(`Spins · ${actions.available.size}`, 'forge-wheel', () => actions.wheel(first), 'primary'))
-  else frame.footer.append(element('span', '', 'Refresh your account to spin.'))
+  if (!actions.ready) {
+    frame.footer.append(element('span', '', 'Refresh your account to spin.'))
+    return
+  }
+  const count = actions.available.size
+  const label = count === 1 ? '1 spin ready' : `${count} spins ready`
+  frame.footer.append(createMenuAction(label, 'forge-wheel', () => actions.wheel(first), 'primary'))
 }
 
 export function createForgePassModal(props: ForgePassProps): HTMLElement {

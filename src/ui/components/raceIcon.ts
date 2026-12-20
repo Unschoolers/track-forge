@@ -1,4 +1,6 @@
 const raceIconPaths = {
+  check: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0 M8 12l3 3 5-6',
+  lock: 'M7 10V7a5 5 0 0 1 10 0v3 M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z M12 14v3',
   bonus: 'M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6Z',
   classic: 'M4 22V3l3-1 5 3 5-2 3 1v12l-3-1-5 2-5-3-3 1',
   curated: 'M5 4h4v4H5z M15 16h4v4h-4z M7 8v4h10v4',

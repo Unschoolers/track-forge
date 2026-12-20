@@ -88,10 +88,12 @@
 .forge-row:where(li) { background: linear-gradient(#9eddff38, #9eddff38) center / 2px 100% no-repeat; }
 .forge-start { font-size: .75rem; color: var(--ice); }
 .forge-level { padding-block: .48rem; border-radius: .65rem; font-size: .85rem; font-weight: 750; color: var(--ice); background: #1b3448; }
-.forge-row[data-state='earned'] .forge-level { background: #a1dfee; color: #061722; }
-.forge-row[data-state='next'] .forge-level { background: var(--gold); color: #201810; }
-.forge-row[data-state='locked'] > span.forge-cell { color: #b4c6d8; }
-.forge-row[data-state='earned'] > span.forge-cell { color: #a9e9cd; }
+.forge-row[data-state='earned'] .forge-level { color: #cbf6ff; background: #205267; }
+.forge-row[aria-current='step'] .forge-level { background: #a1dfee; color: #061722; }
+.forge-row[data-state='next'] .forge-level { outline: 1px solid var(--ice); outline-offset: -1px; }
+.forge-row[data-state='locked'] .forge-level { color: #adbed0; }
+.forge-control { min-width: 0; }
+.forge-control:has([data-reward-state='ready']) { width: min(94%, 7.6rem); justify-self: center; }
 #app .forge-pass .forge-cell {
   min-width: 0;
   display: flex;
@@ -100,16 +102,33 @@
   padding: .2rem;
   gap: .35rem;
   width: 100%;
-  min-height: 46px;
-  font-size: clamp(.75rem, 3vw, .88rem);
+  min-height: 44px;
+  font-size: clamp(.75rem, 3.35vw, .88rem);
   font-weight: 700;
   line-height: 1.2;
   white-space: normal;
 }
 .forge-cell > :is(.race-reaction, .quest-can-icon) { flex: none; font-size: 2rem; width: 2rem; height: 2rem; animation-iteration-count: 2; }
-.forge-cell img { width: 42%; height: 4rem; object-fit: contain; }
-.forge-card-preview small { display: block; font-size: .68rem; margin-top: .2rem; font-weight: 500; }
-.forge-control:last-child .forge-rarity { color: var(--gold); }
+.forge-cell img { width: 39%; height: 3rem; object-fit: contain; }
+.forge-prize { display: grid; gap: .13rem; min-width: 0; text-align: left; }
+.forge-cell[data-reward-state='ready'] strong { font-size: .84rem; }
+.forge-prize small { color: #cad9e8; font-size: .68rem; font-weight: 500; }
+.forge-prize-status { display: inline-flex; align-items: center; gap: .18rem; font-size: .75rem; color: #84edc1; font-weight: 750; }
+.forge-status-icon { width: 1.2em; height: 1.2em; stroke-width: 2.3; flex: none; }
+.forge-cell[data-reward-state='locked'] .forge-prize { color: #c0cfde; }
+.forge-cell[data-reward-state='locked'] .forge-prize-status { color: #b2c2d4; }
+.forge-cell[data-reward-state='locked'] > :is(.race-reaction, .forge-wheel-icon, img) { filter: saturate(.35); opacity: .65; }
+.forge-cell[data-reward-state='offline'] .forge-prize-status,
+.forge-control:last-child .forge-card-preview[data-reward-state='earned'] strong { color: var(--gold); }
+.forge-cell .forge-wheel-icon { flex: none; }
+@media (max-width: 360px) {
+  .forge-row { grid-template-columns: minmax(0, 1fr) 2.25rem minmax(0, 1fr); gap: .22rem; }
+  .forge-labels { font-size: .62rem; letter-spacing: .05em; }
+  .forge-prize small { font-size: .625rem; }
+  .forge-prize-status { font-size: .68rem; }
+  .forge-pass .forge-card-preview .season-mini { width: 34%; }
+  .forge-cell[data-reward-state='ready'] strong { font-size: .79rem; }
+}
 .forge-pass .racer-reveal { padding-top: 1rem; }
 @media (max-width: 45rem), (max-height: 40rem) {
   #app .forge-pass > .modal-card { border: 0; border-radius: 0; }

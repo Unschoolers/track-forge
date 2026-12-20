@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { winterCardOutfit } from '@/domain/progression/winterCards'
 import { newQuestLedger, periodIds } from '@/domain/progression/quests'
-import { FORGE_PASS, type ForgeProgress } from '@/domain/progression/forgePass'
+import { FORGE_PASS, type ForgeLane, type ForgeProgress } from '@/domain/progression/forgePass'
 import { createForgePassModal, type ForgePassProps } from '@/ui/modals/forgePassModal'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -19,7 +19,62 @@ function fixture(overrides: Partial<ForgePassProps> = {}) {
   return { modal, spin, quests, close, button }
 }
 
+function cell(modal: HTMLElement, day: number, lane: ForgeLane): HTMLElement {
+  const row = requireFixture(modal.querySelectorAll('.forge-road .forge-row')[day])
+  const slot = requireFixture(row.children[lane === 'free' ? 1 : 2])
+  return requireFixture(slot.matches('.forge-cell') ? slot as HTMLElement : slot.querySelector<HTMLElement>('.forge-cell'))
+}
+
+const fourLevels: ForgeProgress = {
+  seasonId, days: [1, 2, 3, 4], spins: [{ ...first, color: 'gold' }],
+}
+
+function expectRewardState(modal: HTMLElement, day: number, lane: ForgeLane, state: string, label: string) {
+  const reward = cell(modal, day, lane)
+  expect(reward.dataset.rewardState).toBe(state)
+  expect(reward.textContent).toContain(label)
+  return reward
+}
+
 describe('Winter Legends pass', () => {
+  it('distinguishes automatic rewards, unspent spins, won paint and locked previews in the same road', () => {
+    const { modal, button, spin } = fixture({ progress: fourLevels })
+    expectRewardState(modal, 0, 'founder', 'earned', 'Earned')
+    expectRewardState(modal, 1, 'free', 'earned', 'Earned')
+    expectRewardState(modal, 4, 'founder', 'earned', 'Earned')
+    const won = expectRewardState(modal, 1, 'founder', 'won', 'Won')
+    expect(won.textContent).toContain('+1 Gold')
+    const ready = expectRewardState(modal, 2, 'free', 'ready', 'Spin now')
+    expect(ready.matches('button')).toBe(true)
+    expectRewardState(modal, 5, 'founder', 'locked', 'Locked')
+    const lockedCard = expectRewardState(modal, 5, 'free', 'locked', 'Locked')
+    expect(button('forge-wheel').textContent).toContain('5')
+    button('forge-card-5').click()
+    expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Common')
+    button('close-dialog').click()
+    expect(cell(modal, 5, 'free').textContent).toContain(lockedCard.textContent)
+    expect(spin).not.toHaveBeenCalled()
+  })
+
+  it('marks the automatic sleigh and reaction as earned without presenting them as spins', () => {
+    const complete: ForgeProgress = { seasonId, days: Array.from({ length: FORGE_PASS.levels }, (_, index) => index + 1), spins: [] }
+    const { modal } = fixture({ progress: complete })
+    expectRewardState(modal, 10, 'free', 'earned', 'Earned')
+    const sleigh = expectRewardState(modal, FORGE_PASS.levels, 'founder', 'earned', 'Earned')
+    expect(sleigh.textContent).toContain("Santa's Sleigh")
+    expect(sleigh.querySelector('button')).toBeNull()
+  })
+
+  it('shows earned spins as unspent while offline and keeps locked spins distinct', () => {
+    const { modal, spin } = fixture({ progress: fourLevels, featured: null })
+    const offline = expectRewardState(modal, 2, 'free', 'offline', 'Unspent')
+    expect(offline.matches('button')).toBe(false)
+    expectRewardState(modal, 5, 'founder', 'locked', 'Locked')
+    expectRewardState(modal, 1, 'founder', 'won', '+1 Gold')
+    expect(modal.querySelector('[data-action^="forge-wheel"]')).toBeNull()
+    expect(spin).not.toHaveBeenCalled()
+  })
+
   it('shows both reward lanes, next milestone and previews without granting anything', () => {
     const { modal, button, spin, quests, close } = fixture({ progress: undefined })
     expect(modal.querySelectorAll('.forge-card-preview')).toHaveLength(8)
@@ -70,6 +125,33 @@ describe('Winter Legends pass', () => {
     await Promise.resolve()
     expect(spin).toHaveBeenNthCalledWith(2, first)
     expect(modal.querySelector('[data-landed="Super rare"]')).toBeTruthy()
+  })
+
+  it('changes an unspent spin to won only after the server confirms it', async () => {
+    const { modal, button, spin } = fixture()
+    let confirm: ((color: 'gold') => void) | undefined
+    const pending = new Promise<'gold'>(resolve => { confirm = resolve })
+    spin.mockRejectedValueOnce(new Error('Connection lost')).mockReturnValueOnce(pending)
+    expectRewardState(modal, 1, 'founder', 'ready', 'Spin now')
+    button('forge-wheel-1-founder').click()
+    button('forge-spin').click()
+    await Promise.resolve()
+    expect(modal.textContent).toContain('Connection lost')
+    button('close-dialog').click()
+    expectRewardState(modal, 1, 'founder', 'ready', 'Spin now')
+    expect(button('forge-wheel').textContent).toContain('1')
+    button('forge-wheel-1-founder').click()
+    button('forge-spin').click()
+    expect(modal.querySelector('[data-landed], [data-paint-color], [data-action="forge-next"]')).toBeNull()
+    expect(button('forge-spin').disabled).toBe(true)
+    requireFixture(confirm)('gold')
+    await pending
+    await Promise.resolve()
+    button('forge-next').click()
+    const won = expectRewardState(modal, 1, 'founder', 'won', 'Won')
+    expect(won.textContent).toContain('+1 Gold')
+    expect(modal.querySelector('[data-action^="forge-wheel"]')).toBeNull()
+    expect(spin).toHaveBeenCalledTimes(2)
   })
 
   it('opens a requested earned spin without consuming it and returns to the pass', () => {
