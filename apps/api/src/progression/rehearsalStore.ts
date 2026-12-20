@@ -104,7 +104,7 @@ function initialProgress(live: PlayerProgress, now: number): PlayerProgress {
     sleighSkin: live.sleighSkin, studioSkins: live.studioSkins, giftedAvatarRewards: live.giftedAvatarRewards,
     ledger: { ...ledger, inventory: live.ledger.inventory, balance: live.ledger.balance,
       ...(live.ledger.paintGarage ? { paintGarage: live.ledger.paintGarage } : {}) },
-    driverProgress: emptyDriverProgress() }
+    driverProgress: live.driverProgress ? { ...live.driverProgress, active: undefined, receipts: [], rateEntries: [] } : emptyDriverProgress() }
   return enrollRehearsalPass(progress)
 }
 
