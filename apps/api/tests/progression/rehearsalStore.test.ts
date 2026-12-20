@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FORGE_PASS, forgeSpinSourceId } from '../../../../src/domain/progression/forgePass.js'
 import { createPaintInventory, paintTotal } from '../../../../src/domain/progression/carPaint.js'
 import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
+import { emptyDriverProgress } from '../../src/progression/driverProgress.js'
 import { createProgress } from '../../src/progression/progress.js'
 import { startRehearsal, readRehearsal, changeRehearsal, closeRehearsal } from '../../src/progression/rehearsalStore.js'
 
@@ -93,6 +94,15 @@ describe('season rehearsal store', () => {
     expect([...fake.rows.values()].filter(row => row.kind === 'reward-provenance')).toEqual(
       expect.arrayContaining([expect.objectContaining({ isTest: true, testRunId: first.runId })]),
     )
+  })
+
+  it('retains earned driver reactions while clearing live race receipts', async () => {
+    const live = fake.live as ReturnType<typeof createProgress>
+    fake.live = { ...live, driverProgress: { ...emptyDriverProgress(), totalXp: 1234, legacyReactionLevel: 3,
+      receipts: [{ raceId: 'old', xp: 1, newStars: 0, totalXp: 1234 }] } }
+    const run = await startRehearsal(config, user, now)
+    expect(run.progress.driverProgress).toMatchObject({ totalXp: 1234, legacyReactionLevel: 3, receipts: [] })
+    expect((fake.live as ReturnType<typeof createProgress>).driverProgress?.receipts).toHaveLength(1)
   })
 
   it('retries conditional changes and records paint grants only in test scope', async () => {
