@@ -166,9 +166,11 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
     expect(wheelBounds.x + wheelBounds.width).toBeLessThanOrEqual(canvas.x + canvas.width)
     expect(wheelBounds.y + wheelBounds.height + 32).toBeLessThan(hint.y)
     await expect(wheel).toHaveCSS('pointer-events', 'none')
-    const y = canvas.y + canvas.height * 0.52
-    const first = contact(1, canvas.x + Math.max(90, canvas.width * 0.22), y)
-    let steering = contact(1, first.x + 80, y)
+    const y = wheelBounds.y + wheelBounds.height / 2
+    const first = contact(1, wheelBounds.x + wheelBounds.width / 2, y)
+    const normalTravel = 88
+    expect(first.x - normalTravel).toBeGreaterThanOrEqual(canvas.x + 12)
+    let steering = contact(1, first.x + normalTravel, y)
     const pedal = contact(2, brake.x + brake.width / 2, brake.y + brake.height / 2)
     const cdp = await context.newCDPSession(page)
     try {
@@ -177,16 +179,16 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
       await touch(cdp, 'touchStart', [first])
       await touch(cdp, 'touchMove', [steering])
       await expect.poll(async () => (await telemetry(page)).controls).toMatchObject({ braking: true })
-      await expect.poll(async () => (await telemetry(page)).controls.steering).toBeGreaterThan(0.5)
+      await expect.poll(async () => (await telemetry(page)).controls.steering).toBe(1)
       await expect.poll(async () => Number(await wheel.getAttribute('aria-valuenow'))).toBeGreaterThan(0.5)
-      steering = contact(1, first.x - 80, y)
+      steering = contact(1, first.x - normalTravel, y)
       await touch(cdp, 'touchMove', [steering])
-      await expect.poll(async () => (await telemetry(page)).controls.steering).toBeLessThan(-0.5)
+      await expect.poll(async () => (await telemetry(page)).controls.steering).toBe(-1)
       expect((await telemetry(page)).controls.braking).toBe(true)
 
       // Slide the brake finger into the playfield, then lift it and reverse
       // the still-held steering finger from the same drag.
-      const offPedal = contact(pedal.id, pedal.x, y)
+      const offPedal = contact(pedal.id, pedal.x, canvas.y + canvas.height * 0.52)
       await touch(cdp, 'touchMove', [offPedal])
       expect((await telemetry(page)).controls.braking).toBe(true)
       expect((await telemetry(page)).controls.steering).toBeLessThan(-0.5)
