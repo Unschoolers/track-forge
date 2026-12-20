@@ -4,7 +4,7 @@ import type { RaceControlsPort } from '@/application/ports/input'
 import type { RaceVehicle } from '@/domain/race/raceState'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { bindRacePointer } from '@/phaser/input/racePointer'
-import { setAttributeIfChanged, setDisabledIfChanged, setHiddenIfChanged, setPressedIfChanged, setTextIfChanged } from './raceHudDom'
+import { raceActionButton, setAttributeIfChanged, setDisabledIfChanged, setHiddenIfChanged, setPressedIfChanged, setTextIfChanged } from './raceHudDom'
 
 type Preferences = AppSnapshot['preferences']
 
@@ -53,7 +53,7 @@ export function createRaceHudControls(preferences: Preferences, recoverPlayer: (
   boostControl.append(boostMeter, boost)
   const throttle = button('GAS', 'throttle', () => undefined, 'throttle-button')
   throttle.setAttribute('aria-label', 'Accelerate')
-  const recover = button('RECOVER', 'recover', recoverPlayer, 'button recover-button')
+  const recover = raceActionButton('RECOVER', 'recover', recoverPlayer, 'button recover-button')
   recover.setAttribute('aria-label', 'Recover')
   recover.title = 'Recover'
   const pedals = createUiSurface('div', 'race-pedals', 'live')

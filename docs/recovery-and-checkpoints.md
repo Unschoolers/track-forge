@@ -36,7 +36,7 @@ Gate geometry uses the same centered tangent as the road ribbon, for both painte
 
 At a sharp bend, the gate span follows the connected local road-support cross-section, not a fixed straight-road half-width. Only contiguous samples in the gate's route window may extend that span; disconnected road arms cannot extend it. The same 10-unit grace is applied to the resulting timing span. Painted stripes use the same cross-section at their visible width.
 
-The Recover HUD action uses a 56 CSS-pixel minimum height and additional responsive spacing above the pedals. Existing paint-only gameplay material, handedness and input bindings remain unchanged.
+The Recover HUD action uses a 56 CSS-pixel minimum height and additional responsive spacing above the pedals. Recover and Reset Now respond on touch or pen contact, even while another finger holds steering or a pedal. An accepted recovery clears held inputs. Releasing the same press does not trigger another recovery. Mouse, keyboard and assistive activation still use the native button click.
 
 ### Physical road re-entry on open stages
 

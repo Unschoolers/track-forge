@@ -90,13 +90,8 @@ function requiredElement(parent: ParentNode, selector: string): HTMLElement {
   return found
 }
 
-function pointer(type: string, id: number, x = 0): Event {
-  const event = new Event(type, { bubbles: true, cancelable: true })
-  Object.defineProperties(event, {
-    pointerId: { value: id },
-    clientX: { value: x },
-  })
-  return event
+function pointer(type: string, id: number, x = 0, pointerType = 'mouse'): PointerEvent {
+  return new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, clientX: x, pointerType })
 }
 
 function raceFixture(providedControls?: RaceControlsPort, providedSession?: RaceSessionPort, manual = false) {
@@ -278,8 +273,7 @@ describe('race UI flow', () => {
     controls.beginSteering(21, 0.65)
     controls.beginBrake(22)
     expect(controls.snapshot()).toMatchObject({ steering: 0.65, braking: true })
-    const touch = pointer('pointerdown', 24)
-    Object.defineProperty(touch, 'pointerType', { value: 'touch' })
+    const touch = pointer('pointerdown', 24, 0, 'touch')
     expect(resetNow.dispatchEvent(touch)).toBe(false) // preventDefault: no synthetic mouse action
     expect(resetPlayer).toHaveBeenCalledTimes(2)
     expect(warning.hidden).toBe(true)
@@ -288,7 +282,7 @@ describe('race UI flow', () => {
     expect(resetPlayer).toHaveBeenCalledTimes(2)
   })
 
-  it('recovers on touch and clears steering, braking, and their feedback', () => {
+  it('recovers on a second touch without a click and clears held steering and braking', () => {
     const controls = new RaceInputController()
     const { session } = recoverySession()
     session.advance(3.7, controls.snapshot())
@@ -304,19 +298,16 @@ describe('race UI flow', () => {
 
     expect(recover.textContent).toBe('RECOVER')
     expect(recover.disabled).toBe(false)
-    canvas.dispatchEvent(pointer('pointerdown', 21, 800))
-    canvas.dispatchEvent(pointer('pointermove', 21, 896))
+    canvas.dispatchEvent(pointer('pointerdown', 21, 800, 'touch'))
+    canvas.dispatchEvent(pointer('pointermove', 21, 896, 'touch'))
     pad.dispatchEvent(pointer('pointerdown', 22, 100))
     pad.dispatchEvent(pointer('pointermove', 22, 196))
-    brake.dispatchEvent(pointer('pointerdown', 23))
+    brake.dispatchEvent(pointer('pointerdown', 23, 0, 'touch'))
     controls.setKeyboard('ArrowDown', true)
     expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
 
     const before = session.snapshot()
-    recover.dispatchEvent(pointer('pointerdown', 24))
-    recover.dispatchEvent(pointer('pointerup', 24))
-    expect(session.snapshot()).toBe(before)
-    recover.click()
+    recover.dispatchEvent(pointer('pointerdown', 24, 0, 'touch'))
     const after = session.snapshot()
     expect(after.state?.vehicles[0]?.x).not.toBe(before.state?.vehicles[0]?.x)
     expect(after.state?.vehicles[0]).toMatchObject({ speed: 0, lap: 1, nextSector: 2 })
@@ -346,7 +337,7 @@ describe('race UI flow', () => {
     session.advance(1 / 60, controls.snapshot())
     const { root } = setup(controls, session)
     const recover = requiredElement(root, 'button[data-action="recover"]') as HTMLButtonElement
-    recover.click()
+    recover.dispatchEvent(pointer('pointerdown', 24, 0, 'pen'))
     const first = session.snapshot()
     expect(recover.disabled).toBe(true)
     expect(first.recoveryCooldownUntilTick).toBe((first.state?.tick ?? 0) + 60)
@@ -360,7 +351,15 @@ describe('race UI flow', () => {
     expect(controls.snapshot().steering).toBe(1)
     session.advance(1 / 60, controls.snapshot())
     expect(recover.disabled).toBe(false)
-    recover.click()
+    // Releasing a held pen after cooldown must not recover a second time.
+    const ready = session.snapshot()
+    recover.dispatchEvent(pointer('pointerup', 24, 0, 'pen'))
+    recover.dispatchEvent(pointer('click', 24, 0, 'pen'))
+    expect(session.snapshot()).toBe(ready)
+    recover.dispatchEvent(pointer('pointerdown', 25))
+    recover.dispatchEvent(pointer('pointerup', 25))
+    expect(session.snapshot()).toBe(ready)
+    recover.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
     expect(recover.disabled).toBe(true)
     expect(session.snapshot().recoveryCooldownUntilTick).toBe((first.recoveryCooldownUntilTick ?? 0) + 60)
     session.restart()
@@ -378,6 +377,7 @@ describe('race UI flow', () => {
       controls.setKeyboard('a', true)
       controls.setKeyboard(' ', true)
       const before = session.snapshot()
+      recover.dispatchEvent(pointer('pointerdown', 24, 0, 'touch'))
       recover.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       expect(session.snapshot()).toBe(before)
       expect(controls.snapshot()).toMatchObject({ steering: -1, braking: true })
@@ -725,6 +725,25 @@ describe('race UI flow', () => {
     } finally {
       window.removeEventListener('keydown', globalKey)
     }
+  })
+
+  it('pauses once on touch while driving and still accepts accessible clicks', () => {
+    const controls = new RaceInputController()
+    const { root, controller } = setup(controls)
+    const pause = requiredElement(root, '[data-action="pause"]')
+    const pad = requiredElement(root, '[data-race-steering]')
+    pad.dispatchEvent(pointer('pointerdown', 1, 100, 'touch'))
+    pad.dispatchEvent(pointer('pointermove', 1, 196, 'touch'))
+    requiredElement(root, '[data-action="brake"]').dispatchEvent(pointer('pointerdown', 2, 0, 'touch'))
+    expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
+
+    pause.dispatchEvent(pointer('pointerdown', 3, 0, 'touch'))
+    expect(controller.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'pause-race' })
+    pause.dispatchEvent(pointer('pointerup', 3, 0, 'touch'))
+    pause.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(controller.dispatch).toHaveBeenCalledTimes(1)
+    pause.click()
+    expect(controller.dispatch).toHaveBeenCalledTimes(2)
   })
 
   it('binds steering, brake, pause, and cancellation to shared controls', () => {
