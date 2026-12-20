@@ -12,6 +12,7 @@ import { CloudCupClient } from './cloudCupClient'
 import { CloudStorageClient } from './cloudStorageClient'
 import { CloudSocialClient } from './cloudSocialClient'
 import type { CloudAccountAccess } from './cloudAccountAccess'
+import { rehearsalPath, type SeasonRehearsal } from './cloudRehearsal'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { InboxPage } from '@/domain/progression/inbox'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
@@ -58,6 +59,8 @@ export class CloudProgressClient implements CloudProgressPort {
   private account: CloudAccount | undefined
   private sequence = 0
   private acceptedSequence = 0
+  private rehearsalTimer: ReturnType<typeof setTimeout> | undefined
+  private liveRefreshRequired = false
   private guestOperation = false
   private linkingToken: string | undefined
   private restoring: Promise<CloudAccount | undefined> | undefined
@@ -173,6 +176,9 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   private advanceGeneration(resetDiagnostics = false): number {
+    if (this.rehearsalTimer !== undefined) clearTimeout(this.rehearsalTimer)
+    this.rehearsalTimer = undefined
+    this.liveRefreshRequired = false
     this.accountAbort.abort(new Error('Account changed.'))
     this.accountAbort = new AbortController()
     if (resetDiagnostics) this.transport.reset()
@@ -262,7 +268,43 @@ export class CloudProgressClient implements CloudProgressPort {
       ...(this.lastAccountFailure ? { lastAccountFailure: this.lastAccountFailure } : {}) }
   }
 
-  accountEpoch(): number { return this.generation }
+  accountEpoch(): number { this.expireRehearsalIfNeeded(); return this.generation }
+
+  rehearsalKey(): string | undefined {
+    this.expireRehearsalIfNeeded()
+    return this.account?.rehearsal?.runId
+  }
+
+  private expireRehearsalIfNeeded(): void {
+    if (!this.account?.rehearsal || Date.now() < this.account.rehearsal.expiresAt) return
+    this.advanceGeneration()
+    this.account = undefined
+    this.lastInventoryReadAt = null
+    this.liveRefreshRequired = true
+    // Refresh the live inventory without ever replaying the expired request.
+    void this.request('inventory').catch((error: unknown) => {
+      console.error('Could not refresh live inventory after season rehearsal ended.', error)
+    })
+  }
+
+  private scheduleRehearsalExpiry(scope: SeasonRehearsal): void {
+    const delay = Math.min(Math.max(0, scope.expiresAt - Date.now()), 2_147_483_647)
+    this.rehearsalTimer = setTimeout(() => {
+      this.rehearsalTimer = undefined
+      this.expireRehearsalIfNeeded()
+      if (this.account?.rehearsal?.runId === scope.runId) this.scheduleRehearsalExpiry(scope)
+    }, delay)
+  }
+
+  private scopedPath(path: string, method: string): string {
+    this.expireRehearsalIfNeeded()
+    if (this.liveRefreshRequired && path !== 'inventory') throw new Error('Refresh live inventory before continuing.')
+    const scope = this.account?.rehearsal
+    if (!scope) return path
+    // The published skin catalog is read-only and does not contain player ownership.
+    if (method === 'GET' && path.split('?')[0] === 'vehicle-skins') return path
+    return rehearsalPath(scope, path, method)
+  }
 
   rememberedUserId(): string | null { return this.remembered?.read() ?? null }
 
@@ -407,7 +449,23 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!session.inventoryEnabled) return session
     return this.request('inventory', undefined, signal)
   }
-  snapshot() { return this.account }
+  snapshot() { this.expireRehearsalIfNeeded(); return this.account }
+
+  startSeasonRehearsal(): Promise<CloudAccount> {
+    this.expireRehearsalIfNeeded()
+    if (!this.account?.rehearsalAvailable || this.account.rehearsal) return Promise.reject(new Error('Season rehearsal is unavailable.'))
+    return this.request('rehearsal/start', {})
+  }
+
+  advanceSeasonRehearsal(): Promise<CloudAccount> {
+    if (!this.rehearsalKey()) return Promise.reject(new Error('Start a season rehearsal first.'))
+    return this.request('advance', { expectedRevision: this.revision() })
+  }
+
+  closeSeasonRehearsal(): Promise<CloudAccount> {
+    if (!this.rehearsalKey()) return Promise.reject(new Error('Start a season rehearsal first.'))
+    return this.request('close', {})
+  }
   async acceptCommunityPolicy(): Promise<void> {
     if (this.account?.acceptedCommunityPolicyVersion === COMMUNITY_POLICY_VERSION) return
     const account = await this.request('accept-community-policy', { policyVersion: COMMUNITY_POLICY_VERSION })
@@ -428,7 +486,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const epoch = this.generation
     const result = await this.accountRequest(`events/${encodeURIComponent(eventId)}/claim`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    }, async response => decodeLiveEventClaim(await response.json(), eventId), signal)
+    }, async response => decodeLiveEventClaim(await response.json(), eventId, Boolean(this.account?.rehearsal)), signal)
     const account = this.account
     if (!account || account.userId !== owner || this.generation !== epoch) throw new Error('Account changed.')
     if (!account.progress || account.progress.revision <= result.progress.revision) this.account = { ...account, progress: result.progress }
@@ -658,23 +716,27 @@ export class CloudProgressClient implements CloudProgressPort {
     const token = this.token
     const generation = this.generation
     if (!account || !token || this.restoring !== undefined || this.needsCredentialRenewal()) throw new Error('Cloud account unavailable. Reconnect in Profile.')
-    const result = await this.authenticatedRequest(path, init, token, { generation, decode: response => decode(response, account.userId), signal })
+    const routedPath = this.scopedPath(path, init.method ?? 'GET')
+    if (generation !== this.generation) throw new Error('Account changed.')
+    const result = await this.authenticatedRequest(routedPath, init, token, { generation, logicalPath: path,
+      decode: response => decode(response, account.userId), signal })
     signal?.throwIfAborted()
     if (generation !== this.generation || this.account?.userId !== account.userId) throw new Error('Account changed.')
     return result
   }
 
-  private async authenticatedRequest<T>(path: string, init: RequestInit, token: string, { generation, decode, signal }: {
+  private async authenticatedRequest<T>(path: string, init: RequestInit, token: string, { generation, decode, signal, logicalPath = path }: {
     generation: number
+    logicalPath?: string
     decode: (response: Response) => Promise<T>
     signal?: AbortSignal | undefined
   }): Promise<T> {
-    const accountRoute = path === 'session' || path === 'inventory' ? path : undefined
+    const accountRoute = logicalPath === 'session' || logicalPath === 'inventory' ? logicalPath : undefined
     if (token === this.linkingToken) throw new Error('Account linking in progress.')
     try {
       const headers = { ...init.headers, Authorization: `Bearer ${token}` }
       const result = await this.transport.send(path, { ...init, headers },
-        decode, [signal, this.accountAbort.signal], isChallengeRoute(path) ? readChallengeRejection : path === 'driver-finish' ? readCareerFinishRejection : path === 'initialize' ? async response => {
+        decode, [signal, this.accountAbort.signal], isChallengeRoute(logicalPath) ? readChallengeRejection : logicalPath === 'driver-finish' ? readCareerFinishRejection : logicalPath === 'initialize' ? async response => {
           if (response.status !== 403) return undefined
           // Only this documented authorization error has a specialized message.
           const failure: unknown = await response.json().catch(() => undefined)
@@ -687,7 +749,7 @@ export class CloudProgressClient implements CloudProgressPort {
     } catch (error) {
       signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Account changed.')
-      return this.handleAuthenticatedFailure(path, token, accountRoute, error)
+      return this.handleAuthenticatedFailure(logicalPath, token, accountRoute, error)
     }
   }
 
@@ -742,29 +804,52 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.mode !== 'discover' || action === 'inventory' || Boolean(this.account && !this.account.authOnly)
   }
 
+  private validateRehearsalResponse(action: string, previous: SeasonRehearsal | undefined,
+    next: SeasonRehearsal | undefined): boolean {
+    if (action === 'rehearsal/start') {
+      if (previous || !next || next.expiresAt <= Date.now()) throw new Error('Invalid season rehearsal start.')
+      return true
+    }
+    if (action === 'close') {
+      if (!previous || next) throw new Error('Invalid season rehearsal closure.')
+      return true
+    }
+    if (previous?.runId !== next?.runId || previous?.seasonId !== next?.seasonId || previous?.expiresAt !== next?.expiresAt) {
+      throw new Error('Season rehearsal changed. Refresh your account.')
+    }
+    return false
+  }
+
   private async request(action: string, body?: unknown, signal?: AbortSignal): Promise<CloudAccount> {
     signal?.throwIfAborted()
     if (!this.allowsAction(action)) throw new Error('Cloud inventory is disabled in the authentication preview.')
+    this.expireRehearsalIfNeeded()
+    const scope = this.account?.rehearsal
+    const routedAction = this.scopedPath(action, body === undefined ? 'GET' : 'POST')
     const token = this.token
     const generation = this.generation
     const sequence = ++this.sequence
     if (!token) throw new Error('Sign in to access cloud progression.')
     const started = Date.now()
-    const { value, userId, accountKind, progress, transaction } = await this.authenticatedRequest(action, {
+    const { value, userId, accountKind, progress, transaction, rehearsal } = await this.authenticatedRequest(routedAction, {
       method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-    }, token, { generation, decode: async response => {
+    }, token, { generation, logicalPath: action, decode: async response => {
       return decodeAccountResponse(response, action, () => this.userId, body)
     }, signal })
     signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
+    const changingScope = this.validateRehearsalResponse(action, scope, rehearsal)
     const previous = this.account?.progress
-    if (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision))) {
+    if (!changingScope && (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision)))) {
       throw new Error('Stale cloud inventory response. Refresh before retrying.')
     }
+    if (changingScope) this.advanceGeneration()
     this.acceptedSequence = sequence
     this.userId = userId
-    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, accountKind, progress, transaction })
+    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, accountKind, progress, transaction, rehearsal })
+    if (changingScope && rehearsal) this.scheduleRehearsalExpiry(rehearsal)
+    if (action === 'inventory' && !rehearsal) this.liveRefreshRequired = false
     if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
     // An accepted mutation also contains a complete authoritative inventory.
     this.lastInventoryReadAt = Date.now()
