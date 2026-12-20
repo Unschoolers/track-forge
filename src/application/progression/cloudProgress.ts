@@ -483,11 +483,12 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   async claimLiveEvent(eventId: string, signal?: AbortSignal): Promise<LiveEventClaim> {
     if (!announcementId(eventId)) throw new Error('Live event unavailable.')
+    const rehearsal = Boolean(this.rehearsalKey())
     const owner = this.account?.userId
     const epoch = this.generation
     const result = await this.accountRequest(`events/${encodeURIComponent(eventId)}/claim`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    }, async response => decodeLiveEventClaim(await response.json(), eventId, Boolean(this.account?.rehearsal)), signal)
+    }, async response => decodeLiveEventClaim(await response.json(), eventId, rehearsal), signal)
     const account = this.account
     if (!account || account.userId !== owner || this.generation !== epoch) throw new Error('Account changed.')
     if (!account.progress || account.progress.revision <= result.progress.revision) this.account = { ...account, progress: result.progress }
