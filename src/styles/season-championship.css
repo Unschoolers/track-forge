@@ -23,12 +23,20 @@
 
 .season-championship-calendar li,
 .season-championship-entry-heading {
-  display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
   column-gap: .65rem;
   overflow-wrap: anywhere;
+}
+
+.season-championship-calendar li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.season-championship-entry-heading {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
 }
 
 .season-championship-entry {
