@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
 import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { newQuestLedger } from '@/domain/progression/quests'
+import { decodeAccountResponse } from '@/application/progression/cloudProgressWire'
 
 const RUN = '12345678-1234-4123-8123-123456789abc'
 const clients: CloudProgressClient[] = []
@@ -11,7 +12,8 @@ function response(revision: number, scoped = false) {
     ...(scoped ? { rehearsalAvailable: true, rehearsal: { runId: RUN, seasonId: FORGE_PASS.id, expiresAt: FORGE_PASS.startsAt } }
       : { rehearsalAvailable: true }),
     progress: { ledger: newQuestLedger(FORGE_PASS.startsAt), ownedOutfits: [],
-      revision, legacyImported: false } }
+      revision, legacyImported: false, ...(scoped ? { forgePassV2: { seasonId: FORGE_PASS.id, days: [], spins: [],
+        rehearsal: { dailyDays: [], adminLevels: revision > 1 ? 1 : 0 } } } : {}) } }
 }
 
 function setup() {
@@ -19,8 +21,8 @@ function setup() {
   vi.setSystemTime(FORGE_PASS.startsAt - 1000)
   const transport = vi.fn<typeof fetch>(async url => {
     const path = new URL(String(url)).pathname
-    if (path.endsWith('/rehearsal/start')) return Response.json(response(0, true))
-    if (path.endsWith('/advance')) return Response.json(response(1, true))
+    if (path.endsWith('/rehearsal/start')) return Response.json(response(1, true))
+    if (path.endsWith('/advance')) return Response.json(response(2, true))
     if (path.endsWith('/close')) return Response.json(response(10))
     if (path.includes('/rehearsal/')) return Response.json(response(1, true))
     return Response.json(response(10))
@@ -96,7 +98,7 @@ it('expires at launch and refreshes live inventory without replaying a scoped wr
 it('rejects unverified rehearsal metadata and scoped responses on live routes', async () => {
   const { client, transport } = setup()
   await client.signIn()
-  transport.mockResolvedValueOnce(Response.json({ ...response(0, true), ownerPremium: false }))
+  transport.mockResolvedValueOnce(Response.json({ ...response(1, true), ownerPremium: false }))
   await expect(client.startSeasonRehearsal()).rejects.toThrow('Invalid season rehearsal response')
   expect(client.rehearsalKey()).toBeUndefined()
   transport.mockResolvedValueOnce(Response.json(response(0, true)))
@@ -130,4 +132,11 @@ it('does not turn a mutation conflict into a live retry', async () => {
   await expect(client.advanceSeasonRehearsal()).rejects.toThrow()
   expect(client.rehearsalKey()).toBe(RUN)
   expect(transport).toHaveBeenCalledTimes(count + 1)
+})
+
+it('rejects scoped inventory without rehearsal evidence', async () => {
+  const scoped = response(1, true)
+  const { forgePassV2: _pass, ...progress } = scoped.progress as typeof scoped.progress & { forgePassV2?: unknown }
+  await expect(decodeAccountResponse(Response.json({ ...scoped, progress }), 'inventory', () => '1001'))
+    .rejects.toThrow('Invalid cloud inventory response')
 })
