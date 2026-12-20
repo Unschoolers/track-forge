@@ -251,6 +251,7 @@ export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefre
 export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
 
 export interface CloudProgressPort {
+  subscribeRehearsal?(listener: () => void): () => void
   rehearsalKey?(): string | undefined
   startSeasonRehearsal?(): Promise<CloudAccount>
   advanceSeasonRehearsal?(): Promise<CloudAccount>
