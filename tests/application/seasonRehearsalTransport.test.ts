@@ -103,3 +103,31 @@ it('rejects unverified rehearsal metadata and scoped responses on live routes', 
   await expect(client.refresh()).rejects.toThrow('Season rehearsal changed')
   expect(client.rehearsalKey()).toBeUndefined()
 })
+
+it.each([404, 409])('returns to live inventory when the server closes the run (%s)', async status => {
+  const { client, transport } = setup()
+  await client.signIn()
+  await client.startSeasonRehearsal()
+  const epoch = client.accountEpoch()
+  const changed = vi.fn()
+  const unsubscribe = client.subscribeRehearsal(changed)
+  transport.mockResolvedValueOnce(new Response('', { status }))
+  await expect(client.refresh()).resolves.toMatchObject({ progress: { revision: 10 } })
+  expect(client.accountEpoch()).toBeGreaterThan(epoch)
+  expect(client.rehearsalKey()).toBeUndefined()
+  expect(changed).toHaveBeenCalledTimes(2)
+  expect(String(transport.mock.calls.at(-2)?.[0])).toBe(`https://game.example/api/trackforge/rehearsal/${RUN}/inventory`)
+  expect(String(transport.mock.calls.at(-1)?.[0])).toBe('https://game.example/api/trackforge/inventory')
+  unsubscribe()
+})
+
+it('does not turn a mutation conflict into a live retry', async () => {
+  const { client, transport } = setup()
+  await client.signIn()
+  await client.startSeasonRehearsal()
+  const count = transport.mock.calls.length
+  transport.mockResolvedValueOnce(new Response('', { status: 409 }))
+  await expect(client.advanceSeasonRehearsal()).rejects.toThrow()
+  expect(client.rehearsalKey()).toBe(RUN)
+  expect(transport).toHaveBeenCalledTimes(count + 1)
+})
