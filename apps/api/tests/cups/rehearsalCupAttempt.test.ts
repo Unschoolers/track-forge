@@ -36,8 +36,10 @@ it('issues one ordered session and exposes only the public session fields', () =
   expect(rehearsalCupView(issued, 2001)).toMatchObject({ status: 'issued', roundTimesMs: [], session: { sessionId } })
   expect(rehearsalCupView(issued, 2001)?.session).not.toHaveProperty('userId')
   expect(() => issueRehearsalCupRound(row, { ...session, userId: '222' }, 2000)).toThrow()
+  const cup = session.setup.cup
+  if (!cup) throw new Error('Missing Cup fixture.')
   expect(() => issueRehearsalCupRound(row, { ...session, setup: { ...session.setup,
-    cup: { ...session.setup.cup!, roundIndex: 1 } } }, 2000)).toThrow()
+    cup: { ...cup, roundIndex: 1 } } }, 2000)).toThrow()
 })
 
 it('records a verified round once, rejecting changed proofs and stale sessions', () => {
