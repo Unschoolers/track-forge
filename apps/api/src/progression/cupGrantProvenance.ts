@@ -24,11 +24,11 @@ function cardGrant(userId: string, award: RacerCardAward, grantedAt: number, ext
   })
 }
 
-function xpGrant(userId: string, week: number, quantity: number, settled: boolean, grantedAt: number, runId?: string): RewardGrant {
-  const phase = settled ? 'settled' : 'completion'
+function xpGrant(userId: string, week: number, reward: { quantity: number; settled: boolean }, grantedAt: number, runId?: string): RewardGrant {
+  const phase = reward.settled ? 'settled' : 'completion'
   return createRewardGrant({
     userId, sourceType: 'cup', sourceId: `cup:${week}:xp:${phase}`, ...seasonForCup(week, runId), grantedAt, ...scope(runId),
-    items: [{ rewardId: 'career:xp', kind: 'xp', quantity }],
+    items: [{ rewardId: 'career:xp', kind: 'xp', quantity: reward.quantity }],
   })
 }
 
@@ -46,7 +46,7 @@ export function cupRewardGrants(before: PlayerProgress, after: PlayerProgress, g
     const previous = before.weeklyCupXp?.[key]
     const quantity = receipt.xp - (previous?.xp ?? 0)
     if (previous?.settled || quantity <= 0) continue
-    grants.push(xpGrant(after.userId, Number(key), quantity, receipt.settled, grantedAt, runId))
+    grants.push(xpGrant(after.userId, Number(key), { quantity, settled: receipt.settled }, grantedAt, runId))
   }
   return grants
 }
