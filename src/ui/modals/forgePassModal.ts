@@ -16,6 +16,7 @@ import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { showForgeWheel } from './forgePassWheel'
+import { createForgeRehearsalControls, type ForgeRehearsalControls } from './forgeRehearsalControls'
 import { createModalFrame, setModalTitle, type ModalFrame } from './modalFrame'
 import '@/styles/forge-pass.css'
 
@@ -28,6 +29,7 @@ export interface ForgePassProps {
   readonly initialView?: 'pass' | 'wheel'
   readonly spin: (spin: ForgeSpin) => Promise<PaintColor>
   readonly spinTen?: ((spins: readonly ForgeSpin[]) => Promise<readonly PaintColor[]>) | undefined
+  readonly rehearsal?: ForgeRehearsalControls | undefined
   readonly advanced?: boolean
   readonly feedback?: (emphasis: 'normal' | 'confirm') => void
   readonly close: () => void
@@ -164,7 +166,7 @@ function controls(frame: ModalFrame, props: ForgePassProps, actions: RoadActions
   const today = periodIds(props.now).daily
   const completed = props.daily.id === today ? completedQuests(props.daily, 'daily') : 0
   const count = actions.available.length
-  if (isForgeActive(props.now)) {
+  if (isForgeActive(props.now) || props.rehearsal?.active) {
     const label = `Quests · ${Math.min(completed, FORGE_DAILY_QUESTS)}/${FORGE_DAILY_QUESTS}`
     frame.footer.append(createMenuAction(label, 'forge-quests', props.quests, count ? 'secondary' : 'primary'))
   }
@@ -238,7 +240,7 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
   frame.overlay.dataset.passTier = advanced ? 'advanced' : 'regular'
   const jump = levelControl(frame.body, forgeLevel(progress))
   function back() {
-    if (frame.footer.querySelector('[aria-busy=true]')) return
+    if (frame.overlay.querySelector('[aria-busy=true]')) return
     if (returnPoint) road()
     else props.close()
   }
@@ -290,7 +292,8 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
     frame.header.append(jump)
     available.length = 0
     const actions = { preview, wheel, receipts, available, advanced, ready: props.featured !== null }
-    frame.body.replaceChildren(overview(props, progress), roadLabels(advanced), rewardRoad(progress, actions))
+    const rehearsal = props.rehearsal && createForgeRehearsalControls(props.rehearsal, forgeLevel(progress))
+    frame.body.replaceChildren(...(rehearsal ? [rehearsal] : []), overview(props, progress), roadLabels(advanced), rewardRoad(progress, actions))
     showPublishedFraming(frame.body, props.readCardFraming)
     controls(frame, props, actions)
     if (returnPoint) {
