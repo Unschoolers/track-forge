@@ -24,10 +24,10 @@ beforeEach(() => {
 })
 
 describe('season owner policy', () => {
-  it('accepts an authenticated legacy owner only while the binding agrees', async () => {
+  it('accepts an authenticated legacy owner without a linked identity lookup', async () => {
     await expect(isRehearsalOwner(config, legacy)).resolves.toBe(true)
-    identity.resolve.mockResolvedValueOnce(playerId)
-    await expect(isRehearsalOwner(config, legacy)).resolves.toBe(false)
+    expect(identity.read).not.toHaveBeenCalled()
+    expect(identity.resolve).not.toHaveBeenCalled()
   })
 
   it('resolves the Google subject of an active registered linked player', async () => {
@@ -55,8 +55,9 @@ describe('season owner policy', () => {
   it('fails closed on identity storage errors', async () => {
     identity.read.mockRejectedValueOnce(new Error('offline'))
     await expect(requireRehearsalOwner(config, linked)).rejects.toThrow('offline')
+    identity.read.mockResolvedValueOnce({ kind: 'registered', state: 'active', linkSubject: '123' })
     identity.resolve.mockRejectedValueOnce(new Error('binding unavailable'))
-    await expect(isRehearsalOwner(config, legacy)).rejects.toThrow('binding unavailable')
+    await expect(isRehearsalOwner(config, linked)).rejects.toThrow('binding unavailable')
   })
 
   it('keeps owner premium after launch while ending rehearsal availability at launch', async () => {
