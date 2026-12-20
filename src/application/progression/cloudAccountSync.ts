@@ -84,6 +84,7 @@ export class CloudAccountSync {
     }
     try {
       const context = await this.connectCloudAccount(cloud, owner, explicit, { accountOnly, reuseFresh, signal, report, history, phase })
+      context.checkAccount()
       if (accountOnly) {
         report?.(1, 'Account connected')
         return 'Cloud account initialized.'
@@ -188,7 +189,7 @@ export class CloudAccountSync {
       report: CloudSyncProgress | undefined
     },
   ): Promise<number | undefined> {
-    if (cloud.rehearsalKey?.()) return undefined
+    if (account.rehearsal || cloud.rehearsalKey?.()) return undefined
     if (!explicit && !this.dependencies.canRunAutomaticSync()) return undefined
     if (!account.progress || !cloud.reconcileRewards) return 0
     phase('rewards')
