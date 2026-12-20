@@ -12,7 +12,7 @@ import { asTrackId, type Track } from '@/domain/model'
 import type { ReplaySetup } from '@/domain/race/replayContract'
 import { personalHash } from '@/application/progression/cloudProgressWire'
 
-async function fixture(count = 1) {
+async function fixture(count = 1, rehearsal = false) {
   const week = WEEKLY_CUP_START + 14
   const original = createStarterTrack(asTrackId('local'), 1)
   const ids = Array.from({ length: count }, (_, index) => `official-event-${String(index + 1).repeat(64)}`)
@@ -58,7 +58,8 @@ async function fixture(count = 1) {
     }
   })
   const rivalRound = vi.fn<NonNullable<CloudProgressPort['verifiedCupLeaderRound']>>()
-  const cloud = { verifiedCupLeaderRound: rivalRound, snapshot: () => ({ userId: owner }), officialCupAttempt: request,
+  const cloud = { verifiedCupLeaderRound: rivalRound, rehearsalKey: () => rehearsal ? 'run-a' : undefined,
+    snapshot: () => ({ userId: owner }), officialCupAttempt: request,
     weeklyCupCourse: async (_week: number, _revision: string, id: string) => courses.find(course => course.trackId === id) } as unknown as CloudProgressPort
   let captured: RaceSessionSnapshot
   let capture: ProofCaptureResult | null = null
@@ -192,4 +193,11 @@ it.each([{ rival: 'nearest', leader: null }, { leader: null }])('announces the s
   expect(f.rivalRound).toHaveBeenCalledWith(f.week, 0, undefined, expect.anything(), { kind: 'nearest' })
   expect(f.startProofCapture).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined)
   expect(f.state().notice).toContain('Racing solo')
+})
+
+it('keeps rehearsal Cup races away from the live rival board', async () => {
+  const f = await fixture(1, true)
+  await f.start()
+  expect(f.rivalRound).not.toHaveBeenCalled()
+  f.flow.destroy()
 })

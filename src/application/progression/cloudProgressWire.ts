@@ -251,6 +251,7 @@ export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefre
 export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
 
 export interface CloudProgressPort {
+  subscribeRehearsal?(listener: () => void): () => void
   rehearsalKey?(): string | undefined
   startSeasonRehearsal?(): Promise<CloudAccount>
   advanceSeasonRehearsal?(): Promise<CloudAccount>
@@ -374,28 +375,41 @@ export function buildCloudAccount(action: string, discover: boolean, { value, us
     ...(transaction ? { transaction } : {}) }
 }
 
-export async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined, requestBody?: unknown) {
-  const value: unknown = await response.json()
+function decodeAccountEnvelope(value: unknown, action: string, expectedUserId: string | undefined) {
   if (!object(value) || typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
     throw new Error('Invalid cloud account response.')
   }
   const accountKind = decodeAccountKind(value.userId, value.accountKind)
   if (!accountKind) throw new Error('Invalid cloud account identity.')
-  const expectedUserId = readExpectedUserId()
   if (expectedUserId && expectedUserId !== value.userId) throw new Error('Cloud account changed.')
   if (action === 'session' && (value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
   if (action !== 'session' && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
+  return { value, userId: value.userId, accountKind }
+}
+
+function decodeRehearsalMetadata(value: Record<string, unknown>) {
   const rehearsal = value.rehearsal === undefined ? undefined : decodeSeasonRehearsal(value.rehearsal)
-  if ((value.rehearsal !== undefined && (!rehearsal || value.ownerPremium !== true)) ||
-      (value.ownerPremium !== undefined && value.ownerPremium !== true) ||
-      (value.rehearsalAvailable !== undefined && value.rehearsalAvailable !== true)) throw new Error('Invalid season rehearsal response.')
+  if (value.rehearsal !== undefined && (!rehearsal || value.ownerPremium !== true)) throw new Error('Invalid season rehearsal response.')
+  if (value.ownerPremium !== undefined && value.ownerPremium !== true) throw new Error('Invalid season rehearsal response.')
+  if (value.rehearsalAvailable !== undefined && value.rehearsalAvailable !== true) throw new Error('Invalid season rehearsal response.')
+  return rehearsal
+}
+
+function decodeAccountReceipt(value: Record<string, unknown>, action: string, body: unknown, progress: CloudProgress | null) {
+  const transaction = decodeAccountTransaction(value.transaction, action, progress)
+  if (action === 'forge-pass/spin') confirmWheelReceipt(body, progress?.forgePass, transaction)
+  if (action === 'forge-pass/spin-batch') validateWheelBatch(body, value.transactions, progress)
+  if (action === 'paint-convert') validateConversionAcknowledgement(body, progress, transaction)
+  return transaction
+}
+
+export async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined, requestBody?: unknown) {
+  const { value, userId, accountKind } = decodeAccountEnvelope(await response.json(), action, readExpectedUserId())
+  const rehearsal = decodeRehearsalMetadata(value)
   const progress = decodeProgress(value.progress, Boolean(rehearsal))
   if (progress === undefined || (rehearsal && (!progress || accountKind !== 'registered'))) throw new Error('Invalid cloud inventory response.')
-  const transaction = decodeAccountTransaction(value.transaction, action, progress)
-  if (action === 'forge-pass/spin') confirmWheelReceipt(requestBody, progress?.forgePass, transaction)
-  if (action === 'forge-pass/spin-batch') validateWheelBatch(requestBody, value.transactions, progress)
-  if (action === 'paint-convert') validateConversionAcknowledgement(requestBody, progress, transaction)
-  return { value, userId: value.userId, accountKind, progress, transaction, rehearsal }
+  const transaction = decodeAccountReceipt(value, action, requestBody, progress)
+  return { value, userId, accountKind, progress, transaction, rehearsal }
 }
 
 function validateWheelBatch(body: unknown, raw: unknown, progress: CloudProgress | null): void {
@@ -599,10 +613,25 @@ function decodePassFields({ forgePass, forgePassV2 }: Record<string, unknown>, a
   return decoded ? { forgePass: decoded } : null
 }
 
+type ProgressFields = Record<string, unknown> & {
+  ledger: Record<string, unknown>
+  ownedOutfits: string[]
+  revision: number
+  legacyImported: boolean
+}
+
+function validProgressFields(value: unknown): value is ProgressFields {
+  return object(value) && object(value.ledger) && validOwnedOutfits(value.ownedOutfits) &&
+    validProgressRevision(value.revision) && typeof value.legacyImported === 'boolean'
+}
+
 export function decodeProgress(value: unknown, allowRehearsal = false): CloudProgress | null | undefined {
   if (value === null) return null
-  if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
-      !validProgressRevision(value.revision) || typeof value.legacyImported !== 'boolean') return undefined
+  if (!validProgressFields(value)) return undefined
+  return decodeProgressFields(value, allowRehearsal)
+}
+
+function decodeProgressFields(value: ProgressFields, allowRehearsal: boolean): CloudProgress | undefined {
   const ledger = value.ledger
   if (!validQuestLedger(ledger)) return undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined

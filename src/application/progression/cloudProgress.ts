@@ -1,3 +1,4 @@
+import { EventBus } from '@/application/eventBus'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeAccountChoiceComparison, type AccountChoice, type AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { readCareerFinishRejection } from './careerFinishRecovery'
@@ -59,6 +60,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private account: CloudAccount | undefined
   private sequence = 0
   private acceptedSequence = 0
+  private readonly rehearsalEvents = new EventBus<void>()
   private rehearsalTimer: ReturnType<typeof setTimeout> | undefined
   private liveRefreshRequired = false
   private guestOperation = false
@@ -270,6 +272,8 @@ export class CloudProgressClient implements CloudProgressPort {
 
   accountEpoch(): number { this.expireRehearsalIfNeeded(); return this.generation }
 
+  subscribeRehearsal(listener: () => void): () => void { return this.rehearsalEvents.subscribe(listener) }
+
   rehearsalKey(): string | undefined {
     this.expireRehearsalIfNeeded()
     return this.account?.rehearsal?.runId
@@ -277,14 +281,19 @@ export class CloudProgressClient implements CloudProgressPort {
 
   private expireRehearsalIfNeeded(): void {
     if (!this.account?.rehearsal || Date.now() < this.account.rehearsal.expiresAt) return
-    this.advanceGeneration()
-    this.account = undefined
-    this.lastInventoryReadAt = null
-    this.liveRefreshRequired = true
+    this.clearRehearsalScope()
     // Refresh the live inventory without ever replaying the expired request.
     void this.request('inventory').catch((error: unknown) => {
       console.error('Could not refresh live inventory after season rehearsal ended.', error)
     })
+  }
+
+  private clearRehearsalScope(): void {
+    this.advanceGeneration()
+    this.account = undefined
+    this.lastInventoryReadAt = null
+    this.liveRefreshRequired = true
+    this.rehearsalEvents.publish()
   }
 
   private scheduleRehearsalExpiry(scope: SeasonRehearsal): void {
@@ -483,11 +492,12 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   async claimLiveEvent(eventId: string, signal?: AbortSignal): Promise<LiveEventClaim> {
     if (!announcementId(eventId)) throw new Error('Live event unavailable.')
+    const rehearsal = Boolean(this.rehearsalKey())
     const owner = this.account?.userId
     const epoch = this.generation
     const result = await this.accountRequest(`events/${encodeURIComponent(eventId)}/claim`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    }, async response => decodeLiveEventClaim(await response.json(), eventId, Boolean(this.account?.rehearsal)), signal)
+    }, async response => decodeLiveEventClaim(await response.json(), eventId, rehearsal), signal)
     const account = this.account
     if (!account || account.userId !== owner || this.generation !== epoch) throw new Error('Account changed.')
     if (!account.progress || account.progress.revision <= result.progress.revision) this.account = { ...account, progress: result.progress }
@@ -758,6 +768,8 @@ export class CloudProgressClient implements CloudProgressPort {
   private async handleAuthenticatedFailure(path: string, token: string, accountRoute: 'session' | 'inventory' | undefined, error: unknown): Promise<never> {
     if (!(error instanceof CloudHttpError) || token !== this.token) throw error
     if (accountRoute) this.lastAccountFailure = { route: accountRoute, status: error.status }
+    // Only a scoped inventory read can establish that the run has been closed elsewhere.
+    if (path === 'inventory' && this.account?.rehearsal && (error.status === 404 || error.status === 409)) throw error
     if (error.status === 410) {
       await this.signOut().catch(() => undefined)
       throw new Error('This Track Forge account is being deleted.', { cause: error })
@@ -822,6 +834,31 @@ export class CloudProgressClient implements CloudProgressPort {
     return false
   }
 
+  private acceptAccountResponse(action: string, scope: SeasonRehearsal | undefined, sequence: number,
+    result: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
+    const { value, userId, accountKind, progress, transaction, rehearsal } = result
+    const changingScope = this.validateRehearsalResponse(action, scope, rehearsal)
+    const previous = this.account?.progress
+    if (!changingScope && (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision)))) {
+      throw new Error('Stale cloud inventory response. Refresh before retrying.')
+    }
+    if (changingScope) this.advanceGeneration()
+    this.acceptedSequence = sequence
+    this.userId = userId
+    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, accountKind, progress, transaction, rehearsal })
+    if (changingScope && rehearsal) this.scheduleRehearsalExpiry(rehearsal)
+    const restoredLive = action === 'inventory' && !rehearsal && this.liveRefreshRequired
+    if (restoredLive) this.liveRefreshRequired = false
+    if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
+    if (changingScope || restoredLive) this.rehearsalEvents.publish()
+    return this.account
+  }
+
+  private rehearsalInventoryUnavailable(error: unknown, action: string, scope: SeasonRehearsal | undefined, generation: number): boolean {
+    return Boolean(scope && generation === this.generation && action === 'inventory' &&
+      error instanceof CloudHttpError && (error.status === 404 || error.status === 409))
+  }
+
   private async request(action: string, body?: unknown, signal?: AbortSignal): Promise<CloudAccount> {
     signal?.throwIfAborted()
     if (!this.allowsAction(action)) throw new Error('Cloud inventory is disabled in the authentication preview.')
@@ -833,31 +870,28 @@ export class CloudProgressClient implements CloudProgressPort {
     const sequence = ++this.sequence
     if (!token) throw new Error('Sign in to access cloud progression.')
     const started = Date.now()
-    const { value, userId, accountKind, progress, transaction, rehearsal } = await this.authenticatedRequest(routedAction, {
-      method: body === undefined ? 'GET' : 'POST',
-      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-    }, token, { generation, logicalPath: action, decode: async response => {
-      return decodeAccountResponse(response, action, () => this.userId, body)
-    }, signal })
+    let result: Awaited<ReturnType<typeof decodeAccountResponse>>
+    try {
+      result = await this.authenticatedRequest(routedAction, {
+        method: body === undefined ? 'GET' : 'POST',
+        ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      }, token, { generation, logicalPath: action, decode: response =>
+        decodeAccountResponse(response, action, () => this.userId, body), signal })
+    } catch (error) {
+      if (this.rehearsalInventoryUnavailable(error, action, scope, generation)) {
+        this.clearRehearsalScope()
+        return this.request('inventory')
+      }
+      throw error
+    }
     signal?.throwIfAborted()
     this.expireRehearsalIfNeeded()
     if (generation !== this.generation) throw new Error('Account changed.')
-    const changingScope = this.validateRehearsalResponse(action, scope, rehearsal)
-    const previous = this.account?.progress
-    if (!changingScope && (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision)))) {
-      throw new Error('Stale cloud inventory response. Refresh before retrying.')
-    }
-    if (changingScope) this.advanceGeneration()
-    this.acceptedSequence = sequence
-    this.userId = userId
-    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, accountKind, progress, transaction, rehearsal })
-    if (changingScope && rehearsal) this.scheduleRehearsalExpiry(rehearsal)
-    if (action === 'inventory' && !rehearsal) this.liveRefreshRequired = false
-    if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
+    const account = this.acceptAccountResponse(action, scope, sequence, result)
     // An accepted mutation also contains a complete authoritative inventory.
     this.lastInventoryReadAt = Date.now()
     if (body === undefined) this.lastInventoryReadMs = Math.max(0, Date.now() - started)
-    return this.account
+    return account
   }
 }
 

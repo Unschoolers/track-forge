@@ -194,12 +194,7 @@ export class CloudAccountSync {
     if (!account.progress || !cloud.reconcileRewards) return 0
     phase('rewards')
     report?.(.35, 'Recovering earned rewards')
-    const cup = this.state.cupProgress
-    if (cup) {
-      for (const checkpoint of [cup.checkpoint, cup.lastCompleted, ...(cup.pendingPublications ?? [])]) {
-        if (checkpoint?.rewardOwner === account.userId) this.dependencies.queueWeeklyReward(checkpoint)
-      }
-    }
+    this.queueCompletedCupRewards(account)
     await this.dependencies.cloudRewardQueue?.flush(cloud, signal)
     checkAccount()
     const integrity = await cloud.reconcileRewards(signal)
@@ -214,6 +209,14 @@ export class CloudAccountSync {
     if (hasPendingCupFinalization(integrity.cupFinalization)) this.dependencies.deferCupFinalization(account.userId)
     this.clearPhaseError(history, 'rewards')
     return recoveredRewards
+  }
+
+  private queueCompletedCupRewards(account: Awaited<ReturnType<CloudProgressPort['refresh']>>): void {
+    const cup = this.state.cupProgress
+    if (!cup) return
+    for (const checkpoint of [cup.checkpoint, cup.lastCompleted, ...(cup.pendingPublications ?? [])]) {
+      if (checkpoint?.rewardOwner === account.userId) this.dependencies.queueWeeklyReward(checkpoint)
+    }
   }
 
   private completionLabel(history: CloudAccountSyncHistory | undefined, hasProgress: boolean, fullSync: boolean): string {

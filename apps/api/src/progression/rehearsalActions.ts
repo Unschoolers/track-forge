@@ -10,11 +10,12 @@ import { applySpin, decodeSpin } from './forgeSpin.js'
 import { advanceRehearsalDaily, advanceRehearsalLevel, acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConversion, equipPaint, equipOutfit, equipProfileAvatar, exchangePaint, paintDraw, recordVerifiedActivity, refreshProgress, requireRevision, type PlayerProgress } from './progress.js'
 import { prepareScopedPaintChange, type EconomyCommand } from './repository.js'
 import type { RehearsalRun } from './rehearsalStore.js'
+import { advanceRehearsalEvents, type RehearsalEvents } from './rehearsalEvents.js'
 import { activityReceipt, decodeCasualActivity, requireCurrentActivity } from './verifiedActivity.js'
 
 export type RehearsalAction = 'activity' | 'advance' | 'claim' | 'driver-claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'card-reveal' | 'forge-pass/spin' | 'forge-pass/spin-batch'
 type Change = (run: RehearsalRun) => RehearsalRun
-interface CommandContext { readonly now: number; readonly featured: CarId }
+interface CommandContext { readonly now: number; readonly featured: CarId; readonly events?: RehearsalEvents }
 export interface PreparedRehearsalAction {
   readonly change: Change
   readonly receipts?: (run: RehearsalRun) => { transaction?: PaintTransaction; transactions?: readonly PaintTransaction[] }
@@ -41,7 +42,7 @@ function withReceipt(change: (player: PlayerProgress) => PlayerProgress, now: nu
 
 /** Casual quest events have the same validation as the live economy but cannot
  * produce any live activity records, entitlements or public results. */
-function activityChange(body: Record<string, unknown>, now: number): Change {
+function activityChange(body: Record<string, unknown>, { now, events }: CommandContext): Change {
   if (body.economyProtocol !== 1) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update Track Forge to earn online missions.')
   const activity = decodeCasualActivity(body, now)
   requireCurrentActivity(activity, now)
@@ -52,7 +53,8 @@ function activityChange(body: Record<string, unknown>, now: number): Change {
       if (previous.fingerprint !== evidence.fingerprint) throw new HttpError(HTTP_STATUS.conflict, 'Activity already recorded.')
       return run
     }
-    const progress = advanceRehearsalDaily(recordVerifiedActivity(run.progress, now, activity.id, activity.event), now)
+    const daily = advanceRehearsalDaily(recordVerifiedActivity(run.progress, now, activity.id, activity.event), now)
+    const progress = events ? advanceRehearsalEvents(daily, events, activity, now) : daily
     return { ...run, progress, activities: [...run.activities, evidence] }
   }
 }
@@ -130,7 +132,7 @@ function prepareBatch(body: Record<string, unknown>, context: CommandContext) {
 
 export function prepareRehearsalAction(action: RehearsalAction, body: Record<string, unknown>, context: CommandContext): PreparedRehearsalAction {
   switch (action) {
-    case 'activity': return { change: activityChange(body, context.now) }
+    case 'activity': return { change: activityChange(body, context) }
     case 'advance': return { change: advance(body) }
     case 'claim': return questClaim(body, context)
     case 'driver-claim': return driverClaim(body, context)

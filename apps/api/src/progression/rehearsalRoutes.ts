@@ -6,6 +6,8 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { gamePrincipal } from '../auth/auth.js'
 import { resolveFeaturedPaintCar } from '../cups/featuredPaintResolution.js'
+import { FORGE_PASS } from '../../../../src/domain/progression/forgePass.js'
+import { announcementId } from '../../../../src/domain/progression/inbox.js'
 import type { CarId } from '../../../../src/domain/carId.js'
 import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { MAX_TRACK_CHARS } from '../tracks/trackBackup.js'
@@ -18,9 +20,10 @@ import { changeRehearsal, closeRehearsal, readRehearsal, startRehearsal, type Re
 import { decodeCareerStart, decodeCareerFinish, raceId } from './careerRaceCommands.js'
 import { driverReceipt, emptyDriverProgress, finishDriverRace, issueDriverRace } from './driverProgress.js'
 import { progressionHistory } from './progressionHistory.js'
+import { claimRehearsalEvent, loadRehearsalEvents, rehearsalEventStatus } from './rehearsalEvents.js'
 
 type ReadAction = 'inventory' | 'paint-history' | 'progression-history' | 'events' | 'driver-receipt'
-type SpecialAction = 'start' | 'close' | 'initialize' | 'driver-start' | 'driver-finish'
+type SpecialAction = 'start' | 'close' | 'initialize' | 'driver-start' | 'driver-finish' | 'event-claim'
 type Action = RehearsalAction | ReadAction | SpecialAction
 interface Scope { readonly config: ApiConfig; readonly userId: string; readonly runId: string; readonly now: number }
 
@@ -81,16 +84,29 @@ async function readAction(action: ReadAction, scope: Scope, request: HttpRequest
     case 'inventory': return account(run, scope.now, await resolveFeaturedPaintCar(scope.config, scope.now))
     case 'paint-history': return paintHistory(run, request.query.get('before'))
     case 'progression-history': return progressionHistory(run.progress)
-    case 'events': return { events: [], liveEvents: [] }
+    case 'events': return rehearsalEventStatus(run, await loadRehearsalEvents(scope.config, scope.userId, scope.now), scope.now)
     case 'driver-receipt': return careerReceipt(run, raceId(request.query.get('raceId')))
   }
 }
 
 async function actionResponse(action: RehearsalAction, scope: Scope, body: Record<string, unknown>) {
   const featured = await resolveFeaturedPaintCar(scope.config, scope.now)
-  const command = prepareRehearsalAction(action, body, { now: scope.now, featured })
+  const events = action === 'activity' ? await loadRehearsalEvents(scope.config, scope.userId, scope.now) : undefined
+  const command = prepareRehearsalAction(action, body, { now: scope.now, featured, ...(events ? { events } : {}) })
   const run = await scopedChange(scope, command.change)
   return account(run, scope.now, featured, command.receipts?.(run))
+}
+
+async function eventClaim(scope: Scope, request: HttpRequest, body: Record<string, unknown>) {
+  const eventId = request.params.eventId
+  if (!announcementId(eventId) || Object.keys(body).length !== 0) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid event claim.')
+  const events = await loadRehearsalEvents(scope.config, scope.userId, scope.now)
+  const run = await scopedChange(scope, current => claimRehearsalEvent(current, eventId, events.events, scope.now))
+  const transaction = run.transactions.find(entry => entry.id === `paint:event:${eventId}`)
+  if (!transaction) throw new Error('Missing rehearsal event receipt.')
+  const featured = await resolveFeaturedPaintCar(scope.config, scope.now)
+  const event = rehearsalEventStatus(run, events, scope.now).liveEvents.find(entry => entry.id === eventId)
+  return { progress: publicProgress(refreshProgress(run.progress, scope.now), featured), transaction, ...(event ? { event } : {}) }
 }
 
 async function liveAccount({ config, userId, now }: Scope) {
@@ -122,6 +138,7 @@ async function dispatch(action: Action, scope: Scope, request: HttpRequest) {
     case 'initialize': return readAction('inventory', scope, request)
     case 'driver-start': return driverStart(scope, body)
     case 'driver-finish': return driverFinish(scope, body)
+    case 'event-claim': return eventClaim(scope, request, body)
     default: return actionResponse(action, scope, body)
   }
 }
@@ -142,6 +159,8 @@ export function rehearsalHandler(action: Action) {
       const runId = request.params.runId ?? ''
       const now = Date.now()
       const result = await dispatch(action, { config, userId: principal.userId, runId, now }, request)
+      if (action !== 'close' && Date.now() >= FORGE_PASS.startsAt)
+        throw new HttpError(HTTP_STATUS.conflict, 'Season rehearsal ended.')
       return response(HTTP_STATUS.ok, result, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
@@ -151,10 +170,11 @@ export function rehearsalHandler(action: Action) {
   }
 }
 
-for (const action of ['start', 'close', 'initialize', 'driver-start', 'driver-finish', ...readActions, ...mutationActions] as const) {
+for (const action of ['start', 'close', 'initialize', 'driver-start', 'driver-finish', 'event-claim', ...readActions, ...mutationActions] as const) {
   registerHttp(`trackForgeRehearsal_${action.replaceAll('/', '_').replaceAll('-', '_')}`, {
     methods: [isReadAction(action) ? 'GET' : 'POST', 'OPTIONS'], authLevel: 'anonymous',
-    route: action === 'start' ? 'trackforge/rehearsal/start' : `trackforge/rehearsal/{runId}/${action}`,
+    route: action === 'start' ? 'trackforge/rehearsal/start' : action === 'event-claim'
+      ? 'trackforge/rehearsal/{runId}/events/{eventId}/claim' : `trackforge/rehearsal/{runId}/${action}`,
     handler: rehearsalHandler(action),
   })
 }

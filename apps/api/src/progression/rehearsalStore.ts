@@ -16,6 +16,7 @@ import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { emptyDriverProgress } from './driverProgress.js'
 import { cupRewardGrants } from './cupGrantProvenance.js'
+import { rehearsalEventGrants } from './rehearsalEvents.js'
 import { paintRewardGrant } from './paintGrantProvenance.js'
 import { seasonRewardGrants } from './seasonGrantProvenance.js'
 import { readProgress } from './repository.js'
@@ -123,9 +124,9 @@ function deletionFence(userId: string): OperationInput[] {
   return transientPartitionFence('userId', userId, deletionJobId)
 }
 
-function expiryPatch(runId: string, etag: string | undefined, operations: ({ op: 'set'; path: string; value: unknown } | { op: 'remove'; path: string })[]): OperationInput {
+function expiryPatch(runId: string, revision: number, etag: string | undefined, operations: ({ op: 'set'; path: string; value: unknown } | { op: 'remove'; path: string })[]): OperationInput {
   return { operationType: 'Patch', id: ID, ...(etag ? { ifMatch: etag } : {}), resourceBody: {
-    condition: `FROM c WHERE c.runId = ${JSON.stringify(runId)} AND GetCurrentTimestamp() < c.expiresAt`,
+    condition: `FROM c WHERE c.runId = ${JSON.stringify(runId)} AND c.progress.revision = ${revision} AND GetCurrentTimestamp() < c.expiresAt`,
     operations,
   } }
 }
@@ -166,9 +167,9 @@ export async function startRehearsal(config: ApiConfig, userId: string, now: num
     validate(run, userId)
     const operations: OperationInput[] = [
       ...deletionFence(userId),
-      { operationType: 'Create', resourceBody: { ...run, ttl: ttl(now) } },
+      { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify({ ...run, ttl: ttl(now) })) },
       // Check the database clock inside the transaction, including first creation.
-      expiryPatch(run.runId, undefined, [{ op: 'set', path: '/ttl', value: ttl(now) }]),
+      expiryPatch(run.runId, run.progress.revision, undefined, [{ op: 'set', path: '/ttl', value: ttl(now) }]),
       ...grants({ ...progress, forgePass: undefined }, progress, now, run.runId),
     ]
     if (await writePlayerOwnerBatch(config, userId, operations)) {
@@ -213,7 +214,7 @@ export async function changeRehearsal(config: ApiConfig, userId: string, runId: 
       return current
     }
     const next: RehearsalRun = { ...changed, progress: { ...changed.progress, revision: current.progress.revision + 1 } }
-    const patch = expiryPatch(runId, stored._etag, [
+    const patch = expiryPatch(runId, current.progress.revision, stored._etag, [
       { op: 'set', path: '/progress', value: next.progress },
       { op: 'set', path: '/transactions', value: next.transactions },
       { op: 'set', path: '/activities', value: next.activities },
@@ -224,6 +225,9 @@ export async function changeRehearsal(config: ApiConfig, userId: string, runId: 
     const operations: OperationInput[] = [...deletionFence(userId), patch,
       ...grants(current.progress, next.progress, now, runId),
       ...cupRewardGrants(current.progress, next.progress, now, undefined, runId).map(grant => ({
+        operationType: 'Create' as const, resourceBody: JSON.parse(JSON.stringify(grant)),
+      })),
+      ...rehearsalEventGrants(current.progress, next.progress, now, runId).map(grant => ({
         operationType: 'Create' as const, resourceBody: JSON.parse(JSON.stringify(grant)),
       })),
       ...paintGrants(userId, next.transactions.slice(current.transactions.length), runId)]
@@ -242,8 +246,14 @@ export async function closeRehearsal(config: ApiConfig, userId: string, runId: s
     const stored = await readStored(config, userId)
     if (!stored) return
     if (stored.runId !== runId) unavailable()
-    const operations: OperationInput[] = [...deletionFence(userId),
-      { operationType: 'Delete', id: ID, ifMatch: stored._etag }]
+    const closeFence: OperationInput = { operationType: 'Patch', id: ID, ifMatch: stored._etag, resourceBody: {
+      condition: `FROM c WHERE c.runId = ${JSON.stringify(runId)} AND c.progress.revision = ${stored.progress.revision}`,
+      operations: [{ op: 'set', path: '/ttl', value: 1 }],
+    } }
+    // The preceding conditional patch serializes the delete. The patch changes
+    // the item ETag, so its original ETag cannot guard the following delete.
+    const operations: OperationInput[] = [...deletionFence(userId), closeFence,
+      { operationType: 'Delete', id: ID }]
     if (await writePlayerOwnerBatch(config, userId, operations)) return
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Season rehearsal changed. Retry.')

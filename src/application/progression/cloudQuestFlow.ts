@@ -14,6 +14,7 @@ interface CloudQuestDependencies {
   readonly gameplayQuests: () => QuestSnapshot | undefined
   readonly hasCupPractice: () => boolean
   readonly owner: () => string | undefined
+  readonly presentationScope?: () => string | undefined
   readonly runCloudMutation: (operation: (cloud: CloudProgressPort) => Promise<void>) => void
 }
 
@@ -21,6 +22,7 @@ interface CloudQuestDependencies {
 export class CloudQuestFlow {
   private readonly seasonCards = new SeasonCardAwards()
   private readonly presentedRacerCards = new Set<string>()
+  private presentationScope: string | undefined
 
   constructor(private readonly dependencies: CloudQuestDependencies) {}
 
@@ -96,11 +98,23 @@ export class CloudQuestFlow {
       ...(receipt.length ? { questRedemption: receipt, questRedemptionSource: source } : {}) })
   }
 
+  private scopePresentation(state: AppSnapshot): { state: AppSnapshot; changed: boolean } {
+    const scope = this.dependencies.presentationScope?.()
+    if (scope === this.presentationScope) return { state, changed: false }
+    this.presentationScope = scope
+    const { questCompletion: _completion, questRedemption: _redemption, questRedemptionSource: _source, ...rest } = state
+    const overlay = state.overlay.type === 'season-reward' || state.overlay.type === 'racer-reward'
+      ? { type: 'none' as const } : state.overlay
+    return { state: { ...rest, overlay, careerRedemption: undefined }, changed: true }
+  }
+
   attachQuestPresentation(state: AppSnapshot): AppSnapshot {
+    const scoped = this.scopePresentation(state)
+    state = scoped.state
     const quests = this.dependencies.gameplayQuests()
     const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
     const newlyReady = quests ? pendingQuestRewards(quests.ledger) - previousPending : 0
-    const completed = Boolean(this.state.quests && quests && !quests.error && newlyReady > 0)
+    const completed = Boolean(!scoped.changed && this.state.quests && quests && !quests.error && newlyReady > 0)
     const menu = state.weeklyCupMenu
     let normalized: AppSnapshot = {
       ...state,
@@ -110,7 +124,7 @@ export class CloudQuestFlow {
       ...(completed ? { questCompletion: { count: newlyReady } } : {}),
     }
     const owner = this.dependencies.owner()
-    this.seasonCards.observe(owner, quests)
+    this.seasonCards.observe(owner, quests, this.presentationScope)
     normalized = this.reconcileRacerRewardOverlay(normalized, owner)
     return this.presentPendingRacerReward(normalized, owner, quests)
   }
@@ -125,9 +139,9 @@ export class CloudQuestFlow {
     if (state.mode !== 'home' || state.overlay.type !== 'none' || !this.dependencies.isForeground() || !owner ||
       !quests || quests.readOnly || quests.error) return state
     const pending = quests.racerCards?.filter(card => !card.revealed &&
-      !this.presentedRacerCards.has(JSON.stringify([owner, card.week]))).sort((a, b) => a.week - b.week)[0]
+      !this.presentedRacerCards.has(JSON.stringify([owner, this.presentationScope, card.week]))).sort((a, b) => a.week - b.week)[0]
     if (!pending) return this.seasonCards.present(state)
-    this.presentedRacerCards.add(JSON.stringify([owner, pending.week]))
+    this.presentedRacerCards.add(JSON.stringify([owner, this.presentationScope, pending.week]))
     return { ...state, overlay: { type: 'racer-reward', owner, week: pending.week } }
   }
 
