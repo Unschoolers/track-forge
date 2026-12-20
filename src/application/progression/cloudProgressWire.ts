@@ -407,7 +407,9 @@ export async function decodeAccountResponse(response: Response, action: string, 
   const { value, userId, accountKind } = decodeAccountEnvelope(await response.json(), action, readExpectedUserId())
   const rehearsal = decodeRehearsalMetadata(value)
   const progress = decodeProgress(value.progress, Boolean(rehearsal))
-  if (progress === undefined || (rehearsal && (!progress || accountKind !== 'registered'))) throw new Error('Invalid cloud inventory response.')
+  if (progress === undefined || (rehearsal && (accountKind !== 'registered' || !progress?.forgePass?.rehearsal))) {
+    throw new Error('Invalid cloud inventory response.')
+  }
   const transaction = decodeAccountReceipt(value, action, requestBody, progress)
   return { value, userId, accountKind, progress, transaction, rehearsal }
 }
@@ -445,6 +447,7 @@ export function decodeLiveEventClaim(raw: unknown, eventId: string, allowRehears
   const event = decodeLiveEventProgress(raw.event)
   const transaction = decodePaintTransaction(raw.transaction)
   const progress = decodeProgress(raw.progress, allowRehearsal)
+  if (allowRehearsal && !progress?.forgePass?.rehearsal) throw new Error('Invalid rehearsal event progress.')
   if (transaction?.type !== 'live-event-reward' || !progress ||
       transaction.sourceId !== `event:${eventId}` || transaction.id !== `paint:event:${eventId}`) {
     throw new Error('Invalid live event claim receipt.')
