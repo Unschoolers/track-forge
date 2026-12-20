@@ -40,7 +40,7 @@ import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, Cup
 import type { DeviceSessionDiagnostics } from './deviceSession'
 import type { CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintTransaction, paintConversionSourceId, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
-import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, type PaintColor, type PaintChoice } from '@/domain/progression/carPaint'
+import { decodePaintGarage, decodePaintInventory, isPaintColor, isPaintConversionBatchCount, PAINT_CONVERSION_COST, paintTotal, type PaintColor, type PaintChoice } from '@/domain/progression/carPaint'
 import { canonicalOwnedOutfits, canonicalOutfit, defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
 import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
@@ -351,7 +351,7 @@ export interface CloudProgressPort {
   finishCareerRace?(finish: CareerRaceFinish): Promise<CareerRaceReceipt>
   readCareerReceipt?(raceId: string): Promise<CareerRaceReceipt>
   paint(car: CarId, choice: PaintChoice): Promise<CloudAccount>
-  convertPaint?(car: CarId, color: PaintColor): Promise<CloudAccount>
+  convertPaint?(car: CarId, color: PaintColor, batches?: number): Promise<CloudAccount>
   signOut(): Promise<void>
 }
 
@@ -425,7 +425,11 @@ function validateConversionAcknowledgement(body: unknown, progress: CloudProgres
   if (!object(body) || !isCarId(body.car) || !isPaintColor(body.color) || typeof body.expectedRevision !== 'number') {
     throw new Error('Invalid paint conversion request context.')
   }
-  const sourceId = paintConversionSourceId(body.car, body.color, body.expectedRevision)
+  const batches = body.batches === undefined ? 1 : body.batches
+  if (!isPaintConversionBatchCount(batches) || body.expectedCost !== PAINT_CONVERSION_COST * batches) {
+    throw new Error('Invalid paint conversion request context.')
+  }
+  const sourceId = paintConversionSourceId(body.car, body.color, body.expectedRevision, batches)
   if (!progress || progress.revision <= body.expectedRevision || transaction?.sourceId !== sourceId || transaction.id !== `paint:${sourceId}`) {
     throw new Error('Cloud paint conversion receipt does not match the confirmed exchange.')
   }

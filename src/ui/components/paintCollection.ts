@@ -1,11 +1,11 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
-import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost, eligiblePaintConversionTarget, PAINT_CONVERSION_COST, type PaintColor } from '@/domain/progression/carPaint'
+import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost, eligiblePaintConversionTarget, maxPaintConversionBatches, PAINT_CONVERSION_COST, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestLedger } from '@/domain/progression/quests'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { button, createUiSurface, element } from '@/ui/dom'
 
-type ConvertPaint = (car: CarId, color: PaintColor) => void
+export type ConvertPaint = (car: CarId, color: PaintColor, batches: number) => void
 
 /** Shared inventory; only My Paints supplies a conversion action. */
 export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPaint, featured: CarId | null = featuredPaintCar(ledger.weekly.id)): HTMLElement {
@@ -13,7 +13,7 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
   section.setAttribute('aria-label', 'Paint collection')
   let unlocked = 0
   const groups: HTMLElement[] = []
-  const conversion = convert ? createConversionSelection(convert) : undefined
+  const conversion = convert ? createConversionSelection(ledger, convert) : undefined
   for (const car of CAR_IDS) {
     const group = createUiSurface('section', 'paint-collection-car')
     const label = `${car.charAt(0).toUpperCase() + car.slice(1)} car`
@@ -41,7 +41,7 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
   section.append(element('h3', 'paint-collection-heading', `${unlocked}/${PAINT_IDS.length} colors unlocked`),
     element('p', 'modal-subtitle', 'Daily rewards: all cars. Weekly rewards: featured car only. Odds shown per car.'))
   if (featured === null) section.append(element('p', 'modal-subtitle', 'Weekly paint odds unavailable. Refresh cloud inventory.'))
-  if (convert) section.append(element('p', 'modal-subtitle', `Unlock a paint, then convert ${PAINT_CONVERSION_COST} spare cans into 1 can of the next rarity.`))
+  if (convert) section.append(element('p', 'modal-subtitle', `Choose an unlocked paint. Every ${PAINT_CONVERSION_COST} spare cans give you 1 can of the next rarity.`))
   section.append(...groups)
   return section
 }
@@ -80,12 +80,48 @@ function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[numb
     item.append(element('span', 'paint-collection-count', `${count}/${cost}`), meter)
     if (count >= cost) item.append(element('span', 'paint-collection-owned', 'Ready to unlock'))
   }
-  if (select) item.append(element('span', 'paint-collection-owned', `Convert ${PAINT_CONVERSION_COST} → 1`))
+  if (select) item.append(element('span', 'paint-convert-link', 'Convert ›'))
   return item
 }
 
+function conversionPicker(color: PaintColor, target: PaintColor, available: number) {
+  const maximum = maxPaintConversionBatches(available)
+  const preview = element('output', 'paint-convert-preview')
+  const exchange = element('strong')
+  const remainder = element('small', 'paint-convert-remainder')
+  preview.append(exchange, remainder)
+  const controls = element('div', 'paint-convert-controls')
+  const slider = element('input')
+  slider.type = 'range'
+  slider.min = '1'
+  slider.max = String(maximum)
+  slider.setAttribute('aria-label', 'Paint conversion quantity')
+  const less = button('−', 'paint-convert-decrease', () => update(batches - 1))
+  const more = button('+', 'paint-convert-increase', () => update(batches + 1))
+  const max = button('Max', 'paint-convert-max', () => update(maximum))
+  less.setAttribute('aria-label', `Spend ${PAINT_CONVERSION_COST} fewer cans`)
+  more.setAttribute('aria-label', `Spend ${PAINT_CONVERSION_COST} more cans`)
+  controls.append(less, slider, more, max)
+  let batches = 1
+  function update(count: number) {
+    batches = count
+    const cost = count * PAINT_CONVERSION_COST
+    const left = available - cost
+    const source = PAINT_COLORS[color].label
+    exchange.textContent = `${cost} ${source} cans → ${count} ${PAINT_COLORS[target].label} ${count === 1 ? 'can' : 'cans'}`
+    remainder.textContent = `${left} ${source} ${left === 1 ? 'can' : 'cans'} left`
+    slider.value = String(count)
+    slider.setAttribute('aria-valuetext', exchange.textContent)
+    less.disabled = count === 1
+    more.disabled = max.disabled = count === maximum
+  }
+  slider.addEventListener('input', () => update(slider.valueAsNumber))
+  update(batches)
+  return { preview, controls: maximum > 1 ? [controls] : [], batches: () => batches }
+}
+
 /** One selection and one explicit confirmation within the existing collection. */
-function createConversionSelection(convert: ConvertPaint) {
+function createConversionSelection(ledger: QuestLedger, convert: ConvertPaint) {
   const panel = createUiSurface('section', 'paint-convert-panel')
   let selected: HTMLButtonElement | null = null
   function clear() {
@@ -98,17 +134,23 @@ function createConversionSelection(convert: ConvertPaint) {
       clear()
       selected = group.querySelector<HTMLButtonElement>(`[data-action="paint-convert-select-${color}"]`)
       selected?.setAttribute('aria-pressed', 'true')
-      const exchange = `${PAINT_CONVERSION_COST} ${PAINT_COLORS[color].label} cans → 1 ${PAINT_COLORS[target].label} can`
-      const summary = element('p', 'modal-subtitle', exchange)
+      const picker = conversionPicker(color, target, ledger.inventory[color])
       const start = button('Convert', 'paint-convert-open', () => {
+        const batches = picker.batches()
         const no = button('No', 'paint-convert-no', () => { const focus = selected; clear(); focus?.focus() })
-        const yes = button('Yes', 'paint-convert-yes', () => { clear(); convert(car, color) }, 'button button-primary')
-        panel.replaceChildren(element('strong', undefined, 'Are you sure?'), summary, no, yes)
-        no.focus()
+        const yes = button('Yes', 'paint-convert-yes', () => {
+          yes.disabled = true
+          clear()
+          convert(car, color, batches)
+        }, 'button button-primary')
+        panel.replaceChildren(element('strong', undefined, 'Are you sure?'), picker.preview, no, yes)
+        no.focus({ preventScroll: true })
+        panel.scrollIntoView?.({ block: 'nearest' })
       }, 'button button-primary')
-      panel.replaceChildren(summary, start)
+      panel.replaceChildren(picker.preview, ...picker.controls, start)
       group.append(panel)
-      start.focus()
+      start.focus({ preventScroll: true })
+      panel.scrollIntoView?.({ block: 'nearest' })
     },
   }
 }
