@@ -22,7 +22,7 @@ function slotItem(reward: ForgeReward, sourceId: string): RewardGrantItem {
 /** Derive grants only from newly enrolled or newly earned slots in the current season.
  * Call with the committed transition's server timestamp; existing slots are never backfilled.
  */
-export function seasonRewardGrants(before: PlayerProgress, after: PlayerProgress, grantedAt: number): RewardGrant[] {
+export function seasonRewardGrants(before: PlayerProgress, after: PlayerProgress, grantedAt: number, testRunId?: string): RewardGrant[] {
   if (before.userId !== after.userId) throw new Error('Cannot compare different players.')
   const pass = after.forgePass
   const previous = before.forgePass
@@ -35,7 +35,7 @@ export function seasonRewardGrants(before: PlayerProgress, after: PlayerProgress
     const sourceId = `forge-slot:${pass.seasonId}:${day}:${lane}`
     return [createRewardGrant({
       userId: after.userId, sourceType: 'season-pass', sourceId, seasonId: pass.seasonId,
-      grantedAt, isTest: false, items: [slotItem(reward, sourceId)],
+      grantedAt, isTest: testRunId !== undefined, ...(testRunId === undefined ? {} : { testRunId }), items: [slotItem(reward, sourceId)],
     })]
   })
 }
