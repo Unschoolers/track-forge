@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { getConfig } from '../infrastructure/config.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -8,12 +9,11 @@ import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { listRewardProvenance, type RewardProvenanceFilter } from '../progression/rewardProvenanceQuery.js'
 
 const MAX_BODY_CHARS = 12_288
-const PLAYER_ID = /^[0-9]{1,128}$/
 const SEASON_ID = /^[A-Za-z0-9_-]{1,128}$/
 
 function parseFilter(body: Record<string, unknown>): RewardProvenanceFilter {
   if (Object.keys(body).some(key => !['userId', 'seasonId', 'cursor', 'includeTest'].includes(key)) ||
-      typeof body.userId !== 'string' || !PLAYER_ID.test(body.userId) ||
+      !isPlayerId(body.userId) ||
       (body.seasonId !== undefined && (typeof body.seasonId !== 'string' || !SEASON_ID.test(body.seasonId))) ||
       (body.cursor !== undefined && typeof body.cursor !== 'string') ||
       (body.includeTest !== undefined && typeof body.includeTest !== 'boolean'))
