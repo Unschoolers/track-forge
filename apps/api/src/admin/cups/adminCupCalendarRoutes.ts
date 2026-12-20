@@ -3,7 +3,7 @@ import { logBackendException } from '../../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_CUP_CALENDAR_WEEKS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../../../src/domain/race/adminCupCalendar.js'
-import { isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
+import { defaultWeeklyCup, isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { readCupLifecycle } from '../../cups/cupLifecycleStore.js'
 import { adjustedCupWindow, type CupCalendarAdjustment } from '../../../../../src/domain/race/cupCalendarAdjustment.js'
 import { CUP_SNAPSHOT_VERSION, isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -57,7 +57,7 @@ async function calendarSlot(config: ApiConfig, week: number, current: number, ad
 
 /** Forecasts are admin-only projections, never selected competition manifests. */
 async function unpublishedForecast(config: ApiConfig, week: number, current: number, adjustments: readonly CupCalendarAdjustment[]): Promise<AdminCupCalendarSlot> {
-  const snapshot = weeklyCup(week)
+  const snapshot = defaultWeeklyCup(week)
   const window = usesCupPartition(current) ? await projectedPartitionedWindow(config, week) :
     adjustedCupWindow(adjustments, week) ?? naturalPartitionedWindow(week)
   return { admission: 'unpublished', configuration: { schemaVersion: CUP_SNAPSHOT_VERSION,

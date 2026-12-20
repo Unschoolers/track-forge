@@ -4,7 +4,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { adjustedCupWeekAt, adjustedCupWindow } from '../../../../src/domain/race/cupCalendarAdjustment.js'
 import type { CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { FIRST_PARTITIONED_CUP_WEEK, usesCupPartition } from './cupStorageLocation.js'
+import { FIRST_PARTITIONED_CUP_WEEK, PARTITION_PUBLICATION_BUFFER_MS, usesCupPartition } from './cupStorageLocation.js'
 import { createCupRepository } from './cupPartitionRepository.js'
 import { readPartitionedCupGate, type ObservedCupGate } from './cupPartitionSchedule.js'
 import { readLegacyCupLifecycle } from './cupLifecycleStore.js'
@@ -14,7 +14,7 @@ const WEEK_MS = 7 * DAY_MS
 // Owner-confirmed boundary after the December 2026 legacy calendar adjustment.
 // The first selected gate must agree with that boundary; it is not a feature flag.
 export const FIRST_PARTITIONED_CUP_START = Date.UTC(2026, 11, 21)
-export const PARTITION_PUBLICATION_BUFFER_MS = 300_000
+export { PARTITION_PUBLICATION_BUFFER_MS }
 
 function scheduleConflict(message: string): never {
   throw new HttpError(HTTP_STATUS.conflict, message)
@@ -63,22 +63,32 @@ async function validateLegacyBoundary(config: ApiConfig, now: number) {
 export async function requireNaturalPublicationWindow(config: ApiConfig, week: number, now: number): Promise<CupEffectiveWindow> {
   const natural = naturalPartitionedWindow(week)
   if (!Number.isSafeInteger(now)) scheduleConflict('Invalid Cup publication time.')
-  const repository = createCupRepository(config, week)
-  if (await readPartitionedCupGate(repository, week)) scheduleConflict('A Cup selection already exists.')
   if (week === FIRST_PARTITIONED_CUP_WEEK) {
+    await requireEmptySlot(config, week)
     assertFutureWindow(natural, now)
     await validateLegacyBoundary(config, now)
     return natural
   }
+  const window = await requireUnselectedSuccessorWindow(config, week)
+  assertFutureWindow(window, now)
+  return window
+}
+
+async function requireEmptySlot(config: ApiConfig, week: number) {
+  const repository = createCupRepository(config, week)
+  if (await readPartitionedCupGate(repository, week)) scheduleConflict('A Cup selection already exists.')
+}
+
+/** Owner publication and automatic rotation share exactly the same predecessor checks. */
+export async function requireUnselectedSuccessorWindow(config: ApiConfig, week: number): Promise<CupEffectiveWindow> {
+  await requireEmptySlot(config, week)
   const previousWeek = week - 7
   const predecessor = await readPartitionedCupGate(createCupRepository(config, previousWeek), previousWeek)
   if (!predecessor || !validNaturalGate(predecessor, previousWeek) ||
       (predecessor.document.outgoingHandoff && !predecessor.document.handoffAcknowledged))
     scheduleConflict('The preceding Cup schedule is unavailable or has changed.')
   await requireCompletedIncomingCascade(config, predecessor)
-  const window = followingWindow(predecessor, week)
-  assertFutureWindow(window, now)
-  return window
+  return followingWindow(predecessor, week)
 }
 
 /** Later edits and publication must wait for the originating cascade, not just

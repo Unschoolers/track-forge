@@ -5,7 +5,7 @@ import type { CupDraft } from '../admin/cups/adminCupDrafts.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
-import { prepareCupCourse } from '../tracks/publicationValidation.js'
+import { officialCupCourseExport, prepareCupCourse } from '../tracks/publicationValidation.js'
 import { digest } from '../tracks/trackBackup.js'
 import { HttpError } from '../http/http.js'
 
@@ -29,18 +29,22 @@ export async function readRemoteCupCourse(config: ApiConfig, trackId: string): P
   return course
 }
 
-async function prepareDraftCourse(draft: CupDraft, index: number, validate: typeof prepareCupCourse): Promise<CourseRow> {
-  const track = draft.tracks[index]
-  const id = draft.definition.trackIds[index]
-  if (!track || !isRemoteCupCourseId(id) || id !== `official-event-${digest(track.content)}` ||
-      id !== `official-event-${track.revision}`) throw new Error('Invalid frozen draft course.')
-  const result = await validate(track.content, id)
+async function prepareCourseRow(content: string, id: string, validate: typeof prepareCupCourse): Promise<CourseRow> {
+  const result = await validate(content, id)
   if (!result.valid) throw new HttpError(HTTP_STATUS.badRequest, `Cup course is no longer race-ready: ${result.reason}`)
   const row: CourseRow = { id, trackId: id, userId: partition, kind: 'weekly-cup-course', ttl: -1,
     content: result.content, contentDigest: digest(result.content) }
   if (Buffer.byteLength(JSON.stringify(row), 'utf8') > MAX_CUP_COURSE_BYTES)
     throw new HttpError(HTTP_STATUS.contentTooLarge, 'Cup course exceeds storage limit.')
   return row
+}
+
+async function prepareDraftCourse(draft: CupDraft, index: number, validate: typeof prepareCupCourse): Promise<CourseRow> {
+  const track = draft.tracks[index]
+  const id = draft.definition.trackIds[index]
+  if (!track || !isRemoteCupCourseId(id) || id !== `official-event-${digest(track.content)}` ||
+      id !== `official-event-${track.revision}`) throw new Error('Invalid frozen draft course.')
+  return prepareCourseRow(track.content, id, validate)
 }
 
 async function storeCourse(config: ApiConfig, row: CourseRow): Promise<void> {
@@ -65,4 +69,19 @@ export async function prepareDraftCupCourses(draft: CupDraft, validate = prepare
 
 export async function storeDraftCupCourses(config: ApiConfig, draft: CupDraft, validate = prepareCupCourse): Promise<void> {
   for (const row of await prepareDraftCourseRows(draft, validate)) await storeCourse(config, row)
+}
+
+/** Resolve only bundled, fixed Cup tracks. Their ordinary export bytes provide
+ * the same content-addressed identity used by published draft courses. */
+export async function storeOfficialCupCourses(config: ApiConfig, trackIds: readonly string[]): Promise<string[]> {
+  const rows = await Promise.all(trackIds.map(prepareOfficialCourse))
+  for (const row of rows) await storeCourse(config, row)
+  return rows.map(row => row.trackId)
+}
+
+async function prepareOfficialCourse(trackId: string): Promise<CourseRow> {
+  const content = await officialCupCourseExport(trackId)
+  if (!content) throw new HttpError(HTTP_STATUS.badRequest, 'Unknown official Cup course.')
+  const id = `official-event-${digest(content)}`
+  return prepareCourseRow(content, id, prepareCupCourse)
 }

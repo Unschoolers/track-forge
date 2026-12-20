@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { compileWeeklyEvents, WEEKLY_EVENTS, WEEKLY_CUP_START, type WeeklyEventDefinition } from '@/domain/race/weeklyEvents'
-import { weeklyCup } from '@/domain/race/cupLeaderboard'
+import { CUP_BOARDS, defaultWeeklyCup, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { featuredPaintCar } from '@/domain/progression/carPaint'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -47,4 +47,22 @@ it('validates every configured event against the immutable race-ready course cat
     }
   }
   expect(weeklyCup(WEEKLY_CUP_START).extraReward).toBeUndefined()
+})
+
+it('keeps the forecast car and rotates three fixed-board tracks without carrying event prizes', () => {
+  const vintage = WEEKLY_CUP_START + 7
+  const standard = defaultWeeklyCup(vintage)
+  expect(weeklyCup(vintage).extraReward).toBeDefined()
+  expect(standard).toMatchObject({ car: weeklyCup(vintage).car, special: null, title: 'Weekly World Cup' })
+  expect(standard.extraReward).toBeUndefined()
+  expect(standard.roundSettings).toBeUndefined()
+  const pool = new Set(Object.values(CUP_BOARDS).flat())
+  const seen = new Set<string>()
+  for (let slot = 0; slot < pool.size; slot++) {
+    const cup = defaultWeeklyCup(20822 + slot * 7)
+    expect(new Set(cup.trackIds).size).toBe(3)
+    expect(cup.car).toBe(featuredPaintCar(cup.week))
+    for (const id of cup.trackIds) seen.add(id)
+  }
+  expect(seen).toEqual(pool)
 })

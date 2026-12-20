@@ -222,12 +222,26 @@ it('marks unpublished forecasts without exposing automatic initialization, renam
   const next = requireFixture(panel.element.querySelectorAll('.admin-calendar-slot')[1])
   expect(next.textContent).toContain('Awaiting publication')
   expect(next.textContent).toContain('Forecast only')
+  expect(next.textContent).toContain('Auto-scheduling starts five minutes before the Cup')
+  expect(next.textContent).toContain('three Classic or Curated tracks, the featured car and standard rewards')
   expect(next.querySelector('[data-action="admin-cup-rename"]')).toBeNull()
   expect(panel.element.querySelector('[data-action="admin-cup-initialize"]')).toBeNull()
   expect(panel.element.querySelector('[data-action="admin-cup-advance-review"]')).toBeNull()
   next.querySelector<HTMLButtonElement>('[data-action="admin-cup-calendar-draft"]')?.click()
   expect(select).toHaveBeenCalledWith(new Date((week + 7) * 86400000).toISOString().slice(0, 10))
   expect(mutate).not.toHaveBeenCalled()
+})
+
+it('keeps the current unpublished Cup distinct from future scheduling forecasts', async () => {
+  const initial = calendar()
+  const panel = createCupCalendarPanel(async () => ({ ...initial,
+    slots: initial.slots.map(slot => ({ ...slot, admission: 'unpublished' as const })) }), () => true, vi.fn())
+  await panel.refresh()
+  const current = requireFixture(panel.element.querySelector('.admin-calendar-slot'))
+  expect(current.textContent).toContain('Awaiting publication')
+  expect(current.textContent).toContain('Forecast only. Competition is not published.')
+  expect(current.textContent).not.toContain('Auto-scheduling')
+  expect(current.querySelector('[data-action="admin-cup-calendar-draft"]')).toBeNull()
 })
 
 it('edits a scheduled prize only after confirmation and preserves the revision', async () => {

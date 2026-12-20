@@ -36,6 +36,7 @@ export interface PrivateTrackInspection {
 }
 
 interface ValidatorModule {
+  officialCupCourseExport(id: string): string | undefined
   previewFrozenCupCourse(content: string, id: string): { name: string; preview: TrackCatalogPreview }
   prepareOwnedCupTrack(content: string, key: string): Promise<OwnedCupTrack | undefined>
   prepareCupCourse(content: string, id: string): Promise<{ valid: true; content: string } | { valid: false; reason: string }>
@@ -94,6 +95,10 @@ export async function extractRetiredReplay(source: string, target: string, owner
 
 export async function prepareCupCourse(content: string, id: string) {
   return (await validator()).prepareCupCourse(content, id)
+}
+
+export async function officialCupCourseExport(id: string) {
+  return (await validator()).officialCupCourseExport(id)
 }
 
 export async function previewFrozenCupCourse(content: string, id: string) {
