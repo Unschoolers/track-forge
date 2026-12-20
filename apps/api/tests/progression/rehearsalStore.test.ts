@@ -42,7 +42,10 @@ function applyPatch(rows: Map<string, FakeRow>, operation: FakeOperation): boole
   const body = operation.resourceBody
   if (!row || !body) return false
   if (operation.ifMatch && row._etag !== operation.ifMatch) return false
-  if (Number(row.expiresAt) <= Date.now() || !body.condition?.includes(JSON.stringify(row.runId))) return false
+  if (!body.condition?.includes(JSON.stringify(row.runId))) return false
+  const revision = (row.progress as { revision: number }).revision
+  if (!body.condition.includes(`c.progress.revision = ${revision}`)) return false
+  if (body.condition.includes('GetCurrentTimestamp()') && Number(row.expiresAt) <= Date.now()) return false
   for (const patch of body.operations ?? []) {
     const key = patch.path.slice(1)
     if (patch.op === 'remove') delete row[key]
@@ -158,6 +161,14 @@ describe('season rehearsal store', () => {
     await expect(readRehearsal(config, user, run.runId, now)).rejects.toThrow()
     await expect(closeRehearsal(config, user, run.runId, now)).rejects.toThrow()
     expect((await readRehearsal(config, user, replacement.runId, now)).runId).toBe(replacement.runId)
+  })
+
+  it('rejects stale revisions in the database fence', async () => {
+    const run = await startRehearsal(config, user, now)
+    expect(applyPatch(fake.rows, { operationType: 'Patch', id: run.id, resourceBody: {
+      condition: `FROM c WHERE c.runId = ${JSON.stringify(run.runId)} AND c.progress.revision = 0`,
+      operations: [{ op: 'set', path: '/ttl', value: 1 }],
+    } })).toBe(false)
   })
 
   it('rejects production pass data in the rehearsal overlay', async () => {
