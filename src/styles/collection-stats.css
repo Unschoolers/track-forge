@@ -1,18 +1,3 @@
-.racer-collection-modal .racer-reveal-stage:has(.collection-flip) { position: relative; perspective: 1100px; }
-.racer-collection-modal .racer-reveal-card[data-stats] { transform: rotateY(360deg); }
-@media (prefers-reduced-motion: no-preference) {
-  .racer-collection-modal .racer-reveal-card:has(.collection-stats) { transition: transform .6s cubic-bezier(.4,.05,.32,1); }
-}
-#app .racer-collection-modal .garage-card-viewer .racer-reveal-stage .collection-flip {
-  position: absolute;
-  top: .55rem;
-  right: .55rem;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  font-size: 1.55rem;
-  --menu-neutral-tint: #0814249c;
-}
 .collection-stats {
   --tone: var(--racer-hue,215);
   container-type: inline-size;

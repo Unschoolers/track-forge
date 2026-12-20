@@ -1,0 +1,128 @@
+/* The same cropped print area on a pass tile, collected card and Studio proof. */
+[data-edition='winter'] {
+  --hearth: url('../../art/winter-legends-2026/hearth.webp');
+  --winter-ink: #eef5ff;
+}
+[data-edition='winter'][data-rarity='Legendary'],
+.racer-reveal[data-edition='winter'] [data-rarity='Legendary'] { --winter-ink: #ffde88; }
+.racer-collection-card[data-edition='winter'] .racer-gallery-card-trigger,
+.season-card-face, .season-mini {
+  display: block;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: #412039 var(--hearth) center / cover;
+  background-blend-mode: normal;
+  container-type: inline-size;
+}
+.season-card-face { height: 100%; border-radius: inherit; }
+.season-mini {
+  border-radius: .48rem;
+  border: 1px solid var(--winter-ink);
+  pointer-events: none;
+}
+.forge-card-preview .season-mini { width: min(41%, 3rem); flex: none; }
+.racer-collection-card[data-edition='winter'] .racer-gallery-card-trigger::before,
+.racer-collection-card[data-edition='winter'] .racer-gallery-card-trigger::after { content: none; }
+.racer-reveal[data-edition='winter'] .racer-reveal-front,
+.racer-reveal[data-edition='winter'] .racer-reveal-back { display: block; }
+.racer-reveal[data-edition='winter'] .racer-reveal-card { aspect-ratio: 3 / 4; }
+[data-season-outfit] .season-driver {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  transform: translate(var(--driver-x, 0%), var(--driver-y, 0%)) scale(var(--driver-scale, 1));
+  filter: drop-shadow(0 1.5cqw 1cqw #24091399);
+  user-select: none;
+}
+#app [data-season-outfit] img.season-driver {
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  padding: 3% 2% 20%;
+  box-sizing: border-box;
+}
+[data-edition='winter'] .season-card-face .racer-reveal-foil {
+  mix-blend-mode: screen;
+  mask-image: linear-gradient(135deg, black, #0002 35% 65%, black);
+  opacity: .56;
+  pointer-events: none;
+}
+#app [data-edition='winter'] .racer-collection-metadata {
+  display: grid;
+  position: absolute;
+  inset: auto 0 0;
+  gap: 1.3cqw;
+  z-index: 2;
+  color: var(--winter-ink);
+  text-align: left;
+  background: linear-gradient(transparent, #200d1fcf 50%, #120c1a 100%);
+  padding: 12% 7% 5%;
+  text-shadow: 0 2px 4px #200716;
+  pointer-events: none;
+}
+#app [data-edition='winter'] :is(.racer-reveal-caption, .racer-collection-rarity) {
+  font: italic 800 5.2cqw/1.1 var(--menu-control-font);
+  color: inherit;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  padding: 0;
+}
+#app [data-edition='winter'] :is(.racer-reveal-caption, .racer-collection-rarity)::before {
+  display: inline-block;
+  content: '';
+  width: 1.3em;
+  height: .85em;
+  margin-right: .65em;
+  background: linear-gradient(to right,currentColor 44%,transparent 44% 56%,currentColor 56%);
+  transform: skewX(-38deg);
+}
+#app [data-edition='winter'] :is(.racer-card-rank, .racer-collection-rank) {
+  position: static;
+  color: #fff9ef;
+  background: none;
+  padding: 0;
+  font: italic 900 10.5cqw/1 'Track Forge Title', system-ui, sans-serif;
+  letter-spacing: -.02em;
+  white-space: nowrap;
+}
+.season-card-back {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: left;
+  letter-spacing: 0;
+  container-type: inline-size;
+  width: 100%;
+  height: 100%;
+  padding: 8%;
+  border-radius: inherit;
+  background: linear-gradient(160deg,#2311265c, #220f26c9 43%, #171022f7 81%), var(--hearth) center / cover;
+  color: #fff7ea;
+  cursor: pointer;
+}
+.season-back-heading { display: flex; gap: 5cqw; align-items: center; }
+#app .season-card-back .racer-portrait { width: 23cqw; height: 23cqw; flex-basis: 23cqw; border: 2px solid var(--winter-ink); }
+.season-back-heading div, .season-milestone { display: grid; gap: 1cqw; }
+.season-card-back small { text-transform: uppercase; letter-spacing: .14em; color: var(--winter-ink); font-size: 4.6cqw; }
+.season-card-back strong { font: italic 900 10cqw/1.1 'Track Forge Title', system-ui, sans-serif; }
+.season-milestone { margin-block: auto; padding-block: 7cqw; border-block: 1px solid #fed29975; }
+.season-milestone strong { font-size: 18cqw; }
+.season-milestone span, .season-dates { font: 600 5.35cqw/1.5 var(--menu-control-font); }
+.season-dates { margin-top: 1.5cqw; }
+.season-card-back .season-return { text-align: center; font-weight: 600; font-size: 4cqw; margin-top: auto; }
+.racer-reveal[data-edition='winter'] .racer-reveal-stage { cursor: pointer; }
+.racer-reveal[data-edition='winter'] .racer-reveal-front:has(.season-card-face) { border-radius: 1rem; }
+.racer-reveal[data-edition='winter'] .racer-reveal-stage[data-editing] { touch-action: none; cursor: grab; }
+.racer-reveal-stage[data-editing] :is(.collection-flip, .winter-flurry, .racer-reveal-foil) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .racer-reveal[data-edition='winter'] .racer-reveal-card[data-inspecting='true'] { transition: none; }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  #app .racer-reveal[data-edition='winter'] .racer-reveal-actions button { font-size: .83rem; padding-inline: .55rem; }
+}

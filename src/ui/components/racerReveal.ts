@@ -1,5 +1,10 @@
 import '@/styles/winter-flurry.css'
-import { winterOutfitArtwork } from '@/presentation/winterArtwork'
+import { FORGE_PASS } from '@/domain/progression/forgePass'
+import { winterCard } from '@/domain/progression/winterCards'
+import { winterCardArtwork } from '@/presentation/winterArtwork'
+import { applySeasonCardScene } from './seasonCardScene'
+import { seasonCardBack } from './seasonCardBack'
+import { attachCardFlip } from './cardFlip'
 import type { CarId } from '@/domain/carId'
 import type { RacerCardAward } from '@/domain/progression/racerCards'
 import { cardRewardReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
@@ -28,7 +33,7 @@ export function createRacerReveal(car: CarId, close: () => void, award: RacerCar
   return createRewardReveal(cardRewardReveal(award, preview), close, equip, autoReveal, { fullscreen, neutral })
 }
 
-function createCardFront(rarity: string, collected: boolean) {
+function createCardFront(rarity: string, collected: boolean, winter: boolean) {
   const front = element('div', 'racer-reveal-front')
   const foil = element('span', 'racer-reveal-foil')
   foil.setAttribute('aria-hidden', 'true')
@@ -37,8 +42,8 @@ function createCardFront(rarity: string, collected: boolean) {
   art.alt = ''
   const caption = element('strong', 'racer-reveal-caption')
   const badge = element('span', 'racer-card-rank')
-  if (collected) {
-    const scene = createUiSurface('div', 'collection-card-scene', 'artwork')
+  if (collected || winter) {
+    const scene = createUiSurface('div', winter ? 'season-card-face' : 'collection-card-scene', 'artwork')
     const metadata = element('div', 'racer-collection-metadata')
     metadata.append(caption, badge)
     scene.append(foil, art, metadata)
@@ -54,7 +59,11 @@ export function cupStamp(week: number): string {
   return format.formatRange(new Date(cup.startsAt), new Date(cup.endsAt - 1))
 }
 
-function renderRewardStatus(status: HTMLElement, reward: RewardReveal, fullscreen: boolean, neutral: boolean): void {
+function renderRewardStatus(status: HTMLElement, reward: RewardReveal, fullscreen: boolean, neutral: boolean, seasonLabel?: string): void {
+  if (seasonLabel) {
+    status.textContent = `${seasonLabel} · ${reward.preview ? 'Preview only' : 'Collected'}`
+    return
+  }
   const label = reward.kind === 'card' ? 'Racer' : reward.label
   const title = neutral ? label : `${CAR_SPECS[reward.car].name} ${label}`
   const detail = reward.kind === 'card' ? `World #${reward.award.rank} · ${racerCardWeek(reward.award.week)}` : 'Cosmetic only'
@@ -67,65 +76,65 @@ function renderRewardStatus(status: HTMLElement, reward: RewardReveal, fullscree
   status.textContent = `${title} · ${reward.rarity} · ${reward.preview ? 'Preview only' : detail}`
 }
 
-/** One animation, rarity styling, inspection and accessibility contract for cards and avatars. */
-export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false, display: boolean | { fullscreen: boolean; neutral: boolean; artworkOverride?: string; continueLabel?: string } = false): HTMLElement {
-  const fullscreen = typeof display === 'boolean' ? display : display.fullscreen
-  const neutral = typeof display === 'boolean' ? false : display.neutral
-  const root = createUiSurface('section', 'racer-reveal', 'artwork')
-  const { car, rarity, preview } = reward
-  root.dataset.rewardKind = reward.kind
-  if (fullscreen) {
-    root.dataset.fullscreen = 'true'
-    root.dataset.rarity = rarity
-  }
-  const winter = reward.kind === 'avatar' && winterOutfitArtwork(reward.outfitId)
-  if (winter) root.dataset.edition = 'winter'
-  root.setAttribute('aria-label', winter ? 'Winter Legends card' : reward.kind === 'card' ? 'Weekly Cup card' : 'Avatar reward')
+interface RevealDisplay {
+  fullscreen: boolean
+  neutral: boolean
+  artworkOverride?: string
+  continueLabel?: string
+}
+
+function createRevealStage(reward: RewardReveal, collected: boolean, artworkOverride?: string) {
+  const { car, rarity } = reward
+  const winter = reward.kind === 'avatar' ? winterCard(reward.outfitId) : undefined
   const stage = element('div', 'racer-reveal-stage')
   const card = createUiSurface('div', 'racer-reveal-card', 'artwork')
   const back = element('div', 'racer-reveal-back', 'TRACK FORGE')
-  const collected = neutral && reward.revealed
-  const { front, art, caption, badge } = createCardFront(rarity, collected)
+  const { front, art, caption, badge } = createCardFront(rarity, collected, Boolean(winter))
+  if (winter) applySeasonCardScene(front, art, winter.outfitId)
   if (winter && rarity === 'Legendary') front.append(element('span', 'winter-flurry'))
-  card.append(back, front)
+  card.append(front, back)
   stage.append(card)
   attachRevealTilt(stage, card)
+  card.dataset.rarity = rarity
+  const fallback = winter ? winterCardArtwork(winter.car, winter.rarity) : racerArtwork(car, rarity)
+  const custom = reward.kind === 'card' && reward.award.racerReward
+  const src = custom ? racerRewardArtwork(custom, rarity) : fallback
+  setRacerImage(art, reward.preview && artworkOverride ? artworkOverride : src, fallback)
+  if (collected && !winter) applyRacerTint(art, card)
+  caption.textContent = rarity
+  if (reward.kind === 'card') badge.textContent = (reward.preview ? 'Example #' : 'World #') + reward.award.rank
+  else badge.textContent = winter ? FORGE_PASS.title : 'Avatar'
+  if (winter && reward.revealed) attachCardFlip(stage, seasonCardBack(winter), 'Show season details')
+  return { stage, card, front, back, winter }
+}
+
+/** One animation, rarity styling, inspection and accessibility contract for cards and avatars. */
+export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false, display: boolean | RevealDisplay = false): HTMLElement {
+  const options: RevealDisplay = typeof display === 'boolean' ? { fullscreen: display, neutral: false } : display
+  const { fullscreen, neutral, artworkOverride, continueLabel } = options
+  const collected = neutral && reward.revealed
+  const { stage, card, front, back, winter } = createRevealStage(reward, collected, artworkOverride)
+  const root = createUiSurface('section', 'racer-reveal', 'artwork')
+  root.dataset.rewardKind = reward.kind
+  if (fullscreen) {
+    root.dataset.fullscreen = 'true'
+    root.dataset.rarity = reward.rarity
+  }
+  if (winter) root.dataset.edition = 'winter'
+  root.setAttribute('aria-label', winter ? 'Winter Legends card' : reward.kind === 'card' ? 'Weekly Cup card' : 'Avatar reward')
   const status = element('p', 'modal-subtitle')
   status.setAttribute('aria-live', 'polite')
-
-  function renderArt(): void {
-    card.dataset.rarity = rarity
-    const fallback = winter || racerArtwork(car, rarity)
-    const src = preview && typeof display !== 'boolean' && display.artworkOverride ? display.artworkOverride : reward.kind === 'card' && reward.award.racerReward ? racerRewardArtwork(reward.award.racerReward, rarity) : fallback
-    setRacerImage(art, src, fallback)
-    if (collected) applyRacerTint(art, card)
-    caption.textContent = rarity
-    badge.textContent = reward.kind === 'card' ? (preview ? 'Example #' : 'World #') + reward.award.rank : winter ? 'Winter ’26' : 'Avatar'
-  }
 
   function reveal(skip = false): void {
     card.dataset.instant = String(skip)
     card.dataset.revealed = 'true'
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
-    renderRewardStatus(status, reward, fullscreen, neutral || Boolean(winter))
-    flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : (typeof display === 'boolean' ? undefined : display.continueLabel) ?? 'Continue'
+    renderRewardStatus(status, reward, fullscreen, neutral, winter?.label)
+    flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : continueLabel ?? 'Continue'
     skipButton.hidden = true
     equipButton.hidden = !equip
     if (skip) flip.focus()
-  }
-
-  function reset(): void {
-    card.dataset.instant = 'true'
-    card.dataset.revealed = 'false'
-    delete card.dataset.inspecting
-    front.setAttribute('aria-hidden', 'true')
-    back.setAttribute('aria-hidden', 'false')
-    renderArt()
-    status.textContent = preview ? 'Simulated reward reveal' : reward.kind === 'card' ? 'Weekly Cup complete' : 'Avatar reward'
-    flip.textContent = 'Tap to reveal'
-    skipButton.hidden = false
-    equipButton.hidden = true
   }
 
   const flip = createMenuAction('Tap to reveal', 'racer-reveal-flip', () => {
@@ -135,7 +144,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
   const skipButton = createMenuAction('Skip', 'racer-reveal-skip', () => reveal(true))
   const equipButton = createMenuAction('Equip', 'racer-reveal-equip', () => equip?.())
   const actions = element('div', 'racer-reveal-actions')
-  if (collected && fullscreen) {
+  if (collected && fullscreen && !winter) {
     front.querySelector('.collection-card-scene')?.append(status)
     actions.append(equipButton)
     root.append(stage, actions)
@@ -143,7 +152,12 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     actions.append(flip, skipButton, equipButton)
     root.append(stage, status, actions)
   }
-  reset()
+  card.dataset.instant = 'true'
+  card.dataset.revealed = 'false'
+  front.setAttribute('aria-hidden', 'true')
+  back.setAttribute('aria-hidden', 'false')
+  status.textContent = reward.preview ? 'Simulated reward reveal' : reward.kind === 'card' ? 'Weekly Cup complete' : 'Avatar reward'
+  equipButton.hidden = true
   if (reward.revealed) reveal(true)
   else if (autoReveal) requestAnimationFrame(() => requestAnimationFrame(() => {
     if (root.isConnected && card.dataset.revealed !== 'true') reveal()
@@ -153,7 +167,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
 
 function attachRevealTilt(stage: HTMLElement, card: HTMLElement): void {
   function tilt(event: PointerEvent): void {
-    if (card.hasAttribute('data-stats') || (event.target instanceof Element && event.target.closest('button'))) return
+    if (stage.hasAttribute('data-editing') || card.hasAttribute('data-stats') || (event.target instanceof Element && event.target.closest('button'))) return
     if (card.dataset.revealed !== 'true' || (event.pointerType !== 'mouse' && !event.buttons)) return
     const bounds = stage.getBoundingClientRect()
     if (!bounds.width || !bounds.height) return

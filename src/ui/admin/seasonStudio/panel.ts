@@ -7,6 +7,7 @@ import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction, createMenuChoices } from '@/ui/menu/menuControls'
 import { winterPromotion } from '@/ui/modals/promotion'
 import { createSeasonPreviews, type PracticeOutcome, type SeasonPreviews } from './previews'
+import type { FramingClient } from './cardFraming'
 import { rewardGallery } from './rewards'
 import { SeasonSession } from './session'
 import './seasonStudio.css'
@@ -135,11 +136,11 @@ function games(session: SeasonSession, previews: SeasonPreviews) {
   return group
 }
 
-/** One transient player per owner session. No account, storage or request port enters this panel. */
-export function createSeasonStudio() {
+/** The simulation stays local. Only artwork placement uses the scoped publishing client. */
+export function createSeasonStudio(framing?: FramingClient) {
   const root = createUiSurface('section', 'season-studio', 'dense')
   const session = new SeasonSession()
-  const previews = createSeasonPreviews(session, render)
+  const previews = createSeasonPreviews(session, render, framing)
   const controls = createUiSurface('section', 'season-controls', 'dense')
   const stage = element('div', 'season-stage')
   const modes = createMenuChoices<Section>('Studio view', sections.map(value => ({ value, label: value })), 'Progress', paint)
@@ -150,6 +151,7 @@ export function createSeasonStudio() {
 
   function paint(next: Section) {
     section = next
+    notice.textContent = framing && section === 'Rewards' ? 'Open a card to adjust and publish its placement.' : 'Preview only · No player data changes'
     if (section === 'Rewards') stage.replaceChildren(rewardGallery(session.progress, previews))
     else if (section === 'Games') stage.replaceChildren(games(session, previews))
     else stage.replaceChildren(simulationControls(session, render), scenarioControls(session, reset, render),

@@ -22,9 +22,11 @@ Open **Season Studio** from Home or the Studio group under More. The preview sta
 - **Preview banner** opens the player promotion, including its opt-out and link to Forge Pass. The label tracks whether it would appear on Home. After expiry the button replays the last day.
 - **Progress** lets you finish individual daily quests, redeem simulated quest rewards, skip dates or complete days. Both tracks advance once per UTC date after any three daily quests, and **Complete Weekly Cup** adds one simulated level per preview Cup. All five daily quests still unlock the separate paint bonus. Use **Load scenario** to start fresh at any of the 20 milestones. The last-day and season-ended options keep your progress and earned spins.
 - **Games** runs Paint Wheel. Practice with normal odds or choose a rarity. Practice never spends a pass spin. Use a pass spin to check the award and its receipt in the preview inventory.
-- **Rewards** shows all eight cards and matching avatars, both reactions and Santa’s Sleigh, including locked items. Open Forge Pass to check both tracks in the player view.
+- **Rewards** shows all eight cards and matching avatars, both reactions and Santa’s Sleigh, including locked items. Open a card, choose **Place driver**, then drag or use the arrow keys to position it. Pinch or use the zoom controls to resize it. Reset restores the default framing. Choose **Publish for everyone** and confirm to make the placement public. Open Forge Pass to check both tracks in the player view.
 
 The simulation stays in memory as you switch admin panels. Reset, reload or sign out to clear it. Preview actions never grant items, publish content, update promotion preferences on a device or contact a player account.
+
+Card placement publication is an explicit owner action and is independent of Home’s device-local racer placement. The editor loads the current published revision, retains unsaved changes on failure and asks before discarding them on Cancel or Reload. Publication checks the expected revision and storage ETag to prevent overwriting concurrent edits. After a conflict, reload and reapply the intended change. The public read returns only card framing, with a 30-second cache lifetime and shared concurrent reads. Clients retain bundled placement if the read fails. Deploy the API before the client and dashboard so the public and owner routes are available. No player data or reward ownership is modified.
 
 ## Content Studio (owner-only)
 

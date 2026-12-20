@@ -32,6 +32,16 @@ export function forgeReward(day: number, lane: ForgeLane): ForgeReward | undefin
   return car ? { kind: 'card', car, rarity: lane === 'free' ? 'Common' : 'Legendary' } : { kind: 'spin' }
 }
 
+/** The pass road, collectible backs and Studio all use the published level/track slots. */
+export const FORGE_REWARD_SLOTS = Array.from({ length: FORGE_PASS.levels + 1 }, (_, day) =>
+  FORGE_LANES.map(lane => ({ day, lane, reward: forgeReward(day, lane) }))).flat()
+
+export function forgeCardSlot(car: CarId, rarity: Extract<ForgeReward, { kind: 'card' }>['rarity']) {
+  const slot = FORGE_REWARD_SLOTS.find(({ reward }) => reward?.kind === 'card' && reward.car === car && reward.rarity === rarity)
+  if (!slot) throw new Error('Missing pass level for season card.')
+  return slot
+}
+
 export function isForgeActive(now: number): boolean {
   return typeof now === 'number' && now >= FORGE_PASS.startsAt && now < FORGE_PASS.endsAt
 }

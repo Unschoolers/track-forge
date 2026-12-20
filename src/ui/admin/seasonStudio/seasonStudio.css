@@ -104,6 +104,7 @@
   text-align: center;
 }
 .season-prize { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1.15; }
+.season-prize:has(.season-mini) { aspect-ratio: 3 / 4; }
 .season-prize > img { width: 100%; height: 100%; position: absolute; object-fit: contain; }
 .season-prize .racer-portrait { position: absolute; bottom: .2rem; right: .25rem; width: 2.75rem; height: 2.75rem; }
 .season-prize .race-reaction { font-size: 4.6rem; animation-iteration-count: 2; }
@@ -133,7 +134,9 @@
 .season-preview button { font-family: inherit; }
 .season-inspect .modal-body { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; gap: .65rem; text-align: center; }
 .season-inspect :is(.racer-reveal, .racer-reveal-stage) { min-width: 0; max-width: 100%; }
-.season-inspect .racer-portrait { width: 6rem; height: 6rem; }
+#app .season-inspect .modal-footer { justify-content: center; }
+#app .season-inspect .modal-footer:empty { display: none; }
+#app .season-inspect .racer-reveal-stage { width: min(76vw, 21rem, max(9rem, calc((100svh - 20rem) * .75))); }
 .season-feature-art { display: grid; place-items: center; width: 100%; }
 .season-feature-art .race-reaction { font-size: min(40vw, 40vh, 10rem); animation-iteration-count: 4; }
 .season-feature-art img { width: min(86%, 22rem); transform: rotate(-8deg); }
@@ -157,5 +160,5 @@
   .season-poster { grid-row: span 2; }
   .season-poster > div { padding: 1rem .5rem .5rem; }
   .admin .season-poster h2 { font-size: 1.2rem; }
-  .season-inspect .modal-body:has(.racer-portrait) { grid-template-columns: 2fr 1fr; }
+  #app .season-inspect .racer-reveal-stage { width: min(36vw, calc((100svh - 10rem) * .75)); }
 }

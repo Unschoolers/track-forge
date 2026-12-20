@@ -1,3 +1,4 @@
+import { createFramingReader } from '@/infrastructure/seasonCardFraming'
 import { preloadEquippedSkins } from '@/presentation/loadStudioSkin'
 import { menuRacer } from '@/presentation/racerArtwork'
 import { createNativeCloudProgress, TRACKFORGE_API_BASE } from '@/infrastructure/auth/nativeCloudProgress'
@@ -205,6 +206,7 @@ const captureRacePerformance = (sampleLimit?: number) => ({
 nearby?.setPerformanceCapture(() => captureRacePerformance(2400))
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
 const uiHost = new DomUiHost(uiRoot, controller, {
+  readCardFraming: createFramingReader(),
   ...(cloudProgress ? { cloudProgress, syncDevice: (recoverMissing?: boolean) => controller.syncPersonalData(recoverMissing), disableDeviceSync: () => personalSync?.disable(), enableDeviceSync: (owner: string) => {
     if (cloudProgress.snapshot()?.userId !== owner) throw new Error('Account changed.')
     if (!cloudProgress.snapshot()?.trackBackupsAllowed || !personalSync) return

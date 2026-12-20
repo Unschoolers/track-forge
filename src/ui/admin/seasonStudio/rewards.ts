@@ -1,9 +1,10 @@
-import { FORGE_LANES, FORGE_PASS, forgeLevel, forgeReward, type ForgeProgress, type ForgeReward } from '@/domain/progression/forgePass'
+import { FORGE_REWARD_SLOTS, FORGE_PASS, forgeLevel, type ForgeProgress, type ForgeReward } from '@/domain/progression/forgePass'
 import { reactionLabel } from '@/domain/progression/reactionLoadout'
 import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { WINTER_DRIVER_LABEL, winterCardReveal } from '@/domain/progression/winterCards'
 import { vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
-import { winterCardArtwork } from '@/presentation/winterArtwork'
+import { showPublishedFraming, seasonThumbnail } from '@/ui/components/seasonCardScene'
+import { framingEditor } from './cardFraming'
 import { createRaceReaction } from '@/ui/components/raceReaction'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { createRewardReveal } from '@/ui/components/racerReveal'
@@ -13,8 +14,6 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 import type { SeasonPreviews } from './previews'
 
 type Collectible = Exclude<ForgeReward, { kind: 'spin' }>
-const slots = Array.from({ length: FORGE_PASS.levels + 1 }, (_, day) =>
-  FORGE_LANES.map(lane => ({ day, lane, reward: forgeReward(day, lane) }))).flat()
 const sleigh = VEHICLE_SKINS[SLEIGH_SKIN_ID]
 
 function name(reward: Collectible) {
@@ -25,10 +24,11 @@ function name(reward: Collectible) {
 
 function art(reward: Collectible) {
   if (reward.kind === 'reaction') return createRaceReaction(reward.id, true)
+  if (reward.kind === 'card') return seasonThumbnail(reward)
   const image = element('img')
   image.alt = ''
   image.loading = 'lazy'
-  image.src = reward.kind === 'sleigh' ? vehicleSkinUrl(sleigh.car, SLEIGH_SKIN_ID) : winterCardArtwork(reward.car, reward.rarity)
+  image.src = vehicleSkinUrl(sleigh.car, SLEIGH_SKIN_ID)
   return image
 }
 
@@ -41,7 +41,16 @@ function inspect(reward: Collectible, detail: string, previews: SeasonPreviews) 
   if (reward.kind === 'card') {
     const reveal = createRewardReveal(winterCardReveal(reward.car, reward.rarity, true), previews.close,
       undefined, true, { fullscreen: false, neutral: false, continueLabel: 'Back to rewards' })
-    frame.body.append(reveal, portrait(reward))
+    const { framing } = previews
+    showPublishedFraming(reveal, framing?.read)
+    frame.body.append(reveal)
+    if (framing) {
+      const edit = createMenuAction('Place driver', 'season-place', () => {
+        const editor = framingEditor(reward, framing, () => inspect(reward, detail, previews))
+        previews.show(editor.element, editor.cancel)
+      }, 'primary')
+      frame.footer.append(edit)
+    }
   } else {
     const stage = createUiSurface('div', 'season-feature-art', 'artwork')
     stage.append(art(reward))
@@ -54,10 +63,10 @@ function inspect(reward: Collectible, detail: string, previews: SeasonPreviews) 
 export function rewardGallery(progress: ForgeProgress | undefined, previews: SeasonPreviews) {
   const grid = createUiSurface('section', 'season-gallery', 'dense')
   grid.setAttribute('aria-label', 'Collectible rewards')
-  for (const { day, lane, reward } of slots) {
+  for (const { day, lane, reward } of FORGE_REWARD_SLOTS) {
     if (!reward || reward.kind === 'spin') continue
     const earned = Boolean(progress && day <= forgeLevel(progress))
-    const when = day ? `Day ${day} · ${lane}` : 'First activity'
+    const when = day ? `Level ${day} · ${lane}` : 'First activity'
     const state = earned ? 'Unlocked' : 'Locked'
     const tile = createMenuAction('', `season-reward-${day}-${lane}`, () => inspect(reward, `${when} · ${state}`, previews))
     tile.dataset.earned = String(earned)
@@ -68,5 +77,6 @@ export function rewardGallery(progress: ForgeProgress | undefined, previews: Sea
     tile.append(visual, element('strong', '', name(reward)), element('span', '', when), element('small', '', state))
     grid.append(tile)
   }
+  showPublishedFraming(grid, previews.framing?.read)
   return grid
 }

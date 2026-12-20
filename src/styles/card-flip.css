@@ -1,0 +1,15 @@
+.racer-reveal .racer-reveal-stage:has(.collection-flip) { position: relative; perspective: 1100px; }
+.racer-reveal .racer-reveal-card[data-stats] { transform: rotateY(360deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .racer-reveal .racer-reveal-card:has(.collection-stats, .season-card-back) { transition: transform .6s cubic-bezier(.4,.05,.32,1); }
+}
+#app .racer-reveal .racer-reveal-stage .collection-flip {
+  position: absolute;
+  top: .55rem;
+  right: .55rem;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 1.55rem;
+  --menu-neutral-tint: #0814249c;
+}

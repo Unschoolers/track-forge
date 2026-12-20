@@ -1,3 +1,4 @@
+import type { ReadFraming } from './components/seasonCardScene'
 import type { MarketplaceImportRequest } from '@/application/library/trackLibraryTransactions'
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -24,6 +25,7 @@ export interface UiControllerPort {
 }
 
 export interface UiRuntime {
+  readonly readCardFraming?: ReadFraming
   readonly secureAccount?: () => Promise<void>
   readonly cloudProgress?: CloudProgressPort
   readonly syncDevice?: (recoverMissing?: boolean) => Promise<string>

@@ -11,6 +11,8 @@ import { menuRacer, racerArtwork } from '@/presentation/racerArtwork'
 import { createCup } from '@/application/race/circuitCup'
 import { weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { applySessionTitleArtwork } from '@/ui/components/titlePresentation'
+import { winterCardOutfit } from '@/domain/progression/winterCards'
+import { winterCardArtwork } from '@/presentation/winterArtwork'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
 const state: AppSnapshot = {
@@ -226,6 +228,34 @@ it('offers placement for an equipped racer even when driving a different car', (
   const otherCar = createHomeScreen({ ...state, preferences: { ...state.preferences, car: 'red' }, quests }, actions)
   expect(otherCar.querySelector<HTMLImageElement>('.home-racer-avatar')?.getAttribute('src')).toBe(racerArtwork('blue', 'Legendary'))
   expect(menuRacer({ ...quests, ownedOutfits: [] })).toBeUndefined()
+})
+
+it('features the owned Legendary Purple season cutout on Home and clears only its display', () => {
+  const outfit = winterCardOutfit('yellow', 'Legendary')
+  const placement = { x: .2, y: .65, scale: .45, hidden: false }
+  const preferences = { ...state.preferences, car: 'green' as const, avatarPlacements: { home: placement, start: placement } }
+  const quests = {
+    ledger: newQuestLedger(0), error: null, ownedOutfits: [outfit],
+    equippedOutfits: { yellow: outfit },
+  }
+  const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), placeRacer: vi.fn(() => true) }
+  const screen = createHomeScreen({ ...state, preferences, quests }, actions)
+  const image = screen.querySelector<HTMLImageElement>('.tf-menu-media .home-racer-avatar')
+  expect(image?.getAttribute('src')).toBe(winterCardArtwork('yellow', 'Legendary'))
+  expect(image?.style.getPropertyValue('--avatar-x')).toBe('20%')
+  expect(image?.style.getPropertyValue('--avatar-y')).toBe('65%')
+  expect(image?.style.getPropertyValue('--avatar-scale')).toBe('0.45')
+  expect(screen.querySelector('.home-rank')).toBeNull()
+  expect(screen.querySelector('[data-action="place-racer"]')).not.toBeNull()
+
+  const cleared = createHomeScreen({ ...state, preferences, quests: { ...quests, equippedOutfits: {} } }, actions)
+  expect(cleared.querySelector('.home-racer-avatar')).toBeNull()
+  expect(cleared.querySelector('[data-action="place-racer"]')).toBeNull()
+  expect(quests.ownedOutfits).toEqual([outfit])
+  const featuredAgain = createHomeScreen({ ...state, preferences, quests }, actions)
+  expect(featuredAgain.querySelector('.home-racer-avatar')?.getAttribute('src')).toBe(winterCardArtwork('yellow', 'Legendary'))
+  expect(createHomeScreen({ ...state, preferences, quests: { ...quests, ownedOutfits: [] } }, actions)
+    .querySelector('.home-racer-avatar')).toBeNull()
 })
 
 const homeActions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), cup: vi.fn() }

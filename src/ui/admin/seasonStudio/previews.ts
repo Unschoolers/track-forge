@@ -11,6 +11,7 @@ import { showForgeWheel } from '@/ui/modals/forgePassWheel'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createPromotionModal, winterPromotion } from '@/ui/modals/promotion'
 import { createQuestsModal } from '@/ui/modals/questsModal'
+import type { FramingClient } from './cardFraming'
 import { drawPreviewPaint, type SeasonSession } from './session'
 import '@/styles/modal-frame.css'
 import '@/styles/home-menu.css'
@@ -27,7 +28,9 @@ function previewDialog(refresh: () => void) {
   dialog.setAttribute('aria-label', 'Season preview')
   let dismissGlass: (() => void) | undefined
 
+  let cancel = close
   function suspend() {
+    cancel = close
     dismissGlass?.()
     dismissGlass = undefined
     if (dialog.open) dialog.close()
@@ -42,10 +45,11 @@ function previewDialog(refresh: () => void) {
 
   dialog.addEventListener('cancel', event => {
     event.preventDefault()
-    close()
+    cancel()
   })
 
-  function show(screen: HTMLElement) {
+  function show(screen: HTMLElement, onCancel = close) {
+    cancel = onCancel
     dismissGlass?.()
     dialog.replaceChildren(screen)
     if (!dialog.open) {
@@ -61,7 +65,7 @@ function previewDialog(refresh: () => void) {
   return { show, close, suspend }
 }
 
-export function createSeasonPreviews(session: SeasonSession, refresh: () => void) {
+export function createSeasonPreviews(session: SeasonSession, refresh: () => void, framing?: FramingClient) {
   const { show, close, suspend } = previewDialog(refresh)
   let outcome: PracticeOutcome = 'Random'
   let hidden = false
@@ -69,7 +73,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
 
   function pass(initialView: 'pass' | 'wheel' = 'pass') {
     show(createForgePassModal({
-      now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
+      readCardFraming: framing?.read, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
       spin: async spin => session.spin(spin), close, quests: () => quests(() => pass()),
     }))
   }
@@ -129,7 +133,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
   }
 
   return {
-    show, close, suspend, banner, pass, quests, practice, championship,
+    show, close, suspend, banner, pass, quests, practice, championship, framing,
     get outcome() { return outcome },
     set outcome(value: PracticeOutcome) { outcome = value },
     get bannerState() {

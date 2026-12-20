@@ -3,9 +3,53 @@ import { describe, expect, it, vi } from 'vitest'
 import { awardOutfit } from '@/domain/progression/racerCards'
 import { PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
 import { newQuestLedger } from '@/domain/progression/quests'
+import { winterCardOutfit } from '@/domain/progression/winterCards'
 import { createRacerCollectionModal, refreshRacerCollectionModal } from '@/ui/modals/racerCollectionModal'
 
 describe('racer collection', () => {
+  it('separates Cup receipts, season cards and other artwork across refresh and inspection', () => {
+    const award = { week: PODIUM_CUP_START, car: 'red' as const, rank: 1, entrants: 100, revealed: true }
+    const winter = winterCardOutfit('blue', 'Legendary')
+    const snapshot = {
+      ledger: newQuestLedger(0), error: null,
+      ownedOutfits: [awardOutfit(award), winter, 'blue:s1-legendary'],
+      racerCards: [award],
+    }
+    const outfit = vi.fn()
+    const modal = createRacerCollectionModal(snapshot, { close: vi.fn(), outfit })
+    const category = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="collection-category-${name}"]`)
+    const winterTile = modal.querySelector<HTMLElement>(`[data-action="garage-reveal-seasonal-${winter}"]`)?.closest<HTMLElement>('.racer-collection-card')
+    const cupTile = modal.querySelector<HTMLElement>(`[data-action="garage-inspect-${awardOutfit(award)}"]`)?.closest<HTMLElement>('.racer-collection-card')
+    expect(category('cups')?.getAttribute('aria-pressed')).toBe('true')
+    expect(cupTile?.hidden).toBe(false)
+    expect(winterTile?.hidden).toBe(true)
+    expect(category('other')?.hidden).toBe(false)
+    category('season')?.click()
+    expect(winterTile?.hidden).toBe(false)
+    expect(cupTile?.hidden).toBe(true)
+    modal.querySelector<HTMLButtonElement>(`[data-action="garage-reveal-seasonal-${winter}"]`)?.click()
+    refreshRacerCollectionModal(modal, snapshot, null)
+    modal.querySelector<HTMLButtonElement>('.modal-back')?.click()
+    expect(category('season')?.getAttribute('aria-pressed')).toBe('true')
+    category('other')?.click()
+    expect(modal.querySelector<HTMLElement>(`[data-action="garage-reveal-seasonal-${winter}"]`)?.closest<HTMLElement>('.racer-collection-card')?.hidden).toBe(true)
+    expect(modal.querySelector<HTMLElement>(`[data-action="garage-inspect-${awardOutfit(award)}"]`)?.closest<HTMLElement>('.racer-collection-card')?.hidden).toBe(true)
+  })
+
+  it('shows each empty category and defaults to season cards when no Cup receipts exist', () => {
+    const winter = winterCardOutfit('green', 'Common')
+    const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [winter] }
+    const modal = createRacerCollectionModal(snapshot, { close: vi.fn() })
+    const category = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="collection-category-${name}"]`)
+    expect(category('season')?.getAttribute('aria-pressed')).toBe('true')
+    category('cups')?.click()
+    expect(modal.textContent).toContain('No Cup cards yet.')
+    refreshRacerCollectionModal(modal, { ...snapshot, ownedOutfits: [] }, null)
+    expect(category('cups')?.getAttribute('aria-pressed')).toBe('true')
+    category('season')?.click()
+    expect(modal.textContent).toContain('No season pass cards yet.')
+  })
+
   it('shows a single empty message without a featured strip', () => {
     const modal = createRacerCollectionModal({ ledger: newQuestLedger(0), error: null }, { close: vi.fn(), outfit: vi.fn() })
     expect(modal.querySelectorAll('.garage-equipped-avatar')).toHaveLength(0)
