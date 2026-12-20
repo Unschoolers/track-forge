@@ -3,7 +3,7 @@ import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
 import { activeWeeklyCup, sameWeeklyCup, WeeklyCupMenuCache } from '@/application/race/weeklyCupMenuCache'
 import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
-import { cupExtraReward, cupSnapshotRevisionPayload, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { cupExtraReward, cupSnapshotRevisionPayload, isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
 import { compatibleWeeklyCupRevision, requireLegacyCupRace } from '@/application/race/weeklyCupCompatibility'
 import { decodeWeeklySubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
@@ -103,6 +103,8 @@ export class CupFlow {
   private update(state: AppSnapshot): void { this.dependencies.update(state) }
 
     dispatch(command: CupCommand): void {
+    if (this.dependencies.cloud?.rehearsalKey?.() &&
+        !['open-cup', 'cup-navigate', 'cup-refresh-weekly', 'prepare-weekly-cup'].includes(command.type)) return
     if (this.dispatchCupNavigation(command) || this.dispatchCupLineup(command) || this.dispatchCupTrackOrder(command) ||
       this.dispatchStartCup(command) || this.dispatchStartWeeklyCup(command) || this.dispatchHostCup(command) ||
       this.dispatchResumeCup(command) || this.dispatchPublication(command) || this.dispatchNext(command)) return
@@ -142,10 +144,11 @@ break
     if (owner === this.menuOwner && epoch === this.menuEpoch) return this.expireWeeklyMenu(state)
     const switchedOwner = this.menuOwner !== undefined && this.menuOwner !== owner
     this.resetMenuResources()
-    if (switchedOwner) this.menuCache.clear()
+    const rehearsal = Boolean(cloud?.rehearsalKey?.())
+    if (switchedOwner && !rehearsal) this.menuCache.clear()
     this.menuOwner = owner
     this.menuEpoch = epoch
-    const configuration = owner ? this.menuCache.read(owner, Date.now()) : undefined
+    const configuration = owner && !rehearsal ? this.menuCache.read(owner, Date.now()) : undefined
     const menu = configuration ? this.menuFromConfiguration(configuration) : undefined
     return { ...state, weeklyCupMenu: menu && cloud?.cupRank ? { ...menu, rank: 'unavailable' } : menu }
   }
@@ -159,9 +162,9 @@ break
 
   private expireWeeklyMenu(state: AppSnapshot): AppSnapshot {
     const menu = state.weeklyCupMenu
-    if (menu?.status !== 'ready' || activeWeeklyCup(menu.configuration, Date.now())) return state
+    if (menu?.status !== 'ready' || this.activeMenuConfiguration(menu.configuration)) return state
     this.resetMenuResources()
-    this.menuCache.clear()
+    if (!this.dependencies.cloud?.rehearsalKey?.()) this.menuCache.clear()
     return { ...state, weeklyCupMenu: { week: weeklyCupId(Date.now()), status: this.weeklyOwner() ? 'loading' : 'unavailable' } }
   }
 
@@ -202,9 +205,18 @@ break
     this.update({ ...this.state, weeklyCupMenu: menu })
   }
 
+  private activeMenuConfiguration(configuration: WeeklyCupConfiguration): boolean {
+    const cloud = this.dependencies.cloud
+    const runId = cloud?.rehearsalKey?.()
+    if (!runId) return activeWeeklyCup(configuration, Date.now())
+    const rehearsal = cloud?.snapshot()?.rehearsal
+    return Boolean(rehearsal?.runId === runId && Date.now() < rehearsal.expiresAt &&
+      configuration.source === 'published' && isVerifiedCup(configuration.snapshot))
+  }
+
   private activeMenu(): ReadyWeeklyMenu | undefined {
     const menu = this.state.weeklyCupMenu
-    return menu?.status === 'ready' && activeWeeklyCup(menu.configuration, Date.now()) ? menu : undefined
+    return menu?.status === 'ready' && this.activeMenuConfiguration(menu.configuration) ? menu : undefined
   }
 
   private menuFresh(menu: ReadyWeeklyMenu | undefined): boolean {
@@ -238,13 +250,14 @@ break
 
   private acceptWeeklyMenu(request: WeeklyMenuRequest, configuration: WeeklyCupConfiguration, ready: ReadyWeeklyMenu | undefined): ReadyWeeklyMenu {
     if (ready && !sameWeeklyCup(ready.configuration, configuration)) {
-      this.menuCache.clear()
+      if (!request.cloud.rehearsalKey?.()) this.menuCache.clear()
       this.remoteCourseCache = undefined
     }
-    this.menuCache.write(request.owner, configuration)
+    if (!request.cloud.rehearsalKey?.()) this.menuCache.write(request.owner, configuration)
     this.lastMenuRead = Date.now()
     const menu = this.menuFromConfiguration(configuration, ready)
-    const rank = request.cloud.cupRank && typeof menu.rank !== 'number' && menu.rank !== null ? 'loading' as const : menu.rank
+    const rank = request.cloud.rehearsalKey?.() ? null
+      : request.cloud.cupRank && typeof menu.rank !== 'number' && menu.rank !== null ? 'loading' as const : menu.rank
     const next = { ...menu, rank }
     this.publishWeeklyMenu(next)
     return next
@@ -253,7 +266,7 @@ break
   private patchWeeklyMenu(request: WeeklyMenuRequest, menu: ReadyWeeklyMenu, patch: Partial<ReadyWeeklyMenu>): void {
     const current = this.state.weeklyCupMenu
     if (!this.menuRequestCurrent(request) || current?.status !== 'ready' ||
-        !sameWeeklyCup(current.configuration, menu.configuration) || !activeWeeklyCup(current.configuration, Date.now())) return
+        !sameWeeklyCup(current.configuration, menu.configuration) || !this.activeMenuConfiguration(current.configuration)) return
     this.publishWeeklyMenu({ ...current, ...patch })
   }
 
@@ -270,7 +283,7 @@ break
   }
 
   private async refreshMenuRank(request: WeeklyMenuRequest, menu: ReadyWeeklyMenu): Promise<void> {
-    if (!request.cloud.cupRank) return
+    if (request.cloud.rehearsalKey?.() || !request.cloud.cupRank) return
     try {
       const result = await request.cloud.cupRank(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, request.controller.signal, menu.week)
       if (result.ranking !== CUP_RANKING) throw new Error('Invalid Weekly Cup rank.')
@@ -285,7 +298,7 @@ break
   private reportWeeklyMenuFailure(week: number, error: unknown): void {
     console.warn('Could not refresh the Weekly Cup.', error)
     const current = this.state.weeklyCupMenu
-    if (current?.status === 'ready' && activeWeeklyCup(current.configuration, Date.now())) {
+    if (current?.status === 'ready' && this.activeMenuConfiguration(current.configuration)) {
       this.publishWeeklyMenu({ ...current, ...(current.courseStatus === 'loading' ? { courseStatus: 'unavailable' as const } : {}),
         ...(current.rank === 'loading' ? { rank: 'unavailable' as const } : {}) })
       return
@@ -529,6 +542,7 @@ case 'cup-discard-publication': {
   }
 
   private openWeeklyPreparation(week: number): void {
+    if (this.dependencies.cloud?.rehearsalKey?.()) return
     if (this.weeklyStart || this.state.overlay.type !== 'cup' || this.state.mode !== 'home') return
     const owner = this.weeklyOwner()
     if (!owner || !this.dependencies.cloud?.weeklyLeaderGhost) {
@@ -611,7 +625,7 @@ case 'cup-discard-publication': {
   private observeCupSwitch(configuration: WeeklyCupConfiguration, signal: AbortSignal): void {
     const menu = this.state.weeklyCupMenu
     if (signal === this.menuRequest?.signal || menu?.status !== 'ready' ||
-        sameWeeklyCup(menu.configuration, configuration) || !activeWeeklyCup(configuration, Date.now())) return
+        sameWeeklyCup(menu.configuration, configuration) || !this.activeMenuConfiguration(configuration)) return
     this.resetMenuResources()
     void this.refreshWeeklyMenu(true, true, configuration)
   }
@@ -628,6 +642,7 @@ case 'cup-discard-publication': {
   }
 
   private async startWeekly(week: number, expected?: WeeklyCupConfiguration): Promise<void> {
+    if (this.dependencies.cloud?.rehearsalKey?.()) return
     const owner = this.weeklyOwner()
     const cloud = this.dependencies.cloud
     if (!owner || !cloud?.weeklyLeaderGhost || !this.isCurrentWeeklyCup(week)) return
@@ -675,7 +690,10 @@ case 'cup-discard-publication': {
   private assertWeeklyStartIdentity(week: number, owner: string, epoch: number | undefined, cloud: CloudProgressPort, configuration?: WeeklyCupConfiguration): void {
     const now = Date.now()
     const window = configuration?.effectiveWindow ?? configuration?.snapshot
-    const active = window ? configuration?.snapshot.week === week && now >= window.startsAt && now < window.endsAt : week === weeklyCupId(now)
+    const rehearsal = cloud.rehearsalKey?.()
+    const active = rehearsal && configuration
+      ? configuration.snapshot.week === week && this.activeMenuConfiguration(configuration)
+      : window ? configuration?.snapshot.week === week && now >= window.startsAt && now < window.endsAt : week === weeklyCupId(now)
     if (this.weeklyOwner() !== owner || cloud.accountEpoch?.() !== epoch || !active) {
       throw new Error('Account or week changed. Retry the Weekly Cup.')
     }
@@ -878,6 +896,7 @@ case 'cup-discard-publication': {
   }
 
   private saveCupProgress(progress: CupProgress): string | null {
+    if (this.dependencies.cloud?.rehearsalKey?.()) return 'Live Cup storage is unavailable during rehearsal.'
     return this.dependencies.cupStore?.save(progress) === false
       ? 'Cup progress could not be saved on this device.'
       : null

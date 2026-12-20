@@ -127,7 +127,7 @@ export class DriverRaceFlow {
   }
 
   private record(run: Run, status: CareerDiagnosticStatus, receipt?: CareerRaceReceipt): void {
-    if (run.diagnostic && this.sameAccount(run)) this.journal.record(run.owner, {
+    if (run.diagnostic && !this.cloud?.rehearsalKey?.() && this.sameAccount(run)) this.journal.record(run.owner, {
       ...run.diagnostic, status, ...(receipt ? { receipt } : {}),
     })
   }
@@ -168,7 +168,7 @@ export class DriverRaceFlow {
     const request = { raceId: run.raceId, elapsedMs: facts.elapsedMs, competitiveWin: facts.competitiveWin,
       recoveryFree: facts.recoveryFree, ghostBeaten: facts.beatPersonalGhost,
       ...(snapshot.result?.playerTime != null ? { playerTime: snapshot.result.playerTime } : {}) }
-    if (!this.recovery.save(run.owner, request)) {
+    if (!this.recovery.save(run.owner, request, run.epoch)) {
       this.record(run, 'finish-unconfirmed')
       this.presentation = { kind: 'unavailable', message: 'Career XP could not be saved for submission.' }
       return

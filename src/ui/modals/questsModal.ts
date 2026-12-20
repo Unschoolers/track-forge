@@ -51,6 +51,7 @@ interface QuestModalOptions {
   readonly claimAll?: ((requests: readonly QuestClaim[], period: QuestPeriod) => void) | undefined
   readonly reconnect?: (() => void) | undefined
   readonly onClaimEvent?: ((eventId: string) => void) | undefined
+  readonly rehearsal?: boolean | undefined
 }
 
 function createUnavailableQuestView(frame: ReturnType<typeof createModalFrame>, error: string | null, reconnect?: () => void): HTMLElement {
@@ -108,8 +109,8 @@ function createQuestPeriodSection(period: QuestPeriod, progress: QuestProgress, 
   return section
 }
 
-function forgeQuestNote(period: QuestPeriod, snapshot: QuestSnapshot, now: number): HTMLElement | undefined {
-  if (snapshot.accountKind !== 'registered' || !isForgeActive(now)) return undefined
+function forgeQuestNote(period: QuestPeriod, snapshot: QuestSnapshot, now: number, rehearsal: boolean): HTMLElement | undefined {
+  if (snapshot.accountKind !== 'registered' || (!isForgeActive(now) && !rehearsal)) return undefined
   const complete = forgeLevel(snapshot.forgePass) === FORGE_PASS.levels
   if (period === 'daily') {
     return complete ? undefined : element('p', 'quest-reset',
@@ -351,7 +352,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   const now = options.now ?? Date.now()
   for (const period of ['daily', 'weekly'] as const) {
     const section = createQuestPeriodSection(period, ledger[period], claim)
-    const forge = forgeQuestNote(period, snapshot, now)
+    const forge = forgeQuestNote(period, snapshot, now, options.rehearsal === true)
     if (forge) section.append(forge)
     tabs.addSection(period, section)
     periods.append(section)

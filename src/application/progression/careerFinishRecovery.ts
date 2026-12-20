@@ -45,6 +45,7 @@ function decodePending(raw: string): CareerRaceFinish {
 
 /** Only finishes captured while online are persisted here, never offline race facts. */
 export class CareerFinishRecovery {
+  private rehearsal: { owner: string; runId: string; raw: string } | undefined
   private flight = false
   private owner: string | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -55,6 +56,14 @@ export class CareerFinishRecovery {
 
   private key(owner: string): string { return `trackforge-career-pending-v1:${owner}` }
   private read(owner: string): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+    return this.readScope(owner, this.cloud?.rehearsalKey?.())
+  }
+
+  private readScope(owner: string, runId: string | undefined): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+    if (runId) {
+      const pending = this.rehearsal
+      return { ok: true, value: pending?.owner === owner && pending.runId === runId ? pending.raw : null }
+    }
     if (!this.storage) return { ok: false }
     return this.storage.getChecked?.(this.key(owner)) ?? { ok: true, value: this.storage.get(this.key(owner)) }
   }
@@ -64,51 +73,72 @@ export class CareerFinishRecovery {
     return !saved.ok || saved.value !== null
   }
 
-  save(owner: string, finish: CareerRaceFinish): boolean {
-    if (this.blocked(owner)) return false
-    return this.storage?.set(this.key(owner), JSON.stringify({ version: 1, finish })) === true
+  save(owner: string, finish: CareerRaceFinish, expectedEpoch?: number): boolean {
+    const runId = this.cloud?.rehearsalKey?.()
+    const epoch = expectedEpoch ?? this.cloud?.accountEpoch?.()
+    if (!this.current(owner, epoch, runId)) return false
+    const saved = this.readScope(owner, runId)
+    if (!saved.ok || saved.value !== null) return false
+    const raw = JSON.stringify({ version: 1, finish })
+    if (runId) { this.rehearsal = { owner, runId, raw }; return true }
+    return this.storage?.set(this.key(owner), raw) === true
+  }
+
+  private updateOwner(owner: string | undefined): void {
+    if (owner === this.owner) return
+    this.owner = owner
+    this.attempts = 0
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = undefined
+  }
+
+  private pendingFinish(owner: string, runId: string | undefined): { raw: string; finish: CareerRaceFinish } | undefined {
+    const saved = this.readScope(owner, runId)
+    if (!saved.ok || !saved.value) return
+    try { return { raw: saved.value, finish: decodePending(saved.value) } }
+    catch (error) { console.warn('Pending Career finish could not be decoded.', error) }
   }
 
   retry(): void {
     if (this.stopped || this.flight || !this.online() || this.cloud?.requiresReconnect?.()) return
+    const runId = this.cloud?.rehearsalKey?.()
     const owner = this.cloud?.snapshot()?.userId
-    if (owner !== this.owner) {
-      this.owner = owner
-      this.attempts = 0
-      if (this.timer) clearTimeout(this.timer)
-      this.timer = undefined
-    }
-    if (!owner || !this.storage || !this.cloud?.finishCareerRace) return
-    const saved = this.read(owner)
-    if (!saved.ok || !saved.value) return
-    const raw = saved.value
-    let finish: CareerRaceFinish
-    try { finish = decodePending(raw) }
-    catch (error) { console.warn('Pending Career finish could not be decoded.', error); return }
-    const epoch = this.cloud.accountEpoch?.()
+    const epoch = this.cloud?.accountEpoch?.()
+    this.updateOwner(owner)
+    if (!owner || (!this.storage && !runId) || !this.cloud?.finishCareerRace) return
+    const pending = this.pendingFinish(owner, runId)
+    if (!pending || !this.current(owner, epoch, runId)) return
     this.flight = true
-    void this.submit(owner, epoch, finish, raw)
+    void this.submit(owner, epoch, pending.finish, pending.raw, runId)
   }
 
-  private current(owner: string, epoch: number | undefined): boolean {
-    return !this.stopped && this.cloud?.snapshot()?.userId === owner && this.cloud.accountEpoch?.() === epoch
+  private current(owner: string, epoch: number | undefined, runId: string | undefined): boolean {
+    const cloud = this.cloud
+    return !this.stopped && !!cloud && cloud.rehearsalKey?.() === runId &&
+      cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
   }
 
-  private pendingCurrent(owner: string, epoch: number | undefined, raw: string): boolean {
-    const saved = this.read(owner)
-    return this.current(owner, epoch) && saved.ok && saved.value === raw
+  private pendingCurrent(owner: string, epoch: number | undefined, raw: string, runId: string | undefined): boolean {
+    if (!this.current(owner, epoch, runId)) return false
+    const saved = this.readScope(owner, runId)
+    return saved.ok && saved.value === raw
   }
 
-  private async submit(owner: string, epoch: number | undefined, finish: CareerRaceFinish, raw: string): Promise<void> {
+  private remove(owner: string, runId: string | undefined): boolean {
+    if (runId) { this.rehearsal = undefined; return true }
+    return this.storage?.remove(this.key(owner)) === true
+  }
+
+  private async submit(owner: string, epoch: number | undefined, finish: CareerRaceFinish, raw: string, runId: string | undefined): Promise<void> {
     try {
       const receipt = await this.cloud?.finishCareerRace?.(finish)
-      if (!receipt || !this.pendingCurrent(owner, epoch, raw)) return
-      if (!this.storage?.remove(this.key(owner))) throw new Error('Career acknowledgement could not be saved.')
+      if (!receipt || !this.pendingCurrent(owner, epoch, raw, runId)) return
+      if (!this.remove(owner, runId)) throw new Error('Career acknowledgement could not be saved.')
       this.attempts = 0
       this.notify(owner, receipt)
     } catch (error) {
-      if (!this.pendingCurrent(owner, epoch, raw)) return
-      if (definitive(error) && this.storage?.remove(this.key(owner))) {
+      if (!this.pendingCurrent(owner, epoch, raw, runId)) return
+      if (definitive(error) && this.remove(owner, runId)) {
         this.attempts = 0
         this.notify(owner, undefined, true)
       } else {
@@ -117,7 +147,7 @@ export class CareerFinishRecovery {
       }
     } finally {
       this.flight = false
-      if (!this.current(owner, epoch)) this.retry()
+      if (!this.current(owner, epoch, runId)) this.retry()
     }
   }
 

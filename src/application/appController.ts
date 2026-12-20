@@ -50,6 +50,8 @@ export class AppController {
   private careerOwner: string | undefined
   private careerEpoch: number | undefined
   private unsubscribeRace: (() => void) | undefined
+  private unsubscribeRehearsal: (() => void) | undefined
+  private rehearsalScope: string | undefined
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     const now = dependencies.now ?? (() => Date.now())
@@ -95,6 +97,10 @@ export class AppController {
     this.nearbyFlow = session.nearbyFlow
     this.navigation = session.navigation
     this.nearbyFlow.connect()
+    this.rehearsalScope = dependencies.cloudProgress?.rehearsalKey?.()
+    this.unsubscribeRehearsal = dependencies.cloudProgress?.subscribeRehearsal?.(() => {
+      queueMicrotask(() => this.refreshRehearsalPresentation())
+    })
     this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => {
       this.driver.observe(snapshot)
       if (!this.officialCup.observe(snapshot) && !this.cupPractice.observe(snapshot)) this.race.handleRaceSnapshot(snapshot)
@@ -191,6 +197,7 @@ export class AppController {
 
   destroy(): void {
     this.destroyed = true
+    this.unsubscribeRehearsal?.()
     this.ranked.cancel()
     this.driver.destroy()
     this.transactions.destroy()
@@ -283,6 +290,20 @@ export class AppController {
     const careerMastery = overlay.type === 'career' && overlay.tab === 'mastery' && career
       ? this.mastery.project(career.progress, state.tracks, state.preferences) : undefined
     return { ...state, careerMastery }
+  }
+
+  private refreshRehearsalPresentation(): void {
+    if (this.destroyed) return
+    const scope = this.dependencies.cloudProgress?.rehearsalKey?.()
+    const ended = this.rehearsalScope !== undefined && this.rehearsalScope !== scope
+    this.rehearsalScope = scope
+    if (ended && this.state.mode === 'race') {
+      this.officialCup.destroy()
+      this.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' },
+        cupPractice: undefined, notice: 'Rehearsal ended.' })
+      return
+    }
+    this.update(this.state)
   }
 
   private update(state: AppSnapshot): void {

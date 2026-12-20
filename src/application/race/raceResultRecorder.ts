@@ -12,6 +12,7 @@ export interface RaceResultInput {
   readonly setup: RaceSetup | null
   readonly terminalReason: RaceResult['outcome'] | undefined
   readonly scoreStore: ScoreStore
+  readonly recordScores?: boolean
   readonly now: () => number
   readonly splits: readonly RaceSplit[]
   readonly bestGhostTime: number | undefined
@@ -71,7 +72,8 @@ function raceResultTiming(track: Track, state: RaceState, splits: readonly RaceS
 }
 
 /** Record a completed race once, preserving category matching and write failures. */
-export function createRaceResult({ track, setup, state, terminalReason, scoreStore, now, splits, bestGhostTime, ghostPlayerTuning }: RaceResultInput): RaceResult | null {
+export function createRaceResult(input: RaceResultInput): RaceResult | null {
+    const { track, setup, state, terminalReason, splits } = input
     if (!track || !setup) return null
     const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track.routeKind))
     const player = ranked.find((vehicle) => vehicle.player)
@@ -96,11 +98,27 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
     if (setup.mode === 'boost-practice') {
       return { ...unrecorded, ...timing, mode: 'boost-practice', playerPlace: 1, standings: [toRaceStanding(player, 0)] }
     }
+    return recordedRaceResult(input, { track, setup, ranked, player, identity, timing })
+  }
+
+interface RecordedRaceContext {
+  readonly track: Track
+  readonly setup: RaceSetup
+  readonly ranked: ReturnType<typeof rankVehicles>
+  readonly player: ReturnType<typeof rankVehicles>[number]
+  readonly identity: Pick<RaceResult, 'outcome' | 'trackId' | 'trackName' | 'playerTime'>
+  readonly timing: ReturnType<typeof raceResultTiming>
+}
+
+function recordedRaceResult(input: RaceResultInput, context: RecordedRaceContext): RaceResult {
+    const { scoreStore, recordScores = true, now, bestGhostTime, ghostPlayerTuning } = input
+    const { track, setup, ranked, player, identity, timing } = context
+    const { playerTime } = identity
     const category = raceCategory(track, setup)
     const comparable = (score: ScoreEntry) => sameCategory(score, category, setup)
     const previousBestTime = bestComparableTime(scoreStore.forTrack(track.id), comparable)
     const recordCandidate = isNewRecord(playerTime, previousBestTime)
-    const scoreSaved = recordPlayerTime(scoreStore, track, setup, { category, playerTime }, now)
+    const scoreSaved = recordScores && recordPlayerTime(scoreStore, track, setup, { category, playerTime }, now)
     return {
       ...identity, ...timing,
       mode: setup.mode ?? 'normal',
@@ -108,7 +126,7 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
       playerPlace: ranked.indexOf(player) + 1,
       newRecord: recordCandidate && scoreSaved,
       ...(previousBestTime !== undefined ? { previousBestTime } : {}),
-      ...(playerTime !== null && !scoreSaved ? { scoreSaveFailed: true } : {}),
+      ...(recordScores && playerTime !== null && !scoreSaved ? { scoreSaveFailed: true } : {}),
       standings: ranked.map((vehicle, index) =>
         toRaceStanding(vehicle, index),
       ),

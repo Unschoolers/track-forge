@@ -7,10 +7,8 @@ import { HttpError, allowedOrigin, readBody, response } from '../http/http.js'
 import { admitGoogleCupParticipation } from '../auth/guestLink.js'
 import { registeredGameUser } from '../auth/auth.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
-import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
-import { isDigest } from '../tracks/trackBackup.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 import { issueOfficialCupRound, resumeOfficialCupRound, restartOfficialCup, submitOfficialCupRound } from './cupOrderedAttemptService.js'
@@ -20,43 +18,12 @@ import { issuePartitionedCupRound, restartPartitionedCup } from './cupPartitionA
 import { abandonPartitionedCup } from './cupPartitionOutcome.js'
 import { resumePartitionedCupRound, submitPartitionedCupRound } from './cupPartitionAttemptService.js'
 import { publicProofStatus, readOfficialAttemptView } from './cupOfficialAttemptView.js'
+import { CUP_ATTEMPT_PROTOCOL, decodeCupAttemptCommand, type CupAttemptCommand } from './cupAttemptCommand.js'
 import type { OrderedAttemptRef } from './cupOrderedAttempt.js'
 
-const PROTOCOL = 1
 const MAX_BODY_CHARS = MAX_REPLAY_BYTES + 16_384
-const uuid = (value: unknown): value is string =>
-  typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)
-type Command = { readonly week: number; readonly revision: string } & (
-  { readonly action: 'read' | 'issue' | 'resume' } |
-  { readonly action: 'restart' | 'abandon'; readonly attemptId: string } |
-  { readonly action: 'restart-round'; readonly sessionId: string } |
-  { readonly action: 'submit'; readonly sessionId: string; readonly raw: string }
-)
 
-function badCommand(): never {
-  throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verified Cup command.')
-}
-function decodeCommand(body: Record<string, unknown>): Command {
-  if (body.protocol !== PROTOCOL) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update Track Forge for verified Cup racing.')
-  if (!isWeeklyCupId(body.week) || !isDigest(body.revision)) return badCommand()
-  const base = { week: body.week, revision: body.revision }
-  const size = Object.keys(body).length
-  switch (body.action) {
-    case 'read': case 'issue': case 'resume':
-      return size === 4 ? { ...base, action: body.action } : badCommand()
-    case 'restart': case 'abandon':
-      return size === 5 && uuid(body.attemptId) ? { ...base, action: body.action, attemptId: body.attemptId } : badCommand()
-    case 'restart-round':
-      return size === 5 && uuid(body.sessionId) ? { ...base, action: body.action, sessionId: body.sessionId } : badCommand()
-    case 'submit':
-      return size === 6 && uuid(body.sessionId) && typeof body.raw === 'string' &&
-        Buffer.byteLength(body.raw, 'utf8') <= MAX_REPLAY_BYTES
-        ? { ...base, action: body.action, sessionId: body.sessionId, raw: body.raw } : badCommand()
-    default: return badCommand()
-  }
-}
-
-async function requireVerifiedSelection(config: ApiConfig, command: Command) {
+async function requireVerifiedSelection(config: ApiConfig, command: CupAttemptCommand) {
   const manifest = await readCupManifest(config, command.week, usesCupPartition(command.week) ? undefined : 'current')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== command.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup revision unavailable. Refresh the Cup.')
@@ -75,7 +42,7 @@ function attemptCommands(week: number) {
   }
 }
 
-async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command: Command) {
+async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command: CupAttemptCommand) {
   const commands = attemptCommands(ref.week)
   switch (command.action) {
     case 'read': return
@@ -90,7 +57,7 @@ async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command:
   }
 }
 
-async function applyCupParticipation(config: ApiConfig, ref: OrderedAttemptRef, command: Command, window: { startsAt: number; endsAt: number }) {
+async function applyCupParticipation(config: ApiConfig, ref: OrderedAttemptRef, command: CupAttemptCommand, window: { startsAt: number; endsAt: number }) {
   const now = Date.now()
   if (now < window.startsAt || now >= window.endsAt || command.action === 'read' ||
       command.action === 'resume' || command.action === 'abandon') return
@@ -98,7 +65,7 @@ async function applyCupParticipation(config: ApiConfig, ref: OrderedAttemptRef, 
   await admitGoogleCupParticipation(config, ref.userId, ref.week, command.action === 'issue')
 }
 
-async function officialAttemptAction(config: ApiConfig, userId: string, command: Command) {
+async function officialAttemptAction(config: ApiConfig, userId: string, command: CupAttemptCommand) {
   const window = await requireVerifiedSelection(config, command)
   const ref = { userId, week: command.week }
   // Restrict new competition, but do not block reading, abandonment or
@@ -110,7 +77,7 @@ async function officialAttemptAction(config: ApiConfig, userId: string, command:
   await applyCupParticipation(config, ref, command, window)
   const submission = await mutateAttempt(config, ref, command)
   const attempt = await readOfficialAttemptView(config, ref, Date.now(), window.endsAt)
-  return { protocol: PROTOCOL, attempt, ...(submission ? { submission } : {}) }
+  return { protocol: CUP_ATTEMPT_PROTOCOL, attempt, ...(submission ? { submission } : {}) }
 }
 
 export async function cupOfficialAttemptHandler(request: HttpRequest, context: InvocationContext) {
@@ -123,7 +90,7 @@ export async function cupOfficialAttemptHandler(request: HttpRequest, context: I
       throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
     const config = getConfig()
     const userId = await registeredGameUser(request, config.googleClientId)
-    const command = decodeCommand(await readBody(request, MAX_BODY_CHARS))
+    const command = decodeCupAttemptCommand(await readBody(request, MAX_BODY_CHARS))
     const result = await officialAttemptAction(config, userId, command)
     const pending = result.submission?.status === 'pending' ||
       result.attempt?.status === 'pending' || result.attempt?.status === 'finalizing'

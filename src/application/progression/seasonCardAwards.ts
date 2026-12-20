@@ -7,11 +7,13 @@ import { winterCardOutfit } from '@/domain/progression/winterCards'
 export class SeasonCardAwards {
   private previous: QuestSnapshot | undefined
   private owner: string | undefined
+  private scope: string | undefined
   private pending: string[] = []
 
-  observe(owner: string | undefined, quests: QuestSnapshot | undefined): void {
-    if (owner !== this.owner) {
+  observe(owner: string | undefined, quests: QuestSnapshot | undefined, scope?: string): void {
+    if (owner !== this.owner || scope !== this.scope) {
       this.owner = owner
+      this.scope = scope
       this.previous = undefined
       this.pending = []
     }

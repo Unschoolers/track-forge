@@ -89,3 +89,14 @@ it('routes only player curb events and tracks the nearest rival for feedback', (
   expect(messages).toContainEqual({ type: 'boost-ignition' })
   expect(messages.filter((event) => event.type === 'curb')).toHaveLength(1)
 })
+
+it('does not persist a rehearsal finish to the live score store', () => {
+  const { scores, records } = store()
+  const result = createRaceResult({
+    state: finishedState(), track, setup, terminalReason: undefined,
+    scoreStore: scores, recordScores: false, now: () => 123456, splits: [], bestGhostTime: undefined,
+  })
+  expect(result).toMatchObject({ outcome: 'finished', playerTime: 42, newRecord: false })
+  expect(result?.scoreSaveFailed).toBeUndefined()
+  expect(records).toHaveLength(0)
+})

@@ -44,7 +44,7 @@ export async function readDriverReceipt(config: ApiConfig, userId: string, raceI
 
 /** Claims are permanent account entitlements derived solely from committed XP.
  * The wallet receipt and claimed-level marker commit in the same batch. */
-function applyDriverLevelClaim(player: PlayerProgress, level: number, featured: CarId): PlayerProgress {
+export function applyDriverLevelClaim(player: PlayerProgress, level: number, featured: CarId): PlayerProgress {
   const progress = player.driverProgress ?? emptyDriverProgress()
   if (progress.claimedLevels?.includes(level)) return player
   if (level > driverLevel(progress.totalXp).level) throw new HttpError(HTTP_STATUS.conflict, 'Driver level not reached.')

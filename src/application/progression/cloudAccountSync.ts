@@ -84,6 +84,7 @@ export class CloudAccountSync {
     }
     try {
       const context = await this.connectCloudAccount(cloud, owner, explicit, { accountOnly, reuseFresh, signal, report, history, phase })
+      context.checkAccount()
       if (accountOnly) {
         report?.(1, 'Account connected')
         return 'Cloud account initialized.'
@@ -188,16 +189,12 @@ export class CloudAccountSync {
       report: CloudSyncProgress | undefined
     },
   ): Promise<number | undefined> {
+    if (account.rehearsal || cloud.rehearsalKey?.()) return undefined
     if (!explicit && !this.dependencies.canRunAutomaticSync()) return undefined
     if (!account.progress || !cloud.reconcileRewards) return 0
     phase('rewards')
     report?.(.35, 'Recovering earned rewards')
-    const cup = this.state.cupProgress
-    if (cup) {
-      for (const checkpoint of [cup.checkpoint, cup.lastCompleted, ...(cup.pendingPublications ?? [])]) {
-        if (checkpoint?.rewardOwner === account.userId) this.dependencies.queueWeeklyReward(checkpoint)
-      }
-    }
+    this.queueCompletedCupRewards(account)
     await this.dependencies.cloudRewardQueue?.flush(cloud, signal)
     checkAccount()
     const integrity = await cloud.reconcileRewards(signal)
@@ -212,6 +209,14 @@ export class CloudAccountSync {
     if (hasPendingCupFinalization(integrity.cupFinalization)) this.dependencies.deferCupFinalization(account.userId)
     this.clearPhaseError(history, 'rewards')
     return recoveredRewards
+  }
+
+  private queueCompletedCupRewards(account: Awaited<ReturnType<CloudProgressPort['refresh']>>): void {
+    const cup = this.state.cupProgress
+    if (!cup) return
+    for (const checkpoint of [cup.checkpoint, cup.lastCompleted, ...(cup.pendingPublications ?? [])]) {
+      if (checkpoint?.rewardOwner === account.userId) this.dependencies.queueWeeklyReward(checkpoint)
+    }
   }
 
   private completionLabel(history: CloudAccountSyncHistory | undefined, hasProgress: boolean, fullSync: boolean): string {
@@ -245,7 +250,7 @@ export class CloudAccountSync {
   ): Promise<{ result: string; fullSync: boolean }> {
     const sync = this.dependencies.personalSync
     const inventoryResult = 'Cloud inventory and activities synchronized.'
-    if (!account.trackBackupsAllowed) {
+    if (account.rehearsal || !account.trackBackupsAllowed) {
       if (history) {
         history.lastError = null
         history.errorPhase = null

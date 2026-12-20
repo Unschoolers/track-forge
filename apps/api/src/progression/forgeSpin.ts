@@ -10,17 +10,17 @@ import { changeProgressWithLiveReceipts, changeProgressWithReceipt, readPaintTra
 
 const SPIN_FIELDS = 3
 
-function decodeSpin(body: Record<string, unknown>): ForgeSpin {
+export function decodeSpin(body: Record<string, unknown>): ForgeSpin {
   if (Object.keys(body).length !== SPIN_FIELDS || !isForgeSpin(body))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Forge Pass spin.')
   return body
 }
 
-function matchingSpin(player: PlayerProgress, spin: ForgeSpin) {
+export function matchingSpin(player: PlayerProgress, spin: ForgeSpin) {
   return player.forgePass?.spins.find(item => item.day === spin.day && item.lane === spin.lane)
 }
 
-function applySpin(player: PlayerProgress, spin: ForgeSpin, featured: CarId, draw = paintDraw): PlayerProgress {
+export function applySpin(player: PlayerProgress, spin: ForgeSpin, featured: CarId, draw = paintDraw): PlayerProgress {
   const pass = player.forgePass
   if (!pass || pass.seasonId !== spin.seasonId || forgeLevel(pass) < spin.day)
     throw new HttpError(HTTP_STATUS.conflict, 'Earn more Forge Pass levels to unlock this spin.')

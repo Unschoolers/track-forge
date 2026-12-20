@@ -146,19 +146,29 @@ export class OfficialCupFlow {
     if (!this.current(run)) return
     const attempt = run.attempt
     if (attempt && pending(attempt)) { this.leave('Proof pending. Open the Cup to check verification again.'); return }
-    if (attempt?.status === 'complete') { this.leave('Cup verified. Your personal best and rewards are saved.'); return }
+    if (attempt?.status === 'complete') {
+      this.leave(this.dependencies.cloud?.rehearsalKey?.() ? 'Rehearsal Cup verified.' : 'Cup verified. Your personal best and rewards are saved.')
+      return
+    }
     if (attempt && ['closed', 'withdrawn', 'abandoning'].includes(attempt.status)) {
       this.leave(attempt.status === 'abandoning' ? 'Attempt abandoned. Choose Race again to restart.' : 'This attempt is closed.')
       return
     }
+    const issued = await this.issueRound(run, attempt)
+    run.attempt = issued
+    const rival = this.pinRival(run, issued.attemptId, choice)
+    await this.launch(run, issued, rival)
+  }
+
+  private async issueRound(run: Run, attempt: OfficialAttempt | undefined): Promise<OfficialAttempt> {
     const previousSession = attempt?.status === 'issued' ? officialAttemptSessionId(attempt) : undefined
     if (attempt?.status === 'issued' && !previousSession) throw new Error('Invalid issued Cup session.')
-    run.attempt = await (previousSession ? this.request(run, 'restart-round', { sessionId: previousSession }) : this.request(run, 'issue')) ?? undefined
-    if (run.attempt?.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
-    this.assertIssuedRound(attempt, run.attempt, previousSession)
-    const rival = this.pinRival(run, run.attempt.attemptId, choice)
-    await this.launch(run, run.attempt, rival)
+    const issued = await (previousSession ? this.request(run, 'restart-round', { sessionId: previousSession }) : this.request(run, 'issue'))
+    if (issued?.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
+    this.assertIssuedRound(attempt, issued, previousSession)
+    return issued
   }
+
   private assertIssuedRound(previous: OfficialAttempt | undefined, issued: OfficialAttempt, replaced: string | undefined): void {
     if (previous && (issued.attemptId !== previous.attemptId || issued.roundTimesMs.length !== previous.roundTimesMs.length))
       throw new Error('Cup attempt changed. Reopen the Cup to continue.')
@@ -202,6 +212,10 @@ export class OfficialCupFlow {
   private async rivalGhost(run: Run, ticket: RankedRaceSession, rival: RivalPin, index: number) {
     const cloud = this.dependencies.cloud
     if (!this.current(run)) throw new Error('Verified Cup account changed.')
+    if (cloud?.rehearsalKey?.()) {
+      run.ghostNotice = 'Rehearsal races run without a public rival.'
+      return null
+    }
     run.ghostNotice = 'Rival ghost unavailable. Racing solo. Your verified time still counts.'
     if (!cloud?.verifiedCupLeaderRound || rival.projection === null) return null
     try {

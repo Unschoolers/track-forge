@@ -28,13 +28,13 @@ import './auth/guestSessionRoutes.js'
 import './auth/guestLinkRoutes.js'
 import './auth/playerNameRoutes.js'
 import './racing/recordRoutes.js'
-import { rankedSubmissionEnabled } from './racing/publicRankedRoutes.js'
 import './cups/cupLeaderboardRoutes.js'
 import './cups/seasonChampionshipRoutes.js'
 import './cups/weeklyCupConfigurationRoutes.js'
 import './cups/weeklyCupCourseRoutes.js'
 import './cups/cupPracticeRoutes.js'
 import './cups/cupOfficialAttemptRoutes.js'
+import './cups/rehearsalCupRoutes.js'
 import './progression/rewardRoutes.js'
 import './social/inboxRoutes.js'
 import './progression/giftRoutes.js'
@@ -53,7 +53,9 @@ import './admin/cups/adminCupCalendarRoutes.js'
 import './admin/cups/adminCupAdvanceRoutes.js'
 import './cups/automaticCupScheduleTimer.js'
 import './cups/cupVerifiedRecoveryTimer.js'
-import { isCupPracticeOwner } from './admin/adminIdentity.js'
+import { ownerSeasonAccess } from './progression/rehearsalOwner.js'
+import { progressionResponse, type ProgressResponse } from './progression/progressionResponse.js'
+import './progression/rehearsalRoutes.js'
 import './progression/economyDailyRoutes.js'
 import { registerPaintEconomyRoutes } from './progression/paintEconomyRoutes.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
@@ -61,9 +63,9 @@ import { allowedOrigin, HttpError, readBody, response } from './http/http.js'
 import { gamePrincipal } from './auth/auth.js'
 import { getConfig, type ApiConfig } from './infrastructure/config.js'
 import { checkItemConnectivity, itemConnectivityContainers, ItemConnectivityFailure } from './infrastructure/itemConnectivity.js'
-import { paintConversionSourceId, type PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
+import { paintConversionSourceId } from '../../../src/domain/progression/paintTransaction.js'
 import { changeProgressWithReceipt, ensurePaintLedger, listPaintTransactions, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './progression/repository.js'
-import { acceptCommunityPolicy, acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConversion, exchangePaint, equipPaint, equipOutfit, equipProfileAvatar, publicProgress, refreshProgress, requireRevision } from './progression/progress.js'
+import { acceptCommunityPolicy, acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConversion, exchangePaint, equipPaint, equipOutfit, equipProfileAvatar, refreshProgress, requireRevision } from './progression/progress.js'
 
 import { decodeCasualActivity } from './progression/verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './progression/seasonal.js'
@@ -71,7 +73,6 @@ import { eligibleChallengeAnnouncements } from './admin/adminInboxStore.js'
 import { liveEventStatus } from './progression/liveChallengeProgress.js'
 
 type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy' | 'forge-pass/spin' | 'forge-pass/spin-batch'
-type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction; transactions?: readonly PaintTransaction[] }
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history' | 'progression-history'>, request: HttpRequest,
   config: ApiConfig, userId: string, context: { now: number; featured: CarId; body?: Record<string, unknown> }): Promise<ProgressResponse> {
@@ -125,18 +126,6 @@ function paintHistoryCursor(request: HttpRequest): number | undefined {
   return before
 }
 
-function progressionResponse(principal: { userId: string; kind: 'guest' | 'registered' }, result: ProgressResponse, now: number, featured: CarId) {
-  const { progress, transaction, transactions } = result
-  const { userId, kind } = principal
-  const registered = kind === 'registered'
-  return { userId, accountKind: kind, progress: progress ? publicProgress(refreshProgress(progress, now), featured) : null,
-        ...(isCupPracticeOwner(userId) ? { cupPracticeAllowed: true } : {}),
-        ...(transaction ? { transaction } : {}),
-        ...(transactions ? { transactions } : {}),
-        ...(progress?.communityPolicyAcceptance ? { acceptedCommunityPolicyVersion: progress.communityPolicyAcceptance.version } : {}),
-        trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: registered, trackChallengesAllowed: registered, friendsAllowed: registered, ...(registered && rankedSubmissionEnabled() ? { rankedRacingAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }
-}
-
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -168,7 +157,8 @@ export function handler(action: Action) {
         throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const featured = await resolveFeaturedPaintCar(config, now)
       const result = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
-      return response(HTTP_STATUS.ok, progressionResponse(principal, result, now, featured), origin)
+      const access = await ownerSeasonAccess(config, principal, now)
+      return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured), ...access }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Track Forge progression failed', error)
@@ -199,9 +189,11 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
     const config = getConfig()
-    const { userId, kind } = await gamePrincipal(request, config.googleClientId)
+    const principal = await gamePrincipal(request, config.googleClientId)
+    const { userId, kind } = principal
+    const access = await ownerSeasonAccess(config, principal, Date.now())
     const registered = kind === 'registered'
-    return response(HTTP_STATUS.ok, { userId, accountKind: kind, progress: null, authOnly: true,
+    return response(HTTP_STATUS.ok, { userId, accountKind: kind, progress: null, authOnly: true, ...access,
       inventoryEnabled: true, inboxAllowed: registered, trackChallengesAllowed: registered, friendsAllowed: registered, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
