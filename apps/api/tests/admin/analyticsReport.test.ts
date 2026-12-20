@@ -51,3 +51,13 @@ it('rejects invalid dates, unsupported windows and arbitrary projection names be
   }
   expect(item).not.toHaveBeenCalled()
 })
+
+it('serves Cup analytics with a single aggregate read and omits storage fields', async () => {
+  const { store, item, read } = fixture()
+  const resource = { report: 'cup', caughtUpAt: now, current: null, previous: null, returningPlayers: null, limited: true, privateField: 'internal' }
+  item.mockReturnValueOnce({ read: async () => ({ resource: { ...resource, token: 'private' } }) })
+  const result = await analyticsReport(store, new URLSearchParams({ report: 'cup' }), now)
+  expect(item).toHaveBeenCalledWith('latest', 'cup-analytics-v1')
+  expect(read).not.toHaveBeenCalled()
+  expect(result).toEqual({ report: 'cup', caughtUpAt: now, current: null, previous: null, returningPlayers: null, limited: true })
+})

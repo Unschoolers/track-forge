@@ -59,3 +59,23 @@ it('does not present unknown historical activity as zero finishes or an empty ch
   expect(panel.querySelector('.data-trend')).toBeNull()
   expect(panel.textContent).toContain('615 older reports remain unclassified')
 })
+
+it('opens Cup analytics without date filters and reports round coverage', async () => {
+  const cup = { week: 20815, startsAt: 1, endsAt: 1000, frozen: false, participants: 12, finishers: 6,
+    repeatPlayers: 3, completionIntents: 6, meanRaceMs: 8765, meanElapsedMs: null, timedAttempts: 0, meanRepeatElapsedMs: null, repeatTimingPlayers: 0,
+    rounds: [{ issued: 12, verified: 10, abandoned: 1, unfinished: 0 }] }
+  const read = vi.fn().mockResolvedValueOnce(economy).mockResolvedValueOnce({
+    report: 'cup', caughtUpAt: Date.now(), current: cup, previous: null, returningPlayers: null, limited: true,
+  })
+  const panel = createDataAnalytics(read, () => true)
+  const cupTab = panel.querySelector<HTMLButtonElement>('[data-action=analytics-cup]')
+  cupTab?.click()
+  await Promise.resolve()
+  expect(cupTab?.getAttribute('aria-pressed')).toBe('true')
+  expect(read).toHaveBeenLastCalledWith('analytics?report=cup')
+  expect(panel.querySelector('.data-filters')?.hasAttribute('hidden')).toBe(true)
+  expect(panel.querySelector('table caption')?.textContent).toBe('Round sessions and outcomes')
+  expect(panel.textContent).toContain('Official starters')
+  expect(panel.textContent).toContain('Provisional')
+  expect(panel.textContent).toContain('incomplete totals are withheld')
+})

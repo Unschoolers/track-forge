@@ -4,6 +4,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { getConfig } from '../infrastructure/config.js'
 import { registerHttp, registerTimer } from '../infrastructure/monitoredFunctions.js'
+import { projectCupAnalytics } from '../admin/cupAnalyticsReport.js'
 import { projectActivity } from './activityFeed.js'
 import { projectEconomy, readEconomyDay } from './economyFeed.js'
 
@@ -34,3 +35,11 @@ function registerProjection(name: string, project: typeof projectEconomy) {
 
 registerProjection('trackForgeProjectEconomyDaily', projectEconomy)
 registerProjection('trackForgeProjectActivityDaily', projectActivity)
+
+registerTimer('trackForgeProjectCupAnalytics', {
+  schedule: '0 2,17,32,47 * * * *',
+  handler: async () => {
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return
+    await projectCupAnalytics(getConfig(), Date.now())
+  },
+})

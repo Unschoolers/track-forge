@@ -9,6 +9,7 @@
 }
 #app .admin .data-controls [aria-pressed=true] { color: var(--tf-accent); border-color: currentColor; background: color-mix(in srgb, currentColor 12%, transparent); }
 .data-filters { grid-template-columns: minmax(0, 1fr) 4.8rem; align-items: end; gap: .45rem; }
+.data-filters[hidden] { display: none; }
 .data-filters .data-tabs { grid-column: 1 / -1; }
 .data-end { display: grid; gap: .22rem; font-size: .78rem; color: var(--tf-muted); min-width: 0; }
 .data-end input { min-width: 0; color-scheme: dark; }
@@ -40,3 +41,7 @@
 }
 .data-metrics .admin-count-visual { font-size: inherit; }
 .data-controls { margin-inline: .25rem; }
+.data-report-tabs { grid-template-columns: repeat(auto-fit, minmax(min(5.2rem, 100%), 1fr)); }
+.data-cup-rounds { width: 100%; margin-top: .6rem; table-layout: fixed; border-collapse: collapse; font-size: .72rem; }
+.data-cup-rounds caption { text-align: left; font-weight: 600; padding-block: .3rem; }
+.data-cup-rounds th, .data-cup-rounds td { text-align: center; overflow-wrap: anywhere; padding-block: .4rem; border-bottom: 1px solid var(--color-line); }
