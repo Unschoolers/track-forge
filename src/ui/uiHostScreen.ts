@@ -1,6 +1,6 @@
 import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
-import type { HomeMode } from './screens/homePlay'
+import type { HomeMode } from './screens/homeActions'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'

@@ -56,6 +56,9 @@ export function appendProfileOptions(frame: ModalFrame, state: AppSnapshot, acti
 }
 
 export function appendRaceOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {
+  const selection = state.raceAgainSelection
+  const selected = state.overlay.type === 'options' && state.overlay.returnTo === 'race-setup' &&
+    selection && selection.trackId === state.currentTrack?.id ? selection.choices.difficulty : state.preferences.difficulty
   const raceSettings = createUiSurface('section', 'options-race-settings', 'dense')
   const difficulty = createUiSurface('section', 'setup-section')
   difficulty.append(element('h3', 'setup-label', 'AI DIFFICULTY'))
@@ -64,17 +67,16 @@ export function appendRaceOptions(frame: ModalFrame, state: AppSnapshot, actions
     const choice = button(
       DIFFICULTY_SPECS[id].name.toUpperCase(),
       `difficulty-${id}`,
-      () =>
-        actions.preferences({
+      () => actions.setDifficulty ? actions.setDifficulty(id) : actions.preferences({
           ...state.preferences,
           difficulty: id,
         }),
-      `setup-choice${id === state.preferences.difficulty ? ' active' : ''}`,
+      `setup-choice${id === selected ? ' active' : ''}`,
     )
     choice.dataset.difficulty = id
     choice.setAttribute(
       'aria-pressed',
-      String(id === state.preferences.difficulty),
+      String(id === selected),
     )
     difficultyRow.append(choice)
   }
@@ -83,7 +85,7 @@ export function appendRaceOptions(frame: ModalFrame, state: AppSnapshot, actions
     element(
       'p',
       'modal-subtitle',
-      DIFFICULTY_SPECS[state.preferences.difficulty].description,
+      DIFFICULTY_SPECS[selected].description,
     ),
   )
   raceSettings.append(difficulty)

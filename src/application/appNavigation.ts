@@ -1,8 +1,7 @@
 import { isPlayerIdentity, type PlayerIdentity } from './multiplayer/playerIdentity'
 import { isStarterAvatarId, profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import { profileAvatarContext } from './progression/profileAvatarContext'
-import type { AppCommand, AppSnapshot } from './appState'
-import { raceAgainTrackFields } from './appState'
+import { type AppCommand, type AppSnapshot, raceAgainTrackFields } from './appState'
 import type { Preferences, PreferencesStore } from './ports/storage'
 import type { TrackLibraryService } from './library/trackLibraryService'
 import type { TrackLibraryFlow } from './library/trackLibraryFlow'
@@ -14,6 +13,7 @@ import type { CupFlow } from './race/cupFlow'
 import type { PlayerIdentityCoordinator } from './progression/playerIdentityCoordinator'
 import type { CloudGameCoordinator } from './progression/cloudGameCoordinator'
 import { retainRaceSetupReturn, restoreRaceSetup } from './race/trackSelectionPolicy'
+import { updateRaceAgainSelection } from './race/raceSetup'
 
 interface AppNavigationDependencies {
   readonly preferencesStore: PreferencesStore
@@ -114,7 +114,7 @@ export class AppNavigation {
               })
               break
       case 'set-preferences':
-              this.setPreferences(command.preferences, command.ghostOpponent)
+              this.setPreferences(command.preferences, command.ghostOpponent, command.raceDifficulty)
               break
       default:
         return false
@@ -320,13 +320,13 @@ export class AppNavigation {
   private setPreferences(
     preferences: Preferences,
     ghostOpponent?: 'personal' | 'creator',
+    raceDifficulty?: true,
   ): boolean {
     const selection = this.state.raceAgainSelection
     if (selection && this.state.overlay.type === 'race-setup' && selection.trackId === this.state.currentTrack?.id) {
       const { car, difficulty, raceLaps, raceMode } = preferences
       const choices = { car, difficulty, ...(raceLaps === undefined ? {} : { raceLaps }), ...(raceMode === undefined ? {} : { raceMode }) }
-      this.dependencies.update({ ...this.state, raceAgainSelection: { ...selection, choices,
-        ...(ghostOpponent ? { ghostOpponent } : {}) }, notice: null })
+      this.dependencies.update({ ...this.state, raceAgainSelection: updateRaceAgainSelection(selection, choices, ghostOpponent), notice: null })
       return true
     }
     if (!this.dependencies.preferencesStore.save(preferences)) {
@@ -335,7 +335,10 @@ export class AppNavigation {
     }
     this.dependencies.nearby?.setIdentity(preferences.playerIdentity)
     this.dependencies.nearby?.setDisplayName(preferences.displayName)
-    this.dependencies.update({ ...this.state, preferences })
+    const rematch = selection && selection.trackId === this.state.currentTrack?.id &&
+      this.state.overlay.type === 'options' && this.state.overlay.returnTo === 'race-setup' && raceDifficulty
+      ? updateRaceAgainSelection(selection, { ...selection.choices, difficulty: preferences.difficulty }) : selection
+    this.dependencies.update({ ...this.state, preferences, raceAgainSelection: rematch })
     return true
   }
 }

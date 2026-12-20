@@ -7,7 +7,7 @@ import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
-import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
+import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup, updateRaceAgainSelection } from '@/application/race/raceSetup'
 import { retainRaceSetupReturn } from '@/application/race/trackSelectionPolicy'
 
 interface GarageFlowDependencies {
@@ -137,7 +137,7 @@ export class GarageFlow {
     void draft
     const selection = this.state.raceAgainSelection
     const rematch = overlay.returnTo === 'race-setup' && selection && selection.trackId === this.state.currentTrack?.id
-      ? { ...selection, choices: { ...selection.choices, car: command.car } } : selection
+      ? updateRaceAgainSelection(selection, { ...selection.choices, car: command.car }) : selection
     this.dependencies.update({ ...this.state, preferences, raceAgainSelection: rematch,
       overlay: { ...savedOverlay, car: command.car }, notice: 'Garage builds saved.' })
   }

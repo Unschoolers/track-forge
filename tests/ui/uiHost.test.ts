@@ -234,7 +234,6 @@ describe('DomUiHost', () => {
       expect(garage).not.toBeNull()
       expect(quests).not.toBeNull()
       garage?.click()
-      root.querySelector<HTMLButtonElement>('[data-action="rewards"]')?.click()
       expect(quests?.closest('[hidden]')).toBeNull()
       quests?.click()
       expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-garage', returnTo: 'home' })

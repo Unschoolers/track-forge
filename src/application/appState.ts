@@ -227,7 +227,7 @@ export type AppCommand =
   | { readonly type: 'open-editor' }
   | { readonly type: 'race-current-track' }
   | { readonly type: 'test-drive-skin'; readonly car: CarId; readonly skin: VehicleSkinId }
-  | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator' }
+  | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator'; readonly setupMode?: Preferences['raceMode'] }
   | { readonly type: 'start-ranked-race' }
   | { readonly type: 'submit-ranked-race' }
   | { readonly type: 'open-nearby' }
@@ -350,6 +350,7 @@ export type AppCommand =
       readonly type: 'set-preferences'
       readonly preferences: Preferences
       readonly ghostOpponent?: 'personal' | 'creator'
+      readonly raceDifficulty?: true
     }
 
 export type AppEvent = {

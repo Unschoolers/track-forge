@@ -153,20 +153,32 @@ describe('home screen', () => {
     expect(screen.querySelector('[data-action="options"]')?.getAttribute('aria-label')).toBe('Options')
   })
 
-  it('shows Rewards only for available quests and marks unredeemed daily or weekly rewards', () => {
+  it('exposes an eligible pass and its progress directly under the brand without a second view', () => {
+    const forgePass = vi.fn()
+    const actions = { options: vi.fn(), race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn() }
+    const screen = createHomeScreen(state, { ...actions, forgePass })
+    const pass = requireFixture(screen.querySelector<HTMLButtonElement>('.tf-menu-content [data-action="open-forge-pass"]'))
+    expect(pass.closest('[hidden]')).toBeNull()
+    expect(pass.textContent).toContain('Forge Pass')
+    expect(pass.textContent).toContain('0/20')
+    pass.click()
+    expect(forgePass).toHaveBeenCalledOnce()
+    expect(createHomeScreen(state, actions).querySelector('.pass-shortcut')).toBeNull()
+  })
+
+  it('shows Quests directly in the dock and marks unredeemed daily or weekly rewards', () => {
     const quests = vi.fn()
     const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), quests }
     const now = Date.UTC(2026, 10, 23)
     let ledger = newQuestLedger(now)
     const render = () => createHomeScreen({ ...state, quests: { ledger, error: null } }, actions)
     const empty = render()
-    requireFixture(empty.querySelector<HTMLButtonElement>('[data-action="rewards"]')).click()
     const trophy = empty.querySelector<HTMLButtonElement>('[data-action="quests"]')
     expect(trophy?.closest('[hidden]')).toBeNull()
     expect(trophy?.textContent).toBe('Quests')
     expect(trophy?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
-    expect(empty.querySelector('nav [data-action="quests"]')).toBeNull()
-    expect(empty.querySelector('[data-action="rewards"]')?.classList.contains('home-collection-unread')).toBe(false)
+    expect(empty.querySelector('nav [data-action="quests"]')).toBe(trophy)
+    expect(empty.querySelector('[data-action="quests"]')?.classList.contains('home-rewards-ready')).toBe(false)
     trophy?.click()
     expect(quests).toHaveBeenCalledOnce()
 
@@ -174,15 +186,15 @@ describe('home screen', () => {
       ledger = advanceQuests(ledger, now, { kind: 'build', trackId })
     }
     const ready = render()
-    expect(ready.querySelector('[data-action="rewards"]')?.classList.contains('home-collection-unread')).toBe(true)
+    expect(ready.querySelector('[data-action="quests"]')?.classList.contains('home-rewards-ready')).toBe(true)
     expect(ready.querySelector('[data-action="quests"]')?.getAttribute('aria-label')).toBe('Quests · 2 rewards ready to redeem')
     ledger = claimQuestReward(ledger, now, { period: 'daily', periodId: ledger.daily.id, reward: 'build' }, () => 0)
     const weekly = render()
-    expect(weekly.querySelector('[data-action="rewards"]')?.classList.contains('home-collection-unread')).toBe(true)
+    expect(weekly.querySelector('[data-action="quests"]')?.classList.contains('home-rewards-ready')).toBe(true)
     expect(weekly.querySelector('[data-action="quests"]')?.getAttribute('aria-label')).toBe('Quests · 1 reward ready to redeem')
     ledger = claimQuestReward(ledger, now, { period: 'weekly', periodId: ledger.weekly.id, reward: 'build' }, () => 0)
     const redeemed = render()
-    expect(redeemed.querySelector('[data-action="rewards"]')?.classList.contains('home-collection-unread')).toBe(false)
+    expect(redeemed.querySelector('[data-action="quests"]')?.classList.contains('home-rewards-ready')).toBe(false)
     expect(redeemed.querySelector('[data-action="quests"]')?.textContent).toBe('Quests')
     expect(createHomeScreen(state, actions).querySelector('[data-action="quests"]')).toBeNull()
     expect(createHomeScreen({ ...state, quests: { ledger, error: null } }, {

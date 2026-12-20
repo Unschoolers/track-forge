@@ -27,6 +27,18 @@ export function raceAgainSelection(track: Track, setup: RaceSetup): NonNullable<
   }
 }
 
+export function updateRaceAgainSelection(
+  selection: NonNullable<AppSnapshot['raceAgainSelection']>,
+  choices: NonNullable<AppSnapshot['raceAgainSelection']>['choices'],
+  opponent?: 'personal' | 'creator',
+): NonNullable<AppSnapshot['raceAgainSelection']> {
+  const { ghostOpponent, ...previous } = selection
+  const sameGhost = choices.car === selection.choices.car && choices.raceLaps === selection.choices.raceLaps &&
+    choices.raceMode === selection.choices.raceMode
+  const nextOpponent = opponent ?? (sameGhost ? ghostOpponent : undefined)
+  return { ...previous, choices, ...(nextOpponent ? { ghostOpponent: nextOpponent } : {}) }
+}
+
 export function skinTrialAvailable(state: AppSnapshot): boolean {
   const { overlay } = state
   return state.mode === 'home' && state.cupPracticeAllowed === true && overlay.type === 'garage' &&

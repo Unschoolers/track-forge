@@ -59,9 +59,10 @@
 }
 .home-sync-badge { width: 23px; height: 23px; font-size: 16px; background: #ffcb61; }
 .home-screen .tf-menu-content {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: start;
   gap: .45rem;
   overflow: visible;
 }
@@ -88,10 +89,10 @@
   width: min(100%, 32rem);
   justify-self: center;
   justify-items: stretch;
-  gap: .65rem;
+  gap: .45rem;
   min-width: 0;
 }
-.home-play, .home-mode-panel { display: grid; gap: .4rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.home-play, .home-mode-panel { display: grid; gap: .28rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .home-modes, .home-navigation {
   display: grid;
   grid-auto-flow: column;
@@ -127,6 +128,7 @@
   box-shadow: 0 0 8px #ff8121b8;
 }
 .home-navigation .home-collection-unread::after,
+.home-navigation .home-rewards-ready::after,
 .home-modes .home-resumable::before {
   content: '';
   position: absolute;
@@ -157,7 +159,7 @@
 .home-hero-icon { width: 1.3em; height: 1.3em; flex: none; }
 .home-mode-panel .home-start {
   width: 100%;
-  min-height: clamp(56px, 8vh, 76px);
+  min-height: clamp(52px, 7.25vh, 68px);
   padding: .4rem .55rem;
   gap: .48em;
   font: italic 850 clamp(1.45rem, 7.3vw, 2.2rem)/1.1 var(--home-display);
@@ -174,12 +176,35 @@
 #app .home-screen .home-navigation[data-ui-surface] .tf-menu-action {
   flex-direction: column;
   gap: .2rem;
-  min-height: 56px;
+  min-height: 52px;
   font-size: clamp(.7rem, 3.3vw, .88rem);
 }
 #app .home-screen .home-navigation[data-ui-surface] .tf-menu-action[aria-expanded='true'] { color: #ffb47e; }
 .home-destinations { display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; gap: .4rem; }
 .home-destinations [data-action='home-back'] { justify-self: start; }
+.home-screen .pass-shortcut.tf-menu-action {
+  grid-column: 1 / -1;
+  justify-self: start;
+  width: min(100%, 25rem);
+  display: flex;
+  justify-content: flex-start;
+  gap: .55rem;
+  min-height: 44px;
+  padding: .3rem .65rem;
+  border-radius: 1rem;
+  border-color: #ffcb7399;
+  color: #fff4dc;
+  font: 700 .86rem/1.2 var(--menu-control-font);
+  font-variant-numeric: tabular-nums;
+}
+.pass-shortcut img { width: 3.25rem; transform: rotate(-9deg); }
+.pass-shortcut strong { margin-right: auto; }
+.pass-shortcut .career-ready-badge { background: #ffd580; }
+@media (max-width: 610px) and (orientation: landscape) {
+  .home-screen .pass-shortcut.tf-menu-action { gap: .35rem; font-size: .77rem; }
+  .pass-shortcut img { width: 2.5rem; }
+  .pass-shortcut .career-ready-badge { font-size: .68rem; white-space: nowrap; }
+}
 @media (max-width: 600px) {
   .home-artwork {
     background-image: linear-gradient(0deg, #080b10 0%, #080b1033 22%, #080b1005 45%, #080b1020 66%, #080b10 94%), var(--session-artwork-image, none);
@@ -204,9 +229,9 @@
     column-gap: .85rem;
   }
   .home-screen .tf-menu-header { grid-column: 1 / -1; }
-  .home-screen .tf-menu-content { grid-column: 1; grid-row: 2; flex-wrap: wrap; align-content: start; }
+  .home-screen .tf-menu-content { grid-column: 1; grid-row: 2; align-content: start; }
   .home-screen .tf-menu-actions { grid-column: 2; grid-row: 2; align-self: center; justify-self: end; }
-  .home-title { font-size: clamp(1.5rem, 5vw, 2.5rem); }
+  .home-title { font-size: clamp(1.08rem, 3.65vw, 2.5rem); }
   .home-header-actions { max-width: none; }
   .home-artwork { background-position: center, center, 60% center; }
   .home-mode-panel .home-start { min-height: 48px; font-size: 1.35rem; }
@@ -215,7 +240,15 @@
   #app .home-screen .home-modes[data-ui-surface] .tf-menu-action { font-size: 1rem; }
   #app .home-screen .home-navigation[data-ui-surface] .tf-menu-action { min-height: 46px; font-size: .69rem; }
   .home-destinations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .home-destinations .pass-shortcut { grid-column: 1 / -1; }
+  .home-screen .tf-menu-content .pass-shortcut { gap: .3rem; font-size: .78rem; }
+}
+@media (max-height: 490px) and (orientation: portrait) {
+  .home-screen .tf-menu-content { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .home-screen .tf-menu-content:has(.pass-shortcut) .home-brand { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .home-screen .tf-menu-content .pass-shortcut { grid-column: 1; grid-row: 1; font-size: .76rem; }
+  .home-screen .tf-menu-content .avatar-place-trigger { grid-column: 2; grid-row: 1; }
+  .home-destinations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-destinations .tf-menu-action { font-size: .8rem; }
 }
 /* Quest screen: the shared LiquidGlass.dev adapter samples this static art. */
 #app .quests-modal {
@@ -242,7 +275,7 @@
 .quest-period-title { margin: 0; font-size: 1.1rem; }
 .quest-period-count { font-size: .8rem; color: #d6e3ee; font-variant-numeric: tabular-nums; }
 .quest-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 76px; align-items: center; gap: .55rem; min-height: 58px; padding: .4rem 0; border-bottom: 1px solid #c6dfff15; }
-.quest-detail { display: grid; gap: .4rem; min-width: 0; }
+.quest-detail { display: grid; gap: .28rem; min-width: 0; }
 .quest-can-icon { width: 19px; height: 23px; }
 .quest-label { font-size: .92rem; line-height: 1.2; overflow-wrap: anywhere; }
 .quest-bonus { border-bottom: 0; border-radius: 12px; padding-inline: .35rem; background: #ff925c13; }
@@ -345,25 +378,3 @@
 .inbox-title { font-size: 1rem; margin: .2rem 0; }
 .inbox-unread { color: #ffbc99; font-size: .72rem; margin-inline-start: .65rem; }
 .inbox-description { margin: .4rem 0 .65rem; overflow-wrap: anywhere; }
-
-.home-screen .pass-shortcut.tf-menu-action {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: flex-start;
-  gap: .55rem;
-  min-height: 44px;
-  padding: .3rem .65rem;
-  border-radius: 1rem;
-  border-color: #ffcb7399;
-  color: #fff4dc;
-  font: 700 .86rem/1.2 var(--menu-control-font);
-  font-variant-numeric: tabular-nums;
-}
-.pass-shortcut img { width: 3.25rem; transform: rotate(-9deg); }
-.pass-shortcut strong { margin-right: auto; }
-.pass-shortcut .career-ready-badge { background: #ffd580; }
-@media (max-width: 610px) and (orientation: landscape) {
-  .home-screen .pass-shortcut.tf-menu-action { gap: .35rem; font-size: .77rem; }
-  .pass-shortcut img { width: 2.5rem; }
-  .pass-shortcut .career-ready-badge { font-size: .68rem; white-space: nowrap; }
-}

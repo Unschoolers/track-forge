@@ -30,7 +30,7 @@ import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotati
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
 import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
-import type { HomeMode } from './screens/homePlay'
+import type { HomeMode } from './screens/homeActions'
 import { updateInboxShortcut } from '@/ui/screens/homeScreen'
 import { createHostInboxOverlay } from './uiHostInbox'
 import { createTrackShareModal } from '@/ui/modals/trackShareModal'
@@ -57,7 +57,7 @@ import { createAppExitModal } from '@/ui/modals/appExitModal'
 import { createNameModal } from '@/ui/modals/nameModal'
 import { createPlayerNameModal } from '@/ui/modals/playerNameModal'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
-import { garagePauseAvailable } from '@/application/race/raceSetup'
+import { garagePauseAvailable, raceAgainPreferences } from '@/application/race/raceSetup'
 import { createPauseModal } from '@/ui/modals/pauseModal'
 import { createRaceSetupModal } from '@/ui/modals/raceSetupModal'
 import { captureTrackLibraryViewState, createTrackLibraryModal, restoreTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
@@ -69,7 +69,6 @@ import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import { createHostScreen } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
 import { isProgressOverlay, isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
-import { raceAgainPreferences } from '@/application/race/raceSetup'
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 function flyoverAppearance(state: AppSnapshot, car: CarId) {
   return { skin: equippedVehicleSkin(state.quests, car), paint: getCarPaint(state.quests?.ledger.paintGarage, car).equipped,
@@ -859,8 +858,8 @@ export class DomUiHost implements UiHost {
           preferences,
           ...(ghostOpponent ? { ghostOpponent } : {}),
         }),
-      start: ghostOpponent =>
-        this.controller.dispatch({ type: 'start-race', ...(ghostOpponent ? { ghostOpponent } : {}) }),
+      start: (ghostOpponent, setupMode) =>
+        this.controller.dispatch({ type: 'start-race', ...(ghostOpponent ? { ghostOpponent } : {}), ...(setupMode ? { setupMode } : {}) }),
       startRanked: () => this.controller.dispatch({ type: 'start-ranked-race' }),
     }, availability, { flyover, availableSetups: currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existing: existingRaceSetup })
   }
@@ -871,6 +870,9 @@ export class DomUiHost implements UiHost {
       editPlayerName: () => this.controller.dispatch({ type: 'open-player-name' }),
       editAvatar: () => this.controller.dispatch({ type: 'open-profile-avatar' }),
       editTopper: () => this.controller.dispatch({ type: 'open-profile-topper' }),
+      setDifficulty: difficulty => this.controller.dispatch({
+        type: 'set-preferences', preferences: { ...this.controller.snapshot().preferences, difficulty }, raceDifficulty: true,
+      }),
       setVolume: (setting, volume) => this.controller.dispatch({
         type: 'set-preferences',
         preferences: {

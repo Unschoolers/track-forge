@@ -168,7 +168,7 @@ export class RaceGameCoordinator {
         // A Nearby lobby must never launch a solo race, even via stale UI commands.
         if (this.state.overlay.type === 'nearby' ||
             (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'nearby-host')) break
-        this.startRace(command.ghostOpponent)
+        this.startRace(command.ghostOpponent, command.setupMode)
         break
       case 'set-race-lighting':
         if (this.state.overlay.type === 'race-setup' && !locked) this.dependencies.update({ ...this.state, raceLighting: command.lighting })
@@ -316,11 +316,15 @@ export class RaceGameCoordinator {
     return { race, track }
   }
 
-  private soloSetup(track: Track, ghostOpponent?: RaceSetup['ghostOpponent'], trial?: Extract<AppCommand, { type: 'test-drive-skin' }>): RaceSetup {
+  private soloSetup(track: Track, ghostOpponent?: RaceSetup['ghostOpponent'], trial?: Extract<AppCommand, { type: 'test-drive-skin' }>,
+    setupMode?: AppSnapshot['preferences']['raceMode']): RaceSetup {
     const { overlay, preferences: saved, raceLighting, raceWeather } = this.state
     const preparing = overlay.type === 'race-setup' || (trial && overlay.type === 'garage' && overlay.returnTo === 'race-setup')
     const selected = raceAgainPreferences(this.state)
-    const preferences = trial ? { ...saved, car: trial.car, raceMode: 'normal' as const } : selected
+    const fallback = this.state.raceAgainSelection?.trackId === track.id && selected.raceMode === 'ghost' &&
+      (setupMode === 'normal' || setupMode === 'time-trial') && !track.inboxChallengeOrigin
+    const preferences = trial ? { ...saved, car: trial.car, raceMode: 'normal' as const }
+      : fallback ? { ...selected, raceMode: setupMode } : selected
     const setup = raceSetupFromPreferences(track, preferences, preparing ? raceLighting ?? track.lighting : track.lighting,
       Math.random, preparing ? raceWeather : DEFAULT_WEATHER)
     if (trial) return { ...setup, skinTrial: trial.skin }
@@ -328,7 +332,7 @@ export class RaceGameCoordinator {
     return setup
   }
 
-  private startRace(ghostOpponent?: 'personal' | 'creator'): void {
+  private startRace(ghostOpponent?: 'personal' | 'creator', setupMode?: AppSnapshot['preferences']['raceMode']): void {
     this.dependencies.ranked.cancel()
     const track = this.state.currentTrack
     if (!track) {
@@ -346,7 +350,7 @@ export class RaceGameCoordinator {
     const { path } = this.dependencies.geometry.get(track)
     const validation = validateTrack(track, path.totalLength, path)
     if (validation.ready) {
-      const setup = this.soloSetup(track, ghostOpponent)
+      const setup = this.soloSetup(track, ghostOpponent, undefined, setupMode)
       if (this.state.raceAgainSelection?.trackId === track.id && setup.mode === 'ghost' &&
           this.dependencies.raceSession.ghostTime?.(track, setup) == null) {
         this.dependencies.update({ ...this.state, notice: 'This ghost is no longer available. Choose another race mode.' })

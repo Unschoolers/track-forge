@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { Preferences } from '@/application/ports/storage'
-import { raceSetupFromPreferences, retuneRaceSetup, withFreshStartGrid } from '@/application/race/raceSetup'
+import { raceAgainSelection, raceSetupFromPreferences, retuneRaceSetup, updateRaceAgainSelection, withFreshStartGrid } from '@/application/race/raceSetup'
 
 const track = createStarterTrack(asTrackId('race-setup'), 1)
 const prefs: Preferences = {
@@ -13,6 +13,16 @@ const prefs: Preferences = {
 }
 
 describe('race setup policies', () => {
+  it('clears creator intent when the car, laps or mode changes', () => {
+    const selection = raceAgainSelection(track, { car: 'green', difficulty: 'hard', laps: 3, mode: 'ghost', ghostOpponent: 'creator' })
+    expect(updateRaceAgainSelection(selection, { ...selection.choices, difficulty: 'normal' }).ghostOpponent).toBe('creator')
+    for (const choices of [
+      { ...selection.choices, car: 'red' as const },
+      { ...selection.choices, raceLaps: 4 as const },
+      { ...selection.choices, raceMode: 'normal' as const },
+    ]) expect(updateRaceAgainSelection(selection, choices).ghostOpponent).toBeUndefined()
+    expect(updateRaceAgainSelection(selection, { ...selection.choices, raceLaps: 4 }, 'creator').ghostOpponent).toBe('creator')
+  })
   it('changes only the actual race car tuning and removes a stale override after a factory reset', () => {
     const original = raceSetupFromPreferences(track, prefs, 'night', () => 0, 'snowstorm')
     const builds = { ...DEFAULT_PLAYER_BUILDS, green: { ...DEFAULT_PLAYER_BUILDS.green, speed: 6, braking: 4 } }

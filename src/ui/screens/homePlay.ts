@@ -8,9 +8,7 @@ import { createHomeTrackIcon } from '@/ui/components/homeTrackIcon'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
-import type { HomeActions } from './homeScreen'
-
-export type HomeMode = 'solo' | 'cup' | 'multiplayer'
+import type { HomeActions, HomeMode } from './homeActions'
 
 type HomeCupTheme = { readonly car?: CarId; readonly subtitle: string }
 

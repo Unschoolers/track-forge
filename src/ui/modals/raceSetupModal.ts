@@ -25,7 +25,7 @@ type Actions = {
   readonly preferences: (preferences: AppSnapshot['preferences'], opponent?: 'personal' | 'creator') => void
   readonly lighting: (lighting: LightingMode) => void
   readonly weather?: (weather: WeatherId) => void
-  readonly start: (opponent?: 'personal' | 'creator') => void
+  readonly start: (opponent?: 'personal' | 'creator', mode?: AppSnapshot['preferences']['raceMode']) => void
   readonly startRanked?: (() => void) | undefined
   readonly options: () => void
   readonly garage?: () => void
@@ -133,12 +133,17 @@ function createSoloRaceSetupModal(
   const read = () => state
   const lightingControls = createSetupLighting(state, actions)
   const modeControls = createSetupMode(actions, read)
+  let displayedMode: NonNullable<AppSnapshot['preferences']['raceMode']> = 'normal'
   const lapControls = createSetupLaps(actions, read)
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
   populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
   modeControls.mode.after(modeControls.opponents.group)
-  const start = button('Start Race', 'setup-start', () => modeControls.opponents.creatorSelected()
-    ? actions.start('creator') : actions.start(), 'button button-primary')
+  const start = button('Start Race', 'setup-start', () => {
+    const opponent = modeControls.opponents.creatorSelected() ? 'creator' : undefined
+    if (state.raceAgainSelection) actions.start(opponent, displayedMode)
+    else if (opponent) actions.start(opponent)
+    else actions.start()
+  }, 'button button-primary')
   frame.footer.append(start)
   const syncRankedEntry = createRankedEntry(frame, actions, read, start)
   const updateMastery = createSetupMasteryUpdater(actions)
@@ -147,6 +152,7 @@ function createSoloRaceSetupModal(
     state = snapshot
     syncRankedEntry()
     const modeState = modeControls.updateMode(state, availability)
+    displayedMode = modeState.raceMode
     const savedSetups = lapControls.updateLaps(state, modeState, availableSetups)
     updateSetupPreview(frame, state, lightingControls, modeState.openRoute, preview)
     updateMastery(state, modeState.raceMode, preview)
