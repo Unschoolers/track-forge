@@ -1,3 +1,5 @@
+import { FORGE_PASS } from '@/domain/progression/forgePass'
+
 export type RehearsalAction = 'start' | 'advance' | 'close'
 export interface RehearsalAccount {
   readonly userId: string
@@ -17,4 +19,13 @@ export function isExpectedRehearsalTransition(kind: RehearsalAction,
   if (kind === 'start') return !previousRun && Boolean(nextRun) && currentEpoch === epoch + 1
   if (kind === 'close') return Boolean(previousRun) && !nextRun && currentEpoch === epoch + 1
   return Boolean(previousRun) && nextRun === previousRun && currentEpoch === epoch
+}
+
+/** A scoped response can omit the pre-launch availability marker. */
+export function canShowRehearsalControls(account: {
+  readonly rehearsalAvailable?: true | undefined
+  readonly rehearsal?: { readonly expiresAt: number } | undefined
+} | null | undefined, now: number): boolean {
+  if (!account || now >= FORGE_PASS.startsAt) return false
+  return account.rehearsalAvailable === true || Boolean(account.rehearsal && now < account.rehearsal.expiresAt)
 }
