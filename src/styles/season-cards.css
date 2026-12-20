@@ -126,3 +126,7 @@
 @media (max-width: 360px) and (orientation: portrait) {
   #app .racer-reveal[data-edition='winter'] .racer-reveal-actions button { font-size: .83rem; padding-inline: .55rem; }
 }
+/* Keep the full tap target clear of the driver's face on short cards. */
+@media (orientation: landscape) and (max-height: 400px) {
+  #app .racer-reveal[data-edition='winter'] .racer-reveal-stage .collection-flip { top: .2rem; right: -1.35rem; }
+}
