@@ -37,13 +37,13 @@ describe('nearby player topper rendering', () => {
     })
   })
 
-  it('keeps recorded solo ghosts translucent and without a topper', () => {
+  it('renders recorded solo ghosts in neutral gray, translucent and without a topper', () => {
     const { graphics, calls } = recordingGraphics()
     renderGhostVehicle(graphics, pose)
     const colors = calls.filter(({ name }) => name === 'fillStyle').map(({ args }) => args)
-    expect(colors).toContainEqual([0xbef7ff, 0.42])
+    expect(colors).toEqual([[0xbebebe, 0.42], [0xe8e8e8, 0.16]])
     expect(colors).not.toContainEqual([TOPPER_COLORS.violet, 1])
-    expect(calls).toContainEqual({ name: 'lineStyle', args: [0.8, 0x20b9d5, 0.9] })
+    expect(calls).toContainEqual({ name: 'lineStyle', args: [0.8, 0x707070, 0.9] })
     expect(calls).toContainEqual({
       name: 'scaleCanvas', args: [VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE],
     })
