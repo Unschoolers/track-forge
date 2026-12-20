@@ -1,3 +1,5 @@
+import { AppNavigation } from '@/application/appNavigation'
+import type { AppSnapshot } from '@/application/appState'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { describe, expect, it } from 'vitest'
@@ -13,6 +15,21 @@ const prefs: Preferences = {
 }
 
 describe('race setup policies', () => {
+  it('drops a private challenge copy when canceling Race Again', () => {
+    const challenge = { ...track, inboxChallengeOrigin: { id: 'message', owner: 'driver' } }
+    const draft = raceAgainSelection(challenge, { car: 'green', difficulty: 'hard', laps: 3, mode: 'ghost' })
+    let state = { mode: 'home', overlay: { type: 'race-setup' }, currentTrack: challenge, raceAgainSelection: draft } as AppSnapshot
+    const navigation = new AppNavigation({
+      snapshot: () => state, update: (next: AppSnapshot) => { state = next },
+      library: { select: () => track }, nearbyFlow: { closeNearbyOverlay: () => false },
+      race: { resolveLastRace: () => ({ track }) },
+    } as unknown as ConstructorParameters<typeof AppNavigation>[0])
+    navigation.dispatch({ type: 'close-overlay' })
+    expect(state.currentTrack).toBe(track)
+    expect(state.overlay.type).toBe('none')
+    expect(state.raceAgainSelection).toBeUndefined()
+  })
+
   it('clears creator intent when the car, laps or mode changes', () => {
     const selection = raceAgainSelection(track, { car: 'green', difficulty: 'hard', laps: 3, mode: 'ghost', ghostOpponent: 'creator' })
     expect(updateRaceAgainSelection(selection, { ...selection.choices, difficulty: 'normal' }).ghostOpponent).toBe('creator')
