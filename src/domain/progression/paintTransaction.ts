@@ -1,5 +1,5 @@
 import { isCarId, type CarId } from '../carId.js'
-import { PAINT_CONVERSION_V2_COST, nextPaintRarity, PAINT_IDS, isPaintColor, type PaintColor, type PaintInventory } from './carPaint.js'
+import { PAINT_CONVERSION_V2_COST, nextPaintRarity, PAINT_IDS, isPaintColor, isPaintConversionBatchCount, type PaintColor, type PaintInventory } from './carPaint.js'
 
 import { MAX_DRIVER_LEVEL, driverLevelRewardCans } from './driverXp.js'
 
@@ -83,16 +83,19 @@ function decodeRewardMetadata(type: PaintTransactionType, sourceId: string, delt
   return driverLevels ? { driverLevels } : {}
 }
 
+function validTransactionId(id: unknown, type: PaintTransactionType, sourceId: string): id is string {
+  return typeof id === 'string' && (type === 'paint-conversion' ? id === `paint:${sourceId}` : id.startsWith('paint:'))
+}
+
 export function decodePaintTransaction(value: unknown): PaintTransaction | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as Record<string, unknown>
   if (v.kind !== 'paint-transaction' || v.schemaVersion !== 1 || v.economyVersion !== 1 ||
-      typeof v.id !== 'string' || !v.id.startsWith('paint:') ||
       !integerInRange(v.sequence, 1) ||
       !integerInRange(v.timestamp, 0, 8_640_000_000_000_000) ||
       !validEarnedAt(v.earnedAt, v.type, v.timestamp) ||
       typeof v.sourceId !== 'string' || !v.sourceId ||
-      !isTransactionType(v.type)) return null
+      !isTransactionType(v.type) || !validTransactionId(v.id, v.type, v.sourceId)) return null
   const delta = decodePaintDelta(v.delta, v.type)
   if (!delta) return null
   const metadata = decodeRewardMetadata(v.type, v.sourceId, delta, v.driverLevels)
@@ -103,21 +106,36 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
 
 
 // Receipt identity includes the policy so a retry cannot acknowledge a different price.
-const CONVERSION_PREFIX = 'convert-v2'
-const CONVERSION_COST_BY_PREFIX = new Map([['convert', 100], [CONVERSION_PREFIX, PAINT_CONVERSION_V2_COST]])
-
-export function paintConversionSourceId(car: CarId, color: PaintColor, revision: number): string {
-  return `${CONVERSION_PREFIX}:${car}:${color}:${revision}`
+export function paintConversionSourceId(car: CarId, color: PaintColor, revision: number, batches = 1): string {
+  if (!isCarId(car) || !isPaintColor(color) || !nextPaintRarity(car, color) ||
+      !integerInRange(revision, 1) || !isPaintConversionBatchCount(batches)) {
+    throw new RangeError('Invalid paint conversion identity')
+  }
+  return batches === 1 ? `convert-v2:${car}:${color}:${revision}` : `convert-v3:${car}:${color}:${revision}:${batches}`
 }
 
-/** A conversion receipt binds the selected color, pre-mutation revision and price policy. */
+function conversionReceiptTerms(sourceId: string): { car: CarId; color: PaintColor; cost: number; batches: number } | null {
+  if (typeof sourceId !== 'string') return null
+  const [prefix, car, color, revision, batch, ...extra] = sourceId.split(':')
+  if (!isCarId(car) || !isPaintColor(color) || !revision || !/^[1-9][0-9]*$/.test(revision) ||
+      !integerInRange(Number(revision), 1) || extra.length) return null
+  if (prefix === 'convert-v3') {
+    if (!batch || !/^[1-9][0-9]*$/.test(batch)) return null
+    const batches = Number(batch)
+    return isPaintConversionBatchCount(batches) && batches > 1 ? { car, color, cost: PAINT_CONVERSION_V2_COST, batches } : null
+  }
+  if (batch !== undefined) return null
+  if (prefix === 'convert-v2') return { car, color, cost: PAINT_CONVERSION_V2_COST, batches: 1 }
+  return prefix === 'convert' ? { car, color, cost: 100, batches: 1 } : null
+}
+
+/** A conversion receipt binds the selected color, revision, batch count and price policy. */
 export function validPaintConversion(sourceId: string, delta: PaintTransaction['delta']): boolean {
-  const [prefix, car, color, revision, ...extra] = sourceId.split(':')
-  const cost = prefix === undefined ? undefined : CONVERSION_COST_BY_PREFIX.get(prefix)
-  if (cost === undefined || !isCarId(car) || !isPaintColor(color) || !revision ||
-      !/^[1-9][0-9]*$/.test(revision) || !Number.isSafeInteger(Number(revision)) || extra.length) return false
-  const target = nextPaintRarity(car, color)
-  return !!target && Object.keys(delta).length === 2 && delta[color] === -cost && delta[target] === 1
+  const terms = conversionReceiptTerms(sourceId)
+  if (!terms || !delta || typeof delta !== 'object' || Array.isArray(delta)) return false
+  const target = nextPaintRarity(terms.car, terms.color)
+  return !!target && Object.keys(delta).length === 2 &&
+    delta[terms.color] === -terms.cost * terms.batches && delta[target] === terms.batches
 }
 
 /** A live challenge receipt contains one exact positive paint award for one immutable event. */

@@ -12,7 +12,8 @@ import { randomInt } from "node:crypto";
 import { CAR_IDS, isCarId, type CarId } from "../../../../src/domain/carId.js";
 import { HttpError } from "../http/http.js";
 import { canonicalOwnedOutfits, canonicalOutfit, canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../../src/domain/progression/outfits.js";
-import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, PAINT_CONVERSION_COST } from "../../../../src/domain/progression/carPaint.js";
+import { paintConversionSourceId } from '../../../../src/domain/progression/paintTransaction.js'
+import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, isPaintConversionBatchCount, PAINT_CONVERSION_COST } from "../../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, completedQuests, newQuestLedger, periodIds, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../../src/domain/progression/quests.js";
 
 import { emptyDriverProgress, publicDriverProgress, type DriverProgress } from './driverProgress.js';
@@ -107,18 +108,22 @@ export function equipPaint(current: PlayerProgress, body: unknown): PlayerProgre
 }
 
 export function decodePaintConversion(body: Record<string, unknown>) {
-  if (body.expectedCost !== PAINT_CONVERSION_COST) throw new HttpError(HTTP_STATUS.conflict, 'Paint conversion price changed. Update your game and retry.');
-  if (Object.keys(body).length !== 4 || !isCarId(body.car) || !isPaintColor(body.color) ||
+  const hasBatches = Object.hasOwn(body, 'batches')
+  const batches = hasBatches ? body.batches : 1
+  if (!isPaintConversionBatchCount(batches)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid paint conversion batch count.');
+  if (body.expectedCost !== PAINT_CONVERSION_COST * batches) throw new HttpError(HTTP_STATUS.conflict, 'Paint conversion price changed. Update your game and retry.');
+  if (Object.keys(body).length !== (hasBatches ? 5 : 4) || !isCarId(body.car) || !isPaintColor(body.color) ||
       !nextPaintRarity(body.car, body.color) || typeof body.expectedRevision !== 'number' ||
       !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 1)
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid paint conversion.');
-  return { car: body.car, color: body.color, expectedRevision: body.expectedRevision };
+  const sourceId = paintConversionSourceId(body.car, body.color, body.expectedRevision, batches)
+  return { car: body.car, color: body.color, expectedRevision: body.expectedRevision, batches, sourceId };
 }
 
 export function exchangePaint(current: PlayerProgress, command: ReturnType<typeof decodePaintConversion>): PlayerProgress {
   requireRevision(current, command);
-  const inventory = convertPaintCans(current.ledger.inventory, command.car, command.color, current.ledger.paintGarage);
-  if (!inventory) throw new HttpError(HTTP_STATUS.conflict, `Unlock the source paint and collect ${PAINT_CONVERSION_COST} matching cans to convert.`);
+  const inventory = convertPaintCans(current.ledger.inventory, command.car, command.color, current.ledger.paintGarage, command.batches);
+  if (!inventory) throw new HttpError(HTTP_STATUS.conflict, `Unlock the source paint and collect ${PAINT_CONVERSION_COST * command.batches} matching cans to convert.`);
   return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } };
 }
 

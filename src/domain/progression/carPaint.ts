@@ -59,6 +59,17 @@ export type PaintInventory = Readonly<Record<PaintColor, number>>
 export const PAINT_CONVERSION_V2_COST = 10
 export const PAINT_CONVERSION_COST = PAINT_CONVERSION_V2_COST
 
+/** Batch counts must also have an exactly representable total price. */
+export function isPaintConversionBatchCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 &&
+    Number.isSafeInteger(value * PAINT_CONVERSION_COST)
+}
+
+export function maxPaintConversionBatches(available: number): number {
+  if (!Number.isSafeInteger(available) || available < 0) return 0
+  return Math.floor(available / PAINT_CONVERSION_COST)
+}
+
 /** Only the immediately higher rarity in this car's exclusive palette. */
 export function nextPaintRarity(car: CarId, color: PaintColor): PaintColor | undefined {
   const palette: readonly PaintColor[] = CAR_PALETTE[car]
@@ -67,14 +78,18 @@ export function nextPaintRarity(car: CarId, color: PaintColor): PaintColor | und
 }
 
 export function eligiblePaintConversionTarget(garage: PaintGarage | undefined, inventory: PaintInventory, car: CarId, color: PaintColor): PaintColor | undefined {
-  if (!getCarPaint(garage, car).owned.includes(color) || inventory[color] < PAINT_CONVERSION_COST) return undefined
+  if (!isCarId(car) || !isPaintColor(color) || !getCarPaint(garage, car).owned.includes(color) ||
+      maxPaintConversionBatches(inventory[color]) < 1) return undefined
   return nextPaintRarity(car, color)
 }
 
-export function convertPaintCans(inventory: PaintInventory, car: CarId, color: PaintColor, garage: PaintGarage | undefined): PaintInventory | null {
+export function convertPaintCans(inventory: PaintInventory, car: CarId, color: PaintColor, garage: PaintGarage | undefined, batches = 1): PaintInventory | null {
+  if (!isPaintConversionBatchCount(batches)) return null
   const target = eligiblePaintConversionTarget(garage, inventory, car, color)
-  if (!target) return null
-  return { ...inventory, [color]: inventory[color] - PAINT_CONVERSION_COST, [target]: inventory[target] + 1 }
+  if (!target || maxPaintConversionBatches(inventory[color]) < batches ||
+      !Number.isSafeInteger(inventory[target]) || inventory[target] < 0 ||
+      !Number.isSafeInteger(inventory[target] + batches)) return null
+  return { ...inventory, [color]: inventory[color] - PAINT_CONVERSION_COST * batches, [target]: inventory[target] + batches }
 }
 
 export function createPaintInventory(count = 0): PaintInventory {

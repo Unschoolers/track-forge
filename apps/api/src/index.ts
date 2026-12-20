@@ -63,7 +63,6 @@ import { allowedOrigin, HttpError, readBody, response } from './http/http.js'
 import { gamePrincipal } from './auth/auth.js'
 import { getConfig, type ApiConfig } from './infrastructure/config.js'
 import { checkItemConnectivity, itemConnectivityContainers, ItemConnectivityFailure } from './infrastructure/itemConnectivity.js'
-import { paintConversionSourceId } from '../../../src/domain/progression/paintTransaction.js'
 import { changeProgressWithReceipt, ensurePaintLedger, listPaintTransactions, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './progression/repository.js'
 import { acceptCommunityPolicy, acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConversion, exchangePaint, equipPaint, equipOutfit, equipProfileAvatar, refreshProgress, requireRevision } from './progression/progress.js'
 
@@ -106,7 +105,7 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
     case 'paint-convert': {
       const command = decodePaintConversion(body)
       return changeProgressWithReceipt(config, userId, current => exchangePaint(current, command),
-        { type: 'paint-conversion', sourceId: paintConversionSourceId(command.car, command.color, command.expectedRevision) }, now)
+        { type: 'paint-conversion', sourceId: command.sourceId }, now)
     }
     case 'paint':
     case 'outfit':

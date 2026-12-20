@@ -14,7 +14,6 @@ import { isRewardComplete, periodIds } from '../../../../src/domain/progression/
 import { audienceMember, ANNOUNCEMENT_PARTITION } from '../../src/social/announcementAudience.js'
 import type { LiveEvent } from '../../../../src/domain/progression/liveChallenge.js'
 import { createPaintInventory, paintTotal } from '../../../../src/domain/progression/carPaint.js'
-import { paintConversionSourceId } from '../../../../src/domain/progression/paintTransaction.js'
 
 const fake = vi.hoisted(() => {
   const documents = new Map<string, PlayerProgress & { _etag: string }>()
@@ -377,7 +376,7 @@ it('converts atomically, deduplicates retries and rejects stale or locked exchan
   const exchange = (color: string, expectedRevision: number) => {
     const command = decodePaintConversion({ car: 'blue', color, expectedRevision, expectedCost: 10 })
     return changeProgressWithReceipt(config, '111', current => exchangePaint(current, command),
-      { type: 'paint-conversion', sourceId: paintConversionSourceId(command.car, command.color, command.expectedRevision) }, now)
+      { type: 'paint-conversion', sourceId: command.sourceId }, now)
   }
   const results = await Promise.all([exchange('cyan', 1), exchange('cyan', 1)])
   expect(results[0].transaction).toEqual(results[1].transaction)
@@ -394,6 +393,48 @@ it('converts atomically, deduplicates retries and rejects stale or locked exchan
   expect((await inspectPaintWallet(config, '111'))?.matches).toBe(true)
 })
 
+it.each([6, 10])('commits %i batches as one receipt and rejects a different stale exchange', async batches => {
+  const cans = batches * 10
+  await initializeProgress(config, '111', now, { ...legacy, inventory: { ...legacy.inventory, cyan: cans },
+    balance: 1500 + cans, paintGarage: { blue: { owned: ['cyan'], equipped: 'cyan' } } })
+  const exchange = (count: number) => {
+    const command = decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, batches: count, expectedCost: count * 10 })
+    return changeProgressWithReceipt(config, '111', current => exchangePaint(current, command),
+      { type: 'paint-conversion', sourceId: command.sourceId }, now)
+  }
+  const [first, retry] = await Promise.all([exchange(batches), exchange(batches)])
+  expect(first.transaction).toEqual(retry.transaction)
+  expect(first.transaction).toMatchObject({ type: 'paint-conversion', delta: { cyan: -cans, turquoise: batches } })
+  await expect(exchange(batches === 6 ? 10 : 6)).rejects.toMatchObject({ status: 409 })
+  const stored = await readProgress(config, '111')
+  expect(stored).toMatchObject({ revision: 2, ledger: { inventory: { cyan: 0, turquoise: 100 + batches }, balance: 1500 + batches } })
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true })
+})
+
+it('rejects an unaffordable batch without debiting or crediting any cans', async () => {
+  await initializeProgress(config, '111', now, { ...legacy, inventory: { ...legacy.inventory, cyan: 59 },
+    balance: 1559, paintGarage: { blue: { owned: ['cyan'], equipped: 'cyan' } } })
+  const command = decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, batches: 6, expectedCost: 60 })
+  await expect(changeProgressWithReceipt(config, '111', current => exchangePaint(current, command),
+    { type: 'paint-conversion', sourceId: command.sourceId }, now))
+    .rejects.toMatchObject({ status: 409 })
+  expect(await readProgress(config, '111')).toMatchObject({ revision: 1, ledger: { inventory: { cyan: 59, turquoise: 100 }, balance: 1559 } })
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true })
+})
+
+it.each([null, 0, -1, 1.5, '6', Number.MAX_SAFE_INTEGER])('rejects invalid conversion batch count %s', batches => {
+  expect(() => decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, batches, expectedCost: 60 }))
+    .toThrow('Invalid paint conversion batch count')
+})
+
+it('requires the total confirmed cost for a batch', () => {
+  expect(() => decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, batches: 6, expectedCost: 10 }))
+    .toThrow('Paint conversion price changed')
+  expect(() => decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, batches: 6, expectedCost: 60, extra: true }))
+    .toThrow('Invalid paint conversion')
+  expect(decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, expectedCost: 10 }).batches).toBe(1)
+})
+
 it('does not acknowledge a historical conversion as a new ten-can exchange', async () => {
   await initializeProgress(config, '111', now, { ...legacy, paintGarage: { blue: { owned: ['cyan'], equipped: 'cyan' } } })
   const historical = await changeProgressWithReceipt(config, '111', current => {
@@ -403,7 +444,7 @@ it('does not acknowledge a historical conversion as a new ten-can exchange', asy
   expect(historical.transaction?.delta).toEqual({ cyan: -100, turquoise: 1 })
   const command = decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, expectedCost: 10 })
   await expect(changeProgressWithReceipt(config, '111', current => exchangePaint(current, command),
-    { type: 'paint-conversion', sourceId: paintConversionSourceId(command.car, command.color, command.expectedRevision) }, now)).rejects.toMatchObject({ status: 409 })
+    { type: 'paint-conversion', sourceId: command.sourceId }, now)).rejects.toMatchObject({ status: 409 })
   expect(await readProgress(config, '111')).toMatchObject({ revision: 2, ledger: { inventory: { cyan: 0, turquoise: 101 } } })
   expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true })
 })
@@ -411,7 +452,7 @@ it('does not acknowledge a historical conversion as a new ten-can exchange', asy
 it('returns the exact conversion receipt when a competing request commits between receipt and progress reads', async () => {
   await initializeProgress(config, '111', now, { ...legacy, paintGarage: { blue: { owned: ['cyan'], equipped: 'cyan' } } })
   const command = decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, expectedCost: 10 })
-  const economy = { type: 'paint-conversion', sourceId: paintConversionSourceId(command.car, command.color, command.expectedRevision) } as const
+  const economy = { type: 'paint-conversion', sourceId: command.sourceId } as const
   const exchange = () => changeProgressWithReceipt(config, '111', current => exchangePaint(current, command), economy, now)
   const originalItem = fake.item
   let intercepted = false

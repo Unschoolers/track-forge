@@ -2,7 +2,7 @@ import type { CarId } from '../../../../src/domain/carId.js'
 import { decodeForgeSpinBatch, forgeSpinSourceId, type ForgeSpin } from '../../../../src/domain/progression/forgePass.js'
 import { confirmWheelBatchReceipts, confirmWheelReceipt } from '../../../../src/domain/progression/forgePassReceipt.js'
 import { isDriverRewardLevel } from '../../../../src/domain/progression/driverXp.js'
-import { paintConversionSourceId, type PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
+import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 import { applyDriverLevelClaim } from './driverProgressRepository.js'
@@ -113,7 +113,7 @@ function driverClaim(body: Record<string, unknown>, { now, featured }: CommandCo
 function paintConversion(body: Record<string, unknown>, now: number) {
   const command = decodePaintConversion(body)
   return withReceipt(player => exchangePaint(player, command), now,
-    { type: 'paint-conversion', sourceId: paintConversionSourceId(command.car, command.color, command.expectedRevision) })
+    { type: 'paint-conversion', sourceId: command.sourceId })
 }
 
 function advance(body: Record<string, unknown>): Change {
