@@ -4,6 +4,7 @@ import { webcrypto } from 'node:crypto'
 import { CAR_IDS } from '@/domain/carId'
 import type { SeasonCardFraming } from '@/domain/progression/seasonCardFraming'
 import { createContentStudioPanel } from '@/ui/admin/contentStudio/studioPanel'
+import * as winterCup from '@/ui/admin/contentStudio/winterCupCopy'
 
 const common = 'yellow:winter-legends-2026-common'
 const legendary = 'yellow:winter-legends-2026-legendary'
@@ -140,4 +141,27 @@ it('publishes each Winter Legends placement to its own scene without publishing 
   panel.dispose()
   expect(document.querySelector('dialog')).toBeNull()
   expect(fetch).not.toHaveBeenCalled()
+})
+
+it.each(['draft', 'published'] as const)('opens the returned Cup %s only on confirmation and never auto-publishes', async state => {
+  const record = {
+    definition: {
+      id: winterCup.winterCupId('yellow'), label: 'Winter Legends · Yellow',
+      avatar: { car: 'yellow', rarity: 'Common' }, cards: { Common: { car: 'yellow', rarity: 'Common' } },
+    },
+    state, revision: 'a'.repeat(64), updatedAt: 2,
+  } as const
+  const save = vi.spyOn(winterCup, 'createWinterCupDraft').mockResolvedValue(record)
+  await openYellow()
+  action('racer-set-winter').click()
+  vi.mocked(window.confirm).mockReturnValueOnce(false)
+  action('racer-winter-copy').click()
+  expect(save).not.toHaveBeenCalled()
+  action('racer-winter-copy').click()
+  await vi.waitFor(() => expect(action('racer-publish').disabled).toBe(state === 'published'))
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'yellow', framing)
+  expect(panel.querySelector<HTMLInputElement>('[aria-label="Racer name"]')?.value).toBe(record.definition.label)
+  expect(posts()).toEqual([])
+  action('racer-back').click()
+  await vi.waitFor(() => expect(panel.querySelector('.racer-winter-cards')).not.toBeNull())
 })

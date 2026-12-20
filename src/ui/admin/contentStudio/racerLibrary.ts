@@ -30,7 +30,7 @@ function availableAvatars(assets: readonly StudioSummary[]): Entry[] {
     label: item.label, avatar: { id: item.id, revision: item.revision }, portrait: item.thumbnail?.dataUrl,
   }))
   for (const car of CAR_IDS) {
-    const label = car[0]?.toUpperCase() + car.slice(1)
+    const label = WINTER_DRIVER_LABEL[car]
     entries.push({ label: `${label} Racer`, avatar: { car, rarity: 'Common' }, portrait: racerPortrait(car, 'Common'), bundled: car })
   }
   for (const { id, label } of STARTER_AVATARS) entries.push({ label, avatar: { starterId: id }, portrait: starterAvatarArtwork(id) })
@@ -42,21 +42,30 @@ async function stableId(avatar: RacerAvatar): Promise<string> {
   return Array.from(new Uint8Array(digest, 0, MAX_DIGEST_BYTES), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** One tile per racer identity, not per pose or immutable revision. */
 type Candidate = { entry: Entry; id: string }
+
+/** Older poses are still part of the racer even after its active avatar changes. */
+function linkedAvatars(records: readonly RacerRecord[]) {
+  const used = new Set<string>()
+  for (const { definition } of records) {
+    used.add(avatarKey(definition.avatar))
+    for (const variant of Object.values(definition.avatarVariants ?? {})) {
+      if (variant && 'id' in variant) used.add(avatarKey(variant))
+    }
+  }
+  return used
+}
+
+/** One tile per racer identity, grouping all artwork and immutable revisions. */
 function catalog(records: readonly RacerRecord[], assets: readonly StudioSummary[], candidates: Candidate[]): Entry[] {
   const entries = new Map<string, Entry>()
-  const usedAvatars = new Set<string>()
+  const usedAvatars = linkedAvatars(records)
   const thumbnails = new Map(assets.map(item => [item.revision, item.thumbnail?.dataUrl]))
   for (const record of records) {
     const { id, avatar, label } = record.definition
     if (entries.has(id) || CAR_IDS.some(car => id === winterCupId(car))) continue
     const portrait = 'id' in avatar ? thumbnails.get(avatar.revision) : builtInPortrait(avatar)
     entries.set(id, { label, avatar, portrait, record })
-    usedAvatars.add(avatarKey(avatar))
-    for (const variant of Object.values(record.definition.avatarVariants ?? {})) {
-      if (variant && 'id' in variant) usedAvatars.add(avatarKey(variant))
-    }
   }
   for (const { entry, id } of candidates) {
     const saved = entries.get(id)
@@ -112,7 +121,7 @@ async function definitionFor(entry: Entry): Promise<RacerDefinition> {
 function matchesRacer(entry: Entry, query: string): boolean {
   if (entry.label.toLowerCase().includes(query)) return true
   const car = entry.bundled
-  return !!car && `${car} racer ${FORGE_PASS.title} ${WINTER_DRIVER_LABEL[car]} Christmas`.toLowerCase().includes(query)
+  return !!car && `${car} racer ${FORGE_PASS.title} Christmas`.toLowerCase().includes(query)
 }
 
 function portraitStack(entry: Entry): HTMLElement {

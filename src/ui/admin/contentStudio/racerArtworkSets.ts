@@ -45,7 +45,7 @@ function cupCopies(car: CarId, records: readonly RacerRecord[], open: (record?: 
   if (draft) actions.append(createMenuAction('Edit Cup draft', 'racer-winter-draft', () => open(draft)))
   if (published) actions.append(createMenuAction('Open published Cup', 'racer-winter-published', () => open(published)))
   const copy = createMenuAction('Use for Cup', 'racer-winter-copy', () => {
-    if (window.confirm('Copy both cards, portraits and backgrounds into a separate Cup draft? Review the Cup crop before publishing.')) open()
+    if (window.confirm('Copy both cards, portraits and backgrounds into a separate Cup draft? If an identical version exists, it will reopen.')) open()
   }, 'primary')
   actions.append(copy)
   return actions
@@ -94,7 +94,7 @@ export function createRacerArtworkSets(client: RacerClient, car: CarId, cup: Edi
     select(true)
     void run('Loading Cup versions…', async () => {
       records = await client.listRacers()
-      if (!disposed) select(true)
+      if (!disposed) season.querySelector('.racer-copy-actions')?.replaceWith(cupCopies(car, records, open))
     })
   }
   function open(saved?: RacerRecord) {

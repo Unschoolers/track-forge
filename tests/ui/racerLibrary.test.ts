@@ -197,3 +197,22 @@ it('does not suggest card artwork when two racer identities have the same name',
   for (const tile of precision) expect(tile.textContent).toContain('Unpublished')
   root.dispose()
 })
+
+it('keeps a retired avatar and its alternate pose inside the same racer after a portrait change', async () => {
+  const previous = { ...avatar, id: 'avatar:first', label: 'Retired avatar', revision: '6'.repeat(64) }
+  const variant = { ...avatar, id: 'avatar:second', label: 'Retired pose', revision: '7'.repeat(64) }
+  const record: RacerRecord = {
+    definition: {
+      ...definition,
+      avatar: { id: previous.id, revision: previous.revision },
+      cards: { Common: { id: card.id, revision: card.revision } },
+      avatarVariants: { Rare: { id: variant.id, revision: variant.revision } },
+    },
+    state: 'published', updatedAt: 1, revision: '1'.repeat(64),
+  }
+  const { root, tiles } = setup([], [previous, variant], [record])
+  await root.refresh()
+  expect(tiles().filter(tile => tile.textContent?.includes('Retired'))).toHaveLength(0)
+  expect(tiles().filter(tile => tile.textContent?.includes('Nova'))).toHaveLength(1)
+  root.dispose()
+})
