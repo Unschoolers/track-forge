@@ -1,0 +1,29 @@
+.card-background-picker {
+  width: min(100%, 20rem);
+  min-width: 0;
+  text-align: left;
+}
+.card-background-picker label {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  padding-inline: .8rem .55rem;
+  font-size: .8rem;
+  color: var(--tf-muted, #bed0e2);
+}
+.card-background-picker select {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--tf-ink, #f3f6fa);
+  background: transparent;
+  border: 0;
+  font: 650 .9rem var(--menu-control-font);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.card-background-picker option { background-color: #182433; color: #f3f6fa; }
+.background-picker-error:not([hidden]) { display: flex; align-items: center; color: #ffd19d; font-size: .85rem; padding-inline: .75rem; gap: .5rem; }
+@media (max-width: 360px), (orientation: landscape) and (max-height: 420px) {
+  .card-background-picker label > span { display: none; }
+}

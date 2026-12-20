@@ -1,0 +1,21 @@
+.season-preview {
+  position: fixed;
+  inset: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  color: var(--color-text);
+  background: transparent;
+  overflow: hidden;
+}
+.season-preview::backdrop { background: #070e1a; }
+.season-preview *, .season-preview *::before, .season-preview *::after { box-sizing: border-box; }
+.season-preview [hidden] { display: none; }
+.season-preview .modal-title { margin: 0; }
+.season-preview .modal-close { font-size: 1.35rem; }
+.season-preview .button { padding: .65rem 1rem; }
+.season-preview button { font-family: inherit; }

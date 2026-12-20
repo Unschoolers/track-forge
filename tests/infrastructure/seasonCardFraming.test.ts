@@ -16,7 +16,7 @@ it('coalesces concurrent public reads without sending credentials, then allows a
   const second = read()
   expect(second).toBe(first)
   expect(transport).toHaveBeenCalledTimes(1)
-  expect(transport).toHaveBeenCalledWith(`${TRACKFORGE_API_BASE}/trackforge/season-card-framing`,
+  expect(transport).toHaveBeenCalledWith(`${TRACKFORGE_API_BASE}/trackforge/season-card-framing?scenes=1`,
     expect.objectContaining({ credentials: 'omit', signal: expect.any(AbortSignal) }))
   complete(Response.json(published))
   await expect(first).resolves.toEqual(published)

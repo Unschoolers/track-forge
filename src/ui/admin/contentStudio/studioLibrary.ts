@@ -1,6 +1,7 @@
 import { decodePaintImage, paintedImage } from './studioPaint'
 import './studioLibrary.css'
 import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
+import { BUILT_IN_BACKGROUNDS, cardBackgroundUrl } from '@/presentation/cardBackground'
 import { bundledStudioSkins, LEGACY_STUDIO_THUMBNAIL_DIMENSION, STUDIO_THUMBNAIL_DIMENSION, STUDIO_THUMBNAIL_DATA_LIMIT, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary, type StudioThumbnail } from '@/domain/contentStudio/catalog'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
 import { bundledStudioCosmetics } from '@/domain/contentStudio/bundledCosmetics'
@@ -9,10 +10,21 @@ import { createBundledTopperVisual } from './studioBundledTopper'
 import { button, createUiSurface, element } from '@/ui/dom'
 
 const ROUTE = 'content-studio'
-const labels: Record<StudioKind, string> = { 'vehicle-skin': 'Vehicle skin', avatar: 'Avatar', 'racer-card': 'Racer card', reaction: 'Reaction', topper: 'Topper' }
+const REVISION_LENGTH = 8
+const labels: Record<StudioKind, string> = {
+  'vehicle-skin': 'Vehicle skin', avatar: 'Avatar', 'racer-card': 'Racer card',
+  reaction: 'Reaction', topper: 'Topper', 'card-background': 'Card background',
+}
 const bundledImages: Record<string, string> = Object.fromEntries(Object.entries(SEASONAL_VEHICLE_ART).map(([id, art]) => [id, art.url]))
 type Request = (body?: Record<string, unknown>, route?: string) => Promise<unknown>
-export type AssetCategory = 'vehicle-skin' | 'reaction' | 'topper' | 'legacy'
+export type AssetCategory = 'vehicle-skin' | 'reaction' | 'topper' | 'card-background' | 'legacy'
+const sections: Record<AssetCategory, { title: string; add: string; notice?: string }> = {
+  'vehicle-skin': { title: 'Car skins', add: '+ New skin' },
+  reaction: { title: 'Reactions', add: '+ New reaction' },
+  topper: { title: 'Toppers', add: '+ New topper' },
+  'card-background': { title: 'Card backgrounds', add: '+ New background', notice: 'Publish a scene to use it on Cup and Season Pass cards. Choose the driver separately.' },
+  legacy: { title: 'Racer artwork assets', add: '', notice: 'Avatar and card artwork can be reused in Racers. Open an item to inspect or edit it.' },
+}
 export interface StudioLibrary extends HTMLElement { refresh(): Promise<void>; suspend(): void; resume(): void; setCategory(category: AssetCategory): void }
 
 export async function createStudioThumbnail(content: StudioContent): Promise<StudioThumbnail | undefined> {
@@ -22,7 +34,8 @@ export async function createStudioThumbnail(content: StudioContent): Promise<Stu
   const columns = content.kind === 'reaction' ? content.columns ?? content.frames ?? 1 : 1
   const rows = content.kind === 'reaction' ? Math.ceil((content.frames ?? 1) / columns) : 1
   const width = image.naturalWidth / columns, height = image.naturalHeight / rows
-  const maxDimension = content.kind === 'vehicle-skin' ? STUDIO_THUMBNAIL_DIMENSION : LEGACY_STUDIO_THUMBNAIL_DIMENSION
+  const large = content.kind === 'vehicle-skin' || content.kind === 'card-background'
+  const maxDimension = large ? STUDIO_THUMBNAIL_DIMENSION : LEGACY_STUDIO_THUMBNAIL_DIMENSION
   const scale = Math.min(1, maxDimension / width, maxDimension / height)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale))
@@ -32,8 +45,8 @@ export async function createStudioThumbnail(content: StudioContent): Promise<Stu
   const bitmap = mask ? await paintedImage(image, content.car, await decodePaintImage(mask), content.car) : image
   context.imageSmoothingQuality = 'high'
   context.drawImage(bitmap, 0, 0, width, height, 0, 0, canvas.width, canvas.height)
-  const qualities = content.kind === 'vehicle-skin' ? [0.95, 0.9, 0.85, 0.7] : [0.7]
-  const limit = content.kind === 'vehicle-skin' ? STUDIO_THUMBNAIL_DATA_LIMIT : 32 * 1024
+  const qualities = large ? [0.95, 0.9, 0.85, 0.7] : [0.7]
+  const limit = large ? STUDIO_THUMBNAIL_DATA_LIMIT : 32 * 1024
   for (const quality of qualities) {
     const dataUrl = canvas.toDataURL('image/webp', quality)
     if (dataUrl.length <= limit) return { dataUrl, width: canvas.width, height: canvas.height }
@@ -46,12 +59,23 @@ function page(value: unknown): { items: StudioSummary[]; nextCursor?: string } {
   if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.length > 8192)) throw new Error('Invalid studio cursor')
   return { items: value.items.map(decodeStudioSummary), ...(cursor === undefined ? {} : { nextCursor: cursor }) }
 }
-function card(title: string, detail: string, image: string | undefined, action: () => void): HTMLElement {
-  const node = button('', 'studio-library-card', action, 'tf-menu-action studio-library-card')
+function card(title: string, detail: string, image: string | undefined, action?: () => void): HTMLElement {
+  const node = action ? button('', 'studio-library-card', action, 'tf-menu-action studio-library-card')
+    : createUiSurface('article', 'studio-library-card', 'artwork')
   if (image) { const img = element('img'); img.src = image; img.alt = ''; node.append(img) }
   else node.append(element('span', 'studio-library-placeholder', 'Artwork unavailable'))
   node.append(element('strong', '', title), element('span', '', detail))
   return node
+}
+function addGameBackgrounds(grid: HTMLElement, query: string): void {
+  for (const { id, label } of BUILT_IN_BACKGROUNDS) {
+    if (`${label} ${id} card background`.toLowerCase().includes(query)) grid.append(card(label, 'Built-in', cardBackgroundUrl(id)))
+  }
+}
+function libraryStatus(grid: HTMLElement, query: string, category: AssetCategory): string {
+  if (!grid.childElementCount) return query ? 'No matching content.' : 'No saved items yet.'
+  if (category === 'card-background' && !query && !grid.querySelector('button')) return 'No uploads yet. Both built-in scenes are ready to use.'
+  return ''
 }
 function addGameSkins(grid: HTMLElement, seen: Set<string>, query: string, onImport: (content: StudioContent) => void): void {
   for (const skin of bundledStudioSkins().filter(item => !seen.has(item.id) && `${item.label} ${item.id} vehicle skin`.toLowerCase().includes(query))) {
@@ -72,12 +96,21 @@ function matchesCategory(item: StudioSummary, category: AssetCategory): boolean 
   return category === 'legacy' ? item.kind === 'racer-card' || item.kind === 'avatar' : item.kind === category
 }
 type SavedTile = { item: StudioSummary; node: HTMLElement }
+function itemDetail(item: StudioSummary, category: AssetCategory): string {
+  const status = `${item.state === 'published' ? 'Published' : 'Draft'} · ${new Date(item.updatedAt).toLocaleDateString()}`
+  const description = item.kind === 'card-background' ? '' : `${labels[item.kind]} · ${item.rarity}\n`
+  const revision = category === 'legacy' || category === 'card-background' ? `\nRevision ${item.revision.slice(0, REVISION_LENGTH)}` : ''
+  return `${description}${status}${revision}`
+}
+function tileKey(item: StudioSummary): string {
+  return item.kind === 'card-background' ? `${item.id}@${item.revision}` : item.id
+}
 function appendSavedItems(grid: HTMLElement, items: StudioSummary[], category: AssetCategory, seenIds: Set<string>, open: (item: StudioSummary) => Promise<void>): SavedTile[] {
   const tiles: SavedTile[] = []
-  for (const item of items.filter(item => matchesCategory(item, category) && !seenIds.has(item.id))) {
-    seenIds.add(item.id)
+  for (const item of items.filter(item => matchesCategory(item, category) && !seenIds.has(tileKey(item)))) {
+    seenIds.add(tileKey(item))
     grid.querySelector(`[data-bundled-cosmetic="${item.id}"]`)?.remove()
-    const node = card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state === 'published' ? 'Published' : 'Draft'} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) })
+    const node = card(item.label, itemDetail(item, category), item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) })
     grid.append(node); tiles.push({ item, node })
   }
   return tiles
@@ -86,7 +119,7 @@ async function readSavedItem(request: Request, item: StudioSummary): Promise<Stu
   const response = await request({ action: 'read', id: item.id, revision: item.revision }, ROUTE)
   if (!response || typeof response !== 'object' || !('record' in response)) throw new Error('Invalid studio response')
   const record = decodeStudioRecord(response.record)
-  if (record.content.id !== item.id || record.revision !== item.revision) throw new Error('Unexpected content revision.')
+  if (record.content.id !== item.id || record.content.kind !== item.kind || record.revision !== item.revision) throw new Error('Unexpected content revision.')
   return record
 }
 
@@ -133,10 +166,8 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
   const next = button('More results', 'studio-library-next', () => { if (cursor) void load(cursor) }, 'tf-menu-action'); next.hidden = true
   async function open(item: StudioSummary): Promise<void> {
     const token = ++generation; status.textContent = 'Opening content…'
-    try { const response = await options.request({ action: 'read', id: item.id, revision: item.revision }, ROUTE)
-      if (!response || typeof response !== 'object' || !('record' in response)) throw new Error('Invalid studio response')
-      const record = decodeStudioRecord(response.record)
-      if (record.content.id !== item.id || record.revision !== item.revision) throw new Error('Unexpected content revision.')
+    try {
+      const record = await readSavedItem(options.request, item)
       if (active && token === generation) { status.textContent = ''; options.onOpen(record) }
     } catch (error) { if (active && token === generation) status.textContent = error instanceof Error ? error.message : 'Could not open content.' }
   }
@@ -150,7 +181,10 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
   }
   async function load(after?: string): Promise<void> {
     const token = ++generation; status.textContent = 'Loading content…'; next.hidden = true
-    if (!after) { grid.replaceChildren(); seenIds.clear(); cursor = undefined }
+    if (!after) {
+      grid.replaceChildren(); seenIds.clear(); cursor = undefined; retry.hidden = true
+      if (category === 'card-background') addGameBackgrounds(grid, query)
+    }
     try {
       const result = page(await options.request(undefined, listRoute(category, query, after)))
       if (!active || token !== generation) return
@@ -158,7 +192,7 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
       cursor = result.nextCursor; next.hidden = !cursor
       if (!cursor && category === 'vehicle-skin') addGameSkins(grid, seenIds, query, options.onImport)
       if (!after && (category === 'reaction' || category === 'topper')) addGameCosmetics(grid, seenIds, query, category, options.onImport)
-      status.textContent = grid.childElementCount ? '' : query ? 'No matching content.' : 'No saved items yet.'
+      status.textContent = libraryStatus(grid, query, category)
       await upgradeTiles(tiles, token)
     } catch (error) { if (active && token === generation) { status.textContent = error instanceof Error ? error.message : 'Could not load content.'; retry.hidden = false } }
   }
@@ -166,13 +200,14 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
   const submit = button('Search', 'studio-library-search', () => { query = search.value.trim().toLowerCase(); retry.hidden = true; void load() }, 'tf-menu-action')
   search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); submit.click() } })
   const heading = element('h3')
-  const notice = element('p', '', 'Avatar and card artwork can be reused in Racers. Open an item to inspect or edit it.')
+  const notice = element('p', 'admin-muted')
   const newItem = button('', 'studio-library-new', () => { if (category !== 'legacy') options.onNew(category) }, 'tf-menu-action tf-menu-action--primary')
   function setCategory(value: AssetCategory) {
     category = value; query = ''; search.value = ''
-    const names = { 'vehicle-skin': ['Car skins', '+ New skin'], reaction: ['Reactions', '+ New reaction'], topper: ['Toppers', '+ New topper'], legacy: ['Racer artwork assets', ''] }
-    heading.textContent = names[value][0] ?? ''; newItem.textContent = names[value][1] ?? ''
-    newItem.hidden = value === 'legacy'; notice.hidden = value !== 'legacy'
+    grid.dataset.category = value
+    const section = sections[value]
+    heading.textContent = section.title; newItem.textContent = section.add; newItem.hidden = !section.add
+    notice.textContent = section.notice ?? ''; notice.hidden = !section.notice
   }
   const searchRow = element('div', 'studio-library-controls'); searchRow.append(search, submit)
   root.append(heading, newItem, notice, searchRow, status, grid, next, retry)

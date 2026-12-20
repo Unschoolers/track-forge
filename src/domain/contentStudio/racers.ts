@@ -2,14 +2,16 @@ import { isCarId, type CarId } from '../carId.js'
 import { isStarterAvatarId } from '../progression/starterAvatars.js'
 import type { GiftingPolicy } from '../progression/gifting.js'
 import { STUDIO_RARITIES, type StudioRarity } from './catalog.js'
+import { decodeAssetRef, type AssetRef } from './cardBackground.js'
+import { decodeRacerScenes, resolveRacerScene, type CardScene, type RacerScenes } from './cardScenes.js'
 
-export type AssetRef = { readonly id: string; readonly revision: string }
+export type { AssetRef } from './cardBackground.js'
 export type RacerAvatar = AssetRef | { readonly starterId: string } | { readonly car: CarId; readonly rarity: StudioRarity }
 export type BundledRacerCard = { readonly car: CarId; readonly rarity: 'Common' | 'Legendary' }
 export type RacerCardSource = AssetRef | BundledRacerCard
 export type RacerIdentity = { readonly id: string; readonly label: string; readonly avatar: RacerAvatar; readonly avatarVariants?: Readonly<Partial<Record<StudioRarity, RacerAvatar>>> }
 export type RacerRef = RacerIdentity & AssetRef & { readonly bundledCards?: Readonly<Partial<Record<StudioRarity, BundledRacerCard>>> }
-export type RacerDefinition = RacerIdentity & { readonly cards: Readonly<Partial<Record<StudioRarity, RacerCardSource>>> }
+export type RacerDefinition = RacerIdentity & { readonly scenes?: RacerScenes; readonly cards: Readonly<Partial<Record<StudioRarity, RacerCardSource>>> }
 export interface RacerRecord {
   readonly definition: RacerDefinition
   readonly revision: string
@@ -32,9 +34,9 @@ function revision(value: unknown): string {
 }
 
 function asset(raw: unknown): AssetRef {
-  const value = fields(raw, ['id', 'revision'])
-  if (typeof value.id !== 'string' || value.id.length > 80 || !/^[a-z0-9]+(?:[-:][a-z0-9]+)*$/.test(value.id)) throw new Error('Invalid artwork identifier.')
-  return { id: value.id, revision: revision(value.revision) }
+  const ref = decodeAssetRef(raw)
+  if (!ref) throw new Error('Invalid artwork reference.')
+  return ref
 }
 
 function avatar(raw: unknown): RacerAvatar {
@@ -80,11 +82,11 @@ function identity(value: Record<string, unknown>): RacerIdentity {
 }
 
 export function decodeRacerDefinition(raw: unknown): RacerDefinition {
-  const value = fields(raw, ['id', 'label', 'avatar', 'avatarVariants', 'cards'])
+  const value = fields(raw, ['id', 'label', 'avatar', 'avatarVariants', 'cards', 'scenes'])
   const images = fields(value.cards, STUDIO_RARITIES)
   const cards: Partial<Record<StudioRarity, RacerCardSource>> = {}
   for (const rarity of STUDIO_RARITIES) if (Object.hasOwn(images, rarity)) cards[rarity] = card(images[rarity])
-  return { ...identity(value), cards }
+  return { ...identity(value), cards, ...(Object.hasOwn(value, 'scenes') ? { scenes: decodeRacerScenes(value.scenes) } : {}) }
 }
 
 export function decodeRacerRef(raw: unknown): RacerRef {
@@ -117,4 +119,14 @@ export function avatarAsset(identity: Pick<RacerIdentity, 'avatar' | 'avatarVari
 
 export function cardAsset(definition: RacerDefinition, rarity: StudioRarity): RacerCardSource | undefined {
   return definition.cards[rarity] ?? definition.cards.Common
+}
+
+/** Keep scene metadata out of legacy Cup receipts and release only resolved, immutable scenes. */
+export function publishedRacerScenes(definition: RacerDefinition): RacerScenes {
+  const scenes: Partial<Record<StudioRarity, CardScene>> = {}
+  for (const tier of STUDIO_RARITIES) {
+    const scene = resolveRacerScene(definition.scenes, tier, !definition.cards[tier])
+    if (scene.background || scene.framing) scenes[tier] = scene
+  }
+  return scenes
 }

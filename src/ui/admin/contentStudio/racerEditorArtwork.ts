@@ -5,7 +5,9 @@ import '@/styles/racer-collection-card.css'
 import { element } from '@/ui/dom'
 import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
 import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
-import type { RacerCardSource, BundledRacerCard, RacerAvatar } from '@/domain/contentStudio/racers'
+import type { RacerCardSource, BundledRacerCard, RacerAvatar, RacerDefinition } from '@/domain/contentStudio/racers'
+import { resolveRacerScene } from '@/domain/contentStudio/cardScenes'
+import { applyCupScene } from '@/ui/components/cardScene'
 import type { StudioRarity, StudioRecord } from '@/domain/contentStudio/catalog'
 import { RACER_CARD_FEATURES } from '@/domain/progression/racerCards'
 import { PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
@@ -62,15 +64,20 @@ export function racerPreviewController(host: HTMLElement, client: RacerClient) {
   return {
     remember: (record: StudioRecord) => cache.set(`${record.content.id}@${record.revision}`, record),
     dispose: () => { disposed = true; generation++ },
-    async show(ref: RacerCardSource | undefined, rarity: StudioRarity) {
+    async show(ref: RacerCardSource | undefined, rarity: StudioRarity, definition: RacerDefinition) {
       const token = ++generation; host.replaceChildren()
       if (!ref) { host.append(element('p', 'racer-editor__placeholder', 'Card preview')); return }
-      if ('car' in ref) { host.append(createBundledRacerPreview(ref, rarity)); return }
+      const scene = resolveRacerScene(definition.scenes, rarity, !definition.cards[rarity])
+      function mount(node: HTMLElement) {
+        applyCupScene(node, scene)
+        host.append(node)
+      }
+      if ('car' in ref) { mount(createBundledRacerPreview(ref, rarity)); return }
       try {
         const key = `${ref.id}@${ref.revision}`
         const asset = cache.get(key) ?? await client.readAsset(ref)
         cache.set(key, asset)
-        if (!disposed && token === generation) host.append(createRacerEditorPreview(asset, rarity))
+        if (!disposed && token === generation) mount(createRacerEditorPreview(asset, rarity))
       } catch (error) { if (!disposed && token === generation) host.append(element('p', '', error instanceof Error ? error.message : 'Could not load artwork.')) }
     },
   }

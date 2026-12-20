@@ -1,0 +1,50 @@
+/* A transform on the full print area keeps pan distances independent of zoom and image proportions. */
+[data-driver-framed] img {
+  transform: translate(var(--driver-x), var(--driver-y)) scale(var(--driver-scale));
+}
+#app .racer-reveal-stage[data-editing] { touch-action: none; cursor: grab; }
+.racer-reveal-stage[data-editing] :is(.collection-flip, .winter-flurry, .racer-reveal-foil) { display: none; }
+
+/* An unconfigured Cup keeps the original colour treatment and layout. */
+.garage-card-portrait { display: contents; }
+.racer-collection-card[data-driver-framed='cup'] .garage-card-portrait {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: min(100%, 11rem);
+  aspect-ratio: .63;
+  justify-self: center;
+  border-radius: .75rem;
+}
+@media (min-width: 540px) {
+  .racer-collection-card:only-of-type .garage-card-portrait { grid-row: span 3; }
+}
+.racer-reveal-card:has(.racer-reveal-front[data-driver-framed='cup']) {
+  aspect-ratio: .63;
+}
+.racer-reveal[data-fullscreen='true'] .racer-reveal-stage:has(.racer-reveal-front:not([data-rarity])[data-driver-framed='cup']) {
+  width: min(90%, 27rem, max(9rem, calc((100svh - 15rem) * .63)));
+}
+.racer-reveal-front:not([data-rarity])[data-cup-background],
+.racer-collection-card[data-cup-background] .garage-card-portrait,
+[data-cup-background='custom'] :is(.racer-gallery-card-trigger, .collection-card-scene) {
+  background: linear-gradient(0deg, #080b13 4%, #080b13dd 15%, transparent 35%),
+    var(--card-background) center / cover, var(--circuit, none) center / cover #111a2b;
+  background-blend-mode: normal;
+}
+[data-cup-background='custom'] :is(.racer-gallery-card-trigger, .collection-card-scene)::before,
+[data-cup-background='custom'] :is(.racer-gallery-card-trigger, .collection-card-scene)::after {
+  content: none;
+}
+/* Match the default 3% top inset and 76% cutout height at the Cup print ratio. */
+#app .racer-collection-card[data-driver-framed='cup'] img,
+#app .racer-reveal .racer-reveal-front[data-driver-framed='cup'] img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: calc(3% / .63) 0 calc(21% / .63);
+  box-sizing: border-box;
+  object-fit: contain;
+  user-select: none;
+}

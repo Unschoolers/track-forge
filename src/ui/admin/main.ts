@@ -226,7 +226,9 @@ function activePanel(): HTMLElement | undefined {
   if (tab === 'cups') return cupPanel?.element
   if (tab === 'announcements') return announcementPanel?.element
   if (tab === 'seasons') {
-    seasonStudio ??= createSeasonStudio(createFramingClient(body => request(body, 'season-card-framing')))
+    seasonStudio ??= createSeasonStudio(createFramingClient(
+      body => request(body, 'season-card-framing?scenes=1'), () => createRacerClient(request).listAssets('card-background'),
+    ))
     return seasonStudio.element
   }
   if (tab === 'content') { contentStudioPanel ??= createContentStudioPanel(request); return contentStudioPanel }

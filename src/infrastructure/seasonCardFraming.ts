@@ -7,7 +7,7 @@ const TIMEOUT_MS = 5000
 export function createFramingReader(transport: typeof fetch = fetch) {
   let pending: Promise<SeasonCardFraming> | undefined
   async function read() {
-    const response = await transport(`${TRACKFORGE_API_BASE}/trackforge/season-card-framing`, {
+    const response = await transport(`${TRACKFORGE_API_BASE}/trackforge/season-card-framing?scenes=1`, {
       credentials: 'omit', signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     if (!response.ok) throw new Error(`Season card placement unavailable (${response.status}).`)

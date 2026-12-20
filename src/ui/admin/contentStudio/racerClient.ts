@@ -50,7 +50,7 @@ export function verifyPublished(actual: AssetRef & { readonly state: string }, e
 export function createRacerClient(request: Request) {
   return {
     listRacers: (): Promise<readonly RacerRecord[]> => allPages(request, RACERS, decodeRacerRecord),
-    async listAssets(kind: 'racer-card' | 'avatar' | 'vehicle-skin'): Promise<readonly StudioSummary[]> {
+    async listAssets(kind: 'racer-card' | 'avatar' | 'vehicle-skin' | 'card-background'): Promise<readonly StudioSummary[]> {
       return (await allPages(request, CONTENT, decodeStudioSummary, kind)).filter(item => item.kind === kind)
     },
     async readAsset({ id, revision }: AssetRef): Promise<StudioRecord> {

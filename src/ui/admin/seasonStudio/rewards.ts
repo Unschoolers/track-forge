@@ -64,6 +64,15 @@ function inspect(reward: Collectible, detail: string, previews: SeasonPreviews) 
 export function rewardGallery(progress: ForgeProgress | undefined, previews: SeasonPreviews) {
   const grid = createUiSurface('section', 'season-gallery', 'dense')
   grid.setAttribute('aria-label', 'Collectible rewards')
+  if (previews.framing) {
+    const client = previews.framing
+    const background = createMenuAction('Season background', 'season-background', () => {
+      const editor = framingEditor({ kind: 'card', car: 'blue', rarity: 'Common' }, client, previews.close, true)
+      previews.show(editor.element, editor.cancel)
+    })
+    background.classList.add('season-background-action')
+    grid.append(background)
+  }
   for (const { day, lane, reward } of FORGE_REWARD_SLOTS) {
     if (!reward || reward.kind === 'spin') continue
     const earned = Boolean(progress && day <= forgeLevel(progress))
