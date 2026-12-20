@@ -275,6 +275,15 @@ function appendCupEntries(model: Collection, actions: RacerCollectionActions, en
   }
 }
 
+function appendOtherEntries(model: Collection, actions: RacerCollectionActions, entries: Entry[]) {
+  if (model.owned.includes(model.legendary) && standaloneLegendary(model)) {
+    entries.push({ node: createLegendaryPreview(model, actions.equip, true), order: 0, category: 'other' })
+  }
+  const other = element('div')
+  appendOtherOutfits(other, model, actions)
+  for (const node of [...other.children]) if (node instanceof HTMLElement) entries.push({ node, order: 0, category: 'other' })
+}
+
 /** Keep receipts, seasonal cards and other entitlements in separate categories. */
 export function renderRacerGallery(panel: HTMLElement, snapshot: QuestSnapshot | undefined, actions: RacerCollectionActions): void {
   const gallery = createUiSurface('section', 'racer-collection', 'artwork')
@@ -292,12 +301,7 @@ export function renderRacerGallery(panel: HTMLElement, snapshot: QuestSnapshot |
         category: winter ? 'season' : 'other',
       })
     }
-    if (model.owned.includes(model.legendary) && standaloneLegendary(model)) {
-      entries.push({ node: createLegendaryPreview(model, actions.equip, true), order: 0, category: 'other' })
-    }
-    const other = element('div')
-    appendOtherOutfits(other, model, actions)
-    for (const node of [...other.children]) if (node instanceof HTMLElement) entries.push({ node, order: 0, category: 'other' })
+    appendOtherEntries(model, actions, entries)
   }
   entries.sort((a, b) => b.order - a.order)
   for (const { node, category } of entries) {

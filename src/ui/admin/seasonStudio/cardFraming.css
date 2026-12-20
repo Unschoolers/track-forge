@@ -13,9 +13,3 @@
   #app .season-framing .modal-body { grid-template-columns: 1fr 1.3fr; }
   #app .season-framing .racer-reveal-stage { width: min(36vw, max(6rem, calc((100svh - 11.5rem) * .75))); }
 }
-@media (max-height: 700px) {
-  #app .season-framing .modal-header { align-items: center; padding: .35rem .75rem; }
-  #app .season-framing .modal-title { font-size: 1.25rem; }
-  #app .season-framing .modal-subtitle { margin: .12rem 0 0; font-size: .85rem; }
-  #app .season-framing .modal-body, #app .season-framing .modal-footer { padding-block: .35rem; }
-}

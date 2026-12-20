@@ -83,8 +83,16 @@ interface RevealDisplay {
   continueLabel?: string
 }
 
-function createRevealStage(reward: RewardReveal, collected: boolean, artworkOverride?: string) {
+function setRewardArt(art: HTMLImageElement, reward: RewardReveal, winter: ReturnType<typeof winterCard>, artworkOverride?: string) {
   const { car, rarity } = reward
+  const fallback = winter ? winterCardArtwork(winter.car, winter.rarity) : racerArtwork(car, rarity)
+  const custom = reward.kind === 'card' && reward.award.racerReward
+  const src = custom ? racerRewardArtwork(custom, rarity) : fallback
+  setRacerImage(art, reward.preview && artworkOverride ? artworkOverride : src, fallback)
+}
+
+function createRevealStage(reward: RewardReveal, collected: boolean, artworkOverride?: string) {
+  const { rarity } = reward
   const winter = reward.kind === 'avatar' ? winterCard(reward.outfitId) : undefined
   const stage = element('div', 'racer-reveal-stage')
   const card = createUiSurface('div', 'racer-reveal-card', 'artwork')
@@ -96,10 +104,7 @@ function createRevealStage(reward: RewardReveal, collected: boolean, artworkOver
   stage.append(card)
   attachRevealTilt(stage, card)
   card.dataset.rarity = rarity
-  const fallback = winter ? winterCardArtwork(winter.car, winter.rarity) : racerArtwork(car, rarity)
-  const custom = reward.kind === 'card' && reward.award.racerReward
-  const src = custom ? racerRewardArtwork(custom, rarity) : fallback
-  setRacerImage(art, reward.preview && artworkOverride ? artworkOverride : src, fallback)
+  setRewardArt(art, reward, winter, artworkOverride)
   if (collected && !winter) applyRacerTint(art, card)
   caption.textContent = rarity
   if (reward.kind === 'card') badge.textContent = (reward.preview ? 'Example #' : 'World #') + reward.award.rank
@@ -121,7 +126,8 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     root.dataset.rarity = reward.rarity
   }
   if (winter) root.dataset.edition = 'winter'
-  root.setAttribute('aria-label', winter ? 'Winter Legends card' : reward.kind === 'card' ? 'Weekly Cup card' : 'Avatar reward')
+  const rewardLabel = reward.kind === 'card' ? 'Weekly Cup card' : 'Avatar reward'
+  root.setAttribute('aria-label', winter ? `${FORGE_PASS.title} card` : rewardLabel)
   const status = element('p', 'modal-subtitle')
   status.setAttribute('aria-live', 'polite')
 

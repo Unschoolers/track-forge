@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
+import { winterCardOutfit } from '@/domain/progression/winterCards'
 import { newQuestLedger, periodIds } from '@/domain/progression/quests'
 import { FORGE_PASS, type ForgeProgress } from '@/domain/progression/forgePass'
 import { createForgePassModal, type ForgePassProps } from '@/ui/modals/forgePassModal'
@@ -151,4 +152,25 @@ it('waits for the wheel to stop before revealing the can or enabling the next ac
   } finally {
     modal.remove()
   }
+})
+
+it('shares per-card framing between a locked pass thumbnail and preview without enabling Home', async () => {
+  const id = winterCardOutfit('blue', 'Legendary')
+  const { modal, button, spin } = fixture({
+    progress: undefined,
+    readCardFraming: async () => ({ revision: 1, cards: { [id]: { x: -.1, y: .125, scale: .9 } } }),
+  })
+  await Promise.resolve()
+  const scene = (level: number) => button(`forge-card-${level}`).querySelector<HTMLElement>('.season-mini')
+  expect(scene(1)?.style.getPropertyValue('--driver-scale')).toBe('')
+  expect(scene(4)?.style.getPropertyValue('--driver-x')).toBe('-10%')
+  button('forge-card-4').click()
+  await Promise.resolve()
+  const front = modal.querySelector<HTMLElement>('.racer-reveal-front')
+  expect(front?.style.getPropertyValue('--driver-scale')).toBe('0.9')
+  expect(front?.style.getPropertyValue('--driver-y')).toBe('12.5%')
+  expect(button('racer-reveal-equip').hidden).toBe(true)
+  button('collection-flip').click()
+  expect(modal.querySelector('.season-milestone strong')?.textContent).toBe('Level 4')
+  expect(spin).not.toHaveBeenCalled()
 })

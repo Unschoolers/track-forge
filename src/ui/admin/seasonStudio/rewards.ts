@@ -45,6 +45,7 @@ function inspect(reward: Collectible, detail: string, previews: SeasonPreviews) 
     showPublishedFraming(reveal, framing?.read)
     frame.body.append(reveal)
     if (framing) {
+      reveal.querySelector('.racer-reveal-actions')?.remove()
       const edit = createMenuAction('Place driver', 'season-place', () => {
         const editor = framingEditor(reward, framing, () => inspect(reward, detail, previews))
         previews.show(editor.element, editor.cancel)

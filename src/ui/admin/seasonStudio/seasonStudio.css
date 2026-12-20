@@ -134,8 +134,8 @@
 .season-preview button { font-family: inherit; }
 .season-inspect .modal-body { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; gap: .65rem; text-align: center; }
 .season-inspect :is(.racer-reveal, .racer-reveal-stage) { min-width: 0; max-width: 100%; }
-#app .season-inspect .modal-footer { justify-content: center; }
-#app .season-inspect .modal-footer:empty { display: none; }
+#app :is(.season-inspect, .season-framing) .modal-footer { justify-content: center; }
+#app :is(.season-inspect, .season-framing) .modal-footer:empty { display: none; }
 #app .season-inspect .racer-reveal-stage { width: min(76vw, 21rem, max(9rem, calc((100svh - 20rem) * .75))); }
 .season-feature-art { display: grid; place-items: center; width: 100%; }
 .season-feature-art .race-reaction { font-size: min(40vw, 40vh, 10rem); animation-iteration-count: 4; }
@@ -160,5 +160,13 @@
   .season-poster { grid-row: span 2; }
   .season-poster > div { padding: 1rem .5rem .5rem; }
   .admin .season-poster h2 { font-size: 1.2rem; }
-  #app .season-inspect .racer-reveal-stage { width: min(36vw, calc((100svh - 10rem) * .75)); }
+  #app .season-inspect .racer-reveal-stage { width: min(36vw, calc((100svh - 11.5rem) * .75)); }
+  #app .season-inspect .racer-reveal { grid-template-rows: auto; }
+  #app .season-inspect .racer-reveal > .modal-subtitle { align-self: center; }
+}
+@media (max-height: 700px) {
+  #app :is(.season-inspect, .season-framing) .modal-header { align-items: center; padding: .35rem .75rem; }
+  #app :is(.season-inspect, .season-framing) .modal-title { font-size: 1.2rem; }
+  #app :is(.season-inspect, .season-framing) .modal-subtitle { margin: .12rem 0 0; font-size: .85rem; }
+  #app :is(.season-inspect, .season-framing) .modal-body, #app :is(.season-inspect, .season-framing) .modal-footer { padding-block: .35rem; }
 }

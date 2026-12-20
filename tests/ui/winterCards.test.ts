@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
+import { requireFixture } from '../fixtures/requireFixture'
 import { CAR_IDS } from '@/domain/carId'
 import { decodeProfileAvatar, profileAvatarOptions, selectProfileAvatar } from '@/domain/progression/profileAvatars'
 import { newQuestLedger } from '@/domain/progression/quests'
@@ -9,7 +10,7 @@ import { menuRacer } from '@/presentation/racerArtwork'
 import { winterCardArtwork, winterPortrait } from '@/presentation/winterArtwork'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { createRewardReveal } from '@/ui/components/racerReveal'
-import { createRacerCollectionModal } from '@/ui/modals/racerCollectionModal'
+import { createRacerCollectionModal, refreshRacerCollectionModal } from '@/ui/modals/racerCollectionModal'
 
 it('pairs eight distinct edition portraits with their own cards without requiring any Cup placement', () => {
   const portraits = new Set<string>()
@@ -65,4 +66,99 @@ it('previews without granting, rejects conflicting avatar metadata, and reserves
   expect(selectProfileAvatar({ profileAvatarId: id, ownedOutfits: [] })).toBeUndefined()
   expect(decodeProfileAvatar({ car: 'blue', edition: 'winter-legends-2026', rarity: 'Rare' })).toBeUndefined()
   expect(() => decodeSeasonalQuestFeatures([{ id: 'snow', title: 'Snow', startsAt: 1, endsAt: 100, activity: 'win', target: 1, outfitId: id }])).toThrow('Invalid seasonal')
+})
+
+it.each([
+  ['blue', 'Blue', 1, 4],
+  ['green', 'Green', 5, 8],
+  ['red', 'Red', 9, 12],
+  ['yellow', 'Purple', 13, 16],
+] as const)('flips both %s editions to the correct pass level and track without a Cup rank', (car, label, free, founder) => {
+  for (const rarity of ['Common', 'Legendary'] as const) {
+    const isFree = rarity === 'Common'
+    const root = createRewardReveal(winterCardReveal(car, rarity, false), vi.fn())
+    const front = requireFixture(root.querySelector('.racer-reveal-front'))
+    const back = requireFixture(root.querySelector('.racer-reveal-back'))
+    const flip = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="collection-flip"]'))
+    expect(front.getAttribute('data-season-outfit')).toBe(winterCardOutfit(car, rarity))
+    expect(front.querySelector('.racer-reveal-caption')?.textContent).toBe(rarity)
+    expect(back.getAttribute('aria-hidden')).toBe('true')
+    requireFixture(root.querySelector<HTMLElement>('.racer-reveal-stage')).click()
+    expect(front.getAttribute('aria-hidden')).toBe('true')
+    expect(back.getAttribute('aria-hidden')).toBe('false')
+    expect(back.querySelector('.season-back-heading strong')?.textContent).toBe(label)
+    expect(back.querySelector('img')?.getAttribute('src')).toBe(winterPortrait(car, rarity))
+    expect(back.querySelector('.season-milestone strong')?.textContent).toBe(`Level ${isFree ? free : founder}`)
+    expect(back.querySelector('.season-milestone span')?.textContent).toBe(isFree ? 'Free track' : 'Founder track')
+    expect(back.querySelector('.season-dates')?.textContent).toMatch(/Dec 21, 2026.+Jan 17, 2027/)
+    expect(root.textContent).not.toMatch(/Cup|World #|Podiums|Best finish/)
+    expect(flip.getAttribute('aria-label')).toBe('Show racer artwork')
+    flip.click()
+    expect(flip.getAttribute('aria-label')).toBe('Show season details')
+    expect(front.getAttribute('aria-hidden')).toBe('false')
+    expect(back.getAttribute('aria-hidden')).toBe('true')
+  }
+})
+
+it('uses the published framing only on the matching collectible and preserves it when opening the card', async () => {
+  const id = winterCardOutfit('green', 'Common')
+  const other = winterCardOutfit('green', 'Legendary')
+  const readCardFraming = async () => ({ revision: 5, cards: { [id]: { x: .125, y: -.25, scale: 1.1 } } })
+  const modal = createRacerCollectionModal({ ledger: newQuestLedger(0), error: null, ownedOutfits: [id, other] }, { close: vi.fn(), readCardFraming })
+  await Promise.resolve()
+  const scenes = modal.querySelectorAll<HTMLElement>('[data-season-outfit]')
+  expect(Array.from(scenes, scene => scene.dataset.seasonOutfit)).toEqual([other, id])
+  expect(scenes[0]?.style.getPropertyValue('--driver-scale')).toBe('')
+  expect(scenes[1]?.style.getPropertyValue('--driver-x')).toBe('12.5%')
+  scenes[1]?.querySelector('button')?.click()
+  await Promise.resolve()
+  const front = modal.querySelector<HTMLElement>('.racer-reveal-front')
+  expect(front?.style.getPropertyValue('--driver-y')).toBe('-25%')
+  expect(front?.style.getPropertyValue('--driver-scale')).toBe('1.1')
+})
+
+it('retains the default scene and Home action when the framing service is offline', async () => {
+  const id = winterCardOutfit('red', 'Legendary')
+  const outfit = vi.fn()
+  const failure = new Error('Offline')
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const modal = createRacerCollectionModal({ ledger: newQuestLedger(0), error: null, ownedOutfits: [id] }, {
+      close: vi.fn(), outfit, readCardFraming: () => Promise.reject(failure),
+    })
+    modal.querySelector<HTMLButtonElement>(`[data-action="garage-reveal-seasonal-${id}"]`)?.click()
+    await vi.waitFor(() => expect(warning).toHaveBeenCalledWith('Using bundled season card placement.', failure))
+    expect(modal.querySelector<HTMLElement>('.racer-reveal-front')?.style.getPropertyValue('--driver-scale')).toBe('')
+    modal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.click()
+    expect(outfit).toHaveBeenCalledExactlyOnceWith('red', id)
+  } finally {
+    warning.mockRestore()
+  }
+})
+
+it('rechecks ownership and writable access during inspection and clears only the featured artwork', () => {
+  const id = winterCardOutfit('yellow', 'Legendary')
+  const outfit = vi.fn()
+  const state = { ledger: newQuestLedger(0), error: null, ownedOutfits: [id] }
+  const modal = createRacerCollectionModal(state, { close: vi.fn(), outfit })
+  const action = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+  action(`garage-reveal-seasonal-${id}`)?.click()
+  for (const access of [{ readOnly: true }, { unavailable: true }]) {
+    refreshRacerCollectionModal(modal, { ...state, ...access }, null)
+    const display = action('racer-reveal-equip')
+    expect(display?.disabled).toBe(true)
+    display?.click()
+    expect(outfit).not.toHaveBeenCalled()
+  }
+  refreshRacerCollectionModal(modal, state, null)
+  action('racer-reveal-equip')?.click()
+  expect(outfit).toHaveBeenCalledWith('yellow', id)
+  expect(modal.querySelector('.racer-reveal')).toBeNull()
+  refreshRacerCollectionModal(modal, { ...state, equippedOutfits: { yellow: id } }, null)
+  action('garage-clear-avatar')?.click()
+  expect(outfit).toHaveBeenLastCalledWith('yellow', 'yellow:default')
+  action(`garage-reveal-seasonal-${id}`)?.click()
+  refreshRacerCollectionModal(modal, { ...state, ownedOutfits: [] }, null)
+  expect(modal.querySelector('.racer-reveal')).toBeNull()
+  expect(modal.querySelector('[data-season-outfit]')).toBeNull()
 })
