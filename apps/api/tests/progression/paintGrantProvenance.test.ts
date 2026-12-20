@@ -59,7 +59,8 @@ describe('paintRewardGrant', () => {
     expect(paintRewardGrant('player', receipt({ type }))).toBeUndefined()
   })
 
-  it.each([{ green: -1 }, { green: 1, rose: -1 }, {}, { green: 0 }, { green: 1.5 }])(
+  const invalidDeltas: readonly PaintTransaction['delta'][] = [{ green: -1 }, { green: 1, rose: -1 }, {}, { green: 0 }, { green: 1.5 }]
+  it.each(invalidDeltas)(
     'rejects empty or invalid reward deltas', delta => {
       expect(paintRewardGrant('player', receipt({ delta }))).toBeUndefined()
     },
