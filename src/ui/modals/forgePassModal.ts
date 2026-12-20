@@ -138,18 +138,23 @@ function rewardSurface(cell: HTMLElement) {
   return wrapper
 }
 
+function levelRow(day: number, count: number, earned: boolean) {
+  const row = element('li', 'forge-row')
+  row.dataset.state = earned ? 'earned' : day === count + 1 ? 'next' : 'locked'
+  if (earned && day === count) row.setAttribute('aria-current', 'step')
+  const label = day ? `Level ${day}` : 'First activity'
+  row.setAttribute('aria-label', `${label} · ${earned ? 'Earned' : 'Locked'}`)
+  row.append(element('span', 'forge-level', day ? String(day) : 'Start'))
+  return row
+}
+
 function rewardRoad(progress: ForgeProgress | undefined, actions: RoadActions) {
   const road = createUiSurface('ol', 'forge-road', 'dense')
   road.setAttribute('aria-label', 'Rewards by Forge Pass level')
   const count = forgeLevel(progress)
   for (let day = 0; day <= FORGE_PASS.levels; day++) {
-    const row = element('li', 'forge-row')
     const earned = Boolean(progress) && day <= count
-    row.dataset.state = earned ? 'earned' : day === count + 1 ? 'next' : 'locked'
-    if (earned && day === count) row.setAttribute('aria-current', 'step')
-    const label = day ? `Level ${day}` : 'First activity'
-    row.setAttribute('aria-label', `${label} · ${earned ? 'Earned' : 'Locked'}`)
-    row.append(element('span', 'forge-level', day ? String(day) : 'Start'))
+    const row = levelRow(day, count, earned)
     for (const lane of FORGE_LANES) row.append(rewardSurface(rewardCell({ day, lane, seasonId }, earned, actions)))
     road.append(row)
   }

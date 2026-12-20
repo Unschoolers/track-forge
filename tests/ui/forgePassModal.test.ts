@@ -39,6 +39,7 @@ function expectRewardState(modal: HTMLElement, day: number, lane: ForgeLane, sta
 describe('Winter Legends pass', () => {
   it('distinguishes automatic rewards, unspent spins, won paint and locked previews in the same road', () => {
     const { modal, button, spin } = fixture({ progress: fourLevels })
+    expect(modal.querySelector('[aria-current="step"] .forge-level')?.textContent).toBe('4')
     expectRewardState(modal, 0, 'founder', 'earned', 'Earned')
     expectRewardState(modal, 1, 'free', 'earned', 'Earned')
     expectRewardState(modal, 4, 'founder', 'earned', 'Earned')
