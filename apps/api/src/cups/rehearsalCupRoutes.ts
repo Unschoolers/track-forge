@@ -35,6 +35,7 @@ export function rehearsalCupHandler(resource: Resource) {
       if (resource === 'attempt') {
         const command = decodeCupAttemptCommand(await readBody(request, MAX_BODY_CHARS))
         const result = await rehearsalCupCommand(config, { userId: principal.userId, runId }, command)
+        await readRehearsal(config, principal.userId, runId, Date.now())
         return response(HTTP_STATUS.ok, result, origin)
       }
       // Even read-only content requires the active, owner-bound run.
@@ -42,6 +43,7 @@ export function rehearsalCupHandler(resource: Resource) {
       const week = rehearsalCupWeek(request.query.get('week'))
       const result = resource === 'selection' ? await rehearsalCupSelection(config, week) :
         await rehearsalCupCourse(config, week, request.query.get('revision'), request.query.get('trackId'))
+      await readRehearsal(config, principal.userId, runId, Date.now())
       return response(HTTP_STATUS.ok, result, origin)
     } catch (error) {
       if (error instanceof ReplayProofRejected) return response(HTTP_STATUS.badRequest, { error: error.message }, origin)

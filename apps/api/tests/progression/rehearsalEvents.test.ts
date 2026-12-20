@@ -32,7 +32,7 @@ it('uses real event windows and matching activities for scoped outfits and live 
   expect(advanceRehearsalEvents(initial.progress, context, { ...activity, occurredAt: now - 1 }, now)).toBe(initial.progress)
   const grants = rehearsalEventGrants(initial.progress, second, now, initial.runId)
   expect(grants).toMatchObject([{ sourceType: 'live-event', sourceId: 'seasonal-quest:winter-v1',
-    isTest: true, testRunId: initial.runId, items: [{ kind: 'outfit', rewardId: 'red:winter', quantity: 1 }] }])
+    seasonId: 'winter-legends-2026', isTest: true, testRunId: initial.runId, items: [{ kind: 'outfit', rewardId: 'red:winter', quantity: 1 }] }])
   expect(rehearsalEventGrants(second, second, now, initial.runId)).toEqual([])
 })
 
