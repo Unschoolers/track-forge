@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { OperationInput } from '@azure/cosmos'
-import { FORGE_PASS } from '../../../../src/domain/progression/forgePass.js'
+import { decodeForgeProgress, FORGE_PASS } from '../../../../src/domain/progression/forgePass.js'
 import { newQuestLedger } from '../../../../src/domain/progression/quests.js'
 import { paintTotal } from '../../../../src/domain/progression/carPaint.js'
 import { decodePaintTransaction, type PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
@@ -15,6 +15,7 @@ import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { emptyDriverProgress } from './driverProgress.js'
+import { cupRewardGrants } from './cupGrantProvenance.js'
 import { paintRewardGrant } from './paintGrantProvenance.js'
 import { seasonRewardGrants } from './seasonGrantProvenance.js'
 import { readProgress } from './repository.js'
@@ -63,6 +64,7 @@ function validate(run: RehearsalRun, userId: string): void {
   if (run.id !== ID || run.kind !== 'season-rehearsal' || run.userId !== userId ||
       run.seasonId !== FORGE_PASS.id || run.expiresAt !== FORGE_PASS.startsAt || !validRunId(run.runId) ||
       run.progress.id !== 'progress' || run.progress.userId !== userId || run.progress.schemaVersion !== 1 ||
+      !run.progress.forgePass?.rehearsal || !decodeForgeProgress(run.progress.forgePass, true) ||
       !Number.isSafeInteger(run.progress.revision) || run.progress.revision < 1 ||
       run.progress.ledger.balance !== paintTotal(run.progress.ledger.inventory) ||
       !Array.isArray(run.transactions) || run.transactions.length > MAX_TRANSACTIONS ||
@@ -210,6 +212,9 @@ export async function changeRehearsal(config: ApiConfig, userId: string, runId: 
     ])
     const operations: OperationInput[] = [...deletionFence(userId), patch,
       ...grants(current.progress, next.progress, now, runId),
+      ...cupRewardGrants(current.progress, next.progress, now, undefined, runId).map(grant => ({
+        operationType: 'Create' as const, resourceBody: JSON.parse(JSON.stringify(grant)),
+      })),
       ...paintGrants(userId, next.transactions.slice(current.transactions.length), runId)]
     if (await writePlayerOwnerBatch(config, userId, operations)) {
       requireOpen(now)
