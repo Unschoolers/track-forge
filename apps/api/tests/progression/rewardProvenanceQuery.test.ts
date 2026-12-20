@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { createRewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
 import { VINTAGE_SKIN_ID } from '../../../../src/domain/progression/vehicleSkins.js'
 import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
@@ -91,4 +92,17 @@ it('requires explicit opt-in for test provenance', async () => {
   expect(page.includeTest).toBe(true)
   const [spec] = query.mock.calls[0] ?? []
   expect(spec.query).not.toContain('c.isTest = false')
+})
+
+it('validates new provenance and excludes test grants unless explicitly requested', () => {
+  const production = createRewardGrant({ userId, sourceType: 'season-pass', sourceId: 'slot:1',
+    seasonId: 'winter-legends-2026', grantedAt: timestamp, isTest: false,
+    items: [{ rewardId: 'spin', kind: 'spin-right', quantity: 1 }] })
+  const test = createRewardGrant({ userId, sourceType: 'season-pass', sourceId: 'slot:1',
+    seasonId: 'winter-legends-2026', grantedAt: timestamp, isTest: true, testRunId: 'preview-1',
+    items: [{ rewardId: 'spin', kind: 'spin-right', quantity: 1 }] })
+  expect(rewardProvenancePage([production], filter)).toEqual([production])
+  expect(() => rewardProvenancePage([test], filter)).toThrow('Unexpected test reward provenance.')
+  expect(rewardProvenancePage([test], { userId, includeTest: true })).toEqual([test])
+  expect(() => rewardProvenancePage([{ ...production, id: 'forged' }], filter)).toThrow()
 })
