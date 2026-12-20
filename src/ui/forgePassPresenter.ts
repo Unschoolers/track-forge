@@ -3,7 +3,7 @@ import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { FORGE_PASS, forgeSpinSourceId, forgeLevel, forgeSpinCount, isForgeActive, type ForgeSpin } from '@/domain/progression/forgePass'
 import { periodIds } from '@/domain/progression/quests'
 import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
-import { createForgePassModal } from '@/ui/modals/forgePassModal'
+import { createForgePassModal, type ForgePassProps } from '@/ui/modals/forgePassModal'
 import { createPromotionModal, shouldShowPromotion, winterPromotion } from '@/ui/modals/promotion'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
@@ -16,10 +16,19 @@ const campaigns = [{
   action: { type: 'open-forge-pass' } satisfies AppCommand,
 }]
 
+export function activeSeasonRehearsal(cloud: CloudProgressPort | undefined, now: number): boolean {
+  const run = cloud?.snapshot()?.rehearsal
+  return Boolean(run && now < run.expiresAt)
+}
+
 export function showForgeShortcut(state: AppSnapshot, cloud: CloudProgressPort | undefined): boolean {
   if (!state.quests || !cloud?.spinForgeWheel) return false
   const pass = state.quests.forgePass
-  return isForgeActive(Date.now()) || Boolean(pass && forgeSpinCount(pass))
+  const now = Date.now()
+  const account = cloud.snapshot()
+  const rehearsal = account?.accountKind === 'registered' && account.rehearsalAvailable &&
+    Boolean(cloud.startSeasonRehearsal) && now < FORGE_PASS.startsAt
+  return isForgeActive(now) || Boolean(rehearsal) || activeSeasonRehearsal(cloud, now) || Boolean(pass && forgeSpinCount(pass))
 }
 
 /** Let mandatory updates, account prompts and pending awards take priority over optional promotions. */
@@ -52,6 +61,33 @@ async function spinWheel(cloud: CloudProgressPort, owner: string, request: Forge
   return account
 }
 
+function rehearsalControls(cloud: CloudProgressPort, controller: UiControllerPort,
+  overlay: Extract<CampaignOverlay, { type: 'forge-pass' }>, now: number): ForgePassProps['rehearsal'] {
+  const account = cloud.snapshot()
+  if (!account?.rehearsalAvailable || now >= FORGE_PASS.startsAt) return undefined
+  const active = activeSeasonRehearsal(cloud, now)
+  const run = async (action: () => Promise<{ userId: string }>, closeAfter: boolean) => {
+    const epoch = cloud.accountEpoch?.()
+    if (cloud.snapshot()?.userId !== overlay.owner || controller.snapshot().overlay !== overlay)
+      throw new Error('Account changed. Reopen the pass.')
+    const result = await action()
+    if (result.userId !== overlay.owner || cloud.snapshot()?.userId !== overlay.owner ||
+        cloud.accountEpoch?.() !== epoch || controller.snapshot().overlay !== overlay)
+      throw new Error('Account changed. Reopen the pass.')
+    controller.dispatch({ type: 'close-overlay' })
+    if (!closeAfter) controller.dispatch({ type: 'open-forge-pass' })
+  }
+  const start = cloud.startSeasonRehearsal?.bind(cloud)
+  const advance = cloud.advanceSeasonRehearsal?.bind(cloud)
+  const close = cloud.closeSeasonRehearsal?.bind(cloud)
+  if (!active) return start ? { active: false, start: () => run(start, false) } : undefined
+  return {
+    active: true, expiresAt: account.rehearsal?.expiresAt,
+    ...(advance ? { advance: () => run(advance, false) } : {}),
+    ...(close ? { close: () => run(close, true) } : {}),
+  }
+}
+
 export function renderCampaign(overlay: CampaignOverlay, controller: UiControllerPort, runtime: Pick<UiRuntime, 'cloudProgress' | 'feedback' | 'readCardFraming'>, close: () => void) {
   const now = Date.now()
   const cloud = runtime.cloudProgress
@@ -71,6 +107,7 @@ export function renderCampaign(overlay: CampaignOverlay, controller: UiControlle
   }
   return createForgePassModal({
     now, close, readCardFraming: runtime.readCardFraming, daily: ledger.daily, progress: forgePass, featured: featuredPaintCar ?? null,
+    rehearsal: rehearsalControls(cloud, controller, overlay, now),
     spin: async spin => {
       const result = await request(spin)
       return confirmWheelReceipt(spin, result.progress?.forgePass, result.transaction)
