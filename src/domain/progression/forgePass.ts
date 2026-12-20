@@ -1,4 +1,4 @@
-import { FORGE_PASS } from './winterEdition.js'
+import { FORGE_PASS, SEASON_CHAMPIONSHIP } from './winterEdition.js'
 import type { CarId } from '../carId.js'
 import { isPaintColor, type PaintColor } from './paintColors.js'
 import { completedQuests, periodIds, type QuestProgress } from './quests.js'
@@ -151,6 +151,7 @@ export function decodeForgeProgress(value: unknown, allowRehearsal = false): For
   if (cups !== undefined && !validCups(cups, FORGE_PASS.levels - days.length)) return undefined
   const rehearsal = value.rehearsal === undefined ? undefined : allowRehearsal ? decodeRehearsal(value.rehearsal) : undefined
   if (value.rehearsal !== undefined && !rehearsal) return undefined
+  if (rehearsal && cups?.some(cup => !SEASON_CHAMPIONSHIP.weeks.some(week => week === cup))) return undefined
   const credits = { days, ...(cups === undefined ? {} : { cups }), ...(rehearsal ? { rehearsal } : {}) }
   if (forgeLevel(credits) > FORGE_PASS.levels) return undefined
   const spins = decodeSpins(value.spins, forgeLevel(credits))

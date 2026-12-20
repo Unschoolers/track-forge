@@ -72,6 +72,7 @@ describe('isolated Forge Pass rehearsal', () => {
     const pass = advanceRehearsalLevel(initial()).forgePass
     expect(decodeForgeProgress(pass)).toBeUndefined()
     expect(decodeForgeProgress(pass, true)).toEqual(pass)
+    expect(decodeForgeProgress({ ...pass, cups: [SEASON_CHAMPIONSHIP.weeks[0] - 7] }, true)).toBeUndefined()
     for (const rehearsal of [
       { dailyDays: [periodIds(now).daily, periodIds(now).daily], adminLevels: 0 },
       { dailyDays: [periodIds(FORGE_PASS.startsAt).daily], adminLevels: 0 },
