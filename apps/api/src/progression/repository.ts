@@ -6,7 +6,7 @@ import { guestActivityFence } from '../auth/guestActivityFence.js'
 import { decodeSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
 import type { OperationInput } from '@azure/cosmos'
 import { isGiftKey } from './giftReceipt.js'
-import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
+import { assertPlayerOwnerBatchBudget, writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { preserveLegacyReactions } from './driverProgress.js';
 import { validWeeklyCupXpReceipts } from '../cups/weeklyCupXp.js';
@@ -226,12 +226,14 @@ async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt
 
 async function commitReceipts(config: ApiConfig, current: StoredProgress, receipts: readonly { id: string; userId: string }[], document: PlayerProgress, activityAt?: number): Promise<boolean> {
   const fence = await guestActivityFence(config, current.userId, activityAt);
+  const operations: OperationInput[] = [
+    ...receipts.map(receipt => ({ operationType: 'Create' as const, resourceBody: { ...receipt } })),
+    { operationType: 'Replace', id: 'progress', ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
+    ...fence,
+  ]
+  assertPlayerOwnerBatchBudget(operations)
   try {
-    const result = await container(config).items.batch([
-      ...receipts.map(receipt => ({ operationType: 'Create' as const, resourceBody: { ...receipt } })),
-      { operationType: 'Replace', id: 'progress', ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
-      ...fence,
-    ], current.userId);
+    const result = await container(config).items.batch(operations, current.userId);
     const statuses = result.result?.map(operation => operation.statusCode) ?? [];
     if (statuses.length === receipts.length + 1 + fence.length && statuses.every(code => code >= 200 && code < 300)) return true;
     if (statuses.includes(409) || statuses.includes(412) || statuses.includes(404)) return false;
@@ -338,10 +340,7 @@ async function tryProgressChange(config: ApiConfig, userId: string, change: (cur
   if (Object.keys(delta).length) {
     return commitInventoryChange(config, current, document, delta, { economy, now, grants });
   }
-  if (grants.length) {
-    if (await commitReceipts(config, current, grants, document)) return { progress: document }
-    return
-  }
+  if (grants.length) return await commitReceipts(config, current, grants, document) ? { progress: document } : undefined
   const guestFence = await guestActivityFence(config, userId);
   if (guestFence.length) {
     const operations: OperationInput[] = [...guestFence, { operationType: 'Replace', id: current.id,
@@ -468,6 +467,8 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     const duplicate = await readReceipt(config, receipt);
     const current = await readProgress(config, userId);
     if (!current) throw new HttpError(HTTP_STATUS.conflict, "Initialize your inventory first.");
+    if (current.accountDeletionRequestedAt !== undefined)
+      throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.');
     if (duplicate) return current;
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);

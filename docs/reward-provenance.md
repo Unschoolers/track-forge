@@ -3,7 +3,7 @@
 ## Phase 1 — committed reward sources
 
 Keep the existing authoritative grant services, receipt IDs, inventory and paint
-ledger. New Season Pass entitlements and Cup card/XP/explicit extra-skin awards
+ledger. New Season Pass entitlements, configured seasonal quest outfits and Cup card/XP/explicit extra-skin awards
 write immutable `reward-provenance` documents in the existing players
 container (/userId), atomically with the original progress mutation and its
 existing activity/proof fence. A conditional retry cannot double-award or
@@ -25,7 +25,7 @@ Owner-only reward provenance reads are partition scoped, paginated and bound to
 the requested player and optional season. They must never invent historical
 acquisition dates, infer a historical skin, or represent a purchased/gifted
 item as a competitive achievement. Coverage is forward-only for newly recorded
-Season Pass slots and Cup grants; historical valid paint and claimed cosmetic
+Season Pass slots, configured quest outfits and Cup grants; historical valid paint and claimed cosmetic
 gift receipts remain queryable. Existing progress and inventory remain
 authoritative for all gameplay and ownership. No data migration or new
 container is required. No new grant authority or billing behavior is enabled.

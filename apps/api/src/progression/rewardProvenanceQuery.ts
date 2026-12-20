@@ -62,6 +62,22 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+function normalizeGift(raw: Record<string, unknown>, userId: string): RewardGrant | undefined {
+  if (!isGiftKey(raw.key)) throw new Error('Invalid reward gift key.')
+  const gift = validateGiftRecord(raw, userId, raw.key)
+  if (gift.kind === 'paint-gift' || gift.status !== 'claimed') throw new Error('Invalid reward gift status.')
+  return existingGiftRewardGrant(userId, gift)
+}
+
+function normalizePaint(raw: Record<string, unknown>, userId: string): RewardGrant | undefined {
+  const transaction = decodePaintTransaction(raw)
+  if (!transaction || transaction.id !== `paint:${transaction.sourceId}` ||
+      !PAINT_REWARD_TYPES.some(type => type === transaction.type) ||
+      !Object.values(transaction.delta).every(amount => typeof amount === 'number' && amount > 0))
+    throw new Error('Invalid reward paint receipt.')
+  return paintRewardGrant(userId, transaction)
+}
+
 function normalize(raw: unknown, filter: RewardProvenanceFilter): RewardGrant {
   if (!record(raw) || raw.userId !== filter.userId) throw new Error('Invalid reward provenance owner.')
   let grant: RewardGrant | undefined
@@ -69,17 +85,9 @@ function normalize(raw: unknown, filter: RewardProvenanceFilter): RewardGrant {
     grant = decodeRewardGrant(raw)
     if (grant?.isTest && !filter.includeTest) throw new Error('Unexpected test reward provenance.')
   } else if (raw.kind === 'vehicle-gift' || raw.kind === 'outfit-gift' || raw.kind === 'reaction-gift') {
-    if (!isGiftKey(raw.key)) throw new Error('Invalid reward gift key.')
-    const gift = validateGiftRecord(raw, filter.userId, raw.key)
-    if (gift.kind === 'paint-gift' || gift.status !== 'claimed') throw new Error('Invalid reward gift status.')
-    grant = existingGiftRewardGrant(filter.userId, gift)
+    grant = normalizeGift(raw, filter.userId)
   } else if (raw.kind === 'paint-transaction') {
-    const transaction = decodePaintTransaction(raw)
-    if (!transaction || transaction.id !== 'paint:' + transaction.sourceId ||
-        !PAINT_REWARD_TYPES.some(type => type === transaction.type) ||
-        !Object.values(transaction.delta).every(amount => typeof amount === 'number' && amount > 0))
-      throw new Error('Invalid reward paint receipt.')
-    grant = paintRewardGrant(filter.userId, transaction)
+    grant = normalizePaint(raw, filter.userId)
   }
   if (!grant || grant.userId !== filter.userId || (filter.seasonId !== undefined && grant.seasonId !== filter.seasonId))
     throw new Error('Invalid reward provenance receipt.')
@@ -99,25 +107,24 @@ export function rewardProvenancePage(rows: readonly unknown[], filter: RewardPro
 }
 
 function querySpec({ userId, seasonId, includeTest }: RewardProvenanceFilter) {
-  const paintTypes = PAINT_REWARD_TYPES.map((_, index) => '@paint' + index)
+  const paintTypes = PAINT_REWARD_TYPES.map((_, index) => `@paint${index}`)
   const testClause = includeTest ? '' : ' AND c.isTest = false'
   const seasonClause = seasonId === undefined ? '' : ' AND c.seasonId = @season'
   const paintSeasonClause = seasonId === undefined ? '' : ' AND c.type = @live AND STARTSWITH(c.sourceId, @spinPrefix)'
   const giftClause = seasonId === undefined ? ' OR (c.kind IN (@vehicleGift, @outfitGift, @reactionGift) AND c.status = @claimed)' : ''
   return {
-    query: 'SELECT * FROM c WHERE c.userId = @user AND ((c.kind = @grant' + testClause + seasonClause +
-      ') OR (c.kind = @paint AND c.type IN (' + paintTypes.join(', ') + ')' + paintSeasonClause + ')' + giftClause + ')',
+    query: `SELECT * FROM c WHERE c.userId = @user AND ((c.kind = @grant${testClause}${seasonClause}) OR (c.kind = @paint AND c.type IN (${paintTypes.join(', ')})${paintSeasonClause})${giftClause})`,
     parameters: [
       { name: '@user', value: userId }, { name: '@grant', value: 'reward-provenance' },
       { name: '@paint', value: 'paint-transaction' },
-      ...PAINT_REWARD_TYPES.map((value, index) => ({ name: '@paint' + index, value: String(value) })),
+      ...PAINT_REWARD_TYPES.map((value, index) => ({ name: `@paint${index}`, value: String(value) })),
       ...(seasonId === undefined ? [
         { name: '@vehicleGift', value: 'vehicle-gift' }, { name: '@outfitGift', value: 'outfit-gift' },
         { name: '@reactionGift', value: 'reaction-gift' }, { name: '@claimed', value: 'claimed' },
       ] : []),
       ...(seasonId === undefined ? [] : [
         { name: '@season', value: seasonId }, { name: '@live', value: 'live-event-reward' },
-        { name: '@spinPrefix', value: 'event:forge:' + seasonId + ':' },
+        { name: '@spinPrefix', value: `event:forge:${seasonId}:` },
       ]),
     ],
   }

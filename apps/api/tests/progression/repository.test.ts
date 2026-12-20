@@ -216,12 +216,28 @@ it('commits durable receipts and seasonal rewards atomically across concurrent r
   expect(saved?.revision).toBe(3)
   expect(saved?.seasonalProgress).toEqual([expect.objectContaining({ id: season.id, count: 2, completed: true })])
   expect(saved?.ownedOutfits).toEqual([season.outfitId])
-  expect(fake.receipts.size).toBe(2)
+  const evidence = [...fake.receipts.values()].filter(row => row.kind === 'reward-provenance')
+  expect(evidence).toMatchObject([{
+    userId: '111', sourceType: 'live-event', sourceId: `seasonal-quest:${season.id}`, grantedAt: now,
+    items: [{ kind: 'outfit', rewardId: season.outfitId, quantity: 1 }],
+  }])
+  expect(fake.receipts.size).toBe(3)
   await commitVerifiedActivity(config, '111', now + 8 * 86400000, verifiedWin('race-1'))
   expect((await readProgress(config, '111'))?.revision).toBe(3)
   await expect(commitVerifiedActivity(config, '111', now + 86400000, verifiedWin('race-1', now + 86400000))).rejects.toThrow('different facts')
   await expect(commitVerifiedActivity(config, '111', now + 86400000, verifiedWin('old-race'))).rejects.toThrow('UTC day')
-  expect(fake.receipts.size).toBe(2)
+  expect(fake.receipts.size).toBe(3)
+})
+
+it('does not award activity or provenance to a player pending deletion', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  await initializeProgress(config, '111', FORGE_PASS.startsAt)
+  const progress = fake.documents.get('111')
+  if (!progress) throw new Error('Missing progress')
+  fake.documents.set('111', { ...progress, accountDeletionRequestedAt: FORGE_PASS.startsAt } as typeof progress)
+  await expect(commitVerifiedActivity(config, '111', FORGE_PASS.startsAt, verifiedWin('deleted', FORGE_PASS.startsAt))).rejects.toMatchObject({ status: 410 })
+  expect(fake.receipts.size).toBe(0)
+  expect((await readProgress(config, '111'))?.forgePass).toBeUndefined()
 })
 
 it('disables activity globally and uses the seasonal catalog when enabled', async () => {

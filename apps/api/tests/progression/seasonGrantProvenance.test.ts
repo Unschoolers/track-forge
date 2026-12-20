@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { FORGE_PASS, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
+import { periodIds } from '../../../../src/domain/progression/quests.js'
 import { SLEIGH_SKIN_ID } from '../../../../src/domain/progression/vehicleSkins.js'
 import { winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
 import { createProgress, type PlayerProgress } from '../../src/progression/progress.js'
@@ -10,7 +11,7 @@ const player = createProgress('player', at)
 
 function withLevel(level: number): PlayerProgress {
   const forgePass: ForgeProgress = {
-    seasonId: FORGE_PASS.id, days: Array.from({ length: level }, (_, index) => index + 1), spins: [],
+    seasonId: FORGE_PASS.id, days: Array.from({ length: level }, (_, index) => periodIds(at).daily + index), spins: [],
   }
   return { ...player, forgePass }
 }
