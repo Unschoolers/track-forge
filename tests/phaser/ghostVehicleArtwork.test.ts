@@ -15,9 +15,9 @@ it('builds an outlined translucent mask from the body once without changing its 
     expect([result.width, result.height]).toEqual([768, 384])
     expect(contexts[0]?.drawImage).toHaveBeenCalledTimes(10)
     expect(contexts[0]?.drawImage).toHaveBeenCalledWith(image, 10, 0)
-    expect(contexts[0]?.fillStyle).toBe('rgba(32, 185, 213, 0.9)')
+    expect(contexts[0]?.fillStyle).toBe('rgba(112, 112, 112, 0.9)')
     expect(contexts[1]?.drawImage).toHaveBeenCalledWith(image, 0, 0)
-    expect(contexts[1]?.fillStyle).toBe('rgba(190, 247, 255, 0.42)')
+    expect(contexts[1]?.fillStyle).toBe('rgba(190, 190, 190, 0.42)')
     expect(contexts[1]?.globalCompositeOperation).toBe('source-in')
   } finally {
     getContext.mockRestore()
