@@ -278,3 +278,33 @@
   .forge-headline strong { font-size: 1.5rem; }
   .forge-hero img { max-height: 4.4rem; }
 }
+
+/* The rehearsal panel uses the shared optical surface and menu actions. */
+#app .forge-pass .forge-rehearsal {
+  display: grid;
+  gap: .6rem;
+  padding: .85rem;
+  margin: .35rem 0 .75rem;
+  border-radius: 1rem;
+}
+#app .forge-pass .forge-rehearsal strong {
+  color: var(--gold);
+  font-size: 1rem;
+}
+#app .forge-pass .forge-rehearsal p {
+  margin: 0;
+  color: #d9e6ef;
+  font-size: .875rem;
+  line-height: 1.4;
+}
+#app .forge-pass .forge-rehearsal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+#app .forge-pass .forge-rehearsal-actions .tf-menu-action {
+  flex: 1 1 8rem;
+  min-height: 48px;
+}
+#app .forge-pass .forge-rehearsal-status:empty { display: none; }
+#app .forge-pass .forge-rehearsal-status:not(:empty) { color: #ffd2a7; }
