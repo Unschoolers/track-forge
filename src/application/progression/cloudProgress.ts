@@ -440,6 +440,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   private async readAccount(signal?: AbortSignal): Promise<CloudAccount> {
+    if (this.liveRefreshRequired) return this.request('inventory', undefined, signal)
     if (this.mode === true) return this.request('session', undefined, signal)
     if (this.mode !== 'discover' || (this.account && !this.account.authOnly)) return this.request('inventory', undefined, signal)
     const generation = this.generation
@@ -721,6 +722,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const result = await this.authenticatedRequest(routedPath, init, token, { generation, logicalPath: path,
       decode: response => decode(response, account.userId), signal })
     signal?.throwIfAborted()
+    this.expireRehearsalIfNeeded()
     if (generation !== this.generation || this.account?.userId !== account.userId) throw new Error('Account changed.')
     return result
   }
@@ -838,6 +840,7 @@ export class CloudProgressClient implements CloudProgressPort {
       return decodeAccountResponse(response, action, () => this.userId, body)
     }, signal })
     signal?.throwIfAborted()
+    this.expireRehearsalIfNeeded()
     if (generation !== this.generation) throw new Error('Account changed.')
     const changingScope = this.validateRehearsalResponse(action, scope, rehearsal)
     const previous = this.account?.progress
