@@ -30,6 +30,20 @@ function carArtwork(car: CarId, skin: VehicleSkinId | undefined, paint: PaintCho
   return image
 }
 
+/** Render the same equipped body and finish in every car selection surface. */
+export function createCarArtwork(
+  car: CarId, skin: VehicleSkinId | undefined, paint: PaintChoice | undefined, onReady?: () => void,
+): HTMLImageElement {
+  const image = carArtwork(car, skin, paint)
+  if (needsStudioArt(car, skin)) {
+    void loadStudioSkin(skin).then(() => {
+      image.src = carArtwork(car, skin, paint).src
+      onReady?.()
+    }, () => { image.title = 'Skin preview unavailable' })
+  }
+  return image
+}
+
 /** Share the informational gold star between Career and race preparation. */
 export function appendCarMasteryIndicator(choice: HTMLElement): void {
   const marker = element('span', 'setup-mastery-indicator', '★')
@@ -100,14 +114,8 @@ function createCarChoice(
   const skin = equippedVehicleSkin(options.ownership ?? (options.vintage ? { vintageSkin: 'equipped' } : undefined), car)
   const paint = skin === SLEIGH_SKIN_ID ? 'factory' : options.paints?.[car]
   const label = paint && paint !== 'factory' ? `${PAINT_COLORS[paint].label} paint` : undefined
-  const image = carArtwork(car, skin, paint)
+  const image = createCarArtwork(car, skin, paint, () => paintLabel(choice, car, label, skin))
   choice.prepend(image)
-  if (needsStudioArt(car, skin)) {
-    void loadStudioSkin(skin).then(() => {
-      image.replaceWith(carArtwork(car, skin, paint))
-      paintLabel(choice, car, label, skin)
-    }, () => { image.title = 'Skin preview unavailable' })
-  }
   choice.dataset.car = car
   choice.style.setProperty('--car-color', spec.color)
   choice.setAttribute('aria-pressed', String(car === selected))

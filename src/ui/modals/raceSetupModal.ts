@@ -10,7 +10,9 @@ import { CAR_IDS, type LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppSnapshot } from '@/application/appState'
-import { addGarageShortcut, populateRacePreparation } from '@/ui/components/racePreparationLayout'
+import { createGarageShortcut, populateRacePreparation } from '@/ui/components/racePreparationLayout'
+import { createSelectedRaceCar } from '@/ui/components/selectedRaceCar'
+import { createHomeHeroIcon, createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
 import { createCarPicker } from '@/ui/components/carPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -126,7 +128,7 @@ function createSoloRaceSetupModal(
   }
   let state = initial
   const frame = createModalFrame('Race setup', state.currentTrack?.name ?? 'Selected track', actions.close,
-    'race-setup-modal race-preparation-modal')
+    'race-setup-modal race-preparation-modal solo-setup')
   const options = button('⚙', 'setup-options', actions.options, 'button tf-menu-icon-action setup-options-link')
   options.setAttribute('aria-label', 'Options')
   frame.header.append(options)
@@ -136,7 +138,7 @@ function createSoloRaceSetupModal(
   let displayedMode: NonNullable<AppSnapshot['preferences']['raceMode']> = 'normal'
   const lapControls = createSetupLaps(actions, read)
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
-  populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
+  const showcase = populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
   modeControls.mode.after(modeControls.opponents.group)
   const start = button('Start Race', 'setup-start', () => {
     const opponent = modeControls.opponents.creatorSelected() ? 'creator' : undefined
@@ -144,10 +146,11 @@ function createSoloRaceSetupModal(
     else if (opponent) actions.start(opponent)
     else actions.start()
   }, 'button button-primary')
+  start.prepend(createHomeHeroIcon('race'))
   frame.footer.append(start)
   const syncRankedEntry = createRankedEntry(frame, actions, read, start)
   const updateMastery = createSetupMasteryUpdater(actions)
-  const updateCarPicker = createSetupCarPickerUpdater(frame, selectCar)
+  const updateCarPicker = createSetupCarPickerUpdater(frame, selectCar, showcase)
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
     syncRankedEntry()
@@ -268,24 +271,28 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
   mode: HTMLElement; lapSection: HTMLElement; lightingSection: HTMLElement
   selectCar: (car: AppSnapshot['preferences']['car']) => void
   flyover: HTMLElement | undefined
-}): void {
+}) {
   const settings = createUiSurface('div', 'setup-settings-group')
   settings.setAttribute('role', 'group')
   settings.setAttribute('aria-label', 'Race configuration')
   settings.append(...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), mode)
 
-  populateRacePreparation(frame.body, {
+  const { picker, metadata } = populateRacePreparation(frame.body, {
     car: state.preferences.car, selectCar, preview: flyover, metadata: '', ownership: state.quests,
     paints: Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped])),
     sections: [settings, lightingSection],
   })
-  const raceContext = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
-  const previewPanel = frame.body.querySelector('.race-flyover-panel')
-  if (raceContext) {
-    raceContext.classList.add('setup-race-context')
-    if (previewPanel) frame.body.insertBefore(raceContext, previewPanel)
+  metadata.classList.add('setup-race-context')
+  const vehicle = element('div', 'setup-vehicle')
+  const showcase = createSelectedRaceCar()
+  if (actions.garage) {
+    const garage = createGarageShortcut(actions.garage)
+    garage.prepend(createHomeNavigationIcon('garage'))
+    showcase.element.append(garage)
   }
-  addGarageShortcut(frame.body, actions.garage)
+  vehicle.append(showcase.element, picker)
+  frame.body.prepend(vehicle, metadata)
+  return showcase
 }
 
 function createRankedEntry(frame: SetupFrame, actions: Actions, read: () => AppSnapshot, start: HTMLButtonElement) {
@@ -331,7 +338,7 @@ function updateSetupPreview(frame: SetupFrame, state: AppSnapshot, { lightingTog
   const previousPreview = frame.body.querySelector('.race-flyover-panel')
   if (preview && preview !== previousPreview) {
     if (previousPreview) previousPreview.replaceWith(preview)
-    else frame.body.prepend(preview)
+    else meta?.after(preview)
   } else if (!preview) previousPreview?.remove()
 
 }
@@ -357,32 +364,36 @@ function createSetupMasteryUpdater(actions: Actions) {
   return updateMastery
 }
 
-function createSetupCarPickerUpdater(frame: SetupFrame, selectCar: (car: AppSnapshot['preferences']['car']) => void) {
+function createSetupCarPickerUpdater(
+  frame: SetupFrame, selectCar: (car: AppSnapshot['preferences']['car']) => void, showcase: ReturnType<typeof createSelectedRaceCar>,
+) {
   let previousPickerKey: string | undefined
   function updateCarPicker(state: AppSnapshot, savedSetups: readonly GhostSetup[]): void {
-  const ownership = state.quests
-  const paints = Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped]))
-  const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
-  const skins = CAR_IDS.map(car => equippedVehicleSkin(ownership, car))
-  const pickerKey = JSON.stringify([masteredCars ?? [], state.preferences.car, skins, savedSetups, paints])
-  if (pickerKey !== previousPickerKey) {
-    previousPickerKey = pickerKey
-    const picker = frame.body.querySelector('.race-preparation-picker')
-    const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups, ownership, paints, masteredCars })
-    // Retain buttons, images and focus; update selection, replay badges and summary only.
-    for (const choice of picker?.querySelectorAll<HTMLButtonElement>('.car-choice') ?? []) {
-      const next = fresh.querySelector<HTMLButtonElement>(`[data-car="${choice.dataset.car}"]`)
-      if (!next) continue
-      const image = choice.querySelector<HTMLImageElement>('.car-silhouette')
-      const nextImage = next.querySelector<HTMLImageElement>('.car-silhouette')
-      if (image && nextImage && image.src !== nextImage.src) image.src = nextImage.src
-      choice.classList.toggle('active', next.classList.contains('active'))
-      choice.setAttribute('aria-pressed', next.getAttribute('aria-pressed') ?? 'false')
-      syncCarIndicators(choice, next)
+    const ownership = state.quests
+    const paints = Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped]))
+    const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
+    const skins = CAR_IDS.map(car => equippedVehicleSkin(ownership, car))
+    const pickerKey = JSON.stringify([masteredCars ?? [], state.preferences.car, skins, savedSetups, paints])
+    if (pickerKey !== previousPickerKey) {
+      previousPickerKey = pickerKey
+      const selected = state.preferences.car
+      showcase.update(selected, skins[CAR_IDS.indexOf(selected)], paints[selected])
+      const picker = frame.body.querySelector('.race-preparation-picker')
+      const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups, ownership, paints, masteredCars })
+      // Retain buttons, images and focus; update selection, replay badges and summary only.
+      for (const choice of picker?.querySelectorAll<HTMLButtonElement>('.car-choice') ?? []) {
+        const next = fresh.querySelector<HTMLButtonElement>(`[data-car="${choice.dataset.car}"]`)
+        if (!next) continue
+        const image = choice.querySelector<HTMLImageElement>('.car-silhouette')
+        const nextImage = next.querySelector<HTMLImageElement>('.car-silhouette')
+        if (image && nextImage && image.src !== nextImage.src) image.src = nextImage.src
+        choice.classList.toggle('active', next.classList.contains('active'))
+        choice.setAttribute('aria-pressed', next.getAttribute('aria-pressed') ?? 'false')
+        syncCarIndicators(choice, next)
+      }
+      const summary = fresh.querySelector('.car-summary')
+      if (summary) picker?.querySelector('.car-summary')?.replaceWith(summary)
     }
-    const summary = fresh.querySelector('.car-summary')
-    if (summary) picker?.querySelector('.car-summary')?.replaceWith(summary)
-  }
   }
   return updateCarPicker
 }

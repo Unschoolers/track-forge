@@ -1,7 +1,7 @@
 export type HomeNavigationIconKind = 'tracks' | 'quests' | 'discover' | 'editor' | 'garage' | 'collection'
 
 const iconMarkup: Record<HomeNavigationIconKind, string[]> = {
-  tracks: ['M4 10C1 6 6 2 10 5l3 3c2 2 3-3 6-2 4 1 4 6 1 9l-4 4c-3 3-5 1-7 0l-5-3c-3-2-2-4 0-6Z'],
+  tracks: ['M8 6H17a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h9', 'M8 6a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z M21 18a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z'],
   quests: ['M3 9h18v4H3z M5 13v8h14v-8 M12 9v12 M12 9C1 9 6 0 10 5l2 4c11 0 6-9 2-4Z'],
   collection: [
     'M5 16H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2',

@@ -15,7 +15,7 @@ export function createHomeTrackIcon(state: AppSnapshot, geometry?: Pick<TrackGeo
   if (path.points.length < 2 || path.points.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return raceFlag()
 
   const svg = createTrackOutline(path)
-  svg.classList.add('home-track-icon')
+  svg.classList.add('home-track-icon', 'home-track-map')
   svg.setAttribute('color', '#fff')
   return svg
 }
@@ -23,6 +23,6 @@ export function createHomeTrackIcon(state: AppSnapshot, geometry?: Pick<TrackGeo
 function raceFlag(): SVGSVGElement {
   const svg = createHomeHeroIcon('race')
   svg.classList.remove('home-hero-icon')
-  svg.classList.add('home-track-icon')
+  svg.classList.add('home-track-icon', 'home-track-map')
   return svg
 }

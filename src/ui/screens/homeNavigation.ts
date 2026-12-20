@@ -13,7 +13,7 @@ function destination(label: string, kind: HomeNavigationIconKind, open: () => vo
 }
 
 function trackOptions(actions: HomeActions) {
-  const myTracks = createMenuAction('My tracks', 'my-tracks', actions.race)
+  const myTracks = createMenuAction('Choose track', 'my-tracks', actions.race)
   myTracks.prepend(createHomeNavigationIcon('tracks'))
   const items = [myTracks]
   if (actions.discover) items.push(destination('Discover', 'discover', actions.discover))

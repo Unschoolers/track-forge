@@ -7,6 +7,7 @@ import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { AppSnapshot } from '@/application/appState'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
+import { bindHomeCupClock } from '@/ui/screens/homePlay'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
 import { menuRacer, racerArtwork } from '@/presentation/racerArtwork'
 import { createCup } from '@/application/race/circuitCup'
@@ -66,7 +67,9 @@ describe('home screen', () => {
     expect(active()).toBe('race-again')
     expect(home.querySelector('.home-track-name')?.textContent).toBe('City Sprint')
     expect(home.querySelector('[data-action="race-again"]')?.getAttribute('aria-label')).toBe('Race again · City Sprint')
-    expect(home.querySelector('[data-action="race"]')?.getAttribute('aria-label')).toBe('Choose track · City Sprint')
+    expect(home.querySelector('[data-action="race"]')).toBeNull()
+    expect(home.querySelector('[data-action="race-again"] .home-track-name')?.textContent).toBe('City Sprint')
+    expect(home.querySelector('[data-action="home-mode-cup"] svg')).not.toBeNull()
     expect(home.querySelectorAll('.home-modes [aria-pressed="true"]')).toHaveLength(1)
     click('home-mode-cup')
     expect(active()).toBe('arcade-cup')
@@ -80,7 +83,9 @@ describe('home screen', () => {
     click('home-mode-solo')
     expect(active()).toBe('race-again')
     expect(callbacks.raceAgain).not.toHaveBeenCalled()
-    click('race')
+    click('tracks')
+    click('my-tracks')
+    click('home-back')
     click('race-again')
     for (const action of [callbacks.race, callbacks.raceAgain, callbacks.cup, callbacks.nearby]) expect(action).toHaveBeenCalledOnce()
     expect(home.querySelector('.home-artwork')).toBe(background)
@@ -313,14 +318,38 @@ it('uses confirmed cloud paint rotation without pretending to know the event tit
     expect(cup?.dataset.featuredCar).toBe('green')
     expect(cup?.querySelector('.home-track-name')?.textContent).toBe('Weekly prizes')
     const unknown = createHomeScreen({ ...state, quests: { ...quests, featuredPaintCar: null } }, homeActions)
+    expect(unknown.querySelector('.home-cup-time')).toBeNull()
     expect(unknown.querySelector('.home-cup')?.hasAttribute('data-featured-car')).toBe(false)
   } finally { vi.useRealTimers() }
 })
 
 it('keeps first-time Race and a Cup mode without duplicating track selection', () => {
   const screen = createHomeScreen({ ...state, raceAgainTrackName: undefined }, homeActions)
-  expect([...screen.querySelectorAll('.home-modes > button')].map(action => action.textContent)).toEqual(['Solo', 'Cup'])
+  expect([...screen.querySelectorAll<HTMLButtonElement>('.home-modes > button')].map(action => action.dataset.action)).toEqual(['home-mode-solo', 'home-mode-cup'])
   expect(screen.querySelector('[data-action="arcade-cup"]')?.closest('[hidden]')).not.toBeNull()
   expect(screen.querySelectorAll('[data-action="race"]')).toHaveLength(1)
   expect(screen.querySelector('.home-track-selector')).toBeNull()
+})
+
+it('refreshes the Cup clock, removes expired time and cancels work on unmount', () => {
+  vi.useFakeTimers()
+  try {
+    const now = Date.UTC(2026, 11, 14, 12)
+    vi.setSystemTime(now)
+    const week = weeklyCupId(now)
+    const configuration = { schemaVersion: 1 as const, source: 'published' as const, revision: 'a'.repeat(64),
+      snapshot: { ...weeklyCup(week), startsAt: now, endsAt: now + 90_000 }, displayTitle: 'Sprint' }
+    const render = () => createHomeScreen({ ...state, weeklyCupMenu: { status: 'ready', week, configuration, courses: [] } }, homeActions)
+    const screen = render()
+    const stop = bindHomeCupClock(screen)
+    expect(screen.querySelector('.home-cup-time')?.textContent).toBe('1m left')
+    vi.advanceTimersByTime(60_000)
+    expect(screen.querySelector('.home-cup-time')?.textContent).toBe('<1m left')
+    bindHomeCupClock(render())?.()
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(30_000)
+    expect(screen.querySelector('.home-cup-time')).toBeNull()
+    stop?.()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
 })

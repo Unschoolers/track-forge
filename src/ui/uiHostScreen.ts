@@ -1,5 +1,6 @@
 import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
+import { bindHomeCupClock } from './screens/homePlay'
 import type { HomeMode } from './screens/homeActions'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
@@ -43,11 +44,15 @@ function connectedSyncStatus(account: CloudAccount | undefined, info: CloudSyncI
   return info?.lastSuccess != null ? 'synced' : 'connected'
 }
 
-function bindHomeSyncStatus(screen: HTMLElement, context: ScreenContext): void {
+function bindHomeIndicators(screen: HTMLElement, context: ScreenContext): void {
   const refresh = () => updateOptionsSyncBadge(screen, homeSyncStatus(context.runtime))
   refresh()
   const unsubscribe = context.runtime.subscribeCloudSync?.(refresh)
-  if (unsubscribe) context.setCleanup(unsubscribe)
+  const stopClock = bindHomeCupClock(screen)
+  context.setCleanup(() => {
+    unsubscribe?.()
+    stopClock?.()
+  })
 }
 
 export function createHostScreen(state: AppSnapshot, context: ScreenContext): HTMLElement {
@@ -121,7 +126,7 @@ function createHostHomeScreen(
             tab: 'updates',
           }) : undefined,
       })
-  bindHomeSyncStatus(screen, context)
+  bindHomeIndicators(screen, context)
   return screen
 }
 

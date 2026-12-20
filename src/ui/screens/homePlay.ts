@@ -1,8 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
 import { cupTrackIds, cupRoundCount, cupDisplayName, unfinishedCup } from '@/application/race/circuitCup'
-import type { CarId } from '@/domain/model'
-import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
-import { cupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
+import { formatCupTimeLeft, homeCupTheme, type HomeCupTheme } from './homeCupEvent'
 import { createHomeHeroIcon } from '@/ui/components/homeNavigationIcon'
 import { createHomeTrackIcon } from '@/ui/components/homeTrackIcon'
 import { createRaceIcon } from '@/ui/components/raceIcon'
@@ -10,83 +8,95 @@ import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import type { HomeActions, HomeMode } from './homeActions'
 
-type HomeCupTheme = { readonly car?: CarId; readonly subtitle: string }
-
-function homeCupTheme(state: AppSnapshot, now: number): HomeCupTheme {
-  const menu = state.weeklyCupMenu
-  if (menu?.status === 'ready') {
-    const configuration = menu.configuration
-    const window = configuration.effectiveWindow ?? configuration.snapshot
-    if (now >= window.startsAt && now < window.endsAt) {
-      return { car: configuration.snapshot.car, subtitle: cupDisplayTitle(configuration) }
-    }
-  }
-  const week = weeklyCupId(now)
-  if (state.quests?.source === 'cloud') {
-    const car = state.quests.ledger.weekly.id === week ? state.quests.featuredPaintCar : undefined
-    return car ? { car, subtitle: 'Weekly prizes' } : { subtitle: 'Weekly prizes' }
-  }
-  if (!isWeeklyCupId(week)) return { subtitle: 'Weekly prizes' }
-  const cup = weeklyCup(week)
-  return { car: cup.car, subtitle: cup.title }
-}
-
-function primary(label: string, id: string, open: () => void, icon: SVGSVGElement) {
-  const action = createMenuAction(label, id, open, 'primary')
+function primary(label: string, id: string, open: () => void, icon: SVGSVGElement, detail?: string) {
+  const action = createMenuAction('', id, open, 'primary')
   action.classList.add('home-start')
-  action.prepend(icon)
+  const copy = element('span', 'home-start-copy')
+  copy.append(element('strong', 'home-start-label', label))
+  if (detail) copy.append(element('span', 'home-mode-detail home-track-name', detail))
+  action.setAttribute('aria-label', label)
+  action.append(icon, copy)
   return action
 }
 
 function soloPanel(state: AppSnapshot, actions: HomeActions) {
   const panel = createUiSurface('div', 'home-mode-panel', 'dense')
   const name = state.raceAgainTrackName
+  const flag = createHomeHeroIcon('race')
   if (name) {
-    const choose = createMenuAction('', 'race', actions.race)
-    choose.classList.add('home-track-selector')
-    choose.setAttribute('aria-label', `Choose track · ${name}`)
-    const arrow = element('span', 'home-track-chevron', '⌄')
-    arrow.setAttribute('aria-hidden', 'true')
-    choose.append(createHomeTrackIcon(state, actions.geometry), element('strong', 'home-track-name', name), arrow)
-    const repeat = primary('Race again', 'race-again', actions.raceAgain, createHomeHeroIcon('race'))
+    const repeat = primary('Race again', 'race-again', actions.raceAgain, flag, name)
     repeat.setAttribute('aria-label', `Race again · ${name}`)
-    panel.append(choose, repeat)
-  } else {
-    panel.append(element('span', 'home-mode-detail', 'Choose a track to race'),
-      primary('Race', 'race', actions.race, createHomeHeroIcon('race')))
-  }
+    const outline = createHomeTrackIcon(state, actions.geometry)
+    if (outline.classList.contains('home-track-map')) repeat.append(outline)
+    panel.append(repeat)
+  } else panel.append(primary('Race', 'race', actions.race, flag, 'Choose a track to race'))
   return panel
 }
 
-function cupPanel(state: AppSnapshot, open: (() => void) | undefined, resume: (() => void) | undefined) {
+function cupPanel(state: AppSnapshot, { cup: open, resumeCup: resume }: HomeActions, theme: HomeCupTheme) {
   const panel = createUiSurface('div', 'home-mode-panel home-cup', 'dense')
   const checkpoint = unfinishedCup(state.cupProgress?.checkpoint)
   if (checkpoint && resume) {
     const name = cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)
     const progress = `${checkpoint.rounds.length}/${cupRoundCount(checkpoint)} races complete`
-    const summary = open ? createMenuAction('', 'arcade-cup', open) : element('span')
-    summary.classList.add('home-mode-detail', 'home-cup-summary')
-    summary.append(element('strong', 'home-track-name', name), element('span', '', progress))
-    if (open) summary.setAttribute('aria-label', `All Cups · ${name} · ${progress}`)
-    const action = primary('Resume Cup', 'resume-cup', resume, createHomeHeroIcon('cup'))
+    const action = primary('Resume Cup', 'resume-cup', resume, createHomeHeroIcon('cup'), `${name} · ${progress}`)
     action.setAttribute('aria-label', `Resume ${name} · ${progress}`)
-    panel.append(summary, action)
+    panel.append(action)
+    if (open) {
+      const all = createMenuAction('All Cups', 'arcade-cup', open)
+      all.setAttribute('aria-label', `All Cups · ${name} · ${progress}`)
+      all.classList.add('home-cup-all')
+      panel.classList.add('home-cup-resume')
+      panel.append(all)
+    }
   } else if (open) {
-    const theme = homeCupTheme(state, Date.now())
-    const action = primary('Open Cup', 'arcade-cup', open, createHomeHeroIcon('cup'))
+    const action = primary('Open Cup', 'arcade-cup', open, createHomeHeroIcon('cup'), theme.subtitle)
+    action.setAttribute('aria-label', `Open Cup · ${theme.subtitle}`)
     if (theme.car) panel.dataset.featuredCar = theme.car
-    const detail = element('div', 'home-mode-detail')
-    detail.append(element('span', 'home-event', 'Weekly event'), element('strong', 'home-track-name', theme.subtitle))
-    panel.append(detail, action)
+    panel.append(action)
   }
   return panel
 }
 
 function multiplayerPanel(open: () => void) {
   const panel = createUiSurface('div', 'home-mode-panel', 'dense')
-  panel.append(element('span', 'home-mode-detail', 'Host or join a nearby race'),
-    primary('Open multiplayer', 'nearby', open, createRaceIcon('nearby', 'home-hero-icon')))
+  panel.append(primary('Open multiplayer', 'nearby', open, createRaceIcon('nearby', 'home-hero-icon'), 'Host or join a nearby race'))
   return panel
+}
+
+function decorateCupMode(control: HTMLButtonElement, endsAt?: number) {
+  control.setAttribute('aria-label', 'Cup')
+  control.prepend(createHomeHeroIcon('cup'))
+  if (!endsAt) return
+  const remaining = formatCupTimeLeft(endsAt, Date.now())
+  if (!remaining) return
+  const time = element('time', 'home-cup-time', remaining)
+  time.dateTime = new Date(endsAt).toISOString()
+  time.id = 'home-cup-time'
+  control.setAttribute('aria-describedby', time.id)
+  control.append(time)
+}
+
+/** One clock per mounted Home. An expired event must never display a stale countdown. */
+export function bindHomeCupClock(screen: HTMLElement) {
+  const clock = screen.querySelector<HTMLTimeElement>('.home-cup-time')
+  if (!clock) return
+  const deadline = Date.parse(clock.dateTime)
+  const minute = 60_000
+  let timer: number
+  const refresh = () => {
+    const now = Date.now()
+    const remaining = formatCupTimeLeft(deadline, now)
+    if (!remaining) {
+      clock.parentElement?.removeAttribute('aria-describedby')
+      clock.remove()
+      return
+    }
+    if (clock.textContent !== remaining) clock.textContent = remaining
+    timer = window.setTimeout(refresh, Math.min(minute, deadline - now))
+  }
+  refresh()
+  return () => window.clearTimeout(timer)
 }
 
 /** Local selection only. Opening a destination always requires an explicit action. */
@@ -113,10 +123,13 @@ export function createHomePlay(state: AppSnapshot, actions: HomeActions) {
     modes.append(control)
     panels.set(mode, { control, panel })
     play.append(panel)
+    return control
   }
   add('solo', 'Solo', soloPanel(state, actions))
   if (actions.cup || (actions.resumeCup && unfinishedCup(state.cupProgress?.checkpoint))) {
-    add('cup', 'Cup', cupPanel(state, actions.cup, actions.resumeCup))
+    const theme = homeCupTheme(state, Date.now())
+    const control = add('cup', 'Cup', cupPanel(state, actions, theme))
+    decorateCupMode(control, control.classList.contains('home-resumable') ? undefined : theme.endsAt)
   }
   if (actions.nearby) add('multiplayer', 'Multiplayer', multiplayerPanel(actions.nearby))
   const initial = actions.lobby?.mode
