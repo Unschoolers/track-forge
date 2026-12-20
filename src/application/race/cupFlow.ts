@@ -256,7 +256,8 @@ break
     if (!request.cloud.rehearsalKey?.()) this.menuCache.write(request.owner, configuration)
     this.lastMenuRead = Date.now()
     const menu = this.menuFromConfiguration(configuration, ready)
-    const rank = request.cloud.cupRank && typeof menu.rank !== 'number' && menu.rank !== null ? 'loading' as const : menu.rank
+    const rank = request.cloud.rehearsalKey?.() ? null
+      : request.cloud.cupRank && typeof menu.rank !== 'number' && menu.rank !== null ? 'loading' as const : menu.rank
     const next = { ...menu, rank }
     this.publishWeeklyMenu(next)
     return next
@@ -282,7 +283,7 @@ break
   }
 
   private async refreshMenuRank(request: WeeklyMenuRequest, menu: ReadyWeeklyMenu): Promise<void> {
-    if (!request.cloud.cupRank) return
+    if (request.cloud.rehearsalKey?.() || !request.cloud.cupRank) return
     try {
       const result = await request.cloud.cupRank(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, request.controller.signal, menu.week)
       if (result.ranking !== CUP_RANKING) throw new Error('Invalid Weekly Cup rank.')
