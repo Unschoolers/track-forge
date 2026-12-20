@@ -22,12 +22,16 @@ function canAbandon(attempt: OfficialAttempt): boolean {
     (attempt.status === 'ready' && (attempt.roundTimesMs.length > 0 || attempt.roundRestartRequired))
 }
 
-function continueLabel(attempt: OfficialAttempt): string | undefined {
-  switch (attempt.status) {
-    case 'ready': case 'issued': return 'Continue Cup'
-    case 'pending': case 'staged': case 'finalizing': return 'Check verification'
-    default: return undefined
-  }
+function appendContinuation(frame: Frame, status: HTMLElement, actions: Actions, attempt: OfficialAttempt) {
+  const racing = attempt.status === 'ready' || attempt.status === 'issued'
+  if (!racing && !['pending', 'staged', 'finalizing'].includes(attempt.status)) return
+  const restart = attempt.status === 'issued' || (attempt.status === 'ready' && attempt.roundRestartRequired)
+  if (racing) status.textContent += rivalResumeNote(actions.pinnedRival, attempt.attemptId)
+  const label = racing ? 'Continue Cup' : 'Check verification'
+  const control = button(restart ? 'Restart round · uses 1' : label, 'prepare-weekly-cup',
+    () => actions.continue(undefined), 'button button-primary')
+  control.disabled = restart && attempt.remainingRestarts === 0
+  frame.footer.append(control)
 }
 
 function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, entry: { label: string; action: string }, start: (rival: VerifiedCupRival) => void): void {
@@ -43,22 +47,13 @@ function rivalResumeNote(pin: Actions['pinnedRival'], attemptId: string): string
 
 function renderActions(frame: Frame, status: HTMLElement, actions: Actions, attempt: OfficialAttempt | null): void {
   frame.footer.replaceChildren()
-  const primary = (label: string, action: string, run: () => void) =>
-    button(label, action, run, 'button button-primary')
   if (!attempt) {
     status.textContent = `Ready to race. · ${MAX_VERIFIED_CUP_RESTARTS} restarts remaining`
     appendRivalStart(frame, status, actions, { label: 'Race Cup', action: 'prepare-weekly-cup' }, actions.continue)
     return
   }
   status.textContent = `${attempt.roundTimesMs.length}/${actions.rounds} rounds verified · ${attempt.remainingRestarts}/${MAX_VERIFIED_CUP_RESTARTS} restarts remaining`
-  const label = continueLabel(attempt)
-  if (label) {
-    const restart = attempt.status === 'issued' || (attempt.status === 'ready' && attempt.roundRestartRequired)
-    if (label === 'Continue Cup') status.textContent += rivalResumeNote(actions.pinnedRival, attempt.attemptId)
-    const control = primary(restart ? 'Restart round · uses 1' : label, 'prepare-weekly-cup', () => actions.continue(undefined))
-    control.disabled = restart && attempt.remainingRestarts === 0
-    frame.footer.append(control)
-  }
+  appendContinuation(frame, status, actions, attempt)
   if (attempt.status === 'complete' || attempt.status === 'abandoning') {
     if (attempt.remainingRestarts > 0 && attempt.remainingSessions >= actions.rounds)
       appendRivalStart(frame, status, actions, { label: 'Race again · uses 1', action: 'restart-verified-cup' }, rival => actions.restart(attempt.attemptId, rival))
