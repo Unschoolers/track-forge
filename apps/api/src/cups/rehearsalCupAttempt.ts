@@ -55,7 +55,7 @@ function reuseRehearsalSession(row: RehearsalCupAttempt, now: number, replaceId?
 
 function requireRehearsalSessionIdentity(row: RehearsalCupAttempt, session: RaceProofSession, now: number): void {
   const cup = session.setup.cup
-  if (session.userId !== row.attempt.userId || cup?.attemptId !== row.attempt.id ||
+  if (session.userId !== row.attempt.userId || !cup || cup.attemptId !== row.attempt.id ||
       cup.roundIndex !== row.rounds.length || session.issuedAt !== now)
     cupConflict('Cup round changed.')
 }
