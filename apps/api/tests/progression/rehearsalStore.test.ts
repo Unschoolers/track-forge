@@ -140,6 +140,14 @@ describe('season rehearsal store', () => {
     expect((await readRehearsal(config, user, replacement.runId, now)).runId).toBe(replacement.runId)
   })
 
+  it('rejects production pass data in the rehearsal overlay', async () => {
+    const run = await startRehearsal(config, user, now)
+    await expect(changeRehearsal(config, user, run.runId, current => ({
+      ...current, progress: { ...current.progress, forgePass: { seasonId: FORGE_PASS.id, days: [], spins: [] } },
+    }), now)).rejects.toThrow('Invalid season rehearsal data')
+    expect((await readRehearsal(config, user, run.runId, now)).progress.forgePass?.rehearsal).toBeDefined()
+  })
+
   it('denies reads and writes at launch and rejects writes during deletion', async () => {
     const run = await startRehearsal(config, user, now)
     fake.deleted = true
