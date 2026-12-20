@@ -45,3 +45,16 @@ Preview paint switches between the full paint palette, the original and the mask
 ### Owner test drive
 
 The in-game Garage Appearance tab offers the authenticated owner a compact tile for each published Legendary skin compatible with the selected car. Unowned tiles preview the existing paint on the skin and may launch an isolated test drive. The game uses the immutable published revision, the original base car physics, and existing paint and lighting. Test drives do not grant or equip a skin, save times or ghosts, update last-race history, or award progression. Other players continue to see only the skins they own.
+
+## Card backgrounds and placement
+
+The same background library serves Cup and Season Pass cards. Use **Content Studio → Backgrounds** to preview the two bundled scenes or import a PNG or WebP. Check both portrait crops, save a draft and publish the chosen revision. Only published background revisions are selectable in card editors. Keep the driver's image transparent where you want the background to show. The avatar is a separate portrait. Home always uses the original driver artwork and personal placement.
+
+- **Cup cards.** In Racers, choose the rarity and edit its scene. Common supplies the background for other tiers unless overridden. The driver's position follows Common when its image is inherited. A separate image starts with its own framing. Apply edits to the racer draft, then save and publish the racer. Choose that revision in Cup Studio. Older rewards keep their original revision.
+- **Season cards.** In Season Studio, open Rewards to set the season background or open a card to override it and place its driver. Returning to the season default clears that card's override while keeping its placement. Confirm live changes explicitly. Check both the preview and Collection with the intended crop.
+
+### Integration with the Season Studio plan
+
+Treat the default as part of the theme and each override as part of its reward assignment. When implementing duplication in [the Season Studio plan](superpowers/plans/2026-12-20-season-studio.md), copy the default, clear the card overrides and placements with the collectible slots, and keep the source unchanged. The future release bundle must freeze the exact chosen background versions with each assignment. Private scheduling and automatic launch remain separate work. The live Winter editor continues to require confirmation.
+
+Deploy the API before the game and admin. Older clients keep their original backdrops. Cup scenes are read by released racer revision without expanding saved player receipts. Live Winter scenes share the placement revision and conflict checks. Preserve revision records across rollback. Exercise inherited art, alternate poses, expired reads, conflicts and offline fallback without granting items or changing player preferences.
