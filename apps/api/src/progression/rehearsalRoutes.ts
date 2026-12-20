@@ -5,6 +5,7 @@ import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { gamePrincipal } from '../auth/auth.js'
+import { eligibleChallengeAnnouncements } from '../admin/adminInboxStore.js'
 import { resolveFeaturedPaintCar } from '../cups/featuredPaintResolution.js'
 import { FORGE_PASS } from '../../../../src/domain/progression/forgePass.js'
 import { announcementId } from '../../../../src/domain/progression/inbox.js'
@@ -91,7 +92,8 @@ async function readAction(action: ReadAction, scope: Scope, request: HttpRequest
 
 async function actionResponse(action: RehearsalAction, scope: Scope, body: Record<string, unknown>) {
   const featured = await resolveFeaturedPaintCar(scope.config, scope.now)
-  const events = action === 'activity' ? await loadRehearsalEvents(scope.config, scope.userId, scope.now) : undefined
+  const race = typeof body.event === 'object' && body.event !== null && 'kind' in body.event && body.event.kind === 'race'
+  const events = action === 'activity' ? await loadRehearsalEvents(scope.config, scope.userId, scope.now, race) : undefined
   const command = prepareRehearsalAction(action, body, { now: scope.now, featured, ...(events ? { events } : {}) })
   const run = await scopedChange(scope, command.change)
   return account(run, scope.now, featured, command.receipts?.(run))
@@ -100,12 +102,14 @@ async function actionResponse(action: RehearsalAction, scope: Scope, body: Recor
 async function eventClaim(scope: Scope, request: HttpRequest, body: Record<string, unknown>) {
   const eventId = request.params.eventId
   if (!announcementId(eventId) || Object.keys(body).length !== 0) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid event claim.')
-  const events = await loadRehearsalEvents(scope.config, scope.userId, scope.now)
-  const run = await scopedChange(scope, current => claimRehearsalEvent(current, eventId, events.events, scope.now))
+  const current = await scopedRead(scope)
+  const received = current.transactions.some(entry => entry.id === `paint:event:${eventId}`)
+  const events = received ? [] : await eligibleChallengeAnnouncements(scope.config, scope.userId, scope.now)
+  const run = await scopedChange(scope, state => claimRehearsalEvent(state, eventId, events, scope.now))
   const transaction = run.transactions.find(entry => entry.id === `paint:event:${eventId}`)
   if (!transaction) throw new Error('Missing rehearsal event receipt.')
   const featured = await resolveFeaturedPaintCar(scope.config, scope.now)
-  const event = rehearsalEventStatus(run, events, scope.now).liveEvents.find(entry => entry.id === eventId)
+  const event = run.progress.liveEventProgress?.find(entry => entry.id === eventId && entry.claimed)
   return { progress: publicProgress(refreshProgress(run.progress, scope.now), featured), transaction, ...(event ? { event } : {}) }
 }
 
