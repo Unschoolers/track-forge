@@ -26,6 +26,7 @@ import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
 import { element, button, createUiSurface } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
+import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createGarageCardViewer, type GarageCardViewer } from './garageCardViewer'
 import { renderGarageRacerCollection } from './garageRacerCollection'
@@ -250,18 +251,24 @@ function createGarageFooter(frame: GarageFrame, state: GarageState, mode: Garage
   const status = element('p', 'garage-save-status')
   status.setAttribute('role', 'status')
   const save = createMenuAction('Save', 'garage-save', () => { saveDraft() }, saveStyle)
+  skipMenuClick(save)
   const raceAgain = createMenuAction(startLabel, startAction, () => {
-    if ((CAR_IDS.some(changed) || state.retrySaveRequired) && (!saveOnStart || !saveDraft())) return
+    const needsSave = CAR_IDS.some(changed) || state.retrySaveRequired
+    if (needsSave && saveOnStart) skipMenuClick(raceAgain)
+    else delete raceAgain.dataset.skipMenuClick
+    if (needsSave && (!saveOnStart || !saveDraft())) return
     actions.raceAgain?.()
   }, startStyle)
   const confirmation = createUiSurface('section', 'garage-leave-confirmation')
   confirmation.hidden = true
   const keep = createMenuAction('Keep editing', 'garage-keep-editing', cancelBack)
+  const saveAndLeave = createMenuAction('Save and leave', 'garage-save-leave', () => { if (saveDraft()) actions.close() }, 'primary')
+  skipMenuClick(saveAndLeave)
   confirmation.append(element('h3', undefined, 'Unsaved tuning changes'),
     element('p', 'modal-subtitle', 'Save your changes or discard them before leaving.'),
     keep,
     createMenuAction('Discard changes', 'garage-discard', actions.close),
-    createMenuAction('Save and leave', 'garage-save-leave', () => { if (saveDraft()) actions.close() }, 'primary'))
+    saveAndLeave)
   frame.body.prepend(confirmation)
   frame.footer.append(status, reset, save, raceAgain)
 
@@ -277,6 +284,7 @@ function saveGarageDraft(context: GarageContext): boolean {
   }
   state.retrySaveRequired = false
   state.saved = builds
+  emitMenuSound(context.frame.overlay, 'garage-lock')
   update()
   return true
 }
@@ -341,10 +349,12 @@ function appendGarageNeonChoices(context: GarageContext): void {
       const name = color ? PAINT_COLORS[color].label : 'Auto'
       const choice = createMenuAction(name, `garage-neon-${color ?? 'auto'}`, () => {
         if (color === state.neonColor || !actions.neon?.(color)) return
+        emitMenuSound(context.frame.overlay, 'garage-lock')
         state.neonColor = color
         updateGaragePaintPanel(context)
         status.textContent = 'Neon saved'
       })
+      skipMenuClick(choice)
       choice.setAttribute('aria-label', `${name} neon`)
       choice.disabled = !glow
       choice.classList.add('garage-neon-choice')
@@ -490,6 +500,7 @@ function garageSkinChoice(context: GarageContext, item: GarageSkin, owned: boole
   bindVehicleSkin(id, image, label => { name.title = name.textContent = owned ? label : item.label })
   const control = createMenuAction('', action, () => selectGarageSkin(context, item, owned))
   const status = owned ? equipped ? 'Equipped · Tap to restore stock' : 'Equip' : selected ? 'Selected · Preview only' : 'Preview only'
+  if (owned) skipMenuClick(control)
   control.classList.add('garage-skin-choice')
   control.setAttribute('aria-pressed', String(owned ? equipped : selected))
   control.append(image, name, element('span', 'garage-skin-state', status))

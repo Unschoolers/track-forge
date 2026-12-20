@@ -1,9 +1,13 @@
 import type {
   FeedbackEvent,
   FeedbackPort,
+  UiSound,
 } from '@/application/ports/feedback'
 import type { CarId, SurfaceId } from '@/domain/model'
-import { calculateGearboxTone } from '@/domain/audio/gearbox'
+import type { DriftBoostSnapshot } from '@/domain/race/driftBoost'
+import { RaceSoundLayers } from './raceSoundLayers'
+import { SoundSamples } from './soundSamples'
+import { calculateGearboxTone, type GearboxTone } from '@/domain/audio/gearbox'
 import { calculateEngineVoice } from '@/domain/audio/engineVoice'
 
 const CAR_MIX = {
@@ -13,7 +17,19 @@ const CAR_MIX = {
   yellow: { suspensionPitch: 0.68, suspensionWeight: 1.35, roadTone: 0.72, roadGain: 1.08, slipTone: 0.82, slipGain: 0.94 },
 } as const
 
+const SHIFT = { minimumThrottle: .4, interval: .19, engineGain: .65, hold: .065 }
+
+interface MusicMix {
+  duck(cue: string): void
+  clearDuck(): void
+}
+
 export interface ToneSink {
+  readonly muted?: boolean
+  prepareRace?(): void
+  playMenu?(sound: UiSound, confirm: boolean): boolean
+  playRecord?(): boolean
+  setBoost?(boost: DriftBoostSnapshot | undefined): void
   unlock(): void
   play(
     frequency: number,
@@ -42,7 +58,15 @@ export class BrowserToneSink implements ToneSink {
   private context: AudioContext | undefined
   private ownsContext = false
 
-  constructor(private readonly getAudio?: () => { context: AudioContext; destination: AudioNode } | undefined) {}
+  constructor(
+    private readonly getAudio?: () => { context: AudioContext; destination: AudioNode } | undefined,
+    private readonly music?: MusicMix,
+  ) {}
+  private samples: SoundSamples | undefined
+  private layers: RaceSoundLayers | undefined
+  private lastShift = -Infinity
+  private boosting = false
+  private foreground = true
   private output: GainNode | undefined
   private volume = 1
   private engine: OscillatorNode | undefined
@@ -56,6 +80,8 @@ export class BrowserToneSink implements ToneSink {
   private road: AudioBufferSourceNode | undefined
   private roadFilter: BiquadFilterNode | undefined
   private roadGain: GainNode | undefined
+  private sampledRoad = false
+  private sampledSlip = false
   private engineGear: number | undefined
   private activeCar: CarId = 'blue'
   private slip: AudioBufferSourceNode | undefined
@@ -64,6 +90,10 @@ export class BrowserToneSink implements ToneSink {
   private rival: OscillatorNode | undefined
   private rivalGain: GainNode | undefined
   private rivalPan: StereoPannerNode | undefined
+
+  get muted(): boolean {
+    return !this.foreground || this.volume === 0
+  }
 
   get audioContext(): AudioContext | undefined {
     return this.context
@@ -76,10 +106,40 @@ export class BrowserToneSink implements ToneSink {
   }
 
   setVolume(volume: number): void {
+    if (this.volume === volume) return
     this.volume = volume
-    if (this.context && this.output) {
-      this.output.gain.setValueAtTime(volume, this.context.currentTime)
-    }
+    this.syncOutput()
+  }
+
+  setForeground(active: boolean): void {
+    if (active === this.foreground) return
+    this.foreground = active
+    this.syncOutput()
+  }
+
+  private syncOutput(): void {
+    if (!this.context || !this.output) return
+    const volume = this.foreground ? this.volume : 0
+    this.output.gain.setValueAtTime(volume, this.context.currentTime)
+    if (volume > 0) void this.samples?.preload('menu')
+    else this.silenceContinuous()
+  }
+
+  prepareRace(): void {
+    if (this.foreground && this.volume > 0) void this.samples?.preload('race')
+  }
+
+  playMenu(sound: UiSound, confirm: boolean): boolean {
+    return this.samples?.menu(sound, confirm) ?? false
+  }
+
+  playRecord(): boolean {
+    return this.samples?.play('record') ?? false
+  }
+
+  setBoost(boost: DriftBoostSnapshot | undefined): void {
+    this.boosting = boost?.phase === 'active'
+    this.layers?.boost(boost)
   }
 
   unlock(): void {
@@ -94,9 +154,11 @@ export class BrowserToneSink implements ToneSink {
     this.ownsContext = !audio
     this.context = context
     const output = context.createGain()
-    output.gain.value = this.volume
     output.connect(audio?.destination ?? context.destination)
     this.output = output
+    this.samples = new SoundSamples(context, output, cue => this.music?.duck(cue))
+    this.layers = new RaceSoundLayers(this.samples)
+    this.syncOutput()
     this.resume()
 
     const noiseBuffer = this.createNoiseBuffer(context)
@@ -236,6 +298,7 @@ export class BrowserToneSink implements ToneSink {
   }
 
   playBoostIgnition(): void {
+    if (this.layers?.ignition()) return
     const context = this.context
     const output = this.output
     const buffer = this.road?.buffer
@@ -330,6 +393,7 @@ export class BrowserToneSink implements ToneSink {
       !this.engineFilter ||
       !this.engineGain
     ) return
+    if (this.engineGear === undefined) this.prepareRace()
     this.activeCar = car
     const tone = calculateGearboxTone(
       car,
@@ -371,15 +435,27 @@ export class BrowserToneSink implements ToneSink {
       0.055,
     )
     this.engineGain.gain.setTargetAtTime(
-      voice.outputGain,
+      voice.outputGain * this.shiftGain(context.currentTime, tone.shift, throttle),
       context.currentTime,
       0.05,
     )
   }
 
+  private shiftGain(now: number, shift: GearboxTone['shift'], throttle: number): number {
+    if (shift === 'up' && !this.boosting && throttle >= SHIFT.minimumThrottle &&
+      now - this.lastShift >= SHIFT.interval && this.samples?.play('upshift')) this.lastShift = now
+    return now - this.lastShift < SHIFT.hold ? SHIFT.engineGain : 1
+  }
+
   setSurface(surface: SurfaceId | 'grass', speedRatio: number): void {
     const context = this.context
     if (!context || !this.roadFilter || !this.roadGain) return
+    if (this.layers?.surface(surface, speedRatio)) {
+      if (!this.sampledRoad) this.fadeOut(this.roadGain, context.currentTime)
+      this.sampledRoad = true
+      return
+    }
+    this.sampledRoad = false
     const frequencies = { street: 820, dirt: 260, grass: 170, ice: 1_450 }
     const volumes = { street: 0.005, dirt: 0.012, grass: 0.014, ice: 0.004 }
     const mix = CAR_MIX[this.activeCar]
@@ -398,6 +474,12 @@ export class BrowserToneSink implements ToneSink {
   setSlip(strength: number, speedRatio = 1, surface: SurfaceId | 'grass' = 'street'): void {
     const context = this.context
     if (!context || !this.slipGain || !this.slipFilter) return
+    if (this.layers?.slip(strength, speedRatio, surface)) {
+      if (!this.sampledSlip) this.fadeOut(this.slipGain, context.currentTime)
+      this.sampledSlip = true
+      return
+    }
+    this.sampledSlip = false
     const amount = Math.max(0, Math.min(1, strength))
     const speed = Math.max(0, Math.min(1, speedRatio))
     const frequency = { street: 1800, dirt: 850, grass: 600, ice: 2400 }[surface]
@@ -420,6 +502,11 @@ export class BrowserToneSink implements ToneSink {
   silenceContinuous(): void {
     const context = this.context
     if (!context) return
+    this.layers?.reset()
+    this.samples?.silence()
+    this.music?.clearDuck()
+    this.lastShift = -Infinity
+    this.boosting = false
     this.fadeOut(this.engineGain, context.currentTime)
     this.fadeOut(this.roadGain, context.currentTime)
     this.fadeOut(this.slipGain, context.currentTime)
@@ -431,6 +518,9 @@ export class BrowserToneSink implements ToneSink {
   }
 
   destroy(): void {
+    this.samples?.destroy()
+    this.samples = undefined
+    this.layers = undefined
     this.engine?.stop()
     this.enginePulse?.stop()
     this.engineNoise?.stop()
@@ -479,6 +569,7 @@ function playPositionChange(sink: ToneSink, event: Extract<FeedbackEvent, { type
 }
 
 function playFinish(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'finish' }>): void {
+  if (event.place === 1 && event.newRecord && sink.playRecord?.()) return
   if (event.place === 1) {
     // Rising victory fanfare: short, layered notes scheduled on the audio clock.
     sink.play(659, 0.22, 0.05, 'triangle')
@@ -490,6 +581,7 @@ function playFinish(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'finis
 }
 
 function playCountdown(sink: ToneSink, cue: Extract<FeedbackEvent, { type: 'countdown' }>['cue']): void {
+  sink.prepareRace?.()
   const go = cue === 'go'
   sink.play(go ? 880 : 660, go ? 0.22 : 0.14, 0.105, 'sine')
 }
@@ -503,6 +595,11 @@ function playBoost(sink: ToneSink): void {
 }
 
 const UI_TONE: Readonly<Record<string, number>> = { danger: 210, confirm: 620 }
+
+function playMenu(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'ui' }>): void {
+  if (event.emphasis !== 'danger' && sink.playMenu?.(event.sound ?? 'switch', event.emphasis === 'confirm')) return
+  sink.play(UI_TONE[event.emphasis] ?? 420, 0.06, 0.025, 'sine')
+}
 
 export class WebAudioAdapter implements FeedbackPort {
   private sink: ToneSink | undefined
@@ -521,15 +618,16 @@ export class WebAudioAdapter implements FeedbackPort {
   }
 
   setEnabled(enabled: boolean): void {
-    if (!enabled) this.silenceContinuous()
+    if (this.enabled && !enabled) this.silenceContinuous()
     this.enabled = enabled
   }
 
   handle(event: FeedbackEvent): void {
-    if (!this.enabled || !this.unlocked || !this.sink) return
+    if (!this.enabled || !this.unlocked || !this.sink || this.sink.muted) return
     switch (event.type) {
       case 'countdown': playCountdown(this.sink, event.cue); break
       case 'engine':
+        this.sink.setBoost?.(event.boost)
         this.sink.setEngine(event.car, event.speedRatio, event.throttle, event.cornering)
         break
       case 'surface': this.sink.setSurface(event.surface, event.speedRatio); break
@@ -542,7 +640,7 @@ export class WebAudioAdapter implements FeedbackPort {
       case 'landing': this.sink.playLanding(event.strength); break
       case 'position-change': playPositionChange(this.sink, event); break
       case 'finish': playFinish(this.sink, event); break
-      case 'ui': this.sink.play(UI_TONE[event.emphasis ?? ''] ?? 420, 0.06, 0.025, 'sine'); break
+      case 'ui': playMenu(this.sink, event); break
       case 'curb': this.sink.play(120, 0.025, 0.015, 'square'); break
       case 'boost-ignition': playBoost(this.sink); break
     }

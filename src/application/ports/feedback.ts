@@ -1,4 +1,5 @@
 import type { CarId, SurfaceId } from '@/domain/model'
+import type { DriftBoostSnapshot } from '@/domain/race/driftBoost'
 import type { CountdownCue } from '@/domain/race/raceState'
 
 export const FEEDBACK_EVENT_TYPES = [
@@ -16,15 +17,18 @@ export const FEEDBACK_EVENT_TYPES = [
   'jump-takeoff',
 ] as const
 
+export type UiSound = 'switch' | 'open' | 'back' | 'paint' | 'garage-lock' | 'card-turn' | 'legendary-foil'
+
 export type FeedbackEvent =
   | { readonly type: 'countdown'; readonly cue: CountdownCue }
-  | { readonly type: 'ui'; readonly emphasis: 'normal' | 'confirm' | 'danger' }
+  | { readonly type: 'ui'; readonly emphasis: 'normal' | 'confirm' | 'danger'; readonly sound?: UiSound }
   | {
       readonly type: 'engine'
       readonly car: CarId
       readonly speedRatio: number
       readonly throttle: number
       readonly cornering: number
+      readonly boost?: DriftBoostSnapshot | undefined
     }
   | {
       readonly type: 'surface'

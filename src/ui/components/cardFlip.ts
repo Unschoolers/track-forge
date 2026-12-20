@@ -1,10 +1,11 @@
 import { createMenuAction } from '@/ui/menu/menuControls'
+import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
 import '@/styles/card-flip.css'
 
 const TAP_SLOP = 10
 
 /** Revealed Cup receipts and season collectibles turn over without replaying the award. */
-export function attachCardFlip(stage: HTMLElement, face: HTMLElement, label: string): void {
+export function attachCardFlip(stage: HTMLElement, face: HTMLElement, label: string, sound = true): void {
   const card = stage.querySelector<HTMLElement>('.racer-reveal-card')
   const front = stage.querySelector<HTMLElement>('.racer-reveal-front')
   const back = stage.querySelector<HTMLElement>('.racer-reveal-back')
@@ -17,7 +18,9 @@ export function attachCardFlip(stage: HTMLElement, face: HTMLElement, label: str
     back.setAttribute('aria-hidden', String(!stats))
     front.setAttribute('aria-hidden', String(stats))
     flip.setAttribute('aria-label', stats ? 'Show racer artwork' : label)
+    if (sound && stage.isConnected) emitMenuSound(flip, 'card-turn')
   })
+  skipMenuClick(flip)
   flip.classList.add('tf-menu-icon-action', 'collection-flip')
   flip.setAttribute('aria-label', label)
   stage.append(flip)

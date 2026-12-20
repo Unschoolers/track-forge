@@ -37,12 +37,13 @@ function routePlayerAudio(feedback: FeedbackPort, player: RaceState['vehicles'][
   feedback.handle({
     type: 'engine',
     car: player.car,
+    boost: player.driftBoost,
     speedRatio,
     throttle: player.braking ? 0 : input.throttle,
     cornering: Math.min(1, Math.abs(input.steering)),
   })
-  const airborneJump = player.jumpFlight === true && !player.grounded
-  const surfaceSpeed = airborneJump ? 0 : speedRatio
+  const airborne = !player.grounded
+  const surfaceSpeed = airborne ? 0 : speedRatio
   feedback.handle({
     type: 'surface',
     surface: player.currentSurface,
@@ -51,7 +52,7 @@ function routePlayerAudio(feedback: FeedbackPort, player: RaceState['vehicles'][
   })
   feedback.handle({
     type: 'tire-slip',
-    strength: !airborneJump && player.slip > 8 ? Math.min(1, player.slip / 80) : 0,
+    strength: !airborne && player.slip > 8 ? Math.min(1, player.slip / 80) : 0,
     speedRatio: surfaceSpeed,
     surface: player.currentSurface,
   })

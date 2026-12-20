@@ -12,11 +12,13 @@ async function observeMusic(page) {
     const encoded = new WeakMap()
     const decoded = new WeakMap()
     const sources = []
+    const samples = new Set()
+    const effects = new Set()
     let htmlPlays = 0
     const fetchAsset = window.fetch
     window.fetch = async (...args) => {
       const response = await fetchAsset(...args)
-      if (!/\.mp3$/.test(new URL(response.url).pathname)) return response
+      if (!/\.(?:mp3|wav)$/.test(new URL(response.url).pathname)) return response
       const read = response.arrayBuffer.bind(response)
       response.arrayBuffer = async () => {
         const bytes = await read()
@@ -30,13 +32,15 @@ async function observeMusic(page) {
       const src = encoded.get(bytes)
       const buffer = await decode.call(this, bytes, ...args)
       if (src) decoded.set(buffer, src)
+      if (src?.endsWith('.wav')) samples.add(src)
       return buffer
     }
     const start = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, ...args) {
       const src = decoded.get(this.buffer)
       const result = start.call(this, when, offset, ...args)
-      if (src) {
+      if (src?.endsWith('.wav')) effects.add(src)
+      else if (src) {
         sources.push({ node: this, src, offset, at: Math.max(when, this.context.currentTime), end: Infinity })
       }
       return result
@@ -65,6 +69,8 @@ async function observeMusic(page) {
         plays: started.length,
         playing: [...new Set(active.map(source => source.src))],
         htmlPlays,
+        decodedSamples: samples.size,
+        effects: [...effects],
       }
     }
   })
@@ -114,6 +120,11 @@ test('onboarding persists identity and bundled music survives race, pause and fo
   await page.getByRole('button', { name: 'Start Race', exact: true }).tap()
   await expect.poll(music).toMatchObject({ src: expect.stringMatching(raceTrack), paused: false })
   await expect.poll(async () => (await music())?.time).toBeGreaterThan(0)
+
+  await expect.poll(music).toMatchObject({
+    decodedSamples: 16,
+    effects: expect.arrayContaining([expect.stringMatching(/\/switch(?:-[^/]+)?\.wav$/)]),
+  })
 
   const pause = page.getByRole('dialog', { name: 'Race paused' })
   await test.step('Manual race pause keeps the same music playing', async () => {

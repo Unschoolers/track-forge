@@ -151,6 +151,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     librarySnapshot: () => trackFlow.librarySnapshot(),
   })
   const garage = new GarageFlow({
+    feedback: dependencies.feedback,
     raceSession: dependencies.raceSession,
     preferencesStore: dependencies.preferencesStore,
     nearby: dependencies.nearby,
