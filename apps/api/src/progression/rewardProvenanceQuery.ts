@@ -8,7 +8,8 @@ import { HttpError } from '../http/http.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import type { ApiConfig } from '../infrastructure/config.js'
-import { existingGiftRewardGrant, paintRewardGrant } from './paintGrantProvenance.js'
+import { paintRewardGrant } from './paintGrantProvenance.js'
+import { existingGiftRewardGrant } from './existingGrantProvenance.js'
 
 const PAGE_SIZE = 25
 const MAX_TOKEN_LENGTH = 6000
