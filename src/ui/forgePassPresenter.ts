@@ -6,7 +6,7 @@ import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import { createForgePassModal, type ForgePassProps } from '@/ui/modals/forgePassModal'
 import { createPromotionModal, shouldShowPromotion, winterPromotion } from '@/ui/modals/promotion'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
-import { isExpectedRehearsalTransition, type RehearsalAccount, type RehearsalAction } from './rehearsalTransition'
+import { canShowRehearsalControls, isExpectedRehearsalTransition, type RehearsalAccount, type RehearsalAction } from './rehearsalTransition'
 
 type CampaignOverlay = Extract<AppOverlay, { type: 'promotion' | 'forge-pass' }>
 
@@ -65,7 +65,7 @@ async function spinWheel(cloud: CloudProgressPort, owner: string, request: Forge
 function rehearsalControls(cloud: CloudProgressPort, controller: UiControllerPort,
   overlay: Extract<CampaignOverlay, { type: 'forge-pass' }>, now: number): ForgePassProps['rehearsal'] {
   const account = cloud.snapshot()
-  if (!account?.rehearsalAvailable || now >= FORGE_PASS.startsAt) return undefined
+  if (!account || !canShowRehearsalControls(account, now)) return undefined
   const active = activeSeasonRehearsal(cloud, now)
   const initialEpoch = cloud.accountEpoch?.()
   const runId = account.rehearsal?.runId
