@@ -91,12 +91,7 @@ export class NearbyGameCoordinator {
       if (status?.phase === 'racing' && this.recordNearbyQuestWin() && this.state.overlay.type === 'results') {
         this.dependencies.update({ ...this.state, notice: null })
       }
-      const overlay = this.state.overlay
-      if (overlay.type === 'garage' && overlay.returnTo === 'nearby' && status?.phase === 'idle' && status.error) {
-        if (this.inNearbyRace) this.leaveFailedRace(status.error)
-        else this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: status.error })
-        return
-      }
+      if (this.handleNearbyGarageDisconnect(status)) return
       if (this.nearbyOverlay) {
         this.refreshNearbyOverlay(status)
         return
@@ -112,6 +107,14 @@ export class NearbyGameCoordinator {
         this.leaveFailedRace(status.error)
       }
     })
+  }
+
+  private handleNearbyGarageDisconnect(status: ReturnType<NearbyRace['snapshot']> | undefined): boolean {
+    const overlay = this.state.overlay
+    if (overlay.type !== 'garage' || overlay.returnTo !== 'nearby' || status?.phase !== 'idle' || !status.error) return false
+    if (this.inNearbyRace) this.leaveFailedRace(status.error)
+    else this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: status.error })
+    return true
   }
 
   private refreshNearbyOverlay(status: ReturnType<NearbyRace['snapshot']> | undefined): void {
