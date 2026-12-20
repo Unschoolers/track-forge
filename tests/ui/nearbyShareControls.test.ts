@@ -317,3 +317,28 @@ describe('Nearby sharing and rematch controls', () => {
     }
   })
 })
+
+describe('multiplayer garage shortcut', () => {
+  it.each([
+    { phase: 'idle', localReady: false, readyPending: false, unlockPending: false, disabled: false },
+    { phase: 'lobby', localReady: false, readyPending: false, unlockPending: false, disabled: false },
+    { phase: 'lobby', localReady: true, readyPending: false, unlockPending: false, disabled: true },
+    { phase: 'lobby', localReady: true, readyPending: true, unlockPending: false, disabled: true },
+    { phase: 'lobby', localReady: false, readyPending: false, unlockPending: true, disabled: true },
+  ])('opens Garage only when $phase permits editing', state => {
+    const garage = vi.fn()
+    const nearby = {
+      snapshot: () => ({ purpose: 'race', role: 'guest', localCar: 'red', lobbyPlayers: [], ...state }),
+      localSlot: () => 1,
+    } as unknown as NearbyRace
+    const modal = createNearbyRaceModal(nearby, {
+      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
+      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
+      downloadDiagnostics: vi.fn(async () => true), garage,
+    })
+    const shortcut = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="nearby-garage"]'))
+    expect(shortcut.disabled).toBe(state.disabled)
+    shortcut.click()
+    expect(garage).toHaveBeenCalledTimes(state.disabled ? 0 : 1)
+  })
+})
