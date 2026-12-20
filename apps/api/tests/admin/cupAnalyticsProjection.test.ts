@@ -78,3 +78,43 @@ it('distinguishes an unavailable rollup from a measured empty Cup', async () => 
   const missing = { item: () => ({ read: async () => { throw Object.assign(new Error('Missing item'), { code: 404 }) } }) } as unknown as Container
   expect(await readCupAnalytics(missing)).toMatchObject({ caughtUpAt: null, current: null, limited: false })
 })
+
+it('reports a measured empty Cup while leaving a pre-cutover comparison unavailable', async () => {
+  vi.mocked(activeCupWeek).mockResolvedValue(20815)
+  const { upsert, query } = fixture([])
+  await projectCupAnalytics({}, now)
+  expect(query).toHaveBeenCalledTimes(3)
+  expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
+    limited: false, previous: null, returningPlayers: null,
+    current: expect.objectContaining({
+      participants: 0, finishers: 0, completionIntents: 0, meanElapsedMs: null, meanRaceMs: null,
+      rounds: [{ issued: 0, verified: 0, abandoned: 0, unfinished: 0 }],
+    }),
+  }))
+})
+
+it('retains the other Cup when only one revision exceeds the row budget', async () => {
+  const { upsert, query } = fixture([])
+  const original = query.getMockImplementation()
+  if (!original) throw new Error('Missing Cup source query.')
+  query.mockImplementation((spec, options) => {
+    if (spec.parameters?.[0]?.value !== 'official-cup-attempt') return original(spec, options)
+    const current = spec.parameters[1]?.value === 'revision-20822'
+    const rows = Array.from({ length: current ? 1001 : 1000 }, (_, index) => ({ ...participant, userId: `driver-${index}` }))
+    return {
+      hasMoreResults: () => rows.length > 0,
+      fetchNext: async () => ({ resources: rows.splice(0, 200) }),
+    }
+  })
+  await projectCupAnalytics({}, now)
+  expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
+    limited: true, current: null, returningPlayers: null,
+    previous: expect.objectContaining({ participants: 1000 }),
+  }))
+})
+
+it('surfaces a failed read instead of reporting there was no projection', async () => {
+  const failure = Object.assign(new Error('Cosmos authorization denied'), { code: 403 })
+  const store = { item: () => ({ read: async () => { throw failure } }) } as unknown as Container
+  await expect(readCupAnalytics(store)).rejects.toBe(failure)
+})

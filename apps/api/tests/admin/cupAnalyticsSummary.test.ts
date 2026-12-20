@@ -42,3 +42,68 @@ it('leaves incomplete active sessions provisional and measures elapsed time only
     ],
   })
 })
+
+it('counts abandoned generations for repeats without inventing their round history', () => {
+  const { owners, summary } = summarizeCup(window, [
+    entry('one-abandoned', { abandoned: 1 }),
+    entry('two-abandoned', { abandoned: 2 }),
+    entry('abandoned-then-started', { abandoned: 1, issued: true }),
+    entry('waiting-to-start', { completed: 1 }),
+  ], 1, [])
+  expect(owners).toEqual(new Set(['one-abandoned', 'two-abandoned', 'abandoned-then-started', 'waiting-to-start']))
+  expect(summary).toMatchObject({
+    participants: 4, finishers: 1, repeatPlayers: 2,
+    rounds: [
+      { issued: 2, verified: 1, abandoned: 0, unfinished: 1 },
+      { issued: 1, verified: 1, abandoned: 0, unfinished: 0 },
+    ],
+  })
+})
+
+it('counts early exits only on the issued round and excludes withdrawn attempts from exit counts', () => {
+  const rows = [
+    entry('quit-between-rounds', { abandoning: true, receipts: [first] }),
+    entry('quit-round-one', { abandoning: true, issued: true }),
+    entry('quit-round-two', { abandoning: true, issued: true, receipts: [first] }),
+    entry('withdrawn', { retired: true, abandoning: true, issued: true, receipts: [first] }),
+  ]
+  expect(summarizeCup({ ...window, frozen: false, roundCount: 3 }, rows, 0, []).summary.rounds).toEqual([
+    { issued: 4, verified: 3, abandoned: 1, unfinished: 0 },
+    { issued: 2, verified: 0, abandoned: 1, unfinished: 0 },
+    { issued: 0, verified: 0, abandoned: 0, unfinished: 0 },
+  ])
+  expect(summarizeCup({ ...window, roundCount: 3 }, rows, 0, []).summary.rounds
+    .map(round => round.unfinished)).toEqual([0, 0, 0])
+})
+
+it('keeps race-duration and elapsed samples independent when a final timestamp precedes its start', () => {
+  const short = { jobId: 'short', receipt: { timeMicros: 2_500_000 } }
+  const long = { jobId: 'long', receipt: { timeMicros: 6_500_000 } }
+  const { summary } = summarizeCup(window, [
+    entry('clock-skew', { issuedAt: 3000, receipts: [first, short] }),
+    entry('timed', { issuedAt: 6000, receipts: [first, long] }),
+    entry('archive-only', { completed: 1 }),
+  ], 3, [
+    { id: short.jobId, userId: 'clock-skew', receivedAt: 2999 },
+    { id: long.jobId, userId: 'timed', receivedAt: 15_000 },
+  ])
+  expect(summary).toMatchObject({ finishers: 3, meanRaceMs: 6500, meanElapsedMs: 9000, timedAttempts: 1,
+    meanRepeatElapsedMs: null, repeatTimingPlayers: 0 })
+})
+
+it('weights repeat timing once per driver and takes timestamp extrema regardless of feed order', () => {
+  const { summary } = summarizeCup(window, [
+    entry('three-runs', { completed: 3 }),
+    entry('two-runs', { completed: 2 }),
+    entry('one-run', { completed: 1 }),
+  ], 3, [
+    { id: 'a-latest', userId: 'three-runs', receivedAt: 11_500 },
+    { id: 'b-earliest', userId: 'two-runs', receivedAt: 4000 },
+    { id: 'c-only', userId: 'one-run', receivedAt: 9000 },
+    { id: 'a-earliest', userId: 'three-runs', receivedAt: 1500 },
+    { id: 'a-middle', userId: 'three-runs', receivedAt: 3500 },
+    { id: 'b-latest', userId: 'two-runs', receivedAt: 8000 },
+  ])
+  expect(summary).toMatchObject({ repeatPlayers: 2, repeatTimingPlayers: 2, meanRepeatElapsedMs: 7000,
+    meanElapsedMs: null, meanRaceMs: null })
+})
