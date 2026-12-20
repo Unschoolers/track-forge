@@ -659,7 +659,7 @@ export class DomUiHost implements UiHost {
       ...(progressionHistory ? { progressionHistory } : {}),
       historyRevision: () => cloud?.snapshot()?.progress?.revision,
       registerCleanup: cleanup => { this.overlayCleanup = () => { trialController.abort(); cleanup() } },
-    }, { notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, initialNeon: state.preferences.neonColor, rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
+    }, { notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, initialNeon: state.preferences.neonColor, multiplayer: overlay.returnTo === 'nearby', rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
   }
   private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void): HTMLElement | undefined {
     const { week } = overlay
@@ -779,6 +779,7 @@ export class DomUiHost implements UiHost {
       : undefined
     return createNearbyRaceModal(nearby, {
       close,
+      ...(!overlay.shareReturnTo ? { garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'nearby' }) } : {}),
       downloadDiagnostics: () => this.downloadNearbyDiagnostics(nearby),
       chooseTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'nearby-host' }),
       configureCup: () => this.controller.dispatch({ type: 'open-cup' }),
