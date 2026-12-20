@@ -1,7 +1,8 @@
 import { weatherDefinition } from '@/domain/race/weather'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CAR_SPECS } from '@/domain/config'
-import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
+import { nearbyGarageAvailable } from '@/application/multiplayer/nearbyGaragePolicy'
+import { addGarageShortcut, populateRacePreparation } from '@/ui/components/racePreparationLayout'
 import { button, createUiSurface, element } from '@/ui/dom'
 import type { ModalFrame } from '@/ui/modals/modalFrame'
 
@@ -69,7 +70,7 @@ function lobbyPlayerRow(
   return row
 }
 
-export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, preview?: HTMLElement): void {
+export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, preview?: HTMLElement, garage?: () => void): void {
   const localSlot = nearby.localSlot()
   const metadata = lobbyMetadata(snapshot)
   const rosterPanel = createUiSurface('section', 'setup-section nearby-lobby-roster')
@@ -91,6 +92,7 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
     metadata: metadata.join(' · '),
     sections: [rosterPanel],
   })
+  addGarageShortcut(frame.body, garage, !nearbyGarageAvailable(snapshot), 'nearby-garage')
 
   const message = lobbyFeedback(snapshot)
   const feedback = element('p', 'nearby-lobby-feedback', message)
