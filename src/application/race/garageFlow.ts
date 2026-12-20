@@ -65,7 +65,7 @@ export class GarageFlow {
         if (this.canCustomizeGarage()) {
           this.dependencies.cloud.runCloudMutation(async cloud => {
             if (!cloud.convertPaint) throw new Error('Paint conversion unavailable.')
-            await cloud.convertPaint(command.car, command.color)
+            await cloud.convertPaint(command.car, command.color, command.batches)
           })
         }
         break

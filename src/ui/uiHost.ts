@@ -12,7 +12,7 @@ import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { MenuParticles } from './components/menuParticles'
 import { renderCardAward } from './cardAwardPresenter'
 import { QuestRewardPresenter } from './questRewardPresenter'
-import { getCarPaint, type PaintColor } from '@/domain/progression/carPaint'
+import { getCarPaint } from '@/domain/progression/carPaint'
 import type { QuestClaim } from '@/domain/progression/quests'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
@@ -629,7 +629,7 @@ export class DomUiHost implements UiHost {
       ...garageSkinTrialActions(state, this.controller, cloud, trialController.signal),
       raceAgain: () => this.controller.dispatch(weeklyCup ? { type: 'start-weekly-cup', week: weeklyCup.week } : { type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
-      ...(this.runtime.cloudProgress?.convertPaint ? { convert: (car: CarId, color: PaintColor) => this.controller.dispatch({ type: 'convert-car-paint', car, color }) } : {}),
+      ...(this.runtime.cloudProgress?.convertPaint ? { convert: (car, color, batches) => this.controller.dispatch({ type: 'convert-car-paint', car, color, batches }) } : {}),
       neon: color => {
         const preferences = { ...this.controller.snapshot().preferences }
         if (color) preferences.neonColor = color

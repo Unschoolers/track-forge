@@ -1,3 +1,4 @@
+import { paintTotal } from '../../../../src/domain/progression/carPaint.js'
 import { describe, expect, it } from 'vitest'
 import { FORGE_PASS, FORGE_LANES, forgeLevel, forgeReward, type ForgeSpin } from '../../../../src/domain/progression/forgePass.js'
 import { createProgress, enrollRehearsalPass, advanceRehearsalLevel } from '../../src/progression/progress.js'
@@ -77,5 +78,24 @@ describe('isolated rehearsal transitions', () => {
     if (!first) throw new Error('Missing spin')
     const mixed = apply(initial, 'forge-pass/spin', { ...first })
     expect(() => command.change(mixed)).toThrow()
+  })
+
+  it('converts a batch once in the isolated wallet and returns its original receipt', () => {
+    const initial = run()
+    const inventory = { ...initial.progress.ledger.inventory, cyan: 60 }
+    const funded = { ...initial, progress: { ...initial.progress, ledger: { ...initial.progress.ledger,
+      inventory, balance: paintTotal(inventory),
+      paintGarage: { blue: { owned: ['cyan'] as const, equipped: 'cyan' as const } } } } }
+    const body = { car: 'blue', color: 'cyan', expectedRevision: 1, batches: 6, expectedCost: 60 }
+    const command = prepareRehearsalAction('paint-convert', body, context)
+    const accepted = command.change(funded)
+    expect(accepted.progress.ledger.inventory).toMatchObject({ cyan: 0, turquoise: 6 })
+    expect(accepted.transactions).toHaveLength(1)
+    expect(command.receipts?.(accepted)).toMatchObject({ transaction: { type: 'paint-conversion', delta: { cyan: -60, turquoise: 6 } } })
+    const committed = { ...accepted, progress: { ...accepted.progress, revision: 2 } }
+    expect(command.change(committed)).toBe(committed)
+    const different = prepareRehearsalAction('paint-convert', { ...body, batches: 5, expectedCost: 50 }, context)
+    expect(() => different.change(committed)).toThrow()
+    expect(funded.progress.ledger.inventory.cyan).toBe(60)
   })
 })

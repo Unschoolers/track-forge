@@ -32,7 +32,7 @@ import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './clo
 import { decodePaintHistory, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { announcementId } from '@/domain/progression/inbox'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
-import { PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { isPaintConversionBatchCount, PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
 import type { CloudAccount, CupBoardContext, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
 import { buildCloudAccount, decodeAccountResponse, object, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
@@ -524,8 +524,10 @@ export class CloudProgressClient implements CloudProgressPort {
   async paint(car: CarId, choice: PaintChoice) {
     return this.request('paint', { car, choice, expectedRevision: this.revision() })
   }
-  async convertPaint(car: CarId, color: PaintColor) {
-    return this.request('paint-convert', { car, color, expectedRevision: this.revision(), expectedCost: PAINT_CONVERSION_COST })
+  async convertPaint(car: CarId, color: PaintColor, batches = 1) {
+    if (!isPaintConversionBatchCount(batches)) throw new Error('Invalid paint conversion batch count.')
+    return this.request('paint-convert', { car, color, expectedRevision: this.revision(),
+      expectedCost: PAINT_CONVERSION_COST * batches, ...(batches === 1 ? {} : { batches }) })
   }
   acknowledgeRacerCard(week: number) { return this.request('card-reveal', { week }) }
   async equipProfileAvatar(avatarId: string | null) {

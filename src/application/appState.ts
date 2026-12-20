@@ -205,7 +205,7 @@ export type AppCommand =
   | { readonly type: 'claim-live-event'; readonly eventId: string }
   | { readonly type: 'refresh-cloud-gameplay' }
   | { readonly type: 'select-quest-period'; readonly period: QuestPeriod }
-  | { readonly type: 'convert-car-paint'; readonly car: CarId; readonly color: PaintColor }
+  | { readonly type: 'convert-car-paint'; readonly car: CarId; readonly color: PaintColor; readonly batches: number }
   | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }
   | { readonly type: 'open-racer-cards' }
   | { readonly type: 'racer-card-revealed'; readonly week: number }

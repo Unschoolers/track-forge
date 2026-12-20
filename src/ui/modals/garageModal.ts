@@ -20,7 +20,7 @@ import { equippedAvatar } from '@/domain/progression/outfits'
 import { createRewardHistory } from '@/ui/components/rewardHistory'
 import type { ProgressionHistory } from '@/domain/progression/progressionHistory'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
-import { createPaintCollection } from '@/ui/components/paintCollection'
+import { createPaintCollection, type ConvertPaint } from '@/ui/components/paintCollection'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
@@ -64,7 +64,7 @@ type GarageSkin = { id: VehicleSkinId; label: string }
 type GarageActions = {
   previewCatalog?: (signal: AbortSignal) => Promise<readonly GarageSkin[]>
   testDrive?: (car: CarId, skin: VehicleSkinId, signal: AbortSignal) => void | Promise<void>
-  close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions }
+  close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: ConvertPaint; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions }
 type GarageFrame = ReturnType<typeof createModalFrame>
 type GarageModeView = ReturnType<typeof garageModePresentation>
 

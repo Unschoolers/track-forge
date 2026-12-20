@@ -220,10 +220,23 @@
 }
 
 /* Conversion actions use the existing shared glass button and surface material. */
-.garage-modal button.paint-collection-item { font-family: inherit; min-width: 0; cursor: pointer; }
-.garage-modal button.paint-collection-item[aria-pressed="true"] { outline: 2px solid var(--paint-swatch); outline-offset: -2px; }
+.garage-modal button.paint-collection-item {
+  font-family: inherit; min-width: 0; cursor: pointer; border: 0; border-radius: var(--radius-md); background: transparent;
+}
+.garage-modal button.paint-collection-item[aria-pressed="true"] {
+  outline: 2px solid var(--paint-swatch); outline-offset: -2px; background: color-mix(in srgb, var(--paint-swatch) 10%, transparent);
+}
+.paint-convert-link { margin-top: .4rem; color: var(--menu-accent); font-weight: 750; }
 .garage-modal .paint-convert-panel { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; padding: .6rem; margin-top: .5rem; }
-.garage-modal .paint-convert-panel > :is(p, strong) { grid-column: 1 / -1; margin: 0; }
+.garage-modal .paint-convert-panel > :is(output, strong, .paint-convert-controls) { grid-column: 1 / -1; text-align: center; }
+.paint-convert-preview {
+  display: grid; gap: .15rem; font-size: clamp(.85rem, 4vw, 1rem); font-variant-numeric: tabular-nums;
+  text-wrap: balance; overflow-wrap: anywhere;
+}
+.paint-convert-remainder { color: var(--menu-muted); font-size: .8rem; }
+.paint-convert-controls { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px auto; align-items: center; gap: .4rem; }
+.paint-convert-controls input { min-width: 0; width: 100%; height: 44px; margin: 0; accent-color: var(--menu-accent); }
+#app .garage-modal .paint-convert-controls .button { min-width: 44px; min-height: 44px; padding: 0 .5rem; }
 
 /* Tune remains a compact workbench; configured values sit behind a disclosure. */
 .garage-stat-label { min-width: 0; overflow-wrap: normal; }
