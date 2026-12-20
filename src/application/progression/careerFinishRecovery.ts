@@ -78,25 +78,31 @@ export class CareerFinishRecovery {
     return this.storage?.set(this.key(owner), raw) === true
   }
 
+  private updateOwner(owner: string | undefined): void {
+    if (owner === this.owner) return
+    this.owner = owner
+    this.attempts = 0
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = undefined
+  }
+
+  private pendingFinish(owner: string): { raw: string; finish: CareerRaceFinish } | undefined {
+    const saved = this.read(owner)
+    if (!saved.ok || !saved.value) return
+    try { return { raw: saved.value, finish: decodePending(saved.value) } }
+    catch (error) { console.warn('Pending Career finish could not be decoded.', error) }
+  }
+
   retry(): void {
     if (this.stopped || this.flight || !this.online() || this.cloud?.requiresReconnect?.()) return
     const owner = this.cloud?.snapshot()?.userId
-    if (owner !== this.owner) {
-      this.owner = owner
-      this.attempts = 0
-      if (this.timer) clearTimeout(this.timer)
-      this.timer = undefined
-    }
+    this.updateOwner(owner)
     if (!owner || (!this.storage && !this.cloud?.rehearsalKey?.()) || !this.cloud?.finishCareerRace) return
-    const saved = this.read(owner)
-    if (!saved.ok || !saved.value) return
-    const raw = saved.value
-    let finish: CareerRaceFinish
-    try { finish = decodePending(raw) }
-    catch (error) { console.warn('Pending Career finish could not be decoded.', error); return }
+    const pending = this.pendingFinish(owner)
+    if (!pending || this.cloud.snapshot()?.userId !== owner) return
     const epoch = this.cloud.accountEpoch?.()
     this.flight = true
-    void this.submit(owner, epoch, finish, raw)
+    void this.submit(owner, epoch, pending.finish, pending.raw)
   }
 
   private current(owner: string, epoch: number | undefined): boolean {

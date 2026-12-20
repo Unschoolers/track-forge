@@ -542,6 +542,7 @@ case 'cup-discard-publication': {
   }
 
   private openWeeklyPreparation(week: number): void {
+    if (this.dependencies.cloud?.rehearsalKey?.()) return
     if (this.weeklyStart || this.state.overlay.type !== 'cup' || this.state.mode !== 'home') return
     const owner = this.weeklyOwner()
     if (!owner || !this.dependencies.cloud?.weeklyLeaderGhost) {
@@ -641,6 +642,7 @@ case 'cup-discard-publication': {
   }
 
   private async startWeekly(week: number, expected?: WeeklyCupConfiguration): Promise<void> {
+    if (this.dependencies.cloud?.rehearsalKey?.()) return
     const owner = this.weeklyOwner()
     const cloud = this.dependencies.cloud
     if (!owner || !cloud?.weeklyLeaderGhost || !this.isCurrentWeeklyCup(week)) return

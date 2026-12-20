@@ -146,7 +146,10 @@ export class OfficialCupFlow {
     if (!this.current(run)) return
     const attempt = run.attempt
     if (attempt && pending(attempt)) { this.leave('Proof pending. Open the Cup to check verification again.'); return }
-    if (attempt?.status === 'complete') { this.leave('Cup verified. Your personal best and rewards are saved.'); return }
+    if (attempt?.status === 'complete') {
+      this.leave(this.dependencies.cloud?.rehearsalKey?.() ? 'Rehearsal Cup verified.' : 'Cup verified. Your personal best and rewards are saved.')
+      return
+    }
     if (attempt && ['closed', 'withdrawn', 'abandoning'].includes(attempt.status)) {
       this.leave(attempt.status === 'abandoning' ? 'Attempt abandoned. Choose Race again to restart.' : 'This attempt is closed.')
       return
@@ -202,6 +205,10 @@ export class OfficialCupFlow {
   private async rivalGhost(run: Run, ticket: RankedRaceSession, rival: RivalPin, index: number) {
     const cloud = this.dependencies.cloud
     if (!this.current(run)) throw new Error('Verified Cup account changed.')
+    if (cloud?.rehearsalKey?.()) {
+      run.ghostNotice = 'Rehearsal races run without a public rival.'
+      return null
+    }
     run.ghostNotice = 'Rival ghost unavailable. Racing solo. Your verified time still counts.'
     if (!cloud?.verifiedCupLeaderRound || rival.projection === null) return null
     try {
