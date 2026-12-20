@@ -11,6 +11,7 @@ import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { formatRaceTime } from '@/ui/format'
 import type { AppSnapshot } from '@/application/appState'
 import { createCupPracticeEntry, createCupPracticePicker, createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
+import { createSeasonChampionshipPanel } from '@/ui/components/seasonChampionshipPanel'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, type CircuitCup } from '@/application/race/circuitCup'
@@ -194,6 +195,12 @@ export class CupResultsPresenter {
     this.appendPracticeEntry(modal, state, overlay)
     if (overlay.view === 'completed') this.appendPendingCupResults(modal, state)
     if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
+    if (overlay.view === 'championship') {
+      const panel = createSeasonChampionshipPanel(this.runtime.cloudProgress)
+      modal.querySelector('.modal-body')?.append(panel.element)
+      this.ports.setCleanup(panel.cleanup)
+      return modal
+    }
     if (modal.dataset.cupView === 'hub' || modal.dataset.cupView === 'weekly') {
       this.ports.setCleanup(this.attachCupClock(modal))
     }

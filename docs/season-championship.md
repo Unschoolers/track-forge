@@ -1,0 +1,26 @@
+# Winter Legends Championship
+
+Players can open Winter Legends Championship from the Cup hub starting December 25, 2026 at 00:00 UTC. The season board shows how many Cups settled, each player's counted and dropped scores, and each player's gap to the leader. The final board displays a trophy on every champion's row. The trophy is part of standings and has no inventory or gifting behavior.
+
+## Cup membership and scoring
+
+Four specific verified Cups count. Their stable nominal IDs are independent of effective calendar changes, published titles, and revisions.
+
+| Cup ID | Expected effective close (UTC) |
+| --- | --- |
+| 20815 | December 28, 2026 |
+| 20822 | January 4, 2027 |
+| 20829 | January 11, 2027 |
+| 20836 | January 18, 2027 |
+
+These are the four Cups whose effective closes are expected to fall in the Winter Legends window. The first Cup starts December 21. Its entire verified result counts, including eligible finishes before December 25. The board reads actual windows from the authoritative gate. Moving a Cup does not change its season membership, and the final title waits for settlement of the last eligible Cup.
+
+Weekly ranks use exact elapsed times, and equal times earn the same rank and points. The first ten ranks pay 25, 18, 15, 12, 10, 8, 6, 4, 2, and 1 points respectively. The highest three scores count. Ties on total points compare the best counted result, then the next best, then the third. Players with identical counted results share their season rank and, when final, the title if they are first.
+
+## Authority and history
+
+The authenticated standings request is read-only. It reads each selected Cup's gate and projects only live verified scores within its points cutoff, using the same partition session as the frozen result. Finishes become eligible once the Cup has frozen its ranking and its five-minute grace period has elapsed. Unpublished or finalizing Cups cannot contribute points or complete the season.
+
+Withdrawals and account erasure remove identifiable results from the season board. Their frozen times still determine the other racers' exact weekly ranks. Since standings derive from current eligible score rows, season placements can change after such removals. The board applies community block, moderation, and suspension rules, and returns the top 25 and the authenticated player's placement without exposing account or score IDs. No legacy Cup, client submission, local save, ghost, or proof tape is read.
+
+Season Studio renders the production board against local example placements. The preview never accesses an account, writes progression, or grants a reward.

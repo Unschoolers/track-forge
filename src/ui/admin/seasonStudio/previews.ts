@@ -1,3 +1,6 @@
+import { SEASON_CHAMPIONSHIP_FEATURE } from '@/domain/progression/seasonalFeatureRegistry'
+import { aggregateChampionship } from '@/domain/race/seasonChampionship'
+import { renderChampionshipStandings } from '@/ui/components/seasonChampionshipPanel'
 import { CAR_PALETTE, PAINT_RARITIES } from '@/domain/progression/carPaint'
 import { FORGE_PASS } from '@/domain/progression/forgePass'
 import type { QuestPeriod } from '@/domain/progression/quests'
@@ -92,6 +95,17 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
     show(createPromotionModal(winterPromotion, preference, Math.min(session.now, FORGE_PASS.endsAt - 1), close, () => pass()))
   }
 
+  function championship() {
+    const { definition, preview } = SEASON_CHAMPIONSHIP_FEATURE
+    const frame = createModalFrame(definition.title, 'Preview', close)
+    const finishes = definition.weeks.map((week, index) => ({ racer: 'Preview racer', week, place: preview.places[index] ?? 1 }))
+    const scores = aggregateChampionship(finishes)
+    const entries = scores.map(({ racer, ...score }) => ({ ...score, name: racer, mine: true }))
+    const cups = definition.weeks.map((week, index) => ({ week, status: 'settled' as const, title: `Cup ${index + 1}` }))
+    frame.body.append(renderChampionshipStandings({ seasonId: definition.id, final: true, cups, entries, mine: entries[0] ?? null }))
+    show(frame.overlay)
+  }
+
   function practice() {
     const frame = createModalFrame('Paint Wheel', `Practice · ${outcome}`, close, 'forge-pass')
     let turn = 0
@@ -113,7 +127,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
   }
 
   return {
-    show, close, suspend, banner, pass, quests, practice,
+    show, close, suspend, banner, pass, quests, practice, championship,
     get outcome() { return outcome },
     set outcome(value: PracticeOutcome) { outcome = value },
     get bannerState() {

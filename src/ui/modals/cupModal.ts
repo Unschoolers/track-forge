@@ -1,5 +1,6 @@
 import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '@/domain/progression/weeklyCupXp'
+import { SEASON_CHAMPIONSHIP } from '@/domain/race/seasonChampionship'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { bindVehicleSkin } from '@/ui/components/vehicleSkinPreview'
@@ -97,7 +98,7 @@ function createSpecialCupReward(reward: { skinId: VehicleSkinId; topRank: number
 
 const titles: Record<CupMenuView, string> = {
   classic: 'Classic Cup', curated: 'Curated Cup', custom: 'Custom Cup',
-  weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Completed Cups', practice: 'Cup testing',
+  weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Completed Cups', practice: 'Cup testing', championship: SEASON_CHAMPIONSHIP.title,
 }
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
 
@@ -225,7 +226,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const destination = createCupDestination(actions, preview)
   const context: CupModalContext = { ...content, frame, state, actions, rewardContext, customLineup, checkpoint, findTrack, preview, destination }
   if (!view) return appendCupDestinations(context)
-  if (view === 'leaderboard' || view === 'completed' || view === 'practice') return frame.overlay
+  if (view === 'leaderboard' || view === 'completed' || view === 'practice' || view === 'championship') return frame.overlay
   const hosting = view === 'nearby'
   const detail: CupDetailContext = {
     ...context, view, hosting, editable: view === 'custom' || hosting,
@@ -248,7 +249,7 @@ function createCupDestination(actions: CupMenuActions, preview: CupModalContext[
     const art = element('span', 'cup-destination-art')
     art.setAttribute('aria-hidden', 'true')
     const route = preview(ids?.[0])
-    art.append(route ?? cupIcon(target === 'practice' ? 'classic' : target))
+    art.append(route ?? cupIcon(target === 'practice' ? 'classic' : target === 'championship' ? 'weekly' : target))
     const copy = element('span', 'cup-destination-copy')
     copy.append(element('strong', '', titles[target]), element('small', '', description))
     const arrow = element('span', 'cup-chevron', '›')
@@ -361,6 +362,7 @@ function appendCupDestinations(context: CupModalContext): HTMLElement {
   const links = element('div', 'cup-destination-list cup-utility-list')
   const spotlight = frame.body.querySelector('.cup-hub-featured')
   if (!spotlight) links.append(destination('leaderboard', 'Global standings'))
+  if (context.now >= SEASON_CHAMPIONSHIP.startsAt) links.append(destination('championship', 'Season standings'))
   if (completed && !pending) links.append(destination('completed', state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally'))
   if (links.childElementCount) secondary.append(links)
   if (state.cupProgress?.bestPlacement) secondary.append(element('p', 'cup-format-note', `Best local placement: ${state.cupProgress.bestPlacement}`))

@@ -125,7 +125,7 @@ case 'cup-refresh-weekly':
 case 'cup-navigate':
 if (this.state.overlay.type === 'cup' && !this.state.overlay.returnTo) {
 this.update({ ...this.state, overlay: { ...this.state.overlay, view: command.view }, notice: null })
-void this.refreshWeeklyMenu()
+if (command.view !== 'championship') void this.refreshWeeklyMenu()
 }
 break
       default:

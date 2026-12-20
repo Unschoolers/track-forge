@@ -33,6 +33,7 @@ import { isTrackShortCode, isTrackTag, type TrackTagId } from '@/domain/track/tr
 import type { RewardIntegrity, WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { isCarId } from '@/domain/carId'
+import type { ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { DeviceSessionDiagnostics } from './deviceSession'
 import type { CloudHttpDiagnostics } from './cloudHttp'
@@ -267,6 +268,7 @@ export interface CloudProgressPort {
   ensurePlayerName?(name: string, signal?: AbortSignal): Promise<string>
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
+  seasonChampionship?(signal?: AbortSignal): Promise<ChampionshipStandings>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
   cupRank?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse>
   moderateCupEntry?(board: CupBoardContext, target: CupEntryModeration,

@@ -102,3 +102,11 @@ it('unlocks the entire gallery and previews the matching Legendary artwork and p
   expect(Storage.prototype.setItem).not.toHaveBeenCalled()
   expect(fetch).not.toHaveBeenCalled()
 })
+
+it('previews settled championship points and trophy without a cloud account', () => {
+  action('season-championship-preview').click()
+  expect(document.querySelector('.season-preview')?.textContent).toContain('Season champion')
+  expect(document.querySelector('.season-preview')?.textContent).toContain('dropped')
+  close()
+  expect(document.querySelector('.season-preview')).toBeNull()
+})

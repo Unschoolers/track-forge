@@ -2,6 +2,7 @@ import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/c
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
+import { decodeChampionshipStandings, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import type { DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { CupBoardContext, CupMutationAction, CupMutationResult } from './cloudProgressWire'
@@ -20,6 +21,14 @@ export class CloudCupClient {
 
   cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {
     return this.cupBoardRequest({ board, difficulty, week }, { method: 'GET' }, signal)
+  }
+
+  seasonChampionship(signal?: AbortSignal): Promise<ChampionshipStandings> {
+    return this.request('season-championship', { method: 'GET' }, async response => {
+      const standings = decodeChampionshipStandings(await response.json())
+      if (!standings) throw new Error('Invalid season standings response.')
+      return standings
+    }, signal)
   }
 
   cupRank(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse> {

@@ -2,8 +2,11 @@ import { studioSkinId } from '../../../../src/domain/progression/vehicleSkinId.j
 import { checkPublishedPrize } from '../../src/cups/publishedSkin.js'
 import { releaseRacer } from '../../src/admin/racerStore.js'
 import * as progressRepository from '../../src/progression/repository.js'
+import type { BlockedCreator } from '../../../../src/domain/community/publicContentPolicy.js'
 import type { PlayerProgress } from '../../src/progression/progress.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { seasonChampionshipHandler } from '../../src/cups/seasonChampionshipRoutes.js'
+import { readSeasonChampionship } from '../../src/cups/seasonChampionship.js'
 import { cupLeaderboardHandler } from '../../src/cups/cupLeaderboardRoutes.js'
 import { cupLeaderboardAvatars } from '../../src/cups/cupLeaderboardAvatars.js'
 import { readVerifiedLeaderGhost } from '../../src/cups/cupVerifiedLeaderGhost.js'
@@ -49,7 +52,7 @@ import { changeCupLifecycle, readCupLifecycle, readLegacyCupLifecycle } from '..
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
-const safety = vi.hoisted(() => ({ report: vi.fn(), setBlock: vi.fn(), blocked: vi.fn(async () => []), suspendedAmong: vi.fn(async () => new Set<string>()) }))
+const safety = vi.hoisted(() => ({ report: vi.fn(), setBlock: vi.fn(), blocked: vi.fn(async (): Promise<readonly BlockedCreator[]> => []), suspendedAmong: vi.fn(async () => new Set<string>()) }))
 vi.mock('../../src/cups/publishedSkin.js', () => ({ checkPublishedPrize: vi.fn() }))
 vi.mock('../../src/admin/racerStore.js', () => ({ requirePublishedRacer: vi.fn(async () => ({})), releaseRacer: vi.fn(async () => {}) }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
@@ -118,8 +121,8 @@ beforeEach(() => {
   item.mockImplementation((id: string, partition: string) => ({
     read: (options: unknown) => read(id, partition, options),
   }))
-  read.mockImplementation(async (id: string) => {
-    const resource = rows.get(id)
+  read.mockImplementation(async (id: string, partition: string) => {
+    const resource = partition === cupId ? rows.get(id) : undefined
     return resource ? { resource: structuredClone(resource), statusCode: 200, headers: { 'x-ms-session-token': String(version) } } : { statusCode: 404 }
   })
   batch.mockImplementation(async (operations: Operation[], partition: string) => {
@@ -156,7 +159,7 @@ beforeEach(() => {
       const selected = [...rows.values()].filter(row => (row.kind === (param('@kind') ?? param('@live')) || ((param('@withdrawn') || param('@withdrawnKind')) && row.kind === 'casual-cup-withdrawn-rank')) &&
         (param('@id') === undefined || row.id === param('@id')) &&
         (param('@car') === undefined || row.car === param('@car')) &&
-        (param('@time') === undefined || (spec.query.includes('c.timeMs <') ? Number(row.timeMs) < Number(param('@time')) : Number(row.timeMs) > Number(param('@time')))))
+        (param('@time') === undefined || (spec.query.includes('c.timeMs <=') ? Number(row.timeMs) <= Number(param('@time')) : (spec.query.includes('c.timeMs <') ? Number(row.timeMs) < Number(param('@time')) : Number(row.timeMs) > Number(param('@time'))))))
         .sort((a, b) => spec.query.includes('DESC') ? Number(b.timeMs) - Number(a.timeMs) : Number(a.timeMs) - Number(b.timeMs))
       if (spec.query.includes('COUNT(1)')) return { resources: [selected.length] }
       if (spec.query.includes('VALUE c.timeMs')) return { resources: selected.map(row => Number(row.timeMs)) }
@@ -750,3 +753,70 @@ it('checks publication before replacing a scheduled prize and preserves the exac
   await expect(readCupManifest(config, week)).resolves.toMatchObject({ revision: manifest.revision, rewardOverride: reward })
 })
 
+
+it('aggregates only settled live finishers and uses anonymous ranks when awarding championship points', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const startsAt = effectiveWindow.startsAt + 10_000
+  for (const [userId, time] of [['111', 100_000], ['222', 200_000], ['333', 200_000]] as const) {
+    const { proofRef } = await finishRound(userId, time, startsAt)
+    await commitPartitionedCupOutcome(config, proofRef)
+  }
+  await finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)
+  const settledAt = effectiveWindow.endsAt + 300_000
+  const pending = await readSeasonChampionship(config, '222', settledAt - 1)
+  expect(pending).toMatchObject({ cups: [{ week, status: 'settling' }, ...[20822, 20829, 20836].map(id => ({ week: id, status: 'scheduled' }))],
+    final: false, entries: [], mine: null })
+  await withdrawPartitionedCup(config, { userId: '111', week })
+  const identity = requireFixture(rows.get(verifiedCupScoreAddress('333', week).id))
+  rows.set(identity.id, { ...identity, moderated: true })
+  const settled = await readSeasonChampionship(config, '222', settledAt)
+  expect(settled.cups[0]).toMatchObject({ status: 'settled', endsAt: effectiveWindow.endsAt })
+  expect(settled.entries).toHaveLength(2)
+  expect(settled.entries).toEqual(expect.arrayContaining([
+    { mine: true, name: 'Test racer', total: 18, rank: 1, results: [{ week, place: 2, points: 18, counted: true }] },
+    { mine: false, name: 'Hidden racer', total: 18, rank: 1, results: [{ week, place: 2, points: 18, counted: true }] },
+  ]))
+  expect(settled.mine).toMatchObject({ total: 18, rank: 1, mine: true })
+  expect(settled.final).toBe(false)
+  expect(JSON.stringify(settled)).not.toContain(identity.id)
+
+  await expect(erasePartitionedCupStep(config, { userId: '222', week })).resolves.toBe(false)
+  await expect(erasePartitionedCupStep(config, { userId: '222', week })).resolves.toBe(true)
+  const erased = await readSeasonChampionship(config, '222', settledAt)
+  expect(erased.mine).toBeNull()
+  expect(erased.entries).toMatchObject([{ total: 18, name: 'Hidden racer' }])
+})
+
+it('returns only scheduled statuses before the championship opens', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 25) - 1)
+  read.mockClear()
+  try {
+    const response = await seasonChampionshipHandler(boardRequest('GET'), boardContext)
+    expect(response.status).toBe(200)
+    expect(response.jsonBody).toMatchObject({
+      cups: [20815, 20822, 20829, 20836].map(week => ({ week, status: 'scheduled' })),
+      entries: [], mine: null, final: false,
+    })
+    expect(read).not.toHaveBeenCalled()
+  } finally { clock.mockRestore() }
+})
+
+it('bounds tied top results and returns the personal placement without exposing blocked identities', async () => {
+  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const creatorKey = digest('blocked creator')
+  for (let n = 1000; n < 1026; n++) {
+    const userId = String(n)
+    const address = verifiedCupScoreAddress(userId, week)
+    rows.set(address.id, { ...address, cupId, _etag: 'score', kind: 'casual-cup-best', userId, revision: manifest.revision,
+      car: competitive.car, name: `Racer ${n}`, timeMs: 100, ...(n === 1000 ? { creatorKey } : {}) })
+  }
+  safety.blocked.mockResolvedValueOnce([{ key: creatorKey, name: 'Blocked racer' }])
+  const closed = effectiveWindow.endsAt + 300_000
+  await finalizePartitionedCup(config, week, () => closed)
+  const result = await readSeasonChampionship(config, '1025', closed)
+  expect(result.entries).toHaveLength(25)
+  expect(result.entries[0]).toMatchObject({ rank: 1, total: 25, name: 'Hidden racer' })
+  expect(result.entries.some(row => row.mine)).toBe(false)
+  expect(result.mine).toMatchObject({ rank: 1, total: 25, name: 'Racer 1025' })
+})

@@ -526,3 +526,16 @@ it('refreshes the featured and weekly skin titles after loading a published Stud
     expect(weekly.querySelector('.cup-reward-title')?.textContent).toBe('Silver Edge')
   } finally { load.mockRestore(); vi.useRealTimers() }
 })
+
+it('opens season standings from the Cup hub starting December 25 UTC', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 25) - 1)
+    const callbacks = actions()
+    expect(createCupModal(state([]), callbacks).querySelector('[data-action="cup-select-championship"]')).toBeNull()
+    vi.setSystemTime(Date.UTC(2026, 11, 25))
+    const modal = createCupModal(state([]), callbacks)
+    modal.querySelector<HTMLButtonElement>('[data-action="cup-select-championship"]')?.click()
+    expect(callbacks.navigate).toHaveBeenCalledExactlyOnceWith('championship')
+  } finally { vi.useRealTimers() }
+})

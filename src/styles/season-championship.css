@@ -1,0 +1,54 @@
+.season-championship-content,
+.season-championship-calendar,
+.season-championship-entries,
+.season-championship-results {
+  display: grid;
+  gap: .45rem;
+}
+
+.season-championship-calendar,
+.season-championship-entries,
+.season-championship-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.season-championship-overview,
+.season-championship-board {
+  padding: .75rem;
+  margin-block-end: .45rem;
+  border-radius: var(--radius-md);
+}
+
+.season-championship-calendar li,
+.season-championship-entry-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: .65rem;
+  overflow-wrap: anywhere;
+}
+
+.season-championship-entry {
+  padding-block: .45rem;
+  border-top: 1px solid var(--color-line);
+}
+
+.season-championship-results {
+  color: var(--color-muted);
+  font-size: .85em;
+}
+
+.season-championship-trophy {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  color: var(--color-heading, inherit);
+}
+
+.season-championship-trophy svg {
+  width: 1.2em;
+  height: 1.2em;
+}
