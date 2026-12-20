@@ -1,3 +1,5 @@
+import type { Friend } from '@/domain/progression/friends'
+import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '@/domain/progression/weeklyCupXp'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
@@ -31,9 +33,11 @@ export interface CupMenuActions {
   readonly removeTrack: (index: number) => void
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
-  readonly startWeekly?: (week: number) => void
+  readonly startWeekly?: (week: number, rival?: VerifiedCupRival) => void
   readonly readVerified?: (configuration: WeeklyCupConfiguration) => Promise<OfficialAttempt | null>
-  readonly restartVerified?: (week: number, attemptId: string) => void
+  readonly restartVerified?: (week: number, attemptId: string, rival?: VerifiedCupRival) => void
+  readonly listRivalFriends?: () => Promise<readonly Friend[]>
+  readonly pinnedRival?: AppSnapshot['verifiedCupRival']
   readonly abandonVerified?: (week: number, attemptId: string) => void
   readonly racerCards?: () => void
   readonly resume: () => void
@@ -560,8 +564,10 @@ function appendVerifiedControls(context: CupDetailContext, configuration: Weekly
     enabled: connected && !state.weeklyCupLoading,
     rounds: configuration.snapshot.trackIds.length,
     read: read ? () => read(configuration) : undefined,
-    continue: () => actions.startWeekly?.(week),
-    restart: attemptId => actions.restartVerified?.(week, attemptId),
+    continue: rival => actions.startWeekly?.(week, rival),
+    restart: (attemptId, rival) => actions.restartVerified?.(week, attemptId, rival),
+    listFriends: actions.listRivalFriends,
+    pinnedRival: actions.pinnedRival,
     abandon: attemptId => actions.abandonVerified?.(week, attemptId),
   })
 }

@@ -10,6 +10,7 @@ import { createCupPracticePicker } from '@/ui/modals/cupPracticeModal'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { weeklyCup, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
+import { VERIFIED_CUP_SCORING } from '@/domain/race/weeklyCupConfiguration'
 import { newQuestLedger } from '@/domain/progression/quests'
 
 const officialTrack = OFFICIAL_CIRCUITS[0]?.track
@@ -525,4 +526,26 @@ it('refreshes the featured and weekly skin titles after loading a published Stud
     expect(hub.querySelector('.cup-featured-prize')?.textContent).toBe('Exclusive Silver Edge · Top 2')
     expect(weekly.querySelector('.cup-reward-title')?.textContent).toBe('Silver Edge')
   } finally { load.mockRestore(); vi.useRealTimers() }
+})
+
+it.each([true, false])('offers the personal rival picker only on the active verified Cup (verified=%s)', async verified => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 14, 12))
+    const week = Math.floor(Date.now() / 86400000)
+    const snapshot = { ...weeklyCup(week), ...(verified ? { scoring: VERIFIED_CUP_SCORING } : {}) }
+    const initial: AppSnapshot = { ...state([]), overlay: { type: 'cup', view: 'weekly' },
+      weeklyCupMenu: { week, status: 'ready', courses: [], configuration: {
+        schemaVersion: 1, source: 'published', revision: 'a'.repeat(64), snapshot,
+      } } }
+    const callbacks = { ...actions(), readVerified: vi.fn(async () => null) }
+    const overlay = createCupModal(initial, callbacks, undefined, { account: { userId: '123', progress: null } })
+    await vi.waitFor(() => expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')).not.toBeNull())
+    expect(Boolean(overlay.querySelector('[data-action="cup-rival-mode"]'))).toBe(verified)
+    expect(callbacks.readVerified).toHaveBeenCalledTimes(verified ? 1 : 0)
+    if (verified) {
+      overlay.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.click()
+      expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, { kind: 'nearest' })
+    }
+  } finally { vi.useRealTimers() }
 })

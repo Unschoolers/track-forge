@@ -1,3 +1,4 @@
+import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { PlayerIdentity } from './multiplayer/playerIdentity'
 import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
@@ -124,6 +125,11 @@ export interface AppSnapshot {
   readonly cupPublishing?: boolean
   readonly cupPractice?: { readonly title: string; readonly round: number; readonly totalRounds?: number; readonly certifying?: true; readonly competitive?: true; readonly remainingRestarts?: number; readonly verifiedTimeMicros?: number; readonly proofState?: 'accepted' | 'unconfirmed'; readonly status: 'loading' | 'racing' | 'ready' | 'retry' | 'saving' | 'complete' } | undefined
   readonly weeklyCupLoading?: boolean
+  readonly verifiedCupRival?: {
+    readonly attemptId: string
+    readonly epoch: number | undefined
+    readonly kind: VerifiedCupRival['kind']
+  }
   readonly weeklyCupMenu?: { readonly week: number; readonly status: 'loading' | 'unavailable' } |
     { readonly week: number; readonly status: 'ready'; readonly configuration: WeeklyCupConfiguration; readonly courses: readonly Track[]; readonly courseStatus?: 'loading' | 'unavailable' | undefined; readonly rank?: number | null | 'loading' | 'unavailable' | undefined } | undefined
   readonly newTimeMedal?: TimeMedal | null
@@ -228,7 +234,7 @@ export type AppCommand =
   | { readonly type: 'race-again' }
   | { readonly type: 'start-cup-practice'; readonly draftId: string; readonly certify?: true }
   | { readonly type: 'next-cup-practice' }
-  | { readonly type: 'restart-verified-cup'; readonly week: number; readonly attemptId: string }
+  | { readonly type: 'restart-verified-cup'; readonly week: number; readonly attemptId: string; readonly rival?: VerifiedCupRival }
   | { readonly type: 'abandon-verified-cup'; readonly week: number; readonly attemptId: string }
   | { readonly type: 'open-cup' }
   | { readonly type: 'cup-navigate'; readonly view: CupMenuView }
@@ -240,7 +246,7 @@ export type AppCommand =
   | { readonly type: 'cup-move-track'; readonly index: number; readonly direction: -1 | 1 }
   | { readonly type: 'host-nearby-cup' }
   | { readonly type: 'start-cup' }
-  | { readonly type: 'prepare-weekly-cup'; readonly week: number }
+  | { readonly type: 'prepare-weekly-cup'; readonly week: number; readonly rival?: VerifiedCupRival }
   | { readonly type: 'start-weekly-cup'; readonly week: number; readonly showBestGhost?: boolean }
   | { readonly type: 'resume-cup' }
   | { readonly type: 'next-cup-race'; readonly localOnly?: true }

@@ -1,3 +1,4 @@
+import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
@@ -78,9 +79,10 @@ export class CloudCupClient {
     }, signal)
   }
 
-  verifiedCupLeaderRound(week: number, round: number, projection?: string, signal?: AbortSignal): Promise<unknown> {
+  verifiedCupLeaderRound(week: number, round: number, projection?: string, signal?: AbortSignal, rival?: VerifiedCupRival): Promise<unknown> {
     const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week),
-      response: 'verified-leader-ghost', round: String(round), ...(projection ? { projection } : {}) })
+      response: 'verified-leader-ghost', round: String(round), ...(projection ? { projection } : {}),
+      ...(rival ? { rival: rival.kind } : {}), ...(rival?.kind === 'friend' ? { friendId: rival.friendId } : {}) })
     return this.request(`cup-leaderboard?${query}`, { method: 'GET' }, response => response.json(), signal)
   }
 

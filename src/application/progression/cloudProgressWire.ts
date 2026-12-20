@@ -1,3 +1,4 @@
+import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeForgeProgress, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
 import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import type { AccountChoice, AccountChoiceComparison } from '@/domain/progression/accountChoice'
@@ -278,7 +279,7 @@ export interface CloudProgressPort {
   cupPractice?(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   weeklyCupConfiguration?(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration>
   currentWeeklyCupConfiguration?(signal?: AbortSignal): Promise<WeeklyCupConfiguration>
-  verifiedCupLeaderRound?(week: number, round: number, projection?: string, signal?: AbortSignal): Promise<unknown>
+  verifiedCupLeaderRound?(week: number, round: number, projection?: string, signal?: AbortSignal, rival?: VerifiedCupRival): Promise<unknown>
   weeklyCupCourse?(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse>
   weeklyLeaderGhost?(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
