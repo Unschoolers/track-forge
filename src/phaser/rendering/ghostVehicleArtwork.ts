@@ -10,7 +10,7 @@ export function createGhostVehicleArtwork(image: HTMLImageElement): HTMLCanvasEl
     context.drawImage(image, x, y)
   }
   context.globalCompositeOperation = 'source-in'
-  context.fillStyle = 'rgba(32, 185, 213, 0.9)'
+  context.fillStyle = 'rgba(112, 112, 112, 0.9)'
   context.fillRect(0, 0, canvas.width, canvas.height)
   context.globalCompositeOperation = 'destination-out'
   context.drawImage(image, 0, 0)
@@ -22,7 +22,7 @@ export function createGhostVehicleArtwork(image: HTMLImageElement): HTMLCanvasEl
   if (!fill) throw new Error('Could not create ghost vehicle interior canvas')
   fill.drawImage(image, 0, 0)
   fill.globalCompositeOperation = 'source-in'
-  fill.fillStyle = 'rgba(190, 247, 255, 0.42)'
+  fill.fillStyle = 'rgba(190, 190, 190, 0.42)'
   fill.fillRect(0, 0, interior.width, interior.height)
   context.globalCompositeOperation = 'source-over'
   context.drawImage(interior, 0, 0)
