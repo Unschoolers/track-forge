@@ -1,23 +1,22 @@
-import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createSocialIcon } from '@/ui/components/socialIcon'
-import { createHomeHeroIcon, createHomeNavigationIcon, type HomeNavigationIconKind } from '@/ui/components/homeNavigationIcon'
-import { createCareerShortcut } from '@/ui/components/careerShortcut'
+import { createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
+import { createHomeIdentity } from '@/ui/components/homeIdentity'
 import { attachAvatarPlacement } from '@/ui/components/avatarStickerEditor'
 import type { AvatarPlacement } from '@/application/avatarPlacement'
 import { createAvatarSticker } from '@/ui/components/avatarSticker'
 import { menuRacer, equippedRacerRank, racerArtwork, setRacerImage } from '@/presentation/racerArtwork'
-import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
-import { cupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
-import { createRaceIcon } from '@/ui/components/raceIcon'
-import type { CarId } from '@/domain/model'
-import { pendingQuestRewards } from '@/domain/progression/quests'
-import { cupTrackIds, cupRoundCount, cupDisplayName, unfinishedCup } from '@/application/race/circuitCup'
+import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import type { HomeMode } from './homePlay'
+import { appendHomeNavigation } from './homeNavigation'
 import type { AppSnapshot } from '@/application/appState'
-import { createUiSurface, element } from '@/ui/dom'
+import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
-import { createMenuDock, createMenuLayout } from '@/ui/menu/menuLayout'
+import { createMenuLayout } from '@/ui/menu/menuLayout'
 
-interface HomeActions {
+export interface HomeActions {
+  readonly profile?: () => void
+  readonly geometry?: TrackGeometryService
+  readonly lobby?: { mode?: HomeMode }
   readonly guest?: boolean
   readonly edit: () => void
   readonly race: () => void
@@ -58,6 +57,10 @@ export function createHomeScreen(
     if (actions.placeRacer) {
       const place = attachAvatarPlacement(screen, media, image, { value: state.preferences.avatarPlacements?.home,
         save: actions.placeRacer, chrome: [header, content, footer] })
+      place.setAttribute('aria-label', 'Place racer')
+      place.title = 'Place racer'
+      place.classList.add('tf-menu-icon-action')
+      place.replaceChildren(createHomeNavigationIcon('editor'))
       content.append(place)
     }
   }
@@ -73,29 +76,16 @@ export function createHomeScreen(
     badge.setAttribute('aria-label', `Racer card · World #${rank}`)
     brand.append(badge)
   }
-  header.append(brand)
-  appendHomeShortcuts(header, state, actions)
-
-  const track = state.currentTrack
-  const details = element('section', 'home-track')
-  details.setAttribute('aria-label', 'Current track')
-  details.append(
-    element('span', 'home-track-label', 'CURRENT TRACK'),
-    element('h2', 'home-track-name', track?.name ?? 'No track selected'),
-  )
-  content.prepend(details)
-  if (actions.forgePass) content.prepend(createPassShortcut(state.quests?.forgePass, actions.forgePass))
-  if (state.career && actions.career) content.prepend(createCareerShortcut(state.career.progress, actions.career))
+  content.prepend(brand)
+  header.append(createHomeIdentity(state, actions))
+  appendHomeShortcuts(header, actions)
 
   appendHomeNavigation(footer, state, actions)
   return screen
 }
 
-function appendHomeShortcuts(header: HTMLElement, state: AppSnapshot, actions: HomeActions): void {
+function appendHomeShortcuts(header: HTMLElement, actions: HomeActions): void {
   const shortcuts = element('div', 'home-header-actions')
-  if (actions.quests && state.quests) {
-    shortcuts.append(createQuestShortcut(pendingQuestRewards(state.quests.ledger), actions.quests))
-  }
   if (actions.inbox) {
     const shortcut = element('div', 'home-quest-shortcut')
     shortcut.dataset.inboxShortcut = ''
@@ -106,7 +96,7 @@ function appendHomeShortcuts(header: HTMLElement, state: AppSnapshot, actions: H
     updateInboxShortcut(shortcut, actions.unreadInbox ?? 0)
     shortcuts.append(shortcut)
   }
-  if (actions.friends) shortcuts.append(createHeaderIcon('Friends', 'friends', actions.friends, createSocialIcon('friends')))
+  if (actions.friends && (!actions.inbox || actions.guest)) shortcuts.append(createHeaderIcon('Friends', 'friends', actions.friends, createSocialIcon('friends')))
   const optionsShortcut = element('div', 'home-quest-shortcut')
   optionsShortcut.append(createHeaderIcon('Options', 'options', actions.options, 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10 2h4l.5 3 2 .8 2.5-1.8 2.8 2.8-1.8 2.5.8 2 3 .5v4l-3 .5-.8 2 1.8 2.5-2.8 2.8-2.5-1.8-2 .8-.5 3h-4l-.5-3-2-.8-2.5 1.8-2.8-2.8 1.8-2.5-.8-2-3-.5v-4l3-.5.8-2-1.8-2.5 2.8-2.8 2.5 1.8 2-.8z', '-1 0 26 28'))
   const syncBadge = element('span', 'home-sync-badge')
@@ -116,111 +106,6 @@ function appendHomeShortcuts(header: HTMLElement, state: AppSnapshot, actions: H
   shortcuts.append(optionsShortcut)
   if (actions.updates) shortcuts.append(createMenuAction('Update available', 'open-updates', actions.updates))
   header.append(shortcuts)
-}
-
-type HomeCupTheme = { readonly car?: CarId; readonly subtitle: string }
-
-function homeCupTheme(state: AppSnapshot, now: number): HomeCupTheme {
-  const menu = state.weeklyCupMenu
-  if (menu?.status === 'ready') {
-    const configuration = menu.configuration
-    const window = configuration.effectiveWindow ?? configuration.snapshot
-    if (now >= window.startsAt && now < window.endsAt) {
-      return { car: configuration.snapshot.car, subtitle: cupDisplayTitle(configuration) }
-    }
-  }
-  const week = weeklyCupId(now)
-  if (state.quests?.source === 'cloud') {
-    const car = state.quests.ledger.weekly.id === week ? state.quests.featuredPaintCar : undefined
-    return car ? { car, subtitle: 'Weekly prizes' } : { subtitle: 'Weekly prizes' }
-  }
-  if (!isWeeklyCupId(week)) return { subtitle: 'Weekly prizes' }
-  const cup = weeklyCup(week)
-  return { car: cup.car, subtitle: cup.title }
-}
-
-function createHomeRaceAction(state: AppSnapshot, actions: HomeActions): HTMLButtonElement {
-  const trackName = state.raceAgainTrackName
-  const label = trackName ? 'Race again' : 'Race'
-  const race = createMenuAction(label, trackName ? 'race-again' : 'race', trackName ? actions.raceAgain : actions.race, 'primary')
-  race.classList.add('home-hero-action', 'home-hero-race')
-  race.setAttribute('aria-label', trackName ? `${label} · ${trackName}` : label)
-  race.replaceChildren(
-    createHomeHeroIcon('race'),
-    element('span', 'home-hero-title home-race-again-label', label),
-    element('span', 'home-hero-subtitle home-race-again-track', trackName ?? 'Choose your circuit'),
-  )
-  return race
-}
-
-function createHomeCupAction(state: AppSnapshot, open: () => void): HTMLButtonElement {
-  const theme = homeCupTheme(state, Date.now())
-  const cup = createMenuAction('Cup', 'arcade-cup', open)
-  cup.classList.add('home-hero-action', 'home-hero-cup')
-  if (theme.car) cup.dataset.featuredCar = theme.car
-  cup.setAttribute('aria-label', 'Cup')
-  const heading = element('span', 'home-cup-heading')
-  const kicker = element('span', 'home-cup-kicker', 'Weekly event')
-  kicker.setAttribute('aria-hidden', 'true')
-  heading.append(kicker, element('span', 'home-hero-title', 'Cup'))
-  cup.replaceChildren(
-    createHomeHeroIcon('cup'),
-    heading,
-    element('span', 'home-hero-subtitle', theme.subtitle),
-  )
-  cup.title = theme.subtitle
-  return cup
-}
-
-function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: HomeActions): void {
-  const primaryDock = createMenuDock('Race and Cup')
-  primaryDock.classList.add('home-primary-dock')
-  primaryDock.append(createHomeRaceAction(state, actions))
-  if (actions.cup) primaryDock.append(createHomeCupAction(state, actions.cup))
-
-  // Layout-only grouping of compact controls. The individual actions own their lenses.
-  const play = createUiSurface('section', 'home-play', 'dense')
-  play.setAttribute('aria-label', 'Play')
-  play.append(primaryDock)
-  const modes = element('div', 'home-play-modes')
-  if (state.raceAgainTrackName) {
-    const choose = createMenuAction('Choose track', 'race', actions.race)
-    choose.prepend(createRaceIcon('curated', 'home-navigation-icon'))
-    modes.append(choose)
-  }
-  if (actions.nearby) {
-    const multiplayer = createMenuAction('Multiplayer', 'nearby', actions.nearby)
-    multiplayer.prepend(createRaceIcon('nearby', 'home-navigation-icon'))
-    modes.append(multiplayer)
-  }
-  if (modes.childElementCount) play.append(modes)
-  const checkpoint = unfinishedCup(state.cupProgress?.checkpoint)
-  if (checkpoint && actions.resumeCup) {
-    const name = cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)
-    const progress = `${checkpoint.rounds.length}/${cupRoundCount(checkpoint)} races complete`
-    const resume = createMenuAction(`Resume ${name} · ${progress}`, 'resume-cup', actions.resumeCup)
-    resume.classList.add('home-cup-resume')
-    resume.setAttribute('aria-label', `Resume ${name} · ${progress}`)
-    resume.replaceChildren(element('span', '', `Resume ${name}`), element('span', 'home-race-again-track', progress))
-    play.append(resume)
-  }
-
-  const navigationDock = element('nav', 'home-navigation')
-  navigationDock.setAttribute('aria-label', 'Main menu')
-  const addDestination = (label: string, kind: HomeNavigationIconKind, invoke: () => void) => {
-    const control = createMenuAction(label, kind, invoke)
-    control.prepend(createHomeNavigationIcon(kind))
-    if (kind === 'collection' && state.quests?.racerCards?.some(card => !card.revealed)) {
-      control.classList.add('home-collection-unread')
-      control.setAttribute('aria-label', 'Collection · New racer cards')
-    }
-    navigationDock.append(control)
-  }
-  if (actions.discover) addDestination('Discover', 'discover', actions.discover)
-  addDestination('Create', 'editor', actions.edit)
-  if (actions.garage) addDestination('Garage', 'garage', actions.garage)
-  if (actions.collection) addDestination('Collection', 'collection', actions.collection)
-  footer.append(play, navigationDock)
 }
 
 function createHeaderIcon(label: string, actionId: string, invoke: () => void, iconPath: string | SVGSVGElement, viewBox = '0 0 24 24'): HTMLButtonElement {
@@ -248,19 +133,6 @@ function createHeaderIcon(label: string, actionId: string, invoke: () => void, i
   return action
 }
 
-function createQuestShortcut(ready: number, open: () => void): HTMLElement {
-  const shortcut = element('div', 'home-quest-shortcut')
-  const label = ready > 0 ? `Quests · ${ready} reward${ready === 1 ? '' : 's'} ready to redeem` : 'Quests'
-  const action = createHeaderIcon(label, 'quests', open, 'M8 21h8 M12 17v4 M7 4h10v7a5 5 0 0 1-10 0V4Z M7 6H3v2a4 4 0 0 0 4 4 M17 6h4v2a4 4 0 0 1-4 4')
-  shortcut.append(action)
-  if (ready > 0) {
-    const badge = element('span', 'home-quest-badge', '!')
-    badge.setAttribute('aria-hidden', 'true')
-    shortcut.append(badge)
-  }
-  return shortcut
-}
-
 export function updateInboxShortcut(shortcut: HTMLElement, unread: number): void {
   const badge = shortcut.querySelector<HTMLElement>('.inbox-badge')
   const action = shortcut.querySelector<HTMLButtonElement>('[data-action="inbox"]')
@@ -276,24 +148,24 @@ export function updateInboxShortcut(shortcut: HTMLElement, unread: number): void
 
 export type HomeSyncStatus = 'none' | 'connecting' | 'syncing' | 'synced' | 'error' | 'pending' | 'connected'
 
-const syncPresentation: Record<HomeSyncStatus, { glyph: string; label: string }> = {
-  none: { glyph: '', label: 'Options' },
-  connecting: { glyph: '↻', label: 'Options · Connecting to cloud' },
-  syncing: { glyph: '↻', label: 'Options · Cloud sync in progress' },
-  synced: { glyph: '✓', label: 'Options · Cloud synchronized' },
-  error: { glyph: '!', label: 'Options · Cloud sync needs attention' },
-  pending: { glyph: '…', label: 'Options · Cloud sync pending' },
-  connected: { glyph: '•', label: 'Options · Cloud connected' },
+const syncLabels: Record<HomeSyncStatus, string> = {
+  none: 'Options',
+  connecting: 'Options · Connecting to cloud',
+  syncing: 'Options · Cloud sync in progress',
+  synced: 'Options · Cloud synchronized',
+  error: 'Options · Cloud sync needs attention',
+  pending: 'Options · Cloud sync pending',
+  connected: 'Options · Cloud connected',
 }
 
 export function updateOptionsSyncBadge(screen: HTMLElement, status: HomeSyncStatus): void {
   const badge = screen.querySelector<HTMLElement>('.home-sync-badge')
   const action = screen.querySelector<HTMLButtonElement>('[data-action="options"]')
   if (!badge || !action || badge.dataset.status === status) return
-  const { glyph, label } = syncPresentation[status]
+  const label = syncLabels[status]
   badge.dataset.status = status
-  badge.hidden = status === 'none'
-  badge.textContent = glyph
+  badge.hidden = status !== 'error'
+  badge.textContent = badge.hidden ? '' : '⚠'
   action.setAttribute('aria-label', label)
   action.title = label
 }

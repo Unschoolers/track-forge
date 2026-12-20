@@ -30,6 +30,7 @@ import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotati
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
 import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
+import type { HomeMode } from './screens/homePlay'
 import { updateInboxShortcut } from '@/ui/screens/homeScreen'
 import { createHostInboxOverlay } from './uiHostInbox'
 import { createTrackShareModal } from '@/ui/modals/trackShareModal'
@@ -68,6 +69,7 @@ import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import { createHostScreen } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
 import { isProgressOverlay, isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
+import { raceAgainPreferences } from '@/application/race/raceSetup'
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 function flyoverAppearance(state: AppSnapshot, car: CarId) {
   return { skin: equippedVehicleSkin(state.quests, car), paint: getCarPaint(state.quests?.ledger.paintGarage, car).equipped,
@@ -79,6 +81,7 @@ export class DomUiHost implements UiHost {
   private readonly inboxIndicator: InboxIndicator
   private readonly cupResults: CupResultsPresenter
   private unsubscribe: Unsubscribe | undefined
+  private homeLobby: { mode?: HomeMode } = {}
   private screenCleanup: (() => void) | undefined
   private overlayCleanup: (() => void) | undefined
   private readonly victoryCelebration = new VictoryCelebration()
@@ -346,6 +349,7 @@ export class DomUiHost implements UiHost {
     this.cleanupRenderedUi(state)
     const lobbyTrack = this.beginRender(state)
     const screen = createHostScreen(state, {
+      lobby: this.homeLobby,
       controller: this.controller,
       runtime: this.runtime,
       unreadInbox: this.inboxIndicator.unread,
@@ -418,6 +422,7 @@ export class DomUiHost implements UiHost {
   }
 
   private cleanupRenderedUi(state: AppSnapshot): void {
+    if (state.mode !== 'home') this.homeLobby = {}
     if (state.mode !== 'editor') this.editorDiagnosticsMemo.clear()
     this.screenCleanup?.()
     this.screenCleanup = undefined
@@ -811,7 +816,7 @@ export class DomUiHost implements UiHost {
     })
   }
   private renderRaceSetupOverlay(state: AppSnapshot, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-    state = withLockedFriendChallenge(state)
+    state = withLockedFriendChallenge({ ...state, preferences: raceAgainPreferences(state) })
     const { currentTrack, preferences } = state
     const lighting = state.raceLighting ?? currentTrack?.lighting ?? 'day'
     const ghostSetup = {
@@ -848,10 +853,11 @@ export class DomUiHost implements UiHost {
       weather: (weather) => this.controller.dispatch({ type: 'set-race-weather', weather }),
       options: () => this.controller.dispatch({ type: 'open-options', returnTo: 'race-setup' }),
       garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' }),
-      preferences: (preferences) =>
+      preferences: (preferences, ghostOpponent) =>
         this.controller.dispatch({
           type: 'set-preferences',
           preferences,
+          ...(ghostOpponent ? { ghostOpponent } : {}),
         }),
       start: ghostOpponent =>
         this.controller.dispatch({ type: 'start-race', ...(ghostOpponent ? { ghostOpponent } : {}) }),

@@ -8,6 +8,24 @@ import { randomGridPositions } from '@/domain/race/startGrid'
 import { DRIFT_BOOST_V1_RULES } from '@/domain/race/driftBoost'
 import type { LightingMode, Track } from '@/domain/model'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
+import { isRaceLapCount } from '@/domain/race/raceLaps'
+
+/** Only project rematch choices into the setup for their original course. */
+export function raceAgainPreferences(state: AppSnapshot): Preferences {
+  const selection = state.raceAgainSelection
+  return state.overlay.type === 'race-setup' && selection && selection.trackId === state.currentTrack?.id
+    ? { ...state.preferences, ...selection.choices } : state.preferences
+}
+
+export function raceAgainSelection(track: Track, setup: RaceSetup): NonNullable<AppSnapshot['raceAgainSelection']> {
+  const mode = setup.mode
+  const raceMode = mode === 'ghost' || mode === 'time-trial' || mode === 'boost-practice' ? mode : 'normal'
+  return {
+    trackId: track.id,
+    choices: { car: setup.car, difficulty: setup.difficulty, raceMode, ...(isRaceLapCount(setup.laps) ? { raceLaps: setup.laps } : {}) },
+    ...(setup.ghostOpponent ? { ghostOpponent: setup.ghostOpponent } : {}),
+  }
+}
 
 export function skinTrialAvailable(state: AppSnapshot): boolean {
   const { overlay } = state

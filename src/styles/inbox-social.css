@@ -44,6 +44,15 @@
   font: italic 800 clamp(1.9rem, 6vw, 3.5rem)/1 'Track Forge Title', system-ui, sans-serif;
   letter-spacing: -.045em;
 }
+#app .inbox-modal .inbox-friends-shortcut {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  min-height: 44px;
+  padding-inline: .65rem;
+  margin-inline-start: auto;
+}
 #app .inbox-modal .modal-header > .inbox-header-actions { display: flex; gap: .35rem; margin-inline-start: auto; flex: 0 0 auto; }
 
 #app .inbox-modal .inbox-icon-button {

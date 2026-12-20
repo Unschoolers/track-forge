@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { enterTrackForge } from '../enter-game.mjs'
+import { enterTrackForge, openTrackCreator } from '../enter-game.mjs'
 import { contact, releaseTouches, touch } from './touch.mjs'
 
 const externalTrack = process.env.TRACKFORGE_EDITOR_PERF_TRACK
@@ -69,7 +69,7 @@ test('profiles live road dragging on a large track', async ({ page, context }, t
       report: () => Object.fromEntries(Object.entries(samples).map(([name, values]) => [name, summarize(values)])),
     }
   })
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await openTrackCreator(page)
   const editor = page.locator('[data-screen="editor"]')
   if (externalTrack) {
     await page.locator('input[type="file"]').setInputFiles(resolve(externalTrack))

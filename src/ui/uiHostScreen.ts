@@ -1,5 +1,6 @@
 import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
+import type { HomeMode } from './screens/homePlay'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'
@@ -13,6 +14,7 @@ import type { InboxIndicator } from '@/ui/components/inboxIndicator'
 interface ScreenContext {
   controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>
   runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls'>
+  lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
   availableUpdate: boolean
   editorDiagnosticsMemo: ReturnType<typeof createEditorDiagnosticsMemo>
@@ -80,6 +82,9 @@ function createHostHomeScreen(
   const guest = context.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
   const screen = createHomeScreen(state, {
         guest,
+        lobby: context.lobby,
+        geometry: context.runtime.geometry,
+        profile: () => context.controller.dispatch({ type: 'open-options', returnTo: 'home', tab: 'profile' }),
         edit: () => openLibrary('edit'),
         race: () => openLibrary('race'),
         discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,

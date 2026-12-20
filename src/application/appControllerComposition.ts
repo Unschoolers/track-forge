@@ -19,6 +19,7 @@ import { asTrackId } from '@/domain/model'
 import { EditorGameCoordinator } from '@/application/editor/editorGameCoordinator'
 import type { AppControllerDependencies } from './appControllerDependencies'
 import type { AppCommand, AppSnapshot } from './appState'
+import { raceAgainTrackFields } from './appState'
 import type { Unsubscribe } from './eventBus'
 
 export interface ControllerWiring {
@@ -176,7 +177,7 @@ export function createInitialAppState(dependencies: AppControllerDependencies, g
     mode: 'home',
     quests: cloud.gameplayQuests(),
     cupPracticeAllowed: cloud.hasCupPractice(),
-    raceAgainTrackName: race.resolveLastRace()?.track.name,
+    ...raceAgainTrackFields(race.resolveLastRace()?.track),
     cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },
     paused: false,
     overlay: { type: 'none' },

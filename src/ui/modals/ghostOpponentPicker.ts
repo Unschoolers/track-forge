@@ -19,23 +19,30 @@ function choice(action: string, select: () => void) {
 }
 
 /** Explicit creator intent belongs to this preparation screen, never saved preferences. */
-export function ghostOpponentPicker(read: () => AppSnapshot, preferences: (next: AppSnapshot['preferences']) => void) {
+export function ghostOpponentPicker(read: () => AppSnapshot, preferences: (next: AppSnapshot['preferences'], opponent?: 'personal' | 'creator') => void) {
   const group = element('div', 'ghost-opponents')
   group.setAttribute('role', 'group')
   group.setAttribute('aria-label', 'Ghost opponent')
-  let chosen: Pick<AppSnapshot['preferences'], 'car'> & { track: AppSnapshot['currentTrack'] } | undefined
+  const initial = read()
+  let chosen: Pick<AppSnapshot['preferences'], 'car'> & { track: AppSnapshot['currentTrack'] } | undefined =
+    initial.raceAgainSelection?.trackId === initial.currentTrack?.id && initial.raceAgainSelection?.ghostOpponent === 'creator'
+      ? { track: initial.currentTrack, car: initial.preferences.car } : undefined
+  function selectPreferences(next: AppSnapshot['preferences'], opponent: 'personal' | 'creator') {
+    if (read().raceAgainSelection) preferences(next, opponent)
+    else preferences(next)
+  }
   let best: number | null = null
   const personal = choice('ghost-personal', () => {
     chosen = undefined
     const state = read()
     const solo = state.currentTrack?.routeKind === 'point-to-point' ? 'time-trial' : 'normal'
-    preferences({ ...state.preferences, raceMode: best === null ? solo : 'ghost' })
+    selectPreferences({ ...state.preferences, raceMode: best === null ? solo : 'ghost' }, 'personal')
   })
   const creator = choice('ghost-creator', () => {
     const { currentTrack, preferences: current } = read()
     if (!currentTrack?.creatorChallenge) return
     chosen = { track: currentTrack, car: current.car }
-    preferences({ ...current, raceMode: 'ghost', raceLaps: currentTrack.creatorChallenge.laps })
+    selectPreferences({ ...current, raceMode: 'ghost', raceLaps: currentTrack.creatorChallenge.laps }, 'creator')
   })
   group.append(personal.control, creator.control)
 

@@ -11,3 +11,8 @@ export async function enterTrackForge(page) {
     await playerName.waitFor({ state: 'hidden' })
   }
 }
+
+export async function openTrackCreator(page) {
+  await page.locator('[data-action="tracks"]').click()
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+}

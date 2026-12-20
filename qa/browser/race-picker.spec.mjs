@@ -14,12 +14,33 @@ test('home optics and Options layout remain accessible', async ({ page }, testIn
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/?qa')
     await enterTrackForge(page)
-    const actions = page.locator('.home-screen button.tf-menu-action')
+    const actions = page.locator('.home-screen button.tf-menu-action:visible')
     const race = page.getByRole('button', { name: 'Race', exact: true })
     await expect(race).toHaveAttribute('data-liquid-glass', '')
     await expect(race.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
     expect(await actions.count()).toBeGreaterThanOrEqual(4)
-    await expect(page.locator('.home-screen button.tf-menu-action > lg-panel')).toHaveCount(await actions.count())
+    // Independent actions own a lens. Controls inside a shared glass surface
+    // use the surface's single lens and must never mount their own.
+    await expect.poll(() => actions.evaluateAll(buttons => {
+      let independent = 0
+      let grouped = 0
+      const violations = []
+      for (const button of buttons) {
+        const group = button.closest('[data-ui-surface="glass"]')
+        const lenses = button.querySelectorAll(':scope > lg-panel').length
+        if (group && group !== button) {
+          grouped++
+          if (lenses !== 0 || group.querySelectorAll(':scope > lg-panel').length !== 1) {
+            violations.push(button.textContent)
+          }
+        } else {
+          independent++
+          if (lenses !== 1) violations.push(button.textContent)
+        }
+      }
+      return { independent: independent > 0, grouped: grouped > 0, violations }
+    })).toEqual({ independent: true, grouped: true, violations: [] })
+    await expect(page.locator('.home-screen [hidden] lg-panel, .home-screen details:not([open]) lg-panel')).toHaveCount(0)
     await expect(race.locator('lg-panel')).toHaveAttribute('aria-hidden', 'true')
     await expect(race.locator('lg-panel')).toHaveCSS('pointer-events', 'none')
     // The upstream tint and shadow must share one moving rim while the native

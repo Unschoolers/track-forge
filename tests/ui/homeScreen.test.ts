@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
@@ -55,69 +56,79 @@ describe('home screen', () => {
     }
   })
 
-  it('keeps Race and Cup as the two prominent home destinations', () => {
-    const race = vi.fn()
-    const raceAgain = vi.fn()
-    const edit = vi.fn()
-    const nearby = vi.fn()
-    const discover = vi.fn()
-    const cup = vi.fn()
-    const options = vi.fn()
-    const updates = vi.fn()
-    const garage = vi.fn()
-    const screen = createHomeScreen(state, { race, raceAgain, edit, nearby, discover, cup, options, updates, garage })
-
-    expect(screen.classList.contains('tf-menu')).toBe(true)
-    expect(screen.querySelector('.home-play-modes [data-action="race"]')?.classList.contains('tf-menu-action--secondary')).toBe(true)
-    expect(screen.querySelector('[aria-label="Race and Cup"] [data-action="race"]')).toBeNull()
-    expect(screen.querySelector('[aria-label="Race and Cup"] [data-action="race-again"]')?.classList.contains('tf-menu-action--primary')).toBe(true)
-    expect(screen.querySelector('[aria-label="Race and Cup"] > button:first-child')?.getAttribute('data-action')).toBe('race-again')
-    const raceAgainAction = screen.querySelector('[aria-label="Race and Cup"] [data-action="race-again"]')
-    expect(raceAgainAction?.getAttribute('aria-label')).toBe('Race again · City Sprint')
-    expect(raceAgainAction?.querySelector('.home-race-again-label')?.textContent).toBe('Race again')
-    expect(raceAgainAction?.querySelector('.home-race-again-track')?.textContent).toBe('City Sprint')
-    expect(screen.querySelector('[aria-label="Race and Cup"] [data-action="arcade-cup"] .home-hero-title')?.textContent).toBe('Cup')
-    expect(screen.querySelectorAll('.home-primary-dock .home-hero-icon[aria-hidden="true"]')).toHaveLength(2)
-    expect(screen.querySelector('.home-play-modes [data-action="race"]')?.textContent).toBe('Choose track')
+  it('switches the visible primary action without opening a race or changing the artwork', () => {
+    const lobby = {}
+    const callbacks = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), nearby: vi.fn(), cup: vi.fn(), options: vi.fn(), lobby }
+    const home = createHomeScreen(state, callbacks)
+    const click = (name: string) => requireFixture(home.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)).click()
+    const active = () => home.querySelector('.home-mode-panel:not([hidden]) .tf-menu-action--primary')?.getAttribute('data-action')
+    const background = home.querySelector('.home-artwork')
+    expect(active()).toBe('race-again')
+    expect(home.querySelector('.home-track-name')?.textContent).toBe('City Sprint')
+    expect(home.querySelector('[data-action="race-again"]')?.getAttribute('aria-label')).toBe('Race again · City Sprint')
+    expect(home.querySelector('[data-action="race"]')?.getAttribute('aria-label')).toBe('Choose track · City Sprint')
+    expect(home.querySelectorAll('.home-modes [aria-pressed="true"]')).toHaveLength(1)
+    click('home-mode-cup')
+    expect(active()).toBe('arcade-cup')
+    expect(callbacks.cup).not.toHaveBeenCalled()
+    click('arcade-cup')
+    click('home-mode-multiplayer')
+    expect(active()).toBe('nearby')
+    expect(callbacks.nearby).not.toHaveBeenCalled()
+    click('nearby')
+    expect(createHomeScreen(state, callbacks).querySelector('[data-action="home-mode-multiplayer"]')?.getAttribute('aria-pressed')).toBe('true')
+    click('home-mode-solo')
+    expect(active()).toBe('race-again')
+    expect(callbacks.raceAgain).not.toHaveBeenCalled()
+    click('race')
+    click('race-again')
+    for (const action of [callbacks.race, callbacks.raceAgain, callbacks.cup, callbacks.nearby]) expect(action).toHaveBeenCalledOnce()
+    expect(home.querySelector('.home-artwork')).toBe(background)
   })
 
-  it('preserves secondary navigation, material grouping and action wiring', () => {
-    const race = vi.fn()
-    const raceAgain = vi.fn()
-    const edit = vi.fn()
-    const nearby = vi.fn()
-    const discover = vi.fn()
-    const cup = vi.fn()
-    const options = vi.fn()
-    const updates = vi.fn()
-    const garage = vi.fn()
-    const screen = createHomeScreen(state, { race, raceAgain, edit, nearby, discover, cup, options, updates, garage })
-
-    const navigation = screen.querySelector('nav[aria-label="Main menu"]')
-    expect(Array.from(navigation?.querySelectorAll(':scope > button') ?? [], button => button.textContent)).toEqual(['Discover', 'Create', 'Garage'])
-    const play = screen.querySelector('section[aria-label="Play"]')
-    expect(play?.getAttribute('data-ui-surface')).toBe('dense')
-    expect(play?.querySelector('[data-ui-surface="glass"]')).toBeNull()
-    expect(play?.querySelector('[data-action="nearby"]')?.textContent).toBe('Multiplayer')
-    expect(screen.querySelector('header [data-action="options"]')).not.toBeNull()
-    expect(screen.querySelector('header [data-action="open-updates"]')).not.toBeNull()
-    expect(navigation?.closest('[data-material]')).toBeNull()
-    expect(screen.querySelectorAll('.tf-menu-dock')).toHaveLength(1)
-    expect(screen.textContent).toContain(track.name)
-
-    for (const [action, callback] of Object.entries({ race, 'race-again': raceAgain, editor: edit, nearby, discover, garage, 'arcade-cup': cup, options, 'open-updates': updates })) {
-      screen.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
-      expect(callback).toHaveBeenCalledOnce()
-    }
+  it('keeps Garage direct, groups Tracks, and restores play mode and focus on Escape', () => {
+    const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), discover: vi.fn(), cup: vi.fn(),
+      options: vi.fn(), updates: vi.fn(), garage: vi.fn(), profile: vi.fn() }
+    const screen = createHomeScreen(state, actions)
+    document.body.append(screen)
+    const find = (id: string) => requireFixture(screen.querySelector<HTMLButtonElement>(`[data-action="${id}"]`))
+    try {
+      const navigation = requireFixture(screen.querySelector('nav[aria-label="Main menu"]'))
+      expect(navigation.getAttribute('data-ui-surface')).toBe('glass')
+      expect(Array.from(navigation.querySelectorAll('button'), button => button.textContent)).toEqual(['Tracks', 'Garage'])
+      const play = requireFixture(screen.querySelector<HTMLElement>('section[aria-label="Play"]'))
+      expect(play.dataset.uiSurface).toBe('dense')
+      expect(play.querySelector('.home-modes')?.getAttribute('data-ui-surface')).toBe('glass')
+      expect(find('editor').closest('[hidden]')).not.toBeNull()
+      find('home-mode-cup').click()
+      find('tracks').click()
+      expect(play.hidden).toBe(true)
+      expect(find('tracks').getAttribute('aria-expanded')).toBe('true')
+      expect(document.activeElement).toBe(find('my-tracks'))
+      for (const [action, callback] of Object.entries({ 'my-tracks': actions.race, editor: actions.edit, discover: actions.discover })) {
+        expect(find(action).closest('[hidden]')).toBeNull()
+        find(action).click()
+        expect(callback).toHaveBeenCalledOnce()
+      }
+      find('editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      expect(document.activeElement).toBe(find('tracks'))
+      expect(play.hidden).toBe(false)
+      expect(find('home-mode-cup').getAttribute('aria-pressed')).toBe('true')
+      for (const [action, callback] of Object.entries({ garage: actions.garage, profile: actions.profile, options: actions.options, 'open-updates': actions.updates })) {
+        find(action).click()
+        expect(callback).toHaveBeenCalledOnce()
+      }
+    } finally { screen.remove() }
   })
 
-  it('shows only the current track name in the home summary, even with Cup progress', () => {
+  it('shows a single track label tied to the rematch even with another track selected', () => {
     const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
     const screen = createHomeScreen({ ...state, cupProgress: { checkpoint: createCup(), bestPlacement: 1 } }, actions)
-    const summary = screen.querySelector('[aria-label="Current track"]')
-    expect(Array.from(summary?.children ?? [], child => child.textContent)).toEqual(['CURRENT TRACK', track.name])
-    const empty = createHomeScreen({ ...state, currentTrack: null }, actions)
-    expect(empty.querySelector('.home-track-name')?.textContent).toBe('No track selected')
+    expect(screen.querySelectorAll('.home-track-name')).toHaveLength(1)
+    expect(screen.querySelector('.home-track-name')?.textContent).toBe(state.raceAgainTrackName)
+    expect(screen.querySelector('[aria-label="Current track"]')).toBeNull()
+    const empty = createHomeScreen({ ...state, raceAgainTrackName: undefined, currentTrack: null }, actions)
+    expect(empty.querySelector('.home-mode-detail')?.textContent).toBe('Choose a track to race')
   })
 
   it('names unfinished Cups and keeps racing primary; completed Cups do not offer Resume', () => {
@@ -127,7 +138,9 @@ describe('home screen', () => {
     const render = (cup: typeof checkpoint) => createHomeScreen({ ...state, cupProgress: { checkpoint: cup, bestPlacement: null } }, actions)
     const screen = render(checkpoint)
     expect(screen.querySelector('[data-action="resume-cup"]')?.getAttribute('aria-label')).toBe('Resume Classic Cup · 0/4 races complete')
-    expect(screen.querySelector('.tf-menu-action--primary')?.getAttribute('data-action')).toBe('race-again')
+    expect(screen.querySelector('.home-mode-panel:not([hidden]) .tf-menu-action--primary')?.getAttribute('data-action')).toBe('race-again')
+    requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-mode-cup"]')).click()
+    expect(screen.querySelector('.home-mode-panel:not([hidden]) .tf-menu-action--primary')?.getAttribute('data-action')).toBe('resume-cup')
     screen.querySelector<HTMLButtonElement>('[data-action="resume-cup"]')?.click()
     expect(resumeCup).toHaveBeenCalledOnce()
     const complete = { ...checkpoint, index: 3, rounds: [[], [], [], []] }
@@ -140,18 +153,20 @@ describe('home screen', () => {
     expect(screen.querySelector('[data-action="options"]')?.getAttribute('aria-label')).toBe('Options')
   })
 
-  it('shows a header trophy only for available quests and marks unredeemed daily or weekly rewards', () => {
+  it('shows Rewards only for available quests and marks unredeemed daily or weekly rewards', () => {
     const quests = vi.fn()
     const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), quests }
     const now = Date.UTC(2026, 10, 23)
     let ledger = newQuestLedger(now)
     const render = () => createHomeScreen({ ...state, quests: { ledger, error: null } }, actions)
     const empty = render()
-    const trophy = empty.querySelector<HTMLButtonElement>('header [data-action="quests"]')
-    expect(trophy?.getAttribute('aria-label')).toBe('Quests')
+    requireFixture(empty.querySelector<HTMLButtonElement>('[data-action="rewards"]')).click()
+    const trophy = empty.querySelector<HTMLButtonElement>('[data-action="quests"]')
+    expect(trophy?.closest('[hidden]')).toBeNull()
+    expect(trophy?.textContent).toBe('Quests')
     expect(trophy?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     expect(empty.querySelector('nav [data-action="quests"]')).toBeNull()
-    expect(empty.querySelector('.home-quest-badge')).toBeNull()
+    expect(empty.querySelector('[data-action="rewards"]')?.classList.contains('home-collection-unread')).toBe(false)
     trophy?.click()
     expect(quests).toHaveBeenCalledOnce()
 
@@ -159,16 +174,16 @@ describe('home screen', () => {
       ledger = advanceQuests(ledger, now, { kind: 'build', trackId })
     }
     const ready = render()
-    expect(ready.querySelector('.home-quest-badge')?.textContent).toBe('!')
+    expect(ready.querySelector('[data-action="rewards"]')?.classList.contains('home-collection-unread')).toBe(true)
     expect(ready.querySelector('[data-action="quests"]')?.getAttribute('aria-label')).toBe('Quests · 2 rewards ready to redeem')
     ledger = claimQuestReward(ledger, now, { period: 'daily', periodId: ledger.daily.id, reward: 'build' }, () => 0)
     const weekly = render()
-    expect(weekly.querySelector('.home-quest-badge')?.textContent).toBe('!')
+    expect(weekly.querySelector('[data-action="rewards"]')?.classList.contains('home-collection-unread')).toBe(true)
     expect(weekly.querySelector('[data-action="quests"]')?.getAttribute('aria-label')).toBe('Quests · 1 reward ready to redeem')
     ledger = claimQuestReward(ledger, now, { period: 'weekly', periodId: ledger.weekly.id, reward: 'build' }, () => 0)
     const redeemed = render()
-    expect(redeemed.querySelector('.home-quest-badge')).toBeNull()
-    expect(redeemed.querySelector('[data-action="quests"]')?.getAttribute('aria-label')).toBe('Quests')
+    expect(redeemed.querySelector('[data-action="rewards"]')?.classList.contains('home-collection-unread')).toBe(false)
+    expect(redeemed.querySelector('[data-action="quests"]')?.textContent).toBe('Quests')
     expect(createHomeScreen(state, actions).querySelector('[data-action="quests"]')).toBeNull()
     expect(createHomeScreen({ ...state, quests: { ledger, error: null } }, {
       race: actions.race, raceAgain: actions.raceAgain, edit: actions.edit, options: actions.options,
@@ -269,9 +284,9 @@ it.each(['blue', 'red', 'green', 'yellow'] as const)('uses the published %s Cup 
     const configuration = { schemaVersion: 1 as const, source: 'published' as const, revision: 'a'.repeat(64),
       snapshot: { ...weeklyCup(week), car }, displayTitle: 'Special championship' }
     const screen = createHomeScreen({ ...state, weeklyCupMenu: { status: 'ready', week, configuration, courses: [] } }, homeActions)
-    const cup = screen.querySelector<HTMLElement>('[data-action="arcade-cup"]')
+    const cup = screen.querySelector<HTMLElement>('.home-cup')
     expect(cup?.dataset.featuredCar).toBe(car)
-    expect(cup?.querySelector('.home-hero-subtitle')?.textContent).toBe('Special championship')
+    expect(cup?.querySelector('.home-track-name')?.textContent).toBe('Special championship')
   } finally { vi.useRealTimers() }
 })
 
@@ -282,17 +297,18 @@ it('uses confirmed cloud paint rotation without pretending to know the event tit
     vi.setSystemTime(now)
     const quests = { ledger: newQuestLedger(now), error: null, source: 'cloud' as const, featuredPaintCar: 'green' as const }
     const screen = createHomeScreen({ ...state, quests }, homeActions)
-    const cup = screen.querySelector<HTMLElement>('[data-action="arcade-cup"]')
+    const cup = screen.querySelector<HTMLElement>('.home-cup')
     expect(cup?.dataset.featuredCar).toBe('green')
-    expect(cup?.querySelector('.home-hero-subtitle')?.textContent).toBe('Weekly prizes')
+    expect(cup?.querySelector('.home-track-name')?.textContent).toBe('Weekly prizes')
     const unknown = createHomeScreen({ ...state, quests: { ...quests, featuredPaintCar: null } }, homeActions)
-    expect(unknown.querySelector('[data-action="arcade-cup"]')?.hasAttribute('data-featured-car')).toBe(false)
+    expect(unknown.querySelector('.home-cup')?.hasAttribute('data-featured-car')).toBe(false)
   } finally { vi.useRealTimers() }
 })
 
-it('keeps first-time Race beside Cup without duplicating track selection', () => {
+it('keeps first-time Race and a Cup mode without duplicating track selection', () => {
   const screen = createHomeScreen({ ...state, raceAgainTrackName: undefined }, homeActions)
-  expect([...screen.querySelectorAll('.home-primary-dock > button')].map(action => action.getAttribute('data-action'))).toEqual(['race', 'arcade-cup'])
+  expect([...screen.querySelectorAll('.home-modes > button')].map(action => action.textContent)).toEqual(['Solo', 'Cup'])
+  expect(screen.querySelector('[data-action="arcade-cup"]')?.closest('[hidden]')).not.toBeNull()
   expect(screen.querySelectorAll('[data-action="race"]')).toHaveLength(1)
-  expect(screen.querySelector('.home-play-modes')).toBeNull()
+  expect(screen.querySelector('.home-track-selector')).toBeNull()
 })

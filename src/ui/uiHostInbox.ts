@@ -3,6 +3,7 @@ import { showSavedChallengeReplies } from '@/ui/components/savedChallengeReplyIn
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { createInboxModal } from '@/ui/modals/inboxModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
+import type { CloudAccount } from '@/application/progression/cloudProgress'
 import type { InboxAction } from '@/domain/progression/inbox'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
@@ -14,6 +15,10 @@ interface InboxOverlayOptions {
   setUnread(count: number): void
   navigate(action: InboxAction): void
   close(): void
+}
+
+function canOpenFriends(account: CloudAccount | undefined): boolean {
+  return Boolean(account?.inboxAllowed && account.friendsAllowed && account.accountKind !== 'guest')
 }
 
 export function createHostInboxOverlay(options: InboxOverlayOptions): { element: HTMLElement; dispose?: () => void } {
@@ -34,6 +39,7 @@ export function createHostInboxOverlay(options: InboxOverlayOptions): { element:
     cloud.snapshot()?.userId === owner && cloud.snapshot()?.inboxAllowed === account?.inboxAllowed && cloud.accountEpoch?.() === epoch
   const modal = createInboxModal({
     list, read, current,
+    showFriends: canOpenFriends(account),
     ...(cloud.gifts && claimGift ? { typedGifts: { list: cloud.gifts.bind(cloud), claim: async (key, signal) => {
       const receipt = await claimGift(key, signal)
       if (current()) options.invalidateGifts()

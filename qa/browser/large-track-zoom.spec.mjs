@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { readSavedTracks } from './saved-tracks.mjs'
-import { enterTrackForge } from '../enter-game.mjs'
+import { enterTrackForge, openTrackCreator } from '../enter-game.mjs'
 import { contact, releaseTouches, touch } from './touch.mjs'
 
 const trackPoints = Array.from({ length: 36 }, (_, index) => {
@@ -78,7 +78,7 @@ async function expectClearRoad(page, outline) {
 }
 
 async function openRallyEditor(page) {
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await openTrackCreator(page)
   await page.getByRole('button', { name: 'Edit Rally', exact: true }).click()
   await expect.poll(() => readCamera(page)).not.toBeNull()
 }
@@ -278,7 +278,7 @@ test('Papou-sized terrain and road remain visible at fit and after zooming out',
         this.overlayGraphics?.setVisible(false)
       }
     })
-    await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await openTrackCreator(page)
     await page.getByRole('button', { name: 'Edit Large geometry stress', exact: true }).click()
     await expect(page.locator('[data-screen="editor"]')).toBeVisible()
     const canvas = page.locator('#game-container canvas')

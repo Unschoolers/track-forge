@@ -15,6 +15,7 @@ import { createSocialIcon, createSocialMoreIcon } from '@/ui/components/socialIc
 import { createInboxChallengeReveal } from '@/ui/components/inboxChallengeReveal'
 
 interface InboxAccess {
+  showFriends?: boolean
   typedGifts?: TypedGiftAccess
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
   read(id: string, signal: AbortSignal): Promise<void>
@@ -98,6 +99,11 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     else close()
   }, 'inbox-modal')
   frame.header.querySelector('.modal-subtitle')?.remove()
+  if (access.showFriends) {
+    const friends = button('', 'inbox-friends', () => access.navigate({ kind: 'view-friends' }), 'button inbox-friends-shortcut')
+    friends.append(createSocialIcon('friends'), element('span', undefined, 'Friends'))
+    frame.header.append(friends)
+  }
   const status = element('p', 'inbox-status', 'Loading messages…')
   status.setAttribute('role', 'status')
   const list = createUiSurface('section', 'inbox-list', 'dense')

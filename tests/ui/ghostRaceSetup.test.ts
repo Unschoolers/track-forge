@@ -362,6 +362,20 @@ describe('Ghost Race setup', () => {
     tap('ghost-personal')
     expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...preferences, raceMode: 'normal' })
   })
+  it('restores the creator opponent for a prepared rematch and records an explicit switch', () => {
+    const challenged = { ...track, creatorChallenge: { car: 'red' as const, laps: 1 as const, time: 61.25, frames: [] } }
+    const preferences = { ...state.preferences, raceMode: 'ghost' as const, raceLaps: 1 as const }
+    const initial = { ...state, currentTrack: challenged, preferences,
+      raceAgainSelection: { trackId: track.id, choices: preferences, ghostOpponent: 'creator' as const } }
+    const callbacks = actions()
+    const modal = createRaceSetupModal(initial, callbacks, null)
+    const creator = modal.querySelector<HTMLButtonElement>('[data-action="ghost-creator"]')
+    expect(creator?.getAttribute('aria-pressed')).toBe('true')
+    modal.querySelector<HTMLButtonElement>('[data-action="setup-start"]')?.click()
+    expect(callbacks.start).toHaveBeenCalledWith('creator')
+    modal.querySelector<HTMLButtonElement>('[data-action="ghost-personal"]')?.click()
+    expect(callbacks.preferences).toHaveBeenCalledWith(expect.objectContaining({ raceMode: 'normal' }), 'personal')
+  })
   it('offers and invokes the best ghost action when available', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [] }

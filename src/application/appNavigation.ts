@@ -2,6 +2,7 @@ import { isPlayerIdentity, type PlayerIdentity } from './multiplayer/playerIdent
 import { isStarterAvatarId, profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import { profileAvatarContext } from './progression/profileAvatarContext'
 import type { AppCommand, AppSnapshot } from './appState'
+import { raceAgainTrackFields } from './appState'
 import type { Preferences, PreferencesStore } from './ports/storage'
 import type { TrackLibraryService } from './library/trackLibraryService'
 import type { TrackLibraryFlow } from './library/trackLibraryFlow'
@@ -43,7 +44,8 @@ export class AppNavigation {
         this.dependencies.update({
           ...this.state,
           mode: 'home',
-          raceAgainTrackName: this.dependencies.race.resolveLastRace()?.track.name,
+          ...raceAgainTrackFields(this.dependencies.race.resolveLastRace()?.track),
+          raceAgainSelection: undefined,
           currentTrack: this.state.cup ? this.dependencies.cupFlow.previousTrack : this.state.currentTrack?.inboxChallengeOrigin
             ? this.dependencies.library.select(this.state.currentTrack.id) ?? null : this.state.currentTrack,
           cup: null,
@@ -112,7 +114,7 @@ export class AppNavigation {
               })
               break
       case 'set-preferences':
-              this.setPreferences(command.preferences)
+              this.setPreferences(command.preferences, command.ghostOpponent)
               break
       default:
         return false
@@ -301,7 +303,9 @@ export class AppNavigation {
     if (overlay.type === 'race-setup') {
       this.dependencies.update({
         ...this.state,
-        overlay: this.state.mode === 'editor' ? { type: 'none' } : overlay.returnTo ?? { type: 'track-library', purpose: 'race' },
+        raceAgainSelection: undefined,
+        overlay: this.state.mode === 'editor' || this.state.raceAgainSelection ? { type: 'none' }
+          : overlay.returnTo ?? { type: 'track-library', purpose: 'race' },
         notice: null,
       })
       return true
@@ -315,7 +319,16 @@ export class AppNavigation {
 
   private setPreferences(
     preferences: Preferences,
+    ghostOpponent?: 'personal' | 'creator',
   ): boolean {
+    const selection = this.state.raceAgainSelection
+    if (selection && this.state.overlay.type === 'race-setup' && selection.trackId === this.state.currentTrack?.id) {
+      const { car, difficulty, raceLaps, raceMode } = preferences
+      const choices = { car, difficulty, ...(raceLaps === undefined ? {} : { raceLaps }), ...(raceMode === undefined ? {} : { raceMode }) }
+      this.dependencies.update({ ...this.state, raceAgainSelection: { ...selection, choices,
+        ...(ghostOpponent ? { ghostOpponent } : {}) }, notice: null })
+      return true
+    }
     if (!this.dependencies.preferencesStore.save(preferences)) {
       this.dependencies.update({ ...this.state, notice: 'Preferences could not be saved on this device.' })
       return false

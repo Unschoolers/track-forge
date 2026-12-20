@@ -120,7 +120,14 @@ export interface AppSnapshot {
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
   readonly raceLighting?: LightingMode
   readonly raceWeather?: WeatherId
+  /** Temporary choices for a Home rematch, discarded when setup closes. */
+  readonly raceAgainSelection?: {
+    readonly trackId: TrackId
+    readonly choices: Pick<Preferences, 'car' | 'difficulty' | 'raceLaps' | 'raceMode'>
+    readonly ghostOpponent?: 'personal' | 'creator'
+  } | undefined
   readonly raceAgainTrackName?: string | undefined
+  readonly raceAgainTrackId?: TrackId | undefined
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
   readonly cupPublishing?: boolean
@@ -151,6 +158,11 @@ export interface AppSnapshot {
   /** Ephemeral receipt of confirmed cloud quest claims; identity changes per batch. */
   readonly questRedemption?: readonly PaintReward[]
   readonly questRedemptionSource?: QuestPeriod | 'mixed' | 'live'
+}
+
+/** Project the resolved rematch together so its label and identity stay in sync. */
+export function raceAgainTrackFields(track: Track | undefined): Pick<AppSnapshot, 'raceAgainTrackName' | 'raceAgainTrackId'> {
+  return { raceAgainTrackName: track?.name, raceAgainTrackId: track?.id }
 }
 
 export type EditorSceneryChoice = 'tree' | SceneryPropKind | 'erase-scenery'
@@ -337,6 +349,7 @@ export type AppCommand =
   | {
       readonly type: 'set-preferences'
       readonly preferences: Preferences
+      readonly ghostOpponent?: 'personal' | 'creator'
     }
 
 export type AppEvent = {

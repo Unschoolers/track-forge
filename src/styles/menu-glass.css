@@ -33,7 +33,6 @@
 
 /* Static menu material: all ordinary actions use this rule regardless of
    placement. Screen styles own layout, not action paint. */
-#app .home-screen:has(.home-navigation) .home-primary-dock,
 #app [data-menu-material='static'] .modal-footer {
   background: transparent;
   border-color: transparent;

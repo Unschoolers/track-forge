@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { readSavedTracks } from './saved-tracks.mjs'
-import { enterTrackForge } from '../enter-game.mjs'
+import { enterTrackForge, openTrackCreator } from '../enter-game.mjs'
 import { selectRaceLighting } from './race-lighting.mjs'
 import { EDITOR_FIXTURE_NAME, seedEditorFixture } from './editor-fixture.mjs'
 import { contact, releaseTouches, touch } from './touch.mjs'
@@ -70,7 +70,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
     await page.setViewportSize({ width, height: 720 })
     await page.goto('/?qa')
     await enterTrackForge(page)
-    await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await openTrackCreator(page)
     await page.getByRole('button', { name: `Edit ${EDITOR_FIXTURE_NAME}`, exact: true }).click()
 
     const editor = page.locator('[data-screen="editor"]')
@@ -162,7 +162,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
 
       await page.reload()
       await enterTrackForge(page)
-      await page.getByRole('button', { name: 'Create', exact: true }).click()
+      await openTrackCreator(page)
       await page.getByRole('button', { name: `Edit ${EDITOR_FIXTURE_NAME}`, exact: true }).click()
       await expect.poll(async () => (await readTrack()).environmentId).toBe('cityscape')
       await expect.poll(async () => (await readDraft()).scenery).toEqual(moved)

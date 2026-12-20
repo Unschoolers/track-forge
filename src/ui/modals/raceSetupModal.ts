@@ -22,7 +22,7 @@ import { getCarPaint } from '@/domain/progression/carPaint'
 
 type Actions = {
   readonly close: () => void
-  readonly preferences: (preferences: AppSnapshot['preferences']) => void
+  readonly preferences: (preferences: AppSnapshot['preferences'], opponent?: 'personal' | 'creator') => void
   readonly lighting: (lighting: LightingMode) => void
   readonly weather?: (weather: WeatherId) => void
   readonly start: (opponent?: 'personal' | 'creator') => void
@@ -137,7 +137,8 @@ function createSoloRaceSetupModal(
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
   populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
   modeControls.mode.after(modeControls.opponents.group)
-  const start = button('Start Race', 'setup-start', () => modeControls.opponents.creatorSelected() ? actions.start('creator') : actions.start(), 'button button-primary')
+  const start = button('Start Race', 'setup-start', () => modeControls.opponents.creatorSelected()
+    ? actions.start('creator') : actions.start(), 'button button-primary')
   frame.footer.append(start)
   const syncRankedEntry = createRankedEntry(frame, actions, read, start)
   const updateMastery = createSetupMasteryUpdater(actions)
