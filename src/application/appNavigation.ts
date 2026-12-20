@@ -333,6 +333,7 @@ function garageReturnOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'g
     case 'pause': return { type: 'pause' }
     case 'race-setup': return restoreRaceSetup(overlay)
     case 'cup': return { type: 'cup', view: 'weekly' }
+    case 'nearby': return { type: 'nearby' }
     default: return { type: 'none' }
   }
 }
