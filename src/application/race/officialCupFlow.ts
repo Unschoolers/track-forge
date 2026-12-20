@@ -154,14 +154,21 @@ export class OfficialCupFlow {
       this.leave(attempt.status === 'abandoning' ? 'Attempt abandoned. Choose Race again to restart.' : 'This attempt is closed.')
       return
     }
+    const issued = await this.issueRound(run, attempt)
+    run.attempt = issued
+    const rival = this.pinRival(run, issued.attemptId, choice)
+    await this.launch(run, issued, rival)
+  }
+
+  private async issueRound(run: Run, attempt: OfficialAttempt | undefined): Promise<OfficialAttempt> {
     const previousSession = attempt?.status === 'issued' ? officialAttemptSessionId(attempt) : undefined
     if (attempt?.status === 'issued' && !previousSession) throw new Error('Invalid issued Cup session.')
-    run.attempt = await (previousSession ? this.request(run, 'restart-round', { sessionId: previousSession }) : this.request(run, 'issue')) ?? undefined
-    if (run.attempt?.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
-    this.assertIssuedRound(attempt, run.attempt, previousSession)
-    const rival = this.pinRival(run, run.attempt.attemptId, choice)
-    await this.launch(run, run.attempt, rival)
+    const issued = await (previousSession ? this.request(run, 'restart-round', { sessionId: previousSession }) : this.request(run, 'issue'))
+    if (issued?.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
+    this.assertIssuedRound(attempt, issued, previousSession)
+    return issued
   }
+
   private assertIssuedRound(previous: OfficialAttempt | undefined, issued: OfficialAttempt, replaced: string | undefined): void {
     if (previous && (issued.attemptId !== previous.attemptId || issued.roundTimesMs.length !== previous.roundTimesMs.length))
       throw new Error('Cup attempt changed. Reopen the Cup to continue.')

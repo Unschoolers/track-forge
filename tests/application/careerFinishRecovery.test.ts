@@ -149,3 +149,18 @@ it('isolates rehearsal finishes from live pending storage across scope switches'
   expect(f.notify).not.toHaveBeenCalledWith('a', receipt)
   recovery.destroy()
 })
+
+it('rejects a rehearsal finish captured before expiry instead of saving it to live storage', () => {
+  const f = fixture()
+  let epoch = 1
+  let runId: string | undefined = 'run-a'
+  const cloud = { snapshot: () => ({ userId: 'a' }), accountEpoch: () => epoch,
+    rehearsalKey: () => runId, finishCareerRace: f.send } as unknown as CloudProgressPort
+  const recovery = new CareerFinishRecovery(f.storage, cloud, () => true, f.notify)
+  const capturedEpoch = epoch
+  runId = undefined
+  epoch++
+  expect(recovery.save('a', finish, capturedEpoch)).toBe(false)
+  expect(f.data.size).toBe(0)
+  recovery.destroy()
+})
