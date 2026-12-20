@@ -124,7 +124,7 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   const { entrants, faster } = frozenTimes === undefined ?
     await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs, sessionToken)) : frozenCupCounts(frozenTimes, result.timeMs)
   const reward = placementRewardForCup(cup, faster + 1, entrants)
-  await grantPodiumProgress(config, userId, configuration, reward, now)
+  await grantPodiumProgress(config, userId, configuration, reward, { now })
   return reward.cardOutfitId
 }
 
@@ -135,7 +135,7 @@ async function settlePartitionedPodium(config: ApiConfig, ref: { userId: string;
   const { entrants, faster } = frozenCupCounts(frozenTimes, timeMs)
   const reward = placementRewardForCup({ ...configuration.snapshot, extraReward: cupExtraReward(configuration) }, faster + 1, entrants, racerReward)
   if (racerReward) await releaseRacer(racerReward)
-  await grantPodiumProgress(config, ref.userId, configuration, reward, now, forgeAcceptedAt)
+  await grantPodiumProgress(config, ref.userId, configuration, reward, { now, forgeAcceptedAt })
   return reward.cardOutfitId
 }
 
@@ -156,7 +156,7 @@ async function verifiedPodiumFence(config: ApiConfig, userId: string,
 }
 
 async function grantPodiumProgress(config: ApiConfig, userId: string,
-  configuration: Awaited<ReturnType<typeof resolveCupConfiguration>>, reward: ReturnType<typeof placementRewardForCup>, now: number, forgeAcceptedAt?: number): Promise<void> {
+  configuration: Awaited<ReturnType<typeof resolveCupConfiguration>>, reward: ReturnType<typeof placementRewardForCup>, { now, forgeAcceptedAt }: { now: number; forgeAcceptedAt?: number | undefined }): Promise<void> {
   await requireRegisteredReward(config, userId)
   const week = configuration.snapshot.week
   // The week and permanent ownership keys make replay idempotent.
@@ -169,11 +169,11 @@ async function grantPodiumProgress(config: ApiConfig, userId: string,
   }
   if (usesCupPartition(week)) {
     await rewardStep('inventory', () => changeFencedProgress(config, userId, updateProgress,
-      () => cupOwnerRewardFence(config, { userId, week }), now, reward.skinId))
+      () => cupOwnerRewardFence(config, { userId, week }), { now, cupSkinId: reward.skinId }))
   } else if (isVerifiedCup(configuration.snapshot)) {
     await rewardStep('inventory', () => changeFencedProgress(config, userId, updateProgress,
-      () => verifiedPodiumFence(config, userId, configuration), now, reward.skinId))
-  } else await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, updateProgress, undefined, now, reward.skinId)))
+      () => verifiedPodiumFence(config, userId, configuration), { now, cupSkinId: reward.skinId }))
+  } else await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, updateProgress, undefined, { now, cupSkinId: reward.skinId })))
 }
 
 const PODIUM_RECONCILE_LIMIT = 25

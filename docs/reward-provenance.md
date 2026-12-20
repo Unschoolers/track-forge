@@ -29,6 +29,9 @@ Season Pass slots, configured quest outfits and Cup grants; historical valid pai
 gift receipts remain queryable. Existing progress and inventory remain
 authoritative for all gameplay and ownership. No data migration or new
 container is required. No new grant authority or billing behavior is enabled.
+Open Players, look up the exact account ID, and expand Reward provenance to
+filter all sources or Winter Legends, page recorded rewards, and explicitly
+include test grants. Name lookups do not disclose the resolved account ID.
 
 ## Phase 2 — full owner rehearsal (separate release gate)
 

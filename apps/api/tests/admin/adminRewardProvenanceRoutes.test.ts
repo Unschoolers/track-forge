@@ -52,7 +52,7 @@ it('accepts exact player and season with explicit test opt-in, returning non-cac
 })
 
 it('accepts a stable guest player ID', async () => {
-  const userId = 'guest_' + 'a'.repeat(32)
+  const userId = `guest_${'a'.repeat(32)}`
   expect(await adminRewardProvenanceHandler(request({ userId }), context)).toMatchObject({ status: 200 })
   expect(listRewardProvenance).toHaveBeenCalledWith(getConfig(), { userId })
 })

@@ -264,8 +264,16 @@ export async function ensurePaintLedger(config: ApiConfig, userId: string, now: 
   throw new HttpError(HTTP_STATUS.conflict, 'Ledger initialization changed; retry.');
 }
 
-export async function changeProgress(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now(), cupSkinId?: VehicleSkinId): Promise<PlayerProgress> {
-  return (await changeProgressWithReceipt(config, userId, change, economy, now, cupSkinId)).progress;
+interface RewardDeliveryContext { readonly now: number; readonly cupSkinId?: VehicleSkinId | undefined }
+type RewardChangeContext = number | RewardDeliveryContext
+type PersistProgressContext = RewardDeliveryContext & { readonly economy: EconomyCommand | undefined }
+
+function deliveryContext(context: RewardChangeContext): RewardDeliveryContext {
+  return typeof context === 'number' ? { now: context } : context
+}
+
+export async function changeProgress(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, context: RewardChangeContext = Date.now()): Promise<PlayerProgress> {
+  return (await changeProgressWithReceipt(config, userId, change, economy, context)).progress;
 }
 
 
@@ -273,7 +281,7 @@ export async function changeProgress(config: ApiConfig, userId: string, change: 
  * the same owner partition; never initialize a deleted account or create a
  * paint/quest receipt while recovering a pending Cup proof. */
 export async function changeFencedProgress(config: ApiConfig, userId: string,
-  change: (current: PlayerProgress) => PlayerProgress, fence: () => Promise<OperationInput>, now = Date.now(), cupSkinId?: VehicleSkinId): Promise<PlayerProgress> {
+  change: (current: PlayerProgress) => PlayerProgress, fence: () => Promise<OperationInput>, context: RewardDeliveryContext = { now: Date.now() }): Promise<PlayerProgress> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await readProgress(config, userId)
     if (!current?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
@@ -288,7 +296,7 @@ export async function changeFencedProgress(config: ApiConfig, userId: string,
     if (next === current) return current
     const document = nextDocument(current, next)
     const guestFence = await guestActivityFence(config, userId)
-    const grants = progressionRewardGrants(current, next, now, cupSkinId)
+    const grants = progressionRewardGrants(current, next, context.now, context.cupSkinId)
     const grantOperations = grants.map(grant => ({ operationType: 'Create' as const, resourceBody: JSON.parse(JSON.stringify(grant)) }))
     if (await writePlayerOwnerBatch(config, userId, [guard, ...guestFence, ...grantOperations, { operationType: 'Replace', id: current.id,
       ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) }])) return document
@@ -323,7 +331,8 @@ async function recoverConversionConflict(config: ApiConfig, userId: string, econ
   return { progress, transaction };
 }
 
-async function tryProgressChange(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy: EconomyCommand | undefined, now: number, cupSkinId?: VehicleSkinId) {
+async function tryProgressChange(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, context: PersistProgressContext) {
+  const { economy, now } = context
   const duplicate = economy && economy.type !== 'paint-purchase' ? await readPaintTransaction(config, userId, `paint:${economy.sourceId}`) : null;
   const current = await ensurePaintLedger(config, userId, now);
   if (!current) throw new HttpError(HTTP_STATUS.conflict, "Initialize your inventory first.");
@@ -334,6 +343,11 @@ async function tryProgressChange(config: ApiConfig, userId: string, change: (cur
   catch (error) { return recoverConversionConflict(config, userId, economy, error); }
   if (next.userId !== userId || next.id !== "progress") throw new Error("Progress partition identity cannot change.");
   if (next === current) return { progress: current };
+  return persistProgressChange(config, current, next, context)
+}
+
+async function persistProgressChange(config: ApiConfig, current: StoredProgress, next: PlayerProgress, { economy, now, cupSkinId }: PersistProgressContext) {
+  const { userId } = current
   const document = nextDocument(current, next);
   const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
   const grants = progressionRewardGrants(current, next, now, cupSkinId)
@@ -358,9 +372,9 @@ async function tryProgressChange(config: ApiConfig, userId: string, change: (cur
   }
 }
 
-export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now(), cupSkinId?: VehicleSkinId): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
+export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, context: RewardChangeContext = Date.now()): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const committed = await tryProgressChange(config, userId, change, economy, now, cupSkinId);
+    const committed = await tryProgressChange(config, userId, change, { economy, ...deliveryContext(context) });
     if (committed) return committed;
   }
   throw new HttpError(HTTP_STATUS.conflict, "Inventory changed; retry.");
@@ -455,6 +469,15 @@ async function readReceipt(config: ApiConfig, receipt: ActivityReceipt): Promise
   }
 }
 
+async function progressFromActivity(config: ApiConfig, current: StoredProgress, activity: VerifiedActivity, now: number, catalog: ReturnType<typeof readSeasonalCatalog>): Promise<PlayerProgress> {
+  const { userId } = current
+  const quest = recordVerifiedActivity(current, now, activity.id, activity.event)
+  const registered = (catalog.length > 0 || isForgeActive(now)) && await resolveAccountKind(config, userId) === 'registered'
+  const seasonal = registered ? advanceSeasonal(advanceForgePass(quest, now), catalog, activity.occurredAt, activity.event) : quest
+  const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : []
+  return advanceLiveEventProgress(seasonal, liveEvents, activity, now)
+}
+
 /** Internal only. Receipt creation and conditional progress replacement commit
  * in one logical-partition transaction. A retry after an ambiguous commit is safe. */
 export async function commitVerifiedActivity(config: ApiConfig, userId: string, now: number, activity: VerifiedActivity, casual = false): Promise<PlayerProgress> {
@@ -472,11 +495,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     if (duplicate) return current;
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);
-    const quest = recordVerifiedActivity(current, now, activity.id, activity.event);
-    const registered = (catalog.length > 0 || isForgeActive(now)) && await resolveAccountKind(config, userId) === 'registered'
-    const seasonal = registered ? advanceSeasonal(advanceForgePass(quest, now), catalog, activity.occurredAt, activity.event) : quest;
-    const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : [];
-    const next = advanceLiveEventProgress(seasonal, liveEvents, activity, now);
+    const next = await progressFromActivity(config, current, activity, now, catalog)
     const document = nextDocument(current, next);
     const grants = progressionRewardGrants(current, next, now)
     if (await commitReceipts(config, current, [receipt, ...grants], document, casual ? now : undefined)) return document;

@@ -65,9 +65,12 @@ const fake = vi.hoisted(() => {
       documents.set(userId, { ...structuredClone(replace.resourceBody), _etag: String(++etag) } as PlayerProgress & { _etag: string })
       return { result: [...creates.map(() => ({ statusCode: 201 })), { statusCode: 200 }] }
   }
-  const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }, { id: string; ifMatch: string; resourceBody: { operations: { value: number }[] } }?], userId: string) => {
+  function multiReceiptRequired(operations: readonly unknown[]): boolean {
     const last = operations.at(-1) as { resourceBody?: { id?: string } }
-    if (Number(operations.length) > 3 || (Number(operations.length) === 3 && last.resourceBody?.id === 'progress')) return multiReceiptBatch(operations, userId)
+    return operations.length > 3 || (operations.length === 3 && last.resourceBody?.id === 'progress')
+  }
+  const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }, { id: string; ifMatch: string; resourceBody: { operations: { value: number }[] } }?], userId: string) => {
+    if (multiReceiptRequired(operations)) return multiReceiptBatch(operations, userId)
     const [create, replace, fence] = operations
     if (create.resourceBody.kind === 'session-observation') return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': 'synthetic-session' } }
     if (create.resourceBody.id === 'progress') return initializeBatch(create, replace, userId)
