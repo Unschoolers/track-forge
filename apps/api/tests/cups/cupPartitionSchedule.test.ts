@@ -110,12 +110,16 @@ type Row = { id: string; cupId: string; _etag: string; [key: string]: unknown }
 type Operation = { operationType: 'Create' | 'Replace' | 'Delete' | 'Patch'; id?: string; ifMatch?: string; resourceBody?: Row; }
 const rows = new Map<string, Row>()
 let version = 0
+let reverseTies = false
+let extraEmptyRivalPages = 0
 
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   rows.clear()
   version = 0
+  reverseTies = false
+  extraEmptyRivalPages = 0
   item.mockImplementation((id: string, partition: string) => ({
     read: (options: unknown) => read(id, partition, options),
   }))
@@ -145,25 +149,46 @@ beforeEach(() => {
     }
     return { result: operations.map(op => ({ statusCode: op.operationType === 'Create' ? 201 : 200 })) }
   })
-  query.mockImplementation((spec: { query: string; parameters: { name: string; value: unknown }[] }, options: { maxItemCount?: number; partitionKey: string; sessionToken: string }) => ({
-    fetchAll: async () => {
-      expect(options.partitionKey).toBe(cupId)
-      expect(options.sessionToken).toEqual(expect.any(String))
-      const param = (name: string) => spec.parameters.find(parameter => parameter.name === name)?.value
-      if (param('@ghost') !== undefined) return { resources: [...rows.values()].filter(row =>
-        row.kind === param('@ghost') || (row.kind === param('@proof') && row.resolution !== undefined && row.tapePruned === undefined))
-        .slice(0, options.maxItemCount) }
-      if (spec.query.includes('c.userId = @user')) return { resources: [...rows.values()].filter(row => row.userId === param('@user')).slice(0, options.maxItemCount) }
-      const selected = [...rows.values()].filter(row => (row.kind === (param('@kind') ?? param('@live')) || ((param('@withdrawn') || param('@withdrawnKind')) && row.kind === 'casual-cup-withdrawn-rank')) &&
-        (param('@id') === undefined || row.id === param('@id')) &&
-        (param('@car') === undefined || row.car === param('@car')) &&
-        (param('@time') === undefined || (spec.query.includes('c.timeMs <') ? Number(row.timeMs) < Number(param('@time')) : Number(row.timeMs) > Number(param('@time')))))
-        .sort((a, b) => spec.query.includes('DESC') ? Number(b.timeMs) - Number(a.timeMs) : Number(a.timeMs) - Number(b.timeMs))
-      if (spec.query.includes('COUNT(1)')) return { resources: [selected.length] }
-      if (spec.query.includes('VALUE c.timeMs')) return { resources: selected.map(row => Number(row.timeMs)) }
-      return { resources: selected.slice(0, options.maxItemCount ?? selected.length).map(row => structuredClone(row)) }
-    },
-  }))
+  const fetchAll = async (spec: { query: string; parameters: { name: string; value: unknown }[] }, options: { maxItemCount?: number | undefined; partitionKey: string; sessionToken: string }) => {
+    expect(options.partitionKey).toBe(cupId)
+    expect(options.sessionToken).toEqual(expect.any(String))
+    const param = (name: string) => spec.parameters.find(parameter => parameter.name === name)?.value
+    if (param('@ghost') !== undefined) return { resources: [...rows.values()].filter(row =>
+      row.kind === param('@ghost') || (row.kind === param('@proof') && row.resolution !== undefined && row.tapePruned === undefined))
+      .slice(0, options.maxItemCount) }
+    if (spec.query.includes('c.userId = @user')) return { resources: [...rows.values()].filter(row => row.userId === param('@user')).slice(0, options.maxItemCount) }
+    const selected = [...rows.values()].filter(row => (row.kind === (param('@kind') ?? param('@live')) || ((param('@withdrawn') || param('@withdrawnKind')) && row.kind === 'casual-cup-withdrawn-rank')) &&
+      (param('@id') === undefined || row.id === param('@id')) &&
+      (param('@car') === undefined || row.car === param('@car')) &&
+      (param('@time') === undefined || (spec.query.includes('c.timeMs <') ? Number(row.timeMs) < Number(param('@time')) : Number(row.timeMs) > Number(param('@time')))))
+      .sort((a, b) => spec.query.includes('DESC') ? Number(b.timeMs) - Number(a.timeMs) : Number(a.timeMs) - Number(b.timeMs))
+    if (spec.query.includes('COUNT(1)')) return { resources: [selected.length] }
+    if (spec.query.includes('VALUE c.timeMs')) return { resources: selected.map(row => Number(row.timeMs)) }
+    return { resources: selected.slice(0, options.maxItemCount ?? selected.length).map(row => structuredClone(row)) }
+  }
+  query.mockImplementation((spec: Parameters<typeof fetchAll>[0], options: Parameters<typeof fetchAll>[1]) => {
+    let offset = 0
+    let more = true
+    let empty = extraEmptyRivalPages
+    return {
+      fetchAll: () => fetchAll(spec, options),
+      hasMoreResults: () => more,
+      async fetchNext() {
+        if (empty > 0) {
+          empty--
+          return { resources: [] }
+        }
+        const result = await fetchAll(spec, { ...options, maxItemCount: undefined })
+        const candidates = result.resources as readonly Row[]
+        const ranked = reverseTies ? [...candidates].reverse().sort((a, b) => Number(b.timeMs) - Number(a.timeMs)) : candidates
+        const end = offset + Math.min(options.maxItemCount ?? ranked.length, 8)
+        const resources = ranked.slice(offset, end)
+        offset = end
+        more = offset < ranked.length
+        return { resources }
+      },
+    }
+  })
   vi.mocked(cosmosContainer).mockReturnValue({ item, items: { batch, query } } as unknown as ReturnType<typeof cosmosContainer>)
 })
 
@@ -484,6 +509,38 @@ it('selects the closest faster verified Cup result without using tied or hidden 
   await withdrawPartitionedCup(config, { userId: '222', week })
   expect((await request('nearest')).jsonBody).toEqual({ leader: null, rival: 'nearest' })
   expect((await request('personal')).jsonBody).toEqual({ leader: null, rival: 'personal' })
+})
+
+it('pages around hidden racers and keeps a visible tied rival stable across reads', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const time = effectiveWindow.startsAt + 10_000
+  const finish = async (racer: string, elapsed: number) => {
+    const round = await finishRound(racer, elapsed, time)
+    await commitPartitionedCupOutcome(config, round.proofRef)
+    return requireFixture(rows.get(verifiedCupScoreAddress(racer, week).id))
+  }
+  await finish('222', 200_000)
+  for (let i = 0; i < 8; i++) {
+    const hidden = await finish(String(300 + i), 199_000 - i * 1000)
+    rows.set(hidden.id, { ...hidden, moderated: true })
+  }
+  for (let i = 0; i < 7; i++) {
+    const hidden = await finish(String(400 + i), 150_000)
+    rows.set(hidden.id, { ...hidden, moderated: true })
+  }
+  const tied = [await finish('333', 150_000), await finish('444', 150_000)]
+    .sort((a, b) => a.id.localeCompare(b.id))
+  const first = requireFixture(tied[0])
+  const other = requireFixture(tied[1])
+  const request = (projection?: string) => cupLeaderboardHandler(boardRequest('GET', 'verified-leader-ghost', undefined,
+    { round: '0', rival: 'nearest', ...(projection ? { projection } : {}) }), boardContext)
+  expect((await request()).jsonBody).toMatchObject({ rival: 'nearest', leader: { projectionId: first.projectionId } })
+  reverseTies = true
+  expect((await request()).jsonBody).toMatchObject({ rival: 'nearest', leader: { projectionId: first.projectionId } })
+  expect((await request(String(other.projectionId))).jsonBody).toMatchObject({ rival: 'nearest', leader: { projectionId: other.projectionId } })
+
+  extraEmptyRivalPages = 50
+  expect((await request()).status).toBe(503)
 })
 
 it('delivers a friend replay only while the opaque relationship is accepted and publicly visible', async () => {

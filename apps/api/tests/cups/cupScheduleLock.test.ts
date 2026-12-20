@@ -16,6 +16,7 @@ function fixture(): CupRepository {
     async read<T extends Document>(id: string) {
       return saved?.id === id ? { document: saved as T, etag: String(version), sessionToken: 'session' } : undefined
     },
+    queryIterator: vi.fn(),
     query: vi.fn(),
     async commit(writes) {
       const write = writes[0]

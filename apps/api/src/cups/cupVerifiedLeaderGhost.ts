@@ -1,4 +1,4 @@
-import type { SqlQuerySpec } from '@azure/cosmos'
+import type { QueryIterator, SqlQuerySpec } from '@azure/cosmos'
 import { availableFriendByRelationship } from '../social/friendService.js'
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -54,16 +54,22 @@ function validLeader(row: Leader, configuration: WeeklyCupConfiguration): boolea
     row.timeMs === row.rounds.reduce((sum, entry) => sum + verifiedCupRoundTimeMs(entry.receipt.timeMicros), 0)
 }
 
-async function hidden(config: ApiConfig, input: LeaderRequest, row: Leader): Promise<boolean> {
+async function rivalVisibility(config: ApiConfig, input: LeaderRequest, rows: readonly Leader[]) {
   const { viewer, rival } = input
   const safety = cosmosPublicContentSafety(config)
-  const reciprocal = rival !== undefined && viewer !== row.userId
-  const [blocked, suspended, blockedByRacer] = await Promise.all([
-    safety.blocked(viewer), safety.suspendedAmong(row.creatorKey ? [row.creatorKey] : []),
-    reciprocal ? safety.blocked(row.userId) : [],
-  ])
-  return cupIdentityHidden(row, new Set(blocked.map(creator => creator.key)), suspended) ||
-    blockedByRacer.some(creator => creator.key === creatorSafetyKey(viewer))
+  const creators = [...new Set(rows.flatMap(row => row.creatorKey ? [row.creatorKey] : []))]
+  const [blocks, suspended] = await Promise.all([safety.blocked(viewer), safety.suspendedAmong(creators)])
+  const blocked = new Set(blocks.map(creator => creator.key))
+  const viewerKey = creatorSafetyKey(viewer)
+  return async (row: Leader): Promise<boolean> => {
+    if (cupIdentityHidden(row, blocked, suspended)) return false
+    if (rival === undefined || viewer === row.userId) return true
+    return !(await safety.blocked(row.userId)).some(creator => creator.key === viewerKey)
+  }
+}
+
+async function hidden(config: ApiConfig, input: LeaderRequest, row: Leader): Promise<boolean> {
+  return !await (await rivalVisibility(config, input, [row]))(row)
 }
 
 async function readLeader(config: ApiConfig, configuration: WeeklyCupConfiguration): Promise<Leader | undefined> {
@@ -91,7 +97,7 @@ async function leaderStillPublic(config: ApiConfig, input: LeaderRequest, row: L
 interface LeaderStorage {
   read(): Promise<Leader | undefined>
   best(owner: string): Promise<Leader | undefined>
-  faster(timeMs: number): Promise<readonly Leader[]>
+  faster(timeMs: number): AsyncIterable<readonly Leader[]>
   stillPublic(row: Leader): Promise<boolean>
   proof(userId: string, jobId: string): Promise<CupProofAdmissionJob | undefined>
   ghost(job: CupProofAdmissionJob, receipt: CupRoundReceipt): Promise<string>
@@ -112,16 +118,27 @@ async function resolveRound(storage: LeaderStorage, row: Leader, input: LeaderRe
   return storage.ghost(job, entry.receipt)
 }
 
-const RIVAL_CANDIDATE_LIMIT = 8
+const RIVAL_PAGE_SIZE = 16
+const RIVAL_MAX_PAGES = 8
 
-async function queryFaster(query: (spec: SqlQuerySpec, limit: number) => Promise<readonly Leader[]>,
-  configuration: WeeklyCupConfiguration, timeMs: number): Promise<readonly Leader[]> {
-  const rows = await query({
-    query: `SELECT TOP ${RIVAL_CANDIDATE_LIMIT} * FROM c WHERE c.kind = @kind AND c.car = @car AND c.timeMs < @time ORDER BY c.timeMs DESC`,
+function fasterQuery(configuration: WeeklyCupConfiguration, timeMs: number): SqlQuerySpec {
+  return {
+    query: 'SELECT * FROM c WHERE c.kind = @kind AND c.car = @car AND c.timeMs < @time ORDER BY c.timeMs DESC',
     parameters: [{ name: '@kind', value: 'casual-cup-best' }, { name: '@car', value: configuration.snapshot.car }, { name: '@time', value: timeMs }],
-  }, RIVAL_CANDIDATE_LIMIT)
-  if (rows.some(row => !validLeader(row, configuration))) throw new Error('Invalid verified Cup rival.')
-  return rows
+  }
+}
+
+async function* fasterPages(iterator: QueryIterator<Leader>, configuration: WeeklyCupConfiguration): AsyncIterable<readonly Leader[]> {
+  let pageCount = 0
+  while (iterator.hasMoreResults()) {
+    if (pageCount === RIVAL_MAX_PAGES)
+      throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cup rival lookup could not finish. Try again.')
+    pageCount++
+    const result = await withCosmosRetry(() => iterator.fetchNext())
+    const rows = result.resources ?? []
+    if (rows.some(row => !validLeader(row, configuration))) throw new Error('Invalid verified Cup rival.')
+    if (rows.length) yield rows
+  }
 }
 
 function verifiedBest(row: Leader | undefined, configuration: WeeklyCupConfiguration, owner: string): Leader | undefined {
@@ -143,14 +160,12 @@ function legacyLeaderStorage(config: ApiConfig, input: LeaderRequest): LeaderSto
   return {
     read: () => readLeader(config, configuration),
     best: owner => readLegacyBest(config, configuration, owner),
-    async faster(timeMs) {
+    async *faster(timeMs) {
       const records = cosmosContainer(config, 'records')
       const partitionKey = weeklyBoardPartition(configuration.snapshot.week, 'normal')
       const sessionToken = await requirePartitionSession(records, 'leaderboardId', partitionKey)
-      return queryFaster(async (spec, maxItemCount) => {
-        const result = await withCosmosRetry(() => records.items.query<Leader>(spec, { partitionKey, sessionToken, maxItemCount }).fetchAll())
-        return result.resources
-      }, configuration, timeMs)
+      yield* fasterPages(records.items.query<Leader>(fasterQuery(configuration, timeMs),
+        { partitionKey, sessionToken, maxItemCount: RIVAL_PAGE_SIZE }), configuration)
     },
     stillPublic: row => leaderStillPublic(config, input, row),
     proof: (userId, jobId) => readCupProofAdmission(config, { userId, jobId }),
@@ -183,7 +198,8 @@ async function partitionedLeaderStorage(config: ApiConfig, input: LeaderRequest)
       const { id } = verifiedCupScoreAddress(owner, week)
       return verifiedBest((await repository.read<Leader>(id, token))?.document, configuration, owner)
     },
-    faster: timeMs => queryFaster((spec, maxItemCount) => repository.query<Leader>(spec, { sessionToken: token, maxItemCount }), configuration, timeMs),
+    faster: timeMs => fasterPages(repository.queryIterator<Leader>(fasterQuery(configuration, timeMs),
+      { sessionToken: token, maxItemCount: RIVAL_PAGE_SIZE }), configuration),
     async stillPublic(row) {
       const currentGate = await readPartitionedCupGate(repository, week, token)
       if (!currentGate || currentGate.document.revision !== row.revision) return false
@@ -201,6 +217,25 @@ async function partitionedLeaderStorage(config: ApiConfig, input: LeaderRequest)
   }
 }
 
+function preferredTiedRival(current: Leader | undefined, candidate: Leader): Leader {
+  // Cosmos orders the query by time; an ID comparison breaks equal-time ties.
+  return !current || candidate.id < current.id ? candidate : current
+}
+
+async function nearestTarget(config: ApiConfig, input: LeaderRequest, pages: AsyncIterable<readonly Leader[]>) {
+  let closest: Leader | undefined
+  for await (const rows of pages) {
+    const visible = await rivalVisibility(config, input, rows)
+    for (const row of rows) {
+      if (closest && row.timeMs < closest.timeMs) return closest
+      if (!await visible(row)) continue
+      if (row.projectionId === input.expectedProjectionId) return row
+      closest = preferredTiedRival(closest, row)
+    }
+  }
+  return closest
+}
+
 async function findTarget(config: ApiConfig, storage: LeaderStorage, input: LeaderRequest): Promise<Leader | undefined> {
   const { rival, viewer } = input
   switch (rival?.mode) {
@@ -211,11 +246,7 @@ async function findTarget(config: ApiConfig, storage: LeaderStorage, input: Lead
     case 'personal': return storage.best(viewer)
     case 'nearest': {
       const best = await storage.best(viewer)
-      if (!best) return
-      for (const row of await storage.faster(best.timeMs)) {
-        if (!await hidden(config, input, row)) return row
-      }
-      return
+      return best ? nearestTarget(config, input, storage.faster(best.timeMs)) : undefined
     }
     default: return storage.read()
   }
