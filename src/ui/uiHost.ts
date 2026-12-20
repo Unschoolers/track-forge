@@ -40,7 +40,7 @@ import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
 import type { InboxAction } from '@/domain/progression/inbox'
 import { RaceFlyoverLifecycle } from '@/ui/components/raceFlyover'
-import { offerHomePromotion, renderCampaign, reuseCampaign } from './forgePassPresenter'
+import { activeSeasonRehearsal, offerHomePromotion, renderCampaign, reuseCampaign } from './forgePassPresenter'
 import { DialogController } from '@/ui/dialogController'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
@@ -648,7 +648,8 @@ export class DomUiHost implements UiHost {
   private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {
     if (!state.quests) return
     const modal = createQuestsModal(state.quests, close, claim => this.redeemQuests([claim]),
-      { selected: overlay.period, select: period => this.controller.dispatch({ type: 'select-quest-period', period }),
+      { selected: overlay.period, rehearsal: activeSeasonRehearsal(this.runtime.cloudProgress, Date.now()),
+      select: period => this.controller.dispatch({ type: 'select-quest-period', period }),
       claimAll: (claims, period) => this.redeemQuests(claims, period),
       reconnect: () => this.controller.dispatch({ type: 'open-options', returnTo: 'home', tab: 'profile' }),
       onClaimEvent: eventId => this.controller.dispatch({ type: 'claim-live-event', eventId }) })
