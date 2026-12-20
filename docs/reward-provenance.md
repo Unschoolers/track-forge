@@ -1,0 +1,77 @@
+# Reward provenance and owner season rehearsals
+
+## Phase 1 — committed reward sources
+
+Keep the existing authoritative grant services, receipt IDs, inventory and paint
+ledger. New Season Pass entitlements and Cup card/XP/explicit extra-skin awards
+write immutable `reward-provenance` documents in the existing players
+container (/userId), atomically with the original progress mutation and its
+existing activity/proof fence. A conditional retry cannot double-award or
+create duplicate provenance. A card's canonical entitlement also unlocks its
+associated avatar; do not count the same ownership again as an outfit. A spin
+right is an entitlement, not a paint can: its redemption uses the existing
+paint receipt.
+
+The common record contains source type and identity, optional season identity,
+the exact item identities and positive quantities, server grant time, player,
+and an explicit production or test scope (test scope requires a run ID).
+The source identity, user and scope determine the immutable document ID. Cup
+season attribution uses nominal championship membership, not delivery time or
+the season in which the owner happens to reconcile a receipt. Existing paint
+transactions and claimed cosmetic gift receipts are normalized on read, without
+duplicate writes. Preserve original authorizations and receipts.
+
+Owner-only reward provenance reads are partition scoped, paginated and bound to
+the requested player and optional season. They must never invent historical
+acquisition dates, infer a historical skin, or represent a purchased/gifted
+item as a competitive achievement. Coverage is forward-only for newly recorded
+Season Pass slots and Cup grants; historical valid paint and claimed cosmetic
+gift receipts remain queryable. Existing progress and inventory remain
+authoritative for all gameplay and ownership. No data migration or new
+container is required. No new grant authority or billing behavior is enabled.
+
+## Phase 2 — full owner rehearsal (separate release gate)
+
+The owner requested real game access before the public season, an Advance
+level control, future Premium entitlement independent of purchase, and
+discarding all rehearsal rewards at launch. Do not implement this by changing
+the global season clock, forging quest dates or competition results, deleting
+live paint transactions, or adding an unconditional client entitlement.
+
+- Keep the authenticated player identity. Create a server-authorized,
+  session-scoped rehearsal progress and wallet overlay with its own run ID,
+  scoped receipts and separate provenance. Never copy the overlay into live
+  ownership. Test spends cannot consume live paint, and public profile,
+  leaderboards, gifts and analytics must not read rehearsal ownership.
+- Keep production grant code and replay verification authoritative. Scope
+  gameplay activity, Cup proof, settlement, reward recovery and client
+  snapshots to the accepted rehearsal run; private Cup results cannot publish
+  onto the live board. Reuse the actual pass UI, reward reveal and spin paths.
+  Admin advancement is explicit bounded administrative evidence, not
+  fabricated quests or Cup finishes. Existing local Season Studio simulation
+  remains non-persistent.
+- Authorize every command using the verified owner game identity and registered
+  account binding; never trust a client-supplied subject, date or premium flag.
+  A future paid lane must have a real server entitlement verifier; the verified
+  owner's entitlement is a separate policy, not a fake purchase receipt.
+  Winter's two lanes remain free.
+- Bind scoped requests, async proof jobs and idempotency to the run ID and
+  generation. An atomic expiry/closure fence at official launch rejects stale
+  test writes. Cleanup removes only the closed run; never reverse live wallet
+  transactions or delete legitimate ownership. Clear the client cache and
+  pending test actions on close or account switch.
+- Release only as a complete vertical slice: real gameplay credit and
+  progression, advance-level command, both lanes, paint spin/spend, equip and
+  reset; verify unauthorized access, concurrency, retry, account deletion,
+  expiry, protection of live balance/ownership, and no public data leakage.
+  Use focused component and API tests and verify the normal APK on phone.
+
+## Analytics follow-up
+
+Project immutable production provenance and normalized paint/gift receipts into
+the existing analytics store. Exclude test runs from live counts; distinguish
+earned spin rights from claimed paints, nominal membership from grant time,
+and grant count from distinct players owning an item. Label coverage gaps
+rather than extrapolating older grants. Measure RU per query and change-feed
+projection before expanding the report. Add season/Cup player drill-down and
+source/rarity breakdown using the existing mobile-first dashboard controls.

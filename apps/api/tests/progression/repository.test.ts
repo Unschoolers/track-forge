@@ -1,3 +1,4 @@
+import { SLEIGH_SKIN_ID } from '../../../../src/domain/progression/vehicleSkinId.js'
 import { FORGE_PASS, forgeReward, forgeSpinSourceId, type ForgeSpin } from "../../../../src/domain/progression/forgePass.js"
 import { winterCardOutfit } from "../../../../src/domain/progression/winterCards.js"
 import { publicProgress } from "../../src/progression/progress.js"
@@ -65,7 +66,8 @@ const fake = vi.hoisted(() => {
       return { result: [...creates.map(() => ({ statusCode: 201 })), { statusCode: 200 }] }
   }
   const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }, { id: string; ifMatch: string; resourceBody: { operations: { value: number }[] } }?], userId: string) => {
-    if (Number(operations.length) > 3) return multiReceiptBatch(operations, userId)
+    const last = operations.at(-1) as { resourceBody?: { id?: string } }
+    if (Number(operations.length) > 3 || (Number(operations.length) === 3 && last.resourceBody?.id === 'progress')) return multiReceiptBatch(operations, userId)
     const [create, replace, fence] = operations
     if (create.resourceBody.kind === 'session-observation') return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': 'synthetic-session' } }
     if (create.resourceBody.id === 'progress') return initializeBatch(create, replace, userId)
@@ -667,6 +669,10 @@ it('grants Winter Legends rewards at three daily quests without changing the pai
   const joined = await commitVerifiedActivity(config, '111', start, verifiedWin('first', start))
   expect(joined.forgePass).toEqual({ seasonId: FORGE_PASS.id, days: [], spins: [] })
   expect(joined.ownedOutfits).toEqual([])
+  expect([...fake.receipts.values()].filter(row => row.kind === 'reward-provenance')).toMatchObject([{
+    userId: '111', sourceType: 'season-pass', seasonId: FORGE_PASS.id, grantedAt: start,
+    items: [{ kind: 'reaction', rewardId: 'happy-santa', quantity: 1 }],
+  }])
   const two = await commitVerifiedActivity(config, '111', start, {
     id: 'multiplayer', occurredAt: start, event: { kind: 'race', activities: ['finish', 'multiplayer'] },
   })
@@ -690,6 +696,12 @@ it('grants Winter Legends rewards at three daily quests without changing the pai
   expect(finished.sleighSkin).toBe('owned')
   expect(finished.racerCards).toBeUndefined()
   expect(finished.ownedOutfits).toHaveLength(8)
+  const grants = [...fake.receipts.values()].filter(row => row.kind === 'reward-provenance')
+  expect(grants).toHaveLength(41)
+  expect(new Set(grants.map(row => row.id)).size).toBe(41)
+  expect(grants).toEqual(expect.arrayContaining([
+    expect.objectContaining({ sourceId: `forge-slot:${FORGE_PASS.id}:20:founder`, items: [{ kind: 'skin', rewardId: SLEIGH_SKIN_ID, quantity: 1 }] }),
+  ]))
   expect(publicProgress(finished).avatarRewards).toContainEqual(expect.objectContaining({ outfitId: winterCardOutfit('yellow', 'Legendary'), rarity: 'Legendary' }))
   expect((await completeDailySet('111', FORGE_PASS.endsAt)).forgePass).toEqual(finished.forgePass)
   await initializeProgress(config, '222', FORGE_PASS.endsAt)
@@ -714,6 +726,12 @@ it('preserves both credits when a daily set and a Weekly Cup finish update the a
   const progress = await readProgress(config, '111')
   expect(progress?.forgePass).toMatchObject({ days: [daily], cups: [weekly] })
   expect(progress?.ownedOutfits).toEqual([winterCardOutfit('blue', 'Common')])
+  const grants = [...fake.receipts.values()].filter(row => row.kind === 'reward-provenance')
+  expect(grants.filter(row => row.sourceType === 'season-pass')).toHaveLength(5)
+  expect(grants.filter(row => row.sourceType === 'cup')).toMatchObject([{
+    sourceId: `cup:${weekly}:xp:completion`, seasonId: FORGE_PASS.id,
+    items: [{ kind: 'xp', rewardId: 'career:xp', quantity: 250 }],
+  }])
 })
 
 it('keeps a guest’s normal daily progress without granting registered Forge rewards', async () => {

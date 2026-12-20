@@ -1,3 +1,6 @@
+import { progressionRewardGrants } from './progressionRewardGrants.js'
+import type { RewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
+import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import { decodeForgeProgress, isForgeActive } from '../../../../src/domain/progression/forgePass.js'
 import { guestActivityFence } from '../auth/guestActivityFence.js'
 import { decodeSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
@@ -259,8 +262,8 @@ export async function ensurePaintLedger(config: ApiConfig, userId: string, now: 
   throw new HttpError(HTTP_STATUS.conflict, 'Ledger initialization changed; retry.');
 }
 
-export async function changeProgress(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<PlayerProgress> {
-  return (await changeProgressWithReceipt(config, userId, change, economy, now)).progress;
+export async function changeProgress(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now(), cupSkinId?: VehicleSkinId): Promise<PlayerProgress> {
+  return (await changeProgressWithReceipt(config, userId, change, economy, now, cupSkinId)).progress;
 }
 
 
@@ -268,7 +271,7 @@ export async function changeProgress(config: ApiConfig, userId: string, change: 
  * the same owner partition; never initialize a deleted account or create a
  * paint/quest receipt while recovering a pending Cup proof. */
 export async function changeFencedProgress(config: ApiConfig, userId: string,
-  change: (current: PlayerProgress) => PlayerProgress, fence: () => Promise<OperationInput>): Promise<PlayerProgress> {
+  change: (current: PlayerProgress) => PlayerProgress, fence: () => Promise<OperationInput>, now = Date.now(), cupSkinId?: VehicleSkinId): Promise<PlayerProgress> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await readProgress(config, userId)
     if (!current?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
@@ -283,7 +286,9 @@ export async function changeFencedProgress(config: ApiConfig, userId: string,
     if (next === current) return current
     const document = nextDocument(current, next)
     const guestFence = await guestActivityFence(config, userId)
-    if (await writePlayerOwnerBatch(config, userId, [guard, ...guestFence, { operationType: 'Replace', id: current.id,
+    const grants = progressionRewardGrants(current, next, now, cupSkinId)
+    const grantOperations = grants.map(grant => ({ operationType: 'Create' as const, resourceBody: JSON.parse(JSON.stringify(grant)) }))
+    if (await writePlayerOwnerBatch(config, userId, [guard, ...guestFence, ...grantOperations, { operationType: 'Replace', id: current.id,
       ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) }])) return document
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Fenced progression changed; retry.')
@@ -316,7 +321,7 @@ async function recoverConversionConflict(config: ApiConfig, userId: string, econ
   return { progress, transaction };
 }
 
-async function tryProgressChange(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy: EconomyCommand | undefined, now: number) {
+async function tryProgressChange(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy: EconomyCommand | undefined, now: number, cupSkinId?: VehicleSkinId) {
   const duplicate = economy && economy.type !== 'paint-purchase' ? await readPaintTransaction(config, userId, `paint:${economy.sourceId}`) : null;
   const current = await ensurePaintLedger(config, userId, now);
   if (!current) throw new HttpError(HTTP_STATUS.conflict, "Initialize your inventory first.");
@@ -329,8 +334,13 @@ async function tryProgressChange(config: ApiConfig, userId: string, change: (cur
   if (next === current) return { progress: current };
   const document = nextDocument(current, next);
   const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
+  const grants = progressionRewardGrants(current, next, now, cupSkinId)
   if (Object.keys(delta).length) {
-    return commitInventoryChange(config, current, document, delta, { economy, now });
+    return commitInventoryChange(config, current, document, delta, { economy, now, grants });
+  }
+  if (grants.length) {
+    if (await commitReceipts(config, current, grants, document)) return { progress: document }
+    return
   }
   const guestFence = await guestActivityFence(config, userId);
   if (guestFence.length) {
@@ -349,9 +359,9 @@ async function tryProgressChange(config: ApiConfig, userId: string, change: (cur
   }
 }
 
-export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
+export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now(), cupSkinId?: VehicleSkinId): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const committed = await tryProgressChange(config, userId, change, economy, now);
+    const committed = await tryProgressChange(config, userId, change, economy, now, cupSkinId);
     if (committed) return committed;
   }
   throw new HttpError(HTTP_STATUS.conflict, "Inventory changed; retry.");
@@ -400,14 +410,14 @@ export async function changeProgressWithLiveReceipts(config: ApiConfig, userId: 
 }
 
 async function commitInventoryChange(config: ApiConfig, current: StoredProgress, document: PlayerProgress, delta: PaintTransaction['delta'],
-  { economy, now }: { economy: EconomyCommand | undefined; now: number }): Promise<{ progress: PlayerProgress; transaction: PaintTransaction } | undefined> {
+  { economy, now, grants }: { economy: EconomyCommand | undefined; now: number; grants: readonly RewardGrant[] }): Promise<{ progress: PlayerProgress; transaction: PaintTransaction } | undefined> {
   // Only explicit reward/exchange receipts and permanent paint unlocks may change balances.
   const command = classifyInventoryChange(current, document, delta, economy);
   const transaction = entry(current, document, now, command);
   document.paintSequence = transaction.sequence;
   const publicTransaction = decodePaintTransaction(transaction);
   if (!publicTransaction) throw new Error('Invalid proposed paint transaction.');
-  if (await commitReceipt(config, current, transaction, document)) return { progress: document, transaction: publicTransaction };
+  if (await commitReceipts(config, current, [transaction, ...grants], document)) return { progress: document, transaction: publicTransaction };
   return undefined;
 }
 
@@ -467,7 +477,8 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : [];
     const next = advanceLiveEventProgress(seasonal, liveEvents, activity, now);
     const document = nextDocument(current, next);
-    if (await commitReceipt(config, current, receipt, document, casual ? now : undefined)) return document;
+    const grants = progressionRewardGrants(current, next, now)
+    if (await commitReceipts(config, current, [receipt, ...grants], document, casual ? now : undefined)) return document;
   }
   throw new HttpError(HTTP_STATUS.conflict, "Activity transaction changed; retry the same activity ID.");
 }
