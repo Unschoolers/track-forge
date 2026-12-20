@@ -90,6 +90,48 @@ it('retains Common bundled card artwork when previewing Legendary effects', asyn
   root.dispose(); root.remove()
 })
 
+it('saves independent background and placement overrides through the racer draft', async ({ onTestFinished }) => {
+  const stock: RacerDefinition = { ...definition, cards: { Common: { car: 'yellow', rarity: 'Common' } } }
+  const client = {
+    listAssets: vi.fn().mockResolvedValue([]),
+    saveRacer: vi.fn(async (value: RacerDefinition) => ({ definition: value, revision: ref.revision, state: 'draft', updatedAt: 1 })),
+  } as unknown as RacerClient
+  const root = createRacerEditor({ client, definition: stock, portrait: 'avatar.png', onBack: vi.fn() })
+  const app = document.createElement('div')
+  app.id = 'app'
+  document.body.append(app)
+  app.append(root)
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false }
+  onTestFinished(() => {
+    root.dispose()
+    app.remove()
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  })
+  await tick()
+  click(root, 'racer-scene'); await tick()
+  const picker = app.querySelector<HTMLSelectElement>('[aria-label="Card background"]')
+  if (!picker) throw new Error('Missing background picker')
+  picker.value = 'hearth'; picker.dispatchEvent(new Event('change'))
+  click(app, 'frame-in'); click(app, 'frame-publish'); await tick()
+  click(app, 'frame-cancel')
+  click(root, 'rarity-legendary'); await tick()
+  click(root, 'racer-scene'); await tick()
+  const override = app.querySelector<HTMLSelectElement>('[aria-label="Card background"]')
+  if (!override) throw new Error('Missing rarity background picker')
+  override.value = 'circuit'; override.dispatchEvent(new Event('change'))
+  click(app, 'frame-publish'); await tick(); click(app, 'frame-cancel')
+  click(root, 'racer-save'); await tick()
+  expect(client.saveRacer).toHaveBeenCalledWith({
+    ...stock, scenes: {
+      Common: { background: 'hearth', framing: { x: 0, y: 0, scale: 1.05 } },
+      Legendary: { background: 'circuit' },
+    },
+  })
+  expect(app.querySelector('dialog')).toBeNull()
+})
+
 it('can replace the Common avatar with a bundled portrait', async () => {
   const { root, client } = setup(); await tick()
   const picker = root.querySelector<HTMLSelectElement>('[aria-label="Choose existing avatar"]')

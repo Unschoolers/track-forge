@@ -6,10 +6,12 @@ import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.
 import { adminSeasonCardFramingHandler, seasonCardFramingHandler } from '../../src/admin/seasonCardFramingRoutes.js'
 import { publishSeasonCardFraming, readSeasonCardFraming } from '../../src/admin/seasonCardFramingStore.js'
 import { HttpError } from '../../src/http/http.js'
+import { requirePublishedBackground } from '../../src/admin/cardBackgrounds.js'
 
 type Row = { id: string; userId: string; kind: string; framing: unknown; ttl: number; _etag?: string }
 const db = vi.hoisted(() => ({ row: undefined as Row | undefined, writeCount: 0, race: false, reads: 0 }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
+vi.mock('../../src/admin/cardBackgrounds.js', () => ({ requirePublishedBackground: vi.fn() }))
 vi.mock('../../src/admin/adminIdentity.js', async original => ({
   ...(await original<typeof import('../../src/admin/adminIdentity.js')>()), authorizeModerator: vi.fn(),
 }))
@@ -43,8 +45,9 @@ const context = { error: vi.fn() } as unknown as InvocationContext
 const id = winterCardOutfit('blue', 'Common')
 const other = winterCardOutfit('red', 'Legendary')
 const body = { outfitId: id, framing: DEFAULT_CARD_FRAMING, expectedRevision: 0 }
-function request(method: string, payload: unknown = body, origin = ADMIN_ORIGIN): HttpRequest {
-  return { method, headers: new Headers({ origin }), text: async () => JSON.stringify(payload) } as HttpRequest
+function request(method: string, payload: unknown = body, origin = ADMIN_ORIGIN, scenes = false): HttpRequest {
+  return { method, query: new URLSearchParams(scenes ? 'scenes=1' : ''),
+    headers: new Headers({ origin }), text: async () => JSON.stringify(payload) } as HttpRequest
 }
 beforeEach(() => {
   db.row = undefined; db.writeCount = 0; db.reads = 0; db.race = false
@@ -76,6 +79,37 @@ it('publishes one card at a time and returns the shared document to all players'
   expect(publicResponse.headers).toMatchObject({ 'Cache-Control': 'public, max-age=30', 'Access-Control-Allow-Origin': 'https://game.example', Vary: 'Origin' })
   expect(authorizeModerator).toHaveBeenCalledTimes(3)
   expect(db.row).toMatchObject({ ttl: -1, kind: 'season-card-framing' })
+})
+
+it('shares revisions across scene and legacy requests while preserving overrides', async () => {
+  const post = (payload: unknown, scenes = true) => adminSeasonCardFramingHandler(request('POST', payload, ADMIN_ORIGIN, scenes), context)
+  const upload = { id: 'snow-scene', revision: 'a'.repeat(64) }
+  expect((await post({ background: 'circuit', expectedRevision: 0 })).jsonBody)
+    .toEqual({ revision: 1, cards: {}, background: 'circuit' })
+  expect((await post({ ...body, expectedRevision: 1, background: upload })).jsonBody)
+    .toEqual({ revision: 2, cards: { [id]: DEFAULT_CARD_FRAMING }, background: 'circuit', backgrounds: { [id]: upload } })
+  expect(requirePublishedBackground).toHaveBeenCalledWith(upload)
+  const legacy = await post({ ...body, expectedRevision: 2 }, false)
+  expect(legacy.jsonBody).toEqual({ revision: 3, cards: { [id]: DEFAULT_CARD_FRAMING } })
+  const publicScenes = await seasonCardFramingHandler(request('GET', {}, 'https://game.example', true), context)
+  expect(publicScenes.jsonBody).toEqual({ revision: 3, cards: { [id]: DEFAULT_CARD_FRAMING },
+    background: 'circuit', backgrounds: { [id]: upload } })
+  expect((await post({ ...body, expectedRevision: 2, background: null })).status).toBe(409)
+  expect((await post({ ...body, expectedRevision: 3, background: null })).jsonBody)
+    .toEqual({ revision: 4, cards: { [id]: DEFAULT_CARD_FRAMING }, background: 'circuit', backgrounds: {} })
+})
+
+it('rejects invalid or unpublished backgrounds before modifying storage', async () => {
+  const post = (payload: unknown, scenes = true) => adminSeasonCardFramingHandler(request('POST', payload, ADMIN_ORIGIN, scenes), context)
+  for (const payload of [
+    { background: null, expectedRevision: 0 }, { background: 'unknown', expectedRevision: 0 },
+    { ...body, background: { id: 'snow', revision: 'bad' } },
+    { ...body, background: 'circuit', extra: true },
+  ]) expect((await post(payload)).status).toBe(400)
+  expect((await post({ ...body, background: 'circuit' }, false)).status).toBe(400)
+  vi.mocked(requirePublishedBackground).mockRejectedValueOnce(new HttpError(404, 'Card background not found.'))
+  expect((await post({ ...body, background: { id: 'snow', revision: 'a'.repeat(64) } })).status).toBe(404)
+  expect(db.writeCount).toBe(0)
 })
 
 it('rejects malformed requests before accessing storage', async () => {

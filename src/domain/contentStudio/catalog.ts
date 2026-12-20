@@ -3,7 +3,7 @@ import { pngDimensions, webpDimensions } from './raster.js'
 import { isCarId, type CarId } from '../carId.js'
 import { VEHICLE_SKINS, type BundledVehicleSkinId } from '../progression/vehicleSkins.js'
 
-export const STUDIO_KINDS = ['vehicle-skin', 'avatar', 'racer-card', 'reaction', 'topper'] as const
+export const STUDIO_KINDS = ['vehicle-skin', 'avatar', 'racer-card', 'reaction', 'topper', 'card-background'] as const
 export const STUDIO_RARITIES = ['Common', 'Rare', 'Super Rare', 'Legendary'] as const
 export type StudioKind = (typeof STUDIO_KINDS)[number]
 export type StudioRarity = (typeof STUDIO_RARITIES)[number]

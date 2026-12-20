@@ -53,8 +53,6 @@ function coordinateInput(): HTMLInputElement {
 
 function editorFields() {
   const kind = select(STUDIO_KINDS), rarity = select(STUDIO_RARITIES), car = select(CAR_IDS)
-  const kindLabels = ['Vehicle skin', 'Avatar', 'Racer card', 'Reaction', 'Topper']
-  Array.from(kind.options).forEach((option, index) => { option.textContent = kindLabels[index] ?? option.value })
   const id = element('input'), label = element('input'), upload = element('input')
   upload.type = 'file'; upload.accept = 'image/png,image/webp'
   const normalize = element('input'); normalize.type = 'checkbox'; normalize.checked = true; const advanced = element('details'); advanced.append(element('summary', '', 'Advanced'))
@@ -111,6 +109,8 @@ function bindEditorInputs(fields: ReturnType<typeof editorFields>, callbacks: { 
   fields.car.addEventListener('change', callbacks.car)
 }
 function publicationDetail(content: StudioContent): string {
+  if (content.kind === 'card-background')
+    return 'Published backgrounds are publicly viewable and selectable for Cup and Season Pass cards. Existing cards keep their saved background.'
   if (content.kind === 'vehicle-skin' && !(content.id in VEHICLE_SKINS))
     return 'Publishing makes this revision selectable in Cup Studio for its base car. Players earn the skin through Cup placement.'
   if (content.kind === 'reaction' || content.kind === 'topper')
@@ -163,10 +163,18 @@ function updatePublicationActions(controls: ReturnType<typeof buildEditor>, sele
   controls.publish.disabled = blocked || !selected || selected.state === 'published'
   controls.publish.textContent = selected?.state === 'published' ? 'Published' : 'Publish'
 }
+function editorGuide(kind: string, stockCosmetic: boolean): string {
+  if (stockCosmetic) return 'Published · Original game artwork'
+  if (kind === 'vehicle-skin') return 'Use magenta (#FF00FF) for paintable bodywork. The mask is saved with the skin.'
+  if (kind === 'card-background') return 'Upload a portrait scene without a driver. Check both crops before publishing.'
+  return 'Add a name and artwork, then review the preview before saving.'
+}
 function showStockCosmeticControls(fields: ReturnType<typeof editorFields>, controls: ReturnType<typeof buildEditor>, stockCosmetic: boolean): void {
   controls.save.hidden = controls.publish.hidden = stockCosmetic
-  controls.guide.textContent = stockCosmetic ? 'Published · Original game artwork' : fields.kind.value === 'vehicle-skin' ? 'Use magenta (#FF00FF) for paintable bodywork. The mask is saved with the skin.' : 'Add a name and artwork, then review the preview before saving.'
-  for (const field of [fields.label, fields.rarity, fields.upload]) { const wrapper = field.closest('label'); if (wrapper) wrapper.hidden = stockCosmetic }
+  controls.guide.textContent = editorGuide(fields.kind.value, stockCosmetic)
+  for (const field of [fields.label, fields.upload]) { const wrapper = field.closest('label'); if (wrapper) wrapper.hidden = stockCosmetic }
+  const rarity = fields.rarity.closest('label')
+  if (rarity) rarity.hidden = stockCosmetic || fields.kind.value === 'card-background'
   fields.advanced.hidden = stockCosmetic
   controls.duplicate.textContent = fields.kind.value === 'vehicle-skin' ? 'Duplicate as new skin' : 'Duplicate as new draft'
 }
@@ -215,15 +223,33 @@ async function deleteStudioDraft(request: Request, record: StudioRecord, leave: 
   confirmDeleted(result, 'asset')
   leave()
 }
+function confirmDraftDelete(kind: StudioKind): boolean {
+  return window.confirm(kind === 'card-background' ? 'Hide this background draft from the library?'
+    : 'Hide this draft revision from the catalog? Linked racers retain its artwork.')
+}
 export interface ContentStudioPanelElement extends HTMLElement { refresh(): Promise<void>; resume(): void; suspend(): void; dispose(): void }
 
-const newTitles: Record<StudioKind, string> = { 'vehicle-skin': 'New car skin', avatar: 'New racer avatar', 'racer-card': 'New racer card', reaction: 'New reaction', topper: 'New topper' }
+const newTitles: Record<StudioKind, string> = {
+  'vehicle-skin': 'New car skin', avatar: 'New racer avatar', 'racer-card': 'New racer card',
+  reaction: 'New reaction', topper: 'New topper', 'card-background': 'New card background',
+}
 
 function showKindFields(fields: ReturnType<typeof editorFields>): void {
   fields.reactionFields.hidden = fields.kind.value !== 'reaction'
   fields.lightFields.hidden = fields.kind.value !== 'vehicle-skin'
   const car = fields.car.closest('label')
   if (car) car.hidden = fields.kind.value !== 'vehicle-skin'
+}
+
+function draftStatus(name: string, artwork: StudioContent['artwork'] | undefined, content: () => StudioContent): string {
+  if (!name.trim()) return 'Add a name.'
+  if (!artwork) return 'Choose artwork.'
+  try {
+    content()
+    return 'Unsaved changes'
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Invalid draft.'
+  }
 }
 
 export function createContentStudioPanel(request: Request): ContentStudioPanelElement {
@@ -247,7 +273,7 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     dirty = true; selected = undefined; confirmation.hidden = true
     if (!id.disabled && !manualId) id.value = automaticId(label.value, kind.value, car.value)
     actions(); if (redraw && active) renderer.update()
-    if (!uploadError) { try { content(); status.textContent = 'Unsaved changes' } catch (error) { status.textContent = !label.value.trim() ? 'Add a name.' : !artwork ? 'Choose artwork.' : error instanceof Error ? error.message : 'Invalid draft.' } }
+    if (!uploadError) status.textContent = draftStatus(label.value, artwork, content)
   }
   function showEditor(): void {
     library.suspend(); library.hidden = true; editor.hidden = false; discard.hidden = true
@@ -294,7 +320,7 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     finish: () => { importing = false; actions() },
   })
   const controls = buildEditor({ editor, preview, heading, status, confirmation, discard, fields: f, callbacks: {
-    deleteDraft: () => { const record = selected; if (record?.state === 'draft' && window.confirm('Hide this draft revision from the catalog? Linked racers retain its artwork.')) void perform(() => deleteStudioDraft(request, record, leave)) },
+    deleteDraft: () => { const record = selected; if (record?.state === 'draft' && confirmDraftDelete(record.content.kind)) void perform(() => deleteStudioDraft(request, record, leave)) },
     save: () => { void perform(operations.save) }, confirm: () => { void perform(operations.publish) }, duplicate: duplicateItem,
     keep: () => { uploadError = false; status.textContent = ''; actions() }, back, leave,
     reset: () => { lightsOverride = false; defaults(); changed() }, selected: () => selected,

@@ -2,6 +2,7 @@ import { winterCard } from '@/domain/progression/winterCards'
 import { FORGE_PASS, forgeCardSlot } from '@/domain/progression/forgePass'
 import { winterOutfitArtwork } from '@/presentation/winterArtwork'
 import { applyRacerTint } from '@/ui/components/racerTint'
+import { showReleasedCupScene } from '@/ui/components/cardScene'
 import { applySeasonCardScene } from '@/ui/components/seasonCardScene'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { CAR_SPECS } from '@/domain/config'
@@ -159,8 +160,12 @@ function createCardTile(id: string, history: RacerCardAward[], current: string, 
     applyRacerTint(mini, tile)
     inspect.append(mini, metadata)
     tile.append(inspect)
-  } else tile.append(mini, metadata, inspect)
-  if (!gallery) tile.append(createCupHistory(revealed))
+  } else {
+    const portrait = element('span', 'garage-card-portrait')
+    portrait.append(mini)
+    tile.append(portrait, metadata, inspect, createCupHistory(revealed))
+  }
+  showReleasedCupScene(tile, best.racerReward, rarity)
   return tile
 }
 

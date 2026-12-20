@@ -13,7 +13,7 @@
   width: 100%;
   aspect-ratio: 3 / 4;
   overflow: hidden;
-  background: #412039 var(--hearth) center / cover;
+  background: var(--card-background, none) center / cover, var(--hearth) center / cover #412039;
   background-blend-mode: normal;
   container-type: inline-size;
 }
@@ -36,7 +36,6 @@
   height: 100%;
   object-fit: contain;
   object-position: center;
-  transform: translate(var(--driver-x, 0%), var(--driver-y, 0%)) scale(var(--driver-scale, 1));
   filter: drop-shadow(0 1.5cqw 1cqw #24091399);
   user-select: none;
 }
@@ -102,7 +101,7 @@
   height: 100%;
   padding: 8%;
   border-radius: inherit;
-  background: linear-gradient(160deg,#2311265c, #220f26c9 43%, #171022f7 81%), var(--hearth) center / cover;
+  background: linear-gradient(160deg,#2311265c, #220f26c9 43%, #171022f7 81%), var(--card-background, none) center / cover, var(--hearth) center / cover;
   color: #fff7ea;
   cursor: pointer;
 }
@@ -118,8 +117,6 @@
 .season-card-back .season-return { text-align: center; font-weight: 600; font-size: 4cqw; margin-top: auto; }
 .racer-reveal[data-edition='winter'] .racer-reveal-stage { cursor: pointer; }
 .racer-reveal[data-edition='winter'] .racer-reveal-front:has(.season-card-face) { border-radius: 1rem; }
-.racer-reveal[data-edition='winter'] .racer-reveal-stage[data-editing] { touch-action: none; cursor: grab; }
-.racer-reveal-stage[data-editing] :is(.collection-flip, .winter-flurry, .racer-reveal-foil) { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .racer-reveal[data-edition='winter'] .racer-reveal-card[data-inspecting='true'] { transition: none; }
 }

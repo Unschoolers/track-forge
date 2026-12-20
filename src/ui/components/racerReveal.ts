@@ -2,6 +2,7 @@ import '@/styles/winter-flurry.css'
 import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { winterCard } from '@/domain/progression/winterCards'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
+import { showReleasedCupScene } from './cardScene'
 import { applySeasonCardScene } from './seasonCardScene'
 import { seasonCardBack } from './seasonCardBack'
 import { attachCardFlip } from './cardFlip'
@@ -113,12 +114,7 @@ function createRevealStage(reward: RewardReveal, collected: boolean, artworkOver
   return { stage, card, front, back, winter }
 }
 
-/** One animation, rarity styling, inspection and accessibility contract for cards and avatars. */
-export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false, display: boolean | RevealDisplay = false): HTMLElement {
-  const options: RevealDisplay = typeof display === 'boolean' ? { fullscreen: display, neutral: false } : display
-  const { fullscreen, neutral, artworkOverride, continueLabel } = options
-  const collected = neutral && reward.revealed
-  const { stage, card, front, back, winter } = createRevealStage(reward, collected, artworkOverride)
+function revealSurface(reward: RewardReveal, fullscreen: boolean, winter: boolean) {
   const root = createUiSurface('section', 'racer-reveal', 'artwork')
   root.dataset.rewardKind = reward.kind
   if (fullscreen) {
@@ -128,6 +124,16 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
   if (winter) root.dataset.edition = 'winter'
   const rewardLabel = reward.kind === 'card' ? 'Weekly Cup card' : 'Avatar reward'
   root.setAttribute('aria-label', winter ? `${FORGE_PASS.title} card` : rewardLabel)
+  return root
+}
+
+/** One animation, rarity styling, inspection and accessibility contract for cards and avatars. */
+export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false, display: boolean | RevealDisplay = false): HTMLElement {
+  const options: RevealDisplay = typeof display === 'boolean' ? { fullscreen: display, neutral: false } : display
+  const { fullscreen, neutral, artworkOverride, continueLabel } = options
+  const collected = neutral && reward.revealed
+  const { stage, card, front, back, winter } = createRevealStage(reward, collected, artworkOverride)
+  const root = revealSurface(reward, fullscreen, Boolean(winter))
   const status = element('p', 'modal-subtitle')
   status.setAttribute('aria-live', 'polite')
 
@@ -168,6 +174,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
   else if (autoReveal) requestAnimationFrame(() => requestAnimationFrame(() => {
     if (root.isConnected && card.dataset.revealed !== 'true') reveal()
   }))
+  if (reward.kind === 'card' && !reward.preview) showReleasedCupScene(root, reward.award.racerReward, reward.rarity)
   return root
 }
 

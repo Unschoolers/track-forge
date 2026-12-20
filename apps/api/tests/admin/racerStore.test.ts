@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { racerRef } from '../../../../src/domain/contentStudio/racers.js'
-import { deleteRacer, readRacer, publishRacer, releaseRacer, releasedArtwork, requirePublishedRacer, saveRacer } from '../../src/admin/racerStore.js'
+import { deleteRacer, readRacer, publishRacer, releaseRacer, releasedArtwork, releasedScenes, requirePublishedRacer, saveRacer } from '../../src/admin/racerStore.js'
 import { readStudio } from '../../src/admin/contentStudioStore.js'
 const db = vi.hoisted(() => new Map<string, Record<string, unknown>>())
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
@@ -67,4 +67,33 @@ it('does not delete a draft concurrently published after its read', async () => 
   await expect(deleteRacer(draft.definition.id, draft.revision)).rejects.toMatchObject({ status: 409 })
   spy.mockRestore()
   expect((await readRacer(draft.definition.id, draft.revision)).state).toBe('published')
+})
+
+it('validates published background uploads on save and publish and gates scenes on release', async () => {
+  const background = { id: 'winter-room', revision: 'b'.repeat(64) }
+  const input = { ...definition, cards: { Common: { car: 'yellow', rarity: 'Common' } },
+    scenes: { Common: { background, framing: { x: 0.1, y: 0, scale: 1.2 } } } }
+  const asset = { content: { id: background.id, kind: 'card-background', label: 'Room', rarity: 'Common',
+    artwork: { type: 'upload', dataUrl: image, width: 1, height: 1 } }, state: 'published',
+    revision: background.revision, updatedAt: 1 } as const
+  vi.mocked(readStudio).mockResolvedValue({ ...asset, state: 'draft' })
+  await expect(saveRacer(input)).rejects.toMatchObject({ status: 404 })
+  vi.mocked(readStudio).mockResolvedValue({ ...asset, content: { ...asset.content, kind: 'avatar' } })
+  await expect(saveRacer(input)).rejects.toMatchObject({ status: 404 })
+  vi.mocked(readStudio).mockResolvedValue(asset)
+  const draft = await saveRacer(input)
+  vi.mocked(readStudio).mockResolvedValue({ ...asset, state: 'draft' })
+  await expect(publishRacer(draft.definition.id, draft.revision)).rejects.toMatchObject({ status: 404 })
+  vi.mocked(readStudio).mockResolvedValue(asset)
+  const published = await publishRacer(draft.definition.id, draft.revision)
+  await expect(releasedScenes(draft.definition.id, draft.revision)).rejects.toMatchObject({ status: 404 })
+  await releaseRacer(racerRef(published))
+  expect(await releasedScenes(draft.definition.id, draft.revision)).toEqual({ Common: input.scenes.Common, Rare: input.scenes.Common, 'Super Rare': input.scenes.Common, Legendary: input.scenes.Common })
+})
+
+it('serves empty scenes for a released legacy racer', async () => {
+  const draft = await saveRacer(definition)
+  const published = await publishRacer(draft.definition.id, draft.revision)
+  await releaseRacer(racerRef(published))
+  expect(await releasedScenes(draft.definition.id, draft.revision)).toEqual({})
 })

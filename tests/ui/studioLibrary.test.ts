@@ -90,10 +90,52 @@ it('navigates categories and keeps racer artwork access under Racers', async () 
   click(root, 'studio-library-new'); expect(onNew).toHaveBeenCalledWith('reaction')
   click(root, 'studio-topper'); await tick()
   expect(library.querySelector('[data-action=studio-library-new]')?.textContent).toBe('+ New topper')
+  click(root, 'studio-card-background'); await tick()
+  expect(request).toHaveBeenLastCalledWith(undefined, 'content-studio?kind=card-background')
+  expect(library.querySelector('h3')?.textContent).toBe('Card backgrounds')
+  expect(library.querySelector('[role=status]')?.textContent).toContain('No uploads yet')
+  click(root, 'studio-library-new'); expect(onNew).toHaveBeenCalledWith('card-background')
   click(root, 'studio-racers'); await tick(); click(root, 'studio-library-legacy'); await tick()
   expect(library.querySelector('h3')?.textContent).toBe('Racer artwork assets')
   expect(root.querySelector('[data-action=studio-racers]')?.getAttribute('aria-pressed')).toBe('true')
   root.dispose()
+})
+
+it('keeps built-in scenes read-only and searches background uploads without showing racer tiers', async () => {
+  const thumbnail = { dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII=', width: 2, height: 1 }
+  const content = { ...skin, id: 'card-background:coast', kind: 'card-background', label: 'Coast', artwork: { type: 'upload', ...thumbnail } }
+  const item = { ...summary, id: content.id, label: content.label, kind: content.kind, thumbnail }
+  const request = vi.fn(async (body?: Record<string, unknown>) => body ? { record: { ...record, content } } : { items: [item, summary] })
+  const { root, onOpen } = setup(request)
+  root.setCategory('card-background'); await root.refresh()
+  const grid = root.querySelector('.studio-library-grid')
+  expect(grid?.textContent).toContain('Winter fireplace')
+  expect(grid?.textContent).toContain('Night circuit')
+  expect(grid?.querySelectorAll('button')).toHaveLength(1)
+  expect(grid?.querySelector('button img')?.getAttribute('src')).toBe(thumbnail.dataUrl)
+  expect(grid?.textContent).toContain('Draft')
+  expect(grid?.textContent).not.toContain(skin.rarity)
+  const search = root.querySelector<HTMLInputElement>('input[type=search]')
+  if (!search) throw new Error('Missing search')
+  search.value = 'Coast'; click(root, 'studio-library-search'); await tick()
+  expect(request).toHaveBeenLastCalledWith(undefined, 'content-studio?kind=card-background&search=coast')
+  expect(grid?.textContent).not.toContain('Winter fireplace')
+  click(root, 'studio-library-card'); await tick()
+  expect(onOpen).toHaveBeenCalledWith({ ...record, content })
+})
+
+it('keeps an older published background accessible across pages while editing a new draft', async () => {
+  const draft = { ...summary, id: 'card-background:pines', kind: 'card-background', label: 'Pines' }
+  const published = { ...draft, revision: 'b'.repeat(64), state: 'published', publishedAt: 1 }
+  const request = vi.fn(async (_body?: Record<string, unknown>, route?: string) => route?.includes('cursor=')
+    ? { items: [published, draft] } : { items: [draft], nextCursor: 'older' })
+  const { root } = setup(request)
+  root.setCategory('card-background'); await root.refresh()
+  click(root, 'studio-library-next'); await tick()
+  const tiles = root.querySelectorAll('[data-action=studio-library-card]')
+  expect(tiles).toHaveLength(2)
+  expect(tiles[0]?.textContent).toMatch(/Draft.*Revision aaaaaaaa/s)
+  expect(tiles[1]?.textContent).toMatch(/Published.*Revision bbbbbbbb/s)
 })
 
 it('shows game skins once when a saved revision exists and filters game skins by search', async () => {

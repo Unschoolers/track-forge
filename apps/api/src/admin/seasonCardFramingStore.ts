@@ -1,6 +1,8 @@
 import {
   decodeSeasonCardFraming, type CardFraming, type SeasonCardFraming,
 } from '../../../../src/domain/progression/seasonCardFraming.js'
+import type { CardBackground } from '../../../../src/domain/contentStudio/cardBackground.js'
+import { requirePublishedBackground } from './cardBackgrounds.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -42,12 +44,15 @@ export async function readSeasonCardFraming(): Promise<SeasonCardFraming> {
   return row ? decodeDocument(row) : { revision: 0, cards: {} }
 }
 
-/** Only the requested card changes. Both initial creation and replacement are conditional. */
-export async function publishSeasonCardFraming(outfitId: string, framing: CardFraming, expectedRevision: number): Promise<SeasonCardFraming> {
+type FramingChanges = Omit<SeasonCardFraming, 'revision'>
+
+/** Both initial creation and replacement are conditional. */
+async function updateFraming(expectedRevision: number, change: (current: SeasonCardFraming) => FramingChanges): Promise<SeasonCardFraming> {
   const row = await readDocument()
   const current = row ? decodeDocument(row) : { revision: 0, cards: {} }
   if (current.revision !== expectedRevision || current.revision === Number.MAX_SAFE_INTEGER) return conflict()
-  const next: SeasonCardFraming = { revision: current.revision + 1, cards: { ...current.cards, [outfitId]: framing } }
+  const next = decodeSeasonCardFraming({ ...change(current), revision: current.revision + 1 })
+  if (!next) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid season card framing.')
   const document = { id: ID, userId: PARTITION, kind: KIND, framing: next, ttl: -1 }
   try {
     if (row) {
@@ -62,4 +67,23 @@ export async function publishSeasonCardFraming(outfitId: string, framing: CardFr
     throw error
   }
   return next
+}
+
+/** Omission preserves an override, while null restores the shared background. */
+export async function publishSeasonCardFraming(outfitId: string, framing: CardFraming, expectedRevision: number,
+  background?: CardBackground | null): Promise<SeasonCardFraming> {
+  if (background !== undefined && background !== null) await requirePublishedBackground(background)
+  return updateFraming(expectedRevision, current => {
+    const cards = { ...current.cards, [outfitId]: framing }
+    if (background === undefined) return { ...current, cards }
+    const backgrounds = { ...current.backgrounds }
+    if (background === null) delete backgrounds[outfitId]
+    else backgrounds[outfitId] = background
+    return { ...current, cards, backgrounds }
+  })
+}
+
+export async function publishSeasonBackground(background: CardBackground, expectedRevision: number): Promise<SeasonCardFraming> {
+  await requirePublishedBackground(background)
+  return updateFraming(expectedRevision, current => ({ ...current, background }))
 }

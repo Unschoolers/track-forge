@@ -115,6 +115,7 @@ it('deletes only confirmed asset drafts and reports failures', async () => {
 it('shows category-specific fields and defaults oversized image normalization on', () => {
   const root = createContentStudioPanel(vi.fn(async () => ({})))
   for (const [kind, title, carVisible, reactionVisible] of [
+    ['card-background', 'New card background', false, false],
     ['vehicle-skin', 'New car skin', true, false], ['avatar', 'New racer avatar', false, false],
     ['reaction', 'New reaction', false, true], ['topper', 'New topper', false, false],
   ] as const) {
@@ -122,9 +123,40 @@ it('shows category-specific fields and defaults oversized image normalization on
     expect(root.querySelector('.studio-editor-title')?.textContent).toBe(title)
     const car = [...root.querySelectorAll('label')].find(node => node.textContent?.startsWith('Base car'))
     expect(car?.hidden).toBe(!carVisible)
+    const rarity = [...root.querySelectorAll('label')].find(node => node.textContent?.startsWith('Rarity'))
+    expect(rarity?.hidden).toBe(kind === 'card-background')
     expect(root.querySelector<HTMLElement>('.studio-reaction-fields')?.hidden).toBe(!reactionVisible)
     expect(control(root, 'Automatically resize oversized artwork')?.checked).toBe(true)
   }
+  root.dispose()
+})
+
+it('saves a background independently of the driver and publishes only its confirmed revision', async () => {
+  mocks.import.mockResolvedValue(image)
+  const draft = record({ id: 'card-background:frosty-hills', kind: 'card-background', label: 'Frosty Hills', rarity: 'Common', car: 'blue', artwork: image })
+  const request = vi.fn(async (body?: Record<string, unknown>) => {
+    if (!body) return { items: [] }
+    return { record: body.action === 'save' ? draft : { ...draft, state: 'published', publishedAt: 2 } }
+  })
+  const root = createContentStudioPanel(request)
+  mocks.options?.onNew('card-background')
+  const name = control(root, 'Name'), file = control(root, 'Artwork')
+  if (!name || !file) throw new Error('Missing background controls')
+  name.value = draft.content.label; name.dispatchEvent(new Event('input'))
+  Object.defineProperty(file, 'files', { value: [new File(['png'], 'hills.png', { type: 'image/png' })] })
+  file.dispatchEvent(new Event('change')); await tick()
+  expect(mocks.import).toHaveBeenCalledWith(expect.any(File), { normalize: true, vehicle: false })
+  click(root, 'studio-save'); await tick()
+  expect(request).toHaveBeenCalledWith({ action: 'save', content: draft.content }, 'content-studio')
+  expect(status(root)).toBe('Draft saved.')
+  expect(root.querySelector<HTMLButtonElement>('[data-action=studio-delete]')?.hidden).toBe(false)
+  click(root, 'studio-publish')
+  expect(request.mock.calls.filter(([body]) => body)).toHaveLength(1)
+  expect(root.querySelector('.studio-confirm:not([hidden]) p')?.textContent).toContain('Cup and Season Pass cards')
+  click(root, 'studio-confirm-publish'); await tick()
+  expect(request).toHaveBeenCalledWith({ action: 'publish', id: draft.content.id, revision: draft.revision }, 'content-studio')
+  expect(status(root)).toContain('Published.')
+  expect(root.querySelector<HTMLButtonElement>('[data-action=studio-delete]')?.hidden).toBe(true)
   root.dispose()
 })
 

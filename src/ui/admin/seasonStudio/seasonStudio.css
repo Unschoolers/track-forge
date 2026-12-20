@@ -111,27 +111,6 @@
 .season-gallery button > span:not(.season-prize) { font-weight: 500; text-transform: capitalize; color: var(--tf-muted); }
 .season-gallery small { color: var(--tf-muted); font-size: .72rem; }
 .season-gallery [data-earned='true'] small { color: #8bf1c4; }
-.season-preview {
-  position: fixed;
-  inset: 0;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  max-width: none;
-  max-height: none;
-  width: 100%;
-  height: 100%;
-  color: var(--color-text);
-  background: transparent;
-  overflow: hidden;
-}
-.season-preview::backdrop { background: #070e1a; }
-.season-preview *, .season-preview *::before, .season-preview *::after { box-sizing: border-box; }
-.season-preview [hidden] { display: none; }
-.season-preview .modal-title { margin: 0; }
-.season-preview .modal-close { font-size: 1.35rem; }
-.season-preview .button { padding: .65rem 1rem; }
-.season-preview button { font-family: inherit; }
 .season-inspect .modal-body { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; gap: .65rem; text-align: center; }
 .season-inspect :is(.racer-reveal, .racer-reveal-stage) { min-width: 0; max-width: 100%; }
 #app :is(.season-inspect, .season-framing) .modal-footer { justify-content: center; }
