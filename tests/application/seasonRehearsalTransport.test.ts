@@ -10,7 +10,7 @@ const clients: CloudProgressClient[] = []
 function response(revision: number, scoped = false) {
   return { userId: '1001', accountKind: 'registered', ownerPremium: true,
     ...(scoped ? { rehearsalAvailable: true, rehearsal: { runId: RUN, seasonId: FORGE_PASS.id, expiresAt: FORGE_PASS.startsAt } }
-      : { rehearsalAvailable: true }),
+      : Date.now() < FORGE_PASS.startsAt ? { rehearsalAvailable: true } : {}),
     progress: { ledger: newQuestLedger(FORGE_PASS.startsAt), ownedOutfits: [],
       revision, legacyImported: false, ...(scoped ? { forgePassV2: { seasonId: FORGE_PASS.id, days: [], spins: [],
         rehearsal: { dailyDays: [], adminLevels: revision > 1 ? 1 : 0 } } } : {}) } }
@@ -136,7 +136,7 @@ it('does not turn a mutation conflict into a live retry', async () => {
 
 it('rejects scoped inventory without rehearsal evidence', async () => {
   const scoped = response(1, true)
-  const { forgePassV2: _pass, ...progress } = scoped.progress as typeof scoped.progress & { forgePassV2?: unknown }
+  const progress = { ...scoped.progress, forgePassV2: undefined }
   await expect(decodeAccountResponse(Response.json({ ...scoped, progress }), 'inventory', () => '1001'))
     .rejects.toThrow('Invalid cloud inventory response')
 })
