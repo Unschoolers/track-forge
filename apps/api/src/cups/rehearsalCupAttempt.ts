@@ -3,7 +3,7 @@ import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
 import type { CupAttempt } from './cupAttempt.js'
-import { MAX_OFFICIAL_CUP_SESSIONS } from './cupOrderedAttempt.js'
+import { cupAllowances, MAX_OFFICIAL_CUP_SESSIONS } from './cupAttemptLimits.js'
 import { verifiedCupRoundTimeMs } from './cupVerifiedScore.js'
 
 export interface RehearsalCupRound {
@@ -16,6 +16,7 @@ export interface RehearsalCupAttempt {
   readonly attempt: CupAttempt
   readonly rounds: readonly RehearsalCupRound[]
   readonly issuedCount: number
+  readonly startsUsed?: number
   readonly restartsUsed: number
   readonly roundIssued?: true
   readonly session?: RaceProofSession
@@ -26,6 +27,11 @@ export interface RehearsalCupAttempt {
 
 export function cupConflict(message: string): never {
   throw new HttpError(HTTP_STATUS.conflict, message)
+}
+
+export function rehearsalStartsUsed(row: RehearsalCupAttempt): number {
+  // Existing rehearsals retain only the immediately preceding attempt ID.
+  return row.startsUsed ?? (row.previousAttemptId ? 2 : 1)
 }
 
 export function rehearsalCupView(row: RehearsalCupAttempt | undefined, now: number) {
@@ -40,8 +46,7 @@ export function rehearsalCupView(row: RehearsalCupAttempt | undefined, now: numb
   return { status, week: attempt.week, revision: attempt.revision, attemptId: attempt.id,
     physicsVersion: attempt.physicsVersion, endsAt: attempt.endsAt, roundCount: attempt.rounds.length,
     roundTimesMs: row.rounds.map(round => verifiedCupRoundTimeMs(round.timeMicros)),
-    remainingSessions: MAX_OFFICIAL_CUP_SESSIONS - row.issuedCount,
-    remainingRestarts: MAX_VERIFIED_CUP_RESTARTS - row.restartsUsed,
+    ...cupAllowances(rehearsalStartsUsed(row), row.restartsUsed, attempt.rounds.length, row.issuedCount),
     roundRestartRequired: Boolean(row.roundIssued || session), ...(publicSession ? { session: publicSession } : {}) }
 }
 

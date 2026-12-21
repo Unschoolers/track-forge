@@ -1,3 +1,4 @@
+import { requireCupStart } from './cupAttemptLimits.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
@@ -8,7 +9,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createRaceProofSession, physicsVersion } from '../verification/replayVerification.js'
 import { createCupAttempt, cupRoundAuthorization } from './cupAttempt.js'
 import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
-import { issueOrderedCupSession, newOrderedCupAttempt, bindOrderedCupProof, finishedAttemptIncludes, consumeCupRestart, MAX_OFFICIAL_CUP_SESSIONS, type OrderedAttemptRef } from './cupOrderedAttempt.js'
+import { issueOrderedCupSession, newOrderedCupAttempt, bindOrderedCupProof, finishedAttemptIncludes, cupStartsUsed, type OrderedAttemptRef } from './cupOrderedAttempt.js'
 import { canonicalProof, cupProofJobId, newCupProofAdmission, requireSameIntent, cupProofReservation } from './cupProofAdmissionStore.js'
 import { cupProofWriterToken, matchingCupProofWriter } from './cupProofGate.js'
 import { reserveCupProofWriter, reapUnstartedCupWriters } from '../../../../src/domain/race/cupLifecycle.js'
@@ -103,8 +104,7 @@ export async function admitPartitionedCupProof(config: ApiConfig, input: Submiss
 async function requireRestartReady(context: ParticipantContext, ref: OrderedAttemptRef) {
   const row = context.participant?.row
   if (!row || row.retired) return cupConflict('Cup attempt is unavailable.')
-  if (row.issuedCount + row.attempt.rounds.length > MAX_OFFICIAL_CUP_SESSIONS)
-    throw new HttpError(HTTP_STATUS.tooManyRequests, 'Weekly Cup session quota reached.')
+  requireCupStart(cupStartsUsed(row))
   if (context.gate.document.state.writers.some(writer => writer.proof?.userId === ref.userId))
     return cupConflict('Recover pending Cup proofs before restarting.')
   if (!row.abandoning) {
@@ -127,7 +127,6 @@ export async function restartPartitionedCup(config: ApiConfig, ref: OrderedAttem
     requireOpenGate(context.gate, clock())
     const row = await requireRestartReady(context, ref)
     if (row.attempt.id !== expectedId) return cupConflict('Cup attempt changed.')
-    consumeCupRestart(row)
     const next = restartCupAttemptRow(row, await freshAttempt(config, ref, context, clock), clock())
     const archive = { id: digest(JSON.stringify(['cup-completed-attempt', ref.week, ref.userId, expectedId])),
       kind: 'official-cup-completed-attempt', ttl: -1, userId: ref.userId, row }
