@@ -8,10 +8,16 @@ import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { formatPlayerReference, playerReferenceInput } from '@/domain/progression/playerReference'
 
-export function createPlayerNameModal(state: AppSnapshot, submit: (name: string, avatarId?: string | null) => void, close?: () => void, accountId?: string, guest = false): HTMLElement {
+interface PlayerNameOptions {
+  readonly accountId?: string | undefined
+  readonly guest?: boolean
+  readonly playOnline?: (() => void) | undefined
+}
+
+export function createPlayerNameModal(state: AppSnapshot, submit: (name: string, avatarId?: string | null) => void, close?: () => void, options: PlayerNameOptions = {}): HTMLElement {
   const editing = state.overlay.type === 'player-name' && state.overlay.returnTo !== undefined
   const onboarding = !state.preferences?.displayName && !editing
-  const offerAvatar = onboarding && !guest
+  const offerAvatar = onboarding && !options.guest
   const frame = createModalFrame(
     editing ? 'Change player name' : 'Choose your player name',
     editing ? 'Your name appears on tracks and race standings.' : 'This is how other racers will see your track creations. You can change it later in Options.',
@@ -34,7 +40,10 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string,
     form.append(createAvatarPicker(profileAvatarOptions(state.quests ?? state.preferences).filter(option => 'starterId' in option.portrait), avatarDraft, id => { avatarDraft = id }, saving))
   }
   frame.body.append(form)
-  appendNameContext(frame.body, form, editing, accountId)
+  appendNameContext(frame.body, form, editing, options.accountId)
+  if (onboarding && options.playOnline) {
+    frame.body.append(button('Play online', 'player-name-play-online', options.playOnline, 'button button-secondary'))
+  }
   const save = button(saving ? 'Checking name…' : editing ? 'Save name' : 'LET\'S RACE', 'confirm-player-name', submitName, 'button button-primary')
   save.disabled = saving
   frame.footer.append(save)

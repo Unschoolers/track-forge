@@ -11,6 +11,7 @@ on:
       - 'src/application/race/ghostRecording.ts'
       - 'src/application/race/ghostReplay.ts'
       - 'tests/fixtures/desertSandAi.trackforge.json'
+      - 'config/browser-game.json'
       - '.github/workflows/deploy-api.yml'
       - 'scripts/verify-complexity.mjs'
       - 'package.json'
@@ -24,6 +25,7 @@ on:
       - 'src/application/race/ghostRecording.ts'
       - 'src/application/race/ghostReplay.ts'
       - 'tests/fixtures/desertSandAi.trackforge.json'
+      - 'config/browser-game.json'
       - '.github/workflows/deploy-api.yml'
       - 'scripts/verify-complexity.mjs'
       - 'package.json'
@@ -106,6 +108,9 @@ jobs:
       APP_NAME: trackforge-api-prod
       RESOURCE_GROUP: DefaultResourceGroup-CCAN
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8.0.2
         with:
           name: trackforge-api
@@ -115,28 +120,41 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Verify Azure platform CORS allows native WebViews
-        run: |
-          origins=$(az functionapp cors show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query allowedOrigins -o json --only-show-errors)
-          if ! jq -e 'type == "array" and (index("https://trackforge.local") != null) and (index("*") == null)' <<< "$origins" > /dev/null; then
-            echo "::error::Azure platform CORS must explicitly allow https://trackforge.local without a wildcard. Configure API > CORS before deploying."
-            exit 1
-          fi
       - name: Verify production configuration without restarting the API
         run: |
           # These settings are provisioned outside routine deployments. Never toggle
           # the operational switch or rewrite unchanged settings during a release.
-          settings=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_COSMOS_DATABASE_ID' || name=='COSMOSDB_ENDPOINT' || name=='TRACKFORGE_ALLOWED_ORIGINS' || name=='TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID'].{name:name,value:value}" -o json --only-show-errors)
-          if ! jq -e 'map({key:.name,value:.value}) | from_entries | . as $config | ($config.TRACKFORGE_ALLOWED_ORIGINS | split(",") | map(gsub("^\\s+|\\s+$"; ""))) as $allowed | $config.TRACKFORGE_COSMOS_DATABASE_ID == "trackforge-prod" and $config.COSMOSDB_ENDPOINT == "https://calcul8te.documents.azure.com:443/" and ($allowed | index("https://trackforge.local") != null) and ($allowed | all(. == "https://trackforge.local" or . == "http://tauri.localhost")) and (if ($config.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID // "" | length) > 0 then ($allowed | index("http://tauri.localhost") != null) else true end)' <<< "$settings" > /dev/null; then
-            echo "::error::Production API settings do not match the required database and native origins. Correct configuration separately before deployment."
+          if ! browser_origin=$(jq -er '.origin | select(. == "" or . == "https://wheeligans.whatfees.ca")' config/browser-game.json); then
+            echo "::error::The browser game origin must be https://wheeligans.whatfees.ca or empty before provisioning."
             exit 1
           fi
-          if jq -e 'map({key:.name,value:.value}) | from_entries | (.TRACKFORGE_ALLOWED_ORIGINS | contains("http://tauri.localhost"))' <<< "$settings" > /dev/null; then
-            origins=$(az functionapp cors show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query allowedOrigins -o json --only-show-errors)
-            if ! jq -e 'index("http://tauri.localhost") != null' <<< "$origins" > /dev/null; then
-              echo "::error::Azure platform CORS must explicitly allow http://tauri.localhost when desktop origin is configured."
-              exit 1
-            fi
+          settings=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_COSMOS_DATABASE_ID' || name=='COSMOSDB_ENDPOINT' || name=='TRACKFORGE_ALLOWED_ORIGINS' || name=='TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID'].{name:name,value:value}" -o json --only-show-errors)
+          if ! allowed_origins=$(jq -ce --arg browser "$browser_origin" '
+            map({key:.name,value:.value}) | from_entries
+            | (.TRACKFORGE_ALLOWED_ORIGINS | split(",") | map(gsub("^[[:space:]]+|[[:space:]]+$"; ""))) as $allowed
+            | select(
+                .TRACKFORGE_COSMOS_DATABASE_ID == "trackforge-prod"
+                and .COSMOSDB_ENDPOINT == "https://calcul8te.documents.azure.com:443/"
+                and ($allowed | index("https://trackforge.local") != null)
+                and ((.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID // "") == "" or ($allowed | index("http://tauri.localhost") != null))
+                and ($allowed | all(. == "https://trackforge.local" or . == "http://tauri.localhost" or ($browser != "" and . == $browser)))
+              )
+            | $allowed
+          ' <<< "$settings"); then
+            echo "::error::Production API settings do not match the required database and approved game origins. Correct configuration separately before deployment."
+            exit 1
+          fi
+          origins=$(az functionapp cors show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query allowedOrigins -o json --only-show-errors)
+          if ! jq -e --argjson required "$allowed_origins" --arg browser "$browser_origin" '
+            type == "array" and ($required - . | length == 0)
+            and all(
+              . == "https://trackforge.local" or . == "http://tauri.localhost"
+              or . == "https://portal.azure.com" or . == "https://unschoolers.github.io"
+              or ($browser != "" and . == $browser)
+            )
+          ' <<< "$origins" > /dev/null; then
+            echo "::error::Azure platform CORS must include every configured game origin and exclude unapproved origins. Configure API > CORS before deploying."
+            exit 1
           fi
       - name: Verify account creation privacy key
         run: |

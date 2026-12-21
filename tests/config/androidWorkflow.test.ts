@@ -66,6 +66,8 @@ describe('Independent native targets', () => {
     ['src-tauri/src/main.rs', false, true],
     ['src/infrastructure/updates/windowsPortableUpdate.ts', false, true],
     ['src/infrastructure/multiplayer/lanNearby.ts', true, true],
+    ['src/infrastructure/auth/cloudSessionFetch.ts', true, true],
+    ['src/infrastructure/auth/browserCloudProgress.ts', false, false],
     ['package-lock.json', true, true],
     ['vite.config.ts', true, true],
     ['unknown/path', true, true],

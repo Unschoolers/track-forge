@@ -54,6 +54,8 @@ class TemporaryAccountFailure extends Error {}
 
 /** The token is memory-only. A sign-out/account switch invalidates all in-flight responses. */
 export class CloudProgressClient implements CloudProgressPort {
+  get emailOnly(): boolean { return this.identity.emailOnly === true }
+
   private token: string | undefined
   private credentialExpiresAt: number | null = null
   private lastCredentialMs: number | null = null
@@ -376,6 +378,12 @@ export class CloudProgressClient implements CloudProgressPort {
       throw new Error(`This ${GAME_NAME} account is being deleted.`, { cause: error })
     }
     if (error instanceof SessionUnavailable) this.lastAccountFailure = { route: 'session', status: error.status }
+    // The one-time code was consumed and the normal account read retries ran
+    // out. A browser has no remembered identity to resume this session later.
+    if (this.emailOnly && this.token && error instanceof TemporaryAccountFailure) {
+      await this.signOut().catch(() => undefined)
+      throw new Error('Code accepted, but your account could not load. Wait a moment, then tap Resend code.', { cause: error })
+    }
     // A temporary API failure is not a Google credential failure. Keep only the
     // same-account credential in memory; never expose a partially loaded account.
     const keepCredential = this.canReuseFailedCredential(expected, error, signal)

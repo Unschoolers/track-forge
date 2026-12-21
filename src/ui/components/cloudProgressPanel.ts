@@ -1,5 +1,5 @@
 import { GAME_NAME } from '@/domain/gameBrand'
-import { openEmailCodeDialog } from '@/ui/modals/emailCodeModal'
+import { BROWSER_EMAIL_SESSION_NOTICE, openEmailCodeDialog } from '@/ui/modals/emailCodeModal'
 import type { CloudAccount, CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import type { QuestLedger } from '@/domain/progression/quests'
 import { saveJsonFile } from '@/infrastructure/export/trackExport'
@@ -82,6 +82,7 @@ function accountStatus(account: CloudAccount | undefined, client: CloudProgressP
   const setup = needsSyncSetup(account, syncAvailable, info)
   const scheduled = isSyncScheduled(info)
   if (busy || info?.busy) return connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…'
+  if (reconnect && client.emailOnly) return 'Sign in again with email'
   if (!account) return disconnectedStatus(connection, failed, reconnect)
   if (reconnect) return 'Connected · Reconnect required'
   return connectedStatus(account, info, failed, setup, scheduled)
@@ -173,7 +174,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     report: info => createCloudDiagnosticsReport(state.account, client, info, state.error, state.result),
   }
   render()
-  if (client.hasGuestRecovery && !state.account) {
+  if (!client.emailOnly && client.hasGuestRecovery && !state.account) {
     void client.hasGuestRecovery().then(available => { state.hasGuestRecovery = available; render() }).catch((cause: unknown) => {
       state.error = cause instanceof Error ? cause.message : 'Could not check guest recovery.'
       render()
@@ -211,7 +212,7 @@ function createAccountHeader(context: CloudPanelContext, status: string, syncing
   reconnect: boolean
   serverUnavailable: boolean
 }): HTMLElement {
-  const { state, root, render } = context
+  const { client, state, root, render } = context
   const row = element('div', 'cloud-account-row')
   const identity = element('div', 'cloud-account-identity')
   identity.append(element('h3', 'cloud-account-title', state.account?.accountKind === 'guest' ? 'Guest account' : `${GAME_NAME} account`))
@@ -220,6 +221,7 @@ function createAccountHeader(context: CloudPanelContext, status: string, syncing
     status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
   line.setAttribute('role', 'status')
   identity.append(line)
+  if (client.emailOnly) identity.append(element('p', 'modal-subtitle', BROWSER_EMAIL_SESSION_NOTICE))
   if (state.account?.accountKind === 'guest') identity.append(element('p', 'modal-subtitle', 'Guest progress may be lost if you lose this device or after 30 days of inactivity. Open account actions to secure your account.'))
   if (status === 'Connected · Sync scheduled') {
     identity.append(element('p', 'modal-subtitle', 'Automatic sync resumes at home when online.'))
@@ -240,19 +242,19 @@ function createAccountHeader(context: CloudPanelContext, status: string, syncing
 
 function appendEmailAction(menu: HTMLElement, connected: boolean, context: CloudPanelContext): void {
   const { client, action, options: { enableDeviceSync } } = context
+  if (connected) return
   const requestEmailCode = client.requestEmailCode?.bind(client)
   const verifyEmailCode = client.verifyEmailCode?.bind(client)
-  if (!connected && requestEmailCode && verifyEmailCode) {
-    action(menu, 'Continue with email', 'cloud-email-sign-in', async () => {
-        await openEmailCodeDialog({
-          requestCode: address => requestEmailCode(address),
-          async verifyCode(challenge, code) {
-            const account = await verifyEmailCode(challenge, code, false)
-            if (account.trackBackupsAllowed) enableDeviceSync?.(account.userId)
-          },
-        })
+  if (!requestEmailCode || !verifyEmailCode) return
+  action(menu, 'Continue with email', 'cloud-email-sign-in', async () => {
+    await openEmailCodeDialog({
+      requestCode: requestEmailCode,
+      async verifyCode(challenge, code) {
+        const account = await verifyEmailCode(challenge, code, false)
+        if (!client.emailOnly && account.trackBackupsAllowed) enableDeviceSync?.(account.userId)
+      },
     })
-  }
+  })
 }
 
 function createCloudAccountActions(context: CloudPanelContext) {
@@ -264,11 +266,13 @@ function createCloudAccountActions(context: CloudPanelContext) {
       restorePending: boolean
       setup: boolean
     }): void {
-    if (state.account?.accountKind === 'guest' && context.options.secureAccount) menu.append(createMenuAction('Secure account', 'cloud-secure-account', context.options.secureAccount))
+    if (!client.emailOnly && state.account?.accountKind === 'guest' && context.options.secureAccount) menu.append(createMenuAction('Secure account', 'cloud-secure-account', context.options.secureAccount))
     appendDisconnectAction(menu, connected)
     appendDeletionAction(menu)
-    appendReconnectAction(menu, reconnect, serverUnavailable || restorePending)
-    appendSignInAction(menu, connected, reconnect)
+    if (!client.emailOnly) {
+      appendReconnectAction(menu, reconnect, serverUnavailable || restorePending)
+      appendSignInAction(menu, connected, reconnect)
+    }
     appendEmailAction(menu, connected, context)
     appendSyncAction(menu, connected, failed, reconnect, setup)
     appendDiagnosticsLinks(menu)
@@ -355,6 +359,7 @@ function createCloudDiagnostics(context: CloudPanelContext) {
   const { client, state, action, report, render, syncDevice, options: { disableDeviceSync, syncInfo } } = context
   function appendRecoveryActions(panel: HTMLElement, info: CloudSyncInfo | undefined): void {
     if (!state.account?.trackBackupsAllowed || !state.account.progress || !syncDevice) return
+    if (client.emailOnly && !info?.enabled) return
     action(panel, 'Recover missing cloud data', 'cloud-device-recover', async () => { state.result = await syncDevice(true) })
     if (info?.enabled && disableDeviceSync) action(panel, 'Disable automatic sync', 'cloud-device-sync-disable', async () => {
       disableDeviceSync()
@@ -385,7 +390,7 @@ function createCloudDiagnostics(context: CloudPanelContext) {
       }
     }, true)
     appendRecoveryActions(panel, info)
-    if (!state.account && client.canRestore?.()) action(panel, 'Forget remembered account', 'cloud-forget', async () => {
+    if (!client.emailOnly && !state.account && client.canRestore?.()) action(panel, 'Forget remembered account', 'cloud-forget', async () => {
       disableDeviceSync?.()
       await client.signOut()
     })

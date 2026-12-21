@@ -776,9 +776,10 @@ export class DomUiHost implements UiHost {
     }, this.runtime.geometry, this.trackLibraryViewState)
   }
   private renderPlayerNameOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    const account = this.runtime.cloudProgress?.snapshot()
     return createPlayerNameModal(state, (name, avatarId) =>
-      this.controller.dispatch({ type: 'set-player-name', name, ...(avatarId === undefined ? {} : { avatarId }) }), close, this.runtime.cloudProgress?.snapshot()?.userId,
-      this.runtime.cloudProgress?.snapshot()?.accountKind === 'guest')
+      this.controller.dispatch({ type: 'set-player-name', name, ...(avatarId === undefined ? {} : { avatarId }) }), close,
+      { accountId: account?.userId, guest: account?.accountKind === 'guest', playOnline: this.runtime.playOnline })
   }
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
@@ -872,6 +873,7 @@ export class DomUiHost implements UiHost {
       availableUpdate: this.updates.available,
       requiredUpdate,
       cloudProgress: this.runtime.cloudProgress,
+      playOnline: this.runtime.playOnline,
       syncDevice: this.runtime.syncDevice,
       cloudSyncInfo: this.runtime.cloudSyncInfo,
       subscribeCloudSync: this.runtime.subscribeCloudSync,
