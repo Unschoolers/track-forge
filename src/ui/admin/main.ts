@@ -27,7 +27,7 @@ import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { restoreRememberedAdminSession } from './adminSessionRestore'
 import { createContentStudioPanel, type ContentStudioPanelElement } from './contentStudio/studioPanel'
-import { createSeasonStudio } from './seasonStudio/panel'
+import { createSeasonWorkspace } from './seasonStudio/workspace'
 import { createLiveOverview } from './liveOverview'
 import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -110,7 +110,15 @@ account.append(accountLabel, signout)
 signout.addEventListener('click', () => { account.open = false })
 headerTools.append(refresh, account)
 const pageHeader = element('div', 'admin-page-heading')
-pageHeader.append(heading, status)
+const studioLink = button('', 'admin-switch-studio', () => {
+  if (tab === 'seasons') void openCupStudio('schedule')
+  else if (tab === 'cups') {
+    places.forget('seasons')
+    seasonStudio?.showSchedule()
+    void switchTab('seasons')
+  }
+}, 'tf-menu-action admin-studio-link')
+pageHeader.append(heading, studioLink, status)
 toolbar.append(toggle)
 layout.content.append(pageHeader, auth, outcome, summary, toolbar, list)
 layout.actions.append(navigation.element)
@@ -175,7 +183,7 @@ function isTool(id: typeof tab): id is keyof typeof tools { return Object.hasOwn
 let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let contentStudioPanel: ContentStudioPanelElement | undefined
-let seasonStudio: ReturnType<typeof createSeasonStudio> | undefined
+let seasonStudio: ReturnType<typeof createSeasonWorkspace> | undefined
 let overviewPanel: HTMLElement | undefined
 let overviewLoadedAt = 0
 let busy = false
@@ -199,7 +207,10 @@ function render(): void {
   auth.hidden = authenticated || authBusy
   headerTools.hidden = !authenticated
   signout.disabled = authBusy
-  refresh.hidden = tab === 'players' || tab === 'races' || tab === 'seasons'
+  refresh.hidden = tab === 'players' || tab === 'races' || (tab === 'seasons' && Boolean(seasonStudio?.simulating()))
+  studioLink.hidden = !authenticated || (tab !== 'cups' && tab !== 'seasons')
+  if (!studioLink.hidden) studioLink.replaceChildren(adminIcon(tab === 'cups' ? 'seasons' : 'cups'),
+    element('span', '', tab === 'cups' ? 'Season Studio' : 'Cup Studio'))
   layout.actions.hidden = !authenticated
   toolbar.hidden = !authenticated || tab !== 'moderation'
   heading.textContent = authenticated ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
@@ -225,7 +236,8 @@ function activePanel(): HTMLElement | undefined {
   if (tab === 'cups') return cupPanel?.element
   if (tab === 'announcements') return announcementPanel?.element
   if (tab === 'seasons') {
-    seasonStudio ??= createSeasonStudio(createRacerClient(request).framing)
+    seasonStudio ??= createSeasonWorkspace(createRacerClient(request), live.readCalendar,
+      week => { void openCupStudio('schedule', week) }, simulating => { refresh.hidden = simulating })
     return seasonStudio.element
   }
   if (tab === 'content') { contentStudioPanel ??= createContentStudioPanel(request); return contentStudioPanel }
@@ -411,7 +423,8 @@ async function switchTab(next: typeof tab): Promise<void> {
 }
 function refreshTab(explicitRefresh = false): Promise<void> {
   if (explicitRefresh) decisionFeedback.clear()
-  if (!authenticated || authBusy || tab === 'races' || tab === 'seasons') return Promise.resolve()
+  if (!authenticated || authBusy || tab === 'races') return Promise.resolve()
+  if (tab === 'seasons') return seasonStudio?.refresh() ?? Promise.resolve()
   if (isTool(tab)) {
     if (tab === 'market' && marketPanel) return marketPanel.refresh()
     mountTool(tab)

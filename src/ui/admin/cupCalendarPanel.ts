@@ -81,6 +81,7 @@ type CalendarOptions = {
   advance?: CupAdvanceRequest
   racerClient?: Pick<RacerClient, 'listRacers'> & Partial<Pick<RacerClient, 'readAsset'>>
   preview?: PreviewRequest
+  onCalendar?: (calendar?: AdminCupCalendar) => void
 }
 
 function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, art: HTMLElement,
@@ -92,7 +93,7 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   card.dataset.featuredCar = snapshot.car
   card.dataset.current = String(active)
   const heading = element('summary', 'admin-calendar-heading')
-  heading.append(cupScheduleSummary(slot, active, art, actions.skins.label))
+  heading.append(cupScheduleSummary(slot, active, art, actions.skins.label, 'cup'))
   if (duplicate) heading.append(element('span', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   card.append(heading, slotDetails(slot, actions.skins, actions.preview))
   appendSlotActions(card, slot, active, actions.selectDate, actions.cancel)
@@ -106,7 +107,8 @@ function calendarSummary(calendar: AdminCupCalendar) {
     const label = state === 'Automatic forecast' || state === 'Unpublished' ? 'forecast' : state.toLowerCase()
     states.set(label, (states.get(label) ?? 0) + 1)
   }
-  return [...states].map(([label, count]) => `${count} ${label}${label === 'forecast' && count !== 1 ? 's' : ''}`).join(' · ')
+  return [...states].sort(([a], [b]) => Number(a === 'forecast') - Number(b === 'forecast'))
+    .map(([label, count]) => `${count} ${label}${label === 'forecast' && count !== 1 ? 's' : ''}`).join(' · ')
 }
 
 function renameEditor(slot: AdminCupCalendarSlot, apply: ((body: Record<string, unknown>) => void) | undefined): HTMLElement | undefined {
@@ -289,6 +291,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
   }
   async function refresh() {
     const token = ++generation
+    options.onCalendar?.()
     weeks.save()
     grid.replaceChildren()
     summary.textContent = guidance.textContent = ''
@@ -320,6 +323,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
         return card
       })
       grid.replaceChildren(...cards)
+      options.onCalendar?.(calendar)
       weeks.restore()
       renderScheduleActions(calendar)
       operations.hidden = !setup.childElementCount

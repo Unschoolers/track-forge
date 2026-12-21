@@ -17,7 +17,9 @@ Creator suspension reversal remains available using the existing terminal operat
 
 ## Season Studio (owner-only)
 
-Open **Season Studio** from Home or the Studio group under More. The preview starts on December 21, 2026 UTC with an empty Winter Legends pass. It runs locally even outside the live season.
+Open **Season Studio** from Home or the Studio group under More. **Cup schedule** opens first. The banner shows local pass dates and the number of results that count. Each championship week uses its registered Cup ID, even when a race moves. Tap a week to open that exact entry in Cup Studio. The owner calendar covers the current Cup and seven future Cups. Earlier weeks and weeks beyond the calendar have no race details here.
+
+**Simulator** starts on December 21, 2026 UTC with an empty Winter Legends pass. It runs locally even outside the live season. Switching views preserves the rehearsal.
 
 - **Preview banner** opens the player promotion, including its opt-out and link to Forge Pass. The label tracks whether it would appear on Home. After expiry the button replays the last day.
 - **Progress** lets you finish individual daily quests, redeem simulated quest rewards, skip dates or complete days. Both tracks advance once per UTC date after any three daily quests, and **Complete Weekly Cup** adds one simulated level per preview Cup. All five daily quests still unlock the separate paint bonus. Use **Load scenario** to start fresh at any of the 20 milestones. The last-day and season-ended options keep your progress and earned spins.
@@ -76,7 +78,7 @@ No data migration is needed. Revert the Pages bundle first if rolling back. Veri
 
 ### Server-backed Cup calendar
 
-Cup Studio reads the current week and seven upcoming weeks from the owner-only `GET /trackforge/admin/cup-calendar` endpoint. Each entry distinguishes the active legacy schedule, automatic forecasts, stored editable manifests, locked admissions and closed events. Consecutive weeks with the same featured car are highlighted. Select an upcoming slot to populate the existing private draft date. Drafts remain private, and the calendar does not allow live changes. Do not enable publication until exact-revision practice receipts, client compatibility, economy integration and cutover verification are complete. Storage failures clear stale calendar data and display an explicit error. No new Cosmos container or feature flag.
+Cup Studio reads the current week and seven upcoming weeks from the owner-only `GET /trackforge/admin/cup-calendar` endpoint. Each entry distinguishes the active legacy schedule, automatic forecasts, stored editable manifests, locked admissions and closed events. Each summary shows the championship week or an unassigned season, the server’s effective dates in local time, the car, the assigned racer portrait, and any extra podium skin. A forecast is provisional. Consecutive weeks with the same featured car are highlighted. Select an eligible week to prepare a private draft. The Monday UTC date identifies the Cup for publication and can differ from the actual race window. The editor and saved drafts show the corresponding race window when the owner calendar supplies it. Publication still requires the existing readiness checks and explicit confirmation. Storage failures clear stale calendar data and display an explicit error. No new Cosmos container or feature flag.
 
 An unlocked server-managed current Cup now offers Prepare replacement draft, which selects the current Monday UTC. The draft route checks current manifest admission again on preview and save. Legacy, locked and historical Cups cannot be edited this way. Preparing a replacement does not alter the live event; the exact-revision practice and publication checks remain mandatory.
 
@@ -119,7 +121,7 @@ these endpoints. Race Inspector is under Operations (More on mobile); Players ca
 
 Home puts the review queue, Cup shortcut and everyday tasks first. Expand Activity, health & recent updates for operational detail. Queue timing lives under Reports. Home, Players and Reports stay in the dock. More groups the remaining destinations. Tap the active destination to return to the top. Short phones in landscape use a side dock.
 
-Cup Studio opens on Schedule when the calendar is available. Expand a week to inspect exact UTC times and actions. The current week starts open. Drafts remain private until publication. An [unpublished verified week](weekly-cup-authoring.md#automatic-rotation-for-verified-cups) uses three rotating Classic or Curated tracks and standard rewards when the previous Cup reaches its five-minute cutoff. Player and race searches share an exact-name or numeric account ID field.
+Cup Studio opens on Schedule when the calendar is available. Expand a week for **Times & rewards**, **Tracks & rules** and any permitted edits. Tap a local time to inspect its exact UTC value. Course outlines load when opened. The header links the two Studios directly. The current week starts open. Drafts remain private until publication. An [unpublished verified week](weekly-cup-authoring.md#automatic-rotation-for-verified-cups) uses three rotating Classic or Curated tracks and standard rewards when the previous Cup reaches its five-minute cutoff. Player and race searches share an exact-name or numeric account ID field.
 
 Home and Cup Studio both read the owner Cup calendar. Swipe or use the arrows to browse its eight weeks, then open the selected week in Studio. Dates use the device time zone. Expand a timestamp for exact UTC. Scheduling controls and confirmation times retain their explicit UTC labels. Calendar errors offer a retry and never substitute an estimated rotation.
 

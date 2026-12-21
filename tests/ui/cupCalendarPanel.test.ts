@@ -338,7 +338,7 @@ it('shows the pinned driver, effective local dates and stable season week before
   expect(heading.querySelector('.admin-schedule-portrait img')?.getAttribute('alt')).toContain('Precision Driver')
   const { startsAt, endsAt } = requireFixture(slots[1]).configuration.effectiveWindow
   const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
-  expect(heading.textContent).toContain(dates.formatRange(startsAt, endsAt))
+  expect(heading.textContent).toContain(`${dates.format(startsAt)} – ${dates.format(endsAt)}`)
   expect(cards[0]?.querySelector('summary')?.textContent).toContain('Week 1 of 4')
   expect(cards[2]?.querySelector('summary')?.textContent).toContain('Unpublished')
   expect(cards[4]?.querySelector('summary')?.textContent).toContain('No season assigned')

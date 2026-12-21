@@ -30,8 +30,8 @@
 .admin-calendar-slot[open] > summary::after { transform: translateY(.2rem) rotate(225deg); }
 .admin-calendar-slot > :not(summary, .admin-calendar-inspect) { margin-bottom: .65rem; }
 .admin-calendar-slot > details, .admin-calendar-inspect { border-top: 1px solid var(--color-line); }
-.admin-calendar-inspect { display: flex; flex-wrap: wrap; font-size: .86rem; }
-.admin-calendar-inspect > details { flex: 1 1 8rem; min-width: 0; border: 0; }
+.admin-calendar-inspect { display: flex; flex-wrap: wrap; column-gap: .55rem; font-size: .86rem; }
+.admin-calendar-inspect > details { flex: 1 1 7.5rem; min-width: 0; border: 0; }
 .admin-calendar-inspect > details[open] { flex-basis: 100%; padding-bottom: .65rem; }
 .admin-calendar-inspect .admin-banner-route small { font-size: .74rem; }
 .admin-calendar-inspect .admin-banner-routes { grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr)); }
