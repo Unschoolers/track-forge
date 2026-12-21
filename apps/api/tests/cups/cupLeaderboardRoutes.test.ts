@@ -165,9 +165,17 @@ it('returns rank only with exact tie handling and no public preview queries', as
   expect(f.query).toHaveBeenCalledTimes(3) // unranked viewer needs only the narrow own-row projection
 })
 
-it('uses the frozen weekly featured car when counting rank', async () => {
+function setupLegacyWeek() {
+  // This exercises the legacy leaderboard before the dedicated storage cutover.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.UTC(2026, 11, 14, 12))
   const f = setup()
   const week = weeklyCupId(Date.now())
+  return { f, week }
+}
+
+it('uses the frozen weekly featured car when counting rank', async () => {
+  const { f, week } = setupLegacyWeek()
   const event = weeklyCup(week)
   await cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
     query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week) }),
@@ -510,8 +518,7 @@ it('enforces the selected remote Cup car and revision before admitting leaderboa
 })
 
 it('rejects late legacy publication and withdraws early-closed scores through normal settlement', async () => {
-  const f = setup()
-  const week = weeklyCupId(Date.now())
+  const { f, week } = setupLegacyWeek()
   const current = weeklyCup(week), next = weeklyCup(week + 7)
   const send = (action: string) => cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
     query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
