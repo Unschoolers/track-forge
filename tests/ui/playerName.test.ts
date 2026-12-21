@@ -125,7 +125,10 @@ it('offers Play online during first-run naming without requiring a local name', 
   const options = { playOnline }
   const modal = createPlayerNameModal(state, submit, undefined, options)
   expect(playOnline).not.toHaveBeenCalled()
-  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="player-name-play-online"]')).click()
+  const online = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="player-name-play-online"]'))
+  expect(modal.querySelector('.modal-body')?.firstElementChild).toBe(online)
+  expect(modal.querySelector('.modal-header')?.textContent).toMatch(/email.*new tab/i)
+  online.click()
   expect(playOnline).toHaveBeenCalledOnce()
   expect(submit).not.toHaveBeenCalled()
   expect(modal.querySelector('[data-action="confirm-player-name"]')).not.toBeNull()
