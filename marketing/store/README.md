@@ -1,36 +1,36 @@
-# Track Forge store copy
+# Wheeligans store kit
 
-## Campaign line
+**Your track. Their problem.**
+
+You built the track. You know every turn. So how did your friend beat you by half a second? Race their ghost and find out.
+
+![Wheeligans feature artwork](Google-Play/Feature/01-Blueprint.jpg)
+
+## Listing copy
+
+[English](Copy/English.txt) · [Français canadien](Copy/Francais-Canada.txt) · [Image descriptions and frame timestamps](Alt-Text.csv)
+
+The Wi-Fi line is for Android and Windows builds. Leave it out of a browser-only listing.
+
+## Google Play
+
+Pair the [512 × 512 icon](Google-Play/Icon-512.png) with the Blueprint feature. Its drafting lines become a drivable road, so it shows both building and racing. The mascot appears in the icon. Keep illustrated posters for social posts, and use captured gameplay for the screenshot gallery.
+
+## itch.io
+
+Lead with the [Rivalry cover](itch-io/00-Rivalry.jpg). The two cars, orange logo and helmeted rival stay legible at the 315 × 250 browse size. Use the [transparent page banner](Extras/itch-Banner.png) on a dark background. Start the gallery with images 05, 07, 06, 11 and 12.
+
+## Identity
+
+[Transparent wordmark](Brand/Wheeligans-Logo.png) · [Mascot](Brand/Wheeligans-Icon.png) · [Video thumbnail](Extras/YouTube-Thumbnail.jpg)
+
+## Campaign art
 
 Build the track. Race the clock. Challenge your friends. Master every turn.
 
-## Store pitch
-
-In Track Forge, you build the track your friends will swear is impossible. Drift through the hairpins, nail the boost, and send them your ghost. Then one of them beats you by a hundredth. Can you win back your own track?
-
-## Google Play short description
-
-Build your own tracks, set a time, and challenge friends to beat your ghost.
-
-## Art direction
-
-Lead with Blueprint on Google Play. The drafting lines turn into a real road, so the first image shows what players can build. Use Kids’ Room on itch.io to make the race stand out at thumbnail size. The crayons and carpet give the cars a sense of scale.
-
-The portrait series pairs each line with its own setting.
-
-| Headline | Scene |
-| --- | --- |
-| Build the track. | A blueprint becomes asphalt under the red car. |
-| Race the clock. | A blue coupe cuts through the rain at night. |
-| Challenge your friends. | The pickup and hatchback race across a bedroom rug. |
-| Master every turn. | A green hatchback drifts above a desert coastline. |
-
-Use captured gameplay for the screenshot gallery. Keep the illustrated posters for promotions and social posts.
-
-## Store assets
-
 | Theme | Google Play feature | itch.io cover | Portrait poster |
 | --- | --- | --- | --- |
+| Rivalry | [1024 × 500](Google-Play/Feature/00-Rivalry.jpg) | [630 × 500](itch-io/00-Rivalry.jpg) | [Video thumbnail](Extras/YouTube-Thumbnail.jpg) |
 | Blueprint | [1024 × 500](Google-Play/Feature/01-Blueprint.jpg) | [630 × 500](itch-io/01-Blueprint.jpg) | [1080 × 1920](Posters/01-Build-the-Track.jpg) |
 | Midnight Harbor | [1024 × 500](Google-Play/Feature/02-Midnight-Harbor.jpg) | [630 × 500](itch-io/02-Midnight-Harbor.jpg) | [1080 × 1920](Posters/02-Race-the-Clock.jpg) |
 | Kids Room | [1024 × 500](Google-Play/Feature/03-Kids-Room.jpg) | [630 × 500](itch-io/03-Kids-Room.jpg) | [1080 × 1920](Posters/03-Challenge-Your-Friends.jpg) |
