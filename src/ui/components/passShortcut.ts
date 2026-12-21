@@ -5,7 +5,7 @@ import { PASS_NAME } from '@/domain/gameBrand'
 import { forgeLevel, forgeSpinCount, type ForgeProgress } from '@/domain/progression/forgePass'
 import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
-import sleigh from '../../../art/winter-legends-2026/car/santas-sleigh.webp'
+import sleigh from '@/assets/seasonal/winter-legends-2026/car/santas-sleigh.webp'
 
 export function createPassShortcut(progress: ForgeProgress | undefined, open: () => void, advanced = true,
   season: SeasonDefinition = winterSeason, passes: readonly PlayerSeasonPass[] = []) {

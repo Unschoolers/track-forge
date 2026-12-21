@@ -143,7 +143,7 @@ It is reserved for the pass and excluded from Cup rewards and gifts. The
 server records permanent ownership in `sleighSkin`. Equipping it restores
 any other equipped Green body to owned. Other cars keep their selections.
 
-Use the 768 × 389 WebP in `art/winter-legends-2026/car` with fixed colors.
+Use the 768 × 389 WebP in `src/assets/seasonal/winter-legends-2026/car` with fixed colors.
 Its rails span about three quarters of the canvas, so a 48-unit canvas width
 gives the visible body the same length as Green. Paint choices persist for
 other bodies. The sleigh uses Green's lighting profile, dedicated lamp
