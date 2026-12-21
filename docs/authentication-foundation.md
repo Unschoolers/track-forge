@@ -177,6 +177,19 @@ code. Device sync is a separate choice. Native credential storage is unchanged.
 
 ### Publishing the browser build
 
+Dispatch **Frontend** on `main` to publish the game on Azure alongside
+the Android and Windows release. The `deploy-web` job reuses the production
+artifact after the mobile, production smoke and lane checks pass. It can
+run independently of both native jobs. The existing `azure-prod` identity
+reads the deployment key at runtime using `Microsoft.Web/staticSites/Read`
+and `Microsoft.Web/staticSites/listsecrets/action` scoped to `wheeligans-play`.
+No deployment key belongs in the repository. The job checks the release
+stamp, HTML and security policy at the custom address before the API
+minimum can advance. PRs and routine pushes cannot deploy the game.
+
+The itch.io upload remains a separate Butler operation. For that upload
+or the initial Azure bootstrap, use the following procedure.
+
 1. Use the checkout and run number and attempt from a verified Frontend run.
    Set `VITE_TRACKFORGE_UPDATE_CHANNEL=production`, `VITE_TRACKFORGE_BUILD_RUN`
    and `VITE_TRACKFORGE_BUILD_ATTEMPT`. Run `npm run build -- --base ./`
@@ -184,18 +197,21 @@ code. Device sync is a separate choice. Native credential storage is unchanged.
    Browser sign-in shares the GitHub minimum build with native releases.
    Publish a compatible web build before raising `TRACKFORGE_MIN_GITHUB_BUILD`
    or the API will return HTTP 426 to older browser clients.
-2. Deploy a copy of `dist/` with `config/staticwebapp.config.json` at its
+2. Only for a new site without a release stamp, put `wheeligans-release.json`
+   in a copy of `dist/` with string fields `version` (run.attempt) and
+   `commit` (full source SHA). Deploy the copy with `config/staticwebapp.config.json` at its
    root to the **wheeligans-play** Azure Static Web App (Free plan) using
    `swa deploy <copy> --env production`. Supply the deployment token through
-   the environment. Keep the Azure headers file out of the itch.io upload.
+   the environment. Keep the Azure headers and stamp out of the itch.io upload.
 3. Check HTTPS and the sign-in screen on the custom domain. Both Function
    App CORS and `TRACKFORGE_ALLOWED_ORIGINS` must include the exact custom
    origin alongside the native origins. Keep the shared itch.io origin and
    the generated Azure hostname out of both lists. Confirm the email
    endpoint accepts the custom origin and rejects the shared one.
 4. Run `butler push dist unschoolers/wheeligans:html5 --if-changed --userversion <version>`
-   and verify **Play online** on the public game page. To roll back, restore
-   the previous working builds. Remove the custom origin from both API
+   and verify **Play online** on the public game page. To roll back after
+   promotion, release the previous working code with a new build number.
+   Remove the custom origin from both API
    lists before retiring the host or changing ownership of the DNS record.
 
 ## Explicit guest / registered profile choice

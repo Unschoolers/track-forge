@@ -204,6 +204,34 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('actions/upload-artifact@')
 })
 
+it('deploys the verified web build independently of native packaging on manual main releases', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8').replace(/\r\n/g, '\n')
+  const deploy = workflow.split('\n  deploy-web:\n')[1]?.split('\n  sign-and-release:')[0] ?? ''
+  expect(deploy).toContain('needs: [web-build, mobile-chromium, production-smoke, lanes]')
+  expect(deploy).toContain("if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
+  expect(deploy).toContain('environment: azure-prod')
+  expect(deploy).toContain('group: wheeligans-web-production')
+  expect(deploy).toContain('cancel-in-progress: false')
+  expect(deploy).toContain(`artifact-ids: \${{ needs.web-build.outputs.web_artifact_id }}`)
+  expect(deploy).toContain(`BUILD_ATTEMPT: \${{ needs.web-build.outputs.build_attempt }}`)
+  expect(deploy).toContain('cp config/staticwebapp.config.json dist/')
+  expect(deploy).toContain('azure/login@v2')
+  expect(deploy).toContain('az staticwebapp secrets list --name wheeligans-play')
+  expect(deploy).toContain('::add-mask::')
+  expect(deploy).toContain('skip_app_build: true')
+  expect(deploy).toContain('skip_api_build: true')
+  expect(deploy).not.toMatch(/contents: write|secrets\.|npm (ci|run build)|vite build/)
+  const upload = deploy.indexOf('Azure/static-web-apps-deploy@')
+  expect(deploy.indexOf('browser-release.mjs stage dist')).toBeGreaterThan(0)
+  expect(upload).toBeGreaterThan(deploy.indexOf('browser-release.mjs stage dist'))
+  expect(deploy.indexOf('browser-release.mjs verify dist')).toBeGreaterThan(upload)
+  expect(workflow).toContain('scripts/browser-release.test.mjs')
+  const promotion = workflow.split('\n  promote-client-version:\n')[1] ?? ''
+  expect(promotion).toContain('needs: [android, sign-and-release, deploy-web]')
+  expect(promotion.indexOf('browser-release.mjs compatible')).toBeGreaterThan(0)
+  expect(promotion.indexOf('browser-release.mjs compatible')).toBeLessThan(promotion.indexOf('bash scripts/promote-client-version.sh'))
+})
+
 it('publishes only filtered player notes from the previous published APK', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   const publish = workflow.split('\n  sign-and-release:\n')[1]?.split('\n  promote-client-version:')[0] ?? ''

@@ -125,6 +125,13 @@ Use a concise player-facing PR title for game-only work. When a PR combines game
 
 ## Mandatory client release policy
 
+Manual Frontend releases on main share one tested production bundle. Android,
+Windows and the [web deployment](authentication-foundation.md#publishing-the-browser-build)
+can run independently after their required checks. The APKs and EXE remain
+on one GitHub release. The Azure game must be at least as recent as that
+release before the API can enforce its minimum. The published stamp uses
+the run and attempt from the bundle, including when only a job is retried.
+
 GitHub APK (production and preview) and Windows builds identify themselves with the embedded run/attempt; Play builds send their independent Android version code. Authenticated gameplay APIs reject older or unidentified clients with HTTP 426 once the applicable release minimum is published. Authentication, account ownership and deletion fences still apply; the header is compatibility metadata, not security attestation. Logout and account deletion are deliberately exempt. No per-user flag.
 
 The Home UI checks the verified latest GitHub asset or the Play minimum on entry, reconnect, and at most every five minutes while Home is visible; a known required update replaces normal Home navigation with the existing installer or Play Store action. In-progress races/editing are not interrupted. Offline local access is retained, including after a failed update check; failed checks never assert that the app is up to date. The API remains the compatibility authority for online requests. An update check does not block boot while the network is unavailable.

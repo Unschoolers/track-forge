@@ -26,6 +26,8 @@ jobs:
       physics: ${{ steps.changes.outputs.physics }}
       admin: ${{ steps.changes.outputs.admin }}
       release: ${{ steps.changes.outputs.release }}
+      build_run: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
+      build_attempt: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       web_artifact_id: ${{ steps.web-artifact.outputs.artifact-id }}
       preview_web_artifact_id: ${{ steps.preview-web-artifact.outputs.artifact-id }}
     steps:
@@ -68,7 +70,7 @@ jobs:
         run: npm run verify:complexity
       - name: Verify release policy promotion
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node --test scripts/promote-client-version.test.mjs scripts/verify-play-promotion.test.mjs scripts/verify-standards.test.mjs scripts/player-release-notes.test.mjs
+        run: node --test scripts/promote-client-version.test.mjs scripts/verify-play-promotion.test.mjs scripts/verify-standards.test.mjs scripts/player-release-notes.test.mjs scripts/browser-release.test.mjs
       - name: Enforce shared UI material
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
@@ -536,6 +538,73 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Publish directly from the tested web artifact. Native packaging can still
+  # be running, and the API minimum waits for all three platforms below.
+  deploy-web:
+    needs: [web-build, mobile-chromium, production-smoke, lanes]
+    if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: azure-prod
+    concurrency:
+      group: wheeligans-web-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      BUILD_RUN: ${{ needs.web-build.outputs.build_run }}
+      BUILD_ATTEMPT: ${{ needs.web-build.outputs.build_attempt }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.web-build.outputs.web_artifact_id }}
+          path: dist
+          merge-multiple: true
+      - name: Stage browser release and prevent a downgrade
+        id: stage
+        run: |
+          test -s dist/index.html
+          cp config/staticwebapp.config.json dist/
+          node scripts/browser-release.mjs stage dist "$BUILD_RUN" "$BUILD_ATTEMPT" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v2
+        if: steps.stage.outputs.deploy == 'true'
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Retrieve the site deployment key for this job
+        if: steps.stage.outputs.deploy == 'true'
+        id: site
+        run: |
+          key=$(az staticwebapp secrets list --name wheeligans-play --resource-group DefaultResourceGroup-CCAN --query properties.apiKey -o tsv --only-show-errors)
+          test -n "$key"
+          echo "::add-mask::$key"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Publish Wheeligans to Azure Static Web Apps
+        if: steps.stage.outputs.deploy == 'true'
+        uses: Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1 # v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.site.outputs.key }}
+          action: upload
+          app_location: dist
+          output_location: ''
+          production_branch: main
+          skip_app_build: true
+          skip_api_build: true
+      - name: Verify the game on the custom domain
+        if: steps.stage.outputs.deploy == 'true'
+        run: node scripts/browser-release.mjs verify dist "$BUILD_RUN" "$BUILD_ATTEMPT" "$GITHUB_SHA"
+      - name: Verify the already deployed browser release
+        if: steps.stage.outputs.deploy == 'false'
+        run: node scripts/browser-release.mjs compatible "$BUILD_RUN" "$BUILD_ATTEMPT" "$GITHUB_SHA"
+
   sign-and-release:
     needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]
     if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'
@@ -710,8 +779,8 @@ jobs:
           printf '[Download Windows EXE](%s/%s/releases/download/%s/TrackForge.exe)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
 
   promote-client-version:
-    needs: [android, sign-and-release]
-    if: github.ref == 'refs/heads/main' && needs.sign-and-release.result == 'success'
+    needs: [android, sign-and-release, deploy-web]
+    if: github.ref == 'refs/heads/main' && needs.sign-and-release.result == 'success' && needs.deploy-web.result == 'success'
     runs-on: ubuntu-latest
     environment: azure-prod
     concurrency:
@@ -771,5 +840,6 @@ jobs:
       - name: Enforce the published GitHub build
         if: steps.published.outputs.promote == 'true'
         run: |
+          node scripts/browser-release.mjs compatible "$BUILD_RUN" "$BUILD_ATTEMPT" "$GITHUB_SHA"
           bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT" cup-verified-v2
           echo "Verified production GitHub minimum: $BUILD_RUN.$BUILD_ATTEMPT." >> "$GITHUB_STEP_SUMMARY"

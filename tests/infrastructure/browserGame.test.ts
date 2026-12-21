@@ -7,6 +7,7 @@ it('keeps the standalone sign-in page out of frames and limits remote connection
   const policy = site.globalHeaders['Content-Security-Policy'].split('; ')
   expect(policy).toContain("frame-ancestors 'none'")
   expect(policy).toContain("script-src 'self'")
+  expect(policy).toContain("font-src 'self' data:")
   expect(policy).toContain(`connect-src 'self' data: blob: ${new URL(TRACKFORGE_API_BASE).origin}`)
   expect(site.globalHeaders['Cross-Origin-Opener-Policy']).toBe('same-origin')
 })
