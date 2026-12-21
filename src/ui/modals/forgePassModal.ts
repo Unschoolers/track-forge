@@ -259,7 +259,7 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
   }
   function preview(card: PassCard, earned: boolean) {
     detail(card.rarity, `${FORGE_PASS.title} · ${earned ? 'Earned' : 'Preview'}`)
-    const reveal = createRewardReveal(winterCardReveal(card.car, card.rarity, !earned), road, undefined, false,
+    const reveal = createRewardReveal(winterCardReveal(card.car, card.rarity, !earned), road, undefined, !earned,
       { fullscreen: false, neutral: false, continueLabel: 'Back to pass', celebration: earned })
     frame.body.replaceChildren(reveal)
     showPublishedFraming(reveal, props.readCardFraming)
