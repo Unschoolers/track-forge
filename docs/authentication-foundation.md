@@ -156,6 +156,11 @@ The native login, secure-account and reconnect flows use the existing protected
 session storage. The public deletion website supports existing-only email
 verification. General gameplay web login remains out of scope pending a
 separate browser storage and embedding review. No new client feature flag.
+The in-game email dialog mounts inside the app material hierarchy, outside the
+re-rendered screen root, and keeps the form scrollable within the visible
+keyboard viewport. Android Back dismisses only the active dialog; a pending
+request cannot be dismissed. The numeric code field retains paste and
+one-time-code autocomplete, without automatically opening the keyboard.
 
 ## Explicit guest / registered profile choice
 
