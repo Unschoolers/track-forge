@@ -8,11 +8,12 @@ import { builtInPortrait, loadRacerPortrait } from './contentStudio/racerEditorA
 import type { RacerClient } from './contentStudio/racerClient'
 
 export function scheduleRacerName(slot: AdminCupCalendarSlot): string {
-  return slot.racerReward?.label ?? `${CAR_SPECS[slot.configuration.snapshot.car].name} World Cup racer`
+  return (slot.racerReward ?? slot.configuration.racerReward)?.label ?? `${CAR_SPECS[slot.configuration.snapshot.car].name} World Cup racer`
 }
 
+const MAX_INITIALS = 2
 function initials(name: string): string {
-  return name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]?.toLocaleUpperCase() ?? '').join('') || '?'
+  return name.trim().split(/\s+/).slice(0, MAX_INITIALS).map(word => Array.from(word)[0]?.toLocaleUpperCase() ?? '').join('') || '?'
 }
 
 function portraitArt(name: string): HTMLElement {
@@ -64,7 +65,8 @@ export function createCupScheduleArt(client?: Pick<RacerClient, 'readAsset'>): (
 
     const portrait = portraitArt(name)
     art.append(vehicle, portrait)
-    const avatar = slot.racerReward ? avatarAsset(slot.racerReward, 'Common') : undefined
+    const racer = slot.racerReward ?? slot.configuration.racerReward
+    const avatar = racer ? avatarAsset(racer, 'Common') : undefined
     if (!avatar) {
       setPortrait(portrait, name, racerPortrait(car, 'Common'))
     } else if ('id' in avatar) {

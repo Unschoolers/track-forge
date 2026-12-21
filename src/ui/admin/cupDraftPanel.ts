@@ -116,7 +116,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     wizard.show(0, false)
     navigation.element.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, body => applyCupPublication(context, body), { skins, ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
+  }, body => applyCupPublication(context, body), { skins, preview: request, ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
   const create = element('div', 'admin-cup-view')
   create.append(draftArtwork(title, car), form)
   const views = [create, ...(calendar ? [calendar.element] : []), historySection]

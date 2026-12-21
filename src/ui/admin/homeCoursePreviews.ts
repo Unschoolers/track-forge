@@ -1,6 +1,8 @@
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import type { CupRoundSettings } from '@/domain/race/cupRoundSettings'
+import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { decodeCatalogPreview } from '@/domain/track/catalogPreview'
 import { createTrackPreview } from '@/ui/components/trackSummary'
 import { element } from '@/ui/dom'
@@ -22,6 +24,14 @@ function decodeCourses(value: unknown, ids: readonly string[]) {
 function routeRow(name: string, svg: SVGSVGElement) {
   const row = element('li', 'admin-banner-route')
   row.append(svg, element('span', '', name))
+  return row
+}
+
+function appendSettings(row: HTMLElement, settings: CupRoundSettings | undefined): HTMLElement {
+  if (settings) {
+    const laps = `${settings.laps} ${settings.laps === 1 ? 'lap' : 'laps'}`
+    row.append(element('small', 'admin-muted', `${laps} · ${settings.lighting} · ${WEATHER_DEFINITIONS[settings.weather].label}`))
+  }
   return row
 }
 
@@ -51,6 +61,26 @@ export async function loadRoutes(target: HTMLElement, configuration: WeeklyCupCo
       results.set(id, routeRow(name, createTrackPreview(route, undefined, route.environmentId)))
     }
   }
-  target.replaceChildren(...trackIds.map((id, index) =>
-    results.get(id)?.cloneNode(true) ?? element('li', 'admin-muted', `Round ${index + 1} · Preview unavailable`)))
+  target.replaceChildren(...trackIds.map((id, index) => {
+    const row = results.get(id) ?? element('li', 'admin-muted', `Round ${index + 1} · Preview unavailable`)
+    return appendSettings(row, configuration.snapshot.roundSettings?.[index])
+  }))
+}
+
+export function createCupRoutes(configuration: WeeklyCupConfiguration, request?: PreviewRequest, label = 'Tracks & rewards'): HTMLDetailsElement {
+  const details = element('details', 'admin-banner-details')
+  const routes = element('ol', 'admin-banner-routes', 'Loading course previews…')
+  let loaded = false
+  details.append(element('summary', '', label), routes)
+  details.addEventListener('toggle', () => {
+    if (!details.open || loaded) return
+    loaded = true
+    routes.textContent = 'Loading course previews…'
+    void loadRoutes(routes, configuration, request).catch(error => {
+      routes.replaceChildren(element('li', 'admin-muted',
+        `${error instanceof Error ? error.message : 'Course previews unavailable.'} Close and reopen to retry.`))
+      loaded = false
+    })
+  })
+  return details
 }
