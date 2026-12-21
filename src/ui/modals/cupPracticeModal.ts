@@ -122,6 +122,10 @@ function practiceExitLabel(practice: PracticePresentation, done: boolean): strin
   return practice.proofState === 'accepted' && practice.status === 'ready' ? 'Save and exit' : 'Exit practice'
 }
 
+function appendRunRetries(body: HTMLElement, left: number): void {
+  body.append(element('p', 'cup-format-note', `${left} ${left === 1 ? 'retry' : 'retries'} left this run`))
+}
+
 export function createCupPracticeResults(state: AppSnapshot, result: RaceResult, actions: { retry: () => void; next: () => void; exit: () => void }): HTMLElement {
   const practice = state.cupPractice
   if (!practice) throw new Error('Missing practice presentation.')
@@ -129,17 +133,17 @@ export function createCupPracticeResults(state: AppSnapshot, result: RaceResult,
   frame.body.append(element('p', 'cup-format-note', result.trackName),
     element('h3', '', practiceTime(practice, result)),
     element('p', 'cup-format-note', practice.competitive ? 'Only server-verified results count toward your Cup best and rewards.' : 'No ranked result, XP, record or reward saved.'))
-  if (practice.competitive) frame.body.append(element('p', 'cup-format-note', `${practice.remainingRestarts ?? 0} restarts remaining in this Cup`))
+  const nextCertifiedRound = practice.certifying && practice.status === 'complete' && practice.round < (practice.totalRounds ?? 1)
+  const done = practice.status === 'complete' && !nextCertifiedRound
+  if (practice.competitive && !done) appendRunRetries(frame.body, practice.remainingRestarts ?? 0)
   appendProofNotice(frame.body, practice)
   const status = element('p', '', practiceStatus(practice, state.notice))
   status.setAttribute('role', 'status')
   frame.body.append(status)
-  const nextCertifiedRound = practice.certifying && practice.status === 'complete' && practice.round < (practice.totalRounds ?? 1)
-  const done = practice.status === 'complete' && !nextCertifiedRound
   const finish = done && practice.certifying ? actions.next : actions.exit
   frame.footer.append(button(practiceExitLabel(practice, done), 'exit-cup-practice', finish, 'tf-menu-action'))
   if (practice.status === 'retry' || (!practice.certifying && practice.status === 'ready')) {
-    const retry = button(practice.competitive ? 'Restart round' : 'Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action')
+    const retry = button('Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action')
     retry.disabled = Boolean(practice.competitive && !practice.remainingRestarts)
     frame.footer.append(retry)
   }

@@ -18,11 +18,11 @@ export function createPauseModal(actions: {
   )
   frame.body.classList.add('menu-buttons')
   const resume = button('RESUME', 'resume-race', actions.resume, 'button button-primary')
-  const restart = button(actions.cupRestart ? `Restart race · ${actions.cupRestart.remaining} left` : 'RESTART RACE', 'restart-race', actions.restart, 'button')
+  const restart = button(actions.cupRestart ? `Retry round · ${actions.cupRestart.remaining} left` : 'RESTART RACE', 'restart-race', actions.restart, 'button')
   if (actions.cupRestart) {
     resume.disabled = actions.cupRestart.busy
     restart.disabled = actions.cupRestart.busy || actions.cupRestart.remaining === 0
-    const status = element('p', 'cup-format-note', actions.cupRestart.notice ?? (actions.cupRestart.busy ? 'Requesting a new Cup session…' : 'Restarts are shared across the weekly Cup.'))
+    const status = element('p', 'cup-format-note', actions.cupRestart.notice ?? (actions.cupRestart.busy ? 'Requesting a new Cup session…' : 'Retries are shared across all rounds of this run.'))
     status.setAttribute('role', 'status')
     frame.body.append(status)
   }

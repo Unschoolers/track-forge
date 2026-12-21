@@ -35,7 +35,7 @@ async function fixture(count = 1, rehearsal = false) {
         cup: { attemptId, revision: configuration.revision, roundIndex: index, lighting: track.lighting, weather: 'clear' } } }
   }))
   const base = { week, revision: configuration.revision, attemptId, roundCount: count, physicsVersion,
-    remainingSessions: 47, remainingRestarts: 3, roundRestartRequired: false }
+    remainingSessions: 47, remainingStarts: 6, remainingRestarts: 3, roundRestartRequired: false }
   const roundTimesMs: number[] = []
   let submissions = 0
   let owner = '111'

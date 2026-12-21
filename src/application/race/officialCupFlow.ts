@@ -151,7 +151,7 @@ export class OfficialCupFlow {
       return
     }
     if (attempt && ['closed', 'withdrawn', 'abandoning'].includes(attempt.status)) {
-      this.leave(attempt.status === 'abandoning' ? 'Attempt abandoned. Choose Race again to restart.' : 'This attempt is closed.')
+      this.leave(attempt.status === 'abandoning' ? 'Run abandoned.' : 'This attempt is closed.')
       return
     }
     const issued = await this.issueRound(run, attempt)
@@ -243,7 +243,7 @@ export class OfficialCupFlow {
     }
     this.dependencies.update({ ...this.state, paused: true, overlay: { type: 'results' },
       cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry'),
-      notice: run.raw ? 'Submit captured controls for server verification.' : 'Round not completed. Retry the round.' })
+      notice: run.raw ? 'Submit captured controls for server verification.' : 'Round not completed.' })
     return true
   }
   private async restartPaused(run: Run): Promise<void> {
@@ -268,7 +268,7 @@ export class OfficialCupFlow {
     }
     if (fresh.status !== 'ready') return
     delete run.raw
-    return fresh.remainingRestarts ? 'Round session ended. Restart the round.' : 'Round session ended. No Cup restarts remaining.'
+    return fresh.remainingRestarts ? 'Round session ended. Restart the round.' : 'Round session ended. No retries left this run.'
   }
   private async recoverSubmissionFailure(run: Run, error: unknown): Promise<void> {
     if (!this.current(run)) return
@@ -319,7 +319,7 @@ export class OfficialCupFlow {
     if (result.status === 'pending') { this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'ready', round), notice: 'Verification pending. Retry the same proof or reopen the Cup.' }); return }
     if (result.status !== 'verified') {
       delete run.raw
-      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: 'Round not accepted. Retry the round.' })
+      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: 'Round not accepted.' })
       return
     }
     delete run.raw

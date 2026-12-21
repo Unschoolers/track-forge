@@ -13,11 +13,14 @@ const track = createStarterTrack(asTrackId(`official-event-${'c'.repeat(64)}`), 
 const configuration: WeeklyCupConfiguration = { schemaVersion: 1, source: 'published', revision,
   snapshot: { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING, trackIds: [track.id] } }
 const row = { week, revision, attemptId, physicsVersion: version, status: 'ready', roundCount: 1,
-  roundTimesMs: [], remainingSessions: 48, remainingRestarts: 3, roundRestartRequired: false }
+  roundTimesMs: [], remainingSessions: 48, remainingStarts: 6, remainingRestarts: 3, roundRestartRequired: false }
 it('accepts only the selected revision and bounded server receipt times', () => {
   expect(decodeOfficialAttempt({ protocol: 1, attempt: null }, configuration)).toBeNull()
   expect(decodeOfficialAttempt({ protocol: 1, attempt: row }, configuration)?.attemptId).toBe(attemptId)
-  for (const change of [{ revision: version }, { roundTimesMs: [0] }, { remainingSessions: 49 }, { remainingRestarts: 4 }, { remainingRestarts: -1 }, { week: week + 7 }])
+  expect(decodeOfficialAttempt({ protocol: 1, attempt: { ...row, remainingStarts: 0 } }, configuration)?.remainingStarts).toBe(0)
+  for (const change of [{ revision: version }, { roundTimesMs: [0] }, { remainingSessions: 49 }, { remainingRestarts: 4 },
+    { remainingRestarts: -1 }, { week: week + 7 }, { remainingStarts: 7 }, { remainingStarts: -1 }, { remainingStarts: 1.5 },
+    { remainingStarts: undefined }])
     expect(() => decodeOfficialAttempt({ protocol: 1, attempt: { ...row, ...change } }, configuration)).toThrow()
 })
 it('requires exact server-issued session setup and course digest before capture', async () => {

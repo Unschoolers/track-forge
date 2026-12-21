@@ -25,7 +25,7 @@ import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/
 import { randomUUID } from 'node:crypto'
 import { registeredPlayerName } from '../../src/auth/playerNames.js'
 import { admitPartitionedCupProof, issuePartitionedCupRound, restartPartitionedCup } from '../../src/cups/cupPartitionAdmission.js'
-import { commitPartitionedCupOutcome, withdrawPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
+import { abandonPartitionedCup, commitPartitionedCupOutcome, withdrawPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
 import { frozenCupCounts, settlePodium } from '../../src/cups/cupPodium.js'
 import { activeCupWeek, withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
 import { finalizePartitionedCup, recoverPartitionedCup } from '../../src/cups/cupPartitionClosure.js'
@@ -321,6 +321,42 @@ async function finishRound(userId: string, micros: number, time: number) {
   await processPartitionedCupProof(config, proofRef, () => time + 2000, async request => verifiedResult(request, micros))
   return { proofRef, issued }
 }
+
+it('allows seven Cup starts including abandoned runs and refreshes three retries only on a new run', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const ref = { userId: '111', week }
+  let time = effectiveWindow.startsAt + 10_000
+  const clock = () => time
+  const view = () => readOfficialAttemptView(config, ref, time, effectiveWindow.endsAt)
+  expect(await view()).toBeNull()
+  for (let start = 1; start <= 7; start++) {
+    let row = await issuePartitionedCupRound(config, ref, clock)
+    const id = row.attempt.id
+    expect(await view()).toMatchObject({ remainingStarts: 7 - start, remainingRestarts: 3 })
+    for (let retry = 1; retry <= 3; retry++) {
+      const previous = requireFixture(row.session).sessionId
+      row = await issuePartitionedCupRound(config, ref, clock, previous)
+      expect(await issuePartitionedCupRound(config, ref, clock, previous)).toEqual(row)
+      expect(await view()).toMatchObject({ remainingStarts: 7 - start, remainingRestarts: 3 - retry })
+    }
+    await expect(issuePartitionedCupRound(config, ref, clock, requireFixture(row.session).sessionId))
+      .rejects.toThrow('No Cup restarts remaining')
+    if (start === 1) await abandonPartitionedCup(config, ref, id)
+    else {
+      const round = await finishRound(ref.userId, 100_000, time)
+      await commitPartitionedCupOutcome(config, round.proofRef)
+    }
+    time += 4000
+    if (start === 7) {
+      await expect(restartPartitionedCup(config, ref, id, clock)).rejects.toThrow('No Cup starts remaining')
+      expect(await view()).toMatchObject({ status: 'complete', remainingStarts: 0 })
+      break
+    }
+    const fresh = await restartPartitionedCup(config, ref, id, clock)
+    expect(fresh).toMatchObject({ issuedCount: start * 4, restartsUsed: 0 })
+    expect(await restartPartitionedCup(config, ref, id, clock)).toEqual(fresh)
+  }
+})
 
 it('commits best, terminal proof and one completion intent together; restarts improve monotonically and closure freezes ties', async () => {
   await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)

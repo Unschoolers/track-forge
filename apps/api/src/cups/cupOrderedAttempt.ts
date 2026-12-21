@@ -13,9 +13,8 @@ import type { RaceProofSession } from '../verification/replayVerification.js'
 import { cupProofJobId, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { cupRoundAuthorization, type CupAttempt } from './cupAttempt.js'
 import { validCupRoundReceipt, type CupRoundReceipt } from './cupProofVerification.js'
+import { MAX_OFFICIAL_CUP_SESSIONS } from './cupAttemptLimits.js'
 
-// Conservative weekly bound; tune against measured verification demand before release.
-export const MAX_OFFICIAL_CUP_SESSIONS = 48
 const KIND = 'official-cup-attempt' as const
 const uuidPattern = /^[a-f0-9-]{36}$/
 
@@ -145,13 +144,14 @@ export function assertOrderedCupAttempt(row: OrderedCupAttempt, ref: OrderedAtte
 
 function conflict(message: string): never { throw new HttpError(HTTP_STATUS.conflict, message) }
 
-export function remainingCupRestarts(row: OrderedCupAttempt): number {
-  return MAX_VERIFIED_CUP_RESTARTS - (row.restartsUsed ?? 0)
+export function cupStartsUsed(row: OrderedCupAttempt): number {
+  return 1 + (row.completedAttemptIds?.length ?? 0) + (row.abandonedAttemptIds?.length ?? 0)
 }
 
-export function consumeCupRestart(row: OrderedCupAttempt): number {
-  if (remainingCupRestarts(row) === 0) conflict('No Cup restarts remaining.')
-  return (row.restartsUsed ?? 0) + 1
+function consumeCupRestart(row: OrderedCupAttempt): number {
+  const used = row.restartsUsed ?? 0
+  if (used >= MAX_VERIFIED_CUP_RESTARTS) conflict('No Cup restarts remaining.')
+  return used + 1
 }
 
 function existingCupSession(row: OrderedCupAttempt, now: number, replaceSessionId?: string): boolean {

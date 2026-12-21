@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { MAX_VERIFIED_CUP_RESTARTS } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { requireCupStart } from './cupAttemptLimits.js'
 import { grantWeeklyCupXp } from './weeklyCupXp.js'
 import { advanceRehearsalCup } from '../progression/progress.js'
 import { changeRehearsal, readRehearsal, type RehearsalRun } from '../progression/rehearsalStore.js'
@@ -9,7 +9,7 @@ import { raceVerifier } from '../verification/raceVerifier.js'
 import { validatedReplayResult } from '../verification/verifiedReplayResult.js'
 import { digest } from '../tracks/trackBackup.js'
 import { frozenCupAttemptRound, cupRoundAuthorization, type CupAttempt } from './cupAttempt.js'
-import { cupConflict, issueRehearsalCupRound, recordRehearsalCupRound, rehearsalCupView, type RehearsalCupAttempt } from './rehearsalCupAttempt.js'
+import { cupConflict, issueRehearsalCupRound, recordRehearsalCupRound, rehearsalCupView, rehearsalStartsUsed, type RehearsalCupAttempt } from './rehearsalCupAttempt.js'
 import { rehearsalCupCourses, rehearsalCupSelection } from './rehearsalCupSelection.js'
 import type { CupAttemptCommand } from './cupAttemptCommand.js'
 import { verifiedCupRoundTimeMs } from './cupVerifiedScore.js'
@@ -28,7 +28,7 @@ function saveRow(run: RehearsalRun, week: number, row: RehearsalCupAttempt): Reh
 }
 
 function newRow(attempt: CupAttempt): RehearsalCupAttempt {
-  return { attempt, rounds: [], issuedCount: 0, restartsUsed: 0 }
+  return { attempt, rounds: [], startsUsed: 1, issuedCount: 0, restartsUsed: 0 }
 }
 
 async function newAttempt(config: ApiConfig, ref: RunRef, command: CupAttemptCommand, run: RehearsalRun): Promise<CupAttempt> {
@@ -121,10 +121,11 @@ async function restart(config: ApiConfig, ref: RunRef, command: Extract<CupAttem
     const active = rowFor(current, command)
     if (active?.previousAttemptId === command.attemptId) return current
     if (!active || active.attempt.id !== command.attemptId ||
-        (!active.abandoned && active.rounds.length !== active.attempt.rounds.length) ||
-        active.restartsUsed >= MAX_VERIFIED_CUP_RESTARTS) return cupConflict('Cup cannot be restarted.')
+        (!active.abandoned && active.rounds.length !== active.attempt.rounds.length)) return cupConflict('Cup cannot be restarted.')
+    const startsUsed = rehearsalStartsUsed(active)
+    requireCupStart(startsUsed)
     return saveRow(current, command.week, { ...newRow(attempt), issuedCount: active.issuedCount,
-      restartsUsed: active.restartsUsed + 1, previousAttemptId: active.attempt.id })
+      startsUsed: startsUsed + 1, previousAttemptId: active.attempt.id })
   }, Date.now())
 }
 

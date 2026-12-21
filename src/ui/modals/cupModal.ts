@@ -14,7 +14,7 @@ import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_R
 import type { CircuitCup } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import { hasPendingCupFinalization, type RewardIntegrity } from '@/domain/progression/rewards'
-import { isVerifiedCup, cupDisplayTitle, cupExtraReward, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { isVerifiedCup, MAX_VERIFIED_CUP_RESTARTS, cupDisplayTitle, cupExtraReward, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AppSnapshot } from '@/application/appState'
 import type { CarId, DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -479,18 +479,25 @@ function appendWeeklyStatus(context: CupDetailContext): void {
   }
 }
 
+function appendWeeklyFacts(context: CupDetailContext): void {
+  const { frame, weekly, lineup } = context
+  const facts = createUiSurface('div', 'cup-weekly-facts')
+  const fact = (icon: RaceIcon, label: string, detail: string) => {
+    const item = element('div', 'cup-weekly-fact')
+    item.append(cupIcon(icon), element('strong', '', label), element('small', '', detail))
+    return item
+  }
+  const verified = context.menu?.status === 'ready' && isVerifiedCup(context.menu.configuration.snapshot)
+  const roundRule = verified ? `${MAX_VERIFIED_CUP_RESTARTS} retries per run` : 'One run each'
+  facts.append(fact('car', weekly ? `${capitalize(weekly.car)} only` : 'Unavailable', weekly ? 'Garage tuning allowed' : 'No weekly event'),
+    fact('classic', `${lineup.length} rounds`, roundRule), fact('timer', 'Time trial', 'Solo'))
+  frame.body.append(facts, element('p', 'cup-format-note cup-weekly-rule', 'Fastest combined time wins.'))
+}
+
 function appendCupRules(context: CupDetailContext): void {
-  const { frame, view, weekly, lineup, hosting, state, actions } = context
+  const { frame, view, hosting, state, actions } = context
   if (view === 'weekly') {
-    const facts = createUiSurface('div', 'cup-weekly-facts')
-    const fact = (icon: RaceIcon, label: string, detail: string) => {
-      const item = element('div', 'cup-weekly-fact')
-      item.append(cupIcon(icon), element('strong', '', label), element('small', '', detail))
-      return item
-    }
-    facts.append(fact('car', weekly ? `${capitalize(weekly.car)} only` : 'Unavailable', weekly ? 'Garage tuning allowed' : 'No weekly event'),
-      fact('classic', `${lineup.length} rounds`, 'One run each'), fact('timer', 'Time trial', 'Solo'))
-    frame.body.append(facts, element('p', 'cup-format-note cup-weekly-rule', 'Fastest combined time wins.'))
+    appendWeeklyFacts(context)
   } else if (!hosting) {
     const heading = element('h3', 'cup-lineup-heading', 'Difficulty')
     heading.append(element('span', 'cup-lineup-count', `Stock ${capitalize(state.preferences.car)} car`))

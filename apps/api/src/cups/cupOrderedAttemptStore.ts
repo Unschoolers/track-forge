@@ -1,5 +1,6 @@
 import { requireLegacyCupCompetition } from './cupStorageLocation.js'
 import type { OperationInput } from '@azure/cosmos'
+import { requireCupStart } from './cupAttemptLimits.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -10,7 +11,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 import { cupRoundProjectionId, finalCupProjectionId } from './cupRoundProjectionIdentity.js'
-import { assertOrderedCupAttempt, orderedCupAttemptId, finishedAttemptIncludes, consumeCupRestart, MAX_OFFICIAL_CUP_SESSIONS, bindOrderedCupProof, applyOrderedCupOutcome,
+import { assertOrderedCupAttempt, orderedCupAttemptId, finishedAttemptIncludes, cupStartsUsed, bindOrderedCupProof, applyOrderedCupOutcome,
   type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import { canonicalProof, cupProofJobId, newCupProofAdmission, readStoredProof, requireSameIntent,
   type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
@@ -141,8 +142,7 @@ async function requireCompletedGeneration(config: ApiConfig, row: OrderedCupAtte
 
 async function requireRestartable(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
   if (row.retired) conflict('This Cup attempt was withdrawn.')
-  if (row.issuedCount + row.attempt.rounds.length > MAX_OFFICIAL_CUP_SESSIONS)
-    throw new HttpError(HTTP_STATUS.tooManyRequests, 'Weekly Cup session quota reached.')
+  requireCupStart(cupStartsUsed(row))
   if (row.abandoning) {
     if (row.pendingJobId) {
       const job = (await readStoredProof(config, { userId: row.userId, jobId: row.pendingJobId }))?.job
@@ -161,7 +161,7 @@ export function restartCupAttemptRow(previous: OrderedCupAttempt, next: OrderedC
       next.attempt.id === previous.attempt.id || finishedAttemptIncludes(previous, next.attempt.id) ||
       now < next.attempt.issuedAt || now >= next.attempt.endsAt)
     conflict('Cup restart authorization changed.')
-  return { ...next, issuedCount: previous.issuedCount, restartsUsed: consumeCupRestart(previous),
+  return { ...next, issuedCount: previous.issuedCount, restartsUsed: 0,
     completedAttemptIds: [...(previous.completedAttemptIds ?? []), ...(previous.abandoning ? [] : [previous.attempt.id])],
     abandonedAttemptIds: [...(previous.abandonedAttemptIds ?? []), ...(previous.abandoning ? [previous.attempt.id] : [])] }
 }
@@ -176,7 +176,6 @@ export async function restartCompletedCupAttempt(config: ApiConfig, ref: Ordered
     if (row.retired) conflict('This Cup attempt was withdrawn.')
     if (finishedAttemptIncludes(row, expectedId)) return row
     if (row.attempt.id !== expectedId) conflict('Cup attempt changed.')
-    consumeCupRestart(row)
     await requireRestartable(config, row)
     const next = restartCupAttemptRow(row, await create(), clock())
     assertOrderedCupAttempt(next, ref)

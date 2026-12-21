@@ -558,6 +558,8 @@ it.each([true, false])('offers the personal rival picker only on the active veri
     expect(Boolean(overlay.querySelector('[data-action="cup-rival-mode"]'))).toBe(verified)
     expect(callbacks.readVerified).toHaveBeenCalledTimes(verified ? 1 : 0)
     if (verified) {
+      expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('3 retries per run')
+      expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')?.textContent).toBe('Start run 1 of 7')
       overlay.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.click()
       expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, { kind: 'nearest' })
     }

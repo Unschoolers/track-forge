@@ -5,7 +5,8 @@ import { usesCupPartition } from './cupStorageLocation.js'
 import { observeParticipant, readPartitionProof } from './cupPartitionParticipant.js'
 import { hasCupProofReservation, matchingCupProofWriter } from './cupProofGate.js'
 import { finalCupProofRef, finalCupProjectionId, verifiedCupRoundTimeMs } from './cupVerifiedScore.js'
-import { MAX_OFFICIAL_CUP_SESSIONS, remainingCupRestarts, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
+import { cupAllowances } from './cupAttemptLimits.js'
+import { cupStartsUsed, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
 
 function publicSession(session: RaceProofSession) {
@@ -78,7 +79,7 @@ export async function readOfficialAttemptView(config: ApiConfig, ref: OrderedAtt
   return { status, week: attempt.week, revision: attempt.revision, attemptId: attempt.id,
     physicsVersion: attempt.physicsVersion, endsAt: Math.min(endsAt, attempt.endsAt),
     roundCount: attempt.rounds.length, roundTimesMs: row.receipts.map(entry => verifiedCupRoundTimeMs(entry.receipt.timeMicros)),
-    remainingSessions: MAX_OFFICIAL_CUP_SESSIONS - row.issuedCount,
-    remainingRestarts: remainingCupRestarts(row), roundRestartRequired: Boolean(row.roundIssued || row.session),
+    ...cupAllowances(cupStartsUsed(row), row.restartsUsed ?? 0, attempt.rounds.length, row.issuedCount),
+    roundRestartRequired: Boolean(row.roundIssued || row.session),
     ...(status === 'issued' && row.session ? { session: publicSession(row.session) } : {}) }
 }

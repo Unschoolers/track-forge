@@ -9,7 +9,7 @@ import { grantWeeklyCupXp } from '../../src/cups/weeklyCupXp.js'
 import { rehearsalCupCourses, rehearsalCupSelection } from '../../src/cups/rehearsalCupSelection.js'
 import { rehearsalCupCommand } from '../../src/cups/rehearsalCupService.js'
 import { raceVerifier } from '../../src/verification/raceVerifier.js'
-import { decodeRaceProof, raceProofHash } from '../../src/verification/replayVerification.js'
+import * as replayVerification from '../../src/verification/replayVerification.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 
 vi.mock('../../src/progression/rehearsalStore.js', () => ({ readRehearsal: vi.fn(), changeRehearsal: vi.fn() }))
@@ -69,7 +69,7 @@ it('rejects expired sessions before invoking the verifier', async () => {
 })
 
 it('grants only on verified completion and treats identical submissions as read-only retries', async () => {
-  const result = { proofHash: raceProofHash(session, decodeRaceProof(sessionId, raw).controls),
+  const result = { proofHash: replayVerification.raceProofHash(session, replayVerification.decodeRaceProof(sessionId, raw).controls),
     timeMicros: 12345000 } as VerifiedProof
   vi.mocked(raceVerifier.verify).mockResolvedValue(result)
   const first = await rehearsalCupCommand(config, ref, command)
@@ -82,4 +82,44 @@ it('grants only on verified completion and treats identical submissions as read-
   expect(changeRehearsal).toHaveBeenCalledTimes(1)
   await expect(rehearsalCupCommand(config, ref, { ...command,
     raw: JSON.stringify({ version: 1, sessionId, controls: [[121, 0, 1, 0, 0]] }) })).rejects.toThrow()
+})
+
+it('resets round retries on a new run and limits full starts, including abandoned runs', async () => {
+  const version = vi.spyOn(replayVerification, 'physicsVersion').mockResolvedValue(session.physicsVersion)
+  try {
+    const trackId = `official-event-${digest('course')}`
+    const content = JSON.stringify({ id: trackId, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
+    vi.mocked(rehearsalCupSelection).mockResolvedValue({ revision, snapshot: { car: 'blue', trackIds: [trackId] } } as never)
+    vi.mocked(rehearsalCupCourses).mockResolvedValue([{ trackId, content, contentDigest: digest(content) }])
+    const base = { week: 20815, revision }
+    const original = await rehearsalCupCommand(config, ref, { ...base, action: 'read' })
+    const originalId = original.attempt?.attemptId
+    if (!originalId) throw new Error('Missing initial attempt.')
+    const initial = current.cupAttempts?.[20815]
+    if (!initial) throw new Error('Missing initial row.')
+    current = { ...current, cupAttempts: { ...current.cupAttempts,
+      20815: { ...initial, restartsUsed: 3, issuedCount: 4, roundIssued: true } } }
+    await expect(rehearsalCupCommand(config, ref, { ...base, action: 'abandon', attemptId: originalId }))
+      .resolves.toMatchObject({ attempt: { status: 'abandoning', remainingStarts: 6, remainingRestarts: 0 } })
+    let attemptId = originalId
+    for (let start = 2; start <= 7; start++) {
+      const previousId = attemptId
+      const restart = { ...base, action: 'restart' as const, attemptId: previousId }
+      const result = await rehearsalCupCommand(config, ref, restart)
+      expect(result).toMatchObject({ attempt: { status: 'ready', remainingStarts: 7 - start,
+        remainingRestarts: 3 } })
+      const id = result.attempt?.attemptId
+      if (!id || id === previousId) throw new Error('Missing new attempt.')
+      attemptId = id
+      expect(await rehearsalCupCommand(config, ref, restart)).toEqual(result)
+      if (start < 7)
+        await rehearsalCupCommand(config, ref, { ...base, action: 'abandon', attemptId })
+    }
+    await rehearsalCupCommand(config, ref, { ...base, action: 'abandon', attemptId })
+    await expect(rehearsalCupCommand(config, ref, { ...base, action: 'restart', attemptId }))
+      .rejects.toThrow('No Cup starts remaining.')
+    expect(current.cupAttempts?.[20815]).toMatchObject({ startsUsed: 7, restartsUsed: 0, issuedCount: 4, abandoned: true })
+  } finally {
+    version.mockRestore()
+  }
 })
