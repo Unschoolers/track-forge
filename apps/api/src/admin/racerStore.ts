@@ -120,7 +120,15 @@ export async function releasedScenes(id: string, revision: string) {
   return publishedRacerScenes((await releasedRacer(id, revision)).definition)
 }
 export async function releasedArtwork(id: string, revision: string, slot: string) {
-  const record = await releasedRacer(id, revision)
+  return racerArtworkFromRecord(await releasedRacer(id, revision), slot)
+}
+
+/** Only call after authorizing the published racer for a specific Cup preview. */
+export async function publishedCupRacerArtwork(ref: RacerRef, slot: string) {
+  return racerArtworkFromRecord(await requirePublishedRacer(ref), slot)
+}
+
+async function racerArtworkFromRecord(record: RacerRecord, slot: string) {
   const rarities: Record<string, StudioRarity> = { common: 'Common', rare: 'Rare', 'super-rare': 'Super Rare', legendary: 'Legendary' }
   const avatarSlot = slot === 'avatar' || slot.startsWith('avatar-')
   const tierSlot = slot.startsWith('avatar-') ? slot.slice(7) : slot

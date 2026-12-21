@@ -1,3 +1,4 @@
+import { decodeRacerRef, type RacerRef } from '../contentStudio/racers.js'
 import { decodeCupRoundSettings, validWeeklyCupLineup } from './cupRoundSettings.js'
 import { isCarId, type CarId } from '../carId.js'
 import { podiumOutfit } from '../progression/outfits.js'
@@ -21,6 +22,8 @@ export interface WeeklyCupConfiguration {
   readonly schemaVersion: typeof CUP_SNAPSHOT_VERSION
   readonly revision: string
   readonly source: 'bundled' | 'published'
+  /** Published prize presentation, independent of the immutable race rules. */
+  readonly racerReward?: RacerRef
   readonly snapshot: CupSnapshot
   readonly effectiveWindow?: CupEffectiveWindow
   readonly calendarAdjusted?: true
@@ -93,11 +96,16 @@ function decodeConfigurationSnapshot(value: Record<string, unknown>): CupSnapsho
   return isVerifiedCup(snapshot) && value.source !== 'published' ? undefined : snapshot
 }
 
-function decodeConfigurationPresentation(value: Record<string, unknown>, snapshot: CupSnapshot): Pick<WeeklyCupConfiguration, 'displayTitle' | 'rewardOverride'> | undefined {
+function decodeConfigurationPresentation(value: Record<string, unknown>, snapshot: CupSnapshot): Pick<WeeklyCupConfiguration, 'displayTitle' | 'rewardOverride' | 'racerReward'> | undefined {
   const { displayTitle, rewardOverride } = value
   if (displayTitle !== undefined && !validCupDisplayTitle(displayTitle)) return undefined
   if (rewardOverride !== undefined && (value.source !== 'published' || !validCupRewardOverride(rewardOverride, snapshot.car))) return undefined
+  if (value.racerReward !== undefined && value.source !== 'published') return undefined
+  let racerReward: RacerRef | undefined
+  try { racerReward = value.racerReward === undefined ? undefined : decodeRacerRef(value.racerReward) }
+  catch { return undefined }
   return {
+    ...(racerReward ? { racerReward } : {}),
     ...(displayTitle === undefined ? {} : { displayTitle }),
     ...(rewardOverride === undefined ? {} : {
       rewardOverride: rewardOverride === null ? null : { skinId: rewardOverride.skinId, topRank: rewardOverride.topRank },

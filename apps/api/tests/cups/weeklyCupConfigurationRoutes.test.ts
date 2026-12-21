@@ -5,6 +5,7 @@ import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLead
 import { decodeWeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { gameUser } from '../../src/auth/auth.js'
 import { HttpError } from '../../src/http/http.js'
+import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
 import { historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
 import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { newCupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
@@ -76,4 +77,14 @@ it('returns the advanced Cup on the current route without changing either origin
   expect(decodeWeeklyCupConfiguration((await weeklyCupConfigurationHandler(request(String(week)), context)).jsonBody))
     .toMatchObject({ revision: current.revision, effectiveWindow: { startsAt: current.snapshot.startsAt, endsAt: cutoff } })
   expect((await weeklyCupConfigurationHandler(request(String(week + 14)), context)).status).toBe(400)
+})
+
+it('includes the selected published racer as presentation without changing the race revision', async () => {
+  const manifest = historicalCupManifest(WEEKLY_CUP_START + 14)
+  const racerReward = { id: 'precision-driver', label: 'Precision Driver', revision: 'b'.repeat(64),
+    avatar: { car: 'red' as const, rarity: 'Common' as const } }
+  vi.mocked(readCupManifest).mockResolvedValueOnce({ ...manifest, racerReward, _etag: '1' })
+  const result = await weeklyCupConfigurationHandler(request(), context)
+  const selection = decodeWeeklyCupConfiguration(result.jsonBody)
+  expect(selection).toMatchObject({ source: 'published', revision: manifest.revision, snapshot: manifest.snapshot, racerReward })
 })

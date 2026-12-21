@@ -113,3 +113,15 @@ it('rejects bundled or invalid scheduled reward overrides', () => {
   expect(decodeWeeklyCupConfiguration({ ...value, source: 'bundled',
     rewardOverride: { skinId: 'yellow:vintage', topRank: 3 } })).toBeUndefined()
 })
+
+it('decodes published racer previews without changing the competition revision', () => {
+  const racerReward = { id: 'precision-driver', label: 'Precision Driver', revision: 'b'.repeat(64),
+    avatar: { car: 'red', rarity: 'Common' } }
+  const config = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: cup, racerReward }
+  const decoded = decodeWeeklyCupConfiguration(config)
+  expect(decoded).toEqual(config)
+  expect(cupSnapshotRevisionPayload(decoded?.snapshot ?? cup)).toBe(cupSnapshotRevisionPayload(cup))
+  expect(decodeWeeklyCupConfiguration({ ...config, source: 'bundled' })).toBeUndefined()
+  for (const invalid of [null, {}, { ...racerReward, revision: 'invalid' }, { ...racerReward, extra: true }])
+    expect(decodeWeeklyCupConfiguration({ ...config, racerReward: invalid })).toBeUndefined()
+})

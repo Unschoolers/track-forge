@@ -315,7 +315,8 @@ it('advertises the Vintage skin only during the special event', () => {
     expect(special.textContent).toContain('Vintage Cup')
     expect([...special.querySelectorAll('.cup-track-name')].map(node => node.textContent)).toEqual(['Desert sand', 'Rally', 'Ghostly'])
     expect(special.querySelector('img[alt="Vintage 1920 vehicle skin"]')).not.toBeNull()
-    expect(hub.querySelector('.cup-featured-racer')?.getAttribute('alt')).toBe('Vintage 1920 vehicle skin')
+    expect(hub.querySelector('.cup-featured-racer')?.getAttribute('alt')).toBe('Yellow racer card')
+    expect(hub.querySelector('.cup-featured-skin-preview')?.getAttribute('alt')).toBe('Vintage 1920 vehicle skin')
     expect(special.textContent).toContain('Top 3 final standings')
     vi.setSystemTime(Date.UTC(2026, 11, 14))
     const standard = createCupModal(initial, actions())
@@ -523,7 +524,7 @@ it('refreshes the featured and weekly skin titles after loading a published Stud
     const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, actions())
     expect(load).toHaveBeenCalledWith(skinId)
     await Promise.all(load.mock.results.map(result => result.value))
-    expect(hub.querySelector('.cup-featured-prize')?.textContent).toBe('Exclusive Silver Edge · Top 2')
+    expect(hub.querySelector('.cup-featured-prize')?.textContent).toBe('Racer cards · Exclusive Silver Edge · Top 2')
     expect(weekly.querySelector('.cup-reward-title')?.textContent).toBe('Silver Edge')
   } finally { load.mockRestore(); vi.useRealTimers() }
 })
@@ -561,4 +562,41 @@ it.each([true, false])('offers the personal rival picker only on the active veri
       expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, { kind: 'nearest' })
     }
   } finally { vi.useRealTimers() }
+})
+
+it('shows the published racer and its rarity artwork independently of the extra vehicle skin', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const skinId = studioSkinId('red:firecrow', 'e'.repeat(64))
+  registerStudioSkin(skinId, 'FireCrow')
+  const load = vi.spyOn(skinLoader, 'loadStudioSkin').mockResolvedValue()
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 21))
+    const week = Date.now() / 86400000
+    const racerReward = {
+      id: 'precision-driver', revision: 'a'.repeat(64), label: 'Precision Driver',
+      avatar: { id: 'precision-avatar', revision: 'c'.repeat(64) },
+      avatarVariants: { Legendary: { id: 'precision-legendary-avatar', revision: 'd'.repeat(64) } },
+    }
+    const initial: AppSnapshot = { ...state([]), weeklyCupMenu: { week, status: 'ready', courses: [],
+      configuration: { schemaVersion: 1, source: 'published', revision: 'b'.repeat(64),
+        snapshot: { ...weeklyCup(week), car: 'red', reward: 'red:world-cup-racer', podiumReward: 'red:podium-racer' },
+        racerReward, rewardOverride: { skinId, topRank: 3 } } } }
+    const hub = createCupModal(initial, actions())
+    const card = hub.querySelector<HTMLImageElement>('.cup-featured-racer')
+    expect(card?.alt).toBe('Precision Driver racer card')
+    expect(card?.src).toContain(`/cup-racer-art/${week}/precision-driver/${racerReward.revision}/common`)
+    expect(hub.querySelector('.cup-featured-skin-preview')).not.toBeNull()
+    const detail = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, actions())
+    expect(detail.querySelector('.cup-collectible-reward .cup-reward-title')?.textContent).toBe('Precision Driver')
+    expect(detail.querySelector<HTMLImageElement>('.cup-collectible-reward .cup-racer-preview')?.src)
+      .toContain(`/cup-racer-art/${week}/precision-driver/${racerReward.revision}/legendary`)
+    for (const tier of detail.querySelectorAll<HTMLElement>('.cup-reward-tiers li')) {
+      const slot = tier.dataset.rarity === 'Legendary' ? 'avatar-legendary' : 'avatar'
+      expect(tier.querySelector<HTMLImageElement>('.cup-tier-portrait')?.src)
+        .toContain(`/cup-racer-art/${week}/precision-driver/${racerReward.revision}/${slot}`)
+    }
+    card?.dispatchEvent(new Event('error'))
+    expect(card?.hidden).toBe(true)
+    expect(hub.querySelector('.cup-racer-art-unavailable')?.textContent).toBe('Artwork unavailable')
+  } finally { load.mockRestore(); vi.useRealTimers() }
 })
