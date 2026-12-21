@@ -204,6 +204,32 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('actions/upload-artifact@')
 })
 
+it('publishes the same production artifact to itch.io only on verified manual main releases', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8').replace(/\r\n/g, '\n')
+  const job = workflow.split('\n  deploy-itch:\n')[1]?.split(/\n {2}[a-z-]+:\n/)[0] ?? ''
+  expect(job).toContain('needs: [web-build, mobile-chromium, production-smoke, lanes]')
+  expect(job).toContain("if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
+  expect(job).toContain('environment: itch-production')
+  expect(job).toContain('group: wheeligans-itch-html5')
+  expect(job).toContain('cancel-in-progress: false')
+  expect(job).toContain(`artifact-ids: \${{ needs.web-build.outputs.web_artifact_id }}`)
+  expect(job).toContain('path: dist')
+  expect(job).toContain('merge-multiple: true')
+  expect(job).not.toMatch(/: write|azure\/login|npm (ci|run build)|vite build|continue-on-error/)
+  expect(workflow).toContain(`version_name: \${{ steps.version.outputs.TRACKFORGE_VERSION_NAME }}`)
+  expect(job).toContain(`VERSION_NAME: \${{ needs.web-build.outputs.version_name }}`)
+  expect(job).toMatch(/butler\/releases\/download\/v\d+\.\d+\.\d+\/butler-linux-amd64\.zip/)
+  expect(job).toMatch(/[0-9a-f]{64} +butler\.zip/)
+  expect(job).toContain(`BUTLER_PATH: \${{ runner.temp }}/itch-tools/linux-amd64/butler`)
+  const upload = job.indexOf('node scripts/itch-release.mjs dist "$VERSION_NAME"')
+  expect(job.indexOf('sha256sum --check')).toBeGreaterThan(0)
+  expect(upload).toBeGreaterThan(job.indexOf('sha256sum --check'))
+  const step = job.split('\n      - ').find(value => value.includes('node scripts/itch-release.mjs'))
+  expect(step).toContain(`BUTLER_API_KEY: \${{ secrets.BUTLER_API_KEY }}`)
+  expect(workflow.match(/secrets\.BUTLER_API_KEY/g)).toHaveLength(1)
+  expect(workflow).toContain('scripts/itch-release.test.mjs')
+})
+
 it('deploys the verified web build independently of native packaging on manual main releases', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8').replace(/\r\n/g, '\n')
   const deploy = workflow.split('\n  deploy-web:\n')[1]?.split('\n  sign-and-release:')[0] ?? ''
