@@ -63,7 +63,7 @@ import { createRaceSetupModal } from '@/ui/modals/raceSetupModal'
 import { captureTrackLibraryViewState, createTrackLibraryModal, restoreTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
-import { createQuestToast, createToast } from '@/ui/toast'
+import { ToastNotifications } from '@/ui/toast'
 import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import { createHostScreen } from './uiHostScreen'
@@ -111,12 +111,11 @@ export class DomUiHost implements UiHost {
   private marketMode: AppSnapshot['mode'] | undefined
   private trackLibraryViewState: TrackLibraryViewState | undefined
   private nearbyLobbyViewState: NearbyLobbyViewState | undefined
-  private readonly noticeTimers = new Set<ReturnType<typeof setTimeout>>()
+  private readonly notifications = new ToastNotifications()
   private noticeGeneration = 0
-  private readonly toastStack = element('div', 'toast-stack')
+  private stateNotice: string | null = null
   private stateToast: HTMLElement | undefined
   private questToast: HTMLElement | undefined
-  private questToastTimer: ReturnType<typeof setTimeout> | undefined
   constructor(
     private readonly root: HTMLElement,
     controller: UiControllerPort,
@@ -190,13 +189,10 @@ export class DomUiHost implements UiHost {
     this.nearbyLobbyViewState = undefined
     this.editorDiagnosticsMemo.clear()
     this.noticeGeneration++
-    for (const timer of this.noticeTimers) clearTimeout(timer)
-    this.noticeTimers.clear()
-    if (this.questToastTimer !== undefined) clearTimeout(this.questToastTimer)
-    this.questToastTimer = undefined
+    this.notifications.clear()
     this.questToast = undefined
     this.stateToast = undefined
-    this.toastStack.replaceChildren()
+    this.stateNotice = null
     this.root.replaceChildren()
     if (this.mounted) {
       this.soundCleanup?.()
@@ -238,13 +234,7 @@ export class DomUiHost implements UiHost {
   private showTransientNotice(message: string, generation = this.noticeGeneration): void {
     // A previous mount's pending action must not post into a new session.
     if (!this.mounted || generation !== this.noticeGeneration) return
-    const toast = createToast(message)
-    this.toastStack.append(toast)
-    const timer = setTimeout(() => {
-      this.noticeTimers.delete(timer)
-      toast.remove()
-    }, 5000)
-    this.noticeTimers.add(timer)
+    this.notifications.show(message)
   }
 
   private downloadNearbyDiagnostics(nearby: NearbyRace, includeRacePerformance = false): Promise<boolean> {
@@ -310,23 +300,15 @@ export class DomUiHost implements UiHost {
   private syncNotices(state: AppSnapshot, previous: AppSnapshot | undefined): void {
     const message = state.overlay.type === 'track-name' || state.overlay.type === 'editor-exit'
       ? null : state.notice
-    if (message !== (this.stateToast?.textContent ?? null)) {
-      this.stateToast?.remove()
-      this.stateToast = message ? createToast(message) : undefined
-      if (this.stateToast) this.toastStack.prepend(this.stateToast)
+    if (message !== this.stateNotice) {
+      this.notifications.remove(this.stateToast)
+      this.stateNotice = message
+      this.stateToast = message ? this.notifications.show(message, true) : undefined
     }
 
     if (state.questCompletion && state.questCompletion !== previous?.questCompletion) {
-      if (this.questToastTimer !== undefined) clearTimeout(this.questToastTimer)
-      this.questToast?.remove()
-      const toast = createQuestToast(state.questCompletion.count)
-      this.questToast = toast
-      this.toastStack.append(toast)
-      this.questToastTimer = setTimeout(() => {
-        toast.remove()
-        this.questToast = undefined
-        this.questToastTimer = undefined
-      }, 5000)
+      this.notifications.remove(this.questToast)
+      this.questToast = this.notifications.showQuest(state.questCompletion.count)
     }
   }
 
@@ -499,7 +481,7 @@ export class DomUiHost implements UiHost {
     this.flyover.end()
     const nodes: Node[] = overlay?.dataset.requiredUpdate || overlay?.querySelector('[data-navigation-screen]') ? [] : [screen]
     if (overlay) nodes.push(overlay)
-    nodes.push(this.toastStack)
+    nodes.push(this.notifications.stack)
     this.root.replaceChildren(...nodes)
     this.victoryCleanup = this.victoryCelebration.attachForResults(overlay, state, this.runtime.raceSession.snapshot().runId, this.runtime.playVictoryFireworks)
     this.materialCleanup = !overlay && state.mode === 'editor'
@@ -910,7 +892,7 @@ export class DomUiHost implements UiHost {
     }
     return createPauseModal({
       cupRestart: state.cupPractice?.competitive ? { remaining: state.cupPractice.remainingRestarts ?? 0,
-        busy: state.cupPractice.status === 'loading', notice: state.notice } : undefined,
+        busy: state.cupPractice.status === 'loading' } : undefined,
       garage: !state.cupPractice?.competitive && state.paused && !state.cup && !state.rankedRun && garagePauseAvailable(race)
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'pause' }) : undefined,
       resume: () =>

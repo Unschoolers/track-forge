@@ -1,5 +1,5 @@
 import type { Friend } from '@/domain/progression/friends'
-import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
+import { DEFAULT_VERIFIED_CUP_RIVAL, type VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { createVerifiedCupRivalPicker, cupRivalLabels } from './verifiedCupRivalPicker'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 import { MAX_VERIFIED_CUP_RESTARTS, MAX_VERIFIED_CUP_STARTS } from '@/domain/race/weeklyCupConfiguration'
@@ -41,7 +41,7 @@ function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, e
 }
 
 function rivalResumeNote(pin: Actions['pinnedRival'], attemptId: string): string {
-  const kind = pin?.attemptId === attemptId ? pin.kind : 'nearest'
+  const kind = pin?.attemptId === attemptId ? pin.kind : DEFAULT_VERIFIED_CUP_RIVAL.kind
   return ` · Rival ghost: ${cupRivalLabels[kind]}`
 }
 

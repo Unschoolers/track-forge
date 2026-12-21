@@ -455,7 +455,7 @@
 }
 #app :is(.cup-safety-panel, .cup-rival-panel) { display: grid; gap: .5rem; min-inline-size: 0; padding: .65rem; }
 #app :is(.cup-safety-panel[hidden], .cup-rival-panel > [hidden]) { display: none; }
-#app :is(.cup-safety-select, .cup-rival-select) {
+#app .cup-safety-select {
   min-block-size: 44px;
   min-inline-size: 0;
   width: 100%;
@@ -635,3 +635,10 @@
 @media (min-width: 720px) {
   #app .cup-racer-preview-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* Rival selection stays compact until the player requests a change. */
+#app .cup-rival-row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; }
+#app .cup-rival-current { flex: 1; min-width: 0; font-size: .9rem; overflow-wrap: anywhere; }
+#app .cup-rival-panel .tf-menu-action { min-height: 44px; }
+#app .cup-rival-choices { display: grid; gap: .35rem; min-width: 0; }
+#app .cup-rival-choices[hidden] { display: none; }

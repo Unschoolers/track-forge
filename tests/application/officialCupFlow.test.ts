@@ -188,8 +188,8 @@ it('pins the chosen rival and projection through a paused-round restart', async 
 
 it.each([{ rival: 'nearest', leader: null }, { leader: null }])('announces the solo fallback for an unavailable or legacy rival %j', async response => {
   const f = await fixture()
-  f.rivalRound.mockResolvedValue(response)
-  await f.start()
+  f.rivalRound.mockResolvedValueOnce(response).mockResolvedValue({ rival: 'leader', leader: null })
+  await f.start({ kind: 'nearest' })
   expect(f.rivalRound).toHaveBeenCalledWith(f.week, 0, undefined, expect.anything(), { kind: 'nearest' })
   expect(f.startProofCapture).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined)
   expect(f.state().notice).toContain('Racing solo')
@@ -200,4 +200,73 @@ it('keeps rehearsal Cup races away from the live rival board', async () => {
   await f.start()
   expect(f.rivalRound).not.toHaveBeenCalled()
   f.flow.destroy()
+})
+
+it('defaults to the world leader without requesting another rival', async () => {
+  const f = await fixture()
+  f.rivalRound.mockResolvedValue({ rival: 'leader', leader: null })
+  await f.start()
+  expect(f.rivalRound).toHaveBeenCalledExactlyOnceWith(f.week, 0, undefined, expect.anything(), { kind: 'leader' })
+})
+
+it('falls back to the world leader and pins that replay on restart', async () => {
+  const f = await fixture()
+  const projection = 'a'.repeat(64)
+  const content = JSON.stringify({ version: 1, leaderboardId: projection, car: f.sessions[0]?.setup.car,
+    time: 2, frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null }, { t: 2, x: 1, y: 0, angle: 0, z: 0, structureRunId: null }] })
+  f.rivalRound.mockResolvedValueOnce({ rival: 'friend', leader: null })
+    .mockResolvedValue({ rival: 'leader', leader: { projectionId: projection, roundIndex: 0, trackId: f.ids[0],
+      revision: f.base.revision, name: 'Racer', content } })
+  await f.start({ kind: 'friend', friendId: 'friend-id' })
+  expect(f.rivalRound).toHaveBeenNthCalledWith(1, f.week, 0, undefined, expect.anything(), { kind: 'friend', friendId: 'friend-id' })
+  expect(f.rivalRound).toHaveBeenNthCalledWith(2, f.week, 0, undefined, expect.anything(), { kind: 'leader' })
+  expect(f.state().notice).toContain('Racing the world leader instead')
+  expect(f.state().verifiedCupRival?.kind).toBe('leader')
+  expect(f.startProofCapture).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ name: 'Racer' }))
+  f.pause()
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: [],
+    session: { ...f.sessions[0], sessionId: '33333333-3333-4333-8333-333333333333' } } })
+  f.flow.dispatch({ type: 'restart-race' })
+  await vi.waitFor(() => expect(f.startProofCapture).toHaveBeenCalledTimes(2))
+  expect(f.rivalRound).toHaveBeenCalledTimes(3)
+  expect(f.rivalRound).toHaveBeenNthCalledWith(3, f.week, 0, projection, expect.anything(), { kind: 'leader' })
+})
+
+it('does not switch a pinned rival when the replay becomes unavailable', async () => {
+  const f = await fixture()
+  const projection = 'a'.repeat(64)
+  const content = JSON.stringify({ version: 1, leaderboardId: projection, car: f.sessions[0]?.setup.car,
+    time: 2, frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null }, { t: 2, x: 1, y: 0, angle: 0, z: 0, structureRunId: null }] })
+  f.rivalRound.mockResolvedValueOnce({ rival: 'personal', leader: { projectionId: projection, roundIndex: 0,
+    trackId: f.ids[0], revision: f.base.revision, name: 'Racer', content } })
+    .mockResolvedValueOnce({ rival: 'personal', leader: null })
+  await f.start({ kind: 'personal' })
+  f.pause()
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: [],
+    session: { ...f.sessions[0], sessionId: '33333333-3333-4333-8333-333333333333' } } })
+  f.flow.dispatch({ type: 'restart-race' })
+  await vi.waitFor(() => expect(f.startProofCapture).toHaveBeenCalledTimes(2))
+  expect(f.rivalRound).toHaveBeenCalledTimes(2)
+  expect(f.state().notice).toContain('Racing solo')
+})
+
+it('reports a failed replay request and continues verified capture solo', async () => {
+  const f = await fixture()
+  f.rivalRound.mockRejectedValue(new Error('Network unavailable'))
+  await f.start({ kind: 'personal' })
+  expect(f.rivalRound).toHaveBeenCalledTimes(1)
+  expect(f.state().notice).toContain('could not be loaded')
+  expect(f.startProofCapture).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined)
+  f.pause()
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: [],
+    session: { ...f.sessions[0], sessionId: '33333333-3333-4333-8333-333333333333' } } })
+  const projection = 'a'.repeat(64)
+  const content = JSON.stringify({ version: 1, leaderboardId: projection, car: f.sessions[0]?.setup.car,
+    time: 2, frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null }, { t: 2, x: 1, y: 0, angle: 0, z: 0, structureRunId: null }] })
+  f.rivalRound.mockResolvedValue({ rival: 'personal', leader: { projectionId: projection, roundIndex: 0,
+    trackId: f.ids[0], revision: f.base.revision, name: 'Racer', content } })
+  f.flow.dispatch({ type: 'restart-race' })
+  await vi.waitFor(() => expect(f.startProofCapture).toHaveBeenCalledTimes(2))
+  expect(f.rivalRound).toHaveBeenNthCalledWith(2, f.week, 0, undefined, expect.anything(), { kind: 'personal' })
+  expect(f.startProofCapture).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ name: 'Racer' }))
 })

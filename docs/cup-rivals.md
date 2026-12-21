@@ -1,6 +1,6 @@
 # Weekly Cup rivals
 
-The current verified Weekly Cup supports four replay targets. Nearest chooses the closest eligible Cup finish strictly faster than the player’s published verified best. Personal best replays the player’s own published best for that Cup. Friend looks up an accepted friend’s published verified best. World leader uses the existing first-place replay selection. Equal elapsed times share placement. If a target has no available replay, the round can be raced solo.
+The current verified Weekly Cup supports four replay targets and defaults to World leader. The compact rival row shows the current target and offers Change for selecting another target. Nearest chooses the closest eligible Cup finish strictly faster than the player’s published verified best. Personal best replays the player’s own published best for that Cup. Friend looks up an accepted friend’s published verified best. World leader uses the existing first-place replay selection. Equal elapsed times share placement. If an explicitly selected target has no available replay before a rival is pinned, the game tries the World leader once. The selected replay or fallback is pinned for the attempt. If no replay is available, or loading fails, the round can be raced solo. A pinned rival is never replaced mid-attempt.
 
 ## Server contract
 

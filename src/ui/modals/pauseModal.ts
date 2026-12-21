@@ -2,7 +2,7 @@ import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
 export function createPauseModal(actions: {
-  readonly cupRestart?: { readonly remaining: number; readonly busy: boolean; readonly notice?: string | null } | undefined
+  readonly cupRestart?: { readonly remaining: number; readonly busy: boolean } | undefined
   readonly resume: () => void
   readonly restart: () => void
   readonly garage?: (() => void) | undefined
@@ -22,7 +22,7 @@ export function createPauseModal(actions: {
   if (actions.cupRestart) {
     resume.disabled = actions.cupRestart.busy
     restart.disabled = actions.cupRestart.busy || actions.cupRestart.remaining === 0
-    const status = element('p', 'cup-format-note', actions.cupRestart.notice ?? (actions.cupRestart.busy ? 'Requesting a new Cup session…' : 'Retries are shared across all rounds of this run.'))
+    const status = element('p', 'cup-format-note', actions.cupRestart.busy ? 'Requesting a new Cup session…' : 'Retries are shared across all rounds of this run.')
     status.setAttribute('role', 'status')
     frame.body.append(status)
   }

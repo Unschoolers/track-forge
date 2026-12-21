@@ -20,6 +20,13 @@ function focusable(dialog: Element): HTMLElement[] {
   })
 }
 
+// Notifications remain operable while a dialog is open; rewards retain their own focus boundary.
+function dialogControls(dialog: HTMLElement, paint: Element | null): HTMLElement[] {
+  if (paint) return focusable(paint)
+  const toastStack = document.querySelector<HTMLElement>('.toast-stack')
+  return [...focusable(dialog), ...(toastStack ? focusable(toastStack) : [])]
+}
+
 function automaticFocusTarget(control: HTMLElement): boolean {
   return !control.matches('input, textarea, select, [contenteditable]')
 }
@@ -119,7 +126,7 @@ export class DialogController {
     if (paint && handleEscape(event, paint, () => rewardBackControl(document)?.click())) return
     if (handleEscape(event, dialog, this.close)) return
     if (event.key !== 'Tab' || dialog.matches('[data-navigation-screen]')) return
-    const controls = focusable(paint ?? dialog)
+    const controls = dialogControls(dialog, paint)
     if (controls.length === 0) return
     const first = controls[0]
     const last = controls.at(-1)

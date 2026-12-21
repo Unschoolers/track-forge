@@ -31,3 +31,18 @@ it('focuses the dialog itself when all controls require explicit entry and prese
     expect(document.activeElement).toBe(root.querySelector('input'))
   } finally { cleanup() }
 })
+
+it('includes sibling notification buttons in the modal tab cycle', () => {
+  const { root, cleanup } = setup(
+    '<section role="dialog"><button>Resume</button></section>' +
+    '<div class="toast-stack"><button>Dismiss notification</button></div>',
+  )
+  try {
+    const [resume, dismiss] = root.querySelectorAll('button')
+    expect(document.activeElement).toBe(resume)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true }))
+    expect(document.activeElement).toBe(dismiss)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }))
+    expect(document.activeElement).toBe(resume)
+  } finally { cleanup() }
+})

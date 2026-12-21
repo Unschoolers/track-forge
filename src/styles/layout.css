@@ -81,14 +81,25 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .toast {
   display: flex; align-items: center; gap: .65rem; box-sizing: border-box;
   width: max-content; max-width: min(100%, 28rem);
-  padding: .65rem .9rem; border: 1px solid var(--menu-control-border);
+  border: 1px solid var(--menu-control-border);
   border-radius: var(--menu-control-rounding); background: var(--menu-control-panel);
   box-shadow: var(--menu-control-rim), 0 4px 16px #0005;
   color: var(--menu-control-ink); font: 500 .82rem/1.4 var(--menu-control-font);
-  overflow-wrap: anywhere; pointer-events: none;
+  overflow-wrap: anywhere; pointer-events: auto;
   animation: toast-enter 180ms ease-out both;
 }
-.toast:not(.toast--quest)::before {
+.toast-dismiss {
+  display: flex; align-items: center; gap: .65rem; min-height: 44px;
+  padding: .4rem .75rem; border: 0; border-radius: inherit;
+  background: transparent; color: inherit; font: inherit; text-align: left;
+  cursor: pointer; touch-action: manipulation;
+}
+.toast-dismiss::after {
+  content: '×'; flex: none; margin-inline-start: .25rem;
+  font-size: 1.1rem; line-height: 1; opacity: .8;
+}
+.toast-dismiss:focus-visible { outline: 2px solid var(--menu-control-ink); outline-offset: 2px; }
+.toast:not(.toast--quest) .toast-dismiss::before {
   content: ''; flex: 0 0 3px; align-self: stretch; min-height: 1rem;
   border-radius: 2px; background: var(--menu-control-accent);
 }
