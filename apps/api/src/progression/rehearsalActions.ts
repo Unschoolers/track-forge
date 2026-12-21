@@ -1,3 +1,4 @@
+import { GAME_NAME, PASS_NAME } from '../../../../src/domain/gameBrand.js'
 import type { CarId } from '../../../../src/domain/carId.js'
 import { decodeForgeSpinBatch, forgeSpinSourceId, type ForgeSpin } from '../../../../src/domain/progression/forgePass.js'
 import { confirmWheelBatchReceipts, confirmWheelReceipt } from '../../../../src/domain/progression/forgePassReceipt.js'
@@ -43,7 +44,7 @@ function withReceipt(change: (player: PlayerProgress) => PlayerProgress, now: nu
 /** Casual quest events have the same validation as the live economy but cannot
  * produce any live activity records, entitlements or public results. */
 function activityChange(body: Record<string, unknown>, { now, events }: CommandContext): Change {
-  if (body.economyProtocol !== 1) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update Track Forge to earn online missions.')
+  if (body.economyProtocol !== 1) throw new HttpError(HTTP_STATUS.upgradeRequired, `Update ${GAME_NAME} to earn online missions.`)
   const activity = decodeCasualActivity(body, now)
   requireCurrentActivity(activity, now)
   return run => {
@@ -126,7 +127,7 @@ function advance(body: Record<string, unknown>): Change {
 
 function prepareBatch(body: Record<string, unknown>, context: CommandContext) {
   const spins = Object.keys(body).length === 1 ? decodeForgeSpinBatch(body.spins) : undefined
-  if (!spins) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Forge Pass spin batch.')
+  if (!spins) throw new HttpError(HTTP_STATUS.badRequest, `Invalid ${PASS_NAME} spin batch.`)
   return spinBatchChanges(spins, context)
 }
 

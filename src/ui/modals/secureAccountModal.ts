@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { GuestLinkConflict } from '@/application/progression/deviceSession'
 import type { AccountChoice, AccountChoiceComparison, AccountChoiceSummary } from '@/domain/progression/accountChoice'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -125,7 +126,7 @@ export function createSecureAccountModal(
     confirm.hidden = false
     confirm.textContent = 'Confirm profile choice'
     dismiss.textContent = 'Keep playing as guest'
-    status.textContent = 'This Google account already has a Track Forge profile. Compare progress before confirming.'
+    status.textContent = `This Google account already has a ${GAME_NAME} profile. Compare progress before confirming.`
     comparisonView.focus()
   }
 
@@ -145,7 +146,7 @@ export function createSecureAccountModal(
       status.textContent = 'Account comparison is unavailable. Retry connecting or recover a previous link.'
       recovery.hidden = !recoverLink
     } else if (error instanceof GuestLinkConflict && switchAccount && !comparisonView) {
-      status.textContent = 'This Google account already has a Track Forge account. Sign in to it, or choose Not now to keep playing as this guest. Progress is not merged.'
+      status.textContent = `This Google account already has a ${GAME_NAME} account. Sign in to it, or choose Not now to keep playing as this guest. Progress is not merged.`
       switchControl.hidden = false
     } else {
       status.textContent = error instanceof Error ? error.message : 'Unable to connect your account.'

@@ -19,6 +19,10 @@ describe('first-time player name', () => {
     expect(submit).not.toHaveBeenCalled()
     expect(input.value).toBe('<script>')
     expect(modal.querySelector('[role="alert"]')?.textContent).toContain('2–24')
+    input.value = ' ＷheeLigAns '
+    modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')?.click()
+    expect(submit).not.toHaveBeenCalled()
+    expect(modal.querySelector('[role="alert"]')?.textContent).toContain('reserved')
     input.value = ' Émile QC '
     modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')?.click()
     expect(submit).toHaveBeenCalledWith(' Émile QC ', null)
@@ -44,7 +48,19 @@ it('prefills the existing name in a cancelable rename dialog without changing it
   expect(submit).toHaveBeenCalledWith('New Racer')
 })
 
-it('shows a stable Track Forge Player ID without exposing the signed-in Google subject', async () => {
+it('lets existing players keep their name when only its capitalization changes', () => {
+  const submit = vi.fn()
+  const modal = createPlayerNameModal({
+    overlay: { type: 'player-name', returnTo: { type: 'options', returnTo: 'home' } },
+    preferences: { displayName: 'Wheeligans' }, notice: null,
+  } as AppSnapshot, submit)
+  const input = requireFixture(modal.querySelector<HTMLInputElement>('#player-name-input'))
+  input.value = 'WHEELIGANS'
+  modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')?.click()
+  expect(submit).toHaveBeenCalledWith('WHEELIGANS')
+})
+
+it('shows a stable Wheeligans Player ID without exposing the signed-in Google subject', async () => {
   const { webcrypto } = await import('node:crypto')
   vi.stubGlobal('crypto', webcrypto)
   try {
@@ -58,6 +74,7 @@ it('shows a stable Track Forge Player ID without exposing the signed-in Google s
     }, vi.fn(), vi.fn(), subject)
     const modal = render('Racer QC')
     const id = () => modal.querySelector<HTMLInputElement>('#trackforge-player-id')
+    expect(modal.querySelector('label[for="trackforge-player-id"]')?.textContent).toBe('Wheeligans Player ID')
     expect(id()?.readOnly).toBe(true)
     await vi.waitFor(() => expect(id()?.value).toMatch(/^TF-[A-F0-9]{24}$/))
     expect(id()?.value).not.toContain(subject)

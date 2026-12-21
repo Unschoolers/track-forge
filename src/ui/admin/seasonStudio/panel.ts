@@ -1,3 +1,4 @@
+import { PASS_NAME } from '@/domain/gameBrand'
 import { PAINT_RARITIES } from '@/domain/progression/carPaint'
 import { FORGE_DAILY_QUESTS, FORGE_PASS, forgeLevel, forgeSpinCount } from '@/domain/progression/forgePass'
 import { completedQuests, isRewardComplete, periodIds, QUEST_KINDS, QUEST_RULES } from '@/domain/progression/quests'
@@ -44,7 +45,7 @@ function simulationControls(session: SeasonSession, advanced: boolean, update: (
   const header = element('div', 'season-row')
   const today = session.ended ? 'Season ended' : `Day ${session.day} of ${calendarDays}`
   header.append(element('h3', '', today), element('span', '', `${date.format(session.now)} UTC`))
-  const meter = createRewardProgress('Forge Pass levels', level, FORGE_PASS.levels)
+  const meter = createRewardProgress(`${PASS_NAME} levels`, level, FORGE_PASS.levels)
   const finish = createMenuAction(complete ? 'Complete next day' : 'Complete day', 'season-complete', () => {
     if (complete) session.nextDay()
     session.completeDay()

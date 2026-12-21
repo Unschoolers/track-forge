@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { CAR_SPECS } from '@/domain/config'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
@@ -75,7 +76,7 @@ export function createTrackShareModal(options: ShareOptions) {
     if (sender) frame.body.append(method('challenge', 'Challenge a friend',
       challenge ? 'Send your ghost to beat' : 'Finish a race to save your ghost first', challenge ? showChallenge : undefined))
     frame.body.append(method('nearby', 'Nearby', nearby ? 'Share with nearby racers' : 'Unavailable right now', nearby),
-      method('export', 'Export track', 'Share a Track Forge file', exportFile),
+      method('export', 'Export track', `Share a ${GAME_NAME} file`, exportFile),
       element('p', 'modal-subtitle share-note', 'Shared tracks are signed and read-only.'))
   }
   if (direct) showChallenge()

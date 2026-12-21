@@ -742,7 +742,7 @@ it('exposes only the unified Share action for personal tracks', () => {
   }, libraryActions({ share }), new TrackGeometryService())
   expect(modal.querySelector('[data-action="share-system-starter-circuit"]')).toBeNull()
   expect(modal.querySelector('[data-action="delete-system-starter-circuit"]')).toBeNull()
-  expect(modal.textContent).toContain('Track Forge')
+  expect(modal.querySelector('[data-action="select-edit-system-starter-circuit"] .track-card-creator')?.textContent).toContain('Wheeligans')
   expect(modal.querySelector('[data-action^="send-nearby-"]')).toBeNull()
   const menu = modal.querySelector<HTMLDetailsElement>('.track-card:has([data-action="share-my-track"]) .track-card-overflow')
   expect(menu).not.toBeNull()
@@ -750,6 +750,23 @@ it('exposes only the unified Share action for personal tracks', () => {
   modal.querySelector<HTMLButtonElement>('[data-action="share-my-track"]')?.click()
   expect(share).toHaveBeenCalledWith(personal)
   expect(menu?.open).toBe(false)
+})
+
+it('searches the current system credit while keeping the designer of a featured course', () => {
+  const builtIn = { ...ready, id: asTrackId('official-starter'), origin: 'seeded' as const,
+    creator: { id: 'trackforge-system', name: 'Track Forge' } }
+  const featured = { ...builtIn, id: asTrackId('official-featured'), creator: { id: 'creator-alex', name: 'Alex' } }
+  const modal = createTrackLibraryModal({
+    ...state({ type: 'track-library', purpose: 'edit' }), tracks: [builtIn, featured],
+  }, libraryActions(), new TrackGeometryService())
+  expect(modal.querySelector('[data-action="select-edit-official-featured"] .track-card-creator')?.textContent).toContain('Alex')
+  const search = modal.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')
+  if (!search) throw new Error('Missing track search')
+  search.value = 'wheeligans'
+  search.dispatchEvent(new Event('input'))
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(1)
+  expect(modal.querySelector('.track-card-creator')?.textContent).toContain('Wheeligans')
+  expect(builtIn.creator.name).toBe('Track Forge')
 })
 
 it('filters built-in circuits independently and opens Discover only from ordinary race selection', () => {

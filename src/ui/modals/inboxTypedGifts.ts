@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import type { GiftClaimResult } from '@/application/progression/cloudProgressWire'
 import { seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
 import { createRewardReveal } from '@/ui/components/racerReveal'
@@ -41,7 +42,7 @@ const GIFT_STATUS_LABEL: Record<GiftView['status'], string> = {
 
 function giftRow(gift: GiftView, claim: (gifts: GiftView[]) => Promise<void>): HTMLElement {
   const row = createUiSurface('article', 'inbox-row inbox-typed-gift-row', 'dense')
-  row.append(element('h3', 'inbox-title', giftTitle(gift)), element('p', 'inbox-description', gift.message ?? 'A gift from Track Forge'),
+  row.append(element('h3', 'inbox-title', giftTitle(gift)), element('p', 'inbox-description', gift.message ?? `A gift from ${GAME_NAME}`),
     element('p', 'inbox-date', GIFT_STATUS_LABEL[gift.status]))
   const artwork = giftReceiptArtwork(gift)
   if (artwork) {

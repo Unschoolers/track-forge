@@ -1,3 +1,4 @@
+import { GAME_NAME, PASS_NAME } from '@/domain/gameBrand'
 import { PAINT_COLORS, PAINT_IDS, paintOwner, paintRarity } from '@/domain/progression/carPaint'
 import type { PaintHistoryPage, PaintTransaction } from '@/domain/progression/paintTransaction'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
@@ -12,9 +13,9 @@ function transactionLabel(tx: PaintTransaction): string {
   if (tx.type === 'driver-level-reward') return tx.driverLevels
     ? `Driver level ${tx.driverLevels.to}`
     : 'Driver level reward'
-  if (tx.type === 'live-event-reward' && tx.sourceId.startsWith('event:forge:')) return 'Forge Pass wheel'
+  if (tx.type === 'live-event-reward' && tx.sourceId.startsWith('event:forge:')) return `${PASS_NAME} wheel`
   if (tx.type === 'live-event-reward') return 'Live challenge reward'
-  if (tx.type === 'inbox-gift') return 'Track Forge gift'
+  if (tx.type === 'inbox-gift') return `${GAME_NAME} gift`
   const parts = tx.sourceId.split(':')
   return `${parts[1] === 'weekly' ? 'Weekly' : 'Daily'} mission · ${parts[3] ?? 'reward'}`
 }

@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { MAX_CUP_ROUNDS, moveCupTrack, removeCupTrack } from '@/domain/race/cupLineup'
 import { type CupRoundSettings, decodeCupRoundSettings, MAX_CUP_ROUND_LAPS } from '@/domain/race/cupRoundSettings'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
@@ -38,7 +39,7 @@ function createRound(changed: () => void, request: CupTrackRequest, settings?: C
   file.accept = '.json,.trackforge'
   const importDetails = element('details', 'admin-cup-track-import')
   const importSummary = element('summary', 'admin-muted', 'Import a track file instead')
-  importDetails.append(importSummary, field('Track Forge export', file))
+  importDetails.append(importSummary, field(`${GAME_NAME} export`, file))
   const picker = createCupTrackPicker(request, changed, () => {
     file.value = ''
     importSummary.textContent = 'Import a track file instead'

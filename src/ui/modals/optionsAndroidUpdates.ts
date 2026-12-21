@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { registerPlugin } from '@capacitor/core'
 import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
 import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
@@ -31,7 +32,7 @@ function createDownloadView(panel: HTMLElement, status: HTMLElement, remove: () 
     status.textContent = 'Preparing verified Android update…'
     void updates.install().then(result => {
       status.textContent = result.state === 'permission-required'
-        ? 'Allow installs from Track Forge in Android Settings, then return and tap INSTALL UPDATE again.'
+        ? `Allow installs from ${GAME_NAME} in Android Settings, then return and tap INSTALL UPDATE again.`
         : 'Android installer requested. Confirm installation in the Android prompt.'
     }).catch((error: unknown) => {
       status.textContent = updateError(error, 'Could not open installer.')

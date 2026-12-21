@@ -1,3 +1,4 @@
+import { PASS_NAME } from '@/domain/gameBrand'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { paintRarity, paintOwner, PAINT_COLORS } from '@/domain/progression/carPaint'
 import { FORGE_DAILY_QUESTS, FORGE_PASS, forgeLevel, isForgeActive } from '@/domain/progression/forgePass'
@@ -114,14 +115,14 @@ function forgeQuestNote(period: QuestPeriod, snapshot: QuestSnapshot, now: numbe
   const complete = forgeLevel(snapshot.forgePass) === FORGE_PASS.levels
   if (period === 'daily') {
     return complete ? undefined : element('p', 'quest-reset',
-      `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_KINDS.length} for today’s Forge Pass level.`)
+      `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_KINDS.length} for today’s ${PASS_NAME} level.`)
   }
   const row = element('div', 'quest-row')
   const detail = element('div', 'quest-detail')
   const cups = snapshot.forgePass?.cups ?? []
   const cup = snapshot.weeklyCup
   const earned = Boolean(cup && activeWeeklyCup(cup, now) && cups.includes(cup.snapshot.week))
-  const description = complete ? 'Forge Pass complete' : '+1 Forge Pass level per Cup, awarded automatically'
+  const description = complete ? `${PASS_NAME} complete` : `+1 ${PASS_NAME} level per Cup, awarded automatically`
   detail.append(element('strong', 'quest-label', 'Finish a Weekly Cup'), element('span', 'quest-reset', description))
   row.append(createRaceIcon('weekly', 'quest-kind-icon'), detail)
   if (earned) row.append(element('span', 'quest-reset', 'Earned for this Cup'))

@@ -1,3 +1,4 @@
+import { GAME_NAME } from '../../../../src/domain/gameBrand.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { weeklyCup, type ResolveWeeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { CUP_SNAPSHOT_VERSION, isVerifiedCup, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -54,7 +55,7 @@ export async function admitConfiguredCupResult(config: ApiConfig, configuration:
   if (revision !== undefined && revision !== configuration.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
   if (configuration.source === 'published') {
-    if (revision !== configuration.revision) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update Track Forge to submit this Cup revision.')
+    if (revision !== configuration.revision) throw new HttpError(HTTP_STATUS.upgradeRequired, `Update ${GAME_NAME} to submit this Cup revision.`)
     await lockCupForResult(config, configuration.snapshot.week, configuration.revision, now)
   }
 }

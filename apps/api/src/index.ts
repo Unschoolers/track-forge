@@ -1,3 +1,4 @@
+import { GAME_NAME } from '../../../src/domain/gameBrand.js'
 import { registerHttp } from './infrastructure/monitoredFunctions.js'
 import { logBackendException } from './infrastructure/backendException.js'
 import { HTTP_STATUS } from './http/httpStatus.js'
@@ -87,7 +88,7 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
       await initializeProgress(config, userId, now)
       return { progress: await ensurePaintLedger(config, userId, now) }
     case 'activity':
-      if (body.economyProtocol !== 1) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update Track Forge to earn online missions.')
+      if (body.economyProtocol !== 1) throw new HttpError(HTTP_STATUS.upgradeRequired, `Update ${GAME_NAME} to earn online missions.`)
       return { progress: await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true) }
     case 'accept-community-policy':
       return { progress: (await changeProgressWithReceipt(config, userId, current => acceptCommunityPolicy(current, body.policyVersion, now), undefined, now)).progress }
@@ -163,7 +164,7 @@ export function handler(action: Action) {
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Track Forge progression failed', error)
-      return response(HTTP_STATUS.internalServerError, { error: 'Track Forge progression unavailable.' }, origin)
+      return response(HTTP_STATUS.internalServerError, { error: 'Game progression unavailable.' }, origin)
     }
   }
 }
@@ -199,7 +200,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     logBackendException(context, 'Track Forge authentication failed', error)
-    return response(HTTP_STATUS.internalServerError, { error: 'Track Forge authentication unavailable.' }, origin)
+    return response(HTTP_STATUS.internalServerError, { error: 'Sign-in unavailable.' }, origin)
   }
 }
 registerHttp('trackForgeSession', {

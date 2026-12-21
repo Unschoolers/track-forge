@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { accountWelcomeOptions } from './guestAccountActions'
 import { downloadNearbyDiagnostics } from './nearbyDiagnosticsExport'
 import { guestNavigationController } from './guestNavigation'
@@ -274,8 +275,8 @@ export class DomUiHost implements UiHost {
     const generation = this.noticeGeneration
     const best = this.controller.snapshot().scoresByTrack[track.id]?.[0]
     const challenge = creatorChallenge
-      ? `Race "${track.name}" in Track Forge: ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}, Ghost Race against my ${CAR_SPECS[creatorChallenge.car].name} ghost (${formatRaceTime(creatorChallenge.time)}). Import the attached track file to play.`
-      : `Race "${track.name}" in Track Forge. ${best ? `Beat my ${formatRaceTime(best.time)}!` : 'Can you win?'} Import the attached track file to play.`
+      ? `Race "${track.name}" in ${GAME_NAME}: ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}, Ghost Race against my ${CAR_SPECS[creatorChallenge.car].name} ghost (${formatRaceTime(creatorChallenge.time)}). Import the attached track file to play.`
+      : `Race "${track.name}" in ${GAME_NAME}. ${best ? `Beat my ${formatRaceTime(best.time)}!` : 'Can you win?'} Import the attached track file to play.`
     try {
       if (await shareTrack(track, challenge, creatorChallenge)) return
     } catch (error) {

@@ -310,7 +310,7 @@ function readPublicationRun(store: CupStore, body: Record<string, unknown>) {
   const run = decodeCupSubmission(body.run, cupConfigurationResolver(configuration))
   const name = body.name
   if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup result.')
-  if (body.policyVersion !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest Track Forge before publishing.')
+  if (body.policyVersion !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest version of the game before publishing.')
   return { run, name }
 }
 

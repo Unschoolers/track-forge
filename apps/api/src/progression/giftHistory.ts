@@ -95,7 +95,7 @@ async function requireHistoryAccess(config: ApiConfig, userId: string): Promise<
   await requireAccountNotDeleting(config, userId)
   const progress = await readProgress(config, userId)
   if (progress?.accountDeletionRequestedAt !== undefined)
-    throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.')
+    throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted.')
   return !!progress
 }
 

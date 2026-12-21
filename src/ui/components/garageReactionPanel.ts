@@ -1,3 +1,4 @@
+import { PASS_NAME } from '@/domain/gameBrand'
 import { CAREER_REACTIONS, isCareerReaction, ownsReaction, reactionLabel, replaceReactionSlot } from '@/domain/progression/reactionLoadout'
 import { RACE_REACTIONS, isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
 import { createRaceReaction } from './raceReaction'
@@ -6,7 +7,7 @@ import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 function reactionRequirement(id: RaceReaction): string {
-  return isCareerReaction(id) ? `Level ${CAREER_REACTIONS[id].level}` : 'Forge Pass'
+  return isCareerReaction(id) ? `Level ${CAREER_REACTIONS[id].level}` : PASS_NAME
 }
 
 export function createGarageReactionPanel(actions: ReactionGarageActions) {

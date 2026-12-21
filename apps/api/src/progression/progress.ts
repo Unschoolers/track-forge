@@ -315,7 +315,7 @@ export function advanceRehearsalCup(current: PlayerProgress, cup: number): Playe
 }
 
 export function acceptCommunityPolicy(current: PlayerProgress, version: unknown, now: number): PlayerProgress {
-  if (version !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest Track Forge.');
+  if (version !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest version of the game.');
   if (current.communityPolicyAcceptance?.version === version) return current;
   return { ...current, communityPolicyAcceptance: { version, acceptedAt: now } };
 }

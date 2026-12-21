@@ -1,3 +1,4 @@
+import { PASS_NAME } from '@/domain/gameBrand'
 import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { CAR_SPECS } from '@/domain/config'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -61,7 +62,7 @@ function appendSkinHistory(rows: RewardHistoryRow[], snapshot: QuestSnapshot, me
       ? `Vehicle skin · Qualifying ${metadata.vintageCup.title} · ${racerCardWeek(metadata.vintageCup.week)} · Acquisition date unavailable`
       : 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
   if (snapshot.sleighSkin) rows.push({ id: `skin:${SLEIGH_SKIN_ID}`, title: VEHICLE_SKINS[SLEIGH_SKIN_ID].label,
-    detail: `Vehicle skin · ${FORGE_PASS.title} Forge Pass · Level ${FORGE_PASS.levels}` })
+    detail: `Vehicle skin · ${FORGE_PASS.title} ${PASS_NAME} · Level ${FORGE_PASS.levels}` })
   if (snapshot.monsterTruckSkin) rows.push({ id: `skin:${MONSTER_TRUCK_SKIN_ID}`, title: VEHICLE_SKINS[MONSTER_TRUCK_SKIN_ID].label,
     detail: 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
   for (const id of Object.keys(snapshot.studioSkins ?? {}).filter(isStudioSkinId)) {

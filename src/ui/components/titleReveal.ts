@@ -4,7 +4,7 @@ import type { GlassController } from '@/vendor/liquidglass/liquid-glass.js'
  * No geometry is rebuilt per animation frame. The title owns its lifetime. */
 export function attachTitleReveal(title: HTMLElement): () => void {
   const scan = title.querySelector<HTMLElement>('.title-screen__forge-scan')
-  if (!scan) throw new Error('Track Forge title requires its construction front')
+  if (!scan) throw new Error('Title requires its construction front')
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
   const contrast = window.matchMedia('(prefers-contrast: more)')
   const transparency = window.matchMedia('(prefers-reduced-transparency: reduce)')

@@ -1,3 +1,4 @@
+import { GAME_NAME } from '../../../../src/domain/gameBrand.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest } from '@azure/functions'
 import { HttpError } from '../http/httpError.js'
@@ -49,5 +50,5 @@ export function currentClientVersion(request: HttpRequest) {
 export function requireCurrentClient(request: HttpRequest): void {
   const policy = currentClientVersion(request)
   if ('unreleased' in policy && policy.unreleased) throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Google Play online services are not released yet.')
-  if (policy.required) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update Track Forge to the latest version.')
+  if (policy.required) throw new HttpError(HTTP_STATUS.upgradeRequired, `Update ${GAME_NAME} to the latest version.`)
 }

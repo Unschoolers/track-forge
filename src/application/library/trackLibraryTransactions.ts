@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { inboxId, type InboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
 import type { AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
@@ -300,7 +301,7 @@ export class TrackLibraryTransactions {
       return 'Too many track files were opened at once. Some were not queued; open them again from Files.'
     }
     if (reason === 'too_large') return 'This track file is too large to import. Choose a smaller export.'
-    if (reason === 'invalid_encoding') return 'This track file has invalid text encoding. Re-export it from Track Forge.'
+    if (reason === 'invalid_encoding') return `This track file has invalid text encoding. Re-export it from ${GAME_NAME}.`
     if (reason === 'read_failed') return 'Could not read this track file. The next queued file will still be checked.'
     return 'Could not open the track file. Try opening it again from Files.'
   }

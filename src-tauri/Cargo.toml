@@ -2,7 +2,7 @@
 name = "trackforge"
 version = "2.0.0"
 edition = "2021"
-description = "TrackForge portable Windows racing game"
+description = "Wheeligans portable Windows racing game"
 build = "build.rs"
 
 [build-dependencies]

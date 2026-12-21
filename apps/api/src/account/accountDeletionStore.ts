@@ -38,7 +38,7 @@ async function readDeletionJob(config: ApiConfig, userId: string): Promise<Job |
 
 export async function requireAccountNotDeleting(config: ApiConfig, userId: string) {
   if (!await ownerAdmissionSession(config, userId))
-    throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted. Sign out on this device.')
+    throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted. Sign out on this device.')
 }
 
 /** The exact create-only marker address is tested atomically, even on a cold client. */

@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
 import { openAddFriendDialog } from './addFriendDialog'
@@ -34,7 +35,7 @@ function friendFailure(error: unknown, lookup: boolean): string {
   const failure = error instanceof CloudHttpError ? error : error instanceof Error && error.cause instanceof CloudHttpError ? error.cause : undefined
   if (!failure) return 'Unable to complete this action. Reconnect in Profile and retry.'
   if (failure.category === 'not-found' && lookup) return 'Player not found or unavailable. Ask them to confirm their exact registered name in Profile.'
-  if (failure.category === 'network' || failure.category === 'timeout') return 'Could not reach Track Forge. Check your connection and retry.'
+  if (failure.category === 'network' || failure.category === 'timeout') return `Could not reach ${GAME_NAME}. Check your connection and retry.`
   if (failure.category === 'authentication') return 'Sign in again in Profile before using Friends.'
   if (failure.category === 'throttled') return 'Too many requests. Try again later.'
   if (failure.category === 'server') return `Friends service temporarily unavailable (HTTP ${failure.status}). Try again later.`

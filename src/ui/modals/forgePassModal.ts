@@ -1,3 +1,4 @@
+import { PASS_NAME } from '@/domain/gameBrand'
 import type { CarId } from '@/domain/carId'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import { FORGE_DAILY_QUESTS, FORGE_LANES, FORGE_PASS, FORGE_SPIN_BATCH_SIZE, forgeLevel, forgeReward, forgeSpinSourceId, type ForgeProgress, type ForgeReward, type ForgeSpin, isForgeActive } from '@/domain/progression/forgePass'
@@ -54,7 +55,7 @@ function overview(props: ForgePassProps, progress: ForgeProgress | undefined) {
   title.append(element('span', '', `Level ${FORGE_PASS.levels} · Legendary`), element('strong', '', vehicle.label))
   const sleigh = artwork(vehicleSkinUrl(vehicle.car, SLEIGH_SKIN_ID))
   const level = forgeLevel(progress)
-  const meter = createRewardProgress('Forge Pass levels', level, FORGE_PASS.levels)
+  const meter = createRewardProgress(`${PASS_NAME} levels`, level, FORGE_PASS.levels)
   const status = element('p')
   const today = periodIds(props.now).daily
   if (level >= FORGE_PASS.levels) status.textContent = props.advanced === false ? 'Pass complete.' : 'Pass complete. Equip your sleigh in the Green garage.'
@@ -151,7 +152,7 @@ function levelRow(day: number, count: number, earned: boolean) {
 
 function rewardRoad(progress: ForgeProgress | undefined, actions: RoadActions) {
   const road = createUiSurface('ol', 'forge-road', 'dense')
-  road.setAttribute('aria-label', 'Rewards by Forge Pass level')
+  road.setAttribute('aria-label', `Rewards by ${PASS_NAME} level`)
   const count = forgeLevel(progress)
   for (let day = 0; day <= FORGE_PASS.levels; day++) {
     const earned = Boolean(progress) && day <= count

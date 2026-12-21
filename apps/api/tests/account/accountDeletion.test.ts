@@ -20,7 +20,8 @@ describe('account deletion contract', () => {
 
   it('renders a public action and a separate explicit confirmation after Google sign-in', () => {
     const html = deletionPage('123-example.apps.googleusercontent.com', 'exampleNonce')
-    expect(html).toContain('Delete your Track Forge account')
+    expect(html).toContain('<h1>Delete your Wheeligans account</h1>')
+    expect(html).not.toContain('Track Forge')
     expect(html).toContain('Sign in with the Google account')
     expect(html).toContain('id="confirm-delete"')
     expect(html).toContain('https://accounts.google.com/gsi/client')

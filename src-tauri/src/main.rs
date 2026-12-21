@@ -24,5 +24,5 @@ fn main() {
             desktop_auth::desktop_session_clear,
         ])
         .run(tauri::generate_context!())
-        .expect("TrackForge desktop application failed to start");
+        .expect("Wheeligans desktop application failed to start");
 }

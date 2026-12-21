@@ -1,3 +1,4 @@
+import { PASS_NAME } from '../../../../src/domain/gameBrand.js'
 import { confirmWheelBatchReceipts, confirmWheelReceipt } from '../../../../src/domain/progression/forgePassReceipt.js'
 import { paintDraw, type PlayerProgress } from './progress.js'
 import type { CarId } from '../../../../src/domain/carId.js'
@@ -12,7 +13,7 @@ const SPIN_FIELDS = 3
 
 export function decodeSpin(body: Record<string, unknown>): ForgeSpin {
   if (Object.keys(body).length !== SPIN_FIELDS || !isForgeSpin(body))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Forge Pass spin.')
+    throw new HttpError(HTTP_STATUS.badRequest, `Invalid ${PASS_NAME} spin.`)
   return body
 }
 
@@ -23,7 +24,7 @@ export function matchingSpin(player: PlayerProgress, spin: ForgeSpin) {
 export function applySpin(player: PlayerProgress, spin: ForgeSpin, featured: CarId, draw = paintDraw): PlayerProgress {
   const pass = player.forgePass
   if (!pass || pass.seasonId !== spin.seasonId || forgeLevel(pass) < spin.day)
-    throw new HttpError(HTTP_STATUS.conflict, 'Earn more Forge Pass levels to unlock this spin.')
+    throw new HttpError(HTTP_STATUS.conflict, `Earn more ${PASS_NAME} levels to unlock this spin.`)
   if (matchingSpin(player, spin)) return player
   const { ledger } = player
   if (ledger.balance >= Number.MAX_SAFE_INTEGER) throw new HttpError(HTTP_STATUS.conflict, 'Paint inventory limit reached.')
@@ -38,7 +39,7 @@ export function applySpin(player: PlayerProgress, spin: ForgeSpin, featured: Car
  * across ETag retries; a replay reads the original committed receipts. */
 export async function claimForgeSpinBatch(config: ApiConfig, userId: string, body: Record<string, unknown>, now: number, featured: CarId) {
   const spins = Object.keys(body).length === 1 ? decodeForgeSpinBatch(body.spins) : undefined
-  if (!spins) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Forge Pass spin batch.')
+  if (!spins) throw new HttpError(HTTP_STATUS.badRequest, `Invalid ${PASS_NAME} spin batch.`)
   const draws: number[] = []
   const result = await changeProgressWithLiveReceipts(config, userId, spins.map(forgeSpinSourceId), (player, index) => {
     const spin = spins[index]

@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
@@ -143,7 +144,7 @@ export async function shareTrack(track: Track, text?: string, creatorChallenge?:
   const attachment = new File([file.content], file.filename, { type: TRACK_FILE_MIME_TYPE })
   try {
     if (!navigator.share || !navigator.canShare?.({ files: [attachment] })) return false
-    await navigator.share({ title: 'Track Forge challenge', ...(text === undefined ? {} : { text }), files: [attachment] })
+    await navigator.share({ title: `${GAME_NAME} challenge`, ...(text === undefined ? {} : { text }), files: [attachment] })
     return true
   } catch (error) {
     return error instanceof DOMException && error.name === 'AbortError'

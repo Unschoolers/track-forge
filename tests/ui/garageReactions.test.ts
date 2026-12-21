@@ -73,7 +73,7 @@ it('previews both winter sheets and only equips earned pass reactions', () => {
     expect(sprite.style.getPropertyValue('--reaction-atlas')).toContain(`${id}.webp`)
   }
   expect(choice('cheeky-snowman').disabled).toBe(true)
-  expect(choice('cheeky-snowman').getAttribute('aria-label')).toBe('Cheeky Snowman · Forge Pass')
+  expect(choice('cheeky-snowman').getAttribute('aria-label')).toBe('Cheeky Snowman · Season Pass')
   choice('happy-santa').click()
   expect(equipped[0]).toBe('happy-santa')
   days.push(...Array.from({ length: 10 }, (_, i) => i))

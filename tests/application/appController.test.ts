@@ -332,7 +332,7 @@ describe('AppController', () => {
     controller.destroy()
   })
 
-  it('rejects Weekly Cup entry without a connected Track Forge account', () => {
+  it('rejects Weekly Cup entry without a connected Wheeligans account', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 10, 30))
     const { controller, raceSession } = setup()
@@ -340,7 +340,7 @@ describe('AppController', () => {
       controller.dispatch({ type: 'open-cup' })
       controller.dispatch({ type: 'prepare-weekly-cup', week: Date.UTC(2026, 10, 30) / 86400000 })
       expect(raceSession.start).not.toHaveBeenCalled()
-      expect(controller.snapshot().notice).toContain('Connect your Track Forge account')
+      expect(controller.snapshot().notice).toContain('Connect your Wheeligans account')
     } finally { controller.destroy(); vi.useRealTimers() }
   })
   it('starts a real weekly solo race with the featured car and its garage tuning, fixed grid and no AI', async () => {

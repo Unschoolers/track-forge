@@ -94,9 +94,9 @@ fn read_request(stream: &mut TcpStream) -> Option<String> {
 
 fn respond(stream: &mut TcpStream, accepted: bool) -> std::io::Result<()> {
     let (status, body) = if accepted {
-        ("200 OK", "Return to Track Forge to finish signing in. You may close this tab.")
+        ("200 OK", "Return to Wheeligans to finish signing in. You may close this tab.")
     } else {
-        ("400 Bad Request", "Invalid Track Forge sign-in callback.")
+        ("400 Bad Request", "Invalid Wheeligans sign-in callback.")
     };
     stream.set_nonblocking(false)?;
     stream.set_write_timeout(Some(Duration::from_secs(1)))?;
