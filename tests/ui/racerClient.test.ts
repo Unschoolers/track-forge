@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { confirmDeleted, createRacerClient, verifyPublished } from '@/ui/admin/contentStudio/racerClient'
 

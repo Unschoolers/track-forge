@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { NearbyRace, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
 import { createNearbyRaceModal } from '@/ui/modals/nearbyRaceModal'
-import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
+import { selectNearbyConnection, type NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
+import { requireFixture } from '../fixtures/requireFixture'
 
 function setup() {
   const adapter: NearbyTransport = {
@@ -28,7 +29,7 @@ function setup() {
     saveTrack: vi.fn(), declineTrack: vi.fn(),
     downloadDiagnostics: vi.fn(async () => true), connectByIp: vi.fn(),
   }
-  return { race, modes, actions }
+  return { adapter, race, modes, actions }
 }
 
 describe('LAN room discovery fallback UI', () => {
@@ -45,4 +46,22 @@ describe('LAN room discovery fallback UI', () => {
     expect(actions.connectByIp).toHaveBeenCalledWith('192.168.1.9')
     race.close()
   })
+})
+
+it('switches the idle Multiplayer menu from Android Nearby to local Wi-Fi', () => {
+  const { adapter, race, actions } = setup()
+  const { modes } = selectNearbyConnection(adapter, adapter)
+  const modal = createNearbyRaceModal(race, actions, requireFixture(modes))
+  const android = requireFixture(modal.querySelector('[data-action="nearby-mode-android"]'))
+  const lan = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="nearby-mode-lan"]'))
+  expect(android.getAttribute('aria-pressed')).toBe('true')
+  expect(lan.getAttribute('aria-pressed')).toBe('false')
+
+  lan.click()
+
+  expect(lan.getAttribute('aria-pressed')).toBe('true')
+  expect(android.getAttribute('aria-pressed')).toBe('false')
+  expect(modal.querySelector('[role="status"]')?.textContent).toContain('Active transport: Local Wi-Fi')
+  expect(modal.querySelector('[data-action="nearby-download-diagnostics"]')).toBeNull()
+  race.close()
 })

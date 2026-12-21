@@ -13,7 +13,7 @@
     "qa/browser/race-picker.spec.mjs › the race flyover follows the selected track, car, lighting and motion preference": 12700,
     "qa/browser/ramp-visibility.spec.mjs › player stays grounded and visible when driving onto a ramp (reverse=true)": 33200,
     "qa/browser/music.spec.mjs › onboarding persists identity and bundled music survives race, pause and foreground": 15800,
-    "qa/browser/race-weather.spec.mjs › High storm renders in a real night race and retains weather on replay": 15600,
+    "qa/browser/race-weather.spec.mjs › High storm renders in a real night race and saves the selected conditions": 15600,
     "qa/browser/race-picker.spec.mjs › home optics and Options layout remain accessible": 7600,
     "qa/browser/race-picker.spec.mjs › track library keeps its layout, cards and scroll across filters": 9800,
     "qa/browser/race-picker.spec.mjs › race setup and live preview fit narrow and landscape screens": 11900,

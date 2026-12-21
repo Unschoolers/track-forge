@@ -33,11 +33,11 @@ to use it for either suite.
 
 ## Functional and visual pixel density
 
-All development and production Playwright scenarios use the shared Pixel 7 profile with `deviceScaleFactor: 1`. Mobile viewport dimensions, touch support, user agent, actual browser rendering and application graphics settings are unchanged. The existing storm fixture retains High effects and pixel assertions. This also applies to opt-in browser performance captures; label their pixel density and do not compare them directly with historical high-DPI captures. High-DPI-specific rendering regressions require separate physical device verification. Never lower production graphics quality or pixel thresholds to improve CI timing. Refresh the duration snapshot from a successful run only after checking all 21 development scenarios still pass.
+All development and production Playwright scenarios use the shared Pixel 7 profile with `deviceScaleFactor: 1`. Mobile viewport dimensions, touch support, user agent, actual browser rendering and application graphics settings are unchanged. The existing storm fixture retains High effects and pixel assertions. This also applies to opt-in browser performance captures; label their pixel density and do not compare them directly with historical high-DPI captures. High-DPI-specific rendering regressions require separate physical device verification. Never lower production graphics quality or pixel thresholds to improve CI timing. Refresh the duration snapshot from a successful run only after checking all discovered development scenarios pass.
 
-## Required browser suite: 21 scenarios
+## Required browser suite
 
-The default CI discovery targets 21 scenarios across two duration-balanced shards.
+CI distributes every required scenario across two duration-balanced shards.
 Consolidate related journeys into named Playwright steps so that they share application
 startup, while keeping browser-only assertions on touch input, rendering, persistence,
 navigation, audio, downloads, and responsive layout.
@@ -45,7 +45,9 @@ navigation, audio, downloads, and responsive layout.
 - Home/Options, library filters/cards/scroll, race setup, and nearby lobby checks share their respective UI journeys. Favorite add/remove and search behavior are covered by DomUiHost component tests; exercise the one-card/search layout once and the empty/full layout at each viewport instead of replaying identical mutations at every width.
 - Audio Options slider commits, reopening Options, stable player identity and independent volume persistence are tested at the component/repository boundaries. The browser audio scenario retains real onboarding, Web Audio unlock, mute/unmute, soundtrack transitions, pause and foreground/background behavior without a second application boot. Other browser journeys still exercise reload and persisted onboarding. No browser-only audio assertions are replaced with a fake sound backend.
 - Editor controls and themed scenery placement/save/reopen/race share one editor journey; Rally fit, pinch, and camera restoration share another.
-- Onboarding and audio lifecycle, arcade driving/minimap/multitouch, Cup navigation/start, open-route checkpoint/results, weather rendering/replay, and IndexedDB migration/recovery retain browser coverage.
+- Onboarding and audio lifecycle, arcade driving/minimap/multitouch, Cup navigation/start, open-route checkpoint/results, storm rendering, and IndexedDB migration/recovery retain browser coverage.
+- The storm smoke checks the saved race through the browser storage adapter. The Race Again test in `uiHost.test.ts` starts a fresh controller, restores the setup from storage and checks the car, weather, lighting, difficulty, laps, mode and grid without rendering another race.
+- Nearby layout and Legendary paint load the real components and assets in lightweight browser pages. Chromium checks the glass filters, touch target sizes, lobby layout, image decoding and paint pixels. `nearbyLanJoinUi.test.ts` checks transport selection and diagnostics visibility.
 - Scenery undo/redo, environment switching and palette selection are also covered by application/component tests. Signed export/import round trips and stable signing identity are covered by focused tests; real download/import remains in the creator-ghost browser scenario.
 
 Performance captures remain opt-in, including the editor drag benchmark

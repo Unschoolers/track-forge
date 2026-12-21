@@ -4,7 +4,12 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { AppController } from '@/application/appController'
+import { RaceSession } from '@/application/race/raceSession'
+import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
+import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
+import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { CloudAccount, CloudProgressPort, CloudSyncInfo, CloudConnectionDiagnostics } from '@/application/progression/cloudProgress'
 import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
@@ -765,6 +770,54 @@ describe('DomUiHost', () => {
       restoreScrollBehavior()
       save.mockRestore()
     }
+  })
+
+  it('restores a storm race from storage and starts it with the same choices and a valid grid', () => {
+    const startController = () => {
+      const runtime = createUiRuntime()
+      const scoreStore = { forTrack: () => [], record: vi.fn(), removeTrack: vi.fn() }
+      const raceSession = new RaceSession({
+        scoreStore, geometry: runtime.geometry, feedback: runtime.feedback, random: { next: () => 0.5 },
+      })
+      const controller = new AppController({
+        scoreStore, geometry: runtime.geometry, raceSession,
+        trackStore: { list: () => [], find: () => undefined, save: vi.fn(), remove: vi.fn() },
+        preferencesStore: { load: () => preferences, save: () => true },
+        lastRaceStore: new BrowserLastRaceRepository(new BrowserStorage()),
+      })
+      return { controller, runtime: { ...runtime, raceSession } }
+    }
+    const settings = { car: 'red', difficulty: 'hard', laps: 3, mode: 'normal', lighting: 'night', weather: 'thunderstorm' } as const
+    localStorage.removeItem(STORAGE_KEYS.lastRace)
+    onTestFinished(() => localStorage.removeItem(STORAGE_KEYS.lastRace))
+    const first = startController()
+    try {
+      first.controller.dispatch({ type: 'select-track-for-race', id: asTrackId('official-harbor-grid') })
+      first.controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, car: settings.car, difficulty: settings.difficulty, raceLaps: settings.laps } })
+      first.controller.dispatch({ type: 'set-race-lighting', lighting: settings.lighting })
+      first.controller.dispatch({ type: 'set-race-weather', weather: settings.weather })
+      first.controller.dispatch({ type: 'start-race' })
+      expect(first.runtime.raceSession.snapshot().setup).toMatchObject(settings)
+      first.controller.dispatch({ type: 'pause-race' })
+      first.controller.dispatch({ type: 'abandon-race' })
+      expect(first.runtime.raceSession.snapshot().result?.outcome).toBe('abandoned')
+    } finally { first.controller.destroy() }
+
+    const { controller, runtime } = startController()
+    const root = document.createElement('div')
+    const host = new DomUiHost(root, controller, runtime)
+    onTestFinished(() => { host.destroy(); controller.destroy() })
+    host.mount()
+    const button = (action: string) => requireFixture(root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
+    const again = button('race-again')
+    expect(again.getAttribute('aria-label')).toContain('Harbor Grid')
+    again.click()
+    expect(root.querySelector('button[data-car="red"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(button('weather-toggle').dataset.weather).toBe('thunderstorm')
+    button('setup-start').click()
+    const restarted = requireFixture(runtime.raceSession.snapshot().setup)
+    expect(restarted).toMatchObject(settings)
+    expect([...requireFixture(restarted.gridPositions)].sort()).toEqual([0, 1, 2, 3])
   })
 
   it('reuses setup preparation across car changes and cancels it when rendering inputs change', () => {
