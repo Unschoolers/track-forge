@@ -1,5 +1,6 @@
 import { SEASON_CHAMPIONSHIP } from './winterEdition.js'
-import { FORGE_PASS } from './forgePass.js'
+import { FORGE_PASS } from './winterEdition.js'
+import type { SeasonDefinition } from './seasonDefinition.js'
 import { WEEKLY_PAINT_BOOST_FEATURE } from './carPaint.js'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES } from './racerCards.js'
 import { registeredStudioSkins, VEHICLE_SKIN_FEATURES } from './vehicleSkins.js'
@@ -17,7 +18,7 @@ export const SEASON_CHAMPIONSHIP_FEATURE = {
 } as const satisfies SeasonalFeature<'season-championship'>
 
 /** The registry assembles authoritative production definitions, not a second seasonal catalog. */
-export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'seasonal-quest'>[] = []): readonly SeasonalFeature[] {
+export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'seasonal-quest'>[] = [], seasons: readonly SeasonDefinition[] = []): readonly SeasonalFeature[] {
   const sources = {
     'vehicle-skin': [...Object.values(VEHICLE_SKIN_FEATURES), ...registeredStudioSkins()],
     'racer-card': RACER_CARD_RARITIES.map(rarity => RACER_CARD_FEATURES[rarity]),
@@ -26,7 +27,10 @@ export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'season
     'paint-boost': [WEEKLY_PAINT_BOOST_FEATURE],
     'seasonal-quest': quests,
     'forge-pass': [{ kind: 'forge-pass', id: FORGE_PASS.id, definition: FORGE_PASS, gifting: 'not-giftable',
-      preview: { mode: 'read-only', title: FORGE_PASS.title } }],
+      preview: { mode: 'read-only', title: FORGE_PASS.title } },
+      ...seasons.map(season => ({ kind: 'forge-pass' as const, id: season.id, definition: season, gifting: 'not-giftable' as const,
+        preview: { mode: 'read-only' as const, title: season.title } })),
+    ],
     'live-challenge': LIVE_CHALLENGE_FEATURES,
     'season-championship': [SEASON_CHAMPIONSHIP_FEATURE],
   } satisfies { [K in SeasonalFeatureKind]: readonly SeasonalFeature<K>[] }

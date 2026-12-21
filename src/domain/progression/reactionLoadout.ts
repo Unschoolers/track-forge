@@ -1,6 +1,8 @@
 import { driverLevel, type DriverProgressSnapshot } from './driverXp.js'
 import { isGridReaction, isRaceReaction, REACTION_GRIDS, type RaceReaction } from './raceReactions.js'
-import { FORGE_LANES, FORGE_PASS, forgeLevel, forgeReward, type ForgeProgress } from './forgePass.js'
+import { FORGE_LANES, forgeLevel, forgeReward, type ForgeProgress } from './forgePass.js'
+import type { SeasonPass } from './seasonProgress.js'
+import { winterSeason, type SeasonDefinition } from './seasonDefinition.js'
 import { CAREER_REACTIONS, isCareerReactionId, type CareerReaction } from './careerReactions.js'
 
 export { CAREER_REACTIONS, type CareerReaction } from './careerReactions.js'
@@ -15,18 +17,19 @@ export function reactionLabel(id: RaceReaction): string {
 type DriverReactions = Pick<DriverProgressSnapshot, 'totalXp' | 'legacyReactionLevel' | 'giftedReactionIds'>
 export interface ReactionEntitlement extends DriverReactions {
   readonly forgePass?: ForgeProgress | undefined
+  readonly seasonPasses?: readonly SeasonPass[] | undefined
 }
 
-export function reactionEntitlement(progress?: { driverProgress?: DriverReactions; forgePass?: ForgeProgress } | null): ReactionEntitlement {
-  return { totalXp: 0, ...progress?.driverProgress, forgePass: progress?.forgePass }
+export function reactionEntitlement(progress?: { driverProgress?: DriverReactions; forgePass?: ForgeProgress; seasonPasses?: readonly SeasonPass[] } | null): ReactionEntitlement {
+  return { totalXp: 0, ...progress?.driverProgress, forgePass: progress?.forgePass, seasonPasses: progress?.seasonPasses }
 }
 
 /** Resolve milestones from the actual reward schedule, without manufacturing XP or gifts. */
-function ownsPassReaction(id: RaceReaction, pass?: ForgeProgress): boolean {
-  if (pass?.seasonId !== FORGE_PASS.id) return false
+function ownsPassReaction(id: RaceReaction, pass: ForgeProgress | undefined, season: SeasonDefinition): boolean {
+  if (pass?.seasonId !== season.id) return false
   for (let day = 0; day <= forgeLevel(pass); day++) {
     for (const lane of FORGE_LANES) {
-      const reward = forgeReward(day, lane)
+      const reward = forgeReward(day, lane, season)
       if (reward?.kind === 'reaction' && reward.id === id) return true
     }
   }
@@ -34,7 +37,8 @@ function ownsPassReaction(id: RaceReaction, pass?: ForgeProgress): boolean {
 }
 
 export function ownsReaction(id: RaceReaction, progress?: ReactionEntitlement): boolean {
-  if (!isCareerReaction(id)) return DEFAULT_REACTION_LOADOUT.some(free => free === id) || ownsPassReaction(id, progress?.forgePass)
+  if (!isCareerReaction(id)) return DEFAULT_REACTION_LOADOUT.some(free => free === id) || ownsPassReaction(id, progress?.forgePass, winterSeason) ||
+    Boolean(progress?.seasonPasses?.some(pass => ownsPassReaction(id, pass.progress, pass.season)))
   return Boolean(progress?.giftedReactionIds?.includes(id)) || Math.max(driverLevel(progress?.totalXp ?? 0).level, progress?.legacyReactionLevel ?? 0) >= CAREER_REACTIONS[id].level
 }
 
