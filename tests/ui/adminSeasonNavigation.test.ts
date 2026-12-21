@@ -35,7 +35,13 @@ it('keeps Season Studio local across tab changes and discards it when the owner 
 
   button('admin-overview-seasons').click()
   expect(studio.element.isConnected).toBe(true)
+  expect(button('admin-refresh').hidden).toBe(false)
+  await vi.waitFor(() => expect(document.querySelector('[data-action="admin-season-retry"]')).toBeTruthy())
+  expect(studio.element.hidden).toBe(true)
+  button('admin-season-view-1').click()
+  expect(studio.element.hidden).toBe(false)
   expect(button('admin-refresh').hidden).toBe(true)
+  send.mockClear()
   document.dispatchEvent(new Event('visibilitychange'))
   await Promise.resolve()
   expect(send).not.toHaveBeenCalled()

@@ -1,4 +1,4 @@
-import { loadRoutes, type PreviewRequest } from './homeCoursePreviews'
+import { createCupRoutes, type PreviewRequest } from './homeCoursePreviews'
 import type { AdminCupCalendar, AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle, cupExtraReward } from '@/domain/race/weeklyCupConfiguration'
 import { cupSkinLabel } from './contentStudio/cupSkinChoices'
@@ -38,29 +38,23 @@ function navigation(change: (step: number) => void) {
 function rewardPreview(slot: AdminCupCalendarSlot) {
   const car = slot.configuration.snapshot.car
   const row = element('div', 'admin-banner-reward')
-  const image = element('img')
-  image.alt = ''
-  image.src = racerArtwork(car, 'Legendary')
-  image.loading = 'lazy'
+  const racer = slot.racerReward ?? slot.configuration.racerReward
+  if (!racer) {
+    const image = element('img')
+    image.alt = ''
+    image.src = racerArtwork(car, 'Legendary')
+    image.loading = 'lazy'
+    row.append(image)
+  }
   const reward = cupExtraReward(slot.configuration)
-  const label = reward ? `Legendary cards · Top 3 · ${cupSkinLabel(reward.skinId)} · Top ${reward.topRank}` : 'Legendary cards · Top 3'
-  row.append(image, element('span', '', label))
+  const label = racer ? `${racer.label} · Legendary cards · Top 3` : 'Legendary cards · Top 3'
+  row.append(element('span', '', reward ? `${label} · ${cupSkinLabel(reward.skinId)} · Top ${reward.topRank}` : label))
   return row
 }
 
-function routeDetails(slot: AdminCupCalendarSlot, request?: PreviewRequest) {
-  const details = element('details', 'admin-banner-details')
-  const routes = element('ol', 'admin-banner-routes', 'Loading course previews…')
-  let loaded = false
-  details.append(element('summary', '', 'Tracks & rewards'), routes, rewardPreview(slot))
-  details.addEventListener('toggle', () => {
-    if (!details.open || loaded) return
-    loaded = true
-    void loadRoutes(routes, slot.configuration, request).catch(error => {
-      routes.replaceChildren(element('li', 'admin-muted', error instanceof Error ? error.message : 'Course previews unavailable.'))
-      loaded = false
-    })
-  })
+function routeDetails(slot: AdminCupCalendarSlot, request?: PreviewRequest): HTMLDetailsElement {
+  const details = createCupRoutes(slot.configuration, request)
+  details.append(rewardPreview(slot))
   return details
 }
 

@@ -8,11 +8,13 @@ import { createCupEndEditor } from './cupEndEditor'
 import { confirmCupRelease, releasePolicyLabel } from './cupPublicationPreview'
 import { createCupAdvancePanel, type CupAdvanceRequest } from './cupAdvancePanel'
 import type { CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
-import { CAR_SPECS } from '@/domain/config'
+import { createCupScheduleArt } from './cupScheduleArt'
+import { cupScheduleSummary, scheduleState } from './cupScheduleSummary'
+import { createCupRoutes, type PreviewRequest } from './homeCoursePreviews'
 import { createCupSkinChoices, type CupSkinChoices, type SkinChoice } from './contentStudio/cupSkinChoices'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { adminStatus } from './adminComponents'
-import { adminDate, adminTime } from './adminTime'
+import { adminTime } from './adminTime'
 import './cupCalendar.css'
 
 const labels = {
@@ -53,35 +55,60 @@ function appendSlotActions(card: HTMLElement, slot: AdminCupCalendarSlot, active
   if (cancel) card.append(button('Cancel scheduled Cup', 'admin-cup-cancel', cancel, 'tf-menu-action button-danger'))
 }
 
-function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, skins: CupSkinChoices, actions: { selectDate: (date: string) => void; cancel: (() => void) | undefined }): HTMLElement {
-  const { configuration, admission } = slot
-  const cup = configuration.snapshot
-  const card = element('details', 'admin-calendar-slot')
-  card.dataset.week = String(cup.week)
-  card.open = active
-  card.dataset.featuredCar = cup.car
-  card.dataset.current = String(active)
-  const window = configuration.effectiveWindow ?? cup
-  const heading = element('summary', 'admin-calendar-heading')
-  const car = element('span', 'admin-calendar-car', CAR_SPECS[cup.car].name)
-  car.style.setProperty('--car-paint', CAR_SPECS[cup.car].color)
-  heading.append(element('span', 'admin-kicker', active ? 'CURRENT CUP' : adminDate(window.startsAt)),
-    element('strong', '', cupDisplayTitle(configuration)), car,
-    adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : active ? 'healthy' : 'neutral'))
-  const dates = element('div', 'admin-calendar-dates')
-  const start = element('div', 'admin-calendar-date')
-  const end = element('div', 'admin-calendar-date')
-  start.append(element('span', 'admin-kicker', 'Starts'), adminTime(window.startsAt))
-  end.append(element('span', 'admin-kicker', 'Ends'), adminTime(window.endsAt))
-  dates.append(start, end)
-  if (duplicate) heading.append(element('span', 'admin-calendar-warning', 'Same featured car as the previous week.'))
+function slotDetails(slot: AdminCupCalendarSlot, skins: CupSkinChoices, preview?: PreviewRequest) {
+  const { configuration } = slot
+  const window = configuration.effectiveWindow ?? configuration.snapshot
+  const group = element('div', 'admin-calendar-inspect')
+  const details = element('details')
+  details.append(element('summary', '', 'Times & rewards'))
+  for (const [label, value] of [['Starts', window.startsAt], ['Ends', window.endsAt]] as const) {
+    const date = element('div', 'admin-calendar-date')
+    date.append(element('span', 'admin-kicker', label), adminTime(value))
+    details.append(date)
+  }
   const extra = cupExtraReward(configuration)
-  card.append(heading,
-    dates,
-    element('p', 'admin-muted', `${cup.trackIds.length} rounds · ${slot.racerReward ? `${slot.racerReward.label} racer cards` : 'Top 3 · Legendary racer cards'}${extra ? ` · Top ${extra.topRank}: ${skins.label(extra.skinId)}` : ''}`))
-  appendVerification(card, slot.verification)
+  const racer = slot.racerReward ?? configuration.racerReward
+  details.append(element('p', '', racer ? `${racer.label} racer cards · Top 3 Legendary` : 'Top 3 · Legendary racer cards'))
+  if (extra) details.append(element('p', '', `Top ${extra.topRank}: ${skins.label(extra.skinId)}`))
+  details.append(element('p', 'admin-muted', labels[slot.admission]))
+  appendVerification(details, slot.verification)
+  group.append(details, createCupRoutes(configuration, preview, 'Tracks & rules'))
+  return group
+}
+
+type CalendarOptions = {
+  skins?: CupSkinChoices
+  advance?: CupAdvanceRequest
+  racerClient?: Pick<RacerClient, 'listRacers'> & Partial<Pick<RacerClient, 'readAsset'>>
+  preview?: PreviewRequest
+  onCalendar?: (calendar?: AdminCupCalendar) => void
+}
+
+function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, art: HTMLElement,
+  actions: { selectDate: (date: string) => void; cancel: (() => void) | undefined; skins: CupSkinChoices; preview: PreviewRequest | undefined }) {
+  const { snapshot } = slot.configuration
+  const card = element('details', 'admin-calendar-slot')
+  card.dataset.week = String(snapshot.week)
+  card.open = active
+  card.dataset.featuredCar = snapshot.car
+  card.dataset.current = String(active)
+  const heading = element('summary', 'admin-calendar-heading')
+  heading.append(cupScheduleSummary(slot, active, art, actions.skins.label, 'cup'))
+  if (duplicate) heading.append(element('span', 'admin-calendar-warning', 'Same featured car as the previous week.'))
+  card.append(heading, slotDetails(slot, actions.skins, actions.preview))
   appendSlotActions(card, slot, active, actions.selectDate, actions.cancel)
   return card
+}
+
+function calendarSummary(calendar: AdminCupCalendar) {
+  const states = new Map<string, number>()
+  for (const slot of calendar.slots) {
+    const state = scheduleState(slot, slot.configuration.snapshot.week === calendar.currentWeek)
+    const label = state === 'Automatic forecast' || state === 'Unpublished' ? 'forecast' : state.toLowerCase()
+    states.set(label, (states.get(label) ?? 0) + 1)
+  }
+  return [...states].sort(([a], [b]) => Number(a === 'forecast') - Number(b === 'forecast'))
+    .map(([label, count]) => `${count} ${label}${label === 'forecast' && count !== 1 ? 's' : ''}`).join(' · ')
 }
 
 function renameEditor(slot: AdminCupCalendarSlot, apply: ((body: Record<string, unknown>) => void) | undefined): HTMLElement | undefined {
@@ -229,7 +256,7 @@ function automaticRotationControl(slot: AdminCupCalendarSlot, policy: CupPublica
   return container
 }
 
-export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void, options: { skins?: CupSkinChoices; advance?: CupAdvanceRequest; racerClient?: Pick<RacerClient, 'listRacers'> } = {}) {
+export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void, options: CalendarOptions = {}) {
   const { advance, racerClient, skins = createCupSkinChoices() } = options
   const panel = createUiSurface('section', 'admin-cup-section admin-calendar', 'dense')
   const status = element('p', 'admin-muted', 'Loading calendar…')
@@ -239,7 +266,9 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
   const setup = element('div', 'admin-calendar-operation-list')
   operations.append(element('summary', '', 'Live schedule controls'), setup)
   operations.hidden = true
-  panel.append(element('h2', '', 'Next 8 Cups'), element('p', 'admin-muted', 'Private drafts won’t change the live schedule.'), status, grid, operations)
+  const summary = element('h2', 'admin-calendar-overview')
+  const guidance = element('p', 'admin-muted')
+  panel.append(summary, status, grid, guidance, operations)
   const weeks = calendarDisclosure(grid)
   let generation = 0
   async function completed(message: string) {
@@ -262,8 +291,10 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
   }
   async function refresh() {
     const token = ++generation
+    options.onCalendar?.()
     weeks.save()
     grid.replaceChildren()
+    summary.textContent = guidance.textContent = ''
     setup.replaceChildren()
     operations.hidden = true
     operations.open = false
@@ -274,9 +305,10 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       if (!current() || token !== generation) return
       let racerList: ReturnType<RacerClient['listRacers']> | undefined
       const racers = racerClient ? { listRacers: () => racerList ??= racerClient.listRacers() } : undefined
+      const art = createCupScheduleArt(racerClient?.readAsset ? { readAsset: racerClient.readAsset } : undefined)
       const cards = calendar.slots.map((slot, index) => {
         const card = slotCard(slot, index === 0, calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car,
-          skins, { selectDate, cancel: cancellationAction(slot, calendar.releasePolicy, cancel) })
+          art(slot), { selectDate, skins, preview: options.preview, cancel: cancellationAction(slot, calendar.releasePolicy, cancel) })
         const rename = index === 0 && slot.verification && slot.configuration.calendarAdjusted ? undefined : renameEditor(slot, cancel)
         if (rename) card.append(rename)
         if (index > 0 && slot.admission === 'open' && slot.rewardEditAvailable && cancel) {
@@ -291,11 +323,13 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
         return card
       })
       grid.replaceChildren(...cards)
+      options.onCalendar?.(calendar)
       weeks.restore()
       renderScheduleActions(calendar)
       operations.hidden = !setup.childElementCount
-      status.textContent = calendar.releasePolicy ? 'Custom Cup publication requires verified practice.' :
-        'Publishing is locked until minimum app versions are enforced.'
+      summary.textContent = calendarSummary(calendar)
+      guidance.textContent = 'Private drafts won’t change the live schedule. Custom Cup publication requires verified practice.'
+      status.textContent = calendar.releasePolicy ? '' : 'Publishing is locked until minimum app versions are enforced.'
     } catch (error) {
       if (current() && token === generation) status.textContent = error instanceof Error ? error.message : 'Calendar unavailable.'
     }
@@ -320,7 +354,7 @@ function calendarDisclosure(grid: HTMLElement) {
       if (!card || card.closest('[hidden]')) return
       card.open = true
       card.querySelector('summary')?.focus({ preventScroll: true })
-      card.scrollIntoView({ block: 'nearest' })
+      card.scrollIntoView({ block: 'start' })
     },
   }
 }

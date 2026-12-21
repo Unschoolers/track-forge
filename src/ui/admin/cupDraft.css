@@ -67,3 +67,5 @@
 .admin-cup-track-results .admin-cup-track-option { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; text-align: left; min-width: 0; }
 .admin-cup-track-import summary { cursor: pointer; min-height: 44px; align-content: center; }
 .admin-cup-racer-status:empty { display: none; }
+.admin .admin-cup-timing { margin: 0; font-size: .86rem; color: #aedbff; line-height: 1.45; }
+.admin .admin-cup-timing:empty { display: none; }

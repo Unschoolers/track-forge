@@ -1,0 +1,46 @@
+.admin-season-workspace { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+.admin-season-workspace .admin-category { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-season-schedule { display: grid; gap: .55rem; min-width: 0; }
+.admin-season-weeks {
+  display: grid; align-items: start; gap: .38rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+}
+.admin-season-banner { align-items: stretch; }
+.admin-season-banner img { position: absolute; height: 100%; object-position: 50% 30%; }
+.admin-season-banner > div {
+  position: relative;
+  align-self: stretch; padding: .52rem .85rem;
+  background: linear-gradient(90deg, #061124f2, #061124bf 47%, #06112430);
+}
+.admin .admin-season-banner h2 { font-size: clamp(1.45rem, 6vw, 2.1rem); }
+.admin .admin-season-banner p { margin: .35rem 0 0; font-weight: 600; font-size: .85rem; }
+#app .admin .admin-season-week {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: .375rem .75rem;
+  border-radius: var(--radius-md);
+  white-space: normal;
+}
+.admin-season-week .admin-schedule-header { padding-right: 1rem; }
+.admin-season-week .admin-schedule-row { position: relative; row-gap: .2rem; }
+.admin-season-week .admin-schedule-copy { gap: .15rem; }
+.admin-season-week .admin-schedule-art { height: 3.15rem; margin-bottom: .12rem; }
+.admin-season-week .admin-schedule-portrait { width: 2.35rem; }
+.admin-season-week .admin-schedule-vehicle { object-position: 50% 71%; }
+.admin-season-week .admin-schedule-row::after {
+  content: ''; width: .42rem; height: .42rem; position: absolute; right: .1rem; top: .22rem;
+  border: solid var(--tf-muted); border-width: 2px 2px 0 0; transform: rotate(45deg);
+}
+.admin-season-missing { padding: .5rem; }
+.admin-season-workspace .season-studio { width: 100%; }
+
+.admin .admin-page-heading:has(.admin-studio-link:not([hidden])) { align-items: center; margin-bottom: .55rem; }
+#app .admin .admin-studio-link { min-height: 44px; font-size: .82rem; padding: .45rem .7rem; gap: .4rem; }
+.admin-studio-link svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: var(--tf-accent); stroke-width: 1.7; }
+
+@media (max-height: 460px) and (orientation: landscape) {
+  .admin .admin-season-banner > div { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; padding: .55rem .85rem; }
+  .admin .admin-season-banner h2 { order: -1; font-size: 1.18rem; margin: 0; }
+  .admin .admin-season-banner p { margin: 0; }
+}

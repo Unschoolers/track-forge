@@ -11,10 +11,12 @@ import { decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cup
 import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { createCupRoundEditor } from './cupRoundEditor'
 import { createCupEventIdSuffix, cupEventId } from './cupEventId'
+import { createStudioNavigation } from './studioNavigation'
 import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupVerificationRecovery } from './operations/cupVerificationRecovery'
 import { createCupCalendarPanel } from './cupCalendarPanel'
+import { createDraftSchedule } from './cupDraftSchedule'
 import { draftArtwork } from './cupArtwork'
 import { CAR_IDS, isCarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
@@ -53,13 +55,13 @@ function option(label: string, value: string) {
   node.value = value
   return node
 }
-function draftDetails(row: Summary, skins: CupSkinChoices) {
+function draftDetails(row: Summary, composer: ReturnType<typeof createCupDraftComposer>) {
   const detail = createUiSurface('section', 'admin-case admin-cup-draft', 'dense')
-  const date = new Date(`${row.definition.date}T00:00:00Z`)
+  const { skins, schedule } = composer
   detail.append(element('h3', '', row.definition.title),
     element('p', 'admin-cup-private-badge', 'PRIVATE DRAFT'),
-    element('p', 'admin-muted', `${row.definition.car} · ${row.definition.date} · 00:00 UTC`),
-    element('p', '', `Local start: ${date.toLocaleString()}`),
+    element('p', 'admin-muted', `${row.definition.car} · Cup ID date ${row.definition.date} UTC`),
+    schedule.hint(row.definition.date),
     element('p', '', `${row.definition.racerReward ? `${row.definition.racerReward.label} racer cards` : 'Standard ranked racer cards · Top 3 Legendary'}${row.definition.extraReward ? ` · Top ${row.definition.extraReward.topRank}: ${skins.label(row.definition.extraReward.skinId)}` : ''}`))
   const list = element('ol', 'admin-cup-track-order')
   row.tracks.forEach((track, index) => {
@@ -102,7 +104,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   const state: CupDraftState = { busy: false, prepared: undefined }
   const composer = createCupDraftComposer(state, status, review, {
     validate: () => validateCupDraft(context), save: () => saveCupDraft(context),
-  }, { request, ...(racerClient ? { racerClient } : {}) })
+  }, { request, schedule: createDraftSchedule(panel), ...(racerClient ? { racerClient } : {}) })
   const { form, title, car, date, lineup, resetReview, wizard, skins } = composer
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   historySection.append(element('h2', '', 'Draft schedule'), history)
@@ -110,18 +112,19 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     if (state.busy || !current()) return
     if (lineup.hasFrozen()) lineup.reset()
     date.value = value
+    date.dispatchEvent(new Event('input'))
     composer.resetEventId()
     resetReview()
     navigation.show(0)
     wizard.show(0, false)
     navigation.element.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, body => applyCupPublication(context, body), { skins, ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
+  }, body => applyCupPublication(context, body), { skins, onCalendar: composer.schedule.sync, preview: request, ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
   const create = element('div', 'admin-cup-view')
   create.append(draftArtwork(title, car), form)
   const views = [create, ...(calendar ? [calendar.element] : []), historySection]
   const labels = ['Create Cup', ...(calendar ? ['Schedule'] : []), 'Saved drafts']
-  const navigation = createCupStudioNavigation(views, labels, calendar ? 1 : 0)
+  const navigation = createStudioNavigation(views, labels, calendar ? 1 : 0, 'cup')
   panel.append(navigation.element, skins.status, ...views, status)
   function setBusy(value: boolean): void {
     state.busy = value
@@ -154,20 +157,6 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
       composer.updateSkins()
       await Promise.all([run(load), calendar?.refresh(), composer.loadRacers()])
     } }
-}
-
-function createCupStudioNavigation(views: readonly HTMLElement[], labels: readonly string[], initial: number) {
-  const nav = createUiSurface('div', 'admin-category admin-cup-navigation')
-  nav.setAttribute('role', 'group')
-  nav.setAttribute('aria-label', 'Cup Studio')
-  const controls = labels.map((label, index) => button(label, `admin-cup-view-${index}`, () => show(index), 'tf-menu-action'))
-  function show(index: number) {
-    for (const [position, view] of views.entries()) view.hidden = index !== position
-    for (const [position, control] of controls.entries()) control.setAttribute('aria-pressed', String(index === position))
-  }
-  nav.append(...controls)
-  show(initial)
-  return { element: nav, show }
 }
 
 function createCupDraftFields() {
@@ -272,8 +261,8 @@ function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'rea
   return { racer, racerStatus, racerPreview, loadRacers, selectedRacer }
 }
 
-function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }, dependencies: { request: Request; racerClient?: CupClient }) {
-  const { request, racerClient } = dependencies
+function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }, dependencies: { request: Request; racerClient?: CupClient; schedule: ReturnType<typeof createDraftSchedule> }) {
+  const { request, racerClient, schedule } = dependencies
   const fields = createCupDraftFields()
   const { form, title, eventId, date, car, skin, rank } = fields
   const skins = createCupSkinChoices(racerClient)
@@ -308,7 +297,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
   const wizard = createCupWizard([
     { title: 'Define your Cup', description: 'Give the event an identity, schedule and featured vehicle.',
       content: [field('Cup title', title), field('Event ID (automatic)', eventId),
-        field('Start date (Monday UTC)', date), field('Featured vehicle', car)],
+        field('Cup ID date (Monday UTC)', date), schedule.hint(date), field('Featured vehicle', car)],
       validate: () => !title.value.trim() || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId.value) || !date.value
         ? 'Enter a Cup title, valid event ID and start date.' : undefined },
     { title: 'Build the lineup', description: 'Choose the circuits in the order players will race them.',
@@ -319,7 +308,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
       content: [preview, review, save] },
   ])
   form.append(wizard.root)
-  return { ...fields, skins, updateSkins, controls, preview, save, resetReview, resetEventId, lineup, wizard, racer, loadRacers, selectedRacer }
+  return { ...fields, skins, schedule, updateSkins, controls, preview, save, resetReview, resetEventId, lineup, wizard, racer, loadRacers, selectedRacer }
 }
 
 function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, history: HTMLElement, value: boolean): void {
@@ -420,6 +409,7 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
     eventId.dataset.reused = 'true'
     eventId.value = source.definition.id
     date.value = source.definition.date
+    date.dispatchEvent(new Event('input'))
     skin.value = ''
     rank.value = '1'
     car.value = source.definition.car
@@ -458,7 +448,7 @@ async function validateCupDraft(context: CupDraftContext): Promise<void> {
     if (JSON.stringify(row.definition.racerReward ?? null) !== JSON.stringify(selectedRacer ? racerRef(selectedRacer) : null)) throw new Error('The racer reward could not be verified.')
     if (!sameRewardResponse(row.definition.extraReward ?? null, draft.extraReward ?? null)) throw new Error('The vehicle reward could not be verified.')
     state.prepared = { row, draft }
-    review.replaceChildren(draftDetails(row, context.composer.skins), element('p', 'admin-muted', 'Track readiness validated. Actual test races have not been completed.'))
+    review.replaceChildren(draftDetails(row, context.composer), element('p', 'admin-muted', 'Track readiness validated. Actual test races have not been completed.'))
     save.hidden = false
     status.textContent = 'Review the exact schedule, track order and rewards before saving.'
   })
@@ -521,14 +511,14 @@ function draftMetadataEditor(context: CupDraftContext, row: Summary): HTMLElemen
       await context.load()
     })
   }, 'tf-menu-action')
-  details.append(element('summary', '', 'Edit title or date'), field('Cup title', title), field('Nominal Monday UTC', date),
+  details.append(element('summary', '', 'Edit title or date'), field('Cup title', title), field('Cup ID date (Monday UTC)', date), context.composer.schedule.hint(date),
     element('p', 'admin-muted', 'Keeps the original draft. Unchanged race rules can reuse valid certification. The live schedule is not changed.'), save)
   return details
 }
 
 function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
   const { state, request, current, status, run, load } = context
-  const detail = draftDetails(row, context.composer.skins)
+  const detail = draftDetails(row, context.composer)
   detail.dataset.date = row.definition.date
   const readiness = element('p', 'admin-cup-readiness', `${row.tracks.length} frozen exports validated · certification: not checked`)
   const legacyPractice = element('p', 'admin-muted', 'Legacy practice: not checked (optional).')

@@ -311,3 +311,36 @@ it('changes a scheduled Red Cup to the selected published skin revision', async 
     expect(apply).toHaveBeenCalledWith(expect.objectContaining({ expectedReward: null, reward: { skinId, topRank: 3 } }))
   } finally { confirm.mockRestore() }
 })
+
+it('shows the pinned driver, effective local dates and stable season week before expanding a Cup', async () => {
+  const currentWeek = 20815
+  const shift = 7 * 86400000
+  const slots = Array.from({ length: 8 }, (_, index) => {
+    const snapshot = weeklyCup(currentWeek + index * 7)
+    const effectiveWindow = { startsAt: snapshot.startsAt - shift, endsAt: snapshot.endsAt - shift }
+    const racerReward = { id: 'precision', label: 'Precision Driver', revision: 'e'.repeat(64), avatar: { car: 'red', rarity: 'Common' } }
+    return { admission: index === 0 ? 'locked' : index === 1 ? 'open' : 'unpublished',
+      ...(index === 1 ? { racerReward } : {}),
+      configuration: { snapshot, schemaVersion: 1, source: index < 2 ? 'published' : 'bundled',
+        revision: 'f'.repeat(64), displayTitle: index === 1 ? 'Midnight Run' : snapshot.title,
+        effectiveWindow, calendarAdjusted: true } }
+  })
+  const panel = createCupCalendarPanel(async () => ({ currentWeek, slots }), () => true, vi.fn())
+  await panel.refresh()
+  const cards = panel.element.querySelectorAll<HTMLDetailsElement>('.admin-calendar-slot')
+  const next = requireFixture(cards[1])
+  const heading = requireFixture(next.querySelector('summary'))
+  expect(next.open).toBe(false)
+  expect(heading.textContent).toContain('Winter Legends · Week 2 of 4')
+  expect(heading.textContent).toContain('Midnight Run')
+  expect(heading.textContent).toContain('Scheduled')
+  expect(heading.textContent).toContain('Precision Driver')
+  expect(heading.querySelector('.admin-schedule-portrait img')?.getAttribute('alt')).toContain('Precision Driver')
+  const { startsAt, endsAt } = requireFixture(slots[1]).configuration.effectiveWindow
+  const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+  expect(heading.textContent).toContain(`${dates.format(startsAt)} – ${dates.format(endsAt)}`)
+  expect(cards[0]?.querySelector('summary')?.textContent).toContain('Week 1 of 4')
+  expect(cards[2]?.querySelector('summary')?.textContent).toContain('Unpublished')
+  expect(cards[4]?.querySelector('summary')?.textContent).toContain('No season assigned')
+  expect(panel.element.querySelector('h2')?.textContent).toBe('1 live · 1 scheduled · 6 forecasts')
+})
