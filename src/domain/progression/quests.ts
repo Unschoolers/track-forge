@@ -12,7 +12,7 @@ export const QUEST_RULES = {
   build: { label: 'Build a track', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
   finish: { label: 'Finish races', daily: { target: 3, reward: 5 }, weekly: { target: 15, reward: 25 } },
   win: { label: 'Win races', daily: { target: 1, reward: 10 }, weekly: { target: 5, reward: 25 } },
-  multiplayer: { label: 'Finish multiplayer races', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
+  multiplayer: { label: 'Finish multiplayer races or friend challenges', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
   ghost: { label: 'Beat a ghost', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
 } as const satisfies Record<QuestKind, { label: string; daily: { target: number; reward: number }; weekly: { target: number; reward: number } }>
 export const QUEST_COMPLETION_BONUS = 10

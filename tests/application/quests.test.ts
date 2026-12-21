@@ -3,6 +3,7 @@ import { advanceQuests, claimableRewards, claimQuestReward, completedQuests, new
 import { QuestService, isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
 import type { RaceResult } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
+import { requireFixture } from '../fixtures/requireFixture'
 
 const monday = Date.UTC(2026, 10, 23)
 const day = 86_400_000
@@ -90,6 +91,31 @@ describe('daily and weekly quests', () => {
     expect(questEventForRace({ ...baseResult, mode: 'ghost' })).toEqual({ kind: 'race', activities: ['finish'] })
     expect(questEventForRace({ ...baseResult, mode: 'boost-practice' })).toBeNull()
     expect(questEventForRace({ ...baseResult, playerTime: null })).toBeNull()
+  })
+
+  it('counts friend challenge losses, ties and wins toward both multiplayer goals', () => {
+    let ledger = newQuestLedger(monday)
+    for (const ghostTime of [19, 20, 21]) {
+      const event = requireFixture(questEventForRace({ ...baseResult, mode: 'ghost', ghostTime }, 'red', 'friend'))
+      expect(event).toEqual({ kind: 'race', car: 'red', activities: ghostTime === 21
+        ? ['finish', 'multiplayer', 'ghost'] : ['finish', 'multiplayer'] })
+      ledger = advanceQuests(ledger, monday, event)
+    }
+    expect(ledger.daily.counts).toMatchObject({ finish: 3, multiplayer: 1, ghost: 1, win: 0 })
+    expect(ledger.weekly.counts).toMatchObject({ finish: 3, multiplayer: 3, ghost: 1, win: 0 })
+  })
+
+  it.each(['personal', 'creator', 'weekly'] as const)('keeps %s ghost races out of multiplayer', origin => {
+    expect(questEventForRace({ ...baseResult, mode: 'ghost', ghostTime: 21 }, 'blue', origin))
+      .toEqual({ kind: 'race', car: 'blue', activities: ['finish', 'ghost'] })
+  })
+
+  it('requires a real challenge finish and a valid friend target for multiplayer credit', () => {
+    const race = { ...baseResult, mode: 'ghost' as const, ghostTime: 21 }
+    expect(questEventForRace({ ...race, outcome: 'abandoned' }, 'red', 'friend')).toBeNull()
+    expect(questEventForRace({ ...race, practiceOnly: true }, 'red', 'friend')).toBeNull()
+    expect(questEventForRace({ ...race, ghostTime: 0 }, 'red', 'friend'))
+      .toEqual({ kind: 'race', car: 'red', activities: ['finish'] })
   })
 
   it('credits multiplayer victories only after all opponents are terminal and a real opponent is beaten', () => {
