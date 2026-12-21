@@ -1,0 +1,32 @@
+WHEELIGANS
+
+Slogan
+Ton circuit. Leur problème.
+
+Série d’affiches
+Crée ton circuit. Bats le chrono. Défie tes amis. Maîtrise chaque virage.
+
+Description courte pour Google Play
+Crée ton circuit, signe un chrono et mets tes amis au défi de le battre.
+
+Description courte pour itch.io
+Un jeu de course d’arcade en vue de dessus où tu traces le circuit et découvres qui ose freiner en dernier.
+
+Argumentaire en quatre phrases
+C’est toi qui as tracé le circuit. Tu connais chaque virage par cœur. Alors, comment ton ami a fait pour te battre d’une demi-seconde? Affronte son fantôme pour le découvrir.
+
+Description complète
+
+Place un virage en épingle sur la glace au bout d’une longue ligne droite. Fais passer la piste sur un pont, puis ajoute un saut juste avant l’arrivée. Dans Wheeligans, tu peux prendre le volant pour tester tes idées les plus folles.
+
+Trouve ta trajectoire
+Choisis ta voiture et sens la différence d’adhérence entre l’asphalte, la terre et la glace. Dérape dans les virages pour charger ton turbo, puis lâche tout dans la ligne droite.
+
+Donne du fil à retordre à tes amis
+Envoie ton circuit à un ami avec le fantôme de ton meilleur tour. Ton ami peut l’affronter et te renvoyer sa propre course. Repère le virage où il prend de l’avance et retourne chercher ton record.
+
+Affronte la communauté
+Découvre les circuits des autres joueurs ou vise le podium de la coupe de la semaine.
+
+Phrase facultative pour Android et Windows
+Sur le même réseau Wi-Fi? Faites la course côte à côte pour régler ça sur la piste.
