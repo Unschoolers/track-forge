@@ -6,7 +6,7 @@ import { periodIds } from '@/domain/progression/quests'
 import { promotionHistory } from '@/infrastructure/storage/promotionHistory'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
-import winterArtwork from '../../../art/winter-legends-2026/promo.webp'
+import winterArtwork from '@/assets/seasonal/winter-legends-2026/promo.webp'
 import '@/styles/promotion.css'
 import '@/styles/winter-flurry.css'
 

@@ -1,6 +1,6 @@
 /* The same cropped print area on a pass tile, collected card and Studio proof. */
 [data-edition='winter'] {
-  --hearth: url('../../art/winter-legends-2026/hearth.webp');
+  --hearth: url('../assets/seasonal/winter-legends-2026/hearth.webp');
   --winter-ink: #eef5ff;
 }
 [data-edition='winter'][data-rarity='Legendary'],

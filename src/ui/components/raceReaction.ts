@@ -10,8 +10,8 @@ import wigglyToes from '@/assets/ui/reactions/wiggly-toes.webp'
 import speedingPolice from '@/assets/ui/reactions/speeding-police.webp'
 import offTheRails from '@/assets/ui/reactions/off-the-rails.webp'
 import trashTalk from '@/assets/ui/reactions/trash-talk.webp'
-import happySanta from '../../../art/winter-legends-2026/reactions/happy-santa.webp'
-import cheekySnowman from '../../../art/winter-legends-2026/reactions/cheeky-snowman.webp'
+import happySanta from '@/assets/seasonal/winter-legends-2026/reactions/happy-santa.webp'
+import cheekySnowman from '@/assets/seasonal/winter-legends-2026/reactions/cheeky-snowman.webp'
 
 const rows = { smile: 0, cry: 1, angry: 2, kiss: 3, skull: 4, peace: 5, cool: 6, taunt: 7 } as const
 const atlases = { seriously, 'brake-failure': brakeFailure, overheated, frozen,

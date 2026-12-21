@@ -1,6 +1,6 @@
 import type { CardBackground } from '@/domain/contentStudio/cardBackground'
 import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
-import hearth from '../../art/winter-legends-2026/hearth.webp'
+import hearth from '../assets/seasonal/winter-legends-2026/hearth.webp'
 import circuit from '@/assets/avatars/collection-track.webp'
 
 export const BUILT_IN_BACKGROUNDS = [
