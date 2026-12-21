@@ -131,6 +131,47 @@ test('home optics and Options layout remain accessible', async ({ page }, testIn
   })
 })
 
+test('landscape Home groups the pass with player controls and leaves room for the logo', async ({ page }) => {
+  // Render the real component without depending on an active season or a signed-in account.
+  await page.route('**/home-layout', route => route.fulfill({ contentType: 'text/html', body: `
+    <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="stylesheet" href="/src/styles/title-screen.css">
+    <link rel="stylesheet" href="/src/styles/app.css">
+    <div id="app"><div id="ui-root"></div></div>` }))
+  await page.goto('/home-layout')
+  await page.evaluate(async () => {
+    const { createHomeScreen } = await import('/src/ui/screens/homeScreen.ts')
+    const { attachMenuGlass } = await import('/src/ui/menu/menuGlass.ts')
+    const noop = () => undefined
+    const screen = createHomeScreen({
+      preferences: { displayName: 'Mobile QA' }, raceAgainTrackName: 'Harbor Grid',
+      career: { progress: { totalXp: 3300, claimedLevels: [2], mastery: {} } },
+    }, {
+      profile: noop, career: noop, inbox: noop, unreadInbox: 2, options: noop, forgePass: noop,
+      race: noop, raceAgain: noop, cup: noop, nearby: noop, edit: noop, garage: noop, collection: noop,
+    })
+    const root = document.querySelector('#ui-root')
+    root.append(screen)
+    attachMenuGlass(root, screen)
+    await document.fonts.ready
+  })
+  const pass = page.locator('.pass-shortcut')
+  await expect(pass).toHaveAttribute('data-liquid-glass', '')
+  for (const viewport of [{ width: 640, height: 320 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport)
+    const header = await page.locator('.tf-menu-header').boundingBox()
+    const logo = await page.locator('.home-brand').boundingBox()
+    const shortcut = await pass.boundingBox()
+    const modes = await page.locator('.home-modes').boundingBox()
+    expect(logo.x - header.x - header.width).toBeGreaterThanOrEqual(20)
+    expect(shortcut.x).toBeCloseTo(modes.x, 0)
+    expect(shortcut.width).toBeCloseTo(modes.width, 0)
+    expect(shortcut.y).toBeGreaterThan(header.y + header.height)
+    expect(shortcut.y + shortcut.height).toBeLessThan(modes.y)
+    await expect(page.locator('.home-navigation')).toBeInViewport({ ratio: 1 })
+  }
+})
+
 test('track library keeps its layout, cards and scroll across filters', async ({ page }) => {
 
   const longName = 'A Long Track Title at Max Length'
