@@ -31,7 +31,7 @@ export function cupConflict(message: string): never {
 
 export function rehearsalStartsUsed(row: RehearsalCupAttempt): number {
   // Existing rehearsals retain only the immediately preceding attempt ID.
-  return row.startsUsed ?? (row.previousAttemptId ? 2 : 1)
+  return row.startsUsed ?? (1 + (row.previousAttemptId ? 1 : 0))
 }
 
 export function rehearsalCupView(row: RehearsalCupAttempt | undefined, now: number) {

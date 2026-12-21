@@ -8,10 +8,10 @@ import { appendVerifiedCupActions } from '@/ui/modals/verifiedCupActions'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 
 type Actions = Parameters<typeof appendVerifiedCupActions>[1]
-function fixture(status: OfficialAttempt['status'] | null, remainingRestarts = 3, listFriends?: Actions['listFriends'], pinnedRival?: Actions['pinnedRival']) {
+function fixture(status: OfficialAttempt['status'] | null, remainingRestarts = 3, listFriends?: Actions['listFriends'], pinnedRival?: Actions['pinnedRival'], remainingStarts = 6) {
   const frame = { body: document.createElement('div'), footer: document.createElement('div') }
   const attempt: OfficialAttempt | null = status === null ? null : { attemptId: '11111111-1111-4111-8111-111111111111',
-    physicsVersion: 'a'.repeat(64), status, roundTimesMs: [], remainingSessions: 10, remainingRestarts, roundRestartRequired: status === 'issued', session: undefined }
+    physicsVersion: 'a'.repeat(64), status, roundTimesMs: [], remainingStarts, remainingRestarts, roundRestartRequired: status === 'issued', session: undefined }
   const actions = { enabled: true, rounds: 3, read: vi.fn(async () => attempt), continue: vi.fn(), restart: vi.fn(), abandon: vi.fn(), listFriends, pinnedRival }
   appendVerifiedCupActions(frame, actions)
   const find = (action: string) => frame.footer.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
@@ -44,7 +44,7 @@ it('requires an explicit in-menu confirmation before abandoning an attempt', asy
 it('shows zero remaining restarts and disables a replacement round', async () => {
   const { find, frame } = fixture('issued', 0)
   await vi.waitFor(() => expect(find('prepare-weekly-cup')?.disabled).toBe(true))
-  expect(frame.body.textContent).toContain('0/3 restarts remaining')
+  expect(frame.body.textContent).toContain('0/3 retries left this run')
 })
 
 it('disables pause restart at zero without preventing resume', () => {
@@ -52,6 +52,7 @@ it('disables pause restart at zero without preventing resume', () => {
   const modal = createPauseModal({ resume: vi.fn(), restart, options: vi.fn(), abandon: vi.fn(),
     cupRestart: { remaining: 0, busy: false } })
   const control = modal.querySelector<HTMLButtonElement>('[data-action="restart-race"]')
+  expect(modal.textContent).toContain('shared across all rounds of this run')
   expect(control?.textContent).toContain('0 left')
   expect(control?.disabled).toBe(true)
   control?.click()
@@ -69,7 +70,7 @@ it('labels the competitive local time as provisional until an official receipt i
   const verified = { ...state, cupPractice: { ...state.cupPractice, status: 'complete' as const, verifiedTimeMicros: 10_000_000 } }
   const modal = createCupPracticeResults(verified, result, actions)
   expect(modal.textContent).not.toContain('Provisional')
-  expect(modal.textContent).toContain('2 restarts remaining')
+  expect(modal.textContent).toContain('2 retries left this run')
 })
 
 it('distinguishes private verification retry from a new race and never claims uncertain acceptance', () => {
@@ -157,11 +158,35 @@ it('keeps a changed rival selection when the earlier friends request fails', asy
   expect(actions.restart).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111', { kind: 'leader' })
 })
 
-it('hides the rival picker when the last restart was used', async () => {
-  const { frame, find } = fixture('complete', 0)
-  await vi.waitFor(() => expect(frame.body.textContent).toContain('No restarts left'))
+it.each(['complete', 'abandoning'] as const)('offers a fresh run after all retries are spent (%s)', async status => {
+  const { frame, find, actions } = fixture(status, 0)
+  await vi.waitFor(() => expect(find('restart-verified-cup')?.textContent).toBe('Race again · Run 2 of 7'))
+  expect(frame.body.textContent).toContain('3 retries per run')
+  expect(frame.body.textContent).not.toContain('0/3 retries')
+  find('restart-verified-cup')?.click()
+  expect(actions.restart).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111', { kind: 'nearest' })
+})
+
+it.each(['complete', 'abandoning'] as const)('does not offer an eighth run even with retries unused (%s)', async status => {
+  const { frame, find } = fixture(status, 3, undefined, undefined, 0)
+  await vi.waitFor(() => expect(frame.body.textContent).toContain('No Cup starts left'))
   expect(find('restart-verified-cup')).toBeNull()
   expect(frame.body.querySelector('[data-action="cup-rival-mode"]')).toBeNull()
+})
+
+it('allows retries on run seven and warns before abandoning the last run', async () => {
+  const { frame, find } = fixture('issued', 1, undefined, undefined, 0)
+  await vi.waitFor(() => expect(find('prepare-weekly-cup')?.textContent).toBe('Retry round · 1 left'))
+  expect(find('prepare-weekly-cup')?.disabled).toBe(false)
+  expect(frame.body.textContent).toContain('Run 7 of 7')
+  find('abandon-verified-cup')?.click()
+  expect(frame.body.textContent).toContain('last run')
+})
+
+it('allows the next round on the last run even when all retries are spent', async () => {
+  const { find } = fixture('ready', 0, undefined, undefined, 0)
+  await vi.waitFor(() => expect(find('prepare-weekly-cup')?.textContent).toBe('Continue Cup'))
+  expect(find('prepare-weekly-cup')?.disabled).toBe(false)
 })
 
 it('retries an unavailable attempt without issuing a race or duplicating the picker', async () => {

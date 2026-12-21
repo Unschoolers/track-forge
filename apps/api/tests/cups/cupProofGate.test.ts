@@ -428,6 +428,26 @@ it('enforces a persistent weekly session quota and forbids skipping the next ord
 })
 
 
+it('keeps a long Cup playable past 48 tickets and refuses an eighth legacy start', async () => {
+  const { attempt, ref, first } = orderedFixture(true)
+  const rounds = Array.from({ length: 12 }, (_, index) => {
+    const round = attempt.rounds[0]
+    if (!round) throw new Error('Missing Cup round.')
+    return index === 0 ? round : { ...round, courseId: `official-event-${digest(String(index))}` }
+  })
+  const previous = randomUUID()
+  const lastRun = { ...newOrderedCupAttempt({ ...attempt, rounds }), issuedCount: 48,
+    completedAttemptIds: [randomUUID(), randomUUID(), randomUUID()], abandonedAttemptIds: [randomUUID(), randomUUID(), previous] }
+  const issued = issueOrderedCupSession(lastRun, first, first.issuedAt)
+  expect(issued.issuedCount).toBe(49)
+  await changeOrderedCupAttempt(config, ref, async () => ({ ...issued, abandoning: true }))
+  const create = vi.fn(async () => newOrderedCupAttempt(attempt))
+  const restart = (id: string) => restartCompletedCupAttempt(config, ref, id, create, () => receivedAt)
+  expect((await restart(previous)).attempt.id).toBe(attempt.id)
+  await expect(restart(attempt.id)).rejects.toThrow('No Cup starts remaining.')
+  expect(create).not.toHaveBeenCalled()
+})
+
 it('persists the three-restart allowance and fences replaced sessions', async () => {
   const { attempt, ref, first, second, rawFor, processor } = orderedFixture()
   let row = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
