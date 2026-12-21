@@ -434,6 +434,12 @@ function appendWeeklyOverview(context: CupDetailContext): void {
   frame.body.append(overview)
 }
 
+function cupRacerRewardNote(week: number, selected: boolean): string {
+  if (week < PODIUM_CUP_START) return 'Card rewards begin November 30, 2026.'
+  return selected ? 'Publish a finish to earn a card. Top 3 unlock the Legendary card and matching avatar.' :
+    'Publish a finish to earn a card. Top 3 unlock the alternate-pose Legendary racer, also equippable as your avatar.'
+}
+
 function appendWeeklyReward(context: CupDetailContext): void {
   const { frame, view, weekly, rewardContext, actions, extraReward } = context
   if (view === 'weekly' && weekly) {
@@ -448,9 +454,7 @@ function appendWeeklyReward(context: CupDetailContext): void {
     portrait.alt = `${selected?.ref.label ?? capitalize(weekly.car)} racer card`
     copy.append(element('span', 'cup-eyebrow', selected ? 'Racer cards' : 'Season 1 cards'),
       element('h3', 'cup-reward-title', selected?.ref.label ?? `${capitalize(weekly.car)} World Cup racer`),
-      element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin November 30, 2026.' :
-        selected ? 'Publish a finish to earn a card. Top 3 unlock the Legendary card and matching avatar.' :
-          'Publish a finish to earn a card. Top 3 unlock the alternate-pose Legendary racer, also equippable as your avatar.'))
+      element('p', 'cup-format-note', cupRacerRewardNote(weekly.week, Boolean(selected))))
     reward.append(copy)
     if (weekly.week >= PODIUM_CUP_START) reward.append(portrait, createCupRewardTiers(weekly.car, weeklyCupXpEligible(weekly.week), selected))
     if (weekly.week >= PODIUM_CUP_START && actions.racerCards) {
