@@ -52,27 +52,32 @@ html { background: #080b10; }
 
 .title-screen__content { position: relative; z-index: 1; width: max-content; max-width: 100%; }
 .title-screen__brand {
+  position: relative;
+  width: min(37vw, 34rem);
   margin: 0 0 clamp(1.6rem, 5.6vh, 3.65rem);
-  font: italic 800 clamp(2.8rem, min(9vw, 20vh), 9.5rem)/.88 'Track Forge Title', system-ui, sans-serif;
-  letter-spacing: -.075em;
+  container-type: inline-size;
+  font: italic 800 1.5rem/1 'Track Forge Title', system-ui, sans-serif;
 }
 
-.title-screen__brand > span { position: relative; display: block; width: max-content; padding-right: .09em; }
-/* The FORGE contours are Open Sans ExtraBold Italic (see title font license).
- * A single rising construction front reveals individually traced outlines. */
-.title-screen__brand .title-screen__forge { width: 3em; height: .88em; padding: 0; }
-.title-screen__forge-art { display: block; width: 100%; height: 100%; overflow: visible; }
-.title-screen__forge-guide { stroke: #7992a7; stroke-width: .65; stroke-dasharray: .018 .012; opacity: 0; }
-.title-screen__forge-built { stroke: var(--title-ink); stroke-width: 1.6; stroke-linejoin: round; }
-.title-screen__forge-reveal { transform-origin: center bottom; transform-box: fill-box; }
+/* Reserve the mark before decode. A muted guide stays behind the rising
+ * reveal so the name is readable even during a slow first launch. */
+.title-screen__wordmark { display: block; width: 100%; aspect-ratio: 4; object-fit: contain; }
+.title-screen__brand::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('/icons/wheeligans.webp') center / contain no-repeat;
+  opacity: 0;
+}
 .title-screen__forge-scan {
   position: absolute;
   z-index: 1;
   pointer-events: none;
   left: 0;
   right: 0;
-  bottom: 0;
-  height: .14em;
+  bottom: -5%;
+  height: 10%;
+  font-size: 33cqi;
   border-radius: 999px;
   opacity: 0;
   background: linear-gradient(90deg, transparent, rgb(255 120 70 / 22%) 15%, rgb(255 180 110 / 42%) 50%, rgb(80 178 255 / 24%) 85%, transparent);
@@ -87,13 +92,11 @@ html { background: #080b10; }
     radial-gradient(ellipse at 92% 35%, rgb(255 118 65 / 10%), transparent 42%);
 }
 
-.title-screen--leaving .title-screen__forge-guide,
-.title-screen--leaving .title-screen__forge-reveal,
-.title-screen--leaving .title-screen__forge-built use,
+.title-screen--leaving .title-screen__brand::before,
+.title-screen--leaving .title-screen__wordmark,
 .title-screen--leaving .title-screen__forge-scan,
 .title-screen--leaving .title-screen__atmosphere { animation: none; }
-.title-screen[data-reveal='pending'] .title-screen__forge-guide { opacity: .55; }
-.title-screen[data-reveal='pending'] .title-screen__forge-built { opacity: .18; }
+.title-screen[data-reveal='pending'] .title-screen__wordmark { opacity: .52; }
 .title-screen__forge-scan::before {
   content: '';
   position: absolute;
@@ -114,31 +117,21 @@ html { background: #080b10; }
   box-shadow: .24em -.035em #ff925c, .51em .07em #ffcb91, .91em -.08em #82caff, 1.22em .05em #ff925c,
     1.55em -.06em #ffe9b2, 1.82em .04em #ff925c, 2.12em -.04em #7ccaff, 2.5em .055em #ffc68d;
 }
-.title-screen[data-reveal='playing'] .title-screen__forge-guide { animation: title-guide 1.65s ease-out both; }
-.title-screen[data-reveal='playing'] .title-screen__forge-reveal { animation: title-build 1.4s .12s linear both; }
-.title-screen__forge-built use:nth-child(2) { --trace-delay: .15s; }
-.title-screen__forge-built use:nth-child(5) { --trace-delay: .36s; }
-.title-screen__forge-built use:nth-child(3) { --trace-delay: .22s; }
-.title-screen__forge-built use:nth-child(4) { --trace-delay: .29s; }
-.title-screen[data-reveal='playing'] .title-screen__forge-built use {
-  stroke-dasharray: 1;
-  animation: title-trace 1.12s var(--trace-delay, .08s) cubic-bezier(.25, .1, .35, 1) both;
-}
+.title-screen[data-reveal='playing'] .title-screen__brand::before { animation: title-guide 1.65s ease-out both; }
+.title-screen[data-reveal='playing'] .title-screen__wordmark { animation: title-build 1.65s linear both; }
 .title-screen[data-reveal='playing'] .title-screen__forge-scan { animation: title-scan 1.65s linear both; }
 .title-screen[data-reveal='playing'] .title-screen__forge-scan::after { animation: title-sparks .24s steps(3, end) 6; }
-@keyframes title-guide { 0% { opacity: .7; } 65% { opacity: .45; } 100% { opacity: 0; } }
-@keyframes title-build { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-@keyframes title-trace {
-  0% { stroke-dashoffset: 1; stroke: #ff985e; }
-  76% { stroke: #ffbb83; }
-  100% { stroke-dashoffset: 0; stroke: var(--title-ink); }
+@keyframes title-guide { 0% { opacity: .52; } 65% { opacity: .35; } 100% { opacity: 0; } }
+@keyframes title-build {
+  0%, 9% { clip-path: inset(100% 0 0); }
+  94%, 100% { clip-path: inset(0); }
 }
 @keyframes title-scan {
   0% { transform: translateY(0); opacity: 0; }
   9% { transform: translateY(0); opacity: 1; }
   85% { opacity: 1; }
-  94% { transform: translateY(-.74em); opacity: 0; }
-  100% { transform: translateY(-.74em); opacity: 0; }
+  94% { transform: translateY(-1000%); opacity: 0; }
+  100% { transform: translateY(-1000%); opacity: 0; }
 }
 @keyframes title-sparks {
   0% { opacity: .2; transform: translateY(0); }
@@ -277,7 +270,8 @@ html { background: #080b10; }
     grid-column: 1;
     grid-row: 1;
     align-self: start;
-    font-size: clamp(2.2rem, min(15vw, 8vh), 5.25rem);
+    justify-self: center;
+    width: min(100%, 34rem);
     margin: 0;
   }
   .title-screen__art img { object-position: center bottom; }
@@ -314,11 +308,9 @@ html { background: #080b10; }
 
 @media (prefers-reduced-motion: reduce) {
   .title-screen { transition: none; }
-  .title-screen[data-reveal='pending'] .title-screen__forge-guide { opacity: 0; }
-  .title-screen[data-reveal='pending'] .title-screen__forge-built { opacity: 1; }
-  .title-screen[data-reveal='playing'] .title-screen__forge-guide,
-  .title-screen[data-reveal='playing'] .title-screen__forge-reveal,
-  .title-screen[data-reveal='playing'] .title-screen__forge-built use,
+  .title-screen[data-reveal='pending'] .title-screen__wordmark { opacity: 1; }
+  .title-screen[data-reveal='playing'] .title-screen__brand::before,
+  .title-screen[data-reveal='playing'] .title-screen__wordmark,
   .title-screen[data-reveal='playing'] .title-screen__forge-scan,
   .title-screen[data-reveal='playing'] .title-screen__atmosphere,
   .title-screen[data-state='ready'] .title-screen__start { animation: none; }

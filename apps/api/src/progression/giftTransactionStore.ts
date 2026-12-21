@@ -38,7 +38,7 @@ export type GiftPatch = { readonly op: 'set'; readonly path: '/vintageSkin' | '/
 export function requireObservedPlayer(current: Awaited<ReturnType<typeof readProgress>>) {
   if (!current?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Player inventory is not initialized.')
   if (current.accountDeletionRequestedAt !== undefined)
-    throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.')
+    throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted.')
   return { ...current, _etag: current._etag }
 }
 

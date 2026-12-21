@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import type { AppSnapshot } from '@/application/appState'
 import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 import { button, element } from '@/ui/dom'
@@ -27,7 +28,7 @@ export function createOptionsModal(
     capture('updates', () => appendUpdateOptions(frame, navigation))
     const panel = tabSections.get('updates')
     if (panel) frame.body.append(panel)
-    else frame.body.append(element('p', 'modal-subtitle', 'Install the latest official Track Forge release.'))
+    else frame.body.append(element('p', 'modal-subtitle', `Install the latest official ${GAME_NAME} release.`))
     return frame.overlay
   }
   capture('profile', () => { appendProfileOptions(frame, state, actions, navigation.cloudProgress?.snapshot()?.accountKind === 'guest'); return undefined })

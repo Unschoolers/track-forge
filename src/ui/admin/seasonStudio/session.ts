@@ -1,3 +1,4 @@
+import { PASS_NAME } from '@/domain/gameBrand'
 import type { CarId } from '@/domain/carId'
 import { addRandomCans, createPaintInventory, featuredPaintCar, paintRewardSummary, paintTotal, type PaintColor, type PaintInventory } from '@/domain/progression/carPaint'
 import { advanceForgeCupProgress, advanceForgeProgress, FORGE_PASS, forgeLevel, forgeSpinSourceId, isForgeActive, isForgeSpin, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
@@ -64,7 +65,7 @@ export class SeasonSession {
   }
 
   jump(level: number) {
-    if (!Number.isInteger(level) || level < 0 || level > FORGE_PASS.levels) throw new RangeError('Unknown Forge Pass level.')
+    if (!Number.isInteger(level) || level < 0 || level > FORGE_PASS.levels) throw new RangeError(`Unknown ${PASS_NAME} level.`)
     this.reset()
     for (let i = 0; i < level; i++) {
       if (i > 0) this.nextDay()

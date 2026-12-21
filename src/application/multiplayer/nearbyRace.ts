@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
@@ -36,7 +37,7 @@ export { LOBBY_DELIVERY_TIMEOUT_MS } from './nearbyLobbyDelivery'
 
 const LOBBY_ACK_TIMEOUT_MS = 30_000
 
-const INCOMPATIBLE_RACE_VERSION = 'Multiplayer version mismatch. Update Track Forge on every device.'
+const INCOMPATIBLE_RACE_VERSION = `Multiplayer version mismatch. Update ${GAME_NAME} on every device.`
 export { validLanIp } from './nearbyRoomConnection'
 
 export class NearbyRace {

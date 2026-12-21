@@ -24,7 +24,7 @@ describe('Mailtrap email delivery', () => {
     await new MailtrapEmailSender(config, { send }).send(message)
     expect(send).toHaveBeenCalledOnce()
     expect(send).toHaveBeenCalledWith({
-      from: { email: config.fromEmail, name: 'Track Forge' },
+      from: { email: config.fromEmail, name: 'Wheeligans' },
       to: [{ email: message.to }],
       subject: message.subject,
       text: message.text,

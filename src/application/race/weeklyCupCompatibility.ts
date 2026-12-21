@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { weeklyCup } from '@/domain/race/cupLeaderboard'
 import { cupSnapshotRevisionPayload, isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
@@ -7,7 +8,7 @@ import { cupSnapshotRevisionPayload, isVerifiedCup, type WeeklyCupConfiguration 
 export function compatibleWeeklyCupRevision(week: number, configuration: WeeklyCupConfiguration): string {
   if (configuration.source !== 'bundled' || configuration.snapshot.week !== week ||
       cupSnapshotRevisionPayload(configuration.snapshot) !== cupSnapshotRevisionPayload(weeklyCup(week))) {
-    throw new Error('The Weekly Cup configuration changed. Update Track Forge before racing.')
+    throw new Error(`The Weekly Cup configuration changed. Update ${GAME_NAME} before racing.`)
   }
   return configuration.revision
 }

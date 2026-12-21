@@ -35,7 +35,7 @@ export const adminRewardProvenanceHandler = createAdminRouteHandler({
     const progress = await readProgress(config, filter.userId)
     if (!progress) throw new HttpError(HTTP_STATUS.notFound, 'Player not found.')
     if (progress.accountDeletionRequestedAt !== undefined)
-      throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.')
+      throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted.')
     return response(HTTP_STATUS.ok, await listRewardProvenance(config, filter), origin)
   },
 })

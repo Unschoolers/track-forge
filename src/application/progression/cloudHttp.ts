@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { REWARD_FAILURE_HEADER, REWARD_FAILURE_STAGES, type RewardFailureStage } from '../../domain/progression/rewardFailure'
 /** HTTP-only failure categories. Never put a credential, URL query, or response body in diagnostics. */
 export type CloudHttpCategory = 'network' | 'timeout' | 'cancelled' | 'authentication' | 'denied' |
@@ -7,7 +8,7 @@ export class CloudHttpError extends Error {
     readonly retryAt: number | null = null, options?: ErrorOptions) {
     super(category === 'network' ? 'Cloud network error.' : category === 'timeout' ? 'Cloud request timed out.' :
       category === 'cancelled' ? 'Cloud request cancelled.' : category === 'invalid-payload' ? 'Invalid cloud response.' :
-      status === 426 ? 'Update Track Forge to the latest version (HTTP 426).' : `Cloud request failed (HTTP ${status}).`, options)
+      status === 426 ? `Update ${GAME_NAME} to the latest version (HTTP 426).` : `Cloud request failed (HTTP ${status}).`, options)
   }
 }
 const rewardTimingMetrics = ['reward-auth', 'reward-podium', 'reward-entitlements', 'reward-total'] as const

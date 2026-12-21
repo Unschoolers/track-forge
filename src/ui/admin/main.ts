@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { createRacerClient } from './contentStudio/racerClient'
 import { shortcutDestination } from './adminShortcuts'
 import { createRecentPlayers } from './recentPlayers'
@@ -53,7 +54,7 @@ layout.root.classList.add('admin')
 app.append(layout.root)
 const heading = element('h1', '', 'Moderation')
 const brand = element('div', 'admin-brand')
-brand.append(element('p', 'admin-kicker', 'TRACK FORGE'), element('strong', '', 'Race Control'))
+brand.append(element('p', 'admin-kicker', GAME_NAME.toUpperCase()), element('strong', '', 'Race Control'))
 const headerTools = element('div', 'admin-header-tools')
 layout.header.append(brand, headerTools)
 const auth = element('div', 'admin-auth')

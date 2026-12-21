@@ -1,3 +1,4 @@
+import { GAME_NAME } from './domain/gameBrand'
 import { createAvatarSticker } from './ui/components/avatarSticker'
 import { applySessionTitleArtwork, renderTitleCircuit } from './ui/components/titlePresentation'
 import { attachMenuGlass } from './ui/menu/menuGlass'
@@ -52,7 +53,7 @@ const showRetry = () => {
   disposeGlass = () => undefined
   title.dataset.reveal = 'complete'
   title.dataset.state = 'error'
-  loadingStatus.textContent = 'Track Forge couldn’t load.'
+  loadingStatus.textContent = `${GAME_NAME} couldn’t load.`
   progress.hidden = true
   start.textContent = 'Try again'
   start.hidden = false
@@ -118,7 +119,7 @@ const report = (percent: number, phase: string) => {
   window.clearTimeout(timeout)
   timeout = window.setTimeout(showRetry, 30_000)
 }
-report(0, 'Loading Track Forge')
+report(0, `Loading ${GAME_NAME}`)
 try {
   const [{ loadEnvironmentBitmapArt }, { loadSceneryBitmapArt }, { loadVehicleBitmapArt }] = await Promise.all([
     import('./presentation/environments/meadowBitmapArt'),

@@ -1,5 +1,5 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import '@/styles/winter-flurry.css'
-import trackForgeLogo from '../../../public/icons/icon-512.png?url'
 import { FORGE_PASS, forgeCardSlot } from '@/domain/progression/forgePass'
 import { winterCard, WINTER_DRIVER_LABEL } from '@/domain/progression/winterCards'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
@@ -62,10 +62,10 @@ function createCardFront(rarity: string, collected: boolean, winter: boolean) {
 function createCardBack(winter: boolean) {
   const back = element('div', 'racer-reveal-back')
   back.classList.add('reward-card-back')
-  const title = element('span', 'reward-card-back-title', 'Track Forge')
+  const title = element('span', 'reward-card-back-title', GAME_NAME)
   const seal = element('span', 'reward-card-seal')
   const logo = element('img', 'reward-card-logo')
-  logo.src = trackForgeLogo
+  logo.src = `${import.meta.env.BASE_URL}icons/icon-512.png`
   logo.alt = ''
   logo.draggable = false
   seal.append(logo)

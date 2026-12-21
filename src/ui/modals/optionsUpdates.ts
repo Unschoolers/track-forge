@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { discardFailedPendingReplySaves, retryPendingReplySaves } from '@/ui/components/savedChallengeReplyActions'
 import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
@@ -10,7 +11,7 @@ import { appendAndroidUpdates } from './optionsAndroidUpdates'
 import { appendUpdateShell, createUpdateCheck, createUpdateNotes, createUpdateShell, installedBuild, updateError } from './optionsUpdateShared'
 
 function appendPlayUpdate(frame: ModalFrame): void {
-  const status = element('p', 'modal-subtitle', 'Update Track Forge in Google Play, then reopen the game.')
+  const status = element('p', 'modal-subtitle', `Update ${GAME_NAME} in Google Play, then reopen the game.`)
   status.setAttribute('role', 'status')
   const open = button('OPEN GOOGLE PLAY', 'open-play-update', () => {
     if (hasPendingUpdateWrites()) { status.textContent = 'Saving your race result. Please wait before installing the update.'; return }
@@ -28,7 +29,7 @@ function createWindowsDownloadAction(release: UpdateInfo, status: HTMLElement): 
     download.disabled = true
     status.textContent = 'Opening the Windows browser for download…'
     void downloadWindowsUpdate(release.version).then(() => {
-      status.textContent = 'Download opened in your browser. Close TrackForge before replacing its EXE.'
+      status.textContent = `Download opened in your browser. Close ${GAME_NAME} before replacing its EXE.`
     }).catch((error: unknown) => {
       status.textContent = updateError(error, 'Could not open the Windows browser.')
     }).finally(() => { download.disabled = false })
@@ -43,7 +44,7 @@ function appendWindowsUpdates(frame: ModalFrame, availableUpdate: UpdateInfo | n
   const { status, panel } = shell
   status.setAttribute('role', 'status')
   const instructions = element('p', 'modal-subtitle',
-    'Portable update: download the new EXE in your browser, close TrackForge, then replace the old file. No installer is required; your saved tracks stay in your Windows profile.')
+    `Portable update: download the new EXE in your browser, close ${GAME_NAME}, then replace the old file. No installer is required; your saved tracks stay in your Windows profile.`)
   const notes = createUpdateNotes(frame.overlay, build, version => provider.changesSince(version))
   const showAvailableUpdate = (release: UpdateInfo) => {
     if (!release.exeUrl) {

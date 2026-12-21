@@ -25,6 +25,7 @@ it('shares a portable track file with the challenge text', async () => {
   let payload: ShareData | undefined
   vi.stubGlobal('navigator', { canShare: () => true, share: async (data: ShareData) => { payload = data } })
   expect(await shareTrack(track, 'Beat my time')).toBe(true)
+  expect(payload?.title).toBe('Wheeligans challenge')
   expect(payload?.text).toBe('Beat my time')
   const file = payload?.files?.[0]
   expect(file?.name).toMatch(/\.trackforge$/)
@@ -143,7 +144,7 @@ it('sends directly from a restored track only for the receiving account', async 
   reply.reaction = 'skull'
   await reply.send()
   expect(reply.status).toBe('failed')
-  expect(reply.errorMessage).toContain('saved. Update Track Forge, then open Inbox')
+  expect(reply.errorMessage).toContain('saved. Update Wheeligans, then open Inbox')
   const first = send.mock.calls[0]
   expect(first).toEqual([origin.id, expect.any(String), 'skull', undefined,
     expect.objectContaining({ operationId: expect.any(String), policyVersion: expect.any(String) })])

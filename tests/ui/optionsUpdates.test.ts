@@ -277,7 +277,7 @@ describe('native APK installation feedback', () => {
   })
 
   it.each([
-    { name: 'requires unknown-app permission and allows retry', configure: () => native.install.mockResolvedValue({ state: 'permission-required' }), message: 'Allow installs from Track Forge in Android Settings', retry: true },
+    { name: 'requires unknown-app permission and allows retry', configure: () => native.install.mockResolvedValue({ state: 'permission-required' }), message: 'Allow installs from Wheeligans in Android Settings', retry: true },
     { name: 'reports installation errors and allows retry', configure: () => native.install.mockRejectedValue(new Error('Downloaded APK is not a newer version.')), message: 'Downloaded APK is not a newer version.', retry: true },
     { name: 'confirms that the Android installer opened', configure: () => native.install.mockResolvedValue({ state: 'installer-opened' }), message: 'Confirm installation in the Android prompt.', retry: false },
   ])('$name', async ({ configure, message, retry }) => {

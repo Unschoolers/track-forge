@@ -83,7 +83,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
         try {
             String channel = updateChannel(installedMetadata());
             if (version == null || !RELEASE_TAG.matcher(version).matches()) {
-                call.reject("Invalid official Track Forge release version.");
+                call.reject("Invalid official game release version.");
                 return;
             }
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(officialUpdateUrl(version, channel)));
@@ -160,7 +160,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
                     ? installed.getLongVersionCode() : installed.versionCode;
             clearInstalledDownload(context, installedCode, updateChannel(installed));
         } catch (PackageManager.NameNotFoundException error) {
-            throw new IllegalStateException("Could not read installed Track Forge version.", error);
+            throw new IllegalStateException("Could not read installed game version.", error);
         }
     }
 
@@ -285,7 +285,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
             PackageInfo installed = pm.getPackageInfo(getContext().getPackageName(), signingFlag);
             if (candidate == null || !getContext().getPackageName().equals(candidate.packageName)
                     || !sameSigner(candidate, installed)) {
-                throw new SecurityException("APK package or signing certificate does not match Track Forge.");
+                throw new SecurityException("APK package or signing certificate does not match the installed game.");
             }
             if (!updateChannel(candidate).equals(updateChannel(installed))) {
                 throw new SecurityException("Downloaded APK belongs to a different update channel.");
@@ -307,7 +307,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
             Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(uri, "application/vnd.android.package-archive");
-            intent.setClipData(ClipData.newRawUri("Track Forge update", uri));
+            intent.setClipData(ClipData.newRawUri(getContext().getString(R.string.app_name) + " update", uri));
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(intent);
             JSObject result = new JSObject();
@@ -323,7 +323,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
         Long requested = call.getLong("downloadId");
         long id = savedId();
         if (requested == null || requested != id || id < 0) {
-            call.reject("Download is not tracked by Track Forge.");
+            call.reject("This download does not belong to the game.");
             return;
         }
         JSObject result = snapshot(id);
@@ -342,7 +342,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
         try {
             String channel = updateChannel(installedMetadata());
             if (!isOfficialUpdateUrl(url, version, channel)) {
-                call.reject("Invalid official Track Forge release URL for this update channel.");
+                call.reject("Invalid official game release URL for this update channel.");
                 return;
             }
             clearIfAlreadyInstalled();
@@ -363,7 +363,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
                 forget();
             }
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
-            request.setTitle("Track Forge " + version);
+            request.setTitle(getContext().getString(R.string.app_name) + " " + version);
             request.setDescription("Game update APK");
             request.setMimeType("application/vnd.android.package-archive");
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);

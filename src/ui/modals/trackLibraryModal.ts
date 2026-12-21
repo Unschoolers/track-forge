@@ -1,8 +1,9 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { createMasteryStrip, trackMastery } from '@/ui/components/masteryStars'
 import { isDriverXpCourseLengthEligible, masteryStars } from '@/domain/progression/driverXp'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
-import { isSeededTrack } from '@/domain/track/trackCreator'
+import { isSeededTrack, TRACK_FORGE_CREATOR } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { AppSnapshot } from '@/application/appState'
@@ -148,6 +149,12 @@ function matchesLibraryScope(track: Track, scope: LibraryScope): boolean {
   }
 }
 
+function trackAuthor(track: Track): string | undefined {
+  // Some official Cup courses still credit an individual designer.
+  if (track.creator) return track.creator.id === TRACK_FORGE_CREATOR.id ? GAME_NAME : track.creator.name
+  return isSeededTrack(track) ? GAME_NAME : undefined
+}
+
 function matchesTrackLibraryFilters(track: Track, filters: LibraryTrackFilters): boolean {
   if (!matchesLibraryScope(track, filters.scope)) return false
   if (filters.favoriteOnly && !filters.favorites.has(track.id)) return false
@@ -155,7 +162,7 @@ function matchesTrackLibraryFilters(track: Track, filters: LibraryTrackFilters):
   if (filters.tags.size && ![...filters.tags].every(tag => track.tags?.includes(tag))) return false
   if (filters.duration !== 'all' && classifyGhostDuration(track.creatorChallenge?.time ?? filters.ghostTime(track)) !== filters.duration) return false
   if (!filters.query) return true
-  return `#${track.shortCode ?? ''} ${track.shortCode ?? ''} ${track.name} ${track.creator?.name ?? ''}`
+  return `#${track.shortCode ?? ''} ${track.shortCode ?? ''} ${track.name} ${trackAuthor(track) ?? ''}`
     .toLocaleLowerCase().includes(filters.query)
 }
 
@@ -240,7 +247,7 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
   select.disabled = context.race && !validation.ready
   const ghostTime = track.creatorChallenge?.time ?? context.ghostTime(track)
   const summary = createTrackSummary({ path, firstPoint: track.points[0], title: track.name,
-    author: track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), environmentId: normalizeTrackEnvironmentId(track.environmentId),
+    author: trackAuthor(track) ?? 'Unknown creator', environmentId: normalizeTrackEnvironmentId(track.environmentId),
     ...(ghostTime !== undefined ? { ghostTime: `GHOST · ${formatRaceTime(ghostTime)}`, ghostClass: 'track-card-ghost-time' } : {}) })
   const metadata = createTrackMetadata(track, readOnly)
   appendTrackStatus(summary.copy, select, track, { official, validation, context })

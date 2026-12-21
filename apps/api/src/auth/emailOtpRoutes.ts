@@ -1,3 +1,4 @@
+import { GAME_NAME } from '../../../../src/domain/gameBrand.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
@@ -24,8 +25,8 @@ function otpService(config: ApiConfig): EmailOtpService {
     secret: process.env.TRACKFORGE_EMAIL_OTP_KEY ?? '',
     deliver: async (email, code) => {
       const sender = new MailtrapEmailSender(readMailtrapEmailConfig())
-      await sender.send({ to: email, subject: 'Your Track Forge sign-in code',
-        text: `Your Track Forge sign-in code is ${code}. It expires in 10 minutes. Do not share this code. If you did not request it, ignore this email.` })
+      await sender.send({ to: email, subject: `Your ${GAME_NAME} sign-in code`,
+        text: `Your ${GAME_NAME} sign-in code is ${code}. It expires in 10 minutes. Do not share this code. If you did not request it, ignore this email.` })
     },
   })
 }

@@ -262,7 +262,7 @@ public class NearbyRacePlugin extends Plugin {
     }
 
     @PluginMethod public void connect(PluginCall call) {
-        main.post(() -> resolve(client().requestConnection("Track Forge racer", call.getString("id"), lifecycle(generation)),
+        main.post(() -> resolve(client().requestConnection(getContext().getString(R.string.app_name) + " racer", call.getString("id"), lifecycle(generation)),
             call, "connect", "Could not connect to this room."));
     }
 

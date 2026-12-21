@@ -1,3 +1,4 @@
+import { PASS_NAME } from '@/domain/gameBrand'
 import { FORGE_DAILY_QUESTS, FORGE_PASS } from '@/domain/progression/forgePass'
 import { periodIds } from '@/domain/progression/quests'
 import { promotionHistory } from '@/infrastructure/storage/promotionHistory'
@@ -22,12 +23,12 @@ export interface Promotion {
 
 export const winterPromotion: Promotion = {
   ...FORGE_PASS,
-  label: 'Free Forge Pass',
+  label: `Free ${PASS_NAME}`,
   artwork: winterArtwork,
   effect: 'snow',
   artworkAlt: 'Four Winter Legends racers with Santa’s Sleigh in the snow.',
   description: `Complete any ${FORGE_DAILY_QUESTS} daily quests or finish a Weekly Cup to earn levels. Unlock Santa’s Sleigh at level ${FORGE_PASS.levels}.`,
-  actionLabel: 'View Forge Pass',
+  actionLabel: `View ${PASS_NAME}`,
 }
 
 export function shouldShowPromotion(campaign: Promotion, owner: string, now: number): boolean {

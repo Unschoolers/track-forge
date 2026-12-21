@@ -1,3 +1,4 @@
+import { PASS_NAME } from '@/domain/gameBrand'
 import { decodeSeasonRehearsal, type SeasonRehearsal } from './cloudRehearsal'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeForgeProgress, FORGE_SPIN_BATCH_SIZE, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
@@ -419,9 +420,9 @@ export async function decodeAccountResponse(response: Response, action: string, 
 }
 
 function validateWheelBatch(body: unknown, raw: unknown, progress: CloudProgress | null): void {
-  if (!object(body) || !Array.isArray(raw) || raw.length !== FORGE_SPIN_BATCH_SIZE) throw new Error('Invalid Forge Pass batch receipt.')
+  if (!object(body) || !Array.isArray(raw) || raw.length !== FORGE_SPIN_BATCH_SIZE) throw new Error(`Invalid ${PASS_NAME} batch receipt.`)
   const transactions = raw.map(decodePaintTransaction)
-  if (transactions.some(item => item === null)) throw new Error('Invalid Forge Pass batch receipt.')
+  if (transactions.some(item => item === null)) throw new Error(`Invalid ${PASS_NAME} batch receipt.`)
   confirmWheelBatchReceipts(body.spins, progress?.forgePass, transactions as PaintTransaction[])
 }
 

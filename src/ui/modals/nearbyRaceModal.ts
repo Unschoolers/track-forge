@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { createNearbyRaceSettings } from '@/ui/components/nearbyRaceSettings'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -196,7 +197,7 @@ function renderNearbyScanning({ frame, nearby, actions, connections, snapshot }:
 function createIpJoinSection(connectByIp: (ip: string) => void): HTMLElement {
   const section = createUiSurface('section', 'setup-section')
   section.append(element('h3', 'setup-label', 'CAN’T SEE THE HOST? JOIN BY IP'))
-  const hint = element('p', 'modal-subtitle', 'Enter the host device’s Wi-Fi IPv4 address. This bypasses automatic discovery. Windows Firewall must allow TrackForge on private networks.')
+  const hint = element('p', 'modal-subtitle', `Enter the host device’s Wi-Fi IPv4 address. This bypasses automatic discovery. Windows Firewall must allow ${GAME_NAME} on private networks.`)
   const form = element('form', 'name-form')
   const input = element('input', 'name-input')
   input.type = 'text'

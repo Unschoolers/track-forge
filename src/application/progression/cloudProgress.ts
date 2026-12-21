@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { EventBus } from '@/application/eventBus'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeAccountChoiceComparison, type AccountChoice, type AccountChoiceComparison } from '@/domain/progression/accountChoice'
@@ -372,7 +373,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private async handleConnectionFailure(error: unknown, expected?: string, signal?: AbortSignal): Promise<void> {
     if (error instanceof SessionUnavailable && error.status === 410) {
       await this.signOut().catch(() => undefined)
-      throw new Error('This Track Forge account is being deleted.', { cause: error })
+      throw new Error(`This ${GAME_NAME} account is being deleted.`, { cause: error })
     }
     if (error instanceof SessionUnavailable) this.lastAccountFailure = { route: 'session', status: error.status }
     // A temporary API failure is not a Google credential failure. Keep only the
@@ -800,7 +801,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (path === 'inventory' && this.account?.rehearsal && (error.status === 404 || error.status === 409)) throw error
     if (error.status === 410) {
       await this.signOut().catch(() => undefined)
-      throw new Error('This Track Forge account is being deleted.', { cause: error })
+      throw new Error(`This ${GAME_NAME} account is being deleted.`, { cause: error })
     }
     if (error.category === 'authentication') {
       this.token = undefined

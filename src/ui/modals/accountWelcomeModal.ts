@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { openEmailCodeDialog } from '@/ui/modals/emailCodeModal'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
@@ -11,12 +12,12 @@ export interface AccountWelcomeOptions {
 
 /** Never starts sign-in automatically; existing local gameplay remains accessible. */
 export function createAccountWelcomeModal(client: CloudProgressPort, close: () => void, enableDeviceSync?: (owner: string) => void, options?: AccountWelcomeOptions): HTMLElement {
-  const frame = createModalFrame('Welcome to Track Forge', 'Your race. Your garage.', undefined, 'account-welcome-modal')
+  const frame = createModalFrame(`Welcome to ${GAME_NAME}`, 'Your race. Your garage.', undefined, 'account-welcome-modal')
   frame.body.classList.add('menu-buttons')
   const guestAvailable = Boolean(options?.startGuest)
   frame.body.append(element('p', 'modal-subtitle', guestAvailable
     ? 'Race as a guest to earn XP and paint on this device. Guest accounts may expire after 30 days of inactivity or be lost if you lose this device. Offline play has no progression.'
-    : 'Connect your Track Forge account to earn paint cans, complete missions and privately sync your tracks, records and ghosts. Offline, you can race and edit tracks, but do not earn progression, XP or paint, and have no cloud saves.'))
+    : `Connect your ${GAME_NAME} account to earn paint cans, complete missions and privately sync your tracks, records and ghosts. Offline, you can race and edit tracks, but do not earn progression, XP or paint, and have no cloud saves.`))
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const controls: HTMLButtonElement[] = []

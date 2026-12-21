@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import type { SavedChallengeReply, SavedChallengeReplyStore } from '@/application/progression/savedChallengeReplies'
 import { holdUpdateUntilSaved } from '@/application/updates/updatePersistenceGate'
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
@@ -184,7 +185,7 @@ export function savedReplyAction(draft: SavedReplyDraft, cloud: CloudProgressPor
       } catch (error) {
         console.error('Challenge reply failed', error)
         action.errorMessage = error instanceof CloudHttpError && error.status === 426
-          ? 'Your winning ghost is saved. Update Track Forge, then open Inbox to retry.'
+          ? `Your winning ghost is saved. Update ${GAME_NAME}, then open Inbox to retry.`
           : challengeDeliveryMessage(error)
         action.status = 'failed'
       }

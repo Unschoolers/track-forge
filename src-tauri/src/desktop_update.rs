@@ -12,7 +12,7 @@ fn valid_release_tag(tag: &str) -> bool {
 #[tauri::command]
 pub fn desktop_download_update(tag: String) -> Result<(), String> {
     if !valid_release_tag(&tag) {
-        return Err("Invalid TrackForge release identifier".to_owned());
+        return Err("Invalid Wheeligans release identifier".to_owned());
     }
     let url = format!(
         "https://github.com/Unschoolers/track-forge/releases/download/{tag}/TrackForge.exe"

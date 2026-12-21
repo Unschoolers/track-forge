@@ -4,7 +4,7 @@ import { serviceErrorDetails } from '../infrastructure/serviceErrorDetails.js'
 const safeReasons = new Set([
   'Method not allowed.', 'Browser invocation is not allowed.', 'Invalid migration request.',
   'Invalid migration ID.', 'Migration completed and retired.', 'Unknown database migration.',
-  'Request too large.', 'Invalid JSON.', 'Expected an object.', 'Track Forge cloud storage is not configured.',
+  'Request too large.', 'Invalid JSON.', 'Expected an object.', 'Cloud storage is not configured.',
   'Migration scope changed; rerun the dry run.', 'Account deletion started; rerun the dry run.',
   'Migration plan changed; rerun the dry run.', 'Invalid migration account in discovery.',
   'Invalid migration account.', 'Account deletion is pending; migration refused.',

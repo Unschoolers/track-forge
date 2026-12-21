@@ -45,7 +45,7 @@ it('does not apply late account responses after disposal', async () => {
 it.each([
   [new CloudHttpError('not-found', 404), 'Player not found or unavailable'],
   [new CloudHttpError('server', 503), 'Friends service temporarily unavailable (HTTP 503)'],
-  [new CloudHttpError('network'), 'Could not reach Track Forge'],
+  [new CloudHttpError('network'), 'Could not reach Wheeligans'],
 ] as const)('distinguishes lookup failures and leaves retry available: %s', async (error, message) => {
   const lookup = vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce('Fwenk')
   const modal = createFriendsModal({ list: async () => [], act: vi.fn(), find: lookup, request: vi.fn(), current: () => true }, vi.fn())

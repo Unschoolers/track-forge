@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { openEmailCodeDialog } from '@/ui/modals/emailCodeModal'
 import type { CloudAccount, CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import type { QuestLedger } from '@/domain/progression/quests'
@@ -213,7 +214,7 @@ function createAccountHeader(context: CloudPanelContext, status: string, syncing
   const { state, root, render } = context
   const row = element('div', 'cloud-account-row')
   const identity = element('div', 'cloud-account-identity')
-  identity.append(element('h3', 'cloud-account-title', state.account?.accountKind === 'guest' ? 'Guest account' : 'Track Forge account'))
+  identity.append(element('h3', 'cloud-account-title', state.account?.accountKind === 'guest' ? 'Guest account' : `${GAME_NAME} account`))
   const line = element('p', 'cloud-account-status', status)
   line.dataset.status = syncing ? 'busy' : failed || reconnect || serverUnavailable ? 'error' :
     status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
@@ -283,7 +284,7 @@ function createCloudAccountActions(context: CloudPanelContext) {
   function appendDeletionAction(menu: HTMLElement): void {
     if (!state.account?.accountDeletionAllowed || !client.requestAccountDeletion) return
     action(menu, 'Request account deletion', 'cloud-delete-account', async () => {
-      if (!window.confirm('Permanently delete your Track Forge cloud progress, rewards, synced data and leaderboard entries? Your email account, Google account and device-only saves are not deleted.')) return
+      if (!window.confirm(`Permanently delete your ${GAME_NAME} cloud progress, rewards, synced data and leaderboard entries? Your email account, Google account and device-only saves are not deleted.`)) return
       await client.requestAccountDeletion?.()
       disableDeviceSync?.()
       state.deletionStatus = 'Account deletion requested.'
@@ -316,7 +317,7 @@ function createCloudAccountActions(context: CloudPanelContext) {
     failed: boolean, reconnect: boolean, setup: boolean): void {
     if (!connected || reconnect || (!failed && !setup)) return
     action(menu, setup ? 'Enable sync' : 'Sync', 'cloud-device-sync', async () => {
-      if (setup && !window.confirm('Synchronize this device’s saved tracks, records and ghosts with this Track Forge account?')) return
+      if (setup && !window.confirm(`Synchronize this device’s saved tracks, records and ghosts with this ${GAME_NAME} account?`)) return
       if (syncDevice) state.result = await syncDevice()
       else await client.refresh()
     })
@@ -366,10 +367,10 @@ function createCloudDiagnostics(context: CloudPanelContext) {
     const accountId = element('input', 'name-input')
     accountId.readOnly = true
     accountId.value = account.userId
-    accountId.setAttribute('aria-label', 'Verified Track Forge account ID')
+    accountId.setAttribute('aria-label', `Verified ${GAME_NAME} account ID`)
     accountId.addEventListener('focus', () => accountId.select())
     panel.append(accountId)
-    panel.append(element('p', 'modal-subtitle', 'Rewards require an online Track Forge account. Local wallets are no longer imported.'))
+    panel.append(element('p', 'modal-subtitle', `Rewards require an online ${GAME_NAME} account. Local wallets are no longer imported.`))
     action(panel, 'Create cloud inventory', 'cloud-create-empty', async () => { await client.initialize() })
   }
   function createDiagnosticsPanel(info: CloudSyncInfo | undefined): HTMLElement {

@@ -490,7 +490,7 @@ describe('DomUiHost', () => {
     const editor =
       root.querySelector<HTMLButtonElement>('[data-action="editor"]')
 
-    expect(root.querySelector('h1')?.textContent).toContain('TRACKFORGE')
+    expect(root.querySelector('h1')?.getAttribute('aria-label')).toBe('Wheeligans')
     expect(race?.textContent).toContain('Race')
     root.querySelector<HTMLButtonElement>('[data-action="tracks"]')?.click()
     editor?.click()
@@ -574,7 +574,7 @@ describe('DomUiHost', () => {
       document.body.replaceChildren(frame)
       expect(frame.querySelector('[data-action="options-tab-updates"]')).not.toBeNull()
       expect(frame.querySelector('[data-action="check-updates"]')).not.toBeNull()
-      expect(frame.textContent).toContain('close TrackForge')
+      expect(frame.textContent).toContain('close Wheeligans')
       expect(frame.querySelector('[data-action="download-update"]')).toBeNull()
       frame.querySelector<HTMLButtonElement>('[data-action="download-windows-update"]')?.click()
       await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('desktop_download_update', {

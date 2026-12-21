@@ -1,6 +1,6 @@
 {
   "appId": "io.trackforge.app",
-  "appName": "TrackForge",
+  "appName": "Wheeligans",
   "webDir": "dist",
   "android": {
     "backgroundColor": "#080b10"

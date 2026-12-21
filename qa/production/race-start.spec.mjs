@@ -16,8 +16,10 @@ test('shows the title during startup and starts a mobile race in the production 
   })
   try {
     await page.goto('/', { waitUntil: 'commit' })
-    await expect(page.getByRole('heading', { name: 'Track Forge', exact: true })).toBeVisible()
-    await expect(page.getByRole('status')).toHaveText(/Loading (Track Forge|artwork).*\d+%/)
+    const title = page.getByRole('heading', { name: 'Wheeligans', exact: true })
+    await expect(title).toBeVisible()
+    await expect.poll(() => title.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0)
+    await expect(page.getByRole('status')).toHaveText(/Loading (Wheeligans|artwork).*\d+%/)
     await expect(page.getByRole('progressbar', { name: 'Loading progress' })).toBeVisible()
     await expect(startButton(page)).toHaveCount(0)
     await expect(page.locator('#app')).toHaveAttribute('inert', '')
@@ -105,7 +107,7 @@ test('offers a retry when the game bundle fails to load', async ({ page }) => {
   let bundleAvailable = false
   await page.route(gameBundle, route => bundleAvailable ? route.continue() : route.abort())
   await page.goto('/')
-  await expect(page.getByRole('status')).toHaveText('Track Forge couldn’t load.')
+  await expect(page.getByRole('status')).toHaveText('Wheeligans couldn’t load.')
   bundleAvailable = true
   await page.getByRole('button', { name: /^try again$/i }).tap()
   await expect(startButton(page)).toBeVisible()
@@ -129,7 +131,7 @@ test('reports an artwork failure while the game bundle is still loading', async 
     await page.goto('/', { waitUntil: 'commit' })
     await expect(page.getByRole('button', { name: /^try again$/i })).toBeVisible()
     expect(blockedAtlas).toBe(true)
-    await expect(page.getByRole('status')).toHaveText('Track Forge couldn’t load.')
+    await expect(page.getByRole('status')).toHaveText('Wheeligans couldn’t load.')
     await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)))
     await expect.poll(() => errors).toEqual([])
   } finally {

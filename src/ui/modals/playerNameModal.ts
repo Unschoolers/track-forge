@@ -1,3 +1,4 @@
+import { GAME_NAME, isReservedPlayerName } from '@/domain/gameBrand'
 import { personalHash } from '@/application/progression/cloudProgress'
 import type { AppSnapshot } from '@/application/appState'
 import { button, element } from '@/ui/dom'
@@ -23,7 +24,9 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string,
   const error = element('div', 'name-error', state.notice ?? '')
   error.setAttribute('role', 'alert')
   let avatarDraft = state.overlay.type === 'player-name' ? state.overlay.avatarDraft ?? null : null
-  const submitName = () => submitPlayerName(input.value, { saving, onboarding: offerAvatar, avatarId: avatarDraft }, error, submit)
+  const submitName = () => submitPlayerName(input.value, {
+    saving, onboarding: offerAvatar, avatarId: avatarDraft, currentName: state.preferences?.displayName,
+  }, error, submit)
   form.addEventListener('submit', (event) => { event.preventDefault(); submitName() })
   form.append(label, input, error)
   if (offerAvatar) {
@@ -40,15 +43,15 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string,
 
 function appendNameContext(body: HTMLElement, form: HTMLElement, editing: boolean, accountId: string | undefined): void {
   if (!editing) {
-    body.append(element('p', 'modal-subtitle', 'Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to Track Forge.'))
+    body.append(element('p', 'modal-subtitle', `Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to ${GAME_NAME}.`))
     return
   }
   if (accountId) appendPlayerId(form, accountId)
-  else body.append(element('p', 'modal-subtitle', 'Connect your account in Profile to see your Track Forge Player ID.'))
+  else body.append(element('p', 'modal-subtitle', `Connect your account in Profile to see your ${GAME_NAME} Player ID.`))
 }
 
 function appendPlayerId(form: HTMLElement, accountId: string): void {
-  const label = element('label', 'name-label', 'Track Forge Player ID')
+  const label = element('label', 'name-label', `${GAME_NAME} Player ID`)
   const id = element('input', 'name-input')
   id.id = 'trackforge-player-id'
   label.htmlFor = id.id
@@ -62,10 +65,16 @@ function appendPlayerId(form: HTMLElement, accountId: string): void {
   }).catch(() => { id.placeholder = 'Player ID unavailable' })
 }
 
-function submitPlayerName(name: string, options: { saving: boolean; onboarding: boolean; avatarId: string | null }, error: HTMLElement, submit: (name: string, avatarId?: string | null) => void): void {
+function submitPlayerName(name: string, options: { saving: boolean; onboarding: boolean; avatarId: string | null; currentName: string | undefined }, error: HTMLElement, submit: (name: string, avatarId?: string | null) => void): void {
   if (options.saving) return
-  if (!normalizeDisplayName(name)) {
+  const normalized = normalizeDisplayName(name)
+  if (!normalized) {
     error.textContent = 'Use 2–24 letters, numbers or simple punctuation.'
+    return
+  }
+  const key = normalized.normalize('NFKC').toLowerCase()
+  if (isReservedPlayerName(key) && key !== options.currentName?.normalize('NFKC').toLowerCase()) {
+    error.textContent = 'That player name is reserved. Choose another.'
     return
   }
   if (options.onboarding) submit(name, options.avatarId)

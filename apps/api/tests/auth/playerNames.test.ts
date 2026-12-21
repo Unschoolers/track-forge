@@ -57,6 +57,14 @@ it('uses the registered account name when publishing and reserves an unclaimed v
   await expect(reservePlayerName(config, '222', 'Track Forge')).rejects.toMatchObject({ status: 400 })
 })
 
+it('reserves the new game name without replacing existing accounts', async () => {
+  await reservePlayerName(config, '111', 'Racer One')
+  await expect(reservePlayerName(config, '111', ' WheELigans ')).rejects.toMatchObject({ status: 400 })
+  await expect(ensureRegisteredPlayerName(config, '222', 'Wheeligans')).rejects.toMatchObject({ status: 400 })
+  expect(await registeredPlayerName(config, '111')).toBe('Racer One')
+  expect(await registeredPlayerName(config, '222')).toBeNull()
+})
+
 it('resolves exact normalized recipient names and releases old names after renaming', async () => {
   await reservePlayerName(config, '111', 'Racer One')
   expect(await resolveChallengeRecipient(config, 'racer one')).toBe('111')

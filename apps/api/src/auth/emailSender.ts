@@ -1,3 +1,4 @@
+import { GAME_NAME } from '../../../../src/domain/gameBrand.js'
 import { MailtrapClient } from 'mailtrap'
 
 export interface EmailMessage {
@@ -49,7 +50,7 @@ export class MailtrapEmailSender implements EmailSender {
   async send(message: EmailMessage): Promise<void> {
     try {
       const response = await this.client.send({
-        from: { email: this.config.fromEmail, name: 'Track Forge' },
+        from: { email: this.config.fromEmail, name: GAME_NAME },
         to: [{ email: message.to }],
         subject: message.subject,
         text: message.text,

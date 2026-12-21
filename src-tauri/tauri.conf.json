@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "TrackForge",
+  "productName": "Wheeligans",
   "version": "2.0.0",
   "identifier": "io.trackforge.desktop",
   "build": {
@@ -9,7 +9,7 @@
   "app": {
     "windows": [
       {
-        "title": "TrackForge",
+        "title": "Wheeligans",
         "width": 1280,
         "height": 800,
         "minWidth": 800,

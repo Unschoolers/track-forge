@@ -67,7 +67,7 @@ function draftRounds(body: Record<string, unknown>) {
   const tracks = body.tracks
   if (!Array.isArray(tracks) || !tracks.length || tracks.length > MAX_CUP_ROUNDS ||
       tracks.some(item => typeof item !== 'string' || !item.length))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Upload 1–12 Track Forge exports.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Upload 1–12 track exports.')
   const settings = decodeCupRoundSettings(body.roundSettings, tracks.length)
   if (body.roundSettings === undefined ? tracks.length !== 3 : !settings)
     throw new HttpError(HTTP_STATUS.badRequest, 'Provide valid race settings for every configured round.')

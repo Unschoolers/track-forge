@@ -1052,7 +1052,7 @@ describe('Nearby Arcade', () => {
         const rejectingDevice = legacy === 'host' ? guest : host
         await vi.waitFor(() => {
           expect(rejectingDevice.snapshot().phase).toBe('idle')
-          expect(rejectingDevice.snapshot().error).toContain('Update Track Forge')
+          expect(rejectingDevice.snapshot().error).toContain('Update Wheeligans')
         }, { interval: 5 })
         expect(startHost).not.toHaveBeenCalled()
         expect(startGuest).not.toHaveBeenCalled()

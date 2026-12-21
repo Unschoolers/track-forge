@@ -1,3 +1,4 @@
+import { GAME_NAME } from '../../../../src/domain/gameBrand.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/httpError.js'
@@ -18,7 +19,7 @@ function badCommand(): never {
   throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verified Cup command.')
 }
 export function decodeCupAttemptCommand(body: Record<string, unknown>): CupAttemptCommand {
-  if (body.protocol !== CUP_ATTEMPT_PROTOCOL) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update Track Forge for verified Cup racing.')
+  if (body.protocol !== CUP_ATTEMPT_PROTOCOL) throw new HttpError(HTTP_STATUS.upgradeRequired, `Update ${GAME_NAME} for verified Cup racing.`)
   if (!isWeeklyCupId(body.week) || !isDigest(body.revision)) return badCommand()
   const base = { week: body.week, revision: body.revision }
   const size = Object.keys(body).length

@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createSocialIcon } from '@/ui/components/socialIcon'
 import { createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
@@ -40,8 +41,12 @@ export function createHomeScreen(
   }
 
   const title = element('h1', 'home-title')
-  title.setAttribute('aria-label', 'Track Forge')
-  title.append(element('span', 'home-brand-track', 'TRACK'), element('span', 'home-brand-accent', 'FORGE'))
+  title.setAttribute('aria-label', GAME_NAME)
+  const logo = element('img')
+  logo.src = `${import.meta.env.BASE_URL}icons/wheeligans.webp`
+  logo.alt = ''
+  logo.draggable = false
+  title.append(logo)
   const brand = element('div', 'home-brand')
   brand.append(title)
   const rank = racer && equippedRacerRank(racer.car, state.quests)

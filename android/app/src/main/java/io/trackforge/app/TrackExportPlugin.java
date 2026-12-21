@@ -230,7 +230,7 @@ public class TrackExportPlugin extends Plugin {
         intent.setType(TRACK_MIME_TYPE);
         intent.putExtra(Intent.EXTRA_STREAM, uri);
         if (text != null && !text.isEmpty()) intent.putExtra(Intent.EXTRA_TEXT, text);
-        intent.setClipData(ClipData.newRawUri("Track Forge track", uri));
+        intent.setClipData(ClipData.newRawUri("Race track", uri));
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         return intent;
     }

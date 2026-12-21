@@ -18,7 +18,7 @@ import { normalizeTrackTags } from '../../../../src/domain/track/trackDiscovery.
 import { readMarketplaceCursor } from './marketplaceCursor.js'
 
 export function assertCommunityPolicy(value: unknown): void {
-  if (value !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest Track Forge before publishing.')
+  if (value !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest version of the game before publishing.')
 }
 
 export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'unpublish' | 'vote' | 'report' | 'block' | 'blocked') {

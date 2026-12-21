@@ -1,3 +1,4 @@
+import { GAME_NAME } from '@/domain/gameBrand'
 import { TERRAIN_LIMITS, WORLD_ELEVATION } from '@/domain/config'
 import { TERRAIN_KINDS, type CreatorGhostChallenge, type Track, type Vector2 } from '@/domain/model'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
@@ -99,7 +100,7 @@ function parseTrackFile(content: string):
   const envelope = object(parsed)
   return envelope?.format === TRACK_EXPORT_FORMAT || envelope?.format === SIGNED_TRACK_REPLY_FORMAT
     ? { ok: true, envelope }
-    : { ok: false, message: 'Not a supported Track Forge export.' }
+    : { ok: false, message: `Not a supported ${GAME_NAME} export.` }
 }
 
 export async function parseSharedTrackImport(content: string): Promise<TrackImportResult> {
@@ -147,7 +148,7 @@ export function decodeTrackExport(parsed: unknown): TrackImportResult {
   const envelope = object(parsed)
   if (envelope?.format !== TRACK_EXPORT_FORMAT || envelope.formatVersion !== trackExportFormatVersion(envelope.track) ||
       Object.hasOwn(envelope, 'signature')) {
-    return { ok: false, message: 'Not a supported Track Forge export.' }
+    return { ok: false, message: `Not a supported ${GAME_NAME} export.` }
   }
   if (Object.hasOwn(envelope, 'creatorChallenge')) {
     return { ok: false, message: 'Creator ghost challenges require a signed track file.' }

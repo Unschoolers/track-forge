@@ -249,7 +249,7 @@ async function commitReceipts(config: ApiConfig, current: StoredProgress, receip
 export async function ensurePaintLedger(config: ApiConfig, userId: string, now: number): Promise<StoredProgress | null> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await readProgress(config, userId);
-    if (current?.accountDeletionRequestedAt !== undefined) throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.');
+    if (current?.accountDeletionRequestedAt !== undefined) throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted.');
     if (!current || current.paintSequence !== undefined) return current;
     const inventory = decodePaintInventory(current.ledger.inventory);
     if (!inventory || current.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid opening paint inventory.');
@@ -286,7 +286,7 @@ export async function changeFencedProgress(config: ApiConfig, userId: string,
     const current = await readProgress(config, userId)
     if (!current?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
     if (current.accountDeletionRequestedAt !== undefined)
-      throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.')
+      throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted.')
     // Read progress before the authority. Deletion changes its ETag atomically,
     // and a read which already contains the deletion marker cannot grant.
     const guard = await fence()
@@ -504,7 +504,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     const current = await readProgress(config, userId);
     if (!current) throw new HttpError(HTTP_STATUS.conflict, "Initialize your inventory first.");
     if (current.accountDeletionRequestedAt !== undefined)
-      throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.');
+      throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted.');
     if (duplicate) return current;
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);

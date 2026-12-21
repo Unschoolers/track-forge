@@ -1,3 +1,4 @@
+import { isReservedPlayerName } from '../../../../src/domain/gameBrand.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { ItemDefinition } from '@azure/cosmos'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -15,9 +16,10 @@ const ownerId = (owner: string) => `owner:${digest(owner)}`
 const nameId = (name: string) => `name:${digest(name.normalize('NFKC').toLowerCase())}`
 type Owner = { id: string; userId: string; kind: 'player-name-owner'; owner: string; name: string; _etag?: string }
 type Reservation = { id: string; userId: string; kind: 'player-name-reservation'; owner: string }
+const invalidName = 'Choose a valid, non-reserved player name.'
 function validName(raw: unknown): string {
   const name = typeof raw === 'string' ? normalizeDisplayName(raw.normalize('NFKC')) : undefined
-  if (!name || name.toLowerCase() === 'track forge') throw new HttpError(HTTP_STATUS.badRequest, 'Choose a valid, non-reserved player name.')
+  if (!name || name.toLowerCase() === 'track forge') throw new HttpError(HTTP_STATUS.badRequest, invalidName)
   return name
 }
 async function read<T extends ItemDefinition>(config: ApiConfig, id: string): Promise<T | null> {
@@ -54,6 +56,8 @@ export async function resolveChallengeRecipient(config: ApiConfig, raw: unknown)
 async function reserveAttempt(config: ApiConfig, owner: string, name: string, key: string,
   current: Owner | null): Promise<boolean> {
   const sameKey = current !== null && nameId(current.name) === key
+  // An existing owner keeps the name, including case-only edits. Only new claims are reserved.
+  if (!sameKey && isReservedPlayerName(name)) throw new HttpError(HTTP_STATUS.badRequest, invalidName)
   const existing = await read<Reservation>(config, key)
   validateReservation(existing, key)
   if (existing && existing.owner !== owner) throw new HttpError(HTTP_STATUS.conflict, 'This player name is already taken.')
