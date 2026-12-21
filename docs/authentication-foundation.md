@@ -181,23 +181,34 @@ automatic sync in Diagnostics. Native credential storage is unchanged.
 
 ### Publishing the browser build
 
-Dispatch **Frontend** on `main` to publish the game on Azure alongside
-the Android and Windows release. The `deploy-web` job reuses the production
-artifact after the mobile, production smoke and lane checks pass. It can
-run independently of both native jobs. The existing `azure-prod` identity
+Dispatch **Frontend** once on `main` to publish the game on Azure and itch.io
+alongside the Android and Windows release. Both browser jobs reuse the same
+production artifact after the mobile, production smoke and lane checks
+pass. They run independently of one another and native packaging.
+
+`deploy-itch` verifies the pinned Butler download and publishes to
+`unschoolers/wheeligans:html5`. The `itch-production` environment allows
+only the `main` branch. Its `BUTLER_API_KEY` secret supplies the
+[Butler login](https://itch.io/docs/butler/login.html) to the upload step.
+The job waits for any pending build, skips an equal or newer version, and
+verifies the completed build ID and version. If this job fails, check the
+channel and rerun the failed job. It uses the original artifact's version.
+The offline game does not gate the API minimum. Check **Play online** on
+[itch.io](https://unschoolers.itch.io/wheeligans) after release.
+
+For `deploy-web`, the existing `azure-prod` identity
 reads the deployment key at runtime using `Microsoft.Web/staticSites/Read`
 and `Microsoft.Web/staticSites/listsecrets/action` scoped to `wheeligans-play`.
 No deployment key belongs in the repository. The job checks the release
 stamp, HTML and security policy at the custom address before the API
 minimum can advance. PRs and routine pushes cannot deploy the game.
 
-The itch.io upload remains a separate Butler operation. For that upload
-or the initial Azure bootstrap, use the following procedure.
+For the initial Azure setup only, follow these steps.
 
 1. Use the checkout and run number and attempt from a verified Frontend run.
    Set `VITE_TRACKFORGE_UPDATE_CHANNEL=production`, `VITE_TRACKFORGE_BUILD_RUN`
-   and `VITE_TRACKFORGE_BUILD_ATTEMPT`. Run `npm run build -- --base ./`
-   so the itch.io upload can resolve assets under its versioned path.
+   and `VITE_TRACKFORGE_BUILD_ATTEMPT`. Run `npm run build`. Vite uses
+   relative asset paths so the same game works in a nested itch.io frame.
    Browser sign-in shares the GitHub minimum build with native releases.
    Publish a compatible web build before raising `TRACKFORGE_MIN_GITHUB_BUILD`
    or the API will return HTTP 426 to older browser clients.
@@ -212,11 +223,10 @@ or the initial Azure bootstrap, use the following procedure.
    origin alongside the native origins. Keep the shared itch.io origin and
    the generated Azure hostname out of both lists. Confirm the email
    endpoint accepts the custom origin and rejects the shared one.
-4. Run `butler push dist unschoolers/wheeligans:html5 --if-changed --userversion <version>`
-   and verify **Play online** on the public game page. To roll back after
-   promotion, release the previous working code with a new build number.
-   Remove the custom origin from both API
-   lists before retiring the host or changing ownership of the DNS record.
+
+To roll back after promotion, release the previous working code with a
+new build number. Remove the custom origin from both API lists before
+retiring the host or changing ownership of the DNS record.
 
 ## Explicit guest / registered profile choice
 

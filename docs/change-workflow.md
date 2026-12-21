@@ -125,11 +125,12 @@ Use a concise player-facing PR title for game-only work. When a PR combines game
 
 ## Mandatory client release policy
 
-Manual Frontend releases on main share one tested production bundle. Android,
-Windows and the [web deployment](authentication-foundation.md#publishing-the-browser-build)
-can run independently after their required checks. The APKs and EXE remain
-on one GitHub release. The Azure game must be at least as recent as that
-release before the API can enforce its minimum. The published stamp uses
+One Frontend dispatch on main shares a tested production bundle across Android,
+Windows and the [Azure and itch.io jobs](authentication-foundation.md#publishing-the-browser-build).
+All four run independently after their required checks. The APKs and EXE
+remain on one GitHub release. The Azure game must be at least as recent as
+that release before the API can enforce its minimum. The offline itch.io
+game can be retried independently. The Azure stamp and Butler version use
 the run and attempt from the bundle, including when only a job is retried.
 
 GitHub APK (production and preview) and Windows builds identify themselves with the embedded run/attempt; Play builds send their independent Android version code. Authenticated gameplay APIs reject older or unidentified clients with HTTP 426 once the applicable release minimum is published. Authentication, account ownership and deletion fences still apply; the header is compatibility metadata, not security attestation. Logout and account deletion are deliberately exempt. No per-user flag.
