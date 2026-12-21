@@ -13,6 +13,8 @@ import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit,
 import { isRewardComplete, periodIds } from '../../../../src/domain/progression/quests.js'
 import { audienceMember, ANNOUNCEMENT_PARTITION } from '../../src/social/announcementAudience.js'
 import type { LiveEvent } from '../../../../src/domain/progression/liveChallenge.js'
+import { winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
+import { advanceForgePassFromCup } from '../../src/progression/progress.js'
 import { createPaintInventory, paintTotal } from '../../../../src/domain/progression/carPaint.js'
 
 const fake = vi.hoisted(() => {
@@ -884,4 +886,23 @@ it('rejects invalid, locked and partially spent batches without changing the wal
   await expect(roll(spins)).rejects.toMatchObject({ status: 409 })
   expect((await readProgress(config, '111'))?.forgePass?.spins).toHaveLength(1)
   expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true, scanned: 2 })
+})
+
+
+it('persists and replays an archived published season spin without changing Winter', async () => {
+  const season: SeasonDefinition = { ...winterSeason, id: 'a2d5c52b-4f05-4d80-9fa1-84a1f093a1ca',
+    revision: 1, title: 'Circuit', startsAt: FORGE_PASS.endsAt,
+    endsAt: FORGE_PASS.endsAt + 28 * 86_400_000, weeks: [20843, 20850, 20857, 20864] }
+  await initializeProgress(config, '111', season.startsAt)
+  await changeProgress(config, '111', current => advanceForgePassFromCup(current, 20843, season.startsAt, season),
+    undefined, season.startsAt)
+  const spin = { seasonId: season.id, day: 1, lane: 'founder' } as const
+  const roll = () => claimForgeSpin(config, '111', { ...spin }, season.endsAt, 'green')
+  const first = await roll()
+  const replay = await roll()
+  expect(replay.transaction).toEqual(first.transaction)
+  expect(first.transaction.sourceId).toBe(forgeSpinSourceId(spin))
+  expect(replay.progress.forgePass).toBeUndefined()
+  expect(replay.progress.seasonPasses?.[0]?.progress.spins).toHaveLength(1)
+  expect(replay.progress.ledger.balance).toBe(1)
 })

@@ -15,7 +15,8 @@ import { MAX_TRACK_CHARS } from '../tracks/trackBackup.js'
 import { publicProgress, refreshProgress } from './progress.js'
 import { ensurePaintLedger } from './repository.js'
 import { progressionResponse } from './progressionResponse.js'
-import { ownerSeasonAccess, requireRehearsalOwner } from './rehearsalOwner.js'
+import { seasonAccess } from './seasonAccess.js'
+import { requireRehearsalOwner } from './rehearsalOwner.js'
 import { prepareRehearsalAction, type RehearsalAction } from './rehearsalActions.js'
 import { changeRehearsal, closeRehearsal, readRehearsal, startRehearsal, type RehearsalRun } from './rehearsalStore.js'
 import { decodeCareerStart, decodeCareerFinish, raceId } from './careerRaceCommands.js'
@@ -117,7 +118,7 @@ async function liveAccount({ config, userId, now }: Scope) {
   const principal = { userId, kind: 'registered' as const }
   const progress = await ensurePaintLedger(config, userId, now)
   const featured = await resolveFeaturedPaintCar(config, now)
-  return { ...progressionResponse(principal, { progress }, now, featured), ...await ownerSeasonAccess(config, principal, now) }
+  return { ...progressionResponse(principal, { progress }, now, featured), ...await seasonAccess(config, principal, now) }
 }
 
 const readActions = ['inventory', 'paint-history', 'progression-history', 'events', 'driver-receipt'] as const

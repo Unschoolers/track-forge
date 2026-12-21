@@ -1,4 +1,4 @@
-import { advanceForgeCupProgress, advanceForgeProgress, FORGE_LANES, FORGE_PASS, FORGE_DAILY_QUESTS, forgeLevel, forgeReward, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
+import { advanceForgeCupProgress, advanceForgeProgress, FORGE_PASS, FORGE_DAILY_QUESTS, forgeLevel, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
 import { winterCard, winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
 import { isStudioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import type { StudioSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
@@ -21,6 +21,9 @@ import type { SeasonalProgress } from './seasonalProgress.js';
 import type { AvatarReward } from '../../../../src/domain/progression/seasonalFeature.js';
 import type { LiveEventProgress } from '../../../../src/domain/progression/liveChallenge.js';
 
+import { seasonSlots, winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js';
+import type { SeasonPass } from '../../../../src/domain/progression/seasonProgress.js';
+
 export interface PlayerProgress {
   id: "progress";
   userId: string;
@@ -39,6 +42,7 @@ export interface PlayerProgress {
   activityIds: string[];
   seasonalProgress?: SeasonalProgress[];
   forgePass?: ForgeProgress;
+  seasonPasses?: readonly SeasonPass[];
   liveEventProgress?: LiveEventProgress[];
   paintSequence?: number;
   racerCards?: RacerCardAward[];
@@ -249,25 +253,39 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
   return { ...refreshed, ledger, activityIds: [...refreshed.activityIds, activityId] };
 }
 
-export function advanceForgePass(current: PlayerProgress, now: number): PlayerProgress {
-  return grantForgeLevel(current, advanceForgeProgress(current.forgePass, current.ledger.daily, now))
+export function advanceForgePass(current: PlayerProgress, now: number, season = winterSeason): PlayerProgress {
+  const previous = playerSeasonPass(current, season.id)?.progress
+  return grantForgeLevel(current, advanceForgeProgress(previous, current.ledger.daily, now, season), season)
 }
 
-export function advanceForgePassFromCup(current: PlayerProgress, cup: number, receivedAt: number): PlayerProgress {
-  return grantForgeLevel(current, advanceForgeCupProgress(current.forgePass, cup, receivedAt))
+export function advanceForgePassFromCup(current: PlayerProgress, cup: number, receivedAt: number, season = winterSeason): PlayerProgress {
+  if (current.forgePass?.cups?.includes(cup) || current.seasonPasses?.some(pass => pass.progress.cups?.includes(cup))) return current
+  const previous = playerSeasonPass(current, season.id)?.progress
+  return grantForgeLevel(current, advanceForgeCupProgress(previous, cup, receivedAt, season), season)
+}
+
+export function playerSeasonPass(current: PlayerProgress, seasonId: string): SeasonPass | undefined {
+  if (seasonId === FORGE_PASS.id) return current.forgePass ? { season: winterSeason, progress: current.forgePass } : undefined
+  return current.seasonPasses?.find(pass => pass.season.id === seasonId)
+}
+
+export function storeSeasonProgress(current: PlayerProgress, season: SeasonDefinition, progress: ForgeProgress): PlayerProgress {
+  if (season.id === FORGE_PASS.id) return { ...current, forgePass: progress }
+  const passes = current.seasonPasses ?? []
+  const replacement = { season, progress }
+  return { ...current, seasonPasses: passes.some(pass => pass.season.id === season.id)
+    ? passes.map(pass => pass.season.id === season.id ? replacement : pass) : [...passes, replacement] }
 }
 
 /** Commits every crossed milestone alongside the qualifying activity. */
-function grantForgeLevel(current: PlayerProgress, pass: ForgeProgress | undefined): PlayerProgress {
-  if (!pass || pass === current.forgePass) return current
-  let next: PlayerProgress = { ...current, forgePass: pass }
-  for (let level = forgeLevel(current.forgePass) + 1; level <= forgeLevel(pass); level++) {
-    for (const lane of FORGE_LANES) {
-      const reward = forgeReward(level, lane)
-      if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
-      if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
-      // Reactions derive from earned levels. Spins require their own paint receipt.
-    }
+function grantForgeLevel(current: PlayerProgress, pass: ForgeProgress | undefined, season = winterSeason): PlayerProgress {
+  const previous = playerSeasonPass(current, season.id)?.progress
+  if (!pass || pass === previous) return current
+  let next = storeSeasonProgress(current, season, pass)
+  for (const { day, reward } of seasonSlots(season)) {
+    if (day <= (previous ? forgeLevel(previous) : -1) || day > forgeLevel(pass)) continue
+    if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
+    if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
   }
   return next
 }
@@ -327,6 +345,7 @@ export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId
     ...(current.profileAvatarId === undefined ? {} : { profileAvatarId: current.profileAvatarId }),
     // Earlier APKs reject the entire inventory on a new UTC date or Cup-earned spin.
     ...(current.forgePass ? { forgePassV2: current.forgePass } : {}),
+    ...(current.seasonPasses ? { seasonPasses: current.seasonPasses } : {}),
     ...(current.studioSkins ? { studioSkins: current.studioSkins } : {}),
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
     ...(current.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: current.monsterTruckSkin }),

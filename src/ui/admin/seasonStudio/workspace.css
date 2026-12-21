@@ -1,5 +1,9 @@
 .admin-season-workspace { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
-.admin-season-workspace .admin-category { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-season-workspace .admin-season-navigation { grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr) minmax(0, 1fr); }
+.admin-season-navigation .tf-menu-action { min-height: 44px; white-space: normal; }
+.season-editor { display: grid; gap: .65rem; min-width: 0; }
+#app .season-editor [data-action="season-background"] { min-height: 44px; font-size: .85rem; padding-inline: .75rem; }
+.season-editor .season-row { flex-wrap: wrap; }
 .admin-season-schedule { display: grid; gap: .55rem; min-width: 0; }
 .admin-season-weeks {
   display: grid; align-items: start; gap: .38rem;

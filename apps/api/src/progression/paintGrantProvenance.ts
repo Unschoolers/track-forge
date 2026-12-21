@@ -1,5 +1,6 @@
 import { PAINT_IDS } from '../../../../src/domain/progression/carPaint.js'
-import { forgeSpinSourceId, isForgeSpin } from '../../../../src/domain/progression/forgePass.js'
+import { forgeSpinSourceId } from '../../../../src/domain/progression/forgePass.js'
+import { decodeSpinRequest } from '../../../../src/domain/progression/seasonProgress.js'
 import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { createRewardGrant, type RewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
 
@@ -7,8 +8,8 @@ import { createRewardGrant, type RewardGrant } from '../../../../src/domain/prog
 function forgeSeasonId(sourceId: string): string | undefined {
   const [event, pass, seasonId, day, lane, ...extra] = sourceId.split(':')
   if (event !== 'event' || pass !== 'forge' || !seasonId || !day || !lane || extra.length) return
-  const spin = { seasonId, day: Number(day), lane }
-  if (isForgeSpin(spin) && forgeSpinSourceId(spin) === sourceId) return spin.seasonId
+  const spin = decodeSpinRequest({ seasonId, day: Number(day), lane })
+  if (spin && forgeSpinSourceId(spin) === sourceId) return spin.seasonId
 }
 
 function rewardSource(transaction: PaintTransaction) {

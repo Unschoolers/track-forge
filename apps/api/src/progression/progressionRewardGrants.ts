@@ -20,7 +20,7 @@ function configuredEventGrants(before: PlayerProgress, after: PlayerProgress, gr
  * The calling repository commits these rows in the same owner batch as progress.
  */
 export function progressionRewardGrants(before: PlayerProgress, after: PlayerProgress, grantedAt: number, cupSkinId?: VehicleSkinId): RewardGrant[] {
-  const season = before.forgePass !== after.forgePass ? seasonRewardGrants(before, after, grantedAt) : []
+  const season = before.forgePass !== after.forgePass || before.seasonPasses !== after.seasonPasses ? seasonRewardGrants(before, after, grantedAt) : []
   const events = configuredEventGrants(before, after, grantedAt)
   if (before.racerCards === after.racerCards && before.weeklyCupXp === after.weeklyCupXp) return [...season, ...events]
   return [...season, ...events, ...cupRewardGrants(before, after, grantedAt, cupSkinId)]

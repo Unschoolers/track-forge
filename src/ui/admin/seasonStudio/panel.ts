@@ -1,19 +1,20 @@
 import { PASS_NAME } from '@/domain/gameBrand'
 import { PAINT_RARITIES } from '@/domain/progression/carPaint'
 import { FORGE_DAILY_QUESTS, FORGE_PASS, forgeLevel, forgeSpinCount } from '@/domain/progression/forgePass'
-import { completedQuests, isRewardComplete, periodIds, QUEST_KINDS, QUEST_RULES } from '@/domain/progression/quests'
+import { completedQuests, isRewardComplete, QUEST_KINDS, QUEST_RULES } from '@/domain/progression/quests'
 import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createRewardProgress } from '@/ui/components/rewardRow'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction, createMenuChoices } from '@/ui/menu/menuControls'
-import { winterPromotion } from '@/ui/modals/promotion'
 import { createSeasonPreviews, type PracticeOutcome, type SeasonPreviews } from './previews'
-import type { FramingClient } from './cardFraming'
+import type { ReadFraming } from '@/ui/components/seasonCardScene'
 import { rewardGallery } from './rewards'
 import { SeasonSession } from './session'
 import './seasonStudio.css'
 
-const calendarDays = periodIds(FORGE_PASS.endsAt).daily - periodIds(FORGE_PASS.startsAt).daily
+import type { CupWindow } from './library'
+import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
+
 const date = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const tiers = ['Regular', 'Advanced'] as const
 const sections = ['Progress', 'Games', 'Rewards'] as const
@@ -21,29 +22,21 @@ type Section = typeof sections[number]
 
 function campaign(session: SeasonSession, previews: SeasonPreviews) {
   const area = createUiSurface('section', 'season-campaign', 'dense')
-  const poster = createUiSurface('div', 'season-poster', 'artwork')
-  const image = element('img')
-  image.src = winterPromotion.artwork
-  image.alt = winterPromotion.artworkAlt
-  const dates = date.formatRange(FORGE_PASS.startsAt, FORGE_PASS.endsAt - 1)
-  const copy = element('div')
-  copy.append(element('span', '', `${dates} UTC`), element('h2', '', FORGE_PASS.title))
-  poster.append(image, copy)
   const banner = createMenuAction('Preview banner', 'season-banner', previews.banner)
   banner.append(element('small', '', previews.bannerState))
   const shortcut = createUiSurface('div', 'home-screen season-shortcut', 'dense')
-  shortcut.append(createPassShortcut(session.progress, () => previews.pass(), previews.advanced))
-  area.append(poster, banner, shortcut, createMenuAction('Preview championship', 'season-championship-preview', previews.championship))
+  shortcut.append(createPassShortcut(session.progress, () => previews.pass(), previews.advanced, session.season))
+  area.append(shortcut, banner, createMenuAction('Championship', 'season-championship-preview', previews.championship))
   return area
 }
 
 function simulationControls(session: SeasonSession, advanced: boolean, update: () => void) {
   const section = createUiSurface('section', 'season-clock', 'dense')
   const complete = isRewardComplete(session.ledger.daily, 'daily', 'bonus')
-  const finalDay = session.day === calendarDays
+  const finalDay = session.day === session.calendarDays
   const level = forgeLevel(session.progress)
   const header = element('div', 'season-row')
-  const today = session.ended ? 'Season ended' : `Day ${session.day} of ${calendarDays}`
+  const today = session.ended ? 'Season ended' : `Day ${session.day} of ${session.calendarDays}`
   header.append(element('h3', '', today), element('span', '', `${date.format(session.now)} UTC`))
   const meter = createRewardProgress(`${PASS_NAME} levels`, level, FORGE_PASS.levels)
   const finish = createMenuAction(complete ? 'Complete next day' : 'Complete day', 'season-complete', () => {
@@ -66,7 +59,7 @@ function simulationControls(session: SeasonSession, advanced: boolean, update: (
   controls.append(finish, next, cup)
   const status = element('p', 'season-hint')
   status.setAttribute('role', 'status')
-  if (level === FORGE_PASS.levels) status.textContent = advanced ? 'Pass complete. Santa’s Sleigh is unlocked.' : 'Pass complete.'
+  if (level === FORGE_PASS.levels) status.textContent = advanced && session.season.id === FORGE_PASS.id ? 'Pass complete. Santa’s Sleigh is unlocked.' : 'Pass complete.'
   else if (session.ended) status.textContent = 'New unlocks have ended. You can still use earned spins.'
   else if (complete) status.textContent = 'Today’s quests are complete. View the pass to try your rewards.'
   else status.textContent = `Complete any ${FORGE_DAILY_QUESTS} daily quests or simulate a Cup finish to earn a level.`
@@ -87,7 +80,7 @@ function scenarioControls(session: SeasonSession, reset: (level: number) => void
   select.addEventListener('change', () => {
     if (!select.value) return
     if (select.value === 'last' || select.value === 'end') {
-      while (session.day < calendarDays) session.nextDay()
+      while (session.day < session.calendarDays) session.nextDay()
       if (select.value === 'end') session.nextDay()
       update()
     } else reset(Number(select.value))
@@ -127,7 +120,7 @@ function games(session: SeasonSession, previews: SeasonPreviews) {
   const picker = createMenuChoices<PracticeOutcome>('Practice result', choices.map(value => ({ value, label: value })),
     previews.outcome, value => { previews.outcome = value })
   const play = createMenuAction('Play practice spin', 'season-practice', previews.practice, 'primary')
-  const count = session.progress ? forgeSpinCount(session.progress, previews.advanced) : 0
+  const count = session.progress ? forgeSpinCount(session.progress, previews.advanced, session.season) : 0
   const earned = createMenuAction(`Use pass spin (${count})`, 'season-spin', () => previews.pass('wheel'))
   earned.disabled = count === 0
   group.append(tile, picker.element, play, earned)
@@ -138,27 +131,27 @@ function games(session: SeasonSession, previews: SeasonPreviews) {
   return group
 }
 
-/** The simulation stays local. Only artwork placement uses the scoped publishing client. */
-export function createSeasonStudio(framing?: FramingClient) {
+/** The simulator can read published scenes, but never receives a publishing client. */
+export function createSeasonSimulator(readCardFraming?: ReadFraming, season: SeasonDefinition = winterSeason, windows?: readonly CupWindow[]) {
   const root = createUiSurface('section', 'season-studio', 'dense')
-  const session = new SeasonSession()
-  const previews = createSeasonPreviews(session, render, framing)
+  const session = new SeasonSession(Math.random, season, windows)
+  const previews = createSeasonPreviews(session, render, readCardFraming)
   const controls = createUiSurface('section', 'season-controls', 'dense')
   const stage = element('div', 'season-stage')
-  const modes = createMenuChoices<Section>('Studio view', sections.map(value => ({ value, label: value })), 'Progress', paint)
+  const modes = createMenuChoices<Section>('Simulation view', sections.map(value => ({ value, label: value })), 'Progress', paint)
   modes.element.classList.add('season-modes')
-  const notice = element('p', 'season-notice', 'Preview only · No player data changes')
-  const tier = createMenuChoices('Preview pass access', tiers.map(value => ({ value, label: value })), 'Advanced', value => {
+  const notice = element('p', 'season-notice', `${season.title || 'Untitled season'} · Preview only`)
+  const tier = createMenuChoices('Preview pass access', tiers.map(value => ({ value, label: value })), season.advanced ? 'Advanced' : 'Regular', value => {
     previews.advanced = value === 'Advanced'
     render()
     tier.element.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true })
   })
-  controls.append(tier.element, modes.element, stage)
+  if (season.advanced) controls.append(tier.element)
+  controls.append(modes.element, stage)
   let section: Section = 'Progress'
 
   function paint(next: Section) {
     section = next
-    notice.textContent = framing && section === 'Rewards' ? 'Open a card to adjust and publish its placement.' : 'Preview only · No player data changes'
     if (section === 'Rewards') stage.replaceChildren(rewardGallery(session.progress, previews))
     else if (section === 'Games') stage.replaceChildren(games(session, previews))
     else stage.replaceChildren(simulationControls(session, previews.advanced, render), scenarioControls(session, reset, render),
@@ -178,6 +171,10 @@ export function createSeasonStudio(framing?: FramingClient) {
     render()
   }
 
+  function resume() {
+    if (section === 'Rewards') paint(section)
+  }
+
   render()
-  return { element: root, suspend: previews.suspend, dispose() { previews.reset(); session.reset(); root.replaceChildren() } }
+  return { element: root, resume, suspend: previews.suspend, dispose() { previews.reset(); session.reset(); root.replaceChildren() } }
 }

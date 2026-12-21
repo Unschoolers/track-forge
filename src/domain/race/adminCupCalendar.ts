@@ -4,7 +4,13 @@ import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from './wee
 
 export const ADMIN_CUP_CALENDAR_WEEKS = 8
 export type AdminCupAdmission = 'legacy' | 'automatic' | 'unpublished' | 'open' | 'locked' | 'closed'
+export interface AdminCupSeasonSummary {
+  readonly title: string
+  readonly week: number
+  readonly total: number
+}
 export interface AdminCupCalendarSlot {
+  readonly season?: AdminCupSeasonSummary
   readonly racerReward?: RacerRef
   readonly configuration: WeeklyCupConfiguration
   readonly admission: AdminCupAdmission
@@ -26,6 +32,12 @@ export interface AdminCupCalendar {
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
+function decodeSeasonSummary(value: unknown): AdminCupSeasonSummary | undefined {
+  if (!object(value) || typeof value.title !== 'string' || !value.title.trim() || value.title.length > 80 ||
+    typeof value.week !== 'number' || !Number.isSafeInteger(value.week) || value.week < 1 ||
+    typeof value.total !== 'number' || !Number.isSafeInteger(value.total) || value.total < value.week) return undefined
+  return { title: value.title, week: value.week, total: value.total }
+}
 function decodeVerification(value: unknown): AdminCupCalendarSlot['verification'] {
   if (!object(value) || typeof value.pending !== 'number' || !Number.isSafeInteger(value.pending) || value.pending < 0 ||
       (value.closure !== 'open' && value.closure !== 'finalizing' && value.closure !== 'frozen')) return
@@ -45,13 +57,15 @@ function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   const admission = value.admission
   if (!configuration || (admission !== 'legacy' && admission !== 'automatic' && admission !== 'unpublished' && admission !== 'open' &&
       admission !== 'locked' && admission !== 'closed')) return undefined
+  const season = decodeSeasonSummary(value.season)
+  if (value.season !== undefined && !season) return undefined
   const actions = decodeSlotActions(value)
   if (!actions) return undefined
   const verification = decodeVerification(value.verification)
   if (value.verification !== undefined && !verification) return undefined
   let racerReward: RacerRef | undefined
   try { racerReward = value.racerReward === undefined ? undefined : decodeRacerRef(value.racerReward) } catch { return undefined }
-  return { configuration, admission, ...(racerReward ? { racerReward } : {}), ...(verification ? { verification } : {}), ...actions }
+  return { configuration, admission, ...(season ? { season } : {}), ...(racerReward ? { racerReward } : {}), ...(verification ? { verification } : {}), ...actions }
 }
 export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undefined {
   if (!object(value) || typeof value.currentWeek !== 'number' || !Array.isArray(value.slots) ||

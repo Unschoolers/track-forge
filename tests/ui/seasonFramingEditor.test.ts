@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFramingClient } from '@/ui/admin/seasonStudio/cardFraming'
-import { createSeasonStudio } from '@/ui/admin/seasonStudio/panel'
+import { createSeasonEditor } from '@/ui/admin/seasonStudio/editor'
 import type { SeasonCardFraming } from '@/domain/progression/seasonCardFraming'
 
 const legendary = 'blue:winter-legends-2026-legendary'
@@ -11,7 +11,7 @@ const other = { x: -.2, y: .1, scale: .8 }
 let state: SeasonCardFraming
 let readFails: boolean
 let postMode: 'ok' | 'conflict' | 'mismatch' | 'wrong-source'
-let studio: ReturnType<typeof createSeasonStudio>
+let studio: ReturnType<typeof createSeasonEditor>
 
 const send = vi.fn(async (body?: Record<string, unknown>): Promise<unknown> => {
   if (!body) {
@@ -55,8 +55,7 @@ function posts() {
 }
 
 async function openEditor() {
-  action('season-reward-4-founder').click()
-  action('season-place').click()
+  action('season-edit-4-founder').click()
   await vi.waitFor(() => expect(status()).toBe('Published placement'))
 }
 
@@ -71,13 +70,13 @@ beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.spyOn(Storage.prototype, 'setItem')
   vi.stubGlobal('fetch', vi.fn())
-  studio = createSeasonStudio(createFramingClient(send))
+  studio = createSeasonEditor(createFramingClient(send))
   document.getElementById('app')?.append(studio.element)
-  document.querySelector<HTMLInputElement>('input[value="Rewards"]')?.click()
+  studio.refresh()
 })
 
 afterEach(() => {
-  studio.dispose()
+  studio.suspend()
   document.body.replaceChildren()
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
@@ -111,9 +110,8 @@ describe('Season Studio card placement', () => {
     expect(state).toEqual({ revision: 8, cards: { [legendary]: { x: 0, y: 0, scale: 1.05 }, [common]: other } })
 
     action('frame-cancel').click()
-    action('close-dialog').click()
-    action('season-reward-1-free').click()
-    action('season-place').click()
+    expect(document.querySelector('dialog')).toBeNull()
+    action('season-edit-1-free').click()
     await vi.waitFor(() => expect(status()).toBe('Published placement'))
     expect(scene().dataset.seasonOutfit).toBe(common)
     expect(scene().style.getPropertyValue('--driver-x')).toBe('-20%')
@@ -132,14 +130,14 @@ describe('Season Studio card placement', () => {
     expect(status()).toBe('Unpublished changes')
     document.querySelector('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }))
     expect(document.querySelector('.season-framing')).toBeNull()
-    expect(action('season-place')).toBeTruthy()
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(action('season-edit-4-founder').isConnected).toBe(true)
     expect(posts()).toEqual([])
   })
 
   it('recovers from failed reads and preserves the draft on conflict and mismatched responses', async () => {
-    action('season-reward-4-founder').click()
     readFails = true
-    action('season-place').click()
+    action('season-edit-4-founder').click()
     await vi.waitFor(() => expect(status()).toBe('Read unavailable'))
     expect(action('frame-publish').disabled).toBe(true)
     readFails = false
@@ -185,8 +183,7 @@ it('publishes the season default and a card override independently, then clears 
   await vi.waitFor(() => expect(status()).toBe('Published for all players.'))
   expect(posts()).toEqual([{ background: 'circuit', expectedRevision: 7 }])
   action('frame-cancel').click()
-  action('season-reward-4-founder').click()
-  action('season-place').click()
+  action('season-edit-4-founder').click()
   await vi.waitFor(() => expect(status()).toBe('Published placement'))
   chooseBackground('hearth')
   action('frame-publish').click()

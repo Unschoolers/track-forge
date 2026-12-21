@@ -1,7 +1,10 @@
 import { progressionRewardGrants } from './progressionRewardGrants.js'
 import type { RewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
 import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
-import { decodeForgeProgress, isForgeActive } from '../../../../src/domain/progression/forgePass.js'
+import { decodeForgeProgress, isForgeActive, FORGE_PASS } from '../../../../src/domain/progression/forgePass.js'
+import { decodeSeasonPasses } from '../../../../src/domain/progression/seasonProgress.js'
+import { winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
+import { seasonAt } from '../admin/seasons/registry.js'
 import { guestActivityFence } from '../auth/guestActivityFence.js'
 import { decodeSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
 import type { OperationInput } from '@azure/cosmos'
@@ -59,6 +62,9 @@ function validateStoredCosmetics(resource: StoredProgress): void {
 
 function validateStoredCollections(resource: StoredProgress): void {
   if (resource.forgePass !== undefined && !decodeForgeProgress(resource.forgePass)) throw new Error('Invalid Forge Pass progress.')
+  if (resource.seasonPasses !== undefined && !decodeSeasonPasses(resource.seasonPasses)) throw new Error('Invalid season progress.')
+  const cups = [...(resource.forgePass?.cups ?? []), ...(resource.seasonPasses ?? []).flatMap(pass => pass.progress.cups ?? [])]
+  if (new Set(cups).size !== cups.length) throw new Error('Duplicate season Cup credit.')
   if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
   validateStoredCosmetics(resource);
   if (resource.liveEventProgress !== undefined && !decodeLiveEventProgress(resource.liveEventProgress)) throw new Error('Invalid live event progress.');
@@ -460,6 +466,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.giftedAvatarRewards === undefined ? {} : { giftedAvatarRewards: next.giftedAvatarRewards }),
     ...(next.forgePass ? { forgePass: next.forgePass } : {}),
+    ...(next.seasonPasses ? { seasonPasses: next.seasonPasses } : {}),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.studioSkins ? { studioSkins: next.studioSkins } : {}),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
@@ -482,11 +489,13 @@ async function readReceipt(config: ApiConfig, receipt: ActivityReceipt): Promise
   }
 }
 
-async function progressFromActivity(config: ApiConfig, current: StoredProgress, activity: VerifiedActivity, now: number, catalog: ReturnType<typeof readSeasonalCatalog>): Promise<PlayerProgress> {
+async function progressFromActivity(config: ApiConfig, current: StoredProgress, activity: VerifiedActivity, now: number,
+  { catalog, season }: { catalog: ReturnType<typeof readSeasonalCatalog>; season: SeasonDefinition | undefined }): Promise<PlayerProgress> {
   const { userId } = current
   const quest = recordVerifiedActivity(current, now, activity.id, activity.event)
-  const registered = (catalog.length > 0 || isForgeActive(now)) && await resolveAccountKind(config, userId) === 'registered'
-  const seasonal = registered ? advanceSeasonal(advanceForgePass(quest, now), catalog, activity.occurredAt, activity.event) : quest
+  const registered = (catalog.length > 0 || season !== undefined) && await resolveAccountKind(config, userId) === 'registered'
+  const earned = registered && season ? advanceForgePass(quest, now, season) : quest
+  const seasonal = registered ? advanceSeasonal(earned, catalog, activity.occurredAt, activity.event) : quest
   const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : []
   return advanceLiveEventProgress(seasonal, liveEvents, activity, now)
 }
@@ -497,6 +506,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
   if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.notFound, 'Not found.');
   const receipt = activityReceipt(userId, activity, now, casual);
   const catalog = readSeasonalCatalog();
+  const season = isForgeActive(now) ? winterSeason : now >= FORGE_PASS.endsAt ? await seasonAt(config, now) : undefined
   for (let attempt = 0; attempt < 5; attempt++) {
     // Read receipt before progress so an acknowledged receipt cannot return a snapshot
     // from before its transaction on the same session.
@@ -508,7 +518,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     if (duplicate) return current;
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);
-    const next = await progressFromActivity(config, current, activity, now, catalog)
+    const next = await progressFromActivity(config, current, activity, now, { catalog, season })
     const document = nextDocument(current, next);
     const grants = progressionRewardGrants(current, next, now)
     if (await commitReceipts(config, current, [receipt, ...grants], document, casual ? now : undefined)) return document;

@@ -5,6 +5,10 @@ const DAY = 86400000
 const WEEK = 7 * DAY
 export const MAX_CALENDAR_ADJUSTMENTS = 64
 export const CUP_END_EDIT_BUFFER_MS = 300000
+export function canScheduleSeason(season: Pick<CupEffectiveWindow, 'startsAt'>, now: number): boolean {
+  return season.startsAt > now + CUP_END_EDIT_BUFFER_MS
+}
+
 export interface CupCalendarAdjustment extends CupEffectiveWindow {
   readonly week: number
   readonly revision: string

@@ -6,6 +6,7 @@ import { preparePartitionedHandoff } from '../../cups/cupPartitionHandoff.js'
 import { PARTITION_PUBLICATION_BUFFER_MS } from '../../cups/cupPartitionCalendar.js'
 import { cupShiftedAdvanceReleasePolicy, requireCupShiftedAdvanceRelease } from '../../cups/cupPublicationRelease.js'
 import { withCupScheduleLock, type CupScheduleGuard } from '../../cups/cupScheduleLock.js'
+import { requireSeasonSafeCupShift } from '../seasons/cupShifts.js'
 
 const WEEK_MS = 7 * 86_400_000
 
@@ -32,6 +33,7 @@ function ready(current: Selection, next: Selection, now: number) {
 }
 
 export async function previewPartitionedCupAdvance(config: ApiConfig, week: number, now: number) {
+  await requireSeasonSafeCupShift(config, week)
   const [current, next] = await Promise.all([selection(config, week), selection(config, week + 7)])
   return { plan: plan(current, next, now + 1), previousTitle: cupDisplayTitle(current.configuration),
     nextTitle: cupDisplayTitle(next.configuration), previousCar: current.configuration.snapshot.car,
@@ -57,6 +59,7 @@ async function applyAdvance(config: ApiConfig, command: AdvanceCommand, clock: (
     return cupConflict('Cup selection changed. Review both Cups again.')
   const existing = a.outgoingHandoff
   if (!existing && !ready(current, next, clock())) return cupConflict('Cup is not ready to advance.')
+  if (!existing) await requireSeasonSafeCupShift(config, command.week, 'current')
   const handoff = await preparePartitionedHandoff(config, { week: command.week, revision: a.revision, nextRevision: b.revision,
     originalEnd: existing?.originalEnd ?? a.effectiveWindow.endsAt, cutoff: existing?.cutoff ?? clock() + 1,
     cascade: true, immediate: true }, clock, beforeWrite, guard)

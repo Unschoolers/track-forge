@@ -13,7 +13,6 @@
   #app .season-framing .modal-body { grid-template-columns: 1fr 1.3fr; }
   #app .season-framing .racer-reveal-stage { width: min(36vw, max(6rem, calc((100svh - 11.5rem) * .75))); }
 }
-.season-background-action { grid-column: 1 / -1; justify-self: start; }
 #app .card-placement .framing-panel { min-width: 0; width: 100%; box-sizing: border-box; }
 #app .card-placement .modal-body { overflow-y: auto; align-content: start; }
 #app .card-placement .framing-tools { flex-wrap: wrap; justify-content: center; }

@@ -2,6 +2,8 @@
 
 Players can open Winter Legends Championship from the Cup hub starting December 21, 2026 at 00:00 UTC. The season board shows how many Cups settled, each player's counted and dropped scores, and each player's gap to the leader. The final board displays a trophy on every champion's row. The trophy is part of standings and has no inventory or gifting behavior.
 
+Later championships use the Cup roster saved in their published season. The Cup hub opens the active season's standings, or the latest season the player joined when there is no active season. `GET /trackforge/season-championship` defaults to Winter Legends. The optional `seasonId` selects a published season from its opening instant onward, including after it ends. Every championship uses the same points table and counts at most three results.
+
 ## Cup membership and scoring
 
 Four specific verified Cups count. Their stable nominal IDs are independent of effective calendar changes, published titles, and revisions.
@@ -24,3 +26,17 @@ The authenticated standings request is read-only. It reads each selected Cup's g
 Withdrawals and account erasure remove identifiable results from the season board. Their frozen times still determine the other racers' exact weekly ranks. Since standings derive from current eligible score rows, season placements can change after such removals. The board applies community block, moderation, and suspension rules, and returns the top 25 and the authenticated player's placement without exposing account or score IDs. No legacy Cup, client submission, local save, ghost, or proof tape is read.
 
 Season Studio renders the production board against local example placements. The preview never accesses an account, writes progression, or grants a reward.
+
+## Season definitions and Forge Pass releases
+
+Winter Legends remains bundled and immutable. Season Studio can publish new Forge Pass seasons after Winter. Each release has a UUID, revision, title, theme, effective opening and closing times, consecutive nominal Cup IDs, 20 free slots, an optional Advanced lane and a welcome collectible. Use existing cards, reactions, sleigh and paint spins. A collectible may appear only once in a season. The schedule must provide enough UTC dates and Cups to reach all 20 levels.
+
+Owners save private drafts, then publish the exact saved revision. The API checks the current effective Cup windows, including automatic Cup forecasts, against the proposed dates. Publication rejects overlapping windows and shared Cup IDs. Cup date changes that would move reserved weeks are guarded. Publication and cancellation close five minutes before opening, matching the Cup edit buffer. A server can reuse its current partition observation for one minute. Each request still evaluates the effective dates against the server clock. Published definitions cannot be edited, and live or ended releases cannot be cancelled. The server selects the active season at the opening instant and excludes the closing instant, without an owner session or scheduled job.
+
+### Storage and compatibility
+
+The owner-only `GET /trackforge/admin/seasons` returns records and 26 current or upcoming Cup windows. `POST` accepts an action, full definition and UUID operation ID, and returns the updated record with an incremented revision. Retry an uncertain command with the same operation ID. Conflicting revisions require a reload. The registry uses the existing Cosmos inbox container in a dedicated partition, with conditional writes, a shared Cup schedule lock for publication, at most 64 records and a rolling audit of 256 changes.
+
+Player responses expose only published definitions and omit inactive Advanced rewards. The active definition is resolved by server time. Existing Winter progress remains in `forgePass`. New seasons use `seasonPasses` with a pinned definition and its progress, and `currentSeason` is account metadata. Earned spins remain available after the season ends. Drafts and cancelled records stay private.
+
+Deploy the compatible API before the game and dashboard. Preserve the registry and pinned player passes during rollback. Review scheduled releases before reverting the API, since older servers cannot interpret new season progression. Cancel future releases when appropriate, and retain compatible server support for active or earned rewards.

@@ -3,6 +3,7 @@ import {
   type ChampionshipCup, type ChampionshipEntry, type ChampionshipStandings,
 } from '../../../../src/domain/race/seasonChampionship.js'
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
+import type { SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import { PODIUM_SETTLEMENT_GRACE_MS, validCupName } from '../../../../src/domain/race/cupLeaderboard.js'
 import { cupDisplayTitle, isVerifiedCup, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { MAX_FROZEN_CUP_TIMES } from '../../../../src/domain/race/cupLifecycle.js'
@@ -98,8 +99,8 @@ async function visibleIdentities(config: ApiConfig, viewer: string, identities: 
   return (row: SeasonScore) => cupIdentityHidden(row, blocked, suspended)
 }
 
-async function publicStandings(config: ApiConfig, viewer: string, placements: readonly CupPlacement[]) {
-  const scores = aggregateChampionship(placements)
+async function publicStandings(config: ApiConfig, viewer: string, placements: readonly CupPlacement[], roster: SeasonDefinition | typeof SEASON_CHAMPIONSHIP) {
+  const scores = aggregateChampionship(placements, roster)
   const top = scores.slice(0, CHAMPIONSHIP_BOARD_LIMIT)
   const mine = scores.find(score => score.racer === viewer)
   const groups = groupIdentities(placements)
@@ -114,11 +115,12 @@ async function publicStandings(config: ApiConfig, viewer: string, placements: re
   return { entries: top.map(entry), mine: mine ? entry(mine) : null }
 }
 
-export async function readSeasonChampionship(config: ApiConfig, viewer: string, now: number): Promise<ChampionshipStandings> {
-  const seasonId = SEASON_CHAMPIONSHIP.id
-  const reads = await Promise.all(SEASON_CHAMPIONSHIP.weeks.map(week => now >= SEASON_CHAMPIONSHIP.startsAt
+export async function readSeasonChampionship(config: ApiConfig, viewer: string, now: number,
+  season: SeasonDefinition | typeof SEASON_CHAMPIONSHIP = SEASON_CHAMPIONSHIP): Promise<ChampionshipStandings> {
+  const { id: seasonId, weeks, startsAt } = season
+  const reads = await Promise.all(weeks.map(week => now >= startsAt
     ? readEligibleCup(config, week, now) : { cup: { week, status: 'scheduled' as const }, placements: [] }))
   const cups = reads.map(read => read.cup)
-  const standings = await publicStandings(config, viewer, reads.flatMap(read => read.placements))
+  const standings = await publicStandings(config, viewer, reads.flatMap(read => read.placements), season)
   return { seasonId, cups, ...standings, final: cups.every(cup => cup.status === 'settled') }
 }

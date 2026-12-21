@@ -1,21 +1,20 @@
-import type { AppCommand, AppOverlay, AppSnapshot } from '@/application/appState'
+import type { AppOverlay, AppSnapshot } from '@/application/appState'
+import { playerSeasonPasses, preferredSeasonPass, pendingSeasonSpins, type PlayerSeasonPass } from '@/application/progression/playerSeasonPasses'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import { FORGE_PASS, forgeSpinSourceId, forgeLevel, forgeSpinCount, isForgeActive, type ForgeSpin } from '@/domain/progression/forgePass'
+import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
+import { FORGE_PASS, forgeSpinSourceId, forgeLevel, isForgeActive, type ForgeSpin } from '@/domain/progression/forgePass'
 import { periodIds } from '@/domain/progression/quests'
 import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import { createForgePassModal, type ForgePassProps } from '@/ui/modals/forgePassModal'
-import { createPromotionModal, shouldShowPromotion, winterPromotion } from '@/ui/modals/promotion'
+import { createPromotionModal, shouldShowPromotion, seasonPromotion } from '@/ui/modals/promotion'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import { canShowRehearsalControls, isExpectedRehearsalTransition, type RehearsalAccount, type RehearsalAction } from './rehearsalTransition'
 
 type CampaignOverlay = Extract<AppOverlay, { type: 'promotion' | 'forge-pass' }>
 
-const campaigns = [{
-  promotion: winterPromotion,
-  eligible: (state: AppSnapshot, cloud: CloudProgressPort) =>
-    Boolean(cloud.spinForgeWheel) && forgeLevel(state.quests?.forgePass) !== FORGE_PASS.levels,
-  action: { type: 'open-forge-pass' } satisfies AppCommand,
-}]
+function currentPass(options: readonly PlayerSeasonPass[], now: number): PlayerSeasonPass | undefined {
+  return options.find(option => isForgeActive(now, option.season))
+}
 
 export function activeSeasonRehearsal(cloud: CloudProgressPort | undefined, now: number): boolean {
   const run = cloud?.snapshot()?.rehearsal
@@ -24,12 +23,13 @@ export function activeSeasonRehearsal(cloud: CloudProgressPort | undefined, now:
 
 export function showForgeShortcut(state: AppSnapshot, cloud: CloudProgressPort | undefined): boolean {
   if (!state.quests || !cloud?.spinForgeWheel) return false
-  const pass = state.quests.forgePass
   const now = Date.now()
   const account = cloud.snapshot()
   const rehearsal = account?.accountKind === 'registered' && account.rehearsalAvailable &&
     Boolean(cloud.startSeasonRehearsal) && now < FORGE_PASS.startsAt
-  return isForgeActive(now) || Boolean(rehearsal) || activeSeasonRehearsal(cloud, now) || Boolean(pass && forgeSpinCount(pass))
+  const options = playerSeasonPasses(state.quests, now)
+  return Boolean(currentPass(options, now) || rehearsal || activeSeasonRehearsal(cloud, now) ||
+    options.some(option => pendingSeasonSpins(option) > 0))
 }
 
 /** Let mandatory updates, account prompts and pending awards take priority over optional promotions. */
@@ -38,11 +38,13 @@ export function offerHomePromotion(state: AppSnapshot, controller: UiControllerP
   const account = cloud.snapshot()
   if (account?.accountKind !== 'registered') return
   const owner = account.userId
-  const match = campaigns.find(item => item.eligible(state, cloud) && shouldShowPromotion(item.promotion, owner, Date.now()))
-  if (!match) return
+  const match = currentPass(playerSeasonPasses(state.quests, Date.now()), Date.now())
+  if (!match || !cloud.spinForgeWheel || forgeLevel(match.progress) === match.season.levels) return
+  const promotion = seasonPromotion(match.season)
+  if (!shouldShowPromotion(promotion, owner, Date.now())) return
   queueMicrotask(() => {
     if (!available() || controller.snapshot() !== state || cloud.snapshot()?.userId !== owner) return
-    controller.dispatch({ type: 'open-promotion', campaign: match.promotion.id, owner })
+    controller.dispatch({ type: 'open-promotion', campaign: promotion.id, owner })
   })
 }
 
@@ -99,29 +101,47 @@ export function renderCampaign(overlay: CampaignOverlay, controller: UiControlle
   const cloud = runtime.cloudProgress
   const account = cloud?.snapshot()
   if (!cloud || account?.userId !== overlay.owner || !account.progress) return undefined
+  const options = playerSeasonPasses({ ...account.progress, error: null,
+    ...(account.currentSeason ? { currentSeason: account.currentSeason } : {}) }, now)
   if (overlay.type === 'promotion') {
-    const campaign = campaigns.find(item => item.promotion.id === overlay.campaign)
-    if (!campaign) throw new Error('Unknown Home promotion.')
-    return createPromotionModal(campaign.promotion, overlay.owner, now, close, () => controller.dispatch(campaign.action))
+    const match = options.find(option => option.season.id === overlay.campaign)
+    if (!match) return undefined
+    return createPromotionModal(seasonPromotion(match.season), overlay.owner, now, close,
+      () => controller.dispatch({ type: 'open-forge-pass' }))
   }
-  const { forgePass, ledger, featuredPaintCar } = account.progress
+  const selected = preferredSeasonPass(options, now)
+  if (!selected) return undefined
+  const { ledger, featuredPaintCar } = account.progress
   function request(spins: ForgeSpin | readonly ForgeSpin[]) {
     if (!cloud || cloud.snapshot()?.progress?.featuredPaintCar !== featuredPaintCar || periodIds(now).weekly !== periodIds(Date.now()).weekly) {
       throw new Error('Wheel odds have changed. Refresh your account and reopen the pass.')
     }
     return spinWheel(cloud, overlay.owner, spins)
   }
+  function receiptPass(result: Awaited<ReturnType<typeof request>>, season: SeasonDefinition) {
+    return season.id === winterSeason.id ? result.progress?.forgePass
+      : result.progress?.seasonPasses?.find(pass => pass.season.id === season.id)?.progress
+  }
+  function requestedSeason(spin: ForgeSpin): SeasonDefinition {
+    const season = options.find(option => option.season.id === spin.seasonId)?.season
+    if (!season) throw new Error('Unknown season pass.')
+    return season
+  }
   return createForgePassModal({
-    now, close, readCardFraming: runtime.readCardFraming, daily: ledger.daily, progress: forgePass, featured: featuredPaintCar ?? null,
+    now, close, readCardFraming: runtime.readCardFraming, daily: ledger.daily, progress: selected.progress,
+    season: selected.season, seasons: options, featured: featuredPaintCar ?? null,
     rehearsal: rehearsalControls(cloud, controller, overlay, now),
     spin: async spin => {
       const result = await request(spin)
-      return confirmWheelReceipt(spin, result.progress?.forgePass, result.transaction)
+      const season = requestedSeason(spin)
+      return confirmWheelReceipt(spin, receiptPass(result, season), result.transaction, season)
     },
     spinTen: cloud.spinForgeWheelBatch && (async spins => {
       // The wire decoder validates the ten ledger receipts before accepting the snapshot.
       const result = await request(spins)
-      const colors = new Map(result.progress?.forgePass?.spins.map(slot => [forgeSpinSourceId(slot), slot.color]))
+      const first = spins[0]
+      if (!first) throw new Error('Missing wheel request.')
+      const colors = new Map(receiptPass(result, requestedSeason(first))?.spins.map(slot => [forgeSpinSourceId(slot), slot.color]))
       return spins.map(slot => {
         const color = colors.get(forgeSpinSourceId(slot))
         if (!color) throw new Error('Missing wheel result. Reopen the pass.')

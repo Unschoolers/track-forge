@@ -2,15 +2,17 @@ import { SEASON_CHAMPIONSHIP_FEATURE } from '@/domain/progression/seasonalFeatur
 import { aggregateChampionship } from '@/domain/race/seasonChampionship'
 import { renderChampionshipStandings } from '@/ui/components/seasonChampionshipPanel'
 import { CAR_PALETTE, PAINT_RARITIES } from '@/domain/progression/carPaint'
-import { FORGE_PASS, forgeLevel } from '@/domain/progression/forgePass'
+import { forgeLevel } from '@/domain/progression/forgePass'
+import { winterSeason } from '@/domain/progression/seasonDefinition'
 import type { QuestPeriod } from '@/domain/progression/quests'
+import type { QuestSnapshot } from '@/application/progression/questService'
 import { previewDialog } from '../previewDialog'
 import { createForgePassModal } from '@/ui/modals/forgePassModal'
 import { showForgeWheel } from '@/ui/modals/forgePassWheel'
 import { createModalFrame } from '@/ui/modals/modalFrame'
-import { createPromotionModal, winterPromotion } from '@/ui/modals/promotion'
+import { createPromotionModal, seasonPromotion } from '@/ui/modals/promotion'
 import { createQuestsModal } from '@/ui/modals/questsModal'
-import type { FramingClient } from './cardFraming'
+import type { ReadFraming } from '@/ui/components/seasonCardScene'
 import { drawPreviewPaint, type SeasonSession } from './session'
 import '@/styles/modal-frame.css'
 import '@/styles/home-menu.css'
@@ -20,25 +22,30 @@ import '@/styles/menu-dialogs.css'
 
 export type PracticeOutcome = 'Random' | typeof PAINT_RARITIES[number]
 
-export function createSeasonPreviews(session: SeasonSession, refresh: () => void, framing?: FramingClient) {
+function questPass({ season, progress, ended }: SeasonSession): Pick<QuestSnapshot, 'forgePass' | 'currentSeason' | 'seasonPasses'> {
+  if (season.id === winterSeason.id) return progress ? { forgePass: progress } : {}
+  return { ...(ended ? {} : { currentSeason: season }), ...(progress ? { seasonPasses: [{ season, progress }] } : {}) }
+}
+
+export function createSeasonPreviews(session: SeasonSession, refresh: () => void, readCardFraming?: ReadFraming) {
   const { show, close, suspend } = previewDialog(refresh)
   let outcome: PracticeOutcome = 'Random'
-  let advanced = true
+  let advanced = session.season.advanced
   let hidden = false
   let seenOn: number | undefined
 
   function pass(initialView: 'pass' | 'wheel' = 'pass') {
     show(createForgePassModal({
-      advanced, readCardFraming: framing?.read, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
+      advanced, readCardFraming, season: session.season, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
       spin: async spin => session.spin(spin), spinTen: async spins => spins.map(spin => session.spin(spin)),
       close, quests: () => quests(() => pass()),
     }))
   }
 
   function quests(back = close, selected?: QuestPeriod) {
-    const { ledger, progress, featured, now } = session
+    const { ledger, featured, now } = session
     show(createQuestsModal({ ledger, error: null, featuredPaintCar: featured, accountKind: 'registered',
-      ...(progress ? { forgePass: progress } : {}) }, back, claim => {
+      ...questPass(session) }, back, claim => {
       session.claim(claim)
       quests(back, claim.period)
     }, {
@@ -55,17 +62,18 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
       save(value: boolean) { hidden = value; seenOn = session.day },
     }
     // Manual replay is always available, even after the simulated season has closed.
-    show(createPromotionModal(winterPromotion, preference, Math.min(session.now, FORGE_PASS.endsAt - 1), close, () => pass()))
+    show(createPromotionModal(seasonPromotion(session.season), preference, Math.min(session.now, session.season.endsAt - 1), close, () => pass()))
   }
 
   function championship() {
-    const { definition, preview } = SEASON_CHAMPIONSHIP_FEATURE
-    const frame = createModalFrame(definition.title, 'Preview', close)
-    const finishes = definition.weeks.map((week, index) => ({ racer: 'Preview racer', week, place: preview.places[index] ?? 1 }))
-    const scores = aggregateChampionship(finishes)
+    const { preview } = SEASON_CHAMPIONSHIP_FEATURE
+    const { season } = session
+    const frame = createModalFrame(`${season.title || 'Untitled season'} Championship`, 'Preview', close)
+    const finishes = season.weeks.map((week, index) => ({ racer: 'Preview racer', week, place: preview.places[index] ?? 1 }))
+    const scores = aggregateChampionship(finishes, season)
     const entries = scores.map(({ racer, ...score }) => ({ ...score, name: racer, mine: true }))
-    const cups = definition.weeks.map((week, index) => ({ week, status: 'settled' as const, title: `Cup ${index + 1}` }))
-    frame.body.append(renderChampionshipStandings({ seasonId: definition.id, final: true, cups, entries, mine: entries[0] ?? null }))
+    const cups = season.weeks.map((week, index) => ({ week, status: 'settled' as const, title: `Cup ${index + 1}` }))
+    frame.body.append(renderChampionshipStandings({ seasonId: season.id, final: true, cups, entries, mine: entries[0] ?? null }, season))
     show(frame.overlay)
   }
 
@@ -90,7 +98,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
   }
 
   return {
-    show, close, suspend, banner, pass, quests, practice, championship, framing,
+    show, close, suspend, banner, pass, quests, practice, championship, readCardFraming, season: session.season,
     get advanced() { return advanced },
     set advanced(value: boolean) { advanced = value },
     get outcome() { return outcome },
@@ -98,7 +106,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
     get bannerState() {
       if (session.ended) return 'Last day replay'
       if (hidden) return 'Hidden by player'
-      if (forgeLevel(session.progress) === FORGE_PASS.levels) return 'Pass complete'
+      if (forgeLevel(session.progress) === session.season.levels) return 'Pass complete'
       return seenOn === session.day ? 'Seen today' : 'Ready on Home'
     },
     reset() { outcome = 'Random'; hidden = false; seenOn = undefined; suspend() },

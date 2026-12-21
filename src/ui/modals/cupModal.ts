@@ -14,6 +14,7 @@ import type { RacerRef } from '@/domain/contentStudio/racers'
 import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CircuitCup } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
+import { championshipSeasonForAccount } from '@/application/progression/cloudCupClient'
 import { hasPendingCupFinalization, type RewardIntegrity } from '@/domain/progression/rewards'
 import { isVerifiedCup, MAX_VERIFIED_CUP_RESTARTS, cupDisplayTitle, cupExtraReward, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AppSnapshot } from '@/application/appState'
@@ -192,7 +193,7 @@ function activeMenu(candidate: AppSnapshot['weeklyCupMenu'], now: number, nomina
   return candidate?.week === nominal ? candidate : undefined
 }
 
-function cupMenuContent(state: AppSnapshot) {
+function cupMenuContent(state: AppSnapshot, rewards?: CupRewardContext) {
   const view = cupMenuView(state)
   const now = Date.now()
   const nominal = weeklyCupId(now)
@@ -203,7 +204,8 @@ function cupMenuContent(state: AppSnapshot) {
     (!menu && isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined)
   const extraReward = verified ? cupExtraReward(verified.configuration) : weekly?.extraReward
   const tracks = [...(verified?.courses ?? []), ...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
-  const title = view === 'weekly' && weekly ? weekly.title : view ? titles[view] : 'Championship'
+  const season = view === 'championship' ? championshipSeasonForAccount(rewards?.account) : undefined
+  const title = season ? `${season.title} Championship` : view === 'weekly' && weekly ? weekly.title : view ? titles[view] : 'Championship'
   return { view, now, weekId, menu, weekly, extraReward, tracks, title }
 }
 
@@ -231,7 +233,7 @@ type CupDetailContext = CupModalContext & {
 }
 
 export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: CupRewardContext): HTMLElement {
-  const content = cupMenuContent(state)
+  const content = cupMenuContent(state, rewardContext)
   const { view, weekly, tracks, title } = content
   const frame = createModalFrame(title, '', () => navigation.back(), 'cup-modal')
   const navigation = createCupPreviewNavigation(frame, title, actions.close)

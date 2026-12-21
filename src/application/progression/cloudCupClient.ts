@@ -3,10 +3,11 @@ import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/c
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
-import { decodeChampionshipStandings, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
+import { decodeChampionshipStandings, SEASON_CHAMPIONSHIP, type ChampionshipRoster, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
+import type { SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import type { DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
-import type { CupBoardContext, CupMutationAction, CupMutationResult } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult } from './cloudProgressWire'
 import { decodeCupMutationAcknowledgement, object, isDigest } from './cloudProgressWire'
 import { sendCommunityAction, type CloudAccountRequest } from './cloudAccountAccess'
 
@@ -14,6 +15,11 @@ interface BoardRequest {
   readonly board: CupBoard
   readonly difficulty: DifficultyId
   readonly week: number | undefined
+}
+
+export function championshipSeasonForAccount(account: CloudAccount | null | undefined): SeasonDefinition | undefined {
+  return account?.currentSeason ?? account?.progress?.seasonPasses?.reduce<SeasonDefinition | undefined>((latest, { season }) =>
+    !latest || season.startsAt > latest.startsAt ? season : latest, undefined)
 }
 
 /** Weekly Cup protocol, compatibility decoders and moderation use the shared authenticated request. */
@@ -24,9 +30,10 @@ export class CloudCupClient {
     return this.cupBoardRequest({ board, difficulty, week }, { method: 'GET' }, signal)
   }
 
-  seasonChampionship(signal?: AbortSignal): Promise<ChampionshipStandings> {
-    return this.request('season-championship', { method: 'GET' }, async response => {
-      const standings = decodeChampionshipStandings(await response.json())
+  seasonChampionship(signal?: AbortSignal, roster: ChampionshipRoster = SEASON_CHAMPIONSHIP): Promise<ChampionshipStandings> {
+    const path = roster.id === SEASON_CHAMPIONSHIP.id ? 'season-championship' : `season-championship?${new URLSearchParams({ seasonId: roster.id })}`
+    return this.request(path, { method: 'GET' }, async response => {
+      const standings = decodeChampionshipStandings(await response.json(), roster)
       if (!standings) throw new Error('Invalid season standings response.')
       return standings
     }, signal)

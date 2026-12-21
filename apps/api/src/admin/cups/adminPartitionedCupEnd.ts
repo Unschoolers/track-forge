@@ -3,6 +3,7 @@ import { createCupRepository } from '../../cups/cupPartitionRepository.js'
 import { requirePartitionGate, cupConflict } from '../../cups/cupPartitionParticipant.js'
 import { withCupScheduleLock, type CupScheduleGuard } from '../../cups/cupScheduleLock.js'
 import { preparePartitionedHandoff } from '../../cups/cupPartitionHandoff.js'
+import { requireSeasonSafeCupShift } from '../seasons/cupShifts.js'
 
 interface EndEdit {
   readonly week: number
@@ -27,6 +28,7 @@ async function applyEndEdit(config: ApiConfig, command: EndEdit, clock: () => nu
   const originalEnd = outgoingHandoff?.originalEnd ?? effectiveWindow.endsAt
   if (originalEnd !== expectedEnd) return cupConflict('Cup end date changed. Refresh the calendar.')
   const next = await requirePartitionGate(createCupRepository(config, week + 7), week + 7)
+  if (!outgoingHandoff) await requireSeasonSafeCupShift(config, week, 'current')
   const confirmed = { week, revision, originalEnd, cutoff: endsAt, nextRevision: next.document.revision, cascade: true as const }
   await preparePartitionedHandoff(config, confirmed, clock, beforeWrite, guard)
   return { week, revision, startsAt: effectiveWindow.startsAt, endsAt }

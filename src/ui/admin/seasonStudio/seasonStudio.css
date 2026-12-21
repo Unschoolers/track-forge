@@ -44,8 +44,10 @@
   letter-spacing: -.05em;
   margin: .16rem 0 0;
 }
-#app .season-campaign .tf-menu-action { width: 100%; padding: .4rem .8rem; min-height: 50px; }
-.season-campaign [data-action='season-banner'] { justify-content: space-between; gap: .3rem; font-size: .88rem; }
+.season-campaign { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.season-shortcut { grid-column: 1 / -1; min-width: 0; }
+#app .season-campaign .tf-menu-action { width: 100%; min-width: 0; white-space: normal; padding: .4rem .8rem; min-height: 50px; }
+.season-campaign [data-action='season-banner'] { flex-direction: column; justify-content: center; gap: .1rem; font-size: .88rem; }
 .season-campaign small { font-size: .71rem; color: var(--frost); text-align: right; }
 .season-shortcut .career-ready-badge { color: #251204; border-radius: 1rem; padding: .2rem .5rem; text-shadow: none; font-size: .75rem; }
 .season-modes legend { position: absolute; clip-path: inset(50%); }
@@ -125,18 +127,15 @@
 }
 @media (max-width: 459px) {
   .season-studio, .season-campaign, .season-clock { gap: .55rem; }
-  .season-campaign { grid-template-columns: auto minmax(0, 1fr); }
   .season-poster { grid-column: 1 / -1; }
   #app .season-campaign .tf-menu-action { padding: .25rem .45rem; font-size: .79rem; }
-  .season-campaign [data-action='season-banner'] { flex-direction: column; justify-content: center; }
   .season-campaign small { font-size: .65rem; }
   .season-campaign .pass-shortcut { flex-wrap: wrap; row-gap: 0; justify-content: center; }
   .season-campaign .pass-shortcut img { width: 2rem; }
   .season-campaign .pass-shortcut strong { margin: 0; }
 }
 @media (max-height: 460px) and (orientation: landscape) {
-  .season-campaign { position: static; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .season-poster { grid-row: span 2; }
+  .season-campaign { position: static; }
   .season-poster > div { padding: 1rem .5rem .5rem; }
   .admin .season-poster h2 { font-size: 1.2rem; }
   #app .season-inspect .racer-reveal-stage { width: min(36vw, calc((100svh - 11.5rem) * .75)); }

@@ -1,5 +1,6 @@
 import { MAX_HISTORY_CUPS } from '../../../../src/domain/progression/progressionHistory.js'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible, weeklyCupXpTotal, validHistoricalCupXp } from '../../../../src/domain/progression/weeklyCupXp.js'
+import type { SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import type { RacerCardAward } from '../../../../src/domain/progression/racerCards.js'
 import { emptyDriverProgress, preserveLegacyReactions } from '../progression/driverProgress.js'
 import { advanceForgePassFromCup, type PlayerProgress } from '../progression/progress.js'
@@ -41,7 +42,7 @@ export function grantWeeklyCupXp(current: PlayerProgress, week: number, settleme
 
 /** XP and the seasonal milestone share the same player transaction. */
 export function grantWeeklyCupRewards(current: PlayerProgress, week: number, forgeAcceptedAt?: number,
-  settlement?: Pick<RacerCardAward, 'rank' | 'entrants'>): PlayerProgress {
+  settlement?: Pick<RacerCardAward, 'rank' | 'entrants'>, season?: SeasonDefinition): PlayerProgress {
   const progress = grantWeeklyCupXp(current, week, settlement)
-  return forgeAcceptedAt === undefined ? progress : advanceForgePassFromCup(progress, week, forgeAcceptedAt)
+  return forgeAcceptedAt === undefined ? progress : advanceForgePassFromCup(progress, week, forgeAcceptedAt, season)
 }

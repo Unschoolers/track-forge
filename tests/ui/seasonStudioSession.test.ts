@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { advanceForgeProgress, decodeForgeProgress, FORGE_LANES, FORGE_PASS, forgeReward, forgeSpinCount } from '@/domain/progression/forgePass'
 import { completedQuests, periodIds } from '@/domain/progression/quests'
+import { winterSeason } from '@/domain/progression/seasonDefinition'
 import { drawPreviewPaint, SeasonSession } from '@/ui/admin/seasonStudio/session'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -118,4 +119,23 @@ describe('Season Studio rehearsal', () => {
     expect(session.progress).toBeUndefined()
     expect(completedQuests(session.ledger.daily, 'daily')).toBe(0)
   })
+})
+
+it('credits the nominal Cup after an effective date shift independently of the UTC quest reset', () => {
+  const day = 86_400_000
+  const startsAt = winterSeason.endsAt
+  const season = { ...winterSeason, id: '11111111-1111-4111-8111-111111111111', startsAt, endsAt: startsAt + 20 * day,
+    weeks: [20843, 20850, 20857] }
+  const windows = [
+    { week: 20843, startsAt, endsAt: startsAt + 6 * day },
+    { week: 20850, startsAt: startsAt + 6 * day, endsAt: startsAt + 13 * day },
+  ]
+  const session = new SeasonSession(Math.random, season, windows)
+  session.completeCup()
+  for (let i = 0; i < 6; i++) session.nextDay()
+  expect(session.canCompleteCup).toBe(true)
+  session.completeCup()
+  session.nextDay()
+  expect(session.canCompleteCup).toBe(false)
+  expect(session.progress?.cups).toEqual([20843, 20850])
 })

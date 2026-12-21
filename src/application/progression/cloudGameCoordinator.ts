@@ -28,6 +28,13 @@ interface CloudGameDependencies {
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
 }
 
+function seasonQuestPresentation(account: NonNullable<ReturnType<CloudProgressPort['snapshot']>>) {
+  return {
+    ...(account.progress?.seasonPasses ? { seasonPasses: account.progress.seasonPasses } : {}),
+    ...(account.currentSeason ? { currentSeason: account.currentSeason } : {}),
+  }
+}
+
 export class CloudGameCoordinator {
   private readonly cloudSyncEvents = new EventBus<void>()
   private cloudBusy = false
@@ -303,6 +310,7 @@ export class CloudGameCoordinator {
       ...(progress.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: progress.monsterTruckSkin }),
       ...(progress.sleighSkin === undefined ? {} : { sleighSkin: progress.sleighSkin }),
       ...(progress.forgePass ? { forgePass: progress.forgePass } : {}),
+      ...seasonQuestPresentation(account),
       ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
       ...(progress.avatarRewards ? { avatarRewards: progress.avatarRewards } : {}),
       error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : null) }

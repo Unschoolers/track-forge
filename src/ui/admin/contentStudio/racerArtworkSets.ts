@@ -1,41 +1,16 @@
 import type { CarId } from '@/domain/carId'
 import type { RacerRecord } from '@/domain/contentStudio/racers'
-import { FORGE_PASS, FORGE_REWARD_SLOTS, type ForgeReward } from '@/domain/progression/forgePass'
+import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { WINTER_DRIVER_LABEL } from '@/domain/progression/winterCards'
-import { seasonThumbnail, showPublishedFraming } from '@/ui/components/seasonCardScene'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
-import { previewDialog } from '../previewDialog'
-import { framingEditor } from '../seasonStudio/cardFraming'
+import { createSeasonCards } from '../seasonStudio/editor'
 import type { RacerClient } from './racerClient'
 import { createRacerEditor } from './racerEditor'
 import { loadRacerPortrait } from './racerEditorArtwork'
 import { createWinterCupDraft, winterCupId } from './winterCupCopy'
 
 type Editor = ReturnType<typeof createRacerEditor>
-type PassCard = Extract<ForgeReward, { kind: 'card' }>
-
-function seasonCards(client: RacerClient, car: CarId) {
-  const grid = element('div', 'racer-winter-cards')
-  const dialog = previewDialog(refresh, 'Winter Legends artwork')
-  function edit(reward: PassCard, backgroundOnly = false) {
-    const editor = framingEditor(reward, client.framing, dialog.close, backgroundOnly)
-    dialog.show(editor.element, editor.cancel)
-  }
-  function refresh() {
-    grid.replaceChildren()
-    for (const { reward } of FORGE_REWARD_SLOTS) {
-      if (reward?.kind !== 'card' || reward.car !== car) continue
-      const tile = createMenuAction('', `racer-winter-${reward.rarity.toLowerCase()}`, () => edit(reward))
-      tile.append(seasonThumbnail(reward), element('strong', '', reward.rarity))
-      grid.append(tile)
-    }
-    showPublishedFraming(grid, client.framing.read)
-  }
-  const background = createMenuAction('Season background', 'racer-winter-background',
-    () => edit({ kind: 'card', car, rarity: 'Common' }, true))
-  return { grid, background, refresh, dispose: dialog.suspend }
-}
 
 function cupCopies(car: CarId, records: readonly RacerRecord[], open: (record?: RacerRecord) => void) {
   const copies = records.filter(record => record.definition.id === winterCupId(car))
@@ -58,7 +33,7 @@ export function createRacerArtworkSets(client: RacerClient, car: CarId, cup: Edi
   const regular = createMenuAction('Cup', 'racer-set-cup', () => select(false))
   const winter = createMenuAction(FORGE_PASS.title, 'racer-set-winter', () => select(true))
   const season = element('div', 'racer-winter-set')
-  const cards = seasonCards(client, car)
+  const cards = createSeasonCards(client.framing, car)
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
   const back = createMenuAction('‹ Racers', 'racer-back', cup.leave)

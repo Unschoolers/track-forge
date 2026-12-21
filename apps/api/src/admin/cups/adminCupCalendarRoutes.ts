@@ -2,6 +2,7 @@ import { registerHttp } from '../../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { publishedSeasons } from '../seasons/registry.js'
 import { ADMIN_CUP_CALENDAR_WEEKS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../../../src/domain/race/adminCupCalendar.js'
 import { defaultWeeklyCup, isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { readCupLifecycle } from '../../cups/cupLifecycleStore.js'
@@ -89,15 +90,22 @@ export function rewardEditActions(editable: boolean) {
   return editable ? { racerEditAvailable: true, rewardEditAvailable: true } : {}
 }
 
+function seasonForCup(seasons: Awaited<ReturnType<typeof publishedSeasons>>, cup: number) {
+  const season = seasons.find(item => item.weeks.includes(cup))
+  return season ? { title: season.title, week: season.weeks.indexOf(cup) + 1, total: season.weeks.length } : undefined
+}
+
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {
   const currentWeek = await activeCupWeek(config, now)
   if (!isWeeklyCupId(currentWeek)) throw new HttpError(HTTP_STATUS.notFound, 'Weekly Cup calendar unavailable.')
   const adjustments = usesCupPartition(currentWeek) ? [] : await readCalendarAdjustments(config)
+  const seasons = await publishedSeasons(config)
   const selected = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek, adjustments)))
   const slots = await Promise.all(selected.map(async (slot, index) => {
     const editable = index > 0 && await rewardEditable(config, slot, now)
-    return { ...slot,
+    const season = seasonForCup(seasons, slot.configuration.snapshot.week)
+    return { ...slot, ...(season ? { season } : {}),
       ...(canReschedule(slot, selected[index - 1], now, index) ? { rescheduleAvailable: true } : {}),
       ...rewardEditActions(editable) }
   }))

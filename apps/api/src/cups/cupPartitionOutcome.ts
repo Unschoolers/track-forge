@@ -1,7 +1,7 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { resolveCupProofWriter } from '../../../../src/domain/race/cupLifecycle.js'
-import { isForgeActive } from '../../../../src/domain/progression/forgePass.js'
+import { cupSeasonAcceptance } from './cupSeasonEntitlement.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { applyOrderedCupOutcome, finishedAttemptIncludes, type OrderedCupAttempt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
 import { cupProofReservation, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
@@ -17,19 +17,19 @@ import { completionId, type CompletionIntent } from './cupCompletionIntent.js'
 import type { CupWrite } from './cupPartitionRepository.js'
 
 
-async function completionWrite(context: ParticipantContext, row: OrderedCupAttempt, receivedAt: number): Promise<CupWrite[]> {
+async function completionWrite(config: ApiConfig, context: ParticipantContext, row: OrderedCupAttempt, receivedAt: number): Promise<CupWrite[]> {
   const ref = { userId: row.userId, week: row.attempt.week }
-  const forgeAcceptedAt = isForgeActive(receivedAt) ? receivedAt : undefined
+  const acceptance = await cupSeasonAcceptance(config, receivedAt)
   const intent: CompletionIntent = { id: completionId(ref), kind: 'cup-completion-intent', ttl: -1,
     ...ref, revision: row.attempt.revision, projectionId: finalCupProjectionId(row),
-    ...(forgeAcceptedAt === undefined ? {} : { forgeAcceptedAt }) }
+    ...acceptance }
   const saved = await context.repository.read<CompletionIntent>(intent.id, context.gate.sessionToken)
   if (!saved) return [{ kind: 'create', document: intent }]
   if (saved.document.kind !== intent.kind || saved.document.userId !== ref.userId ||
       saved.document.week !== ref.week || saved.document.revision !== intent.revision)
     throw new Error('Cup completion intent identity conflicts.')
-  if (forgeAcceptedAt !== undefined && saved.document.forgeAcceptedAt === undefined) {
-    const document = { ...saved.document, forgeAcceptedAt }
+  if (acceptance.forgeAcceptedAt !== undefined && saved.document.forgeAcceptedAt === undefined) {
+    const document = { ...saved.document, ...acceptance }
     return [{ kind: 'replace', document, etag: saved.etag }]
   }
   return []
@@ -79,7 +79,7 @@ async function outcomeWrites(config: ApiConfig, context: ParticipantContext, row
   const projectionId = complete ? finalCupProjectionId(row) : cupRoundProjectionId(row, job.id)
   if (complete) {
     await requireAccountNotDeleting(config, row.userId)
-    writes.push(...await bestWrites(config, context, row, job), ...await completionWrite(context, row, job.receivedAt))
+    writes.push(...await bestWrites(config, context, row, job), ...await completionWrite(config, context, row, job.receivedAt))
   }
   writes.push(proofChange(stored, { verification: job.verification, resolution: {
     kind: 'projected', projectionId, proofHash: job.verification.receipt.proofHash,

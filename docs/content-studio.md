@@ -51,7 +51,7 @@ The in-game Garage Appearance tab offers the authenticated owner a compact tile 
 The same background library serves Cup and Season Pass cards. Use **Content Studio → Backgrounds** to preview the two bundled scenes or import a PNG or WebP. Check both portrait crops, save a draft and publish the chosen revision. Publishing makes that image publicly readable by exact revision and selectable in both card editors. Draft uploads stay private. Keep the driver's image transparent where you want the background to show. The avatar is a separate portrait. Home always uses the original driver artwork and personal placement.
 
 - **Cup cards.** In Racers, choose the rarity and edit its scene. Common supplies the background for other tiers unless overridden. The driver's position follows Common when its image is inherited. A separate image starts with its own framing. Apply edits to the racer draft, then save and publish the racer. Choose that revision in Cup Studio. Older rewards keep their original revision.
-- **Season cards.** In Season Studio, open Rewards to set the season background or open a card to override it and place its driver. Returning to the season default clears that card's override while keeping its placement. Confirm live changes explicitly. Check both the preview and Collection with the intended crop.
+- **Season cards.** In Season Studio, open Editor to set the season background or open a card to override it and place its driver. Returning to the season default clears that card's override while keeping its placement. Confirm live changes explicitly. Check both the preview and Collection with the intended crop.
 
 ### Winter Legends in a Cup
 
@@ -61,6 +61,13 @@ To offer the Christmas artwork in a custom Cup, choose **Use for Cup** and confi
 
 ### Integration with the Season Studio plan
 
-Treat the default as part of the theme and each override as part of its reward assignment. When implementing duplication in [the Season Studio plan](superpowers/plans/2026-12-20-season-studio.md), copy the default, clear the card overrides and placements with the collectible slots, and keep the source unchanged. The future release bundle must freeze the exact chosen background versions and framing by edition and assignment. Keep its private assets out of the public library until authorized for release. Private scheduling and automatic launch remain separate work. The live Winter editor continues to require confirmation.
+Treat the default as part of the theme and each override as part of its reward assignment. When implementing duplication in [the Season Studio plan](superpowers/plans/2026-12-20-season-studio.md), copy the default, clear the card overrides and placements with the collectible slots, and keep the source unchanged. The future release bundle must freeze the exact chosen background versions and framing by edition and assignment. Keep its private assets out of the public library until authorized for release. Season scheduling is available for the shared catalog. Per-season private media is separate work. The live Winter editor continues to require confirmation.
 
 Deploy the API before the game and admin. Older clients keep their original backdrops. Cup scenes are read by released racer revision without expanding saved player receipts. Live Winter scenes share the placement revision and conflict checks. For a UI rollback, keep the compatible API and revision records in place. Earlier API versions cannot decode definitions that contain scenes or Winter settings that contain background fields. Exercise inherited art, alternate poses, expired reads, conflicts and offline fallback without granting items or changing player preferences.
+
+
+## Season Studio relationship
+
+Season Studio has three top-level tabs for Cup schedule, Editor and Simulator. The season editor uses existing registered rewards and the shared Winter card placement controls. Placement publication changes the shared presentation for players, independently of a season draft. Content Studio artwork publication alone does not assign a reward to a season.
+
+Use **New season** or **Duplicate**, choose a theme and consecutive Cup windows, and fill the welcome reward and the 20 enabled levels. Save privately before publishing. The server checks the current Cup calendar, overlapping seasons and level reachability. The Simulator rehearses the selected definition locally without publishing or granting rewards. See [Season definitions and Forge Pass releases](season-championship.md#season-definitions-and-forge-pass-releases).

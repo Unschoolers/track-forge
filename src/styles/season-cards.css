@@ -90,6 +90,17 @@
   letter-spacing: -.02em;
   white-space: nowrap;
 }
+#app [data-edition='winter'][data-pass-card] .racer-card-rank {
+  white-space: normal;
+  font-size: 8cqw;
+}
+[data-pass-card] :is(.racer-card-rank, .season-back-title, .reward-card-back-edition) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .season-card-back {
   display: flex;
   flex-direction: column;

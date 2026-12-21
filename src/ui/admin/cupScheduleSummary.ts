@@ -1,6 +1,6 @@
 import { CAR_SPECS } from '@/domain/config'
 import { FORGE_PASS, SEASON_CHAMPIONSHIP } from '@/domain/progression/winterEdition'
-import type { AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
+import type { AdminCupCalendarSlot, AdminCupSeasonSummary } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle, cupExtraReward } from '@/domain/race/weeklyCupConfiguration'
 import { element } from '@/ui/dom'
 import { adminStatus } from './adminComponents'
@@ -10,7 +10,8 @@ import './cupScheduleSummary.css'
 const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 
 /** Championship membership follows the nominal Cup ID, even after a schedule change. */
-export function seasonWeekLabel(week: number, range?: string): string {
+export function seasonWeekLabel(week: number, range?: string, summary?: AdminCupSeasonSummary): string {
+  if (summary) return range ? `Week ${summary.week} · ${range}` : `${summary.title} · Week ${summary.week} of ${summary.total}`
   const weeks: readonly number[] = SEASON_CHAMPIONSHIP.weeks
   const index = weeks.indexOf(week)
   if (index < 0) return 'No season assigned'
@@ -41,7 +42,7 @@ function stateBadge(slot: AdminCupCalendarSlot, current: boolean) {
 }
 
 export function cupScheduleSummary(slot: AdminCupCalendarSlot, current: boolean, art: HTMLElement,
-  skinLabel: (id: string) => string, view: 'cup' | 'season') {
+  skinLabel: (id: string) => string, view: 'cup' | { readonly week: number }) {
   const { configuration } = slot
   const cup = configuration.snapshot
   const window = configuration.effectiveWindow ?? cup
@@ -49,7 +50,8 @@ export function cupScheduleSummary(slot: AdminCupCalendarSlot, current: boolean,
   const row = element('span', 'admin-schedule-row')
   const header = element('span', 'admin-schedule-header')
   const range = dateRange(window.startsAt, window.endsAt)
-  const season = element('span', 'admin-schedule-season', seasonWeekLabel(cup.week, view === 'season' ? range : undefined))
+  const label = view === 'cup' ? seasonWeekLabel(cup.week, undefined, slot.season) : `Week ${view.week} · ${range}`
+  const season = element('span', 'admin-schedule-season', label)
   header.append(season, stateBadge(slot, current))
   const copy = element('span', 'admin-schedule-copy')
   const car = CAR_SPECS[cup.car].name
