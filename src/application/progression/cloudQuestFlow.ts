@@ -1,4 +1,3 @@
-import { SeasonCardAwards } from './seasonCardAwards'
 import type { AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from './cloudProgress'
 import type { QuestSnapshot } from './questService'
@@ -20,7 +19,6 @@ interface CloudQuestDependencies {
 
 /** Owns the claim receipt contract and account-scoped reward presentation. */
 export class CloudQuestFlow {
-  private readonly seasonCards = new SeasonCardAwards()
   private readonly presentedRacerCards = new Set<string>()
   private presentationScope: string | undefined
 
@@ -103,7 +101,7 @@ export class CloudQuestFlow {
     if (scope === this.presentationScope) return { state, changed: false }
     this.presentationScope = scope
     const { questCompletion: _completion, questRedemption: _redemption, questRedemptionSource: _source, ...rest } = state
-    const overlay = state.overlay.type === 'season-reward' || state.overlay.type === 'racer-reward'
+    const overlay = state.overlay.type === 'racer-reward'
       ? { type: 'none' as const } : state.overlay
     return { state: { ...rest, overlay, careerRedemption: undefined }, changed: true }
   }
@@ -124,14 +122,13 @@ export class CloudQuestFlow {
       ...(completed ? { questCompletion: { count: newlyReady } } : {}),
     }
     const owner = this.dependencies.owner()
-    this.seasonCards.observe(owner, quests, this.presentationScope)
     normalized = this.reconcileRacerRewardOverlay(normalized, owner)
     return this.presentPendingRacerReward(normalized, owner, quests)
   }
 
   private reconcileRacerRewardOverlay(state: AppSnapshot, owner: string | undefined): AppSnapshot {
-    if (state.overlay.type !== 'racer-reward' && state.overlay.type !== 'season-reward') return state
-    if (owner === state.overlay.owner && (state.overlay.type !== 'season-reward' || state.quests?.ownedOutfits?.includes(state.overlay.outfitId))) return state
+    if (state.overlay.type !== 'racer-reward') return state
+    if (owner === state.overlay.owner) return state
     return { ...state, overlay: { type: 'none' } }
   }
 
@@ -140,7 +137,7 @@ export class CloudQuestFlow {
       !quests || quests.readOnly || quests.error) return state
     const pending = quests.racerCards?.filter(card => !card.revealed &&
       !this.presentedRacerCards.has(JSON.stringify([owner, this.presentationScope, card.week]))).sort((a, b) => a.week - b.week)[0]
-    if (!pending) return this.seasonCards.present(state)
+    if (!pending) return state
     this.presentedRacerCards.add(JSON.stringify([owner, this.presentationScope, pending.week]))
     return { ...state, overlay: { type: 'racer-reward', owner, week: pending.week } }
   }
