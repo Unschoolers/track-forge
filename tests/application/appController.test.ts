@@ -1,3 +1,4 @@
+import { waitForUpdate } from '../fixtures/waitForUpdate'
 import { requireFixture } from '../fixtures/requireFixture'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { QuestService } from '@/application/progression/questService'
@@ -364,7 +365,7 @@ describe('AppController', () => {
       controller.dispatch({ type: 'save-player-builds', builds, car: 'blue' })
       expect(controller.snapshot().preferences.playerBuilds?.red).toEqual(DEFAULT_PLAYER_BUILDS.red)
       controller.dispatch({ type: 'start-weekly-cup', week })
-      await vi.waitFor(() => expect(controller.snapshot().cup?.solo).toBe(true))
+      await waitForUpdate(() => expect(controller.snapshot().cup?.solo).toBe(true))
       const race = raceSession.snapshot()
       expect(race.setup).toMatchObject({ car: 'blue', mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], weeklyGhost: null })
       expect(race.setup?.playerTuning?.allocation).toMatchObject({ speed: 8, acceleration: 2 })
@@ -417,11 +418,11 @@ describe('AppController', () => {
       const changed = JSON.parse(original)
       changed.track.name = 'Modified track'
       controller.dispatch({ type: 'import-track', content: JSON.stringify(changed) })
-      await vi.waitFor(() => expect(controller.snapshot().notice).toContain('Invalid track signature'))
+      await waitForUpdate(() => expect(controller.snapshot().notice).toContain('Invalid track signature'))
       expect(trackStore.save).not.toHaveBeenCalled()
 
       controller.dispatch({ type: 'import-track', content: original })
-      await vi.waitFor(() => expect(trackStore.find(asTrackId('created'))).toMatchObject({
+      await waitForUpdate(() => expect(trackStore.find(asTrackId('created'))).toMatchObject({
         origin: 'imported',
         signedSource: original,
       }))
@@ -450,7 +451,7 @@ describe('AppController', () => {
       const firstImport = controller.importIncomingTrack(firstContent).then(() => { completed = true })
       const secondImport = controller.importIncomingTrack(secondContent)
 
-      await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+      await waitForUpdate(() => expect(trackStore.save).toHaveBeenCalledOnce())
       expect(completed).toBe(false)
       expect(trackStore.save).toHaveBeenCalledTimes(1)
       expect(controller.snapshot().notice).toBe('Saving track library…')
@@ -490,7 +491,7 @@ describe('AppController', () => {
     await controller.importMarketplaceTrack({ content: content, owner: 'market-owner', epoch: 4, isCurrent: () => true, shortCode: 'A0Z19', intent: 'race', publication })
     expect(controller.snapshot().rankedSetupAvailable).toBe(true)
     controller.dispatch({ type: 'start-ranked-race' })
-    await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' }, rankedRun: { kind: 'running' } }))
+    await waitForUpdate(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' }, rankedRun: { kind: 'running' } }))
     expect(raceSession.snapshot().setup).toMatchObject({ car: 'blue', laps: 1, mode: 'time-trial', difficulty: 'normal' })
     expect(raceSession.proofCaptureResult?.()).toEqual({ status: 'recording' })
     expect(issueRankedRace).toHaveBeenCalledOnce()
@@ -527,7 +528,7 @@ describe('AppController', () => {
     const content = await nearbyTestSigner()(createStarterTrack(asTrackId('late-market-race'), 1))
     const saved = deferTrackSave(trackStore)
     const pending = controller.importMarketplaceTrack({ content: content, owner: 'market-owner', epoch: 4, isCurrent: () => true, shortCode: 'A0Z19', intent: 'race' })
-    await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+    await waitForUpdate(() => expect(trackStore.save).toHaveBeenCalledOnce())
     controller.dispatch({ type: 'close-overlay' })
     saved(true)
     await pending
@@ -570,7 +571,7 @@ describe('AppController', () => {
     const content = await nearbyTestSigner()(createStarterTrack(asTrackId('market-account-change'), 1))
     const finish = deferTrackSave(trackStore)
     const pending = controller.importMarketplaceTrack({ content: content, owner: 'market-owner', epoch: 4, isCurrent: () => true, shortCode: 'A0Z19', intent: 'race' })
-    await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+    await waitForUpdate(() => expect(trackStore.save).toHaveBeenCalledOnce())
     owner = 'another-owner'
     epoch++
     finish(true)
@@ -593,7 +594,7 @@ describe('AppController', () => {
     const download = { content: first, owner: 'market-owner', epoch: 4, isCurrent: () => true, shortCode: 'A0Z19' }
     const finishSave = deferTrackSave(trackStore)
     const firstSave = controller.importMarketplaceTrack(download)
-    await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+    await waitForUpdate(() => expect(trackStore.save).toHaveBeenCalledOnce())
     const queuedSave = controller.importMarketplaceTrack(download)
     finishSave(true)
     await Promise.all([firstSave, queuedSave])
@@ -626,7 +627,7 @@ describe('AppController', () => {
     let mountedView = true
     const mounted = () => mountedView
     const write = controller.importMarketplaceTrack({ content: content, owner: 'market-owner', epoch: 4, isCurrent: mounted }).then(() => { settled = true })
-    await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+    await waitForUpdate(() => expect(trackStore.save).toHaveBeenCalledOnce())
     expect(settled).toBe(false)
     controller.dispatch({ type: 'close-overlay' })
     expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
@@ -681,11 +682,11 @@ describe('AppController', () => {
       let marketMounted = true
       const marketplace = controller.importMarketplaceTrack({ content: marketContent, owner: 'market-owner', epoch: 7, isCurrent: () => marketMounted })
       const native = controller.importIncomingTrack(nativeContent)
-      await vi.waitFor(() => expect(parse).toHaveBeenCalledOnce())
+      await waitForUpdate(() => expect(parse).toHaveBeenCalledOnce())
       expect(trackStore.save).not.toHaveBeenCalled()
 
       finishParse(await originalParse(marketContent))
-      await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+      await waitForUpdate(() => expect(trackStore.save).toHaveBeenCalledOnce())
       expect(parse).toHaveBeenCalledOnce()
       controller.dispatch({ type: 'close-overlay' })
       expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
@@ -757,11 +758,11 @@ describe('AppController', () => {
     try {
       controller.dispatch({ type: 'open-nearby' })
       host.hostShare(source)
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'))
+      await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
       guest.scan('red', 'share')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1))
+      await waitForUpdate(() => expect(guest.snapshot().rooms).toHaveLength(1))
       guest.connect('host')
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('share-review'))
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('share-review'))
       let finish: (saved: boolean) => void = () => { throw new Error('Save was not started') }
       trackStore.save.mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve }))
       controller.dispatch({ type: 'save-nearby-track' })
@@ -770,7 +771,7 @@ describe('AppController', () => {
       expect(host.snapshot().sharedCount).toBe(0)
       expect(guest.pendingSharedTrack()).not.toBeNull()
       finish(false)
-      await vi.waitFor(() => expect(controller.snapshot().notice).toContain('could not be saved'))
+      await waitForUpdate(() => expect(controller.snapshot().notice).toContain('could not be saved'))
       expect((await guest.diagnostics()).lastFailure).toMatchObject({ source: 'save_shared_track' })
       expect(guest.snapshot().phase).toBe('share-review')
       expect(host.snapshot().sharedCount).toBe(0)
@@ -784,7 +785,7 @@ describe('AppController', () => {
       expect(host.snapshot().sharedCount).toBe(0)
       expect(trackStore.find(asTrackId('created'))).toBeUndefined()
       finish(true)
-      await vi.waitFor(() => expect(host.snapshot().sharedCount).toBe(1))
+      await waitForUpdate(() => expect(host.snapshot().sharedCount).toBe(1))
       expect(trackStore.find(asTrackId('created'))).toMatchObject({ name: source.name, origin: 'imported' })
     } finally {
       controller.destroy()
@@ -806,31 +807,31 @@ describe('AppController', () => {
       h.controller.dispatch({ type: 'open-nearby' })
       g.controller.dispatch({ type: 'open-nearby' })
       host.host({ track, car: 'blue', laps: 1, lighting: 'day' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
       guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
+      await waitForUpdate(() => expect(guest.snapshot().rooms).toHaveLength(1))
       guest.connect('host')
-      await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
+      await waitForUpdate(() => expect(host.snapshot().canStart).toBe(true))
       host.start()
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('lobby'), { interval: 5 })
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
       host.setLobbyReady(true)
       guest.setLobbyReady(true)
-      await vi.waitFor(() => {
+      await waitForUpdate(() => {
         expect(h.controller.snapshot().overlay.type).toBe('none')
         expect(g.controller.snapshot().overlay.type).toBe('none')
         expect(host.snapshot().phase).toBe('staging')
         expect(guest.snapshot().phase).toBe('staging')
-      }, { interval: 5 })
+      })
       h.controller.dispatch({ type: 'nearby-scene-ready' })
       g.controller.dispatch({ type: 'nearby-scene-ready' })
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('racing'), { interval: 5 })
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('racing'))
       clock += 5000
       for (const device of [h, g]) {
         device.raceSession.advance(0.05, input)
         device.raceSession.advance(0.05, input)
         expect(device.controller.snapshot().overlay.type).toBe('results')
       }
-      await vi.waitFor(() => expect(host.snapshot().canRematch).toBe(true), { interval: 5 })
+      await waitForUpdate(() => expect(host.snapshot().canRematch).toBe(true))
       h.controller.dispatch({ type: 'nearby-race-again' })
       expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', rematch: true })
       expect(guest.snapshot().phase).toBe('racing')
@@ -839,27 +840,27 @@ describe('AppController', () => {
       expect(host.snapshot().canRematch).toBe(true)
       h.controller.dispatch({ type: 'nearby-race-again' })
       host.start()
-      await vi.waitFor(() => {
+      await waitForUpdate(() => {
         expect(h.controller.snapshot().overlay.type).toBe('nearby')
         expect(g.controller.snapshot().overlay.type).toBe('nearby')
         expect(guest.snapshot().phase).toBe('lobby')
-      }, { interval: 5 })
+      })
       host.selectLobbyCar('yellow')
       guest.selectLobbyCar('green')
       host.setLobbyReady(true)
       expect(h.controller.snapshot().overlay.type).toBe('nearby')
       guest.setLobbyReady(true)
-      await vi.waitFor(() => {
+      await waitForUpdate(() => {
         expect(h.controller.snapshot().overlay.type).toBe('none')
         expect(g.controller.snapshot().overlay.type).toBe('none')
         expect(h.raceSession.snapshot().setup?.car).toBe('yellow')
         expect(g.raceSession.snapshot().setup?.car).toBe('green')
-      }, { interval: 5 })
+      })
       expect(h.raceSession.snapshot().result).toBeNull()
       expect(g.raceSession.snapshot().result).toBeNull()
       h.controller.dispatch({ type: 'nearby-scene-ready' })
       g.controller.dispatch({ type: 'nearby-scene-ready' })
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('racing'), { interval: 5 })
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('racing'))
     } finally {
       h.controller.destroy()
       g.controller.destroy()
@@ -880,19 +881,19 @@ describe('AppController', () => {
       h.controller.dispatch({ type: 'open-nearby' })
       g.controller.dispatch({ type: 'open-nearby' })
       host.host({ track, car: 'blue', laps: 1, lighting: 'day' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
       guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
+      await waitForUpdate(() => expect(guest.snapshot().rooms).toHaveLength(1))
       guest.connect('host')
-      await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
+      await waitForUpdate(() => expect(host.snapshot().canStart).toBe(true))
       host.start()
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('lobby'), { interval: 5 })
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
       host.setLobbyReady(true)
       guest.setLobbyReady(true)
-      await vi.waitFor(() => expect(h.controller.snapshot().overlay.type).toBe('none'), { interval: 5 })
+      await waitForUpdate(() => expect(h.controller.snapshot().overlay.type).toBe('none'))
       h.controller.dispatch({ type: 'nearby-scene-ready' })
       g.controller.dispatch({ type: 'nearby-scene-ready' })
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('racing'), { interval: 5 })
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('racing'))
 
       clock += 5000
       for (const device of [h, g]) {
@@ -900,7 +901,7 @@ describe('AppController', () => {
         device.raceSession.advance(0.05, input)
         expect(device.controller.snapshot().overlay.type).toBe('results')
       }
-      await vi.waitFor(() => expect(host.snapshot().canRematch).toBe(true), { interval: 5 })
+      await waitForUpdate(() => expect(host.snapshot().canRematch).toBe(true))
 
       h.controller.dispatch({ type: 'leave-nearby' })
       expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', confirmLeave: true, leaveReturnTo: 'results' })
@@ -917,11 +918,11 @@ describe('AppController', () => {
       expect(host.setLaps(4)).toBe(true)
       expect(host.setWeather('snowstorm')).toBe(true)
       host.start()
-      await vi.waitFor(() => {
+      await waitForUpdate(() => {
         expect(h.controller.snapshot().overlay.type).toBe('nearby')
         expect(g.controller.snapshot().overlay.type).toBe('nearby')
         expect(guest.snapshot().phase).toBe('lobby')
-      }, { interval: 5 })
+      })
       expect(host.snapshot().lobbyTrack?.name).toBe(alternateTrack.name)
       expect(guest.snapshot().lobbyTrack?.name).toBe(alternateTrack.name)
       expect(guest.snapshot()).toMatchObject({ laps: 4, weather: 'snowstorm' })
@@ -1026,8 +1027,8 @@ describe('AppController', () => {
       controller.dispatch({ type: 'open-track-library', purpose: 'nearby-host' })
       controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
       expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'nearby' } })
-      await vi.waitFor(() => expect(advertise).toHaveBeenCalledOnce())
-      await vi.waitFor(() => expect(nearby.snapshot().phase).toBe('hosting'))
+      await waitForUpdate(() => expect(advertise).toHaveBeenCalledOnce())
+      await waitForUpdate(() => expect(nearby.snapshot().phase).toBe('hosting'))
       expect(nearby.snapshot().track).toBe('Starter Circuit')
       expect(nearby.snapshot().canStart).toBe(false)
       nearby.start()
@@ -1070,12 +1071,12 @@ describe('AppController', () => {
     try {
       controller.dispatch({ type: 'open-nearby' })
       nearby.scan('red', purpose)
-      await vi.waitFor(() => expect(scan).toHaveBeenCalledOnce())
+      await waitForUpdate(() => expect(scan).toHaveBeenCalledOnce())
       expect(nearby.snapshot().phase).toBe('scanning')
       controller.dispatch({ type: 'close-overlay' })
       expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
       expect(nearby.snapshot().phase).toBe('idle')
-      await vi.waitFor(() => expect(stop).toHaveBeenCalled())
+      await waitForUpdate(() => expect(stop).toHaveBeenCalled())
     } finally {
       controller.destroy()
     }
@@ -1505,9 +1506,9 @@ describe('AppController', () => {
     expect(publish).not.toHaveBeenCalled()
     controller.dispatch({ type: 'next-cup-race' })
     controller.dispatch({ type: 'next-cup-race' })
-    await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1))
+    await waitForUpdate(() => expect(publish).toHaveBeenCalledTimes(1))
     expect(publish).toHaveBeenCalledWith(completedCupSubmission(cup), 'Player', expect.any(AbortSignal))
-    await vi.waitFor(() => expect(controller.snapshot().overlay.type).toBe('none'))
+    await waitForUpdate(() => expect(controller.snapshot().overlay.type).toBe('none'))
     expect(store.load().lastCompleted).toEqual({ ...cup, publicationOwner: '111' })
     expect(store.load().pendingPublications).toHaveLength(outcome === 'success' ? 0 : 1)
     expect(Boolean(store.load().lastCompletedPublished)).toBe(outcome === 'success')
@@ -1517,7 +1518,7 @@ describe('AppController', () => {
       controller.dispatch({ type: 'open-cup' })
       controller.dispatch({ type: 'cup-navigate', view: 'completed' })
       controller.dispatch({ type: 'cup-publish-completed' })
-      await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
+      await waitForUpdate(() => expect(store.load().lastCompletedPublished).toBe(true))
       expect(publish).toHaveBeenCalledTimes(2)
     }
   })
@@ -1539,7 +1540,7 @@ describe('AppController', () => {
     try {
       controller.dispatch({ type: 'resume-cup' })
       controller.dispatch({ type: 'next-cup-race' })
-      await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
+      await waitForUpdate(() => expect(store.load().lastCompletedPublished).toBe(true))
       expect(publish).toHaveBeenCalledWith(expect.objectContaining({ board: solo ? 'weekly-v2' : 'weekly-v1', week, difficulty: 'normal' }), 'Player', expect.any(AbortSignal))
       expect(controller.snapshot().notice).toBe(notice)
     } finally { controller.destroy(); vi.useRealTimers() }
@@ -1589,7 +1590,7 @@ describe('AppController', () => {
     controller.dispatch({ type: 'open-cup' })
     controller.dispatch({ type: 'cup-navigate', view: 'completed' })
     controller.dispatch({ type: 'cup-publish-completed', index: 0 })
-    await vi.waitFor(() => expect(store.load().pendingPublications).toEqual([second]))
+    await waitForUpdate(() => expect(store.load().pendingPublications).toEqual([second]))
     expect(publish).toHaveBeenCalledWith(completedCupSubmission(first), 'Player', expect.any(AbortSignal))
     expect(store.load().lastCompleted).toEqual(second)
     expect(store.load().lastCompletedPublished).toBeUndefined()
@@ -1618,7 +1619,7 @@ describe('AppController', () => {
     try {
       controller.dispatch({ type: 'resume-cup' })
       controller.dispatch({ type: 'next-cup-race' })
-      await vi.waitFor(() => expect(store.load().pendingPublications).toHaveLength(64))
+      await waitForUpdate(() => expect(store.load().pendingPublications).toHaveLength(64))
       expect(publish).toHaveBeenCalledTimes(1)
       expect(store.load().pendingPublications?.[0]).toEqual(firstClosed)
       expect(store.load().lastCompleted).toEqual({ ...current, publicationOwner: '222' })
@@ -1674,7 +1675,7 @@ describe('AppController', () => {
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'resume-cup' })
     controller.dispatch({ type: 'next-cup-race' })
-    await vi.waitFor(() => expect(controller.snapshot().notice).toContain('local confirmation could not be saved'))
+    await waitForUpdate(() => expect(controller.snapshot().notice).toContain('local confirmation could not be saved'))
     expect(store.load().pendingPublications).toEqual([cup])
     expect(controller.snapshot().cupProgress?.pendingPublications).toEqual([cup])
     expect(controller.snapshot().cupProgress?.lastCompletedPublished).toBe(false)
@@ -1682,7 +1683,7 @@ describe('AppController', () => {
     controller.dispatch({ type: 'open-cup' })
     controller.dispatch({ type: 'cup-navigate', view: 'completed' })
     controller.dispatch({ type: 'cup-publish-completed' })
-    await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
+    await waitForUpdate(() => expect(store.load().lastCompletedPublished).toBe(true))
     expect(publish).toHaveBeenCalledTimes(2)
     expect(store.load().pendingPublications).toEqual([])
   })
@@ -2633,21 +2634,21 @@ describe('cloud gameplay inventory', () => {
     const { controller, feedback } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'open-garage', returnTo: 'home' })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
     expect(controller.snapshot().quests?.source).toBe('cloud')
     expect(controller.snapshot().quests?.ledger.balance).toBe(100)
     controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.paintGarage?.blue?.equipped).toBe('violet'))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.ledger.paintGarage?.blue?.equipped).toBe('violet'))
     expect(controller.snapshot().quests?.ledger.balance).toBe(70)
     expect(feedback.handle).toHaveBeenCalledOnce()
     expect(feedback.handle).toHaveBeenCalledWith({ type: 'ui', emphasis: 'normal', sound: 'paint' })
     expect(save).not.toHaveBeenCalled()
     controller.dispatch({ type: 'close-overlay' })
     controller.dispatch({ type: 'open-quests' })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
     const periodId = requireFixture(controller.snapshot().quests).ledger.daily.id
     controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId, reward: 'build' } })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.daily.claimed).toContain('build'))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.ledger.daily.claimed).toContain('build'))
     expect(controller.snapshot().questRedemption).toEqual([{ color: 'cyan', count: 10 }])
     expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/claim'))).toHaveLength(1)
     expect(save).not.toHaveBeenCalled()
@@ -2667,9 +2668,9 @@ describe('cloud gameplay inventory', () => {
     controller.dispatch({ type: 'open-inbox' })
     controller.dispatch({ type: 'open-inbox-action', action: { kind: 'view-quests' } })
     expect(controller.snapshot().overlay.type).toBe('quests')
-    await vi.waitFor(() => expect(controller.snapshot().quests).toMatchObject({ liveEvents: [event], readOnly: false }))
+    await waitForUpdate(() => expect(controller.snapshot().quests).toMatchObject({ liveEvents: [event], readOnly: false }))
     controller.dispatch({ type: 'claim-live-event', eventId: event.id })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.liveEvents?.[0]?.claimed).toBe(true))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.liveEvents?.[0]?.claimed).toBe(true))
     expect(controller.snapshot().questRedemption).toEqual([{ color: 'gold', count: 1 }])
     expect(controller.snapshot().quests?.ledger.inventory.gold).toBe(1)
     expect(transport.mock.calls.filter(([url]) => String(url).endsWith(`/events/${event.id}/claim`))).toHaveLength(1)
@@ -2683,7 +2684,7 @@ describe('cloud gameplay inventory', () => {
     const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud, undefined, () => online)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'open-quests' })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
     online = false
     controller.connectivityChanged()
     expect(controller.snapshot().quests).toBeUndefined()
@@ -2703,10 +2704,10 @@ describe('cloud gameplay inventory', () => {
     const { controller, feedback } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'open-garage', returnTo: 'home' })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
     transport.mockResolvedValueOnce(new Response('', { status: 409 }))
     controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.error).toContain('409'))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.error).toContain('409'))
     expect(controller.snapshot().quests?.ledger.balance).toBe(100)
     expect(controller.snapshot().quests?.readOnly).toBe(true)
     expect(feedback.handle).not.toHaveBeenCalled()
@@ -2773,7 +2774,7 @@ describe('startup cloud lifecycle', () => {
     expect(sync).not.toHaveBeenCalled()
     expect(transport).toHaveBeenCalledTimes(1)
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toBe('Cloud sync: 0 uploaded, 0 restored.'))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().lastResult).toBe('Cloud sync: 0 uploaded, 0 restored.'))
     expect(sync).toHaveBeenCalledOnce()
     expect(transport).toHaveBeenCalledTimes(2)
     expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
@@ -2788,7 +2789,7 @@ describe('startup cloud lifecycle', () => {
     onTestFinished(() => controller.destroy())
     await controller.syncStartupCloud(new AbortController().signal, vi.fn())
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastResult: 'Cloud sync: 0 uploaded, 0 restored.' }))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastResult: 'Cloud sync: 0 uploaded, 0 restored.' }))
     const calls = transport.mock.calls.length
     controller.dispatch({ type: 'open-editor' })
     controller.dispatch({ type: 'go-home' })
@@ -2800,8 +2801,8 @@ describe('startup cloud lifecycle', () => {
     dirty = true
     controller.dispatch({ type: 'open-editor' })
     controller.dispatch({ type: 'go-home' })
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(sync).toHaveBeenCalledTimes(2))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
   })
 
   it('keeps deferred sync pending until the player leaves Options', async () => {
@@ -2813,7 +2814,7 @@ describe('startup cloud lifecycle', () => {
     expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
     expect(sync).not.toHaveBeenCalled()
     controller.dispatch({ type: 'close-overlay' })
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+    await waitForUpdate(() => expect(sync).toHaveBeenCalledOnce())
     expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
   })
 
@@ -2822,7 +2823,7 @@ describe('startup cloud lifecycle', () => {
     onTestFinished(() => controller.destroy())
     await controller.syncStartupCloud(new AbortController().signal, vi.fn())
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     expect(sync).not.toHaveBeenCalled()
     expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
     expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 })
@@ -2863,8 +2864,8 @@ describe('startup cloud lifecycle', () => {
     onTestFinished(() => controller.destroy())
     await controller.syncStartupCloud(new AbortController().signal, vi.fn())
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 }))
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 }))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     const calls = transport.mock.calls.length
     controller.dispatch({ type: 'open-editor' })
     controller.dispatch({ type: 'go-home' })
@@ -2884,7 +2885,7 @@ describe('startup cloud lifecycle', () => {
     onTestFinished(() => controller.destroy())
     await controller.syncStartupCloud(new AbortController().signal, vi.fn())
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastResult: 'Cloud sync: 0 uploaded, 0 restored.' }))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastResult: 'Cloud sync: 0 uploaded, 0 restored.' }))
     controller.setCloudForeground(false)
     controller.setCloudForeground(true)
     controller.requestLifecycleFollowup()
@@ -2892,8 +2893,8 @@ describe('startup cloud lifecycle', () => {
     dirty = true
     controller.requestLifecycleFollowup()
     controller.requestLifecycleFollowup()
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(sync).toHaveBeenCalledTimes(2))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     dirty = false
     vi.spyOn(cloud, 'needsRefresh').mockReturnValue(false)
     now += 5 * 60_000 - 1
@@ -2901,8 +2902,8 @@ describe('startup cloud lifecycle', () => {
     expect(sync).toHaveBeenCalledTimes(2)
     now++
     controller.requestLifecycleFollowup()
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(3))
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(sync).toHaveBeenCalledTimes(3))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
   })
 
   it('does not reconcile rewards during inventory-only navigation', async () => {
@@ -2910,12 +2911,12 @@ describe('startup cloud lifecycle', () => {
     onTestFinished(() => controller.destroy())
     await controller.syncStartupCloud(new AbortController().signal, vi.fn())
     controller.dispatch({ type: 'open-quests' })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
     expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(0)
     expect(sync).not.toHaveBeenCalled()
     controller.dispatch({ type: 'close-overlay' })
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 }))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 }))
     expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
   })
 
@@ -2925,16 +2926,16 @@ describe('startup cloud lifecycle', () => {
     await controller.syncStartupCloud(new AbortController().signal, vi.fn())
     transport.mockResolvedValueOnce(new Response('', { status: 401 }))
     controller.dispatch({ type: 'open-quests' })
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().errorPhase).toBe('account'))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().errorPhase).toBe('account'))
     controller.dispatch({ type: 'close-overlay' })
     controller.dispatch({ type: 'open-garage', returnTo: 'home' })
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
     expect(controller.snapshot().quests).toBeUndefined()
     await cloud.reconnect()
     controller.dispatch({ type: 'close-overlay' })
     controller.dispatch({ type: 'open-quests' })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
     expect(controller.cloudSyncInfo().lastError).toBeNull()
     expect(controller.cloudSyncInfo().errorPhase).toBeNull()
     expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
@@ -2946,10 +2947,10 @@ describe('startup cloud lifecycle', () => {
     await controller.syncStartupCloud(new AbortController().signal, vi.fn())
     sync.mockRejectedValueOnce(new Error('Backup upload failed'))
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().lastError).toBe('Backup upload failed'))
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().lastError).toBe('Backup upload failed'))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     controller.dispatch({ type: 'open-quests' })
-    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    await waitForUpdate(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
     expect(controller.cloudSyncInfo().lastError).toBe('Backup upload failed')
     expect(controller.cloudSyncInfo().errorPhase).toBe('library')
   })
@@ -2974,7 +2975,7 @@ describe('startup cloud lifecycle', () => {
     expect(transport).toHaveBeenCalledTimes(3)
     expect(sync).not.toHaveBeenCalled()
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toContain('0 uploaded'))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().lastResult).toContain('0 uploaded'))
     expect(transport).toHaveBeenCalledTimes(5)
     expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
     expect(sync).toHaveBeenCalledOnce()
@@ -2987,14 +2988,14 @@ describe('startup cloud lifecycle', () => {
     let release: (() => void) | undefined
     sync.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve('Cloud sync: 0 uploaded, 0 restored.') }))
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+    await waitForUpdate(() => expect(sync).toHaveBeenCalledOnce())
     controller.requestStartupFollowup()
     controller.requestStartupFollowup()
     expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
     expect(sync).toHaveBeenCalledOnce()
     release?.()
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(sync).toHaveBeenCalledTimes(2))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
   })
 
@@ -3029,16 +3030,16 @@ describe('startup cloud lifecycle', () => {
       signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
     }))
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+    await waitForUpdate(() => expect(sync).toHaveBeenCalledOnce())
     const signal = sync.mock.calls[0]?.[2]
     controller.dispatch({ type: 'open-options', returnTo: 'home' })
     expect(signal?.aborted).toBe(true)
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
     expect(controller.cloudSyncInfo()).toMatchObject({ lastError: null, errorPhase: null, lastPause: { phase: 'library', reason: 'navigation' } })
     controller.dispatch({ type: 'close-overlay' })
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(sync).toHaveBeenCalledTimes(2))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     expect(controller.cloudSyncInfo().lastError).toBeNull()
   })
 
@@ -3048,20 +3049,20 @@ describe('startup cloud lifecycle', () => {
     await controller.syncStartupCloud(new AbortController().signal, vi.fn())
     sync.mockRejectedValueOnce(new Error('Backup upload failed'))
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: 'Backup upload failed' }))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: 'Backup upload failed' }))
     vi.spyOn(cloud, 'needsRefresh').mockReturnValue(true)
     transport.mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
       const signal = init?.signal
       signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
     }))
     controller.requestStartupFollowup()
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().phase).toBe('account'))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().phase).toBe('account'))
     controller.dispatch({ type: 'open-options', returnTo: 'home' })
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     expect(controller.cloudSyncInfo()).toMatchObject({ lastError: 'Backup upload failed', errorPhase: 'library',
       lastPause: { phase: 'account', reason: 'navigation' }, startupFollowupPending: true })
     controller.dispatch({ type: 'close-overlay' })
-    await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: null, startupFollowupPending: false }))
+    await waitForUpdate(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: null, startupFollowupPending: false }))
     expect(sync).toHaveBeenCalledTimes(2)
   })
 
@@ -3090,7 +3091,7 @@ it('does not change a connected local name when the cloud reservation conflicts'
     controller.dispatch({ type: 'open-player-name' })
     const before = controller.snapshot().preferences.displayName
     controller.dispatch({ type: 'set-player-name', name: 'Taken Name' })
-    await vi.waitFor(() => expect(controller.snapshot().notice).toContain('already taken'))
+    await waitForUpdate(() => expect(controller.snapshot().notice).toContain('already taken'))
     expect(reservePlayerName).toHaveBeenCalledWith('Taken Name')
     expect(controller.snapshot().preferences.displayName).toBe(before)
     expect(controller.snapshot().overlay).toMatchObject({ type: 'player-name', draft: 'Taken Name' })
@@ -3105,7 +3106,7 @@ it('claims an existing local player name on Home entry without prompting or chan
   try {
     controller.dispatch({ type: 'open-options', returnTo: 'home' })
     controller.dispatch({ type: 'close-overlay' })
-    await vi.waitFor(() => expect(ensurePlayerName).toHaveBeenCalledExactlyOnceWith('Fwenk'))
+    await waitForUpdate(() => expect(ensurePlayerName).toHaveBeenCalledExactlyOnceWith('Fwenk'))
     await Promise.resolve()
     expect(controller.snapshot().overlay.type).toBe('none')
     expect(preferencesStore.save).not.toHaveBeenCalled()
@@ -3123,7 +3124,7 @@ it('prompts an already signed-in player only when their local name conflicts', a
   try {
     controller.dispatch({ type: 'open-options', returnTo: 'home' })
     controller.dispatch({ type: 'close-overlay' })
-    await vi.waitFor(() => expect(controller.snapshot().overlay).toMatchObject({ type: 'player-name', draft: 'Fwenk' }))
+    await waitForUpdate(() => expect(controller.snapshot().overlay).toMatchObject({ type: 'player-name', draft: 'Fwenk' }))
     expect(controller.snapshot().notice).toContain('already taken')
     expect(preferencesStore.save).not.toHaveBeenCalled()
   } finally { controller.destroy() }
@@ -3138,10 +3139,10 @@ it('does not apply a previous account name after an account switch', async () =>
   try {
     controller.dispatch({ type: 'open-options', returnTo: 'home' })
     controller.dispatch({ type: 'close-overlay' })
-    await vi.waitFor(() => expect(ensurePlayerName).toHaveBeenCalledTimes(1))
+    await waitForUpdate(() => expect(ensurePlayerName).toHaveBeenCalledTimes(1))
     owner = '222'
     finish('Previous Account')
-    await vi.waitFor(() => expect(ensurePlayerName).toHaveBeenCalledTimes(2))
+    await waitForUpdate(() => expect(ensurePlayerName).toHaveBeenCalledTimes(2))
     expect(controller.snapshot().preferences.displayName).toBe('Fwenk')
     expect(preferencesStore.save).not.toHaveBeenCalled()
   } finally { controller.destroy() }
@@ -3171,7 +3172,7 @@ it('prepares the published car and starts a downloaded Cup course without import
   const { controller, raceSession, trackStore } = setup(undefined, true, undefined, undefined, undefined, undefined, cloud)
   try {
     controller.preloadWeeklyCup()
-    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({
+    await waitForUpdate(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({
       status: 'ready', configuration, courses: [], courseStatus: 'loading', rank: 1,
     }))
     expect(download).toHaveBeenCalledTimes(3)
@@ -3179,16 +3180,16 @@ it('prepares the published car and starts a downloaded Cup course without import
     expect(controller.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready', rank: 1 })
     expect(resolveConfiguration).toHaveBeenCalledOnce()
     releaseDownloads()
-    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({
+    await waitForUpdate(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({
       status: 'ready', courses: ids.map(trackId => expect.objectContaining({ id: trackId })),
     }))
     controller.dispatch({ type: 'cup-navigate', view: 'weekly' })
-    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready' }))
+    await waitForUpdate(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready' }))
     controller.dispatch({ type: 'cup-refresh-weekly' })
     controller.dispatch({ type: 'prepare-weekly-cup', week })
-    await vi.waitFor(() => expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', car: 'green' }))
+    await waitForUpdate(() => expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', car: 'green' }))
     controller.dispatch({ type: 'start-weekly-cup', week })
-    await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
+    await waitForUpdate(() => expect(controller.snapshot().mode).toBe('race'))
     expect(controller.snapshot().cup).toMatchObject({ weeklyConfiguration: configuration, weeklyRevision: configuration.revision })
     expect(raceSession.snapshot().track?.id).toBe(id)
     expect(raceSession.snapshot().setup?.car).toBe('green')
@@ -3209,10 +3210,10 @@ it('requires the player to prepare again if the Cup changes while the garage is 
   try {
     controller.dispatch({ type: 'open-cup' })
     controller.dispatch({ type: 'prepare-weekly-cup', week })
-    await vi.waitFor(() => expect(controller.snapshot().overlay.type).toBe('garage'))
+    await waitForUpdate(() => expect(controller.snapshot().overlay.type).toBe('garage'))
     resolve.mockResolvedValue({ ...configuration, revision: 'b'.repeat(64) })
     controller.dispatch({ type: 'start-weekly-cup', week })
-    await vi.waitFor(() => expect(controller.snapshot().notice).toContain('Weekly Cup changed'))
+    await waitForUpdate(() => expect(controller.snapshot().notice).toContain('Weekly Cup changed'))
     expect(raceSession.start).not.toHaveBeenCalled()
     expect(leader).not.toHaveBeenCalled()
   } finally { controller.destroy(); vi.useRealTimers() }
@@ -3230,10 +3231,10 @@ it('refreshes the displayed racer assignment without changing the competitive Cu
   const { controller } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
   try {
     controller.dispatch({ type: 'open-cup' })
-    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration }))
+    await waitForUpdate(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration }))
     resolve.mockResolvedValue(assigned)
     controller.dispatch({ type: 'cup-refresh-weekly' })
-    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration: assigned }))
+    await waitForUpdate(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration: assigned }))
   } finally { controller.destroy(); vi.useRealTimers() }
 })
 
@@ -3265,11 +3266,11 @@ it('invalidates cached Cup data on revision change and cancels an old rank read 
   try {
     controller.preloadWeeklyCup()
     expect(controller.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready', configuration })
-    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ rank: 1 }))
+    await waitForUpdate(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ rank: 1 }))
     controller.dispatch({ type: 'open-cup' })
     resolveConfiguration.mockResolvedValue(revised)
     controller.dispatch({ type: 'cup-refresh-weekly' })
-    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration: revised, rank: 'loading' }))
+    await waitForUpdate(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration: revised, rank: 'loading' }))
     expect(cache.read('123', Date.now())).toEqual(revised)
     expect(storage.remove).toHaveBeenCalledOnce()
     const pendingSignal = requireFixture(cupRank.mock.calls[1]?.[2])
@@ -3277,7 +3278,7 @@ it('invalidates cached Cup data on revision change and cancels an old rank read 
     vi.setSystemTime(next.snapshot.startsAt)
     controller.dispatch({ type: 'cup-refresh-weekly' })
     expect(pendingSignal.aborted).toBe(true)
-    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration: next, rank: 3 }))
+    await waitForUpdate(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration: next, rank: 3 }))
     expect(cache.read('123', Date.now())).toEqual(next)
     expect(storage.remove).toHaveBeenCalledTimes(2)
     finishOldRank({ ranking: CUP_RANKING, rank: 99 })

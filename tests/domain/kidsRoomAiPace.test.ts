@@ -15,6 +15,8 @@ function loadKidsRoom() {
   return track
 }
 const kidsRoom = loadKidsRoom()
+// Only the immutable course geometry is shared. Each seed still starts a fresh race.
+const geometry = new TrackGeometryService()
 
 function describeRecovery(
   race: RaceState,
@@ -37,7 +39,7 @@ function raceRivals(seed: number, difficulty: 'easy' | 'normal' | 'hard' = 'norm
     },
   }
   const session = new RaceSession({
-    geometry: new TrackGeometryService(),
+    geometry,
     random,
     scoreStore: { forTrack: () => [], record: () => true, removeTrack: () => true },
     feedback: { unlock() {}, setEnabled() {}, handle() {}, silenceContinuous() {}, destroy() {} },
@@ -79,10 +81,10 @@ function raceRivals(seed: number, difficulty: 'easy' | 'normal' | 'hard' = 'norm
         surfaces.set(vehicle.id, stats)
       }
     }
-    if (race.vehicles.filter(vehicle => !vehicle.player).every(vehicle => vehicle.finishedAt !== null)) break
+    if (race.vehicles.every(vehicle => vehicle.finishedAt !== null)) break
   }
   return {
-    opponents: race.vehicles.filter(vehicle => !vehicle.player),
+    opponents: race.vehicles,
     recoveries,
     splits,
     surfaces,

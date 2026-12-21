@@ -184,19 +184,19 @@ describe('Nearby Arcade', () => {
       }, { interval: 5 })
       expect(first.reactions.send('skull')).toBe(false)
       first.finish(39)
-      await vi.waitFor(() => expect(host.standings().find(racer => racer.slot === first.localSlot())?.time).toBe(39))
-      await vi.waitFor(() => expect(first.reactions.canSend()).toBe(true))
+      await vi.waitFor(() => expect(host.standings().find(racer => racer.slot === first.localSlot())?.time).toBe(39), { interval: 5 })
+      await vi.waitFor(() => expect(first.reactions.canSend()).toBe(true), { interval: 5 })
       expect(first.reactions.send('skull')).toBe(true)
       await vi.waitFor(() => {
         for (const device of [host, first, second]) {
           expect(device.reactions.recent()).toMatchObject([{ reaction: 'skull', slot: first.localSlot() }])
         }
-      })
+      }, { interval: 5 })
       second.finish(40); host.finish(41)
-      await vi.waitFor(() => expect(host.snapshot().canRematch).toBe(true))
+      await vi.waitFor(() => expect(host.snapshot().canRematch).toBe(true), { interval: 5 })
       host.start()
       expect(host.reactions.recent()).toEqual([])
-      await vi.waitFor(() => expect(first.reactions.recent()).toEqual([]))
+      await vi.waitFor(() => expect(first.reactions.recent()).toEqual([]), { interval: 5 })
     } finally {
       host.destroy(); first.destroy(); second.destroy()
     }
@@ -339,13 +339,13 @@ describe('Nearby Arcade', () => {
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
       host.sceneReady(); first.sceneReady(); second.sceneReady()
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('racing'), { interval: 5 })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       first.finish(39)
       host.finish(40)
       second.finish(41)
-      await vi.waitFor(() => {
-        expect(host.snapshot().canRematch).toBe(true)
-        expect(second.standings().map(racer => racer.time)).toEqual([39, 40, 41])
-      }, { interval: 5, timeout: 5000 })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(host.snapshot().canRematch).toBe(true)
+      expect(second.standings().map(racer => racer.time)).toEqual([39, 40, 41])
       expect(network.packets.filter(packet => packet.from === 'guest-a' && packet.to.includes('host') &&
         decodeControl(packet.bytes)?.type === 'finish')).toHaveLength(2)
       expect(network.packets.filter(packet => packet.from === 'host' && packet.to.includes('guest-b') &&
@@ -360,7 +360,7 @@ describe('Nearby Arcade', () => {
         decodeControl(packet.bytes)?.type === 'finish')).toHaveLength(relayCount)
       expect(host.standings().map(racer => racer.time)).toEqual([39, 40, 41])
     } finally {
-      host.destroy(); first.destroy(); second.destroy()
+      host.destroy(); first.destroy(); second.destroy(); vi.useRealTimers()
     }
   }, 6000)
 
@@ -615,8 +615,13 @@ describe('Nearby Arcade', () => {
   })
 
   it('reports a genuine reliable delivery error when the peer remains connected', async () => {
+    let markTrackSendFailed: (() => void) | undefined
+    const failedTrackSend = new Promise<void>(resolve => { markTrackSendFailed = resolve })
     const network = new NearbyNetwork(undefined, async (sender, recipient, bytes) => {
-      if (sender === 'host' && recipient === 'guest' && bytes[0] === Packet.Track) throw new Error('Track delivery failed')
+      if (sender === 'host' && recipient === 'guest' && bytes[0] === Packet.Track) {
+        markTrackSendFailed?.()
+        throw new Error('Track delivery failed')
+      }
     })
     const host = new NearbyRace(network.endpoint('host'), () => true)
     const guest = new NearbyRace(network.endpoint('guest'), () => true)
@@ -624,13 +629,21 @@ describe('Nearby Arcade', () => {
       await hostRaceRoom(host)
       await joinRaceRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       host.start()
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('idle'), { interval: 5, timeout: 2000 })
+      // Track compression runs asynchronously outside the fake clock.
+      await failedTrackSend
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(499)
+      expect(host.snapshot()).toMatchObject({ phase: 'lobby', players: 2, error: null })
+      await vi.advanceTimersByTimeAsync(1)
+      expect(host.snapshot().phase).toBe('idle')
       expect(host.snapshot().error).toContain('Track delivery failed')
       expect((await host.diagnostics()).lastFailure).toMatchObject({ source: 'prepare' })
     } finally {
       host.destroy()
       guest.destroy()
+      vi.useRealTimers()
     }
   })
 
@@ -1401,7 +1414,7 @@ describe('Nearby diagnostics', () => {
     }
     const race = new NearbyRace(transport, () => true, () => 100)
     race.host({ track, laps: 1, lighting: 'day', car: 'blue' })
-    await vi.waitFor(() => expect(race.snapshot().phase).toBe('idle'))
+    await vi.waitFor(() => expect(race.snapshot().phase).toBe('idle'), { interval: 5 })
     const report = await race.diagnostics()
     expect(report).toMatchObject({ version: 2, role: 'host', phase: 'idle',
       lastFailure: { source: 'host', phase: 'opening', error: 'Error' }, native: { status: 'failed' } })
@@ -1420,7 +1433,7 @@ describe('Nearby diagnostics', () => {
     }
     const race = new NearbyRace(transport, () => true)
     race.host({ track, laps: 1, lighting: 'day', car: 'blue' })
-    await vi.waitFor(() => expect(race.snapshot().phase).toBe('hosting'))
+    await vi.waitFor(() => expect(race.snapshot().phase).toBe('hosting'), { interval: 5 })
     for (let i = 0; i < 120; i++) emit({ type: 'pairing', id: 'private-id' })
     const report = await race.diagnostics()
     expect((report.timeline as unknown[]).length).toBeLessThanOrEqual(100)
