@@ -7,7 +7,7 @@ separate concerns. A verified provider identity is scoped to its provider; the
 identity resolver maps it to the authoritative **player ID**. The game uses that
 player ID and its Track Forge session, not the provider's email or credential.
 
-- Google is the only implemented registered sign-in provider. Existing Google
+- Google and passwordless email are registered sign-in providers. Existing Google
   token verification, Android/Windows Credential Manager bridges, device-session
   protocol, endpoint payloads, binding records and numeric player IDs are
   retained. The Google admin allowlist remains a separate authorization boundary.
@@ -19,8 +19,8 @@ player ID and its Track Forge session, not the provider's email or credential.
   subject or an email claim alone. Sign-in, guest linking, and account deletion
   resolve the same authoritative identity, including existing binding fences.
 - XP, cans, rewards, ghosts, cups and race proofs stay under their current
-  player IDs. This foundation requires no Cosmos migration, new feature flag,
-  account replacement, credential storage change or production configuration.
+  player IDs. Email adds no Cosmos migration or new feature flag; its server-only configuration
+  is documented below.
 - The application client consumes a provider-neutral authentication port. The
   Google credential acquisition and exchange stay within the infrastructure
   adapter; reconnect and request ownership checks still use the server player ID.
@@ -105,7 +105,7 @@ is reached. The privacy key remains exclusively in Azure Function settings.
   delivery/verification and additional social/reward abuse policies remain
   separate follow-up slices requiring review.
 
-## Next slices: passwordless email OTP
+## Passwordless email OTP
 
 ### Transactional email adapter (Mailtrap)
 
@@ -116,6 +116,10 @@ then save these Function App settings (not frontend settings or GitHub secrets):
 - `TRACKFORGE_MAILTRAP_API_TOKEN`: a sending-only token for the verified domain.
 - `TRACKFORGE_OTP_FROM_EMAIL`: `hello@trackforge.whatfees.ca` or another sender on
   the verified sending domain.
+- `TRACKFORGE_EMAIL_OTP_KEY`: 32 random bytes as 64 lowercase hexadecimal
+  characters. Keep this key stable across replicas and deployments; changing it
+  changes the derived email identity and prevents existing email users from
+  reconnecting. Do not regenerate it as part of routine secret rotation.
 
 For local work, provide these values in your ignored `local.settings.json` or
 process environment. Never commit the actual token. Configuration is validated
@@ -125,42 +129,34 @@ test recipient. It returns generic delivery errors without exposing provider
 responses or message contents. Use [Mailtrap email logs](https://mailtrap.io/sending/email_logs)
 to inspect delivery after an explicit smoke test; no live email is sent by CI.
 
-The delivery adapter alone does not make email OTP available to players. The
-challenge, identity binding, session, deletion and UI slices below must be
-completed and verified before exposing the new sign-in option.
+Email OTP is an alternative sign-in provider, not MFA. Track Forge sends a
+cryptographically random six-digit code with a ten-minute lifetime. The
+challenge uses a keyed digest rather than a raw email address or plain code;
+Cosmos conditional writes in the existing sessions container enforce one
+redemption, five attempts, and expiry. Resend after 60 seconds supersedes the
+prior challenge. Delivery failure invalidates that challenge. Rate limits use
+the existing durable limiter (five sends per address per hour, twenty per
+network per hour, and a service-wide 100 per fixed 24-hour window; verification
+also has network and global limits). No mail address or code is logged by the
+application. Mailtrap still enforces its own quotas.
 
+New registered email owners use opaque stable player IDs; existing guest IDs
+and all their gameplay data survive an explicit secure-account link. Address
+canonicalization trims and lowercases without stripping dots or plus aliases.
+Google and email credentials remain independently scoped: matching email
+addresses do not imply shared identity. An email credential already associated
+with another profile cannot replace the current guest; sign in after leaving
+the guest profile instead. The Google profile-choice workflow is unchanged.
+Account creation uses the shared provider-neutral admission policy. Existing
+email accounts reconnect with a fresh verified code and the expected owner ID;
+device sessions use existing refresh and revocation contracts. Account deletion
+retires email bindings permanently as with linked Google accounts.
 
-Email OTP is the agreed next sign-in provider, not a second factor and not
-Google authentication. Authenticator-app codes (TOTP) can be considered
-separately for MFA after a primary authenticator. Neither is enabled by this
-foundation.
+The native login, secure-account and reconnect flows use the existing protected
+session storage. The public deletion website supports existing-only email
+verification. General gameplay web login remains out of scope pending a
+separate browser storage and embedding review. No new client feature flag.
 
-1. **Challenge and delivery.** Design a bounded, durable challenge repository
-   with a separate email delivery port. Use an opaque challenge ID and
-   cryptographically random, short-lived codes; keep a server-keyed digest,
-   never a plain code or an unkeyed low-entropy hash. Start with a proposed 5–10
-   minute lifetime, five attempts and a 60-second resend cooldown. Enforce
-   limits per address, challenge, IP and service-wide, with generic public
-   responses that do not reveal account existence. Resending invalidates the
-   earlier challenge. Atomic verification/consumption and idempotent retry
-   semantics must prevent parallel redemption, replay and duplicate accounts.
-   Keep codes and credential material out of logs. Test abuse controls and
-   delivery failures using a fake clock and mail adapter before real delivery.
-2. **Binding and session.** Add email verification as a provider adapter. Define
-   an explicit conservative address canonicalization policy (no automatic alias
-   stripping) and namespace provider bindings. Allocate opaque stable player IDs
-   for newly registered players; do not use raw email addresses as partition
-   keys. Preserve the existing Google adapter and its binding records. Only a
-   verified, consumed challenge can resolve or create an email binding; sessions
-   are issued through the existing Track Forge session authority. Design binding
-   creation, session revocation and account deletion for retries and failures
-   before enabling any new provider.
-3. **Login and secure account UX.** Add an email entry/code flow in the shared
-   mobile-first sign-in UI, using existing design primitives, with resend and
-   recovery guidance. Provide a separately reviewed web session-storage and
-   origin policy for itch.io embedding; don't assume third-party cookies or
-   browser storage are suitable secure guest recovery mechanisms. No Google SDK
-   should be required by the web email provider.
 ## Explicit guest / registered profile choice
 
 A guest with a separately verified sign-in credential may discover another
@@ -234,11 +230,11 @@ races. No production mutation or data migration is part of this PR.
 
 Keep the existing provider paths green, including legacy unbound Google users,
 linked guest IDs, failed or stale link requests, session refresh/revocation,
-account deletion and guest inactivity cleanup. Future OTP work additionally needs
-challenge replay, parallel attempts, expiry, rate-limit, alias/collision,
-delivery outage and cross-device tests. Email delivery and a real browser/device
-sign-in test are required before enabling OTP. The foundation is reversible as
-code only; there are no data changes to undo.
+account deletion and guest inactivity cleanup. OTP verification additionally covers challenge replay, parallel attempts, expiry,
+rate limits, alias/collision and delivery failure. Before production rollout,
+verify delivery using a synthetic mailbox and test native sign-in, guest
+upgrade, reconnect and deletion on a physical device. Once email identities
+exist, roll forward rather than deploying an API that cannot resolve them.
 
 Security references: [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html),
 [OWASP recovery token guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html),

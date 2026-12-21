@@ -58,3 +58,12 @@ export async function prepareGuestRecovery(storage: GuestRecoveryStorage, accoun
   if (concurrent === undefined) throw new Error('Guest recovery credential storage changed.')
   return decode(concurrent, webCrypto)
 }
+
+/** Recovery never creates a new credential for a remembered account. */
+export async function readExistingGuestRecovery(storage: GuestRecoveryStorage, owner: string,
+  webCrypto: Crypto = globalThis.crypto): Promise<GuestRecoveryCredential | undefined> {
+  const raw = await storage.read()
+  if (raw === undefined) return undefined
+  const credential = await decode(raw, webCrypto)
+  return credential.expectedUserId === owner ? credential : undefined
+}

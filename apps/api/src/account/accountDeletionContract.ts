@@ -22,28 +22,58 @@ export function deletionPage(clientId: string, nonce: string): string {
 <title>Delete your Track Forge account</title>
 <style nonce="${nonce}">body{max-width:42rem;margin:3rem auto;padding:0 1rem;font:1rem/1.5 system-ui;color:#121827}button{font:inherit;padding:.6rem 1rem}small{display:block}</style>
 <script defer src="https://accounts.google.com/gsi/client"></script>
-<script nonce="${nonce}">
+${deletionScript(clientId, nonce)}
+</head><body><main>
+<h1>Delete your Track Forge account</h1>
+<p>You do not need the game installed. Sign in with the Google account or email address you use in Track Forge, then confirm your request.</p>
+<p>This permanently deletes your cloud progress, account-linked rewards, private backups, and Track Forge leaderboard entries. Your Google account and saves stored only on your devices are not deleted. Independently shared copies of tracks or ghosts are not under our control.</p>
+<p>We keep a short-lived request marker while processing the deletion and for about two hours afterward to block old sessions.</p>
+<div id="google-sign-in"></div>
+<form id="email-form">
+<p><label>Email address <input id="email" type="email" autocomplete="email" required></label></p>
+<button id="send-code" type="submit">Send sign-in code</button>
+</form>
+<form id="code-form" hidden>
+<p><label>Sign-in code <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label></p>
+<button id="verify-code" type="submit">Verify code</button>
+</form>
+<form id="delete-form" hidden>
+<p><label><input type="checkbox" required> I understand that my Track Forge cloud data cannot be recovered.</label></p>
+<button type="submit" id="confirm-delete">Request account deletion</button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<noscript>JavaScript is required to sign in securely and request deletion.</noscript>
+</main></body></html>`
+}
+
+function deletionScript(clientId: string, nonce: string): string {
+  return `<script nonce="${nonce}">
 window.addEventListener('load', () => {
   const status = document.getElementById('status');
   const form = document.getElementById('delete-form');
   const button = document.getElementById('confirm-delete');
+  const emailForm = document.getElementById('email-form');
+  const codeForm = document.getElementById('code-form');
   let credential;
-  if (!window.google?.accounts?.id) {
-    status.textContent = 'Google sign-in could not load. Check your connection and reload this page.';
-    return;
+  let challenge;
+  function signedIn(token) {
+    if (!token || credential) return;
+    credential = token;
+    form.hidden = false;
+    emailForm.hidden = true;
+    codeForm.hidden = true;
+    document.getElementById('google-sign-in').hidden = true;
+    status.textContent = 'Sign-in completed. Confirm below to proceed.';
   }
+  if (window.google?.accounts?.id) {
   google.accounts.id.initialize({
     client_id: ${JSON.stringify(clientId)},
     auto_select: false,
-    callback: ({ credential: token }) => {
-      credential = token;
-      if (!token) return;
-      form.hidden = false;
-      status.textContent = 'Google sign-in completed. Confirm below to proceed.';
-    },
+    callback: ({ credential: token }) => signedIn(token),
   });
   google.accounts.id.renderButton(document.getElementById('google-sign-in'), { theme: 'outline', size: 'large' });
-  form.addEventListener('submit', async (event) => {
+  }
+${deletionEmailScript()}  form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!credential || button.disabled) return;
     button.disabled = true;
@@ -65,18 +95,50 @@ window.addEventListener('load', () => {
     }
   });
 });
-</script>
-</head><body><main>
-<h1>Delete your Track Forge account</h1>
-<p>You do not need the game installed. Sign in with the Google account you use in Track Forge, then confirm your request.</p>
-<p>This permanently deletes your cloud progress, account-linked rewards, private backups, and Track Forge leaderboard entries. Your Google account and saves stored only on your devices are not deleted. Independently shared copies of tracks or ghosts are not under our control.</p>
-<p>We keep a short-lived request marker while processing the deletion and for about two hours afterward to block old sessions.</p>
-<div id="google-sign-in"></div>
-<form id="delete-form" hidden>
-<p><label><input type="checkbox" required> I understand that my Track Forge cloud data cannot be recovered.</label></p>
-<button type="submit" id="confirm-delete">Request account deletion</button>
-</form>
-<p id="status" role="status" aria-live="polite"></p>
-<noscript>JavaScript is required to sign in securely and request deletion.</noscript>
-</main></body></html>`
+</script>`
+}
+
+function deletionEmailScript(): string {
+  return `  async function emailRequest(action, body) {
+    const reply = await fetch(location.pathname.replace(/account-deletion$/, 'auth/email/' + action), {
+      method: 'POST', credentials: 'omit', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ ...body, existingOnly: true }),
+    });
+    if (!reply.ok) throw new Error('Sign-in failed');
+    return reply.json();
+  }
+  emailForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = document.getElementById('send-code');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    challenge = undefined;
+    codeForm.hidden = true;
+    try {
+      const result = await emailRequest('start', { email: document.getElementById('email').value });
+      if (typeof result.challengeId !== 'string') throw new Error('Invalid response');
+      challenge = result.challengeId;
+      codeForm.hidden = false;
+      status.textContent = 'Enter the code sent to your email.';
+    } catch {
+      status.textContent = 'Could not request a code. Check your email address or try again later.';
+    } finally { submit.disabled = false; }
+  });
+  codeForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = document.getElementById('verify-code');
+    if (!challenge || submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const result = await emailRequest('verify', { challengeId: challenge, code: document.getElementById('code').value });
+      if (typeof result.accessToken !== 'string' || !result.accessToken.startsWith('tf1a.')) throw new Error('Invalid response');
+      challenge = undefined;
+      document.getElementById('code').value = '';
+      document.getElementById('email').value = '';
+      signedIn(result.accessToken);
+    } catch {
+      status.textContent = 'Could not verify the code. Check it or request another code.';
+    } finally { submit.disabled = false; }
+  });
+`
 }

@@ -48,7 +48,7 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
     }
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const principal = isWeb
-      ? { userId: await resolveRegisteredIdentity(config, await verifyGoogleIdentity(request, config.googleClientId), googleAccountCreationAdmission(config, request)), kind: 'registered' as const }
+      ? await publicDeletionPrincipal(request, config)
       : await gamePrincipal(request, config.googleClientId, { allowDeletionPending: true })
     if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(HTTP_STATUS.badRequest, 'Explicit account deletion confirmation required.')
     await requestOwnerDeletion(config, principal)
@@ -58,6 +58,17 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
     logBackendException(context, 'Track Forge account deletion request failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Account deletion temporarily unavailable.' }, origin)
   }
+}
+
+async function publicDeletionPrincipal(request: HttpRequest, config: ApiConfig): Promise<PlayerPrincipal> {
+  if (/^Bearer tf1a\./i.test(request.headers.get('authorization') ?? '')) {
+    const principal = await gamePrincipal(request, config.googleClientId, { allowDeletionPending: true })
+    if (principal.kind !== 'registered') throw new HttpError(HTTP_STATUS.forbidden, 'Registered account required.')
+    return principal
+  }
+  const userId = await resolveRegisteredIdentity(config, await verifyGoogleIdentity(request, config.googleClientId),
+    googleAccountCreationAdmission(config, request))
+  return { userId, kind: 'registered' }
 }
 
 async function requestOwnerDeletion(config: ApiConfig, principal: PlayerPrincipal): Promise<void> {

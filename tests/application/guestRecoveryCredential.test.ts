@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
-import { prepareGuestRecovery, type GuestRecoveryStorage } from '@/application/progression/guestRecoveryCredential'
+import { readExistingGuestRecovery, prepareGuestRecovery, type GuestRecoveryStorage } from '@/application/progression/guestRecoveryCredential'
 
 function fixture(initial?: string) {
   let raw = initial
@@ -57,4 +57,12 @@ it('does not access browser localStorage', async () => {
     expect(getItem).not.toHaveBeenCalled()
     expect(setItem).not.toHaveBeenCalled()
   } finally { vi.unstubAllGlobals() }
+})
+
+it('reads only matching existing recovery credentials without creating a new one', async () => {
+  const f = fixture()
+  expect(await readExistingGuestRecovery(f.storage, 'guest_missing')).toBeUndefined()
+  const credential = await prepareGuestRecovery(f.storage, null)
+  expect(await readExistingGuestRecovery(f.storage, 'guest_other')).toBeUndefined()
+  expect(await readExistingGuestRecovery(f.storage, credential.expectedUserId)).toEqual(credential)
 })

@@ -15,6 +15,7 @@
     "COSMOSDB_ENDPOINT": "",
     "TRACKFORGE_ALLOWED_ORIGINS": "https://trackforge.local",
     "TRACKFORGE_MAILTRAP_API_TOKEN": "",
-    "TRACKFORGE_OTP_FROM_EMAIL": "hello@trackforge.whatfees.ca"
+    "TRACKFORGE_OTP_FROM_EMAIL": "hello@trackforge.whatfees.ca",
+    "TRACKFORGE_EMAIL_OTP_KEY": ""
   }
 }

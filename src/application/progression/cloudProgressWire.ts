@@ -112,6 +112,8 @@ export function isCupMutationAcknowledgement(value: unknown, action: CupMutation
 }
 /** Supplies authenticated account sessions; provider credentials stay in adapters. */
 export interface PlayerAuthenticationPort {
+  requestEmailCode?(email: string): Promise<{ challengeId: string }>
+  verifyEmailCodeCredential?(challengeId: string, code: string, owner?: string, token?: string, existingOnly?: boolean): Promise<string>
   sessionDiagnostics?(): DeviceSessionDiagnostics
   hasGuestRecovery?(): Promise<boolean>
   forgetGuestCredential?(): Promise<void>
@@ -251,6 +253,8 @@ export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefre
 export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
 
 export interface CloudProgressPort {
+  requestEmailCode?(email: string): Promise<{ challengeId: string }>
+  verifyEmailCode?(challengeId: string, code: string, secureGuest: boolean): Promise<CloudAccount>
   subscribeRehearsal?(listener: () => void): () => void
   rehearsalKey?(): string | undefined
   startSeasonRehearsal?(): Promise<CloudAccount>

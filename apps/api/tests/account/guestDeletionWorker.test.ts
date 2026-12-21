@@ -9,6 +9,11 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: () 
 vi.mock('../../src/infrastructure/cosmosErrors.js', () => ({ withCosmosRetry: (fn: () => unknown) => fn() }))
 vi.mock('../../src/infrastructure/partitionSessionFence.js', () => ({ readCurrentPartitionItem: mocks.identity }))
 vi.mock('../../src/account/accountPurge.js', () => ({ purgeAccountData: mocks.purge }))
+const email = vi.hoisted(() => ({ retire: vi.fn() }))
+vi.mock('../../src/auth/emailBinding.js', () => ({
+  isEmailSubject: (value: unknown) => typeof value === 'string' && /^email_[a-f0-9]{64}$/.test(value),
+  retireEmailBinding: email.retire,
+}))
 vi.mock('../../src/auth/guestLink.js', () => ({ retireGoogleBinding: mocks.retire }))
 const config = {} as ApiConfig
 const userId = `guest_${'a'.repeat(32)}`
@@ -80,5 +85,18 @@ it('retires the verified linked binding before purging a registered tombstone', 
   mocks.retire.mockRejectedValueOnce(new Error('binding unavailable'))
   mocks.purge.mockClear()
   await expect(processGuestDeletionJob(config, linked, 10)).rejects.toThrow('binding unavailable')
+  expect(mocks.purge).not.toHaveBeenCalled()
+})
+
+it('retires only the matching email binding before purge', async () => {
+  const subject = `email_${'b'.repeat(64)}`
+  const linked = { ...job, accountKind: 'registered' as const, linkProvider: 'email' as const, linkSubject: subject }
+  mocks.identity.mockResolvedValue({ resource: { ...purging, kind: 'registered', linkSubject: subject, linkProvider: 'email' } })
+  await processGuestDeletionJob(config, linked, 10)
+  expect(email.retire).toHaveBeenCalledWith(config, subject, userId)
+  expect(mocks.retire).not.toHaveBeenCalled()
+  mocks.purge.mockClear()
+  mocks.identity.mockResolvedValue({ resource: { ...purging, kind: 'registered', linkSubject: subject } })
+  await expect(processGuestDeletionJob(config, linked, 10)).rejects.toThrow('identity fence')
   expect(mocks.purge).not.toHaveBeenCalled()
 })

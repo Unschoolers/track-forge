@@ -389,3 +389,30 @@ it('rejects a session for the wrong selected owner without replacing the guest',
   await expect(client.chooseGuestAccount(choiceGuest, access, 'existing', comparison)).rejects.toThrow('Invalid device session')
   expect(await storage.read()).toBe(previous)
 })
+
+it('requests email challenges without credentials and restores only the expected owner', async () => {
+  const { create, transport, calls, storage } = fixture()
+  const client = create()
+  transport.mockResolvedValueOnce(Response.json({ challengeId: 'challenge' }))
+  await expect(client.requestEmailCode('driver@example.com')).resolves.toEqual({ challengeId: 'challenge' })
+  expect(JSON.parse(String(calls('/email/start')[0]?.[1]?.body))).toEqual({ email: 'driver@example.com' })
+  transport.mockResolvedValueOnce(Response.json({ userId: `guest_${'a'.repeat(32)}`, accountKind: 'registered',
+    accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  const owner = `guest_${'a'.repeat(32)}`
+  await expect(client.verifyEmailCode('challenge', '012345', owner, undefined, true)).resolves.toBe(access)
+  const init = calls('/email/verify')[0]?.[1]
+  expect(JSON.parse(String(init?.body))).toEqual({ challengeId: 'challenge', code: '012345', expectedUserId: owner, existingOnly: true })
+  expect(new Headers(init?.headers).has('Authorization')).toBe(false)
+  expect(await storage.read()).toContain(owner)
+})
+
+it('rejects a different owner without overwriting the secure session', async () => {
+  const { create, transport, storage } = fixture()
+  const client = create()
+  await client.exchange('google', '123')
+  const before = await storage.read()
+  transport.mockResolvedValueOnce(Response.json({ userId: '456', accountKind: 'registered',
+    accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  await expect(client.verifyEmailCode('challenge', '123456', '123', undefined, true)).rejects.toThrow()
+  expect(await storage.read()).toBe(before)
+})

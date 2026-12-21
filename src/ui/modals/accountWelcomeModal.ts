@@ -1,3 +1,4 @@
+import { openEmailCodeDialog } from '@/ui/modals/emailCodeModal'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -15,7 +16,7 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
   const guestAvailable = Boolean(options?.startGuest)
   frame.body.append(element('p', 'modal-subtitle', guestAvailable
     ? 'Race as a guest to earn XP and paint on this device. Guest accounts may expire after 30 days of inactivity or be lost if you lose this device. Offline play has no progression.'
-    : 'Connect your Google account to earn paint cans, complete missions and privately sync your tracks, records and ghosts. Offline, you can race and edit tracks, but do not earn progression, XP or paint, and have no cloud saves.'))
+    : 'Connect your Track Forge account to earn paint cans, complete missions and privately sync your tracks, records and ghosts. Offline, you can race and edit tracks, but do not earn progression, XP or paint, and have no cloud saves.'))
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const controls: HTMLButtonElement[] = []
@@ -66,6 +67,26 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
   }, guestAvailable ? 'button button-secondary' : 'button button-primary')
   const offline = button('Play offline', 'welcome-play-offline', close)
   controls.push(signIn, offline)
-  frame.body.append(signIn, offline, status, element('p', 'modal-subtitle', 'You can manage your account later in Options → Profile.'))
+  frame.body.append(signIn)
+  const requestEmailCode = client.requestEmailCode?.bind(client)
+  const verifyEmailCode = client.verifyEmailCode?.bind(client)
+  if (requestEmailCode && verifyEmailCode) {
+    const email = button('Continue with email', 'welcome-email-sign-in', () => {
+      setBusy(true)
+      void openEmailCodeDialog({
+        requestCode: address => requestEmailCode(address),
+        async verifyCode(challenge, code) {
+          const account = await verifyEmailCode(challenge, code, false)
+          const ready = !account.authOnly && !account.progress ? await client.initialize() : account
+          if (ready.userId !== account.userId) throw new Error('Account changed.')
+          options?.careerAccountReady?.()
+          if (ready.trackBackupsAllowed) enableDeviceSync?.(ready.userId)
+        },
+      }).then(done => { if (done && frame.overlay.isConnected) close() }).finally(() => setBusy(false))
+    }, 'button button-secondary')
+    controls.push(email)
+    frame.body.append(email)
+  }
+  frame.body.append(offline, status, element('p', 'modal-subtitle', 'You can manage your account later in Options → Profile.'))
   return frame.overlay
 }

@@ -4,7 +4,7 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { CloudProgressClient, type CloudProgressPort, type PlayerAuthenticationPort } from '@/application/progression/cloudProgress'
 import { DeviceSessionClient, SessionRejected } from '@/application/progression/deviceSession'
-import { prepareGuestRecovery, type GuestRecoveryStorage } from '@/application/progression/guestRecoveryCredential'
+import { prepareGuestRecovery, readExistingGuestRecovery, type GuestRecoveryStorage } from '@/application/progression/guestRecoveryCredential'
 import { createNativeGuestRecoveryStorage } from './nativeGuestRecovery'
 import { withInstallationHint } from './installationId'
 import { installedClientHeader } from '@/application/updates/clientBuild'
@@ -79,12 +79,21 @@ function createCredentialRequester(provider: RegisteredSessionProvider, sessions
   guestStorage: GuestRecoveryStorage | undefined, remembered: () => string | null, epoch: { value: number }) {
   async function recoverGuest(owner: string, current: () => void): Promise<string> {
     if (!guestStorage) throw new SessionRejected()
-    const guest = await prepareGuestRecovery(guestStorage, 'guest')
+    const guest = await readExistingGuestRecovery(guestStorage, owner)
     current()
-    if (guest.expectedUserId !== owner) throw new Error('Cloud account changed.')
+    if (!guest) throw new SessionRejected()
     const access = await sessions.acquireGuest(guest.secret, owner)
     current()
     return access
+  }
+  async function tryGuestRecovery(owner: string, mode: 'interactive' | 'automatic', current: () => void): Promise<string | undefined> {
+    if (!owner.startsWith('guest_') || !guestStorage) return undefined
+    try { return await recoverGuest(owner, current) }
+    catch (error) {
+      current()
+      if (!(error instanceof SessionRejected) || mode === 'automatic') throw error
+      return undefined
+    }
   }
   return async function credential(mode: 'interactive' | 'automatic'): Promise<string> {
     const generation = ++epoch.value
@@ -97,18 +106,15 @@ function createCredentialRequester(provider: RegisteredSessionProvider, sessions
         const restored = await sessions.restore(owner)
         current()
         if (restored) return restored
-        if (owner.startsWith('guest_') && guestStorage) {
-          return recoverGuest(owner, current)
-        }
       } catch (error) {
         current()
-        if (error instanceof SessionRejected && owner.startsWith('guest_') && guestStorage) {
-          return recoverGuest(owner, current)
-        }
-        if (!(error instanceof SessionRejected) || mode === 'automatic') throw error
-        await sessions.signOut()
-        current()
+        if (!(error instanceof SessionRejected)) throw error
       }
+      const guest = await tryGuestRecovery(owner, mode, current)
+      if (guest) return guest
+      // Opaque owners may be linked to email or Google. Never invoke Google
+      // automatically for them after device-session recovery fails.
+      if (mode === 'automatic' && owner.startsWith('guest_')) throw new SessionRejected()
     } else {
       // Explicit account switch clears the previous secure session before provider sign-in.
       await sessions.signOut()
@@ -126,6 +132,15 @@ function createNativeIdentity(storage: KeyValueStore, provider: RegisteredSessio
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
   const credential = createCredentialRequester(provider, sessions, guestStorage, remembered, epoch)
   return {
+    requestEmailCode: email => sessions.requestEmailCode(email),
+    async verifyEmailCodeCredential(challenge, code, owner, token, existingOnly) {
+      const generation = epoch.value
+      const previous = remembered()
+      if (owner !== undefined && previous !== owner) throw new Error('Sign-in changed.')
+      const access = await sessions.verifyEmailCode(challenge, code, owner, token, existingOnly)
+      if (generation !== epoch.value || remembered() !== previous) throw new Error('Sign-in changed.')
+      return access
+    },
     ...(guestStorage ? {
       async hasGuestRecovery() { return (await guestStorage.read()) !== undefined },
       async forgetGuestCredential() {

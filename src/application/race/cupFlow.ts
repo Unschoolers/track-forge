@@ -449,7 +449,7 @@ break
   private resumeBlockReason(cup: CircuitCup): string | undefined {
     const unfinished = cup.rounds.length < cupRoundCount(cup)
     if (cup.weeklyId !== undefined && unfinished && (!this.weeklyOwner() || cup.rewardOwner !== this.weeklyOwner())) {
-      return 'Connect the original Google account in Profile to resume the Weekly Cup.'
+      return 'Connect the original Track Forge account in Profile to resume the Weekly Cup.'
     }
     if (cup.solo && cup.leaderGhost === undefined && unfinished) return 'Start a new Weekly Cup to race the global leader.'
     if (cup.weeklyId !== undefined && unfinished && !cupPublicationOpen(cup)) return 'The Weekly Cup has ended. Start the current Cup.'
@@ -551,7 +551,7 @@ case 'cup-discard-publication': {
     if (this.weeklyStart || this.state.overlay.type !== 'cup' || this.state.mode !== 'home') return
     const owner = this.weeklyOwner()
     if (!owner || !this.dependencies.cloud?.weeklyLeaderGhost) {
-      this.update({ ...this.state, notice: 'Connect your Google account in Profile and go online to enter the Weekly Cup.' })
+      this.update({ ...this.state, notice: 'Connect your Track Forge account in Profile and go online to enter the Weekly Cup.' })
       return
     }
     if (!this.isCurrentWeeklyCup(week)) return
