@@ -6,9 +6,8 @@ import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createRewardProgress } from '@/ui/components/rewardRow'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction, createMenuChoices } from '@/ui/menu/menuControls'
-import { winterPromotion } from '@/ui/modals/promotion'
 import { createSeasonPreviews, type PracticeOutcome, type SeasonPreviews } from './previews'
-import type { FramingClient } from './cardFraming'
+import type { ReadFraming } from '@/ui/components/seasonCardScene'
 import { rewardGallery } from './rewards'
 import { SeasonSession } from './session'
 import './seasonStudio.css'
@@ -21,19 +20,11 @@ type Section = typeof sections[number]
 
 function campaign(session: SeasonSession, previews: SeasonPreviews) {
   const area = createUiSurface('section', 'season-campaign', 'dense')
-  const poster = createUiSurface('div', 'season-poster', 'artwork')
-  const image = element('img')
-  image.src = winterPromotion.artwork
-  image.alt = winterPromotion.artworkAlt
-  const dates = date.formatRange(FORGE_PASS.startsAt, FORGE_PASS.endsAt - 1)
-  const copy = element('div')
-  copy.append(element('span', '', `${dates} UTC`), element('h2', '', FORGE_PASS.title))
-  poster.append(image, copy)
   const banner = createMenuAction('Preview banner', 'season-banner', previews.banner)
   banner.append(element('small', '', previews.bannerState))
   const shortcut = createUiSurface('div', 'home-screen season-shortcut', 'dense')
   shortcut.append(createPassShortcut(session.progress, () => previews.pass(), previews.advanced))
-  area.append(poster, banner, shortcut, createMenuAction('Preview championship', 'season-championship-preview', previews.championship))
+  area.append(shortcut, banner, createMenuAction('Championship', 'season-championship-preview', previews.championship))
   return area
 }
 
@@ -138,16 +129,16 @@ function games(session: SeasonSession, previews: SeasonPreviews) {
   return group
 }
 
-/** The simulation stays local. Only artwork placement uses the scoped publishing client. */
-export function createSeasonStudio(framing?: FramingClient) {
+/** The simulator can read published scenes, but never receives a publishing client. */
+export function createSeasonSimulator(readCardFraming?: ReadFraming) {
   const root = createUiSurface('section', 'season-studio', 'dense')
   const session = new SeasonSession()
-  const previews = createSeasonPreviews(session, render, framing)
+  const previews = createSeasonPreviews(session, render, readCardFraming)
   const controls = createUiSurface('section', 'season-controls', 'dense')
   const stage = element('div', 'season-stage')
-  const modes = createMenuChoices<Section>('Studio view', sections.map(value => ({ value, label: value })), 'Progress', paint)
+  const modes = createMenuChoices<Section>('Simulation view', sections.map(value => ({ value, label: value })), 'Progress', paint)
   modes.element.classList.add('season-modes')
-  const notice = element('p', 'season-notice', 'Preview only · No player data changes')
+  const notice = element('p', 'season-notice', `${FORGE_PASS.title} · Preview only`)
   const tier = createMenuChoices('Preview pass access', tiers.map(value => ({ value, label: value })), 'Advanced', value => {
     previews.advanced = value === 'Advanced'
     render()
@@ -158,7 +149,6 @@ export function createSeasonStudio(framing?: FramingClient) {
 
   function paint(next: Section) {
     section = next
-    notice.textContent = framing && section === 'Rewards' ? 'Open a card to adjust and publish its placement.' : 'Preview only · No player data changes'
     if (section === 'Rewards') stage.replaceChildren(rewardGallery(session.progress, previews))
     else if (section === 'Games') stage.replaceChildren(games(session, previews))
     else stage.replaceChildren(simulationControls(session, previews.advanced, render), scenarioControls(session, reset, render),
@@ -178,6 +168,10 @@ export function createSeasonStudio(framing?: FramingClient) {
     render()
   }
 
+  function resume() {
+    if (section === 'Rewards') paint(section)
+  }
+
   render()
-  return { element: root, suspend: previews.suspend, dispose() { previews.reset(); session.reset(); root.replaceChildren() } }
+  return { element: root, resume, suspend: previews.suspend, dispose() { previews.reset(); session.reset(); root.replaceChildren() } }
 }

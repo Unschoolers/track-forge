@@ -3,13 +3,13 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { AdminSessionClient } from '@/ui/admin/adminSessionClient'
 import { requireFixture } from '../fixtures/requireFixture'
 
-const studio = { element: document.createElement('section'), suspend: vi.fn(), dispose: vi.fn() }
-const createSeasonStudio = vi.fn(() => studio)
+const studio = { element: document.createElement('section'), suspend: vi.fn(), resume: vi.fn(), dispose: vi.fn() }
+const createSeasonSimulator = vi.fn(() => studio)
 const send = vi.fn(async () => Response.json({ items: [], total: 0, needsReview: 0 }))
 const button = (action: string) => requireFixture(document.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
 
 beforeAll(async () => {
-  vi.doMock('@/ui/admin/seasonStudio/panel', () => ({ createSeasonStudio }))
+  vi.doMock('@/ui/admin/seasonStudio/panel', () => ({ createSeasonSimulator }))
   vi.stubEnv('VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'owner')
   vi.stubEnv('VITE_TRACKFORGE_ADMIN_API_URL', 'https://admin.example')
   vi.spyOn(AdminSessionClient.prototype, 'restore').mockResolvedValue(true)
@@ -30,7 +30,7 @@ afterAll(() => {
 })
 
 it('keeps Season Studio local across tab changes and discards it when the owner signs out', async () => {
-  expect(createSeasonStudio).not.toHaveBeenCalled()
+  expect(createSeasonSimulator).not.toHaveBeenCalled()
   send.mockClear()
 
   button('admin-overview-seasons').click()
@@ -38,8 +38,9 @@ it('keeps Season Studio local across tab changes and discards it when the owner 
   expect(button('admin-refresh').hidden).toBe(false)
   await vi.waitFor(() => expect(document.querySelector('[data-action="admin-season-retry"]')).toBeTruthy())
   expect(studio.element.hidden).toBe(true)
-  button('admin-season-view-1').click()
+  button('admin-season-view-2').click()
   expect(studio.element.hidden).toBe(false)
+  expect(studio.resume).toHaveBeenCalledOnce()
   expect(button('admin-refresh').hidden).toBe(true)
   send.mockClear()
   document.dispatchEvent(new Event('visibilitychange'))
@@ -49,11 +50,11 @@ it('keeps Season Studio local across tab changes and discards it when the owner 
   button('admin-overview').click()
   expect(studio.suspend).toHaveBeenCalledOnce()
   button('admin-season-studio').click()
-  expect(createSeasonStudio).toHaveBeenCalledOnce()
+  expect(createSeasonSimulator).toHaveBeenCalledOnce()
   expect(studio.element.isConnected).toBe(true)
   button('admin-signout').click()
   await vi.waitFor(() => expect(studio.dispose).toHaveBeenCalledOnce())
   button('admin-season-studio').click()
   expect(studio.element.isConnected).toBe(false)
-  expect(createSeasonStudio).toHaveBeenCalledOnce()
+  expect(createSeasonSimulator).toHaveBeenCalledOnce()
 })

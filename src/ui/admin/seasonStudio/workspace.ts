@@ -7,7 +7,8 @@ import { cupScheduleSummary } from '../cupScheduleSummary'
 import { createCupSkinChoices } from '../contentStudio/cupSkinChoices'
 import type { RacerClient } from '../contentStudio/racerClient'
 import { createStudioNavigation } from '../studioNavigation'
-import { createSeasonStudio } from './panel'
+import { createSeasonSimulator } from './panel'
+import { createSeasonEditor } from './editor'
 import './workspace.css'
 
 const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
@@ -43,21 +44,26 @@ function renderWeeks(calendar: AdminCupCalendar, openCup: (week: number) => void
 
 /** Keep the owner calendar and its network lifetime separate from local pass simulation. */
 export function createSeasonWorkspace(client: Pick<RacerClient, 'framing' | 'readAsset' | 'listAssets'>,
-  read: () => Promise<AdminCupCalendar | undefined>, openCup: (week: number) => void, onSimulation: (active: boolean) => void) {
+  read: () => Promise<AdminCupCalendar | undefined>, openCup: (week: number) => void, onSchedule: (active: boolean) => void) {
   const root = element('div', 'admin-list admin-season-workspace')
-  const preview = createSeasonStudio(client.framing)
+  const preview = createSeasonSimulator(client.framing.read)
+  const editor = createSeasonEditor(client.framing)
   const schedule = createUiSurface('section', 'admin-season-schedule', 'dense')
   const weeks = element('div', 'admin-season-weeks')
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
   const skins = createCupSkinChoices(client)
-  const nav = createStudioNavigation([schedule, preview.element], ['Cup schedule', 'Simulator'], 0, 'season', index => {
-    onSimulation(index === 1)
-    if (index === 0) void refresh()
-    else generation++
+  const views = [schedule, editor.element, preview.element]
+  const nav = createStudioNavigation(views, ['Cup schedule', 'Editor', 'Simulator'], 0, 'season', () => {
+    onSchedule(!schedule.hidden)
+    if (!schedule.hidden) return void refresh()
+    generation++
+    if (!editor.element.hidden) editor.refresh()
+    else preview.resume()
   })
   schedule.append(seasonHeader(), status, skins.status, weeks)
-  root.append(nav.element, schedule, preview.element)
+  editor.element.prepend(seasonHeader())
+  root.append(nav.element, ...views)
   let generation = 0
 
   async function refresh() {
@@ -79,9 +85,9 @@ export function createSeasonWorkspace(client: Pick<RacerClient, 'framing' | 'rea
   }
 
   return {
-    element: root, refresh, simulating: () => schedule.hidden,
+    element: root, refresh, scheduleActive: () => !schedule.hidden,
     showSchedule: () => nav.show(0),
-    suspend() { generation++; preview.suspend() },
-    dispose() { generation++; preview.dispose(); root.replaceChildren() },
+    suspend() { generation++; editor.suspend(); preview.suspend() },
+    dispose() { generation++; editor.suspend(); preview.dispose(); root.replaceChildren() },
   }
 }

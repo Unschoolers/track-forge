@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createSeasonStudio } from '@/ui/admin/seasonStudio/panel'
+import { createSeasonSimulator } from '@/ui/admin/seasonStudio/panel'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const action = (id: string) => requireFixture(document.querySelector<HTMLButtonElement>(`[data-action="${id}"]`))
 const choose = (value: string) => requireFixture(document.querySelector<HTMLInputElement>(`input[value="${value}"]`)).click()
 const close = () => action('close-dialog').click()
-let studio: ReturnType<typeof createSeasonStudio>
+let studio: ReturnType<typeof createSeasonSimulator>
 
 function scenario(value: string) {
   const select = requireFixture(studio.element.querySelector('select'))
@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn())
   vi.spyOn(Storage.prototype, 'setItem')
   document.body.innerHTML = '<div id="app"></div>'
-  studio = createSeasonStudio()
+  studio = createSeasonSimulator()
   requireFixture(document.getElementById('app')).append(studio.element)
 })
 
@@ -148,5 +148,19 @@ it('switches pass access for local previews alone and spends only eligible spins
   expect(action('season-spin').textContent).toContain('(20)')
   expect(action('open-forge-pass').textContent).toContain('20 spins')
   expect(Storage.prototype.setItem).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('displays published artwork without editing or publication controls in a simulated reveal', async () => {
+  studio.dispose()
+  const read = vi.fn(async () => ({ revision: 4, cards: { 'blue:winter-legends-2026-legendary': { x: .2, y: 0, scale: 1 } } }))
+  studio = createSeasonSimulator(read)
+  requireFixture(document.getElementById('app')).append(studio.element)
+  choose('Rewards')
+  action('season-reward-4-founder').click()
+  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('dialog [data-season-outfit]')?.style.getPropertyValue('--driver-x')).toBe('20%'))
+  expect(document.querySelector('[data-action="season-place"], [data-action="frame-publish"], [data-action="season-background"]')).toBeNull()
+  close()
+  expect(document.querySelector('dialog')).toBeNull()
   expect(fetch).not.toHaveBeenCalled()
 })

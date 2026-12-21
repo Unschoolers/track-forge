@@ -208,7 +208,7 @@ function render(): void {
   auth.hidden = authenticated || authBusy
   headerTools.hidden = !authenticated
   signout.disabled = authBusy
-  refresh.hidden = tab === 'players' || tab === 'races' || (tab === 'seasons' && Boolean(seasonStudio?.simulating()))
+  refresh.hidden = tab === 'players' || tab === 'races' || (tab === 'seasons' && seasonStudio?.scheduleActive() === false)
   studioLink.hidden = !authenticated || (tab !== 'cups' && tab !== 'seasons')
   if (!studioLink.hidden) studioLink.replaceChildren(adminIcon(tab === 'cups' ? 'seasons' : 'cups'),
     element('span', '', tab === 'cups' ? 'Season Studio' : 'Cup Studio'))
@@ -238,7 +238,7 @@ function activePanel(): HTMLElement | undefined {
   if (tab === 'announcements') return announcementPanel?.element
   if (tab === 'seasons') {
     seasonStudio ??= createSeasonWorkspace(createRacerClient(request), live.readCalendar,
-      week => { void openCupStudio('schedule', week) }, simulating => { refresh.hidden = simulating })
+      week => { void openCupStudio('schedule', week) }, onSchedule => { refresh.hidden = !onSchedule })
     return seasonStudio.element
   }
   if (tab === 'content') { contentStudioPanel ??= createContentStudioPanel(request); return contentStudioPanel }

@@ -1,10 +1,9 @@
-import { FORGE_REWARD_SLOTS, FORGE_PASS, forgeLevel, type ForgeProgress, type ForgeReward } from '@/domain/progression/forgePass'
+import { FORGE_REWARD_SLOTS, FORGE_PASS, forgeLevel, type ForgeLane, type ForgeProgress, type ForgeReward } from '@/domain/progression/forgePass'
 import { reactionLabel } from '@/domain/progression/reactionLoadout'
 import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { WINTER_DRIVER_LABEL, winterCardReveal } from '@/domain/progression/winterCards'
 import { vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { showPublishedFraming, seasonThumbnail } from '@/ui/components/seasonCardScene'
-import { framingEditor } from './cardFraming'
 import { createRaceReaction } from '@/ui/components/raceReaction'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { createRewardReveal } from '@/ui/components/racerReveal'
@@ -36,22 +35,27 @@ function portrait(reward: Extract<Collectible, { kind: 'card' }>) {
   return createRacerPortrait(name(reward), { car: reward.car, rarity: reward.rarity, edition: FORGE_PASS.id })
 }
 
+export function rewardLevel(day: number, lane: ForgeLane) {
+  return day ? `Level ${day} · ${lane === 'free' ? 'Free' : 'Advanced'}` : 'First activity'
+}
+
+export function rewardTile(reward: Collectible, when: string, action: string, open: () => void) {
+  const tile = createMenuAction('', action, open)
+  tile.dataset.reward = reward.kind
+  const visual = element('span', 'season-prize')
+  visual.append(art(reward))
+  if (reward.kind === 'card') visual.append(portrait(reward))
+  tile.append(visual, element('strong', '', name(reward)), element('span', '', when))
+  return tile
+}
+
 function inspect(reward: Collectible, detail: string, previews: SeasonPreviews) {
   const frame = createModalFrame(name(reward), detail, previews.close, 'season-inspect')
   if (reward.kind === 'card') {
     const reveal = createRewardReveal(winterCardReveal(reward.car, reward.rarity, true), previews.close,
       undefined, true, { fullscreen: false, neutral: false, continueLabel: 'Back to rewards' })
-    const { framing } = previews
-    showPublishedFraming(reveal, framing?.read)
+    showPublishedFraming(reveal, previews.readCardFraming)
     frame.body.append(reveal)
-    if (framing) {
-      reveal.querySelector('.racer-reveal-actions')?.remove()
-      const edit = createMenuAction('Place driver', 'season-place', () => {
-        const editor = framingEditor(reward, framing, () => inspect(reward, detail, previews))
-        previews.show(editor.element, editor.cancel)
-      }, 'primary')
-      frame.footer.append(edit)
-    }
   } else {
     const stage = createUiSurface('div', 'season-feature-art', 'artwork')
     stage.append(art(reward))
@@ -64,29 +68,16 @@ function inspect(reward: Collectible, detail: string, previews: SeasonPreviews) 
 export function rewardGallery(progress: ForgeProgress | undefined, previews: SeasonPreviews) {
   const grid = createUiSurface('section', 'season-gallery', 'dense')
   grid.setAttribute('aria-label', 'Collectible rewards')
-  if (previews.framing) {
-    const client = previews.framing
-    const background = createMenuAction('Season background', 'season-background', () => {
-      const editor = framingEditor({ kind: 'card', car: 'blue', rarity: 'Common' }, client, previews.close, true)
-      previews.show(editor.element, editor.cancel)
-    })
-    background.classList.add('season-background-action')
-    grid.append(background)
-  }
   for (const { day, lane, reward } of FORGE_REWARD_SLOTS) {
     if (!reward || reward.kind === 'spin') continue
     const earned = Boolean(progress && day <= forgeLevel(progress) && (previews.advanced || lane === 'free'))
-    const when = day ? `Level ${day} · ${lane === 'free' ? 'Free' : 'Advanced'}` : 'First activity'
+    const when = rewardLevel(day, lane)
     const state = earned ? 'Unlocked' : 'Locked'
-    const tile = createMenuAction('', `season-reward-${day}-${lane}`, () => inspect(reward, `${when} · ${state}`, previews))
+    const tile = rewardTile(reward, when, `season-reward-${day}-${lane}`, () => inspect(reward, `${when} · ${state}`, previews))
     tile.dataset.earned = String(earned)
-    tile.dataset.reward = reward.kind
-    const visual = element('span', 'season-prize')
-    visual.append(art(reward))
-    if (reward.kind === 'card') visual.append(portrait(reward))
-    tile.append(visual, element('strong', '', name(reward)), element('span', '', when), element('small', '', state))
+    tile.append(element('small', '', state))
     grid.append(tile)
   }
-  showPublishedFraming(grid, previews.framing?.read)
+  showPublishedFraming(grid, previews.readCardFraming)
   return grid
 }

@@ -10,7 +10,7 @@ import { showForgeWheel } from '@/ui/modals/forgePassWheel'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createPromotionModal, winterPromotion } from '@/ui/modals/promotion'
 import { createQuestsModal } from '@/ui/modals/questsModal'
-import type { FramingClient } from './cardFraming'
+import type { ReadFraming } from '@/ui/components/seasonCardScene'
 import { drawPreviewPaint, type SeasonSession } from './session'
 import '@/styles/modal-frame.css'
 import '@/styles/home-menu.css'
@@ -20,7 +20,7 @@ import '@/styles/menu-dialogs.css'
 
 export type PracticeOutcome = 'Random' | typeof PAINT_RARITIES[number]
 
-export function createSeasonPreviews(session: SeasonSession, refresh: () => void, framing?: FramingClient) {
+export function createSeasonPreviews(session: SeasonSession, refresh: () => void, readCardFraming?: ReadFraming) {
   const { show, close, suspend } = previewDialog(refresh)
   let outcome: PracticeOutcome = 'Random'
   let advanced = true
@@ -29,7 +29,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
 
   function pass(initialView: 'pass' | 'wheel' = 'pass') {
     show(createForgePassModal({
-      advanced, readCardFraming: framing?.read, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
+      advanced, readCardFraming, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
       spin: async spin => session.spin(spin), spinTen: async spins => spins.map(spin => session.spin(spin)),
       close, quests: () => quests(() => pass()),
     }))
@@ -90,7 +90,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
   }
 
   return {
-    show, close, suspend, banner, pass, quests, practice, championship, framing,
+    show, close, suspend, banner, pass, quests, practice, championship, readCardFraming,
     get advanced() { return advanced },
     set advanced(value: boolean) { advanced = value },
     get outcome() { return outcome },
