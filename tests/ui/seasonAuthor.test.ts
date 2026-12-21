@@ -17,7 +17,7 @@ const action = (name: string) => requireFixture(document.querySelector<HTMLButto
 function server() {
   const items: SeasonRecord[] = []
   const writes: SeasonCommand[] = []
-  const request = vi.fn(async (body: Record<string, unknown> | undefined, route: string) => {
+  const request = vi.fn(async (body: Record<string, unknown> | undefined, route: string): Promise<unknown> => {
     expect(route).toBe('seasons')
     if (!body) return { items, windows }
     const command = body as SeasonCommand
@@ -141,4 +141,68 @@ it('discards the exact saved revision after a local edit without uploading unsav
   await library.write('cancel')
   expect(writes[1]?.definition).toEqual(saved)
   expect(library.current.state).toBe('cancelled')
+})
+
+it('previews, clears and restores live Winter music without publishing and stops playback on leaving Editor', async () => {
+  const id = winterSeason.id
+  const track = 'turbo-arpeggio-remix'
+  const request = vi.fn(async (body?: Record<string, unknown>) => body
+    ? { id, track: body.track }
+    : { items: [], windows, music: [{ id, track }] })
+  const client = createRacerClient(async () => ({ items: [] }))
+  vi.spyOn(client.framing, 'read').mockResolvedValue({ revision: 0, cards: {} })
+  const studio = createSeasonWorkspace(client, async () => ({ currentWeek: 20815, slots: [] }), vi.fn(), vi.fn(), request)
+  requireFixture(document.getElementById('app')).append(studio.element)
+  await studio.refresh()
+  action('admin-season-view-1').click()
+  const select = requireFixture(document.querySelector<HTMLSelectElement>('[aria-label="Home music"]'))
+  const preview = requireFixture(document.querySelector('audio'))
+  const save = action('season-save-music')
+  expect(select.value).toBe(track)
+  expect(preview.src).toContain('turbo-arpeggio-remix')
+  expect(preview.preload).toBe('none')
+  expect(save.disabled).toBe(true)
+  select.value = ''
+  select.dispatchEvent(new Event('change'))
+  expect(preview.src).toContain('main-menu')
+  expect(request).toHaveBeenCalledOnce()
+  save.click()
+  await vi.waitFor(() => expect(save.disabled).toBe(true))
+  expect(request).toHaveBeenLastCalledWith({ action: 'music', id, track: null, expectedTrack: track }, 'seasons')
+  select.value = track
+  select.dispatchEvent(new Event('change'))
+  save.click()
+  await vi.waitFor(() => expect(save.disabled).toBe(true))
+  expect(request).toHaveBeenLastCalledWith({ action: 'music', id, track, expectedTrack: null }, 'seasons')
+  const pause = vi.spyOn(preview, 'pause').mockImplementation(() => {})
+  vi.spyOn(preview, 'paused', 'get').mockReturnValue(false)
+  action('admin-season-view-2').click()
+  expect(pause).toHaveBeenCalledOnce()
+  studio.dispose()
+})
+
+it('keeps season media isolated and preserves dirty draft edits across saves and invalid replies', async () => {
+  const { request } = server()
+  const library = createSeasonLibrary(request)
+  await library.load()
+  library.create(false)
+  await library.write('save')
+  const original = library.current.definition
+  const track = 'turbo-arpeggio-remix'
+  const poster = { id: 'custom', revision: 'a'.repeat(64) }
+  library.update({ ...original, title: 'Unsaved changes' })
+  request.mockResolvedValueOnce({ id: winterSeason.id, track })
+  await expect(library.saveMusic(track)).rejects.toThrow('Could not confirm')
+  expect(library.homeTrack()).toBeNull()
+  request.mockResolvedValueOnce({ id: original.id, track })
+  await library.saveMusic(track)
+  request.mockResolvedValueOnce({ id: original.id, poster })
+  await library.savePoster(poster)
+  expect(library.current.definition).toEqual({ ...original, title: 'Unsaved changes' })
+  expect(library.dirty).toBe(true)
+  expect(library.homeTrack()).toBe(track)
+  expect(library.poster).toEqual(poster)
+  library.select(requireFixture(library.records.find(row => row.definition.id === winterSeason.id)))
+  expect(library.homeTrack()).toBeNull()
+  expect(library.poster).toBeNull()
 })

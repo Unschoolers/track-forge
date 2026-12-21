@@ -96,7 +96,7 @@ function rehearsalControls(cloud: CloudProgressPort, controller: UiControllerPor
   }
 }
 
-export function renderCampaign(overlay: CampaignOverlay, controller: UiControllerPort, runtime: Pick<UiRuntime, 'cloudProgress' | 'feedback' | 'readCardFraming'>, close: () => void) {
+export function renderCampaign(overlay: CampaignOverlay, controller: UiControllerPort, runtime: Pick<UiRuntime, 'cloudProgress' | 'feedback' | 'readCardFraming' | 'readPoster'>, close: () => void) {
   const now = Date.now()
   const cloud = runtime.cloudProgress
   const account = cloud?.snapshot()
@@ -106,7 +106,7 @@ export function renderCampaign(overlay: CampaignOverlay, controller: UiControlle
   if (overlay.type === 'promotion') {
     const match = options.find(option => option.season.id === overlay.campaign)
     if (!match) return undefined
-    return createPromotionModal(seasonPromotion(match.season), overlay.owner, now, close,
+    return createPromotionModal(seasonPromotion(match.season, runtime.readPoster), overlay.owner, now, close,
       () => controller.dispatch({ type: 'open-forge-pass' }))
   }
   const selected = preferredSeasonPass(options, now)
@@ -128,7 +128,7 @@ export function renderCampaign(overlay: CampaignOverlay, controller: UiControlle
     return season
   }
   return createForgePassModal({
-    now, close, readCardFraming: runtime.readCardFraming, daily: ledger.daily, progress: selected.progress,
+    now, close, readPoster: runtime.readPoster, readCardFraming: runtime.readCardFraming, daily: ledger.daily, progress: selected.progress,
     season: selected.season, seasons: options, featured: featuredPaintCar ?? null,
     rehearsal: rehearsalControls(cloud, controller, overlay, now),
     spin: async spin => {

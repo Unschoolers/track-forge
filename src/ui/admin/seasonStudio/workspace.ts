@@ -1,8 +1,8 @@
-import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
+import { winterSeason } from '@/domain/progression/seasonDefinition'
 import { SEASON_CHAMPIONSHIP } from '@/domain/progression/winterEdition'
 import type { AdminCupCalendar } from '@/domain/race/adminCupCalendar'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { seasonPromotion } from '@/ui/modals/promotion'
+import { createSeasonPoster, seasonPromotion } from '@/ui/modals/promotion'
 import { createCupScheduleArt } from '../cupScheduleArt'
 import { cupScheduleSummary } from '../cupScheduleSummary'
 import { createCupSkinChoices } from '../contentStudio/cupSkinChoices'
@@ -16,11 +16,14 @@ import './workspace.css'
 const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 type Client = Pick<RacerClient, 'framing' | 'readAsset' | 'listAssets'>
 
-function seasonHeader(season: SeasonDefinition) {
+function posterReader(library: SeasonLibrary) {
+  return async (id: string) => id === library.current.definition.id ? library.poster : null
+}
+
+function seasonHeader(library: SeasonLibrary) {
+  const season = library.current.definition
   const header = createUiSurface('div', 'season-poster admin-season-banner', 'artwork')
-  const image = element('img')
-  image.alt = ''
-  image.src = seasonPromotion(season).artwork
+  const image = createSeasonPoster(seasonPromotion(season, posterReader(library)))
   const copy = element('div')
   const count = season.weeks.length
   const range = season.endsAt > season.startsAt ? `${dates.formatRange(season.startsAt, season.endsAt)} (local)` : 'Choose Cup dates'
@@ -85,12 +88,12 @@ function createSeasonSchedule(client: Client, read: () => Promise<AdminCupCalend
     const ticket = ++generation
     status.textContent = 'Loading Cup schedule…'
     weeks.replaceChildren()
-    banner.replaceChildren(seasonHeader(library.current.definition))
+    banner.replaceChildren(seasonHeader(library))
     try {
       const [calendar] = await Promise.all([read(), skins.refresh(), ready])
       if (ticket !== generation) return
       if (!calendar) throw new Error('Season schedule unavailable.')
-      banner.replaceChildren(seasonHeader(library.current.definition))
+      banner.replaceChildren(seasonHeader(library))
       render(calendar)
       status.textContent = library.current.definition.weeks.length ? '' : 'Choose Cup dates in Editor.'
     } catch (error) {
@@ -115,7 +118,7 @@ export function createSeasonWorkspace(client: Client, read: () => Promise<AdminC
   const editor = createSeasonAuthor(library, client.framing, selection.refresh)
   const simulation = element('div', 'season-simulation')
   let rehearsed = winterSeason
-  let preview = createSeasonSimulator(client.framing.read, rehearsed, library.windows)
+  let preview = createSeasonSimulator(client.framing.read, rehearsed, library.windows, posterReader(library))
   simulation.append(preview.element)
   const views = [schedule.element, editor.element, simulation]
   const nav = createStudioNavigation(views, ['Cup schedule', 'Editor', 'Simulator'], 0, 'season', activate)
@@ -125,6 +128,7 @@ export function createSeasonWorkspace(client: Client, read: () => Promise<AdminC
     selection.refresh()
     onSchedule(!schedule.element.hidden)
     schedule.suspend()
+    if (editor.element.hidden) editor.suspend()
     if (!schedule.element.hidden) return void refresh()
     if (!editor.element.hidden) return editor.render()
     const season = library.current.definition
@@ -135,7 +139,7 @@ export function createSeasonWorkspace(client: Client, read: () => Promise<AdminC
     if (rehearsed !== season) {
       preview.dispose()
       rehearsed = season
-      preview = createSeasonSimulator(client.framing.read, rehearsed, library.windows)
+      preview = createSeasonSimulator(client.framing.read, rehearsed, library.windows, posterReader(library))
     }
     simulation.replaceChildren(preview.element)
     preview.resume()
@@ -161,7 +165,7 @@ export function createSeasonWorkspace(client: Client, read: () => Promise<AdminC
   selection.refresh()
   return {
     element: root, refresh, scheduleActive: () => !schedule.element.hidden,
-    showSchedule: () => nav.show(0),
+    showSchedule() { editor.suspend(); nav.show(0) },
     suspend() { schedule.suspend(); editor.suspend(); preview.suspend() },
     dispose() { disposed = true; schedule.suspend(); editor.suspend(); preview.dispose(); root.replaceChildren() },
   }

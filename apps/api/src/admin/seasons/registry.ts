@@ -1,3 +1,5 @@
+import type { AssetRef } from '../../../../../src/domain/contentStudio/cardBackground.js'
+import type { HomeTrack } from '../../../../../src/domain/progression/seasonMedia.js'
 import {
   decodeSeasonRecord, validateSeason, winterSeason, type SeasonCommand, type SeasonDefinition, type SeasonRecord,
 } from '../../../../../src/domain/progression/seasonDefinition.js'
@@ -28,6 +30,8 @@ export interface SeasonRegistry {
   readonly kind: string
   readonly ttl: number
   readonly records: readonly SeasonRecord[]
+  readonly music?: readonly { id: string; track: NonNullable<HomeTrack> }[]
+  readonly posters?: readonly { id: string; poster: AssetRef }[]
   readonly audit: readonly SeasonAudit[]
   readonly _etag?: string
 }

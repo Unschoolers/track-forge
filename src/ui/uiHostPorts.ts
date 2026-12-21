@@ -1,3 +1,4 @@
+import type { ReadPoster } from './modals/promotion'
 import type { ReadFraming } from './components/seasonCardScene'
 import type { MarketplaceImportRequest } from '@/application/library/trackLibraryTransactions'
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
@@ -25,6 +26,7 @@ export interface UiControllerPort {
 }
 
 export interface UiRuntime {
+  readonly readPoster?: ReadPoster
   readonly readCardFraming?: ReadFraming
   readonly secureAccount?: () => Promise<void>
   readonly cloudProgress?: CloudProgressPort

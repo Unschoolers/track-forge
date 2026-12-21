@@ -10,7 +10,7 @@ import { previewDialog } from '../previewDialog'
 import { createForgePassModal } from '@/ui/modals/forgePassModal'
 import { showForgeWheel } from '@/ui/modals/forgePassWheel'
 import { createModalFrame } from '@/ui/modals/modalFrame'
-import { createPromotionModal, seasonPromotion } from '@/ui/modals/promotion'
+import { createPromotionModal, seasonPromotion, type ReadPoster } from '@/ui/modals/promotion'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import type { ReadFraming } from '@/ui/components/seasonCardScene'
 import { drawPreviewPaint, type SeasonSession } from './session'
@@ -27,7 +27,8 @@ function questPass({ season, progress, ended }: SeasonSession): Pick<QuestSnapsh
   return { ...(ended ? {} : { currentSeason: season }), ...(progress ? { seasonPasses: [{ season, progress }] } : {}) }
 }
 
-export function createSeasonPreviews(session: SeasonSession, refresh: () => void, readCardFraming?: ReadFraming) {
+export function createSeasonPreviews(session: SeasonSession, refresh: () => void, readCardFraming?: ReadFraming,
+  readPoster?: ReadPoster) {
   const { show, close, suspend } = previewDialog(refresh)
   let outcome: PracticeOutcome = 'Random'
   let advanced = session.season.advanced
@@ -36,7 +37,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
 
   function pass(initialView: 'pass' | 'wheel' = 'pass') {
     show(createForgePassModal({
-      advanced, readCardFraming, season: session.season, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
+      advanced, readCardFraming, readPoster, season: session.season, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
       spin: async spin => session.spin(spin), spinTen: async spins => spins.map(spin => session.spin(spin)),
       close, quests: () => quests(() => pass()),
     }))
@@ -62,7 +63,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
       save(value: boolean) { hidden = value; seenOn = session.day },
     }
     // Manual replay is always available, even after the simulated season has closed.
-    show(createPromotionModal(seasonPromotion(session.season), preference, Math.min(session.now, session.season.endsAt - 1), close, () => pass()))
+    show(createPromotionModal(seasonPromotion(session.season, readPoster), preference, Math.min(session.now, session.season.endsAt - 1), close, () => pass()))
   }
 
   function championship() {

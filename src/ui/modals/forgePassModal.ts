@@ -1,5 +1,5 @@
 import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
-import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { createSeasonPoster, seasonPromotion, type ReadPoster } from './promotion'
 import { PASS_NAME } from '@/domain/gameBrand'
 import type { CarId } from '@/domain/carId'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
@@ -31,6 +31,7 @@ export interface SeasonPassOption {
 export interface ForgePassProps {
   readonly season?: SeasonDefinition | undefined
   readonly seasons?: readonly SeasonPassOption[] | undefined
+  readonly readPoster?: ReadPoster | undefined
   readonly readCardFraming?: ReadFraming | undefined
   readonly progress: ForgeProgress | undefined
   readonly now: number
@@ -61,10 +62,10 @@ function overview(props: ForgePassProps, progress: ForgeProgress | undefined, se
   const hero = createUiSurface('section', 'forge-hero', 'artwork')
   const title = element('div', 'forge-headline')
   const winter = season.id === winterSeason.id
-  const car = season.theme === 'winter' ? 'blue' : season.theme
+  const banner = element('div', 'forge-banner')
   title.append(element('span', '', winter ? `Level ${season.levels} · Legendary` : 'Season pass'),
     element('strong', '', winter ? vehicle.label : season.title))
-  const art = artwork(winter ? vehicleSkinUrl(vehicle.car, SLEIGH_SKIN_ID) : vehicleBitmapUrl(car))
+  banner.append(createSeasonPoster(seasonPromotion(season, props.readPoster)), title)
   const level = forgeLevel(progress)
   const meter = createRewardProgress(`${winter ? PASS_NAME : season.title} levels`, level, season.levels)
   const status = element('p')
@@ -74,7 +75,7 @@ function overview(props: ForgePassProps, progress: ForgeProgress | undefined, se
   else if (props.now >= season.endsAt) status.textContent = 'Season ended. Your earned spins are still available.'
   else if (progress?.days.includes(today)) status.textContent = 'Today’s level is earned. Finish a Weekly Cup for a catch-up level.'
   else status.textContent = `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_KINDS.length} daily quests for a level. Finish a Weekly Cup for a catch-up level.`
-  hero.append(title, art, meter, status)
+  hero.append(banner, meter, status)
   return hero
 }
 

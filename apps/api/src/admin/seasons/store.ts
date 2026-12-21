@@ -26,7 +26,7 @@ interface SeasonPublicationLease {
   readonly markUncertain: () => void
 }
 
-async function writeRegistry(config: ApiConfig, previous: SeasonRegistry | undefined, next: SeasonRegistry,
+export async function writeRegistry(config: ApiConfig, previous: SeasonRegistry | undefined, next: SeasonRegistry,
   lease?: SeasonPublicationLease): Promise<void> {
   const storage = cosmosContainer(config, 'inbox')
   try {
@@ -64,6 +64,7 @@ async function commitSeason(config: ApiConfig, command: SeasonCommand, actor: st
     operationId: command.operationId, requestHash, actor: hash(actor), at: Date.now() }
   const updated = current ? records.map(record => record === current ? next : record) : [...records, next]
   await writeRegistry(config, previous, { id: SEASON_REGISTRY_ID, userId: SEASON_PARTITION, kind: SEASON_REGISTRY_KIND, ttl: -1,
+    music: previous?.music ?? [], posters: previous?.posters ?? [],
     records: updated, audit: [...previous?.audit ?? [], audit].slice(-MAX_SEASON_AUDIT) }, lease)
   return next
 }

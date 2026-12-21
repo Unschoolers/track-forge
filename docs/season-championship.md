@@ -40,3 +40,9 @@ The owner-only `GET /trackforge/admin/seasons` returns records and 26 current or
 Player responses expose only published definitions and omit inactive Advanced rewards. The active definition is resolved by server time. Existing Winter progress remains in `forgePass`. New seasons use `seasonPasses` with a pinned definition and its progress, and `currentSeason` is account metadata. Earned spins remain available after the season ends. Drafts and cancelled records stay private.
 
 Deploy the compatible API before the game and dashboard. Preserve the registry and pinned player passes during rollback. Review scheduled releases before reverting the API, since older servers cannot interpret new season progression. Cancel future releases when appropriate, and retain compatible server support for active or earned rewards.
+
+### Live presentation
+
+The owner can POST independent music and poster edits to the seasons route. The registry stores optional assignments alongside immutable definitions. Each edit compares the prior selection and uses the registry ETag. Publishing preserves assignments without changing the pass revision for presentation edits. Only bundled track IDs and published Content Studio background revisions are accepted. A null selection clears an override.
+
+The public GET /trackforge/season-media returns only the currently active season ID, track, poster and refresh interval. The client shares that request across the promotion, pass and home music. Audible Home playback refreshes within a minute or at the next season boundary. Reopening the pass after refresh picks up new artwork. Offline clients use the standard song and bundled artwork. Deploy the API before the dashboard and game. No storage setup or player migration is required.

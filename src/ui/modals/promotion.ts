@@ -1,3 +1,5 @@
+import type { AssetRef } from '@/domain/contentStudio/cardBackground'
+import { cardBackgroundUrl } from '@/presentation/cardBackground'
 import { titleArtworkByCar } from '@/ui/components/titlePresentation'
 import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { PASS_NAME } from '@/domain/gameBrand'
@@ -10,7 +12,10 @@ import winterArtwork from '@/assets/seasonal/winter-legends-2026/promo.webp'
 import '@/styles/promotion.css'
 import '@/styles/winter-flurry.css'
 
+export type ReadPoster = (seasonId: string) => Promise<AssetRef | null>
+
 export interface Promotion {
+  readonly readPoster?: ReadPoster | undefined
   readonly id: string
   readonly startsAt: number
   readonly endsAt: number
@@ -34,14 +39,35 @@ export const winterPromotion: Promotion = {
   actionLabel: `View ${PASS_NAME}`,
 }
 
-/** Published seasons reuse registered car artwork or the Winter poster. */
-export function seasonPromotion(season: SeasonDefinition): Promotion {
-  if (season.id === winterSeason.id) return winterPromotion
+/** Bind updates to one image, so a slow response cannot replace a different pass. */
+export function createSeasonPoster(campaign: Promotion): HTMLImageElement {
+  const image = element('img')
+  function fallback() {
+    if (campaign.theme) image.dataset.theme = campaign.theme
+    if (campaign.artwork === winterArtwork) image.dataset.winterPoster = 'true'
+    image.alt = campaign.artworkAlt
+    image.src = campaign.artwork
+  }
+  fallback()
+  void campaign.readPoster?.(campaign.id).then(ref => {
+    if (!ref) return
+    image.addEventListener('error', fallback, { once: true })
+    delete image.dataset.theme
+    delete image.dataset.winterPoster
+    image.alt = `${campaign.title} season artwork`
+    image.src = cardBackgroundUrl(ref)
+  }).catch(error => console.warn('Using bundled season artwork.', error))
+  return image
+}
+
+/** Published seasons retain a bundled fallback for offline play. */
+export function seasonPromotion(season: SeasonDefinition, readPoster?: ReadPoster): Promotion {
+  if (season.id === winterSeason.id) return readPoster ? { ...winterPromotion, readPoster } : winterPromotion
   const art = season.theme === 'winter'
     ? { artwork: winterPromotion.artwork, artworkAlt: winterPromotion.artworkAlt, effect: 'snow' as const }
     : { artwork: titleArtworkByCar[season.theme], artworkAlt: `${season.theme} racer`, theme: season.theme }
   return {
-    id: season.id, startsAt: season.startsAt, endsAt: season.endsAt, title: season.title,
+    readPoster, id: season.id, startsAt: season.startsAt, endsAt: season.endsAt, title: season.title,
     label: `Free ${PASS_NAME}`, ...art,
     description: `Complete any ${FORGE_DAILY_QUESTS} daily quests or finish a Weekly Cup to earn pass levels.`,
     actionLabel: `View ${PASS_NAME}`,
@@ -80,11 +106,7 @@ export function createPromotionModal(campaign: Promotion, ownerOrPreference: str
     artwork.dataset.effect = campaign.effect
     artwork.classList.add('winter-flurry')
   }
-  const portrait = element('img')
-  portrait.alt = campaign.artworkAlt
-  portrait.src = campaign.artwork
-  if (campaign.theme) artwork.dataset.theme = campaign.theme
-  artwork.append(portrait)
+  artwork.append(createSeasonPoster(campaign))
   frame.body.append(artwork, element('p', 'promotion-copy', campaign.description))
   frame.footer.append(
     button(campaign.actionLabel, 'open-promotion', open, 'button button-primary'),

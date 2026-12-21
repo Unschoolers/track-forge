@@ -6,6 +6,8 @@ import type { FramingClient } from './cardFraming'
 import { createSeasonEditor } from './editor'
 import { createSeasonLineup } from './lineup'
 import { seasonState, withWindows, type SeasonLibrary } from './library'
+import { createMusicEditor } from './musicEditor'
+import { createPromoEditor } from './promoEditor'
 import './author.css'
 
 const date = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -105,6 +107,14 @@ function publicationControls(library: SeasonLibrary, write: (action: SeasonComma
   return { area, refresh }
 }
 
+function mediaEditors(library: SeasonLibrary, client: FramingClient, changed: () => void) {
+  const state = seasonState(library.current)
+  if (!library.loaded || state === 'Ended' || state === 'Cancelled') return []
+  if (state === 'Draft' && !library.current.definition.revision)
+    return [element('p', 'season-hint', 'Save the draft to choose home music and promotional artwork.')]
+  return [createMusicEditor(library, changed), createPromoEditor(library, changed, client.listBackgrounds)]
+}
+
 export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient, changed: () => void) {
   const root = createUiSurface('section', 'season-author', 'dense')
   const actions = element('div', 'season-create')
@@ -147,14 +157,24 @@ export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient
       changed()
     }
   }
+  function stopPreview() {
+    const audio = body.querySelector('audio')
+    if (audio && !audio.paused) audio.pause()
+  }
+  function mediaChanged() {
+    controls.disabled = library.busy
+    changed()
+  }
   function render() {
+    if (library.busy) return
+    stopPreview()
     status.textContent = ''
     const record = library.current
     const publication = publicationControls(library, action => { void write(action) })
     actions.replaceChildren(createMenuAction('New season', 'season-new', () => create(false), 'primary'),
       createMenuAction('Duplicate', 'season-duplicate', () => create(true)))
     for (const button of actions.querySelectorAll('button')) button.disabled = !library.loaded
-    body.replaceChildren()
+    body.replaceChildren(...mediaEditors(library, client, mediaChanged))
     actions.hidden = record.state === 'draft'
     if (record.state === 'draft') {
       lineup.refresh()
@@ -171,5 +191,5 @@ export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient
     } else body.append(element('p', 'season-hint', 'Rewards are locked. Open Simulator to review them or duplicate this season to make changes.'))
     body.append(publication.area)
   }
-  return { element: root, render, suspend() { lineup.suspend(); artwork.suspend() } }
+  return { element: root, render, suspend() { stopPreview(); lineup.suspend(); artwork.suspend() } }
 }

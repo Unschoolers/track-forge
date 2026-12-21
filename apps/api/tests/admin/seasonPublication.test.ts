@@ -1,9 +1,11 @@
+import { REMIX_TRACK } from '../../../../src/domain/progression/seasonMedia.js'
+import { requirePublishedBackground } from '../../src/admin/cardBackgrounds.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { randomUUID } from 'node:crypto'
 import { newSeason, winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
-import { adminSeasonsHandler } from '../../src/admin/seasons/routes.js'
+import { seasonMediaHandler, adminSeasonsHandler } from '../../src/admin/seasons/routes.js'
 import { changeSeason } from '../../src/admin/seasons/store.js'
 import { listSeasons, publishedSeasons, seasonAt } from '../../src/admin/seasons/registry.js'
 import { requireSeasonCalendar } from '../../src/admin/seasons/calendar.js'
@@ -12,6 +14,7 @@ import { HttpError } from '../../src/http/http.js'
 
 type Row = { id: string; userId: string; kind: string; ttl: number; records: unknown[]; audit: unknown[]; _etag?: string }
 const db = vi.hoisted(() => ({ row: undefined as Row | undefined, race: false, reads: 0, writes: 0 }))
+vi.mock('../../src/admin/cardBackgrounds.js', () => ({ requirePublishedBackground: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/admin/adminIdentity.js', () => ({
   ADMIN_ORIGIN: 'https://unschoolers.github.io',
@@ -190,4 +193,62 @@ it('freezes releases before the opening boundary and evaluates cached dates agai
   vi.setSystemTime(start)
   expect((await seasonAt(config, Date.now()))?.id).toBe(release.definition.id)
   expect(db.reads).toBe(reads)
+})
+
+const poster = { id: 'night', revision: 'a'.repeat(64) }
+const music = { action: 'music', id: winterSeason.id, track: REMIX_TRACK, expectedTrack: null }
+const artwork = { action: 'poster', id: winterSeason.id, poster, expectedPoster: null }
+function edit(body: unknown) { return adminSeasonsHandler(request('POST', body), context) }
+async function publicMedia() {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', ADMIN_ORIGIN)
+  try {
+    return (await seasonMediaHandler(request('GET'), context)).jsonBody
+  } finally { vi.unstubAllEnvs() }
+}
+
+it('changes and clears live Winter media independently without publishing a Winter definition', async () => {
+  expect((await edit(music)).jsonBody).toEqual({ id: winterSeason.id, track: REMIX_TRACK })
+  expect((await edit(artwork)).status).toBe(200)
+  expect(requirePublishedBackground).toHaveBeenCalledWith(poster)
+  expect(await publicMedia()).toEqual({ id: winterSeason.id, track: REMIX_TRACK, poster, validForMs: 1000 })
+  expect((await adminSeasonsHandler(request('GET'), context)).jsonBody).toEqual({
+    items: [], windows: [], music: [{ id: winterSeason.id, track: REMIX_TRACK }], posters: [{ id: winterSeason.id, poster }],
+  })
+  expect((await edit({ ...music, track: null, expectedTrack: REMIX_TRACK })).status).toBe(200)
+  expect(await publicMedia()).toMatchObject({ track: null, poster })
+  expect((await edit({ ...artwork, poster: null, expectedPoster: poster })).status).toBe(200)
+  expect(await publicMedia()).toMatchObject({ track: null, poster: null })
+})
+
+it('keeps draft media private, retains it across publishing and switches at exact season boundaries', async () => {
+  const draft = await change('save', ready())
+  const { id, endsAt } = draft.definition
+  expect((await edit({ ...music, id })).status).toBe(200)
+  expect(await publicMedia()).toMatchObject({ id: winterSeason.id, track: null })
+  const release = await change('publish', draft.definition)
+  expect((await edit({ ...artwork, id })).status).toBe(200)
+  vi.setSystemTime(start - 1)
+  expect(await publicMedia()).toEqual({ id: null, track: null, poster: null, validForMs: 1 })
+  vi.setSystemTime(start)
+  expect(await publicMedia()).toEqual({ id, track: REMIX_TRACK, poster, validForMs: 60000 })
+  expect((await edit({ ...music, id, track: null, expectedTrack: REMIX_TRACK })).status).toBe(200)
+  expect(await listSeasons(config)).toEqual([release])
+  vi.setSystemTime(endsAt)
+  expect(await publicMedia()).toMatchObject({ id: null, track: null, poster: null })
+  expect((await edit({ ...music, id })).status).toBe(409)
+})
+
+it('rejects unregistered music, unpublished artwork, stale edits and concurrent writes', async () => {
+  expect((await edit({ ...music, track: 'https://example.org' })).status).toBe(400)
+  expect((await edit({ ...artwork, poster: 'bad' })).status).toBe(400)
+  expect((await edit({ ...music, id: randomUUID() })).status).toBe(409)
+  vi.mocked(requirePublishedBackground).mockRejectedValueOnce(new HttpError(404, 'Unknown image'))
+  expect((await edit(artwork)).status).toBe(404)
+  expect(db.writes).toBe(0)
+  expect((await edit(artwork)).status).toBe(200)
+  expect((await edit({ ...artwork, poster: { ...poster, id: 'new' } })).status).toBe(409)
+  db.race = true
+  expect((await edit(music)).status).toBe(409)
+  expect(await publicMedia()).toMatchObject({ track: null, poster })
 })

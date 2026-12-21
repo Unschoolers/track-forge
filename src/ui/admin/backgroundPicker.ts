@@ -15,13 +15,14 @@ function key(value: CardBackground | undefined) {
 export function createBackgroundPicker(options: {
   list: ListBackgrounds
   inherit?: string
+  promotion?: boolean
   select: (value: CardBackground | undefined) => void
 }) {
   const root = createUiSurface('div', 'card-background-picker')
   const label = element('label')
   const picker = element('select')
-  picker.setAttribute('aria-label', 'Card background')
-  label.append(element('span', '', 'Background'), picker)
+  picker.setAttribute('aria-label', options.promotion ? 'Startup image' : 'Card background')
+  label.append(element('span', '', options.promotion ? 'Image' : 'Background'), picker)
   const failure = element('div', 'background-picker-error')
   failure.setAttribute('role', 'status')
   failure.hidden = true
@@ -39,7 +40,7 @@ export function createBackgroundPicker(options: {
     picker.add(new Option(name, id))
   }
   if (options.inherit) picker.add(new Option(options.inherit, ''))
-  for (const item of BUILT_IN_BACKGROUNDS) add(item.id, item.label)
+  if (!options.promotion) for (const item of BUILT_IN_BACKGROUNDS) add(item.id, item.label)
   function set(value: CardBackground | undefined) {
     if (sameBackground(value, selected) && picker.value === key(value)) return
     selected = value
