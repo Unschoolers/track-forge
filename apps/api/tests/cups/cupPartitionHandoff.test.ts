@@ -20,12 +20,15 @@ import { reschedulePublishedCup } from '../../src/admin/cups/adminPartitionedCup
 import { CUP_SCHEDULE_LOCK_ID, readCupScheduleTail, withCupScheduleLock } from '../../src/cups/cupScheduleLock.js'
 import { executePartitionedCupAdvance, previewPartitionedCupAdvance } from '../../src/admin/cups/adminPartitionedCupAdvance.js'
 import { editPartitionedCupEnd } from '../../src/admin/cups/adminPartitionedCupEnd.js'
+import { publishedSeasons } from '../../src/admin/seasons/registry.js'
 import { openManifest } from '../../src/cups/cupManifestRecord.js'
+import { newSeason, winterSeason } from '../../../../src/domain/progression/seasonDefinition.js'
 import { newCupLifecycle, reserveCupProofWriter, decodeAdminEarlyAdvance, decodeEarlyAdvance } from '../../../../src/domain/race/cupLifecycle.js'
 import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { VERIFIED_CUP_SCORING, decodeWeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 
+vi.mock('../../src/admin/seasons/registry.js', () => ({ publishedSeasons: vi.fn() }))
 vi.mock('../../src/cups/cupPartitionRepository.js', () => ({ createCupRepository: vi.fn() }))
 vi.mock('../../src/cups/cupPublicationRelease.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/cups/cupPublicationRelease.js')>(),
@@ -107,6 +110,7 @@ beforeEach(() => {
   fault = undefined
   const revision = seed(week), nextRevision = seed(nextWeek)
   command = { week, revision, nextRevision, cutoff, originalEnd: currentWindow.endsAt }
+  vi.mocked(publishedSeasons).mockResolvedValue([])
   vi.mocked(createCupRepository).mockImplementation((_config, id) => repository(id))
   vi.mocked(checkDedicatedCupStorage).mockResolvedValue(true)
   vi.mocked(storeOfficialCupCourses).mockImplementation(async (_config, ids) =>
@@ -307,6 +311,41 @@ it('rejects rescheduling the immediate successor through the future-only action'
     precedingRevision: command.revision, expectedStart: successorWindow.startsAt, startsAt: cutoff }
   await expect(reschedulePublishedCup(config, body, () => now)).rejects.toMatchObject({ status: 409 })
   expect((await gate(week)).document.effectiveWindow).toEqual(currentWindow)
+})
+
+function releasedSeason() {
+  const first = requireFixture(winterSeason.weeks.at(-1)) + 7
+  return { ...newSeason('76b298c4-39f0-4137-95ad-341d5ab671f4'), title: 'Spring Cup',
+    startsAt: naturalPartitionedWindow(first).startsAt, endsAt: naturalPartitionedWindow(first + 14).endsAt,
+    weeks: [first, first + 7, first + 14] }
+}
+
+it('protects future season forecasts from advances, end edits and reschedules under the scheduling lock', async () => {
+  const thirdWeek = nextWeek + 7
+  const thirdRevision = seed(thirdWeek)
+  const third = await gate(thirdWeek)
+  const { startsAt, endsAt } = third.document.effectiveWindow
+  await commitTail(thirdWeek, endsAt)
+  vi.mocked(publishedSeasons).mockResolvedValue([releasedSeason()])
+  const blocked = { status: 409, message: expect.stringContaining('Spring Cup') }
+  await expect(previewPartitionedCupAdvance(config, week, now)).rejects.toMatchObject(blocked)
+  await expect(executePartitionedCupAdvance(config, { week, previousRevision: command.revision,
+    nextRevision: command.nextRevision }, {}, () => now)).rejects.toMatchObject(blocked)
+  await expect(editPartitionedCupEnd(config, { week, revision: command.revision,
+    expectedEnd: command.originalEnd, endsAt: cutoff }, () => now)).rejects.toMatchObject(blocked)
+  await expect(reschedulePublishedCup(config, { action: 'reschedule-published', confirmed: true, week: thirdWeek,
+    revision: thirdRevision, precedingRevision: command.nextRevision, expectedStart: startsAt, startsAt: startsAt - 86_400_000 },
+  () => now)).rejects.toMatchObject(blocked)
+  expect(vi.mocked(publishedSeasons).mock.calls).toEqual([[config, undefined], [config, 'current'], [config, 'current'], [config, 'current']])
+  expect((await gate(week)).document.effectiveWindow).toEqual(currentWindow)
+  expect((await gate(thirdWeek)).document).toEqual(third.document)
+})
+
+it('keeps committed retries available when a later season reserves the updated calendar', async () => {
+  const confirmed = { week, revision: command.revision, expectedEnd: command.originalEnd, endsAt: cutoff }
+  const first = await editPartitionedCupEnd(config, confirmed, () => now)
+  vi.mocked(publishedSeasons).mockResolvedValue([releasedSeason()])
+  await expect(editPartitionedCupEnd(config, confirmed, () => cutoff + 1000)).resolves.toEqual(first)
 })
 
 it('publishes the missing Blue successor before Red closes and exposes the next unpublished slot', async () => {

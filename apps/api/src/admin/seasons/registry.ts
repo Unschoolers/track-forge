@@ -1,0 +1,92 @@
+import {
+  decodeSeasonRecord, validateSeason, winterSeason, type SeasonCommand, type SeasonDefinition, type SeasonRecord,
+} from '../../../../../src/domain/progression/seasonDefinition.js'
+import { HTTP_STATUS } from '../../http/httpStatus.js'
+import { cosmosContainer } from '../../infrastructure/cloudCosmos.js'
+import type { ApiConfig } from '../../infrastructure/config.js'
+import { isNotFoundError, withCosmosRetry } from '../../infrastructure/cosmosErrors.js'
+import { readCurrentPartitionItem } from '../../infrastructure/partitionSessionFence.js'
+
+export const SEASON_PARTITION = 'admin-season-registry-v1'
+export const SEASON_REGISTRY_ID = 'registry'
+export const SEASON_REGISTRY_KIND = 'admin-season-registry'
+export const MAX_SEASONS = 64
+export const MAX_SEASON_AUDIT = 256
+
+export interface SeasonAudit {
+  readonly id: string
+  readonly action: SeasonCommand['action']
+  readonly revision: number
+  readonly operationId: string
+  readonly requestHash: string
+  readonly actor: string
+  readonly at: number
+}
+export interface SeasonRegistry {
+  readonly id: string
+  readonly userId: string
+  readonly kind: string
+  readonly ttl: number
+  readonly records: readonly SeasonRecord[]
+  readonly audit: readonly SeasonAudit[]
+  readonly _etag?: string
+}
+
+function invalid(): never { throw new Error('Invalid season registry.') }
+
+function decodeAudit(value: SeasonAudit): SeasonAudit {
+  if (!value || typeof value.id !== 'string' || !['save', 'publish', 'cancel'].includes(value.action) ||
+    !Number.isSafeInteger(value.revision) || value.revision < 1 || typeof value.operationId !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(value.requestHash) || !/^[a-f0-9]{64}$/.test(value.actor) ||
+    !Number.isSafeInteger(value.at) || value.at < 0) return invalid()
+  return value
+}
+
+function decodeRegistry(row: SeasonRegistry): SeasonRegistry {
+  if (row.id !== SEASON_REGISTRY_ID || row.userId !== SEASON_PARTITION || row.kind !== SEASON_REGISTRY_KIND || row.ttl !== -1 ||
+    !row._etag || !Array.isArray(row.records) || row.records.length > MAX_SEASONS ||
+    !Array.isArray(row.audit) || row.audit.length > MAX_SEASON_AUDIT) return invalid()
+  const records = row.records.map(value => decodeSeasonRecord(value) ?? invalid())
+  if (records.some(record => record.definition.id === winterSeason.id) ||
+    new Set(records.map(record => record.definition.id)).size !== records.length) return invalid()
+  const published = records.filter(record => record.state === 'published').map(record => record.definition)
+  if (published.some(season => validateSeason(season, published).length > 0)) return invalid()
+  return { ...row, records, audit: row.audit.map(decodeAudit) }
+}
+
+export async function readSeasonRegistry(config: ApiConfig, consistency?: 'current'): Promise<SeasonRegistry | undefined> {
+  const container = cosmosContainer(config, 'inbox')
+  try {
+    const response = await (consistency === 'current'
+      ? readCurrentPartitionItem<SeasonRegistry>(container, 'userId', SEASON_PARTITION, SEASON_REGISTRY_ID)
+      : withCosmosRetry(() => container.item(SEASON_REGISTRY_ID, SEASON_PARTITION).read<SeasonRegistry>()))
+    if (!response.resource) {
+      if (response.statusCode === HTTP_STATUS.notFound) return undefined
+      return invalid()
+    }
+    return decodeRegistry(response.resource)
+  } catch (error) {
+    if (isNotFoundError(error)) return undefined
+    throw error
+  }
+}
+
+export async function listSeasons(config: ApiConfig): Promise<readonly SeasonRecord[]> {
+  return (await readSeasonRegistry(config))?.records ?? []
+}
+
+/** Only immutable published definitions are returned to trusted server readers. */
+export async function publishedSeasons(config: ApiConfig, consistency?: 'current'): Promise<readonly SeasonDefinition[]> {
+  const records = (await readSeasonRegistry(config, consistency))?.records ?? []
+  return records.filter(record => record.state === 'published').map(record => record.definition)
+    .map(season => season.advanced ? season : { ...season, founder: season.founder.map(() => null) })
+    .sort((left, right) => left.startsAt - right.startsAt)
+}
+
+export async function seasonAt(config: ApiConfig, now: number): Promise<SeasonDefinition | undefined> {
+  if (!Number.isSafeInteger(now) || now < winterSeason.endsAt) return undefined
+  const seasons = await publishedSeasons(config)
+  const active = seasons.filter(season => season.startsAt <= now && now < season.endsAt)
+  if (active.length > 1) return invalid()
+  return active[0]
+}

@@ -16,7 +16,7 @@ export function createDraftSchedule(panel: HTMLElement) {
     const week = startsAt / DAY_MS
     if (!isWeeklyCupId(week)) return 'Choose a Monday from the Cup schedule.'
     const slot = calendar?.slots.find(item => item.configuration.snapshot.week === week)
-    const season = seasonWeekLabel(week)
+    const season = seasonWeekLabel(week, undefined, slot?.season)
     if (!slot) return `${season} · Race dates unavailable`
     const window = slot.configuration.effectiveWindow ?? slot.configuration.snapshot
     const forecast = slot.admission === 'unpublished' || slot.admission === 'automatic'

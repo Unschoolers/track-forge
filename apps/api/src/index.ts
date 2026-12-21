@@ -56,7 +56,7 @@ import './admin/cups/adminCupCalendarRoutes.js'
 import './admin/cups/adminCupAdvanceRoutes.js'
 import './cups/automaticCupScheduleTimer.js'
 import './cups/cupVerifiedRecoveryTimer.js'
-import { ownerSeasonAccess } from './progression/rehearsalOwner.js'
+import { seasonAccess } from './progression/seasonAccess.js'
 import { progressionResponse, type ProgressResponse } from './progression/progressionResponse.js'
 import './progression/rehearsalRoutes.js'
 import './progression/economyDailyRoutes.js'
@@ -159,7 +159,7 @@ export function handler(action: Action) {
         throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const featured = await resolveFeaturedPaintCar(config, now)
       const result = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
-      const access = await ownerSeasonAccess(config, principal, now)
+      const access = await seasonAccess(config, principal, now)
       return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured), ...access }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
@@ -193,7 +193,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     const config = getConfig()
     const principal = await gamePrincipal(request, config.googleClientId)
     const { userId, kind } = principal
-    const access = await ownerSeasonAccess(config, principal, Date.now())
+    const access = await seasonAccess(config, principal, Date.now())
     const registered = kind === 'registered'
     return response(HTTP_STATUS.ok, { userId, accountKind: kind, progress: null, authOnly: true, ...access,
       inventoryEnabled: true, inboxAllowed: registered, trackChallengesAllowed: registered, friendsAllowed: registered, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
@@ -244,6 +244,7 @@ import './admin/contentStudioRoutes.js'
 
 import './admin/racerRoutes.js'
 import './admin/seasonCardFramingRoutes.js'
+import './admin/seasons/routes.js'
 import './cups/vehicleArtworkRoute.js'
 import './cups/vehicleSkinCatalogRoute.js'
 

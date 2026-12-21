@@ -9,6 +9,7 @@ import { cupConflict, requirePartitionGate } from '../../cups/cupPartitionPartic
 import { preparePartitionedHandoff } from '../../cups/cupPartitionHandoff.js'
 import { withCupScheduleLock, type CupScheduleGuard } from '../../cups/cupScheduleLock.js'
 import { requireCupCalendarRelease } from '../../cups/cupPublicationRelease.js'
+import { requireSeasonSafeCupShift } from '../seasons/cupShifts.js'
 
 const DAY_MS = 86_400_000
 
@@ -44,6 +45,7 @@ async function applyReschedule(config: ApiConfig, command: ReturnType<typeof com
   const existing = a.outgoingHandoff
   if (!existing && (a.effectiveWindow.endsAt !== expectedStart || b.effectiveWindow.startsAt !== expectedStart))
     return cupConflict('Cup dates changed. Refresh the calendar.')
+  if (!existing) await requireSeasonSafeCupShift(config, week - 7, 'current')
   await preparePartitionedHandoff(config, { week: week - 7, revision: precedingRevision, nextRevision: revision,
     originalEnd: expectedStart, cutoff: startsAt, cascade: true, futureCorrection: true }, clock, beforeWrite, guard)
   return { week, revision, startsAt }

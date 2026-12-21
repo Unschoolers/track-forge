@@ -7,6 +7,8 @@ import { decodeAdminCupCalendar } from '../../../../../src/domain/race/adminCupC
 import { ADMIN_ORIGIN, authorizeModerator } from '../../../src/admin/adminIdentity.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../../src/cups/historicalCupManifest.js'
 import { readCupManifest } from '../../../src/cups/weeklyCupManifestStore.js'
+import { publishedSeasons } from '../../../src/admin/seasons/registry.js'
+import { winterSeason } from '../../../../../src/domain/progression/seasonDefinition.js'
 import { adminCupCalendarHandler, rewardEditActions } from '../../../src/admin/cups/adminCupCalendarRoutes.js'
 import { HttpError } from '../../../src/http/http.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../../../src/cups/cupStorageLocation.js'
@@ -14,6 +16,7 @@ import { readCupLifecycle } from '../../../src/cups/cupLifecycleStore.js'
 import { newCupLifecycle } from '../../../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../../../src/domain/race/cupEarlyAdvance.js'
 
+vi.mock('../../../src/admin/seasons/registry.js', () => ({ publishedSeasons: vi.fn() }))
 vi.mock('../../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://admin.example', authorizeModerator: vi.fn() }))
@@ -28,6 +31,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(week * 86400000)
   vi.mocked(readCupManifest).mockResolvedValue(undefined)
+  vi.mocked(publishedSeasons).mockResolvedValue([])
 })
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks() })
 
@@ -108,4 +112,19 @@ it('shows the projected adjusted new-epoch calendar without resolving an unpubli
 it('enables both prize editors for future unused Cups, including cars with only catalog skins', () => {
   expect(rewardEditActions(false)).toEqual({})
   expect(rewardEditActions(true)).toEqual({ racerEditAvailable: true, rewardEditAvailable: true })
+})
+
+it('labels scheduled Cups from published seasons by nominal ID', async () => {
+  const season = { ...winterSeason, id: '12345678-1234-4234-8234-123456789abc', title: 'Spring', weeks: [week + 7, week + 14] }
+  vi.mocked(publishedSeasons).mockResolvedValue([season])
+  const calendar = decodeAdminCupCalendar((await adminCupCalendarHandler(request(), context)).jsonBody)
+  expect(calendar?.slots[0]?.season).toBeUndefined()
+  expect(calendar?.slots[1]?.season).toEqual({ title: 'Spring', week: 1, total: 2 })
+  expect(calendar?.slots[2]?.season).toEqual({ title: 'Spring', week: 2, total: 2 })
+  expect(calendar?.slots[3]?.season).toBeUndefined()
+})
+
+it('fails visibly when the published season registry cannot be read', async () => {
+  vi.mocked(publishedSeasons).mockRejectedValueOnce(new Error('Registry unavailable'))
+  expect((await adminCupCalendarHandler(request(), context)).status).toBe(503)
 })

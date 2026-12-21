@@ -3,7 +3,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { PODIUM_SETTLEMENT_GRACE_MS, isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
-import { FORGE_PASS, isForgeActive } from '../../../../src/domain/progression/forgePass.js'
+import { acceptedCupSeason, cupHasSeason } from './cupSeasonEntitlement.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { createCupRepository } from './cupPartitionRepository.js'
 import { partitionSelectionWithReward, requirePartitionGate } from './cupPartitionParticipant.js'
@@ -28,14 +28,15 @@ async function rewardEvidence(config: ApiConfig, ref: OrderedAttemptRef) {
   const intent = (await repository.read<CompletionIntent>(id, gate.sessionToken))?.document
   if (intent && (intent.id !== id || intent.kind !== 'cup-completion-intent' || intent.ttl !== -1 ||
       intent.userId !== ref.userId || intent.week !== ref.week || intent.revision !== selection.revision ||
-      !isDigest(intent.projectionId) || (intent.forgeAcceptedAt !== undefined && !isForgeActive(intent.forgeAcceptedAt)))) throw new Error('Invalid Cup completion entitlement.')
-  return { repository, gate, selection, intent, racerReward }
+      !isDigest(intent.projectionId))) throw new Error('Invalid Cup completion entitlement.')
+  const forgeSeason = intent ? await acceptedCupSeason(config, intent) : undefined
+  return { repository, gate, selection, intent, racerReward, forgeSeason }
 }
 
 /** Frozen gate and score read share the gate's session token. A withdrawn
  * rank can settle; an erased rank and an unfinished attempt cannot. */
 export async function readPartitionedPlacement(config: ApiConfig, ref: OrderedAttemptRef, now: number) {
-  const { repository, gate, selection, intent, racerReward } = await rewardEvidence(config, ref)
+  const { repository, gate, selection, intent, racerReward, forgeSeason } = await rewardEvidence(config, ref)
   const finalization = gate.document.state.finalization
   if (!finalization || finalization.frozenTimes === undefined ||
       now < gate.document.effectiveWindow.endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new CupFinalizingError()
@@ -47,7 +48,8 @@ export async function readPartitionedPlacement(config: ApiConfig, ref: OrderedAt
   if (!intent) throw new Error('Missing Cup completion entitlement.')
   const timeMs = placementTime(score, address, ref, selection)
   return { configuration: selection, timeMs, frozenTimes: finalization.frozenTimes, racerReward,
-    ...(intent.forgeAcceptedAt === undefined ? {} : { forgeAcceptedAt: intent.forgeAcceptedAt }) }
+    ...(intent.forgeAcceptedAt === undefined ? {} : { forgeAcceptedAt: intent.forgeAcceptedAt }),
+    ...(forgeSeason ? { forgeSeason } : {}) }
 }
 
 function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAttemptRef,
@@ -61,18 +63,18 @@ function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAt
 }
 
 async function reconcileCompletion(config: ApiConfig, ref: OrderedAttemptRef, now: number) {
-  const { intent, gate } = await rewardEvidence(config, ref)
+  const { intent, gate, forgeSeason } = await rewardEvidence(config, ref)
   let granted = false
   if (intent) {
     await changeFencedProgress(config, ref.userId, current => {
-      const next = grantWeeklyCupRewards(current, ref.week, intent.forgeAcceptedAt)
+      const next = grantWeeklyCupRewards(current, ref.week, intent.forgeAcceptedAt, undefined, forgeSeason)
       granted = next !== current
       return next
     }, () => cupOwnerRewardFence(config, ref))
   }
   const { effectiveWindow, state } = gate.document
   // A previously delivered XP award does not close a Cup that still overlaps the Pass.
-  const overlapsForge = effectiveWindow.startsAt < FORGE_PASS.endsAt && effectiveWindow.endsAt > FORGE_PASS.startsAt
+  const overlapsForge = await cupHasSeason(config, effectiveWindow)
   const terminal = state.finalization?.frozenTimes !== undefined ||
     Boolean(intent && (!overlapsForge || intent.forgeAcceptedAt !== undefined))
   await markCupCompletionChecked(config, ref, terminal, now)
