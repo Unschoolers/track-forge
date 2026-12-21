@@ -390,7 +390,6 @@ export class DomUiHost implements UiHost {
   }
 
   private canReuseRacerReward(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
-    if (state.overlay.type === 'season-reward') return previous?.overlay === state.overlay && Boolean(this.root.querySelector('.racer-reward-modal'))
     return Boolean(previous?.overlay.type === 'racer-reward' && state.overlay.type === 'racer-reward' &&
       previous.overlay.owner === state.overlay.owner && previous.overlay.week === state.overlay.week &&
       this.root.querySelector('.racer-reward-modal'))
@@ -542,8 +541,7 @@ export class DomUiHost implements UiHost {
     switch (state.overlay.type) {
       case 'none': return undefined
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
-      case 'season-reward':
-      case 'racer-reward': return renderCardAward(state, state.overlay, this.controller, this.runtime.readCardFraming)
+      case 'racer-reward': return renderCardAward(state, state.overlay, this.controller)
       case 'inbox': return this.renderInboxOverlay(close)
       case 'friends': return this.renderFriendsOverlay(close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)

@@ -8,6 +8,7 @@ import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { createCup, createWeeklyCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
 import { createCupPracticePicker } from '@/ui/modals/cupPracticeModal'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
+import { racerArtwork } from '@/presentation/racerArtwork'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { weeklyCup, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
 import { VERIFIED_CUP_SCORING } from '@/domain/race/weeklyCupConfiguration'
@@ -142,7 +143,9 @@ it('shows the Season 1 card artwork for the first Blue Cup', () => {
     expect(overlay.querySelectorAll('.cup-event-date')).toHaveLength(1)
     expect(reward?.querySelectorAll('.cup-tier-portrait')).toHaveLength(4)
     expect(reward?.dataset.uiSurface).toBe('artwork')
-    expect(reward?.querySelector('button')).toBeNull()
+    expect(reward?.querySelectorAll('button')).toHaveLength(1)
+    expect(reward?.querySelector('[data-action="cup-racer-cards"]')?.textContent).toBe('View racer cards')
+    expect(reward?.querySelector('[data-action="cup-earned-racer-cards"]')).toBeNull()
     expect(overlay.querySelector('[aria-label="Cup race difficulty"]')).toBeNull()
     expect(overlay.textContent).toContain('Fastest combined time wins')
   } finally { vi.useRealTimers() }
@@ -294,7 +297,7 @@ describe('Championship event presentation', () => {
       } }
       const overlay = createCupModal({ ...state([]), overlay: { type: 'cup', view: 'weekly' } },
         { ...actions(), racerCards }, undefined, { account })
-      const rewardAction = overlay.querySelector<HTMLButtonElement>('[data-action="cup-racer-cards"]')
+      const rewardAction = overlay.querySelector<HTMLButtonElement>('[data-action="cup-earned-racer-cards"]')
       expect(rewardAction?.textContent).toBe('Reveal earned cards · 1')
       expect(overlay.querySelector('.cup-settlement-rules')?.hasAttribute('open')).toBe(false)
       expect(racerCards).not.toHaveBeenCalled()
@@ -592,6 +595,21 @@ it('shows the published racer and its rarity artwork independently of the extra 
     expect(detail.querySelector('.cup-collectible-reward .cup-reward-title')?.textContent).toBe('Precision Driver')
     expect(detail.querySelector<HTMLImageElement>('.cup-collectible-reward .cup-racer-preview')?.src)
       .toContain(`/cup-racer-art/${week}/precision-driver/${racerReward.revision}/legendary`)
+    const callbacks = { ...actions(), racerCards: vi.fn() }
+    const preview = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, callbacks)
+    const open = preview.querySelector<HTMLButtonElement>('[data-action="cup-racer-cards"]')
+    expect(open?.textContent).toBe('View racer cards')
+    open?.click()
+    const cards = [...preview.querySelectorAll<HTMLElement>('.cup-racer-preview-card')]
+    expect(cards.map(card => card.dataset.rarity)).toEqual(['Common', 'Rare', 'Super Rare', 'Legendary'])
+    for (const card of cards) {
+      const slot = card.dataset.rarity?.toLowerCase().replace(' ', '-')
+      expect(card.querySelector('img')?.getAttribute('src')).toContain(`/cup-racer-art/${week}/precision-driver/${racerReward.revision}/${slot}`)
+    }
+    expect(callbacks.racerCards).not.toHaveBeenCalled()
+    preview.querySelector<HTMLElement>('.modal-back')?.click()
+    expect(preview.querySelector('.cup-reward-tiers')).not.toBeNull()
+    expect(preview.querySelector('.cup-racer-preview-gallery')).toBeNull()
     for (const tier of detail.querySelectorAll<HTMLElement>('.cup-reward-tiers li')) {
       const slot = tier.dataset.rarity === 'Legendary' ? 'avatar-legendary' : 'avatar'
       expect(tier.querySelector<HTMLImageElement>('.cup-tier-portrait')?.src)
@@ -601,4 +619,26 @@ it('shows the published racer and its rarity artwork independently of the extra 
     expect(card?.hidden).toBe(true)
     expect(hub.querySelector('.cup-racer-art-unavailable')?.textContent).toBe('Artwork unavailable')
   } finally { load.mockRestore(); vi.useRealTimers() }
+})
+
+it('previews the featured car’s four card tiers without an account or collection', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 21))
+    const callbacks = actions()
+    const overlay = createCupModal({ ...state([]), overlay: { type: 'cup', view: 'weekly' } }, callbacks)
+    const week = Date.now() / 86400000
+    const car = weeklyCup(week).car
+    overlay.querySelector<HTMLButtonElement>('[data-action="cup-racer-cards"]')?.click()
+    const cards = [...overlay.querySelectorAll<HTMLElement>('.cup-racer-preview-card')]
+    expect(cards.map(card => card.dataset.rarity)).toEqual(['Common', 'Rare', 'Super Rare', 'Legendary'])
+    expect(cards.map(card => card.querySelector('img')?.getAttribute('src'))).toEqual([
+      racerArtwork(car, 'Common'), racerArtwork(car, 'Rare'), racerArtwork(car, 'Super Rare'), racerArtwork(car, 'Legendary'),
+    ])
+    overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(overlay.querySelector('.cup-reward-tiers')).not.toBeNull()
+    expect(callbacks.close).not.toHaveBeenCalled()
+    overlay.querySelector<HTMLButtonElement>('.modal-back')?.click()
+    expect(callbacks.close).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
 })

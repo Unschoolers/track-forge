@@ -117,7 +117,7 @@ it('spends ten slots once, returns directly to their receipt and keeps the histo
   expect(controller.snapshot().quests?.ledger.inventory.gold).toBe(10)
 })
 
-it('queues newly owned season cards in level order until Home, then skips repeats', async () => {
+it('keeps newly earned season cards in the pass until the player opens one', async () => {
   const { root, controller, cloud, tap } = await fixture(FORGE_PASS.startsAt)
   tap('open-promotion')
   const account = requireFixture(cloud.snapshot())
@@ -128,14 +128,19 @@ it('queues newly owned season cards in level order until Home, then skips repeat
   })
   controller.connectivityChanged(false)
   expect(controller.snapshot().overlay.type).toBe('forge-pass')
+  expect(root.querySelector('.racer-reveal')).toBeNull()
   tap('close-dialog')
-  for (const outfitId of ownedOutfits) {
-    expect(controller.snapshot().overlay).toEqual({ type: 'season-reward', owner: account.userId, outfitId })
-    expect(root.querySelector('.racer-reward-modal .reward-card-logo')).not.toBeNull()
-    controller.dispatch({ type: 'close-overlay' })
-  }
-  controller.connectivityChanged(false)
   expect(controller.snapshot().overlay.type).toBe('none')
+  expect(root.querySelector('.racer-reveal')).toBeNull()
+  tap('open-forge-pass')
+  tap('forge-card-4')
+  expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('false')
+  expect(root.querySelector('.racer-reveal[data-celebration-layout=true]')).not.toBeNull()
+  tap('racer-reveal-flip')
+  tap('close-dialog')
+  expect(root.querySelector('.forge-road')).not.toBeNull()
+  tap('forge-card-5')
+  expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('false')
 })
 
 it('blocks a stale wheel before sending a draw when featured odds change', async () => {

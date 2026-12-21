@@ -84,6 +84,8 @@ The future server-verified placement bonus is non-stacking: top 1% = 20 cans, to
 
 ## Season 1 racer cards
 
+Weekly Cup’s **View racer cards** opens read-only previews of Common, Rare, Super Rare and Legendary for the Cup’s featured racer, including its published revision when configured. The preview is available before earning any card and does not change progression. Pending earned cards retain a separate reveal action. Back returns to the Cup detail.
+
 From the November 30, 2026 Blue Cup, a published eligible finish earns one card after closing and the settlement grace period. World ranks 1–3 earn Legendary. The top 5% earn Super Rare and the top 25% earn Rare after the higher tiers have been applied. The percentile cutoffs round down and the remaining finishers earn Common. Equal times share a rank.
 
 The private inventory records one award per Cup week. It keeps the world rank and field size independently of rank changes on the public board. A closed withdrawal removes the name and replay from the board but retains the time and car so other awards can still use the same standings. In legacy casual Cups, a pre-close withdrawal removes the result. Dedicated Cups retain anonymous published finish times before and after closure.

@@ -21,7 +21,8 @@ import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { CUP_DIFFICULTIES, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { createModalFrame } from './modalFrame'
+import { createModalFrame, setModalTitle } from './modalFrame'
+import { createCupRacerCards } from './cupRacerCards'
 import { createTrackPreview } from './trackPreview'
 import { appendVerifiedCupActions } from './verifiedCupActions'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
@@ -216,6 +217,7 @@ type CupModalContext = ReturnType<typeof cupMenuContent> & {
   checkpoint: CircuitCup | null | undefined
   findTrack: (id: string) => Track | undefined
   preview: (id: string | undefined) => SVGSVGElement | undefined
+  racerPreview: (car: CarId, week: number, racer?: RacerRef) => void
   destination: (target: CupMenuView, description: string, ids?: readonly string[]) => HTMLButtonElement
 }
 
@@ -230,7 +232,8 @@ type CupDetailContext = CupModalContext & {
 export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: CupRewardContext): HTMLElement {
   const content = cupMenuContent(state)
   const { view, weekly, tracks, title } = content
-  const frame = createModalFrame(title, '', actions.close, 'cup-modal')
+  const frame = createModalFrame(title, '', () => navigation.back(), 'cup-modal')
+  const navigation = createCupPreviewNavigation(frame, title, actions.close)
   frame.overlay.dataset.modal = 'cup'
   frame.overlay.dataset.cupView = view ?? 'hub'
   if (view === 'weekly' && weekly) frame.overlay.dataset.featuredCar = weekly.car
@@ -243,7 +246,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     return track && geometry ? createTrackPreview(geometry.get(track).path, track.points[0], track.environmentId) : undefined
   }
   const destination = createCupDestination(actions, preview)
-  const context: CupModalContext = { ...content, frame, state, actions, rewardContext, customLineup, checkpoint, findTrack, preview, destination }
+  const context: CupModalContext = { ...content, frame, state, actions, rewardContext, customLineup, checkpoint, findTrack, preview, destination, racerPreview: navigation.open }
   if (!view) return appendCupDestinations(context)
   if (view === 'leaderboard' || view === 'completed' || view === 'practice' || view === 'championship') return frame.overlay
   const hosting = view === 'nearby'
@@ -260,6 +263,37 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   if (detail.view === 'weekly') frame.body.append(destination('leaderboard', 'Global standings'))
   appendStartControls(detail)
   return frame.overlay
+}
+
+
+function createCupPreviewNavigation(frame: ReturnType<typeof createModalFrame>, title: string, close: () => void) {
+  let previous: { body: Node[]; footer: Node[]; scroll: number } | undefined
+  function back() {
+    if (!previous) { close(); return }
+    const saved = previous
+    previous = undefined
+    frame.body.replaceChildren(...saved.body)
+    frame.footer.replaceChildren(...saved.footer)
+    setModalTitle(frame, title)
+    frame.body.scrollTop = saved.scroll
+    frame.body.querySelector<HTMLButtonElement>('[data-action="cup-racer-cards"]')?.focus({ preventScroll: true })
+  }
+  function open(car: CarId, week: number, racer?: RacerRef) {
+    if (previous) return
+    previous = { body: [...frame.body.childNodes], footer: [...frame.footer.childNodes], scroll: frame.body.scrollTop }
+    setModalTitle(frame, racer ? `${racer.label} cards` : `${capitalize(car)} racer cards`)
+    frame.body.replaceChildren(createCupRacerCards(car, week, racer))
+    frame.footer.replaceChildren()
+    frame.header.querySelector<HTMLButtonElement>('.modal-back')?.focus({ preventScroll: true })
+  }
+  frame.overlay.addEventListener('keydown', event => {
+    if (previous && event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      back()
+    }
+  })
+  return { open, back }
 }
 
 function createCupDestination(actions: CupMenuActions, preview: CupModalContext['preview']): CupModalContext['destination'] {
@@ -457,8 +491,9 @@ function appendWeeklyReward(context: CupDetailContext): void {
       element('p', 'cup-format-note', cupRacerRewardNote(weekly.week, Boolean(selected))))
     reward.append(copy)
     if (weekly.week >= PODIUM_CUP_START) reward.append(portrait, createCupRewardTiers(weekly.car, weeklyCupXpEligible(weekly.week), selected))
-    if (weekly.week >= PODIUM_CUP_START && actions.racerCards) {
-      reward.append(createMenuAction(unread ? `Reveal earned cards · ${unread}` : 'View racer cards', 'cup-racer-cards', actions.racerCards))
+    if (weekly.week >= PODIUM_CUP_START) {
+      reward.append(createMenuAction('View racer cards', 'cup-racer-cards', () => context.racerPreview(weekly.car, weekly.week, selected?.ref)))
+      if (unread && actions.racerCards) reward.append(createMenuAction(`Reveal earned cards · ${unread}`, 'cup-earned-racer-cards', actions.racerCards))
     }
     if (extraReward) frame.body.append(createSpecialCupReward(extraReward))
     frame.body.append(reward)

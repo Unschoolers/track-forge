@@ -80,7 +80,6 @@ export type AppOverlay =
   | { readonly type: 'forge-pass'; readonly owner: string }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
   | CareerOverlay
-  | { readonly type: 'season-reward'; readonly owner: string; readonly outfitId: string }
   | { readonly type: 'racer-reward'; readonly owner: string; readonly week: number }
   | { readonly type: 'account-welcome' }
   | { readonly type: 'none' }
