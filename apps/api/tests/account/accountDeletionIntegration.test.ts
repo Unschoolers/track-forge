@@ -29,12 +29,20 @@ import { publicTrackVoteId } from '../../src/marketplace/trackMarketplace.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllEnvs() })
 const clientId = '123-example.apps.googleusercontent.com'
 const origin = 'https://game.example'
 const owner = '111'
 const other = '222'
 const timerInterval = 5 * 60_000
+// These fixtures exercise legacy Cup records and their lifecycle before the
+// dedicated Cup storage cutover. Keep their clock independent of the CI date.
+function freezeLegacyClock() {
+  // The Google verifier uses new Date() as well as Date.now().
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.UTC(2026, 11, 14, 12))
+  return Date.now()
+}
 const key = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const context = { error: vi.fn() } as unknown as InvocationContext
 
@@ -193,7 +201,7 @@ function setup() {
 
 it('accepts deletion from the public site, blocks sync and refresh, and removes only the requesting owner', async () => {
   const { rows, seed, timer, marker } = setup()
-  let now = Date.now()
+  let now = freezeLegacyClock()
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   const config = getConfig()
   const device = await issueSession(sessionStore(config), owner, now)
@@ -304,7 +312,7 @@ function expectVoteErasedOnce(tracks: ReturnType<typeof setup>['rows']['tracks']
 
 it('resumes a paged legacy scan and reconciles votes once while other owners progress', async () => {
   const { rows, seed, timer, marker, queries, mutations, failDelete, precedeResultsWithEmptyPage } = setup()
-  let now = Date.now()
+  let now = freezeLegacyClock()
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   const ownerToken = googleToken(owner)
   precedeResultsWithEmptyPage()
