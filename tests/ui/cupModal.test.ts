@@ -143,7 +143,9 @@ it('shows the Season 1 card artwork for the first Blue Cup', () => {
     expect(overlay.querySelectorAll('.cup-event-date')).toHaveLength(1)
     expect(reward?.querySelectorAll('.cup-tier-portrait')).toHaveLength(4)
     expect(reward?.dataset.uiSurface).toBe('artwork')
-    expect(reward?.querySelector('button')).toBeNull()
+    expect(reward?.querySelectorAll('button')).toHaveLength(1)
+    expect(reward?.querySelector('[data-action="cup-racer-cards"]')?.textContent).toBe('View racer cards')
+    expect(reward?.querySelector('[data-action="cup-earned-racer-cards"]')).toBeNull()
     expect(overlay.querySelector('[aria-label="Cup race difficulty"]')).toBeNull()
     expect(overlay.textContent).toContain('Fastest combined time wins')
   } finally { vi.useRealTimers() }
