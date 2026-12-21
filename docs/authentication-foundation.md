@@ -107,6 +107,29 @@ is reached. The privacy key remains exclusively in Azure Function settings.
 
 ## Next slices: passwordless email OTP
 
+### Transactional email adapter (Mailtrap)
+
+Server-only delivery uses the Mailtrap Node SDK behind the `EmailSender` port.
+Configure the live transactional sending domain and its DNS records in Mailtrap,
+then save these Function App settings (not frontend settings or GitHub secrets):
+
+- `TRACKFORGE_MAILTRAP_API_TOKEN`: a sending-only token for the verified domain.
+- `TRACKFORGE_OTP_FROM_EMAIL`: `hello@trackforge.whatfees.ca` or another sender on
+  the verified sending domain.
+
+For local work, provide these values in your ignored `local.settings.json` or
+process environment. Never commit the actual token. Configuration is validated
+when the sender is created, so existing Google sign-in does not require Mailtrap.
+The adapter uses caller-supplied recipients and message text, never a hardcoded
+test recipient. It returns generic delivery errors without exposing provider
+responses or message contents. Use [Mailtrap email logs](https://mailtrap.io/sending/email_logs)
+to inspect delivery after an explicit smoke test; no live email is sent by CI.
+
+The delivery adapter alone does not make email OTP available to players. The
+challenge, identity binding, session, deletion and UI slices below must be
+completed and verified before exposing the new sign-in option.
+
+
 Email OTP is the agreed next sign-in provider, not a second factor and not
 Google authentication. Authenticator-app codes (TOTP) can be considered
 separately for MFA after a primary authenticator. Neither is enabled by this
