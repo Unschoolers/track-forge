@@ -92,10 +92,27 @@ it('plays auto reveals only while attached and does not replay after a skip', ()
   expect(detached.querySelector<HTMLElement>('.racer-reveal-card')?.dataset.revealed).toBe('false')
 })
 
-it('celebrates an already-revealed seasonal award only when explicitly requested', () => {
+it('keeps Cup cards face down until the player taps the reveal button', () => {
   vi.useFakeTimers()
-  const frames: FrameRequestCallback[] = []
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length })
+  const close = vi.fn()
+  const root = createRewardReveal(cardReward(1), close, undefined, false,
+    { fullscreen: true, neutral: false, celebration: true })
+  const sounds = mount(root)
+  vi.advanceTimersByTime(3000)
+  expect(sounds).toEqual([])
+  expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('false')
+  expect(root.querySelector('.reward-dismiss')?.textContent).toBe('Tap to reveal')
+  expect(root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-skip"]')?.hidden).toBe(true)
+  click(root, 'racer-reveal-flip')
+  root.click()
+  expect(sounds).toEqual(['reward-charge'])
+  vi.advanceTimersByTime(2000)
+  expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
+  expect(close).not.toHaveBeenCalled()
+})
+
+it('waits for a tap on an earned seasonal card before celebrating', () => {
+  vi.useFakeTimers()
   const close = vi.fn()
   const root = createRewardReveal(winterCardReveal('yellow', 'Legendary', false), close, undefined, false,
     { fullscreen: true, neutral: false, celebration: true })
@@ -104,8 +121,9 @@ it('celebrates an already-revealed seasonal award only when explicitly requested
   const logo = requireFixture(root.querySelector<HTMLImageElement>('.reward-card-logo'))
   expect(logo.src).toContain('/icons/icon-512.png')
   expect(card.dataset.revealed).toBe('false')
-  requireFixture(frames.shift())(0)
-  requireFixture(frames.shift())(0)
+  vi.advanceTimersByTime(3000)
+  expect(sounds).toEqual([])
+  card.click()
   expect(sounds).toEqual(['reward-charge'])
   vi.advanceTimersByTime(1400)
   expect(root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-skip"]')?.hidden).toBe(false)
