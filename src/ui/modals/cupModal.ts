@@ -572,7 +572,7 @@ function appendTrackLineup(context: CupDetailContext): void {
     copy.append(element('strong', '', 'Global leader ghost'), element('small', '', 'Race the current #1 player. Solo until a leader replay is available.'))
     ghostLabel.append(cupIcon('ghost'), copy)
     frame.body.append(ghostLabel)
-    if (!connected) frame.body.append(element('p', 'cup-format-note', 'Connect your Google account in Profile to enter the Weekly Cup.'))
+    if (!connected) frame.body.append(element('p', 'cup-format-note', 'Connect your Track Forge account in Profile to enter the Weekly Cup.'))
     if (state.notice) frame.body.append(element('p', 'cup-format-note', state.notice))
   }
   if (editable) {

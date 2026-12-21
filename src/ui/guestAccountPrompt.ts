@@ -1,15 +1,25 @@
+import { openEmailCodeDialog, type EmailCodePort } from '@/ui/modals/emailCodeModal'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { createSecureAccountModal, type ChooseGuestAccount } from '@/ui/modals/secureAccountModal'
 
 interface GuestAccountActions {
+  readonly email?: EmailCodePort
   readonly switchAccount?: () => Promise<void>
   readonly recoverLink?: () => Promise<void>
   readonly chooseAccount?: ChooseGuestAccount
 }
 
 export function guestAccountActions(cloud: CloudProgressPort | undefined): GuestAccountActions {
+  const requestEmailCode = cloud?.requestEmailCode?.bind(cloud)
+  const verifyEmailCode = cloud?.verifyEmailCode?.bind(cloud)
   return {
+    ...(requestEmailCode && verifyEmailCode ? {
+      email: {
+        requestCode: address => requestEmailCode(address),
+        verifyCode: async (challenge, code) => { await verifyEmailCode(challenge, code, true) },
+      } satisfies EmailCodePort,
+    } : {}),
     ...(cloud ? { switchAccount: async () => { await cloud.signIn() } } : {}),
     ...(cloud?.recoverLinkedGuest ? { recoverLink: async () => { await cloud.recoverLinkedGuest?.() } } : {}),
     ...(cloud?.chooseGuestAccount ? {
@@ -51,10 +61,17 @@ export class GuestAccountPrompt {
       else if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus() }
       event.stopImmediatePropagation()
     }
-    const { switchAccount, recoverLink, chooseAccount } = actions
+    const { switchAccount, recoverLink, chooseAccount, email } = actions
     const modal = createSecureAccountModal(async () => { await link(); close() }, close, switchAccount ? async () => { await switchAccount(); close() } : undefined,
       recoverLink ? async () => { await recoverLink(); close() } : undefined,
-      chooseAccount ? async (choice, comparison) => { await chooseAccount(choice, comparison); close() } : undefined)
+      {
+        ...(chooseAccount ? { chooseAccount: async (choice, comparison) => { await chooseAccount(choice, comparison); close() } } : {}),
+        ...(email ? { openEmail: async () => {
+          const done = await openEmailCodeDialog(email)
+          if (done) close()
+          return done
+        } } : {}),
+      })
     this.closeCurrent = close
     root.append(modal)
     const detachGlass = attachMenuGlass(root, modal)

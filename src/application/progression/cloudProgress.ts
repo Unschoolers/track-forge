@@ -40,6 +40,12 @@ import { buildCloudAccount, decodeAccountResponse, object, decodeLiveEventList, 
 export type { VehicleSkinCatalogItem, CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
 
+function emailAuthentication(identity: PlayerAuthenticationPort) {
+  const request = identity.requestEmailCode?.bind(identity)
+  const verify = identity.verifyEmailCodeCredential?.bind(identity)
+  return request && verify ? { request, verify } : undefined
+}
+
 const INVENTORY_FRESH_MS = 5 * 60_000
 
 class ExpiredCredential extends Error {}
@@ -93,6 +99,11 @@ export class CloudProgressClient implements CloudProgressPort {
     const startGuest = identity.requestGuestCredential?.bind(identity)
     const linkGuest = identity.linkGuestCredential?.bind(identity)
     const chooseGuest = identity.chooseGuestAccountCredential?.bind(identity)
+    const email = emailAuthentication(identity)
+    if (email) {
+      this.requestEmailCode = email.request
+      this.verifyEmailCode = (challenge, code, secureGuest) => this.verifyEmailAccount(email.verify, challenge, code, secureGuest)
+    }
     const recoverLinkedGuest = identity.recoverLinkedGuestCredential?.bind(identity)
     if (forgetGuest) this.forgetGuest = () => this.runGuestOperation(async () => {
       if (this.account) throw new Error('Sign out before forgetting a guest account.')
@@ -134,12 +145,27 @@ export class CloudProgressClient implements CloudProgressPort {
       throw new Error('Cloud progression requires HTTPS.')
     }
   }
+  readonly requestEmailCode?: (email: string) => Promise<{ challengeId: string }>
+  readonly verifyEmailCode?: (challenge: string, code: string, secureGuest: boolean) => Promise<CloudAccount>
   readonly hasGuestRecovery?: () => Promise<boolean>
   readonly forgetGuest?: () => Promise<void>
   readonly recoverLinkedGuest?: () => Promise<CloudAccount>
   readonly startGuest?: () => Promise<CloudAccount>
   readonly linkGuest?: () => Promise<CloudAccount>
   readonly chooseGuestAccount?: (choice: AccountChoice, comparison: AccountChoiceComparison) => Promise<CloudAccount>
+
+  private async verifyEmailAccount(verifyEmail: NonNullable<PlayerAuthenticationPort['verifyEmailCodeCredential']>,
+    challenge: string, code: string, secureGuest: boolean): Promise<CloudAccount> {
+    if (secureGuest) return this.runGuestOperation(async () => {
+      const account = this.account
+      const token = this.token
+      if (account?.accountKind !== 'guest' || !token) throw new Error('A guest account is required.')
+      return this.linkSelectedAccount(token, account.userId, () => verifyEmail(challenge, code, account.userId, token))
+    })
+    if (this.account || this.credentialRequest || this.restoring || this.guestOperation) throw new Error('Sign out before switching accounts.')
+    const expected = this.remembered?.read() ?? undefined
+    return this.connect(() => verifyEmail(challenge, code, expected, undefined, Boolean(expected)), expected, undefined, 'registered')
+  }
 
   private async linkSelectedAccount(token: string, owner: string, link: () => Promise<string>): Promise<CloudAccount> {
     this.linkingToken = token

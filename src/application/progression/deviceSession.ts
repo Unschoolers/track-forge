@@ -221,7 +221,7 @@ export class DeviceSessionClient {
       return access.accessToken
     }))
   }
-  private async acceptSession(response: Response, expected: string, kind: AccountKind): Promise<string> {
+  private async acceptSession(response: Response, expected: string | undefined, kind: AccountKind): Promise<string> {
     this.assertResponse(response)
     const value: unknown = await response.json()
     if (!object(value) || typeof value.accessToken !== 'string' || typeof value.refreshToken !== 'string' ||
@@ -234,9 +234,35 @@ export class DeviceSessionClient {
     return access.accessToken
   }
   acquireGuest(secret: string, expectedUserId: string): Promise<string> {
-    return this.run(async () => this.acceptSession(await this.authRequest('session/guest', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret, expectedUserId }),
-    }), expectedUserId, 'guest'))
+    return this.run(async () => {
+      const response = await this.authRequest('session/guest', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret, expectedUserId }),
+      })
+      if (response.status === 403) throw new SessionRejected()
+      return this.acceptSession(response, expectedUserId, 'guest')
+    })
+  }
+  async requestEmailCode(email: string): Promise<{ challengeId: string }> {
+    const response = await this.post('email/start', { email })
+    if (response.status === 429) throw new Error('Please wait before requesting another code.')
+    if (response.status === 400) throw new Error('Enter a valid email address.')
+    this.assertResponse(response)
+    const value: unknown = await response.json()
+    if (!object(value) || typeof value.challengeId !== 'string' || !value.challengeId || value.challengeId.length > 256)
+      throw new Error('Invalid email challenge response.')
+    return { challengeId: value.challengeId }
+  }
+  verifyEmailCode(challengeId: string, code: string, owner?: string, presented?: string, existingOnly = false): Promise<string> {
+    return this.run(async () => {
+      const access = owner && presented ? await this.guestAccess(owner, presented) : undefined
+      const response = await this.post('email/verify', { challengeId, code,
+        ...(owner ? { expectedUserId: owner } : {}), ...(existingOnly ? { existingOnly: true } : {}) }, access?.accessToken)
+      if (response.status === 409) throw new Error('This email belongs to another account. Your guest is unchanged. Sign out, then sign in with email.')
+      if (response.status === 403) throw new Error('This email belongs to a different account.')
+      if (response.status === 401 || response.status === 400) throw new Error('Invalid or expired code. Request a new code if needed.')
+      if (response.status === 429) throw new Error('Too many attempts. Try again later.')
+      return this.acceptSession(response, owner, 'registered')
+    })
   }
   private async linkResponse(response: Response, idToken: string, owner: string, presented: string): Promise<void> {
     const value: unknown = await response.json().catch(() => undefined)

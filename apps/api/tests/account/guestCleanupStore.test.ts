@@ -92,3 +92,10 @@ it('only explicitly claims the observed linked identity with its subject and ETa
   expect(operations[2].resourceBody).toMatchObject({ kind: guestDeletionJobKind, accountKind: 'registered', linkSubject: '123' })
   await expect(claimLinkedDeletion(config, { ...identity, state: 'linking' }, now)).rejects.toThrow('Invalid linked account')
 })
+
+it('records email identity on the deletion job and rejects mismatched subjects', async () => {
+  const identity = { ...candidate, kind: 'registered' as const, linkProvider: 'email' as const, linkSubject: `email_${'b'.repeat(64)}` }
+  expect(await claimLinkedDeletion(config, identity, now)).toBe(true)
+  expect(mocks.batch.mock.calls[0]?.[2][2].resourceBody).toMatchObject({ linkProvider: 'email', linkSubject: identity.linkSubject })
+  await expect(claimLinkedDeletion(config, { ...identity, linkSubject: '123' }, now)).rejects.toThrow('Invalid linked account')
+})

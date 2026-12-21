@@ -8,6 +8,7 @@ import { HttpError } from '../http/http.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { admitEmailCupParticipation } from './emailBinding.js'
 import { readGuestIdentity, replaceGuestIdentity } from './identityStore.js'
 import { ArchiveOwnerDeleting, archiveReplacedOwner } from './accountArchive.js'
 import { auditLegacyFootprint } from './legacyFootprintAudit.js'
@@ -175,12 +176,6 @@ export async function reserveLegacyGoogleOwner(config: ApiConfig, subject: strin
   throw new HttpError(HTTP_STATUS.conflict, 'Google identity changed. Retry.')
 }
 
-async function cupBindingSubject(config: ApiConfig, owner: string): Promise<string | undefined> {
-  if (!owner.startsWith('guest_')) return owner
-  const identity = await readGuestIdentity(config, owner)
-  return identity?.kind === 'registered' && identity.state === 'active' ? identity.linkSubject : undefined
-}
-
 function requireCupBinding(binding: GoogleBinding | null, owner: string): GoogleBinding {
   if (!binding || binding.playerId !== owner || (binding.state !== 'legacy' && binding.state !== 'bound'))
     throw new HttpError(HTTP_STATUS.conflict, 'Your account changed. Sign in again before entering the Weekly Cup.')
@@ -199,7 +194,13 @@ function needsCupClaim(previous: CupParticipation | undefined, owner: string, we
  * when the two operations race. Repeat admission by the same owner is read-only. */
 export async function admitGoogleCupParticipation(config: ApiConfig, owner: string, week: number, enter = true): Promise<void> {
   if (!isPlayerId(owner) || !isWeeklyCupId(week)) throw new Error('Invalid Cup participation address.')
-  const subject = await cupBindingSubject(config, owner)
+  let subject: string | undefined = owner
+  if (owner.startsWith('guest_')) {
+    const identity = await readGuestIdentity(config, owner)
+    subject = identity?.kind === 'registered' && identity.state === 'active' ? identity.linkSubject : undefined
+    if (subject && identity?.linkProvider === 'email')
+      return admitEmailCupParticipation(config, subject, owner, week, enter)
+  }
   if (!subject) throw new HttpError(HTTP_STATUS.conflict, 'Sign in again before entering the Weekly Cup.')
   for (let attempt = 0; attempt < RETRIES; attempt++) {
     const binding = requireCupBinding(await readBinding(config, subject), owner)

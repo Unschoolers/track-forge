@@ -7,6 +7,7 @@ import { DELETION_FENCE_MS, deletionJobId } from './accountDeletionContract.js'
 import { type DeletionCheckpoint, validDeletionCheckpoint } from './accountDeletionCheckpoint.js'
 import { purgeAccountData } from './accountPurge.js'
 import { guestDeletionJobKind } from './guestCleanupStore.js'
+import { isEmailSubject, retireEmailBinding } from '../auth/emailBinding.js'
 import { retireGoogleBinding } from '../auth/guestLink.js'
 
 const MAX_READY_JOBS = 4
@@ -19,7 +20,13 @@ export type GuestDeletionJob = {
   id: typeof deletionJobId; userId: string; kind: typeof guestDeletionJobKind
   purgeAfter: number; releaseAfter: number | null; nextAttempt: number; failures: number
   checkpoint?: DeletionCheckpoint; _etag: string
-  accountKind?: 'registered'; linkSubject?: string
+  accountKind?: 'registered'; linkSubject?: string; linkProvider?: 'email'
+}
+
+function validJobLink(job: GuestDeletionJob): boolean {
+  if (job.accountKind === undefined) return job.linkSubject === undefined && job.linkProvider === undefined
+  return job.accountKind === 'registered' && (job.linkProvider === 'email' ? isEmailSubject(job.linkSubject) :
+    job.linkProvider === undefined && typeof job.linkSubject === 'string' && /^[0-9]{1,128}$/.test(job.linkSubject))
 }
 
 function validGuestJob(job: GuestDeletionJob): boolean {
@@ -29,8 +36,7 @@ function validGuestJob(job: GuestDeletionJob): boolean {
     (job.releaseAfter === null || Number.isSafeInteger(job.releaseAfter)) &&
     Number.isSafeInteger(job.failures) && job.failures >= 0 && job.failures <= MAX_FAILURES &&
     (job.checkpoint === undefined || validDeletionCheckpoint(job.checkpoint)) &&
-    ((job.accountKind === undefined && job.linkSubject === undefined) ||
-      (job.accountKind === 'registered' && typeof job.linkSubject === 'string' && /^[0-9]{1,128}$/.test(job.linkSubject)))
+    validJobLink(job)
 }
 
 /** Only the isolated guest-derived owner queue is read. Identity and job kind
@@ -38,7 +44,7 @@ function validGuestJob(job: GuestDeletionJob): boolean {
 export async function readyGuestDeletions(config: ApiConfig, now: number): Promise<GuestDeletionJob[]> {
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid guest deletion time.')
   const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<GuestDeletionJob>({
-    query: 'SELECT TOP 4 c.id, c.userId, c.kind, c.purgeAfter, c.releaseAfter, c.nextAttempt, c.failures, c.checkpoint, c.accountKind, c.linkSubject, c._etag FROM c WHERE c.kind = @kind AND c.nextAttempt <= @now ORDER BY c.nextAttempt ASC',
+    query: 'SELECT TOP 4 c.id, c.userId, c.kind, c.purgeAfter, c.releaseAfter, c.nextAttempt, c.failures, c.checkpoint, c.accountKind, c.linkSubject, c.linkProvider, c._etag FROM c WHERE c.kind = @kind AND c.nextAttempt <= @now ORDER BY c.nextAttempt ASC',
     parameters: [{ name: '@kind', value: guestDeletionJobKind }, { name: '@now', value: now }],
   }, { maxItemCount: MAX_READY_JOBS }).fetchAll())
   if (result.resources.length > MAX_READY_JOBS || result.resources.some(job => !validGuestJob(job)))
@@ -49,11 +55,11 @@ export async function readyGuestDeletions(config: ApiConfig, now: number): Promi
 async function requirePurgingGuest(config: ApiConfig, job: GuestDeletionJob): Promise<void> {
   const { userId } = job
   const container = cosmosContainer(config, 'players')
-  const { resource } = await readCurrentPartitionItem<{ id: string; userId: string; kind: string; state: string; linkSubject?: string; _etag?: string }>(
+  const { resource } = await readCurrentPartitionItem<{ id: string; userId: string; kind: string; state: string; linkSubject?: string; linkProvider?: 'email'; _etag?: string }>(
     container, 'userId', userId, 'guest-identity')
   if (resource?.id !== 'guest-identity' || resource.userId !== userId ||
       resource.kind !== (job.accountKind ?? 'guest') || resource.state !== 'purging' || !resource._etag ||
-      (job.accountKind === 'registered' && resource.linkSubject !== job.linkSubject))
+      (job.accountKind === 'registered' && (resource.linkSubject !== job.linkSubject || resource.linkProvider !== job.linkProvider)))
     throw new Error('Guest deletion identity fence unavailable.')
 }
 
@@ -69,7 +75,11 @@ export async function processGuestDeletionJob(config: ApiConfig, job: GuestDelet
       (job.releaseAfter !== null && now < job.releaseAfter) || !Number.isSafeInteger(now + DELETION_FENCE_MS))
     throw new Error('Invalid or premature guest deletion job.')
   await requirePurgingGuest(config, job)
-  if (job.accountKind === 'registered') await retireGoogleBinding(config, job.linkSubject as string, job.userId)
+  if (job.accountKind === 'registered') {
+    if (!job.linkSubject) throw new Error('Missing linked deletion subject.')
+    if (job.linkProvider === 'email') await retireEmailBinding(config, job.linkSubject, job.userId)
+    else await retireGoogleBinding(config, job.linkSubject, job.userId)
+  }
   const checkpoint = job.accountKind === 'registered'
     ? await purgeAccountData(config, job.userId, job.checkpoint, true, 'registered')
     : await purgeAccountData(config, job.userId, job.checkpoint, true)

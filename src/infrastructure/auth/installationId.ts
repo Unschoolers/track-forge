@@ -5,7 +5,7 @@ const FORMAT = /^[a-f0-9]{32}$/
 const RANDOM_BYTES = 16
 const HEX_RADIX = 16
 const HEX_DIGITS_PER_BYTE = 2
-const CREATION_ROUTES = new Set(['auth/exchange', 'session/guest', 'session/guest/link', 'session'])
+const CREATION_ROUTES = new Set(['auth/exchange', 'auth/email/verify', 'session/guest', 'session/guest/link', 'session'])
 
 /** An installation hint for abuse controls. It is public, resettable and spoofable. */
 export function installationId(storage: KeyValueStore, random: Crypto | undefined = globalThis.crypto): string | undefined {

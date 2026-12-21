@@ -6,6 +6,7 @@ import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
 import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { readEmailBinding, isEmailSubject } from './emailBinding.js'
 
 export const guestIdentityId = 'guest-identity'
 export type AccountKind = 'guest' | 'registered'
@@ -17,11 +18,14 @@ export interface GuestIdentity {
   state: GuestIdentityState
   lastActiveAt: number
   linkSubject?: string
+  linkProvider?: 'email'
 }
 export type StoredGuestIdentity = GuestIdentity & { _etag: string }
 
 function validLinkState(row: GuestIdentity): boolean {
-  return (row.linkSubject === undefined || /^[0-9]{1,128}$/.test(row.linkSubject)) &&
+  return (row.linkProvider === undefined || row.linkProvider === 'email') &&
+    (row.linkSubject === undefined ? row.linkProvider === undefined :
+      row.linkProvider === 'email' ? isEmailSubject(row.linkSubject) : /^[0-9]{1,128}$/.test(row.linkSubject)) &&
     (row.state !== 'linking' || row.linkSubject !== undefined) &&
     (row.kind !== 'registered' || row.state === 'archived' || row.linkSubject !== undefined) &&
     (row.kind !== 'guest' || row.state !== 'active' || row.linkSubject === undefined)
@@ -55,6 +59,12 @@ export async function readGuestIdentity(config: ApiConfig, userId: string): Prom
  * A replacement fences both owners until the new binding is committed. */
 async function requireBoundGuest(config: ApiConfig, identity: StoredGuestIdentity): Promise<void> {
   if (!identity.linkSubject) throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+  if (identity.linkProvider === 'email') {
+    const binding = await readEmailBinding(config, identity.linkSubject)
+    if (binding?.state !== 'bound' || binding.playerId !== identity.userId)
+      throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+    return
+  }
   try {
     const { resource } = await readCurrentPartitionItem<{ id: string; userId: string; playerId: string; state: string }>(
       cosmosContainer(config, 'players'), 'userId', identity.linkSubject, 'google-identity')
@@ -79,10 +89,10 @@ export async function resolveAccountKind(config: ApiConfig, userId: string): Pro
 function allowedTransition(previous: GuestIdentity, next: GuestIdentity): boolean {
   if (previous.state === 'purging' || previous.state === 'archived' || next.state === 'purging' || next.state === 'archived') return false
   if (previous.kind === 'registered')
-    return next.kind === 'registered' && next.state === 'active' && next.linkSubject === previous.linkSubject
+    return next.kind === 'registered' && next.state === 'active' && next.linkSubject === previous.linkSubject && next.linkProvider === previous.linkProvider
   if (previous.state === 'active') return next.kind === 'guest' && (next.state === 'active' || next.state === 'linking')
   return (next.kind === 'guest' && next.state === 'active') ||
-    (next.kind === 'registered' && next.state === 'active' && next.linkSubject === previous.linkSubject)
+    (next.kind === 'registered' && next.state === 'active' && next.linkSubject === previous.linkSubject && next.linkProvider === previous.linkProvider)
 }
 
 /** Use the observed ETag to serialize activity, linking and cleanup admission.
@@ -117,7 +127,7 @@ export async function resolveGooglePlayerId(config: ApiConfig, subject: string):
       throw new Error('Invalid or incomplete Google identity binding.')
     }
     const identity = await readGuestIdentity(config, resource.playerId)
-    if (identity?.kind !== 'registered' || identity.state !== 'active' || identity.linkSubject !== subject) {
+    if (identity?.kind !== 'registered' || identity.state !== 'active' || identity.linkProvider !== undefined || identity.linkSubject !== subject) {
       throw new Error('Google identity binding is not registered to this subject.')
     }
     return resource.playerId

@@ -70,11 +70,25 @@ function createLinkActions(link: () => Promise<void>, switchAccount: (() => Prom
   return { switchControl, recovery, connect }
 }
 
+function accountModalOptions(options?: ChooseGuestAccount | { chooseAccount?: ChooseGuestAccount; openEmail?: () => Promise<boolean> }) {
+  return typeof options === 'function' ? { chooseAccount: options, openEmail: undefined } : options ?? {}
+}
+
+function emailAction(openEmail: (() => Promise<boolean>) | undefined, run: RunAccountAction, frame: ModalFrame, status: HTMLElement) {
+  if (!openEmail) return undefined
+  return button('Continue with email', 'secure-account-email', () => {
+    run(async () => {
+      if (!await openEmail()) { setBusy(frame, false); status.textContent = '' }
+    }, 'Opening email sign-in…')
+  }, 'button button-secondary')
+}
+
 /** Presentation only: the caller owns linking and closes on success. */
 export function createSecureAccountModal(
   link: () => Promise<void>, close: () => void, switchAccount?: () => Promise<void>,
-  recoverLink?: () => Promise<void>, chooseAccount?: ChooseGuestAccount,
+  recoverLink?: () => Promise<void>, options?: ChooseGuestAccount | { chooseAccount?: ChooseGuestAccount; openEmail?: () => Promise<boolean> },
 ): HTMLElement {
+  const { chooseAccount, openEmail } = accountModalOptions(options)
   const frame = createModalFrame('Secure your account', "Don't lose your data!", close, 'secure-account-modal', 'dismiss')
   frame.body.classList.add('menu-buttons')
   const introduction = element('p', 'modal-subtitle', 'Your guest account may be lost if you lose this device or after 30 days of inactivity. Connect your account to keep your progress safe.')
@@ -88,6 +102,7 @@ export function createSecureAccountModal(
   let choiceAttempted = false
   const dismiss = button('Not now', 'secure-account-dismiss', close)
   const { switchControl, recovery, connect } = createLinkActions(link, switchAccount, recoverLink, run)
+  const email = emailAction(openEmail, run, frame, status)
   const confirm = button('Confirm profile choice', 'secure-account-confirm', () => {
     if (!chooseAccount || !comparison || !comparisonView) return
     const current = comparison
@@ -105,6 +120,7 @@ export function createSecureAccountModal(
     introduction.hidden = true
     comparisonArea.replaceChildren(comparisonView.group)
     comparisonArea.hidden = false
+    if (email) email.hidden = true
     connect.hidden = switchControl.hidden = recovery.hidden = true
     confirm.hidden = false
     confirm.textContent = 'Confirm profile choice'
@@ -146,7 +162,9 @@ export function createSecureAccountModal(
     void Promise.resolve().then(action).catch(showError)
   }
 
-  frame.body.append(status, connect, switchControl, recovery, comparisonArea, confirm, dismiss)
+  frame.body.append(status, connect)
+  if (email) frame.body.append(email)
+  frame.body.append(switchControl, recovery, comparisonArea, confirm, dismiss)
   queueMicrotask(() => { if (frame.overlay.isConnected) connect.focus({ preventScroll: true }) })
   return frame.overlay
 }

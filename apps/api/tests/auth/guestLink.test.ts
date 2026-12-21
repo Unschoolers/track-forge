@@ -307,3 +307,18 @@ it('resumes a confirmed replacement under a denied new-account policy without al
   expect(memory.rows.get('123/google-identity')).toMatchObject({ state: 'bound', playerId: guest })
   expect(memory.rows.has('789/google-identity')).toBe(false)
 })
+
+it('dispatches email Cup admission through the bound email record', async () => {
+  const subject = `email_${'b'.repeat(64)}`
+  const key = `${subject}/email-identity`
+  const week = FIRST_PARTITIONED_CUP_WEEK
+  memory.rows.set(guestKey, { id: 'guest-identity', userId: guest, kind: 'registered', state: 'active',
+    linkSubject: subject, linkProvider: 'email', lastActiveAt: 10, _etag: 'identity' })
+  memory.rows.set(key, { id: 'email-identity', userId: subject, playerId: guest, state: 'bound', _etag: 'binding' })
+  await admitGoogleCupParticipation(config, guest, week, false)
+  expect(memory.rows.get(key)?.cupParticipation).toBeUndefined()
+  await admitGoogleCupParticipation(config, guest, week)
+  expect(memory.rows.get(key)?.cupParticipation).toEqual({ week, owner: guest })
+  memory.rows.set(key, { ...memory.rows.get(key), state: 'retired' })
+  await expect(admitGoogleCupParticipation(config, guest, week)).rejects.toMatchObject({ status: 409 })
+})

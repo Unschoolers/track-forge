@@ -1,3 +1,4 @@
+import { isEmailSubject } from '../auth/emailBinding.js'
 import type { OperationInput } from '@azure/cosmos'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -61,7 +62,9 @@ export async function claimGuestDeletion(config: ApiConfig, candidate: GuestClea
 /** Only an explicitly authenticated registered owner can enter this path. */
 export async function claimLinkedDeletion(config: ApiConfig, identity: import('../auth/identityStore.js').StoredGuestIdentity, now: number): Promise<boolean> {
   if (identity.kind !== 'registered' || identity.state !== 'active' || !identity.linkSubject ||
-      !/^guest_[a-f0-9]{32}$/.test(identity.userId) || !/^[0-9]{1,128}$/.test(identity.linkSubject) ||
+      !/^guest_[a-f0-9]{32}$/.test(identity.userId) ||
+      !(identity.linkProvider === 'email' ? isEmailSubject(identity.linkSubject) :
+        identity.linkProvider === undefined && /^[0-9]{1,128}$/.test(identity.linkSubject)) ||
       !identity._etag || !Number.isSafeInteger(now) || !Number.isSafeInteger(now + DELETION_GRACE_MS))
     throw new Error('Invalid linked account deletion request.')
   const token = await requirePartitionSession(cosmosContainer(config, 'players'), 'userId', identity.userId)
@@ -73,6 +76,7 @@ export async function claimLinkedDeletion(config: ApiConfig, identity: import('.
   const purgeAfter = now + DELETION_GRACE_MS
   operations.push({ operationType: 'Create', resourceBody: { id: deletionJobId, userId: identity.userId,
     kind: guestDeletionJobKind, accountKind: 'registered', linkSubject: identity.linkSubject,
+    ...(identity.linkProvider === 'email' ? { linkProvider: 'email' } : {}),
     purgeAfter, releaseAfter: null, nextAttempt: purgeAfter, failures: 0 } })
   return writePlayerOwnerBatch(config, identity.userId, operations)
 }
