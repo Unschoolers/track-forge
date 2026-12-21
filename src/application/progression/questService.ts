@@ -6,7 +6,7 @@ import type { CarId } from '@/domain/model'
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, type QuestClaim, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AccountKind } from './accountKind'
-import type { RaceResult } from '@/application/race/raceSession'
+import type { GhostOrigin, RaceResult } from '@/application/race/raceSessionTypes'
 
 export interface QuestStore {
   load(): QuestLedger | null
@@ -44,14 +44,15 @@ export function questFeaturedPaintCar(snapshot: QuestSnapshot): CarId | null {
 }
 
 /** Only real finishes qualify; a solo ghost/time trial is not a competitive win. */
-export function questEventForRace(result: RaceResult, car?: CarId): QuestEvent | null {
+export function questEventForRace(result: RaceResult, car?: CarId, ghostOrigin?: GhostOrigin): QuestEvent | null {
   if (result.practiceOnly || result.outcome !== 'finished' || result.playerTime === null ||
       !Number.isFinite(result.playerTime) || result.playerTime <= 0 || result.mode === 'boost-practice') return null
   const activities: Exclude<QuestKind, 'build'>[] = ['finish']
   if ((result.mode ?? 'normal') === 'normal' && result.playerPlace === 1 &&
       result.standings.some(driver => !driver.player)) activities.push('win')
-  if (result.mode === 'nearby') activities.push('multiplayer')
-  if (result.mode === 'ghost' && ghostRaceOutcome(result) === 'won') activities.push('ghost')
+  const ghostOutcome = result.mode === 'ghost' ? ghostRaceOutcome(result) : undefined
+  if (result.mode === 'nearby' || (ghostOrigin === 'friend' && ghostOutcome !== undefined)) activities.push('multiplayer')
+  if (ghostOutcome === 'won') activities.push('ghost')
   return { kind: 'race', activities, ...(car ? { car } : {}) }
 }
 
