@@ -1,5 +1,6 @@
 import { PASS_NAME } from '@/domain/gameBrand'
-import { FORGE_PASS } from '@/domain/progression/forgePass'
+import { FORGE_PASS, forgeLevel } from '@/domain/progression/forgePass'
+import { seasonSlots } from '@/domain/progression/seasonDefinition'
 import { CAR_SPECS } from '@/domain/config'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { canonicalOwnedOutfits, isCollectibleOutfit, outfitCar } from '@/domain/progression/outfits'
@@ -56,13 +57,27 @@ export function collectibleHistoryRows(snapshot: QuestSnapshot, metadata: Collec
   return rows
 }
 
+function sleighHistoryDetail(snapshot: QuestSnapshot): string {
+  const winter = `Vehicle skin · ${FORGE_PASS.title} ${PASS_NAME} · Level ${FORGE_PASS.levels}`
+  if (forgeLevel(snapshot.forgePass) >= FORGE_PASS.levels) return winter
+  const passes = [...(snapshot.seasonPasses ?? [])].sort((left, right) => left.season.startsAt - right.season.startsAt)
+  for (const { season, progress } of passes) {
+    const level = forgeLevel(progress)
+    const slot = seasonSlots(season).find(({ day, reward }) => day <= level && reward?.kind === 'sleigh')
+    if (!slot) continue
+    const milestone = slot.day === 0 ? 'Welcome reward' : `Level ${slot.day}`
+    return `Vehicle skin · ${season.title} ${PASS_NAME} · ${milestone}`
+  }
+  return winter
+}
+
 function appendSkinHistory(rows: RewardHistoryRow[], snapshot: QuestSnapshot, metadata: CollectibleHistoryMetadata): void {
   if (snapshot.vintageSkin) rows.push({ id: `skin:${VINTAGE_SKIN_ID}`, title: VEHICLE_SKINS[VINTAGE_SKIN_ID].label,
     detail: metadata.vintageCup
       ? `Vehicle skin · Qualifying ${metadata.vintageCup.title} · ${racerCardWeek(metadata.vintageCup.week)} · Acquisition date unavailable`
       : 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
   if (snapshot.sleighSkin) rows.push({ id: `skin:${SLEIGH_SKIN_ID}`, title: VEHICLE_SKINS[SLEIGH_SKIN_ID].label,
-    detail: `Vehicle skin · ${FORGE_PASS.title} ${PASS_NAME} · Level ${FORGE_PASS.levels}` })
+    detail: sleighHistoryDetail(snapshot) })
   if (snapshot.monsterTruckSkin) rows.push({ id: `skin:${MONSTER_TRUCK_SKIN_ID}`, title: VEHICLE_SKINS[MONSTER_TRUCK_SKIN_ID].label,
     detail: 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
   for (const id of Object.keys(snapshot.studioSkins ?? {}).filter(isStudioSkinId)) {

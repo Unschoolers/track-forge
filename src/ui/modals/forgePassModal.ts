@@ -119,19 +119,25 @@ function spinCell(spin: ForgeSpin, earned: boolean, actions: RoadActions) {
   return cell
 }
 
+function collectibleCard(slot: ForgeSpin, reward: PassCard, earned: boolean, actions: RoadActions) {
+  const suffix = slot.day > 0 && slot.lane === 'founder' && actions.season.id !== winterSeason.id ? '-founder' : ''
+  const card = createMenuAction('', `forge-card-${slot.day}${suffix}`, () => actions.preview(reward, earned, slot))
+  card.classList.add('forge-cell', 'forge-card-preview')
+  card.append(seasonThumbnail(reward))
+  card.setAttribute('aria-label', `View ${reward.car} ${reward.rarity} card and avatar · ${earned ? 'Earned' : 'Locked · Preview'}`)
+  return card
+}
+
 function rewardCell(slot: ForgeSpin, reached: boolean, actions: RoadActions) {
   const gated = reached && slot.day > 0 && slot.lane === 'founder' && !actions.advanced
   const earned = reached && !gated
   const reward = forgeReward(slot.day, slot.lane, actions.season)
+  if (!reward && slot.day > 0) return element('span', 'forge-start', 'Unassigned')
   if (!reward) return element('span', 'forge-start', earned ? 'Unlocked' : 'First activity')
   if (reward.kind === 'spin') return spinCell(slot, earned, actions)
   const state = earned ? 'earned' : 'locked'
   if (reward.kind === 'card') {
-    const suffix = slot.lane === 'founder' && actions.season.id !== winterSeason.id ? '-founder' : ''
-    const card = createMenuAction('', `forge-card-${slot.day}${suffix}`, () => actions.preview(reward, earned, slot))
-    card.classList.add('forge-cell', 'forge-card-preview')
-    card.append(seasonThumbnail(reward))
-    card.setAttribute('aria-label', `View ${reward.car} ${reward.rarity} card and avatar · ${earned ? 'Earned' : 'Locked · Preview'}`)
+    const card = collectibleCard(slot, reward, earned, actions)
     return rewardDetail(card, gated ? 'preview' : state, reward.rarity, 'Card + avatar')
   }
   const prize = element('span', 'forge-cell')

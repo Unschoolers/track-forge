@@ -1,3 +1,4 @@
+import { canScheduleSeason } from '@/domain/race/cupCalendarAdjustment'
 import { winterSeason, type SeasonCommand, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -75,7 +76,7 @@ function confirmChange(action: SeasonCommand['action'], library: SeasonLibrary) 
   const name = definition.title || 'Untitled season'
   if (action === 'cancel') return window.confirm(state === 'draft' ? `Discard the saved draft “${name}”?` : `Cancel “${name}” before it starts?`)
   const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-  return window.confirm(`Publish “${name}” for ${definition.weeks.length} Cups?\n${dates.formatRange(definition.startsAt, definition.endsAt)} (local).\nRewards lock on publication. You can cancel until it starts.`)
+  return window.confirm(`Publish “${name}” for ${definition.weeks.length} Cups?\n${dates.formatRange(definition.startsAt, definition.endsAt)} (local).\nRewards lock on publication. You can cancel until five minutes before it starts.`)
 }
 
 function publicationControls(library: SeasonLibrary, write: (action: SeasonCommand['action']) => void) {
@@ -97,7 +98,9 @@ function publicationControls(library: SeasonLibrary, write: (action: SeasonComma
   }
   if (library.current.definition.id !== winterSeason.id && (state === 'Scheduled' || (state === 'Draft' && library.current.definition.revision))) {
     const text = state === 'Draft' ? 'Discard saved draft' : 'Cancel scheduled season'
-    area.append(createMenuAction(text, 'season-cancel', () => write('cancel')))
+    if (state === 'Scheduled' && !canScheduleSeason(library.current.definition, Date.now()))
+      area.append(element('p', 'season-hint', 'This season starts in under five minutes. Cancellation is closed.'))
+    else area.append(createMenuAction(text, 'season-cancel', () => write('cancel')))
   }
   return { area, refresh }
 }

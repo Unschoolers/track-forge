@@ -176,3 +176,18 @@ it('preserves disabled lanes for the owner and removes them from player definiti
   expect((await listSeasons(config))[0]?.definition.founder[0]).toEqual({ kind: 'sleigh' })
   expect((await seasonAt(config, start))?.founder).toEqual(Array(20).fill(null))
 })
+
+it('freezes releases before the opening boundary and evaluates cached dates against each server time', async () => {
+  const saved = await change('save', ready())
+  const another = await change('save', ready())
+  const release = await change('publish', saved.definition)
+  vi.setSystemTime(start - 300000)
+  await expect(change('cancel', release.definition)).rejects.toThrow('five minutes')
+  await expect(change('publish', another.definition)).rejects.toThrow('five minutes')
+  vi.setSystemTime(start - 1)
+  expect(await seasonAt(config, Date.now())).toBeUndefined()
+  const reads = db.reads
+  vi.setSystemTime(start)
+  expect((await seasonAt(config, Date.now()))?.id).toBe(release.definition.id)
+  expect(db.reads).toBe(reads)
+})

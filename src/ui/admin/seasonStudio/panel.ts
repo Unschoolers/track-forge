@@ -12,6 +12,7 @@ import { rewardGallery } from './rewards'
 import { SeasonSession } from './session'
 import './seasonStudio.css'
 
+import type { CupWindow } from './library'
 import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 
 const date = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -131,9 +132,9 @@ function games(session: SeasonSession, previews: SeasonPreviews) {
 }
 
 /** The simulator can read published scenes, but never receives a publishing client. */
-export function createSeasonSimulator(readCardFraming?: ReadFraming, season: SeasonDefinition = winterSeason) {
+export function createSeasonSimulator(readCardFraming?: ReadFraming, season: SeasonDefinition = winterSeason, windows?: readonly CupWindow[]) {
   const root = createUiSurface('section', 'season-studio', 'dense')
-  const session = new SeasonSession(Math.random, season)
+  const session = new SeasonSession(Math.random, season, windows)
   const previews = createSeasonPreviews(session, render, readCardFraming)
   const controls = createUiSurface('section', 'season-controls', 'dense')
   const stage = element('div', 'season-stage')

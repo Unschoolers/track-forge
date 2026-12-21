@@ -74,9 +74,8 @@ async function reconcileCompletion(config: ApiConfig, ref: OrderedAttemptRef, no
   }
   const { effectiveWindow, state } = gate.document
   // A previously delivered XP award does not close a Cup that still overlaps the Pass.
-  const overlapsForge = await cupHasSeason(config, effectiveWindow)
   const terminal = state.finalization?.frozenTimes !== undefined ||
-    Boolean(intent && (!overlapsForge || intent.forgeAcceptedAt !== undefined))
+    Boolean(intent && (intent.forgeAcceptedAt !== undefined || !await cupHasSeason(config, effectiveWindow)))
   await markCupCompletionChecked(config, ref, terminal, now)
   return granted
 }

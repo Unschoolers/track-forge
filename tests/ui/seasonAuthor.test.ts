@@ -129,3 +129,16 @@ it('rejects a mismatched save response without replacing local changes', async (
   expect(library.current).toBe(draft)
   expect(library.dirty).toBe(true)
 })
+
+it('discards the exact saved revision after a local edit without uploading unsaved changes', async () => {
+  const { request, writes } = server()
+  const library = createSeasonLibrary(request)
+  await library.load()
+  library.create(false)
+  await library.write('save')
+  const saved = library.current.definition
+  library.update({ ...saved, title: 'Unsaved name' })
+  await library.write('cancel')
+  expect(writes[1]?.definition).toEqual(saved)
+  expect(library.current.state).toBe('cancelled')
+})

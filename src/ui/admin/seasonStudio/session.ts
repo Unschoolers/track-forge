@@ -7,6 +7,7 @@ import {
   refreshQuestLedger, type QuestClaim, type QuestKind, type QuestLedger,
 } from '@/domain/progression/quests'
 
+import type { CupWindow } from './library'
 import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 
 const DAY_MS = 86_400_000
@@ -28,7 +29,8 @@ export class SeasonSession {
   private quests: QuestLedger
   private pass: ForgeProgress | undefined
 
-  constructor(private readonly random: () => number = Math.random, readonly season: SeasonDefinition = winterSeason) {
+  constructor(private readonly random: () => number = Math.random, readonly season: SeasonDefinition = winterSeason,
+    private readonly windows: readonly CupWindow[] = []) {
     this.clock = season.startsAt
     this.quests = newQuestLedger(this.clock)
   }
@@ -40,13 +42,19 @@ export class SeasonSession {
   get day() { return periodIds(Math.min(this.now, this.season.endsAt - 1)).daily - periodIds(this.season.startsAt).daily + 1 }
   get ledger(): QuestLedger { return this.quests }
   get progress() { return this.pass }
-  get featured() { return featuredPaintCar(this.quests.weekly.id) }
+  /** A Cup keeps its roster ID even when its effective start is moved. */
+  get cupWeek() {
+    const selected = this.windows.find(item => item.startsAt <= this.now && this.now < item.endsAt && this.season.weeks.includes(item.week))
+    const index = Math.min(this.season.weeks.length - 1, Math.floor((this.now - this.season.startsAt) / (7 * DAY_MS)))
+    return selected?.week ?? this.season.weeks[index] ?? this.quests.weekly.id
+  }
+  get featured() { return featuredPaintCar(this.cupWeek) }
   get canCompleteCup() {
-    return !this.ended && forgeLevel(this.pass) < this.season.levels && !this.pass?.cups?.includes(this.quests.weekly.id)
+    return !this.ended && forgeLevel(this.pass) < this.season.levels && !this.pass?.cups?.includes(this.cupWeek)
   }
 
   completeCup() {
-    this.pass = advanceForgeCupProgress(this.pass, this.quests.weekly.id, this.now, this.season)
+    this.pass = advanceForgeCupProgress(this.pass, this.cupWeek, this.now, this.season)
   }
 
   completeTask(kind: QuestKind) {

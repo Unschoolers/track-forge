@@ -1,3 +1,4 @@
+import { canScheduleSeason } from '@/domain/race/cupCalendarAdjustment'
 import {
   decodeSeasonRecord, newSeason, validateSeason, winterSeason, type SeasonCommand, type SeasonDefinition, type SeasonRecord,
 } from '@/domain/progression/seasonDefinition'
@@ -60,6 +61,13 @@ function confirmedRecord(raw: unknown, command: SeasonCommand): SeasonRecord {
   return item
 }
 
+function savedDraft(records: readonly SeasonRecord[], current: SeasonRecord) {
+  const saved = records.find(item => item.definition.id === current.definition.id)
+  if (saved?.state !== 'draft' || saved.definition.revision !== current.definition.revision)
+    throw new Error('Draft changed. Reload before discarding it.')
+  return saved.definition
+}
+
 export function createSeasonLibrary(request: SeasonRequest) {
   let records: SeasonRecord[] = [bundled]
   let windows: CupWindow[] = []
@@ -99,7 +107,7 @@ export function createSeasonLibrary(request: SeasonRequest) {
   }
   async function write(action: SeasonCommand['action']) {
     if (busy) throw new Error('A season change is still saving.')
-    const definition = current.definition
+    const definition = action === 'cancel' && dirty ? savedDraft(records, current) : current.definition
     if (action === 'publish' && (dirty || !definition.revision)) throw new Error('Save your draft before publishing.')
     if (pending?.action !== action) pending = { action, definition, operationId: crypto.randomUUID() }
     busy = true
@@ -119,7 +127,7 @@ export function createSeasonLibrary(request: SeasonRequest) {
     issues() {
       const season = current.definition
       const issues = validateSeason(season, published())
-      if (season.startsAt && season.startsAt <= Date.now()) issues.push('Choose a future opening date.')
+      if (season.startsAt && !canScheduleSeason(season, Date.now())) issues.push('Choose a Cup starting more than five minutes from now.')
       const dates = windows.filter(window => season.weeks.includes(window.week))
       if (dates.length !== season.weeks.length || dates[0]?.startsAt !== season.startsAt || dates.at(-1)?.endsAt !== season.endsAt)
         issues.push('Choose dates from the latest Cup schedule.')

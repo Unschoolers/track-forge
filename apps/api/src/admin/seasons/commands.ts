@@ -1,3 +1,4 @@
+import { canScheduleSeason } from '../../../../../src/domain/race/cupCalendarAdjustment.js'
 import {
   decodeSeasonDefinition, validateSeason, winterSeason,
   type SeasonCommand, type SeasonRecord,
@@ -35,13 +36,15 @@ export function applySeasonCommand(command: SeasonCommand, current: SeasonRecord
     return { state: 'draft', definition: { ...definition, revision: definition.revision + 1 } }
   }
   if (!current || JSON.stringify(current.definition) !== JSON.stringify(definition)) return seasonConflict()
+  if ((action === 'publish' || current.state === 'published') && !canScheduleSeason(definition, now))
+    throw new HttpError(HTTP_STATUS.conflict, 'Publication and cancellation close five minutes before the season starts.')
   if (action === 'publish') {
-    if (current.state !== 'draft' || definition.startsAt <= now) return seasonConflict()
+    if (current.state !== 'draft') return seasonConflict()
     const issues = validateSeason(definition, published.map(record => record.definition))
     if (issues.length) throw new HttpError(HTTP_STATUS.badRequest, issues.join(' '))
     return { state: 'published', definition: { ...definition, revision: definition.revision + 1 } }
   }
-  if (current.state === 'cancelled' || (current.state === 'published' && definition.startsAt <= now))
+  if (current.state === 'cancelled')
     return seasonConflict()
   return { state: 'cancelled', definition: { ...definition, revision: definition.revision + 1 } }
 }

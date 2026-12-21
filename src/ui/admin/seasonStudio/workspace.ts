@@ -115,7 +115,7 @@ export function createSeasonWorkspace(client: Client, read: () => Promise<AdminC
   const editor = createSeasonAuthor(library, client.framing, selection.refresh)
   const simulation = element('div', 'season-simulation')
   let rehearsed = winterSeason
-  let preview = createSeasonSimulator(client.framing.read, rehearsed)
+  let preview = createSeasonSimulator(client.framing.read, rehearsed, library.windows)
   simulation.append(preview.element)
   const views = [schedule.element, editor.element, simulation]
   const nav = createStudioNavigation(views, ['Cup schedule', 'Editor', 'Simulator'], 0, 'season', activate)
@@ -135,7 +135,7 @@ export function createSeasonWorkspace(client: Client, read: () => Promise<AdminC
     if (rehearsed !== season) {
       preview.dispose()
       rehearsed = season
-      preview = createSeasonSimulator(client.framing.read, rehearsed)
+      preview = createSeasonSimulator(client.framing.read, rehearsed, library.windows)
     }
     simulation.replaceChildren(preview.element)
     preview.resume()

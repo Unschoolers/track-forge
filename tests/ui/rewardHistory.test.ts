@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
-import { newQuestLedger } from '@/domain/progression/quests'
+import { PASS_NAME } from '@/domain/gameBrand'
+import { newQuestLedger, periodIds } from '@/domain/progression/quests'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
-import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
+import { SLEIGH_SKIN_ID, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
+import { newSeason, winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { awardOutfit } from '@/domain/progression/racerCards'
 import { WEEKLY_CUP_XP_START } from '@/domain/progression/weeklyCupXp'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
@@ -13,6 +15,18 @@ import { requireFixture } from '../fixtures/requireFixture'
 
 const raceId = '00000000-0000-0000-0000-000000000001'
 const snapshot = { ledger: newQuestLedger(0), error: null }
+const firstWeek = (winterSeason.weeks.at(-1) ?? 0) + 7
+const firstSeason: SeasonDefinition = {
+  ...newSeason('11111111-1111-4111-8111-111111111111'), title: 'Harbor Nights', advanced: false,
+  startsAt: winterSeason.endsAt, endsAt: winterSeason.endsAt + 7 * 86_400_000, weeks: [firstWeek],
+  welcome: { kind: 'reaction', id: 'cheeky-snowman' },
+  free: Array.from({ length: winterSeason.levels }, (_, index) => index === 1 ? { kind: 'sleigh' } : { kind: 'spin' }),
+}
+const laterSeason: SeasonDefinition = {
+  ...newSeason('22222222-2222-4222-8222-222222222222'), title: 'Northern Lights', advanced: false,
+  startsAt: firstSeason.endsAt, endsAt: firstSeason.endsAt + 7 * 86_400_000, weeks: [firstWeek + 7],
+  welcome: { kind: 'sleigh' }, free: Array.from({ length: winterSeason.levels }, () => ({ kind: 'spin' })),
+}
 
 it('shows a single card per earned Cup and does not duplicate its avatar entitlement', () => {
   const card = { week: PODIUM_CUP_START, car: weeklyCup(PODIUM_CUP_START).car, rank: 1, entrants: 100, revealed: true }
@@ -27,6 +41,27 @@ it('shows a single card per earned Cup and does not duplicate its avatar entitle
   expect(rows[1]?.title).toContain('Rare avatar')
   expect(rows[1]?.detail).toContain('Acquisition date unavailable')
   expect(rows[2]?.detail).toContain('Acquisition date unavailable')
+})
+
+it('uses the earliest earned season slot for the sleigh and skips an unreached milestone', () => {
+  const day = periodIds(firstSeason.startsAt).daily
+  const regular = { seasonId: firstSeason.id, days: [day, day + 1], spins: [] }
+  const later = { season: laterSeason, progress: { seasonId: laterSeason.id, days: [], spins: [] } }
+  const owned = { ...snapshot, sleighSkin: 'owned' as const }
+  const rows = collectibleHistoryRows({ ...owned, seasonPasses: [later, { season: firstSeason, progress: regular }] })
+  const welcome = collectibleHistoryRows({ ...owned, seasonPasses: [later, { season: firstSeason, progress: { ...regular, days: [day] } }] })
+  expect(rows).toEqual([expect.objectContaining({ id: `skin:${SLEIGH_SKIN_ID}`, detail: `Vehicle skin · Harbor Nights ${PASS_NAME} · Level 2` })])
+  expect(welcome[0]?.detail).toBe(`Vehicle skin · Northern Lights ${PASS_NAME} · Welcome reward`)
+})
+
+it('keeps Winter attribution for a completed Winter pass and for legacy sleigh ownership', () => {
+  const owned = { ...snapshot, sleighSkin: 'owned' as const }
+  const expected = `Vehicle skin · ${winterSeason.title} ${PASS_NAME} · Level ${winterSeason.levels}`
+  const day = periodIds(winterSeason.startsAt).daily
+  const forgePass = { seasonId: winterSeason.id, days: Array.from({ length: winterSeason.levels }, (_, index) => day + index), spins: [] }
+  const seasonPasses = [{ season: laterSeason, progress: { seasonId: laterSeason.id, days: [], spins: [] } }]
+  expect(collectibleHistoryRows({ ...owned, forgePass, seasonPasses })[0]?.detail).toBe(expected)
+  expect(collectibleHistoryRows(owned)[0]?.detail).toBe(expected)
 })
 
 it('filters paint, collectibles and confirmed progression independently without fetching again', async () => {

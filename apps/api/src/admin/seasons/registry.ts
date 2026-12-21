@@ -83,9 +83,24 @@ export async function publishedSeasons(config: ApiConfig, consistency?: 'current
     .sort((left, right) => left.startsAt - right.startsAt)
 }
 
+// A short-lived, write-region observation serves account snapshots and verified
+// activities. Publication freezes five minutes before launch. Re-evaluate timestamps
+// on every call so a cached schedule never delays activation or extends a release.
+const OBSERVATION_MS = 60_000
+let observed: { endpoint: string; database: string; at: number; seasons: readonly SeasonDefinition[] } | undefined
+
+async function observedSeasons(config: ApiConfig, time: number) {
+  const clock = Date.now()
+  if (time <= clock && observed && observed.endpoint === config.cosmosEndpoint && observed.database === config.databaseId &&
+    clock >= observed.at && clock - observed.at < OBSERVATION_MS) return observed.seasons
+  const seasons = await publishedSeasons(config, 'current')
+  if (time <= clock) observed = { endpoint: config.cosmosEndpoint, database: config.databaseId, at: clock, seasons }
+  return seasons
+}
+
 export async function seasonAt(config: ApiConfig, now: number): Promise<SeasonDefinition | undefined> {
   if (!Number.isSafeInteger(now) || now < winterSeason.endsAt) return undefined
-  const seasons = await publishedSeasons(config)
+  const seasons = await observedSeasons(config, now)
   const active = seasons.filter(season => season.startsAt <= now && now < season.endsAt)
   if (active.length > 1) return invalid()
   return active[0]

@@ -26,14 +26,15 @@ export async function acceptedCupSeason(config: ApiConfig, intent: Pick<Completi
     if (!isForgeActive(forgeAcceptedAt)) throw new Error('Invalid Winter Cup acceptance.')
     return winterSeason
   }
-  const season = (await publishedSeasons(config)).find(item => item.id === forgeSeasonId)
-  if (!season || forgeAcceptedAt < season.startsAt || forgeAcceptedAt >= season.endsAt)
+  const season = await seasonAt(config, forgeAcceptedAt)
+  if (season?.id !== forgeSeasonId)
     throw new Error('Invalid published Cup season acceptance.')
   return season
 }
 
 export async function cupHasSeason(config: ApiConfig, window: { startsAt: number; endsAt: number }) {
   if (window.startsAt < FORGE_PASS.endsAt && window.endsAt > FORGE_PASS.startsAt) return true
-  return (await publishedSeasons(config)).some(season =>
+  if (window.endsAt <= FORGE_PASS.endsAt) return false
+  return (await publishedSeasons(config, 'current')).some(season =>
     window.startsAt < season.endsAt && window.endsAt > season.startsAt)
 }
