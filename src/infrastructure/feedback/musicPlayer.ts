@@ -74,6 +74,7 @@ export class BrowserMusicPlayer<MusicTrack extends string> {
   constructor(
     private readonly tracks: Record<MusicTrack, string>,
     private readonly backend: MusicBackend,
+    private readonly onUnavailable?: (track: MusicTrack) => void,
   ) {}
 
   setTrack(track: MusicTrack | null, level = 1): void {
@@ -186,6 +187,7 @@ export class BrowserMusicPlayer<MusicTrack extends string> {
         : sound.play({ loop: true, volume: 0, seek: this.positions.get(track) ?? 0 })
       if (!started) {
         console.error('Could not start soundtrack', track)
+        this.onUnavailable?.(track)
         return
       }
     }
@@ -208,7 +210,8 @@ export class BrowserMusicPlayer<MusicTrack extends string> {
     } catch (error) {
       this.loading = false
       console.error('Could not load soundtrack', track, error)
-      if (this.track !== track && this.active) this.updatePlayback()
+      if (this.track === track) this.onUnavailable?.(track)
+      else if (this.active) this.updatePlayback()
       return
     }
     this.loading = false

@@ -1,3 +1,4 @@
+import type { ReadPoster } from '@/ui/modals/promotion'
 import { PASS_NAME } from '@/domain/gameBrand'
 import { PAINT_RARITIES } from '@/domain/progression/carPaint'
 import { FORGE_DAILY_QUESTS, FORGE_PASS, forgeLevel, forgeSpinCount } from '@/domain/progression/forgePass'
@@ -132,10 +133,11 @@ function games(session: SeasonSession, previews: SeasonPreviews) {
 }
 
 /** The simulator can read published scenes, but never receives a publishing client. */
-export function createSeasonSimulator(readCardFraming?: ReadFraming, season: SeasonDefinition = winterSeason, windows?: readonly CupWindow[]) {
+export function createSeasonSimulator(readCardFraming?: ReadFraming, season: SeasonDefinition = winterSeason, windows?: readonly CupWindow[],
+  readPoster?: ReadPoster) {
   const root = createUiSurface('section', 'season-studio', 'dense')
   const session = new SeasonSession(Math.random, season, windows)
-  const previews = createSeasonPreviews(session, render, readCardFraming)
+  const previews = createSeasonPreviews(session, render, readCardFraming, readPoster)
   const controls = createUiSurface('section', 'season-controls', 'dense')
   const stage = element('div', 'season-stage')
   const modes = createMenuChoices<Section>('Simulation view', sections.map(value => ({ value, label: value })), 'Progress', paint)

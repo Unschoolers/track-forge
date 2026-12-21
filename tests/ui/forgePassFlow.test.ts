@@ -9,10 +9,12 @@ import { FORGE_PASS, FORGE_REWARD_SLOTS, forgeSpinSourceId } from '@/domain/prog
 import { newQuestLedger } from '@/domain/progression/quests'
 import { configurePromotionHistory } from '@/infrastructure/storage/promotionHistory'
 import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
+import { cardBackgroundUrl } from '@/presentation/cardBackground'
 import { DomUiHost } from '@/ui/uiHost'
 import { requireFixture } from '../fixtures/requireFixture'
 import { createUiRuntime } from './uiRuntime'
 
+const poster = { id: 'snow-trail', revision: 'f'.repeat(64) }
 const spin = { seasonId: FORGE_PASS.id, day: 1, lane: 'founder' } as const
 const sourceId = forgeSpinSourceId(spin)
 const ledger = newQuestLedger(FORGE_PASS.startsAt)
@@ -47,13 +49,26 @@ async function fixture(now: number, seed = { ...progress, forgePassV2: { ...prog
     createTrackId: () => asTrackId('created'), now: () => now,
   })
   const root = document.createElement('div')
-  const host = new DomUiHost(root, controller, { ...runtime, cloudProgress: cloud })
+  const readPoster = vi.fn(async (id: string) => id === FORGE_PASS.id ? poster : null)
+  const host = new DomUiHost(root, controller, { ...runtime, cloudProgress: cloud, readPoster })
   onTestFinished(() => { host.destroy(); controller.destroy() })
   host.mount()
   await Promise.resolve()
   const tap = (action: string) => requireFixture(root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)).click()
   return { root, tap, cloud, controller, transport, committed }
 }
+
+it('shares the live poster between startup and pass while preserving the actual sleigh reward', async () => {
+  const { root, tap } = await fixture(FORGE_PASS.startsAt)
+  expect(root.querySelector('.promotion-artwork img')?.getAttribute('src')).toBe(cardBackgroundUrl(poster))
+  tap('open-promotion')
+  await Promise.resolve()
+  const banner = requireFixture(root.querySelector<HTMLImageElement>('.forge-hero img'))
+  expect(banner.getAttribute('src')).toBe(cardBackgroundUrl(poster))
+  const reward = requireFixture(root.querySelector<HTMLImageElement>('.forge-road .forge-row:last-child .forge-cell:last-child img'))
+  expect(reward.src).not.toBe(banner.src)
+  expect(reward.closest('.forge-cell')?.textContent).toContain("Santa's Sleigh")
+})
 
 it('opens from the Home promo, lands on the receipted paint and updates Home on close', async () => {
   const { root, tap, controller, transport, committed } = await fixture(FORGE_PASS.startsAt)

@@ -6,7 +6,7 @@ import { forgeSpinSourceId, type ForgeProgress } from '@/domain/progression/forg
 import { decodeProgress, decodeAccountResponse } from '@/application/progression/cloudProgressWire'
 import { playerSeasonPasses, preferredSeasonPass, pendingSeasonSpins } from '@/application/progression/playerSeasonPasses'
 import { createForgePassModal } from '@/ui/modals/forgePassModal'
-import { seasonPromotion } from '@/ui/modals/promotion'
+import { createSeasonPoster, seasonPromotion } from '@/ui/modals/promotion'
 
 const DAY = 86_400_000
 const startsAt = winterSeason.endsAt
@@ -110,6 +110,20 @@ describe('published player passes', () => {
     } finally {
       modal.remove()
     }
+  })
+
+  it('restores the selected racer and its layout when a published poster fails to load', async () => {
+    const read = vi.fn(async () => ({ id: 'harbor', revision: 'c'.repeat(64) }))
+    const campaign = seasonPromotion(season, read)
+    const image = createSeasonPoster(campaign)
+    await Promise.resolve()
+    expect(read).toHaveBeenCalledExactlyOnceWith(season.id)
+    expect(image.src).toContain('/card-background/harbor/')
+    expect(image.dataset.theme).toBeUndefined()
+    image.dispatchEvent(new Event('error'))
+    expect(image.getAttribute('src')).toBe(campaign.artwork)
+    expect(image.alt).toBe(campaign.artworkAlt)
+    expect(image.dataset.theme).toBe('red')
   })
 
   it('uses the published title and selected theme for the promotion', () => {

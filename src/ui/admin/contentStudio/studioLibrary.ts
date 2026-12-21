@@ -22,7 +22,7 @@ const sections: Record<AssetCategory, { title: string; add: string; notice?: str
   'vehicle-skin': { title: 'Car skins', add: '+ New skin' },
   reaction: { title: 'Reactions', add: '+ New reaction' },
   topper: { title: 'Toppers', add: '+ New topper' },
-  'card-background': { title: 'Card backgrounds', add: '+ New background', notice: 'Publish a scene to use it on Cup and Season Pass cards. Choose the driver separately.' },
+  'card-background': { title: 'Card backgrounds', add: '+ New background', notice: 'Publish portrait scenes for Cup and Season Pass cards, or 16:9 images for the startup promotion.' },
   legacy: { title: 'Racer artwork assets', add: '', notice: 'Avatar and card artwork can be reused in Racers. Open an item to inspect or edit it.' },
 }
 export interface StudioLibrary extends HTMLElement { refresh(): Promise<void>; suspend(): void; resume(): void; setCategory(category: AssetCategory): void }

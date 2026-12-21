@@ -1,7 +1,9 @@
 import { canScheduleSeason } from '@/domain/race/cupCalendarAdjustment'
 import {
-  decodeSeasonRecord, newSeason, validateSeason, winterSeason, type SeasonCommand, type SeasonDefinition, type SeasonRecord,
+  decodeSeasonRecord, isSeasonId, newSeason, validateSeason, winterSeason, type SeasonCommand, type SeasonDefinition, type SeasonRecord,
 } from '@/domain/progression/seasonDefinition'
+import { decodeAssetRef, sameBackground, type AssetRef } from '@/domain/contentStudio/cardBackground'
+import { isHomeTrack, type HomeTrack } from '@/domain/progression/seasonMedia'
 import { isWeeklyCupId } from '@/domain/race/weeklyEvents'
 
 export type SeasonRequest = (body: Record<string, unknown> | undefined, route: string) => Promise<unknown>
@@ -25,6 +27,18 @@ function cupWindow(value: unknown): value is CupWindow {
     Number.isSafeInteger(value.endsAt) && value.startsAt >= 0 && value.endsAt > value.startsAt && value.endsAt <= 8.64e15
 }
 
+function assignments<T>(value: unknown, key: string, decode: (input: unknown) => T | undefined) {
+  const result = new Map<string, T>()
+  if (value === undefined) return result
+  if (!Array.isArray(value)) throw new Error(`Invalid season ${key} list.`)
+  for (const row of value) {
+    const item = object(row) ? decode(row[key]) : undefined
+    if (item === undefined || !isSeasonId(row.id) || result.has(row.id)) throw new Error(`Invalid season ${key} assignment.`)
+    result.set(row.id, item)
+  }
+  return result
+}
+
 function readLibrary(value: unknown) {
   if (!object(value) || !Array.isArray(value.items) || !Array.isArray(value.windows) ||
     !value.windows.every(cupWindow)) throw new Error('Season calendar unavailable.')
@@ -33,7 +47,9 @@ function readLibrary(value: unknown) {
     if (!record) throw new Error('Invalid season response.')
     return record
   })
-  return { items: [bundled, ...items], windows: value.windows as CupWindow[] }
+  const music = assignments(value.music, 'track', input => isHomeTrack(input) ? input : undefined)
+  const posters = assignments(value.posters, 'poster', decodeAssetRef)
+  return { items: [bundled, ...items], music, posters, windows: value.windows as CupWindow[] }
 }
 
 export function withWindows(season: SeasonDefinition, windows: readonly CupWindow[]): SeasonDefinition {
@@ -68,7 +84,31 @@ function savedDraft(records: readonly SeasonRecord[], current: SeasonRecord) {
   return saved.definition
 }
 
+function seasonIssues(season: SeasonDefinition, published: readonly SeasonDefinition[], windows: CupWindow[]) {
+  const issues = validateSeason(season, published)
+  if (season.startsAt && !canScheduleSeason(season, Date.now())) issues.push('Choose a Cup starting more than five minutes from now.')
+  const dates = windows.filter(window => season.weeks.includes(window.week))
+  if (dates.length !== season.weeks.length || dates[0]?.startsAt !== season.startsAt || dates.at(-1)?.endsAt !== season.endsAt)
+    issues.push('Choose dates from the latest Cup schedule.')
+  return issues
+}
+
+function initialRecord(records: SeasonRecord[], selectedId?: string) {
+  if (selectedId) return records.find(item => item.definition.id === selectedId) ?? bundled
+  const active = records.find(item => seasonState(item) === 'Live')
+  const next = records.filter(item => seasonState(item) === 'Scheduled')
+    .sort((a, b) => a.definition.startsAt - b.definition.startsAt)[0]
+  return active ?? next ?? bundled
+}
+
+function blankDraft(source?: SeasonDefinition) {
+  const template = newSeason(crypto.randomUUID(), source ?? winterSeason)
+  return source ? template : { ...template, free: template.free.map(() => null), founder: template.founder.map(() => null) }
+}
+
 export function createSeasonLibrary(request: SeasonRequest) {
+  let music = new Map<string, HomeTrack>()
+  let posters = new Map<string, AssetRef>()
   let records: SeasonRecord[] = [bundled]
   let windows: CupWindow[] = []
   let current = bundled
@@ -90,49 +130,60 @@ export function createSeasonLibrary(request: SeasonRequest) {
     const ticket = ++version
     const result = readLibrary(await request(undefined, 'seasons'))
     if (ticket !== version) return
+    music = result.music
+    posters = result.posters
     records = result.items
     windows = result.windows
     loaded = true
     if (dirty) return
-    const active = records.find(item => seasonState(item) === 'Live')
-    const next = records.filter(item => seasonState(item) === 'Scheduled')
-      .sort((a, b) => a.definition.startsAt - b.definition.startsAt)[0]
-    const previous = records.find(item => item.definition.id === current.definition.id)
-    current = (selected ? previous : active ?? next) ?? bundled
+    current = initialRecord(records, selected ? current.definition.id : undefined)
   }
-  function create(copy: boolean) {
-    const template = newSeason(crypto.randomUUID(), copy ? current.definition : winterSeason)
-    const draft = copy ? template : { ...template, free: template.free.map(() => null), founder: template.founder.map(() => null) }
-    select({ state: 'draft', definition: withWindows(draft, suggestedDates(windows, published())) }, true)
-  }
-  async function write(action: SeasonCommand['action']) {
+  async function save<T>(operation: () => Promise<T>) {
     if (busy) throw new Error('A season change is still saving.')
-    const definition = action === 'cancel' && dirty ? savedDraft(records, current) : current.definition
-    if (action === 'publish' && (dirty || !definition.revision)) throw new Error('Save your draft before publishing.')
-    if (pending?.action !== action) pending = { action, definition, operationId: crypto.randomUUID() }
     busy = true
     version++
     try {
-      const item = confirmedRecord(await request({ ...pending }, 'seasons'), pending)
-      records = [...records.filter(row => row.definition.id !== definition.id), item]
-      select(item)
+      return await operation()
     } finally {
       busy = false
     }
   }
+  function homeTrack() { return music.get(current.definition.id) ?? null }
+  async function saveMusic(track: HomeTrack) {
+    const id = current.definition.id
+    const raw = await request({ action: 'music', id, track, expectedTrack: music.get(id) ?? null }, 'seasons')
+    if (!object(raw) || raw.id !== id || raw.track !== track) throw new Error('Could not confirm home music. Reload to check the season.')
+    music.set(id, track)
+  }
+  async function savePoster(poster: AssetRef | null) {
+    const id = current.definition.id
+    const raw = await request({ action: 'poster', id, poster, expectedPoster: posters.get(id) ?? null }, 'seasons')
+    if (!object(raw) || raw.id !== id || !(poster ? sameBackground(decodeAssetRef(raw.poster), poster) : raw.poster === null))
+      throw new Error('Could not confirm the poster. Reload to check the season.')
+    if (poster) posters.set(id, poster)
+    else posters.delete(id)
+  }
+  async function write(action: SeasonCommand['action']) {
+    const definition = action === 'cancel' && dirty ? savedDraft(records, current) : current.definition
+    if (action === 'publish' && (dirty || !definition.revision)) throw new Error('Save your draft before publishing.')
+    if (pending?.action !== action) pending = { action, definition, operationId: crypto.randomUUID() }
+    const item = confirmedRecord(await request({ ...pending }, 'seasons'), pending)
+    records = [...records.filter(row => row.definition.id !== definition.id), item]
+    select(item)
+  }
   return {
-    load, create, select, write, get records() { return records }, get windows() { return windows },
+    request, homeTrack, get poster() { return posters.get(current.definition.id) ?? null },
+    saveMusic: (choice: HomeTrack) => save(() => saveMusic(choice)),
+    savePoster: (poster: AssetRef | null) => save(() => savePoster(poster)),
+    write: (action: SeasonCommand['action']) => save(() => write(action)),
+    create(copy: boolean) {
+      const draft = blankDraft(copy ? current.definition : undefined)
+      select({ state: 'draft', definition: withWindows(draft, suggestedDates(windows, published())) }, true)
+    },
+    load, select, get records() { return records }, get windows() { return windows },
     get current() { return current }, get dirty() { return dirty }, get busy() { return busy }, get loaded() { return loaded },
     update(definition: SeasonDefinition) { select({ state: 'draft', definition }, true) },
-    issues() {
-      const season = current.definition
-      const issues = validateSeason(season, published())
-      if (season.startsAt && !canScheduleSeason(season, Date.now())) issues.push('Choose a Cup starting more than five minutes from now.')
-      const dates = windows.filter(window => season.weeks.includes(window.week))
-      if (dates.length !== season.weeks.length || dates[0]?.startsAt !== season.startsAt || dates.at(-1)?.endsAt !== season.endsAt)
-        issues.push('Choose dates from the latest Cup schedule.')
-      return issues
-    },
+    issues: () => seasonIssues(current.definition, published(), windows),
   }
 }
 export type SeasonLibrary = ReturnType<typeof createSeasonLibrary>

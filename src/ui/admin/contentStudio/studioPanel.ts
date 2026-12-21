@@ -110,7 +110,7 @@ function bindEditorInputs(fields: ReturnType<typeof editorFields>, callbacks: { 
 }
 function publicationDetail(content: StudioContent): string {
   if (content.kind === 'card-background')
-    return 'Published backgrounds are publicly viewable and selectable for Cup and Season Pass cards. Existing cards keep their saved background.'
+    return 'Published images are public. Choose them for Cup and Season Pass cards or the startup promotion. Existing cards keep their saved background.'
   if (content.kind === 'vehicle-skin' && !(content.id in VEHICLE_SKINS))
     return 'Publishing makes this revision selectable in Cup Studio for its base car. Players earn the skin through Cup placement.'
   if (content.kind === 'reaction' || content.kind === 'topper')
@@ -166,7 +166,7 @@ function updatePublicationActions(controls: ReturnType<typeof buildEditor>, sele
 function editorGuide(kind: string, stockCosmetic: boolean): string {
   if (stockCosmetic) return 'Published · Original game artwork'
   if (kind === 'vehicle-skin') return 'Use magenta (#FF00FF) for paintable bodywork. The mask is saved with the skin.'
-  if (kind === 'card-background') return 'Upload a portrait scene without a driver. Check both crops before publishing.'
+  if (kind === 'card-background') return 'Use portrait artwork without a driver for cards, or a 16:9 image for the startup promotion. Preview the startup crop in Season Studio.'
   return 'Add a name and artwork, then review the preview before saving.'
 }
 function showStockCosmeticControls(fields: ReturnType<typeof editorFields>, controls: ReturnType<typeof buildEditor>, stockCosmetic: boolean): void {

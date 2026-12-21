@@ -1,3 +1,4 @@
+import { readSeasonMedia } from '@/infrastructure/seasonMedia'
 import { createFramingReader } from '@/infrastructure/seasonCardFraming'
 import { preloadEquippedSkins } from '@/presentation/loadStudioSkin'
 import { menuRacer } from '@/presentation/racerArtwork'
@@ -63,7 +64,9 @@ import { BrowserMusicPlayer } from '@/infrastructure/feedback/musicPlayer'
 import { PhaserMusicBackend } from '@/infrastructure/feedback/phaserMusicBackend'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { RoadPath } from '@/domain/track/pathBuilder'
-import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { REMIX_TRACK } from '@/domain/progression/seasonMedia'
+import { createSeasonSoundtrack, type MusicTrack } from '@/infrastructure/feedback/seasonSoundtrack'
+import remixMusic from '@/assets/music/turbo-arpeggio-remix.mp3?url&no-inline'
 import cityMusic from '@/assets/music/cityscape-race.mp3?url&no-inline'
 import desertMusic from '@/assets/music/desert-race.mp3?url&no-inline'
 import menuMusic from '@/assets/music/main-menu.mp3?url&no-inline'
@@ -109,13 +112,15 @@ const initialPreferences = new BrowserPreferencesRepository(storage)
 if (!trackStore.isInRecoveryMode() && !(await migrateTrackCreatorCredits(storage, trackStore, initialPreferences)).ok) {
   console.error('Track creator migration could not be persisted. It will be retried on the next launch.')
 }
-const music = new BrowserMusicPlayer<'menu' | TrackEnvironmentId>({
+const seasonSoundtrack = createSeasonSoundtrack((track, gain) => music.setTrack(track, gain))
+const music = new BrowserMusicPlayer<NonNullable<MusicTrack>>({
+  [REMIX_TRACK]: remixMusic,
   menu: menuMusic,
   grass: grassMusic,
   cityscape: cityMusic,
   desert: desertMusic,
   'kids-room': kidsRoomMusic,
-}, new PhaserMusicBackend(() => sceneHost.webAudio))
+}, new PhaserMusicBackend(() => sceneHost.webAudio), seasonSoundtrack.unavailable)
 const toneSink = new BrowserToneSink(() => sceneHost.webAudio, music)
 const feedback = new FeedbackRouter({
   audio: new WebAudioAdapter(() => toneSink, true),
@@ -214,6 +219,10 @@ const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
 const uiHost = new DomUiHost(uiRoot, controller, {
   ...(playOnline ? { playOnline } : {}),
   readCardFraming: createFramingReader(),
+  readPoster: async (id: string) => {
+    const media = await readSeasonMedia()
+    return id === media.id ? media.poster : null
+  },
   ...(cloudProgress ? { cloudProgress, syncDevice: (recoverMissing?: boolean) => controller.syncPersonalData(recoverMissing), disableDeviceSync: () => personalSync?.disable(), enableDeviceSync: (owner: string) => {
     if (cloudProgress.snapshot()?.userId !== owner) throw new Error('Account changed.')
     if (!cloudProgress.snapshot()?.trackBackupsAllowed || !personalSync) return
@@ -266,12 +275,13 @@ function syncAudio(snapshot: ReturnType<typeof controller.snapshot>): void {
   feedback.setChannels({ audio: soundEffectsVolume > 0, haptics: snapshot.preferences.hapticsEnabled })
   toneSink.setVolume(soundEffectsVolume / 100)
   const soundtrack = selectSoundtrack(snapshot, raceSession.snapshot().track)
-  music.setTrack(soundtrack.track, soundtrack.gain)
+  seasonSoundtrack.select(soundtrack, musicVolume > 0)
   music.setVolume(musicGain(musicVolume))
 }
 
 sceneHost.setRacePreparationForeground(!document.hidden)
 toneSink.setForeground(!document.hidden)
+seasonSoundtrack.setForeground(!document.hidden)
 music.setForeground(!document.hidden)
 syncAudio(controller.snapshot())
 await startupArtworkReady
@@ -523,6 +533,7 @@ function syncForeground(): void {
   controller.setCloudForeground(active)
   if (active) toneSink.resume()
   toneSink.setForeground(active)
+  seasonSoundtrack.setForeground(active)
   music.setForeground(active)
   if (active) requestStartupFollowupWhenOnline()
 }
@@ -536,6 +547,7 @@ window.addEventListener('pagehide', () => {
   sceneHost.setRacePreparationForeground(false)
   controller.setCloudForeground(false)
   toneSink.setForeground(false)
+  seasonSoundtrack.setForeground(false)
   music.setForeground(false)
 })
 window.addEventListener('pageshow', syncForeground)
@@ -563,6 +575,7 @@ window.addEventListener(
     window.removeEventListener('offline', onConnectivityChanged)
     stopSceneSync()
     controller.destroy()
+    seasonSoundtrack.setForeground(false)
     music.destroy()
     feedback.destroy()
     application.destroy()

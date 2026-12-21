@@ -1,0 +1,8 @@
+.season-promo summary { cursor: pointer; padding: .8rem .1rem; font-weight: 700; }
+.season-promo-editor { display: grid; gap: .6rem; grid-template-columns: minmax(0, 1fr); }
+.season-promo-editor .promotion-artwork { overflow: hidden; border-radius: .8rem; }
+.season-promo-editor .card-background-picker { width: 100%; }
+@media (min-width: 640px), (min-width: 500px) and (max-height: 420px) {
+  .season-promo-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+  .season-promo-editor .promotion-artwork { grid-row: 1 / 5; }
+}

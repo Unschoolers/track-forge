@@ -73,6 +73,27 @@ describe('race music transitions', () => {
     return deck
   }
 
+  it('falls back to the menu on a failed remix decode, without overriding a later race', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fallback = vi.fn(() => music.setTrack('menu'))
+    music = new BrowserMusicPlayer<Track>({ menu: 'menu.mp3', race: 'race.mp3', other: 'other.mp3' }, { load, release }, fallback)
+    music.setVolume(1)
+    music.unlock()
+    const failure = new Error('decode failed')
+    load.mockRejectedValueOnce(failure)
+    music.setTrack('other')
+    await advance(0)
+    expect(deckFor('menu').isPlaying).toBe(true)
+    expect(error).toHaveBeenCalledWith('Could not load soundtrack', 'other', failure)
+    load.mockRejectedValueOnce(failure)
+    music.setTrack('other')
+    music.setTrack('race')
+    await advance(1600)
+    expect(fallback).toHaveBeenCalledTimes(1)
+    expect(deckFor('race').isPlaying).toBe(true)
+    error.mockRestore()
+  })
+
   it('overlaps tracks and releases the outgoing decoded buffer after fading', async () => {
     music.setTrack('menu')
     await advance(0)
