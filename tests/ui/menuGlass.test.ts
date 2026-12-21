@@ -1,3 +1,4 @@
+import { waitForUpdate } from '../fixtures/waitForUpdate'
 import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -37,7 +38,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     const original = screen.querySelector<HTMLButtonElement>('[data-action="open-race-splits"]')
     if (!original) throw new Error('Missing splits action')
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
+    await waitForUpdate(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
     expect(screen.dataset.menuMaterial).toBe('static')
     expect(screen.querySelector('.scoreboard lg-panel, .results-celebration lg-panel')).toBeNull()
     for (const panel of screen.querySelectorAll('lg-panel')) {
@@ -49,10 +50,10 @@ describe('LiquidGlass.dev menu adapter', () => {
     const details = document.createElement('section')
     details.innerHTML = '<button class="button button-primary">Back to results</button>'
     screen.replaceChildren(details)
-    await vi.waitFor(() => expect(details.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(details.querySelector('lg-panel')).not.toBeNull())
     expect(summary.querySelectorAll('lg-panel')).toHaveLength(0)
     screen.replaceChildren(summary)
-    await vi.waitFor(() => expect(original.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(original.querySelector('lg-panel')).not.toBeNull())
     cleanup()
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
     root.dataset.graphicsQuality = 'low'
@@ -71,7 +72,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     const click = vi.fn()
     start.addEventListener('click', click)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(2))
+    await waitForUpdate(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(2))
     expect(start.querySelector('lg-panel')?.getAttribute('radius')).toBe('capsule')
     expect(start.querySelector('lg-panel')?.getAttribute('refraction')).toBe('32')
     expect(screen.querySelector('.title-screen__circuit lg-panel')?.getAttribute('refraction')).toBe('22')
@@ -101,7 +102,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     await Promise.resolve()
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
     start.hidden = false
-    await vi.waitFor(() => expect(start.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(start.querySelector('lg-panel')).not.toBeNull())
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(1)
     expect(screen.querySelector('.title-screen__circuit lg-panel')).toBeNull()
     cleanup()
@@ -114,7 +115,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     const screen = createAppExitModal(stay, exit)
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(screen.querySelectorAll('button > lg-panel')).toHaveLength(2))
+    await waitForUpdate(() => expect(screen.querySelectorAll('button > lg-panel')).toHaveLength(2))
     screen.querySelector<HTMLButtonElement>('[data-action="app-exit-stay"]')?.click()
     expect(stay).toHaveBeenCalledOnce()
     expect(exit).not.toHaveBeenCalled()
@@ -129,7 +130,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     const confirm = screen.querySelector<HTMLButtonElement>('[data-action="app-exit-confirm"]')
     if (!confirm) throw new Error('Missing exit action')
     confirm.click()
-    await vi.waitFor(() => expect(screen.querySelector('[role="alert"]')?.textContent).toContain('Unavailable'))
+    await waitForUpdate(() => expect(screen.querySelector('[role="alert"]')?.textContent).toContain('Unavailable'))
     expect(confirm.disabled).toBe(false)
   })
 
@@ -137,7 +138,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     const { root, screen } = setup()
     screen.insertAdjacentHTML('beforeend', '<header><button class="tf-menu-action tf-menu-icon-action" data-action="quests" aria-label="Quests"></button></header>')
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(screen.querySelector('[data-action="quests"] > lg-panel')?.getAttribute('radius')).toBe('capsule'))
+    await waitForUpdate(() => expect(screen.querySelector('[data-action="quests"] > lg-panel')?.getAttribute('radius')).toBe('capsule'))
     expect(screen.querySelector('[data-action="quests"] > lg-panel')?.getAttribute('backdrop')).toBe('.home-artwork')
     cleanup()
   })
@@ -150,7 +151,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     frame.body.append(inspect)
     root.append(frame.overlay)
     const cleanup = attachMenuGlass(root, frame.overlay, loadGlass)
-    await vi.waitFor(() => expect(frame.header.querySelector('.modal-close > lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(frame.header.querySelector('.modal-close > lg-panel')).not.toBeNull())
     expect(inspect.querySelector('lg-panel')).toBeNull()
     cleanup()
   })
@@ -161,7 +162,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     button.addEventListener('click', click)
     const load = vi.fn(loadGlass)
     const cleanup = attachMenuGlass(root, screen, load)
-    await vi.waitFor(() => expect(button.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(button.querySelector('lg-panel')).not.toBeNull())
     expect(button.querySelector('lg-panel')?.getAttribute('aria-hidden')).toBe('true')
     expect(button.querySelector('lg-panel')?.getAttribute('refraction')).toBe('26')
     expect(button.querySelector('lg-panel')?.getAttribute('curvature')).toBe('2')
@@ -186,7 +187,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     screen.innerHTML = `${content}<footer class="modal-footer"><button class="button">Back</button></footer>`
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(2))
+    await waitForUpdate(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(2))
     expect(root.querySelector('.home-screen lg-panel')).toBeNull()
     expect(screen.querySelector('.track-card lg-panel, canvas lg-panel, lg-panel lg-panel')).toBeNull()
     expect(screen.querySelector('.modal-footer > button > lg-panel')).not.toBeNull()
@@ -211,7 +212,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     })
     const cleanup = attachMenuGlass(root, screen, loadGlass)
     const cards = [...screen.querySelectorAll<HTMLElement>('.track-card')]
-    await vi.waitFor(() => expect(observe).toHaveBeenCalledTimes(12))
+    await waitForUpdate(() => expect(observe).toHaveBeenCalledTimes(12))
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
     notify(cards.map(target => ({ target, isIntersecting: true })))
     expect(screen.querySelectorAll('.track-card > lg-panel')).toHaveLength(8)
@@ -225,7 +226,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     const removed = cards[1]
     if (!removed) throw new Error('Missing card fixture')
     removed.remove()
-    await vi.waitFor(() => expect(unobserve).toHaveBeenCalledWith(removed))
+    await waitForUpdate(() => expect(unobserve).toHaveBeenCalledWith(removed))
     expect(removed.querySelector('lg-panel')).toBeNull()
     cleanup()
     expect(disconnect).toHaveBeenCalledOnce()
@@ -255,7 +256,7 @@ describe('LiquidGlass.dev menu adapter', () => {
       disconnect = disconnect
     })
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(observe).toHaveBeenCalledTimes(2))
+    await waitForUpdate(() => expect(observe).toHaveBeenCalledTimes(2))
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
     notify([{ target: first, isIntersecting: true }, { target: second, isIntersecting: false }])
     expect(first.querySelector(':scope > lg-panel')).not.toBeNull()
@@ -265,7 +266,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(first.dataset.liquidGlass).toBeUndefined()
     expect(second.querySelector(':scope > lg-panel')).not.toBeNull()
     second.remove()
-    await vi.waitFor(() => expect(unobserve).toHaveBeenCalledWith(second))
+    await waitForUpdate(() => expect(unobserve).toHaveBeenCalledWith(second))
     expect(second.querySelector('lg-panel')).toBeNull()
     cleanup()
     expect(disconnect).toHaveBeenCalledOnce()
@@ -281,20 +282,20 @@ describe('LiquidGlass.dev menu adapter', () => {
     const check = requireFixture(screen.querySelector('.options-update-actions .button'))
     const notes = requireFixture(screen.querySelector<HTMLButtonElement>('.options-release-notes-button'))
     const downloadPanel = requireFixture(screen.querySelector('.options-download-panel'))
-    await vi.waitFor(() => expect(check.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(check.querySelector('lg-panel')).not.toBeNull())
     const originalLens = check.querySelector('lg-panel')
     expect(notes.querySelector('lg-panel')).toBeNull()
     notes.hidden = false
     downloadPanel.innerHTML = '<progress></progress><button class="button button-primary">Install</button><button class="button">Remove</button>'
-    await vi.waitFor(() => expect(downloadPanel.querySelectorAll('lg-panel')).toHaveLength(2))
+    await waitForUpdate(() => expect(downloadPanel.querySelectorAll('lg-panel')).toHaveLength(2))
     expect(notes.querySelector('lg-panel')?.getAttribute('radius')).toBe('capsule')
     expect(check.querySelector('lg-panel')).toBe(originalLens)
     const install = requireFixture(downloadPanel.querySelector('.button-primary'))
     downloadPanel.replaceChildren()
-    await vi.waitFor(() => expect(install.querySelector('lg-panel')).toBeNull())
+    await waitForUpdate(() => expect(install.querySelector('lg-panel')).toBeNull())
     expect(check.querySelector('lg-panel')).toBe(originalLens)
     notes.hidden = true
-    await vi.waitFor(() => expect(notes.querySelector('lg-panel')).toBeNull())
+    await waitForUpdate(() => expect(notes.querySelector('lg-panel')).toBeNull())
     cleanup()
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
   })
@@ -308,7 +309,7 @@ describe('LiquidGlass.dev menu adapter', () => {
       root.append(screen)
       const cleanup = attachMenuGlass(root, screen, loadGlass)
       expect(screen.dataset.menuMaterial).toBe('static')
-      await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
+      await waitForUpdate(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
       expect(screen.querySelector('.track-card lg-panel, .setup-choice lg-panel')).toBeNull()
       if (className === 'cup-modal' || className === 'nearby-static-modal' || className === 'inbox-modal') {
         expect(screen.querySelector('.modal-footer lg-panel')?.getAttribute('backdrop')).toBe(`.${className}`)
@@ -324,14 +325,14 @@ describe('LiquidGlass.dev menu adapter', () => {
     screen.innerHTML = '<button class="cup-featured">World Cup</button><button class="cup-destination">Standings</button><div class="cup-board-choices"><button class="setup-choice">Weekly</button></div><div class="cup-difficulty" hidden><button class="setup-choice">Hard</button></div><ol class="cup-track-list"><li class="cup-track-row">Result</li></ol>'
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
+    await waitForUpdate(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
     expect(screen.querySelector('.cup-featured > lg-panel')).not.toBeNull()
     expect(screen.querySelector('.cup-destination > lg-panel')).not.toBeNull()
     expect(screen.querySelector('.cup-board-choices > lg-panel')).not.toBeNull()
     expect(screen.querySelector('.setup-choice lg-panel, .cup-track-row lg-panel')).toBeNull()
     const difficulty = requireFixture(screen.querySelector<HTMLElement>('.cup-difficulty'))
     difficulty.hidden = false
-    await vi.waitFor(() => expect(difficulty.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(difficulty.querySelector('lg-panel')).not.toBeNull())
     cleanup()
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
   })
@@ -348,7 +349,7 @@ describe('LiquidGlass.dev menu adapter', () => {
       '<footer><button class="button button-primary">Start</button></footer>'
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(5))
+    await waitForUpdate(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(5))
     for (const selector of ['.cup-weekly-facts', '.cup-weekly-lineup-surface']) {
       const group = screen.querySelector<HTMLElement>(selector)
       expect(group?.dataset.liquidGlassKind).toBe('group')
@@ -377,12 +378,12 @@ describe('LiquidGlass.dev menu adapter', () => {
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
     const details = requireFixture(screen.querySelector('details'))
-    await vi.waitFor(() => expect(screen.querySelector(':scope > button > lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(screen.querySelector(':scope > button > lg-panel')).not.toBeNull())
     expect(details.querySelector('lg-panel')).toBeNull()
     details.open = true
-    await vi.waitFor(() => expect(details.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(details.querySelector('lg-panel')).not.toBeNull())
     details.open = false
-    await vi.waitFor(() => expect(details.querySelector('lg-panel')).toBeNull())
+    await waitForUpdate(() => expect(details.querySelector('lg-panel')).toBeNull())
     cleanup()
     root.dataset.graphicsQuality = 'low'
     const load = vi.fn(loadGlass)
@@ -398,7 +399,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     screen.innerHTML = '<button class="modal-close">Close</button><button class="tf-menu-action quest-reward">Redeem</button><span class="quest-reward">Locked</span>'
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(screen.querySelectorAll('button > lg-panel')).toHaveLength(2))
+    await waitForUpdate(() => expect(screen.querySelectorAll('button > lg-panel')).toHaveLength(2))
     expect(screen.querySelector('button.quest-reward > lg-panel')?.getAttribute('backdrop')).toBe('.quests-modal')
     expect(screen.querySelector('span > lg-panel')).toBeNull()
     cleanup()
@@ -438,7 +439,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     screen.innerHTML = `<section class="modal-card"><button class="modal-close">Close</button>${controls}</section>`
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(count))
+    await waitForUpdate(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(count))
     for (const panel of screen.querySelectorAll('lg-panel')) {
       expect(panel.getAttribute('backdrop')).toBe(`.${className} .modal-card`)
       expect(panel.getAttribute('chroma')).toBe('0.08')
@@ -466,7 +467,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     dock.append(button, second)
     screen.append(dock)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(dock.querySelectorAll('button > lg-panel')).toHaveLength(2))
+    await waitForUpdate(() => expect(dock.querySelectorAll('button > lg-panel')).toHaveLength(2))
     expect(dock.querySelector(':scope > lg-panel')).toBeNull()
     cleanup()
   })
@@ -483,7 +484,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     screen.append(flyover, start)
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, loadGlass)
-    await vi.waitFor(() => expect(start.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(start.querySelector('lg-panel')).not.toBeNull())
     expect(flyover.querySelector('lg-panel')).toBeNull()
     expect(playback.dataset.liquidGlass).toBeUndefined()
     cleanup()
@@ -499,7 +500,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     frame.body.append(tabs, row)
     root.append(frame.overlay)
     const cleanup = attachMenuGlass(root, frame.overlay, loadGlass)
-    await vi.waitFor(() => expect(tabs.querySelector(':scope > lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(tabs.querySelector(':scope > lg-panel')).not.toBeNull())
     expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(2)
     for (const panel of frame.overlay.querySelectorAll('lg-panel')) {
       expect(panel.getAttribute('backdrop')).toBe('.friends-modal')
@@ -526,7 +527,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     frame.body.append(group, art, customAction)
     root.append(frame.overlay)
     const cleanup = attachMenuGlass(root, frame.overlay, loadGlass)
-    await vi.waitFor(() => expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(3))
+    await waitForUpdate(() => expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(3))
     expect(group.querySelector(':scope > lg-panel')?.getAttribute('backdrop')).toBe('.modal-overlay[data-ui-material="glass"] > .modal-card')
     expect(inner.querySelector('lg-panel')).toBeNull()
     expect(art.querySelector('lg-panel')).toBeNull()
@@ -535,11 +536,11 @@ describe('LiquidGlass.dev menu adapter', () => {
     frame.body.append(late)
     expect(late.querySelector('lg-panel')).toBeNull()
     late.textContent = 'Loaded content'
-    await vi.waitFor(() => expect(late.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(late.querySelector('lg-panel')).not.toBeNull())
     late.replaceChildren(document.createTextNode('Updated content'))
-    await vi.waitFor(() => expect(late.querySelector('lg-panel')).not.toBeNull())
+    await waitForUpdate(() => expect(late.querySelector('lg-panel')).not.toBeNull())
     late.replaceChildren()
-    await vi.waitFor(() => expect(late.dataset.liquidGlass).toBeUndefined())
+    await waitForUpdate(() => expect(late.dataset.liquidGlass).toBeUndefined())
     cleanup()
     expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(0)
   })

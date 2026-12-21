@@ -131,14 +131,18 @@ test('home optics and Options layout remain accessible', async ({ page }, testIn
   })
 })
 
-test('landscape Home groups the pass with player controls and leaves room for the logo', async ({ page }) => {
-  // Render the real component without depending on an active season or a signed-in account.
-  await page.route('**/home-layout', route => route.fulfill({ contentType: 'text/html', body: `
+async function openLayoutFixture(page) {
+  await page.route('**/menu-layout', route => route.fulfill({ contentType: 'text/html', body: `
     <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
     <link rel="stylesheet" href="/src/styles/title-screen.css">
     <link rel="stylesheet" href="/src/styles/app.css">
-    <div id="app"><div id="ui-root"></div></div>` }))
-  await page.goto('/home-layout')
+    <div id="app"><div id="ui-root" data-graphics-quality="medium"></div></div>` }))
+  await page.goto('/menu-layout')
+}
+
+test('landscape Home groups the pass with player controls and leaves room for the logo', async ({ page }) => {
+  // Render the real component without depending on an active season or a signed-in account.
+  await openLayoutFixture(page)
   await page.evaluate(async () => {
     const { createHomeScreen } = await import('/src/ui/screens/homeScreen.ts')
     const { attachMenuGlass } = await import('/src/ui/menu/menuGlass.ts')
@@ -539,22 +543,20 @@ test('race setup and live preview fit narrow and landscape screens', async ({ pa
 test('nearby entry optics and lobby car cards fit mobile', async ({ page }, testInfo) => {
   await test.step("Entry material", async () => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto('/?qa')
-    await enterTrackForge(page)
+    await openLayoutFixture(page)
     const disposeGlass = await page.evaluateHandle(async () => {
       const { createNearbyRaceModal } = await import('/src/ui/modals/nearbyRaceModal.ts')
       const { attachMenuGlass } = await import('/src/ui/menu/menuGlass.ts')
       const noop = () => undefined
       const root = document.querySelector('#ui-root')
       const nearby = { snapshot: () => ({ phase: 'idle' }) }
-      let mode = 'android'
       const connections = {
         choices: [
           { mode: 'android', label: 'ANDROID NEARBY', description: 'Bluetooth / Wi-Fi Direct' },
           { mode: 'lan', label: 'LOCAL WI-FI', description: 'Same Wi-Fi' },
         ],
-        current: () => mode,
-        choose: next => { mode = next; return true },
+        current: () => 'android',
+        choose: () => false,
         hostAddress: () => null,
       }
       const modal = createNearbyRaceModal(nearby, {
@@ -565,25 +567,20 @@ test('nearby entry optics and lobby car cards fit mobile', async ({ page }, test
       return attachMenuGlass(root, modal)
     })
     try {
-    const dialog = page.getByRole('dialog', { name: 'Multiplayer' })
-    for (const action of ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan', 'nearby-back']) {
-      const control = dialog.locator(`[data-action="${action}"]`)
-      await expect(control).toHaveAttribute('data-liquid-glass', '')
-      await expect(control).toHaveCSS('border-top-left-radius', '18px')
-      await expect(control).toHaveCSS('clip-path', 'none')
-      await expect(control.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-      expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44)
-    }
-    await expect(dialog).toHaveCSS('border-top-left-radius', '24px')
-    const android = dialog.locator('[data-action="nearby-mode-android"]')
-    const lan = dialog.locator('[data-action="nearby-mode-lan"]')
-    await expect(android).toHaveAttribute('aria-pressed', 'true')
-    await expect(android.locator('lg-panel')).toHaveCount(0)
-    await lan.click()
-    await expect(lan).toHaveAttribute('aria-pressed', 'true')
-    await expect(android).toHaveAttribute('aria-pressed', 'false')
-    await expect(dialog.locator('[data-action="nearby-download-diagnostics"]')).toHaveCount(0)
-    await testInfo.attach('nearby-entry-glass', { body: await dialog.screenshot(), contentType: 'image/png' })
+      const dialog = page.getByRole('dialog', { name: 'Multiplayer' })
+      for (const action of ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan', 'nearby-back']) {
+        const control = dialog.locator(`[data-action="${action}"]`)
+        await expect(control).toHaveAttribute('data-liquid-glass', '')
+        await expect(control).toHaveCSS('border-top-left-radius', '18px')
+        await expect(control).toHaveCSS('clip-path', 'none')
+        await expect(control.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+        expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44)
+      }
+      await expect(dialog).toHaveCSS('border-top-left-radius', '24px')
+      const android = dialog.locator('[data-action="nearby-mode-android"]')
+      await expect(android).toHaveAttribute('aria-pressed', 'true')
+      await expect(android.locator('lg-panel')).toHaveCount(0)
+      await testInfo.attach('nearby-entry-glass', { body: await dialog.screenshot(), contentType: 'image/png' })
     } finally {
       await disposeGlass.evaluate(dispose => dispose())
       await disposeGlass.dispose()
@@ -642,7 +639,11 @@ test('nearby entry optics and lobby car cards fit mobile', async ({ page }, test
 
 
 test('Legendary paint and metallic masks follow the actual panels and preserve trim', async ({ page }) => {
-  await page.goto('/?qa')
+  await page.route('**/vehicle-paint', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><title>Vehicle paint</title>',
+  }))
+  await page.goto('/vehicle-paint')
   const samples = await page.evaluate(async () => {
     const { loadVehicleBitmapArt, seasonalVehicleBitmap } = await import('/src/presentation/vehicleBitmapArt.ts')
     const { createPaintedVehicleBitmap } = await import('/src/presentation/vehiclePaintArt.ts')

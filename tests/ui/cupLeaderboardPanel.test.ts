@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { waitForUpdate } from '../fixtures/waitForUpdate'
 import { describe, expect, it, vi } from 'vitest'
 import { CUP_RANKING, weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
@@ -15,7 +16,7 @@ it('loads automatically, shows own best, and never exposes a publication action'
   const panel = createCupLeaderboardPanel(cloud, 'hard', 'curated-v1')
   expect(cloud.cupLeaderboard).toHaveBeenCalledTimes(1)
   expect(cloud.publishCupResult).not.toHaveBeenCalled()
-  await vi.waitFor(() => expect(panel.element.querySelector('.cup-rank-metrics')?.textContent).toContain('Cup score12,500'))
+  await waitForUpdate(() => expect(panel.element.querySelector('.cup-rank-metrics')?.textContent).toContain('Cup score12,500'))
   expect(panel.element.querySelector('[data-action="cup-board-publish"]')).toBeNull()
   expect(cloud.publishCupResult).not.toHaveBeenCalled()
   expect(panel.element.querySelector('[data-action="cup-board-withdraw"]')).toBeNull()
@@ -34,9 +35,9 @@ it('browses archived weekly standings without a claim button', async () => {
     const claim = vi.fn(async () => ({ entries: [row], personalBest: row, weeklyReward: 'blue:world-cup-racer' }))
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, claimWeeklyCupReward: claim } as unknown as CloudProgressPort
     const panel = createCupLeaderboardPanel(cloud, 'hard', 'weekly-v2')
-    await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.disabled).toBe(false))
+    await waitForUpdate(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.disabled).toBe(false))
     panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.click()
-      await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week - 7))
+      await waitForUpdate(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week - 7))
     expect(panel.element.querySelector('[data-action="cup-week-claim"]')).toBeNull()
     expect(panel.element.querySelector('[data-action="cup-board-legacy-weekly"]')).toBeNull()
     expect(panel.element.querySelector('[data-action="cup-board-withdraw"]')).toBeNull()
@@ -55,11 +56,11 @@ it('allows retry after a failed read without exposing result mutations', async (
   const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, withdrawCupResult: withdraw } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'hard')
   try {
-    await vi.waitFor(() => expect(panel.element.textContent).toContain('Leaderboard read failed.'))
+    await waitForUpdate(() => expect(panel.element.textContent).toContain('Leaderboard read failed.'))
     const retry = panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-load"]')
     expect(retry?.hidden).toBe(false)
     retry?.click()
-    await vi.waitFor(() => expect(panel.element.querySelector('.cup-rank-metrics')?.textContent).toContain('Cup score'))
+    await waitForUpdate(() => expect(panel.element.querySelector('.cup-rank-metrics')?.textContent).toContain('Cup score'))
     expect(panel.element.querySelector('[data-action="cup-board-withdraw"]')).toBeNull()
     expect(withdraw).not.toHaveBeenCalled()
   } finally { panel.cleanup() }
@@ -71,12 +72,12 @@ it('filters boards and difficulty using accessible choices', async () => {
   const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'normal')
   expect(panel.element.querySelector('select')).toBeNull()
-  await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-classic-v1"]')?.disabled).toBe(false))
+  await waitForUpdate(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-classic-v1"]')?.disabled).toBe(false))
   panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-classic-v1"]')?.click()
-  await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-difficulty-hard"]')?.disabled).toBe(false))
+  await waitForUpdate(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-difficulty-hard"]')?.disabled).toBe(false))
   panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-difficulty-hard"]')?.click()
   expect(panel.element.querySelector('[data-action="cup-board-classic-v1"]')?.getAttribute('aria-pressed')).toBe('true')
-  await vi.waitFor(() => expect(load).toHaveBeenCalledWith('classic-v1', 'hard', expect.any(AbortSignal), undefined))
+  await waitForUpdate(() => expect(load).toHaveBeenCalledWith('classic-v1', 'hard', expect.any(AbortSignal), undefined))
   panel.cleanup()
 })
 
@@ -88,7 +89,7 @@ it('renders equal rounded scores with separate exact-time ranks and ignores loca
     ranking: CUP_RANKING, entries: [first, second, tied], personalBest: second,
   })) } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'hard')
-  await vi.waitFor(() => expect(panel.element.querySelectorAll('.cup-track-row')).toHaveLength(3))
+  await waitForUpdate(() => expect(panel.element.querySelectorAll('.cup-track-row')).toHaveLength(3))
   expect([...panel.element.querySelectorAll('.cup-track-name')].map(node => node.textContent)).toEqual(['1. Fast · red', '2. Slow (You) · blue', '2. Tied · blue'])
   expect(panel.element.textContent).toContain('16,666 score')
   panel.cleanup()
@@ -107,7 +108,7 @@ it('shows anonymous dedicated Cup finishes in top and nearby standings without a
   try {
     const top = panel.element.querySelector('[aria-label="World Cup top 25"]')
     const nearby = panel.element.querySelector('[aria-label="Racers near your rank"]')
-    await vi.waitFor(() => expect(panel.element.querySelector('.cup-rank-number')?.textContent).toBe('#4'))
+    await waitForUpdate(() => expect(panel.element.querySelector('.cup-rank-number')?.textContent).toBe('#4'))
     expect(panel.element.querySelector('.cup-personal-rank')?.textContent).toContain('4 racers')
     expect(top?.textContent).toContain('2. Tied')
     expect(nearby?.textContent).toContain('4. Me (You)')
@@ -125,7 +126,7 @@ it('does not present an older server points-first board as a time-ranked leaderb
   const row = { name: 'Old', car: 'red' as const, points: 30, timeMs: 80000, mine: true }
   const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({ entries: [row], personalBest: row })) } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'hard')
-  await vi.waitFor(() => expect(panel.element.textContent).toContain('Leaderboard scoring update pending'))
+  await waitForUpdate(() => expect(panel.element.textContent).toContain('Leaderboard scoring update pending'))
   expect(panel.element.querySelectorAll('.cup-track-row')).toHaveLength(0)
   panel.cleanup()
 })
@@ -137,7 +138,7 @@ it('shows worldwide rank even outside the top 25', async () => {
     neighbors: [{ ...row, name: 'Ahead', mine: false, rank: 1575, timeMs: 108140 }],
   })) } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'hard')
-  await vi.waitFor(() => expect(panel.element.textContent).toContain('#1,576'))
+  await waitForUpdate(() => expect(panel.element.textContent).toContain('#1,576'))
   expect(panel.element.textContent).toContain('12,480 racers')
   expect(panel.element.textContent).toContain('1,575. Ahead')
   expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-load"]')?.hidden).toBe(true)
@@ -162,7 +163,7 @@ describe('Weekly Cup hero rank', () => {
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load } as unknown as CloudProgressPort
     const cleanup = attachWeeklyCupHeroRank(modal, cloud)
     try {
-      await vi.waitFor(() => expect(modal.querySelector('.cup-featured-rank')?.textContent).toBe(expected))
+      await waitForUpdate(() => expect(modal.querySelector('.cup-featured-rank')?.textContent).toBe(expected))
       expect(load).toHaveBeenCalledExactlyOnceWith('weekly-v2', 'normal', expect.any(AbortSignal), week)
       expect(modal.querySelector('.cup-featured-rank-label')?.textContent).toBe('World rank')
     } finally { cleanup() }
@@ -178,7 +179,7 @@ describe('Weekly Cup hero rank', () => {
     const cloud = { snapshot: () => ({ userId: '123' }), cupRank, cupLeaderboard } as unknown as CloudProgressPort
     const cleanup = attachWeeklyCupHeroRank(modal, cloud)
     try {
-      await vi.waitFor(() => expect(modal.querySelector('.cup-featured-rank')?.textContent).toBe('#1,576'))
+      await waitForUpdate(() => expect(modal.querySelector('.cup-featured-rank')?.textContent).toBe('#1,576'))
       expect(cupRank).toHaveBeenCalledExactlyOnceWith('weekly-v2', 'normal', expect.any(AbortSignal), week)
       expect(cupLeaderboard).not.toHaveBeenCalled()
     } finally { cleanup() }
@@ -202,7 +203,7 @@ describe('Weekly Cup hero rank', () => {
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn().mockRejectedValue(new Error('Offline')) } as unknown as CloudProgressPort
     const cleanup = attachWeeklyCupHeroRank(modal, cloud)
     try {
-      await vi.waitFor(() => expect(modal.textContent).toContain('Rank unavailable'))
+      await waitForUpdate(() => expect(modal.textContent).toContain('Rank unavailable'))
       expect(modal.textContent).not.toContain('Unranked')
     } finally { cleanup() }
   })
@@ -261,7 +262,7 @@ describe('Weekly Cup hero rank', () => {
     epoch++
     finish({ ranking: CUP_RANKING, rank: 1 })
     try {
-      await vi.waitFor(() => expect(modal.textContent).toContain('Connect to rank'))
+      await waitForUpdate(() => expect(modal.textContent).toContain('Connect to rank'))
       expect(modal.textContent).not.toContain('#1')
     } finally { cleanup() }
   })
@@ -288,7 +289,7 @@ describe('Weekly Cup hero podium', () => {
     const cleanup = attachWeeklyCupHeroRank(modal, cloud)
     try {
       expect(modal.textContent).toContain('Loading standings')
-      await vi.waitFor(() => expect(modal.querySelectorAll('.cup-hero-podium-row')).toHaveLength(3))
+      await waitForUpdate(() => expect(modal.querySelectorAll('.cup-hero-podium-row')).toHaveLength(3))
       expect([...modal.querySelectorAll('.cup-hero-podium-name')].map(node => node.textContent)).toEqual(['Fast', 'Second', 'Third'])
       expect([...modal.querySelectorAll<HTMLElement>('.cup-hero-podium-row')].map(node => node.dataset.podium)).toEqual(['gold', 'silver', 'bronze'])
       expect(modal.querySelector('.cup-hero-podium-row img')?.getAttribute('src')).toBe(racerPortrait('red', 'Legendary'))
@@ -306,7 +307,7 @@ describe('Weekly Cup hero podium', () => {
     })) } as unknown as CloudProgressPort
     const cleanup = attachWeeklyCupHeroRank(modal, cloud)
     try {
-      await vi.waitFor(() => expect(modal.querySelectorAll('.cup-hero-podium-row')).toHaveLength(3))
+      await waitForUpdate(() => expect(modal.querySelectorAll('.cup-hero-podium-row')).toHaveLength(3))
       expect([...modal.querySelectorAll('.cup-hero-podium-rank')].map(node => node.textContent)).toEqual(['#1', '#1', '#3'])
     } finally { cleanup() }
   })
@@ -319,7 +320,7 @@ describe('Weekly Cup hero podium', () => {
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => result) } as unknown as CloudProgressPort
     const cleanup = attachWeeklyCupHeroRank(modal, cloud)
     try {
-      await vi.waitFor(() => expect(modal.textContent).toContain(message))
+      await waitForUpdate(() => expect(modal.textContent).toContain(message))
       expect(modal.querySelectorAll('.cup-hero-podium-row')).toHaveLength(0)
     } finally { cleanup() }
   })
@@ -350,15 +351,15 @@ it('opens the Cup report controls and reloads after a server-side block', async 
   const panel = createCupLeaderboardPanel(cloud, 'hard', 'curated-v1')
   const click = (action: string) => panel.element.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
   try {
-    await vi.waitFor(() => expect(panel.element.textContent).toContain('Public Racer'))
+    await waitForUpdate(() => expect(panel.element.textContent).toContain('Public Racer'))
     click('cup-moderate-entry')
     click('cup-report-send')
-    await vi.waitFor(() => expect(moderateCupEntry).toHaveBeenCalledWith({ board: 'curated-v1', difficulty: 'hard' }, target,
+    await waitForUpdate(() => expect(moderateCupEntry).toHaveBeenCalledWith({ board: 'curated-v1', difficulty: 'hard' }, target,
       { type: 'report', kind: 'cup-entry', reason: 'harassment' }))
-    await vi.waitFor(() => expect(panel.element.textContent).toContain('Report sent'))
+    await waitForUpdate(() => expect(panel.element.textContent).toContain('Report sent'))
     click('cup-moderate-entry')
     click('cup-block-racer')
-    await vi.waitFor(() => expect(panel.element.textContent).toContain('Hidden racer'))
+    await waitForUpdate(() => expect(panel.element.textContent).toContain('Hidden racer'))
     expect(moderateCupEntry).toHaveBeenLastCalledWith({ board: 'curated-v1', difficulty: 'hard' }, target, { type: 'block' })
     expect(panel.element.querySelector('[data-action="cup-moderate-entry"]')).toBeNull()
   } finally { panel.cleanup() }
@@ -378,15 +379,15 @@ it('keeps the personal block list in a collapsed secondary section and still all
     expect(disclosure.open).toBe(false)
     expect(disclosure.hidden).toBe(false)
     expect(listBlockedCreators).not.toHaveBeenCalled()
-    await vi.waitFor(() => expect(manage.disabled).toBe(false))
+    await waitForUpdate(() => expect(manage.disabled).toBe(false))
     disclosure.open = true
     manage.click()
-    await vi.waitFor(() => expect(disclosure.textContent).toContain('Blocked Racer'))
+    await waitForUpdate(() => expect(disclosure.textContent).toContain('Blocked Racer'))
     const unblock = disclosure.querySelector<HTMLButtonElement>('[data-action="cup-unblock-racer"]')
     if (!unblock) throw new Error('Missing unblock control')
-    await vi.waitFor(() => expect(unblock.disabled).toBe(false))
+    await waitForUpdate(() => expect(unblock.disabled).toBe(false))
     unblock.click()
-    await vi.waitFor(() => expect(unblockPublicCreator).toHaveBeenCalledWith(key))
+    await waitForUpdate(() => expect(unblockPublicCreator).toHaveBeenCalledWith(key))
   } finally { panel.cleanup() }
 })
 
@@ -400,7 +401,7 @@ it('renders static earned portraits, preserves full long names and falls back on
   })) } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'normal', 'classic-v1')
   try {
-    await vi.waitFor(() => expect(panel.element.querySelectorAll('.cup-track-row .cup-leaderboard-avatar')).toHaveLength(2))
+    await waitForUpdate(() => expect(panel.element.querySelectorAll('.cup-track-row .cup-leaderboard-avatar')).toHaveLength(2))
     const portraits = panel.element.querySelectorAll<HTMLElement>('.cup-track-row .cup-leaderboard-avatar')
     const picture = portraits[0]?.querySelector('img')
     expect(picture?.getAttribute('src')).toBe(racerPortrait('blue', 'Legendary'))
@@ -445,10 +446,10 @@ it('opens the advanced board and still browses its predecessor before nominal ro
   const panel = createCupLeaderboardPanel({ snapshot: () => ({ userId: '123' }), currentWeeklyCupConfiguration,
     cupLeaderboard: load } as unknown as CloudProgressPort, 'normal')
   try {
-    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week + 7))
-    await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.disabled).toBe(false))
+    await waitForUpdate(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week + 7))
+    await waitForUpdate(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.disabled).toBe(false))
     panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.click()
-    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week))
+    await waitForUpdate(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week))
   } finally { panel.cleanup(); vi.useRealTimers() }
 })
 
@@ -464,7 +465,7 @@ it.each([
   })) } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'normal')
   try {
-    await vi.waitFor(() => expect(panel.element.querySelector('.cup-rank-headline')?.textContent).toBe(headline))
+    await waitForUpdate(() => expect(panel.element.querySelector('.cup-rank-headline')?.textContent).toBe(headline))
     const hero = panel.element.querySelector<HTMLElement>('.cup-personal-rank')
     expect(hero?.dataset.podium).toBe(tone)
     expect(hero?.textContent).toContain(`#${rank}`)
@@ -482,7 +483,7 @@ it('celebrates the first racer without a misleading top 100 percent label', asyn
   })) } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'normal')
   try {
-    await vi.waitFor(() => expect(panel.element.textContent).toContain('First to set a record'))
+    await waitForUpdate(() => expect(panel.element.textContent).toContain('First to set a record'))
     expect(panel.element.textContent).not.toContain('Top 100%')
     expect(panel.element.querySelector('.cup-track-row')?.getAttribute('data-podium')).toBe('gold')
     expect(panel.element.querySelector('.cup-racer-car-art')?.getAttribute('src')).toBeTruthy()

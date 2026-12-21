@@ -7,7 +7,7 @@ import { selectRaceLighting } from './race-lighting.mjs'
 // Keep High effects but do not multiply software-rasterized pixels by mobile DPR².
 test.use({ deviceScaleFactor: 1 })
 
-test('High storm renders in a real night race and retains weather on replay', async ({ page }, testInfo) => {
+test('High storm renders in a real night race and saves the selected conditions', async ({ page }, testInfo) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {
@@ -69,24 +69,19 @@ test('High storm renders in a real night race and retains weather on replay', as
     return page.evaluate(() => window.__trackForgeQa.snapshot().race?.elapsed ?? 0)
   }, { timeout: 20_000 }).toBeGreaterThan(Math.max(1, startElapsed + 0.5))
   await testInfo.attach('high-night-storm', { body: await page.screenshot(), contentType: 'image/png' })
-  await page.locator('[data-action="pause"]').click()
-  await page.getByRole('button', { name: 'ABANDON RACE', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'RACE ABANDONED' })).toBeVisible()
-  await page.locator('[data-action="change-track"]').click()
-  await page.locator('.track-library-modal .modal-close').click()
-  await page.reload()
-  await enterTrackForge(page)
-  await page.getByRole('button', { name: /RACE AGAIN.*Harbor Grid/i }).click()
-  const rematch = page.getByRole('dialog', { name: 'Race setup' })
-  await expect(rematch).toBeVisible()
-  await expect(rematch.locator('button[data-car="red"]')).toHaveAttribute('aria-pressed', 'true')
-  await expect(rematch.locator('[data-action="weather-toggle"]')).toHaveAttribute('data-weather', 'thunderstorm')
-  await rematch.getByRole('button', { name: 'Start Race', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({
-    car: original.car, lighting: original.lighting, weather: original.weather,
-    difficulty: original.difficulty, laps: original.laps, mode: original.mode,
+  // Check the real browser write. The DomUiHost component test reopens it
+  // through a fresh controller and checks the rematch grid without a second boot.
+  const saved = await page.evaluate(async () => {
+    const { BrowserLastRaceRepository } = await import('/src/infrastructure/storage/lastRaceRepository.ts')
+    const { BrowserStorage } = await import('/src/infrastructure/storage/browserStorage.ts')
+    return new BrowserLastRaceRepository(new BrowserStorage()).load()
   })
-  const grid = await page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup?.gridPositions)
-  expect([...grid].sort()).toEqual([0, 1, 2, 3])
+  expect(saved).toMatchObject({
+    trackId: 'official-harbor-grid',
+    setup: {
+      car: original.car, lighting: original.lighting, weather: original.weather,
+      difficulty: original.difficulty, laps: original.laps, mode: original.mode,
+    },
+  })
   expect(errors).toEqual([])
 })
