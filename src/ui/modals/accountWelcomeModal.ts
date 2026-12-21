@@ -18,7 +18,7 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
   const guest = emailOnly ? undefined : options?.startGuest
   frame.body.append(element('p', 'modal-subtitle', guest
     ? 'Race as a guest to earn XP and paint on this device. Guest accounts may expire after 30 days of inactivity or be lost if you lose this device. Offline play has no progression.'
-    : emailOnly ? `Continue with email to earn rewards and access your online progress. You can race and edit tracks offline. ${BROWSER_EMAIL_SESSION_NOTICE}`
+    : emailOnly ? `Sign in to earn rewards and sync your tracks, records and ghosts automatically. You can race and edit tracks offline. ${BROWSER_EMAIL_SESSION_NOTICE}`
       : `Connect your ${GAME_NAME} account to earn paint cans, complete missions and privately sync your tracks, records and ghosts. Offline, you can race and edit tracks, but do not earn progression, XP or paint, and have no cloud saves.`))
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
@@ -33,7 +33,7 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
     const ready = !account.authOnly && !account.progress ? await client.initialize() : account
     if (ready.userId !== account.userId) throw new Error('Account changed.')
     options?.careerAccountReady?.()
-    if (!emailOnly && ready.trackBackupsAllowed) enableDeviceSync?.(ready.userId)
+    if (ready.trackBackupsAllowed) enableDeviceSync?.(ready.userId)
   }
   if (guest) add(...createGuestControls(guest, options, status, setBusy, closeWelcome))
   if (!emailOnly) {

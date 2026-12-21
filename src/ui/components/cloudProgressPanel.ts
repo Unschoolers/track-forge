@@ -246,14 +246,20 @@ function appendEmailAction(menu: HTMLElement, connected: boolean, context: Cloud
   const requestEmailCode = client.requestEmailCode?.bind(client)
   const verifyEmailCode = client.verifyEmailCode?.bind(client)
   if (!requestEmailCode || !verifyEmailCode) return
+  if (client.emailOnly && enableDeviceSync) {
+    menu.append(element('p', 'modal-subtitle', 'Signing in enables automatic sync of your tracks, records and ghosts.'))
+  }
   action(menu, 'Continue with email', 'cloud-email-sign-in', async () => {
-    await openEmailCodeDialog({
+    let verifiedOwner: string | undefined
+    const done = await openEmailCodeDialog({
       requestCode: requestEmailCode,
       async verifyCode(challenge, code) {
         const account = await verifyEmailCode(challenge, code, false)
-        if (!client.emailOnly && account.trackBackupsAllowed) enableDeviceSync?.(account.userId)
+        if (account.trackBackupsAllowed) verifiedOwner = account.userId
       },
     })
+    // The code has already been used. Surface sync errors in Profile.
+    if (done && verifiedOwner) enableDeviceSync?.(verifiedOwner)
   })
 }
 

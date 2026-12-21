@@ -92,8 +92,8 @@ it('offers email and offline play on browser welcome without offering Google or 
   expect(client.requestEmailCode).not.toHaveBeenCalled()
 })
 
-it('leaves device sync disabled after email verification on browser welcome', async () => {
-  const account: CloudAccount = { userId: '1001', progress: null, trackBackupsAllowed: true, authOnly: true }
+it.each([true, false])('enables browser sync on welcome only when backups are allowed (%s)', async trackBackupsAllowed => {
+  const account: CloudAccount = { userId: '1001', progress: null, trackBackupsAllowed, authOnly: true }
   const client = {
     emailOnly: true, requestEmailCode: vi.fn(async () => ({ challengeId: 'welcome-challenge' })),
     verifyEmailCode: vi.fn(async () => account),
@@ -107,11 +107,13 @@ it('leaves device sync disabled after email verification on browser welcome', as
   requireFixture(modal.querySelector<HTMLInputElement>('input[name="email"]')).value = 'racer@example.test'
   requireFixture(modal.querySelector('form')).requestSubmit()
   await vi.waitFor(() => expect(modal.querySelector('input[name="code"]')).not.toBeNull())
+  expect(enable).not.toHaveBeenCalled()
   requireFixture(modal.querySelector<HTMLInputElement>('input[name="code"]')).value = '012345'
   requireFixture(modal.querySelector('form')).requestSubmit()
   await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
   expect(client.verifyEmailCode).toHaveBeenCalledExactlyOnceWith('welcome-challenge', '012345', false)
-  expect(enable).not.toHaveBeenCalled()
+  if (trackBackupsAllowed) expect(enable).toHaveBeenCalledExactlyOnceWith('1001')
+  else expect(enable).not.toHaveBeenCalled()
 })
 
 it('retries browser inventory setup for the verified account without asking for a second code', async () => {

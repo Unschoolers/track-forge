@@ -249,7 +249,7 @@ it('does not re-enable opted-out device sync on same-account reconnect', async (
   expect(sync).not.toHaveBeenCalled()
 })
 
-it('offers a new email code for an expired browser session and leaves sync disabled after verification', async () => {
+it('enables sync for the verified browser account on email reconnect in Profile', async () => {
   const account: CloudAccount = { userId: '1001', progress: null, trackBackupsAllowed: true, authOnly: true }
   let expired = true
   const client = {
@@ -278,10 +278,10 @@ it('offers a new email code for an expired browser session and leaves sync disab
   requireFixture(control('cloud-account-menu')).click()
   expect(control('cloud-sign-out')).not.toBeNull()
   expect(client.verifyEmailCode).toHaveBeenCalledExactlyOnceWith('reconnect-challenge', '012345', false)
-  expect(enable).not.toHaveBeenCalled()
+  expect(enable).toHaveBeenCalledExactlyOnceWith('1001')
 })
 
-it('keeps browser recovery behind per-account device sync consent', async () => {
+it('keeps manual recovery unavailable when device sync is disabled', async () => {
   const account: CloudAccount = { userId: '1001', trackBackupsAllowed: true, progress: {
     ledger: newQuestLedger(0), revision: 1, ownedOutfits: [], equippedOutfits: {}, legacyImported: true,
   } }

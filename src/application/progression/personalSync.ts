@@ -10,9 +10,10 @@ import type { ReceivedChallengeGhostStore } from '@/application/library/received
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 
 const consentKey = 'trackforge-personal-sync-owner-v1'
+const browserLibraryOwnerKey = 'trackforge-browser-library-owner-v1'
 
 /** Private device sync. Conditional saves preserve conflicting local edits.
- * Interactive Google connection authorizes device sync; silent restoration never changes consent. */
+ * An interactive connection enables device sync. Silent restoration never changes consent. */
 export class PersonalSync {
   private readonly kindCheckpoints = new Map<PersonalSyncKind, KindCheckpoint>()
   private diagnosticRun: { owner: string; data: PersonalSyncDiagnostics } | undefined
@@ -83,10 +84,24 @@ export class PersonalSync {
       this.clean.epoch !== this.cloud.accountEpoch?.() || this.clean.revisions !== revisions
   }
 
-  enable(owner: string): void {
+  enable(owner: string, source: 'connection' | 'manual' = 'connection'): void {
     const account = this.cloud.snapshot()
     if (this.cloud.rehearsalKey?.() || !account?.trackBackupsAllowed || account.userId !== owner) throw new Error('Cloud account changed or synchronization is unavailable.')
+    if (this.cloud.emailOnly) {
+      // Local tracks survive sign-out. Switching accounts must not automatically
+      // copy the previous player's library. Profile can explicitly authorize it.
+      const previous = this.readOwner(browserLibraryOwnerKey) ?? this.readOwner(consentKey)
+      if (source === 'connection' && previous !== null && previous !== owner) return
+      if (!this.storage.set(browserLibraryOwnerKey, owner)) throw new Error('Could not save the browser library owner.')
+    }
     if (!this.storage.set(consentKey, owner)) throw new Error('Could not save sync preference.')
+  }
+
+  private readOwner(key: string): string | null {
+    if (!this.storage.getChecked) return this.storage.get(key)
+    const stored = this.storage.getChecked(key)
+    if (!stored.ok) throw new Error('Could not check the browser library owner.')
+    return stored.value
   }
 
   disable(): void {
@@ -106,7 +121,7 @@ export class PersonalSync {
     if (this.cloud.rehearsalKey?.() || !owner || !this.cloud.snapshot()?.trackBackupsAllowed) return Promise.reject(new Error('Cloud track synchronization is disabled.'))
     if (!explicit && !this.enabled()) return Promise.resolve('')
     if (explicit && !recoverMissing) {
-      try { this.enable(owner) }
+      try { this.enable(owner, 'manual') }
       catch (error) { return Promise.reject(error) }
     }
     const epoch = this.cloud.accountEpoch?.()

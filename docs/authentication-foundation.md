@@ -173,7 +173,11 @@ origin keeps its own local saves. Opening the link does not transfer progress.
 Only a top-level HTTPS page at the exact origin in `config/browser-game.json`
 with a release identity offers email sign-in. The browser holds session
 credentials in page memory. Reloading or closing the tab requires a new
-code. Device sync is a separate choice. Native credential storage is unchanged.
+code. Signing in enables private sync of tracks, records and ghosts when the
+account supports backups. The first pass runs automatically at Home. On a
+shared browser, a different account must confirm **Enable sync** in Profile
+before sharing the previous player's local library. Players can disable
+automatic sync in Diagnostics. Native credential storage is unchanged.
 
 ### Publishing the browser build
 
