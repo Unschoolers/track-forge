@@ -509,6 +509,12 @@
   content: ''; flex: 1; height: 1px; background: #dbeafe55;
 }
 #app .cup-hero-podium {
+  --gold-portrait: clamp(4rem, 20vw, 5.75rem);
+  --gold-step: 2rem;
+  --rank-height: 1.7rem;
+  --name-height: 1.1rem;
+  /* Reserve the tallest step while the live region shows a status message. */
+  min-height: calc(var(--gold-portrait) + var(--rank-height) + var(--name-height) + var(--gold-step));
   display: flex; justify-content: center; align-items: end; gap: .25rem; min-width: 0;
 }
 #app .cup-hero-podium-row {
@@ -525,7 +531,7 @@
   z-index: -1;
 }
 #app .cup-hero-podium-row[data-podium='gold'] {
-  --portrait: clamp(4rem, 20vw, 5.75rem); --step: 2rem;
+  --portrait: var(--gold-portrait); --step: var(--gold-step);
 }
 #app .cup-hero-podium-row[data-podium='bronze'] { --step: .75rem; }
 #app .cup-hero-podium-row:nth-child(2):not(:last-child) { order: -1; }
@@ -534,14 +540,16 @@
   box-shadow: 0 .2rem .5rem #0008;
 }
 #app .cup-hero-podium-rank {
-  grid-row: 2; margin: .25rem 0 .15rem; color: var(--rank-tone);
+  grid-row: 2; height: var(--rank-height); display: grid; align-items: center; color: var(--rank-tone);
   font: italic 900 1.3rem/1 'Track Forge Title', system-ui, sans-serif;
 }
 #app .cup-hero-podium-name {
+  line-height: var(--name-height);
   width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   text-align: center; font-size: clamp(.75rem, 3.4vw, .9rem); font-weight: 750;
 }
 #app .cup-hero-podium-status {
+  align-self: center;
   margin: 0; padding: .65rem; text-align: center; font-size: .85rem;
   background: #101925; border-radius: .75rem;
 }
