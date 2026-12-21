@@ -5,7 +5,7 @@ import { winterCard, WINTER_DRIVER_LABEL } from '@/domain/progression/winterCard
 import { winterCardArtwork } from '@/presentation/winterArtwork'
 import { showReleasedCupScene } from './cardScene'
 import { applySeasonCardScene } from './seasonCardScene'
-import { seasonCardBack } from './seasonCardBack'
+import { seasonCardBack, seasonCardMilestone, seasonCardTitle, type SeasonCardPlacement } from './seasonCardBack'
 import { attachCardFlip } from './cardFlip'
 import type { CarId } from '@/domain/carId'
 import type { RacerCardAward } from '@/domain/progression/racerCards'
@@ -59,7 +59,7 @@ function createCardFront(rarity: string, collected: boolean, winter: boolean) {
   return { front, art, caption, badge }
 }
 
-function createCardBack(winter: boolean) {
+function createCardBack(seasonTitle: string | undefined) {
   const back = element('div', 'racer-reveal-back')
   back.classList.add('reward-card-back')
   const title = element('span', 'reward-card-back-title', GAME_NAME)
@@ -70,7 +70,7 @@ function createCardBack(winter: boolean) {
   logo.draggable = false
   seal.append(logo)
   back.append(title, seal)
-  if (winter) back.append(element('span', 'reward-card-back-edition', FORGE_PASS.title))
+  if (seasonTitle) back.append(element('span', 'reward-card-back-edition', seasonTitle))
   return back
 }
 
@@ -103,6 +103,7 @@ interface RevealDisplay {
   artworkOverride?: string
   continueLabel?: string
   celebration?: boolean
+  seasonCard?: SeasonCardPlacement
 }
 
 function setRewardArt(art: HTMLImageElement, reward: RewardReveal, winter: ReturnType<typeof winterCard>, artworkOverride?: string) {
@@ -113,12 +114,14 @@ function setRewardArt(art: HTMLImageElement, reward: RewardReveal, winter: Retur
   setRacerImage(art, reward.preview && artworkOverride ? artworkOverride : src, fallback)
 }
 
-function createRevealStage(reward: RewardReveal, collected: boolean, celebrating: boolean, artworkOverride?: string) {
+function createRevealStage(reward: RewardReveal, collected: boolean, celebrating: boolean, options: RevealDisplay) {
   const { rarity } = reward
   const winter = reward.kind === 'avatar' ? winterCard(reward.outfitId) : undefined
+  const placement = winter ? options.seasonCard ?? { season: FORGE_PASS, ...forgeCardSlot(winter.car, winter.rarity) } : undefined
+  const seasonTitle = placement && seasonCardTitle(placement)
   const stage = element('div', 'racer-reveal-stage')
   const card = createUiSurface('div', 'racer-reveal-card', 'artwork')
-  const back = createCardBack(Boolean(winter))
+  const back = createCardBack(seasonTitle)
   const { front, art, caption, badge } = createCardFront(rarity, collected, Boolean(winter))
   if (winter) applySeasonCardScene(front, art, winter.outfitId)
   if (winter && rarity === 'Legendary') front.append(element('span', 'winter-flurry'))
@@ -126,13 +129,13 @@ function createRevealStage(reward: RewardReveal, collected: boolean, celebrating
   stage.append(card)
   attachRevealTilt(stage, card)
   card.dataset.rarity = rarity
-  setRewardArt(art, reward, winter, artworkOverride)
+  setRewardArt(art, reward, winter, options.artworkOverride)
   if (collected && !winter) applyRacerTint(art, card)
   caption.textContent = rarity
   if (reward.kind === 'card') badge.textContent = (reward.preview ? 'Example #' : 'World #') + reward.award.rank
-  else badge.textContent = winter ? FORGE_PASS.title : 'Avatar'
-  if (winter && reward.revealed && !celebrating) attachCardFlip(stage, seasonCardBack(winter), 'Show season details', !reward.preview)
-  return { stage, card, front, back, winter }
+  else badge.textContent = seasonTitle ?? 'Avatar'
+  if (winter && placement && reward.revealed && !celebrating) attachCardFlip(stage, seasonCardBack(winter, placement), 'Show season details', !reward.preview)
+  return { stage, card, front, back, winter, placement, seasonTitle }
 }
 
 function pairedPortrait(reward: RewardReveal, winter: ReturnType<typeof winterCard>) {
@@ -150,10 +153,9 @@ function pairedPortrait(reward: RewardReveal, winter: ReturnType<typeof winterCa
   return { portrait, title }
 }
 
-function celebrationHeading(reward: RewardReveal, winter: ReturnType<typeof winterCard>) {
+function celebrationHeading(reward: RewardReveal, placement: SeasonCardPlacement | undefined) {
   const heading = element('div', 'reward-celebration-heading')
-  const slot = winter && forgeCardSlot(winter.car, winter.rarity)
-  const label = slot ? `Level ${slot.day}` : reward.kind === 'card' ? `World #${reward.award.rank}` : 'Avatar reward'
+  const label = placement ? seasonCardMilestone(placement.day) : reward.kind === 'card' ? `World #${reward.award.rank}` : 'Avatar reward'
   const kicker = element('span', 'reward-celebration-kicker', label)
   const rarity = element('strong', 'reward-celebration-rarity', reward.rarity)
   rarity.hidden = true
@@ -161,16 +163,16 @@ function celebrationHeading(reward: RewardReveal, winter: ReturnType<typeof wint
   return { heading, rarity }
 }
 
-function revealSurface(reward: RewardReveal, fullscreen: boolean, winter: boolean) {
+function revealSurface(reward: RewardReveal, fullscreen: boolean, seasonTitle: string | undefined) {
   const root = createUiSurface('section', 'racer-reveal', 'artwork')
   root.dataset.rewardKind = reward.kind
   if (fullscreen) {
     root.dataset.fullscreen = 'true'
     root.dataset.rarity = reward.rarity
   }
-  if (winter) root.dataset.edition = 'winter'
+  if (seasonTitle) root.dataset.edition = 'winter'
   const rewardLabel = reward.kind === 'card' ? 'Weekly Cup card' : 'Avatar reward'
-  root.setAttribute('aria-label', winter ? `${FORGE_PASS.title} card` : rewardLabel)
+  root.setAttribute('aria-label', seasonTitle ? `${seasonTitle} card` : rewardLabel)
   return root
 }
 
@@ -191,7 +193,7 @@ interface RevealInteractionOptions {
 }
 
 function createRevealInteraction({ reward, close, equip, options, root, parts, pair, heading, celebrating }: RevealInteractionOptions) {
-  const { stage, card, front, back, winter } = parts
+  const { stage, card, front, back, winter, seasonTitle } = parts
   const { fullscreen, neutral, continueLabel } = options
   const collected = neutral && reward.revealed
   let sequence: ReturnType<typeof createCardCelebration> | undefined
@@ -207,7 +209,8 @@ function createRevealInteraction({ reward, close, equip, options, root, parts, p
     flip.hidden = Boolean(heading && !skip)
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
-    renderRewardStatus(status, reward, fullscreen, neutral, winter?.label)
+    const seasonLabel = winter ? `${seasonTitle} · ${WINTER_DRIVER_LABEL[winter.car]}` : undefined
+    renderRewardStatus(status, reward, fullscreen, neutral, seasonLabel)
     if (!options.celebration) flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : continueLabel ?? 'Continue'
     skipButton.hidden = !flip.hidden
     equipButton.hidden = !equip
@@ -280,10 +283,11 @@ function attachCelebrationTap(root: HTMLElement, card: HTMLElement, pair: Portra
 function prepareReveal(reward: RewardReveal, options: RevealDisplay) {
   const celebrating = !reward.preview && (options.celebration === true || !reward.revealed)
   const collected = options.neutral && reward.revealed
-  const parts = createRevealStage(reward, collected && !celebrating, celebrating, options.artworkOverride)
-  const root = revealSurface(reward, options.fullscreen || options.celebration === true, Boolean(parts.winter))
+  const parts = createRevealStage(reward, collected && !celebrating, celebrating, options)
+  const root = revealSurface(reward, options.fullscreen || options.celebration === true, parts.seasonTitle)
+  if (parts.placement && parts.placement.season.id !== FORGE_PASS.id) root.dataset.passCard = 'true'
   const pair = celebrating ? pairedPortrait(reward, parts.winter) : undefined
-  const heading = options.celebration && celebrating ? celebrationHeading(reward, parts.winter) : undefined
+  const heading = options.celebration && celebrating ? celebrationHeading(reward, parts.placement) : undefined
   if (heading) {
     root.dataset.celebrationLayout = 'true'
     root.dataset.rarity = reward.rarity

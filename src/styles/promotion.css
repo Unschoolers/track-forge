@@ -54,3 +54,10 @@
 }
 
 .promotion-artwork[data-effect='snow'] { position: relative; overflow: hidden; }
+
+.promotion-artwork[data-theme] img { object-fit: contain; padding: 1rem; }
+.promotion-artwork[data-theme='blue'] { --promotion-color: #3675a0; }
+.promotion-artwork[data-theme='red'] { --promotion-color: #a34b46; }
+.promotion-artwork[data-theme='green'] { --promotion-color: #42865b; }
+.promotion-artwork[data-theme='yellow'] { --promotion-color: #97742c; }
+.promotion-artwork[data-theme] { background: radial-gradient(ellipse at 50% 60%, var(--promotion-color), #172c40 75%); }

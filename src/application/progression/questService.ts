@@ -15,6 +15,8 @@ export interface QuestStore {
 
 export interface QuestSnapshot {
   readonly forgePass?: import('@/domain/progression/forgePass').ForgeProgress
+  readonly seasonPasses?: readonly import('@/domain/progression/seasonProgress').SeasonPass[]
+  readonly currentSeason?: import('@/domain/progression/seasonDefinition').SeasonDefinition
   readonly ledger: QuestLedger
   readonly error: string | null
   readonly featuredPaintCar?: CarId | null

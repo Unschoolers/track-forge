@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import { weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { FORGE_PASS } from '@/domain/progression/forgePass'
+import { newSeason } from '@/domain/progression/seasonDefinition'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import { CLAIM_GRACE_MS, eventEndsAt, type LiveEventProgress } from '@/domain/progression/liveChallenge'
 
@@ -254,4 +255,22 @@ it('marks an advanced current Cup as earned and uses the season total after that
     { selected: 'weekly', now: time })
   expect(weekly(now).textContent).toContain('Earned for this Cup')
   expect(weekly(configuration.effectiveWindow.endsAt).textContent).toContain('1 level earned this season')
+})
+
+it('shows the new season objectives and does not promise a second level for a Cup spanning two seasons', () => {
+  const now = FORGE_PASS.endsAt
+  const cup = weeklyCup(weeklyCupId(now))
+  const currentSeason = { ...newSeason('11111111-1111-4111-8111-111111111111'), startsAt: now, endsAt: cup.endsAt }
+  const snapshot = { accountKind: 'registered' as const, ledger: newQuestLedger(now), error: null, currentSeason,
+    weeklyCup: { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: cup } as const }
+  const current = { season: currentSeason, progress: { seasonId: currentSeason.id, days: [], cups: [cup.week], spins: [] } }
+  const render = (progress: Pick<Parameters<typeof createQuestsModal>[0], 'forgePass' | 'seasonPasses'>) =>
+    createQuestsModal({ ...snapshot, ...progress }, vi.fn(), vi.fn(), { now })
+  const modal = render({ seasonPasses: [current] })
+  expect(modal.querySelector('.quest-period:not([hidden])')?.textContent).toContain('any 3 of 5')
+  expect(modal.textContent).toContain('Earned for this Cup')
+  const archived = render({ forgePass: { ...current.progress, seasonId: FORGE_PASS.id } })
+  expect(archived.textContent).toContain('Earned in a previous season')
+  const ended = createQuestsModal(snapshot, vi.fn(), vi.fn(), { now: currentSeason.endsAt })
+  expect(ended.textContent).not.toContain('Finish a Weekly Cup')
 })

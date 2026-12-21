@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createSeasonSimulator } from '@/ui/admin/seasonStudio/panel'
+import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const action = (id: string) => requireFixture(document.querySelector<HTMLButtonElement>(`[data-action="${id}"]`))
@@ -32,6 +33,39 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+it('uses the authored timeline, rewards, quests and Cup weeks in the isolated simulator', () => {
+  const week = 20843
+  const free = [...winterSeason.free]
+  const first = free[0] ?? null
+  free[0] = free[9] ?? null
+  free[9] = first
+  const season: SeasonDefinition = {
+    ...winterSeason, id: '11111111-1111-4111-8111-111111111111', title: 'Harbor Nights',
+    startsAt: week * 86_400_000, endsAt: (week + 7) * 86_400_000, weeks: [week], advanced: false, free,
+  }
+  studio.dispose()
+  studio = createSeasonSimulator(undefined, season)
+  requireFixture(document.getElementById('app')).replaceChildren(studio.element)
+  expect(studio.element.textContent).toContain('Harbor Nights')
+  expect(studio.element.textContent).toContain('Day 1 of 7')
+  action('season-complete-cup').click()
+  expect(action('season-complete-cup').disabled).toBe(true)
+  action('season-quests').click()
+  expect(document.querySelector('.quest-period:not([hidden])')?.textContent).toContain('any 3 of 5')
+  action('quest-period-weekly').click()
+  expect(document.querySelector('.quest-period:not([hidden])')?.textContent).toContain('1 level earned this season')
+  close()
+  action('season-championship-preview').click()
+  expect(document.querySelector('dialog')?.textContent).toContain('Harbor Nights Championship')
+  expect(document.querySelectorAll('.season-championship-calendar li')).toHaveLength(1)
+  close()
+  choose('Rewards')
+  expect(action('season-reward-1-free').textContent).toContain('Cheeky Snowman')
+  expect(studio.element.querySelector('[data-action="season-reward-1-founder"]')).toBeNull()
+  expect(Storage.prototype.setItem).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
 })
 
 it('opens the real banner, pass and quest redemption flow with local preferences and inventory', () => {

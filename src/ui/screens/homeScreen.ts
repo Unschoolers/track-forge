@@ -1,3 +1,4 @@
+import { playerSeasonPasses, preferredSeasonPass } from '@/application/progression/playerSeasonPasses'
 import { GAME_NAME } from '@/domain/gameBrand'
 import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createSocialIcon } from '@/ui/components/socialIcon'
@@ -56,7 +57,12 @@ export function createHomeScreen(
     brand.append(badge)
   }
   content.prepend(brand)
-  if (actions.forgePass) content.append(createPassShortcut(state.quests?.forgePass, actions.forgePass))
+  if (actions.forgePass) {
+    const now = Date.now()
+    const passes = playerSeasonPasses(state.quests, now)
+    const selected = preferredSeasonPass(passes, now)
+    content.append(createPassShortcut(selected?.progress, actions.forgePass, true, selected?.season, passes))
+  }
   header.append(createHomeIdentity(state, actions))
   appendHomeShortcuts(header, actions)
 

@@ -30,11 +30,16 @@ export interface ChampionshipEntry extends Score {
   readonly mine: boolean
 }
 export interface ChampionshipStandings {
-  readonly seasonId: typeof SEASON_CHAMPIONSHIP.id
+  readonly seasonId: string
   readonly cups: readonly ChampionshipCup[]
   readonly entries: readonly ChampionshipEntry[]
   readonly mine: ChampionshipEntry | null
   readonly final: boolean
+}
+
+export interface ChampionshipRoster {
+  readonly id: string
+  readonly weeks: readonly number[]
 }
 
 export function rankFrozenFinish(times: readonly number[], time: number): number {
@@ -71,10 +76,10 @@ function countback(results: readonly Result[]): number[] {
   return results.filter(result => result.counted).map(result => result.points).sort((before, after) => after - before)
 }
 
-export function aggregateChampionship(finishes: readonly Finish[]): readonly (Score & { racer: string })[] {
+export function aggregateChampionship(finishes: readonly Finish[], roster: Pick<ChampionshipRoster, 'weeks'> = SEASON_CHAMPIONSHIP): readonly (Score & { racer: string })[] {
   const byRacer = new Map<string, Finish[]>()
   for (const finish of finishes) {
-    if (!SEASON_CHAMPIONSHIP.points[finish.place - 1]) continue
+    if (!roster.weeks.includes(finish.week) || !SEASON_CHAMPIONSHIP.points[finish.place - 1]) continue
     const group = byRacer.get(finish.racer) ?? []
     group.push(finish)
     byRacer.set(finish.racer, group)
@@ -122,13 +127,12 @@ function validCup(value: unknown, week: number | undefined): value is Championsh
     typeof value.title === 'string' && value.title.length > 0 && typeof value.endsAt === 'number' && Number.isSafeInteger(value.endsAt)
 }
 
-export function decodeChampionshipStandings(value: unknown): ChampionshipStandings | undefined {
-  if (!record(value) || value.seasonId !== SEASON_CHAMPIONSHIP.id || !Array.isArray(value.cups) ||
-      value.cups.length !== SEASON_CHAMPIONSHIP.weeks.length ||
-      !value.cups.every((cup, index) => validCup(cup, SEASON_CHAMPIONSHIP.weeks[index]))) return undefined
+export function decodeChampionshipStandings(value: unknown, roster: ChampionshipRoster = SEASON_CHAMPIONSHIP): ChampionshipStandings | undefined {
+  if (!record(value) || value.seasonId !== roster.id || !Array.isArray(value.cups) || !roster.weeks.length ||
+      value.cups.length !== roster.weeks.length || !value.cups.every((cup, index) => validCup(cup, roster.weeks[index]))) return undefined
   const cups: ChampionshipCup[] = value.cups
   if (value.final !== cups.every(cup => cup.status === 'settled') || !Array.isArray(value.entries) ||
       value.entries.length > CHAMPIONSHIP_BOARD_LIMIT || !value.entries.every(entry => validEntry(entry, cups)) ||
       (value.mine !== null && (!validEntry(value.mine, cups) || !value.mine.mine))) return undefined
-  return { seasonId: SEASON_CHAMPIONSHIP.id, cups, entries: value.entries, mine: value.mine, final: value.final }
+  return { seasonId: roster.id, cups, entries: value.entries, mine: value.mine, final: value.final }
 }

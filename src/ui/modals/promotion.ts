@@ -1,3 +1,5 @@
+import { titleArtworkByCar } from '@/ui/components/titlePresentation'
+import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { PASS_NAME } from '@/domain/gameBrand'
 import { FORGE_DAILY_QUESTS, FORGE_PASS } from '@/domain/progression/forgePass'
 import { periodIds } from '@/domain/progression/quests'
@@ -16,6 +18,7 @@ export interface Promotion {
   readonly label: string
   readonly artwork: string
   readonly effect?: 'snow'
+  readonly theme?: 'blue' | 'red' | 'green' | 'yellow'
   readonly artworkAlt: string
   readonly description: string
   readonly actionLabel: string
@@ -29,6 +32,20 @@ export const winterPromotion: Promotion = {
   artworkAlt: 'Four Winter Legends racers with Santa’s Sleigh in the snow.',
   description: `Complete any ${FORGE_DAILY_QUESTS} daily quests or finish a Weekly Cup to earn levels. Unlock Santa’s Sleigh at level ${FORGE_PASS.levels}.`,
   actionLabel: `View ${PASS_NAME}`,
+}
+
+/** Published seasons reuse registered car artwork or the Winter poster. */
+export function seasonPromotion(season: SeasonDefinition): Promotion {
+  if (season.id === winterSeason.id) return winterPromotion
+  const art = season.theme === 'winter'
+    ? { artwork: winterPromotion.artwork, artworkAlt: winterPromotion.artworkAlt, effect: 'snow' as const }
+    : { artwork: titleArtworkByCar[season.theme], artworkAlt: `${season.theme} racer`, theme: season.theme }
+  return {
+    id: season.id, startsAt: season.startsAt, endsAt: season.endsAt, title: season.title,
+    label: `Free ${PASS_NAME}`, ...art,
+    description: `Complete any ${FORGE_DAILY_QUESTS} daily quests or finish a Weekly Cup to earn pass levels.`,
+    actionLabel: `View ${PASS_NAME}`,
+  }
 }
 
 export function shouldShowPromotion(campaign: Promotion, owner: string, now: number): boolean {
@@ -66,6 +83,7 @@ export function createPromotionModal(campaign: Promotion, ownerOrPreference: str
   const portrait = element('img')
   portrait.alt = campaign.artworkAlt
   portrait.src = campaign.artwork
+  if (campaign.theme) artwork.dataset.theme = campaign.theme
   artwork.append(portrait)
   frame.body.append(artwork, element('p', 'promotion-copy', campaign.description))
   frame.footer.append(

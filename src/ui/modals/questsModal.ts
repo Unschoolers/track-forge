@@ -1,7 +1,8 @@
 import { PASS_NAME } from '@/domain/gameBrand'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { paintRarity, paintOwner, PAINT_COLORS } from '@/domain/progression/carPaint'
-import { FORGE_DAILY_QUESTS, FORGE_PASS, forgeLevel, isForgeActive } from '@/domain/progression/forgePass'
+import { FORGE_DAILY_QUESTS, forgeLevel, isForgeActive } from '@/domain/progression/forgePass'
+import { winterSeason } from '@/domain/progression/seasonDefinition'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createRewardProgress, createRewardStatus } from '@/ui/components/rewardRow'
@@ -111,24 +112,34 @@ function createQuestPeriodSection(period: QuestPeriod, progress: QuestProgress, 
 }
 
 function forgeQuestNote(period: QuestPeriod, snapshot: QuestSnapshot, now: number, rehearsal: boolean): HTMLElement | undefined {
-  if (snapshot.accountKind !== 'registered' || (!isForgeActive(now) && !rehearsal)) return undefined
-  const complete = forgeLevel(snapshot.forgePass) === FORGE_PASS.levels
+  const season = snapshot.currentSeason ?? winterSeason
+  if (snapshot.accountKind !== 'registered' || (!isForgeActive(now, season) && !rehearsal)) return undefined
+  const progress = season.id === winterSeason.id ? snapshot.forgePass : snapshot.seasonPasses?.find(pass => pass.season.id === season.id)?.progress
+  const complete = forgeLevel(progress) === season.levels
   if (period === 'daily') {
     return complete ? undefined : element('p', 'quest-reset',
       `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_KINDS.length} for today’s ${PASS_NAME} level.`)
   }
+  return forgeWeeklyNote(snapshot, now, progress?.cups ?? [], complete)
+}
+
+function forgeWeeklyNote(snapshot: QuestSnapshot, now: number, cups: readonly number[], complete: boolean): HTMLElement {
   const row = element('div', 'quest-row')
   const detail = element('div', 'quest-detail')
-  const cups = snapshot.forgePass?.cups ?? []
   const cup = snapshot.weeklyCup
-  const earned = Boolean(cup && activeWeeklyCup(cup, now) && cups.includes(cup.snapshot.week))
+  const week = cup && activeWeeklyCup(cup, now) ? cup.snapshot.week : undefined
   const description = complete ? `${PASS_NAME} complete` : `+1 ${PASS_NAME} level per Cup, awarded automatically`
   detail.append(element('strong', 'quest-label', 'Finish a Weekly Cup'), element('span', 'quest-reset', description))
   row.append(createRaceIcon('weekly', 'quest-kind-icon'), detail)
-  if (earned) row.append(element('span', 'quest-reset', 'Earned for this Cup'))
+  if (week !== undefined && cups.includes(week)) row.append(element('span', 'quest-reset', 'Earned for this Cup'))
+  else if (week !== undefined && creditedCup(snapshot, week)) row.append(element('span', 'quest-reset', 'Earned in a previous season'))
   else if (cups.length > 0) row.append(element('span', 'quest-reset',
     `${cups.length} ${cups.length === 1 ? 'level' : 'levels'} earned this season`))
   return row
+}
+
+function creditedCup(snapshot: QuestSnapshot, week: number): boolean {
+  return Boolean(snapshot.forgePass?.cups?.includes(week) || snapshot.seasonPasses?.some(pass => pass.progress.cups?.includes(week)))
 }
 
 function createQuestRewardRow(progress: QuestProgress, period: QuestPeriod, reward: QuestReward,

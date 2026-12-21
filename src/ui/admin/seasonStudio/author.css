@@ -1,0 +1,27 @@
+.season-author, .season-author fieldset, .season-author-body, .season-simulation { min-width: 0; }
+.season-author fieldset, .season-author-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; padding: 0; margin: 0; border: 0; }
+.season-create, .season-fields, .season-publish { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.season-fields label { display: grid; min-width: 0; gap: .25rem; font-size: .8rem; font-weight: 600; color: var(--tf-muted); }
+.season-fields label:first-child, .season-fields > p, .season-checks, .season-publish [data-action="season-cancel"] { grid-column: 1 / -1; }
+.season-fields label:has(input[type="checkbox"]) { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+#app .season-fields input[type="checkbox"] { width: 1.35rem; min-height: 44px; accent-color: var(--tf-accent); }
+#app .season-fields select, #app .season-fields input:not([type="checkbox"]), #app .season-select {
+  min-width: 0; width: 100%; min-height: 44px; padding: .5rem; font: inherit; font-size: 1rem;
+  border-radius: .8rem; border: 1px solid var(--color-line); color: var(--tf-ink); background: var(--color-panel);
+}
+#app .season-author .tf-menu-action { min-height: 44px; padding-inline: .55rem; white-space: normal; font-size: .87rem; }
+#app .season-author .season-gallery .tf-menu-action { font-size: .76rem; }
+.season-author .season-row { flex-wrap: wrap; font-size: .88rem; }
+.season-lineup summary { cursor: pointer; padding: .8rem .1rem; font-weight: 700; }
+.season-levels { display: grid; grid-template-columns: 2.4rem repeat(2, minmax(0, 1fr)); align-items: center; text-align: center; gap: .5rem; font-size: .83rem; }
+.season-levels[data-advanced="false"] { grid-template-columns: 2.4rem minmax(0, 1fr); }
+.season-levels > button:first-child { grid-column: 1 / -1; }
+.season-checks { padding-left: 1.15rem; margin: 0; font-size: .85rem; line-height: 1.5; color: var(--tf-muted); }
+.season-ready { color: #8bf1c4; }
+.season-author .season-hint:empty, .admin-season-workspace > .season-hint:empty, .season-publish:empty { display: none; }
+.admin-season-banner h2 { overflow-wrap: anywhere; }
+.season-picker .modal-footer:empty { display: none; }
+@media (min-width: 760px) {
+  .season-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .season-author { max-width: 54rem; width: 100%; margin-inline: auto; }
+}

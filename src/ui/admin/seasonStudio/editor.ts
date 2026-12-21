@@ -43,7 +43,7 @@ export function createSeasonEditor(client: FramingClient) {
   const root = createUiSurface('section', 'season-editor', 'dense')
   const cards = createSeasonCards(client)
   const heading = element('div', 'season-row')
-  heading.append(element('h3', '', 'Pass cards'), cards.background)
+  heading.append(element('h3', '', 'Winter Legends cards'), cards.background)
   cards.grid.setAttribute('aria-label', 'Edit season cards')
   root.append(heading, element('p', 'season-hint', 'Tap a card to position its driver or change its background. Published edits apply to all players.'), cards.grid)
   return { element: root, refresh: cards.refresh, suspend: cards.dispose }

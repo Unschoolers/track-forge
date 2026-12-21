@@ -2,6 +2,8 @@ import { PASS_NAME } from '@/domain/gameBrand'
 import { decodeSeasonRehearsal, type SeasonRehearsal } from './cloudRehearsal'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeForgeProgress, FORGE_SPIN_BATCH_SIZE, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
+import { decodeSeasonDefinition, validateSeason, winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
+import { decodeSeasonPasses, decodeSpinRequest, decodeSpinBatchRequest, type SeasonPass } from '@/domain/progression/seasonProgress'
 import { confirmWheelBatchReceipts, confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import type { AccountChoice, AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { decodeAccountKind, type AccountKind } from './accountKind'
@@ -36,7 +38,7 @@ import { isTrackShortCode, isTrackTag, type TrackTagId } from '@/domain/track/tr
 import type { RewardIntegrity, WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { isCarId } from '@/domain/carId'
-import type { ChampionshipStandings } from '@/domain/race/seasonChampionship'
+import type { ChampionshipRoster, ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { DeviceSessionDiagnostics } from './deviceSession'
 import type { CloudHttpDiagnostics } from './cloudHttp'
@@ -47,6 +49,7 @@ import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestCl
 
 export interface CloudProgress {
   readonly forgePass?: ForgeProgress
+  readonly seasonPasses?: readonly SeasonPass[]
   readonly profileAvatarId?: string | null
   readonly driverProgress?: DriverProgressSnapshot
   readonly ledger: QuestLedger
@@ -63,6 +66,7 @@ export interface CloudProgress {
   readonly legacyImported: boolean
 }
 export interface CloudAccount {
+  readonly currentSeason?: SeasonDefinition
   readonly rehearsal?: SeasonRehearsal
   readonly ownerPremium?: true
   readonly rehearsalAvailable?: true
@@ -283,7 +287,7 @@ export interface CloudProgressPort {
   ensurePlayerName?(name: string, signal?: AbortSignal): Promise<string>
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
-  seasonChampionship?(signal?: AbortSignal): Promise<ChampionshipStandings>
+  seasonChampionship?(signal?: AbortSignal, roster?: ChampionshipRoster): Promise<ChampionshipStandings>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
   cupRank?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse>
   moderateCupEntry?(board: CupBoardContext, target: CupEntryModeration,
@@ -374,6 +378,7 @@ export function buildCloudAccount(action: string, discover: boolean, { value, us
   return { userId, accountKind, progress, ...common, ...inventory, ...legacy, ...session,
     ...(value.ownerPremium === true ? { ownerPremium: true as const } : {}),
     ...(value.rehearsalAvailable === true ? { rehearsalAvailable: true as const } : {}),
+    ...(value.currentSeason === undefined ? {} : { currentSeason: readCurrentSeason(value.currentSeason) }),
     ...(rehearsal ? { rehearsal } : {}),
     ...(action !== 'session' && value.cupPracticeAllowed === undefined && value.featureLab === true ? { cupPracticeAllowed: true } : {}),
     ...(value.acceptedCommunityPolicyVersion === COMMUNITY_POLICY_VERSION ? { acceptedCommunityPolicyVersion: COMMUNITY_POLICY_VERSION } : {}),
@@ -392,6 +397,12 @@ function decodeAccountEnvelope(value: unknown, action: string, expectedUserId: s
   return { value, userId: value.userId, accountKind }
 }
 
+function readCurrentSeason(raw: unknown): SeasonDefinition {
+  const season = decodeSeasonDefinition(raw)
+  if (!season || season.id === winterSeason.id || validateSeason(season).length) throw new Error('Invalid current season.')
+  return season
+}
+
 function decodeRehearsalMetadata(value: Record<string, unknown>) {
   const rehearsal = value.rehearsal === undefined ? undefined : decodeSeasonRehearsal(value.rehearsal)
   if (value.rehearsal !== undefined && (!rehearsal || value.ownerPremium !== true)) throw new Error('Invalid season rehearsal response.')
@@ -400,9 +411,21 @@ function decodeRehearsalMetadata(value: Record<string, unknown>) {
   return rehearsal
 }
 
+function passForSpin(seasonId: string, progress: CloudProgress | null) {
+  if (seasonId === winterSeason.id) return { progress: progress?.forgePass, season: winterSeason }
+  const pass = progress?.seasonPasses?.find(item => item.season.id === seasonId)
+  if (!pass) throw new Error('Missing season pass for wheel receipt.')
+  return pass
+}
+
 function decodeAccountReceipt(value: Record<string, unknown>, action: string, body: unknown, progress: CloudProgress | null) {
   const transaction = decodeAccountTransaction(value.transaction, action, progress)
-  if (action === 'forge-pass/spin') confirmWheelReceipt(body, progress?.forgePass, transaction)
+  if (action === 'forge-pass/spin') {
+    const spin = decodeSpinRequest(body)
+    if (!spin) throw new Error('Invalid season spin request.')
+    const pass = passForSpin(spin.seasonId, progress)
+    confirmWheelReceipt(spin, pass.progress, transaction, pass.season)
+  }
   if (action === 'forge-pass/spin-batch') validateWheelBatch(body, value.transactions, progress)
   if (action === 'paint-convert') validateConversionAcknowledgement(body, progress, transaction)
   return transaction
@@ -411,7 +434,10 @@ function decodeAccountReceipt(value: Record<string, unknown>, action: string, bo
 export async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined, requestBody?: unknown) {
   const { value, userId, accountKind } = decodeAccountEnvelope(await response.json(), action, readExpectedUserId())
   const rehearsal = decodeRehearsalMetadata(value)
+  const currentSeason = value.currentSeason === undefined ? undefined : readCurrentSeason(value.currentSeason)
   const progress = decodeProgress(value.progress, Boolean(rehearsal))
+  const pinned = progress?.seasonPasses?.find(pass => pass.season.id === currentSeason?.id)
+  if (pinned && JSON.stringify(pinned.season) !== JSON.stringify(currentSeason)) throw new Error('Conflicting season definition.')
   if (progress === undefined || (rehearsal && (accountKind !== 'registered' || !progress?.forgePass?.rehearsal))) {
     throw new Error('Invalid cloud inventory response.')
   }
@@ -421,9 +447,13 @@ export async function decodeAccountResponse(response: Response, action: string, 
 
 function validateWheelBatch(body: unknown, raw: unknown, progress: CloudProgress | null): void {
   if (!object(body) || !Array.isArray(raw) || raw.length !== FORGE_SPIN_BATCH_SIZE) throw new Error(`Invalid ${PASS_NAME} batch receipt.`)
+  const spins = decodeSpinBatchRequest(body.spins)
+  const first = spins?.[0]
+  if (!first) throw new Error(`Invalid ${PASS_NAME} batch request.`)
+  const pass = passForSpin(first.seasonId, progress)
   const transactions = raw.map(decodePaintTransaction)
   if (transactions.some(item => item === null)) throw new Error(`Invalid ${PASS_NAME} batch receipt.`)
-  confirmWheelBatchReceipts(body.spins, progress?.forgePass, transactions as PaintTransaction[])
+  confirmWheelBatchReceipts(spins, pass.progress, transactions as PaintTransaction[], pass.season)
 }
 
 function validateConversionAcknowledgement(body: unknown, progress: CloudProgress | null, transaction: PaintTransaction | undefined): void {
@@ -653,11 +683,14 @@ function decodeProgressFields(value: ProgressFields, allowRehearsal: boolean): C
   const { cards, avatarRewards } = collections
   const pass = decodePassFields(value, allowRehearsal)
   if (!pass) return undefined
+  const seasonPasses = value.seasonPasses === undefined ? undefined : decodeSeasonPasses(value.seasonPasses)
+  if (value.seasonPasses !== undefined && !seasonPasses) return undefined
   const career = decodeOptionalProgressMetadata(value)
   if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
     ...(value.profileAvatarId === undefined ? {} : { profileAvatarId: value.profileAvatarId as string | null }),
     ...pass,
+    ...(seasonPasses ? { seasonPasses } : {}),
     ...career,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards: avatarRewards.filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId) } : {}),

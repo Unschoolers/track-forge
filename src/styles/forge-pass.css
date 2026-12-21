@@ -308,3 +308,43 @@
 }
 #app .forge-pass .forge-rehearsal-status:empty { display: none; }
 #app .forge-pass .forge-rehearsal-status:not(:empty) { color: #ffd2a7; }
+
+.forge-season-select {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding-block: .65rem;
+  color: var(--ice);
+  font-weight: 700;
+}
+.forge-season-select select {
+  min-width: 0;
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid #64849b;
+  border-radius: .6rem;
+  background: #142b3d;
+  color: #fff;
+  padding-inline: .6rem;
+  font: inherit;
+}
+#app .forge-pass[data-single-lane='true'] .forge-row {
+  grid-template-columns: 3rem minmax(0, 1fr);
+}
+#app .forge-pass[data-single-lane='true'] .forge-row > :first-child { grid-column: 1; }
+#app .forge-pass[data-single-lane='true'] .forge-row > :last-child { grid-column: 2; }
+#app .forge-pass[data-single-lane='true'] .forge-road .forge-row::after { left: 1.5rem; }
+#app .forge-pass[data-theme='blue'] { --season-color: #348fbd; --season-rim: #9cddff; --season-dark: #214f68; }
+#app .forge-pass[data-theme='red'] { --season-color: #b9473e; --season-rim: #ffb2a5; --season-dark: #67332e; }
+#app .forge-pass[data-theme='green'] { --season-color: #388653; --season-rim: #a5e5ad; --season-dark: #284e37; }
+#app .forge-pass[data-theme='yellow'] { --season-color: #9e7626; --season-rim: #ffe08a; --season-dark: #594725; }
+#app .forge-pass:not([data-theme='winter']) {
+  --path-face: linear-gradient(145deg, var(--season-dark), #163049);
+  --path-rim: var(--season-color);
+  --path-ink: var(--season-rim);
+  --path-track: repeating-linear-gradient(var(--season-rim) 0 7px, var(--season-color) 7px 13px);
+  --path-light: var(--season-color);
+}
+#app .forge-pass:not([data-theme='winter']) .forge-hero::before {
+  background: radial-gradient(ellipse at 73% 10%, var(--season-color), transparent 76%);
+}

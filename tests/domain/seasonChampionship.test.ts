@@ -90,6 +90,23 @@ it('decodes partial standings with both a settled result and unpublished Cups', 
   expect(decodeChampionshipStandings(partialStandings)).toEqual(partialStandings)
 })
 
+it('uses the selected season roster for points and validates that exact roster on the wire', () => {
+  const roster = { id: '76b298c4-39f0-4137-95ad-341d5ab671f4', weeks: [20843, 20850, 20857] }
+  const [score] = aggregateChampionship([
+    { racer: 'mine', week: 20843, place: 2 }, { racer: 'mine', week: 20850, place: 4 },
+    { racer: 'mine', week: 20857, place: 1 }, { racer: 'mine', week: 20864, place: 1 },
+    { racer: 'legacy', week: 20815, place: 1 },
+  ], roster)
+  const mine = { name: 'Test driver', mine: true, rank: score?.rank, total: score?.total, results: score?.results }
+  const cups = roster.weeks.map(week => ({ ...settledCup, week }))
+  const body = { seasonId: roster.id, final: true, cups, entries: [mine], mine }
+  expect(score?.total).toBe(55)
+  expect(score?.results.map(({ week }) => week)).toEqual(roster.weeks)
+  expect(decodeChampionshipStandings(body, roster)).toEqual(body)
+  expect(decodeChampionshipStandings(body)).toBeUndefined()
+  expect(decodeChampionshipStandings({ ...body, cups: [...cups].reverse() }, roster)).toBeUndefined()
+})
+
 it.each([
   { reason: 'wrong season', patch: { seasonId: 'other-season' } },
   { reason: 'missing Cup', patch: { cups: partialStandings.cups.slice(0, 3) } },

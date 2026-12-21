@@ -1,93 +1,168 @@
-import { FORGE_PASS, SEASON_CHAMPIONSHIP } from '@/domain/progression/winterEdition'
+import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
+import { SEASON_CHAMPIONSHIP } from '@/domain/progression/winterEdition'
 import type { AdminCupCalendar } from '@/domain/race/adminCupCalendar'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { winterPromotion } from '@/ui/modals/promotion'
+import { seasonPromotion } from '@/ui/modals/promotion'
 import { createCupScheduleArt } from '../cupScheduleArt'
 import { cupScheduleSummary } from '../cupScheduleSummary'
 import { createCupSkinChoices } from '../contentStudio/cupSkinChoices'
 import type { RacerClient } from '../contentStudio/racerClient'
 import { createStudioNavigation } from '../studioNavigation'
 import { createSeasonSimulator } from './panel'
-import { createSeasonEditor } from './editor'
+import { createSeasonAuthor } from './author'
+import { createSeasonLibrary, seasonState, type SeasonLibrary, type SeasonRequest } from './library'
 import './workspace.css'
 
-const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+type Client = Pick<RacerClient, 'framing' | 'readAsset' | 'listAssets'>
 
-function seasonHeader() {
+function seasonHeader(season: SeasonDefinition) {
   const header = createUiSurface('div', 'season-poster admin-season-banner', 'artwork')
   const image = element('img')
   image.alt = ''
-  image.src = winterPromotion.artwork
+  image.src = seasonPromotion(season).artwork
   const copy = element('div')
-  const { countedCups, weeks } = SEASON_CHAMPIONSHIP
-  copy.append(element('span', '', `Pass · ${dates.formatRange(FORGE_PASS.startsAt, FORGE_PASS.endsAt)} (local)`),
-    element('h2', '', FORGE_PASS.title),
-    element('p', '', `Best ${countedCups} of ${weeks.length} Cups count · ${FORGE_PASS.levels} pass levels`))
+  const count = season.weeks.length
+  const range = season.endsAt > season.startsAt ? `${dates.formatRange(season.startsAt, season.endsAt)} (local)` : 'Choose Cup dates'
+  const best = Math.min(count, SEASON_CHAMPIONSHIP.countedCups)
+  copy.append(element('span', '', `Pass · ${range}`), element('h2', '', season.title || 'Untitled season'),
+    element('p', '', `Best ${best} of ${count} Cups count · ${season.levels} pass levels`))
   header.append(image, copy)
   return header
 }
 
-function renderWeeks(calendar: AdminCupCalendar, openCup: (week: number) => void,
-  art: ReturnType<typeof createCupScheduleArt>, skinLabel: (id: string) => string) {
-  return SEASON_CHAMPIONSHIP.weeks.map((week, index) => {
-    const slot = calendar.slots.find(entry => entry.configuration.snapshot.week === week)
-    if (!slot) {
-      const state = week < calendar.currentWeek ? 'Past Cup' : 'Beyond the current schedule'
-      return element('p', 'admin-muted admin-season-missing', `Week ${index + 1} · ${state}`)
-    }
-    const link = button('', 'admin-season-open-cup', () => openCup(week), 'tf-menu-action admin-season-week')
-    link.dataset.week = String(week)
-    link.append(cupScheduleSummary(slot, calendar.currentWeek === week, art(slot), skinLabel, 'season'))
-    return link
+function seasonSelection(library: SeasonLibrary, render: () => void) {
+  const select = element('select', 'season-select')
+  select.setAttribute('aria-label', 'Selected season')
+  const current = () => library.current.definition
+  function refresh() {
+    const others = library.records.filter(record => record.definition.id !== current().id)
+    const options = [library.current, ...others].map(item => {
+      const name = item.definition.title || 'Untitled season'
+      return new Option(`${seasonState(item)} · ${name}`, item.definition.id)
+    })
+    select.replaceChildren(...options)
+    select.disabled = library.busy || !others.length
+    select.hidden = !others.length
+  }
+  select.addEventListener('change', () => {
+    const item = library.records.find(row => row.definition.id === select.value)
+    if (item && (!library.dirty || window.confirm('Discard unsaved changes?'))) {
+      library.select(item)
+      render()
+    } else refresh()
   })
+  return { select, refresh }
 }
 
-/** Keep the owner calendar and its network lifetime separate from local pass simulation. */
-export function createSeasonWorkspace(client: Pick<RacerClient, 'framing' | 'readAsset' | 'listAssets'>,
-  read: () => Promise<AdminCupCalendar | undefined>, openCup: (week: number) => void, onSchedule: (active: boolean) => void) {
-  const root = element('div', 'admin-list admin-season-workspace')
-  const preview = createSeasonSimulator(client.framing.read)
-  const editor = createSeasonEditor(client.framing)
+function createSeasonSchedule(client: Client, read: () => Promise<AdminCupCalendar | undefined>,
+  openCup: (week: number) => void, library: SeasonLibrary) {
   const schedule = createUiSurface('section', 'admin-season-schedule', 'dense')
   const weeks = element('div', 'admin-season-weeks')
+  const banner = element('div')
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
   const skins = createCupSkinChoices(client)
-  const views = [schedule, editor.element, preview.element]
-  const nav = createStudioNavigation(views, ['Cup schedule', 'Editor', 'Simulator'], 0, 'season', () => {
-    onSchedule(!schedule.hidden)
-    if (!schedule.hidden) return void refresh()
-    generation++
-    if (!editor.element.hidden) editor.refresh()
-    else preview.resume()
-  })
-  schedule.append(seasonHeader(), status, skins.status, weeks)
-  editor.element.prepend(seasonHeader())
-  root.append(nav.element, ...views)
+  const art = createCupScheduleArt(client)
   let generation = 0
-
-  async function refresh() {
-    if (schedule.hidden) return
+  function render(calendar: AdminCupCalendar) {
+    const season = library.current.definition
+    weeks.replaceChildren(...season.weeks.map((week, index) => {
+      const slot = calendar.slots.find(entry => entry.configuration.snapshot.week === week)
+      if (!slot) {
+        const window = library.windows.find(item => item.week === week)
+        const forecast = window ? dates.formatRange(window.startsAt, window.endsAt) : 'Beyond the current schedule'
+        const state = week < calendar.currentWeek ? 'Past Cup' : forecast
+        return element('p', 'admin-muted admin-season-missing', `Week ${index + 1} · ${state}`)
+      }
+      const link = button('', 'admin-season-open-cup', () => openCup(week), 'tf-menu-action admin-season-week')
+      link.dataset.week = String(week)
+      link.append(cupScheduleSummary(slot, calendar.currentWeek === week, art(slot), skins.label, { week: index + 1 }))
+      return link
+    }))
+  }
+  async function refresh(ready?: Promise<void>) {
     const ticket = ++generation
     status.textContent = 'Loading Cup schedule…'
     weeks.replaceChildren()
+    banner.replaceChildren(seasonHeader(library.current.definition))
     try {
-      const [calendar] = await Promise.all([read(), skins.refresh()])
+      const [calendar] = await Promise.all([read(), skins.refresh(), ready])
       if (ticket !== generation) return
       if (!calendar) throw new Error('Season schedule unavailable.')
-      weeks.replaceChildren(...renderWeeks(calendar, openCup, createCupScheduleArt(client), skins.label))
-      status.textContent = ''
+      banner.replaceChildren(seasonHeader(library.current.definition))
+      render(calendar)
+      status.textContent = library.current.definition.weeks.length ? '' : 'Choose Cup dates in Editor.'
     } catch (error) {
       if (ticket !== generation) return
       status.textContent = error instanceof Error ? error.message : 'Season schedule unavailable.'
       weeks.append(button('Retry schedule', 'admin-season-retry', () => { void refresh() }, 'tf-menu-action'))
     }
   }
+  schedule.append(banner, status, skins.status, weeks)
+  return { element: schedule, refresh, suspend() { generation++ } }
+}
 
+/** Selecting or editing a definition never writes progression. Keep one local rehearsal per selection. */
+export function createSeasonWorkspace(client: Client, read: () => Promise<AdminCupCalendar | undefined>,
+  openCup: (week: number) => void, onSchedule: (active: boolean) => void, request: SeasonRequest) {
+  const root = element('div', 'admin-list admin-season-workspace')
+  const library = createSeasonLibrary(request)
+  const selection = seasonSelection(library, activate)
+  const message = element('p', 'season-hint')
+  message.setAttribute('role', 'status')
+  const schedule = createSeasonSchedule(client, read, openCup, library)
+  const editor = createSeasonAuthor(library, client.framing, selection.refresh)
+  const simulation = element('div', 'season-simulation')
+  let rehearsed = winterSeason
+  let preview = createSeasonSimulator(client.framing.read, rehearsed)
+  simulation.append(preview.element)
+  const views = [schedule.element, editor.element, simulation]
+  const nav = createStudioNavigation(views, ['Cup schedule', 'Editor', 'Simulator'], 0, 'season', activate)
+  let disposed = false
+  root.append(nav.element, selection.select, message, ...views)
+  function activate() {
+    selection.refresh()
+    onSchedule(!schedule.element.hidden)
+    schedule.suspend()
+    if (!schedule.element.hidden) return void refresh()
+    if (!editor.element.hidden) return editor.render()
+    const season = library.current.definition
+    if (season.endsAt <= season.startsAt) {
+      simulation.replaceChildren(element('p', 'season-hint', 'Choose Cup dates in Editor before simulating.'))
+      return
+    }
+    if (rehearsed !== season) {
+      preview.dispose()
+      rehearsed = season
+      preview = createSeasonSimulator(client.framing.read, rehearsed)
+    }
+    simulation.replaceChildren(preview.element)
+    preview.resume()
+  }
+  async function load() {
+    try {
+      await library.load()
+      if (disposed) return
+      message.textContent = ''
+      selection.refresh()
+      if (!schedule.element.hidden) return
+      activate()
+    } catch (error) {
+      if (disposed) return
+      message.textContent = error instanceof Error ? error.message : 'Could not load seasons.'
+      message.append(button('Retry', 'season-load-retry', () => { void load() }, 'tf-menu-action'))
+    }
+  }
+  function refresh(explicit = false) {
+    if (schedule.element.hidden) return Promise.resolve()
+    return schedule.refresh(explicit || !library.loaded ? load() : undefined)
+  }
+  selection.refresh()
   return {
-    element: root, refresh, scheduleActive: () => !schedule.hidden,
+    element: root, refresh, scheduleActive: () => !schedule.element.hidden,
     showSchedule: () => nav.show(0),
-    suspend() { generation++; editor.suspend(); preview.suspend() },
-    dispose() { generation++; editor.suspend(); preview.dispose(); root.replaceChildren() },
+    suspend() { schedule.suspend(); editor.suspend(); preview.suspend() },
+    dispose() { disposed = true; schedule.suspend(); editor.suspend(); preview.dispose(); root.replaceChildren() },
   }
 }

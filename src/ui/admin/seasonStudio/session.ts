@@ -1,14 +1,15 @@
 import { PASS_NAME } from '@/domain/gameBrand'
 import type { CarId } from '@/domain/carId'
 import { addRandomCans, createPaintInventory, featuredPaintCar, paintRewardSummary, paintTotal, type PaintColor, type PaintInventory } from '@/domain/progression/carPaint'
-import { advanceForgeCupProgress, advanceForgeProgress, FORGE_PASS, forgeLevel, forgeSpinSourceId, isForgeActive, isForgeSpin, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
+import { advanceForgeCupProgress, advanceForgeProgress, forgeLevel, forgeSpinSourceId, isForgeActive, isForgeSpin, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
 import {
   advanceQuests, claimQuestReward, newQuestLedger, periodIds, QUEST_KINDS, QUEST_RULES,
   refreshQuestLedger, type QuestClaim, type QuestKind, type QuestLedger,
 } from '@/domain/progression/quests'
 
+import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
+
 const DAY_MS = 86_400_000
-const firstDay = periodIds(FORGE_PASS.startsAt).daily
 
 function drawCan(before: PaintInventory, featured: CarId, random: () => number) {
   const inventory = addRandomCans(before, 1, random, featured)
@@ -23,24 +24,29 @@ export function drawPreviewPaint(featured: CarId, random: () => number = Math.ra
 
 /** A disposable rehearsal. Only this instance owns the clock, quest ledger and spin receipts. */
 export class SeasonSession {
-  private clock = FORGE_PASS.startsAt
-  private quests = newQuestLedger(this.clock)
+  private clock: number
+  private quests: QuestLedger
   private pass: ForgeProgress | undefined
 
-  constructor(private readonly random: () => number = Math.random) {}
+  constructor(private readonly random: () => number = Math.random, readonly season: SeasonDefinition = winterSeason) {
+    this.clock = season.startsAt
+    this.quests = newQuestLedger(this.clock)
+  }
+
+  get calendarDays() { return periodIds(this.season.endsAt - 1).daily - periodIds(this.season.startsAt).daily + 1 }
 
   get now() { return this.clock }
-  get ended() { return !isForgeActive(this.now) }
-  get day() { return periodIds(Math.min(this.now, FORGE_PASS.endsAt - 1)).daily - firstDay + 1 }
+  get ended() { return !isForgeActive(this.now, this.season) }
+  get day() { return periodIds(Math.min(this.now, this.season.endsAt - 1)).daily - periodIds(this.season.startsAt).daily + 1 }
   get ledger(): QuestLedger { return this.quests }
   get progress() { return this.pass }
   get featured() { return featuredPaintCar(this.quests.weekly.id) }
   get canCompleteCup() {
-    return !this.ended && forgeLevel(this.pass) < FORGE_PASS.levels && !this.pass?.cups?.includes(this.quests.weekly.id)
+    return !this.ended && forgeLevel(this.pass) < this.season.levels && !this.pass?.cups?.includes(this.quests.weekly.id)
   }
 
   completeCup() {
-    this.pass = advanceForgeCupProgress(this.pass, this.quests.weekly.id, this.now)
+    this.pass = advanceForgeCupProgress(this.pass, this.quests.weekly.id, this.now, this.season)
   }
 
   completeTask(kind: QuestKind) {
@@ -51,7 +57,7 @@ export class SeasonSession {
         ? { kind, trackId: `preview-${daily.id}-${i}` }
         : { kind: 'race', activities: [kind] })
     }
-    this.pass = advanceForgeProgress(this.pass, this.quests.daily, this.now)
+    this.pass = advanceForgeProgress(this.pass, this.quests.daily, this.now, this.season)
   }
 
   completeDay() {
@@ -60,21 +66,22 @@ export class SeasonSession {
 
   nextDay() {
     if (this.ended) return
-    this.clock += DAY_MS
+    this.clock = Math.min((periodIds(this.clock).daily + 1) * DAY_MS, this.season.endsAt)
     this.quests = refreshQuestLedger(this.quests, this.now)
   }
 
   jump(level: number) {
-    if (!Number.isInteger(level) || level < 0 || level > FORGE_PASS.levels) throw new RangeError(`Unknown ${PASS_NAME} level.`)
+    if (!Number.isInteger(level) || level < 0 || level > this.season.levels) throw new RangeError(`Unknown ${PASS_NAME} level.`)
     this.reset()
-    for (let i = 0; i < level; i++) {
-      if (i > 0) this.nextDay()
+    while (!this.ended && forgeLevel(this.pass) < level) {
       this.completeDay()
+      if (level > this.calendarDays && forgeLevel(this.pass) < level && this.canCompleteCup) this.completeCup()
+      if (forgeLevel(this.pass) < level) this.nextDay()
     }
   }
 
   reset() {
-    this.clock = FORGE_PASS.startsAt
+    this.clock = this.season.startsAt
     this.quests = newQuestLedger(this.now)
     this.pass = undefined
   }
@@ -84,7 +91,7 @@ export class SeasonSession {
   }
 
   spin(spin: ForgeSpin): PaintColor {
-    if (!isForgeSpin(spin) || !this.pass || spin.day > forgeLevel(this.pass)) throw new Error('Spin unavailable in this preview.')
+    if (!isForgeSpin(spin, this.season) || !this.pass || spin.day > forgeLevel(this.pass)) throw new Error('Spin unavailable in this preview.')
     const source = forgeSpinSourceId(spin)
     const receipt = this.pass.spins.find(item => forgeSpinSourceId(item) === source)
     if (receipt) return receipt.color

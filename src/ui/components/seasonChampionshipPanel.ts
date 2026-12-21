@@ -1,4 +1,6 @@
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { championshipSeasonForAccount } from '@/application/progression/cloudCupClient'
+import type { SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { SEASON_CHAMPIONSHIP, type ChampionshipCup, type ChampionshipEntry, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -50,13 +52,15 @@ function standingsEntry(entry: ChampionshipEntry, cups: readonly ChampionshipCup
   return item
 }
 
-export function renderChampionshipStandings(standings: ChampionshipStandings): HTMLElement {
+export function renderChampionshipStandings(standings: ChampionshipStandings, season?: Pick<SeasonDefinition, 'title'>): HTMLElement {
   const { cups, entries, mine, final } = standings
   const result = element('div', 'season-championship-content')
   const calendar = createUiSurface('section', 'season-championship-overview')
+  if (season?.title) calendar.setAttribute('aria-label', `${season.title} Championship schedule`)
   const settled = cups.filter(cup => cup.status === 'settled').length
+  const counted = Math.min(SEASON_CHAMPIONSHIP.countedCups, cups.length)
   calendar.append(element('h3', '', final ? 'Final standings' : `${settled} of ${cups.length} Cups settled`),
-    element('p', '', `Your best ${SEASON_CHAMPIONSHIP.countedCups} of ${cups.length} Cup scores count.`),
+    element('p', '', counted === cups.length ? 'Every Cup score counts.' : `Your best ${counted} of ${cups.length} Cup scores count.`),
     cupSchedule(cups))
   result.append(calendar)
   const board = createUiSurface('section', 'season-championship-board', 'dense')
@@ -72,7 +76,9 @@ export function renderChampionshipStandings(standings: ChampionshipStandings): H
 export function createSeasonChampionshipPanel(cloud: CloudProgressPort | undefined) {
   const root = createUiSurface('section', 'season-championship-panel', 'dense')
   const abort = new AbortController()
-  const owner = cloud?.snapshot()?.userId
+  const account = cloud?.snapshot()
+  const owner = account?.userId
+  const season = championshipSeasonForAccount(account)
   const epoch = cloud?.accountEpoch?.()
   const isCurrent = () => !abort.signal.aborted && cloud?.snapshot()?.userId === owner && cloud?.accountEpoch?.() === epoch
 
@@ -89,8 +95,8 @@ export function createSeasonChampionshipPanel(cloud: CloudProgressPort | undefin
     status.setAttribute('role', 'status')
     root.replaceChildren(status)
     try {
-      const standings = await cloud.seasonChampionship(abort.signal)
-      if (isCurrent()) root.replaceChildren(renderChampionshipStandings(standings))
+      const standings = await cloud.seasonChampionship(abort.signal, season)
+      if (isCurrent()) root.replaceChildren(renderChampionshipStandings(standings, season))
     } catch {
       if (!isCurrent()) return
       status.textContent = 'Could not load season standings.'

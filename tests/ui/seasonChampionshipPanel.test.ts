@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
+import { newSeason } from '@/domain/progression/seasonDefinition'
 import { SEASON_CHAMPIONSHIP, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import { createSeasonChampionshipPanel, renderChampionshipStandings } from '@/ui/components/seasonChampionshipPanel'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
@@ -45,4 +46,16 @@ it('keeps partial standings provisional while a selected Cup settles', () => {
   expect(partial.textContent).toContain('3 of 4 Cups settled')
   expect(partial.textContent).toContain('Finalizing')
   expect(partial.textContent).not.toContain('Season champion')
+})
+
+it('loads the active released championship and describes a roster that counts every Cup', async () => {
+  const season = { ...newSeason('76b298c4-39f0-4137-95ad-341d5ab671f4'), title: 'Spring Cup', weeks: [20843, 20850, 20857] }
+  const cups = season.weeks.map(week => ({ week, status: 'scheduled' as const }))
+  const load = vi.fn().mockResolvedValue({ seasonId: season.id, cups, final: false, entries: [], mine: null })
+  const cloud = { snapshot: () => ({ userId: '222', currentSeason: season }), seasonChampionship: load } as unknown as CloudProgressPort
+  const panel = createSeasonChampionshipPanel(cloud)
+  await vi.waitFor(() => expect(panel.element.textContent).toContain('Every Cup score counts.'))
+  expect(panel.element.querySelector('[aria-label="Spring Cup Championship schedule"]')).not.toBeNull()
+  expect(load).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), season)
+  panel.cleanup()
 })
