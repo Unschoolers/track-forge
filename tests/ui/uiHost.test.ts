@@ -191,38 +191,50 @@ describe('DomUiHost', () => {
     expect(listeners.size).toBe(0)
   })
 
-  it('shows a top quest toast for five seconds without restarting it on snapshot updates', () => {
+  it('dismisses notices and keeps their ten-second deadlines across paused snapshot updates', () => {
     vi.useFakeTimers()
     const { root, update, host } = setup()
     const state: AppSnapshot = {
-      ...snapshot('home'), notice: 'Track saved.', questCompletion: { count: 1 },
+      ...snapshot('race'), overlay: { type: 'pause' }, notice: 'Rival ghost unavailable. Racing solo. Your verified time still counts.',
+      questCompletion: { count: 1 },
     }
     try {
       update(state)
       const stack = root.querySelector('.toast-stack')
-      const quest = stack?.querySelector('.toast--quest')
+      if (!stack) throw new Error('Missing toast stack')
+      const notice = stack.querySelector<HTMLElement>('.toast:not(.toast--quest)')
+      const quest = stack.querySelector<HTMLElement>('.toast--quest')
+      expect(notice?.getAttribute('role')).toBe('status')
       expect(quest?.textContent).toContain('Quest complete')
-      expect(quest?.getAttribute('role')).toBe('status')
-      expect(stack?.querySelector('.toast:not(.toast--quest)')?.textContent).toBe('Track saved.')
+      expect(root.querySelector('.pause-modal')?.textContent).not.toContain('Rival ghost unavailable')
       vi.advanceTimersByTime(4000)
       update({ ...state })
-      expect(stack?.querySelector('.toast--quest')).toBe(quest)
-      vi.advanceTimersByTime(999)
-      expect(stack?.querySelector('.toast--quest')).toBe(quest)
-      vi.advanceTimersByTime(1)
-      expect(stack?.querySelector('.toast--quest')).toBeNull()
+      expect(stack.querySelector('.toast--quest')).toBe(quest)
+      expect(stack.querySelector('.toast:not(.toast--quest)')).toBe(notice)
+      notice?.querySelector<HTMLButtonElement>('button')?.click()
       update({ ...state })
-      expect(stack?.querySelector('.toast--quest')).toBeNull()
-      expect(stack?.querySelector('.toast:not(.toast--quest)')?.textContent).toBe('Track saved.')
-      update({ ...state, questCompletion: { count: 2 } })
-      expect(stack?.querySelector('.toast--quest')?.textContent).toContain('2 quests completed')
+      expect(stack.querySelector('.toast:not(.toast--quest)')).toBeNull()
+      vi.advanceTimersByTime(5999)
+      expect(stack.querySelector('.toast--quest')).toBe(quest)
+      vi.advanceTimersByTime(1)
+      expect(stack.querySelector('.toast--quest')).toBeNull()
+      update({ ...state })
+      expect(stack.querySelector('.toast')).toBeNull()
+      update({ ...state, notice: 'New notice.', questCompletion: { count: 2 } })
+      expect(stack.querySelector('.toast--quest')?.textContent).toContain('2 quests completed')
+      expect(stack.querySelector('.toast:not(.toast--quest)')?.textContent).toBe('New notice.')
+      vi.advanceTimersByTime(9999)
+      expect(stack.querySelectorAll('.toast')).toHaveLength(2)
+      vi.advanceTimersByTime(1)
+      expect(stack.querySelector('.toast')).toBeNull()
+      update({ ...state, notice: 'New notice.' })
+      expect(stack.querySelector('.toast:not(.toast--quest)')).toBeNull()
     } finally {
       host.destroy()
       vi.useRealTimers()
     }
     expect(root.querySelector('.toast')).toBeNull()
   })
-
 
   it('keeps both the garage and quest entry points and dialogs available', () => {
     const { root, port, update, host } = setup()

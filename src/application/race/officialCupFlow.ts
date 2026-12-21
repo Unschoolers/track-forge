@@ -34,7 +34,7 @@ interface RivalPin {
   readonly week: number
   readonly revision: string
   readonly attemptId: string
-  readonly choice: VerifiedCupRival
+  choice: VerifiedCupRival
   projection?: string | null
 }
 type Presentation = NonNullable<AppSnapshot['cupPractice']>
@@ -216,17 +216,31 @@ export class OfficialCupFlow {
       run.ghostNotice = 'Rehearsal races run without a public rival.'
       return null
     }
-    run.ghostNotice = 'Rival ghost unavailable. Racing solo. Your verified time still counts.'
-    if (!cloud?.verifiedCupLeaderRound || rival.projection === null) return null
-    try {
-      const response = await cloud.verifiedCupLeaderRound(rival.week, index, rival.projection, run.abort.signal, rival.choice)
+    const soloNotice = 'Rival ghost unavailable. Racing solo. Your verified time still counts.'
+    run.ghostNotice = soloNotice
+    const fetchRival = cloud?.verifiedCupLeaderRound?.bind(cloud)
+    if (!fetchRival || rival.projection === null) return null
+    const load = async (choice: VerifiedCupRival, projection?: string) => {
+      const response = await fetchRival(rival.week, index, projection, run.abort.signal, choice)
       if (!this.current(run)) throw new Error('Verified Cup account changed.')
-      const ghost = decodeOfficialRival(response, run.configuration, ticket, rival.choice, rival.projection)
+      return decodeOfficialRival(response, run.configuration, ticket, choice, projection)
+    }
+    try {
+      let ghost = await load(rival.choice, rival.projection)
+      if (!ghost && rival.projection === undefined && rival.choice.kind !== 'leader') {
+        const leader: VerifiedCupRival = { kind: 'leader' }
+        ghost = await load(leader)
+        if (ghost) {
+          rival.choice = leader
+          run.ghostNotice = 'Selected rival unavailable. Racing the world leader instead.'
+        }
+      }
       rival.projection ??= ghost?.projectionId ?? null
-      if (ghost) delete run.ghostNotice
+      if (ghost && run.ghostNotice === soloNotice) delete run.ghostNotice
       return ghost
     } catch (error) {
       if (!this.current(run)) throw error
+      run.ghostNotice = 'Rival replay could not be loaded. Racing solo. Your verified time still counts.'
       return null
     }
   }

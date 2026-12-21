@@ -90,12 +90,12 @@ it('distinguishes private verification retry from a new race and never claims un
   expect(accepted.querySelector('[data-action="retry-cup-practice"]')).toBeNull()
 })
 
-it('defaults to the nearest faster racer and does not load friends until selected', async () => {
+it('defaults to the world leader and does not load friends until selected', async () => {
   const listFriends = vi.fn(async () => [])
   const { find, actions } = fixture(null, 3, listFriends)
   await vi.waitFor(() => expect(find('prepare-weekly-cup')).not.toBeNull())
   find('prepare-weekly-cup')?.click()
-  expect(actions.continue).toHaveBeenCalledExactlyOnceWith({ kind: 'nearest' })
+  expect(actions.continue).toHaveBeenCalledExactlyOnceWith({ kind: 'leader' })
   expect(listFriends).not.toHaveBeenCalled()
 })
 
@@ -105,20 +105,15 @@ it('lets players select only an accepted friend by opaque relationship ID', asyn
     { id: accepted, name: 'Racer', state: 'accepted' },
     { id: '22222222-2222-4222-8222-222222222222', name: 'Pending racer', state: 'incoming' },
   ])
-  const mode = () => frame.body.querySelector<HTMLSelectElement>('[data-action="cup-rival-mode"]')
-  await vi.waitFor(() => expect(mode()).not.toBeNull())
-  const picker = mode()
-  if (!picker) throw new Error('Missing Cup rival picker.')
-  picker.value = 'friend'
-  picker.dispatchEvent(new Event('change'))
+  const control = (action: string) => frame.body.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  await vi.waitFor(() => expect(control('change-cup-rival')).not.toBeNull())
+  control('change-cup-rival')?.click()
+  control('cup-rival-friend')?.click()
   expect(find('prepare-weekly-cup')?.disabled).toBe(true)
-  const friend = () => frame.body.querySelector<HTMLSelectElement>('[data-action="cup-rival-friend"]')
-  await vi.waitFor(() => expect(friend()?.options).toHaveLength(2))
-  expect(friend()?.textContent).not.toContain('Pending racer')
-  const selected = friend()
-  if (!selected) throw new Error('Missing Cup friend picker.')
-  selected.value = accepted
-  selected.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(control(`cup-rival-friend-${accepted}`)).not.toBeNull())
+  expect(frame.body.textContent).not.toContain('Pending racer')
+  control(`cup-rival-friend-${accepted}`)?.click()
+  expect(control('change-cup-rival')?.getAttribute('aria-expanded')).toBe('false')
   find('prepare-weekly-cup')?.click()
   expect(actions.continue).toHaveBeenCalledExactlyOnceWith({ kind: 'friend', friendId: accepted })
 })
@@ -126,34 +121,35 @@ it('lets players select only an accepted friend by opaque relationship ID', asyn
 it('does not offer to replace a rival while continuing an issued attempt', async () => {
   const { frame, find, actions } = fixture('issued', 3, async () => [])
   await vi.waitFor(() => expect(find('prepare-weekly-cup')).not.toBeNull())
-  expect(frame.body.querySelector('[data-action="cup-rival-mode"]')).toBeNull()
-  expect(frame.body.textContent).toContain('Rival ghost: Nearest faster racer')
+  expect(frame.body.querySelector('[data-action="change-cup-rival"]')).toBeNull()
+  expect(frame.body.textContent).toContain('Rival ghost: World leader')
   find('prepare-weekly-cup')?.click()
   expect(actions.continue).toHaveBeenCalledExactlyOnceWith(undefined)
 })
 
 it.each([
   ['11111111-1111-4111-8111-111111111111', 'Personal best'],
-  ['22222222-2222-4222-8222-222222222222', 'Nearest faster racer'],
+  ['22222222-2222-4222-8222-222222222222', 'World leader'],
 ] as const)('shows the pinned opponent only for its own attempt %s', async (attemptId, label) => {
   const { frame, find } = fixture('ready', 3, undefined, { attemptId, kind: 'personal' })
   await vi.waitFor(() => expect(find('prepare-weekly-cup')?.textContent).toContain('Continue Cup'))
   expect(frame.body.textContent).toContain(`Rival ghost: ${label}`)
-  expect(frame.body.querySelector('[data-action="cup-rival-mode"]')).toBeNull()
+  expect(frame.body.querySelector('[data-action="change-cup-rival"]')).toBeNull()
 })
 
 it('keeps a changed rival selection when the earlier friends request fails', async () => {
-  const { frame, find, actions } = fixture('complete', 3, async () => { throw new Error('Friends unavailable') })
+  let fail: (reason: Error) => void = () => { throw new Error('Missing pending request.') }
+  const friends = new Promise<never>((_resolve, reject) => { fail = reject })
+  const { frame, find, actions } = fixture('complete', 3, () => friends)
+  const control = (action: string) => frame.body.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
   await vi.waitFor(() => expect(find('restart-verified-cup')).not.toBeNull())
-  const picker = frame.body.querySelector<HTMLSelectElement>('[data-action="cup-rival-mode"]')
-  if (!picker) throw new Error('Missing Cup rival picker.')
-  picker.value = 'friend'
-  picker.dispatchEvent(new Event('change'))
+  control('change-cup-rival')?.click()
+  control('cup-rival-friend')?.click()
   expect(find('restart-verified-cup')?.disabled).toBe(true)
-  picker.value = 'leader'
-  picker.dispatchEvent(new Event('change'))
+  control('cup-rival-leader')?.click()
+  fail(new Error('Friends unavailable'))
   await vi.waitFor(() => expect(frame.body.textContent).toContain('Friends unavailable'))
-  expect(frame.body.querySelector<HTMLElement>('[data-action="retry-cup-rival-friends"]')?.hidden).toBe(true)
+  expect(control('retry-cup-rival-friends')?.closest('[hidden]')).not.toBeNull()
   find('restart-verified-cup')?.click()
   expect(actions.restart).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111', { kind: 'leader' })
 })
@@ -164,14 +160,14 @@ it.each(['complete', 'abandoning'] as const)('offers a fresh run after all retri
   expect(frame.body.textContent).toContain('3 retries per run')
   expect(frame.body.textContent).not.toContain('0/3 retries')
   find('restart-verified-cup')?.click()
-  expect(actions.restart).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111', { kind: 'nearest' })
+  expect(actions.restart).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111', { kind: 'leader' })
 })
 
 it.each(['complete', 'abandoning'] as const)('does not offer an eighth run even with retries unused (%s)', async status => {
   const { frame, find } = fixture(status, 3, undefined, undefined, 0)
   await vi.waitFor(() => expect(frame.body.textContent).toContain('No Cup starts left'))
   expect(find('restart-verified-cup')).toBeNull()
-  expect(frame.body.querySelector('[data-action="cup-rival-mode"]')).toBeNull()
+  expect(frame.body.querySelector('[data-action="change-cup-rival"]')).toBeNull()
 })
 
 it('allows retries on run seven and warns before abandoning the last run', async () => {
@@ -195,11 +191,26 @@ it('retries an unavailable attempt without issuing a race or duplicating the pic
   const actions = { enabled: true, rounds: 3, read, continue: vi.fn(), restart: vi.fn(), abandon: vi.fn() }
   appendVerifiedCupActions(frame, actions)
   await vi.waitFor(() => expect(frame.body.textContent).toContain('Offline'))
-  expect(frame.body.querySelector('[data-action="cup-rival-mode"]')).toBeNull()
+  expect(frame.body.querySelector('[data-action="change-cup-rival"]')).toBeNull()
   frame.footer.querySelector<HTMLButtonElement>('[data-action="retry-verified-cup-status"]')?.click()
-  await vi.waitFor(() => expect(frame.body.querySelectorAll('[data-action="cup-rival-mode"]')).toHaveLength(1))
+  await vi.waitFor(() => expect(frame.body.querySelectorAll('[data-action="change-cup-rival"]')).toHaveLength(1))
   expect(frame.footer.querySelector('[data-action="retry-verified-cup-status"]')).toBeNull()
   expect(read).toHaveBeenCalledTimes(2)
   expect(actions.continue).not.toHaveBeenCalled()
   expect(actions.restart).not.toHaveBeenCalled()
+})
+
+it('shows the current rival compactly and allows changing or canceling a choice', async () => {
+  const { frame, find, actions } = fixture(null)
+  const control = (action: string) => frame.body.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  await vi.waitFor(() => expect(control('change-cup-rival')).not.toBeNull())
+  expect(frame.body.querySelector('.cup-rival-current')?.textContent).toBe('World leader')
+  expect(control('change-cup-rival')?.getAttribute('aria-expanded')).toBe('false')
+  control('change-cup-rival')?.click()
+  control('cup-rival-personal')?.click()
+  expect(frame.body.querySelector('.cup-rival-current')?.textContent).toBe('Personal best')
+  control('change-cup-rival')?.click()
+  control('change-cup-rival')?.click()
+  find('prepare-weekly-cup')?.click()
+  expect(actions.continue).toHaveBeenCalledExactlyOnceWith({ kind: 'personal' })
 })

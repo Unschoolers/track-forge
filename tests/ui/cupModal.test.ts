@@ -545,7 +545,7 @@ it('opens season standings from the Cup hub starting with Red Fury on December 2
   } finally { vi.useRealTimers() }
 })
 
-it.each([true, false])('offers the personal rival picker only on the active verified Cup (verified=%s)', async verified => {
+it.each([true, false])('offers the compact rival picker only on the active verified Cup (verified=%s)', async verified => {
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     vi.setSystemTime(Date.UTC(2026, 11, 14, 12))
@@ -558,13 +558,14 @@ it.each([true, false])('offers the personal rival picker only on the active veri
     const callbacks = { ...actions(), readVerified: vi.fn(async () => null) }
     const overlay = createCupModal(initial, callbacks, undefined, { account: { userId: '123', progress: null } })
     await vi.waitFor(() => expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')).not.toBeNull())
-    expect(Boolean(overlay.querySelector('[data-action="cup-rival-mode"]'))).toBe(verified)
+    expect(Boolean(overlay.querySelector('[data-action="change-cup-rival"]'))).toBe(verified)
+    expect(overlay.querySelector('.cup-rival-current')?.textContent).toBe(verified ? 'World leader' : undefined)
     expect(callbacks.readVerified).toHaveBeenCalledTimes(verified ? 1 : 0)
     if (verified) {
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('3 retries per run')
       expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')?.textContent).toBe('Start run 1 of 7')
       overlay.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.click()
-      expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, { kind: 'nearest' })
+      expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, { kind: 'leader' })
     }
   } finally { vi.useRealTimers() }
 })
