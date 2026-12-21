@@ -20,6 +20,21 @@ Pair the [512 × 512 icon](Google-Play/Icon-512.png) with the Blueprint feature.
 
 Lead with the [Rivalry cover](itch-io/00-Rivalry.jpg). The two cars, orange logo and helmeted rival stay legible at the 315 × 250 browse size. Use the [transparent page banner](Extras/itch-Banner.png) on a dark background. Start the gallery with images 05, 07, 06, 11 and 12.
 
+## Trailers
+
+[Landscape · 1920 × 1080](Videos/Landscape/Wheeligans-Landscape.m3u8) · [Vertical · 1080 × 1920](Videos/Vertical/Wheeligans-Vertical.m3u8) · [Four-second comparison](Videos/Wheeligans-Endings.mp4)
+
+The blue coupe crosses the finish line before the animated Wheeligans logo appears at 27.13 seconds. Both 30-second trailers run at 60 fps and retain the original audio and “Your track. Their problem.” line.
+
+The repository keeps each trailer as a local HLS playlist with fragmented MP4 media. Open the playlist in VLC after checking out the folder. Keep the media beside the playlist. To make standalone MP4s from these compact copies without re-encoding, run the following in `marketing/store` with FFmpeg installed.
+
+```sh
+ffmpeg -i Videos/Landscape/Wheeligans-Landscape.m3u8 -c copy -movflags +faststart Wheeligans-Landscape.mp4
+ffmpeg -i Videos/Vertical/Wheeligans-Vertical.m3u8 -c copy -movflags +faststart Wheeligans-Vertical.mp4
+```
+
+Use the separately delivered full-quality MP4 masters for publication. Choose landscape for the Play listing and the itch.io page, and vertical for mobile promotion.
+
 ## Identity
 
 [Transparent wordmark](Brand/Wheeligans-Logo.png) · [Mascot](Brand/Wheeligans-Icon.png) · [Video thumbnail](Extras/YouTube-Thumbnail.jpg)
