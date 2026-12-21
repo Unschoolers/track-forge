@@ -14,9 +14,10 @@ export async function resolveCupConfiguration(config: ApiConfig, week: number): 
   if (usesCupPartition(week) && (!manifest || !isVerifiedCup(manifest.snapshot)))
     throw new HttpError(HTTP_STATUS.conflict, 'This Cup is awaiting the dedicated storage cutover.')
   if (manifest) {
-    const bundled = manifest.rewardOverride === undefined && manifest.admission === 'closed' && manifest.revision === cupSnapshotRevision(weeklyCup(week))
+    const bundled = manifest.racerReward === undefined && manifest.rewardOverride === undefined && manifest.admission === 'closed' && manifest.revision === cupSnapshotRevision(weeklyCup(week))
     return { schemaVersion: CUP_SNAPSHOT_VERSION, revision: manifest.revision,
       source: bundled ? 'bundled' : 'published', snapshot: manifest.snapshot,
+      ...(manifest.racerReward ? { racerReward: manifest.racerReward } : {}),
       ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }),
       ...(manifest.rewardOverride === undefined ? {} : { rewardOverride: manifest.rewardOverride }) }
   }

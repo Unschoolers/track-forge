@@ -3218,6 +3218,25 @@ it('requires the player to prepare again if the Cup changes while the garage is 
   } finally { controller.destroy(); vi.useRealTimers() }
 })
 
+it('refreshes the displayed racer assignment without changing the competitive Cup revision', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.UTC(2026, 11, 14))
+  const configuration: WeeklyCupConfiguration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: weeklyCup(Date.now() / 86400000) }
+  const assigned: WeeklyCupConfiguration = { ...configuration, racerReward: {
+    id: 'precision-driver', label: 'Precision Driver', revision: 'b'.repeat(64), avatar: { car: 'blue', rarity: 'Common' },
+  } }
+  const resolve = vi.fn(async () => configuration)
+  const cloud = { snapshot: () => ({ userId: '123', progress: null }), currentWeeklyCupConfiguration: resolve } as unknown as CloudProgressPort
+  const { controller } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+  try {
+    controller.dispatch({ type: 'open-cup' })
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration }))
+    resolve.mockResolvedValue(assigned)
+    controller.dispatch({ type: 'cup-refresh-weekly' })
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration: assigned }))
+  } finally { controller.destroy(); vi.useRealTimers() }
+})
+
 it('invalidates cached Cup data on revision change and cancels an old rank read at rollover', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(Date.UTC(2026, 11, 14))

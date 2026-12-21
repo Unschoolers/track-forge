@@ -36,14 +36,19 @@ interface CupPublicationRequest {
 
 type ReadyWeeklyMenu = Extract<NonNullable<AppSnapshot['weeklyCupMenu']>, { status: 'ready' }>
 const MENU_FRESH_MS = 30_000
+function sameCupPrizePresentation(before: WeeklyCupConfiguration, after: WeeklyCupConfiguration): boolean {
+  const previousReward = cupExtraReward(before)
+  const nextReward = cupExtraReward(after)
+  return previousReward?.skinId === nextReward?.skinId && previousReward?.topRank === nextReward?.topRank &&
+    before.racerReward?.id === after.racerReward?.id && before.racerReward?.revision === after.racerReward?.revision
+}
+
 function sameMenuPresentation(previous: AppSnapshot['weeklyCupMenu'], next: NonNullable<AppSnapshot['weeklyCupMenu']>): boolean {
   if (!previous || previous.week !== next.week || previous.status !== next.status) return false
   if (previous.status !== 'ready' || next.status !== 'ready') return true
   const before = previous.configuration.effectiveWindow ?? previous.configuration.snapshot
   const after = next.configuration.effectiveWindow ?? next.configuration.snapshot
-  const previousReward = cupExtraReward(previous.configuration)
-  const nextReward = cupExtraReward(next.configuration)
-  return previousReward?.skinId === nextReward?.skinId && previousReward?.topRank === nextReward?.topRank &&
+  return sameCupPrizePresentation(previous.configuration, next.configuration) &&
     previous.configuration.revision === next.configuration.revision &&
     previous.configuration.displayTitle === next.configuration.displayTitle &&
     before.startsAt === after.startsAt && before.endsAt === after.endsAt &&

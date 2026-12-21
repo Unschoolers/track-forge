@@ -253,8 +253,26 @@
   object-fit: contain; object-position: right top;
   filter: drop-shadow(0 .45rem .7rem #0008);
 }
-#app .cup-featured-skin .cup-featured-racer {
-  top: 6%; right: 2%; width: 68%; height: 54%;
+#app .cup-featured-skin-preview {
+  position: absolute; top: 48%; right: 2%; width: 45%; height: 19%;
+  object-fit: contain; object-position: right center;
+  filter: drop-shadow(0 .25rem .4rem #0008);
+}
+#app .cup-racer-art-unavailable {
+  color: var(--cup-muted); font-size: .7rem;
+}
+#app .cup-featured-art .cup-racer-art-unavailable {
+  position: absolute; top: 20%; right: 5%;
+}
+#app .cup-featured-art.cup-featured-custom-racer {
+  inset: 0 0 0 38%;
+  mask-image: none;
+}
+#app .cup-featured-custom-racer .cup-featured-racer {
+  top: 2%; right: 2%; width: 96%; height: 55%;
+}
+#app .cup-featured-custom-racer .cup-featured-skin-preview {
+  top: 56%; right: 4%; width: 55%; height: 15%;
 }
 #app .cup-rank-lockup {
   display: grid; gap: .15rem; justify-items: start;
@@ -580,6 +598,8 @@
   #app .cup-hub-featured .cup-featured { grid-row: 1 / 3; }
   #app .cup-modal .cup-featured-title { font-size: 1.6rem; }
   #app .cup-featured-copy { min-height: 7rem; }
+  #app .cup-featured-custom-racer .cup-featured-racer { height: 80%; }
+  #app .cup-featured-custom-racer .cup-featured-skin-preview { top: 80%; height: 12%; }
   #app .cup-featured-rank.is-ranked { font-size: 1.6rem; }
   #app .cup-featured .cup-rank-lockup { display: flex; align-items: baseline; gap: .45rem; }
 }
