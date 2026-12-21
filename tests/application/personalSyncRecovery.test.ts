@@ -18,7 +18,7 @@ import { CloudHttpError } from '@/application/progression/cloudHttp'
 
 const id = asTrackId('personal-track')
 const base = requireFixture(decodeTrack({ ...createStarterTrack(id, 100), origin: 'local' }, 100))
-function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
+function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', emailOnly = false) {
   let local = initial
   const additional: Track[] = []
   let epoch = 1
@@ -76,6 +76,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   }))
   const downloadReceivedReplay = vi.fn<NonNullable<CloudProgressPort['downloadReceivedReplay']>>(async () => { throw new Error('Unexpected received replay download') })
   const cloud = {
+    emailOnly,
     snapshot: () => ({ userId: owner, trackBackupsAllowed: true, personalRecordsAllowed: Boolean(recordKind), progress: null }),
     accountEpoch: () => epoch, listPersonal, uploadPersonal, downloadPersonal, downloadReceivedReplay,
   } as unknown as CloudProgressPort
@@ -328,6 +329,26 @@ it('persists verified owner consent before any upload and does not transfer it t
   f.changeOwner('player')
   sync.disable()
   expect(f.reopen().enabled()).toBe(false)
+})
+
+it('resumes browser sync on sign-in without automatically sharing a previous player’s local library', async () => {
+  const f = fixture(base, 'both', true)
+  const first = f.reopen()
+  first.enable('player')
+  expect(first.enabled()).toBe(true)
+  first.disable()
+  f.changeOwner('another')
+  const other = f.reopen()
+  other.enable('another')
+  expect(other.enabled()).toBe(false)
+  await other.sync()
+  expect(f.listPersonal).not.toHaveBeenCalled()
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+  f.changeOwner('player')
+  const original = f.reopen()
+  original.enable('player')
+  await original.sync()
+  expect(f.uploadPersonal).toHaveBeenCalled()
 })
 
 it('continues safe sync after one item is rejected as too large without acknowledging it', async () => {

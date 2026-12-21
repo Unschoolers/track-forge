@@ -3,6 +3,8 @@ import { createModalFrame, setModalTitle } from '@/ui/modals/modalFrame'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
 
+export const BROWSER_EMAIL_SESSION_NOTICE = 'Reloading this page requires a new email code.'
+
 export interface EmailCodePort {
   requestCode(email: string): Promise<{ challengeId: string }>
   verifyCode(challengeId: string, code: string): Promise<void>

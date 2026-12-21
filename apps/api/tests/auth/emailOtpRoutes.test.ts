@@ -47,6 +47,24 @@ beforeEach(() => {
 })
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs() })
 
+it('admits browser email requests only from the dedicated game origin', async () => {
+  const gameOrigin = 'https://wheeligans.whatfees.ca'
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', `https://trackforge.local,${gameOrigin}`)
+  const preflight = { origin: gameOrigin, 'access-control-request-method': 'POST',
+    'access-control-request-headers': 'content-type,x-trackforge-client,x-trackforge-installation' }
+  for (const action of [start, verify]) {
+    const result = await action(request(undefined, preflight, 'OPTIONS'), context)
+    expect(result).toMatchObject({ status: 204, headers: { 'Access-Control-Allow-Origin': gameOrigin,
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client, X-TrackForge-Installation' } })
+    const forbidden = await action(request(undefined, { ...preflight, origin: 'https://html-classic.itch.zone' }, 'OPTIONS'), context)
+    expect(forbidden.status).toBe(403)
+    expect(forbidden.headers).not.toHaveProperty('Access-Control-Allow-Origin')
+  }
+  expect(mocks.start).not.toHaveBeenCalled()
+  expect(mocks.verify).not.toHaveBeenCalled()
+  expect(mocks.issue).not.toHaveBeenCalled()
+})
+
 it('starts a challenge without resolving an identity or disclosing existence', async () => {
   const result = await start(request({ email: 'player@example.test' }), context)
   expect(result.status).toBe(200)

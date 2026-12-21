@@ -6,8 +6,7 @@ import { CloudProgressClient, type CloudProgressPort, type PlayerAuthenticationP
 import { DeviceSessionClient, SessionRejected } from '@/application/progression/deviceSession'
 import { prepareGuestRecovery, readExistingGuestRecovery, type GuestRecoveryStorage } from '@/application/progression/guestRecoveryCredential'
 import { createNativeGuestRecoveryStorage } from './nativeGuestRecovery'
-import { withInstallationHint } from './installationId'
-import { installedClientHeader } from '@/application/updates/clientBuild'
+import { createCloudSessionFetch, readInstalledClientBuild } from './cloudSessionFetch'
 
 interface NativeGoogleIdentity {
   requestCredential(options: { mode: 'interactive' | 'automatic' }): Promise<{ idToken?: string }>
@@ -189,26 +188,18 @@ function createNativeIdentity(storage: KeyValueStore, provider: RegisteredSessio
   }
 }
 
-/** Both native platforms share session renewal and account ownership; browser builds remain offline-only. */
+/** Both native platforms share session renewal and account ownership. */
 export function createNativeCloudProgress(storage: KeyValueStore): CloudProgressPort | undefined {
   const android = Capacitor.getPlatform() === 'android'
   const identity = android ? androidPlugin : desktopIdentity()
   if (!identity) return undefined
   const plugin: NativeGoogleIdentity = identity
   const api = TRACKFORGE_API_BASE
-  const build = installedClientHeader(import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL,
-    Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN), Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT),
-    Number(import.meta.env.VITE_TRACKFORGE_PLAY_VERSION_CODE))
-  const versionedFetch: typeof fetch = (input, init) => {
-    const headers = new Headers(init?.headers)
-    if (build) headers.set('X-TrackForge-Client', build)
-    return globalThis.fetch(input, { ...init, headers })
-  }
   const sessions = new DeviceSessionClient(api, {
     read: async () => (await plugin.readSession()).data,
     write: data => plugin.writeSession({ data }),
     clear: () => plugin.clearSession(),
-  }, withInstallationHint(versionedFetch, storage, api), undefined, android)
+  }, createCloudSessionFetch(storage, readInstalledClientBuild()), undefined, android)
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
   return new CloudProgressClient(api, createNativeIdentity(storage, createGoogleProvider(plugin, sessions), sessions), sessions.fetch, { mode: 'discover', remembered: {
     read: remembered,

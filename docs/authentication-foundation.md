@@ -154,13 +154,69 @@ retires email bindings permanently as with linked Google accounts.
 
 The native login, secure-account and reconnect flows use the existing protected
 session storage. The public deletion website supports existing-only email
-verification. General gameplay web login remains out of scope pending a
-separate browser storage and embedding review. No new client feature flag.
+verification.
+
 The in-game email dialog mounts inside the app material hierarchy, outside the
 re-rendered screen root, and keeps the form scrollable within the visible
 keyboard viewport. Android Back dismisses only the active dialog; a pending
 request cannot be dismissed. The numeric code field retains paste and
 one-time-code autocomplete, without automatically opening the keyboard.
+
+## Browser play and email sign-in
+
+The itch.io game works offline after loading. **Play online** is available
+when choosing a player name and under **Options → Profile**. It opens
+[Wheeligans](https://wheeligans.whatfees.ca) in a separate tab without an
+opener. The shared itch.io frame cannot access the sign-in session. Each
+origin keeps its own local saves. Opening the link does not transfer progress.
+
+Only a top-level HTTPS page at the exact origin in `config/browser-game.json`
+with a release identity offers email sign-in. The browser holds session
+credentials in page memory. Reloading or closing the tab requires a new
+code. Signing in enables private sync of tracks, records and ghosts when the
+account supports backups. The first pass runs automatically at Home. On a
+shared browser, a different account must confirm **Enable sync** in Profile
+before sharing the previous player's local library. Players can disable
+automatic sync in Diagnostics. Native credential storage is unchanged.
+
+### Publishing the browser build
+
+Dispatch **Frontend** on `main` to publish the game on Azure alongside
+the Android and Windows release. The `deploy-web` job reuses the production
+artifact after the mobile, production smoke and lane checks pass. It can
+run independently of both native jobs. The existing `azure-prod` identity
+reads the deployment key at runtime using `Microsoft.Web/staticSites/Read`
+and `Microsoft.Web/staticSites/listsecrets/action` scoped to `wheeligans-play`.
+No deployment key belongs in the repository. The job checks the release
+stamp, HTML and security policy at the custom address before the API
+minimum can advance. PRs and routine pushes cannot deploy the game.
+
+The itch.io upload remains a separate Butler operation. For that upload
+or the initial Azure bootstrap, use the following procedure.
+
+1. Use the checkout and run number and attempt from a verified Frontend run.
+   Set `VITE_TRACKFORGE_UPDATE_CHANNEL=production`, `VITE_TRACKFORGE_BUILD_RUN`
+   and `VITE_TRACKFORGE_BUILD_ATTEMPT`. Run `npm run build -- --base ./`
+   so the itch.io upload can resolve assets under its versioned path.
+   Browser sign-in shares the GitHub minimum build with native releases.
+   Publish a compatible web build before raising `TRACKFORGE_MIN_GITHUB_BUILD`
+   or the API will return HTTP 426 to older browser clients.
+2. Only for a new site without a release stamp, put `wheeligans-release.json`
+   in a copy of `dist/` with string fields `version` (run.attempt) and
+   `commit` (full source SHA). Deploy the copy with `config/staticwebapp.config.json` at its
+   root to the **wheeligans-play** Azure Static Web App (Free plan) using
+   `swa deploy <copy> --env production`. Supply the deployment token through
+   the environment. Keep the Azure headers and stamp out of the itch.io upload.
+3. Check HTTPS and the sign-in screen on the custom domain. Both Function
+   App CORS and `TRACKFORGE_ALLOWED_ORIGINS` must include the exact custom
+   origin alongside the native origins. Keep the shared itch.io origin and
+   the generated Azure hostname out of both lists. Confirm the email
+   endpoint accepts the custom origin and rejects the shared one.
+4. Run `butler push dist unschoolers/wheeligans:html5 --if-changed --userversion <version>`
+   and verify **Play online** on the public game page. To roll back after
+   promotion, release the previous working code with a new build number.
+   Remove the custom origin from both API
+   lists before retiring the host or changing ownership of the DNS record.
 
 ## Explicit guest / registered profile choice
 

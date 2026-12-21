@@ -249,6 +249,64 @@ it('does not re-enable opted-out device sync on same-account reconnect', async (
   expect(sync).not.toHaveBeenCalled()
 })
 
+it('enables sync for the verified browser account on email reconnect in Profile', async () => {
+  const account: CloudAccount = { userId: '1001', progress: null, trackBackupsAllowed: true, authOnly: true }
+  let expired = true
+  const client = {
+    emailOnly: true, snapshot: () => expired ? undefined : account, requiresReconnect: () => expired, reconnect: vi.fn(),
+    requestEmailCode: vi.fn(async () => ({ challengeId: 'reconnect-challenge' })),
+    verifyEmailCode: vi.fn(async () => { expired = false; return account }),
+  } as unknown as CloudProgressPort
+  const enable = vi.fn()
+  const root = createCloudProgressPanel(client, undefined, undefined, { enableDeviceSync: enable })
+  document.body.append(root)
+  const control = (action: string) => root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  requireFixture(control('cloud-account-menu')).click()
+  expect(root.textContent).toMatch(/reload.*new email code/i)
+  expect(control('cloud-reconnect')).toBeNull()
+  expect(control('cloud-google-sign-in')).toBeNull()
+  expect(control('cloud-sign-out')).toBeNull()
+  requireFixture(control('cloud-email-sign-in')).click()
+  const modal = requireFixture(document.querySelector('.email-code-modal'))
+  requireFixture(modal.querySelector<HTMLInputElement>('input[name="email"]')).value = 'racer@example.test'
+  requireFixture(modal.querySelector('form')).requestSubmit()
+  await vi.waitFor(() => expect(modal.querySelector('input[name="code"]')).not.toBeNull())
+  requireFixture(modal.querySelector<HTMLInputElement>('input[name="code"]')).value = '012345'
+  requireFixture(modal.querySelector('form')).requestSubmit()
+  await vi.waitFor(() => expect(document.querySelector('.email-code-modal')).toBeNull())
+  await vi.waitFor(() => expect(control('cloud-account-menu')?.disabled).toBe(false))
+  requireFixture(control('cloud-account-menu')).click()
+  expect(control('cloud-sign-out')).not.toBeNull()
+  expect(client.verifyEmailCode).toHaveBeenCalledExactlyOnceWith('reconnect-challenge', '012345', false)
+  expect(enable).toHaveBeenCalledExactlyOnceWith('1001')
+})
+
+it('keeps manual recovery unavailable when device sync is disabled', async () => {
+  const account: CloudAccount = { userId: '1001', trackBackupsAllowed: true, progress: {
+    ledger: newQuestLedger(0), revision: 1, ownedOutfits: [], equippedOutfits: {}, legacyImported: true,
+  } }
+  const client = { emailOnly: true, snapshot: () => account } as unknown as CloudProgressPort
+  const sync = vi.fn(async () => 'Synced')
+  const root = createCloudProgressPanel(client, undefined, sync, {
+    syncInfo: () => ({ enabled: false, busy: false, lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null, pendingActivities: 0 }),
+  })
+  const control = (action: string) => root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  requireFixture(control('cloud-account-menu')).click()
+  requireFixture(control('cloud-diagnostics')).click()
+  expect(control('cloud-device-recover')).toBeNull()
+  requireFixture(control('cloud-close-diagnostics')).click()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  try {
+    requireFixture(control('cloud-account-menu')).click()
+    requireFixture(control('cloud-device-sync')).click()
+    await vi.waitFor(() => expect(control('cloud-account-menu')?.disabled).toBe(false))
+    expect(sync).not.toHaveBeenCalled()
+    requireFixture(control('cloud-account-menu')).click()
+    requireFixture(control('cloud-device-sync')).click()
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+  } finally { confirm.mockRestore() }
+})
+
 
 it('distinguishes a completed sync with a scheduled follow-up from unsynchronized activities', () => {
   const { root, control } = connectedPanel(null, true, { startupFollowupPending: true })

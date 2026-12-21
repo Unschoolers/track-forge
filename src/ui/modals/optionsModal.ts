@@ -1,7 +1,8 @@
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { AppSnapshot } from '@/application/appState'
 import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
+import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import type { OptionsActions, OptionsNavigation, OptionsTab } from './optionsContracts'
 import { captureOptionsTab, mountOptionsTabs } from './optionsTabs'
@@ -14,6 +15,7 @@ export function createOptionsModal(
   navigation: OptionsNavigation = {},
 ): HTMLElement {
   const inRace = state.overlay.type === 'options' && state.overlay.returnTo === 'race'
+  const inHome = state.overlay.type === 'options' && state.overlay.returnTo === 'home'
   const frame = createModalFrame(
     navigation.requiredUpdate ? 'Update required' : 'Options',
     navigation.requiredUpdate ? 'Install the latest version to continue online. Your saved data stays on this device.'
@@ -31,7 +33,15 @@ export function createOptionsModal(
     else frame.body.append(element('p', 'modal-subtitle', `Install the latest official ${GAME_NAME} release.`))
     return frame.overlay
   }
-  capture('profile', () => { appendProfileOptions(frame, state, actions, navigation.cloudProgress?.snapshot()?.accountKind === 'guest'); return undefined })
+  capture('profile', () => {
+    if (inHome && navigation.playOnline) {
+      const section = createUiSurface('section', 'setup-section')
+      section.append(createMenuAction('Play online', 'options-play-online', navigation.playOnline))
+      frame.body.append(section)
+    }
+    appendProfileOptions(frame, state, actions, navigation.cloudProgress?.snapshot()?.accountKind === 'guest')
+    return undefined
+  })
   if (!inRace) capture('race', () => { appendRaceOptions(frame, state, actions); return undefined })
   capture('audio', () => { appendAudioOptions(frame, state, actions); return undefined })
   capture('display', () => { appendDisplayOptions(frame, state, actions); return undefined })
@@ -39,7 +49,7 @@ export function createOptionsModal(
   capture('updates', () => appendUpdateOptions(frame, navigation))
   let cloudPanelMounted = false
   mountOptionsTabs(frame, tabSections, navigation.initialTab, (tab) => {
-    if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
+    if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && inHome) {
       cloudPanelMounted = true
       tabSections.get('profile')?.prepend(createCloudProgressPanel(navigation.cloudProgress, undefined, navigation.syncDevice, { secureAccount: () => actions.editAvatar?.(), disableDeviceSync: navigation.disableDeviceSync, syncInfo: navigation.cloudSyncInfo, subscribeSync: navigation.subscribeCloudSync, registerCleanup: navigation.registerCloudPanelCleanup, enableDeviceSync: navigation.enableDeviceSync, careerAccountReady: navigation.careerAccountReady }))
     }

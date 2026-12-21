@@ -394,6 +394,23 @@ it('places the optional account exclusively in the home Options profile tab', ()
   expect(paused.querySelector('[data-action="cloud-account-menu"]')).toBeNull()
 })
 
+it('offers Play online from the home Profile tab only when a destination is supplied', () => {
+  const state = {
+    overlay: { type: 'options', returnTo: 'home' },
+    preferences: { difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
+  } as AppSnapshot
+  const actions = { close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(), previewVolume: vi.fn(), setVolume: vi.fn() }
+  const playOnline = vi.fn()
+  const navigation = { initialTab: 'profile' as const, playOnline }
+  const home = createOptionsModal(state, actions, navigation)
+  expect(playOnline).not.toHaveBeenCalled()
+  requireFixture(home.querySelector<HTMLButtonElement>('[data-options-tab="profile"] [data-action="options-play-online"]')).click()
+  expect(playOnline).toHaveBeenCalledOnce()
+  const paused = createOptionsModal({ ...state, overlay: { type: 'options', returnTo: 'race' } }, actions, navigation)
+  expect(paused.querySelector('[data-action="options-play-online"]')).toBeNull()
+  expect(createOptionsModal(state, actions, { initialTab: 'profile' }).querySelector('[data-action="options-play-online"]')).toBeNull()
+})
+
 
 it('shows the saved profile name as text with an accessible edit icon', () => {
   const editPlayerName = vi.fn()

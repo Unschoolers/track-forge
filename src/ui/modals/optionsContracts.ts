@@ -21,6 +21,7 @@ export interface OptionsNavigation {
   readonly availableUpdate?: UpdateInfo | null
   readonly requiredUpdate?: boolean
   readonly cloudProgress?: CloudProgressPort | undefined
+  readonly playOnline?: (() => void) | undefined
   readonly syncDevice?: ((recoverMissing?: boolean) => Promise<string>) | undefined
   readonly cloudSyncInfo?: (() => CloudSyncInfo) | undefined
   readonly subscribeCloudSync?: ((listener: () => void) => () => void) | undefined

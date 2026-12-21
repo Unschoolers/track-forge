@@ -1,9 +1,15 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
 
+function readWorkflow(path = '.github/workflows/deploy-api.yml') {
+  return readFileSync(path, 'utf8').replace(/\r\n/g, '\n')
+}
+
 it('keeps production available during routine deployment and checks readiness after Cosmos', () => {
-  const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
+  const workflow = readWorkflow()
   expect(workflow).not.toMatch(/\b(?:verify_item_io|activate_production)\b/)
   expect(workflow).not.toMatch(/\binputs:/)
   expect(workflow).not.toMatch(/az functionapp config appsettings (?:set|delete)\b/)
@@ -31,7 +37,7 @@ it('keeps production available during routine deployment and checks readiness af
 })
 
 it('verifies the same backend dependencies on PRs and main, but deploys only on main', () => {
-  const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
+  const workflow = readWorkflow()
   const pathList = (event: string) => {
     const section = workflow.split(`  ${event}:\n`)[1]?.split(/\n {2}[a-z_]+:/)[0] ?? ''
     return section.split('\n').filter(line => line.startsWith('      - ')).sort()
@@ -40,7 +46,8 @@ it('verifies the same backend dependencies on PRs and main, but deploys only on 
   expect(push).toEqual(pathList('pull_request'))
   for (const path of ['apps/api/**', 'src/domain/**', 'src/application/library/trackImport.ts',
     'src/application/library/trackSignature.ts', 'src/application/race/ghostRecording.ts',
-    'src/application/race/ghostReplay.ts', 'tests/fixtures/desertSandAi.trackforge.json', '.github/workflows/deploy-api.yml']) {
+    'src/application/race/ghostReplay.ts', 'tests/fixtures/desertSandAi.trackforge.json', '.github/workflows/deploy-api.yml',
+    'config/browser-game.json']) {
     expect(push).toContain(`      - '${path}'`)
   }
   expect(workflow).toContain('name: Backend')
@@ -56,8 +63,81 @@ it('verifies the same backend dependencies on PRs and main, but deploys only on 
   expect(workflow).toContain('cancel-in-progress: false')
 })
 
+const androidOrigin = 'https://trackforge.local'
+const desktopOrigin = 'http://tauri.localhost'
+const browserOrigin = 'https://wheeligans.whatfees.ca'
+const generatedAzureOrigin = 'https://black-grass-0fe47960f.5.azurestaticapps.net'
+const nativeOrigins = [androidOrigin, desktopOrigin]
+const onlineOrigins = [...nativeOrigins, browserOrigin]
+const azurePortal = 'https://portal.azure.com'
+const adminPage = 'https://unschoolers.github.io'
+const sharedGameOrigin = 'https://html-classic.itch.zone'
+
+interface ProductionOriginCase {
+  readonly name: string
+  readonly app: readonly string[]
+  readonly azure: readonly string[]
+  readonly pin?: string
+  readonly desktopClient?: string
+  readonly allowed: boolean
+}
+
+const productionOriginCases: readonly ProductionOriginCase[] = [
+  { name: 'pre-provisioning', app: [androidOrigin], azure: [androidOrigin, azurePortal], pin: '', desktopClient: '', allowed: true },
+  { name: 'browser pinned but offline', app: nativeOrigins, azure: nativeOrigins, allowed: true },
+  { name: 'pinned browser origin', app: onlineOrigins, azure: [...onlineOrigins, azurePortal, adminPage], allowed: true },
+  { name: 'browser origin missing at Azure ingress', app: onlineOrigins, azure: nativeOrigins, allowed: false },
+  { name: 'generated Static Web Apps origin at the app', app: [...nativeOrigins, generatedAzureOrigin], azure: [...nativeOrigins, generatedAzureOrigin], allowed: false },
+  { name: 'unapproved subdomain at the app', app: [...nativeOrigins, 'https://preview.wheeligans.whatfees.ca'], azure: onlineOrigins, allowed: false },
+  { name: 'shared itch CDN at the app', app: [...nativeOrigins, sharedGameOrigin], azure: onlineOrigins, allowed: false },
+  { name: 'shared itch CDN at Azure ingress', app: onlineOrigins, azure: [...onlineOrigins, sharedGameOrigin], allowed: false },
+  { name: 'admin origin at the game API', app: [...onlineOrigins, adminPage], azure: [...onlineOrigins, adminPage], allowed: false },
+  { name: 'unapproved origin at Azure ingress', app: onlineOrigins, azure: [...onlineOrigins, 'https://untrusted.example'], allowed: false },
+  { name: 'wildcard at Azure ingress', app: onlineOrigins, azure: [...onlineOrigins, '*'], allowed: false },
+  { name: 'missing Android origin at the app', app: [desktopOrigin, browserOrigin], azure: onlineOrigins, allowed: false },
+  { name: 'missing Android origin at Azure ingress', app: nativeOrigins, azure: [desktopOrigin], allowed: false },
+  { name: 'missing desktop origin with desktop OAuth configured', app: [androidOrigin], azure: nativeOrigins, allowed: false },
+  { name: 'configured desktop origin missing at Azure ingress', app: nativeOrigins, azure: [androidOrigin], allowed: false },
+  { name: 'generated Static Web Apps origin as the browser pin', app: nativeOrigins, azure: nativeOrigins, pin: generatedAzureOrigin, allowed: false },
+  { name: 'unapproved subdomain as the browser pin', app: nativeOrigins, azure: nativeOrigins, pin: 'https://preview.wheeligans.whatfees.ca', allowed: false },
+  { name: 'non-origin browser pin', app: nativeOrigins, azure: nativeOrigins, pin: `${browserOrigin}/play`, allowed: false },
+  { name: 'browser pin with trailing newline', app: nativeOrigins, azure: nativeOrigins, pin: `${browserOrigin}\n`, allowed: false },
+]
+
+it.each(productionOriginCases)('checks production origin configuration for $name', ({ app, azure, pin, desktopClient, allowed }) => {
+  const workflow = readWorkflow()
+  const block = workflow.split('      - name: Verify production configuration without restarting the API\n')[1]?.split('\n      - name:')[0]
+  const guard = block?.split('        run: |\n')[1]?.replace(/^ {10}/gm, '')
+  if (!guard) throw new Error('Production origin guard is missing its run block.')
+  const fixtures = mkdtempSync(join(tmpdir(), 'trackforge-origin-check-'))
+  try {
+    mkdirSync(join(fixtures, 'config'))
+    writeFileSync(join(fixtures, 'config', 'browser-game.json'), JSON.stringify({ origin: pin ?? browserOrigin }))
+    const settings = Object.entries({
+      TRACKFORGE_COSMOS_DATABASE_ID: 'trackforge-prod', COSMOSDB_ENDPOINT: 'https://calcul8te.documents.azure.com:443/',
+      TRACKFORGE_ALLOWED_ORIGINS: app.join(', '), TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID: desktopClient ?? 'configured',
+    }).map(([name, value]) => ({ name, value }))
+    const mock = [
+      'az() {',
+      '  case "$*" in',
+      '    "functionapp config appsettings list "*) printf "%s" "$TEST_SETTINGS" ;;',
+      '    "functionapp cors show "*) printf "%s" "$TEST_PLATFORM" ;;',
+      '    *) return 1 ;;',
+      '  esac',
+      '}',
+    ].join('\n')
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `${mock}\n${guard}`], {
+      cwd: fixtures, encoding: 'utf8',
+      env: { ...process.env, TEST_SETTINGS: JSON.stringify(settings), TEST_PLATFORM: JSON.stringify(azure), RESOURCE_GROUP: 'test', APP_NAME: 'test' },
+    })
+    expect(result.status, result.error?.message ?? result.stderr + result.stdout).toBe(allowed ? 0 : 1)
+  } finally {
+    rmSync(fixtures, { recursive: true, force: true })
+  }
+})
+
 it('packages the local worker and production verifier in the single API artifact', () => {
-  const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
+  const workflow = readWorkflow()
   const packaging = workflow.split('      - name: Package compiled API and runtime dependencies\n')[1]?.split('      - uses: actions/upload-artifact@')[0] ?? ''
   expect(packaging.match(/npm ci --omit=dev/g)).toHaveLength(1)
   expect(packaging).toContain('test -f dist/apps/api/src/index.js')
@@ -73,7 +153,7 @@ it('packages the local worker and production verifier in the single API artifact
 })
 
 it('runs migrations only from main using the existing deployment identity and a runtime-scoped key', () => {
-  const workflow = readFileSync('.github/workflows/database-migrations.yml', 'utf8')
+  const workflow = readWorkflow('.github/workflows/database-migrations.yml')
   expect(workflow).toContain('workflow_dispatch:')
   expect(workflow).not.toMatch(/^ {2}(push|pull_request|schedule):/m)
   expect(workflow).toContain('default: false')
@@ -104,7 +184,7 @@ it('runs migrations only from main using the existing deployment identity and a 
 
 
 it('checks the account creation key before publishing without exposing it', () => {
-  const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
+  const workflow = readWorkflow()
   const start = workflow.indexOf('      - name: Verify account creation privacy key')
   const end = workflow.indexOf('      - uses: Azure/functions-action@v1', start)
   expect(start).toBeGreaterThan(workflow.indexOf('      - name: Verify production configuration without restarting the API'))
@@ -140,7 +220,7 @@ it.each([
   ['["4852.1"]', 'github/4852.1', false, '401', 'bad-error'],
   ['lookup-failed', '', false, '401', ''],
 ] as const)('checks production authentication with the release floor %s (%s, success %s)', (minimum, header, valid, responseStatus, responseMode) => {
-  const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
+  const workflow = readWorkflow()
   const runBlock = workflow.split('      - name: Verify deployed production routes and Android authentication\n')[1]?.split('        run: |\n')[1]
   if (runBlock === undefined) throw new Error('Production authentication guard is missing its run block.')
   const script = runBlock.split('\n').map(line => line.replace(/^ {10}/, '')).join('\n')

@@ -28,6 +28,7 @@ export interface UiRuntime {
   readonly readCardFraming?: ReadFraming
   readonly secureAccount?: () => Promise<void>
   readonly cloudProgress?: CloudProgressPort
+  readonly playOnline?: () => void
   readonly syncDevice?: (recoverMissing?: boolean) => Promise<string>
   readonly cloudSyncInfo?: () => CloudSyncInfo
   readonly subscribeCloudSync?: (listener: () => void) => () => void

@@ -95,18 +95,13 @@ it('returns an empty event catalog when no events are configured', async () => {
   expect(context.error).not.toHaveBeenCalled()
 })
 
-it('keeps deployment CORS restricted to native WebView origins, with desktop opt-in', async () => {
+it('answers CORS preflights only for the configured game origins', async () => {
   const root = new URL('../../../', import.meta.url)
   const capacitor = JSON.parse(readFileSync(new URL('capacitor.config.json', root), 'utf8'))
   const origin = `${capacitor.server.androidScheme}://${capacitor.server.hostname}`
-  const deployment = readFileSync(new URL('.github/workflows/deploy-api.yml', root), 'utf8')
   const local = JSON.parse(readFileSync(new URL('apps/api/local.settings.json.example', root), 'utf8'))
   const desktopOrigin = 'http://tauri.localhost'
-  expect(deployment).toContain(`$allowed | index("${origin}") != null`)
-  expect(deployment).toContain(`$allowed | all(. == "${origin}" or . == "${desktopOrigin}")`)
-  expect(deployment).toContain(`then ($allowed | index("${desktopOrigin}") != null)`)
-  expect(deployment).toContain(`index("${desktopOrigin}") != null`)
-  expect(deployment).toContain('index("*") == null')
+  const browserOrigin = 'https://wheeligans.whatfees.ca'
   expect(local.Values.TRACKFORGE_ALLOWED_ORIGINS).toBe(origin)
   vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', origin)
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
@@ -127,13 +122,18 @@ it('keeps deployment CORS restricted to native WebView origins, with desktop opt
   expect((await sessionHandler(preflight('https://untrusted.example'), context)).status).toBe(403)
   expect((await handler('inventory')(preflight(origin), context)).status).toBe(204)
   expect((await sessionHandler(preflight(desktopOrigin), context)).status).toBe(403)
-  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', `${origin},${desktopOrigin}`)
+  expect((await sessionHandler(preflight(browserOrigin), context)).status).toBe(403)
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', `${origin},${desktopOrigin},${browserOrigin}`)
   expect(await sessionHandler(preflight(desktopOrigin), context)).toMatchObject({
     status: 204, headers: { 'Access-Control-Allow-Origin': desktopOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client, X-TrackForge-Installation' },
   })
   expect((await handler('inventory')(preflight(desktopOrigin), context)).status).toBe(204)
   expect((await sessionHandler(preflight(origin), context)).status).toBe(204)
-  for (const forbidden of ['https://untrusted.example', 'https://tauri.localhost', 'null', '*']) {
+  expect(await sessionHandler(preflight(browserOrigin), context)).toMatchObject({
+    status: 204, headers: { 'Access-Control-Allow-Origin': browserOrigin },
+  })
+  for (const forbidden of ['https://untrusted.example', 'https://tauri.localhost', 'https://html-classic.itch.zone',
+    'https://unschoolers.itch.io', `${browserOrigin}/game`, 'null', '*']) {
     expect((await sessionHandler(preflight(forbidden), context)).status).toBe(403)
   }
   expect(gamePrincipal).not.toHaveBeenCalled()

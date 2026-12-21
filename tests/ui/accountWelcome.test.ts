@@ -76,6 +76,73 @@ it('enables private sync after welcome sign-in and inventory setup, before retur
   expect(enable).toHaveBeenCalledBefore(close)
 })
 
+it('offers email and offline play on browser welcome without offering Google or guest accounts', () => {
+  const client = {
+    emailOnly: true, signIn: vi.fn(), requestEmailCode: vi.fn(), verifyEmailCode: vi.fn(),
+  } as unknown as CloudProgressPort
+  const close = vi.fn()
+  const root = createAccountWelcomeModal(client, close, undefined, { startGuest: vi.fn() })
+  const email = root.querySelector('[data-action="welcome-email-sign-in"]')
+  expect(email?.getAttribute('data-menu-action-intent')).toBe('primary')
+  expect(root.querySelector('[data-action="welcome-google-sign-in"]')).toBeNull()
+  expect(root.querySelector('[data-action="welcome-start-guest"]')).toBeNull()
+  expect(root.textContent).toMatch(/reload.*new email code/i)
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="welcome-play-offline"]')).click()
+  expect(close).toHaveBeenCalledOnce()
+  expect(client.requestEmailCode).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('enables browser sync on welcome only when backups are allowed (%s)', async trackBackupsAllowed => {
+  const account: CloudAccount = { userId: '1001', progress: null, trackBackupsAllowed, authOnly: true }
+  const client = {
+    emailOnly: true, requestEmailCode: vi.fn(async () => ({ challengeId: 'welcome-challenge' })),
+    verifyEmailCode: vi.fn(async () => account),
+  } as unknown as CloudProgressPort
+  const enable = vi.fn()
+  const close = vi.fn()
+  const root = createAccountWelcomeModal(client, close, enable)
+  document.body.append(root)
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="welcome-email-sign-in"]')).click()
+  const modal = requireFixture(document.querySelector('.email-code-modal'))
+  requireFixture(modal.querySelector<HTMLInputElement>('input[name="email"]')).value = 'racer@example.test'
+  requireFixture(modal.querySelector('form')).requestSubmit()
+  await vi.waitFor(() => expect(modal.querySelector('input[name="code"]')).not.toBeNull())
+  expect(enable).not.toHaveBeenCalled()
+  requireFixture(modal.querySelector<HTMLInputElement>('input[name="code"]')).value = '012345'
+  requireFixture(modal.querySelector('form')).requestSubmit()
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(client.verifyEmailCode).toHaveBeenCalledExactlyOnceWith('welcome-challenge', '012345', false)
+  if (trackBackupsAllowed) expect(enable).toHaveBeenCalledExactlyOnceWith('1001')
+  else expect(enable).not.toHaveBeenCalled()
+})
+
+it('retries browser inventory setup for the verified account without asking for a second code', async () => {
+  const account = { userId: '1001', progress: null }
+  const client = {
+    emailOnly: true, snapshot: vi.fn(() => account),
+    requestEmailCode: vi.fn(async () => ({ challengeId: 'welcome-challenge' })),
+    verifyEmailCode: vi.fn(async () => account),
+    initialize: vi.fn().mockRejectedValueOnce(new Error('Temporary failure')).mockResolvedValueOnce(account),
+  } as unknown as CloudProgressPort
+  const close = vi.fn()
+  const root = createAccountWelcomeModal(client, close)
+  document.body.append(root)
+  const email = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="welcome-email-sign-in"]'))
+  email.click()
+  const modal = requireFixture(document.querySelector('.email-code-modal'))
+  requireFixture(modal.querySelector<HTMLInputElement>('input[name="email"]')).value = 'racer@example.test'
+  requireFixture(modal.querySelector('form')).requestSubmit()
+  await vi.waitFor(() => expect(modal.querySelector('input[name="code"]')).not.toBeNull())
+  requireFixture(modal.querySelector<HTMLInputElement>('input[name="code"]')).value = '012345'
+  requireFixture(modal.querySelector('form')).requestSubmit()
+  await vi.waitFor(() => expect(email.textContent).toBe('Retry account setup'))
+  expect(modal.isConnected).toBe(false)
+  email.click()
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(client.initialize).toHaveBeenCalledTimes(2)
+  expect(client.verifyEmailCode).toHaveBeenCalledOnce()
+})
+
 it('offers guest play only when available and waits for explicit consent', async () => {
   const startGuest = vi.fn(async () => undefined)
   const signIn = vi.fn()

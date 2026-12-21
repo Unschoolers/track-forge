@@ -2,6 +2,8 @@ import { createFramingReader } from '@/infrastructure/seasonCardFraming'
 import { preloadEquippedSkins } from '@/presentation/loadStudioSkin'
 import { menuRacer } from '@/presentation/racerArtwork'
 import { createNativeCloudProgress, TRACKFORGE_API_BASE } from '@/infrastructure/auth/nativeCloudProgress'
+import { createBrowserCloudProgress } from '@/infrastructure/auth/browserCloudProgress'
+import { playOnlineAction } from '@/infrastructure/browserGame'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider, PlayUpdateProvider } from '@/application/updates/updateProvider'
 import { isPortableWindows } from '@/infrastructure/updates/windowsPortableUpdate'
@@ -157,7 +159,8 @@ const raceControls = new RaceInputController(
   () => performance.now(),
   () => raceSession.snapshot().state?.vehicles.find(vehicle => vehicle.player)?.speed ?? 0,
 )
-const cloudProgress = createNativeCloudProgress(storage)
+const cloudProgress = createNativeCloudProgress(storage) ?? createBrowserCloudProgress(storage)
+const playOnline = playOnlineAction(window.location.origin, window.open.bind(window))
 let canApplyPersonalSync = () => false
 const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, { scores: scoreStore, ghosts: ghostStore, canApply: () => canApplyPersonalSync(), reconcileInboxTracks: async (owner, pinned) => {
   if (!trackStore.isInRecoveryMode() && trackStore.list().some(track => track.inboxChallengeOrigin || track.inboxCourse)) {
@@ -209,6 +212,7 @@ const captureRacePerformance = (sampleLimit?: number) => ({
 nearby?.setPerformanceCapture(() => captureRacePerformance(2400))
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
 const uiHost = new DomUiHost(uiRoot, controller, {
+  ...(playOnline ? { playOnline } : {}),
   readCardFraming: createFramingReader(),
   ...(cloudProgress ? { cloudProgress, syncDevice: (recoverMissing?: boolean) => controller.syncPersonalData(recoverMissing), disableDeviceSync: () => personalSync?.disable(), enableDeviceSync: (owner: string) => {
     if (cloudProgress.snapshot()?.userId !== owner) throw new Error('Account changed.')
@@ -271,7 +275,8 @@ toneSink.setForeground(!document.hidden)
 music.setForeground(!document.hidden)
 syncAudio(controller.snapshot())
 await startupArtworkReady
-const showAccountWelcome = Boolean(cloudProgress && storage.get(STORAGE_KEYS.accountWelcome) !== '1')
+// Browser sessions end on reload. Always give returning players an email sign-in entry point.
+const showAccountWelcome = Boolean(cloudProgress && (cloudProgress.emailOnly || storage.get(STORAGE_KEYS.accountWelcome) !== '1'))
 if (showAccountWelcome) controller.dispatch({ type: 'open-account-welcome' })
 application.start()
 
