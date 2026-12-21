@@ -232,7 +232,11 @@ function createRevealInteraction({ reward, close, equip, options, root, parts, p
     if (started) return
     started = true
     if (!celebrating) { reveal(); return }
-    if (heading) flip.hidden = true
+    if (heading) {
+      flip.hidden = true
+      flip.textContent = 'Tap anywhere to continue'
+      skipButton.hidden = false
+    }
     sequence = createCardCelebration(root, stage, reward.rarity)
     sequence.start(() => reveal(), showPair)
   }
@@ -256,18 +260,20 @@ function createRevealInteraction({ reward, close, equip, options, root, parts, p
   }
   const flip = options.celebration ? rewardDismiss('racer-reveal-flip', onFlip)
     : createMenuAction('Tap to reveal', 'racer-reveal-flip', onFlip, collected ? 'secondary' : 'primary')
-  if (options.celebration) flip.hidden = true
+  if (heading) flip.textContent = 'Tap to reveal'
   const skipButton = createMenuAction('Skip', 'racer-reveal-skip', skip)
   const equipButton = createMenuAction('Equip', 'racer-reveal-equip', () => equip?.())
   for (const button of [flip, skipButton, equipButton]) skipMenuClick(button)
+  skipButton.hidden = Boolean(heading)
   equipButton.hidden = true
   return { status, flip, skipButton, equipButton, reveal, begin, dismiss }
 }
 
-function attachCelebrationDismiss(root: HTMLElement, card: HTMLElement, pair: PortraitPair, dismiss: () => void) {
+function attachCelebrationTap(root: HTMLElement, card: HTMLElement, pair: PortraitPair, controls: ReturnType<typeof createRevealInteraction>) {
   root.addEventListener('click', event => {
     if (event.target instanceof Element && event.target.closest('button')) return
-    if (card.dataset.revealed === 'true' && !pair.portrait.hidden) dismiss()
+    if (card.dataset.revealed !== 'true') controls.begin()
+    else if (!pair.portrait.hidden) controls.dismiss()
   })
 }
 
@@ -314,10 +320,10 @@ function initializeReveal(
   back.setAttribute('aria-hidden', 'false')
   controls.status.textContent = reward.preview ? 'Simulated reward reveal' : reward.kind === 'card' ? 'Weekly Cup complete' : 'Avatar reward'
   if (reward.revealed && !celebrating) controls.reveal(true)
-  else if (autoReveal || options.celebration) requestAnimationFrame(() => requestAnimationFrame(() => {
+  else if (autoReveal) requestAnimationFrame(() => requestAnimationFrame(() => {
     if (root.isConnected && card.dataset.revealed !== 'true') controls.begin()
   }))
-  if (options.celebration && pair) attachCelebrationDismiss(root, card, pair, controls.dismiss)
+  if (options.celebration && pair) attachCelebrationTap(root, card, pair, controls)
 }
 
 /** One animation, rarity styling, inspection and accessibility contract for cards and avatars. */
