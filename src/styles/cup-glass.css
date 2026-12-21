@@ -620,3 +620,18 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   #app .cup-hero-podium-row::before { background: #17222e; }
 }
+
+/* Static card artwork stays outside optical surfaces. */
+#app .cup-racer-preview-gallery { display: grid; gap: .75rem; min-width: 0; }
+#app .cup-racer-preview-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem;
+}
+#app .cup-racer-preview-card {
+  display: grid; justify-items: center; align-content: start; gap: .35rem; min-width: 0;
+}
+#app .cup-racer-preview-card .racer-reveal { width: 100%; max-width: 15rem; }
+#app .cup-racer-preview-card .racer-reveal-stage { width: 100%; }
+#app .cup-racer-preview-label { font-size: .85rem; }
+@media (min-width: 720px) {
+  #app .cup-racer-preview-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
