@@ -75,7 +75,9 @@ function overview(props: ForgePassProps, progress: ForgeProgress | undefined, se
   else if (props.now >= season.endsAt) status.textContent = 'Season ended. Your earned spins are still available.'
   else if (progress?.days.includes(today)) status.textContent = 'Today’s level is earned. Finish a Weekly Cup for a catch-up level.'
   else status.textContent = `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_KINDS.length} daily quests for a level. Finish a Weekly Cup for a catch-up level.`
-  hero.append(banner, meter, status)
+  const summary = element('div', 'forge-summary')
+  summary.append(meter, status)
+  hero.append(banner, summary)
   return hero
 }
 
@@ -182,6 +184,14 @@ function rewardRoad(progress: ForgeProgress | undefined, actions: RoadActions) {
   return road
 }
 
+function keepFocusedRewardVisible(road: HTMLElement, body: HTMLElement, heading: HTMLElement) {
+  road.addEventListener('focusin', ({ target }) => {
+    if (!(target instanceof HTMLElement) || !target.matches(':focus-visible')) return
+    const overlap = heading.getBoundingClientRect().bottom - target.getBoundingClientRect().top
+    if (overlap > 0) body.scrollTop -= Math.ceil(overlap)
+  })
+}
+
 function controls(frame: ModalFrame, props: ForgePassProps, actions: RoadActions) {
   const today = periodIds(props.now).daily
   const completed = props.daily.id === today ? completedQuests(props.daily, 'daily') : 0
@@ -214,8 +224,8 @@ function centerLevel(body: HTMLElement) {
     return
   }
   const row = marker.getBoundingClientRect()
-  const labels = body.querySelector('.forge-labels')?.clientHeight ?? 0
-  body.scrollTop += row.top - body.getBoundingClientRect().top + (row.height - body.clientHeight - labels) * HALF
+  const heading = body.querySelector('.forge-road-heading')?.clientHeight ?? 0
+  body.scrollTop += row.top - body.getBoundingClientRect().top + (row.height - body.clientHeight - heading) * HALF
 }
 
 function levelControl(body: HTMLElement, level: number, levels: number) {
@@ -374,7 +384,11 @@ export function createForgePassModal(props: ForgePassProps, existing?: HTMLEleme
     const seasons = props.seasons?.map(option => option.season.id === season.id
       ? { ...option, progress: updatedProgress } : option)
     const selector = seasonSelector({ ...props, ...(seasons ? { seasons } : {}) }, season, frame.overlay)
-    frame.body.replaceChildren(...(selector ? [selector] : []), ...(rehearsal ? [rehearsal] : []), overview(props, progress, season), roadLabels(advanced, season), rewardRoad(progress, actions))
+    const heading = createUiSurface('div', 'forge-road-heading', 'dense')
+    heading.append(overview(props, progress, season), roadLabels(advanced, season))
+    const rewards = rewardRoad(progress, actions)
+    keepFocusedRewardVisible(rewards, frame.body, heading)
+    frame.body.replaceChildren(...(selector ? [selector] : []), ...(rehearsal ? [rehearsal] : []), heading, rewards)
     showPublishedFraming(frame.body, props.readCardFraming)
     controls(frame, props, actions)
     navigation.restore()

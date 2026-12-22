@@ -99,7 +99,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
   }
 
   return {
-    show, close, suspend, banner, pass, quests, practice, championship, readCardFraming, season: session.season,
+    show, close, suspend, banner, pass, quests, practice, championship, readCardFraming, readPoster, season: session.season,
     get advanced() { return advanced },
     set advanced(value: boolean) { advanced = value },
     get outcome() { return outcome },

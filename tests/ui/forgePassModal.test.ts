@@ -297,6 +297,30 @@ it('opens at the current level, jumps back to it and retains the scrolled positi
   }
 })
 
+it('centers below the pinned artwork and uncovers rewards when tabbing back up the road', async () => {
+  const { modal, button } = fixture({ progress: fourLevels })
+  document.body.append(modal)
+  try {
+    const body = requireFixture(modal.querySelector<HTMLElement>('.modal-body'))
+    const heading = requireFixture(modal.querySelector<HTMLElement>('.forge-road-heading'))
+    const current = requireFixture(modal.querySelector<HTMLElement>('[aria-current="step"]'))
+    Object.defineProperty(body, 'clientHeight', { value: 320 })
+    Object.defineProperty(heading, 'clientHeight', { value: 100 })
+    heading.getBoundingClientRect = () => new DOMRect(0, 0, 360, 100)
+    current.getBoundingClientRect = () => new DOMRect(0, 600 - body.scrollTop, 360, 80)
+    await Promise.resolve()
+    expect(body.scrollTop).toBe(430)
+    button('forge-card-4').getBoundingClientRect = current.getBoundingClientRect
+    button('forge-card-4').focus()
+    expect(body.scrollTop).toBe(430)
+    button('forge-card-1').getBoundingClientRect = () => new DOMRect(0, 475 - body.scrollTop, 150, 64)
+    button('forge-card-1').focus()
+    expect(body.scrollTop).toBe(375)
+  } finally {
+    modal.remove()
+  }
+})
+
 it('uses regular access for locked Advanced previews, excluding their spins from either draw', async () => {
   const spinTen = vi.fn<NonNullable<ForgePassProps['spinTen']>>().mockResolvedValue(Array(10).fill('rose'))
   const priorAdvanced = { ...fullPass, spins: [{ ...first, color: 'rose' as const }] }

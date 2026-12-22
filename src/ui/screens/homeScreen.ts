@@ -61,7 +61,8 @@ export function createHomeScreen(
     const now = Date.now()
     const passes = playerSeasonPasses(state.quests, now)
     const selected = preferredSeasonPass(passes, now)
-    content.append(createPassShortcut(selected?.progress, actions.forgePass, true, selected?.season, passes))
+    const pass = createPassShortcut(selected?.progress, actions.forgePass, true, selected?.season, { passes, readPoster: actions.readPoster })
+    brand.after(pass)
   }
   header.append(createHomeIdentity(state, actions))
   appendHomeShortcuts(header, actions)

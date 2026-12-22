@@ -60,12 +60,12 @@
 .home-sync-badge { width: 23px; height: 23px; font-size: 18px; border: 0; color: #ffcb61; background: transparent; filter: drop-shadow(0 1px 2px #000); }
 .home-screen .tf-menu-content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   align-items: start;
-  gap: .45rem;
   overflow: visible;
 }
+.home-screen .tf-menu-content .avatar-place-trigger { grid-row: 3; place-self: end; }
 .home-brand { min-width: 0; text-shadow: 0 2px 12px #000c; }
 .home-title { width: min(100%, 20rem); margin: 0; }
 .home-title img { display: block; width: 100%; height: auto; aspect-ratio: 4; object-fit: contain; object-position: left; }
@@ -127,7 +127,7 @@
   text-transform: none;
 }
 .home-modes [data-action='home-mode-cup'][aria-pressed='true']::after { background: #ffd380; }
-#app .home-screen :is(.home-modes, .home-navigation, .home-identity, .pass-shortcut, .home-destinations .tf-menu-action) {
+#app .home-screen :is(.home-modes, .home-navigation, .home-identity, .home-destinations .tf-menu-action) {
   --menu-neutral-tint: rgb(7 14 23 / 63%);
 }
 .home-modes .tf-menu-action[aria-pressed='true']::after {
@@ -194,28 +194,90 @@
 #app .home-screen .home-navigation[data-ui-surface] .tf-menu-action[aria-expanded='true'] { color: #ffb47e; }
 .home-destinations { display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; gap: .4rem; }
 .home-destinations [data-action='home-back'] { justify-self: start; }
-.home-screen .pass-shortcut.tf-menu-action {
+/* One native action with the shared lens behind the seasonal artwork. */
+#app .home-screen button.pass-shortcut.tf-menu-action {
+  position: relative;
+  isolation: isolate;
+  display: grid;
   grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: end;
   justify-self: start;
-  width: min(100%, 25rem);
-  display: flex;
-  justify-content: flex-start;
-  gap: .55rem;
-  min-height: 44px;
-  padding: .3rem .65rem;
-  border-radius: 1rem;
-  border-color: #ffcb7399;
-  color: #fff4dc;
-  font: 700 .86rem/1.2 var(--menu-control-font);
+  gap: .12rem;
+  width: min(100%, 28rem);
+  min-width: 0;
+  min-height: clamp(6rem, min(35vw, 17svh), 10rem);
+  padding: .45rem .45rem .6rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+  text-align: left;
+  text-shadow: 0 1px 4px #000, 0 1px 10px #000;
   font-variant-numeric: tabular-nums;
+  --menu-neutral-tint: rgb(7 14 23 / 32%);
 }
-.pass-shortcut img { width: 3.25rem; transform: rotate(-9deg); }
-.pass-shortcut strong { margin-right: auto; }
-.pass-shortcut .career-ready-badge { background: #ffd580; }
-@media (max-width: 610px) and (orientation: landscape) {
-  .home-screen .pass-shortcut.tf-menu-action { gap: .35rem; font-size: .77rem; }
-  .pass-shortcut img { width: 2.5rem; }
-  .pass-shortcut .career-ready-badge { font-size: .68rem; white-space: nowrap; }
+.pass-shortcut > lg-panel {
+  mask-image: linear-gradient(transparent, #000 45%, #000 80%, transparent);
+}
+.pass-shortcut > img {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  mask-image: linear-gradient(transparent, #000 12%, #000 48%, #0002 86%, transparent);
+  pointer-events: none;
+}
+.pass-shortcut > img[data-winter-poster] { object-position: center 19%; }
+.pass-shortcut > img[data-theme] { object-position: center 70%; }
+.pass-shortcut .pass-caption {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  color: #ffda8b;
+  font: 800 .72rem/1.2 var(--menu-control-font);
+  letter-spacing: .065em;
+  text-transform: uppercase;
+}
+.pass-shortcut .career-ready-badge {
+  background: #ffd580;
+  padding: .12rem .4rem;
+  font-size: .7rem;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.pass-shortcut .reward-progress-row {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .32rem .5rem;
+}
+.pass-shortcut .reward-progress-label {
+  grid-column: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: uppercase;
+  font: italic 800 clamp(1.15rem, 5.7vw, 1.65rem)/1.15 'Track Forge Title', var(--menu-control-font);
+}
+.pass-shortcut .reward-progress-count {
+  grid-area: 1 / 2;
+  color: #ffdc93;
+  font-size: .97rem;
+  font-weight: 800;
+}
+.pass-shortcut .reward-progress-count::after { content: '›'; margin-left: .45rem; font-size: 1.25em; }
+.pass-shortcut .reward-progress { grid-column: 1 / -1; height: .32rem; background: #334150; }
+.pass-shortcut .reward-progress::-webkit-progress-value { background: #ffbc61; }
+.pass-shortcut .reward-progress::-moz-progress-bar { background: #ffbc61; }
+@media (orientation: portrait) and (max-width: 600px) and (min-height: 651px) {
+  .tf-menu-content .pass-shortcut > img {
+    inset-inline-start: calc(-1 * var(--home-inset));
+    width: calc(100% + 2 * var(--home-inset));
+  }
 }
 @media (max-width: 600px) {
   .home-artwork {
@@ -232,6 +294,24 @@
   .tf-menu.home-screen, .home-screen .tf-menu-actions { gap: .35rem; }
   .home-play, .home-mode-panel, .home-destinations { gap: .25rem; }
 }
+@media (orientation: portrait) and (max-height: 650px) {
+  .home-screen .tf-menu-content:has(.pass-shortcut) .home-title { width: min(100%, 40svh, 20rem); }
+}
+@media (orientation: portrait) and (max-height: 650px), (orientation: landscape) and (max-height: 520px) {
+  #app .home-screen .tf-menu-content button.pass-shortcut {
+    min-height: clamp(3.125rem, 11svh, 5.5rem);
+    align-content: center;
+    padding: .12rem .25rem .12rem 36%;
+  }
+  .tf-menu-content .pass-shortcut > img {
+    width: 38%;
+    mask-image: linear-gradient(90deg, transparent, #000 10%, #000 78%, transparent);
+  }
+  .pass-shortcut .pass-caption { font-size: .64rem; }
+  .pass-shortcut .reward-progress-label { font-size: clamp(.92rem, 2vw, 1.2rem); }
+  .pass-shortcut .reward-progress-count { font-size: .8rem; }
+  .pass-shortcut .reward-progress-row { gap: .15rem .3rem; }
+}
 @media (orientation: landscape) and (max-height: 520px) {
   /* One control column leaves the car and racer clear below the wordmark. */
   .tf-menu.home-screen {
@@ -247,8 +327,13 @@
   .home-title { width: min(100%, 74vh, 22rem); margin-inline: auto; }
   .home-title img { object-position: center; }
   .home-rank { font-size: .85rem; }
-  .home-screen .tf-menu-content .avatar-place-trigger { grid-column: 2; grid-row: 3; place-self: end; }
-  .home-screen .tf-menu-content .pass-shortcut { grid-column: 1; grid-row: 2; align-self: start; width: 100%; }
+  .home-screen .tf-menu-content .avatar-place-trigger { grid-column: 2; }
+  #app .home-screen .tf-menu-content button.pass-shortcut {
+    grid-area: 2 / 1;
+    align-self: center;
+    height: 100%;
+    max-height: 5.5rem;
+  }
   .home-screen .tf-menu-actions { grid-column: 1; grid-row: 3; gap: var(--home-gap); }
   .home-play { gap: var(--home-gap); }
   .home-screen .home-header-actions { gap: .4rem; }
@@ -276,11 +361,11 @@
   #app .home-screen .home-navigation[data-ui-surface] .tf-menu-action { min-height: 44px; padding-block: .12rem; }
   .home-navigation-icon { width: 1.25rem; height: 1.25rem; }
 }
-@media (max-height: 490px) and (orientation: portrait) {
+@media (max-height: 455px) and (orientation: portrait) {
   .home-screen .tf-menu-content { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .home-screen .tf-menu-content:has(.pass-shortcut) .home-brand { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
-  .home-screen .tf-menu-content .pass-shortcut { grid-column: 1; grid-row: 1; font-size: .76rem; }
-  .home-screen .tf-menu-content .avatar-place-trigger { grid-column: 2; grid-row: 1; }
+  #app .home-screen .tf-menu-content button.pass-shortcut { grid-area: 1 / 1; }
+  .home-screen .tf-menu-content .avatar-place-trigger { grid-column: 2; grid-row: 1 / -1; }
   .home-destinations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-destinations .tf-menu-action { font-size: .8rem; }
 }

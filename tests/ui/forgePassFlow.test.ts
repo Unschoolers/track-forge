@@ -58,9 +58,10 @@ async function fixture(now: number, seed = { ...progress, forgePassV2: { ...prog
   return { root, tap, cloud, controller, transport, committed }
 }
 
-it('shares the live poster between startup and pass while preserving the actual sleigh reward', async () => {
+it('keeps the live pass artwork with the reward headings and restores it after a preview', async () => {
   const { root, tap } = await fixture(FORGE_PASS.startsAt)
   expect(root.querySelector('.promotion-artwork img')?.getAttribute('src')).toBe(cardBackgroundUrl(poster))
+  expect(root.querySelector('.pass-shortcut img')?.getAttribute('src')).toBe(cardBackgroundUrl(poster))
   tap('open-promotion')
   await Promise.resolve()
   const banner = requireFixture(root.querySelector<HTMLImageElement>('.forge-hero img'))
@@ -68,6 +69,18 @@ it('shares the live poster between startup and pass while preserving the actual 
   const reward = requireFixture(root.querySelector<HTMLImageElement>('.forge-road .forge-row:last-child .forge-cell:last-child img'))
   expect(reward.src).not.toBe(banner.src)
   expect(reward.closest('.forge-cell')?.textContent).toContain("Santa's Sleigh")
+  const heading = requireFixture(root.querySelector('.forge-road-heading'))
+  const road = requireFixture(root.querySelector('.forge-road'))
+  expect(heading.querySelector('.forge-hero img')).toBe(banner)
+  expect(heading.querySelector('.forge-labels')).not.toBeNull()
+  expect(heading.parentElement).toBe(root.querySelector('.modal-body'))
+  expect(heading.parentElement).toBe(road.parentElement)
+  expect(heading.nextElementSibling).toBe(road)
+  tap('forge-card-4')
+  expect(root.querySelector('.racer-reveal')).not.toBeNull()
+  tap('close-dialog')
+  await Promise.resolve()
+  expect(root.querySelector('.forge-road-heading .forge-hero img')?.getAttribute('src')).toBe(cardBackgroundUrl(poster))
 })
 
 it('opens from the Home promo, lands on the receipted paint and updates Home on close', async () => {

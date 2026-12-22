@@ -26,7 +26,7 @@ function campaign(session: SeasonSession, previews: SeasonPreviews) {
   const banner = createMenuAction('Preview banner', 'season-banner', previews.banner)
   banner.append(element('small', '', previews.bannerState))
   const shortcut = createUiSurface('div', 'home-screen season-shortcut', 'dense')
-  shortcut.append(createPassShortcut(session.progress, () => previews.pass(), previews.advanced, session.season))
+  shortcut.append(createPassShortcut(session.progress, () => previews.pass(), previews.advanced, session.season, { readPoster: previews.readPoster }))
   area.append(shortcut, banner, createMenuAction('Championship', 'season-championship-preview', previews.championship))
   return area
 }
