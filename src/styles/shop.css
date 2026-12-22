@@ -4,7 +4,7 @@
   min-width: 0;
 }
 
-.shop-wallet, .shop-car-picker, .shop-category-picker,
+.shop-account, .shop-car-picker, .shop-category-picker,
 .shop-selected-product, .shop-checkout, .shop-confirmation {
   display: grid;
   gap: .55rem;
@@ -12,9 +12,56 @@
   padding: .7rem;
 }
 
+.modal-overlay.shop-modal {
+  padding: max(.5rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-right)) max(.5rem, env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left));
+}
+
+.shop-modal .modal-header {
+  gap: .6rem;
+  padding: .74rem .85rem;
+}
+
+.shop-modal .modal-body {
+  padding: .7rem;
+  scrollbar-width: none;
+}
+
+.shop-modal .modal-subtitle:empty {
+  display: none;
+}
+
 .shop-wallet {
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
+  justify-content: end;
+  gap: .7rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.shop-wallet .shop-note {
+  font-size: .75rem;
+  line-height: 1.2;
+}
+
+.shop-wallet .tf-menu-action, .shop-actions .tf-menu-action {
+  min-height: 44px;
+  padding-inline: .62rem;
+}
+
+.shop-account {
+  align-items: center;
+  display: flex;
+}
+
+.shop-balance::before {
+  content: '';
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  margin-right: .28em;
+  vertical-align: middle;
+  background: url('../assets/shop-coin.svg') center / contain no-repeat;
 }
 
 .shop-wallet-funds {
@@ -30,7 +77,9 @@
 }
 
 .shop-balance {
-  font-size: 1.35rem;
+  font-size: 1.05rem;
+  color: #ffda84;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
@@ -144,7 +193,7 @@
 .shop-product-name, .shop-product-price {
   min-width: 0;
   overflow-wrap: anywhere;
-  text-align: start;
+  text-align: center;
 }
 
 .shop-product-price {
@@ -153,8 +202,26 @@
   text-align: center;
 }
 
+.shop-choice[aria-pressed='true'] .shop-product-price {
+  color: inherit;
+}
+
+.shop-selected-product .garage-shop-colors {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  min-width: 0;
+}
+
+.shop-selected-product .garage-shop-colors > button {
+  flex: 1 0 auto;
+  scroll-snap-align: center;
+}
+
 .shop-old-price {
   margin-inline-end: .25rem;
+  font-weight: 500;
 }
 
 .shop-title, .shop-note, .shop-notice, .shop-total {
@@ -195,13 +262,18 @@
 }
 
 .shop-selected-product .shop-vehicle-art {
-  padding: .12rem;
-  background: radial-gradient(ellipse, #6894c834 10%, transparent 70%);
+  padding: .42rem .2rem;
+  border-radius: .78rem;
+  background:
+    radial-gradient(ellipse at 48% 42%, #587fad61, transparent 70%),
+    repeating-linear-gradient(116deg, transparent 0 24px, #93b6d909 24px 25px),
+    linear-gradient(155deg, #1b2b3a, #080f19 75%);
+  box-shadow: inset 0 1px 5px #0008, 0 1px #ffffff26;
 }
 
 .shop-vehicle-art > :is(img, canvas) {
   display: block;
-  width: min(100%, 19rem);
+  width: min(100%, 21rem);
   height: clamp(4rem, 17svh, 10rem);
   object-fit: contain;
   filter: drop-shadow(0 5px 5px #0008) drop-shadow(0 0 8px var(--shop-glow, transparent));
@@ -242,7 +314,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 375px) {
+  .shop-modal .modal-header { gap: .32rem; padding: .5rem; }
+  .shop-modal .modal-title { font-size: 1.2rem; }
+  .shop-modal .modal-body { padding: .46rem; }
+  .shop-wallet { gap: .36rem; }
+  .shop-wallet .shop-note { font-size: .68rem; }
+  .shop-wallet .tf-menu-action, .shop-actions .tf-menu-action { padding-inline: .4rem; font-size: .8rem; }
+  .shop-balance { font-size: .9rem; }
+  .shop-product-group .shop-choice { padding-inline: .06rem; }
+}
+
 @media (orientation: landscape) and (min-width: 580px) {
+  .shop-modal .modal-card { width: min(64rem, 100%); }
+  .shop-modal .modal-header { padding: .35rem .8rem; }
+  .shop-modal .modal-body { padding: .44rem; }
+  .shop-modal .modal-title { font-size: 1.4rem; }
+  .shop-modal .shop-wallet { gap: 1rem; }
+  .shop-wallet-funds { display: flex; align-items: center; gap: .7rem; }
+  .shop-product-group .shop-choice { padding-block: .35rem; }
+  .shop-car-picker .shop-choice { padding-block: .22rem; }
+  .shop-modal .shop-selected-product { padding: .5rem; gap: .32rem; }
+  .shop-vehicle-art > :is(img, canvas) { height: clamp(4rem, 28svh, 12rem); }
+  .shop-selected-product:has(.garage-shop-colors) .shop-vehicle-art > :is(img, canvas) { height: clamp(3.5rem, 19svh, 9rem); }
   .shop-browse {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: auto 1fr;

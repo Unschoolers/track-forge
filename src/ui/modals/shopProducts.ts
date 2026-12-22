@@ -93,7 +93,7 @@ function productGroup(label: string, products: readonly Product[], selection: Sh
   section.setAttribute('aria-label', label)
   const promoted = label === 'Featured'
   for (const { key: { item }, owned, offer } of products) {
-    const button = pressedAction(SHOP_ITEM_DETAILS[item].label, `shop-item-${item}`, selection.item === item, () => select(item))
+    const button = pressedAction('', `shop-item-${item}`, selection.item === item, () => select(item))
     const name = element('strong', 'shop-product-name', SHOP_ITEM_DETAILS[item].label)
     const price = element('span', 'shop-product-price', owned ? 'Owned' : `${offer?.price} coins`)
     if (!owned && offer?.basePrice && offer.basePrice > offer.price)

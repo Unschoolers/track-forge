@@ -76,6 +76,7 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
   await expect(action(page, 'shop-buy')).toBeInViewport({ ratio: 0.99 })
   await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
   await expect(page.locator('[data-cosmetic]')).toHaveCount(6)
+  await expect(action(page, 'shop-item-smoke')).toBeInViewport({ ratio: 0.99 })
   await capture(page, testInfo, '01-shop-blue-metallic-390x844')
   for (const item of ['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'metallic']) {
     await action(page, `shop-item-${item}`).tap()

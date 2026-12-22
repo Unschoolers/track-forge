@@ -132,9 +132,13 @@ function back(screen: ShopScreen): void {
 function render(screen: ShopScreen, focusAction?: string): void {
   const { frame, model, stage, alert } = screen
   const active = document.activeElement
-  const restore = active instanceof HTMLElement && frame.body.contains(active) ? active.dataset.action : undefined
+  const restore = active instanceof HTMLElement && frame.overlay.contains(active) ? active.dataset.action : undefined
   const body = element('div', 'shop-body')
-  body.append(shopWalletStrip(screen))
+  const wallet = shopWalletStrip(screen)
+  const previousWallet = frame.header.querySelector('.shop-wallet')
+  if (previousWallet) previousWallet.replaceWith(wallet)
+  else frame.header.append(wallet)
+  if (model.guest) body.append(guestReminder(screen.actions))
   if (alert || model.unavailable || screen.waiting) {
     const notice = element('p', 'shop-notice', alert ?? model.unavailable ?? 'Refreshing your Shop balance…')
     notice.setAttribute('role', alert ? 'alert' : 'status')
@@ -148,28 +152,33 @@ function render(screen: ShopScreen, focusAction?: string): void {
   else body.append(confirmation(screen, stage))
   frame.body.replaceChildren(body)
   const action = focusAction ?? restore
-  if (action) (frame.body.querySelector<HTMLButtonElement>(`[data-action="${action}"]:not(:disabled)`)
+  if (action) (frame.overlay.querySelector<HTMLButtonElement>(`[data-action="${action}"]:not(:disabled)`)
     ?? frame.header.querySelector<HTMLButtonElement>('.modal-back'))?.focus({ preventScroll: true })
   if (focusAction) frame.body.scrollTop = 0
 }
 
 function shopWalletStrip(screen: ShopScreen): HTMLElement {
-  const { model, stage, actions } = screen
-  const panel = createUiSurface('section', 'shop-wallet')
+  const { model, stage } = screen
+  const panel = element('section', 'shop-wallet')
   panel.setAttribute('aria-label', 'Shop wallet')
   const funds = element('div', 'shop-wallet-funds')
-  funds.append(element('strong', 'shop-balance', `${model.wallet.coins.toLocaleString()} coins`),
-    element('span', 'shop-note', `${model.config.rate} coins per spare Super Rare can`))
+  const rate = element('span', 'shop-note', `${model.config.rate} coins / spare SR`)
+  rate.setAttribute('aria-label', `${model.config.rate} coins per spare Super Rare can`)
+  funds.append(element('strong', 'shop-balance', `${model.wallet.coins.toLocaleString()} coins`), rate)
   panel.append(funds)
   if (stage.kind === 'browse') {
-    const exchange = createMenuAction('Sell spare cans', 'shop-exchange', () => beginCheckout(screen, {}))
+    const exchange = createMenuAction('Sell cans', 'shop-exchange', () => beginCheckout(screen, {}))
+    exchange.setAttribute('aria-label', 'Sell spare Super Rare cans')
     exchange.disabled = Boolean(screen.busy || screen.waiting)
     panel.append(exchange)
   }
-  if (model.guest) {
-    panel.append(element('p', 'shop-guest', 'Guest accounts expire after 30 days of inactivity.'))
-    if (actions.secureAccount) panel.append(createMenuAction('Secure account', 'shop-secure-account', actions.secureAccount))
-  }
+  return panel
+}
+
+function guestReminder(actions: ShopStorefrontActions): HTMLElement {
+  const panel = createUiSurface('section', 'shop-account')
+  panel.append(element('p', 'shop-guest', 'Guest accounts expire after 30 days of inactivity.'))
+  if (actions.secureAccount) panel.append(createMenuAction('Secure account', 'shop-secure-account', actions.secureAccount))
   return panel
 }
 
@@ -208,6 +217,10 @@ function select(screen: ShopScreen, choice: Partial<Pick<ShopScreen, 'car' | 'ca
   Object.assign(screen, choice)
   screen.alert = undefined
   render(screen)
+  if (choice.color) {
+    const selected = screen.frame.body.querySelector<HTMLElement>('.garage-shop-colors [aria-pressed="true"]')
+    selected?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+  }
 }
 
 function selectProduct(screen: ShopScreen, item: ShopItemId): void {
