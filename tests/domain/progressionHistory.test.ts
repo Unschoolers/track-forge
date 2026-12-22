@@ -42,7 +42,7 @@ it('decodes unique dated Winter card acquisitions while keeping legacy metadata 
 
 it('rejects non-card outfits and invalid acquisition dates', () => {
   const acquisition = { outfitId: winterCardOutfit('blue', 'Common'), at: 1_750_000_000_000 }
-  for (const at of [Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_VALUE]) {
+  for (const at of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_VALUE]) {
     expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: [{ ...acquisition, at }] })).toBeUndefined()
   }
   expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: [{ ...acquisition, outfitId: 'blue:podium-racer' }] }))
