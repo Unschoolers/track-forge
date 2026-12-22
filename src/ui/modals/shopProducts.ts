@@ -1,3 +1,4 @@
+import { withShopEffectPreview } from '@/presentation/shopEffectPreview'
 import { CAR_SPECS } from '@/domain/config'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { effectPalette, resolveShopAppearance, type ShopAppearance } from '@/domain/progression/shopAppearance'
@@ -37,7 +38,7 @@ interface CatalogActions {
   selectItem(item: ShopItemId): void
 }
 
-export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCatalogSelection, actions: CatalogActions): HTMLElement {
+export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCatalogSelection, actions: CatalogActions) {
   const content = createUiSurface('section', 'shop-catalog', 'dense')
   content.setAttribute('aria-label', 'Shop catalog')
   const carPicker = createUiSurface('nav', 'shop-car-picker')
@@ -56,7 +57,7 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
   for (const [category, name] of Object.entries(categoryNames) as [ShopCategory, string][]) {
     categories.append(pressedAction(name, `shop-category-${category}`, selection.category === category, () => actions.selectCategory(category)))
   }
-  content.append(carPicker, categories)
+  content.append(categories)
   const products = carProducts(model, selection)
   const featured = products.filter(product => product.offer?.featured && !product.owned)
   const remaining = products.filter(product => !featured.includes(product))
@@ -65,7 +66,7 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
   if (remaining.length) groups.append(productGroup('Cosmetics', remaining, selection, actions.selectItem))
   if (products.length) content.append(groups)
   if (!products.length) content.append(element('p', 'shop-note', 'No offers in this category for this car.'))
-  return content
+  return { carPicker, catalog: content }
 }
 
 function carProducts(model: ShopStorefrontModel, { car, category }: ShopCatalogSelection): Product[] {
@@ -100,10 +101,10 @@ function productGroup(label: string, products: readonly Product[], selection: Sh
     button.dataset.cosmetic = item
     if (promoted) {
       const badge = element('span', 'shop-feature-star', '★')
-      badge.setAttribute('aria-label', 'Featured offer')
-      name.prepend(badge)
+      badge.setAttribute('aria-hidden', 'true')
+      button.append(badge)
     }
-    button.replaceChildren(name, price)
+    button.append(name, price)
     section.append(button)
   }
   return section
@@ -179,7 +180,7 @@ export function createShopProduct(model: ShopStorefrontModel, product: SelectedS
   }
   if (owned) shopActions.append(equipmentAction(product, busy || Boolean(model.unavailable), actions.equip))
   else if (offer) {
-    const checkout = createMenuAction(`Buy for ${offer.price} coins`, 'shop-buy', actions.checkout, 'primary')
+    const checkout = createMenuAction(`Buy · ${offer.price} coins`, 'shop-buy', actions.checkout, 'primary')
     checkout.disabled = busy || !appearance || Boolean(model.unavailable)
     shopActions.append(checkout)
   }
@@ -230,7 +231,7 @@ function paintedAppearance(appearance: ShopAppearance | undefined, equipment: Sh
 
 function previewArtwork(car: CarId, skin: VehicleSkinId | undefined, appearance: ShopAppearance | undefined): HTMLElement {
   const bitmap = getVehicleBodyBitmap(car, skin)
-  const artwork = bitmap && appearance ? createShopVehicleBitmap(bitmap, appearance) : element('img')
+  const artwork = bitmap && appearance ? withShopEffectPreview(createShopVehicleBitmap(bitmap, appearance), appearance) : element('img')
   if (artwork instanceof HTMLImageElement) {
     artwork.src = vehicleSkinUrl(car, skin)
     artwork.alt = CAR_SPECS[car].name

@@ -184,11 +184,12 @@ function browse(screen: ShopScreen): HTMLElement {
   const model = screenModel(screen)
   screen.item = catalogSelection(model, screen)
   const products = element('div', 'shop-browse')
-  products.append(createShopCatalog(model, screen, {
+  const { carPicker, catalog } = createShopCatalog(model, screen, {
     selectCar: car => select(screen, { car, color: undefined }),
-    selectCategory: category => select(screen, { category, item: undefined }),
+    selectCategory: category => select(screen, { category, item: undefined, color: undefined }),
     selectItem: item => selectProduct(screen, item),
-  }))
+  })
+  products.append(carPicker)
   const product = currentProduct(screen)
   if (product?.owned || product?.offer) {
     products.append(createShopProduct(model, product, Boolean(screen.busy || screen.waiting), {
@@ -198,6 +199,7 @@ function browse(screen: ShopScreen): HTMLElement {
       drive: () => { void tryDrive(screen) },
     }))
   }
+  products.append(catalog)
   return products
 }
 

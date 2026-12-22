@@ -123,6 +123,22 @@ describe('player Shop checkout', () => {
     expect(find('shop-buy')).toBeNull()
   })
 
+  it('keeps each earned effect color independent while switching finishes on the same car', () => {
+    const owned = (['chrome', 'pearlescent', 'neon', 'streaks', 'smoke'] as const).map(item => ({ car: 'blue' as const, item }))
+    const equipped = { blue: { finish: 'chrome', neon: 'gold', smoke: 'silver', streaks: 'gold' } } as const
+    const { actions, control } = mount({ ...model, wallet: { coins: 0, owned, equipped } })
+    control('shop-item-smoke').click()
+    expect(control('shop-color-silver').getAttribute('aria-pressed')).toBe('true')
+    control('shop-color-gold').click()
+    control('shop-item-streaks').click()
+    expect(control('shop-color-gold').getAttribute('aria-pressed')).toBe('true')
+    control('shop-item-pearlescent').click()
+    control('shop-equip').click()
+    expect(actions.submit).toHaveBeenCalledWith({
+      kind: 'equip', car: 'blue', expectedRevision: 4, equipment: { ...equipped.blue, finish: 'pearlescent' },
+    }, expect.any(AbortSignal))
+  })
+
   it('uses Max for a standalone exchange and keeps ownership separate from equipment', () => {
     const { control, actions, modal } = mount({ ...model, startInExchange: true })
     control('shop-cans-gold-max').click()

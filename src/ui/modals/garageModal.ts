@@ -1,3 +1,4 @@
+import { withShopEffectPreview } from '@/presentation/shopEffectPreview'
 import { createGarageReactionPanel } from '@/ui/components/garageReactionPanel'
 import type { ReactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { cardRewardReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
@@ -871,7 +872,7 @@ function paintedVehicleArtwork(bitmap: HTMLImageElement | undefined, { tab, car,
   tab: GarageTab; car: CarId; paint: PaintChoice; skin: VehicleSkinId | undefined; appearance: ShopAppearance | undefined
 }): HTMLCanvasElement | undefined {
   if (!bitmap) return undefined
-  if (tab === 'shop' && appearance) return createShopVehicleBitmap(bitmap, appearance)
+  if (tab === 'shop' && appearance) return withShopEffectPreview(createShopVehicleBitmap(bitmap, appearance), appearance)
   const finish = appearance?.finish ?? 'matte'
   if (paint !== 'factory' || finish !== 'matte') return createPaintedVehicleBitmap(bitmap, car, paint, { skin, finish })
   return undefined

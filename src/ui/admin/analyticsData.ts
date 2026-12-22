@@ -22,6 +22,14 @@ function counts<K extends string>(value: unknown, keys: readonly K[]) {
 
 const COLORS = Object.keys(PAINT_COLORS) as (keyof typeof PAINT_COLORS)[]
 
+function purchaseCounts(raw: unknown) {
+  const items = analyticsObject(raw)
+  if (Object.keys(items).length === 2 && 'metallic' in items && 'neon' in items) {
+    return counts({ ...items, chrome: 0, pearlescent: 0, streaks: 0, smoke: 0 }, SHOP_PREVIEW_ITEMS)
+  }
+  return counts(items, SHOP_PREVIEW_ITEMS)
+}
+
 function decodeShopReport(raw: unknown) {
   const data = analyticsObject(raw)
   if (data.coverage !== 'recorded-shop-operations') throw new Error(error)
@@ -33,7 +41,7 @@ function decodeShopReport(raw: unknown) {
     sales: analyticsCount(data.sales), fundedPurchases: analyticsCount(data.fundedPurchases),
     purchaseCount: analyticsCount(data.purchaseCount), debitReceipts: analyticsCount(data.debitReceipts),
     receiptCans: counts(data.receiptCans, COLORS), debitedCans: counts(data.debitedCans, COLORS),
-    purchases: CAR_IDS.map(car => ({ car, items: counts(purchases[car], SHOP_PREVIEW_ITEMS) })),
+    purchases: CAR_IDS.map(car => ({ car, items: purchaseCounts(purchases[car]) })),
   }
 }
 

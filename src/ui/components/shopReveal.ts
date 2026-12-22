@@ -1,3 +1,4 @@
+import { withShopEffectPreview } from '@/presentation/shopEffectPreview'
 import type { FeedbackPort } from '@/application/ports/feedback'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import { CAR_SPECS } from '@/domain/config'
@@ -41,10 +42,10 @@ function vehicleArt(appearance: ShopAppearance, label: string): HTMLCanvasElemen
   try {
     const body = getVehicleBodyBitmap(car, skin)
     if (body && (finish === 'matte' || canApplyVehicleFinish(body))) {
-      return labeledVehicle(createShopVehicleBitmap(body, appearance), label)
+      return labeledVehicle(withShopEffectPreview(createShopVehicleBitmap(body, appearance), appearance), label)
     }
     const stock = skin ? getVehicleBodyBitmap(car) : undefined
-    if (stock) return labeledVehicle(createShopVehicleBitmap(stock, { ...appearance, skin: undefined }), label)
+    if (stock) return labeledVehicle(withShopEffectPreview(createShopVehicleBitmap(stock, { ...appearance, skin: undefined }), appearance), label)
   } catch (error) {
     console.error('Shop reveal vehicle rendering failed.', error)
   }

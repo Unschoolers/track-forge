@@ -39,7 +39,7 @@ export function addShopOperation(totals: ShopEconomyDaily, receipt: ShopReceipt)
   const { car, item } = command.key
   totals.purchaseCount = sum(totals.purchaseCount, 1)
   if (credited) totals.fundedPurchases = sum(totals.fundedPurchases, 1)
-  totals.purchases[car][item] = sum(totals.purchases[car][item], 1)
+  totals.purchases[car][item] = sum(totals.purchases[car][item] ?? 0, 1)
 }
 
 export function addShopPaintDebit(totals: ShopEconomyDaily, debit: PaintTransaction): void {
@@ -57,6 +57,6 @@ export function mergeShopEconomyDaily(target: ShopEconomyDaily, source: ShopEcon
   mergeCans(target.receiptCans, source.receiptCans)
   mergeCans(target.debitedCans, source.debitedCans)
   for (const car of CAR_IDS) {
-    for (const item of SHOP_PREVIEW_ITEMS) target.purchases[car][item] = sum(target.purchases[car][item], source.purchases[car][item])
+    for (const item of SHOP_PREVIEW_ITEMS) target.purchases[car][item] = sum(target.purchases[car][item] ?? 0, source.purchases[car][item] ?? 0)
   }
 }

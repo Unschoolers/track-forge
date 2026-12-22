@@ -1,3 +1,4 @@
+import { withShopEffectPreview } from '@/presentation/shopEffectPreview'
 import { PAINT_COLORS, paintOwner, type PaintGarage } from '@/domain/progression/carPaint'
 import { resolveShopAppearance } from '@/domain/progression/shopAppearance'
 import { sameShopKey, type ShopKey } from '@/domain/progression/shopCatalog'
@@ -23,9 +24,9 @@ export function createShopStudioArtwork() {
       const appearance = resolveShopAppearance({ ...key, garage: SAMPLE_GARAGE, color: SAMPLE_NEON })
       const source = getVehicleBodyBitmap(key.car)
       if (!appearance || !source) throw new Error('Vehicle preview is unavailable.')
-      const image = createShopVehicleBitmap(source, appearance)
+      const image = withShopEffectPreview(createShopVehicleBitmap(source, appearance), appearance)
       image.setAttribute('role', 'img')
-      image.setAttribute('aria-label', appearance.neon ? `${listingName(key)} with Gold underglow` : `${listingName(key)} finish`)
+      image.setAttribute('aria-label', appearance.finish === 'matte' ? `${listingName(key)} in Gold` : `${listingName(key)} finish`)
       if (appearance.neon) art.style.setProperty('--shop-preview-glow', PAINT_COLORS[appearance.neon].swatch)
       else art.style.removeProperty('--shop-preview-glow')
       art.replaceChildren(image)
