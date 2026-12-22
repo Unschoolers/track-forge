@@ -3,6 +3,7 @@ import { CloudProgressClient, type CloudProgressPort, type PlayerAuthenticationP
 import { DeviceSessionClient, type DeviceSessionStorage } from '@/application/progression/deviceSession'
 import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 import { BROWSER_GAME_ORIGIN } from '@/infrastructure/browserGame'
+import { createBrowserPushDevice } from '@/infrastructure/notifications/browserPushDevice'
 import { createCloudSessionFetch, readInstalledClientBuild } from './cloudSessionFetch'
 
 function volatileSessionStorage(): DeviceSessionStorage {
@@ -42,5 +43,7 @@ export function createBrowserCloudProgress(storage: KeyValueStore): CloudProgres
   // Keep access and rotating refresh tokens in this page's memory. A reload starts signed out.
   const sessions = new DeviceSessionClient(TRACKFORGE_API_BASE, volatileSessionStorage(),
     createCloudSessionFetch(storage, build), undefined, false)
-  return new CloudProgressClient(TRACKFORGE_API_BASE, createEmailIdentity(sessions), sessions.fetch, { mode: 'discover', shopStorage: storage })
+  const pushDevice = createBrowserPushDevice()
+  return new CloudProgressClient(TRACKFORGE_API_BASE, createEmailIdentity(sessions), sessions.fetch,
+    { mode: 'discover', shopStorage: storage, ...(pushDevice ? { pushDevice } : {}) })
 }
