@@ -35,8 +35,17 @@ describe('scheduled shop offers', () => {
     { discount: { ...listing.discount, price: 200 } },
     { discount: { ...listing.discount, price: 201 } },
     { discount: { ...listing.discount, price: 149.5 } },
-    { item: 'chrome' },
+    { item: 'boost-trail' },
   ])('rejects an invalid listing %j', fields => {
     expect(decodeShopConfig({ ...config, listings: [{ ...listing, ...fields }] })).toBeUndefined()
   })
+})
+
+it('publishes 24 distinct factory listings with all four new prices and 4,000 total coins', () => {
+  const listings = publicShopConfig(DEFAULT_SHOP_CONFIG, 100).listings
+  expect(listings).toHaveLength(24)
+  expect(listings.reduce((sum, listing) => sum + listing.price, 0)).toBe(4_000)
+  expect(listings.filter(listing => listing.car === 'blue').map(({ item, price }) => [item, price])).toEqual([
+    ['metallic', 200], ['chrome', 200], ['pearlescent', 300], ['neon', 100], ['streaks', 100], ['smoke', 100],
+  ])
 })
