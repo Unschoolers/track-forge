@@ -252,6 +252,7 @@ function buildDynamicsParameters(
   const driftTuning = BRAKE_TAP_DRIFT_TUNING
   const assist = drift.assisting
   const speed = dynamicsSpeedParameters(vehicle, context, prepared)
+  const airborne = vehicle.contactLoad === 0
   // Stable property layout avoids allocating and spreading temporary option objects on every tick.
   return {
     mass: car.mass, wheelbase: car.wheelbase, centerOfMassHeight: car.centerOfMassHeight,
@@ -266,7 +267,8 @@ function buildDynamicsParameters(
     driftAssist: assist ? { rearGripScale: driftTuning.rearGripScale,
       yawRate: -drift.slip * drift.steeringDirection < driftTuning.targetSlipRadians
         ? drift.steeringDirection * driftTuning.yawRate : 0 } : undefined,
-    maxSpeed: speed.maxSpeed,
+    // The air does not inherit road surface, boost or AI engine targets.
+    maxSpeed: airborne ? car.max : speed.maxSpeed,
     steeringReferenceSpeed: speed.steeringReferenceSpeed,
     absoluteSpeedLimit: speed.absoluteSpeedLimit,
     accelerationMultiplier: speed.accelerationMultiplier,
@@ -276,8 +278,9 @@ function buildDynamicsParameters(
     lowSpeedSteerAngle: car.lowSpeedSteerAngle,
     grip: car.grip * surfaceGrip, brakeGrip: car.brake * surface.brake * terrain.brake,
     rollingResistance: (context.onRoad ? tuning.resistance.roadRolling : tuning.resistance.offroadRolling) * terrain.drag,
-    aerodynamicResistance: (tuning.resistance.aerodynamicBase + Math.abs(input.steering) * car.steerLoss *
-      tuning.resistance.steeringDragScale) * terrain.drag,
+    aerodynamicResistance: airborne ? tuning.resistance.aerodynamicBase :
+      (tuning.resistance.aerodynamicBase + Math.abs(input.steering) * car.steerLoss *
+        tuning.resistance.steeringDragScale) * terrain.drag,
   }
 }
 
