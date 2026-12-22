@@ -25,11 +25,34 @@ export function attachCardFlip(stage: HTMLElement, face: HTMLElement, label: str
   flip.classList.add('tf-menu-icon-action', 'collection-flip')
   flip.setAttribute('aria-label', label)
   stage.append(flip)
+  attachCardTap(stage, flip)
+}
+
+function attachCardTap(stage: HTMLElement, flip: HTMLButtonElement): void {
   let down: PointerEvent | undefined
-  stage.addEventListener('pointerdown', event => { down = event })
+  let suppressClick = false
+  const onArtwork = (event: MouseEvent) => !stage.hasAttribute('data-editing') &&
+    !(event.target instanceof Element && event.target.closest('button'))
+  const moved = (event: MouseEvent) => down && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > TAP_SLOP
+
+  stage.addEventListener('pointerdown', event => {
+    suppressClick = !event.isPrimary || !onArtwork(event)
+    down = suppressClick ? undefined : event
+  })
+  stage.addEventListener('pointermove', event => {
+    if (event.pointerId === down?.pointerId && moved(event)) suppressClick = true
+  })
+  stage.addEventListener('pointercancel', () => { down = undefined; suppressClick = true })
+  stage.addEventListener('pointerup', event => {
+    if (!down || down.pointerId !== event.pointerId || event.pointerType !== 'touch') return
+    // Chromium can omit the first compatibility click after a swipe. Handle the
+    // tap on release and ignore its optional click until the next press.
+    const tapped = !suppressClick && !moved(event) && onArtwork(event)
+    down = undefined
+    suppressClick = true
+    if (tapped) flip.click()
+  })
   stage.addEventListener('click', event => {
-    if (stage.hasAttribute('data-editing') || (event.target instanceof Element && event.target.closest('button'))) return
-    if (down && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > TAP_SLOP) return
-    flip.click()
+    if (!suppressClick && !moved(event) && onArtwork(event)) flip.click()
   })
 }
