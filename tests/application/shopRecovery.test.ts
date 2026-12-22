@@ -36,12 +36,14 @@ afterEach(() => vi.restoreAllMocks())
 
 it('persists the confirmed request before sending and recovers a committed receipt after relaunch', async () => {
   const storage = testStorage()
+  let savedAtSend: string[] = []
+  let posted: unknown
   const transport = vi.fn<typeof fetch>(async (input, init) => {
     const path = new URL(String(input)).pathname
     if (path.endsWith('/inventory')) return Response.json({ userId: '1001', progress })
     if (init?.method === 'POST') {
-      expect([...storage.data.values()].map(value => JSON.parse(value))).toEqual([{ owner: '1001', command }])
-      expect(JSON.parse(String(init.body))).toEqual(command)
+      savedAtSend = [...storage.data.values()]
+      posted = JSON.parse(String(init.body))
       throw new Error('Response lost')
     }
     expect(path.endsWith(`/shop/operations/${operationId}`)).toBe(true)
@@ -50,6 +52,8 @@ it('persists the confirmed request before sending and recovers a committed recei
   })
   const first = await connected(storage.port, transport)
   await expect(first.shop.submit(command)).rejects.toThrow('Cloud network error')
+  expect(savedAtSend.map(value => JSON.parse(value))).toEqual([{ owner: '1001', command }])
+  expect(posted).toEqual(command)
   const second = await connected(storage.port, transport)
   await expect(second.shop.recover()).resolves.toEqual(receipt)
   await expect(second.shop.recover()).resolves.toBeNull()
@@ -147,4 +151,25 @@ it('checks public config and opts into linked paint sale receipts', async () => 
   await expect(client.paintHistory(3)).resolves.toEqual({ items: [sale] })
   expect(decodeProgress(progress)?.shop).toEqual({ coins: 0, owned: [], equipped: {} })
   expect(decodeProgress({ ...progress, shop: { coins: -5, owned: [], equipped: {} } })).toBeUndefined()
+})
+
+it('abandons a recovery read after sign-out without replaying the debit', async () => {
+  const storage = testStorage()
+  let complete!: (response: Response) => void
+  const delayed = new Promise<Response>(resolve => { complete = resolve })
+  const transport = vi.fn<typeof fetch>(async (input, init) => {
+    if (String(input).endsWith('/inventory')) return Response.json({ userId: '1001', progress })
+    if (init?.method === 'POST') throw new Error('Offline')
+    return delayed
+  })
+  const { client, shop } = await connected(storage.port, transport)
+  await expect(shop.submit(command)).rejects.toThrow('Cloud network error')
+  const pending = shop.recover()
+  const interrupted = expect(pending).rejects.toThrow()
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledWith(expect.stringContaining(operationId), expect.anything()))
+  await client.signOut()
+  complete(Response.json({ receipt: null }))
+  await interrupted
+  expect(transport.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+  expect(storage.data.size).toBe(1)
 })
