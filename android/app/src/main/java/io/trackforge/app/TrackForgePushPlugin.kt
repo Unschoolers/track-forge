@@ -24,7 +24,9 @@ class TrackForgePushPlugin : Plugin() {
     fun state(call: PluginCall) {
         try {
             val consent = PushConsent.read(context)
-            val result = JSObject().put("available", configured()).put("permitted", permissionGranted())
+            val result = JSObject()
+            result.put("available", configured())
+            result.put("permitted", permissionGranted())
             if (consent != null) {
                 result.put("owner", consent.owner)
                 result.put("token", consent.token)
@@ -50,7 +52,9 @@ class TrackForgePushPlugin : Plugin() {
 
     @PermissionCallback
     private fun notificationPermissionResult(call: PluginCall) {
-        call.resolve(JSObject().put("permitted", permissionGranted()))
+        val result = JSObject()
+        result.put("permitted", permissionGranted())
+        call.resolve(result)
     }
 
     @PluginMethod
@@ -62,7 +66,11 @@ class TrackForgePushPlugin : Plugin() {
         FirebaseMessaging.getInstance().token.addOnCompleteListener { result ->
             val token = if (result.isSuccessful) result.result else null
             if (token.isNullOrEmpty()) call.reject("Could not register this device for notifications.")
-            else call.resolve(JSObject().put("token", token))
+            else {
+                val data = JSObject()
+                data.put("token", token)
+                call.resolve(data)
+            }
         }
     }
 
