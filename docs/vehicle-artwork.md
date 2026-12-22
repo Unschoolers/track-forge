@@ -108,6 +108,14 @@ loop. The garage preview, Low quality, Canvas and reduced motion bake a static
 studio reflection into the diffuse bitmap. Roll back this cosmetic independently
 of paint inventory and race state.
 
+Shop trials supply an explicit finish and optional neon for the local car. The
+Garage preview and test drive use the same painted panels, including Metallic
+on the original factory colors. Fixed-color bodies keep their original artwork.
+The race uses the existing body shader or the baked reflection fallback and
+keeps the skin's own trail. Shop paint textures are staged by car, skin, paint
+and finish, then removed on teardown. The trial's neon color is selected
+independently of the body paint.
+
 Verify all paint tiers on day/night races, ramp/bridge layering, Nearby and
 pause/restart. Run the focused paint-effects and vehicle-renderer tests, then
 the standard gates. Check Android frame pacing against the same race with
