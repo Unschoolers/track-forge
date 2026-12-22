@@ -121,6 +121,8 @@
   z-index: 1;
   pointer-events: none;
 }
+.racer-collection-modal [data-action='racer-card-previous'] { grid-column: 1; }
+.racer-collection-modal [data-action='racer-card-next'] { grid-column: 3; }
 .racer-collection-modal .garage-card-viewer-count {
   grid-column: 2;
   clip-path: inset(50%);
@@ -135,7 +137,7 @@
 }
 .racer-collection-modal .garage-card-viewer .racer-reveal-stage {
   grid-area: 1 / 1;
-  touch-action: pan-y;
+  touch-action: none;
 }
 .racer-collection-modal .garage-card-viewer .racer-reveal-actions:not(:has(button:not([hidden]))) { display: none; }
 #app .racer-collection-modal .garage-card-viewer .racer-reveal-actions {

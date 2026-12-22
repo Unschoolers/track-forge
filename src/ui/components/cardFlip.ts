@@ -11,6 +11,7 @@ export function attachCardFlip(stage: HTMLElement, face: HTMLElement, label: str
   const back = stage.querySelector<HTMLElement>('.racer-reveal-back')
   if (!card || !front || !back) return
   back.dataset.rarity = card.dataset.rarity
+  back.classList.remove('reward-card-back')
   back.replaceChildren(face)
   const flip = createMenuAction('↻', 'collection-flip', () => {
     delete card.dataset.inspecting

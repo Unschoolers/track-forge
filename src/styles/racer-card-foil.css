@@ -2,7 +2,7 @@
 :is(.racer-reveal-card, .racer-collection-card) {
   --foil-edge: #74b2eb;
   --foil-intensity: .58;
-  --foil-sheen: linear-gradient(117deg, transparent 38%, #bcddff54 45%, #fff9 48%, #ebfcff36 51%, transparent 59%);
+  --foil-sheen: linear-gradient(117deg, transparent 36%, #bcddff62 44%, #fff9 47%, #ebfcff36 51%, transparent 59%);
 }
 :is(.racer-reveal-card, .racer-collection-card)[data-rarity='Rare'] {
   --foil-edge: #d4ecff;
@@ -42,9 +42,15 @@
 }
 .racer-gallery-card-trigger .racer-reveal-foil { opacity: calc(var(--foil-intensity) * .55); }
 
+#app[data-graphics-quality='low'] .racer-reveal-foil {
+  mix-blend-mode: normal;
+  mask-image: none;
+  opacity: calc(var(--foil-intensity) * .5);
+}
+
 /* Fine ruled facets catch the light only under the two prismatic finishes. */
 #app:not([data-graphics-quality='low']) .racer-reveal-card:is([data-rarity='Super Rare'], [data-rarity='Legendary']) .racer-reveal-foil::before {
-  background-image: repeating-linear-gradient(63deg, #fff5 0 1px, transparent 1px 5px), var(--foil-sheen);
+  background-image: repeating-linear-gradient(63deg, #fff4 0 1px, transparent 1px 5px), var(--foil-sheen);
   background-blend-mode: overlay;
   mask-image: linear-gradient(117deg, transparent 28%, black 43% 57%, transparent 69%);
 }
@@ -58,8 +64,8 @@
   }
   :is(.garage-card-viewer, .racer-card-preview) { --foil-delay: 0s; }
   .racer-reveal-card[data-instant='false'] { --foil-delay: .35s; }
-  #app:not([data-graphics-quality='low']) .racer-reveal-card[data-revealed='true'] .racer-reveal-foil::before {
-    animation: racer-foil-sweep var(--foil-duration, 1.05s) var(--foil-delay) backwards;
+  #app:not([data-graphics-quality='low']) .racer-reveal-card[data-revealed='true']:not([data-inspecting]) .racer-reveal-foil::before {
+    animation: var(--foil-sweep, racer-foil-sweep) 1.05s var(--foil-delay) backwards;
   }
   #app:not([data-graphics-quality='low']) .racer-reveal-card:is([data-rarity='Super Rare'], [data-rarity='Legendary'])[data-revealed='true'] .racer-reveal-foil::after {
     content: '';

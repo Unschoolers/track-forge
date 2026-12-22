@@ -64,16 +64,17 @@ jobs:
                     const rank = { Common: 26, Rare: 6, 'Super Rare': 4, Legendary: 1 }[rarity]
                     const award = { week: PODIUM_CUP_START, car: 'red', rank, entrants: 100, revealed: true }
                     const winter = winterCardOutfit('blue', rarity === 'Legendary' ? 'Legendary' : 'Common')
+                    const other = { ...award, week: PODIUM_CUP_START - 7, car: 'blue' }
                     const snapshot = {
                       ledger: newQuestLedger(0), error: null,
-                      ownedOutfits: [awardOutfit(award), winter], racerCards: [award],
+                      ownedOutfits: [awardOutfit(award), awardOutfit(other), winter, winterCardOutfit('yellow', 'Common')], racerCards: [award, other],
                     }
                     const modal = createRacerCollectionModal(snapshot, { close() {}, outfit() {} })
                     document.querySelector('#app').replaceChildren(modal)
                     const category = modal.querySelector('[data-action="collection-category-' + (kind === 'cup' ? 'cups' : 'season') + '"]')
                     if (!category) throw new Error('Missing collection category')
                     category.click()
-                    const selector = kind === 'cup' ? '[data-action^="garage-inspect-"]' : '[data-action^="garage-reveal-seasonal-"]'
+                    const selector = kind === 'cup' ? '[data-action^="garage-inspect-"]' : '[data-action="garage-reveal-seasonal-' + winter + '"]'
                     const tile = modal.querySelector(selector)
                     if (!tile) throw new Error('Missing card: ' + kind)
                     tile.click()
@@ -90,20 +91,22 @@ jobs:
                       new Promise((_, reject) => setTimeout(() => reject(new Error('Reveal image decode timed out')), 10000)),
                     ])
                   })
-                  await page.waitForTimeout(2800)
+                  await page.waitForTimeout(1500)
                   const name = width + 'x' + height + '-' + kind + '-' + rarity.toLowerCase().replaceAll(' ', '-')
                   async function emit(suffix) {
+                    const rect = await page.locator('.racer-reveal-card').boundingBox()
+                    console.log('CARDSIZE:' + name + suffix + ':' + JSON.stringify(rect))
                     const jpeg = await page.screenshot({ type: 'jpeg', quality: 60 })
                     console.log('CARDMETA:' + name + suffix + ':' + jpeg.length + ' bytes')
                     console.log('CARDIMAGE:' + name + suffix + ':' + jpeg.toString('base64'))
                   }
                   await emit('-front')
-                  if (width === 390 && kind === 'season' && rarity === 'Legendary') {
+                  if (width === 390 && rarity === 'Legendary') {
                     const stage = await page.locator('.racer-reveal-stage').boundingBox()
                     if (!stage) throw new Error('Missing reveal stage bounds')
-                    await page.mouse.move(stage.x + stage.width * .5, stage.y + stage.height * .5)
+                    await page.mouse.move(stage.x + stage.width * .22, stage.y + stage.height * .5)
                     await page.mouse.down()
-                    await page.mouse.move(stage.x + stage.width * .83, stage.y + stage.height * .25, { steps: 5 })
+                    await page.mouse.move(stage.x + stage.width * .22, stage.y + stage.height * .24, { steps: 5 })
                     await page.waitForFunction(() => document.querySelector('.racer-reveal-card')?.dataset.inspecting === 'true')
                     await page.waitForTimeout(150)
                     await emit('-tilt')

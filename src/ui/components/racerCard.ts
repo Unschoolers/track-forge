@@ -105,7 +105,7 @@ function attachRevealTilt(stage: HTMLElement, card: HTMLElement): void {
     if (!bounds.width || !bounds.height) return
     const x = Math.max(-.5, Math.min(.5, (event.clientX - bounds.left) / bounds.width - .5))
     const y = Math.max(-.5, Math.min(.5, (event.clientY - bounds.top) / bounds.height - .5))
-    if (!card.dataset.inspecting) card.style.setProperty('--foil-duration', '0s')
+    if (!card.dataset.inspecting) card.style.setProperty('--foil-sweep', 'none')
     card.dataset.inspecting = 'true'
     card.style.setProperty('--card-tilt-x', `${-y * 16}deg`)
     card.style.setProperty('--card-tilt-y', `${x * 20}deg`)
