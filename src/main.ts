@@ -6,8 +6,10 @@ import { createNativeCloudProgress, TRACKFORGE_API_BASE } from '@/infrastructure
 import { createBrowserCloudProgress } from '@/infrastructure/auth/browserCloudProgress'
 import { playOnlineAction } from '@/infrastructure/browserGame'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { GitHubUpdateProvider, PlayUpdateProvider } from '@/application/updates/updateProvider'
-import { isPortableWindows } from '@/infrastructure/updates/windowsPortableUpdate'
+import { createInstalledUpdateProvider } from '@/infrastructure/updates/installedUpdateProvider'
+import { androidRelease, initializeAndroidRelease } from '@/infrastructure/updates/androidRelease'
+import { readGameVersion } from '@/infrastructure/gameVersion'
+import { readGamePhysicsVersion } from '@/infrastructure/updates/gamePhysicsVersion'
 import { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { consumeIncomingTrack, drainIncomingTrackImports, serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { createAndroidNearby } from '@/infrastructure/multiplayer/androidNearby'
@@ -183,7 +185,9 @@ const raceControls = new RaceInputController(
   () => performance.now(),
   () => raceSession.snapshot().state?.vehicles.find(vehicle => vehicle.player)?.speed ?? 0,
 )
+await initializeAndroidRelease()
 const cloudProgress = createNativeCloudProgress(storage) ?? createBrowserCloudProgress(storage)
+const updateProvider = createInstalledUpdateProvider(TRACKFORGE_API_BASE)
 const playOnline = playOnlineAction(window.location.origin, window.open.bind(window))
 let canApplyPersonalSync = () => false
 const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, { scores: scoreStore, ghosts: ghostStore, canApply: () => canApplyPersonalSync(), reconcileInboxTracks: async (owner, pinned) => {
@@ -229,6 +233,9 @@ const captureRacePerformance = (sampleLimit?: number) => ({
     pixelRatio: window.devicePixelRatio,
     buildRun: import.meta.env.VITE_TRACKFORGE_BUILD_RUN ?? null,
     buildAttempt: import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT ?? null,
+    nativeRelease: androidRelease() ?? null,
+    gameVersion: readGameVersion() ?? null,
+    physicsVersion: readGamePhysicsVersion() ?? null,
     longTaskSupported: Boolean(supportsLongTasks),
     viewport: [window.innerWidth, window.innerHeight],
   },
@@ -259,15 +266,7 @@ const uiHost = new DomUiHost(uiRoot, controller, {
   geometry,
   prepareRace: (track, trackGeometry, lighting, snow) => sceneHost.prepareRace(track, trackGeometry, lighting, snow),
   previewAudioVolume: setAudioVolume,
-  ...(import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL === 'play' && Capacitor.isNativePlatform()
-    ? { updateProvider: new PlayUpdateProvider(TRACKFORGE_API_BASE, Number(import.meta.env.VITE_TRACKFORGE_PLAY_VERSION_CODE)) }
-    : (Capacitor.isNativePlatform() || isPortableWindows()) ? { updateProvider: new GitHubUpdateProvider(
-    Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN),
-    Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT),
-    undefined,
-    isPortableWindows() ? 'windows' : 'android',
-    import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL === 'preview' ? 'preview' : 'production',
-  ) } : {}),
+  ...(updateProvider ? { updateProvider } : {}),
 })
 const racePerformance = (import.meta.env.DEV || import.meta.env.VITE_TRACKFORGE_RACE_PERF === '1') &&
   new URLSearchParams(location.search).has('racePerf')
@@ -553,6 +552,7 @@ function syncForeground(): void {
   const active = !document.hidden && !nativePaused
   sceneHost.setRacePreparationForeground(active)
   controller.setCloudForeground(active)
+  if (active) void initializeAndroidRelease()
   if (active) toneSink.resume()
   toneSink.setForeground(active)
   seasonSoundtrack.setForeground(active)
@@ -574,6 +574,7 @@ window.addEventListener('pagehide', () => {
 })
 window.addEventListener('pageshow', syncForeground)
 const onConnectivityChanged = () => {
+  if (navigator.onLine) void initializeAndroidRelease()
   controller.connectivityChanged(gameEntered)
   if (gameEntered && navigator.onLine && !document.hidden && !nativePaused) controller.preloadWeeklyCup()
 }

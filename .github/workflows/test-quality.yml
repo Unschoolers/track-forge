@@ -22,6 +22,8 @@ on:
       - 'qa/test-audit/**'
       - 'stryker.audit.config.mjs'
       - 'vitest.audit.config.ts'
+      - 'vite.config.ts'
+      - 'tests/config/vitestMutationConfig.test.ts'
       - 'scripts/verify-mutation-report.mjs'
 
 permissions:
@@ -38,6 +40,8 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - name: Verify shared Vitest configuration
+        run: npx --no-install vitest run tests/config/vitestMutationConfig.test.ts --maxWorkers=1
       - run: npm run test:audit:install
       - name: Count structural and complexity smells
         run: |

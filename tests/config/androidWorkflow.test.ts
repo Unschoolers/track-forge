@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { buildPolicy, nativeScope, nativeRequired, onlyNonProductChanges, requiresNative, requiresRelease, qaScope, adminScope } from '../../scripts/android-ci-native-required.mjs'
@@ -318,6 +319,28 @@ it('keeps preview APK builds and Windows artifact publication release-only', () 
   expect(play).toContain("'vite.config.ts'")
 })
 
+it('stamps the packaged verifier digest before producing each game bundle', () => {
+  const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
+  const web = frontend.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
+  const stamp = 'run: bash scripts/stamp-physics-version.sh'
+  for (const [job, builds] of [[web, ['run: npx --no-install vite build', 'run: npx vite build --outDir dist-preview']],
+    [play, ['run: npm run android:sync']]] as const) {
+    expect(job).toContain(stamp)
+    const position = job.indexOf(stamp)
+    expect(job.slice(0, position)).toMatch(/node-version: 24\s+cache: npm\s+cache-dependency-path: apps\/api\/package-lock.json/)
+    for (const build of builds) {
+      const buildPosition = job.indexOf(build)
+      expect(buildPosition).toBeGreaterThan(position)
+      expect(job.slice(position, buildPosition)).toContain('node-version: 26')
+    }
+  }
+  expect(play).toContain("'scripts/stamp-physics-version.sh'")
+  expect(play).toContain('VITE_TRACKFORGE_UPDATE_CHANNEL: play')
+  expect(play).toContain('Play build must not install APK updates')
+  expect(play).toContain("('GITHUB_SHA', 'VITE_TRACKFORGE_PHYSICS_VERSION')")
+})
+
 it('provisions the stable API 37.0 SDK package and checks the installed platform', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   expect(workflow).toContain("'platforms;android-37.0'")
@@ -498,4 +521,19 @@ it('reports independent frontend static failures before expensive tests and avoi
   }
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
   expect(scripts.build).toBe('npm run typecheck && vite build')
+})
+
+describe('Native GitHub release provenance', () => {
+  it('passes the CI run and attempt from the build policy to native Gradle', () => {
+    const output = execFileSync('node', ['scripts/android-build-policy.mjs', 'version', '910', '2'], { encoding: 'utf8' })
+    expect(output.split('\n')).toContain('TRACKFORGE_BUILD_RUN=910')
+    expect(output.split('\n')).toContain('TRACKFORGE_BUILD_ATTEMPT=2')
+    const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+    const gradle = readFileSync('android/app/build.gradle', 'utf8')
+    expect(workflow).toContain('cat "$RUNNER_TEMP/trackforge-version.env" >> "$GITHUB_ENV"')
+    expect(gradle).toContain("readGitHubReleaseNumber('TRACKFORGE_BUILD_RUN')")
+    expect(gradle).toContain("readGitHubReleaseNumber('TRACKFORGE_BUILD_ATTEMPT')")
+    expect(gradle).toContain('buildConfigField "int", "GITHUB_RELEASE_RUN", githubReleaseRun.toString()')
+    expect(gradle).toContain('buildConfigField "int", "GITHUB_RELEASE_ATTEMPT", githubReleaseAttempt.toString()')
+  })
 })

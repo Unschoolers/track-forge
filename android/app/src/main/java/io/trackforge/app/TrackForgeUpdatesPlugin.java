@@ -36,7 +36,8 @@ public class TrackForgeUpdatesPlugin extends Plugin {
     private static final String CHANNEL = "channel";
     private static final String CHANNEL_METADATA = "io.trackforge.app.UPDATE_CHANNEL";
     private static final Pattern RELEASE_TAG = Pattern.compile("^android-build-(\\d+)-(\\d+)$");
-    private static final long RELEASE_VERSION_OFFSET = 1_000_000L;
+    static final int RELEASE_VERSION_OFFSET = 1_000_000;
+    static final int ATTEMPTS_PER_RUN = 100;
     private static final long MAX_APK_BYTES = 256L * 1024 * 1024;
 
     static String updateChannel(PackageInfo info) {
@@ -116,9 +117,9 @@ public class TrackForgeUpdatesPlugin extends Plugin {
         try {
             long run = Long.parseLong(match.group(1));
             long attempt = Long.parseLong(match.group(2));
-            if (run < 1 || attempt < 1 || attempt > 99) return false;
+            if (run < 1 || attempt < 1 || attempt >= ATTEMPTS_PER_RUN) return false;
             long releaseCode = Math.addExact(RELEASE_VERSION_OFFSET,
-                    Math.addExact(Math.multiplyExact(run, 100L), attempt));
+                    Math.addExact(Math.multiplyExact(run, (long) ATTEMPTS_PER_RUN), attempt));
             return installedCode >= releaseCode;
         } catch (NumberFormatException | ArithmeticException invalidRelease) {
             return false;

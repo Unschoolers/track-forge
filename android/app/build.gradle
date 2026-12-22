@@ -5,6 +5,20 @@ if (System.getenv("CI") == "true" && suppliedSigningStore) {
     throw new GradleException("CI signing keys must stay in the isolated signing job, outside Gradle")
 }
 
+def readGitHubReleaseNumber = { String variable ->
+    def value = System.getenv(variable)
+    if (value == null || value.isEmpty()) return 0
+    if (!(value ==~ /[1-9][0-9]*/)) {
+        throw new GradleException("Invalid ${variable}: expected a positive integer")
+    }
+    return Integer.parseInt(value)
+}
+def githubReleaseRun = readGitHubReleaseNumber('TRACKFORGE_BUILD_RUN')
+def githubReleaseAttempt = readGitHubReleaseNumber('TRACKFORGE_BUILD_ATTEMPT')
+if ((githubReleaseRun == 0) != (githubReleaseAttempt == 0) || githubReleaseAttempt >= 100) {
+    throw new GradleException("GitHub release run and attempt must be supplied together; attempt must be below 100")
+}
+
 android {
     namespace = "io.trackforge.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -15,6 +29,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode = (System.getenv("TRACKFORGE_VERSION_CODE") ?: "3").toInteger()
         versionName = System.getenv("TRACKFORGE_VERSION_NAME") ?: "2.0.0-local"
+        buildConfigField "int", "GITHUB_RELEASE_RUN", githubReleaseRun.toString()
+        buildConfigField "int", "GITHUB_RELEASE_ATTEMPT", githubReleaseAttempt.toString()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

@@ -13,6 +13,7 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [LAN multiplayer](lan-multiplayer.md) | Direct cross-platform discovery and peer transport; Windows/Android verification |
 | [Windows desktop packaging](windows-desktop.md) | Portable EXE contract, release pipeline, runtime dependencies and smoke checks |
 | [Google Play Android bundle](google-play-build.md) | Closed-test AAB build, Play upload signing, and update separation |
+| [Release identities](release-identities.md) | Installed Android release, game provenance and verifier compatibility |
 | [Admin gifting](admin-gifting.md) | Mandatory gifting policies, shared catalog and phased owner-to-player delivery |
 | [Solo moderation dashboard](admin-dashboard.md) | GitHub Pages owner setup, grouped report review and triage |
 | [Content Studio](content-studio.md) | Owner-only cosmetic authoring, validation, previews and publication boundaries |
