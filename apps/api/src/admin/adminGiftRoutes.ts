@@ -5,6 +5,7 @@ import { HttpError, readBody, response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { giftRecipientToken, resolveGiftRecipient, type GiftRecipientLookup } from './adminGiftRecipient.js'
+import { giftProtocolVersion } from '../progression/giftProtocol.js'
 import { issueGift, revokeGift } from '../progression/giftDispatch.js'
 import { isGiftHistoryCursor, listGiftHistory, publicGift } from '../progression/giftHistory.js'
 
@@ -55,18 +56,23 @@ export const adminGiftsHandler = createAdminRouteHandler({
   handle: async (request, _context, origin) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true')
       throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
+    const version = giftProtocolVersion(request.query, true)
     const action = parseAction(await readBody(request, MAX_BODY_CHARS))
     const config = getConfig()
     const id = await resolveGiftRecipient(config, action.recipient.mode, action.recipient.value)
     if (!id || giftRecipientToken(id) !== action.recipient.token)
       throw new HttpError(HTTP_STATUS.conflict, 'Recipient changed. Look up the player again.')
     const now = Date.now()
-    if (action.action === 'history')
-      return response(HTTP_STATUS.ok, await listGiftHistory(config, id, now, action.cursor), origin)
+    if (action.action === 'history') {
+      const page = version === 1 ? await listGiftHistory(config, id, now, action.cursor)
+        : await listGiftHistory(config, id, now, action.cursor, { version })
+      return response(HTTP_STATUS.ok, page, origin)
+    }
+    const protocols = version === 1 ? [] as const : [version] as const
     const record = action.action === 'issue'
-      ? await issueGift(config, id, action.gift, now)
-      : await revokeGift(config, id, action.key, now)
-    return response(HTTP_STATUS.ok, { gift: publicGift(record, now) }, origin)
+      ? await issueGift(config, id, action.gift, now, ...protocols)
+      : await revokeGift(config, id, action.key, now, ...protocols)
+    return response(HTTP_STATUS.ok, { gift: publicGift(record, now, ...protocols) }, origin)
   },
 })
 
