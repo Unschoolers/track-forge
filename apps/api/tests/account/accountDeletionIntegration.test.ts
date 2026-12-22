@@ -26,6 +26,7 @@ import { verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetireme
 import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import type { RaceProofSession } from '../../src/verification/replayVerification.js'
 import { publicTrackVoteId } from '../../src/marketplace/trackMarketplace.js'
+import { PUSH_DEVICE_KIND, pushDeviceId } from '../../src/notifications/pushDeviceIdentity.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -206,6 +207,10 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   const config = getConfig()
   const device = await issueSession(sessionStore(config), owner, now)
   const secondDevice = await issueSession(sessionStore(config), other, now)
+  const ownerPush = pushDeviceId('owner-push-token')
+  const otherPush = pushDeviceId('other-push-token')
+  seed('sessions', { id: ownerPush, userId: owner, kind: PUSH_DEVICE_KIND })
+  seed('sessions', { id: otherPush, userId: other, kind: PUSH_DEVICE_KIND })
   const syncKey = (sub: string) => digest(JSON.stringify(['personal-sync', sub]))
   const board = digest('cup')
   const rankedBoard = digest('ranked')
@@ -263,7 +268,9 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   expect(rows.ghosts.size).toBe(3)
   expect(rows.tracks.size).toBe(1)
   expect([...rows.tracks.values()].some(row => row.kind === 'public-track' && row.userId === owner)).toBe(false)
-  expect(rows.sessions.size).toBe(1)
+  expect(rows.sessions.size).toBe(2)
+  expect(rows.sessions.has(`${ownerPush}:${ownerPush}`)).toBe(false)
+  expect(rows.sessions.has(`${otherPush}:${otherPush}`)).toBe(true)
   expect([...rows.inbox.keys()]).toEqual([`${other}:challenge:unrelated`])
   expect((await personalSyncHandler(request(legacyToken, {}), context)).status).toBe(410)
   expect((await personalSyncHandler(request(device.accessToken, {}), context)).status).toBe(401)
