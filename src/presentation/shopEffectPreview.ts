@@ -33,7 +33,8 @@ function trailLayout(vehicle: HTMLCanvasElement, appearance: ShopAppearance, pad
   // The race effects use rear wheel contacts at x = -10 and y = ±7 in car space.
   const rear = Math.max(.16, Math.min(.34, (-10 - bounds.x) / bounds.width))
   const halfTrack = vehicle.height * Math.max(.16, Math.min(.30, 7 / bounds.height))
-  return { left: vehicle.height * .11, wheelX: padding + rear * vehicle.width, height: vehicle.height, halfTrack }
+  const left = Math.min(vehicle.height * .11, padding * .24)
+  return { left, wheelX: padding + rear * vehicle.width, height: vehicle.height, halfTrack }
 }
 
 function rearWheelY({ height, halfTrack }: TrailLayout, side: RearSide): number {
@@ -120,7 +121,9 @@ function paintSmokeLobe(context: CanvasRenderingContext2D, trail: TrailLayout, l
   const { distance, radius, opacity, stretch, sway } = lobe
   const size = height * radius
   const x = wheelX - (wheelX - left) * distance
-  const y = rearWheelY(trail, side) + height * (sway * side + distance * .055)
+  const driftY = rearWheelY(trail, side) + height * (sway * side + distance * .055)
+  const gutter = size * 1.12
+  const y = Math.max(gutter, Math.min(height - gutter, driftY))
   context.save()
   context.translate(x, y)
   context.rotate(.14 * side)
