@@ -152,9 +152,14 @@
   #app .racer-collection-modal > .modal-card { background-size: cover; }
 }
 
-.racer-collection-modal .garage-card-viewer .racer-reveal-stage:has(.collection-card-scene) {
+.racer-collection-modal .garage-card-viewer .racer-reveal[data-fullscreen='true'] .racer-reveal-card {
+  aspect-ratio: .63;
+}
+.racer-collection-modal .garage-card-viewer .racer-reveal[data-fullscreen='true'] .racer-reveal-stage {
   width: min(90%, 27rem, max(9rem, calc((100svh - 11rem) * .63)));
 }
 @media (orientation: landscape) and (max-height: 600px) {
-  .racer-collection-modal .garage-card-viewer .racer-reveal-stage:has(.collection-card-scene) { width: min(90%, 20rem, calc((100svh - 6rem) * .63)); }
+  .racer-collection-modal .garage-card-viewer .racer-reveal[data-fullscreen='true'] .racer-reveal-stage {
+    width: min(90%, 20rem, calc((100svh - 6rem) * .63));
+  }
 }
