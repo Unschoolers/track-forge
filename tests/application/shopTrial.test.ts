@@ -12,7 +12,7 @@ import { asTrackId } from '@/domain/model'
 import { newQuestLedger } from '@/domain/progression/quests'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { DriverInput, RaceState } from '@/domain/race/raceState'
-import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
+import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { validateTrack } from '@/domain/track/trackValidation'
@@ -31,11 +31,12 @@ function finishSecondTick(state: RaceState) {
     vehicle.player ? { ...vehicle, finishedAt: 1 } : vehicle) }, events: [] }
 }
 
-function setup() {
+function setup(guest = false) {
   let epoch = 4
   let nearbyPhase = 'idle'
   const account: CloudAccount = { userId: 'driver', accountKind: 'registered', progress: {
-    driverProgress: { totalXp: 0, mastery: {} }, ledger: newQuestLedger(0),
+    driverProgress: { totalXp: 0, mastery: {} },
+    ledger: { ...newQuestLedger(0), paintGarage: { red: { owned: ['gold'], equipped: 'factory' } } },
     equippedOutfits: {}, ownedOutfits: [], revision: 1, legacyImported: true,
   } }
   const startCareerRace = vi.fn()
@@ -61,14 +62,14 @@ function setup() {
   const nearby = { snapshot: () => ({ phase: nearbyPhase }), setIdentity: vi.fn(), setDisplayName: vi.fn(),
     close: vi.fn(), subscribe: () => () => undefined, onStart: () => () => undefined,
     onCountdown: () => () => undefined } as unknown as NearbyRace
-  const app = new AppController({ cloudProgress: cloud, cloudActivityQueue: activity, careerDiagnosticStorage: storage,
+  const app = new AppController({ ...(guest ? {} : { cloudProgress: cloud }), cloudActivityQueue: activity, careerDiagnosticStorage: storage,
     geometry, trackStore, scoreStore: scores, raceSession: race, nearby,
     preferencesStore: { load: () => preference, save: savePreference },
     lastRaceStore: { save: saveLastRace, load: () => null }, createTrackId: () => asTrackId('new'), now: () => 1000 })
   onTestFinished(() => app.destroy())
   app.setCloudForeground(false)
-  const start = (paint = appearance as ShopAppearance, draft?: typeof DEFAULT_PLAYER_BUILDS) =>
-    app.dispatch({ type: 'test-drive-shop', appearance: paint, accountEpoch: epoch, ...(draft ? { draft } : {}) })
+  const start = (paint: ShopAppearance = appearance, draft?: PlayerBuilds) =>
+    app.dispatch({ type: 'test-drive-shop', appearance: paint, accountEpoch: guest ? undefined : epoch, ...(draft ? { draft } : {}) })
   const putInLobby = () => { nearbyPhase = 'lobby' }
   const changeEpoch = () => { epoch += 1 }
   const writes = [savePreference, saveLastRace, scores.record, ghost.record, storageWrite, startCareerRace, finishCareerRace, recordActivity, drivingTicks, trackStore.save]
@@ -110,7 +111,7 @@ describe('public Garage test drive', () => {
     app.dispatch({ type: 'pause-race' })
     app.dispatch({ type: 'restart-race' })
     expect(race.snapshot().runId).not.toBe(firstRun)
-    app.dispatch({ type: 'open-track-share' })
+    app.dispatch({ type: 'open-track-share', track: original })
     app.dispatch({ type: 'start-race' })
     app.dispatch({ type: 'open-cup' })
     expect(app.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' } })
@@ -140,6 +141,26 @@ describe('public Garage test drive', () => {
     putInLobby()
     start()
     expect(race.snapshot().track).toBeNull()
+  })
+
+  it('uses a Neon color earned on another car for the temporary appearance', () => {
+    const { app, race, start, writes } = setup()
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    const neon = { ...appearance, finish: 'matte', neon: 'gold' } satisfies ShopAppearance
+    start(neon)
+    expect(race.snapshot().setup?.shopTrial).toEqual(neon)
+    app.dispatch({ type: 'go-home' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', restoreShop: neon })
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('lets a guest drive factory Metallic while keeping owner-only test drives closed', () => {
+    const { app, race, start } = setup(true)
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    app.dispatch({ type: 'test-drive-skin', car: 'green', skin: 'green:monster-truck' })
+    expect(race.snapshot().track).toBeNull()
+    start()
+    expect(race.snapshot().setup?.shopTrial).toEqual(appearance)
   })
 
   it('cannot displace an active race or its outstanding results', async () => {

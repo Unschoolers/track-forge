@@ -78,7 +78,8 @@ export class RankedGameCoordinator {
 
   presentation(state: AppSnapshot): AppSnapshot {
     const flow = this.rankedFlow
-    if (!flow) return state
+    // The temporary circuit does not replace an imported course's Race Setup context.
+    if (!flow || state.shopTrial) return state
     const overlay = state.overlay
     const setupContext = state.mode === 'home' && (overlay.type === 'race-setup' ||
       ((overlay.type === 'garage' || overlay.type === 'options') && overlay.returnTo === 'race-setup') ||

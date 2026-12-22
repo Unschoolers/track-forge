@@ -6,6 +6,7 @@ import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { validateTrack } from '@/domain/track/trackValidation'
 import type { RaceSetup } from './raceSessionTypes'
+import { garageTrialAvailable } from './raceSetup'
 import { SHOP_TRIAL_TRACK } from './shopTrialTrack'
 
 interface TrialProfile {
@@ -31,13 +32,7 @@ type TrialResult =
   | { readonly kind: 'ready'; readonly context: ShopTrialContext; readonly setup: RaceSetup }
   | { readonly kind: 'blocked'; readonly notice: string }
 
-export function shopTrialAvailable(state: AppSnapshot): boolean {
-  const { overlay } = state
-  return state.mode === 'home' && overlay.type === 'garage' &&
-    (overlay.returnTo === 'home' || overlay.returnTo === 'race-setup') &&
-    !overlay.weeklyCup && overlay.raceSetupReturn?.type !== 'inbox' && !state.currentTrack?.inboxChallengeOrigin &&
-    !state.cup && !state.cupPractice && !state.rankedRun && !state.shopTrial
-}
+export const shopTrialAvailable = garageTrialAvailable
 
 export function startShopTrial({ state, command, profile, geometry, busy }: TrialRequest): TrialResult {
   const { overlay } = state

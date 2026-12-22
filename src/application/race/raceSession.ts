@@ -207,18 +207,7 @@ export class RaceSession implements RaceSessionPort {
     if (!prepared) return
     if (!prepared.shopTrial) this.flushDrivingTime()
     setup = prepared
-    this.rehearsalRun = Boolean(this.dependencies.rehearsalKey?.())
-    this.recoveryCooldownUntilTick = 0
-    this.playerRecovered = false
-    this.proofCapture = proofCapture ?? null
-    this.privateProof = privateProof === true
-    this.previousPresentationTick = null
-    this.completedGhost = null
-    this.presentationDiscontinuities.clear()
-    this.dependencies.feedback.silenceContinuous()
-    this.remainder = 0
-    this.rivalFinishRemaining = 0
-    this.lastPositionCueAt = Number.NEGATIVE_INFINITY
+    this.resetRunState(proofCapture, privateProof)
     const routeKind = normalizeRouteKind(track.routeKind)
     setup = oneRunForOpenRoute(track, setup)
     this.startsAt = setup.mode === 'nearby' ? startsAt : undefined
@@ -239,6 +228,21 @@ export class RaceSession implements RaceSessionPort {
     if (nearby && this.startsAt !== undefined) {
       this.dependencies.feedback.handle({ type: 'countdown', cue: countdownCue(state.countdown) })
     }
+  }
+
+  private resetRunState(proofCapture?: ProofCapture, privateProof?: boolean): void {
+    this.rehearsalRun = Boolean(this.dependencies.rehearsalKey?.())
+    this.recoveryCooldownUntilTick = 0
+    this.playerRecovered = false
+    this.proofCapture = proofCapture ?? null
+    this.privateProof = privateProof === true
+    this.previousPresentationTick = null
+    this.completedGhost = null
+    this.presentationDiscontinuities.clear()
+    this.dependencies.feedback.silenceContinuous()
+    this.remainder = 0
+    this.rivalFinishRemaining = 0
+    this.lastPositionCueAt = Number.NEGATIVE_INFINITY
   }
 
   private createInitialState(
