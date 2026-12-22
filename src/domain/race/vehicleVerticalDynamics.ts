@@ -29,12 +29,11 @@ export interface VehicleVerticalResult extends VehicleVerticalState {
 
 export const SUPPORT_HEIGHT_EPSILON = 0.01
 
-function supportedJumpTakeoff(environment: VehicleVerticalEnvironment, dt: number, surfaceHeight: number, z: number): VehicleVerticalEnvironment['jumpTakeoff'] {
+function supportedJumpTakeoff(environment: VehicleVerticalEnvironment, dt: number, surfaceHeight: number): VehicleVerticalEnvironment['jumpTakeoff'] {
   const takeoff = environment.jumpTakeoff
   if (!takeoff || dt <= 0 || !environment.previousOverRoad) return undefined
   if (!Number.isFinite(takeoff.height) || !Number.isFinite(takeoff.grade) ||
       !(takeoff.height > surfaceHeight + SUPPORT_HEIGHT_EPSILON) ||
-      !(takeoff.height >= z - SUPPORT_HEIGHT_EPSILON) ||
       !(takeoff.grade > 0) || !(environment.longitudinalSpeed > 0)) return undefined
   return takeoff
 }
@@ -119,7 +118,9 @@ function advanceAirborneVehicle(environment: VehicleVerticalEnvironment, frame: 
 
 function advanceSupportedVehicle(state: VehicleVerticalState, environment: VehicleVerticalEnvironment, frame: VerticalStepFrame): VehicleVerticalResult {
   const { dt, previousSurfaceHeight, surfaceHeight, z, verticalVelocity, landingIntensity } = frame
-  const takeoff = supportedJumpTakeoff(environment, dt, surfaceHeight, z)
+  // Launch height belongs to the actual supported lip crossing, not the previous
+  // frame's lateral terrain sample (which may have been higher on a cross-slope).
+  const takeoff = supportedJumpTakeoff(environment, dt, surfaceHeight)
   if (takeoff) {
     const grade = clamp(takeoff.grade, 0, VERTICAL_DYNAMICS.maximumGrade)
     const speed = Math.max(0, finiteOr(environment.longitudinalSpeed))
