@@ -103,6 +103,12 @@ export class PaintRarityEffects {
   }): void {
     const color = resolvePaintNeon(car, paint, neonColor)
     if (!color) return
+    this.drawNeon(pose, color, alpha)
+    if (moving && this.emit && paintEffectTier(car, paint) === 'glitter') this.emitStar(pose)
+  }
+
+  /** Draw an explicit glow independently of the body's paint tier. */
+  drawNeon(pose: PaintEffectPose, color: PaintColor, alpha = 1): void {
     const key = neonTexture(this.scene, color)
     let glow = this.glows[this.used++]
     if (!glow) {
@@ -117,7 +123,6 @@ export class PaintRarityEffects {
     glow.setPosition(pose.x, pose.y).setRotation(pose.angle)
       .setDisplaySize(size.width, size.height)
       .setAlpha(vehicleNeonAlpha(this.night) * alpha).setVisible(true)
-    if (moving && this.emit && paintEffectTier(car, paint) === 'glitter') this.emitStar(pose)
   }
 
   /** Each skin selects its cosmetic trail without affecting the simulation. */
