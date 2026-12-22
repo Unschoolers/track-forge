@@ -32,7 +32,7 @@ it('round-trips every topper in ready and lineup controls and rejects unknown ID
 describe('nearby eight-player control protocol', () => {
   it('round-trips an eight-player lobby and validates unique starting positions', () => {
     expect(MAX_PLAYERS).toBe(8)
-    expect(NEARBY_WIRE_PROTOCOL_VERSION).toBe(9)
+    expect(NEARBY_WIRE_PROTOCOL_VERSION).toBe(10)
     expect(validLineupPositions(cars, positions)).toBe(true)
     expect(decodeControl(encodeControl(lineup))).toEqual(lineup)
     expect(decodeControl(packet({ ...lineup, positions: [0, 0, 2, 3, 4, 5, 6, 7] }))).toBeNull()
@@ -122,7 +122,8 @@ describe('nearby eight-player control protocol', () => {
     expect(decodeControl(packet({ type: 'ready', car: 'red', identity, accepted: true, choice: -1 }))).toBeNull()
     expect(decodeControl(packet({ type: 'lobby', round: 0, revision: 1, players: [{ slot: 0, car: null, name: null, accepted: true, choice: 0 }] }))).toBeNull()
     expect(decodeControl(packet(null))).toBeNull()
-    expect(decodeControl(new Uint8Array(2049))).toBeNull()
+    expect(decodeControl(new Uint8Array(4097))).toBeNull()
+    expect(() => encodeControl({ type: 'ready', car: 'red', identity, name: '界'.repeat(1400) })).toThrow(/wire limit/)
   })
 })
 

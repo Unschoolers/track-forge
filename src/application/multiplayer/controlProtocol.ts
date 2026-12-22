@@ -47,6 +47,8 @@ export type Control =
   | { type: 'share-result'; status: 'saved' | 'declined' }
 
 export function encodeControl(message: Control): Uint8Array {
+  if (message.type === 'lineup' && !validLineupNames(message.names, message.cars))
+    throw new RangeError('Invalid Nearby lineup names.')
   const payload = encoder.encode(JSON.stringify(message))
   if (payload.length + 1 > MAX_CONTROL_BYTES) {
     throw new RangeError('Nearby control message exceeds the bounded wire limit.')

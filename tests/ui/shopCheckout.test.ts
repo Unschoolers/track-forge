@@ -46,6 +46,19 @@ function mount(initial: ShopStorefrontModel = model, extra: Partial<ShopStorefro
 
 afterEach(() => document.body.replaceChildren())
 
+it('shows an effect purchase on the equipped finish and preserves the other two effects', async () => {
+  const submit = vi.fn<ShopStorefrontActions['submit']>(async request => ({ ok: true, receipt: receipt(request, 0, 100, 53) }))
+  const { control, actions } = mount({ ...model, item: 'neon', color: 'gold',
+    wallet: { coins: 153, owned: [{ car: 'blue', item: 'chrome' }, { car: 'blue', item: 'smoke' }, { car: 'blue', item: 'streaks' }],
+      equipped: { blue: { finish: 'chrome', streaks: 'silver', smoke: 'gold' } } },
+  }, { submit })
+  control('shop-buy').click()
+  control('shop-review').click()
+  control('shop-confirm').click()
+  await vi.waitFor(() => expect(actions.purchaseConfirmed).toHaveBeenCalledWith(expect.anything(),
+    expect.objectContaining({ car: 'blue', finish: 'chrome', neon: 'gold', smoke: 'gold', streaks: 'silver' })))
+})
+
 it('presents one name and one readable price per product through a catalog refresh', () => {
   const { control, modal } = mount()
   refreshShopModal(modal, model)

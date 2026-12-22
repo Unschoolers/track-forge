@@ -22,6 +22,14 @@ export interface RaceVehicleFinish {
   readonly nearbyAppearance?: ShopAppearance
 }
 
+/** Use the same Ready snapshot for the driver and every peer, even if a later account refresh changed the Garage. */
+export function localLineupAppearance(choices: readonly RaceVehicleFinish[] | undefined, car: CarId): ShopAppearance | undefined {
+  const local = choices?.find(choice => choice.local && choice.car === car)
+  if (!local) return undefined
+  if (local.nearbyAppearance?.car === car) return local.nearbyAppearance
+  return { car, paint: local.paint, skin: local.skin, finish: 'matte' }
+}
+
 interface LocalCosmetics {
   name: string | undefined
   paint(car: CarId): PaintChoice

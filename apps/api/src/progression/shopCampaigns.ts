@@ -1,13 +1,13 @@
 const NAMED_CAMPAIGNS = 16
 
-interface PaidPurchases {
+type PaidPurchases = {
   count: number
   coins: number
   minPrice: number
   maxPrice: number
 }
 
-export interface ShopCampaignTotals {
+export type ShopCampaignTotals = {
   revisions: Record<string, PaidPurchases>
   earlier: PaidPurchases | null
 }

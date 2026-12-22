@@ -80,7 +80,7 @@ it('reopens a recent profile with fresh gift authorization and never keeps a tok
   expect(reopen).toHaveBeenCalledWith(original)
   await vi.waitFor(() => expect(panel.querySelector('[data-action="admin-gift-history"]')).not.toBeNull())
   panel.querySelector<HTMLButtonElement>('[data-action="admin-gift-history"]')?.click()
-  await vi.waitFor(() => expect(gifts).toHaveBeenCalledWith('gifts', {
+  await vi.waitFor(() => expect(gifts).toHaveBeenCalledWith('gifts?v=2', {
     action: 'history', recipient: { ...original, token: 'current-binding' },
   }))
 })

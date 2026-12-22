@@ -1,3 +1,4 @@
+import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
 import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
 import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { inputForPedals } from '@/phaser/input/raceInput'
@@ -284,11 +285,13 @@ export class RaceScene extends Phaser.Scene {
     const race = this.raceSession.snapshot()
     const setup = race.setup
     const garage = snapshot.quests?.ledger.paintGarage
-    const playerAppearance = this.racePlayerAppearance(snapshot, setup)
+    const nearbyPaints = this.raceSession.nearbyPaints?.()
+    const lineup = setup?.mode === 'nearby' ? localLineupAppearance(nearbyPaints, setup.car) : undefined
+    const playerAppearance = lineup ?? this.racePlayerAppearance(snapshot, setup)
     const skin = seasonalVehicleBitmap(playerAppearance.skin)
     this.topperSprites = new TopperSpriteRenderer(this, reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, garage,
-      { ghost: race.ghost ?? undefined, nearbyPaints: this.raceSession.nearbyPaints?.(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
+      { ghost: race.ghost ?? undefined, nearbyPaints, skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
       }, playerAppearance, shopTrial: setup?.shopTrial })
     return playerTireColors(playerId, playerAppearance, setup?.shopTrial)

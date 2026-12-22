@@ -3,6 +3,7 @@ import type Phaser from 'phaser'
 import { expect, it, vi } from 'vitest'
 import type { RaceEffectsState, RaceParticle, SkidMark } from '@/domain/race/effects'
 import { playerTireColors } from '@/phaser/rendering/playerTireColors'
+import { raceParticleStyle } from '@/phaser/rendering/raceParticleStyle'
 import { renderRaceEffects } from '@/phaser/rendering/raceEffectsRenderer'
 
 const localId = 'local-racer'
@@ -11,6 +12,18 @@ const smoke: RaceParticle = { kind: 'tire-smoke', vehicleId: localId, drift: tru
   x: 0, y: 0, vx: 0, vy: 0, life: 1, maxLife: 1, size: 2 }
 const skid: SkidMark = { vehicleId: localId, street: true,
   start: { x: 0, y: 0 }, end: { x: 1, y: 0 }, width: 1, life: 1, maxLife: 1 }
+
+it('widens the colored drift plume without enlarging dust, normal braking smoke or another driver’s smoke', () => {
+  const normal = raceParticleStyle(smoke)
+  const colored = raceParticleStyle(smoke, false, colors)
+  expect(colored.size).toBeGreaterThan(normal.size)
+  expect(colored.opacity).toBeGreaterThan(normal.opacity)
+  const { drift, ...braking } = smoke
+  expect(drift).toBe(true)
+  expect(raceParticleStyle(braking, false, colors)).toEqual(normal)
+  expect(raceParticleStyle({ ...smoke, vehicleId: 'other' }, false, colors)).toEqual(normal)
+  expect(raceParticleStyle({ ...smoke, kind: 'dirt' }, false, colors)).toEqual(raceParticleStyle({ ...smoke, kind: 'dirt' }))
+})
 
 it('resolves only equipped slots for a local vehicle and keeps the other slot in a trial', () => {
   const equipped = { car: 'blue', streaks: 'gold', smoke: 'violet' } as const

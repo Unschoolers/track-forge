@@ -9,7 +9,7 @@ import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame, type ModalFrame } from './modalFrame'
 import { createShopCheckout, quoteCheckout, sameShopReview, shopNow, type ShopCheckoutDraft, type ShopReview } from './shopCheckout'
-import { catalogSelection, createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopVehiclePreview, type ShopCategory } from './shopProducts'
+import { catalogSelection, createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopProductAppearance, shopVehiclePreview, type ShopCategory } from './shopProducts'
 import type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest } from './shopStorefrontModel'
 
 export type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest, ShopStorefrontResult } from './shopStorefrontModel'
@@ -280,7 +280,7 @@ async function confirm(screen: ShopScreen, stage: Extract<Stage, { kind: 'review
   if (screen.stage !== stage || screen.busy || screen.waiting || screen.disposed) return
   if (!validateReview(screen, stage)) { render(screen, 'shop-review'); return }
   const request = stage.review.request
-  const appearance = request.kind === 'purchase' ? selectedShopProduct(screen.model, request.key, screen.color).appearance : undefined
+  const appearance = request.kind === 'purchase' ? shopProductAppearance(selectedShopProduct(screen.model, request.key, screen.color)) : undefined
   await submit(screen, request, appearance)
 }
 

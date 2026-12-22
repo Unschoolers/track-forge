@@ -55,7 +55,10 @@ function economyChange(change: { kind?: string }) {
   const testReceipt = 'isTest' in change && change.isTest === true
   if (change.kind === 'shop-gift') return testReceipt ? null : giftChange(change)
   if (change.kind === 'shop-operation') return testReceipt ? null : shopChange(change)
-  if (change.kind !== 'paint-transaction') return null
+  return change.kind === 'paint-transaction' ? paintChange(change, testReceipt) : null
+}
+
+function paintChange(change: { kind?: string }, testReceipt: boolean) {
   const tx = decodePaintTransaction(change)
   if (!tx) throw new Error('Invalid paint transaction in EconomyDaily feed')
   if (tx.type === 'opening-balance') return null

@@ -630,7 +630,7 @@ it('stages finish and Neon by live slot while keeping the same model and replay 
     ghost,
     nearbyPaints: [
       { car: 'blue', paint: 'factory', slot: 1, nearbyAppearance: { car: 'blue', paint: 'factory', skin: id, finish: 'chrome', neon: 'gold' } },
-      { car: 'blue', paint: 'factory', slot: 2, nearbyAppearance: { car: 'blue', paint: 'factory', finish: 'pearlescent', neon: 'violet' } },
+      { car: 'blue', paint: 'factory', slot: 2, nearbyAppearance: { car: 'blue', paint: 'factory', skin: id, finish: 'pearlescent', neon: 'violet' } },
     ],
     rarityEffects: effects as never,
     reflectionLight: { angle: 0, strength: 1, night: false, dynamic: true },

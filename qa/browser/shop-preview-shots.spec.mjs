@@ -159,11 +159,12 @@ test('captures two moving Blue cars with distinct streaks and drift smoke', asyn
   await page.setViewportSize({ width: PORTRAIT.width, height: 610 })
   await page.route('**/shop-motion-fixture', route => route.fulfill({
     contentType: 'text/html',
-    body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
-      <body style="margin:0;background:#191919;color:#fafafa;font:14px system-ui">
-        <h1 style="padding:18px 0;margin:0;text-align:center;font-size:18px">Drift effects · Blue chassis</h1>
-        <div style="display:grid;grid-template-columns:1fr 1fr;text-align:center;padding:12px 0;background:#212121">
-          <span>Gold streaks · Magenta smoke</span><span>Blue streaks · Green smoke</span>
+    body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+      <body style="margin:0;background:#101822;color:#fafafa;font:14px system-ui">
+        <h1 style="padding:15px 0;margin:0;text-align:center;font:italic 800 18px system-ui">DRIFT EFFECTS</h1>
+        <div style="display:grid;grid-template-columns:1fr 1fr;text-align:center;padding:10px 0;background:#1b2b3b">
+          <span><b style="color:#f3bd59">Gold streaks</b><br>Magenta smoke</span>
+          <span><b style="color:#78b2ff">Blue streaks</b><br>Green smoke</span>
         </div>
         <div id="race-fixture"></div>
       </body>`,

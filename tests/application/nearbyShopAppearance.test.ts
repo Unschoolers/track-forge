@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { assert, expect, it, vi } from 'vitest'
 import { decodeControl, encodeControl, NEARBY_WIRE_PROTOCOL_VERSION, type Control } from '@/application/multiplayer/controlProtocol'
+import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
 import { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { DEFAULT_PLAYER_IDENTITY as identity } from '@/application/multiplayer/playerIdentity'
 import { decodePose, encodePose, NEARBY_TIRE_ACTIVITY, Packet, POSE_BYTES, RemoteGhost } from '@/application/multiplayer/raceWire'
@@ -69,6 +70,8 @@ it('freezes consent for the selected car and sends the updated confirmed cosmeti
     host.setLobbyReady(true)
     await vi.waitFor(() => expect(guest.snapshot().phase).toBe('staging'), { interval: 5 })
     expect(host.paintChoices().find(player => player.slot === 1)?.nearbyAppearance).toEqual(original)
+    expect(localLineupAppearance(guest.paintChoices(), 'red')).toEqual(original)
+    expect(localLineupAppearance(guest.paintChoices(), 'blue')).toBeUndefined()
     expect(guest.paintChoices().find(player => player.slot === 0)?.nearbyAppearance).toEqual(different)
     host.sceneReady()
     guest.sceneReady()
@@ -83,9 +86,9 @@ it('freezes consent for the selected car and sends the updated confirmed cosmeti
     guest.setLobbyReady(true)
     host.setLobbyReady(true)
     await vi.waitFor(() => expect(guest.snapshot().phase).toBe('staging'), { interval: 5 })
-    expect(host.paintChoices().find(player => player.slot === 1)?.nearbyAppearance).toEqual({
-      ...equipped, car: 'blue', paint: 'silver',
-    })
+    const rematch = { ...equipped, car: 'blue', paint: 'silver' }
+    expect(host.paintChoices().find(player => player.slot === 1)?.nearbyAppearance).toEqual(rematch)
+    expect(localLineupAppearance(guest.paintChoices(), 'blue')).toEqual(rematch)
   } finally {
     host.destroy()
     guest.destroy()
