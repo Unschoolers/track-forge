@@ -75,7 +75,7 @@ class TrackForgePushPlugin : Plugin() {
             return
         }
         try {
-            FirebaseMessaging.getInstance().isAutoInitEnabled = true
+            // Tokens are requested explicitly on consent and resume; keep SDK auto-init off.
             PushConsent.write(context, PushConsent.Registration(owner, token))
             call.resolve()
         } catch (_: Exception) {
@@ -86,10 +86,12 @@ class TrackForgePushPlugin : Plugin() {
     @PluginMethod
     fun deactivate(call: PluginCall) {
         try {
-            val previous = PushConsent.clear(context)
-            // Public data messages are gated by the consent file, even offline.
-            TrackForgePushService.cancelNotifications(context)
-            if (configured()) FirebaseMessaging.getInstance().isAutoInitEnabled = false
+            val previous = try {
+                PushConsent.clear(context)
+            } finally {
+                // Public data messages are gated by the consent file, even offline.
+                TrackForgePushService.cancelNotifications(context)
+            }
             val result = JSObject()
             if (previous != null) {
                 result.put("owner", previous.owner)
