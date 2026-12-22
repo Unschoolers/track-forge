@@ -91,7 +91,7 @@ export async function replaceNotificationJob(config: ApiConfig, job: Notificatio
 export async function cancelNotificationJob(config: ApiConfig, id: string, now: number): Promise<void> {
   const job = await readNotificationJob(config, notificationJobId('manual', id))
   if (job?.status === 'cancelled') return
-  if (!job || job.status !== 'pending') throw new HttpError(HTTP_STATUS.conflict, 'Only pending announcements can be cancelled.')
+  if (job?.status !== 'pending') throw new HttpError(HTTP_STATUS.conflict, 'Only pending announcements can be cancelled.')
   if (!await replaceNotificationJob(config, { ...job, status: 'cancelled' }, now))
     throw new HttpError(HTTP_STATUS.conflict, 'Notification changed. Refresh and retry.')
 }
