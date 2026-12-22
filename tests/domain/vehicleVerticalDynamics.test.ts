@@ -76,6 +76,22 @@ describe('vehicle vertical dynamics', () => {
     expect(fastFlight.ticks).toBeGreaterThan(slowFlight.ticks)
   })
 
+  it('uses the supported lip crossing height when the previous cross-slope sample is higher', () => {
+    const result = stepVehicleVerticalDynamics(
+      { ...groundedAt(25), verticalVelocity: 12 },
+      environment({
+        previousSurfaceHeight: 25, surfaceHeight: 0,
+        leftJumpSupport: true, jumpTakeoff: { height: 24, grade: 0.3 },
+      }),
+      1 / 60,
+    )
+
+    expect(result.z).toBe(24)
+    expect(result.grounded).toBe(false)
+    expect(result.verticalVelocity).toBeGreaterThan(0)
+    expect(result.contactLoad).toBe(0)
+  })
+
   it('does not launch from an unsupported or descending lip', () => {
     const common = {
       previousSurfaceHeight: 24, surfaceHeight: 0,
