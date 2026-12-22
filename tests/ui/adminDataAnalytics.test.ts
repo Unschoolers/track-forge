@@ -8,10 +8,20 @@ const economy = { report: 'economy', caughtUpAt: Date.now(), spent: 8, converted
   granted: { ...createPaintInventory(), rose: 1, red: 9 },
   trend: Array.from({ length: 7 }, (_, index) => ({ date: `2026-12-${12 + index}`, count: index === 0 ? 10 : 0 })) }
 
+function metric(panel: HTMLElement, label: string) {
+  const value = Array.from(panel.querySelectorAll('.admin-metric'))
+    .find(node => node.querySelector('span.admin-muted')?.textContent === label)?.querySelector('strong')?.textContent
+  if (value !== undefined) return value
+  return Array.from(panel.querySelectorAll('.data-row'))
+    .find(node => node.querySelector('.data-label')?.textContent === label)?.querySelector('.admin-muted')?.textContent
+}
+
 it('renders weighted color shares and an inspectable trend, then requests the selected window', async () => {
   const read = vi.fn().mockResolvedValue(economy)
   const panel = createDataAnalytics(read, () => true)
   await Promise.resolve()
+  expect(metric(panel, 'Net conversions')).toBe('-9')
+  expect(metric(panel, 'Net cans after skins and conversions')).toBe('-7')
   expect(panel.querySelector('.data-row')?.textContent).toContain('90.0%')
   const slider = panel.querySelector<HTMLInputElement>('input[type=range]')
   if (!slider) throw new Error('Missing daily trend control')
@@ -35,6 +45,8 @@ it('ignores a late economy response and exposes gameplay coverage', async () => 
   await Promise.resolve()
   expect(panel.textContent).toContain('8 older reports')
   expect(panel.textContent).toContain('Unknown')
+  expect(metric(panel, 'Finishes per UTC day')).toBe('1.4')
+  expect(metric(panel, 'Days with recorded finishes')).toBe('1 / 7')
   expect(panel.textContent).not.toContain('Paint distribution')
 })
 
@@ -56,6 +68,8 @@ it('does not present unknown historical activity as zero finishes or an empty ch
   panel.querySelector<HTMLButtonElement>('[data-action=analytics-activity]')?.click()
   await Promise.resolve()
   expect(panel.querySelector('.data-metrics strong')?.textContent).toBe('—')
+  expect(metric(panel, 'Finishes per UTC day')).toBe('—')
+  expect(metric(panel, 'Days with recorded finishes')).toBe('—')
   expect(panel.querySelector('.data-trend')).toBeNull()
   expect(panel.textContent).toContain('615 older reports remain unclassified')
 })
@@ -80,4 +94,71 @@ it('opens Cup analytics without date filters and reports round coverage', async 
   expect(panel.textContent).toContain('Official starters')
   expect(panel.textContent).toContain('Provisional')
   expect(panel.textContent).toContain('incomplete totals are withheld')
+  expect(metric(panel, 'Finisher rate')).toBe('50.0%')
+  expect(metric(panel, 'Repeat starter rate')).toBe('25.0%')
+})
+
+it('uses previous starters as the return-rate denominator and leaves empty rates unavailable', async () => {
+  const cup = { week: 20815, startsAt: 1, endsAt: 1000, frozen: false, participants: 12, finishers: 6,
+    repeatPlayers: 3, completionIntents: 6, meanRaceMs: null, meanElapsedMs: null, timedAttempts: 0,
+    meanRepeatElapsedMs: null, repeatTimingPlayers: 0, rounds: [{ issued: 12, verified: 10, abandoned: 1, unfinished: 0 }] }
+  const read = vi.fn().mockResolvedValue({ report: 'cup', caughtUpAt: Date.now(), current: cup,
+    previous: { ...cup, participants: 8 }, returningPlayers: 4, limited: false })
+  const panel = createDataAnalytics(read, () => true)
+  panel.querySelector<HTMLButtonElement>('[data-action=analytics-cup]')?.click()
+  await Promise.resolve()
+  expect(metric(panel, 'Previous starter return rate')).toBe('50.0%')
+  read.mockResolvedValue({ report: 'cup', caughtUpAt: Date.now(), current: { ...cup, participants: 0, finishers: 0, repeatPlayers: 0 },
+    previous: { ...cup, participants: 0, finishers: 0, repeatPlayers: 0 }, returningPlayers: 0, limited: false })
+  panel.querySelector<HTMLButtonElement>('[data-action=analytics-refresh]')?.click()
+  await Promise.resolve()
+  expect(metric(panel, 'Previous starter return rate')).toBe('—')
+  expect(metric(panel, 'Finisher rate')).toBe('—')
+})
+
+it('compares finalized Cups, separates runs from players and exposes round outcomes', async () => {
+  const cup = { week: 20815, startsAt: 1, endsAt: 1000, frozen: false, participants: 20, finishers: 12,
+    repeatPlayers: 5, startedRuns: 30, completedRuns: 18, completionIntents: 12, meanRaceMs: 99_021_000,
+    meanElapsedMs: null, timedAttempts: 0, meanRepeatElapsedMs: null, repeatTimingPlayers: 0,
+    rounds: [{ issued: 20, verified: 15, abandoned: 2, unfinished: 0 }, { issued: 15, verified: 12, abandoned: 1, unfinished: 0 }] }
+  const read = vi.fn().mockResolvedValue({ report: 'cup', caughtUpAt: 1000, current: cup,
+    previous: { ...cup, frozen: true, participants: 16, finishers: 8, repeatPlayers: 4 }, returningPlayers: 8, limited: false })
+  const panel = createDataAnalytics(read, () => true)
+  panel.querySelector<HTMLButtonElement>('[data-action=analytics-cup]')?.click()
+  await Promise.resolve()
+  expect(panel.textContent).toContain('Attempts per starter · 1.5')
+  expect(metric(panel, 'Run completion rate')).toBe('60.0%')
+  expect(metric(panel, 'Starters absent from previous Cup')).toBe('12')
+  expect(metric(panel, 'Previous starter return rate')).toBe('50.0%')
+  expect(panel.textContent).toContain('+4 vs 16 previous')
+  expect(panel.textContent).toContain('+10 pp vs 50.0% previous')
+  expect(panel.textContent).toContain('Most recorded exits · Round 1: 2 quit, 0 unfinished.')
+  expect(panel.querySelectorAll('.data-comparison')).toHaveLength(4)
+  expect(metric(panel, 'Mean verified race time')).toBe('27h 30m')
+  expect(panel.querySelector('.data-cup-details')?.tagName).toBe('DETAILS')
+})
+
+it('withholds run metrics for older snapshots and comparisons for an unfinished previous Cup', async () => {
+  const cup = { week: 20815, startsAt: 1, endsAt: 1000, frozen: false, participants: 2, finishers: 1,
+    repeatPlayers: 0, completionIntents: 1, meanRaceMs: null, meanElapsedMs: null, timedAttempts: 0,
+    meanRepeatElapsedMs: null, repeatTimingPlayers: 0, rounds: [{ issued: 2, verified: 1, abandoned: 0, unfinished: 0 }] }
+  const read = vi.fn().mockResolvedValue({ report: 'cup', caughtUpAt: 1000, current: cup,
+    previous: cup, returningPlayers: null, limited: false })
+  const panel = createDataAnalytics(read, () => true)
+  panel.querySelector<HTMLButtonElement>('[data-action=analytics-cup]')?.click()
+  await Promise.resolve()
+  expect(metric(panel, 'Attempts per starter')).toBeUndefined()
+  expect(panel.querySelector('.data-cup-change')).toBeNull()
+  expect(panel.textContent).toContain('1 unclassified.')
+  expect(panel.textContent).toContain('Unclassified can include pending or withdrawn sessions.')
+})
+
+it('rejects impossible completion rates before drawing a Cup chart', async () => {
+  const current = { week: 20815, startsAt: 1, endsAt: 1000, frozen: false, participants: 2, finishers: 1,
+    startedRuns: 3, completedRuns: 4, repeatPlayers: 1, completionIntents: 1, meanRaceMs: null, meanElapsedMs: null,
+    timedAttempts: 0, meanRepeatElapsedMs: null, repeatTimingPlayers: 0, rounds: [{ issued: 2, verified: 1, abandoned: 0, unfinished: 0 }] }
+  const read = vi.fn().mockResolvedValue({ report: 'cup', caughtUpAt: 1000, current, previous: null, returningPlayers: null, limited: false })
+  const panel = createDataAnalytics(read, () => true, undefined, 'cup')
+  await vi.waitFor(() => expect(panel.textContent).toContain('Invalid Cup run totals.'))
+  expect(panel.querySelector('.data-comparison')).toBeNull()
 })

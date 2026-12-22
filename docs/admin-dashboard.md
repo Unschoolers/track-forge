@@ -78,7 +78,7 @@ Overview opens with moderation counts, report queue request time, current and up
 
 - Players looks up an exact registered display name or an account ID and shows paint quantities and progression. Name searches keep the underlying account ID private. Gift-aware lookup additionally returns an opaque immutable-recipient fingerprint; authenticated gift sends and history re-resolve the original lookup and reject reassigned names. See [admin gifting](admin-gifting.md). The read-only profile groups equipped finishes, paint inventory, quests, mastery and racer rewards. History shows up to five recorded paint transactions as net can changes. The last recorded connection is a daily UTC presence observation, not an exact last login. Optional presence or ledger failures leave the core player lookup available. Admin history never initializes a wallet.
 - Incidents & Health preserves the authenticated API round trip and adds an independent read-only players-container metadata observation and a bounded HTTP incident feed. Neither reachability nor an empty feed establishes dependency health. See [Production Incident Center](admin-incident-center.md) for coverage, configuration and deployment gates.
-- Activity estimates unique accounts over 7, 30 and 90 days from daily presence, progress and enabled device-session timestamps. Accounts pending deletion are excluded. These estimates cannot measure race completion or retention.
+- Activity compares new and estimated active profiles over 24 hours and 7, 30 and 90 days. Deletion, guest cleanup and replacement markers exclude those accounts. Driving frequency uses a separate record of time spent racing.
 - Marketplace searches published tracks. The selected page and search are scoped to the owner session. Both the game and admin accept catalog cursors up to 8,192 characters. Expanding a listing retrieves the selected revision and uses the moderation preview. Decisions stay in Moderation.
 - Cup Studio sorts private drafts by UTC date and offers the three frozen practice exports in order. Browsers can restrict multiple downloads. Individual round downloads remain available. Practice does not produce completion receipts or publish events.
 
@@ -149,14 +149,78 @@ source, spending and conversions. Gameplay shows synced quest finishes, builds,
 vehicle share and coverage gaps. Choose 1, 7 or 30 UTC days ending on the
 selected date. Drag the trend chart or use arrow keys to inspect a day.
 The current day is partial. Each sync time refers to that report's feed.
-Players retains the separate estimated 7, 30 and 90 day activity windows.
+Net paint is grants minus skin spend plus cans received in conversions
+minus cans traded away. Gameplay divides finishes by all days selected,
+including zero days. Older unclassified records can make totals incomplete.
 
-Owner-authenticated GET /api/trackforge/admin/analytics accepts report=economy
-or report=activity, days and end (YYYY-MM-DD). A request without report keeps
-the original rolling activity response for Overview. Reports read a checkpoint
-and a bounded date range in one analytics partition, returning aggregate counts
-only. Shares use summed counts across the entire window.
+Owner-authenticated `GET /api/trackforge/admin/analytics` with
+`report=economy` or `report=activity`, `days` and `end` (YYYY-MM-DD)
+reads a checkpoint and a bounded range from one analytics partition.
+Shares use summed counts across the entire window. See also
+[Cup and season analytics](cup-season-analytics.md).
 
+#### Players
+
+Data analytics opens on Players. The home activity card uses the base
+request. The Players tab adds `?accounts=1` for current account types and
+race milestones. No player IDs, email addresses or login subjects appear
+in the reports.
+
+- Active estimates use the latest daily connection, progress write or
+  enabled device session per profile. Each rolling period includes new
+  players. The blue and orange bar together show active profiles on the
+  same scale across rows. Orange marks the new subset.
+- New means the first successful online progress initialization, including
+  guests. The server stamps `firstSyncedAt` once. Linking a guest keeps
+  the same ID. Existing profiles without that timestamp stay unclassified.
+  Offline-only play and acquisition sources such as itch.io are outside
+  coverage. Profiles lost to cleanup leave the rolling sample.
+- Current sign-in method groups active profiles by email OTP, Google,
+  guest or unknown. The registered share uses identified email and Google
+  accounts only. A failed or over-budget lookup (20 pages of 250, up to
+  5,000 guest-format owners) leaves the activity counts available.
+- Reported finishes are accepted race-finish activity receipts, including
+  client reports. Each of three flags is set with the progress transaction.
+  The chart uses profiles first synced within 30 days whose observation
+  window has closed. Windows cover hours [0, 24), [24, 48) and [168, 192)
+  after first sync, by receipt time. Each row has its own denominator.
+  There is no backfill from modification times.
+
+#### Race time and regulars
+
+An updated game client counts foreground simulation ticks from race start
+through finish, including partial runs, restarts, ranked and official Cup
+races. Menus, countdowns, pauses, spectator time, private Cup practice,
+rehearsals and trials are excluded. Time is an estimate for analytics only.
+The game never uses it to grant rewards or validate competition results.
+
+Authenticated `POST /api/trackforge/driving-time` accepts up to 11 cumulative
+minute totals in milliseconds for the current UTC minute and the preceding
+ten. The server derives the owner. The client batches in memory during long
+races and flushes at lifecycle boundaries. It retries transient interruptions
+within that window. Loss of connectivity, clock skew, app termination and
+older builds can leave time unreported. Overlapping devices or process
+restarts in the same minute use the largest reported total, so retries
+cannot inflate it and separate runs within that minute can be undercounted.
+
+One `driving-time` item in the player partition stores up to 31 UTC day
+totals and 11 minute totals. Conditional writes share the deletion and guest
+guards. The item requests a 32-day TTL. When container TTL is disabled, old
+entries roll off on the next write and account purge removes the item.
+
+At 00:15 UTC, `trackForgeProjectDrivingAnalytics` rebuilds a single aggregate
+in the existing analytics store under `driving-analytics-v1/latest`. It
+reads recent records and deletion markers, each capped at 40 pages of 250,
+and retains the last successful snapshot on failure. Watch timer freshness
+and Cosmos charges as the audience grows. The first successful projection
+starts coverage. Only full UTC days following that boundary are eligible.
+
+`?report=driving` reads this aggregate independently. For 1, 7 and 30 complete
+UTC days, the average is total synced driving time divided by unique racing
+profiles in the period. The frequency chart counts days with positive driving
+time per racer. Daily regulars are racers with all 7 or all 30 days divided
+by everyone with at least one day in that same window. Zero racers means an
+undefined rate. A delayed snapshot keeps its original end date.
 
 ## Account creation limits
 

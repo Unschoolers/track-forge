@@ -30,6 +30,8 @@ export function overviewInsights(request: OverviewRequest, open: (id: string) =>
       const counts = element('div', 'admin-activity-counts')
       counts.append(...data.windows.map(row => adminMetric(`${row.days} days`, row.count)))
       result.append(counts, element('p', 'admin-muted', 'Estimated active players'))
+      if (data.lastDay?.newPlayers != null) result.append(element('p', '',
+        `${data.lastDay.newPlayers} new · ${data.lastDay.count} active in 24h`))
       return result
     } },
     { label: 'Service health', id: 'health', read: async () => {

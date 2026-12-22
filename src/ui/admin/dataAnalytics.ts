@@ -1,4 +1,5 @@
 import { button, createUiSurface, element } from '@/ui/dom'
+import { drivingPanel } from './drivingAnalytics'
 import { createAnalyticsPanel } from './analyticsPanel'
 import { decodeReport, type Report } from './analyticsData'
 import { renderCupAnalytics } from './cupAnalytics'
@@ -11,7 +12,7 @@ const views = [['economy', 'Economy'], ['activity', 'Gameplay'], ['players', 'Pl
 const periods = [1, 7, 30]
 const today = () => new Date().toISOString().slice(0, 10)
 
-export function createDataAnalytics(read: (path: string) => Promise<unknown>, current: () => boolean, metrics?: () => Promise<unknown>) {
+export function createDataAnalytics(read: (path: string) => Promise<unknown>, current: () => boolean, metrics?: () => Promise<unknown>, initial: View = 'economy') {
   const root = createUiSurface('section', 'data-analytics', 'dense')
   const controls = createUiSurface('div', 'data-controls')
   const tabs = createUiSurface('div', 'data-tabs data-report-tabs', 'dense')
@@ -25,7 +26,7 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
   const output = createUiSurface('div', 'data-output', 'dense')
   output.setAttribute('aria-live', 'polite')
   let serial = 0
-  let view: View = 'economy'
+  let view: View = initial
   let days = 7
   const choose = (next: View) => { view = next; void load() }
   const actions = views.map(([id, title]) => button(title, `analytics-${id}`, () => choose(id), 'tf-menu-action'))
@@ -36,9 +37,9 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
   const refresh = button('Refresh', 'analytics-refresh', () => void load(), 'tf-menu-action')
   const label = element('label', 'data-end', 'Ending · UTC')
   label.append(end)
-  tabs.append(...actions)
+  tabs.append(...actions, refresh)
   range.append(...windows)
-  filters.append(range, label, refresh)
+  filters.append(range, label)
   controls.append(tabs, filters)
   root.append(controls, output)
   end.addEventListener('change', () => void load())
@@ -49,10 +50,11 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
     actions.forEach((action, index) => { action.setAttribute('aria-pressed', String(views[index]?.[0] === view)) })
     windows.forEach((action, index) => { action.setAttribute('aria-pressed', String(periods[index] === days)) })
     const snapshot = view === 'cup' || view === 'season'
-    filters.hidden = view === 'players'
+    filters.hidden = snapshot || view === 'players'
     range.hidden = label.hidden = snapshot
     if (view === 'players') {
-      output.replaceChildren(createAnalyticsPanel(() => read('analytics'), active))
+      output.replaceChildren(createAnalyticsPanel(() => read('analytics?accounts=1'), active),
+        drivingPanel(() => read('analytics?report=driving'), active))
       return
     }
     if (!snapshot && !validEnd()) {

@@ -3,6 +3,7 @@ import { CAR_IDS } from '@/domain/carId'
 import { createUiSurface, element } from '@/ui/dom'
 import { adminMetric } from './adminComponents'
 import { type ReportData, sourceLabels } from './analyticsData'
+import { analyticsAverage, analyticsRate } from './analyticsInsights'
 
 type Entry = { label: string; value: number; color?: string }
 const carLabels = { red: 'Race car', green: 'Drift', blue: 'All-rounder', yellow: 'Pickup' }
@@ -15,25 +16,42 @@ function section(title: string) {
 
 export function breakdown(title: string, entries: Entry[], order: 'share' | 'given' = 'share') {
   const card = section(title)
+  card.append(distributionRows(entries, order))
+  return card
+}
+
+export function distributionRows(entries: Entry[], order: 'share' | 'given' = 'given') {
+  const card = element('div', 'data-distribution')
   const total = entries.reduce((sum, row) => sum + row.value, 0)
   if (!total) {
     card.append(element('p', 'admin-muted', 'No data for this period.'))
     return card
   }
   if (order === 'share') entries.sort((a, b) => b.value - a.value)
-  for (const item of entries) {
-    const row = element('div', 'data-row')
-    const share = item.value / total * 100
-    const track = element('span', 'data-track')
-    const fill = element('span', 'data-fill')
-    fill.style.width = `${share}%`
-    if (item.color) row.style.setProperty('--series', item.color)
-    track.append(fill)
-    row.append(element('span', 'data-label', item.label), track, element('strong', '', item.value.toLocaleString()),
-      element('span', 'admin-muted', `${share.toFixed(1)}%`))
-    card.append(row)
-  }
+  for (const item of entries) card.append(chartRow(item, total, false))
   return card
+}
+
+// Comparison rows can overlap or have different denominators (e.g. each round).
+export function comparisonChart(title: string, rows: (Entry & { total: number })[]) {
+  const card = section(title)
+  card.classList.add('data-comparison')
+  for (const row of rows) card.append(chartRow(row, row.total, true))
+  return card
+}
+
+function chartRow(item: Entry, total: number, showTotal: boolean) {
+  const row = element('div', 'data-row')
+  const track = element('span', 'data-track')
+  const fill = element('span', 'data-fill')
+  fill.style.width = total ? `${item.value / total * 100}%` : '0%'
+  if (item.color) row.style.setProperty('--series', item.color)
+  track.append(fill)
+  const count = item.value.toLocaleString()
+  const amount = !total ? 'No sample' : showTotal ? `${count} / ${total.toLocaleString()}` : count
+  row.append(element('span', 'data-label', item.label), track, element('strong', '', amount),
+    element('span', 'admin-muted', analyticsRate(item.value, total)))
+  return row
 }
 
 function trendChart(data: ReportData) {
@@ -70,7 +88,11 @@ function trendChart(data: ReportData) {
 function economy(data: Extract<ReportData, {report: 'economy'}>) {
   const metrics = createUiSurface('div', 'data-metrics', 'dense')
   const total = Object.values(data.granted).reduce((a, b) => a + b, 0)
-  metrics.append(adminMetric('Cans granted', total), adminMetric('Spent on skins', data.spent))
+  const converted = data.convertedIn - data.convertedOut
+  const net = total - data.spent + converted
+  metrics.append(adminMetric('Cans granted', total), adminMetric('Spent on skins', data.spent),
+    adminMetric('Net conversions', converted),
+    adminMetric('Net cans after skins and conversions', net))
   const colors = breakdown('Paint distribution', (Object.keys(PAINT_COLORS) as PaintColor[]).map(id =>
     ({ label: PAINT_COLORS[id].label, color: PAINT_COLORS[id].swatch, value: data.granted[id] })))
   const sources = breakdown('Grant sources', (Object.keys(sourceLabels) as (keyof typeof sourceLabels)[]).map(id => ({ label: sourceLabels[id], value: data.sources[id] })))
@@ -81,11 +103,15 @@ function economy(data: Extract<ReportData, {report: 'economy'}>) {
 function activity(data: Extract<ReportData, {report: 'activity'}>) {
   const metrics = createUiSurface('div', 'data-metrics', 'dense')
   const known = (value: number) => data.legacy && !value ? '—' : value
-  metrics.append(adminMetric('Race finishes', known(data.finishes)), adminMetric('Track builds', known(data.builds)))
+  const unavailable = data.legacy > 0 && !data.finishes
+  const activeDays = data.trend.filter(day => day.count > 0).length
+  metrics.append(adminMetric('Race finishes', known(data.finishes)), adminMetric('Track builds', known(data.builds)),
+    adminMetric('Finishes per UTC day', unavailable ? '—' : analyticsAverage(data.finishes, data.trend.length)),
+    adminMetric('Days with recorded finishes', unavailable ? '—' : `${activeDays} / ${data.trend.length}`))
   const entries: Entry[] = CAR_IDS.map(id => ({ label: carLabels[id], color: PAINT_COLORS[id].swatch, value: data.byCar[id] }))
   if (data.unknownCar) entries.push({ label: 'Unknown', value: data.unknownCar })
-  const primary = data.legacy && !data.finishes ? section('Vehicle history unavailable') : breakdown('Vehicle share of finishes', entries)
-  if (data.legacy && !data.finishes) primary.append(element('p', 'admin-muted', 'No race finishes could be identified for this period.'))
+  const primary = unavailable ? section('Vehicle history unavailable') : breakdown('Vehicle share of finishes', entries)
+  if (unavailable) primary.append(element('p', 'admin-muted', 'No race finishes could be identified for this period.'))
   const secondary = section('Activity coverage')
   secondary.append(element('p', 'admin-muted', 'Based on synced quest activity. Offline or unsent races may be missing.'),
     element('p', '', `${data.finishes + data.builds + data.winOnly} of ${data.finishes + data.builds + data.winOnly + data.legacy} reports classified.`))
@@ -104,9 +130,10 @@ export function renderReport(data: ReportData) {
   const { metrics, primary, secondary } = data.report === 'economy' ? economy(data) : activity(data)
   const grid = createUiSurface('div', 'data-grid', 'dense')
   const side = createUiSurface('div', 'data-side', 'dense')
-  if (data.trend.length > 1 && data.trend.some(row => row.count)) side.append(trendChart(data))
-  side.append(secondary)
-  grid.append(primary, side)
+  if (data.trend.length > 1 && data.trend.some(row => row.count)) {
+    side.append(trendChart(data), secondary)
+    grid.append(side, primary)
+  } else grid.append(primary, secondary)
   root.append(metrics, grid)
   return root
 }

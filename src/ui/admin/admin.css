@@ -162,10 +162,9 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 #app .admin .admin-category .tf-menu-action { background: transparent; box-shadow: none; border-color: transparent; }
 #app .admin .admin-category [aria-pressed='true'] { background: #ff925c1a; color: var(--tf-accent); }
 
-/* The API and activity summaries share one reading order at all widths. */
 .admin-health-panel, .admin-analytics-panel { display: grid; gap: .8rem; }
 .admin .admin-health-panel > *, .admin .admin-analytics-panel > * { margin: 0; }
-.admin-health-metrics, .admin-analytics-rows {
+.admin-health-metrics {
   display: grid;
   gap: 1rem;
   padding-block: 1.15rem;
@@ -176,10 +175,6 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-health-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
 .admin-health-metrics strong { font-size: clamp(1.8rem, 3vw, 2.5rem); letter-spacing: -.035em; }
 .admin-health-metrics .admin-metric:last-child strong { font-size: 1.1rem; letter-spacing: normal; }
-.admin-analytics-row { display: grid; align-items: center; grid-template-columns: 4.4rem minmax(0, 1fr) minmax(4ch, max-content); gap: .75rem; }
-.admin-analytics-value { font-size: 1.3rem; text-align: right; }
-.admin-analytics-track { height: .65rem; border-radius: 3px; background: var(--color-line); }
-.admin-analytics-bar { height: 100%; width: var(--activity-fill-percent); border-radius: inherit; background: var(--tf-accent); }
 .admin-health-panel > p:last-child, .admin-analytics-panel > p:last-child { font-size: .86rem; max-width: 72ch; line-height: 1.55; }
 
 .admin-migrations { display: grid; gap: .85rem; max-width: 56rem; }
