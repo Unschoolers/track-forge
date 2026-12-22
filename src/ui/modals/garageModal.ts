@@ -466,12 +466,12 @@ function garageEquippedAppearance({ selected: car, paintSnapshot, preview }: Gar
 function garageEquipmentDetails({ appearance, selectedFinish, fixedBody }: ReturnType<typeof garageEquippedAppearance>): HTMLElement {
   const summary = element('dl', 'garage-appearance-details')
   const style = selectedFinish === 'matte' ? 'Matte' : SHOP_ITEM_DETAILS[selectedFinish].label
-  const finish = fixedBody && selectedFinish !== 'matte' ? style + ' · hidden on this body' : style
+  const finish = fixedBody && selectedFinish !== 'matte' ? `${style} · hidden on this body` : style
   summary.append(element('dt', undefined, 'Finish'), element('dd', 'garage-appearance-finish', finish))
   for (const effect of SHOP_EFFECTS) {
     const color = appearance[effect]
     summary.append(element('dt', undefined, SHOP_ITEM_DETAILS[effect].label),
-      element('dd', 'garage-appearance-' + effect, color ? PAINT_COLORS[color].label : 'Off'))
+      element('dd', `garage-appearance-${effect}`, color ? PAINT_COLORS[color].label : 'Off'))
   }
   return summary
 }

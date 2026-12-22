@@ -3,6 +3,12 @@ import { driftSmokeTint, type PlayerTireColors } from './playerTireColors'
 
 export type ParticleShape = 'puff' | 'debris' | 'wind' | 'droplet' | 'ripple' | 'spark'
 
+function dirtStyle(item: RaceParticle, angle: number, desert: boolean, id: number) {
+  return !desert && id % 5 === 0
+    ? { shape: 'debris' as const, color: 0x96714c, opacity: 0.72, size: item.size * 0.62, angle, growth: 0 }
+    : { shape: 'puff' as const, color: desert ? 0xd7bc86 : 0xb78553, opacity: 0.68, size: item.size, angle, growth: 0.8 }
+}
+
 export function raceParticleStyle(item: RaceParticle, desert = false, colors?: PlayerTireColors) {
   const id = item.emissionId ?? 0
   const angle = Math.atan2(item.vy, item.vx) * 180 / Math.PI
@@ -11,9 +17,7 @@ export function raceParticleStyle(item: RaceParticle, desert = false, colors?: P
     case 'grass': return desert
       ? { shape: 'puff' as const, color: 0xd7bc86, opacity: 0.45, size: item.size, angle, growth: 0.8 }
       : { shape: 'debris' as const, color: 0x84a257, opacity: 0.65, size: item.size * 0.8, angle, growth: 0 }
-    case 'dirt': return !desert && id % 5 === 0
-      ? { shape: 'debris' as const, color: 0x96714c, opacity: 0.72, size: item.size * 0.62, angle, growth: 0 }
-      : { shape: 'puff' as const, color: desert ? 0xd7bc86 : 0xb78553, opacity: 0.68, size: item.size, angle, growth: 0.8 }
+    case 'dirt': return dirtStyle(item, angle, desert, id)
     case 'ice': return id % 4 === 3
       ? { shape: 'debris' as const, color: 0xf5fcff, opacity: .85, size: item.size * .65, angle, growth: -.35 }
       : { shape: 'puff' as const, color: 0xebfaff, opacity: .78, size: item.size, angle, growth: 1.1 }

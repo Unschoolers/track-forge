@@ -78,8 +78,8 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
   await expect(page.locator('[data-cosmetic]')).toHaveCount(6)
   await capture(page, testInfo, '01-shop-blue-metallic-390x844')
   for (const item of ['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'metallic']) {
-    await action(page, 'shop-item-' + item).tap()
-    await expect(action(page, 'shop-item-' + item)).toHaveAttribute('aria-pressed', 'true')
+    await action(page, `shop-item-${item}`).tap()
+    await expect(action(page, `shop-item-${item}`)).toHaveAttribute('aria-pressed', 'true')
     if (item === 'streaks' || item === 'smoke') await action(page, 'shop-color-gold').tap()
     if (item === 'metallic') break
     await expect(action(page, 'shop-drive')).toBeEnabled()
