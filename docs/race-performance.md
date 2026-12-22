@@ -96,7 +96,19 @@ latency on the same track and graphics setting, while scrolling, switching
 cars, and toggling day/night. This component policy bounds backing pixels and
 avoids race bitmap work; it does not by itself establish an Android FPS result.
 
-## Local race countdown presentation
+## Race camera and countdown presentation
+
+The normal race camera shows the player one third of the logical viewport
+height up from the bottom. Project the forward offset using the current
+camera angle and displayed zoom so that the car stays in place through
+turns and the start sequence. Keep the smoothed lateral preview and apply
+impact shake last. The initial bitmap window uses the same framing.
+
+With Dynamic zoom enabled, all races including Cups open at twice the
+driving zoom. The pullback follows the remaining race countdown and ends
+at green. Longer Nearby waits hold the opening view. Fixed zoom, reduced
+motion and Comfort camera skip the pullback. Comfort retains its own
+position response. Keep countdown cues above the car on short screens.
 
 The local countdown does not consume time before the first RaceScene update
 has reached Phaser's post-render event. During the countdown only, each
@@ -468,10 +480,10 @@ Two four-player Android guest exports from build 2.0.2413.1 (2026-12-01) demonst
 ## Comfort race camera
 
 Options → Display → Comfort camera is a local, opt-in setting on every platform,
-including the pause menu. Normal mode and its independently saved dynamic zoom
-preference are unchanged. Comfort uses render-only angular velocity capped at
+including the pause menu. Dynamic zoom remains a separate, saved preference.
+Comfort uses render-only angular velocity capped at
 45°/s and angular acceleration capped at 180°/s², half the normal look-ahead
-target offset, a gentler position response and no landing camera offset or cup
+target offset, a gentler position response and no landing camera offset or
 countdown zoom. Its fixed zoom is 1.18× on viewports with a short side up to 640
 logical pixels, then scales proportionally with the short side without a fixed
 upper cap. Full HD, QHD and 4K viewports of the same aspect ratio show the same

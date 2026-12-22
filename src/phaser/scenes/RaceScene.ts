@@ -364,7 +364,7 @@ export class RaceScene extends Phaser.Scene {
   private renderRaceBitmap(bitmap: RaceTrackVisibility['bitmap']): void {
     if (!bitmap || !this.raceCamera || !this.snapshot) return
     // The initial camera is at the player's grid position before any follow step.
-    const camera = this.cameraView(this.raceCamera, this.raceSession.snapshot().state?.countdown ?? 0, this.raceCamera)
+    const camera = this.cameraView(this.raceCamera, this.raceSession.snapshot().state?.countdown ?? 0)
     const view = {
       centerX: camera.x, centerY: camera.y,
       ...this.logicalCameraViewport(),
@@ -723,7 +723,7 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
-  private cameraView(camera: RaceCameraState, countdown: number, player: Vector2) {
+  private cameraView(camera: RaceCameraState, countdown: number, player: Vector2 = camera) {
     const preferences = this.snapshot?.preferences
     return raceCameraView(camera, player, {
       height: this.cameras.main.height / this.renderPixelRatio(),
