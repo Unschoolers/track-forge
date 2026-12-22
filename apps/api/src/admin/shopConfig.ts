@@ -1,3 +1,5 @@
+import { CAR_IDS } from '../../../../src/domain/carId.js'
+import { sameShopKey } from '../../../../src/domain/progression/shopCatalog.js'
 import type { OperationInput } from '@azure/cosmos'
 import {
   DEFAULT_SHOP_CONFIG, decodeShopConfig, decodeShopConfigAudit,
@@ -27,6 +29,18 @@ function completeConfig(value: unknown): ShopConfig | undefined {
   return decoded?.listings.length === DEFAULT_SHOP_CONFIG.listings.length ? decoded : undefined
 }
 
+function readPublishedConfig(value: unknown): ShopConfig | undefined {
+  const decoded = decodeShopConfig(value)
+  if (!decoded) return undefined
+  if (decoded.listings.length === DEFAULT_SHOP_CONFIG.listings.length) return decoded
+  if (decoded.listings.length !== CAR_IDS.length * 2 ||
+      !decoded.listings.every(({ item }) => item === 'metallic' || item === 'neon')) return undefined
+  // Existing Studio editions keep their prices and revision. New items await publication.
+  const listings = DEFAULT_SHOP_CONFIG.listings.map(listing =>
+    decoded.listings.find(existing => sameShopKey(existing, listing)) ?? { ...listing, published: false })
+  return { ...decoded, listings }
+}
+
 async function readDocument(container: Container): Promise<{ config: ShopConfig; etag: string } | undefined> {
   const row = await readRow(container)
   if (!row) {
@@ -35,7 +49,7 @@ async function readDocument(container: Container): Promise<{ config: ShopConfig;
     if (!resource) throw new Error('Shop config container unavailable.')
     return undefined
   }
-  const config = completeConfig(row.config)
+  const config = readPublishedConfig(row.config)
   if (!config || row.id !== CONFIG_ID || row.userId !== PARTITION || typeof row._etag !== 'string' || !row._etag)
     throw new Error('Invalid published shop configuration.')
   return { config, etag: row._etag }

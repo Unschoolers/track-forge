@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/carId'
 import type { PaintGarage } from '@/domain/progression/carPaint'
-import { SHOP_PREVIEW_ITEMS } from '@/domain/progression/shopCatalog'
-import { effectPalette, isShopTrialAppearance, resolveShopAppearance } from '@/domain/progression/shopAppearance'
+import { SHOP_EFFECTS, SHOP_FINISHES, SHOP_PREVIEW_ITEMS } from '@/domain/progression/shopCatalog'
+import { effectPalette, isShopTrialAppearance, resolveShopAppearance, shopEffectColor, shopTrialItem } from '@/domain/progression/shopAppearance'
 import { MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 
 const garage = {
@@ -10,13 +10,16 @@ const garage = {
   red: { equipped: 'gold', owned: ['gold'] },
 } as const satisfies PaintGarage
 
-it('offers Metallic and Neon on every car without turning factory paint into an earned swatch', () => {
-  expect(SHOP_PREVIEW_ITEMS).toEqual(['metallic', 'neon'])
+it('offers every paid finish and effect on each car without turning factory paint into an earned swatch', () => {
+  expect(SHOP_PREVIEW_ITEMS).toEqual(['metallic', 'chrome', 'pearlescent', 'neon', 'streaks', 'smoke'])
   expect(effectPalette(undefined)).toEqual([])
   for (const car of CAR_IDS) {
-    expect(resolveShopAppearance({ car, garage: undefined, item: 'metallic' }))
-      .toEqual({ car, paint: 'factory', finish: 'metallic' })
-    expect(resolveShopAppearance({ car, garage: undefined, item: 'neon', color: 'red' })).toBeUndefined()
+    for (const item of SHOP_FINISHES) {
+      expect(resolveShopAppearance({ car, garage: undefined, item })).toEqual({ car, paint: 'factory', finish: item })
+    }
+    for (const item of SHOP_EFFECTS) {
+      expect(resolveShopAppearance({ car, garage: undefined, item, color: 'red' })).toBeUndefined()
+    }
   }
 })
 
@@ -51,4 +54,14 @@ it('previews a finish on stock bodywork when the equipped artwork has fixed colo
   expect(resolveShopAppearance({ ...input, item: 'neon', color: 'gold' }))
     .toEqual({ car: 'green', skin: SLEIGH_SKIN_ID, paint: 'factory', finish: 'matte', neon: 'gold' })
   expect(resolveShopAppearance({ ...input, item: 'metallic', skin: VINTAGE_SKIN_ID })).toBeUndefined()
+})
+
+it.each(['neon', 'streaks', 'smoke'] as const)('restores the single %s trial and rejects extra effects', item => {
+  const appearance = resolveShopAppearance({ car: 'blue', garage, item, color: 'gold' })
+  expect(appearance).toEqual({ car: 'blue', paint: 'violet', finish: 'matte', [item]: 'gold' })
+  if (!appearance) throw new Error('Expected the selected appearance')
+  expect(shopTrialItem(appearance)).toBe(item)
+  expect(shopEffectColor(appearance, item)).toBe('gold')
+  expect(isShopTrialAppearance(appearance, garage)).toBe(true)
+  expect(isShopTrialAppearance({ ...appearance, finish: 'pearlescent' }, garage)).toBe(false)
 })

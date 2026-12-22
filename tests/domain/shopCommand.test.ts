@@ -85,3 +85,27 @@ it('refuses mismatched receipts and accepts an intact receipt after a network ro
     }
   }
 })
+
+it('binds all effect colors to the immutable operation and validates ownership on the chosen car', () => {
+  const equipment = { finish: 'chrome', neon: 'gold', streaks: 'gold', smoke: 'gold' } as const
+  const command = { ...equip, equipment }
+  const current: ShopWallet = { ...wallet, owned: [
+    { car: 'blue', item: 'chrome' }, { car: 'blue', item: 'neon' },
+    { car: 'blue', item: 'streaks' }, { car: 'blue', item: 'smoke' },
+  ] }
+  expect(decodeShopCommand(command)).toEqual(command)
+  expect(commit(command, current)).toMatchObject({ ok: true, wallet: { equipped: { blue: equipment } } })
+  for (const item of ['streaks', 'smoke'] as const) {
+    const changed = { ...command, equipment: { ...equipment, [item]: 'silver' as const } }
+    expect(sameShopCommand(command, changed)).toBe(false)
+    expect(commit(changed, current)).toMatchObject({ ok: false, reason: 'color-locked' })
+    expect(commit(command, { ...current, owned: current.owned.filter(key => key.item !== item) }))
+      .toMatchObject({ ok: false, reason: 'not-owned' })
+  }
+})
+
+it.each(['neon', 'streaks', 'smoke'] as const)('requires an earned swatch for a voluntary %s purchase', item => {
+  const command: ShopCommand = { ...buy, key: { car: 'blue', item }, price: 100, lines: [] }
+  expect(applyShopCommand({ ...input, ledger: newQuestLedger(0), command })).toMatchObject({ ok: false })
+  expect(applyShopCommand({ ...input, command })).toMatchObject({ ok: true, wallet: { coins: 53, owned: [{ car: 'blue', item }] } })
+})

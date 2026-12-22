@@ -1,5 +1,6 @@
 import { getCarPaint, PAINT_IDS, paintOwner, paintRarity, type PaintColor } from './carPaint.js'
 import type { QuestLedger } from './quests.js'
+import { isShopEffect } from './shopCatalog.js'
 import { effectPalette } from './shopAppearance.js'
 import { isShopAmount, type ShopOffer } from './shopOffers.js'
 import { ownsShopItem, type ShopWallet } from './shopWallet.js'
@@ -85,7 +86,7 @@ export function quoteSale(input: SaleInput): QuoteResult {
 export function quotePurchase({ ledger, wallet, offer, lines }: QuoteInput): QuoteResult {
   if (!isShopAmount(offer.price) || !isShopAmount(offer.rate)) return { ok: false, reason: 'Offer unavailable.' }
   if (ownsShopItem(wallet, offer)) return { ok: false, reason: 'Already owned on this car.' }
-  if (offer.item === 'neon' && !effectPalette(ledger.paintGarage).length)
+  if (isShopEffect(offer.item) && !effectPalette(ledger.paintGarage).length)
     return { ok: false, reason: 'Unlock a paint color first.' }
   const needed = cansRequired(wallet.coins, offer.price, offer.rate)
   const selected = lines ?? suggestLines(ledger, needed)

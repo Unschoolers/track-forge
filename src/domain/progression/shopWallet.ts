@@ -1,10 +1,12 @@
 import { isCarId, type CarId } from '../carId.js'
 import { isPaintColor, type PaintColor } from './paintColors.js'
-import { isShopKey, sameShopKey, type ShopKey } from './shopCatalog.js'
+import { isShopEffect, isShopFinish, isShopKey, sameShopKey, SHOP_EFFECTS, type ShopFinish, type ShopKey } from './shopCatalog.js'
 
 export interface ShopEquipment {
-  readonly finish?: 'metallic'
+  readonly finish?: ShopFinish
   readonly neon?: PaintColor
+  readonly streaks?: PaintColor
+  readonly smoke?: PaintColor
 }
 
 export interface ShopWallet {
@@ -24,14 +26,14 @@ export function ownsShopItem(wallet: Pick<ShopWallet, 'owned'>, key: ShopKey): b
 export function isShopEquipment(value: unknown): value is ShopEquipment {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   return Object.entries(value).every(([key, part]) => {
-    if (key === 'finish') return part === 'metallic'
-    return key === 'neon' && isPaintColor(part)
+    if (key === 'finish') return isShopFinish(part)
+    return isShopEffect(key) && isPaintColor(part)
   })
 }
 
 export function ownsEquipment(owned: readonly ShopKey[], car: CarId, equipment: ShopEquipment): boolean {
   return (!equipment.finish || ownsShopItem({ owned }, { car, item: equipment.finish })) &&
-    (!equipment.neon || ownsShopItem({ owned }, { car, item: 'neon' }))
+    SHOP_EFFECTS.every(item => !equipment[item] || ownsShopItem({ owned }, { car, item }))
 }
 
 function validEquipment(value: unknown, owned: readonly ShopKey[]): value is ShopWallet['equipped'] {
