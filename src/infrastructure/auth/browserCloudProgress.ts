@@ -42,5 +42,5 @@ export function createBrowserCloudProgress(storage: KeyValueStore): CloudProgres
   // Keep access and rotating refresh tokens in this page's memory. A reload starts signed out.
   const sessions = new DeviceSessionClient(TRACKFORGE_API_BASE, volatileSessionStorage(),
     createCloudSessionFetch(storage, build), undefined, false)
-  return new CloudProgressClient(TRACKFORGE_API_BASE, createEmailIdentity(sessions), sessions.fetch, { mode: 'discover' })
+  return new CloudProgressClient(TRACKFORGE_API_BASE, createEmailIdentity(sessions), sessions.fetch, { mode: 'discover', shopStorage: storage })
 }
