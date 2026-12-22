@@ -1,5 +1,6 @@
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { validHistoricalCupXp } from '@/domain/progression/weeklyCupXp'
+import { winterCardOutfit } from '@/domain/progression/winterCards'
 import { expect, it } from 'vitest'
 import { decodeProgressionHistory, MAX_HISTORY_RACES } from '@/domain/progression/progressionHistory'
 import { WEEKLY_CUP_XP_START } from '@/domain/progression/weeklyCupXp'
@@ -29,6 +30,23 @@ it('decodes immutable collectible metadata without reviving retired ownership', 
   expect(decodeProgressionHistory({ races: [], cups: [], ...metadata })).toEqual({ races: [], cups: [], ...metadata })
   expect(decodeProgressionHistory({ races: [], cups: [], outfits: [{ outfitId: weeklyCup(week).reward, eventId: 'winter-quest' }] })).toBeUndefined()
   expect(decodeProgressionHistory({ races: [], cups: [], legacyCupGrants: [metadata.legacyCupGrants[0], metadata.legacyCupGrants[0]] })).toBeUndefined()
+})
+
+it('decodes unique dated Winter card acquisitions while keeping legacy metadata absent', () => {
+  const acquisition = { outfitId: winterCardOutfit('blue', 'Common'), at: 1_750_000_000_000 }
+  expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: [acquisition] }))
+    .toEqual({ races: [], cups: [], seasonCardDates: [acquisition] })
+  expect(decodeProgressionHistory({ races: [], cups: [] })).toEqual({ races: [], cups: [] })
+  expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: [acquisition, acquisition] })).toBeUndefined()
+})
+
+it('rejects non-card outfits and invalid acquisition dates', () => {
+  const acquisition = { outfitId: winterCardOutfit('blue', 'Common'), at: 1_750_000_000_000 }
+  for (const at of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_VALUE]) {
+    expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: [{ ...acquisition, at }] })).toBeUndefined()
+  }
+  expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: [{ ...acquisition, outfitId: 'blue:podium-racer' }] }))
+    .toBeUndefined()
 })
 
 it('pins the v1 stored Cup XP receipt amounts independently of future policy changes', () => {

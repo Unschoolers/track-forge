@@ -1,3 +1,4 @@
+import type { ReadSeasonCardHistory } from '@/ui/components/seasonCardBack'
 import { showPublishedFraming, type ReadFraming } from '@/ui/components/seasonCardScene'
 import { cardRewardReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -11,6 +12,7 @@ import { createCollectionFilters, createHomeRemoveButton } from './collectionFil
 
 interface Actions {
   readCardFraming?: ReadFraming | undefined
+  readHistory?: ReadSeasonCardHistory | undefined
   close: () => void
   outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void
   revealCard?: (week: number) => void
@@ -70,7 +72,7 @@ export function createRacerCollectionModal(initial: QuestSnapshot | undefined, a
       equip: actions.outfit,
       acknowledge: card => actions.revealCard?.(card.week),
       close: () => closeViewer(triggerAction),
-      readCardFraming: actions.readCardFraming,
+      readCardFraming: actions.readCardFraming, readHistory: actions.readHistory,
     })
     content.hidden = true
     frame.body.append(viewer.root)

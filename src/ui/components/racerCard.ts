@@ -5,7 +5,7 @@ import { FORGE_PASS, forgeCardSlot } from '@/domain/progression/forgePass'
 import { winterCard } from '@/domain/progression/winterCards'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
 import { applySeasonCardScene } from './seasonCardScene'
-import { seasonCardBack, seasonCardTitle, type SeasonCardPlacement } from './seasonCardBack'
+import { seasonCardBack, seasonCardTitle, type ReadSeasonCardHistory, type SeasonCardPlacement } from './seasonCardBack'
 import { attachCardFlip } from './cardFlip'
 import type { RacerCardAward } from '@/domain/progression/racerCards'
 import type { RewardReveal } from '@/domain/progression/rewardReveal'
@@ -20,6 +20,7 @@ interface CardOptions {
   artworkOverride?: string
   seasonCard?: SeasonCardPlacement
   history?: readonly RacerCardAward[]
+  readHistory?: ReadSeasonCardHistory | undefined
 }
 
 export function createCardFoil(): HTMLElement {
@@ -92,7 +93,7 @@ export function createRacerCard(reward: RewardReveal, options: CardOptions) {
   caption.textContent = rarity
   if (reward.kind === 'card') badge.textContent = (reward.preview ? 'Example #' : 'World #') + reward.award.rank
   else badge.textContent = seasonTitle ?? 'Avatar'
-  if (winter && placement && reward.revealed && !celebrating) attachCardFlip(stage, seasonCardBack(winter, placement), 'Show season details', !reward.preview)
+  if (winter && placement && reward.revealed && !celebrating) attachCardFlip(stage, seasonCardBack(winter, placement, reward.preview, options.readHistory), 'Show season details', !reward.preview)
   if (collected && reward.kind === 'card' && options.history) attachCollectionStats(stage, reward.award, options.history)
   return { stage, card, front, back, winter, placement, seasonTitle }
 }

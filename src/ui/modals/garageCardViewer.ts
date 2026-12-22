@@ -5,6 +5,7 @@ import { cardRewardReveal, type RewardReveal } from '@/domain/progression/reward
 import { winterCard } from '@/domain/progression/winterCards'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { awardOutfit, type RacerCardAward } from '@/domain/progression/racerCards'
+import type { ReadSeasonCardHistory } from '@/ui/components/seasonCardBack'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { showPublishedFraming, type ReadFraming } from '@/ui/components/seasonCardScene'
 import { createUiSurface, element } from '@/ui/dom'
@@ -18,6 +19,7 @@ interface CardViewerActions {
   readonly close: () => void
   readonly collection?: () => readonly RewardReveal[]
   readonly readCardFraming?: ReadFraming | undefined
+  readonly readHistory?: ReadSeasonCardHistory | undefined
 }
 
 function outfitId(reward: RewardReveal): string {
@@ -135,6 +137,18 @@ export function createGarageCardViewer(initial: RewardReveal, actions: CardViewe
   const root = createUiSurface('section', 'garage-card-viewer', 'artwork')
   const neutral = Boolean(actions.collection)
   let current = initial
+  const read = actions.readHistory
+  let history: ReturnType<ReadSeasonCardHistory> | undefined
+  let historyOutfits = actions.snapshot()?.ownedOutfits
+  const readHistory = read && (() => {
+    const outfits = actions.snapshot()?.ownedOutfits
+    if (outfits !== historyOutfits) {
+      historyOutfits = outfits
+      history = undefined
+    }
+    history ??= read()
+    return history
+  })
   const canEquip = () => actions.canEquip(outfitId(current))
   const fullscreen = () => current.kind === 'card' || Boolean(winterCard(current.outfitId))
 
@@ -177,7 +191,7 @@ export function createGarageCardViewer(initial: RewardReveal, actions: CardViewe
 
   function render(): void {
     const reveal = createRewardReveal(current, dismiss, current.revealed || canEquip() ? equip : undefined, false, {
-      fullscreen: fullscreen(), neutral, continueLabel: 'Back to collection',
+      fullscreen: fullscreen(), neutral, continueLabel: 'Back to collection', readHistory,
       ...(neutral ? { history: actions.snapshot()?.racerCards ?? [] } : {}),
     })
     const stage = reveal.querySelector<HTMLElement>('.racer-reveal-stage')
