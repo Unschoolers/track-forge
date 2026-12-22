@@ -28,6 +28,10 @@ interface Run {
   ghostNotice?: string
   busy: boolean
 }
+interface ReadyCourse {
+  readonly track: Track
+  readonly contentDigest: string
+}
 interface RivalPin {
   readonly owner: string
   readonly epoch: number | undefined
@@ -119,11 +123,12 @@ export class OfficialCupFlow {
       const attempt = await this.request(run, 'read')
       if (action !== 'continue' && attempt?.attemptId !== expectedId)
         throw new Error('Cup attempt changed. Review the current attempt before continuing.')
+      const firstCourse = action === 'restart' && attempt ? await this.loadCourse(run, 0) : undefined
       run.attempt = await this.prepareAttempt(run, attempt, action) ?? undefined
       if (this.run !== run) return
       if (!this.current(run)) throw new Error('Verified Cup account changed.')
       const choice = action === 'restart' || !attempt ? rival : undefined
-      await this.nextRound(run, choice)
+      await this.nextRound(run, choice, firstCourse)
     } catch (error) { this.failed(run, error) }
     finally { run.busy = false }
   }
@@ -142,7 +147,7 @@ export class OfficialCupFlow {
     return { title: run.configuration.snapshot.title, round, totalRounds: run.configuration.snapshot.trackIds.length,
       certifying: true, competitive: true, remainingRestarts: run.attempt?.remainingRestarts ?? 0, status }
   }
-  private async nextRound(run: Run, choice = DEFAULT_VERIFIED_CUP_RIVAL): Promise<void> {
+  private async nextRound(run: Run, choice = DEFAULT_VERIFIED_CUP_RIVAL, readyCourse?: ReadyCourse): Promise<void> {
     if (!this.current(run)) return
     const attempt = run.attempt
     if (attempt && pending(attempt)) { this.leave('Proof pending. Open the Cup to check verification again.'); return }
@@ -154,10 +159,14 @@ export class OfficialCupFlow {
       this.leave(attempt.status === 'abandoning' ? 'Run abandoned.' : 'This attempt is closed.')
       return
     }
+    const index = attempt?.roundTimesMs.length ?? 0
+    const id = run.configuration.snapshot.trackIds[index]
+    const course = readyCourse && readyCourse.track.id === id ? readyCourse : await this.loadCourse(run, index)
     const issued = await this.issueRound(run, attempt)
+    if (issued.roundTimesMs.length !== index) throw new Error('Cup round changed. Reopen the Cup to continue.')
     run.attempt = issued
     const rival = this.pinRival(run, issued.attemptId, choice)
-    await this.launch(run, issued, rival)
+    await this.launch(run, issued, rival, course)
   }
 
   private async issueRound(run: Run, attempt: OfficialAttempt | undefined): Promise<OfficialAttempt> {
@@ -175,15 +184,22 @@ export class OfficialCupFlow {
     if (replaced !== undefined && officialAttemptSessionId(issued) === replaced)
       throw new Error('Server did not replace the Cup session.')
   }
-  private async launch(run: Run, attempt: OfficialAttempt, rival: RivalPin): Promise<void> {
+  private async loadCourse(run: Run, index: number): Promise<ReadyCourse> {
+    if (!this.current(run)) throw new Error('Verified Cup account changed.')
     const cloud = this.dependencies.cloud
-    const configuration = run.configuration
-    const index = attempt.roundTimesMs.length
+    const { configuration } = run
     const id = configuration.snapshot.trackIds[index]
     if (!id || !cloud?.weeklyCupCourse) throw new Error('Verified Cup course unavailable.')
     const course = await cloud.weeklyCupCourse(configuration.snapshot.week, configuration.revision, id, run.abort.signal)
+    if (!this.current(run)) throw new Error('Verified Cup account changed.')
     const track = await validatedCourse(course, id)
-    const ticket = await officialRoundTicket(attempt, configuration, track, course.contentDigest)
+    if (!this.current(run)) throw new Error('Verified Cup account changed.')
+    return { track, contentDigest: course.contentDigest }
+  }
+  private async launch(run: Run, attempt: OfficialAttempt, rival: RivalPin, course: ReadyCourse): Promise<void> {
+    const { track, contentDigest } = course
+    const index = attempt.roundTimesMs.length
+    const ticket = await officialRoundTicket(attempt, run.configuration, track, contentDigest)
     const ghost = await this.rivalGhost(run, ticket, rival, index)
     if (this.run !== run) return
     if (!this.current(run)) throw new Error('Verified Cup account changed.')
