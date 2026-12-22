@@ -154,3 +154,28 @@ it.each([false, true])('keeps native drift tint local at both birth depths and g
   ])
   native.destroy()
 })
+
+it('shares puff pools with Nearby smoke and reserves room for local effects across both decks', () => {
+  const pools: { depth: number; alive: number }[] = []
+  const scene = {
+    textures: { exists: () => true },
+    add: { particles: () => {
+      const pool = { depth: 0, alive: 0 }
+      pools.push(pool)
+      const emitter = { setDepth: (depth: number) => { pool.depth = depth; return emitter }, setActive: () => emitter,
+        preUpdate: vi.fn(), setParticleLifespan: vi.fn(), setParticleTint: vi.fn(),
+        getAliveParticleCount: () => pool.alive, emitParticleAt: () => { pool.alive++; return { velocityX: 0, velocityY: 0 } },
+        destroy: vi.fn() }
+      return emitter
+    } },
+  } as unknown as Phaser.Scene
+  const native = new NativeRaceParticles(scene, 6, false, false, 16)
+  const smoke = (id: number): RaceParticle => ({ ...particle(id), kind: 'tire-smoke', ...(id % 2 ? { raised: true } : {}) })
+  native.renderNearbySmoke(Array.from({ length: 150 }, (_, i) => ({ particle: smoke(i), colors: undefined })))
+  const alive = () => pools.reduce((sum, pool) => sum + pool.alive, 0)
+  expect(alive()).toBe(87)
+  expect(pools.filter(pool => pool.depth === 16)).toHaveLength(1)
+  native.render({ particles: Array.from({ length: 50 }, (_, i) => smoke(i)), skids: [], previousTires: {} }, 0)
+  expect(alive()).toBe(116)
+  native.destroy()
+})

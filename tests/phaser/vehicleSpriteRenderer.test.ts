@@ -340,8 +340,8 @@ it.each([
   ['factory', 'chrome', undefined, true, 'trackforge-shop-paint-blue-stock-factory-chrome-reflection'],
   ['cyan', 'pearlescent', undefined, true, 'trackforge-shop-paint-blue-stock-cyan-pearlescent-reflection'],
   ['factory', 'pearlescent', undefined, false, undefined],
-  ['factory', 'matte', 'gold', true, undefined],
-  ['silver', 'matte', 'gold', true, undefined],
+  ['factory', 'matte', 'gold', true, 'trackforge-shop-paint-blue-stock-factory-metallic-reflection'],
+  ['silver', 'matte', 'gold', true, 'trackforge-shop-paint-blue-stock-silver-metallic-reflection'],
 ] as const)('stages %s shop %s independently of the same body and paint in another draw',
   (paint, finish, neon, dynamic, shaderKey) => {
     const { scene, images, shaders } = fakeScene()
@@ -361,13 +361,14 @@ it.each([
     renderer.drawPlayer('red', 20, 0, pose)
     renderer.endFrame()
 
-    const trialKey = `trackforge-shop-paint-blue-stock-${paint}-${finish}`
+    const visibleFinish = finish === 'matte' ? 'metallic' : finish
+    const trialKey = `trackforge-shop-paint-blue-stock-${paint}-${visibleFinish}`
     expect(images.map(sprite => sprite.texture.key)).toEqual([
       trialKey, paint === 'factory' ? 'trackforge-vehicle-blue' : `trackforge-player-paint-blue-${paint}`, 'trackforge-vehicle-red',
     ])
     expect(shaders.map(item => item.sprite.texture.key)).toEqual(shaderKey ? [shaderKey] : [])
-    if (shaderKey) expect(shaders[0]?.uniforms().finishMaterial).toEqual(finishStyle(finish)?.material)
-    expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual(neon ? [neon] : [])
+    if (shaderKey) expect(shaders[0]?.uniforms().finishMaterial).toEqual(finishStyle(visibleFinish)?.material)
+    expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual([neon ?? 'magenta'])
     renderer.destroy()
     expect(scene.textures.remove).toHaveBeenCalledWith(trialKey)
     if (shaderKey) expect(scene.textures.remove).toHaveBeenCalledWith(shaderKey)
@@ -614,4 +615,42 @@ it('uses fixed unmasked bodywork throughout the race and keeps the independent N
   expect(scene.textures.addCanvas).not.toHaveBeenCalled()
   expect(scene.add.shader).not.toHaveBeenCalled()
   renderer.destroy()
+})
+
+it('stages finish and Neon by live slot while keeping the same model and replay independent', () => {
+  const { scene, images, shaders } = fakeScene()
+  const image = mockMetallicArtwork()
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), drawNeon: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const id = studioSkinId('blue:shared', 'b'.repeat(64))
+  const skin = { id, car: 'blue' as const, bitmap: image, bounds: vehicleBitmapBounds('blue') }
+  const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValue(skin)
+  const ghost = { car: 'blue', t: 0, x: 99, y: 99, z: 0, angle: 0, structureRunId: null,
+    appearance: { paint: 'factory', skin: id } } as const
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, {
+    ghost,
+    nearbyPaints: [
+      { car: 'blue', paint: 'factory', slot: 1, nearbyAppearance: { car: 'blue', paint: 'factory', skin: id, finish: 'chrome', neon: 'gold' } },
+      { car: 'blue', paint: 'factory', slot: 2, nearbyAppearance: { car: 'blue', paint: 'factory', finish: 'pearlescent', neon: 'violet' } },
+    ],
+    rarityEffects: effects as never,
+    reflectionLight: { angle: 0, strength: 1, night: false, dynamic: true },
+  })
+  renderer.beginFrame()
+  const pose = { y: 20, angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
+  renderer.drawPaint('blue', 'factory', 1, { ...pose, slot: 1 })
+  renderer.drawPaint('blue', 'factory', 2, { ...pose, slot: 2 })
+  renderer.drawGhost(ghost, 1, 5)
+  renderer.endFrame()
+  expect(images.map(sprite => sprite.texture.key)).toEqual([
+    `trackforge-shop-paint-blue-${id}-factory-chrome`,
+    `trackforge-shop-paint-blue-${id}-factory-pearlescent`,
+    `trackforge-ghost-${id}`,
+  ])
+  expect(shaders.map(frame => frame.uniforms().finishMaterial)).toEqual([
+    finishStyle('chrome')?.material, finishStyle('pearlescent')?.material,
+  ])
+  expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual(['gold', 'violet'])
+  expect(createGhostVehicleArtwork).toHaveBeenCalledWith(image)
+  renderer.destroy()
+  lookup.mockRestore()
 })
