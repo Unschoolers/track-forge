@@ -1,6 +1,7 @@
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
 import type { OperationInput } from '@azure/cosmos'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { decodePaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { createPaintInventory } from '../../../../src/domain/progression/carPaint.js'
 import type { ShopCommand } from '../../../../src/domain/progression/shopCommand.js'
 import { DEFAULT_SHOP_CONFIG } from '../../../../src/domain/progression/shopOffers.js'
@@ -44,10 +45,15 @@ function changedRow(operation: OperationInput, userId: string): Row {
   if (operation.operationType !== 'Patch') throw new Error('Unexpected shop batch operation')
   const row = storage.rows.get(`${userId}:${operation.id}`)
   if (!row || row.state !== 'active') throw new Error('Invalid guest activity update')
-  return row
+  const patch = operation.resourceBody as { operations: { value: number }[] }
+  return { ...row, lastActiveAt: patch.operations[0]?.value }
 }
 
 async function batch(operations: OperationInput[], userId: string) {
+  const first = operations[0]
+  if (first?.operationType === 'Create' && (first.resourceBody as Row).kind === 'session-observation') {
+    return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': 'synthetic' } }
+  }
   storage.beforeBatch?.()
   const rejected = operations.map(operation => rejectedOperation(operation, userId))
   if (rejected.some(Boolean)) return { result: rejected.map(statusCode => ({ statusCode: statusCode ?? 424 })) }
@@ -80,6 +86,13 @@ const now = Date.UTC(2026, 11, 22)
 const firstId = 'b9333e55-ba3b-4948-90b5-0b46768f15ed'
 const secondId = 'e4efa79f-f837-4586-9e26-e3f83075dd28'
 const userId = '111'
+const guestId = 'guest_0123456789abcdef0123456789abcdef'
+
+function seedGuest(coins: number): void {
+  seed(coins, false, guestId)
+  storage.rows.set(`${guestId}:guest-identity`, { id: 'guest-identity', userId: guestId, kind: 'guest',
+    state: 'active', lastActiveAt: now - 1000, _etag: 'guest-active' })
+}
 
 function seed(coins: number, locked = false, owner = userId): void {
   const progress = createProgress(owner, now, { version: 3, balance: 30, inventory: { ...createPaintInventory(), gold: 30 } })
@@ -119,6 +132,8 @@ it.each([[150, 0, 5], [153, 3, 5], [200, 0, 15]])('settles %i coins with exact p
     const page = await listPaintTransactions(config, userId, now, undefined, 2)
     expect(page.items[0]).toMatchObject({ type: 'shop-sale', delta: { gold: -10 }, sourceId: `shop:${firstId}`, shopSale: { credited: 50, rate: 5 } })
     expect(await inspectPaintWallet(config, userId)).toMatchObject({ complete: true, matches: true })
+    expect(decodePaintTransaction({ ...page.items[0], shopSale: { credited: 49, rate: 5 } })).toBeNull()
+    expect(decodePaintTransaction({ ...page.items[0], delta: { cyan: -10 } })).toBeNull()
   }
 })
 
@@ -193,4 +208,43 @@ it('decodes a pre-shop record as empty and rejects malformed wallets', async () 
   expect(read && publicProgress(read).shop).toEqual({ coins: 0, owned: [], equipped: {} })
   storage.rows.set(`${userId}:progress`, { ...progress, _etag: 'malformed', shop: { coins: -1, owned: [], equipped: {} } })
   await expect(readProgress(config, userId)).rejects.toThrow('Invalid shop wallet')
+})
+
+it('fences an admitted guest checkout when its identity starts expiring', async () => {
+  seedGuest(153)
+  storage.beforeBatch = () => {
+    storage.beforeBatch = undefined
+    const key = `${guestId}:guest-identity`
+    const identity = storage.rows.get(key)
+    if (!identity) throw new Error('Expected active guest')
+    storage.rows.set(key, { ...identity, _etag: 'purging', state: 'purging' })
+  }
+  await expect(commitShopOperation(config, guestId, buy(153), now)).rejects.toMatchObject({ status: 401 })
+  expect((await readProgress(config, guestId))?.shop?.coins).toBe(153)
+  expect(storage.rows.has(`${guestId}:shop:${firstId}`)).toBe(false)
+})
+
+it('records equipment separately on the eligible guest wallet', async () => {
+  seedGuest(200)
+  await commitShopOperation(config, guestId, buy(200), now)
+  const equip = await commitShopOperation(config, guestId, {
+    kind: 'equip', operationId: secondId, expectedRevision: 2, car: 'blue', equipment: { finish: 'metallic' },
+  }, now + 1)
+  expect(equip).toMatchObject({ credited: 0, spent: 0, balance: 0 })
+  expect((await readProgress(config, guestId))?.shop?.equipped).toEqual({ blue: { finish: 'metallic' } })
+  expect(storage.rows.get(`${guestId}:guest-identity`)?.lastActiveAt).toBe(now + 1)
+})
+
+it.each([
+  [{ price: 1 }, 409],
+  [{ expectedRevision: 2 }, 409],
+  [{ lines: [{ color: 'gold', count: -10 }] }, 400],
+  [{ lines: [{ color: 'gold', count: 9.5 }] }, 400],
+  [{ lines: [{ color: 'gold', count: Number.MAX_SAFE_INTEGER + 1 }] }, 400],
+  [{ userId: '222' }, 400],
+  [{ runId: 'test-only' }, 400],
+])('rejects forged or stale checkout fields %j', async (fields, status) => {
+  seed(153)
+  await expect(commitShopOperation(config, userId, { ...buy(153), ...fields }, now)).rejects.toMatchObject({ status })
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 1, shop: { coins: 153 }, ledger: { inventory: { gold: 15 } } })
 })
