@@ -1,11 +1,12 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { decodeGiftHistoryPage, decodeGiftView, type GiftIssueCommand, type GiftView } from '@/domain/progression/giftWire'
-import { MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, type GiftCatalogPage } from '@/domain/progression/gifting'
+import { MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, MAX_SHOP_COIN_GIFT_QUANTITY, type GiftCatalogPage } from '@/domain/progression/gifting'
 import { VEHICLE_SKINS, vehicleSkinSelection } from '@/domain/progression/vehicleSkins'
 import { CAREER_REACTIONS, isCareerReactionId } from '@/domain/progression/careerReactions'
 import { isPaintColor, paintOwner, paintRarity } from '@/domain/progression/carPaint'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES, type RacerCardRarity } from '@/domain/progression/racerCards'
-import { giftArtwork, giftReceiptArtwork } from '@/ui/components/giftArtwork'
+import { shopDisplayName } from '@/ui/components/shopPreview'
+import { giftArtwork, giftReceiptArtwork, shopGiftArtwork } from '@/ui/components/giftArtwork'
 import { giftAlreadyOwned, type GiftOwnership } from './giftOwnership'
 import { createGiftCommand, giftOptions, type GiftOption } from './giftSelection'
 
@@ -20,6 +21,8 @@ function avatarPreview(option: GiftOption): { label: string; rarity: RacerCardRa
 
 function label(option: GiftOption): string {
   const { kind, id } = option.candidate
+  if (kind === 'shop-coins') return 'Shop coins'
+  if (option.source?.kind === 'shop-cosmetic') return shopDisplayName(option.source.shopKey)
   const preview = avatarPreview(option)
   const title = preview ? `Avatar · ${preview.label} · ${preview.rarity}` : rewardName(kind, id)
   return [title, option.source ? `Release ${option.source.release}` : undefined].filter(value => value !== undefined).join(' · ')
@@ -48,6 +51,8 @@ function cardRarity(id: string): RacerCardRarity | undefined {
 
 function historyLabel(gift: GiftView): string {
   switch (gift.rewardKind) {
+    case 'shop-coins': return `${gift.quantity} Shop coins`
+    case 'shop-cosmetic': return shopDisplayName(gift.shopKey)
     case 'racer-card':
     case 'avatar': return `${gift.reward.label} · ${gift.reward.rarity}`
     case 'vehicle-skin': return rewardName(gift.rewardKind, gift.skinId)
@@ -103,7 +108,7 @@ interface GiftHistoryContext {
 
 async function readGiftHistory(context: GiftHistoryContext, cursor?: string): Promise<void> {
   const { request, recipient, name, valid, blocked, run, history, loadHistory } = context
-  const result = decodeGiftHistoryPage(await request('gifts', { recipient, action: 'history', ...(cursor ? { cursor } : {}) }))
+  const result = decodeGiftHistoryPage(await request('gifts?v=2', { recipient, action: 'history', ...(cursor ? { cursor } : {}) }), 2)
   if (!valid()) return
   if (!result) throw new Error('Invalid gift history.')
   if (!cursor) history.replaceChildren()
@@ -117,9 +122,9 @@ async function readGiftHistory(context: GiftHistoryContext, cursor?: string): Pr
     if (gift.status === 'issued') row.append(button('Revoke gift', 'admin-gift-revoke', () => {
       if (!valid() || blocked() || !window.confirm(`Revoke ${historyLabel(gift)} for ${name}?`)) return
       void run(async () => {
-        const response = await request('gifts', { recipient, action: 'revoke', key: gift.key }) as { gift?: unknown }
+        const response = await request('gifts?v=2', { recipient, action: 'revoke', key: gift.key }) as { gift?: unknown }
         if (!valid()) return
-        const revoked = decodeGiftView(response.gift)
+        const revoked = decodeGiftView(response.gift, 2)
         if (revoked?.status !== 'revoked' || revoked.key !== gift.key) throw new Error('Revocation not confirmed.')
         title.textContent = `${historyLabel(revoked)} · revoked`
         row.querySelector('[data-action="admin-gift-revoke"]')?.remove()
@@ -143,9 +148,15 @@ async function refreshGiftHistory(context: GiftHistoryContext, cursor?: string):
 
 function syncGiftPreview(preview: HTMLElement, quantity: HTMLInputElement, option: GiftOption | undefined): void {
   const kind = option?.candidate.kind
-  quantity.hidden = kind !== 'paint-can' && kind !== 'random-spray-can'
-  const artwork = option ? giftArtwork(option.candidate.kind, option.candidate.id, avatarPreview(option)?.rarity ?? cardRarity(option.candidate.id)) : undefined
+  quantity.hidden = kind !== 'paint-can' && kind !== 'random-spray-can' && kind !== 'shop-coins'
+  quantity.max = String(kind === 'shop-coins' ? MAX_SHOP_COIN_GIFT_QUANTITY : MAX_PAINT_GIFT_QUANTITY)
+  const artwork = option ? giftOptionArtwork(option) : undefined
   preview.replaceChildren(...(artwork ? [artwork] : []))
+}
+
+function giftOptionArtwork(option: GiftOption) {
+  if (option.source?.kind === 'shop-cosmetic') return shopGiftArtwork(option.source.shopKey)
+  return giftArtwork(option.candidate.kind, option.candidate.id, avatarPreview(option)?.rarity ?? cardRarity(option.candidate.id))
 }
 
 function optionKey(option: GiftOption): string {
@@ -316,7 +327,7 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
     status.textContent = 'Loading reward catalog…'
     await run(async () => {
       try {
-        const page = await request(week === undefined ? 'gift-catalog' : `gift-catalog?beforeWeek=${week}`) as GiftCatalogPage
+        const page = await request(week === undefined ? 'gift-catalog?v=2' : `gift-catalog?v=2&beforeWeek=${week}`) as GiftCatalogPage
         if (!valid()) return
         if (!Array.isArray(page.candidates) || !Array.isArray(page.released)) throw new Error('Invalid gift catalog.')
         options = mergeGiftOptions(options, page)
@@ -345,9 +356,9 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
     }
     await run(async () => {
       retry = true
-      const result = await request('gifts', { recipient, action: 'issue', gift: pending }) as { gift?: unknown }
+      const result = await request('gifts?v=2', { recipient, action: 'issue', gift: pending }) as { gift?: unknown }
       if (!valid()) return
-      const gift = decodeGiftView(result.gift)
+      const gift = decodeGiftView(result.gift, 2)
       if (!gift || gift.key !== pending?.key) throw new Error('Gift receipt could not be verified. Retry the same request.')
       pending = undefined
       select.value = ''

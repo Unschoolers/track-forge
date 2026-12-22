@@ -2,6 +2,7 @@ import { GAME_NAME } from '@/domain/gameBrand'
 import type { GiftClaimResult } from '@/application/progression/cloudProgressWire'
 import { seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
 import { createRewardReveal } from '@/ui/components/racerReveal'
+import { shopDisplayName } from '@/ui/components/shopPreview'
 import { giftReceiptArtwork } from '@/ui/components/giftArtwork'
 import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
 import { PAINT_COLORS, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
@@ -17,6 +18,8 @@ export interface TypedGiftAccess {
 
 function giftTitle(gift: GiftView): string {
   switch (gift.rewardKind) {
+    case 'shop-coins': return `${gift.quantity} Shop coins`
+    case 'shop-cosmetic': return shopDisplayName(gift.shopKey)
     case 'vehicle-skin': return vehicleSkinDefinition(gift.skinId).label
     case 'reaction': return CAREER_REACTIONS[gift.reactionId].label
     case 'avatar':
