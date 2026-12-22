@@ -192,7 +192,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.linkingToken = token
     const generation = this.advanceGeneration()
     try {
-      if (pushCleanup) await pushCleanup
+      if (pushCleanup !== undefined) await pushCleanup
       if (generation !== this.generation) throw new Error('Sign-in changed.')
       const credential = await link()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
@@ -244,7 +244,7 @@ export class CloudProgressClient implements CloudProgressPort {
       return this.linkGuest()
     }
     // An explicit switch replaces the remembered account, even if cancelled.
-    if (this.pushNotifications) {
+    if (this.pushNotifications !== undefined) {
       const generation = this.generation
       await this.pushNotifications.disconnectCurrent()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
@@ -480,7 +480,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.automaticRestoreBlocked = undefined
     if (this.credentialRequest) delete this.credentialRequest.owner
     const cleared = !this.remembered || this.remembered.clear()
-    try { if (pushCleanup) await pushCleanup }
+    try { if (pushCleanup !== undefined) await pushCleanup }
     finally { await this.identity.clearCredentialState() }
     if (!cleared) throw new Error('Could not remove the remembered account from this device.')
   }

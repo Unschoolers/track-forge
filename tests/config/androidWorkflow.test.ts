@@ -545,7 +545,7 @@ it('includes optional public Firebase configuration in unsigned GitHub and Play 
   const android = frontend.split('\n  android:\n')[1]?.split('\n  windows:\n')[0] ?? ''
   const bundle = play.split('\n  bundle:\n')[1]?.split('\n  sign:')[0] ?? ''
   for (const build of [android, bundle]) {
-    expect(build).toContain('TRACKFORGE_FIREBASE_CONFIG_JSON: ${{ vars.TRACKFORGE_FIREBASE_CONFIG_JSON }}')
+    expect(build).toContain(`TRACKFORGE_FIREBASE_CONFIG_JSON: \${{ vars.TRACKFORGE_FIREBASE_CONFIG_JSON }}`)
     expect(build).not.toContain('secrets.TRACKFORGE_FIREBASE')
   }
   const gradle = readFileSync('android/app/build.gradle', 'utf8')
