@@ -9,6 +9,7 @@ export type AndroidRelease = AndroidAppVersion & (
       (GitHubReleaseNumber | { readonly run?: never; readonly attempt?: never }))
 )
 
+const ATTEMPTS_PER_RUN = 100
 const nativeApp = registerPlugin<{ getInstalledRelease(): Promise<unknown> }>('TrackForgeApp')
 let installedRelease: AndroidRelease | undefined
 let initialization: Promise<void> | undefined
@@ -19,7 +20,7 @@ function positiveInteger(value: unknown): value is number {
 
 function readReleaseNumber(run: unknown, attempt: unknown): GitHubReleaseNumber | undefined {
   if (run === undefined && attempt === undefined) return undefined
-  if (positiveInteger(run) && positiveInteger(attempt) && attempt < 100) return { run, attempt }
+  if (positiveInteger(run) && positiveInteger(attempt) && attempt < ATTEMPTS_PER_RUN) return { run, attempt }
   throw new Error('Invalid installed Android release number.')
 }
 

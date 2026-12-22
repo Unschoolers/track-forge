@@ -337,6 +337,7 @@ it('stamps the packaged verifier digest before producing each game bundle', () =
   expect(play).toContain("'scripts/stamp-physics-version.sh'")
   expect(play).toContain('VITE_TRACKFORGE_UPDATE_CHANNEL: play')
   expect(play).toContain('Play build must not install APK updates')
+  expect(play).toContain("('GITHUB_SHA', 'VITE_TRACKFORGE_PHYSICS_VERSION')")
 })
 
 it('provisions the stable API 37.0 SDK package and checks the installed platform', () => {

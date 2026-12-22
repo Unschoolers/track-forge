@@ -111,7 +111,11 @@ jobs:
           with ZipFile(sys.argv[2]) as bundle:
               assets = [n for n in bundle.namelist() if n.startswith('base/assets/public/assets/') and n.endswith('.js')]
               assert assets, 'Missing bundled game assets'
-              assert not any(b'Preparing verified Android update' in bundle.read(n) for n in assets), 'Unexpected sideload updater UI'
+              scripts = [bundle.read(n) for n in assets]
+              assert not any(b'Preparing verified Android update' in script for script in scripts), 'Unexpected sideload updater UI'
+              for stamp in ('GITHUB_SHA', 'VITE_TRACKFORGE_PHYSICS_VERSION'):
+                  identity = os.environ[stamp].encode('ascii')
+                  assert any(identity in script for script in scripts), f'Missing bundled identity: {stamp}'
           PY
           cp "$bundle" trackforge-play-unsigned.aab
       - name: Pass unsigned bundle to the signing job

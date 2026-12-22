@@ -15,7 +15,7 @@ it('reads the game source revision independently of the installed shell build', 
   expect(readGameVersion()).toBe(revision)
 })
 
-it.each([undefined, '', 'not-a-revision', 'f'.repeat(39), 'f'.repeat(39) + '\n'])(
+it.each([undefined, '', 'not-a-revision', 'f'.repeat(39), `${'f'.repeat(39)}\n`])(
   'reports an unknown game version for invalid source metadata %s',
   (revision) => {
     vi.stubEnv('TRACKFORGE_GAME_VERSION', revision)
