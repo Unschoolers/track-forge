@@ -480,8 +480,8 @@ export class CloudProgressClient implements CloudProgressPort {
     this.automaticRestoreBlocked = undefined
     if (this.credentialRequest) delete this.credentialRequest.owner
     const cleared = !this.remembered || this.remembered.clear()
-    if (pushCleanup) await pushCleanup
-    await this.identity.clearCredentialState()
+    try { if (pushCleanup) await pushCleanup }
+    finally { await this.identity.clearCredentialState() }
     if (!cleared) throw new Error('Could not remove the remembered account from this device.')
   }
 
