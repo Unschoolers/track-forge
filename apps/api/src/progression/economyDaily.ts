@@ -2,7 +2,7 @@ import { createPaintInventory, paintTotal, PAINT_IDS, type PaintColor } from '..
 import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 
 type PaintCounts = Record<PaintColor, number>
-type RewardType = Exclude<PaintTransaction['type'], 'opening-balance' | 'paint-purchase' | 'paint-conversion'>
+type RewardType = Exclude<PaintTransaction['type'], 'opening-balance' | 'paint-purchase' | 'paint-conversion' | 'shop-sale'>
 
 function emptyCounts(): PaintCounts {
   return { ...createPaintInventory() }
@@ -25,7 +25,7 @@ export function emptyEconomyDaily() {
 export type EconomyDaily = ReturnType<typeof emptyEconomyDaily>
 
 export function addEconomyTransaction(totals: EconomyDaily, tx: PaintTransaction): void {
-  if (tx.type === 'opening-balance') return
+  if (tx.type === 'opening-balance' || tx.type === 'shop-sale') return
   for (const color of PAINT_IDS) {
     const amount = tx.delta[color] ?? 0
     if (!amount) continue

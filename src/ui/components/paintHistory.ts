@@ -10,6 +10,7 @@ function transactionLabel(tx: PaintTransaction): string {
   if (tx.type === 'opening-balance') return tx.legacyImported ? 'Opening balance · legacy import' : 'Opening balance'
   if (tx.type === 'paint-purchase') return 'Paint unlocked'
   if (tx.type === 'paint-conversion') return 'Paint converted'
+  if (tx.type === 'shop-sale') return tx.shopSale ? `Paint sold · +${tx.shopSale.credited} coins` : 'Paint sold'
   if (tx.type === 'driver-level-reward') return tx.driverLevels
     ? `Driver level ${tx.driverLevels.to}`
     : 'Driver level reward'
@@ -101,7 +102,7 @@ export function createPaintHistory(load: LoadHistory, close: () => void, backLab
   }
   if (!embedded) root.append(back)
   root.append(element('h3', 'setup-label', embedded ? 'Paint transactions' : 'Transaction history'),
-    element('p', 'modal-subtitle', 'Committed paint rewards, purchases and conversions, newest first.'), list, status, more)
+    element('p', 'modal-subtitle', 'Committed paint rewards, unlocks, conversions and sales, newest first.'), list, status, more)
   void next()
   return { root, refresh: () => {
     pending?.abort()

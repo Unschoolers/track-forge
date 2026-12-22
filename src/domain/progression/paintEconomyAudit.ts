@@ -2,9 +2,9 @@ import { CAR_IDS, isCarId } from '../carId.js'
 import { CAR_PALETTE, createPaintInventory, featuredPaintCar, isPaintColor, PAINT_IDS, paintDropRate, paintUnlockCost, type PaintInventory } from './carPaint.js'
 import { periodIds, QUEST_REWARDS, rewardCans, type QuestReward } from './quests.js'
 import { announcementId } from './inbox.js'
-import { validLiveEventReward, validDriverLevelReward, validPaintConversion, type PaintTransaction } from './paintTransaction.js'
+import { validLiveEventReward, validDriverLevelReward, validPaintConversion, validShopSale, type PaintTransaction } from './paintTransaction.js'
 
-export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount' | 'gift-source' | 'gift-amount' | 'conversion-amount' | 'driver-level-amount' | 'live-event-reward'
+export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount' | 'gift-source' | 'gift-amount' | 'conversion-amount' | 'driver-level-amount' | 'live-event-reward' | 'shop-sale-amount'
 export interface PaintEconomyTotals {
   readonly transactions: number
   readonly openings: number
@@ -66,6 +66,9 @@ function appendTransactionTypeIssues(tx: PaintTransaction, issues: PaintEconomyI
   switch (tx.type) {
     case 'live-event-reward':
       if (!validLiveEventReward(tx.sourceId, tx.delta)) issues.push('live-event-reward')
+      break
+    case 'shop-sale':
+      if (!validShopSale(tx.sourceId, tx.delta, tx.shopSale)) issues.push('shop-sale-amount')
       break
     case 'inbox-gift': appendGiftIssues(tx, issues); break
     case 'paint-conversion':
@@ -167,7 +170,7 @@ function accumulateTransaction(tx: PaintTransaction, defects: readonly PaintEcon
 }
 
 function isNonQuestReward(type: PaintTransaction['type']): boolean {
-  return type === 'live-event-reward' || type === 'inbox-gift' || type === 'paint-conversion' || type === 'driver-level-reward'
+  return type === 'shop-sale' || type === 'live-event-reward' || type === 'inbox-gift' || type === 'paint-conversion' || type === 'driver-level-reward'
 }
 
 export interface PaintWalletAudit {
