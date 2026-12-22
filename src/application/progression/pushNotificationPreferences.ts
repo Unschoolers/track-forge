@@ -12,6 +12,7 @@ export interface PushRegistration {
 }
 
 export interface PushNotificationDevice {
+  readonly platform: 'android' | 'web'
   state(): Promise<PushDeviceState>
   requestNotificationPermission(): Promise<{ permitted: boolean }>
   getToken(): Promise<{ token: string }>
