@@ -11,7 +11,7 @@ const command: ShopCommand = { kind: 'purchase', operationId, expectedRevision: 
   key: { car: 'blue', item: 'metallic' }, rate: 5, price: 200, lines: [{ color: 'gold', count: 10 }] }
 const receipt: ShopReceipt = { operationId, command, timestamp: 123, spent: 200, credited: 50, balance: 3 }
 const progress = { ledger: newQuestLedger(0), ownedOutfits: [], equippedOutfits: {}, legacyImported: true, revision: 1 }
-const config = { revision: 1, rate: 5, listings: [{ car: 'blue', item: 'metallic', price: 200, published: true }] }
+const config = { revision: 1, rate: 5, nextTransitionAt: 12000, listings: [{ car: 'blue', item: 'metallic', price: 200, published: true }] }
 
 function testStorage() {
   const data = new Map<string, string>()

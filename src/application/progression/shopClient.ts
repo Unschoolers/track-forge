@@ -1,8 +1,6 @@
 import type { KeyValueStore } from '@/application/ports/storage'
-import { CAR_IDS } from '@/domain/carId'
-import { isShopKey, SHOP_PREVIEW_ITEMS } from '@/domain/progression/shopCatalog'
 import { decodeShopCommand, decodeShopReceipt, sameShopCommand, type ShopCommand, type ShopReceipt } from '@/domain/progression/shopCommand'
-import { isShopAmount, type ShopConfig, type ShopListing } from '@/domain/progression/shopOffers'
+import { decodeShopConfig, type ShopConfig } from '@/domain/progression/shopOffers'
 import { AccountSyncFlight, type AccountSyncScope } from './accountSyncFlight'
 import type { CloudAccountRequest } from './cloudAccountAccess'
 import { CloudHttpError } from './cloudHttp'
@@ -15,22 +13,10 @@ export interface ShopClient {
 
 export class ShopConflict extends Error {}
 
-function isPublicListing(value: unknown): value is ShopListing {
-  if (!value || typeof value !== 'object' || !('car' in value && 'item' in value && 'price' in value && 'published' in value)) return false
-  return value.published === true && isShopKey({ car: value.car, item: value.item }) && isShopAmount(value.price)
-}
-
 function readConfig(raw: unknown): ShopConfig {
-  if (!raw || typeof raw !== 'object' || !('config' in raw)) throw new Error('Invalid shop configuration.')
-  const config = raw.config
-  if (!config || typeof config !== 'object' || !('revision' in config && 'rate' in config && 'listings' in config))
-    throw new Error('Invalid shop configuration.')
-  const { revision, rate, listings } = config
-  if (!isShopAmount(revision) || !isShopAmount(rate) || !Array.isArray(listings) ||
-      listings.length > CAR_IDS.length * SHOP_PREVIEW_ITEMS.length || !listings.every(isPublicListing))
-    throw new Error('Invalid shop configuration.')
-  if (new Set(listings.map(({ car, item }) => `${car}/${item}`)).size !== listings.length) throw new Error('Duplicate shop listing.')
-  return { revision, rate, listings }
+  const config = raw && typeof raw === 'object' && 'config' in raw ? decodeShopConfig(raw.config) : undefined
+  if (!config || config.listings.some(entry => !entry.published)) throw new Error('Invalid shop configuration.')
+  return config
 }
 
 async function readReceipt(response: Response, command: ShopCommand, allowMissing: boolean): Promise<ShopReceipt | null> {
