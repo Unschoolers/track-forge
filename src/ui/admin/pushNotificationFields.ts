@@ -69,8 +69,8 @@ export function createPushPreview(fields: MessageFields, variables?: Record<stri
   preview.append(element('p', 'admin-muted', variables ? 'Example notification' : 'Notification preview'), title, body)
   function update() {
     const render = (value: string) => variables ? renderPushNotificationTemplate(value, variables) : value
-    title.textContent = render(fields.title.value.trim()) || 'Notification title'
-    body.textContent = render(fields.body.value.trim()) || 'Notification message'
+    title.textContent = render(fields.title.value).trim().slice(0, PUSH_NOTIFICATION_TITLE_LIMIT) || 'Notification title'
+    body.textContent = render(fields.body.value).trim().slice(0, PUSH_NOTIFICATION_BODY_LIMIT) || 'Notification message'
   }
   for (const field of [fields.title, fields.body]) field.addEventListener('input', update)
   update()
