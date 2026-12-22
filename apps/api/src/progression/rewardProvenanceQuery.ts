@@ -10,6 +10,9 @@ import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { paintRewardGrant } from './paintGrantProvenance.js'
 import { existingGiftRewardGrant } from './existingGrantProvenance.js'
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
+import { readProgress } from './repository.js'
+import { reconcileShopWallet } from './shopWalletReconciliation.js'
 
 const PAGE_SIZE = 25
 const MAX_TOKEN_LENGTH = 6000
@@ -144,4 +147,25 @@ export async function listRewardProvenance(config: ApiConfig, filter: RewardProv
     coverage: { nonPaint: 'recorded-provenance-and-claimed-gifts', paint: 'recorded-reward-transactions',
       historical: 'paint-and-claimed-cosmetic-gifts' },
   }
+}
+
+const SHOP_AUDIT_ROW_LIMIT = 250
+
+/** Bounded operator reconciliation, separate from ordinary reward provenance pagination. */
+export async function readShopWalletReconciliation(config: ApiConfig, userId: string) {
+  if (!isPlayerId(userId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid player ID.')
+  const progress = await readProgress(config, userId)
+  if (!progress || progress.accountDeletionRequestedAt !== undefined || !progress.shop) return null
+  const { resources } = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<unknown>({
+    query: `SELECT TOP ${SHOP_AUDIT_ROW_LIMIT + 1} * FROM c WHERE c.userId = @user AND (c.kind = @operation OR (c.kind = @paint AND c.type = @shopSale))`,
+    parameters: [
+      { name: '@user', value: userId }, { name: '@operation', value: 'shop-operation' },
+      { name: '@paint', value: 'paint-transaction' }, { name: '@shopSale', value: 'shop-sale' },
+    ],
+  }, { partitionKey: userId, maxItemCount: SHOP_AUDIT_ROW_LIMIT + 1 }).fetchAll())
+  const latest = await readProgress(config, userId)
+  if (!latest || latest.accountDeletionRequestedAt !== undefined) return null
+  return reconcileShopWallet({ owner: userId, balance: progress.shop.coins, revision: progress.revision,
+    paintSequence: progress.paintSequence ?? 0, rows: resources.slice(0, SHOP_AUDIT_ROW_LIMIT),
+    complete: resources.length <= SHOP_AUDIT_ROW_LIMIT && latest._etag === progress._etag })
 }

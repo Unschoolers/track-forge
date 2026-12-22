@@ -1,4 +1,5 @@
 import { CAR_IDS } from '@/domain/carId'
+import { SHOP_PREVIEW_ITEMS } from '@/domain/progression/shopCatalog'
 import { PAINT_COLORS } from '@/domain/progression/paintColors'
 
 export const sourceLabels = {
@@ -19,6 +20,23 @@ function counts<K extends string>(value: unknown, keys: readonly K[]) {
   return Object.fromEntries(keys.map(key => [key, analyticsCount(data[key])])) as Record<K, number>
 }
 
+const COLORS = Object.keys(PAINT_COLORS) as (keyof typeof PAINT_COLORS)[]
+
+function decodeShopReport(raw: unknown) {
+  const data = analyticsObject(raw)
+  if (data.coverage !== 'recorded-shop-operations') throw new Error(error)
+  const purchases = analyticsObject(data.purchases)
+  return {
+    coinsEarned: analyticsCount(data.coinsEarned), coinsSpent: analyticsCount(data.coinsSpent),
+    coinsGifted: data.coinsGifted === null ? null : analyticsCount(data.coinsGifted),
+    outstandingCoins: data.outstandingCoins === null ? null : analyticsCount(data.outstandingCoins),
+    sales: analyticsCount(data.sales), fundedPurchases: analyticsCount(data.fundedPurchases),
+    purchaseCount: analyticsCount(data.purchaseCount), debitReceipts: analyticsCount(data.debitReceipts),
+    receiptCans: counts(data.receiptCans, COLORS), debitedCans: counts(data.debitedCans, COLORS),
+    purchases: CAR_IDS.map(car => ({ car, items: counts(purchases[car], SHOP_PREVIEW_ITEMS) })),
+  }
+}
+
 export function decodeReport(value: unknown, report: Report, days: number) {
   const data = analyticsObject(value)
   if (data.report !== report || !Array.isArray(data.trend) || data.trend.length !== days) throw new Error(error)
@@ -31,8 +49,9 @@ export function decodeReport(value: unknown, report: Report, days: number) {
   if (report === 'activity') return { report, trend, caughtUpAt, byCar: counts(data.byCar, CAR_IDS),
     finishes: analyticsCount(data.finishes), builds: analyticsCount(data.builds), legacy: analyticsCount(data.legacy),
     winOnly: analyticsCount(data.winOnly), unknownCar: analyticsCount(data.unknownCar) }
-  return { report, trend, caughtUpAt, granted: counts(data.granted, Object.keys(PAINT_COLORS) as (keyof typeof PAINT_COLORS)[]),
+  return { report, trend, caughtUpAt, granted: counts(data.granted, COLORS),
     sources: counts(data.sources, Object.keys(sourceLabels) as (keyof typeof sourceLabels)[]), spent: analyticsCount(data.spent),
-    convertedIn: analyticsCount(data.convertedIn), convertedOut: analyticsCount(data.convertedOut) }
+    convertedIn: analyticsCount(data.convertedIn), convertedOut: analyticsCount(data.convertedOut),
+    ...(data.shop === undefined ? {} : { shop: decodeShopReport(data.shop) }) }
 }
 export type ReportData = ReturnType<typeof decodeReport>

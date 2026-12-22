@@ -1,3 +1,4 @@
+import { shopOperationRecordId } from './shopReceiptRecord.js'
 import type { ShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
 import { decodeShopWallet, type ShopWallet } from '../../../../src/domain/progression/shopWallet.js'
 import { progressionRewardGrants } from './progressionRewardGrants.js'
@@ -260,10 +261,6 @@ async function commitReceipts(config: ApiConfig, current: StoredProgress, receip
     if (isConflictError(error) || isPreconditionFailedError(error) || isConflictError(cause) || isPreconditionFailedError(cause)) return false;
     throw error;
   }
-}
-
-export function shopOperationRecordId(operationId: string): string {
-  return `shop:${operationId}`;
 }
 
 function preparePaintOpening(current: StoredProgress, now: number): StoredPaintTransaction | undefined {

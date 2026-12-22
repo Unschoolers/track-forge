@@ -160,6 +160,19 @@ minus cans traded away. Gameplay divides finishes by all days selected,
 including zero days. Older unclassified records can make totals incomplete.
 
 Owner-authenticated `GET /api/trackforge/admin/analytics` with
+Deploy the Shop-aware daily feed processor before opening the storefront. Keep one
+version of the timer active. Preserve that processor and its event markers during
+a client rollback. Older processors can skip Shop receipts or recount a partially
+committed page. Check the economy checkpoint for pendingOverflow and wait for
+the current processor to finish before changing the timer. Preserve the existing
+paint checkpoint and report gaps in Shop coverage instead of resetting it.
+
+The Shop economy section adds recorded coin credits, gross purchase spend,
+manual and checkout sales, purchases by car and cosmetic, and independently recorded
+Super Rare paint debits. An operation and its linked paint debit are each counted once.
+Previously skipped receipts can make historical coverage incomplete. Gifted coins and
+outstanding balances stay unavailable until their separate reporting covers those sources.
+
 `report=economy` or `report=activity`, `days` and `end` (YYYY-MM-DD)
 reads a checkpoint and a bounded range from one analytics partition.
 Shares use summed counts across the entire window. See also

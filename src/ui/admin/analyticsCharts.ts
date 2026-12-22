@@ -1,4 +1,6 @@
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/paintColors'
+import { SHOP_PREVIEW_ITEMS } from '@/domain/progression/shopCatalog'
+import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
 import { CAR_IDS } from '@/domain/carId'
 import { createUiSurface, element } from '@/ui/dom'
 import { adminMetric } from './adminComponents'
@@ -100,6 +102,27 @@ function economy(data: Extract<ReportData, {report: 'economy'}>) {
   return { metrics, primary: colors, secondary: sources }
 }
 
+function shopEconomy(data: NonNullable<Extract<ReportData, { report: 'economy' }>['shop']>) {
+  const shop = section('Shop economy')
+  const metrics = createUiSurface('div', 'data-metrics', 'dense')
+  const debited = Object.values(data.debitedCans).reduce((sum, value) => sum + value, 0)
+  metrics.append(adminMetric('Coins earned from sales', data.coinsEarned),
+    adminMetric('Coins spent on purchases', data.coinsSpent),
+    adminMetric('Super Rare cans debited', debited),
+    adminMetric('Manual sales', data.sales),
+    adminMetric('Purchases funded by cans', data.fundedPurchases))
+  const comparisons = data.purchases.flatMap(({ car, items }) => SHOP_PREVIEW_ITEMS.map(item => ({
+    label: `${carLabels[car]} · ${SHOP_ITEM_DETAILS[item].label}`, value: items[item],
+  })))
+  shop.append(metrics, distributionRows(comparisons))
+  shop.append(element('p', 'admin-muted', 'Recorded Shop operations. Earlier receipts may be missing.'))
+  if (data.coinsGifted === null || data.outstandingCoins === null)
+    shop.append(element('p', 'admin-muted', 'Gifted and outstanding coins are unavailable.'))
+  if (Object.entries(data.receiptCans).some(([color, value]) => value !== data.debitedCans[color as PaintColor]))
+    shop.append(element('p', 'data-warning', 'Recorded sales and paint debits differ in this window. Check projection freshness.'))
+  return shop
+}
+
 function activity(data: Extract<ReportData, {report: 'activity'}>) {
   const metrics = createUiSurface('div', 'data-metrics', 'dense')
   const known = (value: number) => data.legacy && !value ? '—' : value
@@ -126,7 +149,8 @@ export function renderReport(data: ReportData) {
   const stale = !sync || Date.now() - sync > 15 * 60_000
   const note = sync ? `Last sync · ${new Date(sync).toLocaleString()}` : 'Waiting for the first sync. Totals may be incomplete.'
   root.append(element('p', stale ? 'data-warning' : 'admin-muted', stale && sync ? `Delayed · ${note}` : note))
-  if (!sync && !data.trend.some(row => row.count) && data.report === 'economy' && !data.spent && !data.convertedOut) return root
+  if (!sync && !data.trend.some(row => row.count) && data.report === 'economy' && !data.spent && !data.convertedOut &&
+      !data.shop?.coinsEarned && !data.shop?.coinsSpent && !data.shop?.debitReceipts) return root
   const { metrics, primary, secondary } = data.report === 'economy' ? economy(data) : activity(data)
   const grid = createUiSurface('div', 'data-grid', 'dense')
   const side = createUiSurface('div', 'data-side', 'dense')
@@ -135,5 +159,6 @@ export function renderReport(data: ReportData) {
     grid.append(side, primary)
   } else grid.append(primary, secondary)
   root.append(metrics, grid)
+  if (data.report === 'economy' && data.shop) root.append(shopEconomy(data.shop))
   return root
 }

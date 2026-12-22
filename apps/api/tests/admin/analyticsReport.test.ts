@@ -1,7 +1,7 @@
 import type { Container } from '@azure/cosmos'
 import { expect, it, vi } from 'vitest'
 import { analyticsReport } from '../../src/admin/analyticsReport.js'
-import { emptyEconomyDaily } from '../../src/progression/economyDaily.js'
+import { emptyEconomyDaily, shopEconomyTotals, type EconomyDaily } from '../../src/progression/economyDaily.js'
 import { emptyActivityDaily } from '../../src/progression/activityDaily.js'
 
 const now = Date.parse('2026-12-18T10:00:00Z')
@@ -60,4 +60,25 @@ it('serves Cup analytics with a single aggregate read and omits storage fields',
   expect(item).toHaveBeenCalledWith('latest', 'cup-analytics-v1')
   expect(read).not.toHaveBeenCalled()
   expect(result).toEqual({ report: 'cup', caughtUpAt: now, current: null, previous: null, returningPlayers: null, limited: true })
+})
+
+it('reports recorded Shop receipts alongside legacy paint days without implying gift or balance coverage', async () => {
+  const older = emptyEconomyDaily()
+  older.granted.rose = older.grantedBySource['quest-reward'].rose = 5
+  const latest: EconomyDaily = emptyEconomyDaily()
+  const shop = shopEconomyTotals(latest)
+  shop.coinsEarned = 50
+  shop.coinsSpent = 200
+  shop.fundedPurchases = shop.purchaseCount = shop.debitReceipts = 1
+  shop.purchases.blue.metallic = 1
+  shop.receiptCans.gold = shop.debitedCans.gold = 10
+  const { store } = fixture({ id: '2026-12-12', totals: older }, { id: '2026-12-18', totals: latest })
+  const result = await analyticsReport(store, query('economy'), now)
+  expect(result).toMatchObject({
+    granted: { rose: 5 }, spent: 0,
+    shop: {
+      coinsEarned: 50, coinsSpent: 200, coinsGifted: null, outstandingCoins: null, coverage: 'recorded-shop-operations',
+      debitedCans: { gold: 10 }, purchases: { blue: { metallic: 1 } },
+    },
+  })
 })

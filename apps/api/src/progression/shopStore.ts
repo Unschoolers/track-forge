@@ -1,4 +1,4 @@
-import { applyShopCommand, decodeShopCommand, decodeShopReceipt, sameShopCommand, type ShopCommand, type ShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
+import { applyShopCommand, decodeShopCommand, sameShopCommand, type ShopCommand, type ShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
 import { isShopOperationId } from '../../../../src/domain/progression/shopOperationId.js'
 import { DEFAULT_SHOP_CONFIG } from '../../../../src/domain/progression/shopOffers.js'
 import { emptyShopWallet } from '../../../../src/domain/progression/shopWallet.js'
@@ -10,7 +10,8 @@ import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
-import { commitShopProgress, readProgress, shopOperationRecordId, type StoredProgress } from './repository.js'
+import { commitShopProgress, readProgress, type StoredProgress } from './repository.js'
+import { decodeShopOperationRecord, shopOperationRecordId } from './shopReceiptRecord.js'
 
 const MAX_COMMIT_ATTEMPTS = 5
 
@@ -32,10 +33,9 @@ async function readReceipt(config: ApiConfig, playerId: string, operationId: str
       ? await readCurrentPartitionItem<StoredShopOperation>(players, 'userId', playerId, id)
       : await withCosmosRetry(() => players.item(id, playerId).read<StoredShopOperation>())
     if (!resource) return null
-    const receipt = decodeShopReceipt(resource.receipt)
-    if (!receipt || receipt.operationId !== operationId || resource.id !== id || resource.userId !== playerId ||
-        resource.kind !== 'shop-operation' || resource.schemaVersion !== 1) throw new Error('Invalid stored shop receipt.')
-    return receipt
+    const stored = decodeShopOperationRecord(resource)
+    if (!stored || stored.id !== id || stored.userId !== playerId) throw new Error('Invalid stored shop receipt.')
+    return stored.receipt
   } catch (error) {
     if (isNotFoundError(error)) return null
     throw error
