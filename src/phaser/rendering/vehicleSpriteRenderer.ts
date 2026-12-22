@@ -84,8 +84,8 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private readonly rarityEffects: PaintRarityEffects | undefined
   private readonly shopTrial: ShopAppearance | undefined
 
-  constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage,
-    { ghost, nearbyPaints = [], skin, sun, rarityEffects, reflectionLight, playerAppearance, shopTrial }: VehicleRenderOptions = {}) {
+  constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage, options: VehicleRenderOptions = {}) {
+    const { skin, sun, rarityEffects, reflectionLight, playerAppearance, shopTrial } = options
     this.shopTrial = shopTrial
     this.skin = shopTrial ? this.shopTrialSkin(shopTrial) : skin
     this.sun = sun
@@ -94,15 +94,20 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     this.metallic = reflectionLight?.dynamic && finish === 'metallic' ? new VehicleMetallicReflections(scene, reflectionLight) : undefined
     this.treads = reflectionLight?.dynamic && this.skin?.id === MONSTER_TRUCK_SKIN_ID ? new MonsterTruckTreads(scene) : undefined
     try {
-      if (this.skin) this.skins.set(this.skin.id, this.skin)
-      this.cacheSkin(ghost?.appearance?.skin)
-      for (const item of nearbyPaints) this.cacheSkin(item.skin)
-      this.stageVehicles(resolve, garage, { nearbyPaints, playerAppearance, night: reflectionLight?.night ?? false })
-      if (ghost?.appearance) this.stageGhost(ghost, resolve)
+      this.stageRaceArtwork(resolve, garage, options)
     } catch (error) {
       this.destroy()
       throw error
     }
+  }
+
+  private stageRaceArtwork(resolve: typeof getVehicleBitmap, garage: PaintGarage | undefined,
+    { ghost, nearbyPaints = [], playerAppearance, reflectionLight }: VehicleRenderOptions): void {
+    if (this.skin) this.skins.set(this.skin.id, this.skin)
+    this.cacheSkin(ghost?.appearance?.skin)
+    for (const item of nearbyPaints) this.cacheSkin(item.skin)
+    this.stageVehicles(resolve, garage, { nearbyPaints, playerAppearance, night: reflectionLight?.night ?? false })
+    if (ghost?.appearance) this.stageGhost(ghost, resolve)
   }
 
   /** Brake lamps and night beams must follow the same body that was staged at creation. */
@@ -262,8 +267,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     if (!this.available.has(car)) return false
     const ghost = alpha < 1
     const key = ghost ? bodyKey(car, paint, renderedSkin) : this.stagedBodyKey(car, paint, renderedSkin, finish)
-    const bounds = renderedSkin?.bounds ?? this.bounds.get(car)
-    if (!bounds) throw new Error(`Missing vehicle bounds for ${car}`)
+    const bounds = this.bodyBounds(car, renderedSkin)
     const renderedKey = this.renderedBodyKey(car, key, renderedSkin, ghost)
     const sprite = this.acquireSprite(x, y, renderedKey, depth, alpha)
     if (this.sun) sprite.setLighting(!ghost)
@@ -278,6 +282,12 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const effectPose = { x: x + Math.cos(angle) * (bounds.x + bounds.width / 2) * scaleX, y: y + Math.sin(angle) * (bounds.x + bounds.width / 2) * scaleX, angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX / 2, depth }
     this.drawPaintEffects(effectPose, moving, renderedSkin?.id, neon)
     return true
+  }
+
+  private bodyBounds(car: CarId, skin: SeasonalVehicleBitmap | undefined) {
+    const bounds = skin?.bounds ?? this.bounds.get(car)
+    if (!bounds) throw new Error(`Missing vehicle bounds for ${car}`)
+    return bounds
   }
 
   private stagedBodyKey(car: CarId, paint: PaintChoice, skin: SeasonalVehicleBitmap | undefined, finish?: ShopAppearance['finish']): string {
