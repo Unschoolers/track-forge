@@ -23,6 +23,7 @@ import { claimDriverLevel } from './progression/driverProgressRepository.js'
 import { claimForgeSpin, claimForgeSpinBatch } from './progression/forgeSpin.js'
 import { progressionHistory } from './progression/progressionHistory.js'
 import { readOutfitHistory } from './progression/outfitHistory.js'
+import { readSeasonCardDates } from './progression/seasonCardHistory.js'
 import './account/accountDeletionRoutes.js'
 import './account/guestCleanupTimer.js'
 import { accountDeletionEnabled } from './account/accountDeletionStore.js'
@@ -154,7 +155,12 @@ export function handler(action: Action) {
       }
       if (action === 'progression-history') {
         const progress = await readProgress(config, userId)
-        return response(HTTP_STATUS.ok, progressionHistory(progress, await readOutfitHistory(config, progress)), origin)
+        const [outfits, seasonCardDates] = await Promise.all([
+          readOutfitHistory(config, progress), readSeasonCardDates(config, progress),
+        ])
+        return response(HTTP_STATUS.ok, progressionHistory(progress, {
+          ...outfits, ...(seasonCardDates ? { seasonCardDates } : {}),
+        }), origin)
       }
       const body = principal.kind === 'guest' && action === 'outfit' ? await readBody(request) : undefined
       if (body && (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`))
