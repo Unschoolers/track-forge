@@ -119,13 +119,15 @@ async function verifyOwnerStillActive(config: ApiConfig, userId: string, input: 
   }
 }
 
-export async function listPushDeviceIds(config: ApiConfig, after: string, audienceAt: number, now: number): Promise<string[]> {
+export interface PushDevicePage { ids: string[]; hasMore: boolean }
+
+export async function listPushDeviceIds(config: ApiConfig, after: string, audienceAt: number, now: number): Promise<PushDevicePage> {
   const result = await withCosmosRetry(() => container(config).items.query<string>({
-    query: 'SELECT TOP 25 VALUE c.id FROM c WHERE c.kind = @kind AND c.id > @after AND c.registeredAt <= @audience AND c.expiresAt > @now ORDER BY c.id ASC',
+    query: 'SELECT TOP 26 VALUE c.id FROM c WHERE c.kind = @kind AND c.id > @after AND c.registeredAt <= @audience AND c.expiresAt > @now ORDER BY c.id ASC',
     parameters: [{ name: '@kind', value: PUSH_DEVICE_KIND }, { name: '@after', value: after },
       { name: '@audience', value: audienceAt }, { name: '@now', value: now }],
-  }, { maxItemCount: PUSH_DEVICE_PAGE_SIZE }).fetchAll())
-  return result.resources
+  }, { maxItemCount: PUSH_DEVICE_PAGE_SIZE + 1 }).fetchAll())
+  return { ids: result.resources.slice(0, PUSH_DEVICE_PAGE_SIZE), hasMore: result.resources.length > PUSH_DEVICE_PAGE_SIZE }
 }
 
 /** The audience scan is not permission to send: recheck current opt-in and the account erasure fence. */
