@@ -57,6 +57,13 @@ const INVENTORY_FRESH_MS = 5 * 60_000
 class ExpiredCredential extends Error {}
 class TemporaryAccountFailure extends Error {}
 
+function requireCloudHttps(baseUrl: string): void {
+  const url = new URL(baseUrl)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
+    throw new Error('Cloud progression requires HTTPS.')
+  }
+}
+
 /** The token is memory-only. A sign-out/account switch invalidates all in-flight responses. */
 export class CloudProgressClient implements CloudProgressPort {
   readonly shop?: ShopClient
@@ -160,10 +167,7 @@ export class CloudProgressClient implements CloudProgressPort {
       () => this.shopAccount(), receipt => {
         if ((this.account?.progress?.revision ?? 0) <= receipt.command.expectedRevision) this.lastInventoryReadAt = null
       })
-    const url = new URL(baseUrl)
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
-      throw new Error('Cloud progression requires HTTPS.')
-    }
+    requireCloudHttps(baseUrl)
   }
   readonly requestEmailCode?: (email: string) => Promise<{ challengeId: string }>
   readonly verifyEmailCode?: (challenge: string, code: string, secureGuest: boolean) => Promise<CloudAccount>
