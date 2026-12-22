@@ -14,16 +14,23 @@ interface GrantScope {
   readonly testRunId?: string
 }
 
+function validSeasonSlot(grant: RewardGrant): boolean {
+  const seasonId = grant.seasonId
+  if (!seasonId || !isSeasonId(seasonId)) return false
+  const prefix = `forge-slot:${seasonId}:`
+  return grant.sourceId.startsWith(prefix) &&
+    /^(0|[1-9][0-9]*):(free|founder)$/.test(grant.sourceId.slice(prefix.length))
+}
+
+function validScope(grant: RewardGrant, scope: GrantScope): boolean {
+  if (scope.testRunId === undefined) return !grant.isTest && grant.testRunId === undefined
+  return grant.isTest && grant.testRunId === scope.testRunId
+}
+
 function validGrant(raw: unknown, userId: string, outfitId: string, scope: GrantScope): RewardGrant {
   const grant = decodeRewardGrant(raw)
-  const expectedTest = scope.testRunId !== undefined
-  const prefix = grant?.seasonId ? `forge-slot:${grant.seasonId}:` : ''
-  const sourceSuffix = prefix && grant?.sourceId.startsWith(prefix) ? grant.sourceId.slice(prefix.length) : ''
-  if (!grant || grant.userId !== userId || grant.sourceType !== 'season-pass' ||
-      !grant.seasonId || !isSeasonId(grant.seasonId) || !/^[1-9][0-9]*:(free|founder)$/.test(sourceSuffix) ||
-      grant.isTest !== expectedTest ||
-      (expectedTest ? grant.testRunId !== scope.testRunId : grant.testRunId !== undefined) ||
-      !Number.isFinite(new Date(grant.grantedAt).getTime()) ||
+  if (!grant || grant.userId !== userId || grant.sourceType !== 'season-pass' || !validSeasonSlot(grant) ||
+      !validScope(grant, scope) || !Number.isFinite(new Date(grant.grantedAt).getTime()) ||
       !grant.items.some(item => item.kind === 'card' && item.rewardId === outfitId && item.quantity === 1)) {
     throw new Error('Invalid season card provenance receipt.')
   }
