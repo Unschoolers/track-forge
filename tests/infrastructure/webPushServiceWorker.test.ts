@@ -26,11 +26,13 @@ function workerFixture() {
     ]),
     openWindow: vi.fn(),
   }
+  const unsubscribe = vi.fn().mockResolvedValue(true)
+  const warn = vi.fn()
   const importScripts = vi.fn()
   const initializeApp = vi.fn()
   let background: ((message: { data: unknown }) => Promise<unknown>) | undefined
   runInNewContext(readFileSync('public/wheeligans-push-sw.js', 'utf8'), {
-    URL, Response,
+    URL, Response, console: { warn },
     location: { origin: ORIGIN, href: workerAddress(config, ORIGIN).href },
     caches: {
       open: async () => ({
@@ -41,6 +43,7 @@ function workerFixture() {
     },
     registration: {
       showNotification,
+      pushManager: { getSubscription: async () => ({ unsubscribe }) },
       getNotifications: async (options?: { tag?: string }) => alerts.filter(alert => !options?.tag || alert.tag === options.tag),
     },
     clients, importScripts,
@@ -67,7 +70,16 @@ function workerFixture() {
     if (!background) throw new Error('Missing background message callback')
     await background({ data })
   }
-  return { listeners, command, deliver, event, clients, localFocus, foreignFocus, showNotification, alerts, importScripts, initializeApp }
+  function corruptConsent() {
+    records.set(`${ORIGIN}/__wheeligans-push-consent-v1`, new Response('invalid'))
+  }
+  return { listeners, command, deliver, event, clients, localFocus, foreignFocus, showNotification, alerts, importScripts, initializeApp, unsubscribe, warn, corruptConsent }
+}
+
+function deferred() {
+  let resolve: (() => void) | undefined
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, finish: () => { if (!resolve) throw new Error('Missing promise resolver'); resolve() } }
 }
 
 describe('Wheeligans push service worker', () => {
@@ -104,10 +116,66 @@ describe('Wheeligans push service worker', () => {
     worker.alerts.push(unrelated)
     expect(await worker.command({ action: 'deactivate' })).toEqual({ ok: true, owner: 'player-1', token: 'token-1' })
     expect(worker.alerts[0]?.close).toHaveBeenCalled()
+    expect(worker.unsubscribe).toHaveBeenCalledTimes(1)
     expect(unrelated.close).not.toHaveBeenCalled()
     expect(await worker.command({ action: 'state' })).toEqual({ ok: true })
     await worker.deliver(payload)
     expect(worker.showNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears corrupted local consent and still attempts subscription cleanup', async () => {
+    const worker = workerFixture()
+    await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })
+    await worker.deliver(payload)
+    worker.corruptConsent()
+    expect(await worker.command({ action: 'deactivate' })).toEqual({ ok: true })
+    expect(await worker.command({ action: 'state' })).toEqual({ ok: true })
+    expect(worker.unsubscribe).toHaveBeenCalled()
+    expect(worker.alerts[0]?.close).toHaveBeenCalled()
+    expect(worker.warn).toHaveBeenCalledWith(expect.stringContaining('consent'))
+  })
+
+  it('returns the registration for server cleanup even when browser unsubscribe fails', async () => {
+    const worker = workerFixture()
+    await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })
+    worker.unsubscribe.mockRejectedValueOnce(new Error('private transport details'))
+    expect(await worker.command({ action: 'deactivate' })).toEqual({ ok: true, owner: 'player-1', token: 'token-1' })
+    expect(await worker.command({ action: 'state' })).toEqual({ ok: true })
+    expect(worker.warn).toHaveBeenCalledWith('Browser push subscription could not be removed.')
+  })
+
+  it('retracts the alert when post-display consent verification fails', async () => {
+    const worker = workerFixture()
+    await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })
+    worker.showNotification.mockImplementationOnce(async (_title, options) => {
+      worker.alerts.push({ tag: options.tag ?? '', close: vi.fn() })
+      worker.corruptConsent()
+    })
+    await expect(worker.deliver(payload)).rejects.toThrow()
+    expect(worker.alerts[0]?.close).toHaveBeenCalled()
+  })
+
+  it('serializes display and opt-out so an in-flight delivery cannot remain visible', async () => {
+    const worker = workerFixture()
+    await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })
+    const shown = deferred()
+    const finish = deferred()
+    worker.showNotification.mockImplementationOnce(async (_title, options) => {
+      shown.finish()
+      await finish.promise
+      worker.alerts.push({ tag: options.tag ?? '', close: vi.fn() })
+    })
+    const delivery = worker.deliver(payload)
+    await shown.promise
+    const revocation = worker.command({ action: 'deactivate' })
+    await new Promise<void>(resolve => setImmediate(resolve))
+    const earlyUnsubscribeCount = worker.unsubscribe.mock.calls.length
+    finish.finish()
+    await Promise.all([delivery, revocation])
+    expect(earlyUnsubscribeCount).toBe(0)
+    expect(worker.unsubscribe).toHaveBeenCalledTimes(1)
+    expect(worker.alerts[0]?.close).toHaveBeenCalled()
+    expect(await worker.command({ action: 'state' })).toEqual({ ok: true })
   })
 
   it('focuses or opens only the same-origin game, ignoring URLs in notification data', async () => {
