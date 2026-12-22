@@ -83,7 +83,12 @@ jobs:
                   await page.waitForFunction(() => document.querySelector('.racer-reveal-card')?.dataset.revealed === 'true')
                   await page.evaluate(async () => {
                     await document.fonts.ready
-                    await Promise.all([...document.images].map(image => image.decode().catch(() => {})))
+                    const images = [...document.querySelectorAll('.racer-reveal img')]
+                    for (const image of images) image.loading = 'eager'
+                    await Promise.race([
+                      Promise.all(images.map(image => image.decode())),
+                      new Promise((_, reject) => setTimeout(() => reject(new Error('Reveal image decode timed out')), 10000)),
+                    ])
                   })
                   await page.waitForTimeout(2800)
                   const name = width + 'x' + height + '-' + kind + '-' + rarity.toLowerCase().replaceAll(' ', '-')
