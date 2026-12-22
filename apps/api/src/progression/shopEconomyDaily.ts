@@ -14,7 +14,7 @@ export function emptyShopEconomyDaily() {
     car, Object.fromEntries(SHOP_PREVIEW_ITEMS.map(item => [item, 0])),
   ])) as Purchases
   return {
-    coinsEarned: 0, coinsSpent: 0, sales: 0, fundedPurchases: 0, purchaseCount: 0, debitReceipts: 0,
+    coinsEarned: 0, coinsGifted: 0, coinsSpent: 0, sales: 0, fundedPurchases: 0, purchaseCount: 0, debitReceipts: 0,
     receiptCans: { ...createPaintInventory() }, debitedCans: { ...createPaintInventory() }, purchases,
   }
 }
@@ -25,6 +25,10 @@ function sum(previous: number, delta: number): number {
   const total = previous + delta
   if (!Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Shop economy total.')
   return total
+}
+
+export function addClaimedShopCoins(totals: ShopEconomyDaily, quantity: number): void {
+  totals.coinsGifted = sum(totals.coinsGifted ?? 0, quantity)
 }
 
 export function addShopOperation(totals: ShopEconomyDaily, receipt: ShopReceipt): void {
@@ -57,6 +61,7 @@ function mergeCans(target: Record<PaintColor, number>, source: Readonly<Record<P
 
 export function mergeShopEconomyDaily(target: ShopEconomyDaily, source: ShopEconomyDaily): void {
   for (const key of SCALARS) target[key] = sum(target[key], source[key])
+  addClaimedShopCoins(target, source.coinsGifted ?? 0)
   if (source.campaigns) {
     target.campaigns ??= emptyShopCampaignTotals()
     mergeShopCampaignTotals(target.campaigns, source.campaigns)

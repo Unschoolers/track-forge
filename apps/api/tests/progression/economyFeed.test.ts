@@ -1,3 +1,4 @@
+import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 import { fixture } from './dailyFeedFixture.js'
 import { expect, it } from 'vitest'
 import { projectEconomy, readEconomyDay } from '../../src/progression/economyFeed.js'
@@ -44,6 +45,24 @@ it('combines successive pages and leaves the initial backfill visibly incomplete
     .mockResolvedValueOnce({ statusCode: 503 })
   await expect(projectEconomy(players, store)).rejects.toThrow('503')
   expect(await readEconomyDay(store, '1970-01-01')).toMatchObject({ transactions: 2, totalGranted: 8, caughtUpAt: null })
+})
+
+it('projects a claimed coin gift once on its claim date, independent of paint, cosmetic grants and retries', async () => {
+  const key = 'a'.repeat(32)
+  const record = { id: `gift:${key}`, key, kind: 'shop-gift', schemaVersion: 1, ttl: -1, _etag: 'etag', userId: '111',
+    rewardKind: 'shop-coins', quantity: 75, issuedAt: 0, expiresAt: INBOX_RETENTION_MS }
+  const claimed = { ...record, status: 'claimed', claimedAt: 86_400_000 }
+  const { players, store, readNext } = fixture([{ ...record, status: 'issued' }, claimed])
+  readNext.mockResolvedValueOnce({ statusCode: 200, continuationToken: 'second', result: [
+    claimed, { ...claimed, userId: '222', isTest: true },
+    { ...record, userId: '333', status: 'revoked', revokedAt: 1 },
+    { ...claimed, userId: '444', rewardKind: 'shop-cosmetic', shopKey: { car: 'red', item: 'chrome' }, offerRevision: 2 },
+  ] })
+  await projectEconomy(players, store)
+  expect(await readEconomyDay(store, '1970-01-01')).not.toHaveProperty('totals.shop')
+  expect(await readEconomyDay(store, '1970-01-02')).toMatchObject({
+    transactions: 0, totalGranted: 0, totals: { shop: { coinsGifted: 75, coinsEarned: 0, coinsSpent: 0, purchaseCount: 0 } },
+  })
 })
 
 const operationId = 'b9333e55-ba3b-4948-90b5-0b46768f15ed'

@@ -3,7 +3,9 @@ import type { Container } from '@azure/cosmos'
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { decodePaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { addEconomyTransaction, emptyEconomyDaily, grantDistribution, shopEconomyTotals, type EconomyDaily } from './economyDaily.js'
-import { addShopOperation, addShopPaintDebit } from './shopEconomyDaily.js'
+import { isGiftKey } from './giftReceipt.js'
+import { validateShopGift, type StoredShopGift } from './shopGiftStore.js'
+import { addClaimedShopCoins, addShopOperation, addShopPaintDebit } from './shopEconomyDaily.js'
 import { decodeShopOperationRecord } from './shopReceiptRecord.js'
 import { projectDaily, readDaily } from './dailyFeed.js'
 
@@ -11,7 +13,7 @@ export const ECONOMY_PARTITION = 'economy-daily-v1'
 // A throughput hint only. Oversized pages are split by the projection writer.
 const ECONOMY_PAGE_SIZE = 40
 
-function shopMarker(kind: 'receipt' | 'debit', owner: string, id: string): string {
+function shopMarker(kind: 'receipt' | 'debit' | 'gift', owner: string, id: string): string {
   const digest = createHash('sha256').update(JSON.stringify([kind, owner, id])).digest('hex')
   return `shop-event:${digest}`
 }
@@ -35,12 +37,23 @@ function shopChange(change: { kind?: string }) {
     countTransaction: false, apply: (totals: EconomyDaily) => addShopOperation(shopEconomyTotals(totals), receipt) }
 }
 
+function giftChange(change: { kind?: string }) {
+  const owner = paintOwner(change)
+  if (!isPlayerId(owner) || !('key' in change) || !isGiftKey(change.key)) throw new Error('Invalid Shop gift identity in economy feed.')
+  const gift = validateShopGift(change as StoredShopGift, owner, change.key)
+  if (gift.status !== 'claimed' || gift.rewardKind !== 'shop-coins') return null
+  if (gift.claimedAt === undefined) throw new Error('Missing Shop gift claim time.')
+  return { date: utcDate(gift.claimedAt), deduplicationId: shopMarker('gift', owner, gift.key),
+    countTransaction: false, apply: (totals: EconomyDaily) => addClaimedShopCoins(shopEconomyTotals(totals), gift.quantity) }
+}
+
 function paintOwner(change: { kind?: string }): unknown {
   return 'userId' in change ? change.userId : undefined
 }
 
 function economyChange(change: { kind?: string }) {
   const testReceipt = 'isTest' in change && change.isTest === true
+  if (change.kind === 'shop-gift') return testReceipt ? null : giftChange(change)
   if (change.kind === 'shop-operation') return testReceipt ? null : shopChange(change)
   if (change.kind !== 'paint-transaction') return null
   const tx = decodePaintTransaction(change)

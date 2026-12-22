@@ -175,6 +175,7 @@ function shopEconomy(data: ShopReport) {
   shop.append(metrics, distributionRows(comparisons))
   shop.append(element('p', 'admin-muted', 'Recorded Shop operations. Earlier receipts may be missing.'))
   if (data.coinsGifted === null) shop.append(element('p', 'admin-muted', 'Gifted coin totals are unavailable.'))
+  else metrics.append(adminMetric('Coins claimed from gifts', data.coinsGifted))
   if (data.stock) shop.append(shopStockReport(data.stock, data.outstandingCoins))
   else shop.append(element('p', 'admin-muted', 'Current Shop stock is waiting for the first complete sync.'))
   if (data.campaigns && data.purchaseCount) shop.append(campaignReport(data.campaigns))
@@ -205,7 +206,7 @@ function activity(data: Extract<ReportData, {report: 'activity'}>) {
 
 function hasRecordedEconomy(data: Extract<ReportData, { report: 'economy' }>): boolean {
   const { spent, convertedOut, shop, trend } = data
-  return Boolean(spent || convertedOut || shop?.coinsEarned || shop?.coinsSpent || shop?.debitReceipts || shop?.stock || trend.some(row => row.count))
+  return Boolean(spent || convertedOut || shop?.coinsEarned || shop?.coinsGifted || shop?.coinsSpent || shop?.debitReceipts || shop?.stock || trend.some(row => row.count))
 }
 
 export function renderReport(data: ReportData) {

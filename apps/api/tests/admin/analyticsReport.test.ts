@@ -70,6 +70,7 @@ it('reports recorded Shop receipts alongside legacy paint days without implying 
   const latest: EconomyDaily = emptyEconomyDaily()
   const shop = shopEconomyTotals(latest)
   shop.coinsEarned = 50
+  shop.coinsGifted = 35
   shop.coinsSpent = 200
   shop.fundedPurchases = shop.purchaseCount = shop.debitReceipts = 1
   shop.purchases.blue.metallic = 1
@@ -79,7 +80,7 @@ it('reports recorded Shop receipts alongside legacy paint days without implying 
   expect(result).toMatchObject({
     granted: { rose: 5 }, spent: 0,
     shop: {
-      coinsEarned: 50, coinsSpent: 200, coinsGifted: null, outstandingCoins: null, coverage: 'recorded-shop-operations',
+      coinsEarned: 50, coinsSpent: 200, coinsGifted: 35, outstandingCoins: null, coverage: 'recorded-shop-operations',
       debitedCans: { gold: 10 }, purchases: { blue: { metallic: 1 } },
     },
   })

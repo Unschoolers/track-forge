@@ -63,7 +63,7 @@ function economySummary(rows: Map<string, EconomyDaily>, stock: ShopStockSummary
     if (day.shop) mergeShopEconomyDaily(shop, day.shop)
   }
   return { granted, sources, spent, convertedIn, convertedOut,
-    shop: { ...shop, coverage: 'recorded-shop-operations' as const, coinsGifted: null,
+    shop: { ...shop, coverage: 'recorded-shop-operations' as const,
       campaigns: summarizeShopCampaigns(shop.campaigns, shop.purchaseCount, shop.coinsSpent),
       outstandingCoins: stock?.outstandingCoins ?? null, stock } }
 }

@@ -19,6 +19,11 @@ const economy = {
   convertedIn: 0, convertedOut: 0,
 }
 
+it('shows claimed coins even when the day has no paint grants or purchases', () => {
+  const data = decodeReport({ ...economy, shop: { ...shop, coinsGifted: 75, coinsEarned: 0, coinsSpent: 0 } }, 'economy', 1)
+  expect(renderReport(data).textContent).toContain('75Coins claimed from gifts')
+})
+
 it('renders covered current stock separately from the selected date range and labels an overflow percentile', () => {
   const stock = { startedAt: now - 60_000, completedAt: now, coveredAccounts: 4, unreadableAccounts: 1,
     medianEligibleCans: { cans: 3.5, atLeast: false }, p90EligibleCans: { cans: 1025, atLeast: true },
