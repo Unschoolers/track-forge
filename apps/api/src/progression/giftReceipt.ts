@@ -8,7 +8,7 @@ export { isGiftKey } from '../../../../src/domain/progression/gifting.js'
 
 const digestPattern = /^[a-f0-9]{64}$/
 
-export type GiftReceiptKind = 'vehicle-gift' | 'outfit-gift' | 'reaction-gift' | 'paint-gift'
+export type GiftReceiptKind = 'vehicle-gift' | 'outfit-gift' | 'reaction-gift' | 'paint-gift' | 'shop-gift'
 
 export interface GiftReceipt {
   readonly kind: GiftReceiptKind
@@ -31,7 +31,7 @@ export function giftId(key: string): string {
 
 export function requireGiftKind(row: GiftReceipt, kind: GiftReceiptKind): void {
   if (row.kind === kind) return
-  if (row.kind === 'vehicle-gift' || row.kind === 'outfit-gift' || row.kind === 'reaction-gift' || row.kind === 'paint-gift')
+  if (row.kind === 'vehicle-gift' || row.kind === 'outfit-gift' || row.kind === 'reaction-gift' || row.kind === 'paint-gift' || row.kind === 'shop-gift')
     throw new HttpError(HTTP_STATUS.conflict, 'Gift identity was already used for another reward.')
   throw new Error('Invalid stored gift kind.')
 }
