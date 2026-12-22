@@ -9,7 +9,9 @@ export type WorkerCommand =
   | { action: 'display'; data: unknown }
 
 function ownedWorker(worker: ServiceWorker | null | undefined): worker is ServiceWorker {
-  return !!worker && new URL(worker.scriptURL).pathname === WEB_PUSH_WORKER
+  if (!worker) return false
+  const script = new URL(worker.scriptURL)
+  return script.origin === window.location.origin && script.pathname === WEB_PUSH_WORKER
 }
 
 export async function existingPushWorker(): Promise<ServiceWorkerRegistration | undefined> {
@@ -30,8 +32,11 @@ export async function ensurePushWorker(config: WebPushConfig): Promise<ServiceWo
   const address = workerAddress(config, window.location.origin)
   const existing = await navigator.serviceWorker.getRegistration('/')
   if (existing?.active?.scriptURL === address.href) return existing
-  if (existing && !ownedWorker(existing.active) && !ownedWorker(existing.installing) && !ownedWorker(existing.waiting))
-    throw new Error('Another browser service worker is already serving the game.')
+  if (existing) {
+    const workers = [existing.active, existing.installing, existing.waiting].filter(worker => worker != null)
+    if (!workers.length || workers.some(worker => !ownedWorker(worker)))
+      throw new Error('Another browser service worker is already serving the game.')
+  }
   await navigator.serviceWorker.register(address.href, { scope: '/' })
   const registration = await withinDeadline(navigator.serviceWorker.ready)
   if (registration.active?.scriptURL !== address.href) throw new Error('Notification worker is updating. Reopen the game and try again.')
