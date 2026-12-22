@@ -106,3 +106,37 @@ slice independently to restore the original feedback. Domain/component
 tests cover one-shot events, landing burst, render scaling, night shadow,
 and local audio routing. CI, optimizer and physical Android review are
 required before release; the final visual mix is provisional.
+
+## Phase 4 — swept contact and airborne momentum
+
+The ramp lip uses the same finite physical support radius as the road contact
+query, including the drivable shoulder. Nearby curved receiving segments
+cannot remove supported ramp contact before the lip plane is crossed.
+A forward grounded sweep samples the raised surface and local longitudinal
+grade at the crossing position, not at the centerline. Takeoff velocity
+uses the velocity projected onto the incoming lip tangent. A supported lip
+crossing can launch even if the car leaves the road by the end of that tick.
+Leaving raised ramp support without a valid upward takeoff now starts a
+gravity-driven fall rather than snapping to ordinary road underneath.
+The ordinary lateral bridge-fall recovery policy remains unchanged.
+
+Zero tire load uses world-space velocity with chassis aerodynamic drag;
+surface friction, AI/boost speed caps and driver braking or steering do not
+remove airborne momentum. Ground contact restores the existing handling
+model. This does not change charged Boost Practice activation rules.
+
+Regression coverage: `tests/domain/jumpRamps.test.ts` (finite edge, curved
+receiving arm, diagonal and local height/grade), `vehicleVerticalDynamics.test.ts`
+(unsupported fall, cross-slope), `airborneMomentum.test.ts` (all four chassis,
+all surfaces and controls) and `hillsideJumpRegression.test.ts` (a small
+Danger Crossover-derived hillside section, 12 controlled player launch and
+landing cases). Run these fast Vitest tests without Playwright, then the
+existing headless AI flight matrix and matched physics gates. The AI matrix
+is not a substitute for the controlled player regression.
+
+The deterministic simulator changes for airborne cars. No save, track,
+input-tape or network schema changes are needed. The server's existing
+bundled verifier digest identifies new physics; existing retained Cup
+verifiers must remain available for pinned attempts. Coordinate a compatible
+client release with active verified Cups rather than reinterpreting old
+proofs against the new physics. Recorded ghost positions remain readable.
