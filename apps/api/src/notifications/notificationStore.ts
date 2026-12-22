@@ -43,6 +43,14 @@ export async function readNotificationJob(config: ApiConfig, id: string): Promis
 
 /** Stable domain event identities reserve one immutable delivery job, even across timer retries. */
 export async function createNotificationJob(config: ApiConfig, job: NotificationJob): Promise<void> {
+  if (job.type === 'manual') {
+    const existing = await readNotificationJob(config, job.id)
+    if (existing) {
+      if (!sameManualJob(existing, job)) throw new HttpError(HTTP_STATUS.conflict, 'This notification ID already belongs to another message.')
+      return
+    }
+    if (job.status === 'skipped') throw new HttpError(HTTP_STATUS.badRequest, 'This notification time has already expired.')
+  }
   try { await withCosmosRetry(() => container(config).items.create(job)) }
   catch (error) {
     if (!isConflictError(error)) throw error
