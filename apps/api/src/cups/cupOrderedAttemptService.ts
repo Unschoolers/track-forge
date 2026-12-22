@@ -42,7 +42,7 @@ export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttem
   return changeOrderedCupAttempt(config, ref, async current => {
     await requireAccountNotDeleting(config, ref.userId)
     const selection = await activeSelection(config, ref.week, clock())
-    const version = await physicsVersion()
+    const version = await physicsVersion(current?.attempt.physicsVersion)
     const row = current ?? await createAttempt(config, ref, selection, version, clock())
     if (row.retired || row.abandoning || row.pendingJobId || row.receipts.length === row.attempt.rounds.length) return row
     const now = clock()
@@ -50,7 +50,8 @@ export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttem
       activeWeek: ref.week, activeRevision: selection.revision, physicsVersion: version, now })
     if (now >= (selection.effectiveWindow ?? selection.snapshot).endsAt)
       throw new HttpError(HTTP_STATUS.conflict, 'Official Cup has ended.')
-    const session = await createRaceProofSession(ref.userId, authorization.trackId, authorization.revision, authorization.race, now)
+    const session = await createRaceProofSession(ref.userId, authorization.trackId, authorization.revision,
+      { ...authorization.race, cupPhysicsVersion: version }, now)
     return issueOrderedCupSession(row, session, now, replaceSessionId)
   }, createFence)
 }
@@ -96,9 +97,9 @@ export async function resumeOfficialCupRound(config: ApiConfig, ref: OrderedAtte
 
 /** Explicit restart of a completed generation, never a client-created attempt. */
 export async function restartOfficialCup(config: ApiConfig, ref: OrderedAttemptRef, expectedId: string, clock = Date.now) {
-  return restartCompletedCupAttempt(config, ref, expectedId, async () => {
+  return restartCompletedCupAttempt(config, ref, expectedId, async pinned => {
     const selection = await activeSelection(config, ref.week, clock())
-    const version = await physicsVersion()
+    const version = await physicsVersion(pinned)
     return createAttempt(config, ref, selection, version, clock())
   }, clock)
 }

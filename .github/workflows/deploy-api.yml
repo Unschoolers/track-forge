@@ -34,6 +34,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('trackforge-api-pr-{0}', github.event.pull_request.number) || 'trackforge-api-prod' }}
@@ -73,6 +74,18 @@ jobs:
       - name: Measure replay latency baseline
         if: github.event_name == 'pull_request'
         run: node scripts/benchmark-replay.mjs
+      - name: Retain exact Cup verifier builds from trusted main packages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/retain-cup-verifiers.sh
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: trackforge-cup-verifiers
+          path: apps/api/dist/apps/api/src/cup-verifiers/*.mjs
+          if-no-files-found: error
+          retention-days: 90
       - name: Package compiled API and runtime dependencies
         run: |
           mkdir -p "$RUNNER_TEMP/trackforge-api"

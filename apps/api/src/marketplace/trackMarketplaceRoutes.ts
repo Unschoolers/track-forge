@@ -10,6 +10,7 @@ import { cosmosTrackMarketplace } from './trackMarketplace.js'
 import { TrackMarketplace, type PublicTrackFilters } from './trackMarketplace.js'
 import { digest, isDigest, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { cosmosPublicContentSafety, reportSubmission, type Report } from '../moderation/publicContentSafety.js'
 import { cupRevision } from '../cups/cupContentSafety.js'
 import { hideReportedCupContent, readReportedCupContent } from '../cups/cupReportedContent.js'
@@ -205,7 +206,7 @@ export async function reviewCommunityReport(config: ApiConfig, body: Record<stri
     return response(HTTP_STATUS.noContent)
   }
   if (action !== 'inspect' && action !== 'dismissed' && action !== 'track-hidden' && action !== 'cup-entry-hidden' && action !== 'creator-suspended') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid review action.')
-  if (typeof body.reporter !== 'string' || !/^[0-9]{1,128}$/.test(body.reporter) || !isDigest(body.reportId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid report.')
+  if (!isPlayerId(body.reporter) || !isDigest(body.reportId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid report.')
   const report = await safety.byId(body.reporter, body.reportId)
   if (action === 'inspect') {
     if (!report) throw new HttpError(HTTP_STATUS.notFound, 'Report not found.')

@@ -37,7 +37,7 @@ import { digest } from '../../src/tracks/trackBackup.js'
 import { creatorSafetyKey } from '../../src/moderation/publicContentSafety.js'
 import { processPartitionedCupProof } from '../../src/cups/cupPartitionProof.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
-import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../../src/verification/replayVerification.js'
+import { decodeRaceProof, physicsVersion, raceProofHash, type RaceProofSession } from '../../src/verification/replayVerification.js'
 import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
 import { verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -88,9 +88,9 @@ vi.mock('../../src/auth/playerNames.js', async importOriginal => ({
 }))
 vi.mock('../../src/verification/replayVerification.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/verification/replayVerification.js')>(),
-  physicsVersion: vi.fn(async () => 'a'.repeat(64)),
-  createRaceProofSession: async (userId: string, trackId: string, revision: string, race: Pick<RaceProofSession['setup'], 'car' | 'laps' | 'cup'>, now: number): Promise<RaceProofSession> => ({
-    sessionId: randomUUID(), userId, trackId, revision, physicsVersion: 'a'.repeat(64), issuedAt: now, expiresAt: now + 900_000,
+  physicsVersion: vi.fn(async (pinned?: string) => pinned ?? 'a'.repeat(64)),
+  createRaceProofSession: async (userId: string, trackId: string, revision: string, { cupPhysicsVersion, ...race }: Pick<RaceProofSession['setup'], 'car' | 'laps' | 'cup'> & { cupPhysicsVersion?: string }, now: number): Promise<RaceProofSession> => ({
+    sessionId: randomUUID(), userId, trackId, revision, physicsVersion: cupPhysicsVersion ?? await physicsVersion(), issuedAt: now, expiresAt: now + 900_000,
     setup: { ...race, seed: 1 },
   }),
 }))
@@ -161,6 +161,10 @@ beforeEach(() => {
     expect(options.partitionKey).toBe(cupId)
     expect(options.sessionToken).toEqual(expect.any(String))
     const param = (name: string) => spec.parameters.find(parameter => parameter.name === name)?.value
+    if (spec.query.includes('VALUE c.row.attempt.physicsVersion')) {
+      const entrant = [...rows.values()].find(row => row.kind === param('@kind'))
+      return { resources: entrant ? [(entrant.row as { attempt: { physicsVersion: string } }).attempt.physicsVersion] : [] }
+    }
     if (param('@ghost') !== undefined) return { resources: [...rows.values()].filter(row =>
       row.kind === param('@ghost') || (row.kind === param('@proof') && row.resolution !== undefined && row.tapePruned === undefined))
       .slice(0, options.maxItemCount) }
@@ -321,6 +325,45 @@ async function finishRound(userId: string, micros: number, time: number) {
   await processPartitionedCupProof(config, proofRef, () => time + 2000, async request => verifiedResult(request, micros))
   return { proofRef, issued }
 }
+
+it('recovers a pre-deploy proof and pins new entrants and restarts to its original verifier', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const first = await seedParticipant('111')
+  const admitted = await admitPartitionedCupProof(config, first, () => first.receivedAt)
+  const original = admitted.session.physicsVersion
+  const ref = { userId: first.userId, week, jobId: admitted.id }
+  const clock = () => first.receivedAt + 10
+  vi.mocked(physicsVersion).mockImplementation(async pinned => pinned ?? 'b'.repeat(64))
+  const newcomer = await issuePartitionedCupRound(config, { userId: '222', week }, clock)
+  expect(newcomer.session?.physicsVersion).toBe(original)
+  expect(rows.get('lifecycle-v1')?.physicsVersion).toBe(original)
+  const verify = vi.fn(async (request: ReplayWorkerRequest) => verifiedResult(request, 200_000))
+  await processPartitionedCupProof(config, ref, clock, verify)
+  expect(verify).toHaveBeenCalledWith(expect.objectContaining({ session: admitted.session, receivedAt: first.receivedAt }))
+  const completed = await commitPartitionedCupOutcome(config, ref)
+  const restarted = await restartPartitionedCup(config, ref, completed.attempt.id, clock)
+  expect(restarted.attempt.physicsVersion).toBe(original)
+  expect((await issuePartitionedCupRound(config, ref, clock)).session?.physicsVersion).toBe(original)
+  await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([200])
+})
+
+it('holds an admitted proof for recovery until the exact verifier becomes available', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const first = await seedParticipant('111')
+  const admitted = await admitPartitionedCupProof(config, first, () => first.receivedAt)
+  const ref = { userId: first.userId, week, jobId: admitted.id }
+  vi.mocked(physicsVersion).mockRejectedValueOnce(new Error('Missing original verifier'))
+  const verify = vi.fn(async (request: ReplayWorkerRequest) => verifiedResult(request, 100_000))
+  const close = () => effectiveWindow.endsAt
+  await expect(processPartitionedCupProof(config, ref, close, verify)).rejects.toThrow('Missing original verifier')
+  expect(verify).not.toHaveBeenCalled()
+  expect(rows.get(admitted.id)?.verification).toMatchObject({ kind: 'retry' })
+  await expect(finalizePartitionedCup(config, week, close)).rejects.toMatchObject({ status: 409 })
+  const later = () => close() + 60_000
+  await recoverPartitionedCup(config, week, later, (settings, proof, clock) => processPartitionedCupProof(settings, proof, clock, verify))
+  expect(verify).toHaveBeenCalledOnce()
+  await expect(finalizePartitionedCup(config, week, later)).resolves.toEqual([100])
+})
 
 it('allows seven Cup starts including abandoned runs and refreshes three retries only on a new run', async () => {
   await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
@@ -863,6 +906,10 @@ it.each(['proof lookup', 'outcome projection'])('rotates past repeated %s failur
   const { proofRef: first } = await finishRound('111', 100_000, time)
   const { proofRef: second } = await finishRound('222', 200_000, time)
   const { proofRef: third } = await finishRound('333', 300_000, time)
+  // First entry discovers pre-upgrade attempts once. Recovery must not query standings until all proofs drain.
+  expect(query).toHaveBeenCalledOnce()
+  expect(query.mock.calls[0]?.[0].query).toContain('VALUE c.row.attempt.physicsVersion')
+  query.mockClear()
   const evidence = [rows.get(first.jobId), rows.get(second.jobId)]
   const clock = () => effectiveWindow.endsAt
   await expect(finalizePartitionedCup(config, week, clock)).rejects.toMatchObject({ status: 409 })

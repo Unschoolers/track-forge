@@ -71,7 +71,7 @@ export class CupVerifiedProofProcessor {
 
 async function frozenCourse(config: ApiConfig, job: CupProofAdmissionJob): Promise<string> {
   const context = job.session.setup.cup
-  if (!context || job.session.physicsVersion !== await physicsVersion())
+  if (!context || job.session.physicsVersion !== await physicsVersion(job.session.physicsVersion))
     throw new Error('Pending Cup proof requires its original verifier build.')
   const manifest = await readCupManifest(config, job.week, 'current')
   if (!manifest || manifest.revision !== context.revision) throw new Error('Admitted Cup manifest unavailable.')

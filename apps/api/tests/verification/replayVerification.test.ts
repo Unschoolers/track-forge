@@ -1,3 +1,4 @@
+import { mkdir, rm, rmdir, writeFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
 import { decodeControls, MAX_REPLAY_TICKS, ReplayControls, replayRandom } from '../../src/verification/replayContract.js'
 import { digest } from '../../src/tracks/trackBackup.js'
@@ -95,4 +96,36 @@ it('binds official Cup settings and attempt identity while preserving the legacy
   expect(raceProofHash(legacy, controls)).toBe(digest(JSON.stringify([1, legacy.sessionId, legacy.userId, legacy.trackId,
     legacy.physicsVersion, legacy.revision, legacy.setup.car, legacy.setup.laps, legacy.setup.seed, controls])))
   await expect(createRaceProofSession('111', digest('track'), digest(content), { car: 'blue', laps: 6, cup }, now)).rejects.toThrow('Invalid race session')
+})
+
+it('runs the exact archived Cup verifier while ranked sessions remain on the live build', async () => {
+  const { createRaceProofSession, physicsVersion, verifyRaceProof } = await import(compiled)
+  const directory = new URL('./cup-verifiers/', engine)
+  const source = 'export function simulateReplay() { return { finished: true, ticks: 1, timeMicros: 123456, frames: [], routeKind: "circuit", direction: "forward" } }'
+  const pinned = digest(source)
+  const path = new URL(`${pinned}.mjs`, directory)
+  const created = await mkdir(directory, { recursive: true })
+  const cup = { attemptId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', revision: digest('cup'), roundIndex: 0, lighting: 'day', weather: 'clear' }
+  const setup = { car: 'blue', laps: 1, cupPhysicsVersion: pinned }
+  const issue = () => createRaceProofSession('111', digest('track'), digest(track), { ...setup, cup }, now)
+  try {
+    await expect(issue()).rejects.toMatchObject({ code: 'ENOENT' })
+    await writeFile(path, 'throw new Error("Must never import modified code")', { flag: 'wx' })
+    await expect(issue()).rejects.toThrow('does not match its original build')
+    await writeFile(path, source)
+    const session = await issue()
+    expect(session.physicsVersion).toBe(pinned)
+    expect(session.setup).not.toHaveProperty('cupPhysicsVersion')
+    const proof = JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[1, 0, 1, 0, 0]] })
+    await expect(verifyRaceProof(session, '111', track, proof, now + 1000)).resolves.toMatchObject({
+      timeMicros: 123456, category: { physicsVersion: pinned },
+    })
+    const ranked = await createRaceProofSession('111', digest('track'), digest(track), setup, now)
+    expect(ranked.physicsVersion).toBe(await physicsVersion())
+    await expect(verifyRaceProof({ ...ranked, physicsVersion: pinned }, '111', track, proof, now + 1000))
+      .rejects.toThrow('Race physics version changed')
+  } finally {
+    await rm(path, { force: true })
+    if (created) await rmdir(directory)
+  }
 })

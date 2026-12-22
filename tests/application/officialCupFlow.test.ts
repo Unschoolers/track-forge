@@ -58,9 +58,13 @@ async function fixture(count = 1, rehearsal = false) {
     }
   })
   const rivalRound = vi.fn<NonNullable<CloudProgressPort['verifiedCupLeaderRound']>>()
+  const downloadCourse = vi.fn(async (_week: number, _revision: string, id: string, _signal?: AbortSignal) => {
+    const course = courses.find(item => item.trackId === id)
+    if (!course) throw new Error('Missing fixture course.')
+    return course
+  })
   const cloud = { verifiedCupLeaderRound: rivalRound, rehearsalKey: () => rehearsal ? 'run-a' : undefined,
-    snapshot: () => ({ userId: owner }), officialCupAttempt: request,
-    weeklyCupCourse: async (_week: number, _revision: string, id: string) => courses.find(course => course.trackId === id) } as unknown as CloudProgressPort
+    snapshot: () => ({ userId: owner }), officialCupAttempt: request, weeklyCupCourse: downloadCourse } as unknown as CloudProgressPort
   let captured: RaceSessionSnapshot
   let capture: ProofCaptureResult | null = null
   let runId = 0
@@ -81,7 +85,7 @@ async function fixture(count = 1, rehearsal = false) {
     flow.observe({ ...race.snapshot(), result: { outcome: 'finished', playerTime: 99 } } as unknown as RaceSessionSnapshot)
     expect(state.cupPractice?.status).toBe('ready')
   }
-  return { flow, week, original, base, rivalRound, ids, sessions, request, startProofCapture, start, finish, state: () => state, pause: () => { state = { ...state, paused: true, overlay: { type: 'pause' } } },
+  return { flow, week, original, base, rivalRound, ids, sessions, courses, downloadCourse, request, startProofCapture, start, finish, state: () => state, pause: () => { state = { ...state, paused: true, overlay: { type: 'pause' } } },
     switchAccount: () => { owner = '222' } }
 }
 
@@ -269,4 +273,101 @@ it('reports a failed replay request and continues verified capture solo', async 
   await vi.waitFor(() => expect(f.startProofCapture).toHaveBeenCalledTimes(2))
   expect(f.rivalRound).toHaveBeenNthCalledWith(2, f.week, 0, undefined, expect.anything(), { kind: 'personal' })
   expect(f.startProofCapture).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ name: 'Racer' }))
+})
+
+it('never spends an issue or restart when repeated course downloads fail', async () => {
+  const f = await fixture()
+  f.downloadCourse.mockRejectedValue(new Error('Course download failed.'))
+  for (let index = 0; index < 4; index++) {
+    expect(f.flow.dispatch({ type: 'prepare-weekly-cup', week: f.week })).toBe(true)
+    await vi.waitFor(() => expect(f.state().notice).toContain('Course download failed'))
+  }
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read', 'read', 'read', 'read'])
+  expect(f.startProofCapture).not.toHaveBeenCalled()
+})
+
+it('validates course integrity before issuing the first session', async () => {
+  const f = await fixture()
+  const course = f.courses[0]
+  if (!course) throw new Error('Missing fixture course.')
+  f.downloadCourse.mockResolvedValueOnce({ ...course, content: `${course.content} ` })
+  f.flow.dispatch({ type: 'prepare-weekly-cup', week: f.week })
+  await vi.waitFor(() => expect(f.state().notice).toContain('integrity'))
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read'])
+  await f.start()
+  expect(f.downloadCourse).toHaveBeenCalledTimes(2)
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read', 'read', 'issue'])
+})
+
+it('does not replace an issued session when its course fails to load', async () => {
+  const f = await fixture()
+  await f.start()
+  f.pause()
+  f.downloadCourse.mockRejectedValueOnce(new Error('Course download failed.'))
+  f.flow.dispatch({ type: 'restart-race' })
+  await vi.waitFor(() => expect(f.state().notice).toContain('Course download failed'))
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read', 'issue'])
+  expect(f.startProofCapture).toHaveBeenCalledOnce()
+})
+
+it('loads the first course before restarting a Cup and reuses it for launch', async () => {
+  const f = await fixture()
+  const previous = { ...f.base, status: 'complete', roundTimesMs: [1234] }
+  const nextId = '22222222-2222-4222-8222-222222222222'
+  const session = f.sessions[0]
+  if (!session) throw new Error('Missing fixture session.')
+  const nextSession = { ...session, setup: { ...session.setup, cup: { ...session.setup.cup, attemptId: nextId } } }
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: previous })
+    .mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, attemptId: nextId, status: 'ready', roundTimesMs: [] } })
+    .mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, attemptId: nextId, status: 'issued', roundTimesMs: [], session: nextSession } })
+  f.flow.dispatch({ type: 'restart-verified-cup', week: f.week, attemptId: f.base.attemptId })
+  await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('racing'))
+  expect(f.downloadCourse).toHaveBeenCalledOnce()
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read', 'restart', 'issue'])
+  const downloadOrder = f.downloadCourse.mock.invocationCallOrder[0]
+  const restartOrder = f.request.mock.invocationCallOrder[1]
+  expect(downloadOrder).toBeLessThan(restartOrder ?? 0)
+})
+
+it('does not restart a completed Cup when the first course is unavailable', async () => {
+  const f = await fixture()
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'complete', roundTimesMs: [1234] } })
+  f.downloadCourse.mockRejectedValueOnce(new Error('Course download failed.'))
+  f.flow.dispatch({ type: 'restart-verified-cup', week: f.week, attemptId: f.base.attemptId })
+  await vi.waitFor(() => expect(f.state().notice).toContain('Course download failed'))
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read'])
+})
+
+it('does not issue the next round until its course is ready', async () => {
+  const f = await fixture(2)
+  await f.start()
+  f.finish()
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().notice).toContain('pending'))
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('complete'))
+  f.downloadCourse.mockRejectedValueOnce(new Error('Course download failed.'))
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().notice).toContain('Course download failed'))
+  expect(f.request.mock.calls.filter(([body]) => body.action === 'issue')).toHaveLength(1)
+  expect(f.startProofCapture).toHaveBeenCalledOnce()
+})
+
+it.each(['account', 'cancel'] as const)('does not issue after a late course response following %s change', async change => {
+  const f = await fixture()
+  const course = f.courses[0]
+  if (!course) throw new Error('Missing fixture course.')
+  let release: () => void = () => { throw new Error('Course download did not start.') }
+  const wait = new Promise<void>(resolve => { release = resolve })
+  f.downloadCourse.mockImplementationOnce(async () => { await wait; return course })
+  f.flow.dispatch({ type: 'prepare-weekly-cup', week: f.week })
+  await vi.waitFor(() => expect(f.downloadCourse).toHaveBeenCalledOnce())
+  if (change === 'account') f.switchAccount()
+  else f.flow.dispatch({ type: 'go-home' })
+  release()
+  if (change === 'account') await vi.waitFor(() => expect(f.state().notice).toContain('account changed'))
+  else expect(f.downloadCourse.mock.calls[0]?.[3]?.aborted).toBe(true)
+  await Promise.resolve()
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read'])
+  expect(f.startProofCapture).not.toHaveBeenCalled()
 })

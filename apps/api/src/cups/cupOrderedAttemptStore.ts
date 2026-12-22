@@ -169,7 +169,7 @@ export function restartCupAttemptRow(previous: OrderedCupAttempt, next: OrderedC
 /** Archive the completed generation and replace the current slot in one
  * owner transaction. The expected ID makes retries of a restart idempotent. */
 export async function restartCompletedCupAttempt(config: ApiConfig, ref: OrderedAttemptRef, expectedId: string,
-  create: () => Promise<OrderedCupAttempt>, clock = Date.now): Promise<OrderedCupAttempt> {
+  create: (version: string) => Promise<OrderedCupAttempt>, clock = Date.now): Promise<OrderedCupAttempt> {
   for (let retry = 0; retry < MAX_CAS_ATTEMPTS; retry++) {
     await requireAccountNotDeleting(config, ref.userId)
     const { row, etag } = requireAttempt(await readOrderedCupAttempt(config, ref))
@@ -177,7 +177,7 @@ export async function restartCompletedCupAttempt(config: ApiConfig, ref: Ordered
     if (finishedAttemptIncludes(row, expectedId)) return row
     if (row.attempt.id !== expectedId) conflict('Cup attempt changed.')
     await requireRestartable(config, row)
-    const next = restartCupAttemptRow(row, await create(), clock())
+    const next = restartCupAttemptRow(row, await create(row.attempt.physicsVersion), clock())
     assertOrderedCupAttempt(next, ref)
     const operations = [attemptOperation(next, etag)]
     if (!row.abandoning) {
