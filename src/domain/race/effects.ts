@@ -160,10 +160,11 @@ function emitTireSmoke(
   const size = EFFECT_SIZE[vehicle.car]
   if (vehicle.grounded && vehicle.braking && vehicle.speed > 70) {
     const smoke = particle('tire-smoke', vehicle, random, 0.38, 3.5 * size.smoke * intensity)
-    if (vehicle.currentSurface === 'street') particles.push(smoke)
+    if (vehicle.currentSurface === 'street') particles.push({ ...smoke, vehicleId: vehicle.id })
   } else if (vehicle.grounded && vehicle.currentSurface === 'street' && vehicle.speed > 70 && vehicle.slip > 24 && tick % 4 === 0) {
     const visualRandom = { next: () => ((tick * 17 + vehicle.pathIndex * 13) % 19) / 19 }
-    particles.push(particle('tire-smoke', vehicle, visualRandom, 0.38, 3 * size.smoke * intensity))
+    const smoke = particle('tire-smoke', vehicle, visualRandom, 0.38, 3 * size.smoke * intensity)
+    particles.push({ ...smoke, vehicleId: vehicle.id, drift: true })
   }
 }
 
@@ -179,7 +180,8 @@ function emitSkidMarks(
     const tire = tires[index]
     const from = state.previousTires[vehicle.id]?.[index] ?? { x: tire.x - vehicle.vx * dt, y: tire.y - vehicle.vy * dt }
     if (Math.hypot(tire.x - from.x, tire.y - from.y) > vehicle.speed * dt + 12) continue
-    skids.push({ start: from, end: tire, life: 2.2, maxLife: 2.2,
+    skids.push({ start: from, end: tire, life: 2.2, maxLife: 2.2, vehicleId: vehicle.id,
+      ...(vehicle.currentSurface === 'street' ? { street: true as const } : {}),
       width: (vehicle.currentSurface === 'ice' ? 1 : 1.8) * EFFECT_SIZE[vehicle.car].skid })
   }
 }

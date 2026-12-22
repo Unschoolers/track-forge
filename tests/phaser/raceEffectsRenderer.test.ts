@@ -8,7 +8,7 @@ function renderParticle(particle: RaceParticle, native = false) {
   const graphics = { lineStyle: vi.fn(), lineBetween: vi.fn(), fillStyle: vi.fn(), fillCircle: vi.fn() }
   renderRaceEffects(graphics as unknown as Phaser.GameObjects.Graphics, {
     particles: [particle], skids: [], previousTires: {},
-  }, native)
+  }, { nativeParticles: native })
   return graphics
 }
 
@@ -51,6 +51,6 @@ it('renders only effects belonging to each bridge layer', () => {
   renderRaceEffects(g, effects)
   expect(graphics.lineBetween.mock.calls.map(args => args[0])).toEqual([0, 10])
   graphics.lineBetween.mockClear()
-  renderRaceEffects(g, effects, false, false, true)
+  renderRaceEffects(g, effects, { raised: true })
   expect(graphics.lineBetween.mock.calls.map(args => args[0])).toEqual([20, 30])
 })

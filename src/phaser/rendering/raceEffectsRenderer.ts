@@ -1,23 +1,29 @@
 import type Phaser from 'phaser'
 import type { RaceEffectsState } from '@/domain/race/effects'
 import { raceParticleStyle } from '@/phaser/rendering/raceParticleStyle'
+import { tireStreakTint, type PlayerTireColors } from './playerTireColors'
+
+export interface RaceEffectLayer {
+  readonly nativeParticles?: boolean
+  readonly desert?: boolean
+  readonly raised?: boolean
+  readonly tireColors?: PlayerTireColors | undefined
+}
 
 export function renderRaceEffects(
   graphics: Phaser.GameObjects.Graphics,
   effects: RaceEffectsState,
-  nativeParticles = false,
-  desert = false,
-  raised = false,
+  { nativeParticles = false, desert = false, raised = false, tireColors }: RaceEffectLayer = {},
 ): void {
   for (const skid of effects.skids) {
     if (Boolean(skid.raised) !== raised) continue
-    graphics.lineStyle(skid.width, 0x15191e, 0.52 * (skid.life / skid.maxLife))
+    graphics.lineStyle(skid.width, tireStreakTint(skid, tireColors) ?? 0x15191e, 0.52 * (skid.life / skid.maxLife))
     graphics.lineBetween(skid.start.x, skid.start.y, skid.end.x, skid.end.y)
   }
   if (nativeParticles) return
   for (const particle of effects.particles) {
     if (Boolean(particle.raised) !== raised) continue
-    const style = raceParticleStyle(particle, desert)
+    const style = raceParticleStyle(particle, desert, tireColors)
     const remaining = Math.max(0, particle.life / particle.maxLife)
     if (style.shape === 'wind') {
       const speed = Math.hypot(particle.vx, particle.vy)

@@ -45,7 +45,8 @@ import {
   type RaceCameraState,
 } from '@/phaser/camera/raceCamera'
 import { createRaceCheckpointBatches, type RaceCheckpointBatch } from '@/phaser/rendering/trackCues'
-import { renderRaceEffects } from '@/phaser/rendering/raceEffectsRenderer'
+import { renderRaceEffects, type RaceEffectLayer } from '@/phaser/rendering/raceEffectsRenderer'
+import { playerTireColors, type PlayerTireColors } from '@/phaser/rendering/playerTireColors'
 import { NativeRaceParticles } from '@/phaser/rendering/nativeRaceParticles'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -86,6 +87,7 @@ import { createRoadsideTurnSignBatches, type TurnSignBatch } from '@/phaser/rend
 import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePointer'
 
 const EMPTY_SCENERY = [] as const
+const DEFAULT_EFFECT_LAYERS: readonly [RaceEffectLayer, RaceEffectLayer] = [{}, { raised: true }]
 const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
 
 export class RaceScene extends Phaser.Scene {
@@ -116,6 +118,7 @@ export class RaceScene extends Phaser.Scene {
   private lowerRaceEffects?: Phaser.GameObjects.Graphics
   private upperRaceEffects?: Phaser.GameObjects.Graphics
   private nativeParticles: NativeRaceParticles | undefined
+  private raceEffectLayers = DEFAULT_EFFECT_LAYERS
   private desertParticles = false
   private lampGraphics: NightLampBatch[] = []
   private turnSignGraphics: TurnSignBatch[] = []
@@ -203,8 +206,8 @@ export class RaceScene extends Phaser.Scene {
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
       weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
     )
-    this.createVehicleLayers(this.snapshot, night)
-    this.createEffectLayers(night, this.snapshot)
+    const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
+    this.createEffectLayers(night, this.snapshot, tireColors)
     const geometry = this.geometry.get(track)
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
@@ -222,7 +225,7 @@ export class RaceScene extends Phaser.Scene {
     this.bindRaceSceneLifecycle()
   }
 
-  private createEffectLayers(night: boolean, snapshot: AppSnapshot): void {
+  private createEffectLayers(night: boolean, snapshot: AppSnapshot, tireColors: PlayerTireColors | undefined): void {
     this.effectGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.effect)
@@ -231,6 +234,8 @@ export class RaceScene extends Phaser.Scene {
     if (this.game.renderer && this.game.renderer.type === Phaser.WEBGL && typeof this.add.particles === 'function') {
       this.nativeParticles = new NativeRaceParticles(this, WORLD_RENDER_DEPTH.lowerRaceEffect + 0.01, this.desertParticles, snapshot.preferences.graphicsQuality === 'low', WORLD_RENDER_DEPTH.upperRaceEffect + 0.01)
     }
+    const ground = { nativeParticles: this.nativeParticles !== undefined, desert: this.desertParticles, tireColors }
+    this.raceEffectLayers = [ground, { ...ground, raised: true }]
     if (night) this.nightBeamRenderer = new NightBeamRenderer(this, Phaser.BlendModes.ADD)
     this.nightLightGraphics = this.add
       .graphics()
@@ -249,7 +254,7 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
-  private createVehicleLayers(snapshot: AppSnapshot, night: boolean): void {
+  private createVehicleLayers(snapshot: AppSnapshot, night: boolean, playerId: string | undefined): PlayerTireColors | undefined {
     this.shadowGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.vehicleShadow)
@@ -278,6 +283,7 @@ export class RaceScene extends Phaser.Scene {
       { ghost: race.ghost ?? undefined, nearbyPaints: this.remoteVehicleArtwork(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
       }, playerAppearance, shopTrial: setup?.shopTrial })
+    return playerTireColors(playerId, playerAppearance, setup?.shopTrial)
   }
 
   private racePlayerAppearance(snapshot: AppSnapshot, setup: RaceSetup | null) {
@@ -531,11 +537,12 @@ export class RaceScene extends Phaser.Scene {
     this.topperSprites?.beginFrame(elapsed)
     this.vehicleSprites?.beginFrame(elapsed, race.phase === 'running' && !race.paused)
     effectGraphics.clear()
-    this.nativeParticles?.render(race.effects, race.tick)
+    const [ground, bridge] = this.raceEffectLayers
+    this.nativeParticles?.render(race.effects, race.tick, ground.tireColors)
     lowerRaceEffects.clear()
     upperRaceEffects.clear()
-    renderRaceEffects(lowerRaceEffects, race.effects, this.nativeParticles !== undefined, this.desertParticles)
-    renderRaceEffects(upperRaceEffects, race.effects, this.nativeParticles !== undefined, this.desertParticles, true)
+    renderRaceEffects(lowerRaceEffects, race.effects, ground)
+    renderRaceEffects(upperRaceEffects, race.effects, bridge)
     const restart = manualRecoverySignal(race)
     if (!player || !restart) return
     // Counter-rotate and scale to keep the local signal upright and legible.
@@ -860,6 +867,7 @@ export class RaceScene extends Phaser.Scene {
     this.localCountdownFrame = 'waiting'
     this.nativeParticles?.destroy()
     this.nativeParticles = undefined
+    this.raceEffectLayers = DEFAULT_EFFECT_LAYERS
     delete this.lowerRaceEffects
     delete this.upperRaceEffects
     this.frameDiagnostics?.endRace()
