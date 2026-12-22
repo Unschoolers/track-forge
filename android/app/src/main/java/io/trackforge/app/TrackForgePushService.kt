@@ -30,7 +30,7 @@ class TrackForgePushService : FirebaseMessagingService() {
     }
 
     private fun showNotification(eventId: String, title: String, body: String) {
-        val manager = getSystemService(NotificationManager::class.java)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Game events", NotificationManager.IMPORTANCE_DEFAULT))
         }
@@ -53,7 +53,7 @@ class TrackForgePushService : FirebaseMessagingService() {
         private const val EVENT_NOTIFICATION_ID = 2101
 
         fun cancelNotifications(context: Context) {
-            val manager = context.getSystemService(NotificationManager::class.java)
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             for (notification in manager.activeNotifications) {
                 if (notification.id == EVENT_NOTIFICATION_ID) manager.cancel(notification.tag, notification.id)
             }
