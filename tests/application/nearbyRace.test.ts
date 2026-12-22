@@ -892,7 +892,7 @@ describe('Nearby Arcade', () => {
         expect(start.startsAt).toBeUndefined()
         expect(device.standings()).toHaveLength(4)
         expect(device.paintChoices()).toEqual(players.map(({ car }, slot) => ({
-          car, paint: paints[car], local: slot === device.localSlot(),
+          slot, car, paint: paints[car], local: slot === device.localSlot(),
           ...(car === 'yellow' ? { skin: 'yellow:vintage' } : {}),
         })))
         expect(device.standings().map(({ identity }) => identity)).toEqual(players.map(({ identity }) => identity))

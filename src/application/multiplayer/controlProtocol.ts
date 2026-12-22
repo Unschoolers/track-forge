@@ -9,6 +9,7 @@ import { CLOCK_PROBE_MASK } from './nearbyClock'
 import { Packet } from '@/application/multiplayer/raceWire'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { isWeatherId, type WeatherId } from '@/domain/race/weather'
+import { validNearbyAppearance, type NearbyAppearance } from './nearbyAppearance'
 
 export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
 /** Version 9 adds racing emblems to the strictly validated identity vocabulary. */
@@ -24,13 +25,14 @@ export interface LobbyPlayer {
   readonly name: string | null
   readonly accepted: boolean
   readonly choice: number
+  readonly appearance?: NearbyAppearance
 }
 
 export type Control =
   | { type: 'prepare'; slot: number; laps: number; lighting: LightingMode; weather?: WeatherId; hostCar?: CarId; round?: number; protocolVersion?: number; cupIndex?: number; cupTotal?: number }
-  | { type: 'ready'; car: CarId; identity: PlayerIdentity; paint?: PaintChoice; skin?: VehicleSkinId; neonColor?: PaintColor; round?: number; protocolVersion?: number; name?: string; accepted?: boolean; choice?: number }
+  | { type: 'ready'; car: CarId; identity: PlayerIdentity; paint?: PaintChoice; skin?: VehicleSkinId; neonColor?: PaintColor; appearance?: NearbyAppearance; round?: number; protocolVersion?: number; name?: string; accepted?: boolean; choice?: number }
   | { type: 'lobby'; round: number; revision: number; players: LobbyPlayer[] }
-  | { type: 'lineup'; cars: (CarId | null)[]; identities: (PlayerIdentity | null)[]; positions: (number | null)[]; round?: number; names?: (string | null)[]; paints?: (PaintChoice | null)[]; skins?: (VehicleSkinId | null)[]; neonColors?: (PaintColor | null)[] }
+  | { type: 'lineup'; cars: (CarId | null)[]; identities: (PlayerIdentity | null)[]; positions: (number | null)[]; round?: number; names?: (string | null)[]; paints?: (PaintChoice | null)[]; skins?: (VehicleSkinId | null)[]; neonColors?: (PaintColor | null)[]; appearances?: (NearbyAppearance | null)[] }
   | { type: 'clock-probe'; round: number; probe: number }
   | { type: 'clock-reply'; round: number; probe: number; receivedAt: number; sentAt: number }
   | { type: 'ranking'; round: number; sequence: number; order: number[] }
@@ -45,7 +47,7 @@ export type Control =
   | { type: 'share-result'; status: 'saved' | 'declined' }
 
 export function encodeControl(message: Control): Uint8Array {
-  const payload = encoder.encode(JSON.stringify(message))
+  const payload = boundedControlPayload(message)
   if (payload.length + 1 > MAX_CONTROL_BYTES) {
     throw new RangeError('Nearby control message exceeds the bounded wire limit.')
   }
@@ -53,6 +55,14 @@ export function encodeControl(message: Control): Uint8Array {
   packet[0] = Packet.Control
   packet.set(payload, 1)
   return packet
+}
+
+function boundedControlPayload(message: Control): Uint8Array {
+  const payload = encoder.encode(JSON.stringify(message))
+  if (payload.length + 1 <= MAX_CONTROL_BYTES || message.type !== 'lineup' || !message.appearances) return payload
+  // Older v9 peers still enforce this ceiling. Their legacy lineup stays readable.
+  const { appearances: _appearances, ...legacy } = message
+  return encoder.encode(JSON.stringify(legacy))
 }
 
 function isCar(value: unknown): value is CarId {
@@ -89,6 +99,11 @@ function validLineupSkins(skins: unknown, cars: readonly (CarId | null)[]): bool
 function validLineupNeonColors(colors: unknown, cars: readonly (CarId | null)[]): boolean {
   return colors === undefined || Array.isArray(colors) && colors.length === MAX_PLAYERS &&
     colors.every((color, index) => cars[index] === null ? color === null : color === null || isPaintColor(color))
+}
+
+function validLineupAppearances(value: unknown, cars: readonly (CarId | null)[]): boolean {
+  return value === undefined || Array.isArray(value) && value.length === MAX_PLAYERS &&
+    value.every((item, index) => item === null || (cars[index] !== null && validNearbyAppearance(item)))
 }
 
 function validLineupPaints(paints: unknown, cars: readonly (CarId | null)[]): boolean {
@@ -136,10 +151,14 @@ function validLobbyPlayers(value: unknown): value is LobbyPlayer[] {
         (player.car !== null && !isCar(player.car)) ||
         (player.name !== null && (typeof player.name !== 'string' || normalizeDisplayName(player.name) !== player.name)) ||
         typeof player.accepted !== 'boolean' || (player.accepted && player.car === null) ||
-        !validChoice(player.choice)) return false
+        !validChoice(player.choice) || !validRosterAppearance(player)) return false
     slots.add(player.slot)
   }
   return slots.has(0)
+}
+
+function validRosterAppearance(player: ControlRecord): boolean {
+  return player.appearance === undefined || (player.car !== null && validNearbyAppearance(player.appearance))
 }
 
 function validClockTime(value: unknown): value is number {
@@ -171,6 +190,7 @@ function validReady(message: ControlRecord): boolean {
     (message.paint === undefined || validPaint(message.paint)) &&
     (message.skin === undefined || matchesVehicleSkin(message.skin, message.car)) &&
     (message.neonColor === undefined || isPaintColor(message.neonColor)) &&
+    (message.appearance === undefined || validNearbyAppearance(message.appearance)) &&
     validProtocolVersion(message.protocolVersion) &&
     (message.name === undefined || normalizeDisplayName(message.name) === message.name) &&
     ((message.accepted === undefined && message.choice === undefined) ||
@@ -187,7 +207,7 @@ function validLineup(message: ControlRecord): boolean {
     ? identity === null : isPlayerIdentity(identity)) &&
     validLineupPositions(cars, positions) && validLineupNames(message.names, cars) &&
     validLineupPaints(message.paints, cars) && validLineupSkins(message.skins, cars) &&
-    validLineupNeonColors(message.neonColors, cars)
+    validLineupNeonColors(message.neonColors, cars) && validLineupAppearances(message.appearances, cars)
 }
 
 function validClockReply(message: ControlRecord): boolean {
