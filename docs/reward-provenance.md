@@ -27,7 +27,7 @@ acquisition dates, infer a historical skin, or represent a purchased/gifted
 item as a competitive achievement. Coverage is forward-only for newly recorded
 Season Pass slots, configured quest outfits and Cup grants; historical valid paint and claimed cosmetic
 gift receipts remain queryable. Existing progress and inventory remain
-authoritative for all gameplay and ownership. No data migration or new
+authoritative for all gameplay and ownership. The authenticated player progression-history read also projects the earliest recorded Season Pass card grant time for each currently owned season card, scoped to the production account or the active rehearsal run. The Collection uses that timestamp in UTC, with an explicit December 2026 legacy display fallback when the receipt is absent. The fallback is presentation only, never stored as provenance. No data migration or new
 container is required. No new grant authority or billing behavior is enabled.
 Open Players, look up the exact account ID, and expand Reward provenance to
 filter all sources or Winter Legends, page recorded rewards, and explicitly
