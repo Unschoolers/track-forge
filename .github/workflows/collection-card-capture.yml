@@ -30,6 +30,7 @@ jobs:
             sleep 1
           done
           cat > .card-capture.mjs <<'EOF'
+          import assert from 'node:assert/strict'
           import { chromium } from '@playwright/test'
 
           const browser = await chromium.launch()
@@ -42,6 +43,8 @@ jobs:
               })
               try {
                 const page = await context.newPage()
+                const cdp = await context.newCDPSession(page)
+                let firstSize
                 page.on('pageerror', error => errors.push(error.message))
                 await page.route('**/__card_capture__', route => route.fulfill({
                   contentType: 'text/html',
@@ -92,6 +95,10 @@ jobs:
                     ])
                   })
                   await page.waitForTimeout(1500)
+                  const box = await card.boundingBox()
+                  firstSize ??= box
+                  assert.deepEqual(box, firstSize, kind + ' should match card geometry')
+                  assert.equal(await card.getAttribute('data-rarity'), rarity)
                   const name = width + 'x' + height + '-' + kind + '-' + rarity.toLowerCase().replaceAll(' ', '-')
                   async function emit(suffix) {
                     const rect = await page.locator('.racer-reveal-card').boundingBox()
@@ -116,6 +123,38 @@ jobs:
                     await page.waitForTimeout(800)
                     await emit('-back')
                   }
+                  const direction = (await page.locator('[data-action="racer-card-previous"]').count()) ? 1 : -1
+                  const cardNumber = () => page.locator('.garage-card-viewer-count').textContent()
+                  const before = await cardNumber()
+                  const y = box.y + box.height * .42
+                  const x = box.x + box.width * .5
+                  const touch = (type, delta) => cdp.send('Input.dispatchTouchEvent', {
+                    type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + delta, y }]
+                  })
+                  async function swipe(sign) {
+                    await touch('touchStart', 0)
+                    for (const dx of [12, 27, 45, 58]) await touch('touchMove', sign * dx)
+                    await touch('touchEnd')
+                    await page.waitForTimeout(80)
+                  }
+                  await swipe(direction)
+                  assert.notEqual(await cardNumber(), before)
+                  assert.equal(await card.getAttribute('data-stats'), null)
+                  await swipe(-direction)
+                  assert.equal(await cardNumber(), before)
+                  await page.touchscreen.tap(x, y)
+                  await page.waitForTimeout(700)
+                  assert.equal(await card.getAttribute('data-stats'), '')
+                  await page.touchscreen.tap(x, y)
+                  await page.waitForTimeout(700)
+                  assert.equal(await card.getAttribute('data-stats'), null)
+                  await page.emulateMedia({ reducedMotion: 'reduce' })
+                  assert.equal(await page.locator('.racer-reveal-card .racer-reveal-foil').evaluate(el => getComputedStyle(el, '::before').animationName), 'none')
+                  await page.emulateMedia({ reducedMotion: 'no-preference' })
+                  await page.locator('#app').evaluate(el => { el.dataset.graphicsQuality = 'low' })
+                  assert.equal(await page.locator('.racer-reveal-card .racer-reveal-foil').evaluate(el => getComputedStyle(el, '::before').animationName), 'none')
+                  await page.locator('#app').evaluate(el => { delete el.dataset.graphicsQuality })
+                  console.log('CARDPASS:' + name + ' size, touch swipe, tap to flip, reduced motion, low graphics')
                   if (errors.length) throw new Error(errors.join('\\n'))
                 }
               } finally {

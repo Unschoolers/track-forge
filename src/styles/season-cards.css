@@ -135,9 +135,6 @@
 .season-card-back .season-return { text-align: center; font-weight: 600; font-size: 4cqw; margin-top: auto; }
 .racer-reveal[data-edition='winter'] .racer-reveal-stage { cursor: pointer; }
 .racer-reveal[data-edition='winter'] .racer-reveal-front:has(.season-card-face) { border-radius: 1rem; }
-@media (prefers-reduced-motion: no-preference) {
-  .racer-reveal[data-edition='winter'] .racer-reveal-card[data-inspecting='true'] { transition: none; }
-}
 @media (max-width: 360px) and (orientation: portrait) {
   #app .racer-reveal[data-edition='winter'] .racer-reveal-actions button { font-size: .83rem; padding-inline: .55rem; }
 }

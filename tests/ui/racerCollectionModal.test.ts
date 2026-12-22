@@ -211,6 +211,22 @@ describe('racer collection', () => {
     expect(action('collection-filter-Common').getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('keeps keyboard focus on the available arrow across refresh and navigation', () => {
+    const { modal, action, snapshot, second } = collectionFixture()
+    document.body.append(modal)
+    try {
+      action(`garage-inspect-${awardOutfit(second)}`)?.click()
+      const next = requireFixture(action('racer-card-next'))
+      next.focus()
+      refreshRacerCollectionModal(modal, snapshot, null)
+      expect(document.activeElement).toBe(next)
+      next.click()
+      expect(document.activeElement).toBe(action('racer-card-previous'))
+    } finally {
+      modal.remove()
+    }
+  })
+
   it('keeps short tilt gestures on the art and swipes from the season back', () => {
     const blue = winterCardOutfit('blue', 'Common')
     const yellow = winterCardOutfit('yellow', 'Legendary')
@@ -219,9 +235,9 @@ describe('racer collection', () => {
       { close: vi.fn(), outfit: vi.fn() },
     )
     const action = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
-    const pointer = (stage: HTMLElement, type: string, x: number, y: number) => {
+    const pointer = (stage: HTMLElement, type: string, x: number, y: number, timeStamp = 0) => {
       const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1 })
-      Object.defineProperties(event, { isPrimary: { value: true }, pointerId: { value: 1 }, pointerType: { value: 'touch' } })
+      Object.defineProperties(event, { timeStamp: { value: timeStamp }, isPrimary: { value: true }, pointerId: { value: 1 }, pointerType: { value: 'touch' } })
       stage.dispatchEvent(event)
     }
     action(`garage-reveal-seasonal-${yellow}`).click()
@@ -233,13 +249,17 @@ describe('racer collection', () => {
     pointer(stage, 'pointerdown', 150, 250)
     pointer(stage, 'pointermove', 170, 240)
     expect(card.dataset.inspecting).toBe('true')
-    expect(card.style.getPropertyValue('--card-foil-x')).not.toBe('0%')
+    expect(parseFloat(card.style.getPropertyValue('--card-foil-x'))).toBeCloseTo(2.93)
+    expect(parseFloat(card.style.getPropertyValue('--card-foil-y'))).toBeCloseTo(-.6)
     pointer(stage, 'pointerup', 170, 240)
     stage.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 170, clientY: 240 }))
     expect(card.hasAttribute('data-stats')).toBe(false)
+    pointer(stage, 'pointerdown', 230, 250)
+    pointer(stage, 'pointerup', 110, 250, 800)
     expect(modal.querySelector('.garage-card-viewer .season-card-face')?.closest('[data-season-outfit]')?.getAttribute('data-season-outfit')).toBe(yellow)
     action('collection-flip').click()
     expect(card.hasAttribute('data-stats')).toBe(true)
+    expect(stage.querySelector('.reward-card-back')).toBeNull()
     expect(stage.querySelector('.season-card-back .season-milestone strong')?.textContent).toBe('Level 16')
     pointer(stage, 'pointerdown', 230, 250)
     pointer(stage, 'pointerup', 110, 250)
