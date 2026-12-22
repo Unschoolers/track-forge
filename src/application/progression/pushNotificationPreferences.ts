@@ -32,6 +32,12 @@ export interface PushNotificationPreferencesPort {
 type PushOwner = { readonly owner: string; readonly epoch: number }
 type MutateRegistration = (token: string, enabled: boolean) => Promise<void>
 
+export class PushRegistrationCleanupError extends Error {
+  constructor(cause: unknown) {
+    super('Notifications are off on this device. Server cleanup will expire automatically.', { cause })
+  }
+}
+
 export class PushNotificationPreferences implements PushNotificationPreferencesPort {
   private pending: Promise<unknown> = Promise.resolve()
   private revision = 0
@@ -127,12 +133,9 @@ export class PushNotificationPreferences implements PushNotificationPreferencesP
   private async remove(owner: string | undefined, mutate: MutateRegistration): Promise<void> {
     // Local display is revoked BEFORE any network request; offline opt-out is safe.
     const previous = await this.device.deactivate()
-    const tokens = [previous, this.candidate].filter(value => value?.owner === owner).map(value => value?.token)
+    const tokens = [previous, this.candidate].flatMap(value => value?.owner === owner && value?.token ? [value.token] : [])
     this.candidate = undefined
-    try {
-      for (const token of new Set(tokens)) if (token) await mutate(token, false)
-    } catch (cause) {
-      throw new Error('Notifications are off on this device. Server cleanup will expire automatically.', { cause })
-    }
+    try { await Promise.all([...new Set(tokens)].map(token => mutate(token, false))) }
+    catch (cause) { throw new PushRegistrationCleanupError(cause) }
   }
 }
