@@ -89,8 +89,8 @@ export function advanceVehicle(
     moved.vx * nextContext.tangent.x +
       moved.vy * nextContext.tangent.y,
   )
-  const jumpTakeoff = !race.reversed && previousContext.onRoad && nextContext.onRoad &&
-    previousContext.structureRunId !== nextContext.structureRunId
+  // The swept crossing owns takeoff, even if the endpoint has left the road.
+  const jumpTakeoff = !race.reversed && previousContext.onRoad
     ? findJumpTakeoff(race.path, vehicle, moved, previousContext.structureRunId)
     : undefined
   const vertical = stepVehicleVerticalDynamics(
@@ -99,9 +99,11 @@ export function advanceVehicle(
       previousSurfaceHeight: previousContext.surfaceHeight,
       surfaceHeight: nextContext.surfaceHeight,
       grade: gradeForTravel(nextContext.grade, race.reversed),
-      longitudinalSpeed,
+      longitudinalSpeed: jumpTakeoff?.longitudinalSpeed ?? longitudinalSpeed,
       previousOverRoad: previousContext.onRoad,
       overRoad: nextContext.onRoad,
+      ...(previousContext.structureRunId?.startsWith('jump:') &&
+        previousContext.structureRunId !== nextContext.structureRunId ? { leftJumpSupport: true } : {}),
       ...(jumpTakeoff ? { jumpTakeoff } : {}),
     },
     deltaSeconds,

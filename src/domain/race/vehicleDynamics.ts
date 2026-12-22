@@ -391,6 +391,31 @@ function integrateDynamics(frame: DynamicsFrame, forces: LongitudinalForces, lat
 }
 
 /**
+ * Without tire contact, only aerodynamic drag can change planar momentum.
+ * Integrate velocity in world space so a spinning chassis cannot redirect it
+ * or hit a body-local engine/surface speed cap.
+ */
+function integrateAirborneDynamics(state: VehicleDynamicsState, frame: DynamicsFrame, parameters: VehicleDynamicsParameters, tuning: VehicleDynamicsTuning): VehicleDynamicsResult {
+  const initialVx = finiteOr(state.vx)
+  const initialVy = finiteOr(state.vy)
+  const initialSpeed = Math.hypot(initialVx, initialVy)
+  const speedRatio = clamp(initialSpeed / frame.maxSpeed, 0, Math.max(1, tuning.integration.maximumSpeedFactor))
+  const nextSpeed = Math.max(0, initialSpeed - parameters.aerodynamicResistance * speedRatio * speedRatio * frame.dt)
+  const retention = initialSpeed > 0 ? nextSpeed / initialSpeed : 0
+  const vx = initialVx * retention
+  const vy = initialVy * retention
+  const maxYawRate = Math.max(0, tuning.integration.maximumYawRate)
+  const yawRate = clamp(frame.yawRate, -maxYawRate, maxYawRate)
+  const angle = frame.angle + yawRate * frame.dt
+  return {
+    angle, vx, vy, yawRate,
+    speed: Math.hypot(vx, vy),
+    lateralSpeed: -vx * Math.sin(angle) + vy * Math.cos(angle),
+    longitudinalSpeed: vx * Math.cos(angle) + vy * Math.sin(angle),
+  }
+}
+
+/**
  * Integrates a dynamic bicycle model in body-local coordinates.
  * Tire forces share a friction-circle budget with longitudinal braking.
  * Load transfer reduces rear cornering authority rather than deleting lateral velocity.
@@ -403,6 +428,7 @@ export function stepVehicleDynamics(
   { deltaSeconds, tuning = VEHICLE_DYNAMICS_TUNING }: { deltaSeconds: number; tuning?: VehicleDynamicsTuning | undefined },
 ): VehicleDynamicsResult {
   const frame = createDynamicsFrame(state, control, parameters, environment, { deltaSeconds, tuning })
+  if (frame.contactLoad === 0) return integrateAirborneDynamics(state, frame, parameters, tuning)
   const longitudinal = longitudinalForces(frame, control, parameters, environment, tuning)
   const axles = axleCapacities(frame, longitudinal, parameters, tuning)
   const lateral = lateralForces(frame, longitudinal, axles, parameters, tuning)
