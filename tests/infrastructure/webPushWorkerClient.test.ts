@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ensurePushWorker, existingPushWorker, pushWorkerCommand, type WorkerCommand } from '@/infrastructure/notifications/webPushWorkerClient'
+import { workerAddress, type WebPushConfig } from '@/infrastructure/notifications/webPushConfig'
+
+const ORIGIN = 'https://wheeligans.whatfees.ca'
+const config: WebPushConfig = {
+  firebase: { apiKey: 'public-key', projectId: 'example-project', appId: '1:123456:web:example', messagingSenderId: '123456' },
+  vapidKey: 'B'.repeat(87),
+}
+const address = workerAddress(config, ORIGIN).href
+
+function registrationFor(scriptURL: string) {
+  const post = vi.fn<(command: WorkerCommand, transfer: MessagePort[]) => void>()
+  const registration = { active: { scriptURL, postMessage: post } } as unknown as ServiceWorkerRegistration
+  return { registration, post }
+}
+
+describe('browser push worker lifecycle and replies', () => {
+  beforeEach(() => vi.stubGlobal('window', { location: { origin: ORIGIN } }))
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+  it('refuses to replace another service worker for the game scope', async () => {
+    const { registration } = registrationFor(`${ORIGIN}/other.js`)
+    const register = vi.fn()
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: vi.fn().mockResolvedValue(registration), register } })
+    expect(await existingPushWorker()).toBeUndefined()
+    await expect(ensurePushWorker(config)).rejects.toThrow(/Another browser service worker/)
+    expect(register).not.toHaveBeenCalled()
+  })
+
+  it('registers only its same-origin worker and uses the expected active script', async () => {
+    const { registration } = registrationFor(address)
+    const register = vi.fn().mockResolvedValue(registration)
+    vi.stubGlobal('navigator', { serviceWorker: {
+      getRegistration: vi.fn().mockResolvedValue(undefined), register, ready: Promise.resolve(registration),
+    } })
+    expect(await ensurePushWorker(config)).toBe(registration)
+    expect(register).toHaveBeenCalledWith(address, { scope: '/' })
+  })
+
+  it('reuses an already running matching worker without replacing it', async () => {
+    const { registration } = registrationFor(address)
+    const register = vi.fn()
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: vi.fn().mockResolvedValue(registration), register } })
+    expect(await ensurePushWorker(config)).toBe(registration)
+    expect(register).not.toHaveBeenCalled()
+  })
+
+  it('returns only a complete token-owner pair and rejects malformed replies', async () => {
+    const { registration, post } = registrationFor(address)
+    function respond(value: unknown) {
+      post.mockImplementationOnce((_command, transfer) => {
+        const port = transfer[0]
+        if (!port) throw new Error('Missing reply port')
+        port.postMessage(value)
+      })
+    }
+    respond({ ok: true, owner: 'player-1', token: 'token-1' })
+    expect(await pushWorkerCommand(registration, { action: 'state' })).toEqual({ owner: 'player-1', token: 'token-1' })
+    respond({ ok: true, token: 'missing-owner' })
+    await expect(pushWorkerCommand(registration, { action: 'state' })).rejects.toThrow(/Invalid notification worker registration/)
+    respond({ ok: false })
+    await expect(pushWorkerCommand(registration, { action: 'deactivate' })).rejects.toThrow(/could not be updated/)
+  })
+
+  it('times out a worker that never responds instead of leaving the opt-in action stuck', async () => {
+    const { registration } = registrationFor(address)
+    vi.useFakeTimers()
+    const pending = expect(pushWorkerCommand(registration, { action: 'state' })).rejects.toThrow(/did not respond/)
+    await vi.advanceTimersByTimeAsync(15_000)
+    await pending
+  })
+})
