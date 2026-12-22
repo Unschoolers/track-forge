@@ -1,8 +1,7 @@
-import { outfitCar } from '@/domain/progression/outfits'
 import { createGarageReactionPanel } from '@/ui/components/garageReactionPanel'
 import type { ReactionGarageActions } from '@/ui/components/reactionGarageActions'
-import { seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
-import { awardOutfit, type RacerCardAward } from '@/domain/progression/racerCards'
+import { cardRewardReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
+import type { RacerCardAward } from '@/domain/progression/racerCards'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
@@ -578,10 +577,10 @@ function openGarageCard(context: GarageContext, award: RacerCardAward, trigger: 
     const control = Array.from(outfitPanel.querySelectorAll<HTMLButtonElement>('button')).find(button => button.dataset.action === triggerAction)
     ;(control ?? context.view.outfitTab).focus({ preventScroll: true })
   }
-  const viewer = createGarageCardViewer(award, {
+  const viewer = createGarageCardViewer(cardRewardReveal(award), {
     snapshot: () => state.paintSnapshot,
-    canEquip: card => canEquipGarageAvatar(context, awardOutfit(card)),
-    equip: card => actions.outfit?.(outfitCar(awardOutfit(card)) ?? card.car, awardOutfit(card), card.revealed ? undefined : card.week),
+    canEquip: id => canEquipGarageAvatar(context, id),
+    equip: actions.outfit,
     acknowledge: card => actions.revealCard?.(card.week),
     close,
   })

@@ -29,11 +29,3 @@
 .stats-results li { display:flex; justify-content:space-between; padding-block:2.1cqw; color:#d4dfed; border-bottom:1px solid #ffffff20; }
 .stats-results strong { color:white; }
 .collection-stats small { margin-top:auto; text-align:center; font-size:4.3cqw; color:#bccadc; }
-
-/* Keep the foil on the face while the physical card turns. */
-@media (prefers-reduced-motion: no-preference) {
-  .racer-collection-modal .racer-reveal-card[data-inspecting='true']:has(.collection-stats) { transition: none; }
-  .racer-collection-modal .collection-card-scene .racer-reveal-foil { transition: transform .55s ease-in-out; }
-  .racer-collection-modal [data-inspecting='true'] .collection-card-scene .racer-reveal-foil { transition: none; }
-  .racer-collection-modal .racer-reveal-card[data-stats] .racer-reveal-foil { transform: translateX(-47%); }
-}

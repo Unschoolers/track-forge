@@ -9,12 +9,14 @@ import { CAR_SPECS } from '@/domain/config'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { awardOutfit, racerCardOutfit, RACER_CARD_RARITIES, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
 import { availableOutfits, canonicalOwnedOutfits, defaultOutfit, equippedAvatar, legendaryOutfit } from '@/domain/progression/outfits'
-import { seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
+import { cardRewardReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { menuRacer, racerArtwork, racerRewardArtwork, setRacerImage, racerCardKey, selectedRacerAward } from '@/presentation/racerArtwork'
+import { createCardFoil } from '@/ui/components/racerCard'
 import { racerCardWeek } from '@/ui/components/racerReveal'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { button, createUiSurface, element } from '@/ui/dom'
 
+type GalleryCards = Map<HTMLElement, RewardReveal>
 type OutfitAction = (car: CarId, outfitId: string) => void
 interface RacerCollectionActions {
   readonly equip: OutfitAction | undefined
@@ -128,7 +130,7 @@ function artworkTrigger(label: string, action: string, onClick: () => void): HTM
   return trigger
 }
 
-function createCardTile(id: string, history: RacerCardAward[], current: string, inspectCard: RacerCollectionActions['inspectCard'], gallery = false): HTMLElement | undefined {
+function createCardTile(id: string, history: RacerCardAward[], current: string, inspectCard: RacerCollectionActions['inspectCard'], gallery?: GalleryCards): HTMLElement | undefined {
   const revealed = history.filter(award => award.revealed).sort((a, b) => a.rank - b.rank || b.week - a.week)
   const best = revealed[0] ?? history[0]
   if (!best) return
@@ -157,8 +159,9 @@ function createCardTile(id: string, history: RacerCardAward[], current: string, 
     element('strong', 'racer-collection-rank', `World #${best.rank}`),
     element('span', 'garage-racer-status', 'Collected'))
   if (gallery) {
+    gallery.set(tile, cardRewardReveal(best))
     applyRacerTint(mini, tile)
-    inspect.append(mini, metadata)
+    inspect.append(mini, createCardFoil(), metadata)
     tile.append(inspect)
   } else {
     const portrait = element('span', 'garage-card-portrait')
@@ -178,7 +181,7 @@ function createCupHistory(revealed: RacerCardAward[]): HTMLElement {
   return log
 }
 
-function createCollectibleTile(model: Collection, reward: Collection['collectibles'][number], actions: RacerCollectionActions, gallery = false): HTMLElement {
+function createCollectibleTile(model: Collection, reward: Collection['collectibles'][number], actions: RacerCollectionActions, gallery?: GalleryCards): HTMLElement {
   const { selected, current, canEquip } = model
   const tile = createUiSurface('article', 'racer-collection-card', 'artwork')
   tile.dataset.rarity = reward.rarity
@@ -193,16 +196,18 @@ function createCollectibleTile(model: Collection, reward: Collection['collectibl
     element('strong', 'racer-collection-rank', edition ? FORGE_PASS.title : 'Gifted card'),
     element('span', 'garage-racer-status', current === reward.outfitId ? 'Displayed' : 'Collected'))
   const triggerAction = `garage-reveal-seasonal-${reward.outfitId}`
+  const reveal = seasonalAvatarReveal(edition ?? { ...reward, label: `Gifted ${reward.rarity} racer card` }, true)
   const inspectReward = () => {
-    const reveal = seasonalAvatarReveal(edition ?? { ...reward, label: `Gifted ${reward.rarity} racer card` }, true)
     if (reveal.kind === 'avatar') actions.inspectAvatar(reveal, triggerAction)
   }
   if (gallery) {
     if (current === reward.outfitId) metadata.append(element('span', 'garage-equipped-badge', 'Displayed'))
     const inspect = artworkTrigger(`View ${edition?.label ?? 'gifted'} ${reward.rarity} card${current === reward.outfitId ? ', displayed at home' : ''}`, triggerAction, inspectReward)
-    if (edition) applySeasonCardScene(tile, art, reward.outfitId)
-    else applyRacerTint(art, tile)
-    inspect.append(art, metadata)
+    if (edition) {
+      gallery.set(tile, reveal)
+      applySeasonCardScene(tile, art, reward.outfitId)
+    } else applyRacerTint(art, tile)
+    inspect.append(art, createCardFoil(), metadata)
     tile.append(inspect)
     return tile
   }
@@ -268,14 +273,14 @@ export function renderGarageRacerCollection(panel: HTMLElement, selected: CarId,
 
 interface Entry { node: HTMLElement; order: number; category: 'cups' | 'season' | 'other' }
 
-function appendCupEntries(model: Collection, actions: RacerCollectionActions, entries: Entry[]): void {
+function appendCupEntries(model: Collection, actions: RacerCollectionActions, entries: Entry[], cards: GalleryCards): void {
   const next = model.unopened[0]
   if (next && model.groups.get(racerCardKey(next))?.some(card => card.revealed)) {
     const reveal = createMenuAction('Reveal new card', `garage-reveal-racer-${model.selected}`, () => actions.inspectCard(next, reveal))
     entries.push({ node: reveal, order: next.week, category: 'cups' })
   }
   for (const [id, history] of model.groups) {
-    const tile = createCardTile(id, history, model.current, actions.inspectCard, true)
+    const tile = createCardTile(id, history, model.current, actions.inspectCard, cards)
     if (tile) entries.push({ node: tile, order: Math.max(...history.filter(card => card.revealed).map(card => card.week), 0), category: 'cups' })
   }
 }
@@ -290,18 +295,19 @@ function appendOtherEntries(model: Collection, actions: RacerCollectionActions, 
 }
 
 /** Keep receipts, seasonal cards and other entitlements in separate categories. */
-export function renderRacerGallery(panel: HTMLElement, snapshot: QuestSnapshot | undefined, actions: RacerCollectionActions): void {
+export function renderRacerGallery(panel: HTMLElement, snapshot: QuestSnapshot | undefined, actions: RacerCollectionActions): () => RewardReveal[] {
+  const cards: GalleryCards = new Map()
   const gallery = createUiSurface('section', 'racer-collection', 'artwork')
   gallery.setAttribute('aria-label', 'Racer cards')
   panel.replaceChildren(gallery)
   const entries: Entry[] = []
   for (const car of CAR_IDS) {
     const model = describeCollection(car, snapshot, actions.equip)
-    appendCupEntries(model, actions, entries)
+    appendCupEntries(model, actions, entries, cards)
     for (const reward of model.collectibles) {
       const winter = winterCard(reward.outfitId)
       entries.push({
-        node: createCollectibleTile(model, reward, actions, true),
+        node: createCollectibleTile(model, reward, actions, cards),
         order: winter ? forgeCardSlot(winter.car, winter.rarity).day : 0,
         category: winter ? 'season' : 'other',
       })
@@ -312,5 +318,15 @@ export function renderRacerGallery(panel: HTMLElement, snapshot: QuestSnapshot |
   for (const { node, category } of entries) {
     node.dataset.collectionCategory = category
     gallery.append(node)
+  }
+  // The filter bar reorders and hides tiles. Follow its order, skipping unopened rewards.
+  return () => {
+    const visible: RewardReveal[] = []
+    for (const node of gallery.children) {
+      if (!(node instanceof HTMLElement) || node.hidden) continue
+      const card = cards.get(node)
+      if (card) visible.push(card)
+    }
+    return visible
   }
 }

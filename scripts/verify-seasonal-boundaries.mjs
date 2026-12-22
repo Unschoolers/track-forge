@@ -30,7 +30,7 @@ function createsPrivateReveal(node) {
 
 export function inspectSeasonalBoundaries(path, source) {
   const api = path.startsWith('apps/api/src/') && !path.endsWith('.test.ts')
-  const ui = path.startsWith('src/ui/') && path !== 'src/ui/components/racerReveal.ts'
+  const ui = path.startsWith('src/ui/') && path !== 'src/ui/components/racerCard.ts'
   if (!api && !ui) return []
   const { program, errors } = parseSync(path, source, { lang: 'ts' })
   if (errors.length) throw new Error(`Cannot parse seasonal boundary: ${path}`)
@@ -41,7 +41,7 @@ export function inspectSeasonalBoundaries(path, source) {
       failures.push(`${path}: Use the verified seasonal reward owner; direct reward imports are forbidden.`)
     }
     if (ui && createsPrivateReveal(node)) {
-      failures.push(`${path}: Use createRewardReveal; do not create a second reveal animation.`)
+      failures.push(`${path}: Use the shared racer card through createRewardReveal.`)
     }
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) for (const child of value) visit(child)
