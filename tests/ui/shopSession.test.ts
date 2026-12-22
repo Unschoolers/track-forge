@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
+import { ShopConflict } from '@/application/progression/shopClient'
+import { newQuestLedger } from '@/domain/progression/quests'
+import type { ShopCommand } from '@/domain/progression/shopCommand'
+import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
+import { emptyShopWallet } from '@/domain/progression/shopWallet'
+import { ShopSession } from '@/ui/shopSession'
+
+const purchase = { kind: 'purchase', expectedRevision: 3, price: 200, lines: [], rate: 5, offerRevision: 1,
+  key: { car: 'blue', item: 'metallic' } } as const
+
+function fixture() {
+  let epoch = 1
+  let revision = 3
+  const update = vi.fn()
+  const current = (): CloudAccount => ({ accountKind: 'guest', userId: 'guest', progress: {
+    ledger: newQuestLedger(0), equippedOutfits: {}, ownedOutfits: [], revision, legacyImported: true,
+    shop: { ...emptyShopWallet(), coins: revision === 3 ? 200 : 0 },
+  } })
+  const submit = vi.fn(async (command: ShopCommand) => ({
+    command, operationId: command.operationId, timestamp: 120, credited: 0, spent: 200, balance: 0,
+  }))
+  const getConfig = vi.fn(async () => DEFAULT_SHOP_CONFIG)
+  const recover = vi.fn(async () => null)
+  const refresh = vi.fn(async () => { revision++; return current() })
+  const client = { shop: { submit, getConfig, recover }, accountEpoch: () => epoch, snapshot: current, refresh }
+  const session = new ShopSession(client as unknown as CloudProgressPort, update)
+  return { session, submit, refresh, recover, getConfig, update, switchProfile: () => { epoch++ } }
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+it('checks for a pending receipt and refreshes confirmed ownership before offering equip', async () => {
+  const { session, submit, refresh, recover } = fixture()
+  await session.load()
+  expect(recover).toHaveBeenCalledOnce()
+  const response = await session.submit(purchase, new AbortController().signal)
+  expect(response.ok).toBe(true)
+  expect(submit.mock.calls[0]?.[0]).toMatchObject({ ...purchase, operationId: expect.any(String) })
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(session.model('blue').wallet.coins).toBe(0)
+  expect(session.model('blue').guest).toBe(true)
+  session.dispose()
+})
+
+it('blocks stale sessions and restores no cached storefront on an account change', async () => {
+  const { session, submit, switchProfile } = fixture()
+  await session.load()
+  switchProfile()
+  expect((await session.submit(purchase, new AbortController().signal)).ok).toBe(false)
+  expect(submit).not.toHaveBeenCalled()
+  expect(session.active()).toBe(false)
+  session.dispose()
+})
+
+it('reloads the wallet and offer after a conflict and never resubmits on its own', async () => {
+  const { session, submit, getConfig, refresh } = fixture()
+  await session.load()
+  submit.mockRejectedValueOnce(new ShopConflict('Price changed'))
+  const result = await session.submit(purchase, new AbortController().signal)
+  expect(result.ok).toBe(false)
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(getConfig).toHaveBeenCalledTimes(2)
+  expect(submit).toHaveBeenCalledOnce()
+  session.dispose()
+})
