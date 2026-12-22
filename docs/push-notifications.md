@@ -16,7 +16,7 @@ Typed game event (stable ID, type, occurrence time, template variables)
 Notification job / rule snapshot (Cosmos)
       │  bounded timer worker, retry / expiration
       ▼
-FCM HTTP v1 ───► opted-in installation (Android)
+FCM HTTP v1 ───► opted-in installation (Android / PWA)
 ```
 
 Manual scheduled announcements enter the same notification job pipeline. The
@@ -71,6 +71,8 @@ registration. Device registrations expire after 30 days without refresh.
 Account deletion and guest/account archive cleanup remove associated device
 registrations with the existing bounded, conditional deletion sweep.
 
+The worker claims delivery using a conditional lease, processes up to 25 recipient IDs per pass with a 20-second work budget, and retries transient failures up to three attempts. This intentionally targets the game's current small audience; a high-volume launch requires a measured scalable fan-out worker before promising rapid delivery to every device. Jobs retain history and deduplication for 90 days after their occurrence.
+
 A provider delivery is an external side effect: a worker crash after FCM accepts
 a message but before the durable local checkpoint can cause a retry. Use the
 stable event ID for notification collapse/replacement on the installation, and
@@ -82,8 +84,7 @@ Admin and must not be reported as successful delivery.
 No raw token, service credential or target player ID belongs in operator
 responses or routine logs. Do not request device permission from boot or race
 code. Send only to installations that have registered after an explicit opt-in.
-Android additionally checks the local opt-in state before displaying a received
-message.
+Both Android and the browser service worker check the local opt-in state before displaying a received data message. The browser stores only installation consent (owner and messaging token), not its volatile authentication credentials. Closing a browser does not revoke consent for public broadcasts; explicit sign-out/opt-out and an account switch do.
 
 ## Firebase and Azure setup
 
@@ -100,19 +101,18 @@ message.
    App secret setting `TRACKFORGE_FCM_SERVICE_ACCOUNT_JSON` (never in GitHub,
    frontend variables, the client config, issue text or chat). The FCM adapter
    uses scoped Google OAuth credentials from this setting.
-4. Confirm the existing Cosmos sessions TTL setting is enabled. Deploy the
+4. In the same Firebase project, register a web app and generate a Web Push certificate (VAPID key). Set GitHub Actions repository variables `TRACKFORGE_FIREBASE_WEB_CONFIG_JSON` to the public Firebase web app JSON and `TRACKFORGE_FIREBASE_VAPID_KEY` to the public key. Only the exact secure top-level `https://wheeligans.whatfees.ca` origin can register; the itch iframe and native WebViews cannot register browser push. The service worker and manifest do not intercept gameplay requests or cache the release. The Firebase JavaScript SDK is pinned, loaded on demand, and allowed by a narrowly scoped browser CSP; access is limited to the versioned SDK path and messaging registration/installation endpoints.
+5. Confirm the existing Cosmos sessions TTL setting is enabled. Deploy the
    compatible API first, then build/install the compatible APK or AAB. The
    default build remains possible without client configuration, but that build
    cannot register for push.
-5. Start with test accounts and a non-production Firebase project/API. Enable
+6. Start with test accounts and a non-production Firebase project/API. Enable
    Android notifications explicitly in Profile, verify receipt with the app
    backgrounded and closed, disable them and verify no further display.
-   Verify account switching, expiry, token refresh, sign-out and deletion.
+   Verify web/PWA opt-in from an explicit gesture, a foreground and background service worker message, and closed-tab delivery on supported browsers; iOS requires an installed Home Screen app and a browser/OS combination supporting Web Push. Verify account switching, expiry, token refresh, sign-out and deletion.
    Only then configure and enable the production event rules.
 
-Web/PWA push requires a separately configured Firebase web app, a VAPID public
-key and a service worker with opt-in/revocation semantics. The initial Android
-slice does not claim web push support.
+The three client repository variables contain public app configuration only. The only private messaging credential is the Azure service-account setting. PWA support depends on secure-context service worker access, notification permission, the browser Push API and FCM SDK browser support; unsupported clients do not attempt registration.
 
 ## Verification and rollout
 
@@ -122,7 +122,7 @@ registration. The existing account deletion integration test covers removing
 owned registrations while preserving unrelated accounts. Admin and player
 component tests cover configuration, permission and lifecycle contracts; no
 new Playwright suite is required. Run the existing full standards and CI gates
-before readiness. Android delivery requires a real configured device test.
+before readiness. Android and PWA delivery require real configured device/browser tests.
 
 Rollback can disable the persisted automatic rules and cancel pending campaigns;
 it cannot undo already accepted notifications. Reverting the application and
