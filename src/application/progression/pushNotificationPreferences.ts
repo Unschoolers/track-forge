@@ -1,0 +1,130 @@
+/** Installation-scoped push consent; no account credential or token enters web storage. */
+export interface PushDeviceState {
+  readonly available: boolean
+  readonly permitted: boolean
+  readonly owner?: string
+  readonly token?: string
+}
+
+export interface PushRegistration {
+  readonly owner?: string
+  readonly token?: string
+}
+
+export interface PushNotificationDevice {
+  state(): Promise<PushDeviceState>
+  requestNotificationPermission(): Promise<{ permitted: boolean }>
+  getToken(): Promise<{ token: string }>
+  activate(registration: { owner: string; token: string }): Promise<void>
+  deactivate(): Promise<PushRegistration>
+}
+
+export type PushStatus = 'unavailable' | 'signed-out' | 'off' | 'on' | 'blocked'
+
+export interface PushNotificationPreferencesPort {
+  status(): Promise<PushStatus>
+  enable(): Promise<void>
+  disable(): Promise<void>
+  refresh(): Promise<void>
+}
+
+type PushOwner = { readonly owner: string; readonly epoch: number }
+type MutateRegistration = (token: string, enabled: boolean) => Promise<void>
+
+export class PushNotificationPreferences implements PushNotificationPreferencesPort {
+  private pending: Promise<unknown> = Promise.resolve()
+  private revision = 0
+
+  constructor(private readonly device: PushNotificationDevice,
+    private readonly current: () => PushOwner | undefined,
+    private readonly mutate: MutateRegistration) {}
+
+  private queue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.pending.then(operation, operation)
+    this.pending = result
+    return result
+  }
+
+  private requireCurrent(account: PushOwner, revision: number): void {
+    const current = this.current()
+    if (revision !== this.revision || current?.owner !== account.owner || current.epoch !== account.epoch) {
+      throw new Error('Account changed. Open Profile to manage notifications.')
+    }
+  }
+
+  async status(): Promise<PushStatus> {
+    const state = await this.device.state()
+    if (!state.available) return 'unavailable'
+    const account = this.current()
+    if (!account) return 'signed-out'
+    if (state.owner === account.owner && state.token && state.permitted) return 'on'
+    return state.owner === account.owner && !state.permitted ? 'blocked' : 'off'
+  }
+
+  enable(): Promise<void> {
+    const account = this.current()
+    const revision = this.revision
+    if (!account) return Promise.reject(new Error('Sign in before enabling notifications.'))
+    return this.queue(async () => {
+      this.requireCurrent(account, revision)
+      const state = await this.device.state()
+      if (!state.available) throw new Error('Push messaging is not configured in this build.')
+      this.requireCurrent(account, revision)
+      const permission = state.permitted || (await this.device.requestNotificationPermission()).permitted
+      if (!permission) throw new Error('Allow notifications in Android settings, then try again.')
+      this.requireCurrent(account, revision)
+      await this.register(account, revision, state)
+    })
+  }
+
+  private async register(account: PushOwner, revision: number, state: PushDeviceState): Promise<void> {
+    const { token } = await this.device.getToken()
+    this.requireCurrent(account, revision)
+    if (!token) throw new Error('The device did not return a messaging token.')
+    await this.mutate(token, true)
+    this.requireCurrent(account, revision)
+    await this.device.activate({ owner: account.owner, token })
+    if (state.owner === account.owner && state.token && state.token !== token) {
+      await this.mutate(state.token, false)
+    }
+  }
+
+  refresh(): Promise<void> {
+    const account = this.current()
+    const revision = this.revision
+    if (!account) return Promise.resolve()
+    return this.queue(async () => {
+      this.requireCurrent(account, revision)
+      const state = await this.device.state()
+      if (!state.owner || !state.available) return
+      this.requireCurrent(account, revision)
+      if (state.owner !== account.owner || !state.permitted) {
+        await this.remove(account.owner, this.mutate)
+        return
+      }
+      await this.register(account, revision, state)
+    })
+  }
+
+  disable(): Promise<void> {
+    const owner = this.current()?.owner
+    return this.disconnect(owner, this.mutate)
+  }
+
+  /** Sign-out invalidates pending consent and can remove the old token using the captured old session. */
+  disconnect(owner: string | undefined, mutate: MutateRegistration): Promise<void> {
+    ++this.revision
+    return this.queue(() => this.remove(owner, mutate))
+  }
+
+  private async remove(owner: string | undefined, mutate: MutateRegistration): Promise<void> {
+    // Local display is revoked BEFORE any network request; offline opt-out is safe.
+    const previous = await this.device.deactivate()
+    if (previous.owner === owner && previous.token) {
+      try { await mutate(previous.token, false) }
+      catch (cause) {
+        throw new Error('Notifications are off on this device. Server cleanup will expire automatically.', { cause })
+      }
+    }
+  }
+}
