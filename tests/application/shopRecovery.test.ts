@@ -1,3 +1,4 @@
+import { CloudAccountSync } from '@/application/progression/cloudAccountSync'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
@@ -172,4 +173,45 @@ it('abandons a recovery read after sign-out without replaying the debit', async 
   await interrupted
   expect(transport.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
   expect(storage.data.size).toBe(1)
+})
+
+function accountSync() {
+  return new CloudAccountSync({
+    cloudActivityQueue: undefined, cloudRewardQueue: undefined, personalSync: undefined, now: () => 123,
+    snapshot: () => ({ mode: 'home', overlay: { type: 'none' }, cupProgress: undefined }),
+    canRunAutomaticSync: () => true, isActiveSignal: () => true,
+    deferLibraryRetry: vi.fn(), deferCupFinalization: vi.fn(), queueWeeklyReward: vi.fn(), setNotice: vi.fn(),
+  })
+}
+
+it.each([true, false])('recovers a saved purchase during account sync with server commit already present = %s', async committed => {
+  const storage = testStorage()
+  let online = false
+  let revision = 1
+  const transport = vi.fn<typeof fetch>(async (input, init) => {
+    if (String(input).endsWith('/inventory')) return Response.json({ userId: '1001', progress: { ...progress, revision } })
+    if (init?.method === 'GET') return Response.json({ receipt: committed ? receipt : null })
+    if (!online) throw new Error('Offline')
+    revision = 2
+    return Response.json({ receipt })
+  })
+  const { client, shop } = await connected(storage.port, transport)
+  await expect(shop.submit(command)).rejects.toThrow()
+  online = true
+  revision = committed ? 2 : 1
+  transport.mockClear()
+  await accountSync().synchronizeAccount(client, false, undefined, { accountOnly: true })
+  expect(client.snapshot()?.progress?.revision).toBe(2)
+  expect(storage.data.size).toBe(0)
+  expect(transport.mock.calls.filter(([input]) => String(input).endsWith('/inventory'))).toHaveLength(committed ? 1 : 2)
+  expect(transport.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(committed ? 0 : 1)
+})
+
+it('performs only the normal inventory request during startup with no pending purchase', async () => {
+  const storage = testStorage()
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: '1001', progress }))
+  const { client } = await connected(storage.port, transport)
+  transport.mockClear()
+  await accountSync().synchronizeAccount(client, false, undefined, { accountOnly: true })
+  expect(transport.mock.calls.map(([input]) => String(input))).toEqual(['https://game.example/api/trackforge/inventory'])
 })
