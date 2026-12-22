@@ -299,6 +299,25 @@ describe('race road ribbon culling', () => {
     expect(ribbon.every(({ visible }) => visible)).toBe(true)
   })
 
+  it('keeps a phone-sized window from replaying most dashes on a short course', () => {
+    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
+      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
+    })
+    const { scene, graphics } = createRecordingScene()
+    const update = renderRaceTrackGeometryBase(scene, lineGeometry(1400), false)
+    const view = { centerX: -900, centerY: -240, width: 411, height: 891, zoom: 1.18, rotation: 0 }
+    const dashes = () => graphics.filter(g => g.visible).flatMap(g => g.paints).filter(([kind, width]) => kind === 'stroke' && width === 2.2)
+    const all = dashes()
+    update?.(view)
+    const first = dashes()
+    expect(first.length).toBeGreaterThan(0)
+    expect(first.length).toBeLessThan(all.length / 2)
+    update?.({ ...view, centerX: 900 })
+    expect(dashes().some(dash => first.includes(dash))).toBe(false)
+    update?.(view)
+    expect(dashes()).toEqual(first)
+  })
+
   it('culls distant markings and restores them when the camera moves', () => {
     const { scene, graphics } = createRecordingScene()
     const update = renderRaceTrackGeometryBase(scene, lineGeometry(5000), false)

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { raceTileVisibility } from '@/phaser/rendering/raceTileVisibility'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { groupRaceAtlasFrames, planRaceAtlas, MAX_RACE_TILE_RESOLUTION, RACE_ATLAS_BUDGET, RACE_ATLAS_DEPTHS } from '@/phaser/rendering/raceBitmapAtlas'
 
@@ -52,4 +53,14 @@ it('groups visible tiles by texture page without losing tiles or disturbing orde
     { texture: 'page-b', frame: '1' },
     { texture: 'page-b', frame: '3' },
   ])
+})
+
+it('checks the full tile against a rotated portrait camera, including partially visible corners', () => {
+  const view = { centerX: 0, centerY: 0, width: 100, height: 600, zoom: 1, rotation: Math.PI / 4 }
+  const visible = raceTileVisibility(view, 256)
+  expect(visible(52, 52)).toBe(true)
+  expect(visible(-308, 52)).toBe(false)
+  expect(visible(212, 212)).toBe(true)
+  expect(raceTileVisibility({ ...view, zoom: 2 }, 256)(212, 212)).toBe(false)
+  expect(raceTileVisibility({ ...view, rotation: -Math.PI / 4 }, 256)(-308, 52)).toBe(true)
 })

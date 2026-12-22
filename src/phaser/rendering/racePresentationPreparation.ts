@@ -1,9 +1,9 @@
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import { prepareRaceAtlas, type RaceAtlasTextureManager } from '@/phaser/rendering/raceBitmapAtlas'
+import { prepareRaceAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { RACE_CAMERA_TUNING } from '@/phaser/camera/raceCamera'
 import { prepareBridgePresentation } from '@/phaser/rendering/bridgeRenderer'
-import { ensureGroundTexture, type GroundTextureManager } from '@/phaser/rendering/environmentRenderer'
+import { ensureGroundTexture, prepareGroundAtlas, type GroundAtlasTextures, type GroundTextureManager } from '@/phaser/rendering/environmentRenderer'
 import { buildLampLights, prepareLampPosts } from '@/phaser/rendering/lampPostRenderer'
 import { visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 
@@ -14,7 +14,7 @@ interface GroundPreparation {
   readonly width: number
   readonly height: number
   readonly lowQuality?: boolean
-  readonly atlasTextures?: RaceAtlasTextureManager
+  readonly atlasTextures?: GroundAtlasTextures
 }
 
 function* prepareRacePresentation(
@@ -24,7 +24,9 @@ function* prepareRacePresentation(
   ground: GroundPreparation | undefined,
   snow: boolean,
 ): Generator<void, void, void> {
-  if (ground && !snow) {
+  if (ground?.atlasTextures && !snow) {
+    yield* prepareGroundAtlas(ground.atlasTextures, environmentId, night, ground.lowQuality)
+  } else if (ground && !snow) {
     const { textures, width, height } = ground
     // RaceScene starts with the camera at its default scroll and zoom.
     const tiles = visibleGroundTilesForViewport({

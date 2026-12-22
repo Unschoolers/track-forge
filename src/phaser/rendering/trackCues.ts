@@ -2,7 +2,10 @@ import type Phaser from 'phaser'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import type { RoadPath } from '@/domain/track/pathBuilder'
+import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
+import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
+import type { WorldBounds } from '@/presentation/environments/groundTexture'
 
 export interface RoadTransitionCue {
   readonly center: Vector2
@@ -17,6 +20,53 @@ export interface RoadTransitionCue {
 const ACTIVE_CHECKPOINT = { width: 7, line: 0x79efff, alpha: 0.94, dot: 0xffdf68, dotAlpha: 1, radius: 5 }
 const INACTIVE_CHECKPOINT = { width: 3, line: 0x38a5c4, alpha: 0.46, dot: 0x9bdbe8, dotAlpha: 0.62, radius: 3 }
 
+interface CheckpointGate {
+  readonly center: Vector2
+  readonly left: Vector2
+  readonly right: Vector2
+}
+
+function checkpointGate(path: RoadPath, index: number): CheckpointGate | undefined {
+  const gate = roadGateGeometry(path, index)
+  if (!gate) return undefined
+  const { center, tangent } = gate
+  const span = roadGateSpan(path, index, ROAD_GEOMETRY.checkpointHalfWidth)
+  return {
+    center,
+    left: { x: center.x - tangent.y * span.min, y: center.y + tangent.x * span.min },
+    right: { x: center.x - tangent.y * span.max, y: center.y + tangent.x * span.max },
+  }
+}
+
+function paintCheckpoint(
+  graphics: Phaser.GameObjects.Graphics,
+  gate: CheckpointGate,
+  active: boolean,
+  editorZoom?: number,
+): void {
+  const { center: point, left, right } = gate
+  const style = active ? ACTIVE_CHECKPOINT : INACTIVE_CHECKPOINT
+  if (editorZoom) graphics.lineStyle(6 / editorZoom, 0x66d9ff, 1)
+  else graphics.lineStyle(style.width, style.line, style.alpha)
+  graphics.beginPath()
+  graphics.moveTo(left.x, left.y)
+  graphics.lineTo(right.x, right.y)
+  graphics.strokePath()
+  if (!editorZoom) {
+    graphics.fillStyle(style.dot, style.dotAlpha)
+    graphics.fillCircle(left.x, left.y, style.radius)
+    graphics.fillCircle(right.x, right.y, style.radius)
+    return
+  }
+  const scale = 1 / Math.max(0.01, editorZoom)
+  graphics.fillStyle(0x112c3d, 1)
+  graphics.fillCircle(point.x, point.y, 8 * scale)
+  graphics.lineStyle(2 * scale, 0x66d9ff, 1)
+  graphics.strokeCircle(point.x, point.y, 8 * scale)
+  graphics.fillStyle(0xf4f7fb, 1)
+  graphics.fillCircle(point.x, point.y, 3.5 * scale)
+}
+
 /** Player recovery markers use the same geometry as the timing gates. */
 export function renderRecoveryCheckpoints(
   graphics: Phaser.GameObjects.Graphics,
@@ -26,35 +76,65 @@ export function renderRecoveryCheckpoints(
   nextCheckpoint?: number,
 ): void {
   for (const index of checkpoints) {
-    const gate = roadGateGeometry(path, index)
+    const gate = checkpointGate(path, index)
     if (!gate) continue
-    const { center: point, tangent } = gate
-    const span = roadGateSpan(path, index, ROAD_GEOMETRY.checkpointHalfWidth)
-    const left = { x: point.x - tangent.y * span.min, y: point.y + tangent.x * span.min }
-    const right = { x: point.x - tangent.y * span.max, y: point.y + tangent.x * span.max }
-    const active = index === nextCheckpoint
-    const style = active ? ACTIVE_CHECKPOINT : INACTIVE_CHECKPOINT
-    if (editorZoom) graphics.lineStyle(6 / editorZoom, 0x66d9ff, 1)
-    else graphics.lineStyle(style.width, style.line, style.alpha)
-    graphics.beginPath()
-    graphics.moveTo(left.x, left.y)
-    graphics.lineTo(right.x, right.y)
-    graphics.strokePath()
-    if (!editorZoom) {
-      graphics.fillStyle(style.dot, style.dotAlpha)
-      graphics.fillCircle(left.x, left.y, style.radius)
-      graphics.fillCircle(right.x, right.y, style.radius)
-    }
-    if (editorZoom) {
-      const scale = 1 / Math.max(0.01, editorZoom)
-      graphics.fillStyle(0x112c3d, 1)
-      graphics.fillCircle(point.x, point.y, 8 * scale)
-      graphics.lineStyle(2 * scale, 0x66d9ff, 1)
-      graphics.strokeCircle(point.x, point.y, 8 * scale)
-      graphics.fillStyle(0xf4f7fb, 1)
-      graphics.fillCircle(point.x, point.y, 3.5 * scale)
-    }
+    paintCheckpoint(graphics, gate, index === nextCheckpoint, editorZoom)
   }
+}
+
+export interface RaceCheckpointBatch {
+  readonly graphics: Phaser.GameObjects.Graphics
+  readonly bounds: WorldBounds
+  readonly index: number
+  setActive(active: boolean): void
+}
+
+function checkpointBounds({ left, right }: CheckpointGate): WorldBounds {
+  const padding = ACTIVE_CHECKPOINT.radius
+  return {
+    left: Math.min(left.x, right.x) - padding,
+    top: Math.min(left.y, right.y) - padding,
+    right: Math.max(left.x, right.x) + padding,
+    bottom: Math.max(left.y, right.y) + padding,
+  }
+}
+
+function createCheckpointBatch(
+  scene: Phaser.Scene,
+  gate: CheckpointGate,
+  index: number,
+  initiallyActive: boolean,
+): RaceCheckpointBatch {
+  const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
+  let active = initiallyActive
+  paintCheckpoint(graphics, gate, active)
+  return {
+    graphics,
+    bounds: checkpointBounds(gate),
+    index,
+    setActive(nextActive) {
+      if (active === nextActive) return
+      active = nextActive
+      graphics.clear()
+      paintCheckpoint(graphics, gate, active)
+    },
+  }
+}
+
+/** Independent gates allow the race scene to cull markers without rebuilding them. */
+export function createRaceCheckpointBatches(
+  scene: Phaser.Scene,
+  path: RoadPath,
+  checkpoints: readonly number[],
+  nextCheckpoint?: number,
+): RaceCheckpointBatch[] {
+  const batches: RaceCheckpointBatch[] = []
+  for (const index of checkpoints) {
+    if (batches.length === MAX_RECOVERY_CHECKPOINTS) break
+    const gate = checkpointGate(path, index)
+    if (gate) batches.push(createCheckpointBatch(scene, gate, index, index === nextCheckpoint))
+  }
+  return batches
 }
 
 const CUE_APPROACH: Record<RoadTransitionCue['kind'], number> = {

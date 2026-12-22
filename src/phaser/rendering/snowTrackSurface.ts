@@ -4,7 +4,7 @@ import type { SnowTrailSegment } from '@/presentation/snowTrails'
 import { TIRE_TRAIL_PROFILES, type TireTrailProfile } from '@/presentation/tireTrailMaterials'
 
 const BRUSH = 'trackforge-snow-trail-brush-v1'
-const POOL_LIMIT = 48
+export const SNOW_TRACK_POOL_LIMIT = 48
 
 export interface SnowTrackSurface {
   readonly key: string
@@ -20,19 +20,43 @@ interface Pool {
 }
 const pools = new WeakMap<Phaser.Textures.TextureManager, Pool>()
 
-function acquire(manager: Phaser.Textures.TextureManager, pixels: number) {
+function poolFor(manager: Phaser.Textures.TextureManager) {
   let pool = pools.get(manager)
   if (!pool) { pool = { free: [], count: 0 }; pools.set(manager, pool) }
-  const existing = pool.free.pop()
-  if (existing) {
-    if (existing.width !== pixels || existing.height !== pixels) existing.setSize(pixels, pixels)
-    return { texture: existing, pool }
-  }
-  if (pool.count >= POOL_LIMIT) throw new Error('Snow track texture pool exhausted')
+  return pool
+}
+
+function allocate(manager: Phaser.Textures.TextureManager, pixels: number, pool: Pool) {
+  if (pool.count >= SNOW_TRACK_POOL_LIMIT) throw new Error('Snow track texture pool exhausted')
   const texture = manager.addDynamicTexture(`snow-trail-gpu-${pool.count}`, pixels, pixels)
   if (!texture) throw new Error('Could not allocate GPU snow trail texture')
   pool.count++
-  return { texture, pool }
+  return texture
+}
+
+function resizeSurface(texture: Phaser.Textures.DynamicTexture, pixels: number): void {
+  if (texture.width !== pixels || texture.height !== pixels) texture.setSize(pixels, pixels)
+}
+
+function acquire(manager: Phaser.Textures.TextureManager, pixels: number) {
+  const pool = poolFor(manager)
+  const existing = pool.free.pop()
+  if (existing) {
+    resizeSurface(existing, pixels)
+    return { texture: existing, pool }
+  }
+  return { texture: allocate(manager, pixels, pool), pool }
+}
+
+/** Allocate and resize free framebuffers before driving. Active leases remain
+ * untouched if another renderer is still using the pool. */
+export function prepareSnowTrackSurfaces(scene: Phaser.Scene, pixels: number): void {
+  if (scene.game.renderer?.type !== Phaser.WEBGL) return
+  const manager = scene.textures
+  ensureBrush(manager)
+  const pool = poolFor(manager)
+  for (const texture of pool.free) resizeSurface(texture, pixels)
+  while (pool.count < SNOW_TRACK_POOL_LIMIT) pool.free.push(allocate(manager, pixels, pool))
 }
 
 function ensureBrush(manager: Phaser.Textures.TextureManager): void {

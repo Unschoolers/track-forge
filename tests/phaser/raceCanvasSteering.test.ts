@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('phaser', () => ({
   default: {
+    WEBGL: 2,
     Scene: class {},
     BlendModes: { ADD: 1 },
     Scenes: { Events: { SHUTDOWN: 'shutdown' } },
@@ -21,12 +22,11 @@ vi.mock('@/phaser/rendering/bridgeRenderer', () => ({
 vi.mock('@/phaser/rendering/nightRenderer', () => ({ renderNightLights: vi.fn(), renderNightShade: vi.fn() }))
 vi.mock('@/phaser/rendering/trackRenderer', () => ({
   renderRaceTrackGeometryBase: vi.fn(), renderTrackGeometryStructureUnderlay: vi.fn(),
-  renderRecoveryCheckpoints: vi.fn(),
 }))
 vi.mock('@/phaser/rendering/lampPostRenderer', () => ({ buildLampPosts: () => [], renderLampPosts: vi.fn() }))
 vi.mock('@/phaser/rendering/treeRenderer', () => ({ renderTrees: vi.fn() }))
 vi.mock('@/phaser/rendering/terrainRenderer', () => ({ buildTerrainPresentation: vi.fn(() => []), renderTerrainPrimitives: vi.fn() }))
-vi.mock('@/phaser/rendering/environmentRenderer', () => ({ GroundTextureRenderer: class { render() {} } }))
+vi.mock('@/phaser/rendering/environmentRenderer', () => ({ GroundTextureRenderer: class { render() {} destroy() {} } }))
 vi.mock('@/phaser/rendering/sceneryRenderer', () => ({ SceneryRenderer: class { render() {} destroy() {} } }))
 
 import { RaceInputController, STEERING_RETURN_MS } from '@/phaser/input/raceInput'
@@ -73,7 +73,7 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
     setVisible(visible: boolean) { this.visible = visible; return this },
     fillStyle: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
     closePath: vi.fn(), fillPath: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn(),
-    fillTriangle: vi.fn(),
+    fillTriangle: vi.fn(), strokePath: vi.fn(), fillCircle: vi.fn(), clear: vi.fn(),
   })
   const camera = {
     width: 320 * pixelRatio,

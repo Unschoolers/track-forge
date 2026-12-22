@@ -114,7 +114,11 @@ function createMarkingBatches(scene: Phaser.Scene, markingsDepth: number) {
   return { batches, addBatch, scene, markingsDepth }
 }
 
-const batchSize = (count: number) => Math.max(128, Math.ceil(count / 64))
+// A dash spans three path samples. Small groups keep offscreen strokes out
+// of a phone viewport, while the cap bounds display objects on long stages.
+const MIN_MARKINGS_PER_BATCH = 16
+const MAX_MARKING_BATCHES = 64
+const batchSize = (count: number) => Math.max(MIN_MARKINGS_PER_BATCH, Math.ceil(count / MAX_MARKING_BATCHES))
 
 function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
   night: boolean, environmentId: TrackEnvironmentId, bakeToyCurbs: boolean): void {
@@ -208,10 +212,12 @@ export function renderRaceTrackGeometryBase(
   renderTrackMarkers(graphics, geometry, night)
   const transitionCues = buildRoadTransitionCues(geometry.path, night)
   const transitionBatchSize = batchSize(transitionCues.length)
-  const cueBoundsPoints = (cue: typeof transitionCues[number]): readonly [Vector2, Vector2] => [
-    { x: cue.center.x - 30, y: cue.center.y - 30 },
-    { x: cue.center.x + 30, y: cue.center.y + 30 },
-  ]
+  const cueBoundsPoints = ({ center, span }: typeof transitionCues[number]): readonly [Vector2, Vector2] => {
+    // Gates can widen on bends. Include the longest arrow or slash offset
+    // in any orientation, with the batch padding covering stroke widths.
+    const radius = Math.hypot(Math.max(Math.abs(span.min), Math.abs(span.max)), 8)
+    return [{ x: center.x - radius, y: center.y - radius }, { x: center.x + radius, y: center.y + radius }]
+  }
   for (let index = 0; index < transitionCues.length; index += transitionBatchSize) {
     const batch = transitionCues.slice(index, index + transitionBatchSize)
     addBatch(batch, cueBoundsPoints, target => {
