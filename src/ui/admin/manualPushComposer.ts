@@ -16,12 +16,12 @@ function createScheduleField() {
   }
   function time(now: number) {
     const timestamp = input.value ? new Date(input.value).getTime() : now
-    const valid = Number.isSafeInteger(timestamp) && timestamp >= now && timestamp <= now + PUSH_NOTIFICATION_MAX_SCHEDULE_MS
+    const valid = !input.validity.badInput && Number.isSafeInteger(timestamp) && timestamp >= now && timestamp <= now + PUSH_NOTIFICATION_MAX_SCHEDULE_MS
     if (valid) input.removeAttribute('aria-invalid')
     else input.setAttribute('aria-invalid', 'true')
     return valid ? timestamp : undefined
   }
-  input.addEventListener('input', update)
+  input.addEventListener('input', () => { input.removeAttribute('aria-invalid'); update() })
   update()
   return { element: pushField('Schedule (local time, optional)', input), input, note, update, time }
 }
@@ -57,6 +57,7 @@ export function createManualPushComposer(submit: SubmitPushCommand) {
   function clear() {
     pending = undefined
     fields.title.value = fields.body.value = schedule.input.value = ''
+    for (const field of [fields.title, fields.body, schedule.input]) field.removeAttribute('aria-invalid')
     preview.update()
     schedule.update()
     update()
@@ -74,7 +75,7 @@ export function createManualPushComposer(submit: SubmitPushCommand) {
       const error = pushMessageError(fields, false)
       const scheduledAt = schedule.time(Date.now())
       if (error || scheduledAt === undefined) { report(error || 'Choose a future time within 90 days, or leave the schedule blank.', true); return }
-      const time = schedule.input.value ? ` at ${new Date(scheduledAt).toISOString()} UTC` : ' as soon as possible'
+      const time = schedule.input.value ? ` at ${new Date(scheduledAt).toISOString()}` : ' as soon as possible'
       if (!window.confirm(`Queue this push broadcast to opted-in devices${time}?`)) return
       pending = { action: 'schedule', id: crypto.randomUUID(), title: fields.title.value.trim(), body: fields.body.value.trim(), scheduledAt }
     }
