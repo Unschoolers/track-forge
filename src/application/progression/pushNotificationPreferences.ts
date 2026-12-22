@@ -1,4 +1,4 @@
-/** Installation-scoped push consent; no account credential or token enters web storage. */
+/** Installation-scoped consent stores only the messaging token and owner, never authentication credentials. */
 export interface PushDeviceState {
   readonly available: boolean
   readonly permitted: boolean
@@ -49,7 +49,7 @@ export class PushNotificationPreferences implements PushNotificationPreferencesP
 
   private requireCurrent(account: PushOwner, revision: number): void {
     const current = this.current()
-    if (revision !== this.revision || current?.owner !== account.owner || current.epoch !== account.epoch) {
+    if (revision !== this.revision || !current || current.owner !== account.owner || current.epoch !== account.epoch) {
       throw new Error('Account changed. Open Profile to manage notifications.')
     }
   }
@@ -58,7 +58,8 @@ export class PushNotificationPreferences implements PushNotificationPreferencesP
     const state = await this.device.state()
     if (!state.available) return 'unavailable'
     const account = this.current()
-    if (!account) return 'signed-out'
+    // A reopened browser has no session; it can still revoke previously granted local consent.
+    if (!account) return state.owner && state.token && state.permitted ? 'on' : 'signed-out'
     if (state.owner === account.owner && state.token && state.permitted) return 'on'
     return state.owner === account.owner && !state.permitted ? 'blocked' : 'off'
   }
