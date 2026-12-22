@@ -4,6 +4,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { createRaceBitmapLayers, type BakeableBitmapTiles } from '@/presentation/environments/meadowBitmapTiles'
 import { GROUND_TILE_SIZE, groundViewportBounds, visibleGroundTiles, type GroundTile, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { BRIDGE_APPROACH_BITMAP_DEPTH, BRIDGE_DECK_BITMAP_DEPTH, ROAD_BITMAP_DEPTH, type MeadowBitmapRenderer } from './meadowBitmapRenderer'
+import { raceTileVisibility } from './raceTileVisibility'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 export const RACE_ATLAS_BUDGET = 128 * 1024 * 1024
@@ -108,12 +109,25 @@ export function groupRaceAtlasFrames<T extends { readonly texture: string }>(fra
 class AtlasLayer {
   readonly frames = new Map<string, AtlasFrame>()
   private readonly images: Phaser.GameObjects.Image[] = []
+  private bound = 0
   private visible = 0
   private signature = ''
 
   constructor(private readonly scene: Phaser.Scene, private readonly depth: number) {}
 
-  render(bounds: WorldBounds): void {
+  render(bounds: WorldBounds, inView: (x: number, y: number) => boolean): void {
+    this.bindWindow(bounds)
+    this.visible = 0
+    for (let i = 0; i < this.bound; i++) {
+      const image = this.images[i]
+      if (!image) continue
+      const visible = inView(image.x, image.y)
+      if (visible !== image.visible) image.setVisible(visible)
+      if (visible) this.visible++
+    }
+  }
+
+  private bindWindow(bounds: WorldBounds): void {
     const left = Math.floor(bounds.left / GROUND_TILE_SIZE)
     const top = Math.floor(bounds.top / GROUND_TILE_SIZE)
     const right = Math.floor(bounds.right / GROUND_TILE_SIZE)
@@ -135,10 +149,10 @@ class AtlasLayer {
         image.setTexture(texture, frame)
       }
       image.setPosition(tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE)
-        .setDisplaySize(GROUND_TILE_SIZE, GROUND_TILE_SIZE).setVisible(true)
+        .setDisplaySize(GROUND_TILE_SIZE, GROUND_TILE_SIZE)
     })
-    for (let i = frames.length; i < this.images.length; i++) this.images[i]?.setVisible(false)
-    this.visible = frames.length
+    for (let i = frames.length; i < this.bound; i++) this.images[i]?.setVisible(false)
+    this.bound = frames.length
     this.signature = signature
   }
 
@@ -295,7 +309,9 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
   scene.events.once('shutdown', destroy)
   return {
     render(view: GroundViewport, bounds = groundViewportBounds(view)) {
-      if (!destroyed) for (const layer of layers) layer.render(bounds)
+      if (destroyed) return
+      const inView = raceTileVisibility(view, GROUND_TILE_SIZE)
+      for (const layer of layers) layer.render(bounds, inView)
     },
     warmVisible() { /* All texture pages are already resident. */ },
     // Preserve the diagnostic's four material groups; bridge walls belong

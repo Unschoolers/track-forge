@@ -38,7 +38,7 @@ export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | unde
   if (profile.precipitation === 'none' && !profile.lightning && profile.surfaceWeathering === 'none') {
     const trails = new SnowTrackRenderer(scene, geometry, options.quality, { night: options.night, roadCoverage: undefined, environment: options.environment })
     return {
-      render: (_camera, _elapsed, _ratio, { deltaSeconds: dt, vehicles, running }) => trails.render(running ? vehicles : [], dt),
+      render: (_camera, _elapsed, _ratio, { deltaSeconds: dt, vehicles, running, rotation }) => trails.render(running ? vehicles : [], dt, rotation),
       destroy: () => trails.destroy(),
     }
   }
@@ -90,7 +90,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     if (!this.options.reducedMotion) this.clock += Math.max(0, Math.min(.1, deltaSeconds))
     this.precipitation?.render(camera, ratio, rotation, deltaSeconds)
     this.spray?.render(running ? vehicles : [], deltaSeconds)
-    this.snowTracks.render(running ? vehicles : [], deltaSeconds)
+    this.snowTracks.render(running ? vehicles : [], deltaSeconds, rotation)
     const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
     this.wet?.render(centerX, centerY, rotation, { elapsed: this.clock, flash: intensity, vehicles: lights })
     const resized = width !== this.width || height !== this.height

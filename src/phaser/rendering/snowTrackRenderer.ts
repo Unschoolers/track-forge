@@ -8,6 +8,7 @@ import { TIRE_TRAIL_PROFILES, tireMaterial, type TireMaterial, type TireTrailPro
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { inRoadQuad } from '@/presentation/stormPuddles'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { raceTileVisibility } from './raceTileVisibility'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { createSnowTrackSurface, prepareSnowTrackSurfaces, SNOW_TRACK_POOL_LIMIT, type SnowTrackSurface } from './snowTrackSurface'
 
@@ -19,6 +20,7 @@ interface Chunk {
   readonly surface: SnowTrackSurface
   readonly image: Phaser.GameObjects.Image
   readonly profile: TireTrailProfile
+  ready: boolean
   touched: number
   faded: number
 }
@@ -56,9 +58,22 @@ export class SnowTrackRenderer {
     this.quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   }
 
-  render(vehicles: readonly RaceVehicle[], deltaSeconds: number): void {
+  render(vehicles: readonly RaceVehicle[], deltaSeconds: number, rotation: number): void {
     const dt = Math.max(0, Math.min(.1, deltaSeconds))
-    if (dt === 0) return
+    if (dt > 0) this.advance(vehicles, dt)
+    if (!this.chunks.size) return
+    // Visibility belongs to the painted road patch, independent of the car.
+    const { scrollX, scrollY, width, height, zoom } = this.scene.cameras.main
+    const inView = raceTileVisibility({
+      centerX: scrollX + width / 2, centerY: scrollY + height / 2, width, height, zoom, rotation,
+    }, SIZE)
+    for (const { image, ready } of this.chunks.values()) {
+      const visible = ready && inView(image.x, image.y)
+      if (image.visible !== visible) image.setVisible(visible)
+    }
+  }
+
+  private advance(vehicles: readonly RaceVehicle[], dt: number): void {
     this.clock += dt
     const currentIds = new Set(vehicles.map(vehicle => vehicle.id))
     for (const id of this.activeIds) if (!currentIds.has(id)) this.sampler.forget(id)
@@ -120,7 +135,7 @@ export class SnowTrackRenderer {
     const surface = createSnowTrackSurface(this.scene, key, this.pixels, { size: SIZE, origin, night: this.night, profile })
     const image = this.scene.add.image(origin.x, origin.y, surface.key).setOrigin(0)
       .setDisplaySize(SIZE, SIZE).setDepth(WORLD_RENDER_DEPTH.road + .45).setVisible(false)
-    const chunk = { surface, image, profile, touched: this.clock, faded: this.clock }
+    const chunk = { surface, image, profile, ready: false, touched: this.clock, faded: this.clock }
     this.chunks.set(key, chunk)
     return chunk
   }
@@ -139,7 +154,7 @@ export class SnowTrackRenderer {
     let uploads = 0
     for (const key of this.dirty) {
       const chunk = this.chunks.get(key)
-      if (chunk) { chunk.surface.flush(); chunk.image.setVisible(true) }
+      if (chunk) { chunk.surface.flush(); chunk.ready = true }
       this.dirty.delete(key)
       if (++uploads >= UPLOAD_BUDGET) break
     }
