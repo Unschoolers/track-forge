@@ -102,6 +102,21 @@ describe('public Garage test drive', () => {
     expect(app.snapshot()).toMatchObject({ raceLighting: 'night', overlay: { type: 'race-setup', returnTo: { type: 'track-library', purpose: 'edit' } } })
   })
 
+  it('rolls back a partially published trial when a race listener fails at startup', () => {
+    const { app, race, start, writes } = setup()
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    const unsubscribe = race.subscribe(snapshot => {
+      if (snapshot.setup?.shopTrial) throw new Error('Track renderer unavailable')
+    })
+    expect(() => start()).toThrow('Track renderer unavailable')
+    unsubscribe()
+    expect(race.snapshot().track).toBeNull()
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'garage' } })
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay.type).toBe('none')
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
   it('restarts, exits and backgrounds without writing any race state or opening other activities', () => {
     const { app, race, start, writes } = setup()
     app.dispatch({ type: 'open-garage', returnTo: 'home' })

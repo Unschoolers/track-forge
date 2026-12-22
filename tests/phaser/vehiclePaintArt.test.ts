@@ -14,16 +14,15 @@ type Bitmap = HTMLImageElement | HTMLCanvasElement
 function paintCanvas() {
   const pixels = new Map<Bitmap, Uint8ClampedArray>()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
-    const canvas = this
     return {
-      canvas,
+      canvas: this,
       drawImage: (image: Bitmap) => {
         const source = pixels.get(image)
-        if (source) pixels.set(canvas, source.slice())
+        if (source) pixels.set(this, source.slice())
       },
-      getImageData: () => ({ data: pixels.get(canvas)?.slice() }),
+      getImageData: () => ({ data: pixels.get(this)?.slice() }),
       createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
-      putImageData: ({ data }: ImageData) => pixels.set(canvas, data.slice()),
+      putImageData: ({ data }: ImageData) => pixels.set(this, data.slice()),
       globalCompositeOperation: 'source-over',
     } as unknown as CanvasRenderingContext2D
   })
