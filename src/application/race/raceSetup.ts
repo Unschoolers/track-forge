@@ -39,12 +39,16 @@ export function updateRaceAgainSelection(
   return { ...previous, choices, ...(nextOpponent ? { ghostOpponent: nextOpponent } : {}) }
 }
 
-export function skinTrialAvailable(state: AppSnapshot): boolean {
+export function garageTrialAvailable(state: AppSnapshot): boolean {
   const { overlay } = state
-  return state.mode === 'home' && state.cupPracticeAllowed === true && overlay.type === 'garage' &&
+  return state.mode === 'home' && overlay.type === 'garage' &&
     (overlay.returnTo === 'home' || overlay.returnTo === 'race-setup') &&
     !overlay.weeklyCup && overlay.raceSetupReturn?.type !== 'inbox' && !state.currentTrack?.inboxChallengeOrigin &&
     !state.cup && !state.cupPractice && !state.rankedRun
+}
+
+export function skinTrialAvailable(state: AppSnapshot): boolean {
+  return state.cupPracticeAllowed === true && garageTrialAvailable(state)
 }
 
 /** New quick races use a fresh grid. Retrying a race keeps its recorded grid. */
