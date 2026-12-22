@@ -102,7 +102,40 @@ function economy(data: Extract<ReportData, {report: 'economy'}>) {
   return { metrics, primary: colors, secondary: sources }
 }
 
-function shopEconomy(data: NonNullable<Extract<ReportData, { report: 'economy' }>['shop']>) {
+type ShopReport = NonNullable<Extract<ReportData, { report: 'economy' }>['shop']>
+type Stock = NonNullable<ShopReport['stock']>
+
+function stockRankLabel(rank: Stock['medianEligibleCans']): string {
+  return rank ? `${rank.cans}${rank.atLeast ? '+' : ''}` : '—'
+}
+
+function stockGroupLabel({ from, through }: Stock['distribution'][number]): string {
+  if (through === null) return `${from}+`
+  return from === through ? String(from) : `${from}–${through}`
+}
+
+function shopStockReport(stock: Stock, outstandingCoins: number | null) {
+  const sectionRoot = section('Current Shop stock')
+  const metrics = createUiSurface('div', 'data-metrics', 'dense')
+  metrics.append(adminMetric('Outstanding coins', outstandingCoins ?? '—'),
+    adminMetric('Median sellable SR cans', stockRankLabel(stock.medianEligibleCans)),
+    adminMetric('90th percentile sellable SR cans', stockRankLabel(stock.p90EligibleCans)))
+  const freshness = Date.now() - stock.startedAt > SHOP_STOCK_STALE_MS
+  const sampled = `${new Date(stock.startedAt).toLocaleString()} – ${new Date(stock.completedAt).toLocaleString()}`
+  sectionRoot.append(metrics, element('p', freshness ? 'data-warning' : 'admin-muted',
+    `${freshness ? 'Delayed · ' : ''}Snapshot window ${sampled}. Current stock is independent of the report dates.`),
+  element('p', stock.unreadableAccounts ? 'data-warning' : 'admin-muted',
+    `${stock.coveredAccounts} of ${stock.coveredAccounts + stock.unreadableAccounts} account snapshots included. Deleting accounts are excluded.`))
+  if (stock.coveredAccounts) {
+    sectionRoot.append(breakdown('Accounts by sellable SR cans',
+      stock.distribution.map(group => ({ label: stockGroupLabel(group), value: group.accounts })), 'given'))
+  }
+  return sectionRoot
+}
+
+const SHOP_STOCK_STALE_MS = 15 * 60_000
+
+function shopEconomy(data: ShopReport) {
   const shop = section('Shop economy')
   const metrics = createUiSurface('div', 'data-metrics', 'dense')
   const debited = Object.values(data.debitedCans).reduce((sum, value) => sum + value, 0)
@@ -116,8 +149,9 @@ function shopEconomy(data: NonNullable<Extract<ReportData, { report: 'economy' }
   })))
   shop.append(metrics, distributionRows(comparisons))
   shop.append(element('p', 'admin-muted', 'Recorded Shop operations. Earlier receipts may be missing.'))
-  if (data.coinsGifted === null || data.outstandingCoins === null)
-    shop.append(element('p', 'admin-muted', 'Gifted and outstanding coins are unavailable.'))
+  if (data.coinsGifted === null) shop.append(element('p', 'admin-muted', 'Gifted coin totals are unavailable.'))
+  if (data.stock) shop.append(shopStockReport(data.stock, data.outstandingCoins))
+  else shop.append(element('p', 'admin-muted', 'Current Shop stock is waiting for the first complete sync.'))
   if (Object.entries(data.receiptCans).some(([color, value]) => value !== data.debitedCans[color as PaintColor]))
     shop.append(element('p', 'data-warning', 'Recorded sales and paint debits differ in this window. Check projection freshness.'))
   return shop
@@ -145,7 +179,7 @@ function activity(data: Extract<ReportData, {report: 'activity'}>) {
 
 function hasRecordedEconomy(data: Extract<ReportData, { report: 'economy' }>): boolean {
   const { spent, convertedOut, shop, trend } = data
-  return Boolean(spent || convertedOut || shop?.coinsEarned || shop?.coinsSpent || shop?.debitReceipts || trend.some(row => row.count))
+  return Boolean(spent || convertedOut || shop?.coinsEarned || shop?.coinsSpent || shop?.debitReceipts || shop?.stock || trend.some(row => row.count))
 }
 
 export function renderReport(data: ReportData) {

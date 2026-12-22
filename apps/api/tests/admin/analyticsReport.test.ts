@@ -7,7 +7,9 @@ import { emptyActivityDaily } from '../../src/progression/activityDaily.js'
 const now = Date.parse('2026-12-18T10:00:00Z')
 const query = (report: string) => new URLSearchParams({ report, end: '2026-12-18', days: '7' })
 function fixture(...rows: unknown[]) {
-  const item = vi.fn(() => ({ read: async () => ({ resource: { caughtUpAt: now, token: 'private' } }) }))
+  const item = vi.fn((id: string) => ({ read: async (): Promise<{ resource?: unknown }> => ({
+    resource: id === 'stock' ? undefined : { caughtUpAt: now, token: 'private' },
+  }) }))
   const pages = [...rows]
   const read = vi.fn(() => ({ hasMoreResults: () => pages.length > 0, fetchNext: async () => ({ resources: [pages.shift()] }) }))
   return { store: { item, items: { query: read } } as unknown as Container, item, read }
@@ -81,4 +83,19 @@ it('reports recorded Shop receipts alongside legacy paint days without implying 
       debitedCans: { gold: 10 }, purchases: { blue: { metallic: 1 } },
     },
   })
+})
+
+it('reports the materialized current stock separately from the receipt date window', async () => {
+  const stock = { startedAt: now - 60_000, completedAt: now, coveredAccounts: 6, unreadableAccounts: 1,
+    outstandingCoins: 55, medianEligibleCans: { cans: 10, atLeast: false }, p90EligibleCans: { cans: 1025, atLeast: true },
+    distribution: [{ from: 0, through: null, accounts: 6 }] }
+  const { store, item, read } = fixture()
+  item.mockImplementation(id => ({ read: async () => ({ resource: id === 'stock' ? {
+    id: 'stock', projection: 'shop-stock-v1', _etag: 'etag', latest: stock, pending: { token: 'private' },
+  } : { caughtUpAt: now } }) }))
+  const result = await analyticsReport(store, query('economy'), now)
+  expect(item).toHaveBeenCalledWith('stock', 'shop-stock-v1')
+  expect(read).toHaveBeenCalledOnce()
+  expect(result).toMatchObject({ shop: { outstandingCoins: 55, stock } })
+  expect(JSON.stringify(result)).not.toContain('private')
 })

@@ -10,6 +10,7 @@ import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { ECONOMY_PARTITION } from '../progression/economyFeed.js'
 import { ACTIVITY_PARTITION } from '../progression/activityFeed.js'
 import { emptyEconomyDaily, type EconomyDaily } from '../progression/economyDaily.js'
+import { readShopStock, type ShopStockSummary } from '../progression/shopStockReport.js'
 import { emptyShopEconomyDaily, mergeShopEconomyDaily } from '../progression/shopEconomyDaily.js'
 import { emptyActivityDaily } from '../progression/activityDaily.js'
 
@@ -45,7 +46,7 @@ async function readDays<T>(store: Container, partitionKey: string, range: Return
   return { rows, caughtUpAt: resource?.caughtUpAt ?? null }
 }
 
-function economySummary(rows: Map<string, EconomyDaily>) {
+function economySummary(rows: Map<string, EconomyDaily>, stock: ShopStockSummary | null) {
   const granted = emptyEconomyDaily().granted
   const sources = { 'quest-reward': 0, 'inbox-gift': 0, 'driver-level-reward': 0, 'live-event-reward': 0 }
   const shop = emptyShopEconomyDaily()
@@ -61,7 +62,8 @@ function economySummary(rows: Map<string, EconomyDaily>) {
     if (day.shop) mergeShopEconomyDaily(shop, day.shop)
   }
   return { granted, sources, spent, convertedIn, convertedOut,
-    shop: { ...shop, coverage: 'recorded-shop-operations' as const, coinsGifted: null, outstandingCoins: null } }
+    shop: { ...shop, coverage: 'recorded-shop-operations' as const, coinsGifted: null,
+      outstandingCoins: stock?.outstandingCoins ?? null, stock } }
 }
 
 function activitySummary(rows: Map<string, Activity>) {
@@ -80,8 +82,10 @@ export async function analyticsReport(store: Container, params: URLSearchParams,
   if (report === 'driving') return readDrivingAnalytics(store)
   const range = reportRange(params, now)
   if (report === 'economy') {
-    const { rows, caughtUpAt } = await readDays<EconomyDaily>(store, ECONOMY_PARTITION, range)
-    return { report, caughtUpAt, ...economySummary(rows), trend: range.dates.map(date => {
+    const [{ rows, caughtUpAt }, stock] = await Promise.all([
+      readDays<EconomyDaily>(store, ECONOMY_PARTITION, range), readShopStock(store),
+    ])
+    return { report, caughtUpAt, ...economySummary(rows, stock), trend: range.dates.map(date => {
       const row = rows.get(date)
       return { date, count: row ? paintTotal(row.granted) : 0 }
     }) }
