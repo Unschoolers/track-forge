@@ -60,6 +60,8 @@ The game's gift disclosure stays compact when empty and opens for pending gifts;
 
 Deploy the API before compatible clients. Verify 320px portrait and short landscape, touch/focus, artwork and material fallbacks, real API smoke and all CI gates before production. No new feature flag.
 
+Confirmed Shop gifts keep their original command in the current browser tab until the owner verifies the receipt or explicitly abandons the review. After a reload, a new authorized lookup of the same immutable recipient restores the review and requires another click to retry. The tab stores the command under a digest of the recipient binding, with no raw lookup token or account identifier.
+
 ## Shop gifts and versioned history
 
 Deploy the API with both gift contract versions before updating Race Control and
