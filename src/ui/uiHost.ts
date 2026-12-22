@@ -5,6 +5,7 @@ import { guestNavigationController } from './guestNavigation'
 import { GuestAccountPrompt, guestAccountActions } from './guestAccountPrompt'
 import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
+import { garageShopTrialActions } from './garageShopTrialActions'
 import { garageSkinTrialActions } from './garageSkinTrialActions'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
@@ -603,7 +604,7 @@ export class DomUiHost implements UiHost {
     const history = cloud?.paintHistory?.bind(cloud)
     const progressionHistory = cloud?.progressionHistory?.bind(cloud)
     const trialController = new AbortController()
-    return createGarageModal(overlay.draft ?? state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
+    return createGarageModal(state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
       close, save: (builds, car) => {
         const before = this.controller.snapshot()
         this.controller.dispatch({ type: 'save-player-builds', builds, car })
@@ -612,6 +613,7 @@ export class DomUiHost implements UiHost {
       },
       reactions: reactionGarageActions(this.controller, this.runtime.cloudProgress),
       ...garageSkinTrialActions(state, this.controller, cloud, trialController.signal),
+      ...garageShopTrialActions(state, this.controller, cloud, trialController.signal),
       raceAgain: () => this.controller.dispatch(weeklyCup ? { type: 'start-weekly-cup', week: weeklyCup.week } : { type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
       ...(this.runtime.cloudProgress?.convertPaint ? { convert: (car, color, batches) => this.controller.dispatch({ type: 'convert-car-paint', car, color, batches }) } : {}),
@@ -628,7 +630,8 @@ export class DomUiHost implements UiHost {
       ...(progressionHistory ? { progressionHistory } : {}),
       historyRevision: () => cloud?.snapshot()?.progress?.revision,
       registerCleanup: cleanup => { this.overlayCleanup = () => { trialController.abort(); cleanup() } },
-    }, { notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, initialNeon: state.preferences.neonColor, multiplayer: overlay.returnTo === 'nearby', rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
+    }, { initialDraft: overlay.draft, restoreShop: overlay.restoreShop,
+      notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, initialNeon: state.preferences.neonColor, multiplayer: overlay.returnTo === 'nearby', rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
   }
   private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {
     if (!state.quests) return
@@ -894,6 +897,7 @@ export class DomUiHost implements UiHost {
       )
     }
     return createPauseModal({
+      shopTrial: Boolean(race.setup?.shopTrial),
       cupRestart: state.cupPractice?.competitive ? { remaining: state.cupPractice.remainingRestarts ?? 0,
         busy: state.cupPractice.status === 'loading' } : undefined,
       garage: !state.cupPractice?.competitive && state.paused && !state.cup && !state.rankedRun && garagePauseAvailable(race)
