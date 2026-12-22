@@ -9,7 +9,7 @@ function economyChange(change: { kind?: string }) {
   if (change.kind !== 'paint-transaction') return null
   const tx = decodePaintTransaction(change)
   if (!tx) throw new Error('Invalid paint transaction in EconomyDaily feed')
-  if (tx.type === 'opening-balance') return null
+  if (tx.type === 'opening-balance' || tx.type === 'shop-sale') return null
   return { date: new Date(tx.timestamp).toISOString().slice(0, 10),
     apply: (totals: ReturnType<typeof emptyEconomyDaily>) => addEconomyTransaction(totals, tx) }
 }
