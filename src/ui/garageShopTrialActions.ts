@@ -14,8 +14,9 @@ export function garageShopTrialActions(
   state: AppSnapshot, controller: Pick<UiControllerPort, 'snapshot' | 'dispatch' | 'testDriveShop'>,
   cloud: TrialAccount | undefined, lifetime: AbortSignal,
 ) {
+  const loadShopTrialConfig = () => readShopTrialConfig(cloud)
   if (!shopTrialAvailable(state)) {
-    return { shopTrialUnavailable: 'Open the Garage from Home to test drive this look.' }
+    return { loadShopTrialConfig, shopTrialUnavailable: 'Open the Garage from Home to test drive this look.' }
   }
   const account = cloud?.snapshot()?.userId
   const accountEpoch = cloud?.accountEpoch?.()
@@ -26,7 +27,7 @@ export function garageShopTrialActions(
     }
   }
   return {
-    loadShopTrialConfig: () => readShopTrialConfig(cloud),
+    loadShopTrialConfig,
     async shopTestDrive(appearance: ShopAppearance, draft: PlayerBuilds, signal: AbortSignal) {
       assertActive(signal)
       if (appearance.skin) {
