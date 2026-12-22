@@ -1,4 +1,4 @@
-import type { PushNotificationEventType, PushNotificationRule } from '@/domain/notifications/pushNotificationContract'
+import { PUSH_NOTIFICATION_TEMPLATE_VARIABLES, type PushNotificationEventType, type PushNotificationRule } from '@/domain/notifications/pushNotificationContract'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createPushMessageFields, createPushPreview, pushEventLabels, pushMessageError, pushStatus, type SubmitPushCommand } from './pushNotificationFields'
 
@@ -17,7 +17,7 @@ export function createPushRuleEditor(type: PushNotificationEventType, submit: Su
   const fields = createPushMessageFields()
   const preview = createPushPreview(fields, {
     name: type === 'season.started' ? 'Example season' : 'Example Cup',
-    startsAt: 'Jan 1, 18:00 UTC', endsAt: 'Jan 8, 18:00 UTC',
+    startsAt: '2027-01-01T18:00:00.000Z', endsAt: '2027-01-08T18:00:00.000Z',
   })
   const { status, report } = pushStatus()
   const save = button('Save event rule', `admin-push-save-${type}`, () => { void apply() }, 'tf-menu-action tf-menu-action--primary')
@@ -25,7 +25,7 @@ export function createPushRuleEditor(type: PushNotificationEventType, submit: Su
   const actions = element('div', 'admin-actions')
   actions.append(save, reset)
   const form = element('div', 'admin-push-form')
-  fields.fields.prepend(toggle, element('p', 'admin-muted', 'Templates: {{name}}, {{startsAt}}, {{endsAt}}.'))
+  fields.fields.prepend(toggle, element('p', 'admin-muted', `Templates: ${PUSH_NOTIFICATION_TEMPLATE_VARIABLES.map(variable => `{{${variable}}}`).join(', ')}.`))
   form.append(fields.fields, preview.element)
   details.append(summary, form, status, actions)
   card.append(details)
@@ -69,7 +69,16 @@ export function createPushRuleEditor(type: PushNotificationEventType, submit: Su
     await submit({ action: 'save-rule', rule: draft() }, report)
   }
 
-  for (const field of [enabled, fields.title, fields.body]) field.addEventListener('input', update)
+  function edit() {
+    if (fields.title.hasAttribute('aria-invalid') || fields.body.hasAttribute('aria-invalid')) {
+      const error = pushMessageError(fields, true)
+      report(error, Boolean(error))
+    } else report('')
+    update()
+  }
+  for (const field of [fields.title, fields.body]) field.addEventListener('input', edit)
+  enabled.addEventListener('change', edit)
+  enabled.addEventListener('input', edit)
   update()
   return { element: card, type, sync, setBusy: (value: boolean) => { busy = value; update() } }
 }
