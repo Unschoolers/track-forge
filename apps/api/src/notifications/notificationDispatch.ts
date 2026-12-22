@@ -1,5 +1,5 @@
 import type { NotificationJob } from './notificationModel.js'
-import type { PushDevice } from './pushDeviceStore.js'
+import type { PushDevice, PushDevicePage } from './pushDeviceStore.js'
 import type { PushDeliveryProvider, PushSendResult } from './fcmProvider.js'
 
 const MINUTE_MS = 60_000
@@ -10,7 +10,7 @@ const MAX_SEND_ATTEMPTS = 3
 export interface NotificationDispatchPort {
   now(): number
   checkpoint(job: NotificationJob, now: number): Promise<NotificationJob | undefined>
-  deviceIds(after: string, audienceAt: number, now: number): Promise<string[]>
+  deviceIds(after: string, audienceAt: number, now: number): Promise<PushDevicePage>
   activeDevice(id: string, audienceAt: number, now: number): Promise<PushDevice | undefined>
   removeDevice(device: PushDevice): Promise<void>
 }
@@ -73,7 +73,7 @@ async function processDevice(
 async function dispatchClaimed(
   port: NotificationDispatchPort, provider: PushDeliveryProvider, claim: NotificationJob, started: number,
 ): Promise<void> {
-  const ids = await port.deviceIds(claim.cursor, claim.audienceAt ?? started, started)
+  const { ids, hasMore } = await port.deviceIds(claim.cursor, claim.audienceAt ?? started, started)
   let job = claim
   for (const id of ids) {
     if (port.now() - started >= DISPATCH_BUDGET_MS) break
@@ -82,7 +82,8 @@ async function dispatchClaimed(
     job = next
   }
   const now = port.now()
-  const next = !ids.length ? completedJob(job) : { ...job, nextAttempt: now }
+  const pageCompleted = !ids.length || job.cursor === ids.at(-1)
+  const next = pageCompleted && !hasMore ? completedJob(job) : { ...job, nextAttempt: now }
   await port.checkpoint(next, now)
 }
 
