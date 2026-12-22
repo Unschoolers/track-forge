@@ -35,6 +35,7 @@ type MutateRegistration = (token: string, enabled: boolean) => Promise<void>
 export class PushNotificationPreferences implements PushNotificationPreferencesPort {
   private pending: Promise<unknown> = Promise.resolve()
   private revision = 0
+  private candidate: { owner: string; token: string } | undefined
 
   constructor(private readonly device: PushNotificationDevice,
     private readonly current: () => PushOwner | undefined,
@@ -66,25 +67,29 @@ export class PushNotificationPreferences implements PushNotificationPreferencesP
     const account = this.current()
     const revision = this.revision
     if (!account) return Promise.reject(new Error('Sign in before enabling notifications.'))
-    return this.queue(async () => {
+    // Web permission must be requested synchronously from the explicit tap, not after an async queue.
+    const directPermission = this.device.platform === 'web' ? this.device.requestNotificationPermission() : Promise.resolve(undefined)
+    return directPermission.then(result => this.queue(async () => {
       this.requireCurrent(account, revision)
       const state = await this.device.state()
       if (!state.available) throw new Error('Push messaging is not configured in this build.')
       this.requireCurrent(account, revision)
-      const permission = state.permitted || (await this.device.requestNotificationPermission()).permitted
-      if (!permission) throw new Error('Allow notifications in Android settings, then try again.')
+      const permission = result?.permitted ?? (state.permitted || (await this.device.requestNotificationPermission()).permitted)
+      if (!permission) throw new Error('Allow notifications in your device or browser settings, then try again.')
       this.requireCurrent(account, revision)
       await this.register(account, revision, state)
-    })
+    }))
   }
 
   private async register(account: PushOwner, revision: number, state: PushDeviceState): Promise<void> {
     const { token } = await this.device.getToken()
     this.requireCurrent(account, revision)
     if (!token) throw new Error('The device did not return a messaging token.')
+    this.candidate = { owner: account.owner, token }
     await this.mutate(token, true)
     this.requireCurrent(account, revision)
     await this.device.activate({ owner: account.owner, token })
+    this.candidate = undefined
     if (state.owner === account.owner && state.token && state.token !== token) {
       await this.mutate(state.token, false)
     }
@@ -121,11 +126,12 @@ export class PushNotificationPreferences implements PushNotificationPreferencesP
   private async remove(owner: string | undefined, mutate: MutateRegistration): Promise<void> {
     // Local display is revoked BEFORE any network request; offline opt-out is safe.
     const previous = await this.device.deactivate()
-    if (previous.owner === owner && previous.token) {
-      try { await mutate(previous.token, false) }
-      catch (cause) {
-        throw new Error('Notifications are off on this device. Server cleanup will expire automatically.', { cause })
-      }
+    const tokens = [previous, this.candidate].filter(value => value?.owner === owner).map(value => value?.token)
+    this.candidate = undefined
+    try {
+      for (const token of new Set(tokens)) if (token) await mutate(token, false)
+    } catch (cause) {
+      throw new Error('Notifications are off on this device. Server cleanup will expire automatically.', { cause })
     }
   }
 }
