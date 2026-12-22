@@ -27,8 +27,9 @@ vi.mock('../../src/infrastructure/config.js', () => ({
 }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 
-function database() {
-  let row: { id: string; userId: string; config: ShopConfig; _etag: string } | undefined
+function database(existing?: ShopConfig) {
+  let row: { id: string; userId: string; config: ShopConfig; _etag: string } | undefined = existing
+    ? { id: 'published', userId: 'admin-shop-config-v1', config: existing, _etag: String(existing.revision) } : undefined
   const entries: ShopConfigAudit[] = []
   const batch = vi.fn(async (operations: OperationInput[], _partition: string) => {
     const [setConfig, audit] = operations
@@ -81,7 +82,7 @@ it('atomically publishes a rate and price change with its actor and history', as
 
 it('rejects unavailable catalog items and preview timestamps before any mutation', async () => {
   const { batch } = database()
-  const listings = body.listings.map(listing => listing.car === 'blue' ? { ...listing, item: 'chrome' } : listing)
+  const listings = body.listings.map(listing => listing.car === 'blue' ? { ...listing, item: 'boost-trail' } : listing)
   expect(await adminShopConfigHandler(request('POST', { ...body, listings }), context)).toMatchObject({ status: 400 })
   expect(await adminShopConfigHandler(request('POST', { ...body, previewAt: 42 }), context)).toMatchObject({ status: 400 })
   expect(batch).not.toHaveBeenCalled()
@@ -101,4 +102,24 @@ it('allows one writer per revision and maintains a conditional replacement', asy
   expect(batch).toHaveBeenLastCalledWith([expect.objectContaining({ operationType: 'Replace', ifMatch: String(body.expectedRevision + 1) }),
     expect.objectContaining({ operationType: 'Create' })], expect.any(String))
   expect(entries).toHaveLength(2)
+})
+
+it('extends existing eight-item Studio terms without reopening unpublished offers or advancing their revision', async () => {
+  const previous: ShopConfig = { revision: 7, rate: 6, listings: DEFAULT_SHOP_CONFIG.listings
+    .filter(({ item }) => item === 'metallic' || item === 'neon')
+    .map(listing => listing.car === 'red' && listing.item === 'metallic'
+      ? { ...listing, published: false, price: 175, window: { startsAt: 100, endsAt: 300 } } : listing) }
+  const { batch } = database(previous)
+  const current = await readShopConfig(config)
+  expect(current.revision).toBe(7)
+  expect(current.rate).toBe(6)
+  expect(current.listings).toHaveLength(24)
+  expect(current.listings).toEqual(expect.arrayContaining(previous.listings))
+  expect(current.listings.filter(({ item }) => item === 'chrome').map(({ published, price }) => [published, price]))
+    .toEqual(Array.from({ length: 4 }, () => [false, 200]))
+  expect(batch).not.toHaveBeenCalled()
+  await expect(publishShopConfig(config, { expectedRevision: 7, rate: 6, listings: previous.listings }, actor, 500))
+    .rejects.toMatchObject({ status: 400 })
+  await expect(publishShopConfig(config, { expectedRevision: 7, rate: 6, listings: current.listings }, actor, 500))
+    .resolves.toMatchObject({ config: { revision: 8, listings: current.listings } })
 })
