@@ -22,7 +22,7 @@ it('keeps player and generation counts distinct across restarts and completed ro
     { id: 'purged-2', userId: 'purged', receivedAt: 9500 }])
 
   expect(current.summary).toMatchObject({
-    participants: 4, finishers: 2, repeatPlayers: 1, completionIntents: 2,
+    participants: 4, finishers: 2, repeatPlayers: 1, startedRuns: 5, completedRuns: 3, completionIntents: 2,
     meanRaceMs: 5000, meanElapsedMs: 7000, timedAttempts: 1, repeatTimingPlayers: 1, meanRepeatElapsedMs: 5000,
     rounds: [
       { issued: 5, verified: 4, abandoned: 0, unfinished: 1 },
@@ -52,12 +52,22 @@ it('counts abandoned generations for repeats without inventing their round histo
   ], 1, [])
   expect(owners).toEqual(new Set(['one-abandoned', 'two-abandoned', 'abandoned-then-started', 'waiting-to-start']))
   expect(summary).toMatchObject({
-    participants: 4, finishers: 1, repeatPlayers: 2,
+    participants: 4, finishers: 1, repeatPlayers: 2, startedRuns: 6, completedRuns: 1,
     rounds: [
       { issued: 2, verified: 1, abandoned: 0, unfinished: 1 },
       { issued: 1, verified: 1, abandoned: 0, unfinished: 0 },
     ],
   })
+})
+
+it('counts generations once even when a round session is replaced or a new slot has not started', () => {
+  const { summary } = summarizeCup(window, [
+    entry('repeat', { completed: 2, abandoned: 1, issued: true, receipts: [first, last] }),
+    entry('waiting', { completed: 1 }),
+    entry('active', { issued: true }),
+    entry('empty'),
+  ], 0, [])
+  expect(summary).toMatchObject({ participants: 3, repeatPlayers: 1, startedRuns: 6, completedRuns: 4 })
 })
 
 it('counts early exits only on the issued round and excludes withdrawn attempts from exit counts', () => {

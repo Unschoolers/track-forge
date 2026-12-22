@@ -8,10 +8,10 @@ const MAX_PAGES = 20
 type Credits = { days: number; cups: number }
 
 function emptySnapshot() {
-  return { levels: Array<number>(FORGE_PASS.levels + 1).fill(0), dailyLevels: 0, cupLevels: 0, cupDrivers: 0 }
+  return { levels: Array<number>(FORGE_PASS.levels + 1).fill(0), dailyLevels: 0, cupLevels: 0, cupDrivers: 0, cupDailyLevels: 0 }
 }
 type Totals = ReturnType<typeof emptySnapshot>
-type Snapshot = Totals & { caughtUpAt: number }
+type Snapshot = Omit<Totals, 'cupDailyLevels'> & { cupDailyLevels?: number; caughtUpAt: number }
 
 function record(totals: Totals, { days, cups }: Credits) {
   const level = days + cups
@@ -20,7 +20,10 @@ function record(totals: Totals, { days, cups }: Credits) {
   totals.levels[level]++
   totals.dailyLevels += days
   totals.cupLevels += cups
-  if (cups) totals.cupDrivers++
+  if (cups) {
+    totals.cupDrivers++
+    totals.cupDailyLevels += days
+  }
 }
 
 // Pass progress is mutable. Rebuild from one row per enrolled account so an
@@ -48,8 +51,8 @@ export async function readSeasonAnalytics(store: Container) {
   try {
     const { resource } = await withCosmosRetry(() => store.item(FORGE_PASS.id, PARTITION).read<Snapshot>())
     if (resource) {
-      const { levels, dailyLevels, cupLevels, cupDrivers, caughtUpAt } = resource
-      return { ...identity, levels, dailyLevels, cupLevels, cupDrivers, caughtUpAt }
+      const { levels, dailyLevels, cupLevels, cupDrivers, cupDailyLevels, caughtUpAt } = resource
+      return { ...identity, levels, dailyLevels, cupLevels, cupDrivers, cupDailyLevels: cupDailyLevels ?? null, caughtUpAt }
     }
   } catch (error) {
     if (!isNotFoundError(error)) throw error

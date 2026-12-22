@@ -57,7 +57,7 @@ export interface RaceSessionPort {
   creatorGhostChallenge?(track: Track, setup: RaceSetup, completedRun?: boolean): CreatorGhostChallenge | null
   diagnosticsReport?(): RaceDiagnosticsReport | null
   /** Internal capture-only entry; not an authorization or a persisted race setup. */
-  startProofCapture?(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }): void
+  startProofCapture?(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }, purpose?: 'private'): void
   proofCaptureResult?(): ProofCaptureResult | null
   start(track: Track, setup: RaceSetup, startsAt?: number): void
   scheduleNearbyStart?(startsAt: number): void
@@ -78,6 +78,9 @@ export interface RaceSessionPort {
 }
 
 export interface RaceSessionDependencies {
+  /** Actual player simulation ticks, excluding private and diagnostic runs. */
+  readonly drivingTicks?: (ticks: number) => void
+  readonly flushDrivingTime?: () => void
   readonly nearby?: (Pick<NearbyRace, 'update' | 'remotePoses' | 'recovered' | 'finish' | 'captureFinalFrame'> & Partial<Pick<NearbyRace, 'livePosition' | 'synchronizedElapsed' | 'paintChoices'>>) | undefined
   readonly scoreStore: ScoreStore
   readonly random: RandomSource
@@ -173,6 +176,7 @@ export class RaceSession implements RaceSessionPort {
   private recording: GhostRecording | null = null
   private diagnostics: RaceDiagnosticsRecording | null = null
   private proofCapture: ProofCapture | null = null
+  private privateProof = false
   private timing = new LapTiming()
 
   constructor(private readonly dependencies: RaceSessionDependencies) {
@@ -186,26 +190,28 @@ export class RaceSession implements RaceSessionPort {
     this.startRun(track, setup, startsAt)
   }
 
-  startProofCapture(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }): void {
+  startProofCapture(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }, purpose?: 'private'): void {
     if (!validSetup(setup) || (!setup.cup && setup.laps !== 1) ||
         (normalizeRouteKind(track.routeKind) === 'point-to-point' && setup.laps !== 1)) throw new Error('Invalid proof capture setup.')
     const race: RaceSetup = { car: setup.car, laps: setup.laps, difficulty: 'normal', mode: 'time-trial',
       ...(setup.cup ? { cupPractice: true, lighting: setup.cup.lighting, weather: setup.cup.weather,
         ...(ghost ? { weeklyGhost: ghost.run, weeklyGhostName: ghost.name } : {}) } : {}) }
-    this.startRun(track, race, undefined, new ProofCapture(setup))
+    this.startRun(track, race, undefined, new ProofCapture(setup), purpose === 'private')
   }
 
   proofCaptureResult(): ProofCaptureResult | null { return this.proofCapture?.snapshot() ?? null }
 
-  private startRun(track: Track, setup: RaceSetup, startsAt?: number, proofCapture?: ProofCapture): void {
+  private startRun(track: Track, setup: RaceSetup, startsAt?: number, proofCapture?: ProofCapture, privateProof?: boolean): void {
     if (this.destroyed) return
     const prepared = this.prepareSetup(enforceFriendChallengeSetup(track, setup))
     if (!prepared) return
+    this.flushDrivingTime()
     setup = prepared
     this.rehearsalRun = Boolean(this.dependencies.rehearsalKey?.())
     this.recoveryCooldownUntilTick = 0
     this.playerRecovered = false
     this.proofCapture = proofCapture ?? null
+    this.privateProof = privateProof === true
     this.previousPresentationTick = null
     this.completedGhost = null
     this.presentationDiscontinuities.clear()
@@ -390,6 +396,7 @@ export class RaceSession implements RaceSessionPort {
 
   stop(): void {
     if (!this.current.state || this.destroyed) return
+    this.flushDrivingTime()
     this.previousPresentationTick = null
     this.presentationDiscontinuities.clear()
     this.dependencies.feedback.silenceContinuous()
@@ -439,6 +446,7 @@ export class RaceSession implements RaceSessionPort {
     if (paused) this.dependencies.feedback.silenceContinuous()
     const state = this.current.state
     if (!state || state.paused === paused) return
+    if (paused) this.flushDrivingTime()
     this.previousPresentationTick = null
     this.presentationDiscontinuities.clear()
     this.remainder = 0
@@ -483,7 +491,21 @@ export class RaceSession implements RaceSessionPort {
     state = countdown.state
     this.accumulateRaceTime(state, countdown)
     const tickProgress = this.stepRaceTicks(state, input, nearby)
+    this.recordDrivingTicks(state, tickProgress)
     this.completeTickAdvance(tickProgress, input, nearby, previouslyMissedGate, countdown.changed)
+  }
+
+  private recordDrivingTicks(state: RaceState, progress: RaceTickProgress): void {
+    const setup = this.current.setup
+    if (!this.dependencies.drivingTicks || !progress.stepped || this.current.result || !setup) return
+    if (setup.skinTrial || setup.mode === 'boost-practice' || this.privateProof || !this.canSaveRaceRecords()) return
+    if (setup.cupPractice && !this.proofCapture) return
+    if (state.vehicles.some(vehicle => vehicle.player && vehicle.finishedAt === null))
+      this.dependencies.drivingTicks(progress.state.tick - state.tick)
+  }
+
+  private flushDrivingTime(): void {
+    this.dependencies.flushDrivingTime?.()
   }
 
   private accumulateRaceTime(state: RaceState, countdown: CountdownAdvance): void {
@@ -543,6 +565,7 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private finishPlayerRun(result: RaceResult, state: RaceState): RaceResult {
+    this.flushDrivingTime()
     this.proofCapture?.finish(result.outcome === 'finished' && result.playerTime !== null)
     if (result.outcome === 'finished' && state.vehicles.some(isRivalRacing)) {
       this.rivalFinishRemaining = RIVAL_FINISH_SECONDS
@@ -759,6 +782,7 @@ export class RaceSession implements RaceSessionPort {
 
   destroy(): void {
     if (this.destroyed) return
+    this.flushDrivingTime()
     this.dependencies.feedback.silenceContinuous()
     this.destroyed = true
     this.previousPresentationTick = null

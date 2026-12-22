@@ -13,6 +13,9 @@ export interface CupAnalyticsSummary {
   readonly participants: number
   readonly finishers: number
   readonly repeatPlayers: number
+  /** Optional on snapshots produced before run totals were recorded. */
+  readonly startedRuns?: number
+  readonly completedRuns?: number
   readonly completionIntents: number
   readonly meanRaceMs: number | null
   readonly meanElapsedMs: number | null

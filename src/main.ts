@@ -35,6 +35,7 @@ import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepo
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { PersonalSync } from '@/application/progression/personalSync'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
+import { DrivingTimeRecorder } from '@/application/progression/drivingTimeRecorder'
 import { IndexedDbReceivedChallengeGhostRepository } from '@/infrastructure/storage/indexedDbReceivedChallengeGhostRepository'
 import { getTrackSigningKeys } from '@/infrastructure/storage/trackSigningKeyStore'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
@@ -144,7 +145,25 @@ if (!trackStore.isInRecoveryMode()) {
     console.error('Inbox challenge migration failed; source tracks retained for retry.', error)
   }
 }
+let qaAdvancing = false
+const drivingTime = new DrivingTimeRecorder({
+  owner: () => {
+    const account = cloudProgress?.snapshot()
+    const epoch = cloudProgress?.accountEpoch?.()
+    return navigator.onLine && account?.progress && !account.authOnly && !account.rehearsal && epoch !== undefined
+      ? { userId: account.userId, epoch } : undefined
+  },
+  send: async (owner, minutes) => {
+    if (!cloudProgress?.recordDrivingTime) throw new Error('Driving time unavailable.')
+    await cloudProgress.recordDrivingTime(owner, minutes)
+  },
+  failed: () => console.warn('Driving time sync unavailable.'),
+})
 const raceSession = new RaceSession({
+  drivingTicks: ticks => {
+    if (!qaAdvancing && !document.hidden && !nativePaused) drivingTime.recordTicks(ticks)
+  },
+  flushDrivingTime: () => drivingTime.flush(),
   rehearsalKey: () => cloudProgress?.rehearsalKey?.(),
   nearby,
   scoreStore,
@@ -439,9 +458,12 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has('qa')) {
       if (!setup || setup.mode === 'nearby') throw new Error('Start a local race before advancing QA time')
       const input = inputForPedals({ steering: 0, throttle: 0, braking: false }, controller.snapshot().preferences.pedalMode)
       // RaceSession keeps its normal fixed physics tick and caps frame catch-up at 250 ms.
-      for (let remaining = seconds; remaining > 0 && !raceSession.snapshot().result; remaining -= 0.25) {
-        raceSession.advance(Math.min(0.25, remaining), input)
-      }
+      qaAdvancing = true
+      try {
+        for (let remaining = seconds; remaining > 0 && !raceSession.snapshot().result; remaining -= 0.25) {
+          raceSession.advance(Math.min(0.25, remaining), input)
+        }
+      } finally { qaAdvancing = false }
     },
     snapshot: () => {
       const app = controller.snapshot()

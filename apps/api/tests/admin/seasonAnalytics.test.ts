@@ -6,12 +6,12 @@ import { projectSeason } from '../../src/admin/seasonAnalytics.js'
 
 const now = FORGE_PASS.startsAt
 const request = new URLSearchParams({ report: 'season' })
-function fixture(pages: unknown[][]) {
+function fixture(pages: unknown[][], initial?: Record<string, unknown>) {
   const query = vi.fn(() => ({
     hasMoreResults: () => pages.length > 0,
     fetchNext: async () => ({ resources: pages.shift() }),
   }))
-  let resource: Record<string, unknown> | undefined
+  let resource = initial
   const upsert = vi.fn(async (row: Record<string, unknown>) => { resource = { ...row, _etag: 'private' } })
   const item = vi.fn(() => ({ read: async () => ({ resource }) }))
   return { players: { items: { query } } as unknown as Container, query, item, upsert,
@@ -29,7 +29,8 @@ it('projects one level per account, includes Cup levels and returns only one agg
   const result = await analyticsReport(store, request, now)
   expect(item).toHaveBeenCalledOnce()
   expect(upsert).toHaveBeenCalledOnce()
-  expect(result).toMatchObject({ report: 'season', seasonId: FORGE_PASS.id, caughtUpAt: now, dailyLevels: 22, cupLevels: 2, cupDrivers: 2 })
+  expect(result).toMatchObject({ report: 'season', seasonId: FORGE_PASS.id, caughtUpAt: now,
+    dailyLevels: 22, cupLevels: 2, cupDrivers: 2, cupDailyLevels: 22 })
   expect(result).toHaveProperty('levels', Array.from({ length: 21 }, (_, i) => Number([0, 4, 20].includes(i))))
   expect(JSON.stringify(result)).not.toContain('private')
 })
@@ -57,10 +58,20 @@ it('rebuilds a snapshot after recovery, retries and deletion without accumulatin
     pages.push([{ days: 16, cups: 4 }])
     await projectSeason(players, store, time)
     expect(await analyticsReport(store, request, time)).toMatchObject({
-      dailyLevels: 16, cupLevels: 4, cupDrivers: 1, caughtUpAt: time,
+      dailyLevels: 16, cupLevels: 4, cupDrivers: 1, cupDailyLevels: 16, caughtUpAt: time,
       levels: [...Array(20).fill(0), 1],
     })
   }
+})
+
+it('counts daily credits only for players with Cup credits and preserves missing legacy cohorts', async () => {
+  const { players, store } = fixture([[{ days: 5, cups: 2 }, { days: 4, cups: 0 }, { days: 0, cups: 1 }]],
+    { levels: Array(21).fill(0), dailyLevels: 0, cupLevels: 0, cupDrivers: 0, caughtUpAt: now })
+  expect(await analyticsReport(store, request, now)).toMatchObject({ cupDailyLevels: null })
+  await projectSeason(players, store, now)
+  expect(await analyticsReport(store, request, now)).toMatchObject({
+    dailyLevels: 9, cupLevels: 3, cupDrivers: 2, cupDailyLevels: 5,
+  })
 })
 
 it.each([{ days: -1, cups: 2 }, { days: 3, cups: -1 }, { days: 0.5, cups: 0.5 }, { days: 19, cups: 2 }])(

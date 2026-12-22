@@ -173,6 +173,57 @@ it('atomically initializes once and isolates account partitions', async () => {
   expect((await readProgress(config, '111'))?.ledger.balance).toBe(1600)
 })
 
+it('records first sync once and keeps it private through retries, ledger opening and updates', async () => {
+  await initializeProgress(config, '111', now)
+  await initializeProgress(config, '111', now + 100)
+  await ensurePaintLedger(config, '111', now + 200)
+  const updated = await changeProgress(config, '111', current => acceptCommunityPolicy(current, COMMUNITY_POLICY_VERSION, now + 300))
+  expect((await readProgress(config, '111'))?.firstSyncedAt).toBe(now)
+  expect(publicProgress(updated)).not.toHaveProperty('firstSyncedAt')
+})
+
+it('never assigns a first sync to a pre-existing profile on its next write', async () => {
+  await initializeProgress(config, '111', now)
+  const stored = fake.documents.get('111')
+  if (!stored) throw new Error('Missing seeded profile')
+  Reflect.deleteProperty(stored, 'firstSyncedAt')
+  await initializeProgress(config, '111', now + 100)
+  await ensurePaintLedger(config, '111', now + 200)
+  expect(await readProgress(config, '111')).not.toHaveProperty('firstSyncedAt')
+})
+
+it('records server-accepted finish windows atomically and preserves them across retries and other writes', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const start = now + 12 * 3_600_000
+  const day = 86_400_000
+  await initializeProgress(config, '111', start)
+  const flags = async () => (await readProgress(config, '111'))?.raceMilestones
+  expect(await flags()).toEqual({ firstDay: false, nextDay: false, daySeven: false })
+  await commitVerifiedActivity(config, '111', start, { id: 'build', occurredAt: start, event: { kind: 'build', trackId: 'track' } })
+  await commitVerifiedActivity(config, '111', start, { id: 'win-only', occurredAt: start, event: { kind: 'race', activities: ['win'] } }, true)
+  expect(await flags()).toEqual({ firstDay: false, nextDay: false, daySeven: false })
+  const first = verifiedWin('first-finish', start)
+  const progress = await commitVerifiedActivity(config, '111', start, first)
+  expect(publicProgress(progress)).not.toHaveProperty('raceMilestones')
+  await commitVerifiedActivity(config, '111', start + day, first)
+  expect(await flags()).toEqual({ firstDay: true, nextDay: false, daySeven: false })
+  // Client event time falls just before the boundary. Acceptance time owns the window.
+  await commitVerifiedActivity(config, '111', start + day, verifiedWin('next', start + day - 1))
+  await ensurePaintLedger(config, '111', start + day)
+  await commitVerifiedActivity(config, '111', start + 7 * day, verifiedWin('seventh', start + 7 * day))
+  expect(await flags()).toEqual({ firstDay: true, nextDay: true, daySeven: true })
+})
+
+it('leaves untracked legacy profiles untracked even after accepted finishes', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  await initializeProgress(config, '111', now)
+  const stored = fake.documents.get('111')
+  if (!stored) throw new Error('Missing seeded profile')
+  Reflect.deleteProperty(stored, 'raceMilestones')
+  await commitVerifiedActivity(config, '111', now, verifiedWin('legacy-finish'))
+  expect(await readProgress(config, '111')).not.toHaveProperty('raceMilestones')
+})
+
 it('rejects one stale concurrent cosmetic command rather than double spending', async () => {
   await initializeProgress(config, '111', now, legacy)
   const choose = (choice: string) => changeProgress(config, '111', current => {
@@ -658,15 +709,20 @@ it('keeps guest quest progress while deferring seasonal avatars until the same I
   await initializeProgress(config, guest, now)
   await commitVerifiedActivity(config, guest, now, verifiedWin('guest-win'))
   const guestProgress = await readProgress(config, guest)
+  expect(guestProgress?.firstSyncedAt).toBe(now)
+  expect(guestProgress?.raceMilestones).toEqual({ firstDay: true, nextDay: false, daySeven: false })
   expect(guestProgress?.ledger.daily.counts.win).toBe(1)
   expect(guestProgress?.seasonalProgress).toBeUndefined()
   expect(guestProgress?.ownedOutfits).toEqual([])
   await expect(commitVerifiedOutfit(config, guest, season.outfitId)).rejects.toMatchObject({ status: 403 })
   fake.receipts.set(`${guest}:guest-identity`, { ...identity, kind: 'registered', linkSubject: '123' })
   fake.receipts.set('123:google-identity', { id: 'google-identity', userId: '123', playerId: guest, state: 'bound', _etag: 'binding' })
+  await initializeProgress(config, guest, now + 1)
   await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-1'))
   await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-2'))
   expect(await readProgress(config, guest)).toMatchObject({
+    firstSyncedAt: now,
+    raceMilestones: { firstDay: true, nextDay: false, daySeven: false },
     seasonalProgress: [expect.objectContaining({ count: 2, completed: true })],
     ownedOutfits: [season.outfitId],
   })

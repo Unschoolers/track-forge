@@ -139,7 +139,7 @@ const tools = { migrations: (send: (body?: Record<string, unknown>) => Promise<u
   return createMigrationsPanel((route, body) => route === 'migrations' ? send() : request(body, route), valid)
 }, players: createPlayersPanel, health: createHealthTool, analytics: createAnalyticsTool, market: createMarketPanel }
 function createAnalyticsTool(_send: () => Promise<unknown>, valid: () => boolean) {
-  return createDataAnalytics(route => request(undefined, route), valid, () => request({}, 'operations/metrics'))
+  return createDataAnalytics(route => request(undefined, route), valid, () => request({}, 'operations/metrics'), 'players')
 }
 function createHealthTool(send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) {
   const session = epoch
@@ -208,7 +208,7 @@ function render(): void {
   auth.hidden = authenticated || authBusy
   headerTools.hidden = !authenticated
   signout.disabled = authBusy
-  refresh.hidden = tab === 'players' || tab === 'races' || (tab === 'seasons' && seasonStudio?.scheduleActive() === false)
+  refresh.hidden = ['analytics', 'players', 'races'].includes(tab) || (tab === 'seasons' && seasonStudio?.scheduleActive() === false)
   studioLink.hidden = !authenticated || (tab !== 'cups' && tab !== 'seasons')
   if (!studioLink.hidden) studioLink.replaceChildren(adminIcon(tab === 'cups' ? 'seasons' : 'cups'),
     element('span', '', tab === 'cups' ? 'Season Studio' : 'Cup Studio'))

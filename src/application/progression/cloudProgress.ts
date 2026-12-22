@@ -14,6 +14,7 @@ import { CloudCupClient } from './cloudCupClient'
 import { CloudStorageClient } from './cloudStorageClient'
 import { CloudSocialClient } from './cloudSocialClient'
 import type { CloudAccountAccess } from './cloudAccountAccess'
+import type { DrivingMinute, DrivingOwner } from './drivingTimeRecorder'
 import { rehearsalPath, type SeasonRehearsal } from './cloudRehearsal'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { InboxPage } from '@/domain/progression/inbox'
@@ -518,6 +519,14 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
   recordActivity(activity: CasualActivity, signal?: AbortSignal) { return this.request('activity', { ...activity, economyProtocol: 1 }, signal) }
+  async recordDrivingTime(owner: DrivingOwner, minutes: readonly DrivingMinute[]): Promise<void> {
+    if (this.account?.userId !== owner.userId || this.generation !== owner.epoch || !this.account.progress ||
+        this.account.authOnly || this.account.rehearsal) throw new Error('Driving time account unavailable.')
+    await this.accountRequest('driving-time', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ minutes }) }, async response => {
+      if (response.status !== 204) throw new Error('Invalid driving time acknowledgement.')
+    })
+  }
   liveEvents(signal?: AbortSignal): Promise<readonly LiveEventProgress[]> {
     return this.accountRequest('events', { method: 'GET' }, async response => {
       const result: unknown = await response.json()
@@ -798,6 +807,8 @@ export class CloudProgressClient implements CloudProgressPort {
     } catch (error) {
       signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Account changed.')
+      // Optional telemetry must not change the account or trigger recovery UI.
+      if (logicalPath === 'driving-time') throw error
       return this.handleAuthenticatedFailure(logicalPath, token, accountRoute, error)
     }
   }

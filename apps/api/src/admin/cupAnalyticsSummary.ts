@@ -42,6 +42,8 @@ export function summarizeCup(window: CupAnalyticsWindow, entries: readonly CupAn
   const rounds = Array.from({ length: window.roundCount }, () => ({ issued: 0, verified: 0, abandoned: 0, unfinished: 0 }))
   let finishers = 0
   let repeatPlayers = 0
+  let startedRuns = 0
+  let completedRuns = 0
   let raceMicros = 0
   let elapsedMs = 0
   let latestFinishes = 0
@@ -52,7 +54,10 @@ export function summarizeCup(window: CupAnalyticsWindow, entries: readonly CupAn
     const completedRounds = entry.receipts.length
     const finished = completedRounds === rounds.length
     if (finished || entry.completed > 0) finishers++
-    if (entry.completed + entry.abandoned + Number(enteredCurrent(entry)) > 1) repeatPlayers++
+    const starts = entry.completed + entry.abandoned + Number(enteredCurrent(entry))
+    startedRuns += starts
+    completedRuns += entry.completed + Number(finished)
+    if (starts > 1) repeatPlayers++
     tallyRounds(rounds, entry, window.frozen)
     if (!finished) continue
     latestFinishes++
@@ -65,7 +70,7 @@ export function summarizeCup(window: CupAnalyticsWindow, entries: readonly CupAn
   }
   const summary: CupAnalyticsSummary = {
     week: window.week, startsAt: window.startsAt, endsAt: window.endsAt, frozen: window.frozen,
-    participants: owners.size, finishers, repeatPlayers, completionIntents, rounds, timedAttempts,
+    participants: owners.size, finishers, repeatPlayers, startedRuns, completedRuns, completionIntents, rounds, timedAttempts,
     ...repeatTiming(owners, finalAdmissions),
     meanRaceMs: latestFinishes ? Math.round(raceMicros / latestFinishes / MICROS_PER_MILLISECOND) : null,
     meanElapsedMs: timedAttempts ? Math.round(elapsedMs / timedAttempts) : null,

@@ -21,6 +21,15 @@ calendar, including early handoffs.
   between a repeat finisher's first and last verified final submissions.
 - Returners started both Cups. Completion intents count durable rewards
   eligibility records. Delivery depends on player inventory settlement.
+- The finisher and repeat rates use unique current starters. The return
+  rate uses previous starters. New to this comparison means absent in the
+  previous Cup, regardless of earlier history. Rate changes are percentage
+  points relative to a finalized previous Cup. A current Cup can still grow.
+- Run completion uses full attempts. A replaced round session does not add
+  a run. Earlier completed and abandoned generations contribute to starts,
+  plus the latest generation if entered. Attempts per starter uses those
+  starts divided by distinct participants. Older snapshots may lack run
+  totals. The round chart divides verified sessions by issued sessions.
 - Verified dedicated competition is the coverage boundary. Local/practice
   play, legacy Cups, and overwritten round exit attribution are outside coverage.
 
@@ -38,6 +47,15 @@ analytics store. Each enrolled account contributes to exactly one level from
 daily sets and through Cups, and players with at least one Cup credit. An
 empty snapshot and a missing snapshot are different states. The Season
 Studio preview never touches the online report.
+
+Milestones are cumulative shares of enrolled players who reached levels
+1, 10 and 20. Mean level includes level 0. Source shares use levels earned.
+The snapshot adds the sum of daily levels earned by Cup-credit holders.
+This lets the dashboard compare daily levels per enrolled player in the
+groups with and without Cup credits, excluding the Cup levels themselves.
+Group sizes are shown because small groups can produce large differences.
+The comparison describes an association and cannot establish a Cup effect.
+A missing group or an older snapshot leaves the comparison unavailable.
 
 At minute 23 of each hour during Winter Legends, the function reads only
 daily and Cup credit counts for enrolled accounts. The source is mutable,
