@@ -68,7 +68,7 @@ export const adminGiftsHandler = createAdminRouteHandler({
         : await listGiftHistory(config, id, now, action.cursor, { version })
       return response(HTTP_STATUS.ok, page, origin)
     }
-    const protocols = version === 1 ? [] as const : [version] as const
+    const protocols: [version?: 2] = version === 1 ? [] : [version]
     const record = action.action === 'issue'
       ? await issueGift(config, id, action.gift, now, ...protocols)
       : await revokeGift(config, id, action.key, now, ...protocols)
