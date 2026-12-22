@@ -46,7 +46,7 @@ export type PushNotificationCommand =
   | { action: 'schedule'; id: string; title: string; body: string; scheduledAt: number }
   | { action: 'cancel'; id: string }
 
-const PLACEHOLDER = /\{\{(name|startsAt|endsAt)\}\}/gu
+const PLACEHOLDER = new RegExp(`\\{\\{(${PUSH_NOTIFICATION_TEMPLATE_VARIABLES.join('|')})\\}\\}`, 'gu')
 
 export function isPushNotificationEventType(value: unknown): value is PushNotificationEventType {
   return PUSH_NOTIFICATION_EVENT_TYPES.some(type => type === value)
