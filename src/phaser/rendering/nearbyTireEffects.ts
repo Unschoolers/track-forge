@@ -56,6 +56,10 @@ function cappedPush<T>(entries: T[], entry: T, capacity: number) {
   entries.push(entry)
 }
 
+function isSlot(slot: number | undefined): slot is number {
+  return slot !== undefined && Number.isInteger(slot) && slot >= 0 && slot < MAX_PLAYERS
+}
+
 function canConnect(prior: Anchor | undefined, next: NearbyEffectPose, sample: number): prior is Anchor {
   if (!prior || sample - prior.sample > MAX_GAP_MS || prior.raised !== next.raised) return false
   const { pose } = next
@@ -104,7 +108,7 @@ export class NearbyTireEffects {
   private record(frame: NearbyEffectPose): void {
     const { pose } = frame
     const { slot, sampleTimeMs, tireActivity } = pose
-    if (slot === undefined || !Number.isInteger(slot) || slot < 0 || slot >= MAX_PLAYERS) return
+    if (!isSlot(slot)) return
     if (sampleTimeMs === undefined || tireActivity === undefined || !tireActivity) {
       this.anchors.delete(slot)
       if (sampleTimeMs !== undefined && sampleTimeMs > (this.lastSamples.get(slot) ?? -1)) this.lastSamples.set(slot, sampleTimeMs)

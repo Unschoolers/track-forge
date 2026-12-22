@@ -620,13 +620,16 @@ it('uses fixed unmasked bodywork throughout the race and keeps the independent N
 it('stages finish and Neon by live slot while keeping the same model and replay independent', () => {
   const { scene, images, shaders } = fakeScene()
   const image = mockMetallicArtwork()
-  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), drawNeon: vi.fn(), destroy: vi.fn() }
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), drawNeon: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const id = studioSkinId('blue:shared', 'b'.repeat(64))
+  const skin = { id, car: 'blue' as const, bitmap: image, bounds: vehicleBitmapBounds('blue') }
+  const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValue(skin)
   const ghost = { car: 'blue', t: 0, x: 99, y: 99, z: 0, angle: 0, structureRunId: null,
-    appearance: { paint: 'factory' } } as const
+    appearance: { paint: 'factory', skin: id } } as const
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, {
     ghost,
     nearbyPaints: [
-      { car: 'blue', paint: 'factory', slot: 1, nearbyAppearance: { car: 'blue', paint: 'factory', finish: 'chrome', neon: 'gold' } },
+      { car: 'blue', paint: 'factory', slot: 1, nearbyAppearance: { car: 'blue', paint: 'factory', skin: id, finish: 'chrome', neon: 'gold' } },
       { car: 'blue', paint: 'factory', slot: 2, nearbyAppearance: { car: 'blue', paint: 'factory', finish: 'pearlescent', neon: 'violet' } },
     ],
     rarityEffects: effects as never,
@@ -639,9 +642,9 @@ it('stages finish and Neon by live slot while keeping the same model and replay 
   renderer.drawGhost(ghost, 1, 5)
   renderer.endFrame()
   expect(images.map(sprite => sprite.texture.key)).toEqual([
-    'trackforge-shop-paint-blue-stock-factory-chrome',
-    'trackforge-shop-paint-blue-stock-factory-pearlescent',
-    'trackforge-ghost-blue',
+    `trackforge-shop-paint-blue-${id}-factory-chrome`,
+    `trackforge-shop-paint-blue-${id}-factory-pearlescent`,
+    `trackforge-ghost-${id}`,
   ])
   expect(shaders.map(frame => frame.uniforms().finishMaterial)).toEqual([
     finishStyle('chrome')?.material, finishStyle('pearlescent')?.material,
@@ -649,4 +652,5 @@ it('stages finish and Neon by live slot while keeping the same model and replay 
   expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual(['gold', 'violet'])
   expect(createGhostVehicleArtwork).toHaveBeenCalledWith(image)
   renderer.destroy()
+  lookup.mockRestore()
 })
