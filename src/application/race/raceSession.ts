@@ -23,7 +23,7 @@ import {
 } from '@/domain/race/raceEngine'
 import { createRace } from '@/domain/race/raceFactory'
 import { rankVehicles, raceProgress } from '@/domain/race/ranking'
-import { countdownCue } from '@/domain/race/raceState'
+import { countdownCue, RACE_COUNTDOWN_SECONDS } from '@/domain/race/raceState'
 import type { DriverInput, RaceState } from '@/domain/race/raceState'
 import type { FeedbackPort } from '@/application/ports/feedback'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -122,7 +122,7 @@ interface CountdownAdvance {
 
 const EMPTY_TELEMETRY: RaceTelemetry = {
   phase: 'countdown',
-  countdown: 3.7,
+  countdown: RACE_COUNTDOWN_SECONDS,
   elapsed: 0,
   position: 1,
   vehicleCount: 0,

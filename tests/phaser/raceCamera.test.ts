@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   advanceRaceCamera,
   createRaceCamera,
+  raceCameraView,
   comfortCameraZoom,
   COMFORT_CAMERA_TUNING,
 } from '@/phaser/camera/raceCamera'
@@ -25,6 +26,61 @@ describe('race camera', () => {
       y: viewport.height / 2 + (dx * Math.sin(rotation) + dy * Math.cos(rotation)) * camera.zoom,
     }
   }
+
+  it.each([
+    { width: 320, height: 568, angle: 0, dynamicZoom: true },
+    { width: 390, height: 844, angle: -Math.PI / 2, dynamicZoom: false },
+    { width: 844, height: 390, angle: Math.PI / 3, dynamicZoom: true },
+  ])('holds the lower third without losing lateral bend preview at $width × $height', ({ width, height, angle, dynamicZoom }) => {
+    const player = { x: 950, y: -250 }
+    const viewport = { width, height }
+    const forward = { x: Math.cos(angle), y: Math.sin(angle) }
+    const target = { x: player.x + 140 * forward.x - 60 * forward.y, y: player.y + 140 * forward.y + 60 * forward.x }
+    const camera = advanceRaceCamera(createRaceCamera({ ...player, angle }), {
+      target, preview: [player, target], roadAngle: angle, speed: 220, upcomingCurve: 0.3, shake: 0,
+    }, { viewport, dynamicZoom, steering: 0 }, 0.1)
+    const view = raceCameraView(camera, player, { height, dynamicZoom, countdown: 0 })
+    const screen = screenPosition(player, { ...camera, ...view }, viewport)
+    expect(screen.y).toBeCloseTo(height * 2 / 3)
+    expect(screen.x).toBeCloseTo(screenPosition(player, camera, viewport).x)
+    expect(screen.x).toBeLessThan(width / 2)
+    expect(view.zoom).toBe(camera.zoom)
+  })
+
+  it('pulls back from twice the grid zoom to normal at green with the car steady through GO', () => {
+    const viewport = { width: 390, height: 844 }
+    const player = { x: 35, y: 12, angle: -Math.PI / 4 }
+    const camera = createRaceCamera(player)
+    const viewAt = (countdown: number) => raceCameraView(camera, player, {
+      height: viewport.height, dynamicZoom: true, countdown,
+    })
+    const seconds = [4, 3.7, 1.85, 1, 0.01, 0]
+    const views = seconds.map(viewAt)
+    for (const view of views) {
+      const screen = screenPosition(player, { ...camera, ...view }, viewport)
+      expect(screen.x).toBeCloseTo(viewport.width / 2)
+      expect(screen.y).toBeCloseTo(viewport.height * 2 / 3)
+    }
+    expect(viewAt(4)).toEqual(viewAt(3.7))
+    expect(viewAt(3.7).zoom).toBe(2 * camera.zoom)
+    expect(viewAt(1.85).zoom).toBeCloseTo(1.5 * camera.zoom)
+    expect(viewAt(1).zoom).toBeGreaterThan(camera.zoom)
+    expect(viewAt(0.01).zoom).toBeCloseTo(camera.zoom, 4)
+    expect(viewAt(0).zoom).toBe(camera.zoom)
+    expect(viewAt(-1)).toEqual(viewAt(0))
+  })
+
+  it('respects fixed zoom, reduced motion and the separate comfort framing on the grid', () => {
+    const player = { x: 0, y: 0, angle: 0 }
+    const camera = createRaceCamera(player)
+    const options = { height: 844, dynamicZoom: true, countdown: 3.7 }
+    expect(raceCameraView(camera, player, { ...options, dynamicZoom: false }).zoom).toBe(1.18)
+    expect(raceCameraView(camera, player, { ...options, reducedMotion: true }).zoom).toBe(camera.zoom)
+    const comfort = createRaceCamera(player, { comfortMode: true })
+    expect(raceCameraView(comfort, player, { ...options, comfortMode: true })).toMatchObject({
+      x: player.x, y: player.y, zoom: comfort.zoom,
+    })
+  })
 
   it.each([-1, -2])('limits comfort rotation and settles at heading %s after a reversal', (targetHeading) => {
     const options = { comfortMode: true, dynamicZoom: true, steering: 1 }

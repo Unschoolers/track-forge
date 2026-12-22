@@ -3,7 +3,7 @@ import { CAR_IDS, type CarId, type DifficultyId, type RouteKind } from '@/domain
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
-import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
+import { RACE_COUNTDOWN_SECONDS, type RaceState, type RaceVehicle } from '@/domain/race/raceState'
 import type { DriftBoostRules } from '@/domain/race/driftBoost'
 import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
@@ -246,7 +246,7 @@ export function createRace(options: CreateRaceOptions): RaceState {
     tick: 0,
     elapsed: 0,
     phase: 'countdown',
-    countdown: 3.7,
+    countdown: RACE_COUNTDOWN_SECONDS,
     paused: false,
     cameraHints: {
       target: {

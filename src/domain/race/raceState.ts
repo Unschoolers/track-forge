@@ -13,6 +13,8 @@ import type { RaceEffectsState } from './raceEffectsTypes'
 import type { DriftBoostRules, DriftBoostSnapshot } from '@/domain/race/driftBoost'
 import type { PlayerPhysicsOverride } from './vehiclePhysicsConfig'
 
+export const RACE_COUNTDOWN_SECONDS = 3.7
+
 export type CountdownCue = 3 | 2 | 1 | 'go'
 
 export function countdownCue(seconds: number): CountdownCue {
