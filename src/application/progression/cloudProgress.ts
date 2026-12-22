@@ -188,10 +188,12 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   private async linkSelectedAccount(token: string, owner: string, link: () => Promise<string>): Promise<CloudAccount> {
-    if (this.pushNotifications && owner !== this.account?.userId) await this.pushNotifications.disconnectCurrent()
+    const pushCleanup = owner !== this.account?.userId ? this.pushNotifications?.disconnectCurrent() : undefined
     this.linkingToken = token
     const generation = this.advanceGeneration()
     try {
+      if (pushCleanup) await pushCleanup
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
       const credential = await link()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
       return await this.connectSelectedAccount(credential, owner)
@@ -242,7 +244,11 @@ export class CloudProgressClient implements CloudProgressPort {
       return this.linkGuest()
     }
     // An explicit switch replaces the remembered account, even if cancelled.
-    if (this.pushNotifications) await this.pushNotifications.disconnectCurrent()
+    if (this.pushNotifications) {
+      const generation = this.generation
+      await this.pushNotifications.disconnectCurrent()
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
+    }
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
     return this.connect(() => this.requestCredentialOnce())
   }
