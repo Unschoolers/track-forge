@@ -43,7 +43,6 @@ jobs:
               })
               try {
                 const page = await context.newPage()
-                page.on('console', msg => { if (msg.text().startsWith('EV:')) console.log(msg.text()) })
                 const cdp = await context.newCDPSession(page)
                 let firstSize
                 page.on('pageerror', error => { console.log('CARDERROR',error.message); errors.push(error.message) })
@@ -52,13 +51,6 @@ jobs:
                   body: '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="stylesheet" href="/src/styles/app.css?direct"></head><body><div id="app"></div></body></html>',
                 }))
                 await page.goto('http://127.0.0.1:4174/__card_capture__')
-                await page.evaluate(() => {
-                  for (const type of ['pointerdown','pointermove','pointerup','pointercancel','touchend','click']) {
-                    window.addEventListener(type, event => {
-                      console.log('EV:' + JSON.stringify({ type, x:event.clientX, y:event.clientY, time:event.timeStamp, id:event.pointerId, primary:event.isPrimary, target:event.target.className, path:event.composedPath().map(n=>n.className).slice(0,6),touch:getComputedStyle(event.target).touchAction,stageAction:getComputedStyle(document.querySelector('.racer-reveal-stage')??document.body).touchAction }))
-                    }, true)
-                  }
-                })
                 const views = width === 390
                   ? [['cup', 'Common'], ['cup', 'Rare'], ['cup', 'Super Rare'], ['cup', 'Legendary'], ['season', 'Common'], ['season', 'Legendary']]
                   : [['cup', 'Legendary'], ['season', 'Legendary']]
@@ -146,18 +138,12 @@ jobs:
                     await page.waitForTimeout(80)
                   }
                   await swipe(direction)
-                  console.log('SWIPE:' + before + ' -> ' + await cardNumber() + ' dir ' + direction)
                   assert.notEqual(await cardNumber(), before)
                   assert.equal(await card.getAttribute('data-stats'), null)
                   await swipe(-direction)
                   assert.equal(await cardNumber(), before)
                   await page.touchscreen.tap(x, y)
                   await page.waitForTimeout(700)
-                  if (await card.getAttribute('data-stats') === null) {
-                    console.log('TAPRETRY:' + name)
-                    await page.touchscreen.tap(x, y)
-                    await page.waitForTimeout(800)
-                  }
                   assert.equal(await card.getAttribute('data-stats'), '')
                   await page.touchscreen.tap(x, y)
                   await page.waitForTimeout(700)
