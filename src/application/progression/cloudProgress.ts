@@ -149,7 +149,10 @@ export class CloudProgressClient implements CloudProgressPort {
     this.mode = mode
     this.remembered = remembered
     this.transport = new CloudHttpTransport(baseUrl, fetcher, httpOptions)
-    if (shopStorage) this.shop = new CloudShopClient(this.accountAccess.request, shopStorage, () => this.shopAccount())
+    if (shopStorage) this.shop = new CloudShopClient(this.accountAccess.request, shopStorage,
+      () => this.shopAccount(), receipt => {
+        if ((this.account?.progress?.revision ?? 0) <= receipt.command.expectedRevision) this.lastInventoryReadAt = null
+      })
     const url = new URL(baseUrl)
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
       throw new Error('Cloud progression requires HTTPS.')

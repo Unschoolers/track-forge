@@ -6,6 +6,7 @@ import type { PersonalSync } from './personalSync'
 import type { CircuitCup } from '@/application/race/circuitCup'
 import { hasPendingCupFinalization, type RewardIntegrity } from '@/domain/progression/rewards'
 import { CloudHttpError } from './cloudHttp'
+import { ShopConflict } from './shopClient'
 import { AutomaticSyncPause } from './automaticCloudSync'
 
 const SYNC_FRESH_MS = 5 * 60_000
@@ -157,8 +158,28 @@ export class CloudAccountSync {
       if (cloud.snapshot()?.userId !== account.userId || cloud.accountEpoch?.() !== epoch) throw new Error('Account changed.')
     }
     checkAccount()
+    const current = await this.recoverShop(cloud, account, checkAccount, signal)
     this.clearPhaseError(history, 'account')
-    return { account, checkAccount }
+    return { account: current, checkAccount }
+  }
+
+  private async recoverShop(cloud: CloudProgressPort, account: Awaited<ReturnType<CloudProgressPort['refresh']>>,
+    checkAccount: () => void, signal: AbortSignal | undefined): Promise<Awaited<ReturnType<CloudProgressPort['refresh']>>> {
+    if (!cloud.shop || !account.progress || account.authOnly || account.rehearsal || cloud.rehearsalKey?.()) return account
+    const receipt = await cloud.shop.recover().catch((error: unknown) => {
+      checkAccount()
+      // A separate receipt service or local journal failure must not block race rewards.
+      this.dependencies.setNotice(error instanceof ShopConflict
+        ? 'The pending Shop transaction did not go through. Open the Shop to review the latest terms.'
+        : 'Shop recovery failed. Your pending order is still on this device. Open the Shop to retry.')
+      return null
+    })
+    checkAccount()
+    const latest = cloud.snapshot() ?? account
+    if (!receipt || (latest.progress?.revision ?? 0) > receipt.command.expectedRevision) return latest
+    const refreshed = await cloud.refresh(signal, false)
+    checkAccount()
+    return refreshed
   }
 
   private async syncQuestActivities(
