@@ -318,6 +318,27 @@ it('keeps preview APK builds and Windows artifact publication release-only', () 
   expect(play).toContain("'vite.config.ts'")
 })
 
+it('stamps the packaged verifier digest before producing each game bundle', () => {
+  const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
+  const web = frontend.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
+  const stamp = 'run: bash scripts/stamp-physics-version.sh'
+  for (const [job, builds] of [[web, ['run: npx --no-install vite build', 'run: npx vite build --outDir dist-preview']],
+    [play, ['run: npm run android:sync']]] as const) {
+    expect(job).toContain(stamp)
+    const position = job.indexOf(stamp)
+    expect(job.slice(0, position)).toMatch(/node-version: 24\s+cache: npm\s+cache-dependency-path: apps\/api\/package-lock.json/)
+    for (const build of builds) {
+      const buildPosition = job.indexOf(build)
+      expect(buildPosition).toBeGreaterThan(position)
+      expect(job.slice(position, buildPosition)).toContain('node-version: 26')
+    }
+  }
+  expect(play).toContain("'scripts/stamp-physics-version.sh'")
+  expect(play).toContain('VITE_TRACKFORGE_UPDATE_CHANNEL: play')
+  expect(play).toContain('Play build must not install APK updates')
+})
+
 it('provisions the stable API 37.0 SDK package and checks the installed platform', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   expect(workflow).toContain("'platforms;android-37.0'")

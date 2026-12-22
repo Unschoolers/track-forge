@@ -3,6 +3,9 @@ import { BROWSER_EMAIL_SESSION_NOTICE, openEmailCodeDialog } from '@/ui/modals/e
 import type { CloudAccount, CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import type { QuestLedger } from '@/domain/progression/quests'
 import { saveJsonFile } from '@/infrastructure/export/trackExport'
+import { readGameVersion } from '@/infrastructure/gameVersion'
+import { androidRelease } from '@/infrastructure/updates/androidRelease'
+import { readGamePhysicsVersion } from '@/infrastructure/updates/gamePhysicsVersion'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { hasCloudSyncFailure, hasPendingCloudSync } from '@/ui/components/cloudSyncStatus'
@@ -64,6 +67,9 @@ function createCloudDiagnosticsReport(account: CloudAccount | undefined, client:
   info: CloudSyncInfo | undefined, error: string, result: string) {
   return {
     format: 'trackforge-cloud-diagnostics', version: 1, capturedAt: new Date().toISOString(),
+    nativeRelease: androidRelease() ?? null,
+    gameVersion: readGameVersion(),
+    physicsVersion: readGamePhysicsVersion() ?? null,
     buildRun: import.meta.env.VITE_TRACKFORGE_BUILD_RUN ?? null,
     buildAttempt: import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT ?? null,
     online: navigator.onLine,

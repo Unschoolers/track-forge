@@ -17,6 +17,7 @@ const native = vi.hoisted(() => ({
   download: vi.fn(),
   cancel: vi.fn(),
   openBrowser: vi.fn(),
+  release: vi.fn(),
 }))
 
 vi.mock('@capacitor/core', () => ({
@@ -24,7 +25,15 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: () => native,
 }))
 
+vi.mock('@/infrastructure/updates/androidRelease', () => ({ androidRelease: native.release }))
+
 import { createOptionsModal } from '@/ui/modals/optionsModal'
+
+beforeEach(() => {
+  native.release.mockReset().mockReturnValue({
+    channel: 'production', versionCode: 1053301, versionName: '2.0.533.1', run: 533, attempt: 1,
+  })
+})
 
 function showDownloadedUpdate() {
   const overlay = createOptionsModal(
@@ -123,6 +132,17 @@ describe('show FPS preference', () => {
 })
 
 describe('Play Store distribution', () => {
+  it('never exposes APK updates when the installed binary is from Play, even with production web assets', () => {
+    native.release.mockReturnValue({ channel: 'play', versionCode: 1503702, versionName: '2.0.5037.2' })
+    native.current.mockReset().mockResolvedValue({ state: 'none' })
+    vi.stubEnv('VITE_TRACKFORGE_UPDATE_CHANNEL', 'production')
+    try {
+      const overlay = showDownloadedUpdate()
+      expect(overlay.querySelector('[data-action="options-tab-updates"]')).toBeNull()
+      expect(native.current).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('never exposes a GitHub APK update or restores an APK download', () => {
     native.current.mockReset().mockResolvedValue({ state: 'none' })
     vi.stubEnv('VITE_TRACKFORGE_UPDATE_CHANNEL', 'play')
@@ -218,7 +238,7 @@ describe('Android download recovery', () => {
 
 describe('release notes shortcut', () => {
   it('opens the aggregated build history from a compact icon and returns without losing the APK action', async () => {
-    vi.stubEnv('VITE_TRACKFORGE_BUILD_RUN', '533')
+    vi.stubEnv('VITE_TRACKFORGE_BUILD_RUN', '999')
     vi.stubEnv('VITE_TRACKFORGE_BUILD_ATTEMPT', '1')
     native.current.mockReset().mockResolvedValue({ state: 'none' })
     const originalFetch = globalThis.fetch

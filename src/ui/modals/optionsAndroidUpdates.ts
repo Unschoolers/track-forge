@@ -1,5 +1,6 @@
 import { GAME_NAME } from '@/domain/gameBrand'
 import { registerPlugin } from '@capacitor/core'
+import type { AndroidRelease } from '@/infrastructure/updates/androidRelease'
 import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
 import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
 import { button, element } from '@/ui/dom'
@@ -171,9 +172,10 @@ function createApkDownloadAction(update: UpdateInfo, status: HTMLElement, monito
   return download
 }
 
-export function appendAndroidUpdates(frame: ModalFrame, availableUpdate: UpdateInfo | null | undefined): void {
-  const channel = import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL === 'preview' ? 'preview' : 'production'
-  const build = installedBuild()
+export function appendAndroidUpdates(frame: ModalFrame, availableUpdate: UpdateInfo | null | undefined,
+  release: Exclude<AndroidRelease, { readonly channel: 'play' }>): void {
+  const channel = release.channel
+  const build = installedBuild(release)
   const shell = createUpdateShell(build, 'Check GitHub Releases for a newer Android build.', channel === 'preview')
   const { status, panel } = shell
   const provider = () => new GitHubUpdateProvider(build.run, build.attempt, undefined, 'android', channel)

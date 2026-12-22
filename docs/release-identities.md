@@ -1,0 +1,19 @@
+# Native release, game version and physics compatibility
+
+Wheeligans ships one bundled client today. Release identities have separate responsibilities so a future signed game bundle can change without pretending to update the Android binary.
+
+| Identity | Source | Current use |
+| --- | --- | --- |
+| Native Android release | Installed native package, channel, version code/name and validated GitHub run/attempt for sideload releases | Native installer, Play routing, update checks and the existing `X-TrackForge-Client` contract |
+| Game version | Exact checked-out source revision stamped by the Vite CI build | Cloud and race performance diagnostics. The same source can produce different artifact variants |
+| Physics version | SHA-256 of the race verifier artifact generated from the same source and locked API build tools | Installed game provenance in diagnostics. The server separately chooses and pins the authoritative verifier for race sessions |
+
+Browser and portable Windows still report their existing embedded GitHub release identity. On Android a missing or failed native release read never falls back to a web-supplied version. The game remains locally playable and the API retains its existing missing-header compatibility response, including the logout and deletion exceptions.
+
+The static Play build selection remains necessary to omit the APK installer code from the Play package. Runtime Android update routing uses the native channel. The APK and AAB still bundle the game; there is no remote executable update, feature switch, new API header, or new compatibility gate.
+
+A server-issued race ticket's physics digest identifies the verifier selected for that session, including retained Cup versions. The bundled diagnostic digest records the verifier built alongside the game. A match is useful for diagnosis, but is not attestational proof of client behavior. Keep the existing deterministic input replay, proof hashes, course revisions and server admission unchanged. See [race replays](race-replays.md) and [Cup verification](weekly-cup-anti-cheat.md).
+
+Future web bundle delivery must authenticate the actual bytes (a separate signed manifest and artifact digest), constrain allowed native releases, preserve any persisted data and active attempts, verify exact physics compatibility, and activate only at safe restart boundaries with recovery to a known-good bundle. Source revisions alone do not identify artifact bytes. Do not reuse the native version floor as a game-bundle version floor.
+
+Release and rollback continue using the existing GitHub and Play release workflows and their current server version-promotion policies. See [Google Play builds](google-play-build.md).

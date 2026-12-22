@@ -1,4 +1,5 @@
-import { mkdir, rm, rmdir, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
 import { decodeControls, MAX_REPLAY_TICKS, ReplayControls, replayRandom } from '../../src/verification/replayContract.js'
 import { digest } from '../../src/tracks/trackBackup.js'
@@ -121,7 +122,9 @@ it('runs the exact archived Cup verifier while ranked sessions remain on the liv
       timeMicros: 123456, category: { physicsVersion: pinned },
     })
     const ranked = await createRaceProofSession('111', digest('track'), digest(track), setup, now)
-    expect(ranked.physicsVersion).toBe(await physicsVersion())
+    const liveDigest = createHash('sha256').update(await readFile(new URL(engine))).digest('hex')
+    expect(await physicsVersion()).toBe(liveDigest)
+    expect(ranked.physicsVersion).toBe(liveDigest)
     await expect(verifyRaceProof({ ...ranked, physicsVersion: pinned }, '111', track, proof, now + 1000))
       .rejects.toThrow('Race physics version changed')
   } finally {

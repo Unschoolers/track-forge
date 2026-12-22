@@ -1,5 +1,6 @@
 import { GAME_NAME } from '@/domain/gameBrand'
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { registerPlugin } from '@capacitor/core'
+import { androidRelease } from '@/infrastructure/updates/androidRelease'
 import { discardFailedPendingReplySaves, retryPendingReplySaves } from '@/ui/components/savedChallengeReplyActions'
 import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
 import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
@@ -98,8 +99,10 @@ export function appendUpdateOptions(frame: ModalFrame, navigation: OptionsNaviga
     appendPlayUpdate(frame)
     return true
   }
-  if (import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && Capacitor.isNativePlatform()) {
-    appendAndroidUpdates(frame, navigation.availableUpdate)
+  const release = androidRelease()
+  // The static Play build guard also strips the APK installer UI from the bundle.
+  if (import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && release && release.channel !== 'play') {
+    appendAndroidUpdates(frame, navigation.availableUpdate, release)
     return true
   }
   if (isPortableWindows()) {
