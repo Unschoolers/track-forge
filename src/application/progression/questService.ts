@@ -18,6 +18,7 @@ export interface QuestSnapshot {
   readonly seasonPasses?: readonly import('@/domain/progression/seasonProgress').SeasonPass[]
   readonly currentSeason?: import('@/domain/progression/seasonDefinition').SeasonDefinition
   readonly ledger: QuestLedger
+  readonly shop?: import('@/domain/progression/shopWallet').ShopWallet
   readonly error: string | null
   readonly featuredPaintCar?: CarId | null
   readonly source?: 'cloud'

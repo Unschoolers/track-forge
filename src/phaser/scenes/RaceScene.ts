@@ -1,3 +1,4 @@
+import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
 import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { inputForPedals } from '@/phaser/input/raceInput'
 import type { Vector2 } from '@/domain/model'
@@ -267,13 +268,19 @@ export class RaceScene extends Phaser.Scene {
       angle: night ? -.65 : Math.atan2(-WORLD_LIGHTING.sunShadowDirection.y, -WORLD_LIGHTING.sunShadowDirection.x),
       strength: night ? .66 : .56,
     }
-    const setup = this.raceSession.snapshot().setup
-    const skin = seasonalVehicleBitmap(racePlayerSkin(setup?.car ?? snapshot.preferences.car, snapshot.quests, setup?.skinTrial))
+    const race = this.raceSession.snapshot()
+    const setup = race.setup
+    const car = setup?.car ?? snapshot.preferences.car
+    const garage = snapshot.quests?.ledger.paintGarage
+    const equipped = setup?.skinTrial ? undefined : snapshot.raceShopAppearances?.[car]
+    const playerAppearance = equipped ?? equippedShopAppearance({ car, garage,
+      skin: racePlayerSkin(car, snapshot.quests, setup?.skinTrial), wallet: setup?.skinTrial ? undefined : snapshot.quests?.shop })
+    const skin = seasonalVehicleBitmap(playerAppearance.skin)
     this.topperSprites = new TopperSpriteRenderer(this, reducedMotion)
-    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
-      { ghost: this.raceSession.snapshot().ghost ?? undefined, nearbyPaints: this.remoteVehicleArtwork(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
+    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, garage,
+      { ghost: race.ghost ?? undefined, nearbyPaints: this.remoteVehicleArtwork(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
-      }, neonColor: snapshot.preferences.neonColor, shopTrial: setup?.shopTrial })
+      }, playerAppearance, shopTrial: setup?.shopTrial })
   }
 
   /** Include the recorded opponent in the same one-time texture staging as Nearby cars. */

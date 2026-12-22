@@ -108,6 +108,7 @@ export type AppOverlay =
 
 export interface AppSnapshot {
   /** Public cosmetic practice, scoped to the current profile and held only in memory. */
+  readonly raceShopAppearances?: Readonly<Record<CarId, ShopAppearance>> | undefined
   readonly shopTrial?: true | undefined
   readonly profileAvatarAccount?: string | undefined
   readonly rankedSetupAvailable?: boolean | undefined
