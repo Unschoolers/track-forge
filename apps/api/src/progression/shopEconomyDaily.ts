@@ -3,6 +3,7 @@ import { createPaintInventory, PAINT_IDS, type PaintColor } from '../../../../sr
 import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { SHOP_PREVIEW_ITEMS, type ShopItemId } from '../../../../src/domain/progression/shopCatalog.js'
 import type { ShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
+import { emptyShopCampaignTotals, mergeShopCampaignTotals, recordCampaignPurchase, type ShopCampaignTotals } from './shopCampaigns.js'
 
 type Purchases = Record<CarId, Record<ShopItemId, number>>
 
@@ -18,7 +19,7 @@ export function emptyShopEconomyDaily() {
   }
 }
 
-export type ShopEconomyDaily = ReturnType<typeof emptyShopEconomyDaily>
+export type ShopEconomyDaily = ReturnType<typeof emptyShopEconomyDaily> & { campaigns?: ShopCampaignTotals }
 
 function sum(previous: number, delta: number): number {
   const total = previous + delta
@@ -36,6 +37,8 @@ export function addShopOperation(totals: ShopEconomyDaily, receipt: ShopReceipt)
     totals.sales = sum(totals.sales, 1)
     return
   }
+  totals.campaigns ??= emptyShopCampaignTotals()
+  recordCampaignPurchase(totals.campaigns, command.offerRevision, spent)
   const { car, item } = command.key
   totals.purchaseCount = sum(totals.purchaseCount, 1)
   if (credited) totals.fundedPurchases = sum(totals.fundedPurchases, 1)
@@ -54,6 +57,10 @@ function mergeCans(target: Record<PaintColor, number>, source: Readonly<Record<P
 
 export function mergeShopEconomyDaily(target: ShopEconomyDaily, source: ShopEconomyDaily): void {
   for (const key of SCALARS) target[key] = sum(target[key], source[key])
+  if (source.campaigns) {
+    target.campaigns ??= emptyShopCampaignTotals()
+    mergeShopCampaignTotals(target.campaigns, source.campaigns)
+  }
   mergeCans(target.receiptCans, source.receiptCans)
   mergeCans(target.debitedCans, source.debitedCans)
   for (const car of CAR_IDS) {

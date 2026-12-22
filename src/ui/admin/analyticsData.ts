@@ -30,6 +30,59 @@ function purchaseCounts(raw: unknown) {
   return counts(items, SHOP_PREVIEW_ITEMS)
 }
 
+function stockRank(raw: unknown) {
+  if (raw === null) return null
+  const { cans, atLeast } = analyticsObject(raw)
+  if (typeof cans !== 'number' || cans < 0 || !Number.isSafeInteger(cans * 2) || typeof atLeast !== 'boolean') throw new Error(error)
+  return { cans, atLeast }
+}
+
+function stockGroup(raw: unknown) {
+  const { from, through, accounts } = analyticsObject(raw)
+  const group = { from: analyticsCount(from), through: through === null ? null : analyticsCount(through), accounts: analyticsCount(accounts) }
+  if (group.through !== null && group.from > group.through) throw new Error(error)
+  return group
+}
+
+function decodeStock(raw: unknown) {
+  if (raw === undefined || raw === null) return null
+  const data = analyticsObject(raw)
+  const startedAt = analyticsCount(data.startedAt)
+  const completedAt = analyticsCount(data.completedAt)
+  const coveredAccounts = analyticsCount(data.coveredAccounts)
+  const unreadableAccounts = analyticsCount(data.unreadableAccounts)
+  if (completedAt < startedAt || !Array.isArray(data.distribution) || data.distribution.length > 12) throw new Error(error)
+  const distribution = data.distribution.map(stockGroup)
+  if (distribution.reduce((sum, bucket) => sum + bucket.accounts, 0) !== coveredAccounts) throw new Error(error)
+  return { startedAt, completedAt, coveredAccounts, unreadableAccounts, distribution,
+    medianEligibleCans: stockRank(data.medianEligibleCans), p90EligibleCans: stockRank(data.p90EligibleCans) }
+}
+
+function campaignPurchases(raw: unknown) {
+  const row = analyticsObject(raw)
+  const count = analyticsCount(row.count)
+  const coins = analyticsCount(row.coins)
+  const minPrice = analyticsCount(row.minPrice)
+  const maxPrice = analyticsCount(row.maxPrice)
+  if (!count || !minPrice || minPrice > maxPrice) throw new Error(error)
+  return { count, coins, minPrice, maxPrice }
+}
+
+function decodeCampaigns(raw: unknown) {
+  if (raw === undefined) return null
+  const data = analyticsObject(raw)
+  if (!Array.isArray(data.revisions) || data.revisions.length > 16) throw new Error(error)
+  const unclassified = analyticsObject(data.unclassified)
+  return {
+    revisions: data.revisions.map(value => {
+      const row = analyticsObject(value)
+      return { ...campaignPurchases(row), revision: analyticsCount(row.revision) }
+    }),
+    earlier: data.earlier === null ? null : campaignPurchases(data.earlier),
+    unclassified: { count: analyticsCount(unclassified.count), coins: analyticsCount(unclassified.coins) },
+  }
+}
+
 function decodeShopReport(raw: unknown) {
   const data = analyticsObject(raw)
   if (data.coverage !== 'recorded-shop-operations') throw new Error(error)
@@ -38,6 +91,7 @@ function decodeShopReport(raw: unknown) {
     coinsEarned: analyticsCount(data.coinsEarned), coinsSpent: analyticsCount(data.coinsSpent),
     coinsGifted: data.coinsGifted === null ? null : analyticsCount(data.coinsGifted),
     outstandingCoins: data.outstandingCoins === null ? null : analyticsCount(data.outstandingCoins),
+    stock: decodeStock(data.stock), campaigns: decodeCampaigns(data.campaigns),
     sales: analyticsCount(data.sales), fundedPurchases: analyticsCount(data.fundedPurchases),
     purchaseCount: analyticsCount(data.purchaseCount), debitReceipts: analyticsCount(data.debitReceipts),
     receiptCans: counts(data.receiptCans, COLORS), debitedCans: counts(data.debitedCans, COLORS),

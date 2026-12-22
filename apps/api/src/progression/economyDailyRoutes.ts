@@ -9,6 +9,7 @@ import { getConfig } from '../infrastructure/config.js'
 import { registerHttp, registerTimer } from '../infrastructure/monitoredFunctions.js'
 import { projectActivity } from './activityFeed.js'
 import { projectEconomy, readEconomyDay } from './economyFeed.js'
+import { projectShopStock } from './shopStockReport.js'
 
 export async function economyDailyHandler(request: HttpRequest) {
   if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.notFound)
@@ -36,6 +37,7 @@ function registerProjection(name: string, project: typeof projectEconomy) {
 }
 
 registerProjection('trackForgeProjectEconomyDaily', projectEconomy)
+registerProjection('trackForgeProjectShopStock', projectShopStock)
 registerProjection('trackForgeProjectActivityDaily', projectActivity)
 
 registerTimer('trackForgeProjectSeason', {
