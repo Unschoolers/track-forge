@@ -43,22 +43,14 @@ jobs:
               })
               try {
                 const page = await context.newPage()
-                page.on('console', msg => { if (msg.text().startsWith('EV:')) console.log(msg.text()) })
                 const cdp = await context.newCDPSession(page)
                 let firstSize
-                page.on('pageerror', error => errors.push(error.message))
+                page.on('pageerror', error => { console.log('CARDERROR',error.message); errors.push(error.message) })
                 await page.route('**/__card_capture__', route => route.fulfill({
                   contentType: 'text/html',
                   body: '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="stylesheet" href="/src/styles/app.css?direct"></head><body><div id="app"></div></body></html>',
                 }))
                 await page.goto('http://127.0.0.1:4174/__card_capture__')
-                await page.evaluate(() => {
-                  for (const type of ['pointerdown','pointermove','pointerup','pointercancel','click']) {
-                    window.addEventListener(type, event => {
-                      console.log('EV:' + JSON.stringify({ type, x:event.clientX, y:event.clientY, time:event.timeStamp, id:event.pointerId, primary:event.isPrimary, target:event.target.className, path:event.composedPath().map(n=>n.className).slice(0,6),touch:getComputedStyle(event.target).touchAction,stageAction:getComputedStyle(document.querySelector('.racer-reveal-stage')??document.body).touchAction }))
-                    }, true)
-                  }
-                })
                 const views = width === 390
                   ? [['cup', 'Common'], ['cup', 'Rare'], ['cup', 'Super Rare'], ['cup', 'Legendary'], ['season', 'Common'], ['season', 'Legendary']]
                   : [['cup', 'Legendary'], ['season', 'Legendary']]
@@ -73,9 +65,9 @@ jobs:
                       import('/src/domain/progression/winterCards.ts'),
                     ])
                     const rank = { Common: 26, Rare: 6, 'Super Rare': 4, Legendary: 1 }[rarity]
-                    const award = { week: PODIUM_CUP_START, car: 'red', rank, entrants: 100, revealed: true }
+                    const award = { week: PODIUM_CUP_START + 28, car: 'red', rank, entrants: 100, revealed: true }
                     const winter = winterCardOutfit('blue', rarity === 'Legendary' ? 'Legendary' : 'Common')
-                    const other = { ...award, week: PODIUM_CUP_START - 7, car: 'blue' }
+                    const other = { ...award, week: PODIUM_CUP_START, car: 'blue' }
                     const snapshot = {
                       ledger: newQuestLedger(0), error: null,
                       ownedOutfits: [awardOutfit(award), awardOutfit(other), winter, winterCardOutfit('yellow', 'Common')], racerCards: [award, other],
@@ -146,7 +138,6 @@ jobs:
                     await page.waitForTimeout(80)
                   }
                   await swipe(direction)
-                  console.log('SWIPE:' + before + ' -> ' + await cardNumber() + ' dir ' + direction)
                   assert.notEqual(await cardNumber(), before)
                   assert.equal(await card.getAttribute('data-stats'), null)
                   await swipe(-direction)
