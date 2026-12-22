@@ -13,6 +13,8 @@ export interface VehicleVerticalEnvironment {
   readonly longitudinalSpeed: number
   readonly previousOverRoad: boolean
   readonly overRoad: boolean
+  /** Leaving a ramp's raised support can expose ordinary road under the car. */
+  readonly leftJumpSupport?: boolean
   /** Present only when grounded motion crosses the authored takeoff lip
    * in its launch direction. A lateral bridge departure is not a takeoff. */
   readonly jumpTakeoff?: {
@@ -135,7 +137,7 @@ function advanceSupportedVehicle(state: VehicleVerticalState, environment: Vehic
 
   const lostRaisedRoadSupport =
     environment.previousOverRoad &&
-    !environment.overRoad &&
+    (!environment.overRoad || environment.leftJumpSupport === true) &&
     previousSurfaceHeight > surfaceHeight + SUPPORT_HEIGHT_EPSILON &&
     z > surfaceHeight + SUPPORT_HEIGHT_EPSILON
   if (lostRaisedRoadSupport) {
