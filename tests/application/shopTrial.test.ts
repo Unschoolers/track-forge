@@ -1,0 +1,158 @@
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { AppController } from '@/application/appController'
+import { handleBackground } from '@/application/backgroundLifecycle'
+import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
+import type { Preferences, TrackStore } from '@/application/ports/storage'
+import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
+import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
+import { RaceSession } from '@/application/race/raceSession'
+import { shopTrialAvailable } from '@/application/race/shopTrial'
+import { SHOP_TRIAL_TRACK } from '@/application/race/shopTrialTrack'
+import { asTrackId } from '@/domain/model'
+import { newQuestLedger } from '@/domain/progression/quests'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import type { DriverInput, RaceState } from '@/domain/race/raceState'
+import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
+import { createStarterTrack } from '@/domain/track/starterTrack'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { validateTrack } from '@/domain/track/trackValidation'
+
+const original = createStarterTrack(asTrackId('player-circuit'), 1)
+const appearance = { car: 'blue', paint: 'factory', finish: 'metallic' } satisfies ShopAppearance
+const input: DriverInput = { steering: 0, throttle: 1, braking: false }
+const preference: Preferences = {
+  car: 'red', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true,
+}
+
+function finishSecondTick(state: RaceState) {
+  const advanced = { ...state, tick: state.tick + 1 }
+  if (advanced.tick < 2) return { state: advanced, events: [] }
+  return { state: { ...advanced, phase: 'finished' as const, vehicles: advanced.vehicles.map(vehicle =>
+    vehicle.player ? { ...vehicle, finishedAt: 1 } : vehicle) }, events: [] }
+}
+
+function setup() {
+  let epoch = 4
+  let nearbyPhase = 'idle'
+  const account: CloudAccount = { userId: 'driver', accountKind: 'registered', progress: {
+    driverProgress: { totalXp: 0, mastery: {} }, ledger: newQuestLedger(0),
+    equippedOutfits: {}, ownedOutfits: [], revision: 1, legacyImported: true,
+  } }
+  const startCareerRace = vi.fn()
+  const finishCareerRace = vi.fn()
+  const recordActivity = vi.fn()
+  const cloud = { snapshot: () => account, accountEpoch: () => epoch, startCareerRace, finishCareerRace, recordActivity } as unknown as CloudProgressPort
+  const storageWrite = vi.fn(() => true)
+  const storage = { getItem: () => null, setItem: storageWrite, removeItem: vi.fn() }
+  const activity = new CloudActivityQueue(storage)
+  const trackStore: TrackStore = {
+    list: () => [original], find: id => id === original.id ? original : undefined,
+    save: vi.fn(() => true), remove: vi.fn(() => true),
+  }
+  const scores = { forTrack: vi.fn(() => []), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
+  const ghost = { load: vi.fn(() => null), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
+  const feedback = { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() }
+  const drivingTicks = vi.fn()
+  const savePreference = vi.fn(() => true)
+  const saveLastRace = vi.fn(() => true)
+  const geometry = new TrackGeometryService()
+  const race = new RaceSession({ geometry, scoreStore: scores, ghostStore: ghost, drivingTicks, feedback,
+    random: { next: () => 0.5 }, step: finishSecondTick })
+  const nearby = { snapshot: () => ({ phase: nearbyPhase }), setIdentity: vi.fn(), setDisplayName: vi.fn(),
+    close: vi.fn(), subscribe: () => () => undefined, onStart: () => () => undefined,
+    onCountdown: () => () => undefined } as unknown as NearbyRace
+  const app = new AppController({ cloudProgress: cloud, cloudActivityQueue: activity, careerDiagnosticStorage: storage,
+    geometry, trackStore, scoreStore: scores, raceSession: race, nearby,
+    preferencesStore: { load: () => preference, save: savePreference },
+    lastRaceStore: { save: saveLastRace, load: () => null }, createTrackId: () => asTrackId('new'), now: () => 1000 })
+  onTestFinished(() => app.destroy())
+  app.setCloudForeground(false)
+  const start = (paint = appearance as ShopAppearance, draft?: typeof DEFAULT_PLAYER_BUILDS) =>
+    app.dispatch({ type: 'test-drive-shop', appearance: paint, accountEpoch: epoch, ...(draft ? { draft } : {}) })
+  const putInLobby = () => { nearbyPhase = 'lobby' }
+  const changeEpoch = () => { epoch += 1 }
+  const writes = [savePreference, saveLastRace, scores.record, ghost.record, storageWrite, startCareerRace, finishCareerRace, recordActivity, drivingTicks, trackStore.save]
+  return { app, race, geometry, start, writes, ghost, putInLobby, changeEpoch }
+}
+
+describe('public Garage test drive', () => {
+  it('validates the bundled circuit and returns the exact Race Setup path and build draft after one solo lap', () => {
+    const { app, race, geometry, start, writes, ghost } = setup()
+    app.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    app.dispatch({ type: 'select-track-for-race', id: original.id })
+    app.dispatch({ type: 'set-race-lighting', lighting: 'night' })
+    app.dispatch({ type: 'open-garage', returnTo: 'race-setup' })
+    expect(shopTrialAvailable(app.snapshot())).toBe(true)
+    const before = app.snapshot()
+    const draft = { ...DEFAULT_PLAYER_BUILDS, blue: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS.blue, 'speed', 'braking') }
+    const { path } = geometry.get(SHOP_TRIAL_TRACK)
+    expect(validateTrack(SHOP_TRIAL_TRACK, path.totalLength, path).ready).toBe(true)
+    start(appearance, draft)
+    expect(race.snapshot()).toMatchObject({ track: SHOP_TRIAL_TRACK, setup: { laps: 1, mode: 'time-trial', shopTrial: appearance, lighting: 'night' },
+      state: { vehicles: [expect.objectContaining({ player: true })] } })
+    expect(race.ghostTime(SHOP_TRIAL_TRACK, { ...race.snapshot().setup, car: 'blue', difficulty: 'normal', laps: 1, shopTrial: appearance })).toBeNull()
+    race.advance(4, input)
+    expect(race.snapshot().state).toBeNull()
+    expect(app.snapshot()).toMatchObject({ mode: 'home', currentTrack: original, editor: before.editor, preferences: before.preferences,
+      overlay: { type: 'garage', draft, car: 'blue', restoreShop: appearance } })
+    expect(ghost.load).not.toHaveBeenCalled()
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot()).toMatchObject({ raceLighting: 'night', overlay: { type: 'race-setup', returnTo: { type: 'track-library', purpose: 'edit' } } })
+  })
+
+  it('restarts, exits and backgrounds without writing any race state or opening other activities', () => {
+    const { app, race, start, writes } = setup()
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    start()
+    const firstRun = race.snapshot().runId
+    race.advance(3.5, input)
+    app.dispatch({ type: 'pause-race' })
+    app.dispatch({ type: 'restart-race' })
+    expect(race.snapshot().runId).not.toBe(firstRun)
+    app.dispatch({ type: 'open-track-share' })
+    app.dispatch({ type: 'start-race' })
+    app.dispatch({ type: 'open-cup' })
+    expect(app.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' } })
+    app.dispatch({ type: 'pause-race' })
+    app.dispatch({ type: 'abandon-race' })
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'garage', returnTo: 'home', restoreShop: appearance } })
+    start()
+    handleBackground(app)
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'garage', restoreShop: appearance } })
+    expect(race.snapshot().track).toBeNull()
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('rejects unsupported looks, unequipped skins, stale epochs and an established lobby', () => {
+    const { app, race, start, putInLobby, changeEpoch } = setup()
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    start({ ...appearance, finish: 'matte' })
+    start({ ...appearance, car: 'green', skin: 'green:monster-truck' })
+    app.dispatch({ type: 'test-drive-shop', appearance, accountEpoch: 3 })
+    expect(race.snapshot().track).toBeNull()
+    start()
+    changeEpoch()
+    race.advance(0.05, input)
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
+    expect(race.snapshot().track).toBeNull()
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    putInLobby()
+    start()
+    expect(race.snapshot().track).toBeNull()
+  })
+
+  it('cannot displace an active race or its outstanding results', () => {
+    const { app, race, start } = setup()
+    app.dispatch({ type: 'open-track-library', purpose: 'race' })
+    app.dispatch({ type: 'select-track-for-race', id: original.id })
+    app.dispatch({ type: 'start-race' })
+    const run = race.snapshot().runId
+    start()
+    expect(race.snapshot()).toMatchObject({ runId: run, track: original })
+    race.advance(4, input)
+    expect(app.snapshot().overlay.type).toBe('results')
+    start()
+    expect(race.snapshot()).toMatchObject({ runId: run, track: original })
+  })
+})
