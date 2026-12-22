@@ -80,7 +80,7 @@ export interface GarageCardViewer {
 }
 
 function navigation(cards: readonly RewardReveal[], index: number, move: (direction: number) => void, neutral: boolean): HTMLElement | undefined {
-  if (cards.length < 2 || index < 0) return undefined
+  if (cards.length <= 1 || index < 0) return undefined
   const rail = createUiSurface('nav', 'garage-card-viewer-navigation', 'dense')
   rail.setAttribute('aria-label', 'Browse owned racer cards')
   const previous = createMenuAction('‹', 'racer-card-previous', () => move(-1))

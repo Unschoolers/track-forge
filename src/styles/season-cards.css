@@ -96,7 +96,7 @@
   letter-spacing: -.02em;
   white-space: nowrap;
 }
-#app .racer-collection-modal [data-edition='winter']:not([data-pass-card]) > .racer-reveal-stage .racer-card-rank { font-size: 9.5cqw; }
+#app .racer-collection-modal [data-edition='winter'] .racer-card-rank { font-size: 9.5cqw; }
 #app [data-edition='winter'][data-pass-card] .racer-card-rank {
   white-space: normal;
   font-size: 8cqw;

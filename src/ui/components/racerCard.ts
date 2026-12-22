@@ -97,20 +97,29 @@ export function createRacerCard(reward: RewardReveal, options: CardOptions) {
   return { stage, card, front, back, winter, placement, seasonTitle }
 }
 
+// Full travel from one edge of the card to the opposite edge.
+const TILT_DEGREES = { x: 16, y: 20 }
+const FOIL_TRAVEL_PERCENT = { x: 44, y: 30 }
+
+function centeredOffset(offset: number, size: number): number {
+  const center = .5
+  return Math.max(-center, Math.min(center, offset / size - center))
+}
+
 function attachRevealTilt(stage: HTMLElement, card: HTMLElement): void {
   function tilt(event: PointerEvent): void {
     if (stage.hasAttribute('data-editing') || card.hasAttribute('data-stats') || (event.target instanceof Element && event.target.closest('button'))) return
     if (card.dataset.revealed !== 'true' || (event.pointerType !== 'mouse' && !event.buttons)) return
     const bounds = stage.getBoundingClientRect()
     if (!bounds.width || !bounds.height) return
-    const x = Math.max(-.5, Math.min(.5, (event.clientX - bounds.left) / bounds.width - .5))
-    const y = Math.max(-.5, Math.min(.5, (event.clientY - bounds.top) / bounds.height - .5))
+    const x = centeredOffset(event.clientX - bounds.left, bounds.width)
+    const y = centeredOffset(event.clientY - bounds.top, bounds.height)
     if (!card.dataset.inspecting) card.style.setProperty('--foil-sweep', 'none')
     card.dataset.inspecting = 'true'
-    card.style.setProperty('--card-tilt-x', `${-y * 16}deg`)
-    card.style.setProperty('--card-tilt-y', `${x * 20}deg`)
-    card.style.setProperty('--card-foil-x', `${x * 44}%`)
-    card.style.setProperty('--card-foil-y', `${y * 30}%`)
+    card.style.setProperty('--card-tilt-x', `${-y * TILT_DEGREES.x}deg`)
+    card.style.setProperty('--card-tilt-y', `${x * TILT_DEGREES.y}deg`)
+    card.style.setProperty('--card-foil-x', `${x * FOIL_TRAVEL_PERCENT.x}%`)
+    card.style.setProperty('--card-foil-y', `${y * FOIL_TRAVEL_PERCENT.y}%`)
   }
   stage.addEventListener('pointerdown', tilt)
   stage.addEventListener('pointermove', tilt)
