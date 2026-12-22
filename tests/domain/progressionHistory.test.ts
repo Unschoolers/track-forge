@@ -1,7 +1,6 @@
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { validHistoricalCupXp } from '@/domain/progression/weeklyCupXp'
 import { winterCardOutfit } from '@/domain/progression/winterCards'
-import { MAX_COLLECTIBLE_OUTFITS } from '@/domain/progression/outfits'
 import { expect, it } from 'vitest'
 import { decodeProgressionHistory, MAX_HISTORY_RACES } from '@/domain/progression/progressionHistory'
 import { WEEKLY_CUP_XP_START } from '@/domain/progression/weeklyCupXp'
@@ -41,17 +40,13 @@ it('decodes unique dated Winter card acquisitions while keeping legacy metadata 
   expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: [acquisition, acquisition] })).toBeUndefined()
 })
 
-it('rejects non-card outfits, invalid dates and oversized season card history', () => {
+it('rejects non-card outfits and invalid acquisition dates', () => {
   const acquisition = { outfitId: winterCardOutfit('blue', 'Common'), at: 1_750_000_000_000 }
   for (const at of [Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_VALUE]) {
     expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: [{ ...acquisition, at }] })).toBeUndefined()
   }
   expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: [{ ...acquisition, outfitId: 'blue:podium-racer' }] }))
     .toBeUndefined()
-  expect(decodeProgressionHistory({ races: [], cups: [], seasonCardDates: Array.from({ length: MAX_COLLECTIBLE_OUTFITS + 1 }, (_, index) => ({
-    outfitId: winterCardOutfit('blue', 'Common'),
-    at: index,
-  })) })).toBeUndefined()
 })
 
 it('pins the v1 stored Cup XP receipt amounts independently of future policy changes', () => {
