@@ -105,3 +105,27 @@ it('prevents overflow, expiration and deletion and leaves no wallet write when r
     }),
   }))
 })
+
+it('returns the winning receipt after a simultaneous claim without a second grant', async () => {
+  read.mockResolvedValueOnce({ resource: { ...record, ...coins } })
+    .mockResolvedValueOnce({ resource: { ...record, ...coins, status: 'claimed', claimedAt: now + 1 } })
+  vi.mocked(writePlayerOwnerBatch).mockResolvedValueOnce(false)
+  const result = await claimShopGift(config, userId, key, now + 2)
+  expect(result).toMatchObject({ status: 'claimed', claimedAt: now + 1 })
+  expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(1)
+})
+
+it('acknowledges a simultaneous revocation without crediting the wallet', async () => {
+  read.mockResolvedValueOnce({ resource: { ...record, ...coins } })
+    .mockResolvedValueOnce({ resource: { ...record, ...coins, status: 'revoked', revokedAt: now + 1 } })
+  vi.mocked(writePlayerOwnerBatch).mockResolvedValueOnce(false)
+  await expect(claimShopGift(config, userId, key, now + 2)).rejects.toMatchObject({ status: 410 })
+  expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(1)
+})
+
+it('rejects revision overflow before committing a gift', async () => {
+  vi.mocked(readProgress).mockResolvedValue({ ...player, revision: Number.MAX_SAFE_INTEGER })
+  read.mockResolvedValue({ resource: { ...record, ...coins } })
+  await expect(claimShopGift(config, userId, key, now + 1)).rejects.toMatchObject({ status: 409 })
+  expect(writePlayerOwnerBatch).not.toHaveBeenCalled()
+})
