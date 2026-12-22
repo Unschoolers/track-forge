@@ -2,7 +2,7 @@ import { isCarId, type CarId } from '../carId.js'
 import { isPaintColor, PAINT_IDS, paintTotal } from './carPaint.js'
 import type { QuestLedger } from './quests.js'
 import { effectPalette } from './shopAppearance.js'
-import { isShopKey, sameShopKey, type ShopKey } from './shopCatalog.js'
+import { isShopKey, sameShopKey, SHOP_EFFECTS, type ShopKey } from './shopCatalog.js'
 import { quotePurchase, quoteSale, type CanLine, type QuoteResult } from './shopEconomy.js'
 import { isShopAmount, resolveOffer, type ShopConfig } from './shopOffers.js'
 import { isShopOperationId } from './shopOperationId.js'
@@ -101,7 +101,7 @@ export function sameShopCommand(a: ShopCommand, b: ShopCommand): boolean {
   if (a.operationId !== b.operationId || a.expectedRevision !== b.expectedRevision) return false
   switch (a.kind) {
     case 'equip': return b.kind === 'equip' && a.car === b.car &&
-      a.equipment.finish === b.equipment.finish && a.equipment.neon === b.equipment.neon
+      a.equipment.finish === b.equipment.finish && SHOP_EFFECTS.every(item => a.equipment[item] === b.equipment[item])
     case 'sale': return b.kind === 'sale' && sameTerms(a, b)
     case 'purchase': return b.kind === 'purchase' && sameShopKey(a.key, b.key) && a.price === b.price && sameTerms(a, b)
   }
@@ -146,13 +146,21 @@ function debitCans(ledger: QuestLedger, lines: readonly CanLine[]): QuestLedger 
   return { ...ledger, inventory, balance: paintTotal(inventory) }
 }
 
+function usesEarnedColors(equipment: ShopEquipment, ledger: QuestLedger): boolean {
+  const colors = effectPalette(ledger.paintGarage)
+  return SHOP_EFFECTS.every(item => {
+    const color = equipment[item]
+    return color === undefined || colors.includes(color)
+  })
+}
+
 export function applyShopCommand(input: ShopInput): ShopResult {
   const { ledger, wallet, command, revision } = input
   if (command.expectedRevision !== revision) return { ok: false, reason: 'account-changed' }
   if (command.kind === 'equip') {
     const { car, equipment } = command
     if (!ownsEquipment(wallet.owned, car, equipment)) return { ok: false, reason: 'not-owned' }
-    if (equipment.neon && !effectPalette(ledger.paintGarage).includes(equipment.neon)) return { ok: false, reason: 'color-locked' }
+    if (!usesEarnedColors(equipment, ledger)) return { ok: false, reason: 'color-locked' }
     const equipped = { ...wallet.equipped, [car]: equipment }
     return settle(input, ledger, { ...wallet, equipped }, 0)
   }
