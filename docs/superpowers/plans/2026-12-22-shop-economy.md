@@ -8,7 +8,7 @@
 
 **Tech stack** — Strict TypeScript, Phaser, LiquidGlass.dev, Azure Functions, Cosmos DB, Vitest and existing Android, Windows and browser releases.
 
-**Spec** — [Approved choices and proposed implementation defaults](../specs/2026-12-22-shop-economy-design.md). Reference snapshot [1e676a2](https://github.com/Unschoolers/track-forge/commit/1e676a2a9f69453678985757c4865fc50c1cc6cb). This branch contains planning documents only.
+**Spec** — [Approved choices and proposed implementation defaults](../specs/2026-12-22-shop-economy-design.md). Reference snapshot [1e676a2](https://github.com/Unschoolers/track-forge/commit/1e676a2a9f69453678985757c4865fc50c1cc6cb).
 
 ## Release map
 
@@ -22,7 +22,7 @@
 
 **Critical path** — 1 → 2 → 3 → 5. Phase 4 branches off 2. No standalone foundation release, no last-minute phase devoted only to testing. If the team pauses after any phase, all advertised features in that release work.
 
-**Staffing** — One integrator and up to three Luna 6 workers. A, B and C identify workstreams within each release. Begin independent tests in parallel and join each dependency at its gate. Start 1A, 1B and 1C together against a shared typed fixture. When one finishes, move that worker to the matching phase 2 task. After 2, run 3A, 3B and 4A together. Then overlap 3C, 4B and 5A. Once 3 lands, finish 5B and 5C alongside 4C. 5A uses fixtures until 3B supplies the emission rules. Start work early on child branches and integrate only with the declared dependencies. Do not make storefront timing depend on a shader change.
+**Staffing** — One integrator and up to three Sol 6.2 workers. A, B and C identify workstreams within each release. Begin independent tests in parallel and join each dependency at its gate. Start 1A, 1B and 1C together against a shared typed fixture. When one finishes, move that worker to the matching phase 2 task. After 2, run 3A, 3B and 4A together. Then overlap 3C, 4B and 5A. Once 3 lands, finish 5B and 5C alongside 4C. 5A uses fixtures until 3B supplies the emission rules. Start work early on child branches and integrate only with the declared dependencies. Do not make storefront timing depend on a shader change.
 
 **Ownership** — Use separate remote child branches off the reviewed integration head, for example `feat/shop-p2-wallet`. Push each tested slice there. The integrator owns cross-cutting registration, the shared catalog, `src/application/appState.ts`, `src/ui/uiHost.ts`, `src/phaser/scenes/RaceScene.ts`, `apps/api/src/index.ts` and any overlapping files. Workers expose small entry points with tests. Integrate into one review branch in dependency order and keep a releasable commit at each phase boundary. Do not merge partially functional paths. No production switches for work in progress.
 

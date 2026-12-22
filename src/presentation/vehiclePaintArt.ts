@@ -65,6 +65,15 @@ function recolorPixel(data: Uint8ClampedArray, index: number, offset: number, ke
   data[index + 2] = blue * saturation + min
 }
 
+// A stock window can have the same hue as the body but much less chroma.
+// Fade the reflection before changing hue so even neutral paint keeps the same cutout.
+function stockReflectionWeight(data: Uint8ClampedArray, index: number): number {
+  const r = data[index] ?? 0, g = data[index + 1] ?? 0, b = data[index + 2] ?? 0
+  const chroma = Math.max(r, g, b) - Math.min(r, g, b)
+  const amount = Math.min(1, Math.max(0, (chroma - 48) / 112))
+  return amount * amount * (3 - 2 * amount)
+}
+
 /** Preserve alpha, highlights and value; use the authored mask or the stock body hue.
  * A supplied mask records the same body pixels before their hue changes. */
 export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintChoice, mask?: Uint8ClampedArray, keyed?: Uint8ClampedArray): void {
@@ -77,7 +86,7 @@ export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: Pa
     if (!alpha) continue
     const offset = paintPanelOffset(data, index, source, keyed)
     if (offset === undefined) continue
-    if (mask) mask[index + 3] = alpha
+    if (mask) mask[index + 3] = keyed ? alpha : alpha * stockReflectionWeight(data, index)
     if (target) recolorPixel(data, index, offset, keyed !== undefined, target)
   }
 }
