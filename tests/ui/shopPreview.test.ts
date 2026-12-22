@@ -21,7 +21,6 @@ function mountGarage(use: Partial<GarageActions> = {}, options: GarageOptions = 
     save: vi.fn(() => true),
     paint: vi.fn(),
     outfit: vi.fn(),
-    neon: vi.fn(() => true),
     shopTestDrive: vi.fn(),
     ...use,
   }
@@ -71,7 +70,6 @@ describe('Garage shop try-on', () => {
     ])
     expect(actions.paint).not.toHaveBeenCalled()
     expect(actions.outfit).not.toHaveBeenCalled()
-    expect(actions.neon).not.toHaveBeenCalled()
     expect(actions.save).not.toHaveBeenCalled()
   })
 
@@ -168,4 +166,18 @@ it('passes the chosen car and unsaved builds into the shared storefront', () => 
   button('garage-collection-tab').click()
   button('garage-sell-sr').click()
   expect(openStore).toHaveBeenCalledWith('blue', DEFAULT_PLAYER_BUILDS, true)
+})
+
+it('restores the equipped finish and Neon after previewing a different earned color', () => {
+  const shop = { coins: 0, owned: [{ car: 'blue', item: 'metallic' }, { car: 'blue', item: 'neon' }],
+    equipped: { blue: { finish: 'metallic', neon: 'gold' } } } as const
+  vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
+  const { actions, modal, button, open } = mountGarage({}, { initialPaint: { ...goldPaint, shop } })
+  open()
+  button('shop-preview-neon').click()
+  button('shop-color-orange').click()
+  button('shop-preview-back').click()
+  expect(modal.querySelector('.garage-appearance-finish')?.textContent).toBe('Metallic')
+  expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Gold')
+  expect(actions.save).not.toHaveBeenCalled()
 })
