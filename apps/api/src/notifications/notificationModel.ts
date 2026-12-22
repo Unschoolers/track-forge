@@ -11,7 +11,9 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 
 export const PUSH_JOB_KIND = 'push-notification-job-v1'
 const DAY_MS = 86_400_000
-const HISTORY_MS = 90 * DAY_MS
+const HISTORY_DAYS = 90
+const HISTORY_MS = HISTORY_DAYS * DAY_MS
+const MS_PER_SECOND = 1000
 const MAX_EVENT_ID_LENGTH = 160
 const EXTERNAL_ID = /^[a-zA-Z0-9:_-]+$/
 
@@ -108,7 +110,7 @@ export function notificationJobId(type: NotificationJob['type'], id: string): st
 }
 
 export function notificationTtl(expiresAt: number, now: number): number {
-  return Math.max(1, Math.ceil((expiresAt - now) / 1000))
+  return Math.max(1, Math.ceil((expiresAt - now) / MS_PER_SECOND))
 }
 
 type JobSource = { type: NotificationJob['type']; uid: string; occurredAt: number; deadline: number }
