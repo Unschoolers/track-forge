@@ -22,7 +22,7 @@ function paintCanvas() {
         if (source) pixels.set(canvas, source.slice())
       },
       getImageData: () => ({ data: pixels.get(canvas)?.slice() }),
-      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
       putImageData: ({ data }: ImageData) => pixels.set(canvas, data.slice()),
       globalCompositeOperation: 'source-over',
     } as unknown as CanvasRenderingContext2D
