@@ -13,7 +13,7 @@ const MAX_TOKEN_LENGTH = 4096
 const MAX_DEVICES_PER_ACCOUNT = 10
 const MAX_WRITE_ATTEMPTS = 3
 export const PUSH_DEVICE_PAGE_SIZE = 25
-const TOKEN = /^[A-Za-z0-9:_-]+$/
+const TOKEN = /^[!-~]+$/
 
 export interface PushDeviceInput {
   token: string
