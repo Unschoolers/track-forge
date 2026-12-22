@@ -310,10 +310,13 @@
   .home-title img { object-position: center; }
   .home-rank { font-size: .85rem; }
   .home-screen .tf-menu-content .avatar-place-trigger { grid-column: 2; }
-  #app .home-screen .tf-menu-content .pass-shortcut {
+  #app .home-screen .tf-menu-content button.pass-shortcut {
     grid-area: 2 / 1;
     align-self: center;
-    min-height: clamp(3rem, 100svh - 17rem, 5.5rem);
+    height: 100%;
+    min-height: 3.125rem;
+    max-height: 5.5rem;
+    align-content: center;
     padding: .12rem .25rem .12rem 36%;
   }
   .tf-menu-content .pass-shortcut > img {
@@ -354,7 +357,7 @@
 @media (max-height: 490px) and (orientation: portrait) {
   .home-screen .tf-menu-content { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .home-screen .tf-menu-content:has(.pass-shortcut) .home-brand { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
-  #app .home-screen .tf-menu-content .pass-shortcut { grid-area: 1 / 1; min-height: 5rem; }
+  #app .home-screen .tf-menu-content button.pass-shortcut { grid-area: 1 / 1; min-height: 5rem; }
   .home-screen .tf-menu-content .avatar-place-trigger { grid-column: 2; grid-row: 1 / -1; }
   .home-destinations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-destinations .tf-menu-action { font-size: .8rem; }

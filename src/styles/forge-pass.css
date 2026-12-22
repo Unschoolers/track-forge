@@ -290,7 +290,8 @@
 @media (orientation: landscape) and (max-height: 32rem) {
   #app .forge-pass .modal-header { padding-block: max(.25rem, env(safe-area-inset-top)) .25rem; }
   #app .forge-pass .modal-header .modal-title { font-size: 1.25rem; }
-  #app .forge-pass .modal-footer { padding-block: .25rem max(.25rem, env(safe-area-inset-bottom)); }
+  #app .forge-pass .modal-footer,
+  #app .forge-pass .modal-footer:has([data-action='forge-wheel']) { padding-block: .25rem max(.25rem, env(safe-area-inset-bottom)); }
   .forge-hero {
     grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
     align-items: center;
