@@ -64,6 +64,7 @@ export function overviewTools(open: (id: string) => void) {
   tools.setAttribute('aria-label', 'Quick actions')
   tools.append(shortcut('players', 'Find a player', open), shortcut('races', 'Inspect a race', open),
     shortcut('market', 'Browse tracks', open), shortcut('announcements', 'Manage notifications', open),
-    shortcut('content', 'Content Studio', open), shortcut('seasons', 'Season Studio', open))
+    shortcut('content', 'Content Studio', open), shortcut('seasons', 'Season Studio', open),
+    shortcut('shop', 'Shop Studio', open))
   return tools
 }
