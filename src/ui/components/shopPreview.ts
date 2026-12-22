@@ -22,7 +22,7 @@ export interface ShopPreviewActions {
   close(): void
 }
 
-const ITEM_DETAILS = {
+export const SHOP_ITEM_DETAILS = {
   metallic: { label: 'Metallic', description: 'A reflective finish in your current paint.' },
   neon: { label: 'Neon', description: 'Underglow in any paint color you’ve unlocked.' },
 } satisfies Record<ShopPreviewItem, { label: string; description: string }>
@@ -34,15 +34,15 @@ export function createShopPreview(model: ShopPreviewModel, actions: ShopPreviewA
   items.setAttribute('role', 'group')
   items.setAttribute('aria-label', 'Preview item')
   for (const item of SHOP_PREVIEW_ITEMS) {
-    const choice = createMenuAction(ITEM_DETAILS[item].label, `shop-preview-${item}`, () => actions.selectItem(item))
+    const choice = createMenuAction(SHOP_ITEM_DETAILS[item].label, `shop-preview-${item}`, () => actions.selectItem(item))
     choice.classList.add('garage-shop-action')
     choice.setAttribute('aria-pressed', String(model.item === item))
     choice.disabled = model.driving
     items.append(choice)
   }
-  preview.append(items, element('p', 'garage-shop-note', ITEM_DETAILS[model.item].description))
+  preview.append(items, element('p', 'garage-shop-note', SHOP_ITEM_DETAILS[model.item].description))
   if (model.stockBody) preview.append(element('p', 'garage-shop-note', 'Metallic is shown on the stock body for this skin.'))
-  if (model.item === 'neon') preview.append(neonChoices(model, actions.selectColor))
+  if (model.item === 'neon') preview.append(createShopNeonChoices(model, actions.selectColor))
   const status = element('p', model.driveError ? 'garage-error' : 'garage-shop-note', previewStatus(model))
   status.setAttribute('role', model.driveError ? 'alert' : 'status')
   const footer = element('div', 'garage-shop-actions')
@@ -62,7 +62,7 @@ function previewStatus(model: ShopPreviewModel): string {
   return model.driveUnavailable ?? 'Preview only. Your equipment stays the same.'
 }
 
-function neonChoices(model: ShopPreviewModel, select: ShopPreviewActions['selectColor']): HTMLElement {
+export function createShopNeonChoices(model: Pick<ShopPreviewModel, 'colors' | 'color' | 'driving'>, select: ShopPreviewActions['selectColor']): HTMLElement {
   if (!model.colors.length) return element('p', 'garage-shop-note', 'Unlock a paint color to preview Neon.')
   const choices = element('div', 'garage-shop-colors')
   choices.setAttribute('role', 'group')

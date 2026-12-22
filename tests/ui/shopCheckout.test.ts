@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPaintInventory, paintTotal } from '@/domain/progression/carPaint'
+import { newQuestLedger } from '@/domain/progression/quests'
+import type { ShopCommand, ShopReceipt } from '@/domain/progression/shopCommand'
+import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
+import { createShopModal, refreshShopModal, type ShopStorefrontActions, type ShopStorefrontModel, type ShopStorefrontRequest } from '@/ui/modals/shopModal'
+import { requireFixture } from '../fixtures/requireFixture'
+
+const now = 1_000
+const inventory = { ...createPaintInventory(), gold: 6, silver: 8, yellow: 30 }
+const model: ShopStorefrontModel = {
+  car: 'blue',
+  item: 'metallic',
+  now,
+  accountScope: 'qa-account-1',
+  config: DEFAULT_SHOP_CONFIG,
+  revision: 4,
+  ledger: {
+    ...newQuestLedger(now), inventory, balance: paintTotal(inventory),
+    paintGarage: { red: { owned: ['gold'], equipped: 'gold' }, blue: { owned: ['silver'], equipped: 'factory' } },
+  },
+  wallet: { coins: 153, owned: [], equipped: {} },
+}
+
+function receipt(request: ShopStorefrontRequest, credited: number, spent: number, balance: number): ShopReceipt {
+  const operationId = 'qa-operation-1'
+  const command: ShopCommand = { ...request, operationId }
+  return { command, operationId, timestamp: now, credited, spent, balance }
+}
+
+function mount(initial: ShopStorefrontModel = model, extra: Partial<ShopStorefrontActions> = {}) {
+  const actions = {
+    close: vi.fn(),
+    submit: vi.fn<ShopStorefrontActions['submit']>(),
+    purchaseConfirmed: vi.fn(),
+    testDrive: vi.fn(),
+    ...extra,
+  }
+  const modal = createShopModal(initial, actions)
+  document.body.append(modal)
+  const find = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+  const control = (name: string) => requireFixture(find(name))
+  return { actions, modal, find, control }
+}
+
+afterEach(() => document.body.replaceChildren())
+
+describe('player Shop checkout', () => {
+  it('reviews the exact mixed-color sale and confirms only once with the displayed change', async () => {
+    const submit = vi.fn<ShopStorefrontActions['submit']>(async request => ({ ok: true, receipt: receipt(request, 50, 200, 3) }))
+    const { control, actions, modal, find } = mount(model, { submit })
+    control('shop-buy').click()
+    expect(find('shop-cans-yellow-max')).toBeNull()
+    control('shop-cans-silver-decrease').click()
+    expect(control('shop-review').disabled).toBe(true)
+    control('shop-cans-gold-increase').click()
+    control('shop-review').click()
+    expect(modal.textContent).toContain('7 Silver cans')
+    expect(modal.textContent).toContain('3 Gold cans')
+    expect(modal.textContent).toContain('Price: 200 coins')
+    expect(modal.textContent).toContain('Coins added: 50')
+    expect(modal.textContent).toContain('Coins remaining: 3')
+    expect(submit).not.toHaveBeenCalled()
+    const confirm = control('shop-confirm')
+    confirm.click()
+    confirm.click()
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(submit).toHaveBeenCalledWith({
+      kind: 'purchase', key: { car: 'blue', item: 'metallic' }, expectedRevision: 4,
+      price: 200, rate: 5, offerRevision: DEFAULT_SHOP_CONFIG.revision,
+      lines: [{ color: 'silver', count: 7 }, { color: 'gold', count: 3 }],
+    }, expect.any(AbortSignal))
+    await vi.waitFor(() => expect(actions.purchaseConfirmed).toHaveBeenCalledTimes(1))
+  })
+
+  it('invalidates a review on a changed price and requires confirmation again', () => {
+    const { control, actions, modal, find } = mount()
+    control('shop-buy').click()
+    control('shop-review').click()
+    const stale = control('shop-confirm')
+    const config = { ...model.config, revision: model.config.revision + 1,
+      listings: model.config.listings.map(listing => listing.car === 'blue' && listing.item === 'metallic'
+        ? { ...listing, price: 180 } : listing) }
+    refreshShopModal(modal, { ...model, config })
+    stale.click()
+    expect(actions.submit).not.toHaveBeenCalled()
+    expect(find('shop-confirm')).toBeNull()
+    expect(modal.textContent).toContain('Shop terms changed.')
+    expect(control('shop-review').disabled).toBe(true)
+  })
+
+  it('shows a scheduled featured price, can filter categories, and scopes ownership to one car', () => {
+    const config = { ...model.config, listings: model.config.listings.map(listing =>
+      listing.car === 'blue' && listing.item === 'metallic'
+        ? { ...listing, featured: true, discount: { price: 150, startsAt: 0, endsAt: 2_000 } } : listing) }
+    const { control, find, modal } = mount({ ...model, config, wallet: {
+      ...model.wallet, owned: [{ car: 'red', item: 'metallic' }],
+    } })
+    expect(modal.querySelector('[aria-label="Featured"]')?.textContent).toContain('150 coins')
+    expect(modal.querySelector('del')?.textContent).toBe('200 coins')
+    control('shop-category-effects').click()
+    expect(find('shop-item-metallic')).toBeNull()
+    control('shop-category-finishes').click()
+    control('shop-car-red').click()
+    control('shop-item-metallic').click()
+    expect(control('shop-equip').textContent).toBe('Equip')
+    expect(find('shop-buy')).toBeNull()
+  })
+
+  it('uses Max for a standalone exchange and keeps ownership separate from equipment', () => {
+    const { control, actions, modal } = mount({ ...model, startInExchange: true })
+    control('shop-cans-gold-max').click()
+    control('shop-review').click()
+    expect(modal.textContent).toContain('6 Gold cans')
+    expect(modal.textContent).toContain('Coins remaining: 183')
+    control('shop-confirm').click()
+    expect(actions.submit).toHaveBeenCalledWith({
+      kind: 'sale', expectedRevision: 4, offerRevision: DEFAULT_SHOP_CONFIG.revision, rate: 5, lines: [{ color: 'gold', count: 6 }],
+    }, expect.any(AbortSignal))
+  })
+
+  it('equips existing ownership when its offer is unpublished, preserving the other equipped effect', () => {
+    const { control, actions } = mount({ ...model, wallet: {
+      coins: 0, owned: [{ car: 'blue', item: 'metallic' }, { car: 'blue', item: 'neon' }], equipped: { blue: { neon: 'gold' } },
+    }, config: { ...model.config, listings: [] } })
+    control('shop-equip').click()
+    expect(actions.submit).toHaveBeenCalledWith({
+      kind: 'equip', car: 'blue', expectedRevision: 4, equipment: { finish: 'metallic', neon: 'gold' },
+    }, expect.any(AbortSignal))
+  })
+
+  it('abandons an old account’s review and aborts an in-flight action without showing its receipt', async () => {
+    let complete: ((request: ShopStorefrontRequest) => void) | undefined
+    const submit = vi.fn<ShopStorefrontActions['submit']>(() => new Promise(resolve => {
+      complete = request => resolve({ ok: true, receipt: receipt(request, 50, 200, 3) })
+    }))
+    const { control, actions, modal, find } = mount(model, { submit })
+    control('shop-buy').click()
+    control('shop-review').click()
+    control('shop-confirm').click()
+    const [request, signal] = requireFixture(submit.mock.calls[0])
+    refreshShopModal(modal, { ...model, accountScope: 'qa-account-2', car: 'red', item: undefined })
+    requireFixture(complete)(request)
+    await Promise.resolve()
+    expect(signal.aborted).toBe(true)
+    expect(actions.purchaseConfirmed).not.toHaveBeenCalled()
+    expect(find('shop-confirm')).toBeNull()
+    expect(control('shop-car-red').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('blocks Neon checkout and trial until a color is earned', () => {
+    const { control, modal } = mount({ ...model, item: 'neon', ledger: newQuestLedger(now) })
+    expect(modal.textContent).toContain('Unlock a paint color to preview Neon.')
+    expect(control('shop-buy').disabled).toBe(true)
+    expect(control('shop-drive').disabled).toBe(true)
+  })
+})
