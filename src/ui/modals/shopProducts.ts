@@ -180,7 +180,7 @@ function renderVehiclePreview(preview: HTMLElement, product: SelectedShopProduct
   const bitmap = getVehicleBodyBitmap(car, body)
   const fixed = key.item === 'metallic' && (skin === SLEIGH_SKIN_ID || Boolean(body && bitmap && !canApplyVehicleFinish(bitmap)))
   const resolvedBody = fixed ? undefined : body
-  const previewAppearance = paintedAppearance(appearance, equipment, resolvedBody)
+  const previewAppearance = paintedAppearance(appearance, equipment, resolvedBody, bitmap)
   const art = previewArtwork(car, resolvedBody, previewAppearance)
   const glow = previewAppearance?.neon
   if (glow) preview.style.setProperty('--shop-glow', PAINT_COLORS[glow].swatch)
@@ -189,10 +189,14 @@ function renderVehiclePreview(preview: HTMLElement, product: SelectedShopProduct
   if (fixed) preview.append(element('p', 'shop-note', 'Metallic is shown on the stock body for this skin.'))
 }
 
-function paintedAppearance(appearance: ShopAppearance | undefined, equipment: ShopEquipment, skin: VehicleSkinId | undefined): ShopAppearance | undefined {
+function paintedAppearance(appearance: ShopAppearance | undefined, equipment: ShopEquipment,
+  skin: VehicleSkinId | undefined, bitmap: HTMLImageElement | undefined,
+): ShopAppearance | undefined {
   if (!appearance) return undefined
   const neon = appearance.neon ?? equipment.neon
-  return { ...appearance, skin, finish: appearance.neon && equipment.finish ? equipment.finish : appearance.finish, neon }
+  const canShowFinish = !bitmap || canApplyVehicleFinish(bitmap)
+  const finish = appearance.neon && equipment.finish && canShowFinish ? equipment.finish : appearance.finish
+  return { ...appearance, skin, finish, neon }
 }
 
 function previewArtwork(car: CarId, skin: VehicleSkinId | undefined, appearance: ShopAppearance | undefined): HTMLElement {
