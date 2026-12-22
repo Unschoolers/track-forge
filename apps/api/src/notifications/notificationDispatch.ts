@@ -3,9 +3,10 @@ import type { PushDevice, PushDevicePage } from './pushDeviceStore.js'
 import type { PushDeliveryProvider, PushSendResult } from './fcmProvider.js'
 
 const MINUTE_MS = 60_000
-const LEASE_MS = 3 * MINUTE_MS
+const LEASE_MS = 180_000
 const DISPATCH_BUDGET_MS = 20_000
 const MAX_SEND_ATTEMPTS = 3
+const RETRY_BACKOFF_MULTIPLIER = 2
 
 export interface NotificationDispatchPort {
   now(): number
@@ -45,7 +46,7 @@ async function checkpointResult(
   }
   if (result === 'retry' && job.attempts + 1 < MAX_SEND_ATTEMPTS) {
     const attempts = job.attempts + 1
-    await port.checkpoint({ ...job, attempts, nextAttempt: now + MINUTE_MS * 2 ** (attempts - 1) }, now)
+    await port.checkpoint({ ...job, attempts, nextAttempt: now + MINUTE_MS * RETRY_BACKOFF_MULTIPLIER ** (attempts - 1) }, now)
     return undefined
   }
   return port.checkpoint(advance(job, id, now, result), now)
