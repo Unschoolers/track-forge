@@ -21,7 +21,9 @@ test('rejects direct grant imports in new API subsystems, even if the filename i
 test('rejects a duplicate card or avatar reveal surface regardless of UI filename', () => {
   assert.equal(inspectSeasonalBoundaries('src/ui/newAvatar.ts', "const card = createUiSurface('div', 'racer-reveal-card', 'artwork')").length, 1)
   assert.deepEqual(inspectSeasonalBoundaries('src/ui/newAvatar.ts', "const reveal = createRewardReveal(reward, close)"), [])
-  assert.deepEqual(inspectSeasonalBoundaries('src/ui/components/racerReveal.ts', "const card = createUiSurface('div', 'racer-reveal-card', 'artwork')"), [])
+  const privateCard = "const card = createUiSurface('div', 'racer-reveal-card', 'artwork')"
+  assert.equal(inspectSeasonalBoundaries('src/ui/components/racerReveal.ts', privateCard).length, 1)
+  assert.deepEqual(inspectSeasonalBoundaries('src/ui/components/racerCard.ts', privateCard), [])
 })
 
 test('only the verified vehicle gift owner may import the skin grant primitive', () => {
