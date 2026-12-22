@@ -1,6 +1,7 @@
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId } from '../race/cupLeaderboard.js'
 import { validHistoricalCupXp } from './weeklyCupXp.js'
+import { winterCard } from './winterCards.js'
 
 import { MAX_COLLECTIBLE_OUTFITS, isCollectibleOutfit, isRetiredParticipationOutfit, canonicalOutfit } from './outfits.js'
 
@@ -38,10 +39,16 @@ export interface VintageCupHistory {
   readonly title: string
 }
 
+export interface SeasonCardAcquisitionDate {
+  readonly outfitId: string
+  readonly at: number
+}
+
 export interface CollectibleHistoryMetadata {
   readonly outfits?: readonly OutfitHistorySource[]
   readonly legacyCupGrants?: readonly LegacyCupGrantHistory[]
   readonly vintageCup?: VintageCupHistory
+  readonly seasonCardDates?: readonly SeasonCardAcquisitionDate[]
 }
 
 export interface ProgressionHistory extends CollectibleHistoryMetadata {
@@ -94,6 +101,14 @@ function decodeLegacyGrant(value: unknown): LegacyCupGrantHistory | undefined {
   return { week, outfitId, at }
 }
 
+function decodeSeasonCardDate(value: unknown): SeasonCardAcquisitionDate | undefined {
+  if (!record(value)) return undefined
+  const { outfitId, at } = value
+  if (typeof outfitId !== 'string' || !winterCard(outfitId) || typeof at !== 'number' ||
+      !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) return undefined
+  return { outfitId, at }
+}
+
 function decodeVintageCup(value: unknown): VintageCupHistory | undefined {
   if (!record(value)) return undefined
   const { week, title } = value
@@ -118,9 +133,13 @@ function decodeCollectibleMetadata(value: Record<string, unknown>): CollectibleH
   const outfits = value.outfits === undefined ? undefined : decodeUnique(value.outfits, MAX_COLLECTIBLE_OUTFITS, decodeOutfit, item => item.outfitId)
   const legacyCupGrants = value.legacyCupGrants === undefined ? undefined : decodeUnique(value.legacyCupGrants, MAX_HISTORY_CUPS, decodeLegacyGrant, item => item.week)
   const vintageCup = value.vintageCup === undefined ? undefined : decodeVintageCup(value.vintageCup)
+  const seasonCardDates = value.seasonCardDates === undefined
+    ? undefined
+    : decodeUnique(value.seasonCardDates, MAX_COLLECTIBLE_OUTFITS, decodeSeasonCardDate, item => item.outfitId)
   if ((value.outfits !== undefined && !outfits) || (value.legacyCupGrants !== undefined && !legacyCupGrants) ||
-      (value.vintageCup !== undefined && !vintageCup)) return undefined
-  return { ...(outfits ? { outfits } : {}), ...(legacyCupGrants ? { legacyCupGrants } : {}), ...(vintageCup ? { vintageCup } : {}) }
+      (value.vintageCup !== undefined && !vintageCup) || (value.seasonCardDates !== undefined && !seasonCardDates)) return undefined
+  return { ...(outfits ? { outfits } : {}), ...(legacyCupGrants ? { legacyCupGrants } : {}),
+    ...(vintageCup ? { vintageCup } : {}), ...(seasonCardDates ? { seasonCardDates } : {}) }
 }
 
 export function decodeProgressionHistory(value: unknown): ProgressionHistory | undefined {
