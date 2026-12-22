@@ -1,0 +1,95 @@
+import { JWT } from 'google-auth-library'
+import type { NotificationJob } from './notificationModel.js'
+import type { PushDevice } from './pushDeviceStore.js'
+
+const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
+const MAX_SEND_MS = 10_000
+const FCM_PROJECT = /^[a-z][a-z0-9-]{4,62}$/
+const keyPattern = /^-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----\s*$/
+
+interface FcmCredentials {
+  projectId: string
+  email: string
+  key: string
+}
+
+export type PushSendResult = 'accepted' | 'invalid-token' | 'retry' | 'rejected'
+export interface PushDeliveryProvider {
+  send(device: PushDevice, job: NotificationJob, now: number): Promise<PushSendResult>
+}
+
+function readCredentials(raw = process.env.TRACKFORGE_FCM_SERVICE_ACCOUNT_JSON): FcmCredentials | undefined {
+  if (!raw) return undefined
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>
+    if (typeof value.project_id === 'string' && FCM_PROJECT.test(value.project_id) &&
+        typeof value.client_email === 'string' && value.client_email.endsWith('.iam.gserviceaccount.com') &&
+        typeof value.private_key === 'string' && keyPattern.test(value.private_key))
+      return { projectId: value.project_id, email: value.client_email, key: value.private_key }
+  } catch { /* Malformed secret is never logged. the operator is told it is unconfigured. */ }
+  return undefined
+}
+
+export function isFcmConfigured(): boolean { return readCredentials() !== undefined }
+
+export function buildFcmMessage(device: PushDevice, job: NotificationJob, now: number) {
+  const ttl = Math.max(0, Math.floor((job.deadline - now) / 1000))
+  const data = { title: job.title, body: job.body, eventId: job.id, type: job.type }
+  return {
+    token: device.token,
+    data,
+    ...(device.platform === 'android'
+      ? { android: { priority: 'HIGH', ttl: `${ttl}s` } }
+      : { webpush: { headers: { TTL: String(ttl) }, notification: { title: job.title, body: job.body, tag: job.id } } }),
+  }
+}
+
+function fcmErrorCode(payload: unknown): string | undefined {
+  if (typeof payload !== 'object' || payload === null) return undefined
+  const error = (payload as { error?: { details?: unknown } }).error
+  if (!Array.isArray(error?.details)) return undefined
+  for (const detail of error.details) {
+    if (typeof detail === 'object' && detail !== null &&
+        detail['@type'] === 'type.googleapis.com/google.firebase.fcm.v1.FcmError' &&
+        typeof detail.errorCode === 'string') return detail.errorCode
+  }
+  return undefined
+}
+
+export function classifyFcmResponse(status: number, payload?: unknown): PushSendResult {
+  if (status >= 200 && status < 300) return 'accepted'
+  if (fcmErrorCode(payload) === 'UNREGISTERED') return 'invalid-token'
+  if (status === 408 || status === 429 || status >= 500) return 'retry'
+  // A malformed payload or permission/project mismatch must not erase valid tokens.
+  return 'rejected'
+}
+
+async function sendFcm(projectId: string, accessToken: string, device: PushDevice, job: NotificationJob, now: number): Promise<PushSendResult> {
+  try {
+    const reply = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: buildFcmMessage(device, job, now) }),
+      signal: AbortSignal.timeout(MAX_SEND_MS),
+    })
+    const payload: unknown = reply.ok ? undefined : await reply.json().catch(() => undefined)
+    return classifyFcmResponse(reply.status, payload)
+  } catch {
+    // Transport exceptions may contain sensitive request details. Persist retry state instead.
+    return 'retry'
+  }
+}
+
+/** Authorize once for a bounded dispatch pass; authentication failures never expose service account details. */
+export async function configuredFcmProvider(): Promise<PushDeliveryProvider | undefined> {
+  const credentials = readCredentials()
+  if (!credentials) return undefined
+  let access: string | null | undefined
+  try {
+    const client = new JWT({ email: credentials.email, key: credentials.key, scopes: [FCM_SCOPE] })
+    access = (await client.getAccessToken()).token
+  } catch { throw new Error('FCM authorization unavailable.') }
+  if (!access) throw new Error('FCM authorization unavailable.')
+  const accessToken = access
+  return { send: (device, job, now) => sendFcm(credentials.projectId, accessToken, device, job, now) }
+}
