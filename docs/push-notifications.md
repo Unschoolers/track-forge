@@ -1,0 +1,132 @@
+# Event-driven push notifications
+
+## First vertical slice
+
+Azure remains the authority for game schedules, player identity and operator
+commands. Firebase Cloud Messaging (FCM) is a delivery adapter, not a second
+database, authentication service, or hosting platform.
+
+```text
+Published Cup and Season schedules
+      │  five-minute observation, effective UTC window
+      ▼
+Typed game event (stable ID, type, occurrence time, template variables)
+      │  durable, idempotent creation
+      ▼
+Notification job / rule snapshot (Cosmos)
+      │  bounded timer worker, retry / expiration
+      ▼
+FCM HTTP v1 ───► opted-in installation (Android)
+```
+
+Manual scheduled announcements enter the same notification job pipeline. The
+existing Admin Inbox announcements, challenge rewards and audience snapshots
+continue to have their existing semantics; a push does not deliver items or
+grant progression.
+
+This is the first small event-driven slice, not a replacement for all existing
+application flows. A future event type or consumer must have a real authoritative
+producer, stable identity, validated payload, deduplication semantics and its
+own delivery contract. In particular friend challenges, record improvements and
+reward notifications need owner-scoped audiences, rather than the public
+broadcast path. Do not add a general event broker or new Azure resource until
+there is an actual need for additional subscribers or throughput.
+
+## Events and owner operations
+
+The Notifications destination retains the existing inbox announcement composer.
+Use its Push notifications view to configure enablement and title/body templates
+independently for the following automatic events:
+
+| Event | Occurrence | Identity |
+| --- | --- | --- |
+| `cup.started` | Active effective start, observed within one hour | Cup week + started |
+| `cup.ending` | At most 24 hours before effective end (after the start window) | Cup week + ending |
+| `season.started` | Active season start, observed within one hour | Season ID + started |
+
+The variables are `{{name}}`, `{{startsAt}}` and `{{endsAt}}` (dates are UTC ISO
+strings). Cup display titles and effective dates use the same server resolver
+as the player-facing Cup; legacy and fallback competitions use that authority as
+well. Winter Legends uses the immutable first season definition, and later
+seasons use the published registry. Drafts, cancelled seasons and private
+rehearsals do not generate public events. A title or schedule edit cannot
+re-trigger a previously observed competition event. A pending notification
+captures its event values; already sent notifications are not retractable.
+
+All automatic rules start disabled until the owner chooses their text and
+enables delivery. These are persisted notification preferences, not a feature
+flag or new deployment switch. Manual messages may be scheduled and cancelled
+while pending; review the delivery status in the admin. Push messages are
+public event/announcement text and never contain private account or reward
+details.
+
+## Storage, delivery and privacy
+
+Use the existing TTL-enabled Cosmos `sessions` container, partitioned by
+`/id`. Push devices have a distinct kind and a digest-based document ID.
+Registration is explicitly opted in, authenticated against the authoritative
+player identity and refreshed by the active installation. Account switching
+rebinds a token to its current authenticated owner; opt-out revokes the
+registration. Device registrations expire after 30 days without refresh.
+Account deletion and guest/account archive cleanup remove associated device
+registrations with the existing bounded, conditional deletion sweep.
+
+A provider delivery is an external side effect: a worker crash after FCM accepts
+a message but before the durable local checkpoint can cause a retry. Use the
+stable event ID for notification collapse/replacement on the installation, and
+never advertise strict exactly-once push delivery. Delivery status counts
+provider acceptance, not whether the person saw the notification. Expired
+events are not replayed as stale reminders; an unavailable provider is visible in
+Admin and must not be reported as successful delivery.
+
+No raw token, service credential or target player ID belongs in operator
+responses or routine logs. Do not request device permission from boot or race
+code. Send only to installations that have registered after an explicit opt-in.
+Android additionally checks the local opt-in state before displaying a received
+message.
+
+## Firebase and Azure setup
+
+1. Create a Firebase project and register Android application
+   `io.trackforge.app` (the same package used by sideload and Play builds).
+   Enable Firebase Cloud Messaging API (HTTP v1). Firebase Auth, Firestore and
+   Firebase Hosting are not needed.
+2. Download the Android client configuration `google-services.json`. It
+   contains public application identifiers, not the server credential.
+   Set GitHub Actions repository variable `TRACKFORGE_FIREBASE_CONFIG_JSON`
+   to the JSON content for compatible Android builds.
+3. Create a least-privileged service account permitted to send FCM messages in
+   that project. Store its service-account JSON directly in the Azure Function
+   App secret setting `TRACKFORGE_FCM_SERVICE_ACCOUNT_JSON` (never in GitHub,
+   frontend variables, the client config, issue text or chat). The FCM adapter
+   uses scoped Google OAuth credentials from this setting.
+4. Confirm the existing Cosmos sessions TTL setting is enabled. Deploy the
+   compatible API first, then build/install the compatible APK or AAB. The
+   default build remains possible without client configuration, but that build
+   cannot register for push.
+5. Start with test accounts and a non-production Firebase project/API. Enable
+   Android notifications explicitly in Profile, verify receipt with the app
+   backgrounded and closed, disable them and verify no further display.
+   Verify account switching, expiry, token refresh, sign-out and deletion.
+   Only then configure and enable the production event rules.
+
+Web/PWA push requires a separately configured Firebase web app, a VAPID public
+key and a service worker with opt-in/revocation semantics. The initial Android
+slice does not claim web push support.
+
+## Verification and rollout
+
+Focused API tests cover scheduled-event boundaries, reschedules, stable event
+IDs, independent source failures, producer/worker contracts and device
+registration. The existing account deletion integration test covers removing
+owned registrations while preserving unrelated accounts. Admin and player
+component tests cover configuration, permission and lifecycle contracts; no
+new Playwright suite is required. Run the existing full standards and CI gates
+before readiness. Android delivery requires a real configured device test.
+
+Rollback can disable the persisted automatic rules and cancel pending campaigns;
+it cannot undo already accepted notifications. Reverting the application and
+API code leaves only bounded TTL-limited notification and device documents plus
+owner configuration. Do not remove the account deletion support while live
+push-device documents remain. No progression, physics, historical Cup or reward
+records are migrated.
