@@ -99,6 +99,12 @@ function readMask(image: HTMLImageElement, width: number, height: number) {
 
 const paintSources = new WeakMap<HTMLImageElement, { source: HTMLImageElement; mask: HTMLImageElement | undefined }>()
 
+/** Stock colors use hue selection. Uploaded bodywork needs its authored mask. */
+export function canApplyVehicleFinish(image: HTMLImageElement): boolean {
+  const source = paintSources.get(image)
+  return !source || Boolean(source.mask)
+}
+
 export function vehiclePaintSource(image: HTMLImageElement) { return paintSources.get(image) }
 
 /** Repaint from the untouched authoring asset to avoid accumulating shifts and losing neutral shades. */
@@ -139,7 +145,7 @@ export function createPaintedVehicleBitmap(
   const context = createVehiclePaintContext(width, height)
   context.drawImage(paint === 'factory' ? image : original?.source ?? image, 0, 0)
   // Unmasked uploads are fixed artwork, identical to the Studio preview.
-  if (original && !original.mask) return context.canvas
+  if (!canApplyVehicleFinish(image)) return context.canvas
   const metallic = finish === undefined ? paint !== 'factory' && paintRarity(car, paint) === 'Super rare' : finish === 'metallic'
   if (paint === 'factory' && !metallic) return context.canvas
   const pixels = context.getImageData(0, 0, width, height)

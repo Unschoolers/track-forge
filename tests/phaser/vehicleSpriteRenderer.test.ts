@@ -9,7 +9,7 @@ import { vehicleBitmapBounds, SEASONAL_VEHICLE_ART } from '@/presentation/vehicl
 import * as vehicleBitmapArt from '@/presentation/vehicleBitmapArt'
 import { createGhostVehicleArtwork } from '@/phaser/rendering/ghostVehicleArtwork'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
-import { createPaintedVehicleBitmap, createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
+import { canApplyVehicleFinish, createPaintedVehicleBitmap, createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
 
 vi.mock('@/phaser/rendering/ghostVehicleArtwork', () => ({
   createGhostVehicleArtwork: vi.fn(() => document.createElement('canvas')),
@@ -18,6 +18,7 @@ vi.mock('@/phaser/rendering/ghostVehicleArtwork', () => ({
 vi.mock('@/presentation/vehiclePaintArt', () => ({
   createPaintedVehicleBitmap: vi.fn(() => document.createElement('canvas')),
   createVehiclePaintContext: vi.fn(),
+  canApplyVehicleFinish: vi.fn(() => true),
 }))
 
 function fakeScene() {
@@ -391,6 +392,14 @@ it('keys a trial finish by its loaded skin and falls back to stock when that ski
     expect(missing.playerSkinId).toBeUndefined()
     expect(images[1]?.texture.key).toBe('trackforge-shop-paint-blue-stock-factory-metallic')
     missing.destroy()
+
+    lookup.mockReturnValueOnce(skin)
+    vi.mocked(canApplyVehicleFinish).mockReturnValueOnce(false)
+    const fixed = start()
+    draw(fixed)
+    expect(fixed.playerSkinId).toBeUndefined()
+    expect(images[2]?.texture.key).toBe('trackforge-shop-paint-blue-stock-factory-metallic')
+    fixed.destroy()
   } finally {
     lookup.mockRestore()
   }

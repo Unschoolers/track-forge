@@ -145,6 +145,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     cloud,
     cupFlow: wiring.cupFlow,
     nearbyActive: () => wiring.nearbyFlow().activeRace,
+    nearbyBusy: () => (dependencies.nearby?.snapshot()?.phase ?? 'idle') !== 'idle',
     recordNearbyQuestWin: () => wiring.nearbyFlow().recordNearbyQuestWin(),
     ...stateAccess,
     now,

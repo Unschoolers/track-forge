@@ -273,7 +273,7 @@ export class RaceScene extends Phaser.Scene {
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
       { ghost: this.raceSession.snapshot().ghost ?? undefined, nearbyPaints: this.remoteVehicleArtwork(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
-      }, neonColor: snapshot.preferences.neonColor })
+      }, neonColor: snapshot.preferences.neonColor, shopTrial: setup?.shopTrial })
   }
 
   /** Include the recorded opponent in the same one-time texture staging as Nearby cars. */

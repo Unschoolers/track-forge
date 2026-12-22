@@ -4,7 +4,7 @@ import { rankVehicles } from '@/domain/race/ranking'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { raceCategory, sameCategory } from '@/application/race/raceRecords'
 import type { ScoreEntry, ScoreStore } from '@/application/ports/storage'
-import type { RaceResult, RaceSetup, RaceSplit, RaceStanding } from '@/application/race/raceSessionTypes'
+import { isVehicleTestDrive, type RaceResult, type RaceSetup, type RaceSplit, type RaceStanding } from '@/application/race/raceSessionTypes'
 
 export interface RaceResultInput {
   readonly state: RaceState
@@ -84,7 +84,7 @@ export function createRaceResult(input: RaceResultInput): RaceResult | null {
     const identity = { outcome, trackId: track.id, trackName: track.name, playerTime }
     const timing = raceResultTiming(track, state, splits)
     const unrecorded = { ...identity, newRecord: false, highScores: [] }
-    if (setup.cupPractice || setup.skinTrial) {
+    if (setup.cupPractice || isVehicleTestDrive(setup)) {
       return {
         ...unrecorded, ...timing, practiceOnly: true, mode: setup.mode ?? 'normal',
         playerPlace: ranked.indexOf(player) + 1, standings: ranked.map(toRaceStanding),

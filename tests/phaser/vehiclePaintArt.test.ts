@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createPaintedVehicleBitmap, createShopVehicleBitmap, registerPaintSource } from '@/presentation/vehiclePaintArt'
+import { canApplyVehicleFinish, createPaintedVehicleBitmap, createShopVehicleBitmap, registerPaintSource } from '@/presentation/vehiclePaintArt'
 import { drawMetallicReflection } from '@/presentation/metallicVehicleFinish'
 
 vi.mock('@/presentation/metallicVehicleFinish', () => ({
@@ -59,6 +59,7 @@ describe('explicit shop finish artwork', () => {
     const source = bitmap([180, 20, 180, 120, 150, 160, 180, 255])
     const mask = bitmap([0, 0, 0, 255, 0, 0, 0, 0])
     registerPaintSource(image, source, mask)
+    expect(canApplyVehicleFinish(image)).toBe(true)
 
     const canvas = createShopVehicleBitmap(image, { car: 'green', paint: 'factory', finish: 'metallic' })
 
@@ -70,7 +71,9 @@ describe('explicit shop finish artwork', () => {
     const { bitmap, rgba } = paintCanvas()
     const factory = [20, 180, 30, 255]
     const image = bitmap(factory)
+    expect(canApplyVehicleFinish(image)).toBe(true)
     registerPaintSource(image, image, undefined)
+    expect(canApplyVehicleFinish(image)).toBe(false)
     const onMetallicMask = vi.fn()
 
     const canvas = createPaintedVehicleBitmap(image, 'green', 'factory', { finish: 'metallic', onMetallicMask })

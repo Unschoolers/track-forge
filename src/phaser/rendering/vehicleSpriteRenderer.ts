@@ -1,6 +1,6 @@
 import { getCarPaint, type PaintGarage, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
-import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
+import { canApplyVehicleFinish, createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type Phaser from 'phaser'
 import type { RaceVehicleFinish } from '@/application/multiplayer/nearbyRaceLineup'
 import type { GhostPose } from '@/application/race/ghostReplay'
@@ -108,9 +108,10 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   /** Brake lamps and night beams must follow the same body that was staged at creation. */
   get playerSkinId(): VehicleSkinId | undefined { return this.skin?.id }
 
-  private shopTrialSkin({ car, skin }: ShopAppearance): SeasonalVehicleBitmap | undefined {
+  private shopTrialSkin({ car, skin, finish }: ShopAppearance): SeasonalVehicleBitmap | undefined {
     const bitmap = seasonalVehicleBitmap(skin)
-    return bitmap?.car === car ? bitmap : undefined
+    if (bitmap?.car !== car) return undefined
+    return finish === 'metallic' && !canApplyVehicleFinish(bitmap.bitmap) ? undefined : bitmap
   }
 
   private trialFor(car: CarId): ShopAppearance | undefined {
