@@ -12,7 +12,7 @@ import { nearbyCar } from '../fixtures/nearbyRace'
 const rival = nearbyCar('red', 40)
 
 describe('Nearby rematch packet round isolation', () => {
-  it('encodes a 4-bit round epoch in 23/8-byte packet sizes', () => {
+  it('encodes a 4-bit round epoch in 24/8-byte packet sizes', () => {
     const pose = encodePose(1, 1, 0, { vehicle: rival, round: 15, sampleTimeMs: 0 })
     const progress = encodeProgress(1, 1, 13.25, 15)
     expect(pose).toHaveLength(POSE_BYTES)

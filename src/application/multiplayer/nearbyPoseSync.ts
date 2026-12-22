@@ -1,13 +1,14 @@
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { PaintColor } from '@/domain/progression/carPaint'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { GhostPose } from '@/application/race/ghostReplay'
 import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 import type { RaceVehicle } from '@/domain/race/raceState'
 import {
   decodePose, decodePoseBatch, encodePose, encodePoseBatch,
   Packet, POSE_PERIOD_MS,
-  POSE_RECOVERY_MASK, POSE_SEQUENCE_MASK, WIRE_ROUND_MASK, type RemoteGhost,
+  POSE_RECOVERY_MASK, POSE_SEQUENCE_MASK, WIRE_ROUND_MASK, type NearbyTireSample, type RemoteGhost,
 } from '@/application/multiplayer/raceWire'
 
 /** Preserve insertion order and avoid intermediate filter/map arrays per host send. */
@@ -27,6 +28,11 @@ export function activePosePackets(
   return packets
 }
 
+export interface NearbyVehiclePose extends GhostPose, Partial<NearbyTireSample> {
+  readonly slot?: number
+  readonly nearbyAppearance?: ShopAppearance
+}
+
 /** Lifecycle state belongs to the lobby; pose transport only reads it. */
 export interface PoseRacer {
   ghost: RemoteGhost
@@ -34,6 +40,7 @@ export interface PoseRacer {
   paint?: PaintChoice
   skin?: VehicleSkinId
   neonColor?: PaintColor
+  nearbyAppearance?: ShopAppearance
   name?: string
   time?: number | null
   left?: boolean
@@ -223,14 +230,16 @@ export class NearbyPoseSync {
     return racer.ghost.receive(packet, now, this.startAt + packet.sampleTimeMs)
   }
 
-  remotePoses(racers: ReadonlyMap<number, PoseRacer>, localSlot: number): GhostPose[] {
+  remotePoses(racers: ReadonlyMap<number, PoseRacer>, localSlot: number): NearbyVehiclePose[] {
     const time = this.now()
     return [...racers].flatMap(([slot, racer]) => {
       const pose = slot !== localSlot && !racer.left && racer.time === undefined ? racer.ghost.pose(time) : null
-      return pose ? [{ ...pose, identity: racer.identity,
+      if (!pose) return []
+      return [{ ...pose, ...racer.ghost.tireSampleAt(pose.t, time), slot, identity: racer.identity,
+        ...(racer.nearbyAppearance ? { nearbyAppearance: racer.nearbyAppearance } : {}),
         ...(racer.paint && racer.paint !== 'factory' ? { paint: racer.paint } : {}),
         ...(racer.skin ? { skin: racer.skin } : {}),
-        ...(racer.neonColor ? { neonColor: racer.neonColor } : {}) }] : []
+        ...(racer.neonColor ? { neonColor: racer.neonColor } : {}) }]
     })
   }
 

@@ -4,6 +4,7 @@ import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import type { GhostAppearance } from '@/domain/race/ghostAppearance'
 import type { GhostRaceConditions } from '@/domain/race/ghostRaceConditions'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
+import type { NearbyVehiclePose } from '@/application/multiplayer/nearbyPoseSync'
 import type { RaceVehicleFinish } from '@/application/multiplayer/nearbyRaceLineup'
 import { createPlayerTuning, resolvePlayerTuning } from '@/domain/race/playerTuning'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -71,7 +72,7 @@ export interface RaceSessionPort {
   snapshot(): RaceSessionSnapshot
   /** Optional render-only interpolation for display refresh rates above or below 60 Hz. */
   presentationState?(): RaceState | null
-  nearbyGhosts?(): readonly GhostPose[]
+  nearbyGhosts?(): readonly NearbyVehiclePose[]
   nearbyPaints?(): readonly RaceVehicleFinish[]
   subscribe(listener: (snapshot: RaceSessionSnapshot) => void): Unsubscribe
   destroy(): void
@@ -754,7 +755,7 @@ export class RaceSession implements RaceSessionPort {
     return this.current.setup?.mode === 'nearby' ? this.dependencies.nearby?.paintChoices?.() ?? [] : []
   }
 
-  nearbyGhosts(): readonly GhostPose[] {
+  nearbyGhosts(): readonly NearbyVehiclePose[] {
     return this.current.setup?.mode === 'nearby' ? this.dependencies.nearby?.remotePoses() ?? [] : []
   }
 

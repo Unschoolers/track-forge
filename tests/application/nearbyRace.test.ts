@@ -892,7 +892,7 @@ describe('Nearby Arcade', () => {
         expect(start.startsAt).toBeUndefined()
         expect(device.standings()).toHaveLength(4)
         expect(device.paintChoices()).toEqual(players.map(({ car }, slot) => ({
-          car, paint: paints[car], local: slot === device.localSlot(),
+          slot, car, paint: paints[car], local: slot === device.localSlot(),
           ...(car === 'yellow' ? { skin: 'yellow:vintage' } : {}),
         })))
         expect(device.standings().map(({ identity }) => identity)).toEqual(players.map(({ identity }) => identity))
@@ -1038,7 +1038,7 @@ describe('Nearby Arcade', () => {
   })
 
   it.each([
-    ['host', undefined], ['guest', undefined], ['host', 7], ['guest', 7],
+    ['host', undefined], ['guest', undefined], ['host', 9], ['guest', 9], ['host', 7], ['guest', 7],
   ] as const)(
     'rejects a legacy %s on protocol %s before staging with an actionable update message',
     async (legacy, version) => {

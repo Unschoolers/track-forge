@@ -5,10 +5,11 @@ import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { EventBus } from '@/application/eventBus'
 import { NearbyOperationQueue, type NearbyOperation } from './nearbyOperationQueue'
 import { NearbyTrackShare } from './nearbyTrackShare'
+import { NearbyAppearanceSelection } from './nearbyAppearance'
 import { NearbyLobby } from './nearbyLobby'
 import { NearbyRosterDelivery } from './nearbyRosterDelivery'
 import { NearbyResultDelivery, RESULT_DELIVERY_ERROR } from './nearbyResultDelivery'
-import type { GhostPose } from '@/application/race/ghostReplay'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { CAR_IDS, normalizeRouteKind, type CarId, type CreatorGhostChallenge, type LightingMode, type Track } from '@/domain/model'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { raceProgress } from '@/domain/race/ranking'
@@ -18,7 +19,7 @@ import { NearbyCountdown } from './nearbyCountdown'
 import { NearbyRanking, rankNearby } from './nearbyRanking'
 import { NearbyProgressSync } from './nearbyProgressSync'
 import { NearbyCupState } from './nearbyCupState'
-import { NearbyPoseSync, type PoseRacer } from './nearbyPoseSync'
+import { NearbyPoseSync, type NearbyVehiclePose, type PoseRacer } from './nearbyPoseSync'
 import { NearbyRaceDiagnostics } from './nearbyRaceDiagnostics'
 import { TrackReceiver } from './trackTransfer'
 import { DEFAULT_PLAYER_IDENTITY, normalizePlayerIdentity, type PlayerIdentity } from './playerIdentity'
@@ -66,9 +67,7 @@ export class NearbyRace {
   private course: Course | null = null
   private localCar: CarId = CAR_IDS[0]
   private localIdentity: PlayerIdentity = DEFAULT_PLAYER_IDENTITY
-  private localPaint: (car: CarId) => PaintChoice = () => 'factory'
-  private localSkin: (car: CarId) => VehicleSkinId | undefined = () => undefined
-  private localNeonColor: () => PaintColor | undefined = () => undefined
+  private readonly appearance = new NearbyAppearanceSelection()
   private localDisplayName: string | undefined
   readonly reactions = new NearbyReactions({
     state: () => ({ phase: this.phase, round: this.round, slot: this.slot, role: this.role }),
@@ -243,16 +242,17 @@ export class NearbyRace {
   }
 
   /** Read the equipped paint for the actual lobby car, including car changes and rematches. */
-  setPaintProvider(provider: (car: CarId) => PaintChoice): void { this.localPaint = provider }
+  setPaintProvider(provider: (car: CarId) => PaintChoice): void { this.appearance.paint = provider }
 
-  setSkinProvider(provider: (car: CarId) => VehicleSkinId | undefined): void { this.localSkin = provider }
+  setSkinProvider(provider: (car: CarId) => VehicleSkinId | undefined): void { this.appearance.skin = provider }
 
-  setNeonColorProvider(provider: () => PaintColor | undefined): void { this.localNeonColor = provider }
+  setNeonColorProvider(provider: () => PaintColor | undefined): void { this.appearance.neon = provider }
+  setAppearanceProvider(provider: (car: CarId) => ShopAppearance | undefined): void { this.appearance.committed = provider }
 
   paintChoices(): readonly RaceVehicleFinish[] {
     return [...this.racers].map(([slot, racer]) => ({
-      local: slot === this.slot, car: racer.ghost.car, paint: racer.paint ?? 'factory',
-      ...(racer.skin ? { skin: racer.skin } : {}),
+      slot, local: slot === this.slot, car: racer.ghost.car, paint: racer.paint ?? 'factory',
+      ...(racer.skin ? { skin: racer.skin } : {}), ...(racer.nearbyAppearance ? { nearbyAppearance: racer.nearbyAppearance } : {}),
     }))
   }
 
@@ -380,6 +380,7 @@ export class NearbyRace {
     const course = this.course
     const active = this.generation
     this.lobby.reset()
+    this.appearance.reset()
     this.rosterDelivery.reset()
     this.setPhase('lobby')
     this.armTimeout('A player did not load the track in time.')
@@ -400,6 +401,7 @@ export class NearbyRace {
 
   setLobbyReady(accepted: boolean): void {
     if (this.phase !== 'lobby' || this.lobby.unlockPending || !this.course) return
+    this.appearance.select(this.localCar, accepted)
     this.lobby.setLocalReady(accepted, this.role === 'guest')
     if (this.role === 'host') {
       this.publishLobby()
@@ -414,7 +416,9 @@ export class NearbyRace {
   }
 
   private lobbyPlayers(): LobbyPlayer[] {
-    return this.lobby.players(this.role === 'guest', this.slot, this.localCar, this.localDisplayName, this.guests)
+    const { appearance } = this.appearance.forCar(this.localCar)
+    return this.lobby.players(this.role === 'guest', this.slot, { car: this.localCar, name: this.localDisplayName ?? null,
+      ...(appearance ? { appearance } : {}) }, this.guests)
   }
 
   private publishLobby(): void {
@@ -441,12 +445,9 @@ export class NearbyRace {
 
   private sendLobbyChoice(): void {
     if (!this.hostId) return
-    const skin = this.localSkin(this.localCar)
-    const neonColor = this.localNeonColor()
     this.sendControl([this.hostId], {
       type: 'ready', car: this.localCar, identity: this.localIdentity, round: this.round,
-      paint: this.localPaint(this.localCar),
-      ...(skin ? { skin } : {}), ...(neonColor ? { neonColor } : {}),
+      ...this.appearance.forCar(this.localCar),
       protocolVersion: NEARBY_WIRE_PROTOCOL_VERSION, accepted: this.lobby.localAccepted, choice: this.lobby.localChoice,
       ...(this.localDisplayName ? { name: this.localDisplayName } : {}),
     })
@@ -463,6 +464,7 @@ export class NearbyRace {
     this.reactions.reset()
     this.resultDelivery.reset()
     this.lobby.reset()
+    this.appearance.reset()
     this.rosterDelivery.reset()
     this.armed.clear()
     this.racers.clear()
@@ -569,7 +571,7 @@ export class NearbyRace {
     }
   }
 
-  remotePoses(): GhostPose[] {
+  remotePoses(): NearbyVehiclePose[] {
     return this.poseSync.remotePoses(this.racers, this.slot)
   }
 
@@ -744,6 +746,7 @@ export class NearbyRace {
         ...(message.paint ? { paint: message.paint } : {}),
         ...(message.skin ? { skin: message.skin } : {}),
         ...(message.neonColor ? { neonColor: message.neonColor } : {}),
+        ...(message.appearance ? { appearance: message.appearance } : {}),
         accepted: message.accepted, choice: message.choice })) return true
       if (this.lobby.peerCount === this.guests.size) this.clearTimeout()
       this.publishLobby()
@@ -804,7 +807,9 @@ export class NearbyRace {
   }
 
   private localCosmetics() {
-    return { name: this.localDisplayName, paint: this.localPaint, skin: this.localSkin, neonColor: this.localNeonColor }
+    return { name: this.localDisplayName, paint: (car: CarId) => this.appearance.forCar(car).paint,
+      skin: (car: CarId) => this.appearance.forCar(car).skin, neonColor: () => this.appearance.forCar(this.localCar).neonColor,
+      appearance: (car: CarId) => this.appearance.forCar(car).appearance }
   }
 
   private startHost(): void {
