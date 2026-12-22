@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPaintedVehicleBitmap, createShopVehicleBitmap, registerPaintSource } from '@/presentation/vehiclePaintArt'
+import { drawMetallicReflection } from '@/presentation/metallicVehicleFinish'
+
+vi.mock('@/presentation/metallicVehicleFinish', () => ({
+  drawMetallicReflection: vi.fn(),
+  METALLIC_STUDIO_ANGLE: -1.15,
+}))
+
+type Bitmap = HTMLImageElement | HTMLCanvasElement
+
+function paintCanvas() {
+  const pixels = new Map<Bitmap, Uint8ClampedArray>()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+    const canvas = this
+    return {
+      canvas,
+      drawImage: (image: Bitmap) => {
+        const source = pixels.get(image)
+        if (source) pixels.set(canvas, source.slice())
+      },
+      getImageData: () => ({ data: pixels.get(canvas)?.slice() }),
+      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData: ({ data }: ImageData) => pixels.set(canvas, data.slice()),
+      globalCompositeOperation: 'source-over',
+    } as unknown as CanvasRenderingContext2D
+  })
+  const bitmap = (data: number[]) => {
+    const image = { naturalWidth: data.length / 4, naturalHeight: 1 } as HTMLImageElement
+    pixels.set(image, Uint8ClampedArray.from(data))
+    return image
+  }
+  return { bitmap, rgba: (image: Bitmap | undefined) => image && [...(pixels.get(image) ?? [])] }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.mocked(drawMetallicReflection).mockClear()
+})
+
+describe('explicit shop finish artwork', () => {
+  it('masks factory stock panels without repainting or including trim', () => {
+    const { bitmap, rgba } = paintCanvas()
+    const factory = [20, 110, 200, 129, 90, 90, 90, 255, 255, 30, 30, 255, 20, 110, 200, 0]
+    const onMetallicMask = vi.fn<(mask: HTMLCanvasElement) => void>()
+
+    const canvas = createPaintedVehicleBitmap(bitmap(factory), 'blue', 'factory', { finish: 'metallic', onMetallicMask })
+
+    expect(rgba(canvas)).toEqual(factory)
+    expect(rgba(onMetallicMask.mock.calls[0]?.[0])).toEqual([0, 0, 0, 129, ...Array(12).fill(0)])
+  })
+
+  it('bakes a masked reflection onto the authored factory image in the Garage', () => {
+    const { bitmap, rgba } = paintCanvas()
+    const factory = [120, 200, 80, 120, 150, 160, 180, 255]
+    const image = bitmap(factory)
+    const source = bitmap([180, 20, 180, 120, 150, 160, 180, 255])
+    const mask = bitmap([0, 0, 0, 255, 0, 0, 0, 0])
+    registerPaintSource(image, source, mask)
+
+    const canvas = createShopVehicleBitmap(image, { car: 'green', paint: 'factory', finish: 'metallic' })
+
+    expect(rgba(canvas)).toEqual(factory)
+    expect(rgba(vi.mocked(drawMetallicReflection).mock.calls[0]?.[1])).toEqual([0, 0, 0, 120, 0, 0, 0, 0])
+  })
+
+  it('uses the authored factory image unchanged for fixed-color artwork', () => {
+    const { bitmap, rgba } = paintCanvas()
+    const factory = [20, 180, 30, 255]
+    const image = bitmap(factory)
+    registerPaintSource(image, image, undefined)
+    const onMetallicMask = vi.fn()
+
+    const canvas = createPaintedVehicleBitmap(image, 'green', 'factory', { finish: 'metallic', onMetallicMask })
+
+    expect(rgba(canvas)).toEqual(factory)
+    expect(onMetallicMask).not.toHaveBeenCalled()
+    expect(drawMetallicReflection).not.toHaveBeenCalled()
+  })
+
+  it('uses matte even when the selected paint would normally be metallic', () => {
+    const { bitmap, rgba } = paintCanvas()
+    const image = bitmap([20, 110, 200, 255])
+    const regular = createPaintedVehicleBitmap(image, 'blue', 'silver')
+    expect(drawMetallicReflection).toHaveBeenCalledOnce()
+
+    const trial = createShopVehicleBitmap(image, { car: 'blue', paint: 'silver', finish: 'matte', neon: 'gold' })
+
+    expect(rgba(trial)).toEqual(rgba(regular))
+    expect(rgba(trial)).not.toEqual(rgba(image))
+    expect(drawMetallicReflection).toHaveBeenCalledOnce()
+  })
+})
