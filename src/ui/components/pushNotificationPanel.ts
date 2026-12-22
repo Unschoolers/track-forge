@@ -6,7 +6,7 @@ const messages: Record<PushStatus, string> = {
   'signed-out': 'Connect your account to receive notifications on this device.',
   off: 'Off · Receive reminders for new Cups and seasons.',
   on: 'On · Game event notifications are enabled on this device.',
-  blocked: 'Android has blocked notifications. Change the permission in device settings.',
+  blocked: 'Your device or browser has blocked notifications. Change its notification permission.',
 }
 
 export function createPushNotificationPanel(preferences: PushNotificationPreferencesPort) {
