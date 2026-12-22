@@ -16,7 +16,8 @@ public class TrackForgeAppPlugin extends Plugin {
     @PluginMethod
     public void getInstalledRelease(PluginCall call) {
         try {
-            call.resolve(releaseInfo(installedReleaseChannel(), BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME));
+            call.resolve(releaseInfo(installedReleaseChannel(), BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME,
+                    BuildConfig.GITHUB_RELEASE_RUN, BuildConfig.GITHUB_RELEASE_ATTEMPT));
         } catch (PackageManager.NameNotFoundException | RuntimeException error) {
             call.reject("Could not read the installed Android release.", error);
         }
@@ -28,18 +29,19 @@ public class TrackForgeAppPlugin extends Plugin {
                 .getPackageInfo(getContext().getPackageName(), PackageManager.GET_META_DATA));
     }
 
-    static JSObject releaseInfo(String channel, int versionCode, String versionName) {
+    static JSObject releaseInfo(String channel, int versionCode, String versionName, int run, int attempt) {
         JSObject release = new JSObject();
         release.put("channel", channel);
         release.put("versionCode", versionCode);
         release.put("versionName", versionName);
-        if ("play".equals(channel)) return release;
+        if (!"production".equals(channel) && !"preview".equals(channel)) return release;
 
-        // GitHub APK version codes and names follow scripts/android-build-policy.mjs.
-        int encoded = versionCode - TrackForgeUpdatesPlugin.RELEASE_VERSION_OFFSET;
-        int run = encoded / TrackForgeUpdatesPlugin.ATTEMPTS_PER_RUN;
-        int attempt = encoded % TrackForgeUpdatesPlugin.ATTEMPTS_PER_RUN;
-        if (run > 0 && attempt > 0 && ("2.0." + run + "." + attempt).equals(versionName)) {
+        // CI supplies the GitHub identity independently of the marketing version name.
+        // Local builds have no identity unless explicitly supplied and consistent with the code.
+        long expectedCode = TrackForgeUpdatesPlugin.RELEASE_VERSION_OFFSET
+                + (long) run * TrackForgeUpdatesPlugin.ATTEMPTS_PER_RUN + attempt;
+        if (run > 0 && attempt > 0 && attempt < TrackForgeUpdatesPlugin.ATTEMPTS_PER_RUN
+                && expectedCode == versionCode) {
             release.put("run", run);
             release.put("attempt", attempt);
         }

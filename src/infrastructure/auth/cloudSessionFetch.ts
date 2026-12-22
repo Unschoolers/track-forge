@@ -16,10 +16,11 @@ export function readInstalledClientBuild(): string | undefined {
     Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN), Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT), 0)
 }
 
-export function createCloudSessionFetch(storage: KeyValueStore, build: string | undefined): typeof fetch {
-  const versionedFetch: typeof fetch = (input, init) => {
+export function createCloudSessionFetch(storage: KeyValueStore, build: string | undefined | (() => Promise<string | undefined>)): typeof fetch {
+  const versionedFetch: typeof fetch = async (input, init) => {
     const headers = new Headers(init?.headers)
-    if (build) headers.set('X-TrackForge-Client', build)
+    const currentBuild = typeof build === 'function' ? await build() : build
+    if (currentBuild) headers.set('X-TrackForge-Client', currentBuild)
     return globalThis.fetch(input, { ...init, headers })
   }
   return withInstallationHint(versionedFetch, storage, TRACKFORGE_API_BASE)

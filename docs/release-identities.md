@@ -8,7 +8,9 @@ Wheeligans ships one bundled client today. Release identities have separate resp
 | Game version | Exact checked-out source revision stamped by the Vite CI build | Cloud and race performance diagnostics. The same source can produce different artifact variants |
 | Physics version | SHA-256 of the race verifier artifact generated from the same source and locked API build tools | Installed game provenance in diagnostics. The server separately chooses and pins the authoritative verifier for race sessions |
 
-Browser and portable Windows still report their existing embedded GitHub release identity. On Android a missing or failed native release read never falls back to a web-supplied version. The game remains locally playable and the API retains its existing missing-header compatibility response, including the logout and deletion exceptions.
+Browser and portable Windows still report their existing embedded GitHub release identity. On Android a missing or failed native release read never falls back to a web-supplied version. Startup bounds each bridge attempt and retries once. A failed read can be retried on subsequent cloud requests, update checks, foreground entry or reconnection. The game remains locally playable and the API retains its existing missing-header compatibility response, including the logout and deletion exceptions.
+
+GitHub APK builds embed the CI run and attempt independently of the player-visible version name. Both numbers must agree with the installed version code. Local builds have no GitHub release identity unless explicitly built with matching release metadata. The Play channel never exposes a GitHub build identity.
 
 The static Play build selection remains necessary to omit the APK installer code from the Play package. Runtime Android update routing uses the native channel. The APK and AAB still bundle the game; there is no remote executable update, feature switch, new API header, or new compatibility gate.
 

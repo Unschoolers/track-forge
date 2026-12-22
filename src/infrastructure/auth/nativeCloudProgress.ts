@@ -7,6 +7,7 @@ import { DeviceSessionClient, SessionRejected } from '@/application/progression/
 import { prepareGuestRecovery, readExistingGuestRecovery, type GuestRecoveryStorage } from '@/application/progression/guestRecoveryCredential'
 import { createNativeGuestRecoveryStorage } from './nativeGuestRecovery'
 import { createCloudSessionFetch, readInstalledClientBuild } from './cloudSessionFetch'
+import { initializeAndroidRelease } from '@/infrastructure/updates/androidRelease'
 
 interface NativeGoogleIdentity {
   requestCredential(options: { mode: 'interactive' | 'automatic' }): Promise<{ idToken?: string }>
@@ -195,11 +196,15 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
   if (!identity) return undefined
   const plugin: NativeGoogleIdentity = identity
   const api = TRACKFORGE_API_BASE
+  const build = android ? async () => {
+    await initializeAndroidRelease()
+    return readInstalledClientBuild()
+  } : readInstalledClientBuild()
   const sessions = new DeviceSessionClient(api, {
     read: async () => (await plugin.readSession()).data,
     write: data => plugin.writeSession({ data }),
     clear: () => plugin.clearSession(),
-  }, createCloudSessionFetch(storage, readInstalledClientBuild()), undefined, android)
+  }, createCloudSessionFetch(storage, build), undefined, android)
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
   return new CloudProgressClient(api, createNativeIdentity(storage, createGoogleProvider(plugin, sessions), sessions), sessions.fetch, { mode: 'discover', shopStorage: storage, remembered: {
     read: remembered,

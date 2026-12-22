@@ -10,6 +10,9 @@ export type AndroidRelease = AndroidAppVersion & (
 )
 
 const ATTEMPTS_PER_RUN = 100
+const BRIDGE_TIMEOUT_MS = 1500
+const BRIDGE_RETRY_DELAY_MS = 200
+const BRIDGE_ATTEMPTS = 2
 const nativeApp = registerPlugin<{ getInstalledRelease(): Promise<unknown> }>('TrackForgeApp')
 let installedRelease: AndroidRelease | undefined
 let initialization: Promise<void> | undefined
@@ -47,18 +50,39 @@ function parseRelease(value: unknown): AndroidRelease {
   return { channel, ...version }
 }
 
+/** Share one bounded initialization; failures can be retried by later consumers. */
 export async function initializeAndroidRelease(): Promise<void> {
-  if (Capacitor.getPlatform() !== 'android') return
-  initialization ??= loadAndroidRelease()
+  if (Capacitor.getPlatform() !== 'android' || installedRelease) return
+  initialization ??= loadAndroidRelease().finally(() => { initialization = undefined })
   await initialization
 }
 
-async function loadAndroidRelease(): Promise<void> {
+async function readNativeRelease(): Promise<AndroidRelease> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Android release bridge timed out.')), BRIDGE_TIMEOUT_MS)
+  })
   try {
-    installedRelease = parseRelease(await nativeApp.getInstalledRelease())
-  } catch (error) {
-    console.error('Could not read the installed Android release.', error)
+    return parseRelease(await Promise.race([Promise.resolve().then(() => nativeApp.getInstalledRelease()), timeout]))
+  } finally {
+    clearTimeout(timer)
   }
+}
+
+async function loadAndroidRelease(): Promise<void> {
+  let failure: unknown
+  for (let attempt = 0; attempt < BRIDGE_ATTEMPTS; attempt++) {
+    try {
+      installedRelease = await readNativeRelease()
+      return
+    } catch (error) {
+      failure = error
+    }
+    if (attempt + 1 < BRIDGE_ATTEMPTS) {
+      await new Promise<void>(resolve => setTimeout(resolve, BRIDGE_RETRY_DELAY_MS))
+    }
+  }
+  console.error('Could not read the installed Android release.', failure)
 }
 
 export function androidRelease(): AndroidRelease | undefined {

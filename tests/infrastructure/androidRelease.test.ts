@@ -14,7 +14,11 @@ beforeEach(() => {
   native.getInstalledRelease.mockReset()
 })
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('installed Android release', () => {
   it.each([
@@ -41,17 +45,58 @@ describe('installed Android release', () => {
     expect(native.getInstalledRelease).not.toHaveBeenCalled()
   })
 
-  it.each(['invalid', 'unavailable'])('reports an %s release once and permits startup', async failure => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    if (failure === 'invalid') native.getInstalledRelease.mockResolvedValue({ ...apkRelease, attempt: 100 })
-    else native.getInstalledRelease.mockRejectedValue(new Error('Bridge unavailable'))
+  it('retries a transient failure during startup', async () => {
+    vi.useFakeTimers()
+    native.getInstalledRelease.mockRejectedValueOnce(new Error('Bridge not ready')).mockResolvedValueOnce(apkRelease)
     const { initializeAndroidRelease, androidRelease } = await import('@/infrastructure/updates/androidRelease')
+    const startup = initializeAndroidRelease()
+    await vi.advanceTimersByTimeAsync(5000)
+    await startup
+    expect(androidRelease()).toEqual(apkRelease)
+    expect(native.getInstalledRelease).toHaveBeenCalledTimes(2)
+  })
 
-    await initializeAndroidRelease()
-    await initializeAndroidRelease()
-
+  it('bounds a hanging bridge and allows a later initialization to succeed', async () => {
+    vi.useFakeTimers()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    native.getInstalledRelease.mockReturnValue(new Promise(() => {}))
+    const { initializeAndroidRelease, androidRelease } = await import('@/infrastructure/updates/androidRelease')
+    const startup = initializeAndroidRelease()
+    await vi.advanceTimersByTimeAsync(4000)
+    await startup
     expect(androidRelease()).toBeUndefined()
+    expect(native.getInstalledRelease).toHaveBeenCalledTimes(2)
     expect(error).toHaveBeenCalledTimes(1)
-    expect(native.getInstalledRelease).toHaveBeenCalledTimes(1)
+    native.getInstalledRelease.mockResolvedValue(apkRelease)
+    await initializeAndroidRelease()
+    expect(androidRelease()).toEqual(apkRelease)
+  })
+
+  it('recovers the update provider and cloud header after startup failed', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    native.getInstalledRelease.mockResolvedValue({ ...apkRelease, attempt: 100 })
+    const { initializeAndroidRelease, androidRelease } = await import('@/infrastructure/updates/androidRelease')
+    const startup = initializeAndroidRelease()
+    await vi.advanceTimersByTimeAsync(5000)
+    await startup
+    expect(androidRelease()).toBeUndefined()
+
+    const { createInstalledUpdateProvider } = await import('@/infrastructure/updates/installedUpdateProvider')
+    const { createCloudSessionFetch, readInstalledClientBuild } = await import('@/infrastructure/auth/cloudSessionFetch')
+    const provider = createInstalledUpdateProvider('https://api.example')
+    const storage = { get: () => null, set: () => true, remove: () => true }
+    const cloudFetch = createCloudSessionFetch(storage, async () => {
+      await initializeAndroidRelease()
+      return readInstalledClientBuild()
+    })
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+      tag_name: 'android-build-910-2', assets: [],
+    }))
+    vi.stubGlobal('fetch', fetcher)
+    native.getInstalledRelease.mockResolvedValue(apkRelease)
+    await expect(provider?.check()).resolves.toBeNull()
+    await cloudFetch('/test')
+    expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get('X-TrackForge-Client')).toBe('github/910.2')
   })
 })

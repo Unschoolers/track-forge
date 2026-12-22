@@ -6,7 +6,7 @@ import { readInstalledClientBuild } from '@/infrastructure/auth/cloudSessionFetc
 const platform = vi.hoisted(() => ({ name: 'android', release: vi.fn(), windows: false }))
 
 vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => platform.name } }))
-vi.mock('@/infrastructure/updates/androidRelease', () => ({ androidRelease: platform.release }))
+vi.mock('@/infrastructure/updates/androidRelease', () => ({ androidRelease: platform.release, initializeAndroidRelease: async () => {} }))
 vi.mock('@/infrastructure/updates/windowsPortableUpdate', () => ({ isPortableWindows: () => platform.windows }))
 
 const api = 'https://api.example'
@@ -50,12 +50,12 @@ it('uses the installed APK release number and channel regardless of bundle metad
   await expect(requireFixture(createInstalledUpdateProvider(api)).check()).resolves.toMatchObject({ apkUrl: url })
 })
 
-it('never substitutes the bundled release number for unavailable native metadata or a local Android build', () => {
-  for (const release of [undefined, { channel: 'production', versionCode: 3, versionName: '2.0.0-local' }]) {
-    platform.release.mockReturnValue(release)
-    expect(readInstalledClientBuild()).toBeUndefined()
-    expect(createInstalledUpdateProvider(api)).toBeUndefined()
-  }
+it('never substitutes the bundled release number for unavailable native metadata or a local Android build', async () => {
+  expect(readInstalledClientBuild()).toBeUndefined()
+  await expect(requireFixture(createInstalledUpdateProvider(api)).check()).rejects.toThrow('Installed Android release is unavailable.')
+  platform.release.mockReturnValue({ channel: 'production', versionCode: 3, versionName: '2.0.0-local' })
+  expect(readInstalledClientBuild()).toBeUndefined()
+  expect(createInstalledUpdateProvider(api)).toBeUndefined()
 })
 
 it('keeps the existing browser and Windows release contract', () => {

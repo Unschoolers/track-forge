@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { buildPolicy, nativeScope, nativeRequired, onlyNonProductChanges, requiresNative, requiresRelease, qaScope, adminScope } from '../../scripts/android-ci-native-required.mjs'
@@ -520,4 +521,19 @@ it('reports independent frontend static failures before expensive tests and avoi
   }
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
   expect(scripts.build).toBe('npm run typecheck && vite build')
+})
+
+describe('Native GitHub release provenance', () => {
+  it('passes the CI run and attempt from the build policy to native Gradle', () => {
+    const output = execFileSync('node', ['scripts/android-build-policy.mjs', 'version', '910', '2'], { encoding: 'utf8' })
+    expect(output.split('\n')).toContain('TRACKFORGE_BUILD_RUN=910')
+    expect(output.split('\n')).toContain('TRACKFORGE_BUILD_ATTEMPT=2')
+    const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+    const gradle = readFileSync('android/app/build.gradle', 'utf8')
+    expect(workflow).toContain('cat "$RUNNER_TEMP/trackforge-version.env" >> "$GITHUB_ENV"')
+    expect(gradle).toContain("readGitHubReleaseNumber('TRACKFORGE_BUILD_RUN')")
+    expect(gradle).toContain("readGitHubReleaseNumber('TRACKFORGE_BUILD_ATTEMPT')")
+    expect(gradle).toContain('buildConfigField "int", "GITHUB_RELEASE_RUN", githubReleaseRun.toString()')
+    expect(gradle).toContain('buildConfigField "int", "GITHUB_RELEASE_ATTEMPT", githubReleaseAttempt.toString()')
+  })
 })

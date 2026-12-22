@@ -552,6 +552,7 @@ function syncForeground(): void {
   const active = !document.hidden && !nativePaused
   sceneHost.setRacePreparationForeground(active)
   controller.setCloudForeground(active)
+  if (active) void initializeAndroidRelease()
   if (active) toneSink.resume()
   toneSink.setForeground(active)
   seasonSoundtrack.setForeground(active)
@@ -573,6 +574,7 @@ window.addEventListener('pagehide', () => {
 })
 window.addEventListener('pageshow', syncForeground)
 const onConnectivityChanged = () => {
+  if (navigator.onLine) void initializeAndroidRelease()
   controller.connectivityChanged(gameEntered)
   if (gameEntered && navigator.onLine && !document.hidden && !nativePaused) controller.preloadWeeklyCup()
 }
