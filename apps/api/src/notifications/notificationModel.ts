@@ -88,8 +88,8 @@ function externalId(value: unknown): string {
 }
 
 function scheduledAt(value: unknown, now: number): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < now - DAY_MS ||
-      value > now + PUSH_NOTIFICATION_MAX_SCHEDULE_MS) return badRequest('Choose a notification time within the last 24 hours or next 90 days.')
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 ||
+      value > now + PUSH_NOTIFICATION_MAX_SCHEDULE_MS) return badRequest('Choose a valid notification time no more than 90 days ahead.')
   return value
 }
 
