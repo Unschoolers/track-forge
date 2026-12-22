@@ -40,9 +40,9 @@ function validGrant(raw: unknown, userId: string, outfitId: string, scope: Grant
 async function firstGrant(config: ApiConfig, userId: string, outfitId: string, scope: GrantScope): Promise<SeasonCardAcquisitionDate | undefined> {
   const isTest = scope.testRunId !== undefined
   const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<unknown>({
-    query: 'SELECT TOP 1 * FROM c WHERE c.kind = @kind AND c.userId = @user AND c.sourceType = @source ' +
-      'AND c.isTest = @isTest AND ARRAY_CONTAINS(c.items, @item, true)' +
-      (isTest ? ' AND c.testRunId = @run' : '') + ' ORDER BY c.grantedAt ASC',
+    query: `SELECT TOP 1 * FROM c WHERE c.kind = @kind AND c.userId = @user AND c.sourceType = @source
+      AND c.isTest = @isTest AND ARRAY_CONTAINS(c.items, @item, true)${isTest ? ' AND c.testRunId = @run' : ''}
+      ORDER BY c.grantedAt ASC`,
     parameters: [
       { name: '@kind', value: 'reward-provenance' },
       { name: '@user', value: userId },
