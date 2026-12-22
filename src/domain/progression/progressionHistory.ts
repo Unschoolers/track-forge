@@ -104,8 +104,8 @@ function decodeLegacyGrant(value: unknown): LegacyCupGrantHistory | undefined {
 function decodeSeasonCardDate(value: unknown): SeasonCardAcquisitionDate | undefined {
   if (!record(value)) return undefined
   const { outfitId, at } = value
-  if (typeof outfitId !== 'string' || !winterCard(outfitId) || typeof at !== 'number' ||
-      !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) return undefined
+  if (typeof outfitId !== 'string' || !winterCard(outfitId) || !nonnegative(at) ||
+      !Number.isFinite(new Date(at).getTime())) return undefined
   return { outfitId, at }
 }
 
