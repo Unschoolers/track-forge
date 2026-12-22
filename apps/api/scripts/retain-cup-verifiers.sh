@@ -7,13 +7,23 @@ temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 mkdir "$out"
 repo="repos/$GITHUB_REPOSITORY/actions"
-runs=$(gh api "$repo/workflows/deploy-api.yml/runs?branch=main&per_page=100")
-# Include packages whose post-deploy probes failed. Their verifier may be live.
-ids=$(jq -er --arg repo "$GITHUB_REPOSITORY" --arg run "$GITHUB_RUN_ID" '
-  [.workflow_runs[] | select(.head_repository.full_name == $repo and .head_branch == "main"
+# API packages live seven days. The smaller rolling archive survives longer.
+# Fetch successive pages only during bootstrap or after many skipped builds.
+page=1
+while true; do
+  runs=$(gh api "$repo/workflows/deploy-api.yml/runs?branch=main&per_page=100&page=$page")
+  jq -r --arg repo "$GITHUB_REPOSITORY" --arg run "$GITHUB_RUN_ID" '
+    .workflow_runs[] | select(.head_repository.full_name == $repo and .head_branch == "main"
     and (.event == "push" or .event == "workflow_dispatch") and (.id | tostring) != $run)
-    | .id] | if length == 0 then error("No trusted Backend history") else .[] end' <<< "$runs")
-for id in $ids; do
+    | .id' <<< "$runs" >> "$temp/runs"
+  # Normally the newest page has a trusted package. Older baseline archives
+  # cannot exist outside the API artifact lifetime.
+  if jq -e --arg cutoff "$(date -u -d '7 days ago' +%FT%TZ)" '
+    (.workflow_runs | length) < 100 or .workflow_runs[-1].created_at < $cutoff' <<< "$runs" > /dev/null; then break; fi
+  page=$((page + 1))
+done
+[[ -s "$temp/runs" ]] || { echo "No trusted Backend history" >&2; exit 1; }
+while read -r id; do
   artifacts=$(gh api "$repo/runs/$id/artifacts")
   names=$(jq -r '.artifacts[] | select(.expired == false) | .name' <<< "$artifacts")
   if grep -qx trackforge-cup-verifiers <<< "$names"; then
@@ -26,15 +36,16 @@ for id in $ids; do
     break
   fi
   if grep -qx trackforge-api <<< "$names"; then
-    # Bootstrap from the last production package before verifier retention.
-    gh run download "$id" -n trackforge-api -D "$temp/api"
-    unzip -p "$temp/api/trackforge-api.zip" "$root/race-verifier.mjs" > "$temp/baseline.mjs"
+    # Bootstrap from every surviving main package. A player may have started
+    # several deploys ago, including one whose post-deploy probes failed.
+    gh run download "$id" -n trackforge-api -D "$temp/api-$id"
+    unzip -p "$temp/api-$id/trackforge-api.zip" "$root/race-verifier.mjs" > "$temp/baseline.mjs"
     test -s "$temp/baseline.mjs"
     hash=$(sha256sum "$temp/baseline.mjs" | cut -d' ' -f1)
     cp "$temp/baseline.mjs" "$out/$hash.mjs"
-    break
+    rm "$temp/api-$id/trackforge-api.zip"
   fi
-done
+done < "$temp/runs"
 if ! compgen -G "$out/*.mjs" > /dev/null; then
   echo "No retained Cup verifiers. Restore the preceding main package before deploying." >&2
   exit 1

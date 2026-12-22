@@ -108,13 +108,16 @@ it('bootstraps from the previous production API and carries all digests into the
     const old = 'export const version = 1'
     const first = 'export const version = 2'
     const second = 'export const version = 3'
-    fixture.runs([runRecord(1)])
+    const earlier = 'export const version = 0'
+    fixture.runs([runRecord(1), runRecord(7)])
+    fixture.artifacts(7, ['trackforge-api'])
+    fixture.bootstrap(7, earlier)
     fixture.artifacts(1, ['trackforge-api'])
     fixture.bootstrap(1, old)
     fixture.current(first)
     const initial = fixture.run()
     expect(initial.status, initial.error?.message ?? initial.stderr).toBe(0)
-    const initialFiles = { [`${digest(old)}.mjs`]: old, [`${digest(first)}.mjs`]: first }
+    const initialFiles = { [`${digest(earlier)}.mjs`]: earlier, [`${digest(old)}.mjs`]: old, [`${digest(first)}.mjs`]: first }
     expect(fixture.retained()).toEqual(initialFiles)
 
     fixture.runs([runRecord(2, 'workflow_dispatch'), runRecord(1)])
@@ -169,7 +172,7 @@ it('keeps history retrieval and verifier publication restricted to production ma
   const packageApi = steps.find(step => step.startsWith('name: Package compiled API and runtime dependencies'))
   const production = "if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'"
   expect(retain).toContain(production)
-  expect(retain).toContain('GH_TOKEN: ${{ github.token }}')
+  expect(retain).toMatch(/GH_TOKEN: \$\{\{ github\.token \}\}/)
   expect(retain).toContain('run: bash scripts/retain-cup-verifiers.sh')
   expect(upload).toContain(production)
   expect(upload).toContain('path: apps/api/dist/apps/api/src/cup-verifiers/*.mjs')
