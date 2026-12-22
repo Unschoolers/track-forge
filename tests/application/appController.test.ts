@@ -2677,6 +2677,27 @@ describe('cloud gameplay inventory', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
+  it('renders the last confirmed shop equipment during network loss and clears it on sign-out', async () => {
+    const { cloud, quests } = cloudFixture()
+    const account = await cloud.signIn()
+    const confirmed = requireFixture(account.progress)
+    const shop = { coins: 0, owned: [{ car: 'blue', item: 'metallic' }], equipped: { blue: { finish: 'metallic' } } } as const
+    const live = vi.spyOn(cloud, 'snapshot').mockReturnValue({ ...account, progress: { ...confirmed, shop } })
+    let online = true
+    const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud, undefined, () => online)
+    onTestFinished(() => controller.destroy())
+    expect(controller.snapshot().quests?.shop).toEqual(shop)
+    expect(controller.snapshot().raceShopAppearances?.blue).toEqual({ car: 'blue', paint: 'factory', finish: 'metallic' })
+    online = false
+    controller.connectivityChanged()
+    expect(controller.snapshot().quests).toBeUndefined()
+    expect(controller.snapshot().raceShopAppearances?.blue.finish).toBe('metallic')
+    live.mockRestore()
+    await cloud.signOut()
+    controller.connectivityChanged()
+    expect(controller.snapshot().raceShopAppearances).toBeUndefined()
+  })
+
   it('hides missions on network loss and rejects direct offline reward commands', async () => {
     const { cloud, transport, quests, save } = cloudFixture()
     await cloud.signIn()
