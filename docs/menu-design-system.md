@@ -211,6 +211,10 @@ Tracks opens Choose track, Discover when available and Create in the play area. 
 
 Use one shared LiquidGlass.dev lens per identity, mode selector and navigation group. Keep layout containers non-optical and use the shared action materials for independent controls. Preserve the session artwork, saved racer placement, placement editor and existing guest visibility rules. Check 320px portrait, short landscape, focus restoration and device visuals before release.
 
+### Season Pass reward road
+
+Keep the selected season’s marketing artwork, progress summary and reward-lane headings together at the top of the scrolling reward road. The header is compact in portrait and uses a side-by-side artwork and summary on short landscape screens. Its non-optical artwork and dense heading stay readable while the reward rows scroll beneath it. Keep the current-level jump, preview return scroll position and footer actions intact. Season selection and rehearsal controls remain in the scrolling body. Verify at 320px portrait and short landscape before release.
+
 ### Abandoning a race
 
 Pause uses the destructive Abandon Race action instead of Quit to Home. It freezes the run and opens ordinary results with a did-not-finish outcome, without a score, ghost, medal or quest reward. A Cup round remains incomplete and can be retried or left; Nearby retains its explicit Leave Race flow.
