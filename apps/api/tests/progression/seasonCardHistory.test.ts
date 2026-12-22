@@ -37,7 +37,7 @@ beforeEach(() => {
 })
 
 it('returns the earliest recorded season-pass grant for an owned card from the player partition', async () => {
-  fetchNext.mockResolvedValue({ resources: [grant(grantedAt)] })
+  fetchAll.mockResolvedValue({ resources: [grant(grantedAt)] })
   await expect(readSeasonCardDates(config, progress())).resolves.toEqual([{ outfitId, at: grantedAt }])
   const [spec, options] = query.mock.calls[0] ?? []
   expect(options).toEqual({ partitionKey: userId, maxItemCount: 1 })
@@ -52,7 +52,7 @@ it('returns the earliest recorded season-pass grant for an owned card from the p
 
 it('selects the first grant across authored seasons for the same owned outfit', async () => {
   const earlier = Date.UTC(2026, 8, 1)
-  fetchNext.mockResolvedValue({ resources: [grant(earlier, {}, 'autumn-rally-2026')] })
+  fetchAll.mockResolvedValue({ resources: [grant(earlier, {}, 'autumn-rally-2026')] })
   await expect(readSeasonCardDates(config, progress())).resolves.toEqual([{ outfitId, at: earlier }])
   const [spec] = query.mock.calls[0] ?? []
   expect(spec.query).toContain('ORDER BY c.grantedAt ASC')
@@ -63,7 +63,7 @@ it('omits owned legacy cards and unowned card receipts without inferring a date'
   const legacy = 'yellow:legacy-participation'
   const unowned = winterCardOutfit('red', 'Common')
   const owned = progress([outfitId, legacy])
-  fetchNext.mockResolvedValueOnce({ resources: [] })
+  fetchAll.mockResolvedValueOnce({ resources: [] })
   await expect(readSeasonCardDates(config, owned)).resolves.toBeUndefined()
   expect(query).toHaveBeenCalledTimes(1)
   expect(query.mock.calls[0]?.[0].parameters).toContainEqual({
@@ -79,7 +79,7 @@ it('omits owned legacy cards and unowned card receipts without inferring a date'
 
 it('requires the exact rehearsal run scope and validates each returned grant', async () => {
   const runId = '123e4567-e89b-42d3-a456-426614174000'
-  fetchNext.mockResolvedValue({ resources: [grant(grantedAt, { testRunId: runId })] })
+  fetchAll.mockResolvedValue({ resources: [grant(grantedAt, { testRunId: runId })] })
   await expect(readSeasonCardDates(config, progress(), { testRunId: runId }))
     .resolves.toEqual([{ outfitId, at: grantedAt }])
   const [spec] = query.mock.calls[0] ?? []
@@ -91,6 +91,6 @@ it('requires the exact rehearsal run scope and validates each returned grant', a
 })
 
 it('rejects invalid grant dates rather than returning them as acquisition dates', async () => {
-  fetchNext.mockResolvedValue({ resources: [{ ...grant(grantedAt), grantedAt: Number.MAX_SAFE_INTEGER }] })
+  fetchAll.mockResolvedValue({ resources: [{ ...grant(grantedAt), grantedAt: Number.MAX_SAFE_INTEGER }] })
   await expect(readSeasonCardDates(config, progress())).rejects.toThrow('Invalid season card provenance receipt.')
 })
