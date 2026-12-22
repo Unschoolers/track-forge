@@ -1,13 +1,14 @@
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import { CAR_SPECS } from '@/domain/config'
-import { isShopEffect, SHOP_PREVIEW_ITEMS, type ShopKey } from '@/domain/progression/shopCatalog'
+import { isShopEffect, type ShopItemId, type ShopKey } from '@/domain/progression/shopCatalog'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
-export type ShopPreviewItem = typeof SHOP_PREVIEW_ITEMS[number]
+export type ShopPreviewItem = ShopItemId
 
 export interface ShopPreviewModel {
-  readonly item: ShopPreviewItem
+  readonly items: readonly ShopPreviewItem[]
+  readonly item: ShopPreviewItem | undefined
   readonly colors: readonly PaintColor[]
   readonly color: PaintColor | undefined
   readonly stockBody: boolean
@@ -42,21 +43,22 @@ export function createShopPreview(model: ShopPreviewModel, actions: ShopPreviewA
   const items = element('div', 'garage-shop-items')
   items.setAttribute('role', 'group')
   items.setAttribute('aria-label', 'Preview item')
-  for (const item of SHOP_PREVIEW_ITEMS) {
+  for (const item of model.items) {
     const choice = createMenuAction(SHOP_ITEM_DETAILS[item].label, `shop-preview-${item}`, () => actions.selectItem(item))
     choice.classList.add('garage-shop-action')
     choice.setAttribute('aria-pressed', String(model.item === item))
     choice.disabled = model.driving
     items.append(choice)
   }
-  preview.append(items, element('p', 'garage-shop-note', SHOP_ITEM_DETAILS[model.item].description))
-  if (model.stockBody) preview.append(element('p', 'garage-shop-note', `${SHOP_ITEM_DETAILS[model.item].label} is shown on the stock body for this skin.`))
-  if (isShopEffect(model.item)) preview.append(createShopColorChoices(model, actions.selectColor))
+  const { item } = model
+  if (item) preview.append(items, element('p', 'garage-shop-note', SHOP_ITEM_DETAILS[item].description))
+  if (item && model.stockBody) preview.append(element('p', 'garage-shop-note', `${SHOP_ITEM_DETAILS[item].label} is shown on the stock body for this skin.`))
+  if (isShopEffect(item)) preview.append(createShopColorChoices({ ...model, item }, actions.selectColor))
   const status = element('p', model.driveError ? 'garage-error' : 'garage-shop-note', previewStatus(model))
   status.setAttribute('role', model.driveError ? 'alert' : 'status')
   const footer = element('div', 'garage-shop-actions')
   const drive = createMenuAction(model.driving ? 'Loading…' : 'Test drive', 'shop-test-drive', actions.drive, 'primary')
-  drive.disabled = model.driving || Boolean(model.driveUnavailable) || (isShopEffect(model.item) && !model.color)
+  drive.disabled = !item || model.driving || Boolean(model.driveUnavailable) || (isShopEffect(model.item) && !model.color)
   const back = createMenuAction('Back to Appearance', 'shop-preview-back', actions.close)
   back.classList.add('garage-shop-action')
   drive.classList.add('garage-shop-action')
@@ -68,10 +70,10 @@ export function createShopPreview(model: ShopPreviewModel, actions: ShopPreviewA
 function previewStatus(model: ShopPreviewModel): string {
   if (model.driveError) return 'Test drive unavailable. Try again.'
   if (model.driving) return 'Loading test track…'
-  return model.driveUnavailable ?? 'Preview only. Your equipment stays the same.'
+  return model.driveUnavailable ?? (model.item ? 'Preview only. Your equipment stays the same.' : 'No previews are available for this car.')
 }
 
-export function createShopColorChoices(model: Pick<ShopPreviewModel, 'item' | 'colors' | 'color' | 'driving'>, select: ShopPreviewActions['selectColor']): HTMLElement {
+export function createShopColorChoices(model: Pick<ShopPreviewModel, 'colors' | 'color' | 'driving'> & { item: ShopPreviewItem }, select: ShopPreviewActions['selectColor']): HTMLElement {
   if (!model.colors.length) return element('p', 'garage-shop-note', `Unlock a paint color to preview ${SHOP_ITEM_DETAILS[model.item].label}.`)
   const choices = element('div', 'garage-shop-colors')
   choices.setAttribute('role', 'group')

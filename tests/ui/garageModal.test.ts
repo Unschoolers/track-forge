@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { SLEIGH_SKIN_ID, studioSkinId } from '@/domain/progression/vehicleSkinId'
 import { createPaintInventory, PAINT_COLORS } from '@/domain/progression/carPaint'
+import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { awardOutfit } from '@/domain/progression/racerCards'
@@ -183,6 +184,39 @@ describe('garage modal', () => {
     expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Off')
     control('garage-previous').click()
     expect(glow()).toBe(PAINT_COLORS.gold.swatch)
+  })
+
+
+  it('shows only currently listed previews and renders an effect with the equipped finish', async () => {
+    const bitmap = document.createElement('img')
+    const resolve = vi.spyOn(bitmapArt, 'getVehicleBodyBitmap').mockReturnValue(bitmap)
+    const paint = vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
+    const preview = vi.spyOn(paintArt, 'createShopVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
+    const ledger = { ...newQuestLedger(0), paintGarage: { red: { owned: ['gold'], equipped: 'gold' } } } as const
+    const shop = { coins: 0, owned: [{ car: 'blue', item: 'chrome' }], equipped: { blue: { finish: 'chrome' } } } as const
+    const listings = DEFAULT_SHOP_CONFIG.listings.filter(item => item.car === 'blue' && item.item === 'neon')
+    const shopTestDrive = vi.fn()
+    const loadShopTrialConfig = () => Promise.resolve({ ...DEFAULT_SHOP_CONFIG, listings })
+    const cleanup = vi.fn()
+    try {
+      const modal = createGarageModal(undefined, 'blue', {
+        close: vi.fn(), save: vi.fn(), shopTestDrive, loadShopTrialConfig, registerCleanup: cleanup,
+      }, { restoreTab: 'paint', initialPaint: { ledger, shop, error: null } })
+      const find = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+      requireFixture(find('garage-open-shop')).click()
+      expect(find('shop-test-drive')?.disabled).toBe(true)
+      await vi.waitFor(() => expect(find('shop-preview-neon')).not.toBeNull())
+      expect(find('shop-preview-metallic')).toBeNull()
+      expect(preview).toHaveBeenLastCalledWith(bitmap, expect.objectContaining({ finish: 'chrome', neon: 'gold' }))
+      requireFixture(find('shop-test-drive')).click()
+      expect(shopTestDrive).toHaveBeenCalledWith({ car: 'blue', paint: 'factory', finish: 'matte', neon: 'gold' },
+        DEFAULT_PLAYER_BUILDS, expect.any(AbortSignal))
+    } finally {
+      cleanup.mock.calls[0]?.[0]()
+      resolve.mockRestore()
+      paint.mockRestore()
+      preview.mockRestore()
+    }
   })
 
   it('opens the Shop with the tuning draft and restores the Sell SR entry in My paints', () => {

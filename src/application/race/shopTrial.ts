@@ -1,5 +1,6 @@
 import type { AppCommand, AppOverlay, AppSnapshot } from '@/application/appState'
-import { isShopTrialAppearance } from '@/domain/progression/shopAppearance'
+import { isShopTrialAppearance, shopTrialItem } from '@/domain/progression/shopAppearance'
+import { resolveOffer, type ShopConfig } from '@/domain/progression/shopOffers'
 import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { playerTuningForBuild } from '@/domain/race/playerTuning'
@@ -26,6 +27,8 @@ interface TrialRequest {
   readonly profile: TrialProfile
   readonly geometry: TrackGeometryService
   readonly busy: boolean
+  readonly config: ShopConfig | undefined
+  readonly now: number
 }
 
 type TrialResult =
@@ -34,7 +37,7 @@ type TrialResult =
 
 export const shopTrialAvailable = garageTrialAvailable
 
-export function startShopTrial({ state, command, profile, geometry, busy }: TrialRequest): TrialResult {
+export function startShopTrial({ state, command, profile, geometry, busy, config, now }: TrialRequest): TrialResult {
   const { overlay } = state
   if (overlay.type !== 'garage' || !shopTrialAvailable(state) || busy)
     return { kind: 'blocked', notice: 'Finish or leave the current activity before starting a test drive.' }
@@ -42,6 +45,9 @@ export function startShopTrial({ state, command, profile, geometry, busy }: Tria
     return { kind: 'blocked', notice: 'Your profile changed. Choose a new Shop preview.' }
   const appearance = { ...command.appearance }
   const { car } = appearance
+  const item = shopTrialItem(appearance)
+  if (!item || !config || !resolveOffer(config, { car, item }, now))
+    return { kind: 'blocked', notice: 'This item is currently unavailable for a test drive.' }
   if (!isShopTrialAppearance(appearance, state.quests?.ledger.paintGarage, equippedVehicleSkin(state.quests, car)))
     return { kind: 'blocked', notice: 'This appearance is unavailable for a test drive.' }
   const { path } = geometry.get(SHOP_TRIAL_TRACK)

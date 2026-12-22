@@ -1,5 +1,5 @@
 import { getCarPaint, type PaintGarage, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
-import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import { shopAppearanceWithTrial, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import { finishStyle } from '@/presentation/metallicVehicleFinish'
 import { canApplyVehicleFinish, createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type Phaser from 'phaser'
@@ -75,14 +75,6 @@ interface RemoteVehicleArtwork extends VehicleBodyPaint {
   readonly skin?: SeasonalVehicleBitmap | undefined
 }
 
-function withTrialLook(equipped: ShopAppearance | undefined, trial: ShopAppearance | undefined): ShopAppearance | undefined {
-  if (!trial || trial.car !== equipped?.car) return trial ?? equipped
-  return {
-    ...trial, finish: trial.finish === 'matte' ? equipped.finish : trial.finish,
-    neon: trial.neon ?? equipped.neon, streaks: trial.streaks ?? equipped.streaks, smoke: trial.smoke ?? equipped.smoke,
-  }
-}
-
 function fixedBody(skin: SeasonalVehicleBitmap | undefined): boolean {
   return Boolean(skin && (skin.id === SLEIGH_SKIN_ID || !canApplyVehicleFinish(skin.bitmap)))
 }
@@ -116,7 +108,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     this.skin = shopTrial ? this.shopTrialSkin(shopTrial) : skin
     this.sun = sun
     this.rarityEffects = rarityEffects
-    const finish = withTrialLook(playerAppearance, shopTrial)?.finish ?? 'matte'
+    const finish = shopAppearanceWithTrial(playerAppearance, shopTrial)?.finish ?? 'matte'
     const reflective = finishStyle(finish) || hasRemoteReflections(options.nearbyPaints)
     this.reflections = reflectionLight?.dynamic && reflective ? new VehicleMetallicReflections(scene, reflectionLight) : undefined
     this.treads = reflectionLight?.dynamic && this.skin?.id === MONSTER_TRUCK_SKIN_ID ? new MonsterTruckTreads(scene) : undefined
@@ -185,7 +177,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private playerBodyPaint(car: CarId, garage: PaintGarage | undefined, appearance: ShopAppearance | undefined,
     skin: SeasonalVehicleBitmap | undefined, sharedPaint: PaintChoice | undefined): VehicleBodyPaint {
     const trial = this.trialFor(car)
-    const selected = withTrialLook(appearance?.car === car ? appearance : undefined, trial)
+    const selected = shopAppearanceWithTrial(appearance?.car === car ? appearance : undefined, trial)
     const neon = selected?.neon
     if (fixedBody(skin)) return { paint: 'factory', neon }
     const paint = trial?.paint ?? sharedPaint ?? selected?.paint ?? getCarPaint(garage, car).equipped

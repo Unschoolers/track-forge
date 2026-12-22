@@ -171,6 +171,11 @@ export class AppController {
     if (!this.officialCup.dispatch(command) && !this.cupPractice.dispatch(command)) this.commandHandlers.some(handle => handle(command))
   }
 
+  async testDriveShop(command: Extract<AppCommand, { type: 'test-drive-shop' }>, signal: AbortSignal): Promise<void> {
+    if (this.destroyed || this.state.cupPublishing || this.transactions.pending) return
+    await this.race.requestShopTrial(command, signal)
+  }
+
   private dispatchCup(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-cup':
