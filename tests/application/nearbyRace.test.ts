@@ -1038,7 +1038,7 @@ describe('Nearby Arcade', () => {
   })
 
   it.each([
-    ['host', undefined], ['guest', undefined], ['host', 7], ['guest', 7],
+    ['host', undefined], ['guest', undefined], ['host', 9], ['guest', 9], ['host', 7], ['guest', 7],
   ] as const)(
     'rejects a legacy %s on protocol %s before staging with an actionable update message',
     async (legacy, version) => {

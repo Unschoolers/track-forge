@@ -12,10 +12,10 @@ import { isWeatherId, type WeatherId } from '@/domain/race/weather'
 import { validNearbyAppearance, type NearbyAppearance } from './nearbyAppearance'
 
 export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
-/** Version 9 adds racing emblems to the strictly validated identity vocabulary. */
-export const NEARBY_WIRE_PROTOCOL_VERSION = 9
-// Eight fully named players may exceed 1 KiB in UTF-8 (24 Unicode letters each).
-const MAX_CONTROL_BYTES = 2048
+/** Version 10 appends a validated cosmetic activity byte to race poses. */
+export const NEARBY_WIRE_PROTOCOL_VERSION = 10
+// Eight named racers may have full Studio IDs and independent equipped effects.
+const MAX_CONTROL_BYTES = 4096
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
@@ -47,7 +47,7 @@ export type Control =
   | { type: 'share-result'; status: 'saved' | 'declined' }
 
 export function encodeControl(message: Control): Uint8Array {
-  const payload = boundedControlPayload(message)
+  const payload = encoder.encode(JSON.stringify(message))
   if (payload.length + 1 > MAX_CONTROL_BYTES) {
     throw new RangeError('Nearby control message exceeds the bounded wire limit.')
   }
@@ -55,14 +55,6 @@ export function encodeControl(message: Control): Uint8Array {
   packet[0] = Packet.Control
   packet.set(payload, 1)
   return packet
-}
-
-function boundedControlPayload(message: Control): Uint8Array {
-  const payload = encoder.encode(JSON.stringify(message))
-  if (payload.length + 1 <= MAX_CONTROL_BYTES || message.type !== 'lineup' || !message.appearances) return payload
-  // Older v9 peers still enforce this ceiling. Their legacy lineup stays readable.
-  const { appearances: _appearances, ...legacy } = message
-  return encoder.encode(JSON.stringify(legacy))
 }
 
 function isCar(value: unknown): value is CarId {

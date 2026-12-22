@@ -184,7 +184,7 @@ describe('Nearby wire and track transfer contracts', () => {
     expect(ghost.presentationDiagnostics()).toMatchObject({ timedSamples: 2, meanSampleAgeMs: 23.5 })
   })
 
-  it('round-trips a 23-byte pose and cuts interpolation on a recovery', () => {
+  it('round-trips a 24-byte pose and cuts interpolation on a recovery', () => {
     const ghost = new RemoteGhost('red')
     const packet = (sequence: number, reset: number, x: number, z: number, bridge: boolean) => {
       const bytes = encodePose(2, sequence, reset, { vehicle: makeCar('red', x, z, bridge ? 'bridge' : null), round: 0, sampleTimeMs: 0 })

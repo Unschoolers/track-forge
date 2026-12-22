@@ -8,7 +8,7 @@ import type { RaceVehicle } from '@/domain/race/raceState'
 import {
   decodePose, decodePoseBatch, encodePose, encodePoseBatch,
   Packet, POSE_PERIOD_MS,
-  POSE_RECOVERY_MASK, POSE_SEQUENCE_MASK, WIRE_ROUND_MASK, type RemoteGhost,
+  POSE_RECOVERY_MASK, POSE_SEQUENCE_MASK, WIRE_ROUND_MASK, type NearbyTireSample, type RemoteGhost,
 } from '@/application/multiplayer/raceWire'
 
 /** Preserve insertion order and avoid intermediate filter/map arrays per host send. */
@@ -28,7 +28,7 @@ export function activePosePackets(
   return packets
 }
 
-export interface NearbyVehiclePose extends GhostPose {
+export interface NearbyVehiclePose extends GhostPose, Partial<NearbyTireSample> {
   readonly slot?: number
   readonly nearbyAppearance?: ShopAppearance
 }
@@ -234,11 +234,12 @@ export class NearbyPoseSync {
     const time = this.now()
     return [...racers].flatMap(([slot, racer]) => {
       const pose = slot !== localSlot && !racer.left && racer.time === undefined ? racer.ghost.pose(time) : null
-      return pose ? [{ ...pose, slot, identity: racer.identity,
+      if (!pose) return []
+      return [{ ...pose, ...racer.ghost.tireSampleAt(pose.t, time), slot, identity: racer.identity,
         ...(racer.nearbyAppearance ? { nearbyAppearance: racer.nearbyAppearance } : {}),
         ...(racer.paint && racer.paint !== 'factory' ? { paint: racer.paint } : {}),
         ...(racer.skin ? { skin: racer.skin } : {}),
-        ...(racer.neonColor ? { neonColor: racer.neonColor } : {}) }] : []
+        ...(racer.neonColor ? { neonColor: racer.neonColor } : {}) }]
     })
   }
 

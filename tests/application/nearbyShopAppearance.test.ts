@@ -3,10 +3,11 @@ import { assert, expect, it, vi } from 'vitest'
 import { decodeControl, encodeControl, NEARBY_WIRE_PROTOCOL_VERSION, type Control } from '@/application/multiplayer/controlProtocol'
 import { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { DEFAULT_PLAYER_IDENTITY as identity } from '@/application/multiplayer/playerIdentity'
-import { Packet } from '@/application/multiplayer/raceWire'
+import { decodePose, encodePose, NEARBY_TIRE_ACTIVITY, Packet, POSE_BYTES, RemoteGhost } from '@/application/multiplayer/raceWire'
+import { NearbyPoseSync, type PoseRacer } from '@/application/multiplayer/nearbyPoseSync'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { NearbyNetwork } from '../fixtures/nearbyNetwork'
-import { nearbyTrack as track } from '../fixtures/nearbyRace'
+import { nearbyCar, nearbyTrack as track } from '../fixtures/nearbyRace'
 
 const version = NEARBY_WIRE_PROTOCOL_VERSION
 const ready = { type: 'ready', car: 'blue', identity, accepted: true, choice: 1, protocolVersion: version } satisfies Control
@@ -89,4 +90,63 @@ it('freezes consent for the selected car and sends the updated confirmed cosmeti
     host.destroy()
     guest.destroy()
   }
+})
+
+
+it('retains all appearances on a full v10 lineup with maximum Studio skin IDs and Unicode names', () => {
+  const skin = `studio:yellow:${'a'.repeat(73)}@${'b'.repeat(64)}` as const
+  const lineup = {
+    type: 'lineup', round: 0, cars: Array(8).fill('yellow'), identities: Array(8).fill(identity),
+    positions: Array.from({ length: 8 }, (_, index) => index), names: Array(8).fill('漢'.repeat(24)),
+    paints: Array(8).fill('turquoise'), skins: Array(8).fill(skin), neonColors: Array(8).fill('turquoise'),
+    appearances: Array(8).fill(full),
+  } satisfies Control
+  const bytes = encodeControl(lineup)
+  expect(bytes.byteLength).toBeGreaterThan(2048)
+  expect(bytes.byteLength).toBeLessThanOrEqual(4096)
+  expect(decodeControl(bytes)).toEqual(lineup)
+})
+
+it('keeps pose size fixed, rejects unknown activities and encodes asphalt braking and drift independently', () => {
+  const vehicle = { ...nearbyCar('blue', 0), currentSurface: 'street' as const, speed: 100, grounded: true, braking: false, slip: 60 }
+  const pose = (changes = {}) => encodePose(1, 1, 0, { vehicle: { ...vehicle, ...changes }, round: 0, sampleTimeMs: 0 })
+  const bytes = pose()
+  expect(bytes).toHaveLength(POSE_BYTES)
+  expect(POSE_BYTES).toBe(24)
+  expect(decodePose(bytes)?.tireActivity).toBe(NEARBY_TIRE_ACTIVITY.streaks | NEARBY_TIRE_ACTIVITY.smoke)
+  expect(decodePose(pose({ braking: true }))?.tireActivity).toBe(NEARBY_TIRE_ACTIVITY.streaks)
+  expect(decodePose(pose({ slip: 30 }))?.tireActivity).toBe(NEARBY_TIRE_ACTIVITY.smoke)
+  expect(decodePose(pose({ grounded: false }))?.tireActivity).toBe(0)
+  expect(decodePose(pose({ currentSurface: 'dirt' }))?.tireActivity).toBe(0)
+  expect(decodePose(bytes.subarray(0, POSE_BYTES - 1))).toBeNull()
+  bytes[POSE_BYTES - 1] = 4
+  expect(decodePose(bytes)).toBeNull()
+})
+
+it('uses the source sample when interpolating and rejects stale activity after a recovery', () => {
+  let now = 1_000
+  const sync = new NearbyPoseSync(async () => undefined, () => now)
+  sync.setStartAt(1_000)
+  const racers = new Map<number, PoseRacer>([[1, { ghost: new RemoteGhost('blue'), identity }]])
+  const moving = { ...nearbyCar('blue', 0), currentSurface: 'street' as const, speed: 100, grounded: true, braking: false, slip: 50 }
+  const drift = encodePose(1, 1, 0, { vehicle: moving, sampleTimeMs: 0, round: 0 })
+  const brake = encodePose(1, 2, 1, { vehicle: { ...moving, x: 150, braking: true }, sampleTimeMs: 50, round: 0 })
+  sync.receive(drift, false, 1, 0, racers)
+  now = 1_050
+  sync.receive(brake, false, 1, 0, racers)
+  now = 1_100
+  expect(sync.remotePoses(racers, 0)[0]).toMatchObject({
+    slot: 1, x: 0, sampleTimeMs: 1_000, sampleSequence: 1, recovery: 0,
+    tireActivity: NEARBY_TIRE_ACTIVITY.streaks | NEARBY_TIRE_ACTIVITY.smoke,
+  })
+  now = 1_200
+  sync.receive(drift, false, 1, 0, racers)
+  expect(sync.remotePoses(racers, 0)[0]).toMatchObject({
+    slot: 1, x: 150, sampleTimeMs: 1_050, sampleSequence: 2, recovery: 1, tireActivity: NEARBY_TIRE_ACTIVITY.streaks,
+  })
+  now = 1_301
+  const held = sync.remotePoses(racers, 0)[0]
+  expect(held).toMatchObject({ x: 150, slot: 1 })
+  expect(held).not.toHaveProperty('tireActivity')
+  expect(held).not.toHaveProperty('sampleSequence')
 })

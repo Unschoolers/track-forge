@@ -1,8 +1,13 @@
 import { captureGhost, ghostPoseAt, type GhostPose } from '@/application/race/ghostReplay'
 import type { CarId } from '@/domain/model'
+import { canDrawSkidMarks, isDriftingForTireSmoke } from '@/domain/race/effects'
 import type { RaceVehicle } from '@/domain/race/raceState'
 
-export const POSE_BYTES = 23
+export const POSE_BYTES = 24
+const TIRE_ACTIVITY_OFFSET = 23
+export const NEARBY_TIRE_ACTIVITY = { streaks: 1, smoke: 2 } as const
+const TIRE_ACTIVITY_MASK = NEARBY_TIRE_ACTIVITY.streaks | NEARBY_TIRE_ACTIVITY.smoke
+const TIRE_ACTIVITY_EXPIRY_MS = 250
 const SAMPLE_TIME_OFFSET = 19
 const MIN_SAMPLE_TIME_MS = -5000
 const MAX_SAMPLE_TIME_MS = 86_400_000
@@ -82,6 +87,7 @@ export interface PosePacket {
   readonly sequence: number
   readonly recovery: number
   readonly sampleTimeMs: number
+  readonly tireActivity?: number
   readonly pose: Omit<GhostPose, 'car' | 't'>
 }
 
@@ -94,6 +100,13 @@ function poseCoordinate(value: number): number {
     throw new RangeError('Invalid nearby pose values.')
   }
   return fixed
+}
+
+function tireActivityBits(vehicle: RaceVehicle): number {
+  if (vehicle.finishedAt !== null || vehicle.currentSurface !== 'street') return 0
+  const streaks = canDrawSkidMarks(vehicle) ? NEARBY_TIRE_ACTIVITY.streaks : 0
+  const smoke = isDriftingForTireSmoke(vehicle) ? NEARBY_TIRE_ACTIVITY.smoke : 0
+  return streaks | smoke
 }
 
 export function encodePose(slot: number, sequence: number, recovery: number, { vehicle, round, sampleTimeMs }: {
@@ -129,6 +142,7 @@ export function encodePose(slot: number, sequence: number, recovery: number, { v
   view.setInt32(13, z, true)
   view.setUint16(17, Math.round(pose.angle / TURN * 65536), true)
   view.setInt32(SAMPLE_TIME_OFFSET, sampleTimeMs, true)
+  bytes[TIRE_ACTIVITY_OFFSET] = tireActivityBits(vehicle)
   return bytes
 }
 
@@ -137,13 +151,15 @@ export function decodePose(bytes: Uint8Array): PosePacket | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const flags = view.getUint8(1)
   const sampleTimeMs = view.getInt32(SAMPLE_TIME_OFFSET, true)
+  const tireActivity = view.getUint8(TIRE_ACTIVITY_OFFSET)
+  if (tireActivity & ~TIRE_ACTIVITY_MASK) return null
   if (sampleTimeMs < MIN_SAMPLE_TIME_MS || sampleTimeMs > MAX_SAMPLE_TIME_MS) return null
   return {
     slot: flags & 7,
     round: flags >> 4,
     sequence: view.getUint16(3, true),
     recovery: view.getUint8(2),
-    sampleTimeMs,
+    sampleTimeMs, tireActivity,
     pose: {
       x: view.getInt32(5, true) / SCALE,
       y: view.getInt32(9, true) / SCALE,
@@ -206,8 +222,16 @@ function wrappedTurn(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle))
 }
 
+export interface NearbyTireSample {
+  readonly tireActivity: number
+  readonly sampleSequence: number
+  readonly sampleTimeMs: number
+  readonly recovery: number
+}
+
 export class RemoteGhost {
   private frames: GhostPose[] = []
+  private readonly tireSamples = new WeakMap<GhostPose, NearbyTireSample>()
   private sequence: number | undefined
   private recovery: number | undefined
   private arrival = 0
@@ -267,10 +291,10 @@ export class RemoteGhost {
         this.interpolationDelayMs = Math.max(desired, this.interpolationDelayMs - 2)
       }
     }
-    this.frames.push({
-      ...packet.pose, car: this.car, t: sampleAt,
-      cut: packet.recovery !== this.recovery,
-    })
+    const frame = { ...packet.pose, car: this.car, t: sampleAt, cut: packet.recovery !== this.recovery }
+    this.frames.push(frame)
+    this.tireSamples.set(frame, { tireActivity: packet.tireActivity ?? 0, sampleSequence: packet.sequence,
+      sampleTimeMs: sampleAt, recovery: packet.recovery })
     if (this.frames.length > REMOTE_HISTORY_LIMIT) this.frames.shift()
     if (oldPrediction) this.reconcilePrediction(oldPrediction)
     this.metrics.timedSamples++
@@ -332,6 +356,17 @@ export class RemoteGhost {
       }
     }
     return this.correctedPose(this.sampleAt(target), now)
+  }
+
+  /** Use the last accepted source at or before the rendered pose, never extrapolate its activity. */
+  tireSampleAt(poseTime: number, now: number): NearbyTireSample | undefined {
+    if (now - this.arrival > TIRE_ACTIVITY_EXPIRY_MS) return undefined
+    for (let index = this.frames.length - 1; index >= 0; index--) {
+      const frame = this.frames[index]
+      if (!frame || frame.t > poseTime) continue
+      return frame.t <= now && now - frame.t <= TIRE_ACTIVITY_EXPIRY_MS ? this.tireSamples.get(frame) : undefined
+    }
+    return undefined
   }
 
   private recordPrediction(last: GhostPose, target: number, dt: number): void {

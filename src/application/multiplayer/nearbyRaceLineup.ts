@@ -79,9 +79,10 @@ export function populateLineupRacers(lineup: RaceLineup, local: LocalCosmetics &
     const cosmetics = lineupCosmetics(lineup, local, car, slot)
     const name = lineup.names?.[slot] ?? (slot === local.slot ? local.name : undefined)
     const nearbyAppearance = nearbyShopAppearance(car, cosmetics)
+    const { paint, skin, neonColor } = cosmetics
     racers.set(slot, {
       ghost: new RemoteGhost(car), identity: lineup.identities[slot] ?? DEFAULT_PLAYER_IDENTITY,
-      ...cosmetics, ...(nearbyAppearance ? { nearbyAppearance } : {}), ...(name ? { name } : {}),
+      paint, ...(skin ? { skin } : {}), ...(neonColor ? { neonColor } : {}), ...(nearbyAppearance ? { nearbyAppearance } : {}), ...(name ? { name } : {}),
     })
   })
 }
