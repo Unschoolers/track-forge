@@ -93,6 +93,17 @@ describe('race effects', () => {
     expect(recovered.skids).toHaveLength(second.skids.length)
   })
 
+  it('keeps both brake marks on the bridge after a rival leaves the view', () => {
+    const rival = vehicles().find(car => !car.player)
+    if (!rival) throw new Error('Missing rival fixture')
+    const first = advanceRaceEffects(createRaceEffectsState(), [
+      { ...rival, currentSurface: 'street', braking: true },
+    ], [], 1 / 60, { random: { next: () => 0 }, isRaised: () => true })
+    const later = advanceRaceEffects(first, [], [], .5, { random: { next: () => 0 } })
+    expect(first.skids).toHaveLength(2)
+    expect(later.skids).toEqual(first.skids.map(mark => ({ ...mark, raised: true, life: mark.life - .5 })))
+  })
+
   it('keeps effects on their birth layer when a car changes elevation', () => {
     const player = vehicles()[0]
     if (!player) throw new Error('Missing player fixture')

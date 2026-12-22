@@ -46,6 +46,36 @@ describe('race atlas preparation', () => {
     expect(bake).toHaveBeenCalledTimes(4)
   })
 
+  it('reveals cached tiles as the camera moves within a single padded window', () => {
+    const { scene, geometry } = fixture()
+    const images: { visible: boolean }[] = []
+    const bind = vi.fn()
+    const image = () => {
+      const tile = {
+        x: 0, y: 0, visible: true, setTexture: bind,
+        setOrigin() { return this }, setDepth() { return this }, setDisplaySize() { return this },
+        setPosition(x: number, y: number) { this.x = x; this.y = y; return this },
+        setVisible(visible: boolean) { this.visible = visible; return this },
+        destroy: vi.fn(),
+      }
+      images.push(tile)
+      return tile
+    }
+    Object.assign(scene, { add: { image } })
+    const renderer = createRaceBitmapAtlas(scene, geometry, false, 'grass')
+    const window = { left: 0, top: 0, right: 511, bottom: 255 }
+    const view = { centerX: 128, centerY: 128, width: 100, height: 100, zoom: 1, rotation: 0 }
+    renderer?.render(view, window)
+    expect(images.map(tile => tile.visible)).toEqual([true, false])
+    renderer?.render({ ...view, centerX: 256 }, window)
+    expect(images.map(tile => tile.visible)).toEqual([true, true])
+    renderer?.render({ ...view, centerX: 384 }, window)
+    expect(images.map(tile => tile.visible)).toEqual([false, true])
+    expect(renderer?.coverage().slice(0, 3)).toEqual([1, 1, 2])
+    expect(bind).not.toHaveBeenCalled()
+    renderer?.destroy()
+  })
+
   it('retires summer terrain when snow starts and reuses snowy terrain on restart', () => {
     const { scene, textures, geometry } = fixture()
     Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass'))

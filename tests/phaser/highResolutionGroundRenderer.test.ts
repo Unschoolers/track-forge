@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
 import type Phaser from 'phaser'
-import { describe, expect, it, vi } from 'vitest'
-import { GroundTextureRenderer, ensureGroundTexture } from '@/phaser/rendering/environmentRenderer'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { GroundTextureRenderer, ensureGroundTexture, prepareGroundAtlas, type GroundAtlasTextures } from '@/phaser/rendering/environmentRenderer'
 import { getEnvironmentBitmapArt, type EnvironmentBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
-import { GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
+import { GROUND_TILE_SIZE, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   getEnvironmentBitmapArt: vi.fn(),
@@ -65,5 +65,82 @@ describe('HD ground rendering', () => {
     expect(baseImage?.setVisible).toHaveBeenLastCalledWith(true)
     renderer.render({ ...view, width: 10000, height: 10000 }, false, 'cityscape')
     expect(images.every(image => image.setVisible.mock.lastCall?.[0] === false)).toBe(true)
+  })
+})
+
+describe('race ground texture sheet', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  function fixture() {
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never)
+    const registered = new Set<string>()
+    const base = document.createElement('canvas')
+    vi.mocked(getEnvironmentBitmapArt).mockReturnValue({ highResolutionGround: base } as EnvironmentBitmapArt)
+    const art = document.createElement('canvas')
+    art.width = art.height = 384
+    vi.mocked(getEnvironmentTileImage).mockReturnValue(art)
+    const texture = { has: () => true } as unknown as Phaser.Textures.Texture
+    const addCanvas = vi.fn((key: string, _canvas: HTMLCanvasElement) => { registered.add(key); return texture })
+    const addSpriteSheet = vi.fn(() => texture)
+    const remove = vi.fn((key: string) => registered.delete(key))
+    const textures = { exists: (key: string) => registered.has(key), addCanvas, addSpriteSheet, remove } as unknown as GroundAtlasTextures
+    return { textures, addCanvas, addSpriteSheet, drawImage, remove }
+  }
+
+  it('slices all eight padded variants and draws the prepared frames in tile order on a separate layer', () => {
+    const { textures, addCanvas, addSpriteSheet, drawImage } = fixture()
+    expect(Array.from(prepareGroundAtlas(textures, 'grass', false))).toHaveLength(8)
+    expect(addCanvas).toHaveBeenCalledTimes(2)
+    const [key, sheet] = addCanvas.mock.calls[1] ?? []
+    expect(sheet).toMatchObject({ width: 1544, height: 772 })
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 1159, 387, 384, 384)
+    expect(addSpriteSheet).toHaveBeenCalledWith('', expect.anything(), {
+      frameWidth: 384, frameHeight: 384, margin: 1, spacing: 2, endFrame: 7,
+    })
+    const frames: string[] = []
+    const image = () => ({
+      setOrigin() { return this }, setDepth() { return this }, setPosition() { return this },
+      setDisplaySize() { return this }, setVisible() { return this },
+      setTexture(texture: string, frame: string) { if (texture === key) frames.push(frame) },
+    })
+    const scene = { textures, add: { image } } as unknown as Phaser.Scene
+    const renderer = new GroundTextureRenderer(scene, false, undefined, false, textures)
+    const view = { centerX: 128, centerY: -128, width: 411, height: 891, zoom: 1.1, rotation: .5 }
+    renderer.render(view, false)
+    expect(frames).toEqual(visibleGroundTilesForViewport(view).map(tile => String(tile.variant)))
+    expect(frames.length).toBeGreaterThan(1)
+    expect(addCanvas).toHaveBeenCalledTimes(2)
+    expect(addSpriteSheet).toHaveBeenCalledOnce()
+    renderer.destroy()
+    expect(Array.from(prepareGroundAtlas(textures, 'grass', false))).toHaveLength(0)
+  })
+
+  it('replaces the cached sheet when switching environments and keeps an interrupted bake private', () => {
+    const { textures, addCanvas, remove } = fixture()
+    const partial = prepareGroundAtlas(textures, 'grass', false, true)
+    partial.next()
+    partial.return('cancelled')
+    expect(addCanvas).not.toHaveBeenCalled()
+    for (const environment of ['grass', 'desert', 'cityscape', 'kids-room', 'grass'] as const) {
+      expect(Array.from(prepareGroundAtlas(textures, environment, false, true))).toHaveLength(8)
+      expect(getEnvironmentTileImage).toHaveBeenLastCalledWith(environment, 7, false, false)
+    }
+    expect(addCanvas).toHaveBeenCalledTimes(5)
+    expect(remove).toHaveBeenCalledTimes(4)
+  })
+
+  it('retries failed frame registration and keeps low-quality and night artwork separate', () => {
+    const { textures, addSpriteSheet, remove } = fixture()
+    addSpriteSheet.mockImplementationOnce(() => { throw new Error('Invalid sheet') })
+    const prepare = (night: boolean, low: boolean) => Array.from(prepareGroundAtlas(textures, 'grass', night, low))
+    expect(() => prepare(false, true)).toThrow('Invalid sheet')
+    expect(remove).toHaveBeenCalledOnce()
+    expect(prepare(false, true)).toHaveLength(8)
+    expect(prepare(false, false)).toHaveLength(8)
+    expect(prepare(true, false)).toHaveLength(8)
+    expect(prepare(true, false)).toHaveLength(0)
+    expect(remove).toHaveBeenCalledTimes(3)
+    expect(prepare(false, false)).toHaveLength(8)
   })
 })
