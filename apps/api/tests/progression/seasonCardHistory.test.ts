@@ -14,7 +14,7 @@ const userId = '111'
 const outfitId = winterCardOutfit('blue', 'Common')
 const grantedAt = Date.UTC(2026, 11, 22, 13, 0)
 const query = vi.fn()
-const fetchNext = vi.fn()
+const fetchAll = vi.fn()
 
 function progress(ownedOutfits: string[] = [outfitId]): PlayerProgress {
   return { userId, ownedOutfits } as PlayerProgress
@@ -32,8 +32,8 @@ function grant(at: number, scope: { testRunId?: string } = {}, seasonId = FORGE_
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(cosmosContainer).mockReturnValue({ items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
-  query.mockReturnValue({ fetchNext })
-  fetchNext.mockResolvedValue({ resources: [] })
+  query.mockReturnValue({ fetchAll })
+  fetchAll.mockResolvedValue({ resources: [] })
 })
 
 it('returns the earliest recorded season-pass grant for an owned card from the player partition', async () => {
