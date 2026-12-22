@@ -1,4 +1,5 @@
 import type { AvatarPlacement } from '@/application/avatarPlacement'
+import type { ReadPoster } from '@/ui/modals/promotion'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 
 export type HomeMode = 'solo' | 'cup' | 'multiplayer'
@@ -20,6 +21,7 @@ export interface HomeActions {
   readonly friends?: (() => void) | undefined
   readonly unreadInbox?: number
   readonly forgePass?: () => void
+  readonly readPoster?: ReadPoster | undefined
   readonly quests?: () => void
   readonly career?: () => void
   readonly cup?: () => void

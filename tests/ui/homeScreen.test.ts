@@ -13,6 +13,7 @@ import { menuRacer, racerArtwork } from '@/presentation/racerArtwork'
 import { createCup } from '@/application/race/circuitCup'
 import { weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { applySessionTitleArtwork } from '@/ui/components/titlePresentation'
+import { winterSeason } from '@/domain/progression/seasonDefinition'
 import { winterCardOutfit } from '@/domain/progression/winterCards'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
 
@@ -181,6 +182,32 @@ describe('home screen', () => {
     pass.click()
     expect(forgePass).toHaveBeenCalledOnce()
     expect(createHomeScreen(state, actions).querySelector('.pass-shortcut')).toBeNull()
+  })
+
+  it('shows the preferred season’s artwork and levels with outstanding spins from every pass', () => {
+    const now = winterSeason.endsAt
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      const season = { ...winterSeason, id: '12345678-1234-4234-8234-123456789abc', title: 'Summer Circuit',
+        startsAt: now, endsAt: now + 86_400_000, theme: 'red' as const }
+      const quests = {
+        ledger: newQuestLedger(now), error: null, currentSeason: season,
+        seasonPasses: [{ season, progress: { seasonId: season.id, days: [1], spins: [] } }],
+        forgePass: { seasonId: winterSeason.id, days: [1], spins: [] },
+      }
+      const readPoster = vi.fn(async () => null)
+      const screen = createHomeScreen({ ...state, quests }, {
+        options: vi.fn(), race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), forgePass: vi.fn(), readPoster,
+      })
+      const pass = requireFixture(screen.querySelector('.pass-shortcut'))
+      expect(readPoster).toHaveBeenCalledExactlyOnceWith(season.id)
+      expect(pass.querySelector('img')?.dataset.theme).toBe('red')
+      expect(pass.textContent).toContain(season.title)
+      expect(pass.querySelector('progress')?.value).toBe(1)
+      expect(pass.querySelector('progress')?.max).toBe(season.levels)
+      expect(pass.querySelector('.career-ready-badge')?.textContent).toBe('2 spins')
+      expect(pass.getAttribute('aria-label')).toContain('Summer Circuit, 1/20 levels, 2 spins available')
+    } finally { clock.mockRestore() }
   })
 
   it('shows Quests directly in the dock and marks unredeemed daily or weekly rewards', () => {
