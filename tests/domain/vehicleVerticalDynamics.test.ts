@@ -38,7 +38,7 @@ describe('vehicle vertical dynamics', () => {
       { ...groundedAt(23), verticalVelocity: 12 },
       environment({
         previousSurfaceHeight: 23, surfaceHeight: 0,
-        longitudinalSpeed: speed, grade: 0,
+        longitudinalSpeed: speed, grade: 0, leftJumpSupport: true,
         jumpTakeoff: { height: 24, grade: 0.3 },
       }),
       1 / 60,
@@ -99,6 +99,45 @@ describe('vehicle vertical dynamics', () => {
     )
     expect(unsupported.grounded).toBe(true)
     expect(unsupported.z).toBe(0)
+  })
+
+  it.each([0, 6])('falls onto road at height %s after missing the jump lip', (height) => {
+    const previousHeight = height + 23.8
+    let state = stepVehicleVerticalDynamics(
+      { ...groundedAt(previousHeight), verticalVelocity: 24 },
+      environment({
+        previousSurfaceHeight: previousHeight, surfaceHeight: height,
+        leftJumpSupport: true,
+      }),
+      1 / 60,
+    )
+
+    expect(state.grounded).toBe(false)
+    expect(state.z).toBe(previousHeight)
+    expect(state.verticalVelocity).toBe(0)
+    expect(state.contactLoad).toBe(0)
+
+    for (let tick = 0; tick < 180 && !state.grounded; tick++) {
+      state = stepVehicleVerticalDynamics(state, environment({
+        previousSurfaceHeight: height, surfaceHeight: height,
+      }), 1 / 60)
+    }
+
+    expect(state.grounded).toBe(true)
+    expect(state.z).toBe(height)
+    expect(state.landingIntensity).toBeGreaterThan(0)
+  })
+
+  it('keeps ground contact when leaving an unraised jump approach', () => {
+    const result = stepVehicleVerticalDynamics(
+      groundedAt(0),
+      environment({ previousSurfaceHeight: 0, surfaceHeight: 0, leftJumpSupport: true }),
+      1 / 60,
+    )
+
+    expect(result.grounded).toBe(true)
+    expect(result.z).toBe(0)
+    expect(result.contactLoad).toBe(1)
   })
 
   it('does not relaunch an already airborne car from a repeated lip event', () => {
