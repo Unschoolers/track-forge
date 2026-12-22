@@ -164,7 +164,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       }
       this.sun?.texture(key, car)
       this.available.add(car)
-      for (const body of this.skins.values()) if (body.car === car) this.stageSkin(body)
+      this.stageSkinsForCar(car)
       const local = nearbyPaints.find(choice => choice.local && choice.car === car)
       const skin = this.skin?.car === car ? this.skin : undefined
       const appearance = this.playerBodyPaint(car, garage, playerAppearance, skin, local?.paint)
@@ -231,6 +231,10 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       throw new Error(`Could not register ghost artwork for ${ghost.car}`)
     }
     this.ghostKey = key
+  }
+
+  private stageSkinsForCar(car: CarId): void {
+    for (const skin of this.skins.values()) if (skin.car === car) this.stageSkin(skin)
   }
 
   private stageSkin(skin: SeasonalVehicleBitmap): void {
