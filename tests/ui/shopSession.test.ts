@@ -14,17 +14,19 @@ const purchase = { kind: 'purchase', expectedRevision: 3, price: 200, lines: [],
 function fixture() {
   let epoch = 1
   let revision = 3
+  let serverRevision = 3
   const update = vi.fn()
   const current = (): CloudAccount => ({ accountKind: 'guest', userId: 'guest', progress: {
     ledger: newQuestLedger(0), equippedOutfits: {}, ownedOutfits: [], revision, legacyImported: true,
     shop: { ...emptyShopWallet(), coins: revision === 3 ? 200 : 0 },
   } })
-  const submit = vi.fn(async (command: ShopCommand) => ({
-    command, operationId: command.operationId, timestamp: 120, credited: 0, spent: 200, balance: 0,
-  }))
+  const submit = vi.fn(async (command: ShopCommand) => {
+    serverRevision++
+    return { command, operationId: command.operationId, timestamp: 120, credited: 0, spent: 200, balance: 0 }
+  })
   const getConfig = vi.fn(async () => DEFAULT_SHOP_CONFIG)
   const recover = vi.fn(async () => null)
-  const refresh = vi.fn(async () => { revision++; return current() })
+  const refresh = vi.fn(async () => { revision = serverRevision; return current() })
   const client = { shop: { submit, getConfig, recover }, accountEpoch: () => epoch, snapshot: current, refresh }
   const session = new ShopSession(client as unknown as CloudProgressPort, update)
   return { session, submit, refresh, recover, getConfig, update, switchProfile: () => { epoch++ } }
@@ -39,7 +41,7 @@ it('checks for a pending receipt and refreshes confirmed ownership before offeri
   const response = await session.submit(purchase, new AbortController().signal)
   expect(response.ok).toBe(true)
   expect(submit.mock.calls[0]?.[0]).toMatchObject({ ...purchase, operationId: expect.any(String) })
-  expect(refresh).toHaveBeenCalledOnce()
+  expect(refresh).toHaveBeenCalledTimes(2)
   expect(session.model('blue').wallet.coins).toBe(0)
   expect(session.model('blue').guest).toBe(true)
   session.dispose()
@@ -61,8 +63,21 @@ it('reloads the wallet and offer after a conflict and never resubmits on its own
   submit.mockRejectedValueOnce(new ShopConflict('Price changed'))
   const result = await session.submit(purchase, new AbortController().signal)
   expect(result.ok).toBe(false)
-  expect(refresh).toHaveBeenCalledOnce()
+  expect(refresh).toHaveBeenCalledTimes(2)
   expect(getConfig).toHaveBeenCalledTimes(2)
   expect(submit).toHaveBeenCalledOnce()
+  session.dispose()
+})
+
+it('refreshes the account even when the last committed receipt was already acknowledged', async () => {
+  const { session, refresh } = fixture()
+  await session.load()
+  refresh.mockRejectedValueOnce(new Error('Network lost after confirmation'))
+  const result = await session.submit(purchase, new AbortController().signal)
+  expect(result.ok).toBe(true)
+  expect(session.model('blue').unavailable).toContain('Saved')
+  await session.load()
+  expect(session.model('blue')).toMatchObject({ revision: 4, wallet: { coins: 0 } })
+  expect(session.model('blue').unavailable).toBeUndefined()
   session.dispose()
 })
