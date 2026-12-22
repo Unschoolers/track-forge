@@ -76,15 +76,18 @@ export class RankedGameCoordinator {
     } else this.dependencies.update(this.state)
   }
 
+  private inSetupContext(state: AppSnapshot): boolean {
+    const overlay = state.overlay
+    return state.mode === 'home' && (overlay.type === 'race-setup' ||
+      ((overlay.type === 'garage' || overlay.type === 'options') && overlay.returnTo === 'race-setup') ||
+      (overlay.type === 'player-name' && overlay.returnTo?.returnTo === 'race-setup'))
+  }
+
   presentation(state: AppSnapshot): AppSnapshot {
     const flow = this.rankedFlow
     // The temporary circuit does not replace an imported course's Race Setup context.
     if (!flow || state.shopTrial) return state
-    const overlay = state.overlay
-    const setupContext = state.mode === 'home' && (overlay.type === 'race-setup' ||
-      ((overlay.type === 'garage' || overlay.type === 'options') && overlay.returnTo === 'race-setup') ||
-      (overlay.type === 'player-name' && overlay.returnTo?.returnTo === 'race-setup'))
-    if (!setupContext || state.currentTrack?.id !== this.rankedCandidate?.localId) this.rankedCandidate = undefined
+    if (!this.inSetupContext(state) || state.currentTrack?.id !== this.rankedCandidate?.localId) this.rankedCandidate = undefined
     const available = this.rankedSetupAvailable(state)
     const status = flow.snapshot()
     if (!flow.currentRunAvailable() || (state.mode !== 'race' &&
