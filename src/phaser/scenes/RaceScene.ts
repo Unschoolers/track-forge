@@ -36,6 +36,7 @@ import type { SceneControllerPort } from '@/phaser/scenes/EditorScene'
 import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
 import type { RacePerformance } from '@/infrastructure/qa/racePerformance'
 import type { RaceSessionPort } from '@/application/race/raceSession'
+import type { RaceSetup } from '@/application/race/raceSessionTypes'
 import type { RaceControlsPort } from '@/application/ports/input'
 import {
   advanceRaceCamera,
@@ -270,17 +271,22 @@ export class RaceScene extends Phaser.Scene {
     }
     const race = this.raceSession.snapshot()
     const setup = race.setup
-    const car = setup?.car ?? snapshot.preferences.car
     const garage = snapshot.quests?.ledger.paintGarage
-    const equipped = setup?.skinTrial ? undefined : snapshot.raceShopAppearances?.[car]
-    const playerAppearance = equipped ?? equippedShopAppearance({ car, garage,
-      skin: racePlayerSkin(car, snapshot.quests, setup?.skinTrial), wallet: setup?.skinTrial ? undefined : snapshot.quests?.shop })
+    const playerAppearance = this.racePlayerAppearance(snapshot, setup)
     const skin = seasonalVehicleBitmap(playerAppearance.skin)
     this.topperSprites = new TopperSpriteRenderer(this, reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, garage,
       { ghost: race.ghost ?? undefined, nearbyPaints: this.remoteVehicleArtwork(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
       }, playerAppearance, shopTrial: setup?.shopTrial })
+  }
+
+  private racePlayerAppearance(snapshot: AppSnapshot, setup: RaceSetup | null) {
+    const car = setup?.car ?? snapshot.preferences.car
+    const skinTrial = setup?.skinTrial
+    const equipped = skinTrial ? undefined : snapshot.raceShopAppearances?.[car]
+    return equipped ?? equippedShopAppearance({ car, garage: snapshot.quests?.ledger.paintGarage,
+      skin: racePlayerSkin(car, snapshot.quests, skinTrial), wallet: skinTrial ? undefined : snapshot.quests?.shop })
   }
 
   /** Include the recorded opponent in the same one-time texture staging as Nearby cars. */
