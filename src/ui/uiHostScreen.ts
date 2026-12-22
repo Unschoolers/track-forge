@@ -14,7 +14,7 @@ import type { InboxIndicator } from '@/ui/components/inboxIndicator'
 
 interface ScreenContext {
   controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>
-  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls'>
+  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls' | 'readPoster'>
   lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
   availableUpdate: boolean
@@ -99,6 +99,7 @@ function createHostHomeScreen(
         resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
         ...(showForgeShortcut(state, context.runtime.cloudProgress) ? {
           forgePass: () => context.controller.dispatch({ type: 'open-forge-pass' }),
+          readPoster: context.runtime.readPoster,
         } : {}),
         quests: () => context.controller.dispatch({ type: 'open-quests' }),
         career: () => context.controller.dispatch({ type: 'open-career' }),

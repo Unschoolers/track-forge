@@ -61,6 +61,7 @@ async function fixture(now: number, seed = { ...progress, forgePassV2: { ...prog
 it('keeps the live pass artwork with the reward headings and restores it after a preview', async () => {
   const { root, tap } = await fixture(FORGE_PASS.startsAt)
   expect(root.querySelector('.promotion-artwork img')?.getAttribute('src')).toBe(cardBackgroundUrl(poster))
+  expect(root.querySelector('.pass-shortcut img')?.getAttribute('src')).toBe(cardBackgroundUrl(poster))
   tap('open-promotion')
   await Promise.resolve()
   const banner = requireFixture(root.querySelector<HTMLImageElement>('.forge-hero img'))
