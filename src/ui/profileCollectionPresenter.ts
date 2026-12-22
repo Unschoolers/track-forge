@@ -41,7 +41,7 @@ export class ProfileCollectionPresenter {
     if (state.overlay.type === 'profile-avatar') return createAvatarSelectionModal(state, avatarId =>
       controller.dispatch({ type: 'set-profile-avatar', avatarId }), close)
     return createRacerCollectionModal(state.quests, {
-      close, readCardFraming,
+      close, readCardFraming, readHistory: cloud?.progressionHistory?.bind(cloud),
       outfit: (car, outfitId, revealWeek) => controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => controller.dispatch({ type: 'racer-card-revealed', week }),
     }, state.notice)

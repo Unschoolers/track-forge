@@ -22,6 +22,7 @@ import { changeRehearsal, closeRehearsal, readRehearsal, startRehearsal, type Re
 import { decodeCareerStart, decodeCareerFinish, raceId } from './careerRaceCommands.js'
 import { driverReceipt, emptyDriverProgress, finishDriverRace, issueDriverRace } from './driverProgress.js'
 import { progressionHistory } from './progressionHistory.js'
+import { readSeasonCardDates } from './seasonCardHistory.js'
 import { claimRehearsalEvent, loadRehearsalEvents, rehearsalEventStatus } from './rehearsalEvents.js'
 
 type ReadAction = 'inventory' | 'paint-history' | 'progression-history' | 'events' | 'driver-receipt'
@@ -85,7 +86,10 @@ async function readAction(action: ReadAction, scope: Scope, request: HttpRequest
   switch (action) {
     case 'inventory': return account(run, scope.now, await resolveFeaturedPaintCar(scope.config, scope.now))
     case 'paint-history': return paintHistory(run, request.query.get('before'))
-    case 'progression-history': return progressionHistory(run.progress)
+    case 'progression-history': {
+      const seasonCardDates = await readSeasonCardDates(scope.config, run.progress, { testRunId: run.runId })
+      return progressionHistory(run.progress, seasonCardDates ? { seasonCardDates } : {})
+    }
     case 'events': return rehearsalEventStatus(run, await loadRehearsalEvents(scope.config, scope.userId, scope.now), scope.now)
     case 'driver-receipt': return careerReceipt(run, raceId(request.query.get('raceId')))
   }

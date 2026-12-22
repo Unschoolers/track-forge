@@ -94,13 +94,31 @@ it.each([
     expect(back.querySelector('img')?.getAttribute('src')).toBe(winterPortrait(car, rarity))
     expect(back.querySelector('.season-milestone strong')?.textContent).toBe(`Level ${isFree ? free : founder}`)
     expect(back.querySelector('.season-milestone span')?.textContent).toBe(isFree ? 'Free track' : 'Advanced track')
-    expect(back.querySelector('.season-dates')?.textContent).toMatch(/Dec 21, 2026.+Jan 17, 2027/)
+    expect(back.querySelector('.season-dates')?.textContent).toBe('December 2026')
     expect(root.textContent).not.toMatch(/Cup|World #|Podiums|Best finish/)
     expect(flip.getAttribute('aria-label')).toBe('Show racer artwork')
     flip.click()
     expect(flip.getAttribute('aria-label')).toBe('Show season details')
     expect(front.getAttribute('aria-hidden')).toBe('false')
     expect(back.getAttribute('aria-hidden')).toBe('true')
+  }
+})
+
+it('keeps event dates in previews and does not confuse an offline history with an absent receipt', async () => {
+  const failure = new Error('Offline')
+  const readHistory = vi.fn(async () => { throw failure })
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const options = { fullscreen: true, neutral: true, readHistory }
+    const preview = createRewardReveal(winterCardReveal('yellow', 'Common', true), vi.fn(), undefined, false, options)
+    expect(preview.querySelector('.season-dates')?.textContent).toMatch(/Dec 21, 2026.+Jan 17, 2027/)
+    expect(readHistory).not.toHaveBeenCalled()
+    const owned = createRewardReveal(winterCardReveal('yellow', 'Common', false), vi.fn(), undefined, false, options)
+    expect(owned.querySelector('.season-dates')?.textContent).toBe('Loading acquisition date…')
+    await vi.waitFor(() => expect(owned.querySelector('.season-dates')?.textContent).toBe('Acquisition date unavailable'))
+    expect(warning).toHaveBeenCalledWith('Could not read season card acquisition date.', failure)
+  } finally {
+    warning.mockRestore()
   }
 })
 

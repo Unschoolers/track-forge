@@ -211,6 +211,28 @@ describe('racer collection', () => {
     expect(action('collection-filter-Common').getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('shows the recorded acquisition date and falls back only when a collected card has no date', async () => {
+    const blue = winterCardOutfit('blue', 'Common')
+    const yellow = winterCardOutfit('yellow', 'Common')
+    const readHistory = vi.fn(async () => ({ races: [], cups: [], seasonCardDates: [
+      { outfitId: yellow, at: Date.UTC(2027, 0, 3, 23) },
+    ] }))
+    const modal = createRacerCollectionModal(
+      { ledger: newQuestLedger(0), error: null, ownedOutfits: [blue, yellow] },
+      { close: vi.fn(), readHistory },
+    )
+    const action = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
+    const date = () => modal.querySelector('.season-dates')?.textContent
+    action(`garage-reveal-seasonal-${yellow}`).click()
+    action('collection-flip').click()
+    await vi.waitFor(() => expect(date()).toBe('Obtained on Jan 3, 2027'))
+    expect(modal.querySelector('.season-back-title')?.textContent).toBe('Winter Legends')
+    action('racer-card-next').click()
+    action('collection-flip').click()
+    await vi.waitFor(() => expect(date()).toBe('December 2026'))
+    expect(readHistory).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps keyboard focus on the available arrow across refresh and navigation', () => {
     const { modal, action, snapshot, second } = collectionFixture()
     document.body.append(modal)
