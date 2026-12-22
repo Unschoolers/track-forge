@@ -227,12 +227,16 @@ describe('race flyover renderer', () => {
     render(frame.ctx, 320, 150, options)
     render(frame.ctx, 320, 150, { ...options, elapsedSeconds: 1 })
     expect(paint).toHaveBeenCalledTimes(1)
-    expect(paint).toHaveBeenCalledWith(source, 'blue', 'violet', { skin: undefined, night: true })
+    expect(paint).toHaveBeenCalledWith(source, 'blue', 'violet', { skin: undefined, night: true, finish: 'matte' })
     expect(frame.methods.get('drawImage')?.mock.calls.filter(([image]) => image === painted)).toHaveLength(2)
     expect(frame.colors).toContain('#ff4f4f')
 
     render(frame.ctx, 320, 150, { ...options, paint: 'cyan' })
     expect(paint).toHaveBeenCalledTimes(2)
+    render(frame.ctx, 320, 150, { ...options, paint: 'cyan', finish: 'metallic' })
+    expect(paint).toHaveBeenCalledTimes(3)
+    render(frame.ctx, 320, 150, { ...options, paint: 'factory', finish: 'metallic' })
+    expect(paint).toHaveBeenLastCalledWith(source, 'blue', 'factory', { skin: undefined, night: true, finish: 'metallic' })
   })
 
   it('draws the selected car and rivals in normal mode but only the selected car in ghost mode', () => {
