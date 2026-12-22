@@ -1,3 +1,4 @@
+import type { ShopPurchaseTiming } from './shopPurchaseTiming.js'
 import { emptyShopWallet, type ShopWallet } from '../../../../src/domain/progression/shopWallet.js'
 import { advanceForgeCupProgress, advanceForgeProgress, FORGE_PASS, FORGE_DAILY_QUESTS, forgeLevel, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
 import { winterCard, winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
@@ -31,6 +32,7 @@ export interface PlayerProgress {
   schemaVersion: 1;
   ledger: QuestLedger;
   shop?: ShopWallet;
+  shopTiming?: ShopPurchaseTiming;
   ownedOutfits: string[];
   equippedOutfits?: OutfitSelection;
   profileAvatarId?: string | null;

@@ -108,3 +108,21 @@ it('does not publish a conflicting page or advance its continuation', async () =
   expect(next.query).toHaveBeenCalledWith(expect.anything(), { maxItemCount: 128 })
   expect(await readShopStock(store)).toMatchObject({ outstandingCoins: 2 })
 })
+
+it('averages the tracked cohort, includes combined sales at zero and excludes gifts before the first sale', async () => {
+  const { store } = storeFixture()
+  const after = NOW + 6 * 3_600_000
+  const { players } = source({
+    resources: [
+      { ...account(1, true, 10), shopTiming: { firstSrSaleAt: NOW, firstPurchaseAt: after } },
+      { ...account(1, true, 5), shopTiming: { firstSrSaleAt: NOW, firstPurchaseAt: NOW } },
+      { ...account(1, true, 8), shopTiming: { firstSrSaleAt: after, firstPurchaseAt: NOW } },
+      { ...account(1, true, 2), shopTiming: { firstSrSaleAt: NOW } },
+      account(1, true, 1),
+    ],
+  })
+  await projectShopStock(players, store, () => after)
+  expect(await readShopStock(store)).toMatchObject({ coveredAccounts: 5, purchaseTiming: { accounts: 2, meanHours: 3 } })
+  await projectShopStock(source({ resources: [] }).players, store, () => after + 1)
+  expect(await readShopStock(store)).toMatchObject({ purchaseTiming: { accounts: 0, meanHours: null } })
+})

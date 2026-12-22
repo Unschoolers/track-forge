@@ -4,6 +4,8 @@ import { newQuestLedger } from '../../../../src/domain/progression/quests.js'
 import { eligibleSales } from '../../../../src/domain/progression/shopEconomy.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 
+import { hoursFromFirstSrSale } from './shopPurchaseTiming.js'
+
 const PARTITION = 'shop-stock-v1'
 const STATE_ID = 'stock'
 const PAGE_SIZE = 128
@@ -13,11 +15,17 @@ const OVERFLOW = EXACT_STOCK_LIMIT + 1
 const GROUP_ENDS = [0, 9, 49, 99, 249, 499, EXACT_STOCK_LIMIT, OVERFLOW]
 const EMPTY_LEDGER = newQuestLedger(0)
 
+interface TimingTotals {
+  accounts: number
+  meanHours: number
+}
+
 interface StockTotals {
   outstandingCoins: number
   coveredAccounts: number
   unreadableAccounts: number
   histogram: number[]
+  timing?: TimingTotals
 }
 
 interface Sweep {
@@ -39,6 +47,7 @@ export interface ShopStockSummary {
   readonly unreadableAccounts: number
   readonly medianEligibleCans: StockRank | null
   readonly p90EligibleCans: StockRank | null
+  readonly purchaseTiming?: { readonly accounts: number; readonly meanHours: number | null }
   readonly distribution: readonly { from: number; through: number | null; accounts: number }[]
 }
 
@@ -52,7 +61,7 @@ interface Checkpoint {
 
 function emptySweep(startedAt: number): Sweep {
   return { startedAt, totals: { outstandingCoins: 0, coveredAccounts: 0, unreadableAccounts: 0,
-    histogram: Array<number>(OVERFLOW + 1).fill(0) } }
+    histogram: Array<number>(OVERFLOW + 1).fill(0), timing: { accounts: 0, meanHours: 0 } } }
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -78,11 +87,12 @@ function readAccount(value: unknown) {
   const ledger = { ...EMPTY_LEDGER, inventory, paintGarage }
   let eligible = 0
   for (const { count } of eligibleSales(ledger)) eligible = Math.min(OVERFLOW, eligible + count)
-  return { coins, eligible }
+  return { coins, eligible, hoursToPurchase: hoursFromFirstSrSale(value.shopTiming) }
 }
 
 function addPage(totals: StockTotals, resources: readonly unknown[]): StockTotals {
-  const next = { ...totals, histogram: [...totals.histogram] }
+  const timing = { accounts: 0, meanHours: 0, ...totals.timing }
+  const next = { ...totals, histogram: [...totals.histogram], timing }
   for (const resource of resources) {
     const account = readAccount(resource)
     if (!account) {
@@ -92,6 +102,10 @@ function addPage(totals: StockTotals, resources: readonly unknown[]): StockTotal
     next.coveredAccounts = sum(next.coveredAccounts, 1)
     next.outstandingCoins = sum(next.outstandingCoins, account.coins)
     next.histogram[account.eligible] = sum(next.histogram[account.eligible] ?? 0, 1)
+    if (account.hoursToPurchase !== undefined) {
+      timing.accounts = sum(timing.accounts, 1)
+      timing.meanHours += (account.hoursToPurchase - timing.meanHours) / timing.accounts
+    }
   }
   return next
 }
@@ -127,11 +141,12 @@ function groupStocks(histogram: readonly number[]): ShopStockSummary['distributi
 }
 
 function finishSweep({ startedAt, totals }: Sweep, completedAt: number): ShopStockSummary {
-  const { coveredAccounts, unreadableAccounts, outstandingCoins } = totals
+  const { coveredAccounts, unreadableAccounts, outstandingCoins, timing } = totals
   return {
     startedAt, completedAt, coveredAccounts, unreadableAccounts,
     outstandingCoins: coveredAccounts || !unreadableAccounts ? outstandingCoins : null,
     ...stockRanks(totals), distribution: groupStocks(totals.histogram),
+    purchaseTiming: { accounts: timing?.accounts ?? 0, meanHours: timing?.accounts ? timing.meanHours : null },
   }
 }
 
@@ -150,7 +165,7 @@ async function readCheckpoint(store: Container): Promise<Checkpoint | undefined>
 async function readPage(players: Container, token?: string) {
   const iterator = players.items.query<unknown>({
     query: `SELECT c.revision, c.ledger.inventory AS inventory, c.ledger.paintGarage AS garage,
-             IS_DEFINED(c.shop) AS hasWallet, c.shop.coins AS coins
+             IS_DEFINED(c.shop) AS hasWallet, c.shop.coins AS coins, c.shopTiming
             FROM c WHERE c.id = @id AND c.schemaVersion = 1
              AND NOT IS_DEFINED(c.accountDeletionRequestedAt)
              AND NOT IS_DEFINED(c.testRunId) AND (NOT IS_DEFINED(c.isTest) OR c.isTest = false)
@@ -182,7 +197,8 @@ async function saveCheckpoint(store: Container, current: Checkpoint | undefined,
 export async function projectShopStock(players: Container, store: Container, clock = Date.now): Promise<void> {
   for (let page = 0; page < PAGES_PER_TICK; page++) {
     const current = await readCheckpoint(store)
-    const sweep = current?.pending ?? emptySweep(clock())
+    const pendingSweep = current?.pending
+    const sweep = pendingSweep?.totals.timing ? pendingSweep : emptySweep(clock())
     const { resources, continuationToken } = await readPage(players, sweep.token)
     const totals = addPage(sweep.totals, resources)
     const pending = continuationToken ? { startedAt: sweep.startedAt, token: continuationToken, totals } : undefined

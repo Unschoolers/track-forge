@@ -1,3 +1,4 @@
+import { observeShopPurchaseTiming } from './shopPurchaseTiming.js'
 import { shopOperationRecordId } from './shopReceiptRecord.js'
 import type { ShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
 import { decodeShopWallet, type ShopWallet } from '../../../../src/domain/progression/shopWallet.js'
@@ -100,7 +101,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
 export async function initializeProgress(config: ApiConfig, userId: string, now: number, legacy?: unknown): Promise<PlayerProgress> {
   const existing = await readProgress(config, userId);
   if (existing) return existing;
-  const proposed = { ...createProgress(userId, now, legacy), firstSyncedAt: now, raceMilestones: emptyRaceMilestones() };
+  const proposed = { ...createProgress(userId, now, legacy), shopTiming: {}, firstSyncedAt: now, raceMilestones: emptyRaceMilestones() };
   const fence = await guestActivityFence(config, userId);
   if (fence.length) return initializeGuestProgress(config, proposed, fence);
   try {
@@ -288,6 +289,8 @@ export async function commitShopProgress(config: ApiConfig, current: StoredProgr
   if (!current._etag || current.accountDeletionRequestedAt !== undefined) throw new Error('Invalid shop progress fence.');
   const { ledger, wallet, receipt } = change;
   const document = nextDocument(current, { ...current, ledger, shop: wallet });
+  const timing = observeShopPurchaseTiming(current.shopTiming, current.shop, receipt);
+  if (timing) document.shopTiming = timing;
   const operation = { userId: current.userId, id: shopOperationRecordId(receipt.operationId), kind: 'shop-operation', schemaVersion: 1, receipt };
   return commitReceipts(config, current, [operation, ...shopPaintEntries(current, document, receipt)], document, receipt.timestamp);
 }
@@ -518,6 +521,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
 // Preserve server-owned metadata independently of the proposed gameplay changes.
 function storedProgressMetadata(current: StoredProgress) {
   return {
+    ...(current.shopTiming === undefined ? {} : { shopTiming: current.shopTiming }),
     ...(current.firstSyncedAt === undefined ? {} : { firstSyncedAt: current.firstSyncedAt }),
     ...(current.raceMilestones === undefined ? {} : { raceMilestones: current.raceMilestones }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }),
