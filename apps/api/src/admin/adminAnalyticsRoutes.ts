@@ -12,8 +12,20 @@ const DAY = 86_400_000
 /** Approximate engagement from existing daily presence and modification timestamps. */
 export async function adminActivity(config: ReturnType<typeof getConfig>, now: number) {
   const activity = await activePlayerActivity(config, now)
-  const counts = [7, 30, 90].map(days => ({ days, count: activity.filter(row => row.lastActivityAt >= now - days * DAY).length }))
-  return { windows: counts, caveat: 'Approximate activity: daily presence is recorded at most once per UTC day; historical progress and device-session timestamps are proxies, not a complete login or race-event history.' }
+  function counts(days: number) {
+    const cutoff = now - days * DAY
+    let count = 0
+    let newPlayers = 0
+    for (const player of activity) {
+      if (player.lastActivityAt < cutoff) continue
+      count++
+      if (player.firstSyncedAt !== undefined && player.firstSyncedAt >= cutoff) newPlayers++
+    }
+    return { count, newPlayers }
+  }
+  const windows = [7, 30, 90].map(days => ({ days, ...counts(days) }))
+  return { windows, lastDay: counts(1),
+    caveat: 'Activity is estimated from daily connections, progress updates and device sessions. Offline play is excluded.' }
 }
 
 export const adminAnalyticsHandler = createAdminRouteHandler({

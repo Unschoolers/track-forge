@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { deletionJobId } from '../../src/account/accountDeletionContract.js'
 import { activePlayerActivity, activePlayerIds } from '../../src/auth/playerPresence.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 
@@ -15,18 +16,18 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 const now = 1_800_000_000_000
 const config = {} as Parameters<typeof activePlayerActivity>[0]
 
-function setup(includeLargePresenceSet = false) {
-  const queries: { query: string; parameters?: { name: string; value: number }[]; maxItemCount?: number }[] = []
+function setup(includeLargePresenceSet = false, progress: object[] = []) {
+  const queries: { query: string; parameters?: { name: string; value: number | string }[]; maxItemCount?: number }[] = []
   const items = {
-    query: (spec: { query: string; parameters?: { name: string; value: number }[] }, options: { maxItemCount: number }) => {
+    query: (spec: { query: string; parameters?: { name: string; value: number | string }[] }, options: { maxItemCount: number }) => {
       queries.push({ ...spec, ...options })
       const resources = spec.query.includes('inbox-presence')
         ? [{ userId: '123', lastConnectedAt: now - 2 * 86_400_000 }, { userId: 'bad/id', lastConnectedAt: now }, ...(includeLargePresenceSet
           ? Array.from({ length: 101 }, (_, index) => ({ userId: String(10_000 + index), lastConnectedAt: now })) : [])]
         : spec.query.includes('id = "progress"')
-          ? [{ userId: '123', _ts: Math.floor((now - 20 * 86_400_000) / 1000) }, { userId: '456', _ts: Math.floor((now - 10 * 86_400_000) / 1000) }]
+          ? [...progress, { userId: '123', _ts: Math.floor((now - 20 * 86_400_000) / 1000) }, { userId: '456', _ts: Math.floor((now - 10 * 86_400_000) / 1000) }]
           : spec.query.includes('device-session') ? [{ userId: '789', _ts: Math.floor((now - 5 * 86_400_000) / 1000) }]
-          : spec.query.includes('account-deletion-job') ? ['456'] : []
+          : spec.parameters?.[0]?.value === deletionJobId ? ['456'] : []
       let offset = 0
       return {
         hasMoreResults: () => offset < resources.length,
@@ -51,7 +52,8 @@ it('shares one bounded activity source while preserving the sorted notification 
   const initialQueries = [...queries]
   expect(await activePlayerIds(config, now)).toEqual(['123'])
   expect(queries).toHaveLength(6)
-  expect(queries.map(query => query.query)).toContain('SELECT VALUE c.userId FROM c WHERE c.kind = "account-deletion-job"')
+  expect(queries).toContainEqual({ query: 'SELECT VALUE c.userId FROM c WHERE c.id = @id',
+    parameters: [{ name: '@id', value: deletionJobId }], maxItemCount: 100 })
   expect(queries.filter(query => query.query.includes('inbox-presence')).map(query => query.parameters)).toEqual([
     [{ name: '@cutoff', value: now - 90 * 86_400_000 }],
     [{ name: '@cutoff', value: now - 90 * 86_400_000 }],
@@ -61,9 +63,28 @@ it('shares one bounded activity source while preserving the sorted notification 
     [{ name: '@seconds', value: Math.floor((now - 90 * 86_400_000) / 1000) }],
   ])
   expect(queries.every(query => query.maxItemCount === 100)).toBe(true)
-  const deletionQueryIndex = initialQueries.findIndex(query => query.query.includes('account-deletion-job'))
+  const deletionQueryIndex = initialQueries.findIndex(query => query.parameters?.[0]?.value === deletionJobId)
   const lastActivityQueryIndex = Math.max(...initialQueries.filter(query => query.query.includes('inbox-presence') || query.query.includes('id = "progress"')).map(query => initialQueries.indexOf(query)))
   expect(deletionQueryIndex).toBeGreaterThan(lastActivityQueryIndex)
+})
+
+it('keeps the initial sync across sources, ignores invalid dates and removes fenced players', async () => {
+  const guest = `guest_${'a'.repeat(32)}`
+  const _ts = Math.floor(now / 1000) - 1
+  const { queries } = setup(false, [
+    { userId: guest, _ts, firstSyncedAt: now - 950 },
+    { userId: '123', _ts, firstSyncedAt: now - 3 * 86_400_000 },
+    { userId: '456', _ts, firstSyncedAt: now - 1000 },
+    { userId: '222', _ts, firstSyncedAt: now + 1 },
+    { userId: '333', _ts, firstSyncedAt: 'yesterday' },
+  ])
+  const activity = await activePlayerActivity(config, now)
+  expect(queries).toHaveLength(3)
+  expect(queries.some(row => row.query.includes('c.firstSyncedAt'))).toBe(true)
+  expect(activity).toHaveLength(4)
+  expect(activity).toContainEqual({ userId: guest, lastActivityAt: now - 950, firstSyncedAt: now - 950 })
+  expect(activity).toContainEqual({ userId: '123', lastActivityAt: now - 1000, firstSyncedAt: now - 3 * 86_400_000 })
+  expect(activity.filter(row => row.firstSyncedAt === undefined).map(row => row.userId)).toEqual(['222', '333'])
 })
 
 it('consumes all activity pages without changing the unique player result', async () => {

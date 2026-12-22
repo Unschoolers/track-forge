@@ -21,6 +21,26 @@ it('aggregates unique approximate active players across 7, 30, and 90 days', asy
   expect(await adminActivity({}, now)).toMatchObject({ windows: [{ days: 7, count: 1 }, { days: 30, count: 1 }, { days: 90, count: 2 }] })
 })
 
+it('counts first cloud syncs within each inclusive window, without exposing player IDs', async () => {
+  const day = 86_400_000
+  const now = 1_800_000_000_000
+  vi.mocked(activePlayerActivity).mockResolvedValue([
+    { userId: `guest_${'a'.repeat(32)}`, firstSyncedAt: now - day, lastActivityAt: now },
+    { userId: '222', firstSyncedAt: now - 7 * day, lastActivityAt: now - 7 * day },
+    { userId: '333', firstSyncedAt: now - 30 * day, lastActivityAt: now - day },
+    { userId: '444', firstSyncedAt: now - 90 * day, lastActivityAt: now - 30 * day },
+    { userId: '555', firstSyncedAt: now - 90 * day - 1, lastActivityAt: now },
+    { userId: '666', lastActivityAt: now },
+  ])
+  const report = await adminActivity({}, now)
+  expect(report.lastDay).toEqual({ count: 4, newPlayers: 1 })
+  expect(report.windows).toEqual([
+    { days: 7, count: 5, newPlayers: 2 }, { days: 30, count: 6, newPlayers: 3 }, { days: 90, count: 6, newPlayers: 4 },
+  ])
+  expect(JSON.stringify(report)).not.toMatch(/userId|guest_|firstSyncedAt/)
+  expect(activePlayerActivity).toHaveBeenCalledOnce()
+})
+
 it('requires the owner and exact admin origin for a read-only GET', async () => {
   vi.mocked(authorizeModerator).mockResolvedValue()
   vi.mocked(activePlayerActivity).mockResolvedValue([])

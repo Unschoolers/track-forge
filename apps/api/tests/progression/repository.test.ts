@@ -173,6 +173,25 @@ it('atomically initializes once and isolates account partitions', async () => {
   expect((await readProgress(config, '111'))?.ledger.balance).toBe(1600)
 })
 
+it('records first sync once and keeps it private through retries, ledger opening and updates', async () => {
+  await initializeProgress(config, '111', now)
+  await initializeProgress(config, '111', now + 100)
+  await ensurePaintLedger(config, '111', now + 200)
+  const updated = await changeProgress(config, '111', current => acceptCommunityPolicy(current, COMMUNITY_POLICY_VERSION, now + 300))
+  expect((await readProgress(config, '111'))?.firstSyncedAt).toBe(now)
+  expect(publicProgress(updated)).not.toHaveProperty('firstSyncedAt')
+})
+
+it('never assigns a first sync to a pre-existing profile on its next write', async () => {
+  await initializeProgress(config, '111', now)
+  const stored = fake.documents.get('111')
+  if (!stored) throw new Error('Missing seeded profile')
+  Reflect.deleteProperty(stored, 'firstSyncedAt')
+  await initializeProgress(config, '111', now + 100)
+  await ensurePaintLedger(config, '111', now + 200)
+  expect(await readProgress(config, '111')).not.toHaveProperty('firstSyncedAt')
+})
+
 it('rejects one stale concurrent cosmetic command rather than double spending', async () => {
   await initializeProgress(config, '111', now, legacy)
   const choose = (choice: string) => changeProgress(config, '111', current => {
@@ -658,15 +677,18 @@ it('keeps guest quest progress while deferring seasonal avatars until the same I
   await initializeProgress(config, guest, now)
   await commitVerifiedActivity(config, guest, now, verifiedWin('guest-win'))
   const guestProgress = await readProgress(config, guest)
+  expect(guestProgress?.firstSyncedAt).toBe(now)
   expect(guestProgress?.ledger.daily.counts.win).toBe(1)
   expect(guestProgress?.seasonalProgress).toBeUndefined()
   expect(guestProgress?.ownedOutfits).toEqual([])
   await expect(commitVerifiedOutfit(config, guest, season.outfitId)).rejects.toMatchObject({ status: 403 })
   fake.receipts.set(`${guest}:guest-identity`, { ...identity, kind: 'registered', linkSubject: '123' })
   fake.receipts.set('123:google-identity', { id: 'google-identity', userId: '123', playerId: guest, state: 'bound', _etag: 'binding' })
+  await initializeProgress(config, guest, now + 1)
   await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-1'))
   await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-2'))
   expect(await readProgress(config, guest)).toMatchObject({
+    firstSyncedAt: now,
     seasonalProgress: [expect.objectContaining({ count: 2, completed: true })],
     ownedOutfits: [season.outfitId],
   })

@@ -49,7 +49,8 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
   }
 }
 
-type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number };
+// Older profiles have no trustworthy creation date. Only the winning create records one.
+type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number; readonly firstSyncedAt?: number };
 function validateStoredCosmetics(resource: StoredProgress): void {
   if (resource.profileAvatarId !== undefined && resource.profileAvatarId !== null && typeof resource.profileAvatarId !== 'string') throw new Error('Invalid profile avatar selection.');
   if (!decodeSkinOwnership(resource)) throw new Error('Invalid vehicle skin state.');
@@ -93,7 +94,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
 export async function initializeProgress(config: ApiConfig, userId: string, now: number, legacy?: unknown): Promise<PlayerProgress> {
   const existing = await readProgress(config, userId);
   if (existing) return existing;
-  const proposed = createProgress(userId, now, legacy);
+  const proposed = { ...createProgress(userId, now, legacy), firstSyncedAt: now };
   const fence = await guestActivityFence(config, userId);
   if (fence.length) return initializeGuestProgress(config, proposed, fence);
   try {
@@ -458,6 +459,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
   return { id: next.id, userId: next.userId, schemaVersion: next.schemaVersion,
     ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
     ...(next.profileAvatarId === undefined ? {} : { profileAvatarId: next.profileAvatarId }),
+    ...storedProgressMetadata(current),
     legacyImported: next.legacyImported, revision: current.revision + 1,
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
     ...(communityPolicyAcceptance === undefined ? {} : { communityPolicyAcceptance }),
@@ -471,7 +473,13 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.studioSkins ? { studioSkins: next.studioSkins } : {}),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
     ...(next.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: next.monsterTruckSkin }),
-    ...(next.sleighSkin === undefined ? {} : { sleighSkin: next.sleighSkin }),
+    ...(next.sleighSkin === undefined ? {} : { sleighSkin: next.sleighSkin }) };
+}
+
+// Preserve server-owned metadata independently of the proposed gameplay changes.
+function storedProgressMetadata(current: StoredProgress) {
+  return {
+    ...(current.firstSyncedAt === undefined ? {} : { firstSyncedAt: current.firstSyncedAt }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }),
     ...(current.accountDeletionRequestedAt === undefined ? {} : { accountDeletionRequestedAt: current.accountDeletionRequestedAt }) };
 }

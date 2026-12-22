@@ -1,4 +1,5 @@
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
+import { deletionJobId } from '../account/accountDeletionContract.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -6,11 +7,12 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 const DAY = 86_400_000
 const ACTIVITY_PAGE_SIZE = 100
 type Presence = { id: 'inbox-presence'; kind: 'inbox-presence'; userId: string; lastConnectedAt: number; _etag?: string }
-type ActivityRow = { userId?: string; lastConnectedAt?: number; _ts?: number }
+type ActivityRow = { userId?: string; lastConnectedAt?: number; _ts?: number; firstSyncedAt?: number }
+type PlayerActivity = { userId: string; lastActivityAt: number; firstSyncedAt?: number }
 
 type ActivityQueryContainer = ReturnType<typeof cosmosContainer>['items']
 
-async function forEachActivityRow<T>(items: ActivityQueryContainer, query: string, visit: (row: T) => void, parameter?: { name: string; value: number }): Promise<void> {
+async function forEachActivityRow<T>(items: ActivityQueryContainer, query: string, visit: (row: T) => void, parameter?: { name: string; value: string | number }): Promise<void> {
   const iterator = items.query<T>({ query, ...(parameter ? { parameters: [parameter] } : {}) }, { maxItemCount: ACTIVITY_PAGE_SIZE })
   while (iterator.hasMoreResults()) {
     const page = await withCosmosRetry(() => iterator.fetchNext())
@@ -66,22 +68,27 @@ export async function notePlayerConnection(config: ApiConfig, userId: string, no
 }
 
 /** Historical fallback is explicitly approximate: progress/session modification is evidence of recent activity, not a login ledger. */
-export async function activePlayerActivity(config: ApiConfig, now: number): Promise<{ userId: string; lastActivityAt: number }[]> {
+export async function activePlayerActivity(config: ApiConfig, now: number): Promise<PlayerActivity[]> {
   const cutoff = now - 90 * DAY
   const players = cosmosContainer(config, 'players')
   const cutoffParam = { name: '@cutoff', value: cutoff }
   const secondsParam = { name: '@seconds', value: Math.floor(cutoff / 1000) }
-  const lastActivity = new Map<string, number>()
-  const include = (userId: unknown, timestamp: unknown) => {
+  const activity = new Map<string, PlayerActivity>()
+  const include = (userId: unknown, timestamp: unknown, firstSync?: number) => {
     if (!isPlayerId(userId) || typeof timestamp !== 'number' || !Number.isSafeInteger(timestamp)) return
-    lastActivity.set(userId, Math.max(lastActivity.get(userId) ?? 0, timestamp))
+    const player: PlayerActivity = activity.get(userId) ?? { userId, lastActivityAt: timestamp }
+    if (typeof firstSync === 'number' && Number.isSafeInteger(firstSync) && firstSync >= 0 && firstSync <= now)
+      player.firstSyncedAt = firstSync
+    // Cosmos _ts is rounded to seconds. A first sync at the window boundary is activity too.
+    player.lastActivityAt = Math.max(player.lastActivityAt, timestamp, player.firstSyncedAt ?? 0)
+    activity.set(userId, player)
   }
   await Promise.all([
     forEachActivityRow<ActivityRow>(players.items, 'SELECT c.userId,c.lastConnectedAt FROM c WHERE c.kind = "inbox-presence" AND c.lastConnectedAt >= @cutoff', row => {
       include(row.userId, row.lastConnectedAt)
     }, cutoffParam),
-    forEachActivityRow<ActivityRow>(players.items, 'SELECT c.userId,c._ts FROM c WHERE c.id = "progress" AND c._ts >= @seconds', row => {
-      include(row.userId, typeof row._ts === 'number' ? row._ts * 1000 : row._ts)
+    forEachActivityRow<ActivityRow>(players.items, 'SELECT c.userId,c._ts,c.firstSyncedAt FROM c WHERE c.id = "progress" AND c._ts >= @seconds', row => {
+      include(row.userId, typeof row._ts === 'number' ? row._ts * 1000 : row._ts, row.firstSyncedAt)
     }, secondsParam),
     ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? [
       forEachActivityRow<ActivityRow>(cosmosContainer(config, 'sessions').items, 'SELECT c.userId,c._ts FROM c WHERE c.kind = "device-session" AND c._ts >= @seconds', row => {
@@ -89,19 +96,14 @@ export async function activePlayerActivity(config: ApiConfig, now: number): Prom
       }, secondsParam),
     ] : []),
   ])
-  const deleting = new Set<string>()
-  // Read the deletion fence after activity pages, so accounts whose deletion
-  // starts during aggregation are still excluded from both consumers.
-  await forEachActivityRow<string | { userId?: string }>(players.items,
-    'SELECT VALUE c.userId FROM c WHERE c.kind = "account-deletion-job"', row => {
-      const id = typeof row === 'string' ? row : row?.userId
-      if (typeof id === 'string') deleting.add(id)
-    })
-  return [...lastActivity].filter(([id]) => !deleting.has(id))
-    .map(([userId, lastActivityAt]) => ({ userId, lastActivityAt }))
+  // Registered deletions, guest cleanup and replaced profiles share this fence.
+  // Read it last so an erasure begun during the activity scan wins.
+  await forEachActivityRow<string>(players.items, 'SELECT VALUE c.userId FROM c WHERE c.id = @id',
+    id => activity.delete(id), { name: '@id', value: deletionJobId })
+  return [...activity.values()]
 }
 
-/** Stable notification audience contract: unique, numeric IDs sorted lexicographically. */
+/** Stable notification audience contract: unique player IDs sorted lexicographically. */
 export async function activePlayerIds(config: ApiConfig, now: number): Promise<string[]> {
   return (await activePlayerActivity(config, now)).map(row => row.userId).sort()
 }
