@@ -17,6 +17,8 @@ Creator suspension reversal remains available using the existing terminal operat
 
 ## Shop Studio (owner-only)
 
+A fresh configuration offers six unlocks on each of four cars. An existing eight-item configuration retains its prices and publication states. Review the 16 additional listings and publish them when ready. The game refreshes terms on opening, resuming, reconnecting and at offer boundaries. An active storefront also checks for operator changes once per minute. Checkout verifies current terms on the server.
+
 Open **Shop Studio** from Home or the **Studio** group under More. Set coins per eligible Super Rare can, then adjust the base price, publication and featured placement for each car and cosmetic. **Schedule and sale** accepts listing and sale times in UTC. Set both dates for each enabled window. A listing or sale starts at its opening time and ends just before its closing time. Sale prices use whole coins and must be below the base price.
 
 Select a listing and time in **Storefront preview** to see draft terms and vehicle artwork. Neon uses a sample Gold swatch. Clear the preview time to check the current time. Publish changes after reviewing the confirmation. The server creates a new revision and records the owner, time and changes in **Publication history**. If another browser publishes first, the conflicting draft remains visible until you discard it and load the live terms. Unpublishing stops new purchases and preserves existing purchases.
@@ -170,8 +172,24 @@ paint checkpoint and report gaps in Shop coverage instead of resetting it.
 The Shop economy section adds recorded coin credits, gross purchase spend,
 manual and checkout sales, purchases by car and cosmetic, and independently recorded
 Super Rare paint debits. An operation and its linked paint debit are each counted once.
-Previously skipped receipts can make historical coverage incomplete. Gifted coins and
-outstanding balances stay unavailable until their separate reporting covers those sources.
+Previously skipped receipts can make historical coverage incomplete. Coin gifts
+count on their UTC claim date, separately from SR credits. Gift revocations, cosmetic
+gifts and rehearsals contribute no coin income. Terms revisions show the actual
+spend and price range paid by players. The report keeps up to 16 named revisions
+and groups earlier purchases, with a separate total for unclassified receipts.
+
+The stock timer reads at most five pages of 128 projected accounts per invocation.
+The dashboard reads the last complete sweep from `shop-stock-v1/stock` while the
+next sweep resumes. It shows the collection interval, coverage, outstanding coins,
+and the median and 90th percentile for sellable SR. The highest bucket starts at
+1,025 cans. Accounts deleted after their page was sampled disappear on the next
+complete sweep. A sweep spans an interval, so compare its dates to the ledger
+window before investigating differences.
+
+Mean hours to first purchase includes accounts with a known first SR sale and
+a first purchase at or after that sale. A combined checkout counts as zero hours.
+A prior purchase funded by gifts and older wallets with incomplete histories are
+excluded. The sample size appears with the report.
 
 `report=economy` or `report=activity`, `days` and `end` (YYYY-MM-DD)
 reads a checkpoint and a bounded range from one analytics partition.

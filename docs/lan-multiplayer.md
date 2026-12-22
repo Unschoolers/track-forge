@@ -23,9 +23,9 @@ Both native hosts bind all local IPv4 interfaces; their listening port is not ex
 Both transports share a receiver-local interpolation buffer. Start at 100 ms,
 then adapt between 25 and 100 ms using smoothed arrival jitter.
 The playback clock slews at 0.8–1.2x instead of freezing; 24 history samples
-and 100 ms small prediction corrections preserve smoothness. Timed wire-v6
-poses contain a signed 32-bit millisecond offset from synchronized GO
-(23 bytes total). Host relays preserve source timestamps.
+and 100 ms small prediction corrections preserve smoothness. Timed poses contain a signed 32-bit millisecond offset from synchronized GO.
+Race protocol v10 includes tire activity in each 24-byte pose. Host relays
+preserve source timestamps.
 Receiver maps timestamps to its local clock, rejects missing/implausibly
 old/future/regressing samples, and targets 25–100 ms delay according to arrival
 jitter. Prediction toward the shared present is capped at 120 ms / 75 world

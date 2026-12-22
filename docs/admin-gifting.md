@@ -54,11 +54,28 @@ The API supports single-gift send, list, claim and revoke. The first player hist
 
 ## Phases 3–4: Admin and game UI
 
-Players shows the selected recipient, released reward catalog, review and explicit confirmation. Retries reuse the same immutable request key; abandoning an uncertain send warns of possible duplication. History identifies the reward and supports confirmed revocation. A successful receipt remains successful if the history refresh fails. Quantity applies only to paint. Unreleased rewards are omitted. Unique rewards already owned in the player lookup snapshot are disabled; paint remains stackable. The server revalidates the current ownership and release restrictions at issuance and claim. Released configured avatars include server-derived display label and rarity for shared artwork preview; unknown rarity is not fabricated.
+Players shows the selected recipient, released reward catalog, review and explicit confirmation. Retries reuse the same immutable request key; abandoning an uncertain send warns of possible duplication. History identifies the reward and supports confirmed revocation. A successful receipt remains successful if the history refresh fails. Quantity applies to paint and Shop coins. Unreleased rewards are omitted. Unique rewards already owned in the player lookup snapshot are disabled; paint remains stackable. The server revalidates the current ownership and release restrictions at issuance and claim. Released configured avatars include server-derived display label and rarity for shared artwork preview; unknown rarity is not fabricated.
 
 The game's gift disclosure stays compact when empty and opens for pending gifts; history is opt-in. Individual and bulk claims preserve unrelated inbox read state. The committed receipt drives shared reward reveals with actual rarity and paint results, including partial bulk results and already-owned status. Inventory refresh failure after commit is reported separately from claim failure, and account-scoped overlay reuse preserves the reveal through ordinary refresh-induced renders. Gifted racer cards without competitive receipts appear in Collection with gifted provenance and no fabricated rank. Seasonal avatar provenance remains merged in the compatible projection.
 
 Deploy the API before compatible clients. Verify 320px portrait and short landscape, touch/focus, artwork and material fallbacks, real API smoke and all CI gates before production. No new feature flag.
+
+## Shop gifts and versioned history
+
+Deploy the API with both gift contract versions before updating Race Control and
+the game. Set the query parameter `v=2` on the admin catalog, dispatch, history
+and provenance requests and on player gift requests. Keep each cursor with the
+version that issued it. Older clients continue to receive their original reward
+kinds and pending counts.
+
+- A `shop-coins` gift has a whole quantity from 1 through 1,000. A claim credits
+  the same wallet used by the Shop and writes its revision to the gift receipt.
+- A `shop-cosmetic` gift has a `shopKey` with one car and one item. The operator
+  must select a live listing. A later unpublish preserves the issued gift. Claiming
+  an already purchased item records the existing ownership without a second grant.
+- An expired or revoked v2 claim responds with HTTP 404. HTTP 410 continues to
+  identify an account being deleted. Inspect the gift history before resending an
+  uncertain grant. No gift converts paint or equips an item.
 
 ## Future reward definition of done
 Register the authoritative definition; explicitly select a gifting policy; implement the corresponding catalog, validation, ownership, grant, receipt, and reveal adapter for eligible kinds; test it. A new reward type is not complete if its gifting policy or adapter is missing. Do not introduce a second reward catalog or copy reveal markup. Extend the type coverage and tests rather than relaxing the existing checks.
