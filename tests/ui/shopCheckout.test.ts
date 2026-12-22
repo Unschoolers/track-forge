@@ -149,6 +149,18 @@ describe('player Shop checkout', () => {
     expect(control('shop-car-red').getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('returns from confirmation to checkout and back to the product without submitting', () => {
+    const { control, actions } = mount()
+    control('shop-buy').click()
+    control('shop-review').click()
+    control('shop-review-back').click()
+    expect(document.activeElement).toBe(control('shop-review'))
+    control('close-dialog').click()
+    expect(document.activeElement).toBe(control('shop-buy'))
+    expect(actions.submit).not.toHaveBeenCalled()
+    expect(actions.close).not.toHaveBeenCalled()
+  })
+
   it('blocks Neon checkout and trial until a color is earned', () => {
     const { control, modal } = mount({ ...model, item: 'neon', ledger: newQuestLedger(now) })
     expect(modal.textContent).toContain('Unlock a paint color to preview Neon.')

@@ -45,20 +45,21 @@ export function createShopModal(model: ShopStorefrontModel, actions: ShopStorefr
     model, actions, frame, car: model.car, item: model.item, color: model.color, category: 'all',
     stage: initialStage(model), busy: undefined, waiting: false, disposed: false, alert: undefined, transition: undefined,
   }
-  const cleanup = () => {
-    if (screen.disposed) return
-    screen.disposed = true
-    screen.busy?.abort()
-    clearTimeout(screen.transition)
-    screens.delete(frame.overlay)
-  }
-  actions.registerCleanup?.(cleanup)
+  actions.registerCleanup?.(() => dispose(screen))
   if (!screen.disposed) {
     screens.set(frame.overlay, screen)
     render(screen)
     scheduleTransition(screen)
   }
   return frame.overlay
+}
+
+function dispose(screen: ShopScreen): void {
+  if (screen.disposed) return
+  screen.disposed = true
+  screen.busy?.abort()
+  clearTimeout(screen.transition)
+  screens.delete(screen.frame.overlay)
 }
 
 export function refreshShopModal(root: HTMLElement, model: ShopStorefrontModel): boolean {
@@ -114,6 +115,7 @@ function back(screen: ShopScreen): void {
   screen.busy = undefined
   screen.alert = undefined
   if (screen.stage.kind === 'browse') {
+    dispose(screen)
     screen.actions.close()
     return
   }
@@ -184,7 +186,7 @@ function browse(screen: ShopScreen): HTMLElement {
   products.append(createShopCatalog(model, screen, {
     selectCar: car => select(screen, { car, color: undefined }),
     selectCategory: category => select(screen, { category, item: undefined }),
-    selectItem: item => select(screen, { item }),
+    selectItem: item => selectProduct(screen, item),
   }))
   const product = currentProduct(screen)
   if (product?.owned || product?.offer) {
@@ -203,6 +205,12 @@ function select(screen: ShopScreen, choice: Partial<Pick<ShopScreen, 'car' | 'ca
   Object.assign(screen, choice)
   screen.alert = undefined
   render(screen)
+}
+
+function selectProduct(screen: ShopScreen, item: ShopItemId): void {
+  if (screen.busy || screen.disposed) return
+  select(screen, { item })
+  screen.frame.body.querySelector('.shop-selected-product')?.scrollIntoView?.({ block: 'nearest' })
 }
 
 function currentProduct(screen: ShopScreen) {
