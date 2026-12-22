@@ -108,12 +108,6 @@
   background: radial-gradient(ellipse 36% 2.6% at 50% 78.5%, #01020aee, #01020ab3 42%, transparent),
     radial-gradient(ellipse at 24% 25%,hsl(var(--tone) 98% 48% / .55),transparent 60%);
 }
-.collection-card-scene .racer-reveal-foil {
-  z-index: 1;
-  pointer-events: none;
-  mix-blend-mode: screen;
-  mask-image: linear-gradient(transparent 26%, #0003 34%, black 48% 60%, transparent 67%);
-}
 :is(.racer-collection-modal, .racer-card-preview) .collection-card-scene .racer-collection-metadata {
   inset: auto 0 4%;
   padding: 0 43% 0 7%;
@@ -142,18 +136,7 @@
   letter-spacing: .09em;
 }
 :is(.racer-collection-modal, .racer-card-preview) .collection-card-scene .racer-reveal-detail { font-size: 3.6cqw; }
-:is(.racer-collection-modal .garage-card-viewer, .racer-card-preview) .racer-reveal-card:has(.collection-card-scene) { aspect-ratio: .63; }
-@media (prefers-reduced-motion: no-preference) {
-  #app:not([data-graphics-quality='low']) .collection-card-scene .racer-reveal-foil {
-    animation: racer-foil-sweep .85s ease-out;
-  }
-  #app:not([data-graphics-quality='low']) :is([data-inspecting='true'],[data-stats]) .collection-card-scene .racer-reveal-foil {
-    animation: none;
-  }
-  #app:not([data-graphics-quality='low']) .racer-reveal-card:not([data-stats]) .racer-reveal-front:is([data-rarity='Super Rare'],[data-rarity='Legendary'])::after {
-    animation: racer-foil-sparks .9s .32s both;
-  }
-}
+.racer-card-preview .racer-reveal-card:has(.collection-card-scene) { aspect-ratio: .63; }
 
 /* Embedded collection card: only the containing stage scales to fit its editor. */
 .racer-card-preview[data-fullscreen='true'] {
