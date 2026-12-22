@@ -8,12 +8,18 @@ import { decodeShopOperationRecord } from './shopReceiptRecord.js'
 import { projectDaily, readDaily } from './dailyFeed.js'
 
 export const ECONOMY_PARTITION = 'economy-daily-v1'
-// At most one aggregate and one event marker per input plus the checkpoint.
+// A throughput hint only. Oversized pages are split by the projection writer.
 const ECONOMY_PAGE_SIZE = 40
 
 function shopMarker(kind: 'receipt' | 'debit', owner: string, id: string): string {
   const digest = createHash('sha256').update(JSON.stringify([kind, owner, id])).digest('hex')
   return `shop-event:${digest}`
+}
+
+function paintOverflowMarker(owner: unknown, id: string): string | undefined {
+  if (!isPlayerId(owner)) return undefined
+  const digest = createHash('sha256').update(JSON.stringify([owner, id])).digest('hex')
+  return `paint-overflow:${digest}`
 }
 
 function utcDate(timestamp: number): string {
@@ -43,12 +49,14 @@ function economyChange(change: { kind?: string }) {
     return { date: utcDate(tx.timestamp), deduplicationId: shopMarker('debit', owner, tx.sourceId),
       countTransaction: false, apply: (totals: EconomyDaily) => addShopPaintDebit(shopEconomyTotals(totals), tx) }
   }
-  return { date: utcDate(tx.timestamp), apply: (totals: EconomyDaily) => addEconomyTransaction(totals, tx) }
+  const overflowId = paintOverflowMarker('userId' in change ? change.userId : undefined, tx.id)
+  return { date: utcDate(tx.timestamp), ...(overflowId ? { overflowId } : {}),
+    apply: (totals: EconomyDaily) => addEconomyTransaction(totals, tx) }
 }
 
 export function projectEconomy(players: Container, store: Container) {
   return projectDaily<EconomyDaily>(players, store, { partition: ECONOMY_PARTITION, name: 'EconomyDaily',
-    empty: emptyEconomyDaily, maxPageSize: ECONOMY_PAGE_SIZE, change: economyChange })
+    empty: emptyEconomyDaily, maxPageSize: ECONOMY_PAGE_SIZE, resumableOverflow: true, change: economyChange })
 }
 
 export async function readEconomyDay(store: Container, date: string) {

@@ -78,3 +78,47 @@ it('does not commit an event marker when its Shop receipt is malformed', async (
   await expect(projectEconomy(players, store)).rejects.toThrow('Invalid Shop operation')
   expect(batch).not.toHaveBeenCalled()
 })
+
+const DAY_MS = 86_400_000
+
+function paintDays(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    ...grant, userId: '111', id: `paint:overflow:${index}`, sourceId: `overflow:${index}`,
+    sequence: index + 1, timestamp: index * DAY_MS,
+  }))
+}
+
+it('accepts a page larger than the requested hint in one batch when it fits', async () => {
+  const changes = paintDays(45).map(change => ({ ...change, timestamp: 0 }))
+  const { players, store, batch } = fixture(changes)
+  await projectEconomy(players, store)
+  expect(batch.mock.calls[0]?.[0]).toHaveLength(2)
+  expect(await readEconomyDay(store, '1970-01-01')).toMatchObject({ transactions: 45, totalGranted: 180 })
+})
+
+it('resumes oversized pages after a persisted chunk and preserves paint totals across changed feed boundaries', async () => {
+  const events = paintDays(120)
+  const { players, store, batch, readNext } = fixture(events)
+  const persist = batch.getMockImplementation()
+  if (!persist) throw new Error('Missing successful analytics batch fixture.')
+  batch.mockImplementationOnce(persist).mockResolvedValueOnce({ result: [{ statusCode: 412 }] })
+  readNext.mockResolvedValueOnce({ statusCode: 200, continuationToken: 'first', result: events })
+  await expect(projectEconomy(players, store)).rejects.toThrow('transaction failed')
+
+  const partial = batch.mock.calls[0]?.[0].at(-1)?.resourceBody
+  expect(partial).toMatchObject({ id: 'checkpoint', pendingOverflow: true, hasOverflowMarkers: true, caughtUpAt: null })
+  expect(partial).not.toHaveProperty('token')
+  expect(await readEconomyDay(store, '1970-01-01')).toMatchObject({ transactions: 1, totalGranted: 4, caughtUpAt: null })
+
+  // The provider can return a different set while resuming and can surface
+  // earlier marked events again after the projection advances its cursor.
+  readNext.mockResolvedValueOnce({ statusCode: 200, continuationToken: 'reshaped-first', result: events.slice(20, 70) })
+    .mockResolvedValueOnce({ statusCode: 200, continuationToken: 'reshaped-second',
+      result: [...events.slice(0, 20), ...events.slice(49)] })
+  await projectEconomy(players, store)
+
+  const days = await Promise.all(events.map(event => readEconomyDay(store, new Date(event.timestamp).toISOString().slice(0, 10))))
+  expect(days).toHaveLength(120)
+  expect(days.every(day => day.transactions === 1 && day.totalGranted === 4 && day.caughtUpAt !== null)).toBe(true)
+  expect(batch.mock.calls.every(([operations]) => operations.length <= 100)).toBe(true)
+})
