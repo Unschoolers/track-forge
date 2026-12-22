@@ -273,7 +273,7 @@
 .pass-shortcut .reward-progress { grid-column: 1 / -1; height: .32rem; background: #334150; }
 .pass-shortcut .reward-progress::-webkit-progress-value { background: #ffbc61; }
 .pass-shortcut .reward-progress::-moz-progress-bar { background: #ffbc61; }
-@media (orientation: portrait) and (max-width: 600px) {
+@media (orientation: portrait) and (max-width: 600px) and (min-height: 651px) {
   .tf-menu-content .pass-shortcut > img {
     inset-inline-start: calc(-1 * var(--home-inset));
     width: calc(100% + 2 * var(--home-inset));
@@ -293,6 +293,24 @@
 @media (max-height: 620px) {
   .tf-menu.home-screen, .home-screen .tf-menu-actions { gap: .35rem; }
   .home-play, .home-mode-panel, .home-destinations { gap: .25rem; }
+}
+@media (orientation: portrait) and (max-height: 650px) {
+  .home-screen .tf-menu-content:has(.pass-shortcut) .home-title { width: min(100%, 40svh, 20rem); }
+}
+@media (orientation: portrait) and (max-height: 650px), (orientation: landscape) and (max-height: 520px) {
+  #app .home-screen .tf-menu-content button.pass-shortcut {
+    min-height: clamp(3.125rem, 11svh, 5.5rem);
+    align-content: center;
+    padding: .12rem .25rem .12rem 36%;
+  }
+  .tf-menu-content .pass-shortcut > img {
+    width: 38%;
+    mask-image: linear-gradient(90deg, transparent, #000 10%, #000 78%, transparent);
+  }
+  .pass-shortcut .pass-caption { font-size: .64rem; }
+  .pass-shortcut .reward-progress-label { font-size: clamp(.92rem, 2vw, 1.2rem); }
+  .pass-shortcut .reward-progress-count { font-size: .8rem; }
+  .pass-shortcut .reward-progress-row { gap: .15rem .3rem; }
 }
 @media (orientation: landscape) and (max-height: 520px) {
   /* One control column leaves the car and racer clear below the wordmark. */
@@ -314,19 +332,8 @@
     grid-area: 2 / 1;
     align-self: center;
     height: 100%;
-    min-height: 3.125rem;
     max-height: 5.5rem;
-    align-content: center;
-    padding: .12rem .25rem .12rem 36%;
   }
-  .tf-menu-content .pass-shortcut > img {
-    width: 38%;
-    mask-image: linear-gradient(90deg, transparent, #000 10%, #000 78%, transparent);
-  }
-  .pass-shortcut .pass-caption { font-size: .64rem; }
-  .pass-shortcut .reward-progress-label { font-size: clamp(.92rem, 2vw, 1.2rem); }
-  .pass-shortcut .reward-progress-count { font-size: .8rem; }
-  .pass-shortcut .reward-progress-row { gap: .15rem .3rem; }
   .home-screen .tf-menu-actions { grid-column: 1; grid-row: 3; gap: var(--home-gap); }
   .home-play { gap: var(--home-gap); }
   .home-screen .home-header-actions { gap: .4rem; }
@@ -354,10 +361,10 @@
   #app .home-screen .home-navigation[data-ui-surface] .tf-menu-action { min-height: 44px; padding-block: .12rem; }
   .home-navigation-icon { width: 1.25rem; height: 1.25rem; }
 }
-@media (max-height: 490px) and (orientation: portrait) {
+@media (max-height: 455px) and (orientation: portrait) {
   .home-screen .tf-menu-content { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .home-screen .tf-menu-content:has(.pass-shortcut) .home-brand { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
-  #app .home-screen .tf-menu-content button.pass-shortcut { grid-area: 1 / 1; min-height: 5rem; }
+  #app .home-screen .tf-menu-content button.pass-shortcut { grid-area: 1 / 1; }
   .home-screen .tf-menu-content .avatar-place-trigger { grid-column: 2; grid-row: 1 / -1; }
   .home-destinations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-destinations .tf-menu-action { font-size: .8rem; }
