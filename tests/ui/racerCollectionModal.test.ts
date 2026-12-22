@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
+import { requireFixture } from '../fixtures/requireFixture'
 import { awardOutfit } from '@/domain/progression/racerCards'
 import { PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { winterCardOutfit } from '@/domain/progression/winterCards'
+import { winterCardArtwork } from '@/presentation/winterArtwork'
 import { createRacerCollectionModal, refreshRacerCollectionModal } from '@/ui/modals/racerCollectionModal'
 
 describe('racer collection', () => {
@@ -164,6 +166,86 @@ describe('racer collection', () => {
     modal.querySelector<HTMLButtonElement>(`[data-action="garage-inspect-night-racer:${'a'.repeat(64)}:Legendary"]`)?.click()
     modal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.click()
     expect(outfit).toHaveBeenCalledWith('blue', awardOutfit(first), undefined)
+  })
+
+  it('browses only the sorted and filtered season cards with the shared viewer', () => {
+    const award = { week: PODIUM_CUP_START, car: 'red' as const, rank: 1, entrants: 100, revealed: true }
+    const blue = winterCardOutfit('blue', 'Common')
+    const red = winterCardOutfit('red', 'Legendary')
+    const yellow = winterCardOutfit('yellow', 'Common')
+    const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [awardOutfit(award), blue, red, yellow], racerCards: [award] }
+    const modal = createRacerCollectionModal(snapshot, { close: vi.fn(), outfit: vi.fn() })
+    const action = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
+    action('collection-category-season').click()
+    action('collection-sort').click()
+    action('collection-filter-Common').click()
+    action(`garage-reveal-seasonal-${yellow}`).click()
+
+    const viewer = requireFixture(modal.querySelector('.garage-card-viewer'))
+    const reveal = requireFixture(viewer.querySelector<HTMLElement>('.racer-reveal[data-fullscreen="true"]'))
+    const face = () => requireFixture(viewer.querySelector<HTMLElement>('.season-card-face'))
+    const outfit = () => face().closest<HTMLElement>('[data-season-outfit]')?.dataset.seasonOutfit
+    const count = () => viewer.querySelector('.garage-card-viewer-count')?.textContent
+    expect(outfit()).toBe(yellow)
+    expect(face().querySelector('img')?.getAttribute('src')).toBe(winterCardArtwork('yellow', 'Common'))
+    expect(count()).toBe('1 / 2')
+    expect(reveal.textContent).not.toContain('Back to collection')
+    expect(reveal.querySelector('[data-action="racer-reveal-flip"]')).toBeNull()
+    expect(action('racer-reveal-equip').textContent).toBe('Display at home')
+
+    refreshRacerCollectionModal(modal, snapshot, null)
+    expect(modal.querySelector('.garage-card-viewer')).toBe(viewer)
+    const next = action('racer-card-next')
+    expect(next.tagName).toBe('BUTTON')
+    expect(next.getAttribute('aria-label')).toBe('Next card')
+    expect(next.tabIndex).toBe(0)
+    next.click()
+    expect(outfit()).toBe(blue)
+    expect(count()).toBe('2 / 2')
+    expect(action('racer-card-previous').getAttribute('aria-label')).toBe('Previous card')
+    action('racer-card-previous').click()
+    expect(outfit()).toBe(yellow)
+    requireFixture(modal.querySelector<HTMLButtonElement>('.modal-back')).click()
+    expect(modal.querySelector('.garage-card-viewer')).toBeNull()
+    expect(action('collection-category-season').getAttribute('aria-pressed')).toBe('true')
+    expect(action('collection-filter-Common').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('keeps short tilt gestures on the art and swipes from the season back', () => {
+    const blue = winterCardOutfit('blue', 'Common')
+    const yellow = winterCardOutfit('yellow', 'Legendary')
+    const modal = createRacerCollectionModal(
+      { ledger: newQuestLedger(0), error: null, ownedOutfits: [blue, yellow] },
+      { close: vi.fn(), outfit: vi.fn() },
+    )
+    const action = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
+    const pointer = (stage: HTMLElement, type: string, x: number, y: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1 })
+      Object.defineProperties(event, { isPrimary: { value: true }, pointerId: { value: 1 }, pointerType: { value: 'touch' } })
+      stage.dispatchEvent(event)
+    }
+    action(`garage-reveal-seasonal-${yellow}`).click()
+    const stage = requireFixture(modal.querySelector<HTMLElement>('.racer-reveal-stage'))
+    const card = requireFixture(stage.querySelector<HTMLElement>('.racer-reveal-card'))
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 500))
+    expect(card.dataset.rarity).toBe('Legendary')
+    expect(card.querySelector('.racer-reveal-foil')).not.toBeNull()
+    pointer(stage, 'pointerdown', 150, 250)
+    pointer(stage, 'pointermove', 170, 240)
+    expect(card.dataset.inspecting).toBe('true')
+    expect(card.style.getPropertyValue('--card-foil-x')).not.toBe('0%')
+    pointer(stage, 'pointerup', 170, 240)
+    stage.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 170, clientY: 240 }))
+    expect(card.hasAttribute('data-stats')).toBe(false)
+    expect(modal.querySelector('.garage-card-viewer .season-card-face')?.closest('[data-season-outfit]')?.getAttribute('data-season-outfit')).toBe(yellow)
+    action('collection-flip').click()
+    expect(card.hasAttribute('data-stats')).toBe(true)
+    expect(stage.querySelector('.season-card-back .season-milestone strong')?.textContent).toBe('Level 16')
+    pointer(stage, 'pointerdown', 230, 250)
+    pointer(stage, 'pointerup', 110, 250)
+    expect(modal.querySelector('.garage-card-viewer .season-card-face')?.closest('[data-season-outfit]')?.getAttribute('data-season-outfit')).toBe(blue)
+    expect(modal.querySelector('.season-card-face img')?.getAttribute('src')).toBe(winterCardArtwork('blue', 'Common'))
+    expect(modal.querySelector<HTMLElement>('.racer-reveal-card')?.dataset.rarity).toBe('Common')
   })
 
 })
