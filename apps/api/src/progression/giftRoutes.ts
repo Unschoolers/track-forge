@@ -1,4 +1,5 @@
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { GiftProtocolVersion } from '../../../../src/domain/progression/gifting.js'
 import { gameUser } from '../auth/auth.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -7,7 +8,7 @@ import { getConfig } from '../infrastructure/config.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { claimGift } from './giftDispatch.js'
 import { isGiftHistoryCursor, listGiftHistory, publicGift } from './giftHistory.js'
-import { giftProtocolVersion } from './giftProtocol.js'
+import { giftProtocolErrorStatus, giftProtocolVersion } from './giftProtocol.js'
 import { isGiftKey } from './giftReceipt.js'
 
 function giftCursor(request: HttpRequest): string | undefined {
@@ -31,6 +32,7 @@ async function giftKey(request: HttpRequest): Promise<string> {
 
 export async function giftHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
+  let version: GiftProtocolVersion = 1
   try {
     origin = allowedOrigin(request)
     if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
@@ -40,7 +42,7 @@ export async function giftHandler(request: HttpRequest, context: InvocationConte
       throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const config = getConfig()
     const owner = await gameUser(request, config.googleClientId)
-    const version = giftProtocolVersion(request.query)
+    version = giftProtocolVersion(request.query)
     const cursor = giftCursor(request)
     const now = Date.now()
     if (request.method === 'GET')
@@ -49,7 +51,7 @@ export async function giftHandler(request: HttpRequest, context: InvocationConte
     const record = version === 1 ? await claimGift(config, owner, key, now) : await claimGift(config, owner, key, now, version)
     return response(HTTP_STATUS.ok, { gift: version === 1 ? publicGift(record, now) : publicGift(record, now, version) }, origin)
   } catch (error) {
-    if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+    if (error instanceof HttpError) return response(giftProtocolErrorStatus(version, error), { error: error.message }, origin)
     logBackendException(context, 'Gift request failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Gifts unavailable.' }, origin)
   }
