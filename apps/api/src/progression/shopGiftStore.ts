@@ -81,6 +81,7 @@ const store = giftTransactionStore<ShopGiftRequest, ShopGiftRecord>({
   async planClaim(_config, current, gift) {
     const wallet = current.shop ?? emptyShopWallet()
     if (owns(wallet, gift)) return { status: 'already-owned', operations: [progressGuard(current, [])] }
+    if (current.revision === Number.MAX_SAFE_INTEGER) throw new HttpError(HTTP_STATUS.conflict, 'Inventory revision limit reached.')
     const next = grant(wallet, gift)
     return { status: 'claimed', operations: [progressGuard(current, [{ op: 'set', path: '/shop', value: next }])] }
   },
