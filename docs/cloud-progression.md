@@ -340,3 +340,11 @@ same lock; failed comparisons leave it untouched. This slot is independent of th
 Windows guest recovery remain unavailable because their existing stores do not
 provide the required atomic secure create operation. Uninstalling the app
 removes the Android credential; it cannot be recovered from Android backup.
+
+## Wheeligans Shop transactions
+
+The shop requires a live authenticated account with initialized progress, including guest accounts. The public offer feed is `GET /api/trackforge/shop`. Checkout and equipment changes use `POST /api/trackforge/shop/operations` with a stable operation ID and the expected account revision. Sales and purchases also carry the exact confirmed paint lines and current offer revision and rate. Checkout includes the confirmed price and car-specific listing key. The server recomputes the result and returns a conflict when the terms or account have changed.
+
+The player partition owns the shop wallet and receipts. The ETag-protected batch commits the new wallet, the immutable shop receipt, and any linked paint debit alongside the guest activity fence. Paint inventory and shop coins keep independent totals. The first successful sale can establish the paint ledger opening in the same batch. The existing player erasure process clears these records.
+
+The client saves one confirmed pending request per account before POST. On recovery it checks `GET /api/trackforge/shop/operations/{operationId}` and uses the returned receipt when present. A missing receipt allows the same confirmed command to be resubmitted with its original operation ID. A confirmed conflict clears that request and requires a fresh quote and confirmation. Account changes and rehearsals block replay. The client refreshes the live account snapshot after successful checkout. Updated history clients opt in to sale receipts using `paint-history?v=2`.

@@ -1,6 +1,8 @@
 import type Phaser from 'phaser'
 import type { RaceEffectsState, RaceParticle } from '@/domain/race/effects'
 import { raceParticleStyle, type ParticleShape } from '@/phaser/rendering/raceParticleStyle'
+import type { NearbySmokeBirth } from './nearbyTireEffects'
+import type { PlayerTireColors } from './playerTireColors'
 import { CLOUD_TEXTURE_SIZE, cloudTexturePixels, cloudExpansion, cloudOpacity, cloudMotion } from './cloudParticleArt'
 
 /** Feed each live emission to Phaser once, including emissions from skipped simulation ticks. */
@@ -32,6 +34,7 @@ interface Appearance {
 }
 
 const BUDGETS = { puff: 116, debris: 20, wind: 20, droplet: 12, ripple: 4, spark: 8 } as const
+const REMOTE_FILL_LIMIT = .75
 const SHAPES = ['puff', 'debris', 'wind', 'droplet', 'ripple', 'spark'] as const
 
 function paintSurfaceParticle(ctx: CanvasRenderingContext2D, shape: 'droplet' | 'ripple' | 'spark'): void {
@@ -158,7 +161,7 @@ export class NativeRaceParticles {
     return item.alpha * (item.cloud ? cloudOpacity(this.ageAt(item, t)) : 1 - t)
   }
 
-  render(effects: RaceEffectsState, tick: number): void {
+  render(effects: RaceEffectsState, tick: number, colors?: PlayerTireColors): void {
     // Advance from the fixed-step clock rather than wall time.
     if (this.tick !== undefined && tick > this.tick) {
       for (const pool of [this.emitters, this.upperEmitters]) {
@@ -166,17 +169,21 @@ export class NativeRaceParticles {
       }
     }
     this.tick = tick
-    for (const item of this.cursor.update(effects)) this.emitBirth(item)
+    for (const item of this.cursor.update(effects)) this.emitBirth(item, colors)
   }
 
-  private emitBirth(item: RaceParticle): void {
+  renderNearbySmoke(births: readonly NearbySmokeBirth[]): void {
+    for (const { particle, colors } of births) this.emitBirth(particle, colors, REMOTE_FILL_LIMIT)
+  }
+
+  private emitBirth(item: RaceParticle, colors: PlayerTireColors | undefined, capacity = 1): void {
     if (this.low && item.kind !== 'water-ripple' && (item.emissionId ?? 0) % 2 !== 0) return
-    const style = raceParticleStyle(item, this.desert)
+    const style = raceParticleStyle(item, this.desert, colors)
     const lower = this.emitters.get(style.shape)
     if (!lower) throw new Error(`Missing particle emitter: ${style.shape}`)
     let upper = this.upperEmitters.get(style.shape)
     // Both height layers share the original live budget for this shape.
-    if (lower.getAliveParticleCount() + (upper?.getAliveParticleCount() ?? 0) >= this.budget(style.shape)) return
+    if (lower.getAliveParticleCount() + (upper?.getAliveParticleCount() ?? 0) >= this.budget(style.shape) * capacity) return
     if (item.raised && !upper) {
       upper = this.createEmitter(style.shape, this.upperDepth)
       this.upperEmitters.set(style.shape, upper)

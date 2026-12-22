@@ -107,6 +107,7 @@ function createHostHomeScreen(
         friends: (guest || context.runtime.cloudProgress?.snapshot()?.friendsAllowed) ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
         unreadInbox: context.unreadInbox,
         garage: () => context.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
+        shop: () => context.controller.dispatch({ type: 'open-shop' }),
         collection: () => context.controller.dispatch({ type: 'open-collection' }),
         placeRacer: placement => {
           const preferences = context.controller.snapshot().preferences

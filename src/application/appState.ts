@@ -1,4 +1,5 @@
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { PlayerIdentity } from './multiplayer/playerIdentity'
 import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
@@ -67,7 +68,7 @@ export type OptionsOverlay = {
   readonly raceSetupReturn?: RaceSetupReturn
 }
 
-type GarageOverlay = { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
+type GarageOverlay = { readonly type: 'garage'; readonly shop?: 'home' | 'paint' | 'collection'; readonly restoreTab?: 'paint' | 'collection'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly restoreShop?: ShopAppearance; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
 
 export type AppOverlay =
   | GarageOverlay
@@ -106,6 +107,9 @@ export type AppOverlay =
   | { readonly type: 'cup-final' }
 
 export interface AppSnapshot {
+  /** Public cosmetic practice, scoped to the current profile and held only in memory. */
+  readonly raceShopAppearances?: Readonly<Record<CarId, ShopAppearance>> | undefined
+  readonly shopTrial?: true | undefined
   readonly profileAvatarAccount?: string | undefined
   readonly rankedSetupAvailable?: boolean | undefined
   readonly rankedRun?: RankedRunStatus | undefined
@@ -194,6 +198,8 @@ export interface EditorUiState {
 }
 
 export type AppCommand =
+  | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly exchange?: boolean }
+  | { readonly type: 'test-drive-shop'; readonly appearance: ShopAppearance; readonly draft?: PlayerBuilds; readonly accountEpoch?: number | undefined }
   | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' | 'pause' | 'nearby' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
   | { readonly type: 'garage-race-again' }

@@ -1,3 +1,5 @@
+import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
+import { existingGiftRewardGrant } from '../../src/progression/existingGrantProvenance.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createRewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
 import { VINTAGE_SKIN_ID } from '../../../../src/domain/progression/vehicleSkins.js'
@@ -5,7 +7,8 @@ import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { createVehicleGift } from '../../src/progression/vehicleGiftRecord.js'
-import { listRewardProvenance, rewardProvenancePage } from '../../src/progression/rewardProvenanceQuery.js'
+import { createProgress } from '../../src/progression/progress.js'
+import { listRewardProvenance, readShopWalletReconciliation, rewardProvenancePage } from '../../src/progression/rewardProvenanceQuery.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 
@@ -105,4 +108,91 @@ it('validates new provenance and excludes test grants unless explicitly requeste
   expect(() => rewardProvenancePage([test], filter)).toThrow('Unexpected test reward provenance.')
   expect(rewardProvenancePage([test], { userId, includeTest: true })).toEqual([test])
   expect(() => rewardProvenancePage([{ ...production, id: 'forged' }], filter)).toThrow()
+})
+
+it('bounds Shop reconciliation to one account and flags a moving progress snapshot', async () => {
+  const progress = createProgress(userId, timestamp)
+  const read = vi.fn().mockResolvedValueOnce({ resource: { ...progress, _etag: 'initial' } })
+    .mockResolvedValueOnce({ resource: { ...progress, _etag: 'changed' } })
+  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }), items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
+  query.mockReturnValue({ fetchAll: async () => ({ resources: [] }) })
+  expect(await readShopWalletReconciliation(config, userId)).toMatchObject({
+    observedBalance: 0, complete: false, recordedPaidBalance: null, coverage: 'recorded-shop-operations-and-coin-gifts',
+  })
+  expect(query).toHaveBeenCalledWith(expect.objectContaining({
+    query: expect.stringContaining('SELECT TOP 251'),
+  }), { partitionKey: userId, maxItemCount: 251 })
+})
+
+it('returns no Shop balance for an account being deleted', async () => {
+  const progress = { ...createProgress(userId, timestamp), accountDeletionRequestedAt: timestamp, _etag: 'deleting' }
+  const read = async () => ({ resource: progress })
+  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }), items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
+  expect(await readShopWalletReconciliation(config, userId)).toBeNull()
+  expect(query).not.toHaveBeenCalled()
+})
+
+const shopKey = 'c'.repeat(32)
+const claimedCoins = { id: `gift:${shopKey}`, key: shopKey, userId, kind: 'shop-gift', rewardKind: 'shop-coins',
+  quantity: 75, schemaVersion: 1, ttl: -1, issuedAt: timestamp, expiresAt: timestamp + INBOX_RETENTION_MS,
+  claimedAt: timestamp + 1, status: 'claimed', _etag: 'gift-etag' } as const
+const cosmeticKey = 'd'.repeat(32)
+const claimedCosmetic = { id: `gift:${cosmeticKey}`, key: cosmeticKey, userId, kind: 'shop-gift', rewardKind: 'shop-cosmetic',
+  shopKey: { car: 'blue', item: 'chrome' }, offerRevision: 3, schemaVersion: 1, ttl: -1,
+  issuedAt: timestamp, expiresAt: timestamp + INBOX_RETENTION_MS, claimedAt: timestamp + 1,
+  status: 'claimed', _etag: 'gift-etag' } as const
+
+it('projects committed Shop gifts once with the canonical grant identity and exact reward', () => {
+  const v2 = { userId, version: 2 } as const
+  const [coins, cosmetic] = rewardProvenancePage([claimedCoins, claimedCosmetic], v2)
+  expect(coins).toMatchObject({ userId, sourceType: 'gift', sourceId: claimedCoins.id,
+    grantedAt: timestamp + 1, items: [{ rewardId: 'coins', kind: 'shop-coins', quantity: 75 }] })
+  expect(cosmetic).toMatchObject({ userId, sourceType: 'gift', sourceId: claimedCosmetic.id,
+    grantedAt: timestamp + 1, items: [{ rewardId: 'blue:chrome', kind: 'shop-cosmetic', quantity: 1 }] })
+  expect(() => rewardProvenancePage([claimedCoins, claimedCoins], v2)).toThrow('Duplicate')
+  expect(() => rewardProvenancePage([claimedCoins], filter)).toThrow()
+  expect(() => rewardProvenancePage([claimedCosmetic], { ...v2, seasonId: 'winter' })).toThrow()
+  expect(() => rewardProvenancePage([{ ...claimedCoins, quantity: 1001 }], v2)).toThrow()
+  expect(() => rewardProvenancePage([{ ...claimedCosmetic, shopKey: { car: 'green', item: 'unknown' } }], v2)).toThrow()
+})
+
+it('omits Shop gifts whose wallet mutation never committed', () => {
+  const { claimedAt, ...beforeClaim } = claimedCosmetic
+  expect(existingGiftRewardGrant(userId, { ...claimedCosmetic, status: 'already-owned' })).toBeUndefined()
+  expect(existingGiftRewardGrant(userId, { ...beforeClaim, status: 'revoked', revokedAt: claimedAt })).toBeUndefined()
+  expect(existingGiftRewardGrant(userId, { ...beforeClaim, status: 'issued' })).toBeUndefined()
+})
+
+it('queries claimed Shop receipts only after opting in and separates legacy continuations', async () => {
+  fetchNext.mockResolvedValueOnce({ resources: [], continuationToken: 'legacy-token' })
+    .mockResolvedValueOnce({ resources: [claimedCoins], continuationToken: 'mixed-token' })
+  const legacy = await listRewardProvenance(config, filter)
+  const modern = await listRewardProvenance(config, { userId, version: 2 })
+  expect(query.mock.calls[0]?.[0].query).not.toContain('@shopGift')
+  expect(query.mock.calls[1]?.[0]).toMatchObject({
+    query: expect.stringContaining('c.kind IN (@vehicleGift, @outfitGift, @reactionGift, @shopGift) AND c.status = @claimed'),
+    parameters: expect.arrayContaining([{ name: '@shopGift', value: 'shop-gift' }]),
+  })
+  expect(modern.items[0]).toMatchObject({ sourceId: claimedCoins.id })
+  if (!legacy.nextCursor || !modern.nextCursor) throw new Error('Expected both continuations.')
+  await expect(listRewardProvenance(config, { userId, cursor: modern.nextCursor })).rejects.toMatchObject({ status: 400 })
+  await expect(listRewardProvenance(config, { userId, cursor: legacy.nextCursor, version: 2 })).rejects.toMatchObject({ status: 400 })
+})
+
+it('reconciles only claimed coin gifts from the same bounded partition as purchases', async () => {
+  const progress = { ...createProgress(userId, timestamp), revision: 2, _etag: 'rev-2',
+    shop: { coins: claimedCoins.quantity, owned: [], equipped: {} } }
+  const read = async () => ({ resource: progress })
+  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }), items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
+  query.mockReturnValue({ fetchAll: async () => ({ resources: [{ ...claimedCoins, walletRevision: 2 }] }) })
+  expect(await readShopWalletReconciliation(config, userId)).toMatchObject({
+    complete: true, coinsEarned: 0, coinsGifted: 75, coinGiftReceipts: 1,
+    recordedPaidBalance: 75, unattributedCoins: 0, balanceDiscontinuities: 0,
+  })
+  expect(query).toHaveBeenCalledWith(expect.objectContaining({
+    query: expect.stringContaining('c.kind = @shopGift AND c.rewardKind = @shopCoins AND c.status = @claimed'),
+    parameters: expect.arrayContaining([
+      { name: '@shopGift', value: 'shop-gift' }, { name: '@shopCoins', value: 'shop-coins' }, { name: '@claimed', value: 'claimed' },
+    ]),
+  }), { partitionKey: userId, maxItemCount: 251 })
 })

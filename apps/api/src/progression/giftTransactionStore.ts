@@ -1,3 +1,4 @@
+import type { ShopWallet } from '../../../../src/domain/progression/shopWallet.js'
 import { guestActivityFence } from '../auth/guestActivityFence.js'
 import type { OperationInput } from '@azure/cosmos'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -11,7 +12,7 @@ import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { readProgress } from './repository.js'
 import { requireRegisteredReward } from './rewardEligibility.js'
-import { giftId, normalizeGiftMessage, requireGiftKind, type GiftReceipt } from './giftReceipt.js'
+import { GiftUnavailableError, giftId, normalizeGiftMessage, requireGiftKind, type GiftReceipt } from './giftReceipt.js'
 
 const MAX_ATTEMPTS = 5
 
@@ -30,10 +31,13 @@ export interface GiftTransactionAdapter<Request extends GiftRequest, Receipt ext
 export interface GiftClaimPlan {
   readonly status: 'claimed' | 'already-owned'
   readonly operations: readonly OperationInput[]
+  readonly walletRevision?: number
 }
 
 /** Cosmetic adapters can only mutate ownership/presentation fields, never XP or race results. */
 export type GiftPatch = { readonly op: 'set'; readonly path: '/vintageSkin' | '/monsterTruckSkin' | '/ownedOutfits' | '/giftedAvatarRewards' | '/driverProgress'; readonly value: unknown }
+
+type ProgressPatch = GiftPatch | { readonly op: 'set'; readonly path: '/shop'; readonly value: ShopWallet }
 
 export function requireObservedPlayer(current: Awaited<ReturnType<typeof readProgress>>) {
   if (!current?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Player inventory is not initialized.')
@@ -48,7 +52,7 @@ async function requirePlayer(config: ApiConfig, userId: string): Promise<Observe
   return requireObservedPlayer(await readProgress(config, userId))
 }
 
-export function progressGuard(current: ObservedPlayer, patches: readonly GiftPatch[]): OperationInput {
+export function progressGuard(current: ObservedPlayer, patches: readonly ProgressPatch[]): OperationInput {
   const revision = current.revision + Number(patches.length > 0)
   return { operationType: 'Patch', id: current.id, ifMatch: current._etag, resourceBody: {
     condition: 'FROM c WHERE NOT IS_DEFINED(c.accountDeletionRequestedAt)',
@@ -61,21 +65,24 @@ function issueBatch(current: ObservedPlayer, record: GiftReceipt): OperationInpu
     { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(record)) }]
 }
 
-function giftStatusPatch(gift: StoredGift<GiftReceipt>, status: GiftClaimPlan['status'] | 'revoked', now: number): OperationInput {
+function giftStatusPatch(gift: StoredGift<GiftReceipt>, status: GiftClaimPlan['status'] | 'revoked', now: number, walletRevision?: number): OperationInput {
   const timestamp = status === 'revoked' ? '/revokedAt' : '/claimedAt'
   return { operationType: 'Patch', id: gift.id, ifMatch: gift._etag, resourceBody: {
     condition: 'FROM c WHERE c.status = "issued"',
-    operations: [{ op: 'set', path: '/status', value: status }, { op: 'set', path: timestamp, value: now }],
+    operations: [
+      { op: 'set', path: '/status', value: status }, { op: 'set', path: timestamp, value: now },
+      ...(walletRevision === undefined ? [] : [{ op: 'set' as const, path: '/walletRevision', value: walletRevision }]),
+    ],
   } }
 }
 
 function claimBatch(gift: StoredGift<GiftReceipt>, plan: GiftClaimPlan, now: number): OperationInput[] {
-  return [...transientPartitionFence('userId', gift.userId, deletionJobId), ...plan.operations, giftStatusPatch(gift, plan.status, now)]
+  return [...transientPartitionFence('userId', gift.userId, deletionJobId), ...plan.operations, giftStatusPatch(gift, plan.status, now, plan.walletRevision)]
 }
 
 function requireClaimWindow(gift: GiftReceipt, now: number): void {
   if (!Number.isSafeInteger(now) || now < gift.issuedAt || now >= gift.expiresAt)
-    throw new HttpError(HTTP_STATUS.gone, 'Gift is no longer available.')
+    throw new GiftUnavailableError()
 }
 
 /** One fenced transaction protocol for cosmetic and paint rewards. Callers
@@ -128,12 +135,13 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
       const current = await requirePlayer(config, userId)
       const gift = await read(config, userId, key)
       if (!gift) throw new HttpError(HTTP_STATUS.notFound, 'Gift unavailable.')
-      if (gift.status === 'revoked') throw new HttpError(HTTP_STATUS.gone, 'Gift is no longer available.')
+      if (gift.status === 'revoked') throw new GiftUnavailableError()
       if (gift.status !== 'issued') return gift
       requireClaimWindow(gift, now)
       const plan = await adapter.planClaim(config, current, gift, now)
       if (await writePlayerOwnerBatch(config, userId, [...await guestActivityFence(config, userId), ...claimBatch(gift, plan, now)]))
-        return { ...gift, status: plan.status, claimedAt: now }
+        return { ...gift, status: plan.status, claimedAt: now,
+          ...(plan.walletRevision === undefined ? {} : { walletRevision: plan.walletRevision }) }
     }
     throw new HttpError(HTTP_STATUS.conflict, 'Gift claim changed. Retry.')
   }

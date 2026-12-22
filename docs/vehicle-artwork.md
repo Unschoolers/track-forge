@@ -65,53 +65,19 @@ visibility, bridge layering and frame interval p95/p99. Device verification
 remains required.
 
 
-## Paint rarity race effects
+## Equipped finishes, wheel effects and Legendary trails
 
-The existing paint palette order remains authoritative: Rare adds
-paint-matched neon under the car. Super rare adds the same neon, tiny
-five-point gold stars trailing the rear and a metallic body finish. Factory, Common, Uncommon and legacy
-paints are unchanged. No drop rate, ownership,
-protocol, physics or replay changes. The Garage, picker, live flyover and race
-paint the selected body. Rare and Super rare unlock automatic or custom neon
-on both stock and Legendary bodies. Legendary stars or smoke take precedence
-over ordinary glitter. AI stays stock. Recorded ghosts use a neutral gray silhouette without neon, reflections or particles.
+Paint rarity governs drops and unlock costs. Bodies start in Matte and have no automatic glow or glitter. Each car can use one permanent finish across all of its unlocked body colors. Metallic, Chrome and Pearlescent are separate unlocks. Neon, tire streaks and drift smoke each have their own color drawn from paint unlocked anywhere in the garage. The factory body does not provide a swatch. Fixed artwork keeps its body and saved equipment, and still displays owned Neon. Legendary skins retain their own star or smoke trails.
 
-Both bundled Legendary bodies use the same paint source and alpha mask as
-Content Studio uploads. Each factory WebP has a matching magenta `-key.webp`
-and lossless `-mask.webp`. Generate the mask from the final encoded key image
-with Content Studio's vehicle importer. Render the factory finish from that
-pair using Yellow for Vintage and Lime (paint ID `cyan`) for Monster Truck.
-Keep the three files at identical dimensions. Copying a bundled skin in
-Studio imports its key and regenerates the mask. The original paintable
-pixels also control metallic reflections. Nearby and recorded racers stage their own body and paint together
-so identical models with different finishes can share a scene. Reverting the
-presentation changes requires no inventory migration.
+The scene stages diffuse textures by car, body, paint and finish before the first frame. The body mask confines highlights to painted panels. Chrome sharpens the reflected bands. Pearlescent shifts hue with the heading. Medium and High WebGL use a reduced mask and a pooled shader whose light direction follows the car's heading. Low quality, Canvas and reduced motion use baked reflections. Bundled Legendary bodywork uses the same source and alpha-mask workflow as Content Studio uploads. Each factory WebP has a magenta `-key.webp` and lossless `-mask.webp`. Generate the mask from the final encoded key with the Studio importer. Render the factory finish from that pair using Yellow for Vintage and Lime (paint ID `cyan`) for Monster Truck. Keep all three files at identical dimensions. Copying a bundled skin in Studio imports its key and regenerates the mask.
 
-The neon is a cached 64 × 64 color-specific soft-light texture and a pooled
-Phaser image, not a camera bloom/filter pass. The light follows the body
-transform and stays between contact shadows and the body on both world
-elevations. The day/night alpha is fixed. Native cosmetic particle pools share a live
-limit of 8/16/32 (Low/Medium/High); stars emit at the rear using a visual-only
-random sequence and are advanced by the unpaused presentation clock. The
-local car must move before emitting. Reduced motion and Canvas retain the
-static glow but omit glitter. Scene teardown releases images and emitters;
-small reusable textures are retained. No extra full-screen render target.
+Neon uses a cached 64 × 64 color texture and a pooled image between contact shadows and the vehicle on both bridge layers. Legendary particle pools share a live 8/16/32 limit across elevations. Pause freezes those particles, and reduced motion and Canvas retain Neon without particle animation. AI uses stock art. Replay ghosts use an unlit gray silhouette. In [Nearby races](lan-multiplayer.md), Ready takes a snapshot of the equipped appearance. Each live slot uses its own finish, Neon and tire effects, even if two drivers use the same skin. Rematch takes a new snapshot.
 
-Metallic paint uses the body-specific paint mask so reflected bands
-stay on painted panels. Medium/High WebGL uses one reduced mask per equipped
-Super rare body and a pooled, body-sized shader quad per visible metallic car.
-The light direction varies continuously with the car's heading. Nearby cars
-use the same material; each visible shader adds a standalone draw call, so
-compare matched Android captures with multiple metallic cars before claiming
-performance is acceptable. Mask creation and uploads stay outside the race
-loop. The garage preview, Low quality, Canvas and reduced motion bake a static
-studio reflection into the diffuse bitmap. Roll back this cosmetic independently
-of paint inventory and race state.
+Only skids on asphalt take a custom streak color. Slip-driven smoke is independently colored. Ordinary braking smoke, dirt, ice, exhaust and weather keep their own colors. Birth records keep the emitter and bridge layer. Remote motion contributes presentation only and shares the current particle budget. The full race pool stays capped at 90 particles on Low and 180 on other qualities.
 
-Verify all paint tiers on day/night races, ramp/bridge layering, Nearby and
-pause/restart. Run the focused paint-effects and vehicle-renderer tests, then
-the standard gates. Check Android frame pacing against the same race with
-factory paint before expanding the effect to a real-time bloom filter.
+Each public Shop trial replaces a single cosmetic for the drive. The Garage preview, trial, purchase reveal and race combine that choice with the driver's other equipment. Network loss retains the currently connected account's last confirmed race appearance in memory. Sign-out and account changes clear that projection. Mission and wallet writes still require the normal online account flow.
+
+Verify day and night, bridge layering, pause and restart, same-model Nearby opponents, fixed artwork, and the static graphics paths. Compare matched Android frame times before expanding shader and particle use.
 
 ## Monster Truck preview artwork
 

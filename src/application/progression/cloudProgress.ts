@@ -13,6 +13,8 @@ import { CloudRankedClient } from './cloudRankedClient'
 import { CloudCupClient } from './cloudCupClient'
 import { CloudStorageClient } from './cloudStorageClient'
 import { CloudSocialClient } from './cloudSocialClient'
+import type { KeyValueStore } from '@/application/ports/storage'
+import { CloudShopClient, type ShopClient } from './shopClient'
 import type { CloudAccountAccess } from './cloudAccountAccess'
 import type { DrivingMinute, DrivingOwner } from './drivingTimeRecorder'
 import { rehearsalPath, type SeasonRehearsal } from './cloudRehearsal'
@@ -55,6 +57,8 @@ class TemporaryAccountFailure extends Error {}
 
 /** The token is memory-only. A sign-out/account switch invalidates all in-flight responses. */
 export class CloudProgressClient implements CloudProgressPort {
+  readonly shop?: ShopClient
+
   get emailOnly(): boolean { return this.identity.emailOnly === true }
 
   private token: string | undefined
@@ -93,10 +97,11 @@ export class CloudProgressClient implements CloudProgressPort {
   private readonly remembered: RememberedCloudAccount | undefined
 
   constructor(baseUrl: string, private readonly identity: PlayerAuthenticationPort,
-    fetcher: typeof fetch = fetch, { mode = false, remembered, httpOptions }: {
+    fetcher: typeof fetch = fetch, { mode = false, remembered, httpOptions, shopStorage }: {
       mode?: (boolean | 'discover') | undefined
       remembered?: RememberedCloudAccount | undefined
       httpOptions?: CloudHttpOptions | undefined
+      shopStorage?: KeyValueStore
     } = {}) {
     if (identity.hasGuestRecovery) this.hasGuestRecovery = identity.hasGuestRecovery.bind(identity)
     const forgetGuest = identity.forgetGuestCredential?.bind(identity)
@@ -144,6 +149,10 @@ export class CloudProgressClient implements CloudProgressPort {
     this.mode = mode
     this.remembered = remembered
     this.transport = new CloudHttpTransport(baseUrl, fetcher, httpOptions)
+    if (shopStorage) this.shop = new CloudShopClient(this.accountAccess.request, shopStorage,
+      () => this.shopAccount(), receipt => {
+        if ((this.account?.progress?.revision ?? 0) <= receipt.command.expectedRevision) this.lastInventoryReadAt = null
+      })
     const url = new URL(baseUrl)
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
       throw new Error('Cloud progression requires HTTPS.')
@@ -497,6 +506,12 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   snapshot() { this.expireRehearsalIfNeeded(); return this.account }
 
+  private shopAccount() {
+    const account = this.snapshot()
+    if (!account?.progress || account.authOnly || account.rehearsal) return undefined
+    return { owner: account.userId, epoch: this.generation }
+  }
+
   startSeasonRehearsal(): Promise<CloudAccount> {
     this.expireRehearsalIfNeeded()
     if (!this.account?.rehearsalAvailable || this.account.rehearsal) return Promise.reject(new Error('Season rehearsal is unavailable.'))
@@ -674,7 +689,7 @@ export class CloudProgressClient implements CloudProgressPort {
   async paintHistory(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage> {
     if (before !== undefined && (!Number.isSafeInteger(before) || before < 2)) throw new Error('Invalid history cursor.')
     if (!this.account?.progress) throw new Error('Paint inventory unavailable.')
-    return this.accountRequest(`paint-history${before === undefined ? '' : `?before=${before}`}`, { method: 'GET' }, async response => {
+    return this.accountRequest(`paint-history?v=2${before === undefined ? '' : `&before=${before}`}`, { method: 'GET' }, async response => {
       const page = decodePaintHistory(await response.json())
       if (!page || (before !== undefined && page.items.some(item => item.sequence >= before))) throw new Error('Invalid paint history.')
       return page
@@ -948,7 +963,7 @@ function isLiveEventRoute(path: string): boolean {
 }
 
 function preserveProtocolError(path: string): boolean {
-  return path === 'ranked/sessions' || path.startsWith('ranked/sessions/') ||
+  return path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || path.startsWith('shop/') ||
     ['profile/name/ensure', 'profile/name', 'driver-start', 'driver-finish', 'driver-receipt'].includes(path.split('?')[0] ?? '')
 }
 

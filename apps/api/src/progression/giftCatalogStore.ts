@@ -1,8 +1,10 @@
-import type { GiftableReward, GiftCatalogPage, GiftReleaseSource } from '../../../../src/domain/progression/gifting.js'
+import { shopGiftCatalogId, type GiftableReward, type GiftCatalogPage, type GiftProtocolVersion, type GiftReleaseSource } from '../../../../src/domain/progression/gifting.js'
 import { cupExtraReward } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { seasonalAvatarReward } from '../../../../src/domain/progression/seasonalQuest.js'
 import { giftCandidates } from '../../../../src/domain/progression/giftCatalog.js'
 import { isWeeklyCupId, PODIUM_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
+import { resolveOffer } from '../../../../src/domain/progression/shopOffers.js'
+import { readShopConfig } from '../admin/shopConfig.js'
 import { activeCupWeek } from '../cups/cupEffectiveSchedule.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/http.js'
@@ -46,16 +48,28 @@ function seasonalSources(features: ReturnType<typeof readSeasonalGiftFeatures>, 
   })
 }
 
-export async function readGiftCatalog(config: ApiConfig, now: number, beforeWeek?: number): Promise<GiftCatalogPage> {
+async function releasedShopRewards(config: ApiConfig, now: number): Promise<GiftReleaseSource[]> {
+  const terms = await readShopConfig(config)
+  return terms.listings.flatMap(({ car, item }): GiftReleaseSource[] => {
+    const shopKey = { car, item }
+    const offer = resolveOffer(terms, shopKey, now)
+    return offer ? [{ kind: 'shop-cosmetic', id: shopGiftCatalogId(shopKey), release: offer.revision, shopKey }] : []
+  })
+}
+
+export async function readGiftCatalog(config: ApiConfig, now: number, beforeWeek?: number, version: GiftProtocolVersion = 1): Promise<GiftCatalogPage> {
   const current = await activeCupWeek(config, now)
   const start = beforeWeek ?? current
   if (!isWeeklyCupId(start) || start > current)
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift catalog week.')
   const features = readSeasonalGiftFeatures()
-  const candidates = giftCandidates(features)
+  const candidates = giftCandidates(features, version)
   const weeks = releasePage(start)
-  const cups = await Promise.all(weeks.map(week => releasedCupRewards(config, week, now, candidates)))
+  const [cups, shop] = await Promise.all([
+    Promise.all(weeks.map(week => releasedCupRewards(config, week, now, candidates))),
+    version === 2 ? releasedShopRewards(config, now) : [],
+  ])
   const nextWeek = start - WEEKS_PER_PAGE * DAYS_PER_WEEK
-  return { candidates, released: [...seasonalSources(features, now), ...cups.flat()],
+  return { candidates, released: [...seasonalSources(features, now), ...cups.flat(), ...shop],
     ...(isWeeklyCupId(nextWeek) ? { nextWeek } : {}) }
 }

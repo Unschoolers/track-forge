@@ -44,6 +44,8 @@ import './cups/rehearsalCupRoutes.js'
 import './progression/rewardRoutes.js'
 import './social/inboxRoutes.js'
 import './progression/giftRoutes.js'
+import './admin/shopConfigRoutes.js'
+import './progression/shopRoutes.js'
 import './social/trackChallengeRoutes.js'
 import './social/friendRoutes.js'
 import './tracks/personalSync.js'
@@ -131,6 +133,13 @@ function paintHistoryCursor(request: HttpRequest): number | undefined {
   return before
 }
 
+function paintHistoryVersion(request: HttpRequest): 1 | 2 {
+  const versions = request.query.getAll('v')
+  if (!versions.length || (versions.length === 1 && versions[0] === '1')) return 1
+  if (versions.length === 1 && versions[0] === '2') return 2
+  throw new HttpError(HTTP_STATUS.badRequest, 'Invalid paint history version.')
+}
+
 async function readPlayerProgressionHistory(config: ApiConfig, userId: string) {
   const progress = await readProgress(config, userId)
   const [outfits, seasonCardDates] = await Promise.all([
@@ -159,7 +168,7 @@ export function handler(action: Action) {
           liveEvents: liveEventStatus(progress, liveEvents) }, origin)
       }
       if (action === 'paint-history') {
-        return response(HTTP_STATUS.ok, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
+        return response(HTTP_STATUS.ok, await listPaintTransactions(config, userId, now, paintHistoryCursor(request), paintHistoryVersion(request)), origin)
       }
       if (action === 'progression-history') {
         return response(HTTP_STATUS.ok, await readPlayerProgressionHistory(config, userId), origin)

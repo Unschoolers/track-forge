@@ -1,4 +1,5 @@
-import { resolvePaintNeon, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import { VINTAGE_SKIN_ID, matchesVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { TREE_SIZE, sceneryScale, sceneryRotation } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY } from '@/domain/config'
@@ -74,6 +75,7 @@ export interface FlyoverAppearance {
   skin?: VehicleSkinId | undefined
   paint?: PaintChoice | undefined
   neonColor?: PaintColor | undefined
+  finish?: ShopAppearance['finish'] | undefined
 }
 
 interface FlyoverFrame extends FlyoverAppearance {
@@ -211,17 +213,18 @@ function createFlyoverCarPainter(night: boolean) {
     ctx.restore()
   }
 
-  function drawPlayer(ctx: CanvasRenderingContext2D, car: CarId, { vintage, skin = vintage ? VINTAGE_SKIN_ID : undefined, paint = 'factory', neonColor }: FlyoverAppearance): void {
+  function drawPlayer(ctx: CanvasRenderingContext2D, car: CarId, { vintage, skin = vintage ? VINTAGE_SKIN_ID : undefined, paint = 'factory', neonColor, finish = 'matte' }: FlyoverAppearance): void {
     const validSkin = matchesVehicleSkin(skin, car) ? skin : undefined
-    const key = `${car}:${validSkin ?? ''}:${paint}`
+    const key = `${car}:${validSkin ?? ''}:${paint}:${finish}`
     const image = getVehicleBodyBitmap(car, validSkin)
     if (key !== cachedKey || cachedSource !== image) {
       cachedKey = key
       cachedSource = image
-      bitmap = image && paint !== 'factory' ? createPaintedVehicleBitmap(image, car, paint, { skin: validSkin, night }) : undefined
+      bitmap = image && (paint !== 'factory' || finish !== 'matte')
+        ? createPaintedVehicleBitmap(image, car, paint, { skin: validSkin, night, finish }) : undefined
     }
     const bounds = vehicleSkinBounds(car, validSkin)
-    const color = resolvePaintNeon(car, paint, neonColor)
+    const color = neonColor
     if (color !== glowColor) {
       glowColor = color
       glow = color ? createFlyoverNeon(color) : undefined

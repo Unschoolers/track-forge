@@ -1,7 +1,8 @@
 import { isCarId, type CarId } from '../carId.js'
-import { PAINT_CONVERSION_V2_COST, nextPaintRarity, PAINT_IDS, isPaintColor, isPaintConversionBatchCount, type PaintColor, type PaintInventory } from './carPaint.js'
+import { PAINT_CONVERSION_V2_COST, nextPaintRarity, PAINT_IDS, isPaintColor, paintOwner, paintRarity, isPaintConversionBatchCount, type PaintColor, type PaintInventory } from './carPaint.js'
 
 import { MAX_DRIVER_LEVEL, driverLevelRewardCans } from './driverXp.js'
+import { isShopOperationId } from './shopOperationId.js'
 
 export interface DriverRewardLevels {
   readonly from: number
@@ -10,12 +11,17 @@ export interface DriverRewardLevels {
   readonly policy?: 2
 }
 
-const PAINT_TRANSACTION_TYPES = ['opening-balance', 'quest-reward', 'paint-purchase', 'inbox-gift', 'paint-conversion', 'driver-level-reward', 'live-event-reward'] as const
+const PAINT_TRANSACTION_TYPES = ['opening-balance', 'quest-reward', 'paint-purchase', 'inbox-gift', 'paint-conversion', 'driver-level-reward', 'live-event-reward', 'shop-sale'] as const
 export type PaintTransactionType = typeof PAINT_TRANSACTION_TYPES[number]
 
 function isTransactionType(value: unknown): value is PaintTransactionType {
   return PAINT_TRANSACTION_TYPES.some(type => type === value)
 }
+export interface ShopSaleCredit {
+  readonly rate: number
+  readonly credited: number
+}
+
 export interface PaintTransaction {
   readonly id: string
   readonly kind: 'paint-transaction'
@@ -29,6 +35,7 @@ export interface PaintTransaction {
   readonly economyVersion: 1
   readonly delta: Readonly<Partial<Record<PaintColor, number>>>
   readonly driverLevels?: DriverRewardLevels
+  readonly shopSale?: ShopSaleCredit
   readonly legacyImported?: boolean
 }
 
@@ -49,10 +56,11 @@ function validEarnedAt(earnedAt: unknown, type: unknown, timestamp: number): boo
 
 function decodePaintDelta(raw: unknown, type: PaintTransaction['type']): PaintTransaction['delta'] | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const debit = type === 'paint-purchase' || type === 'shop-sale'
   const delta: Partial<Record<PaintColor, number>> = {}
   for (const [color, amount] of Object.entries(raw)) {
     if (!isPaintColor(color) || typeof amount !== 'number' || !Number.isSafeInteger(amount) || !amount ||
-        (type !== 'paint-conversion' && (type === 'paint-purchase' ? amount > 0 : amount < 0))) return null
+        (type !== 'paint-conversion' && (debit ? amount > 0 : amount < 0))) return null
     delta[color] = amount
   }
   if (type !== 'opening-balance' && !Object.keys(delta).length) return null
@@ -84,7 +92,26 @@ function decodeRewardMetadata(type: PaintTransactionType, sourceId: string, delt
 }
 
 function validTransactionId(id: unknown, type: PaintTransactionType, sourceId: string): id is string {
-  return typeof id === 'string' && (type === 'paint-conversion' ? id === `paint:${sourceId}` : id.startsWith('paint:'))
+  if (type === 'paint-conversion' || type === 'shop-sale') return id === `paint:${sourceId}`
+  return typeof id === 'string' && id.startsWith('paint:')
+}
+
+export function validShopSale(sourceId: string, delta: PaintTransaction['delta'], credit: unknown): credit is ShopSaleCredit {
+  if (!sourceId.startsWith('shop:') || !isShopOperationId(sourceId.slice(5)) || !credit || typeof credit !== 'object' || Array.isArray(credit)) return false
+  const { rate, credited } = credit as Record<string, unknown>
+  if (!integerInRange(rate, 1) || !integerInRange(credited, 1) || Object.keys(credit).length !== 2) return false
+  let cans = 0
+  for (const [color, amount] of Object.entries(delta)) {
+    if (!isPaintColor(color) || paintRarity(paintOwner(color), color) !== 'Super rare' || typeof amount !== 'number' || !integerInRange(-amount, 1)) return false
+    cans -= amount
+  }
+  return Number.isSafeInteger(cans) && cans * rate === credited
+}
+
+function decodeSaleMetadata(type: PaintTransactionType, sourceId: string, delta: PaintTransaction['delta'], credit: unknown): Pick<PaintTransaction, 'shopSale'> | null {
+  if (type !== 'shop-sale') return credit === undefined ? {} : null
+  if (!validShopSale(sourceId, delta, credit)) return null
+  return { shopSale: { rate: credit.rate, credited: credit.credited } }
 }
 
 export function decodePaintTransaction(value: unknown): PaintTransaction | null {
@@ -99,9 +126,10 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
   const delta = decodePaintDelta(v.delta, v.type)
   if (!delta) return null
   const metadata = decodeRewardMetadata(v.type, v.sourceId, delta, v.driverLevels)
-  if (!metadata) return null
+  const sale = decodeSaleMetadata(v.type, v.sourceId, delta, v.shopSale)
+  if (!metadata || !sale) return null
   return { id: v.id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: v.sequence,
-    timestamp: v.timestamp, ...(typeof v.earnedAt === 'number' ? { earnedAt: v.earnedAt } : {}), type: v.type, sourceId: v.sourceId, delta, ...metadata, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
+    timestamp: v.timestamp, ...(typeof v.earnedAt === 'number' ? { earnedAt: v.earnedAt } : {}), type: v.type, sourceId: v.sourceId, delta, ...metadata, ...sale, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
 }
 
 

@@ -8,8 +8,9 @@ import { racePlayerSkin, VehicleSpriteRenderer } from '@/phaser/rendering/vehicl
 import { vehicleBitmapBounds, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import * as vehicleBitmapArt from '@/presentation/vehicleBitmapArt'
 import { createGhostVehicleArtwork } from '@/phaser/rendering/ghostVehicleArtwork'
+import { finishStyle } from '@/presentation/metallicVehicleFinish'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
-import { createPaintedVehicleBitmap, createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
+import { canApplyVehicleFinish, createPaintedVehicleBitmap, createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
 
 vi.mock('@/phaser/rendering/ghostVehicleArtwork', () => ({
   createGhostVehicleArtwork: vi.fn(() => document.createElement('canvas')),
@@ -18,6 +19,7 @@ vi.mock('@/phaser/rendering/ghostVehicleArtwork', () => ({
 vi.mock('@/presentation/vehiclePaintArt', () => ({
   createPaintedVehicleBitmap: vi.fn(() => document.createElement('canvas')),
   createVehiclePaintContext: vi.fn(),
+  canApplyVehicleFinish: vi.fn(() => true),
 }))
 
 function fakeScene() {
@@ -216,19 +218,19 @@ it('uses one shared Vintage texture for the local Yellow player, preserving riva
 it.each([
   ['yellow', 'yellow:vintage', 'blue', 'red', 'vintage'],
   ['green', 'green:monster-truck', 'yellow', 'green', 'green:monster-truck'],
-] as const)('pairs %s paint with the right body, neon, normal map and trail across local, Nearby and ghost draws',
+] as const)('pairs %s paint with the right body, owned neon, normal map and trail across local, Nearby and ghost draws',
   (car, id, paint, peerPaint, normal) => {
     const { scene, images } = fakeScene()
     const stock = document.createElement('img')
     const skin = { id, car, bitmap: document.createElement('img'), bounds: SEASONAL_VEHICLE_ART[id].bounds() }
-    const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+    const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), drawNeon: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
     const sun = { texture: vi.fn((key: string) => key), apply: vi.fn() }
     const painter = vi.mocked(createPaintedVehicleBitmap).mockClear()
     const ghost = { car, t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null,
       appearance: { paint, skin: id, neonColor: 'orange' as const } }
     const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => stock,
       { [car]: { owned: [paint], equipped: paint } }, {
-        ghost, skin, neonColor: 'cyan', sun: sun as never, rarityEffects: effects as never,
+        ghost, skin, playerAppearance: { car, paint, skin: id, finish: 'matte', neon: 'cyan' }, sun: sun as never, rarityEffects: effects as never,
         nearbyPaints: [{ car, paint: peerPaint, skin: id }, { car, paint }],
       })
     const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
@@ -251,9 +253,7 @@ it.each([
     expect(local?.displayWidth).toBe(skin.bounds.width)
     expect(sun.texture).toHaveBeenCalledWith(local?.texture.key, normal)
     expect(effects.drawLegendarySkin.mock.calls.map(call => call.slice(1))).toEqual([[true, id], [true, id]])
-    expect(effects.draw.mock.calls.map(call => [call[1], call[3].neonColor, call[3].moving])).toEqual([
-      [paint, 'cyan', false], [peerPaint, 'magenta', false], [paint, undefined, true],
-    ])
+    expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual(['cyan'])
     expect(replay?.setAlpha).toHaveBeenLastCalledWith(1)
     renderer.beginFrame()
     renderer.drawPlayer(car, 0, 0, pose)
@@ -262,21 +262,26 @@ it.each([
     for (const sprite of images) expect(scene.textures.exists(sprite.texture.key)).toBe(false)
   })
 
-function metallicPaintFixture() {
+function mockMetallicArtwork() {
   const mask = document.createElement('canvas')
   mask.width = 768
   mask.height = 384
-  vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _car, paint, options) => {
-    if (paint === 'silver') options?.onMetallicMask?.(mask)
+  vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _car, _paint, options) => {
+    options?.onMetallicMask?.(mask)
     return document.createElement('canvas')
   })
   const context = { canvas: mask, drawImage: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn(),
     createLinearGradient: () => ({ addColorStop: vi.fn() }) }
   vi.mocked(createVehiclePaintContext).mockReturnValue(context as unknown as CanvasRenderingContext2D)
-  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  return { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+}
+
+function metallicPaintFixture() {
+  const image = mockMetallicArtwork()
   return (scene: ReturnType<typeof fakeScene>['scene'], dynamic = true) =>
     new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
       { blue: { equipped: 'silver', owned: ['silver'] } }, { nearbyPaints: [{ car: 'blue', paint: 'silver' }], skin: undefined, sun: undefined, rarityEffects: undefined,
+      playerAppearance: { car: 'blue', paint: 'silver', finish: 'metallic' },
       reflectionLight: { angle: Math.PI / 2, strength: .8, night: false, dynamic } })
 }
 
@@ -287,19 +292,18 @@ function expectReflectionLayering(local: ReturnType<typeof fakeScene>['shaders']
   expect(local?.sprite.depth).toBeLessThan(images[1]?.depth ?? 0)
 }
 
-it('renders continuous world-aligned reflections for local and nearby cars', () => {
+it('renders world-aligned reflections only on the equipped car when a nearby racer shares its paint', () => {
   const { scene, images, shaders } = fakeScene()
   const renderer = metallicPaintFixture()(scene)
-  expect(scene.textures.addCanvas).toHaveBeenCalledTimes(2)
+  expect(scene.textures.addCanvas).toHaveBeenCalledTimes(3)
   renderer.beginFrame()
   renderer.drawPlayer('blue', 10, 0, { angle: 0, scaleX: .8, scaleY: 1.1, depth: 5 })
   renderer.drawPaint('blue', 'silver', 20, { y: 1, angle: Math.PI / 2, scaleX: 1, scaleY: 1, depth: 5 })
   renderer.endFrame()
-  const local = shaders[0], peer = shaders[1]
-  expect(local?.sprite.texture.key).toBe('trackforge-player-paint-blue-silver-reflection')
-  expect(peer?.sprite.texture.key).toBe(local?.sprite.texture.key)
+  const local = shaders[0]
+  expect(local?.sprite.texture.key).toBe('trackforge-shop-paint-blue-stock-silver-metallic-reflection')
+  expect(images[1]?.texture.key).toBe('trackforge-player-paint-blue-silver')
   expect((local?.uniforms().lightDirection as number[] | undefined ?? [])[1]).toBeCloseTo(1)
-  expect((peer?.uniforms().lightDirection as number[] | undefined ?? [])[0]).toBeCloseTo(1)
   expectReflectionLayering(local, images)
   renderer.beginFrame()
   renderer.drawPlayer('blue', 10, 0, { angle: .01, scaleX: .8, scaleY: 1.1, depth: 5 })
@@ -309,11 +313,10 @@ it('renders continuous world-aligned reflections for local and nearby cars', () 
   renderer.drawPlayer('blue', 10, 0, { angle: 2 * Math.PI + .01, scaleX: .8, scaleY: 1.1, depth: 5 })
   renderer.endFrame()
   expect((local?.uniforms().lightDirection as number[] | undefined ?? [])[0]).toBeCloseTo(Math.sin(.01))
-  expect(peer?.sprite.visible).toBe(false)
-  expect(scene.add.shader).toHaveBeenCalledTimes(2)
+  expect(scene.add.shader).toHaveBeenCalledTimes(1)
   renderer.destroy()
   expect(local?.sprite.destroy).toHaveBeenCalledOnce()
-  expect(scene.textures.remove).toHaveBeenCalledWith('trackforge-player-paint-blue-silver-reflection')
+  expect(scene.textures.remove).toHaveBeenCalledWith('trackforge-shop-paint-blue-stock-silver-metallic-reflection')
 })
 
 it('recreates masks on restart, skips them in static mode and cleans up on failure', () => {
@@ -321,25 +324,126 @@ it('recreates masks on restart, skips them in static mode and cleans up on failu
   const start = metallicPaintFixture()
   start(scene).destroy()
   start(scene).destroy()
-  expect(scene.textures.exists('trackforge-player-paint-blue-silver-reflection')).toBe(false)
+  expect(scene.textures.exists('trackforge-shop-paint-blue-stock-silver-metallic-reflection')).toBe(false)
   start(scene, false).destroy()
   const addCanvas = scene.textures.addCanvas.getMockImplementation()
   scene.textures.addCanvas.mockImplementationOnce((key, canvas) => addCanvas?.(key, canvas) ?? { add: vi.fn() })
   scene.textures.addCanvas.mockImplementationOnce(() => { throw new Error('Diffuse texture upload failed') })
   expect(() => start(scene)).toThrow('Diffuse texture upload failed')
-  expect(scene.textures.exists('trackforge-player-paint-blue-silver-reflection')).toBe(false)
+  expect(scene.textures.exists('trackforge-shop-paint-blue-stock-silver-metallic-reflection')).toBe(false)
 })
 
-it('applies independent neon colors to local and nearby cars of the same model', () => {
+
+it.each([
+  ['factory', 'metallic', undefined, true, 'trackforge-shop-paint-blue-stock-factory-metallic-reflection'],
+  ['factory', 'metallic', undefined, false, undefined],
+  ['factory', 'chrome', undefined, true, 'trackforge-shop-paint-blue-stock-factory-chrome-reflection'],
+  ['cyan', 'pearlescent', undefined, true, 'trackforge-shop-paint-blue-stock-cyan-pearlescent-reflection'],
+  ['factory', 'pearlescent', undefined, false, undefined],
+  ['factory', 'matte', 'gold', true, 'trackforge-shop-paint-blue-stock-factory-metallic-reflection'],
+  ['silver', 'matte', 'gold', true, 'trackforge-shop-paint-blue-stock-silver-metallic-reflection'],
+] as const)('stages %s shop %s independently of the same body and paint in another draw',
+  (paint, finish, neon, dynamic, shaderKey) => {
+    const { scene, images, shaders } = fakeScene()
+    const image = mockMetallicArtwork()
+    const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), drawNeon: vi.fn(), destroy: vi.fn() }
+    const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, {
+      shopTrial: { car: 'blue', paint, finish, neon },
+      playerAppearance: { car: 'blue', paint: 'cyan', finish: 'metallic', neon: 'magenta' },
+      nearbyPaints: [{ car: 'blue', paint }],
+      rarityEffects: effects as never,
+      reflectionLight: { angle: 0, strength: 1, night: false, dynamic },
+    })
+    const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
+    renderer.beginFrame()
+    renderer.drawPlayer('blue', 0, 0, pose)
+    renderer.drawPaint('blue', paint, 10, { ...pose, y: 0 })
+    renderer.drawPlayer('red', 20, 0, pose)
+    renderer.endFrame()
+
+    const visibleFinish = finish === 'matte' ? 'metallic' : finish
+    const trialKey = `trackforge-shop-paint-blue-stock-${paint}-${visibleFinish}`
+    expect(images.map(sprite => sprite.texture.key)).toEqual([
+      trialKey, paint === 'factory' ? 'trackforge-vehicle-blue' : `trackforge-player-paint-blue-${paint}`, 'trackforge-vehicle-red',
+    ])
+    expect(shaders.map(item => item.sprite.texture.key)).toEqual(shaderKey ? [shaderKey] : [])
+    if (shaderKey) expect(shaders[0]?.uniforms().finishMaterial).toEqual(finishStyle(visibleFinish)?.material)
+    expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual([neon ?? 'magenta'])
+    renderer.destroy()
+    expect(scene.textures.remove).toHaveBeenCalledWith(trialKey)
+    if (shaderKey) expect(scene.textures.remove).toHaveBeenCalledWith(shaderKey)
+  })
+
+it.each(['chrome', 'pearlescent'] as const)('updates the equipped %s lighting without re-uploading the mask', finish => {
+  const { scene, shaders } = fakeScene()
+  const image = mockMetallicArtwork()
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, {
+    playerAppearance: { car: 'red', paint: 'factory', finish },
+    reflectionLight: { angle: 0, strength: .8, night: true, dynamic: true },
+  })
+  const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 23 }
+  renderer.beginFrame()
+  renderer.drawPlayer('red', 0, 0, pose)
+  renderer.endFrame()
+  const first = shaders[0]?.uniforms()
+  const uploads = scene.textures.addCanvas.mock.calls.length
+  renderer.beginFrame()
+  renderer.drawPlayer('red', 0, 0, { ...pose, angle: Math.PI })
+  renderer.endFrame()
+  expect(first?.night).toBe(1)
+  expect(first?.finishBands).toEqual(finishStyle(finish)?.bands)
+  expect(shaders[0]?.uniforms().lightDirection).not.toEqual(first?.lightDirection)
+  expect(shaders[0]?.sprite.texture.key).toBe(`trackforge-shop-paint-red-stock-factory-${finish}-reflection`)
+  expect(scene.textures.addCanvas).toHaveBeenCalledTimes(uploads)
+  expect(scene.add.shader).toHaveBeenCalledOnce()
+  renderer.destroy()
+})
+
+it('keys a trial finish by its loaded skin and falls back to stock when that skin is unavailable', () => {
+  const { scene, images } = fakeScene()
+  const image = mockMetallicArtwork()
+  const id = studioSkinId('blue:shop-test', 'a'.repeat(64))
+  const skin = { id, car: 'blue' as const, bitmap: document.createElement('img'), bounds: vehicleBitmapBounds('blue') }
+  const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValueOnce(skin).mockReturnValue(undefined)
+  const shopTrial = { car: 'blue', skin: id, paint: 'factory', finish: 'metallic' } as const
+  const start = () => new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, { shopTrial })
+  const draw = (renderer: VehicleSpriteRenderer) => renderer.drawPlayer('blue', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+  try {
+    const loaded = start()
+    draw(loaded)
+    expect(loaded.playerSkinId).toBe(id)
+    expect(images[0]?.texture.key).toBe(`trackforge-shop-paint-blue-${id}-factory-metallic`)
+    loaded.destroy()
+
+    const missing = start()
+    draw(missing)
+    expect(missing.playerSkinId).toBeUndefined()
+    expect(images[1]?.texture.key).toBe('trackforge-shop-paint-blue-stock-factory-metallic')
+    missing.destroy()
+
+    lookup.mockReturnValueOnce(skin)
+    vi.mocked(canApplyVehicleFinish).mockReturnValueOnce(false)
+    const fixed = start()
+    draw(fixed)
+    expect(fixed.playerSkinId).toBeUndefined()
+    expect(images[2]?.texture.key).toBe('trackforge-shop-paint-blue-stock-factory-metallic')
+    fixed.destroy()
+  } finally {
+    lookup.mockRestore()
+  }
+})
+
+it('applies purchased neon to common paint while legacy Nearby neon stays out of the render', () => {
   const { scene } = fakeScene()
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
-  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), drawNeon: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
-    { blue: { equipped: 'silver', owned: ['silver'] } }, { nearbyPaints: [{ car: 'blue', paint: 'silver' }], skin: undefined, sun: undefined, rarityEffects: effects as never, reflectionLight: undefined, neonColor: 'cyan' })
+    { blue: { equipped: 'cyan', owned: ['cyan'] } }, { nearbyPaints: [{ car: 'blue', paint: 'silver' }], rarityEffects: effects as never,
+      playerAppearance: { car: 'blue', paint: 'cyan', finish: 'matte', neon: 'gold' } })
   renderer.beginFrame(.1, true)
   renderer.drawPlayer('blue', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5, moving: true })
   renderer.drawPaint('blue', 'silver', 10, { y: 0, angle: 0, scaleX: 1, scaleY: 1, depth: 5, skinId: undefined, neonColor: 'magenta' })
-  expect(effects.draw.mock.calls.map(call => call[3].neonColor)).toEqual(['cyan', 'magenta'])
+  expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual(['gold'])
   renderer.destroy()
 })
 
@@ -418,7 +522,7 @@ it('uses the monster truck texture and Legendary effects only for the preview pl
   const { scene, images } = fakeScene()
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
   const monster = { id: 'green:monster-truck' as const, car: 'green' as const, bitmap: image, bounds: SEASONAL_VEHICLE_ART['green:monster-truck'].bounds() }
-  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), drawNeon: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, { skin: monster, rarityEffects: effects as never })
   renderer.beginFrame(.1, true)
   const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
@@ -487,4 +591,99 @@ it('does not allocate a tread shader in static graphics mode', () => {
   frame(100)
   expect(shaders).toHaveLength(0)
   renderer.destroy()
+})
+
+it('uses fixed unmasked bodywork throughout the race and keeps the independent Neon', () => {
+  const { scene, images } = fakeScene()
+  const stock = document.createElement('img')
+  const skin = { id: 'yellow:vintage', car: 'yellow', bitmap: document.createElement('img'),
+    bounds: SEASONAL_VEHICLE_ART['yellow:vintage'].bounds() } as const
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), drawNeon: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  vi.mocked(canApplyVehicleFinish).mockReturnValueOnce(false)
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => stock, undefined, {
+    skin, playerAppearance: { car: 'yellow', paint: 'blue', skin: skin.id, finish: 'metallic', neon: 'gold' },
+    rarityEffects: effects as never, reflectionLight: { angle: 0, strength: 1, night: true, dynamic: true },
+  })
+  const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
+  renderer.beginFrame(.1, true)
+  renderer.drawPlayer('yellow', 0, 0, pose)
+  renderer.endFrame()
+  expect(renderer.playerSkinId).toBe(skin.id)
+  expect(images[0]?.texture.key).toBe('trackforge-vehicle-yellow-vintage')
+  expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual(['gold'])
+  expect(effects.drawLegendarySkin.mock.calls.map(call => call[2])).toEqual([skin.id])
+  expect(scene.textures.addCanvas).not.toHaveBeenCalled()
+  expect(scene.add.shader).not.toHaveBeenCalled()
+  renderer.destroy()
+})
+
+it('stages finish and Neon by live slot while keeping the same model and replay independent', () => {
+  const { scene, images, shaders } = fakeScene()
+  const image = mockMetallicArtwork()
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), drawNeon: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const id = studioSkinId('blue:shared', 'b'.repeat(64))
+  const skin = { id, car: 'blue' as const, bitmap: image, bounds: vehicleBitmapBounds('blue') }
+  const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValue(skin)
+  const ghost = { car: 'blue', t: 0, x: 99, y: 99, z: 0, angle: 0, structureRunId: null,
+    appearance: { paint: 'factory', skin: id } } as const
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, {
+    ghost,
+    nearbyPaints: [
+      { car: 'blue', paint: 'factory', slot: 1, nearbyAppearance: { car: 'blue', paint: 'factory', skin: id, finish: 'chrome', neon: 'gold' } },
+      { car: 'blue', paint: 'factory', slot: 2, nearbyAppearance: { car: 'blue', paint: 'factory', skin: id, finish: 'pearlescent', neon: 'violet' } },
+    ],
+    rarityEffects: effects as never,
+    reflectionLight: { angle: 0, strength: 1, night: false, dynamic: true },
+  })
+  renderer.beginFrame()
+  const pose = { y: 20, angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
+  renderer.drawPaint('blue', 'factory', 1, { ...pose, slot: 1 })
+  renderer.drawPaint('blue', 'factory', 2, { ...pose, slot: 2 })
+  renderer.drawGhost(ghost, 1, 5)
+  renderer.endFrame()
+  expect(images.map(sprite => sprite.texture.key)).toEqual([
+    `trackforge-shop-paint-blue-${id}-factory-chrome`,
+    `trackforge-shop-paint-blue-${id}-factory-pearlescent`,
+    `trackforge-ghost-${id}`,
+  ])
+  expect(shaders.map(frame => frame.uniforms().finishMaterial)).toEqual([
+    finishStyle('chrome')?.material, finishStyle('pearlescent')?.material,
+  ])
+  expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual(['gold', 'violet'])
+  expect(createGhostVehicleArtwork).toHaveBeenCalledWith(image)
+  renderer.destroy()
+  lookup.mockRestore()
+})
+
+it.each(['fixed', 'paintable', 'disposed'])('loads a previously unseen Nearby Studio body without delaying staging (%s)', async mode => {
+  const { scene, images } = fakeScene()
+  const id = studioSkinId('blue:remote', 'c'.repeat(64))
+  const bitmap = document.createElement('img')
+  const skin = { id, car: 'blue' as const, bitmap, bounds: vehicleBitmapBounds('blue') }
+  const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValueOnce(undefined).mockReturnValue(skin)
+  const loadNearbySkin = vi.fn(() => Promise.resolve())
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => bitmap, undefined, {
+    loadNearbySkin, nearbyPaints: [
+      { car: 'blue', paint: 'silver', slot: 2, nearbyAppearance: { car: 'blue', paint: 'silver', skin: id, finish: 'chrome' } },
+    ],
+  })
+  const draw = () => {
+    renderer.beginFrame()
+    renderer.drawPaint('blue', 'silver', 0, { slot: 2, y: 0, angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+    renderer.endFrame()
+    return images[0]?.texture.key
+  }
+  try {
+    expect(loadNearbySkin).toHaveBeenCalledWith(id)
+    expect(draw()).toBe('trackforge-vehicle-blue')
+    if (mode === 'disposed') renderer.destroy()
+    else vi.mocked(canApplyVehicleFinish).mockReturnValueOnce(mode === 'paintable')
+    await Promise.resolve()
+    const key = `trackforge-vehicle-${id.replace(':', '-')}`
+    if (mode === 'disposed') expect(scene.textures.exists(key)).toBe(false)
+    else expect(draw()).toBe(mode === 'fixed' ? key : `trackforge-shop-paint-blue-${id}-silver-chrome`)
+  } finally {
+    if (mode !== 'disposed') renderer.destroy()
+    lookup.mockRestore()
+  }
 })

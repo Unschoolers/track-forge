@@ -154,3 +154,37 @@ it('emits a bounded cosmetic exhaust and spark pair only on active boost ticks w
   expect(sample(7).particles).toEqual([])
   expect(advanceRaceEffects(createRaceEffectsState(), [{ ...car, driftBoost: { ...car.driftBoost, phase: 'ready' } }], [], 1 / 60, { random, tick: 6 }).particles).toEqual([])
 })
+
+
+it('preserves the actual source and asphalt flag when same-model cars leave marks on different decks', () => {
+  const primary = vehicles().find(vehicle => vehicle.player)
+  const rival = vehicles().find(vehicle => !vehicle.player)
+  if (!primary || !rival) throw new Error('Missing tire effects fixtures')
+  const local = { ...primary, currentSurface: 'street' as const, braking: false }
+  const other = { ...rival, car: local.car, currentSurface: 'ice' as const, braking: true }
+  const result = advanceRaceEffects(createRaceEffectsState(), [other, local], [], 1 / 60, {
+    random: { next: () => 0 }, tick: 4, isRaised: vehicle => vehicle.id === local.id,
+  })
+  expect(result.skids.map(mark => [mark.vehicleId, mark.street, mark.raised])).toEqual([
+    [other.id, undefined, undefined], [other.id, undefined, undefined],
+    [local.id, true, true], [local.id, true, true],
+  ])
+  expect(result.particles.find(item => item.kind === 'tire-smoke')).toMatchObject({ vehicleId: local.id, drift: true, raised: true })
+})
+
+it('records braking smoke as neutral and does not add a random draw to drift smoke', () => {
+  const player = vehicles().find(vehicle => vehicle.player)
+  if (!player) throw new Error('Missing player fixture')
+  const car = { ...player, currentSurface: 'street' as const }
+  let draws = 0
+  const random = { next: () => { draws++; return 0 } }
+  const before = createRaceEffectsState()
+  const braking = advanceRaceEffects(before, [car], [], 1 / 60, { random, tick: 4 })
+  const smoke = braking.particles.find(item => item.kind === 'tire-smoke')
+  expect(smoke?.vehicleId).toBe(car.id)
+  expect(smoke?.drift).toBeUndefined()
+  expect(draws).toBe(2)
+  const sliding = advanceRaceEffects(before, [{ ...car, braking: false }], [], 1 / 60, { random, tick: 4 })
+  expect(sliding.particles.find(item => item.kind === 'tire-smoke')).toMatchObject({ vehicleId: car.id, drift: true })
+  expect(draws).toBe(2)
+})

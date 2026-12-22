@@ -10,6 +10,7 @@ const iconPaths: Record<string, string> = {
   health: '<path d="M3 12h4l2-5 4 10 2.3-5H21"/>',
   analytics: '<path d="M4 19V5M4 19h17M7 15l4-4 3 2 6-7"/><circle cx="20" cy="6" r="1"/>',
   moderation: '<path d="M12 3 20 6v5c0 5-3.3 8.3-8 10-4.7-1.7-8-5-8-10V6l8-3Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/>',
+  shop: '<path d="M3 5h2l2.5 11h11l2-8H7M9 20h.1M17 20h.1"/>',
   market: '<path d="M4 8h16l-1.5 12h-13L4 8Z"/><path d="M8 8a4 4 0 0 1 8 0M8 12v.1M16 12v.1"/>',
   announcements: '<path d="M4 10v4h3l9 4V6l-9 4H4Z"/><path d="m7 14 1.5 5h3L10 15M19 9a4 4 0 0 1 0 6"/>',
   content: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 14h18M8 3v11m7-6h3M16.5 6.5v3"/>',

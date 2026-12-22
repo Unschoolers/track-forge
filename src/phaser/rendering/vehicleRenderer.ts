@@ -6,6 +6,7 @@ import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
 import { projectSunShadow, projectSunShadowOntoTerrain } from '@/phaser/rendering/lighting'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 export { isVehicleAboveStructures } from '@/domain/race/trackContext'
+import type { NearbyVehiclePose } from '@/application/multiplayer/nearbyPoseSync'
 import type { GhostPose } from '@/application/race/ghostReplay'
 import { getVehicleArtwork, resolveVehicleLightAnchors, vehiclePaintColor, VEHICLE_VISUAL_SCALE, type VehicleArtwork, type VehicleLightAnchors } from '@/presentation/vehicleArtwork'
 
@@ -273,14 +274,17 @@ export function renderGhostVehicle(
 /** Render a human opponent as a solid car. Nearby racing is non-colliding, not translucent. */
 export function renderNearbyVehicle(
   graphics: Phaser.GameObjects.Graphics,
-  pose: GhostPose,
+  pose: NearbyVehiclePose,
   painter?: VehicleBodyPainter,
   shadows?: Phaser.GameObjects.Graphics,
 ): void {
   const scale = elevationVisualScale(pose.z)
-  const painted = (pose.paint || pose.skin || pose.neonColor) && painter?.drawPaint
-    ? painter.drawPaint(pose.car, pose.paint ?? 'factory', pose.x, { y: pose.y, angle: pose.angle, scaleX: scale, scaleY: scale, depth: graphics.depth, skinId: pose.skin, neonColor: pose.neonColor })
-    : painter?.draw(pose.car, pose.x, pose.y, { angle: pose.angle, scaleX: scale, scaleY: scale, depth: graphics.depth })
+  const body = { angle: pose.angle, scaleX: scale, scaleY: scale, depth: graphics.depth }
+  const painted = (pose.slot !== undefined || pose.paint || pose.skin || pose.neonColor) && painter?.drawPaint
+    ? painter.drawPaint(pose.car, pose.paint ?? 'factory', pose.x, {
+      ...body, y: pose.y, slot: pose.slot, skinId: pose.skin, neonColor: pose.neonColor,
+    })
+    : painter?.draw(pose.car, pose.x, pose.y, body)
   const shadow = painted && shadows ? shadows : graphics
   shadow.save()
   shadow.translateCanvas(pose.x, pose.y)

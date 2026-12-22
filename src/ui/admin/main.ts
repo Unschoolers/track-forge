@@ -29,6 +29,7 @@ import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from '
 import { restoreRememberedAdminSession } from './adminSessionRestore'
 import { createContentStudioPanel, type ContentStudioPanelElement } from './contentStudio/studioPanel'
 import { createSeasonWorkspace } from './seasonStudio/workspace'
+import { createShopWorkspace, ShopConfigConflict } from './shopStudio/workspace'
 import { createLiveOverview } from './liveOverview'
 import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -84,6 +85,7 @@ const destinations = [
   { id: 'content', label: 'Content Studio', action: 'admin-content-studio' },
   { id: 'seasons', label: 'Season Studio', action: 'admin-season-studio' },
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
+  { id: 'shop', label: 'Shop Studio', action: 'admin-shop-studio' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
 ] as const
 function openDestination(id: string) {
@@ -185,6 +187,7 @@ let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let contentStudioPanel: ContentStudioPanelElement | undefined
 let seasonStudio: ReturnType<typeof createSeasonWorkspace> | undefined
+let shopStudio: ReturnType<typeof createShopWorkspace> | undefined
 let overviewPanel: HTMLElement | undefined
 let overviewLoadedAt = 0
 let busy = false
@@ -241,8 +244,15 @@ function activePanel(): HTMLElement | undefined {
       week => { void openCupStudio('schedule', week) }, onSchedule => { refresh.hidden = !onSchedule }, request)
     return seasonStudio.element
   }
+  if (tab === 'shop') return shopStudioView()
   if (tab === 'content') { contentStudioPanel ??= createContentStudioPanel(request); return contentStudioPanel }
   return queue ? createModerationPanel(queue, showMonitoring, moderationActions()) : undefined
+}
+
+function shopStudioView(): HTMLElement {
+  const session = epoch
+  shopStudio ??= createShopWorkspace(body => request(body, 'shop-config'), () => authenticated && !authBusy && session === epoch)
+  return shopStudio.element
 }
 
 function overviewView(): HTMLElement {
@@ -282,6 +292,8 @@ function clearOwnerViews() {
   decisionFeedback.clear()
   seasonStudio?.dispose()
   seasonStudio = undefined
+  shopStudio?.dispose()
+  shopStudio = undefined
   playersPanel = undefined
   raceLookup = undefined
   incidentFilters = {}
@@ -341,7 +353,10 @@ async function invalidateSession(message: string): Promise<void> {
 }
 async function decodeAdminResponse(response: Response, route: string): Promise<unknown> {
   if (response.status === 401 || response.status === 403) throw new AdminSessionError(response.status, 'Sign-in expired or administrator access denied.')
-  if (route === 'account-creation-policy' && response.status === 409) throw new AccountCreationPolicyConflict()
+  if (response.status === 409) {
+    if (route === 'account-creation-policy') throw new AccountCreationPolicyConflict()
+    if (route === 'shop-config') throw new ShopConfigConflict()
+  }
   if (response.status === 204) return undefined
   const result = await response.json() as { error?: string; diagnostic?: unknown; execution?: unknown }
   if (!response.ok) {
@@ -422,18 +437,19 @@ async function switchTab(next: typeof tab): Promise<void> {
   places.restore(tab, list)
   await ready
 }
-function refreshTab(explicitRefresh = false): Promise<void> {
+async function refreshTab(explicitRefresh = false): Promise<void> {
   if (explicitRefresh) decisionFeedback.clear()
-  if (!authenticated || authBusy || tab === 'races') return Promise.resolve()
-  if (tab === 'seasons') return seasonStudio?.refresh(explicitRefresh) ?? Promise.resolve()
+  if (!authenticated || authBusy || tab === 'races') return
+  if (tab === 'seasons') return seasonStudio?.refresh(explicitRefresh)
+  if (tab === 'shop') return shopStudio?.refresh()
   if (isTool(tab)) {
     if (tab === 'market' && marketPanel) return marketPanel.refresh()
     mountTool(tab)
-    return Promise.resolve()
+    return
   }
   if (tab === 'content') return refreshContentStudio(explicitRefresh)
-  if (tab === 'cups') return cupPanel?.refresh() ?? Promise.resolve()
-  if (tab === 'announcements') return announcementPanel?.refresh() ?? Promise.resolve()
+  if (tab === 'cups') return cupPanel?.refresh()
+  if (tab === 'announcements') return announcementPanel?.refresh()
   if (tab === 'overview') return refreshHome(explicitRefresh)
   return loadQueue()
 }

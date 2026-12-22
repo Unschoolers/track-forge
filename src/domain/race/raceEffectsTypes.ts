@@ -15,6 +15,9 @@ export type RaceParticleKind =
 
 export interface RaceParticle extends Vector2 {
   readonly kind: RaceParticleKind
+  /** Tire-smoke birth data, independent of the vehicle's current pose. */
+  readonly vehicleId?: string
+  readonly drift?: true
   /** Immutable birth layer; never follow the emitting vehicle onto another deck. */
   readonly raised?: true
   /** Stable identity across simulation snapshots for native visual emitters. */
@@ -27,6 +30,8 @@ export interface RaceParticle extends Vector2 {
 }
 
 export interface SkidMark {
+  readonly vehicleId?: string
+  readonly street?: true
   readonly raised?: true
   readonly start: Vector2
   readonly end: Vector2

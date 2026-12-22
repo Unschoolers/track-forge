@@ -236,9 +236,12 @@ it('scopes paint history to the verified account and rejects invalid cursors', a
   const context = { error: vi.fn() } as unknown as InvocationContext
   const request = (query: string) => ({ method: 'GET', headers: new Headers(), query: new URLSearchParams(query) }) as unknown as HttpRequest
   expect((await handler('paint-history')(request('before=10&userId=victim'), context)).jsonBody).toEqual({ items: [] })
-  expect(listPaintTransactions).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number), 10)
+  expect(listPaintTransactions).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number), 10, 1)
+  expect((await handler('paint-history')(request('v=2'), context)).status).toBe(200)
+  expect(listPaintTransactions).toHaveBeenLastCalledWith(expect.anything(), '123', expect.any(Number), undefined, 2)
+  expect((await handler('paint-history')(request('v=2&v=1'), context)).status).toBe(400)
   expect((await handler('paint-history')(request('before=NaN'), context)).status).toBe(400)
-  expect(listPaintTransactions).toHaveBeenCalledTimes(1)
+  expect(listPaintTransactions).toHaveBeenCalledTimes(2)
 })
 
 

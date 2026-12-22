@@ -1,3 +1,7 @@
+import { observeShopPurchaseTiming } from './shopPurchaseTiming.js'
+import { shopOperationRecordId } from './shopReceiptRecord.js'
+import type { ShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
+import { decodeShopWallet, type ShopWallet } from '../../../../src/domain/progression/shopWallet.js'
 import { progressionRewardGrants } from './progressionRewardGrants.js'
 import type { RewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
 import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
@@ -17,7 +21,7 @@ import { decodeDriverProgress, DRIVER_REWARD_POLICY } from '../../../../src/doma
 import { decodeAvatarRewards } from '../../../../src/domain/progression/seasonalQuest.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../../src/domain/progression/paintEconomyAudit.js';
-import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../../src/domain/progression/paintTransaction.js';
+import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage, type ShopSaleCredit } from '../../../../src/domain/progression/paintTransaction.js';
 import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS, type PaintInventory } from '../../../../src/domain/progression/carPaint.js';
 import { claimableRewards, periodIds, rewardCans, QUEST_REWARDS, type QuestPeriod, type QuestReward } from '../../../../src/domain/progression/quests.js';
 import { resolveFeaturedPaintCar } from '../cups/featuredPaintResolution.js';
@@ -51,7 +55,7 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 }
 
 // Older profiles have no trustworthy creation date. Only the winning create records one.
-type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number; readonly firstSyncedAt?: number; readonly raceMilestones?: RaceMilestones };
+export type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number; readonly firstSyncedAt?: number; readonly raceMilestones?: RaceMilestones };
 function validateStoredCosmetics(resource: StoredProgress): void {
   if (resource.profileAvatarId !== undefined && resource.profileAvatarId !== null && typeof resource.profileAvatarId !== 'string') throw new Error('Invalid profile avatar selection.');
   if (!decodeSkinOwnership(resource)) throw new Error('Invalid vehicle skin state.');
@@ -82,8 +86,10 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
       throw new Error("Invalid Track Forge progress document.");
     }
     validateStoredCollections(resource);
-    return resource.driverProgress === undefined ? resource :
-      { ...resource, driverProgress: preserveLegacyReactions(resource.driverProgress) };
+    const shop = decodeShopWallet(resource.shop);
+    if (!shop) throw new Error('Invalid shop wallet.');
+    const driverProgress = resource.driverProgress === undefined ? undefined : preserveLegacyReactions(resource.driverProgress);
+    return { ...resource, shop, ...(driverProgress === undefined ? {} : { driverProgress }) };
   } catch (error) {
     if (isNotFoundError(error)) return null;
     throw error;
@@ -95,7 +101,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
 export async function initializeProgress(config: ApiConfig, userId: string, now: number, legacy?: unknown): Promise<PlayerProgress> {
   const existing = await readProgress(config, userId);
   if (existing) return existing;
-  const proposed = { ...createProgress(userId, now, legacy), firstSyncedAt: now, raceMilestones: emptyRaceMilestones() };
+  const proposed = { ...createProgress(userId, now, legacy), shopTiming: {}, firstSyncedAt: now, raceMilestones: emptyRaceMilestones() };
   const fence = await guestActivityFence(config, userId);
   if (fence.length) return initializeGuestProgress(config, proposed, fence);
   try {
@@ -126,7 +132,8 @@ async function initializeGuestProgress(config: ApiConfig, proposed: PlayerProgre
 type StoredPaintTransaction = PaintTransaction & { userId: string };
 export type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'live-event-reward'; sourceId: string } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string } | { type: 'driver-level-reward'; sourceId: string; level: number };
 
-type LedgerEntryCommand = EconomyCommand | { type: 'opening-balance'; sourceId: 'opening' };
+type LedgerEntryCommand = EconomyCommand | { type: 'opening-balance'; sourceId: 'opening' } |
+  { type: 'shop-sale'; sourceId: string; shopSale: ShopSaleCredit };
 
 function entry(current: PlayerProgress, next: PlayerProgress, now: number, command: LedgerEntryCommand): StoredPaintTransaction {
   const { type, sourceId } = command;
@@ -135,6 +142,7 @@ function entry(current: PlayerProgress, next: PlayerProgress, now: number, comma
   return { id: `paint:${sourceId}`, userId: current.userId, kind: 'paint-transaction', schemaVersion: 1,
     economyVersion: 1, sequence, timestamp: now, type, sourceId,
     ...(earnedAt === undefined ? {} : { earnedAt }),
+    ...(type === 'shop-sale' ? { shopSale: command.shopSale } : {}),
     ...(type === 'driver-level-reward' ? { driverLevels: {
       from: command.level - 1,
       to: command.level,
@@ -144,21 +152,24 @@ function entry(current: PlayerProgress, next: PlayerProgress, now: number, comma
     ...(type === 'opening-balance' && current.legacyImported ? { legacyImported: true } : {}) };
 }
 
-export async function listPaintTransactions(config: ApiConfig, userId: string, now: number, before?: number): Promise<PaintHistoryPage> {
+export async function listPaintTransactions(config: ApiConfig, userId: string, now: number, before?: number, historyVersion: 1 | 2 = 1): Promise<PaintHistoryPage> {
   const progress = await ensurePaintLedger(config, userId, now);
   if (!progress) return { items: [] };
-  return readPaintHistoryPage(config, userId, before ?? (progress.paintSequence ?? 0) + 1);
+  return readPaintHistoryPage(config, userId, before ?? (progress.paintSequence ?? 0) + 1, 25, historyVersion);
 }
 
-export async function readPaintHistoryPage(config: ApiConfig, userId: string, upper: number, limit = 25): Promise<PaintHistoryPage> {
+export async function readPaintHistoryPage(config: ApiConfig, userId: string, upper: number, limit = 25, historyVersion: 1 | 2 = 2): Promise<PaintHistoryPage> {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) throw new Error('Invalid paint history page size.');
+  const legacy = historyVersion === 1;
+  const versionFilter = legacy ? ' AND (NOT IS_DEFINED(c.type) OR c.type != @excludedType)' : '';
   const result = await withCosmosRetry(() => container(config).items.query<StoredPaintTransaction>({
-    query: `SELECT TOP ${limit + 1} * FROM c WHERE c.kind = @kind AND c.userId = @user AND c.sequence < @before ORDER BY c.sequence DESC`,
-    parameters: [{ name: '@kind', value: 'paint-transaction' }, { name: '@user', value: userId }, { name: '@before', value: upper }],
+    query: `SELECT TOP ${limit + 1} * FROM c WHERE c.kind = @kind AND c.userId = @user AND c.sequence < @before${versionFilter} ORDER BY c.sequence DESC`,
+    parameters: [{ name: '@kind', value: 'paint-transaction' }, { name: '@user', value: userId }, { name: '@before', value: upper },
+      ...(legacy ? [{ name: '@excludedType', value: 'shop-sale' }] : [])],
   }, { partitionKey: userId, maxItemCount: limit + 1 }).fetchAll());
   const items = result.resources.map(raw => {
     const tx = decodePaintTransaction(raw);
-    if (!tx || raw.userId !== userId || tx.sequence >= upper) throw new Error('Invalid paint ledger history.');
+    if (!tx || raw.userId !== userId || tx.sequence >= upper || (legacy && tx.type === 'shop-sale')) throw new Error('Invalid paint ledger history.');
     return tx;
   });
   if (items.length > limit + 1 || items.some((tx, index) => index > 0 && tx.sequence >= (items[index - 1]?.sequence ?? 0))) {
@@ -253,15 +264,45 @@ async function commitReceipts(config: ApiConfig, current: StoredProgress, receip
   }
 }
 
+function preparePaintOpening(current: StoredProgress, now: number): StoredPaintTransaction | undefined {
+  if (current.paintSequence !== undefined) return;
+  const inventory = decodePaintInventory(current.ledger.inventory);
+  if (!inventory || current.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid opening paint inventory.');
+  return entry(current, current, now, { type: 'opening-balance', sourceId: 'opening' });
+}
+
+function shopPaintEntries(current: StoredProgress, document: StoredProgress, receipt: ShopReceipt): StoredPaintTransaction[] {
+  if (!receipt.credited) return [];
+  if (receipt.command.kind === 'equip') throw new Error('Equipment cannot sell paint.');
+  const opening = preparePaintOpening(current, receipt.timestamp);
+  const before = opening ? { ...current, paintSequence: opening.sequence } : current;
+  const transaction = entry(before, document, receipt.timestamp, { type: 'shop-sale', sourceId: shopOperationRecordId(receipt.operationId),
+    shopSale: { rate: receipt.command.rate, credited: receipt.credited } });
+  if (!decodePaintTransaction(transaction)) throw new Error('Invalid shop paint transaction.');
+  document.paintSequence = transaction.sequence;
+  return opening ? [opening, transaction] : [transaction];
+}
+
+/** Commit the wallet projection and every receipt using the same observed player ETag. */
+export async function commitShopProgress(config: ApiConfig, current: StoredProgress,
+  change: { ledger: PlayerProgress['ledger']; wallet: ShopWallet; receipt: ShopReceipt }): Promise<boolean> {
+  if (!current._etag || current.accountDeletionRequestedAt !== undefined) throw new Error('Invalid shop progress fence.');
+  const { ledger, wallet, receipt } = change;
+  const document = nextDocument(current, { ...current, ledger, shop: wallet });
+  const timing = observeShopPurchaseTiming(current.shopTiming, current.shop, receipt);
+  if (timing) document.shopTiming = timing;
+  const operation = { userId: current.userId, id: shopOperationRecordId(receipt.operationId), kind: 'shop-operation', schemaVersion: 1, receipt };
+  return commitReceipts(config, current, [operation, ...shopPaintEntries(current, document, receipt)], document, receipt.timestamp);
+}
+
 /** Lazy, idempotent opening balance; preserves existing revision and ownership. */
 export async function ensurePaintLedger(config: ApiConfig, userId: string, now: number): Promise<StoredProgress | null> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await readProgress(config, userId);
     if (current?.accountDeletionRequestedAt !== undefined) throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted.');
-    if (!current || current.paintSequence !== undefined) return current;
-    const inventory = decodePaintInventory(current.ledger.inventory);
-    if (!inventory || current.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid opening paint inventory.');
-    const opening = entry(current, current, now, { type: 'opening-balance', sourceId: 'opening' });
+    if (!current) return null;
+    const opening = preparePaintOpening(current, now);
+    if (!opening) return current;
     const document = { ...nextDocument(current, current), revision: current.revision, paintSequence: 1 };
     if (await commitReceipt(config, current, opening, document)) {
       const stored = await readProgress(config, userId);
@@ -458,7 +499,7 @@ async function commitInventoryChange(config: ApiConfig, current: StoredProgress,
 function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProgress {
   const communityPolicyAcceptance = next.communityPolicyAcceptance ?? current.communityPolicyAcceptance;
   return { id: next.id, userId: next.userId, schemaVersion: next.schemaVersion,
-    ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
+    ledger: next.ledger, shop: next.shop ?? current.shop, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
     ...(next.profileAvatarId === undefined ? {} : { profileAvatarId: next.profileAvatarId }),
     ...storedProgressMetadata(current),
     legacyImported: next.legacyImported, revision: current.revision + 1,
@@ -480,6 +521,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
 // Preserve server-owned metadata independently of the proposed gameplay changes.
 function storedProgressMetadata(current: StoredProgress) {
   return {
+    ...(current.shopTiming === undefined ? {} : { shopTiming: current.shopTiming }),
     ...(current.firstSyncedAt === undefined ? {} : { firstSyncedAt: current.firstSyncedAt }),
     ...(current.raceMilestones === undefined ? {} : { raceMilestones: current.raceMilestones }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }),

@@ -1,3 +1,4 @@
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { CarId, DifficultyId, LightingMode, RouteKind, Track, TrackId } from '@/domain/model'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
@@ -15,6 +16,8 @@ export type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
 export interface RaceSetup {
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */
   readonly skinTrial?: VehicleSkinId
+  /** Public Garage preview scoped to this practice run. */
+  readonly shopTrial?: ShopAppearance
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true
   readonly showBestGhost?: boolean
@@ -35,6 +38,11 @@ export interface RaceSetup {
   readonly gridPositions?: readonly number[]
   /** Frozen for this run; omitted for ordinary races. */
   readonly driftBoostRules?: DriftBoostRules
+}
+
+/** Temporary vehicle appearances share the same records, ghosts and progression exclusion. */
+export function isVehicleTestDrive(setup: RaceSetup | null | undefined): boolean {
+  return Boolean(setup?.skinTrial || setup?.shopTrial)
 }
 
 export interface RaceSplit { readonly lap: number; readonly gate: number; readonly time: number }

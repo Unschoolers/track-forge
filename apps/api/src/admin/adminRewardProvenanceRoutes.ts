@@ -4,6 +4,7 @@ import { getConfig } from '../infrastructure/config.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError, readBody, response } from '../http/http.js'
 import { createAdminRouteHandler } from './adminRoute.js'
+import { giftProtocolVersion } from '../progression/giftProtocol.js'
 import { readProgress } from '../progression/repository.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { listRewardProvenance, type RewardProvenanceFilter } from '../progression/rewardProvenanceQuery.js'
@@ -29,7 +30,9 @@ export const adminRewardProvenanceHandler = createAdminRouteHandler({
   handle: async (request, _context, origin) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true')
       throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
-    const filter = parseFilter(await readBody(request, MAX_BODY_CHARS))
+    const version = giftProtocolVersion(request.query, true)
+    const parsed = parseFilter(await readBody(request, MAX_BODY_CHARS))
+    const filter: RewardProvenanceFilter = version === 1 ? parsed : { ...parsed, version }
     const config = getConfig()
     await requireAccountNotDeleting(config, filter.userId)
     const progress = await readProgress(config, filter.userId)

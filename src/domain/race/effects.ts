@@ -19,7 +19,7 @@ export function createRaceEffectsState(): RaceEffectsState {
   return { particles: [], skids: [], previousTires: {} }
 }
 
-function rearTirePoint(vehicle: RaceVehicle, side: number): Vector2 {
+export function rearTirePoint(vehicle: Pick<RaceVehicle, 'x' | 'y' | 'angle'>, side: -1 | 1): Vector2 {
   const cosine = Math.cos(vehicle.angle)
   const sine = Math.sin(vehicle.angle)
   return { x: vehicle.x - cosine * 10 - sine * side * 7, y: vehicle.y - sine * 10 + cosine * side * 7 }
@@ -153,6 +153,17 @@ function emitBoostTrail(vehicle: RaceVehicle, tick: number, particles: RaceParti
     vy: vy - sine * 35 + cosine * side * 12, life: .18, maxLife: .18, size: 1.4 })
 }
 
+/** Same visual eligibility for local and Nearby asphalt tire effects. */
+export function isDriftingForTireSmoke(vehicle: RaceVehicle): boolean {
+  return vehicle.grounded && vehicle.currentSurface === 'street' && !vehicle.braking && vehicle.speed > 70 && vehicle.slip > 24
+}
+
+export function canDrawSkidMarks(vehicle: RaceVehicle): boolean {
+  const threshold = vehicle.currentSurface === 'ice' ? 17 : vehicle.currentSurface === 'dirt' ? 30 : 42
+  return vehicle.grounded && vehicle.speed > 58 && vehicle.currentSurface !== 'grass' &&
+    (vehicle.braking || vehicle.slip > threshold)
+}
+
 function emitTireSmoke(
   vehicle: RaceVehicle, intensity: number, tick: number, random: RandomSource,
   particles: RaceParticle[],
@@ -160,10 +171,11 @@ function emitTireSmoke(
   const size = EFFECT_SIZE[vehicle.car]
   if (vehicle.grounded && vehicle.braking && vehicle.speed > 70) {
     const smoke = particle('tire-smoke', vehicle, random, 0.38, 3.5 * size.smoke * intensity)
-    if (vehicle.currentSurface === 'street') particles.push(smoke)
-  } else if (vehicle.grounded && vehicle.currentSurface === 'street' && vehicle.speed > 70 && vehicle.slip > 24 && tick % 4 === 0) {
+    if (vehicle.currentSurface === 'street') particles.push({ ...smoke, vehicleId: vehicle.id })
+  } else if (isDriftingForTireSmoke(vehicle) && tick % 4 === 0) {
     const visualRandom = { next: () => ((tick * 17 + vehicle.pathIndex * 13) % 19) / 19 }
-    particles.push(particle('tire-smoke', vehicle, visualRandom, 0.38, 3 * size.smoke * intensity))
+    const smoke = particle('tire-smoke', vehicle, visualRandom, 0.38, 3 * size.smoke * intensity)
+    particles.push({ ...smoke, vehicleId: vehicle.id, drift: true })
   }
 }
 
@@ -171,15 +183,14 @@ function emitSkidMarks(
   state: RaceEffectsState, vehicle: RaceVehicle, { events, dt }: EffectFrame,
   skids: SkidMark[], tires: readonly [Vector2, Vector2],
 ): void {
-  const threshold = vehicle.currentSurface === 'ice' ? 17 : vehicle.currentSurface === 'dirt' ? 30 : 42
   const recovered = events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === vehicle.id)
-  if (recovered || !vehicle.grounded || vehicle.speed <= 58 || vehicle.currentSurface === 'grass' ||
-      (!vehicle.braking && vehicle.slip <= threshold)) return
+  if (recovered || !canDrawSkidMarks(vehicle)) return
   for (const index of [0, 1] as const) {
     const tire = tires[index]
     const from = state.previousTires[vehicle.id]?.[index] ?? { x: tire.x - vehicle.vx * dt, y: tire.y - vehicle.vy * dt }
     if (Math.hypot(tire.x - from.x, tire.y - from.y) > vehicle.speed * dt + 12) continue
-    skids.push({ start: from, end: tire, life: 2.2, maxLife: 2.2,
+    skids.push({ start: from, end: tire, life: 2.2, maxLife: 2.2, vehicleId: vehicle.id,
+      ...(vehicle.currentSurface === 'street' ? { street: true as const } : {}),
       width: (vehicle.currentSurface === 'ice' ? 1 : 1.8) * EFFECT_SIZE[vehicle.car].skid })
   }
 }

@@ -1,6 +1,7 @@
-export type HomeNavigationIconKind = 'tracks' | 'quests' | 'discover' | 'editor' | 'garage' | 'collection' | 'inbox' | 'options'
+export type HomeNavigationIconKind = 'tracks' | 'quests' | 'discover' | 'editor' | 'garage' | 'shop' | 'collection' | 'inbox' | 'options'
 
 const iconMarkup: Record<HomeNavigationIconKind, string[]> = {
+  shop: ['M4 8h16l1 13H3L4 8Z', 'M8 10V6a4 4 0 0 1 8 0v4'],
   inbox: ['M3 5h18v14H3z M3 6l9 7 9-7'],
   options: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10 2h4l.5 3 2 .8 2.5-1.8 2.8 2.8-1.8 2.5.8 2 3 .5v4l-3 .5-.8 2 1.8 2.5-2.8 2.8-2.5-1.8-2 .8-.5 3h-4l-.5-3-2-.8-2.5 1.8-2.8-2.8 1.8-2.5-.8-2-3-.5v-4l3-.5.8-2-1.8-2.5 2.8-2.8 2.5 1.8 2-.8z'],
   tracks: ['M8 6H17a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h9', 'M8 6a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z M21 18a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z'],

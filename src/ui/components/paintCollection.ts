@@ -2,6 +2,7 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost, eligiblePaintConversionTarget, maxPaintConversionBatches, PAINT_CONVERSION_COST, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestLedger } from '@/domain/progression/quests'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { createPaintQuantity } from '@/ui/components/paintQuantity'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { button, createUiSurface, element } from '@/ui/dom'
 
@@ -90,33 +91,19 @@ function conversionPicker(color: PaintColor, target: PaintColor, available: numb
   const exchange = element('strong')
   const remainder = element('small', 'paint-convert-remainder')
   preview.append(exchange, remainder)
-  const controls = element('div', 'paint-convert-controls')
-  const slider = element('input')
-  slider.type = 'range'
-  slider.min = '1'
-  slider.max = String(maximum)
-  slider.setAttribute('aria-label', 'Paint conversion quantity')
-  const less = button('−', 'paint-convert-decrease', () => update(batches - 1))
-  const more = button('+', 'paint-convert-increase', () => update(batches + 1))
-  const max = button('Max', 'paint-convert-max', () => update(maximum))
-  less.setAttribute('aria-label', `Spend ${PAINT_CONVERSION_COST} fewer cans`)
-  more.setAttribute('aria-label', `Spend ${PAINT_CONVERSION_COST} more cans`)
-  controls.append(less, slider, more, max)
+  const source = PAINT_COLORS[color].label
+  const describeConversion = (count: number) => `${count * PAINT_CONVERSION_COST} ${source} cans → ${count} ${PAINT_COLORS[target].label} ${count === 1 ? 'can' : 'cans'}`
   let batches = 1
-  function update(count: number) {
+  const change = (count: number) => {
     batches = count
-    const cost = count * PAINT_CONVERSION_COST
-    const left = available - cost
-    const source = PAINT_COLORS[color].label
-    exchange.textContent = `${cost} ${source} cans → ${count} ${PAINT_COLORS[target].label} ${count === 1 ? 'can' : 'cans'}`
+    const left = available - count * PAINT_CONVERSION_COST
+    exchange.textContent = describeConversion(count)
     remainder.textContent = `${left} ${source} ${left === 1 ? 'can' : 'cans'} left`
-    slider.value = String(count)
-    slider.setAttribute('aria-valuetext', exchange.textContent)
-    less.disabled = count === 1
-    more.disabled = max.disabled = count === maximum
   }
-  slider.addEventListener('input', () => update(slider.valueAsNumber))
-  update(batches)
+  const controls = createPaintQuantity({
+    action: 'paint-convert', label: 'Paint conversion quantity', min: 1, max: maximum, value: batches,
+    stepLabel: String(PAINT_CONVERSION_COST), format: describeConversion, change,
+  })
   return { preview, controls: maximum > 1 ? [controls] : [], batches: () => batches }
 }
 

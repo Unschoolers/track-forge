@@ -2,6 +2,7 @@ import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
 export function createPauseModal(actions: {
+  readonly shopTrial?: boolean
   readonly cupRestart?: { readonly remaining: number; readonly busy: boolean } | undefined
   readonly resume: () => void
   readonly restart: () => void
@@ -11,14 +12,19 @@ export function createPauseModal(actions: {
   readonly exportRace?: (() => void) | undefined
 }): HTMLElement {
   const frame = createModalFrame(
-    'Race paused',
-    'Controls stay hidden until you resume.',
+    actions.shopTrial ? 'Test drive paused' : 'Race paused',
+    actions.shopTrial ? 'Try this look without affecting your progress.' : 'Controls stay hidden until you resume.',
     undefined,
     'pause-modal',
   )
   frame.body.classList.add('menu-buttons')
   const resume = button('RESUME', 'resume-race', actions.resume, 'button button-primary')
   const restart = button(actions.cupRestart ? `Retry round · ${actions.cupRestart.remaining} left` : 'RESTART RACE', 'restart-race', actions.restart, 'button')
+  if (actions.shopTrial) {
+    restart.textContent = 'RESTART TEST DRIVE'
+    frame.body.append(resume, restart, button('RETURN TO GARAGE', 'abandon-race', actions.abandon, 'button'))
+    return frame.overlay
+  }
   if (actions.cupRestart) {
     resume.disabled = actions.cupRestart.busy
     restart.disabled = actions.cupRestart.busy || actions.cupRestart.remaining === 0

@@ -41,6 +41,8 @@ import { isCarId } from '@/domain/carId'
 import type { ChampionshipRoster, ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { DeviceSessionDiagnostics } from './deviceSession'
+import { decodeShopWallet, type ShopWallet } from '@/domain/progression/shopWallet'
+import type { ShopClient } from './shopClient'
 import type { CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintTransaction, paintConversionSourceId, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { decodePaintGarage, decodePaintInventory, isPaintColor, isPaintConversionBatchCount, PAINT_CONVERSION_COST, paintTotal, type PaintColor, type PaintChoice } from '@/domain/progression/carPaint'
@@ -53,6 +55,7 @@ export interface CloudProgress {
   readonly profileAvatarId?: string | null
   readonly driverProgress?: DriverProgressSnapshot
   readonly ledger: QuestLedger
+  readonly shop?: ShopWallet
   readonly featuredPaintCar?: CarId
   readonly racerCards?: readonly RacerCardAward[]
   readonly avatarRewards?: readonly AvatarReward[]
@@ -259,6 +262,7 @@ export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefre
 export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
 
 export interface CloudProgressPort {
+  readonly shop?: ShopClient
   recordDrivingTime?(owner: import('./drivingTimeRecorder').DrivingOwner,
     minutes: readonly import('./drivingTimeRecorder').DrivingMinute[]): Promise<void>
   readonly emailOnly?: boolean
@@ -628,14 +632,15 @@ function validQuestLedger(ledger: Record<string, unknown>): boolean {
     (ledger.paintGarage === undefined || Boolean(decodePaintGarage(ledger.paintGarage)))
 }
 
-function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<CloudProgress, 'driverProgress' | 'featuredPaintCar' | 'vintageSkin' | 'monsterTruckSkin' | 'sleighSkin' | 'studioSkins'> | undefined {
+function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<CloudProgress, 'driverProgress' | 'featuredPaintCar' | 'vintageSkin' | 'monsterTruckSkin' | 'sleighSkin' | 'studioSkins' | 'shop'> | undefined {
   const ownership = decodeSkinOwnership(value)
-  if (!ownership) return undefined
+  const shop = decodeShopWallet(value.shop)
+  if (!ownership || !shop) return undefined
   const featured = value.featuredPaintCar
   if (featured !== undefined && !isCarId(featured)) return undefined
   const driverProgress = value.driverProgress === undefined ? undefined : decodeDriverProgress(value.driverProgress)
   if (value.driverProgress !== undefined && !driverProgress) return undefined
-  return { ...ownership, ...(driverProgress ? { driverProgress } : {}), ...(featured === undefined ? {} : { featuredPaintCar: featured }) }
+  return { ...ownership, shop, ...(driverProgress ? { driverProgress } : {}), ...(featured === undefined ? {} : { featuredPaintCar: featured }) }
 }
 
 /** Treat the server snapshot as untrusted wire data; never replace local storage. */
@@ -689,13 +694,13 @@ function decodeProgressFields(value: ProgressFields, allowRehearsal: boolean): C
   if (!pass) return undefined
   const seasonPasses = value.seasonPasses === undefined ? undefined : decodeSeasonPasses(value.seasonPasses)
   if (value.seasonPasses !== undefined && !seasonPasses) return undefined
-  const career = decodeOptionalProgressMetadata(value)
-  if (!career) return undefined
+  const metadata = decodeOptionalProgressMetadata(value)
+  if (!metadata) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
     ...(value.profileAvatarId === undefined ? {} : { profileAvatarId: value.profileAvatarId as string | null }),
     ...pass,
     ...(seasonPasses ? { seasonPasses } : {}),
-    ...career,
+    ...metadata,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards: avatarRewards.filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId) } : {}),
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),

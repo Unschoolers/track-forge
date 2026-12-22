@@ -1,0 +1,160 @@
+.modal-card.shop-reveal-open {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  background: #080d16;
+}
+
+.shop-reveal-open > [hidden],
+.shop-reveal [hidden] {
+  display: none;
+}
+
+.shop-reveal {
+  display: grid;
+  align-content: safe center;
+  justify-items: center;
+  gap: clamp(0.45rem, 2dvh, 1rem);
+  min-block-size: 0;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(0.75rem, 3dvh, 1.75rem) clamp(0.75rem, 4vw, 2rem);
+  overflow: auto;
+  text-align: center;
+}
+
+.shop-reveal h2,
+.shop-reveal p {
+  margin: 0;
+}
+
+.shop-reveal h2 {
+  font: italic 800 clamp(1.4rem, 5vw, 2.5rem)/1.12 'Track Forge Title', system-ui, sans-serif;
+  text-transform: uppercase;
+  color: #ffe7b3;
+  text-shadow: 0 2px 8px #0008;
+}
+
+.shop-reveal-details {
+  color: var(--tf-text-muted, #b9c8dc);
+}
+
+.shop-reveal-status {
+  max-inline-size: 34ch;
+  color: var(--tf-text, #f5f8fc);
+}
+
+.shop-reveal-stage {
+  position: relative;
+  display: grid;
+  isolation: isolate;
+  place-items: center;
+  inline-size: min(100%, 34rem);
+  block-size: clamp(7rem, 37dvh, 18rem);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 115%, #bb76184d, transparent 55%),
+    repeating-linear-gradient(116deg, transparent 0 25px, #bedaff09 25px 26px),
+    radial-gradient(ellipse at 48% 15%, #39475d, #0a111d 68%, #050910);
+  box-shadow: inset 0 0 0 1px #ffdb9333, inset 0 1px #ffe2aa38;
+  border-radius: 1rem;
+}
+
+.shop-reveal-stage::before {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 47% 42%, #fff0c65e, #bde3fc28 30%, transparent 61%);
+  pointer-events: none;
+  content: "";
+}
+
+.shop-reveal-sparks {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.shop-reveal-sparks canvas {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+}
+
+.shop-reveal-car {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  inline-size: min(86%, 24rem);
+  filter: drop-shadow(0 10px 8px #0009) drop-shadow(0 0 10px var(--shop-reveal-neon, transparent));
+  background: radial-gradient(ellipse closest-side, var(--shop-reveal-neon, transparent), transparent);
+  transform: rotate(-9deg);
+}
+
+.shop-reveal-car :is(canvas, img) {
+  min-inline-size: 0;
+  inline-size: 100%;
+  max-block-size: 25dvh;
+  block-size: auto;
+  object-fit: contain;
+}
+
+.shop-reveal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.shop-reveal-actions button {
+  min-inline-size: min(8rem, 100%);
+  min-block-size: 48px;
+}
+
+@media (orientation: landscape) and (max-height: 30rem) {
+  .shop-reveal {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    justify-items: stretch;
+    align-items: center;
+  }
+
+  .shop-reveal-stage {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    block-size: clamp(9rem, 56dvh, 16rem);
+  }
+
+  .shop-reveal > :not(.shop-reveal-stage) {
+    grid-column: 2;
+  }
+
+  .shop-reveal-car :is(canvas, img) {
+    max-block-size: 38dvh;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shop-reveal[data-playing="true"] .shop-reveal-stage {
+    cursor: pointer;
+  }
+
+  .shop-reveal[data-playing="true"] .shop-reveal-car {
+    animation: shop-reveal-turn 1.9s cubic-bezier(0.18, 0.7, 0.2, 1) both;
+  }
+
+  .shop-reveal[data-playing="true"] .shop-reveal-stage::before {
+    animation: shop-reveal-light 1.9s ease-out both;
+  }
+}
+
+@keyframes shop-reveal-turn {
+  from { transform: rotate(-66deg) scale(0.68); }
+  65% { transform: rotate(10deg) scale(1.04); }
+  to { transform: rotate(-9deg); }
+}
+
+@keyframes shop-reveal-light {
+  from { transform: translateX(-50%); opacity: 0.3; }
+  65% { transform: translateX(16%); opacity: 1; }
+  to { transform: translateX(0); }
+}

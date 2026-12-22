@@ -1,0 +1,369 @@
+.shop-body {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+}
+
+.shop-account, .shop-car-picker, .shop-category-picker,
+.shop-selected-product, .shop-checkout, .shop-confirmation {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+  padding: .7rem;
+}
+
+.modal-overlay.shop-modal {
+  padding: max(.5rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-right)) max(.5rem, env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left));
+}
+
+.shop-modal .modal-header {
+  gap: .6rem;
+  padding: .74rem .85rem;
+}
+
+.shop-modal .modal-header:has(> .modal-back) > div {
+  min-width: max-content;
+}
+
+.shop-modal .modal-title {
+  font-size: clamp(1.05rem, 5.3vw, 1.45rem);
+}
+
+.shop-modal .modal-body {
+  padding: .7rem;
+  scrollbar-width: none;
+}
+
+.shop-modal .modal-subtitle:empty {
+  display: none;
+}
+
+.shop-wallet {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: .52rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.shop-wallet .tf-menu-action, .shop-actions .tf-menu-action {
+  min-height: 44px;
+  padding-inline: .62rem;
+}
+
+.shop-account {
+  align-items: center;
+  display: flex;
+}
+
+.shop-balance::before {
+  content: '';
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  margin-right: .28em;
+  vertical-align: middle;
+  background: url('../assets/shop-coin.svg') center / contain no-repeat;
+}
+
+.shop-wallet-funds {
+  display: grid;
+  gap: .16rem;
+}
+
+.shop-guest {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: .82rem;
+  line-height: 1.35;
+}
+
+.shop-balance {
+  font-size: 1.05rem;
+  color: #ffda84;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-browse, .shop-catalog, .shop-quantity-rows {
+  display: grid;
+  gap: .45rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.shop-car-picker {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: .35rem;
+  gap: .22rem;
+}
+
+.shop-category-picker {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: .35rem;
+  gap: .22rem;
+}
+
+.shop-choice {
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: .25rem;
+  font-size: .84rem;
+}
+
+.shop-choice[aria-pressed='true'] {
+  outline: 2px solid var(--menu-accent);
+  outline-offset: -2px;
+}
+
+.shop-choice:focus-visible {
+  outline-offset: 2px;
+}
+
+.shop-car-picker .shop-choice {
+  display: grid;
+  justify-items: center;
+}
+
+.shop-car-thumbnail {
+  width: min(100%, 3.25rem);
+  height: 1.25rem;
+  object-fit: contain;
+}
+
+.shop-collections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .36rem;
+}
+
+.shop-product-group {
+  display: contents;
+}
+
+.shop-product-group .shop-choice {
+  position: relative;
+  display: grid;
+  grid-template-rows: .32rem auto auto;
+  place-items: center;
+  gap: .2rem;
+  padding: .5rem .18rem;
+  font-size: clamp(.72rem, 3.24vw, .86rem);
+}
+
+.shop-product-group .shop-choice::before {
+  content: "";
+  inline-size: min(3.2rem, 72%);
+  block-size: 100%;
+  border-radius: 1rem;
+  background: var(--finish-sample);
+  transform: skewX(-20deg);
+}
+
+.shop-choice[data-cosmetic='metallic'] {
+  --finish-sample: linear-gradient(117deg, #597aab, #b0d9fd 32%, #fff, #69a2eb 60%, #4a699f);
+}
+
+.shop-choice[data-cosmetic='chrome'] {
+  --finish-sample: linear-gradient(158deg, #7191ac 12%, white 35%, #435268 42%, #abc4db 62%, white 80%);
+}
+
+.shop-choice[data-cosmetic='pearlescent'] {
+  --finish-sample: linear-gradient(105deg, #64eacc, #9ca7ff, #fcb6fd 65%, #ffdc85);
+}
+
+.shop-choice[data-cosmetic='neon'] {
+  --finish-sample: linear-gradient(100deg, #24f1e0, #cafff9, #24f1e0);
+}
+
+.shop-choice[data-cosmetic='streaks'] {
+  --finish-sample: repeating-linear-gradient(116deg, #ffb358 0 12%, #f2652c 12% 20%, transparent 20% 25%);
+}
+
+.shop-choice[data-cosmetic='smoke'] {
+  --finish-sample: radial-gradient(ellipse, #e8d4ff, #ab73ef 46%, transparent 72%);
+}
+
+.shop-feature-star {
+  position: absolute;
+  top: .18rem;
+  right: .36rem;
+  font-size: .86rem;
+  color: #ffd270;
+}
+
+.shop-product-name, .shop-product-price {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.shop-product-price {
+  color: var(--menu-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.shop-choice[aria-pressed='true'] .shop-product-price {
+  color: inherit;
+}
+
+.shop-selected-product .garage-shop-colors {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  min-width: 0;
+}
+
+.shop-selected-product .garage-shop-colors > button {
+  flex: 1 0 auto;
+  scroll-snap-align: center;
+}
+
+.shop-old-price {
+  margin-inline-end: .25rem;
+  font-weight: 500;
+}
+
+.shop-title, .shop-note, .shop-notice, .shop-total {
+  margin: 0;
+}
+
+.shop-title {
+  font-size: 1rem;
+}
+
+.shop-selected-product .shop-title {
+  font-style: italic;
+  font-size: 1.05rem;
+  letter-spacing: .01em;
+}
+
+.shop-selected-product {
+  gap: .4rem;
+}
+
+.shop-note {
+  color: var(--menu-muted);
+  font-size: .86rem;
+  line-height: 1.4;
+}
+
+.shop-wallet .shop-note {
+  font-size: .75rem;
+  line-height: 1.2;
+}
+
+.shop-notice {
+  padding-inline: .25rem;
+  color: #ffd7ae;
+  line-height: 1.4;
+}
+
+.shop-vehicle-art {
+  display: grid;
+  justify-items: center;
+  gap: .3rem;
+  padding: .35rem;
+}
+
+.shop-selected-product .shop-vehicle-art {
+  padding: .42rem .2rem;
+  border-radius: .78rem;
+  background:
+    radial-gradient(ellipse at 48% 42%, #587fad61, transparent 70%),
+    repeating-linear-gradient(116deg, transparent 0 24px, #93b6d909 24px 25px),
+    linear-gradient(155deg, #1b2b3a, #080f19 75%);
+  box-shadow: inset 0 1px 5px #0008, 0 1px #ffffff26;
+}
+
+.shop-vehicle-art > :is(img, canvas) {
+  display: block;
+  width: min(100%, 21rem);
+  height: clamp(4rem, 17svh, 10rem);
+  object-fit: contain;
+  filter: drop-shadow(0 5px 5px #0008) drop-shadow(0 0 8px var(--shop-glow, transparent));
+}
+
+.shop-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  gap: .4rem;
+}
+
+.shop-quantity-row {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+}
+
+.shop-quantity-title {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 2rem;
+}
+
+.shop-quantity-value {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-confirm-lines {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.shop-total {
+  font-size: 1.12rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 375px) {
+  .shop-modal .modal-header { gap: .3rem; padding: .5rem .38rem; }
+  .shop-modal .modal-title { font-size: 1rem; }
+  .shop-modal .modal-body { padding: .46rem; }
+  .shop-wallet { gap: .36rem; }
+  .shop-wallet .shop-note { font-size: .68rem; }
+  .shop-wallet .tf-menu-action, .shop-actions .tf-menu-action { padding-inline: .3rem; font-size: .78rem; }
+  .shop-balance { font-size: .86rem; }
+  .shop-product-group .shop-choice { padding-inline: .06rem; }
+}
+
+@media (orientation: landscape) and (min-width: 580px) {
+  .shop-modal .modal-card { width: min(64rem, 100%); }
+  .shop-modal .modal-header { padding: .35rem .8rem; }
+  .shop-modal .modal-body { padding: .44rem; }
+  .shop-modal .modal-title { font-size: 1.4rem; }
+  .shop-modal .shop-wallet { gap: 1rem; }
+  .shop-wallet-funds { display: flex; align-items: center; gap: .7rem; }
+  .shop-product-group .shop-choice { padding-block: .35rem; }
+  .shop-car-picker .shop-choice { padding-block: .22rem; }
+  .shop-vehicle-art > :is(img, canvas) { height: clamp(4rem, 28svh, 12rem); }
+  .shop-selected-product:has(.garage-shop-colors) .shop-vehicle-art > :is(img, canvas) { height: clamp(3.5rem, 19svh, 9rem); }
+  .shop-browse {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+
+  .shop-catalog {
+    grid-column: 1;
+  }
+
+  .shop-selected-product {
+    padding: .5rem;
+    gap: .32rem;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .shop-body {
+    max-width: 64rem;
+    width: 100%;
+    margin-inline: auto;
+  }
+}

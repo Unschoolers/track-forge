@@ -4,6 +4,7 @@ import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { CarId } from '@/domain/model'
 import type { LobbyPlayer } from './controlProtocol'
 import type { PlayerIdentity } from './playerIdentity'
+import type { NearbyAppearance } from './nearbyAppearance'
 
 interface PeerChoice {
   readonly car: CarId
@@ -11,6 +12,7 @@ interface PeerChoice {
   readonly paint?: PaintChoice
   readonly skin?: VehicleSkinId
   readonly neonColor?: PaintColor
+  readonly appearance?: NearbyAppearance
   readonly name?: string
   readonly accepted: boolean
   readonly choice: number
@@ -85,14 +87,15 @@ export class NearbyLobby {
       [...guests.keys()].every(id => this.peers.get(id)?.accepted === true)
   }
 
-  players(guest: boolean, slot: number, car: CarId, name: string | undefined, guests: ReadonlyMap<string, number>): LobbyPlayer[] {
-    const local = { slot, car, name: name ?? null, accepted: guest ? false : this.accepted, choice: this.choice }
+  players(guest: boolean, slot: number, localChoice: Pick<LobbyPlayer, 'car' | 'name' | 'appearance'>, guests: ReadonlyMap<string, number>): LobbyPlayer[] {
+    const local = { ...localChoice, slot, accepted: guest ? false : this.accepted, choice: this.choice }
     if (guest) return this.remote.length ? this.remote : [local]
     const players: LobbyPlayer[] = [local]
     for (const [id, slot] of guests) {
       const player = this.peers.get(id)
       players.push({ slot, car: player?.car ?? null, name: player?.name ?? null,
-        accepted: player?.accepted ?? false, choice: player?.choice ?? 0 })
+        accepted: player?.accepted ?? false, choice: player?.choice ?? 0,
+        ...(player?.appearance ? { appearance: player.appearance } : {}) })
     }
     return players.sort((a, b) => a.slot - b.slot)
   }

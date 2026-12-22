@@ -6,6 +6,7 @@ import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { RankedRaceTicket, RankedRaceReceipt } from '@/application/progression/rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { RaceSessionPort, RaceSessionSnapshot } from './raceSession'
+import { isVehicleTestDrive } from './raceSessionTypes'
 
 export type RankedPublication = { readonly trackId: string; readonly revision: string }
 export type RankedRunStatus =
@@ -178,7 +179,7 @@ export class RankedRaceFlow {
   }
 
   private matches(active: ActiveRun, race: RaceSessionSnapshot): boolean {
-    return !race.setup?.skinTrial && race.runId === active.runId && race.track === active.track &&
+    return !isVehicleTestDrive(race.setup) && race.runId === active.runId && race.track === active.track &&
       this.cloud.snapshot()?.userId === active.ticket.owner && this.cloud.accountEpoch?.() === active.ticket.accountEpoch
   }
 

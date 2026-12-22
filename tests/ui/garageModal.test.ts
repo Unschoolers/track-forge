@@ -2,7 +2,9 @@ import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
+import { SLEIGH_SKIN_ID, studioSkinId } from '@/domain/progression/vehicleSkinId'
 import { createPaintInventory, PAINT_COLORS } from '@/domain/progression/carPaint'
+import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { awardOutfit } from '@/domain/progression/racerCards'
@@ -23,27 +25,30 @@ describe('garage modal', () => {
   it.each([
     ['yellow', 'vintageSkin', 'red', 'blue', 'white', 'yellow:vintage', 'Vintage 1920'],
     ['green', 'monsterTruckSkin', 'green', 'yellow', 'lime', 'green:monster-truck', 'Monster Truck 1980'],
-  ] as const)('paints the %s seasonal body and enables neon only for rare finishes', (car, field, rare, superRare, common, skin, name) => {
+  ] as const)('paints the %s seasonal body with owned Metallic and independent Neon', (car, field, rare, superRare, common, skin, name) => {
     const bitmap = {} as HTMLImageElement
     const resolve = vi.spyOn(bitmapArt, 'getVehicleBodyBitmap').mockReturnValue(bitmap)
     const paint = vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
-    const neon = vi.fn(() => true)
-    const ledger = { ...newQuestLedger(0), paintGarage: { [car]: { owned: [rare, superRare, common], equipped: rare } } }
-    const snapshot = { ledger, error: null, [field]: 'equipped' as const }
+    const ledger = { ...newQuestLedger(0), paintGarage: {
+      [car]: { owned: [rare, superRare, common], equipped: rare },
+      red: { owned: ['gold' as const], equipped: 'gold' as const },
+    } }
+    const shop = { coins: 0, owned: [{ car, item: 'metallic' }, { car, item: 'neon' }],
+      equipped: { [car]: { finish: 'metallic', neon: 'gold' } } } as const
+    const snapshot = { ledger, shop, error: null, [field]: 'equipped' as const }
     try {
-      const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, { initialPaint: snapshot })
+      const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, { initialPaint: snapshot })
       const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
       control('garage-paint-tab').click()
       expect(resolve).toHaveBeenCalledWith(car, skin)
-      expect(paint).toHaveBeenCalledWith(bitmap, car, rare, { skin })
+      expect(paint).toHaveBeenCalledWith(bitmap, car, rare, { skin, finish: 'metallic' })
       expect(modal.querySelector('.garage-art-slot [role="img"]')?.getAttribute('aria-label')).toBe(`${name} in ${PAINT_COLORS[rare].label}`)
-      expect(control('garage-neon-cyan').disabled).toBe(false)
-      control('garage-neon-cyan').click()
-      expect(neon).toHaveBeenCalledWith('cyan')
-      refreshGarageModal(modal, { ...snapshot, ledger: { ...ledger, paintGarage: { [car]: { owned: [rare, superRare, common], equipped: superRare } } } }, null)
-      expect(control('garage-neon-cyan').disabled).toBe(false)
-      refreshGarageModal(modal, { ...snapshot, ledger: { ...ledger, paintGarage: { [car]: { owned: [rare, superRare, common], equipped: common } } } }, null)
-      expect(control('garage-neon-cyan').disabled).toBe(true)
+      expect(modal.querySelector('.garage-appearance-finish')?.textContent).toBe('Metallic')
+      expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Gold')
+      refreshGarageModal(modal, { ...snapshot, ledger: { ...ledger, paintGarage: { ...ledger.paintGarage, [car]: { owned: [rare, superRare, common], equipped: common } } } }, null)
+      expect(paint).toHaveBeenLastCalledWith(bitmap, car, common, { skin, finish: 'metallic' })
+      expect(requireFixture(modal.querySelector<HTMLElement>('.garage-art-slot')).style.getPropertyValue('--underglow')).toBe(PAINT_COLORS.gold.swatch)
+
     } finally {
       resolve.mockRestore()
       paint.mockRestore()
@@ -89,7 +94,7 @@ describe('garage modal', () => {
     const save = vi.fn()
     const close = vi.fn()
     const raceAgain = vi.fn()
-    const modal = createGarageModal(undefined, 'red', { close, save, raceAgain }, { notice: null, initialPaint: undefined, showCards: false, initialNeon: undefined, rematch: true })
+    const modal = createGarageModal(undefined, 'red', { close, save, raceAgain }, { notice: null, initialPaint: undefined, showCards: false, rematch: true })
     const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
     expect(control('garage-performance-tab').getAttribute('aria-pressed')).toBe('true')
     expect(modal.querySelector('[data-action="garage-car-blue"]')).toBeNull()
@@ -111,7 +116,7 @@ describe('garage modal', () => {
   it('saves and retries a paused race in one action, but never retries after a failed save', () => {
     const save = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValue(true)
     const raceAgain = vi.fn()
-    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save, raceAgain }, { notice: null, initialPaint: undefined, showCards: false, initialNeon: undefined, rematch: 'pause' })
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save, raceAgain }, { notice: null, initialPaint: undefined, showCards: false, rematch: 'pause' })
     const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
     const retry = control('garage-race-again')
     expect(retry.textContent).toBe('Retry')
@@ -132,7 +137,7 @@ describe('garage modal', () => {
     const save = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValue(true)
     const start = vi.fn()
     const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save, raceAgain: start },
-      { notice: null, initialPaint: undefined, showCards: false, initialNeon: undefined, rematch: 'weekly-cup' })
+      { notice: null, initialPaint: undefined, showCards: false, rematch: 'weekly-cup' })
     const control = (id: string) => {
       const found = modal.querySelector<HTMLButtonElement>(`[data-action="${id}"]`)
       if (!found) throw new Error(`Missing control: ${id}`)
@@ -153,52 +158,114 @@ describe('garage modal', () => {
     expect(start).toHaveBeenCalledOnce()
   })
 
-  it('gates neon on the equipped finish and restores saved glow when cycling back', () => {
-    const neon = vi.fn(() => true)
-    const ledger = { ...newQuestLedger(0), paintGarage: { red: { owned: ['gold' as const], equipped: 'gold' as const } } }
-    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, { initialPaint: { ledger, error: null } })
-    const control = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
+  it('shows an unlocked Super Rare body color with Matte and Neon Off until shop effects are equipped', () => {
+    const ledger = { ...newQuestLedger(0), paintGarage: { blue: { owned: ['silver'], equipped: 'silver' } } } as const
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, {
+      initialPaint: { ledger, error: null }, restoreTab: 'paint',
+    })
+    expect(modal.querySelector('.garage-paint-equipped')?.getAttribute('aria-label')).toBe('Current body color: Silver')
+    expect(modal.querySelector('.garage-appearance-finish')?.textContent).toBe('Matte')
+    expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Off')
+    expect(requireFixture(modal.querySelector<HTMLElement>('.garage-art-slot')).style.getPropertyValue('--underglow')).toBe('')
+    expect(modal.querySelector('[data-action^="garage-neon-"]')).toBeNull()
+  })
+
+  it('restores the purchased Neon on its own car when cycling through Garage', () => {
+    const ledger = { ...newQuestLedger(0), paintGarage: { red: { owned: ['gold'], equipped: 'gold' } } } as const
+    const shop = { coins: 0, owned: [{ car: 'blue', item: 'neon' }], equipped: { blue: { neon: 'gold' } } } as const
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, {
+      initialPaint: { ledger, shop, error: null }, restoreTab: 'paint',
+    })
+    const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
     const glow = () => requireFixture(modal.querySelector<HTMLElement>('.garage-art-slot')).style.getPropertyValue('--underglow')
-    control('garage-paint-tab').click()
-    expect(control('garage-neon-lime').disabled).toBe(true)
-    control('garage-neon-lime').click()
-    expect(neon).not.toHaveBeenCalled()
-    control('garage-next').click()
     expect(glow()).toBe(PAINT_COLORS.gold.swatch)
-    control('garage-neon-lime').click()
-    expect(glow()).toBe(PAINT_COLORS.lime.swatch)
-    control('garage-previous').click()
-    expect(glow()).toBe('')
     control('garage-next').click()
-    expect(glow()).toBe(PAINT_COLORS.lime.swatch)
+    expect(glow()).toBe('')
+    expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Off')
+    control('garage-previous').click()
+    expect(glow()).toBe(PAINT_COLORS.gold.swatch)
   })
 
-  it('saves neon immediately without a Done button', () => {
-    const neon = vi.fn(() => true)
-    const ledger = { ...newQuestLedger(0), paintGarage: { blue: { owned: ['violet' as const], equipped: 'violet' as const } } }
-    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, { notice: null, initialPaint: { ledger, error: null } })
-    const control = (name: string) => {
-      const button = modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
-      if (!button) throw new Error(`Missing control: ${name}`)
-      return button
+
+  it('shows only currently listed previews and renders an effect with the equipped finish', async () => {
+    const bitmap = document.createElement('img')
+    const resolve = vi.spyOn(bitmapArt, 'getVehicleBodyBitmap').mockReturnValue(bitmap)
+    const paint = vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
+    const preview = vi.spyOn(paintArt, 'createShopVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
+    const ledger = { ...newQuestLedger(0), paintGarage: { red: { owned: ['gold'], equipped: 'gold' } } } as const
+    const shop = { coins: 0, owned: [{ car: 'blue', item: 'chrome' }], equipped: { blue: { finish: 'chrome' } } } as const
+    const listings = DEFAULT_SHOP_CONFIG.listings.filter(item => item.car === 'blue' && item.item === 'neon')
+    const shopTestDrive = vi.fn()
+    const loadShopTrialConfig = () => Promise.resolve({ ...DEFAULT_SHOP_CONFIG, listings })
+    const cleanup = vi.fn()
+    try {
+      const modal = createGarageModal(undefined, 'blue', {
+        close: vi.fn(), save: vi.fn(), shopTestDrive, loadShopTrialConfig, registerCleanup: cleanup,
+      }, { restoreTab: 'paint', initialPaint: { ledger, shop, error: null } })
+      const find = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+      requireFixture(find('garage-open-shop')).click()
+      expect(find('shop-test-drive')?.disabled).toBe(true)
+      await vi.waitFor(() => expect(find('shop-preview-neon')).not.toBeNull())
+      expect(find('shop-preview-metallic')).toBeNull()
+      expect(preview).toHaveBeenLastCalledWith(bitmap, expect.objectContaining({ finish: 'chrome', neon: 'gold' }))
+      requireFixture(find('shop-test-drive')).click()
+      expect(shopTestDrive).toHaveBeenCalledWith({ car: 'blue', paint: 'factory', finish: 'matte', neon: 'gold' },
+        DEFAULT_PLAYER_BUILDS, expect.any(AbortSignal))
+    } finally {
+      cleanup.mock.calls[0]?.[0]()
+      resolve.mockRestore()
+      paint.mockRestore()
+      preview.mockRestore()
     }
-    control('garage-paint-tab').click()
-    control('garage-neon-violet').click()
-    expect(control('garage-neon-violet').getAttribute('aria-pressed')).toBe('true')
-    expect(neon).toHaveBeenCalledWith('violet')
-    expect(modal.querySelector('[data-action="garage-paint-done"]')).toBeNull()
   })
 
-  it('keeps the garage open when saving a neon color fails', () => {
-    const close = vi.fn()
-    const ledger = { ...newQuestLedger(0), paintGarage: { blue: { owned: ['violet' as const], equipped: 'violet' as const } } }
-    const modal = createGarageModal(undefined, 'blue', { close, save: vi.fn(), paint: vi.fn(), neon: () => false }, { notice: null, initialPaint: { ledger, error: null } })
-    const click = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
-    click('garage-paint-tab')
-    click('garage-neon-cyan')
-    expect(modal.querySelector('[data-action="garage-neon-cyan"]')?.getAttribute('aria-pressed')).toBe('false')
-    expect(close).not.toHaveBeenCalled()
+  it('opens the Shop with the tuning draft and restores the Sell SR entry in My paints', () => {
+    const openStore = vi.fn()
+    const actions = { close: vi.fn(), save: vi.fn(), paint: vi.fn(), openStore }
+    const initialPaint = { ledger: newQuestLedger(0), error: null }
+    const garage = createGarageModal(undefined, 'blue', actions, { initialPaint })
+    const click = (modal: HTMLElement, action: string) =>
+      requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)).click()
+    click(garage, 'garage-minus-braking')
+    click(garage, 'garage-paint-tab')
+    click(garage, 'garage-open-shop')
+    const draft = { ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, braking: DEFAULT_PLAYER_BUILDS.blue.braking - 1 } }
+    expect(openStore).toHaveBeenLastCalledWith('blue', draft, false)
+    const restored = createGarageModal(undefined, 'blue', actions, { initialPaint, initialDraft: draft, restoreTab: 'collection' })
+    expect(restored.dataset.garageView).toBe('collection')
+    click(restored, 'garage-sell-sr')
+    expect(openStore).toHaveBeenLastCalledWith('blue', draft, true)
+    expect(actions.save).not.toHaveBeenCalled()
   })
+
+  it.each([SLEIGH_SKIN_ID, studioSkinId('green:fixed', 'e'.repeat(64))] as const)(
+    'keeps fixed artwork %s and shows why owned Metallic cannot be displayed', skin => {
+      const bitmap = document.createElement('img')
+      const lookup = vi.spyOn(bitmapArt, 'getVehicleBodyBitmap').mockReturnValue(bitmap)
+      const studioArt = vi.spyOn(bitmapArt, 'studioVehicleArt').mockReturnValue({ id: skin, car: 'green', bitmap, bounds: bitmapArt.vehicleBitmapBounds('green') })
+      const mask = vi.spyOn(paintArt, 'canApplyVehicleFinish').mockReturnValue(false)
+      const painter = vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockReturnValue(document.createElement('canvas'))
+      const ledger = { ...newQuestLedger(0), paintGarage: {
+        green: { owned: ['yellow'], equipped: 'yellow' }, red: { owned: ['gold'], equipped: 'gold' },
+      } } as const
+      const shop = { coins: 0, owned: [{ car: 'green', item: 'metallic' }, { car: 'green', item: 'neon' }],
+        equipped: { green: { finish: 'metallic', neon: 'gold' } } } as const
+      const body = skin === SLEIGH_SKIN_ID ? { sleighSkin: 'equipped' as const } : { studioSkins: { [skin]: 'equipped' as const } }
+      try {
+        const modal = createGarageModal(undefined, 'green', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, {
+          initialPaint: { ledger, shop, error: null, ...body }, restoreTab: 'paint',
+        })
+        expect(lookup).toHaveBeenCalledWith('green', skin)
+        expect(painter).not.toHaveBeenCalled()
+        expect(modal.querySelector('.garage-paint-equipped')?.textContent).toBe('Fixed artwork')
+        expect(modal.querySelector('.garage-appearance-finish')?.textContent).toBe('Metallic · hidden on this body')
+        expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Gold')
+      } finally {
+        lookup.mockRestore(); studioArt.mockRestore(); mask.mockRestore(); painter.mockRestore()
+      }
+    },
+  )
+
   it('keeps independent drafts, prevents overspending and saves with unspent points', () => {
     const save = vi.fn()
     const modal = createGarageModal(undefined, 'red', { close: vi.fn(), save })

@@ -93,6 +93,15 @@ describe('home screen', () => {
     expect(home.querySelector('.home-artwork')).toBe(background)
   })
 
+  it('opens the Shop from the main menu in one tap', () => {
+    const shop = vi.fn()
+    const screen = createHomeScreen(state, { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), garage: vi.fn(), shop })
+    const action = requireFixture(screen.querySelector<HTMLButtonElement>('nav [data-action="shop"]'))
+    expect(action.textContent).toBe('Shop')
+    action.click()
+    expect(shop).toHaveBeenCalledOnce()
+  })
+
   it('keeps Garage direct, groups Tracks, and restores play mode and focus on Escape', () => {
     const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), discover: vi.fn(), cup: vi.fn(),
       options: vi.fn(), updates: vi.fn(), garage: vi.fn(), profile: vi.fn() }

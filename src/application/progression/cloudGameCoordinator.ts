@@ -1,9 +1,12 @@
 import { claimableDriverLevels } from '@/domain/progression/driverXp'
 import { PAINT_IDS } from '@/domain/progression/carPaint'
+import { CAR_IDS } from '@/domain/carId'
+import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
+import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import type { PersonalSync } from './personalSync'
 import type { CloudActivityQueue } from './cloudActivityQueue'
 import type { CloudRewardQueue } from './cloudRewardQueue'
-import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from './cloudProgress'
+import type { CloudProgress, CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from './cloudProgress'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { QuestSnapshot } from './questService'
 import { AutomaticCloudSync } from './automaticCloudSync'
@@ -36,6 +39,7 @@ function seasonQuestPresentation(account: NonNullable<ReturnType<CloudProgressPo
 }
 
 export class CloudGameCoordinator {
+  private raceAppearanceCache: { owner: string; progress: CloudProgress; appearances: NonNullable<AppSnapshot['raceShopAppearances']> } | undefined
   private readonly cloudSyncEvents = new EventBus<void>()
   private cloudBusy = false
   private readonly automatic: AutomaticCloudSync
@@ -302,7 +306,7 @@ export class CloudGameCoordinator {
     if (!account || !progress) return undefined
     return { source: 'cloud', ...this.liveEventPresentation(cloud, account.userId),
       ...(account.accountKind ? { accountKind: account.accountKind } : {}),
-      ledger: progress.ledger, featuredPaintCar: progress.featuredPaintCar ?? null, readOnly: this.cloudBusy || Boolean(this.cloudError),
+      ledger: progress.ledger, ...(progress.shop ? { shop: progress.shop } : {}), featuredPaintCar: progress.featuredPaintCar ?? null, readOnly: this.cloudBusy || Boolean(this.cloudError),
       ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.studioSkins ? { studioSkins: progress.studioSkins } : {}),
@@ -314,6 +318,23 @@ export class CloudGameCoordinator {
       ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
       ...(progress.avatarRewards ? { avatarRewards: progress.avatarRewards } : {}),
       error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : null) }
+  }
+
+  /** Use the last confirmed appearance during network loss while the same account is attached. */
+  raceShopAppearances(): AppSnapshot['raceShopAppearances'] {
+    const account = this.dependencies.cloudProgress?.snapshot()
+    const progress = account?.rehearsal || account?.authOnly ? undefined : account?.progress
+    if (!account || !progress?.shop) {
+      this.raceAppearanceCache = undefined
+      return undefined
+    }
+    const cached = this.raceAppearanceCache
+    if (cached?.owner === account.userId && cached.progress === progress) return cached.appearances
+    const entries = CAR_IDS.map(car => [car, equippedShopAppearance({ car, garage: progress.ledger.paintGarage,
+      skin: equippedVehicleSkin(progress, car), wallet: progress.shop })] as const)
+    const appearances = Object.fromEntries(entries) as NonNullable<AppSnapshot['raceShopAppearances']>
+    this.raceAppearanceCache = { owner: account.userId, progress, appearances }
+    return appearances
   }
 
   private liveEventPresentation(cloud: CloudProgressPort | undefined, owner: string): Pick<QuestSnapshot, 'liveEvents' | 'eventsLoading' | 'eventsError'> {
@@ -522,7 +543,8 @@ export class CloudGameCoordinator {
       this.invalidCampaign(next)
     const avatarOwner = this.cloudOwner()
     const { profileAvatarAccount: _oldAvatarOwner, ...withoutAvatarOwner } = next as AppSnapshot & { profileAvatarAccount?: string }
-    const projected = { ...withoutAvatarOwner, ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}), career, ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
+    const projected = { ...withoutAvatarOwner, ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}), career,
+      raceShopAppearances: this.raceShopAppearances(), ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
       careerRedemption: next.overlay.type === 'career' && next.careerRedemption?.owner === owner
         ? next.careerRedemption : undefined }
     return projected

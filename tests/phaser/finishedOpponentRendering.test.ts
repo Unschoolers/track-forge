@@ -94,6 +94,7 @@ function createRenderingScenario() {
     nightLightGraphics,
     nightBeamRenderer: beamRenderer,
     effectGraphics: new RecordingGraphics(),
+    raceEffectLayers: [{}, { raised: true }],
     lowerRaceEffects: new RecordingGraphics(),
     upperRaceEffects: new RecordingGraphics(),
     snapshot: { preferences: { graphicsQuality } },

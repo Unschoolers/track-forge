@@ -36,7 +36,7 @@ const MENU = {
   'reward-charge': { url: rewardCharge, gain: .078 },
   'reward-flip': { url: rewardFlip, gain: .112 },
   'reward-avatar': { url: rewardAvatar, gain: .075 },
-} satisfies Record<UiSound, { url: string; gain: number }>
+} satisfies Record<Exclude<UiSound, 'shop-unlock'>, { url: string; gain: number }>
 
 const RACE = {
   upshift: { url: upshift, gain: .064 },
@@ -140,6 +140,11 @@ export class SoundSamples {
   }
 
   menu(sound: UiSound, confirm: boolean, signal?: AbortSignal): boolean {
+    if (sound === 'shop-unlock') {
+      const playback = signal ? { signal } : {}
+      const latch = this.play('garage-lock', { ...playback, rate: 1.16 })
+      return this.play('legendary-foil', { ...playback, rate: .88 }) || latch
+    }
     if (sound === 'reward-flip' || sound === 'back') this.stop('reward-charge')
     if (signal) return this.play(sound, { signal })
     if (sound === 'legendary-foil') {

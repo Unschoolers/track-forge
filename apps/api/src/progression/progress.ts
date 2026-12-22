@@ -1,3 +1,5 @@
+import type { ShopPurchaseTiming } from './shopPurchaseTiming.js'
+import { emptyShopWallet, type ShopWallet } from '../../../../src/domain/progression/shopWallet.js'
 import { advanceForgeCupProgress, advanceForgeProgress, FORGE_PASS, FORGE_DAILY_QUESTS, forgeLevel, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
 import { winterCard, winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
 import { isStudioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
@@ -29,6 +31,8 @@ export interface PlayerProgress {
   userId: string;
   schemaVersion: 1;
   ledger: QuestLedger;
+  shop?: ShopWallet;
+  shopTiming?: ShopPurchaseTiming;
   ownedOutfits: string[];
   equippedOutfits?: OutfitSelection;
   profileAvatarId?: string | null;
@@ -340,7 +344,7 @@ export function acceptCommunityPolicy(current: PlayerProgress, version: unknown,
 
 export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId) {
   const avatarRewards = earnedAndGiftedAvatars(current).filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId && !isRetiredParticipationOutfit(reward.outfitId));
-  return { ledger: current.ledger, ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: canonicalOwnedOutfits(current.ownedOutfits),
+  return { ledger: current.ledger, shop: current.shop ?? emptyShopWallet(), ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: canonicalOwnedOutfits(current.ownedOutfits),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.profileAvatarId === undefined ? {} : { profileAvatarId: current.profileAvatarId }),
     // Earlier APKs reject the entire inventory on a new UTC date or Cup-earned spin.

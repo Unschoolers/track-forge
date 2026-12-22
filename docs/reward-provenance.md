@@ -75,6 +75,16 @@ live paint transactions, or adding an unconditional client entitlement.
   expiry, protection of live balance/ownership, and no public data leakage.
   Use focused component and API tests and verify the normal APK on phone.
 
+## Shop wallet reconciliation
+
+Claimed Shop coin gifts contribute their issued quantity to the player's
+reconstructed wallet balance. Conversion credits and gifted credits are
+reported separately. Each gift is identified by its committed receipt ID.
+New coin claims record their wallet revision in the same transaction, so
+reconciliation can order them between purchases and conversions. Older coin
+claims still count toward balance, with sequence diagnostics reported as
+unknown when a revision is missing.
+
 ## Analytics follow-up
 
 Project immutable production provenance and normalized paint/gift receipts into

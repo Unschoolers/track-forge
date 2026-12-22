@@ -7,6 +7,7 @@ import { OfficialCupFlow } from '@/application/race/officialCupFlow'
 import { CupPracticeFlow } from '@/application/race/cupPracticeFlow'
 import { CupFlow } from '@/application/race/cupFlow'
 import { RaceGameCoordinator } from '@/application/race/raceGameCoordinator'
+import { readShopTrialConfig } from '@/application/race/shopTrialConfig'
 import { AppNavigation } from '@/application/appNavigation'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { DEFAULT_CUP_TRACK_IDS } from '@/application/race/circuitCup'
@@ -135,6 +136,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     raceSession: dependencies.raceSession,
     challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
     challengeEpoch: () => dependencies.cloudProgress?.accountEpoch?.(),
+    readShopTrialConfig: () => readShopTrialConfig(dependencies.cloudProgress, dependencies.isOnline?.()),
     ...(dependencies.receivedGhosts ? { receivedGhosts: dependencies.receivedGhosts } : {}),
     ...(dependencies.localSigner ? { localSigner: dependencies.localSigner } : {}),
     isDestroyed: wiring.isDestroyed,
@@ -145,6 +147,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     cloud,
     cupFlow: wiring.cupFlow,
     nearbyActive: () => wiring.nearbyFlow().activeRace,
+    nearbyBusy: () => (dependencies.nearby?.snapshot()?.phase ?? 'idle') !== 'idle',
     recordNearbyQuestWin: () => wiring.nearbyFlow().recordNearbyQuestWin(),
     ...stateAccess,
     now,
@@ -176,6 +179,7 @@ export function createInitialAppState(dependencies: AppControllerDependencies, g
   return {
     mode: 'home',
     quests: cloud.gameplayQuests(),
+    raceShopAppearances: cloud.raceShopAppearances(),
     cupPracticeAllowed: cloud.hasCupPractice(),
     ...raceAgainTrackFields(race.resolveLastRace()?.track),
     cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },

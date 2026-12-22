@@ -102,6 +102,7 @@ export class AppController {
       queueMicrotask(() => this.refreshRehearsalPresentation())
     })
     this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => {
+      if (this.race.observeShopTrial(snapshot)) return
       this.driver.observe(snapshot)
       if (!this.officialCup.observe(snapshot) && !this.cupPractice.observe(snapshot)) this.race.handleRaceSnapshot(snapshot)
     })
@@ -166,7 +167,13 @@ export class AppController {
     // Do not let a second edit or navigation race an active commit.
     const mayCloseMarket = command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
     if (this.transactions.pending && !mayCloseMarket) return
+    if (this.race.dispatchShopTrial(command)) return
     if (!this.officialCup.dispatch(command) && !this.cupPractice.dispatch(command)) this.commandHandlers.some(handle => handle(command))
+  }
+
+  async testDriveShop(command: Extract<AppCommand, { type: 'test-drive-shop' }>, signal: AbortSignal): Promise<void> {
+    if (this.destroyed || this.state.cupPublishing || this.transactions.pending) return
+    await this.race.requestShopTrial(command, signal)
   }
 
   private dispatchCup(command: AppCommand): boolean {
@@ -210,6 +217,7 @@ export class AppController {
     this.unsubscribeRace?.()
     this.unsubscribeRace = undefined
     this.nearbyFlow.destroy()
+    if (this.state.shopTrial) this.dependencies.raceSession.stop()
     this.dependencies.raceSession.destroy()
   }
 
@@ -306,32 +314,37 @@ export class AppController {
     this.update(this.state)
   }
 
-  private update(state: AppSnapshot): void {
+  private update(next: AppSnapshot): void {
+    const state = this.race.interruptShopTrial(next)
     const track = state.currentTrack
     const canonical = track?.inboxChallengeOrigin && (state.mode === 'editor' || (state.mode === 'home' && state.overlay.type === 'none'))
       ? this.dependencies.trackStore.find(track.id) : undefined
     const normalizedEditor = normalizeEditorPresentation(this.state, canonical ? { ...state, currentTrack: canonical } : state)
-    const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home'
+    const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home' && !this.state.shopTrial
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
+    const closingNearby = leavingLobby || (leavingRace && !this.state.shopTrial)
     const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
     const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation({ ...restoredTrack,
       careerRun: this.driver.status() }))
     this.state = this.attachMastery(this.cupFlow.projectWeeklyMenu(normalized))
-    const owner = this.dependencies.cloudProgress?.snapshot()?.userId
-    const epoch = this.dependencies.cloudProgress?.accountEpoch?.()
-    if (owner !== this.careerOwner || epoch !== this.careerEpoch || enteringHome) {
-      this.careerOwner = owner
-      this.careerEpoch = epoch
-      queueMicrotask(() => { if (!this.destroyed) this.driver.retryPending() })
-    }
-    this.finishStateTransition(this.state, enteringHome, leavingRace, leavingLobby)
+    this.retryCareerOnTransition(enteringHome)
+    this.finishStateTransition(this.state, enteringHome, leavingRace, closingNearby)
   }
 
-  private finishStateTransition(state: AppSnapshot, enteringHome: boolean, leavingRace: boolean, leavingLobby: boolean): void {
+  private retryCareerOnTransition(enteringHome: boolean): void {
+    const owner = this.dependencies.cloudProgress?.snapshot()?.userId
+    const epoch = this.dependencies.cloudProgress?.accountEpoch?.()
+    if (owner === this.careerOwner && epoch === this.careerEpoch && !enteringHome) return
+    this.careerOwner = owner
+    this.careerEpoch = epoch
+    queueMicrotask(() => { if (!this.destroyed) this.driver.retryPending() })
+  }
+
+  private finishStateTransition(state: AppSnapshot, enteringHome: boolean, leavingRace: boolean, closingNearby: boolean): void {
     this.cloud.pauseIfIneligible()
     if (leavingRace) this.dependencies.raceSession.stop()
-    if (leavingLobby || leavingRace) this.dependencies.nearby?.close()
+    if (closingNearby) this.dependencies.nearby?.close()
     this.events.publish({ type: 'state-changed', snapshot: state })
     if (state.mode === 'home' && state.overlay.type === 'none' && this.dependencies.cloudProgress?.ensurePlayerName) {
       queueMicrotask(() => this.identity.registerLocalPlayerName())

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { HttpError } from '../../src/http/http.js'
 import { giftHandler } from '../../src/progression/giftRoutes.js'
+import { GiftUnavailableError } from '../../src/progression/giftReceipt.js'
 
 const mocks = vi.hoisted(() => ({
   user: vi.fn(), config: vi.fn(), history: vi.fn(), claim: vi.fn(), project: vi.fn(), log: vi.fn(),
@@ -61,7 +62,7 @@ it('enforces cloud availability and propagates authentication guards', async () 
   expect(mocks.claim).not.toHaveBeenCalled()
 })
 
-it.each(['', 'v=2', 'v=1&v=1', 'v=1&cursor=', 'v=1&cursor=bad',
+it.each(['', 'v=3', 'v=1&v=1', 'v=1&v=2', 'v=1&cursor=', 'v=1&cursor=bad',
   `v=1&cursor=${cursor}&cursor=${cursor}`, 'v=1&userId=456'])(
   'rejects invalid or ambiguous query %s', async query => {
     expect((await giftHandler(request('GET', query), context)).status).toBe(400)
@@ -127,5 +128,37 @@ it('never substitutes a client identity for the authenticated recipient', async 
   const post = request('POST', 'v=1', JSON.stringify({ key }))
   expect((await giftHandler(post, context)).status).toBe(404)
   expect(mocks.claim).toHaveBeenCalledWith(config, '456', key, expect.any(Number))
+  expect(mocks.project).not.toHaveBeenCalled()
+})
+
+it('opts history and claims into shop gifts only when v2 is requested', async () => {
+  const gift = { key, rewardKind: 'shop-coins', status: 'claimed', quantity: 75 }
+  mocks.claim.mockResolvedValue(gift)
+  mocks.project.mockReturnValue(gift)
+  expect((await giftHandler(request('GET', 'v=2'), context)).status).toBe(200)
+  expect(mocks.history).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, { version: 2, includePendingCount: true })
+  expect(await giftHandler(request('POST', 'v=2', JSON.stringify({ key })), context))
+    .toMatchObject({ status: 200, jsonBody: { gift } })
+  expect(mocks.claim).toHaveBeenCalledWith(config, '123', key, expect.any(Number), 2)
+  expect(mocks.project).toHaveBeenCalledWith(gift, expect.any(Number), 2)
+})
+
+it.each([[1, 410], [2, 404]])('uses the v%s contract for an expired or revoked gift', async (version, status) => {
+  mocks.claim.mockRejectedValueOnce(new GiftUnavailableError())
+  const post = request('POST', `v=${version}`, JSON.stringify({ key }))
+  expect(await giftHandler(post, context)).toMatchObject({
+    status, jsonBody: { error: 'Gift is no longer available.' },
+  })
+  expect(mocks.project).not.toHaveBeenCalled()
+})
+
+it('preserves v2 account deletion independently of gift eligibility', async () => {
+  const deletion = new HttpError(410, 'This account is being deleted.')
+  mocks.user.mockRejectedValueOnce(deletion)
+  const post = request('POST', 'v=2', JSON.stringify({ key }))
+  await expect(giftHandler(post, context)).resolves.toMatchObject({ status: 410, jsonBody: { error: deletion.message } })
+  expect(mocks.claim).not.toHaveBeenCalled()
+  mocks.claim.mockRejectedValueOnce(deletion)
+  await expect(giftHandler(post, context)).resolves.toMatchObject({ status: 410, jsonBody: { error: deletion.message } })
   expect(mocks.project).not.toHaveBeenCalled()
 })

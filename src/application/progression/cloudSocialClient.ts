@@ -119,8 +119,8 @@ export class CloudSocialClient {
 
   async gifts(cursor?: string, signal?: AbortSignal): Promise<GiftHistoryPage> {
     if (cursor !== undefined && !isGiftHistoryCursor(cursor)) throw new Error('Invalid gift cursor.')
-    return this.request(`gifts?${new URLSearchParams({ v: '1', ...(cursor ? { cursor } : {}) })}`, { method: 'GET' }, async response => {
-      const page = decodeGiftHistoryPage(await response.json())
+    return this.request(`gifts?${new URLSearchParams({ v: '2', ...(cursor ? { cursor } : {}) })}`, { method: 'GET' }, async response => {
+      const page = decodeGiftHistoryPage(await response.json(), 2)
       if (!page) throw new Error('Invalid gift history.')
       return page
     }, signal)
@@ -128,9 +128,9 @@ export class CloudSocialClient {
 
   async claimGift(key: string, signal?: AbortSignal): Promise<GiftView> {
     if (!isGiftKey(key)) throw new Error('Invalid gift key.')
-    return this.request('gifts?v=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) }, async response => {
+    return this.request('gifts?v=2', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) }, async response => {
       const result: unknown = await response.json()
-      const gift = object(result) ? decodeGiftView(result.gift) : undefined
+      const gift = object(result) ? decodeGiftView(result.gift, 2) : undefined
       if (!gift || gift.key !== key || (gift.status !== 'claimed' && gift.status !== 'already-owned'))
         throw new Error('Invalid gift receipt.')
       return gift

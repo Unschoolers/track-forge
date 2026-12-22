@@ -23,9 +23,9 @@ Both native hosts bind all local IPv4 interfaces; their listening port is not ex
 Both transports share a receiver-local interpolation buffer. Start at 100 ms,
 then adapt between 25 and 100 ms using smoothed arrival jitter.
 The playback clock slews at 0.8–1.2x instead of freezing; 24 history samples
-and 100 ms small prediction corrections preserve smoothness. Timed wire-v6
-poses contain a signed 32-bit millisecond offset from synchronized GO
-(23 bytes total). Host relays preserve source timestamps.
+and 100 ms small prediction corrections preserve smoothness. Timed poses contain a signed 32-bit millisecond offset from synchronized GO.
+Race protocol v10 includes tire activity in each 24-byte pose. Host relays
+preserve source timestamps.
 Receiver maps timestamps to its local clock, rejects missing/implausibly
 old/future/regressing samples, and targets 25–100 ms delay according to arrival
 jitter. Prediction toward the shared present is capped at 120 ms / 75 world
@@ -70,12 +70,9 @@ cancels the start. Every rematch repeats the handshake with its own round.
 
 Application acknowledgements confirm that clients processed the messages,
 including on LAN where a completed socket write does not establish application
-receipt. Android Nearby and LAN both require race protocol v9 (the v8
-countdown plus the expanded topper identity catalog). Since older clients
-strictly validate icon IDs, require matching versions rather than allowing a
-lobby that cannot decode the roster. Existing version checks reject older
-clients with an update message. Binary pose and
-progress packets and track sharing use their previous formats. Reverting the v9 catalog restores v8 and requires matching versions on all racing devices.
+receipt. Android Nearby and LAN require matching race protocol versions.
+The existing Prepare and Ready checks reject older clients before staging.
+The current race and track-sharing wire details are listed below.
 
 The host alone orders the field from its local progress and accepted guest
 progress (150 ms stream). Guests display the host's sequenced complete order;
@@ -120,8 +117,30 @@ The results screen uses one shared Liquid Glass reaction dock with static sprite
 The Multiplayer menu and an unready race lobby open the existing Garage.
 Returning restores the same room and lobby. Cancel Ready and wait for the host
 to confirm the change before opening Garage. The host's car-and-paint rule
-continues to apply when enabled. Equipped appearance is read when readiness
-is sent and when the host builds the lineup.
+continues to apply when enabled. Ready captures each player’s committed equipment
+for the actual lobby car. The host uses these accepted choices to build the
+lineup, with its own paint applied when car-and-paint matching is enabled.
+Unready changes take effect on the next Ready. Rematches capture these choices
+again without replacing the room.
 
 Nearby and LAN races use stock vehicle performance. Garage tuning remains
-saved for solo races. Multiplayer access does not change the race protocol.
+saved for solo races.
+
+## Shop appearance and cosmetic activity (race protocol v10)
+
+Reliable lobby controls carry per-slot finish and effect colors alongside existing
+body paint, skin and identity fields. The control byte ceiling is 4 KiB so eight
+full Studio skin IDs and display names fit. Cosmetics carry no balances, grants
+or control data. Older race versions require an update to join.
+
+V10 appends one activity byte to the previously 23-byte pose. Two independent bits
+advertise asphalt tire streaks and slip-driven asphalt smoke. Unknown bits and
+older pose sizes are rejected. The receiver associates activity with the accepted
+source sample and its recovery counter. Activity expires after 250 ms even while
+the vehicle remains visible through a short radio gap. Packet cadence, the shared
+race clock, eight-byte progress packets and replay formats are unchanged.
+
+Android Nearby still classifies pose and progress packets by their type byte.
+Android and Windows LAN still carry opaque bounded payloads on `TF_LAN_1`.
+One eight-player pose batch is 193 bytes. Both bridges retain their existing
+16,003-byte payload ceiling, which also accommodates the unchanged track exchange.

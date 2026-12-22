@@ -52,7 +52,7 @@ function renderPlayerResult(result: unknown, context: PlayerResultContext): void
   }
   if (routeRequest && mode === 'id' && isPlayerId(data.id) && data.id === value) {
     const userId = data.id
-    details.append(createRewardProvenancePanel(body => routeRequest('reward-provenance', body), userId, isCurrent))
+    details.append(createRewardProvenancePanel(body => routeRequest('reward-provenance?v=2', body), userId, isCurrent))
   } else if (routeRequest && mode === 'name') {
     details.append(element('p', 'admin-muted', 'Look up the account ID to inspect reward provenance.'))
   }

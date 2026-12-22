@@ -125,7 +125,7 @@ export class RaceFlyoverLifecycle {
       const { lighting, ghost, ...appearance } = options
       if (current.car === car && current.lighting === lighting && current.ghost === ghost &&
           current.vintage === appearance.vintage && current.skin === appearance.skin &&
-          current.paint === appearance.paint && current.neonColor === appearance.neonColor) return current.view.element
+          current.paint === appearance.paint && current.finish === appearance.finish && current.neonColor === appearance.neonColor) return current.view.element
       if (retainCanvas) {
         current.view.setPresentation(car, lighting, ghost, appearance)
         this.current = { track, geometry, car, ...options, view: current.view }

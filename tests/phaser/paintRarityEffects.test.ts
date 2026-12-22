@@ -1,9 +1,7 @@
 import type Phaser from 'phaser'
 import { describe, expect, it, vi } from 'vitest'
 import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkinId'
-import { CAR_IDS } from '@/domain/model'
-import { CAR_PALETTE } from '@/domain/progression/carPaint'
-import { PaintRarityEffects, paintEffectTier } from '@/phaser/rendering/paintRarityEffects'
+import { PaintRarityEffects } from '@/phaser/rendering/paintRarityEffects'
 
 const pose = { x: 100, y: 50, angle: 0, width: 40, height: 20, rear: -20, depth: 5 }
 
@@ -58,24 +56,12 @@ function fixture() {
   return { scene, images, pools, phaser: scene as unknown as Phaser.Scene }
 }
 
-describe('equipped paint effects', () => {
-  it('uses the authoritative per-car paint tiers and preserves legacy/factory colors', () => {
-    for (const car of CAR_IDS) {
-      const [common, uncommon, rare, superRare] = CAR_PALETTE[car]
-      expect(paintEffectTier(car, 'factory')).toBeUndefined()
-      expect(paintEffectTier(car, common)).toBeUndefined()
-      expect(paintEffectTier(car, uncommon)).toBeUndefined()
-      expect(paintEffectTier(car, rare)).toBe('neon')
-      expect(paintEffectTier(car, superRare)).toBe('glitter')
-    }
-    expect(paintEffectTier('blue', 'gold')).toBeUndefined()
-  })
-
+describe('vehicle neon and Legendary trails', () => {
   it('uses the selected neon independently from the paint', () => {
     const { scene, phaser } = fixture()
     const fx = new PaintRarityEffects(phaser, 'high', false, false, true)
     fx.beginFrame(.1, true)
-    fx.draw('blue', 'silver', pose, { moving: true, neonColor: 'violet' })
+    fx.drawNeon(pose, 'violet')
     expect(scene.textures.createCanvas).toHaveBeenCalledWith('trackforge-paint-neon-v1-violet', 64, 64)
     fx.destroy()
   })
@@ -85,46 +71,18 @@ describe('equipped paint effects', () => {
     const fx = new PaintRarityEffects(phaser, 'high', true, false, true)
     for (let i = 0; i < 3; i++) {
       fx.beginFrame(.1, true)
-      fx.draw('blue', 'violet', pose, { moving: true })
-      fx.draw('blue', 'violet', { ...pose, depth: 15 }, { moving: true })
+      fx.drawNeon(pose, 'violet')
+      fx.drawNeon({ ...pose, depth: 15 }, 'violet')
       fx.endFrame()
     }
     expect(scene.textures.createCanvas).toHaveBeenCalledTimes(1)
     expect(images.map(image => image.depth)).toEqual([4.85, 14.85])
     expect(pools).toHaveLength(0)
     fx.beginFrame(.1, true)
-    fx.draw('blue', 'factory', pose, { moving: true })
     fx.endFrame()
     expect(images.every(image => !image.visible)).toBe(true)
     fx.destroy()
     for (const image of images) expect(image.destroy).toHaveBeenCalledOnce()
-  })
-
-  it('emits tiny gold stars behind moving Super rare cars, freezes on pause and shares the live cap across layers', () => {
-    const { phaser, pools } = fixture()
-    const fx = new PaintRarityEffects(phaser, 'low', false, false, true)
-    fx.beginFrame(.1, true)
-    fx.draw('red', 'gold', pose, { moving: false })
-    fx.beginFrame(.1, true)
-    fx.draw('red', 'gold', pose, { moving: false })
-    expect(pools).toHaveLength(0)
-    for (let i = 0; i < 40; i++) {
-      fx.beginFrame(.1, true)
-      fx.draw('red', 'gold', pose, { moving: true })
-      fx.draw('blue', 'silver', { ...pose, depth: 15 }, { moving: true })
-      fx.endFrame()
-    }
-    expect(pools.map(pool => pool.depth)).toEqual([6.03, 16.03])
-    const births = pools.flatMap(pool => pool.births)
-    expect(births).toHaveLength(8)
-    expect(births.every(birth => birth.x < pose.x - 20)).toBe(true)
-    for (const pool of pools) pool.preUpdate.mockClear()
-    fx.beginFrame(0, false)
-    fx.draw('red', 'gold', pose, { moving: true })
-    expect(pools.flatMap(pool => pool.births)).toHaveLength(8)
-    for (const pool of pools) expect(pool.preUpdate).not.toHaveBeenCalled()
-    fx.destroy()
-    for (const pool of pools) expect(pool.destroy).toHaveBeenCalledOnce()
   })
 
   it('emits the bounded gold-star trail for a moving Legendary skin without applying paint neon', () => {
@@ -150,18 +108,18 @@ describe('equipped paint effects', () => {
     fx.destroy()
   })
 
-  it.each([['low', 8], ['medium', 16], ['high', 32]] as const)('keeps Legendary and Super rare stars within the shared %s budget', (quality, budget) => {
+  it.each([['low', 8], ['medium', 16], ['high', 32]] as const)('keeps Legendary stars on both bridge layers within the shared %s budget', (quality, budget) => {
     const { phaser, pools } = fixture()
     const fx = new PaintRarityEffects(phaser, quality, false, false, true)
     for (let i = 0; i < 40; i++) {
       fx.beginFrame(.1, true)
       fx.drawLegendarySkin(pose, true, VINTAGE_SKIN_ID)
-      fx.draw('red', 'gold', { ...pose, depth: 15 }, { moving: true })
+      fx.drawLegendarySkin({ ...pose, depth: 15 }, true, VINTAGE_SKIN_ID)
       fx.endFrame()
     }
     expect(pools.flatMap(pool => pool.births)).toHaveLength(budget)
     expect(pools[0]?.births.every(birth => birth.scale >= .52)).toBe(true)
-    expect(pools[1]?.births.every(birth => birth.scale >= .13 && birth.scale <= .23)).toBe(true)
+    expect(pools[1]?.births.every(birth => birth.scale >= .52)).toBe(true)
     fx.destroy()
   })
 
@@ -209,7 +167,7 @@ describe('equipped paint effects', () => {
     const { phaser, images, pools } = fixture()
     const fx = new PaintRarityEffects(phaser, 'high', false, reducedMotion, nativeParticles)
     fx.beginFrame(.1, true)
-    fx.draw('red', 'gold', pose, { moving: true })
+    fx.drawNeon(pose, 'gold')
     fx.drawLegendarySkin(pose, true, VINTAGE_SKIN_ID)
     fx.drawLegendarySkin(pose, true, MONSTER_TRUCK_SKIN_ID)
     fx.endFrame()

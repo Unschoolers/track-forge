@@ -7,17 +7,19 @@ import { button, element } from '@/ui/dom'
 type LoadHistory = (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>
 
 function transactionLabel(tx: PaintTransaction): string {
-  if (tx.type === 'opening-balance') return tx.legacyImported ? 'Opening balance · legacy import' : 'Opening balance'
-  if (tx.type === 'paint-purchase') return 'Paint unlocked'
-  if (tx.type === 'paint-conversion') return 'Paint converted'
-  if (tx.type === 'driver-level-reward') return tx.driverLevels
-    ? `Driver level ${tx.driverLevels.to}`
-    : 'Driver level reward'
-  if (tx.type === 'live-event-reward' && tx.sourceId.startsWith('event:forge:')) return `${PASS_NAME} wheel`
-  if (tx.type === 'live-event-reward') return 'Live challenge reward'
-  if (tx.type === 'inbox-gift') return `${GAME_NAME} gift`
-  const parts = tx.sourceId.split(':')
-  return `${parts[1] === 'weekly' ? 'Weekly' : 'Daily'} mission · ${parts[3] ?? 'reward'}`
+  switch (tx.type) {
+    case 'opening-balance': return tx.legacyImported ? 'Opening balance · legacy import' : 'Opening balance'
+    case 'paint-purchase': return 'Paint unlocked'
+    case 'paint-conversion': return 'Paint converted'
+    case 'shop-sale': return tx.shopSale ? `Paint sold · +${tx.shopSale.credited} coins` : 'Paint sold'
+    case 'driver-level-reward': return tx.driverLevels ? `Driver level ${tx.driverLevels.to}` : 'Driver level reward'
+    case 'live-event-reward': return tx.sourceId.startsWith('event:forge:') ? `${PASS_NAME} wheel` : 'Live challenge reward'
+    case 'inbox-gift': return `${GAME_NAME} gift`
+    case 'quest-reward': {
+      const parts = tx.sourceId.split(':')
+      return `${parts[1] === 'weekly' ? 'Weekly' : 'Daily'} mission · ${parts[3] ?? 'reward'}`
+    }
+  }
 }
 
 function transactionRow(tx: PaintTransaction): HTMLElement {
@@ -101,7 +103,7 @@ export function createPaintHistory(load: LoadHistory, close: () => void, backLab
   }
   if (!embedded) root.append(back)
   root.append(element('h3', 'setup-label', embedded ? 'Paint transactions' : 'Transaction history'),
-    element('p', 'modal-subtitle', 'Committed paint rewards, purchases and conversions, newest first.'), list, status, more)
+    element('p', 'modal-subtitle', 'Committed paint rewards, unlocks, conversions and sales, newest first.'), list, status, more)
   void next()
   return { root, refresh: () => {
     pending?.abort()

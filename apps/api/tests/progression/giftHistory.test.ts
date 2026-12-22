@@ -131,3 +131,32 @@ it('rejects invalid counts and fences deletion after counting', async () => {
     .mockResolvedValueOnce({ ...player, accountDeletionRequestedAt: now })
   await expect(listGiftHistory(config, userId, now, undefined, true)).rejects.toMatchObject({ status: 410 })
 })
+
+it('filters Shop receipts before paging and counting and scopes continuation to the protocol', async () => {
+  const old = row(1)
+  const shop = { id: `gift:${row(2).key}`, key: row(2).key, userId, _etag: 'etag', ttl: -1, schemaVersion: 1,
+    kind: 'shop-gift', rewardKind: 'shop-coins', quantity: 75, status: 'issued', issuedAt: now, expiresAt: gift.expiresAt }
+  const legacyRead = vi.fn().mockResolvedValue({ resources: [old], continuationToken: 'legacy' })
+  const shopRead = vi.fn().mockResolvedValueOnce({ resources: [shop], continuationToken: 'mixed' })
+    .mockResolvedValueOnce({ resources: [old] })
+  query.mockImplementation((spec: { query: string }) => {
+    const expanded = spec.query.includes('@shop')
+    if (spec.query.includes('COUNT(1)')) return { fetchAll: async () => ({ resources: [expanded ? 2 : 1] }) }
+    return { fetchNext: expanded ? shopRead : legacyRead }
+  })
+  const legacy = await listGiftHistory(config, userId, now, undefined, true)
+  const modern = await listGiftHistory(config, userId, now, undefined, { version: 2, includePendingCount: true })
+  expect(legacy.items.map(item => item.key)).toEqual([old.key])
+  expect(legacy.pendingCount).toBe(1)
+  expect(modern.items).toEqual([{ key: shop.key, rewardKind: 'shop-coins', quantity: 75,
+    status: 'issued', issuedAt: now, expiresAt: gift.expiresAt }])
+  expect(modern.pendingCount).toBe(2)
+  expect(decodeGiftHistoryPage(modern)).toBeUndefined()
+  expect(decodeGiftHistoryPage(modern, 2)).toEqual(modern)
+  if (!legacy.nextCursor || !modern.nextCursor) throw new Error('Expected both continuations.')
+  await expect(listGiftHistory(config, userId, now, legacy.nextCursor, { version: 2 })).rejects.toMatchObject({ status: 400 })
+  await expect(listGiftHistory(config, userId, now, modern.nextCursor)).rejects.toMatchObject({ status: 400 })
+  await expect(listGiftHistory(config, '222', now, modern.nextCursor, { version: 2 })).rejects.toMatchObject({ status: 400 })
+  const second = await listGiftHistory(config, userId, now, modern.nextCursor, { version: 2 })
+  expect(second.items.map(item => item.key)).toEqual([old.key])
+})

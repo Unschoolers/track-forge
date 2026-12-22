@@ -896,6 +896,26 @@ it('returns the committed gift with a refreshed inventory on success', async () 
   await expect(client.claimGift(gift.key)).resolves.toEqual({ gift, inventoryRefreshFailed: false })
 })
 
+it('keeps the player connected when a typed gift is no longer available', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  const account = await client.signIn()
+  transport.mockResolvedValueOnce(Response.json({ error: 'Gift is no longer available.' }, { status: 404 }))
+  await expect(client.claimGift('a'.repeat(32))).rejects.toMatchObject({ status: 404 })
+  expect(client.snapshot()?.userId).toBe(account.userId)
+  transport.mockResolvedValueOnce(Response.json({ items: [], pendingCount: 0 }))
+  await expect(client.gifts()).resolves.toEqual({ items: [], pendingCount: 0 })
+})
+
+it('ends the authenticated session when a typed gift claim detects account deletion', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(Response.json({ error: 'This account is being deleted.' }, { status: 410 }))
+  await expect(client.claimGift('a'.repeat(32))).rejects.toThrow('account is being deleted')
+  expect(client.snapshot()).toBeUndefined()
+})
+
 it('decodes the Cup practice capability, including legacy responses without overriding explicit denial', async () => {
   async function account(flags: Record<string, unknown>) {
     const decoded = await decodeAccountResponse(new Response(JSON.stringify({ userId: '1001', progress: null, ...flags })), 'inventory', () => undefined)

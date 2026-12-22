@@ -1,0 +1,147 @@
+import { expect, test } from '@playwright/test'
+
+const VIEWPORT = { width: 390, height: 844 }
+const FIXTURE = '/shop-storefront-qa'
+const action = (page, name) => page.locator(`[data-action="${name}"]`)
+
+async function mountStorefront(page, baseURL) {
+  const unexpected = []
+  const { origin } = new URL(baseURL)
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== origin || url.pathname.startsWith('/api/')) {
+      unexpected.push(url.origin + url.pathname)
+      return route.abort()
+    }
+    if (url.pathname === FIXTURE) return route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><div id="app" data-graphics-quality="high"><div id="ui-root"></div></div>',
+    })
+    return route.continue()
+  })
+  await page.goto(FIXTURE)
+  await page.evaluate(async () => {
+    const [
+      { createShopModal },
+      { newQuestLedger },
+      { createPaintInventory, paintTotal },
+      { DEFAULT_SHOP_CONFIG },
+      { loadVehicleBitmapArt },
+      { attachMenuGlass },
+    ] = await Promise.all([
+      import('/src/ui/modals/shopModal.ts'),
+      import('/src/domain/progression/quests.ts'),
+      import('/src/domain/progression/carPaint.ts'),
+      import('/src/domain/progression/shopOffers.ts'),
+      import('/src/presentation/vehicleBitmapArt.ts'),
+      import('/src/ui/menu/menuGlass.ts'),
+      import('/src/styles/app.css'),
+    ])
+    await loadVehicleBitmapArt()
+    const now = 1_000
+    const inventory = { ...createPaintInventory(), gold: 6, silver: 8, yellow: 30 }
+    const config = { ...DEFAULT_SHOP_CONFIG, listings: DEFAULT_SHOP_CONFIG.listings.map(listing =>
+      listing.car === 'blue' && listing.item === 'metallic' ? { ...listing, featured: true } : listing) }
+    const shop = createShopModal({
+      car: 'blue', now, revision: 4, config,
+      accountScope: 'fictional-shop-fixture',
+      ledger: { ...newQuestLedger(now), inventory, balance: paintTotal(inventory), paintGarage: {
+        blue: { owned: ['silver'], equipped: 'factory' },
+        red: { owned: ['gold'], equipped: 'gold' },
+      } },
+      wallet: { coins: 153, owned: [], equipped: {} },
+    }, {
+      close: () => undefined,
+      submit: () => { throw new Error('The screenshot fixture must never submit an order.') },
+      testDrive: () => undefined,
+    })
+    document.querySelector('#ui-root').append(shop)
+    attachMenuGlass(document.querySelector('#app'), shop)
+  })
+  return unexpected
+}
+
+async function capture(page, testInfo, name) {
+  const gap = await page.locator('.shop-wallet').evaluate(wallet => {
+    const title = document.querySelector('.modal-title')
+    return wallet.getBoundingClientRect().left - title.getBoundingClientRect().right
+  })
+  expect(gap).toBeGreaterThanOrEqual(2)
+  const path = testInfo.outputPath(`${name}.png`)
+  await page.screenshot({ path, animations: 'disabled' })
+  await testInfo.attach(name, { path, contentType: 'image/png' })
+}
+
+test('captures the mobile Shop, Max quantity and exact Metallic confirmation', async ({ page, baseURL }, testInfo) => {
+  await page.setViewportSize(VIEWPORT)
+  const unexpected = await mountStorefront(page, baseURL)
+  await expect(page.getByLabel('Shop wallet')).toContainText('153 coins')
+  await expect(page.getByLabel('Featured')).toContainText('200 coins')
+  await expect(page.getByRole('region', { name: 'Selected cosmetic' }).locator('canvas')).toBeVisible()
+  await expect(action(page, 'shop-buy')).toBeInViewport({ ratio: 0.99 })
+  await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
+  await expect(page.locator('[data-cosmetic]')).toHaveCount(6)
+  await expect(action(page, 'shop-item-smoke')).toBeInViewport({ ratio: 0.99 })
+  await capture(page, testInfo, '01-shop-blue-metallic-390x844')
+  for (const item of ['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'metallic']) {
+    await action(page, `shop-item-${item}`).tap()
+    await expect(action(page, `shop-item-${item}`)).toHaveAttribute('aria-pressed', 'true')
+    if (item === 'streaks' || item === 'smoke') await action(page, 'shop-color-gold').tap()
+    if (item === 'metallic') break
+    await expect(action(page, 'shop-drive')).toBeEnabled()
+    await capture(page, testInfo, `04-blue-${item}-390x844`)
+  }
+
+  for (const viewport of [{ width: 320, height: 680 }, { width: 780, height: 360 }]) {
+    await page.setViewportSize(viewport)
+    const buy = action(page, 'shop-buy')
+    await buy.scrollIntoViewIfNeeded()
+    await expect(buy).toBeInViewport({ ratio: 0.99 })
+    await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
+    await capture(page, testInfo, `01-shop-blue-metallic-${viewport.width}x${viewport.height}`)
+  }
+  await page.setViewportSize(VIEWPORT)
+  await action(page, 'shop-buy').tap()
+  for (let count = 0; count < 4; count++) await action(page, 'shop-cans-silver-decrease').tap()
+  await action(page, 'shop-cans-gold-max').tap()
+  await expect(page.getByLabel('Gold cans selected')).toHaveText('6 / 6')
+  await expect(page.getByLabel('Silver cans selected')).toHaveText('4 / 8')
+  await capture(page, testInfo, '02-shop-quantity-max-390x844')
+
+  await action(page, 'shop-review').tap()
+  const review = page.getByRole('region', { name: 'Confirm Shop transaction' })
+  await expect(review).toContainText('Price: 200 coins')
+  await expect(review).toContainText('4 Silver cans')
+  await expect(review).toContainText('6 Gold cans')
+  await expect(review).toContainText('Coins added: 50')
+  await expect(review).toContainText('Coins remaining: 3')
+  await capture(page, testInfo, '03-shop-review-390x844')
+  expect(unexpected).toEqual([])
+})
+
+test('shows a confirmed Metallic unlock with previously earned equipment and no purchase request', async ({ page, baseURL }, testInfo) => {
+  await page.setViewportSize(VIEWPORT)
+  const unexpected = await mountStorefront(page, baseURL)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.evaluate(async () => {
+    const { showShopReveal } = await import('/src/ui/components/shopReveal.ts')
+    const operationId = '00000000-0000-4000-8000-000000000151'
+    const receipt = {
+      operationId, timestamp: 1_000, credited: 50, spent: 200, balance: 3,
+      command: { kind: 'purchase', key: { car: 'blue', item: 'metallic' }, price: 200, operationId,
+        rate: 5, offerRevision: 1, expectedRevision: 4, lines: [{ color: 'silver', count: 4 }, { color: 'gold', count: 6 }] },
+    }
+    showShopReveal(document.querySelector('.shop-modal'), {
+      receipt, appearance: { car: 'blue', paint: 'factory', finish: 'metallic', neon: 'gold' },
+      quality: 'high', feedback: { handle() {} }, onEquip: async () => {}, onDone() {},
+    })
+  })
+  await expect(page.locator('.shop-reveal h2')).toHaveText('Metallic unlocked')
+  await expect(action(page, 'shop-reveal-equip')).toBeInViewport({ ratio: .99 })
+  await expect(action(page, 'shop-reveal-done')).toBeInViewport({ ratio: .99 })
+  await page.screenshot({ path: testInfo.outputPath('purchase.png'), animations: 'disabled' })
+  await testInfo.attach('05-metallic-unlocked-390x844', { path: testInfo.outputPath('purchase.png'), contentType: 'image/png' })
+  await action(page, 'shop-reveal-done').tap()
+  await expect(page.getByLabel('Shop wallet')).toBeVisible()
+  expect(unexpected).toEqual([])
+})

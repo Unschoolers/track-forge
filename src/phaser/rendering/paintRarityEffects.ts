@@ -1,15 +1,12 @@
 import type Phaser from 'phaser'
 import type { GraphicsQuality } from '@/application/ports/storage'
-import type { CarId } from '@/domain/model'
-import { paintEffectTier, resolvePaintNeon, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import type { PaintColor } from '@/domain/progression/carPaint'
 import { MONSTER_TRUCK_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { paintVehicleNeon, VEHICLE_NEON_TEXTURE_SIZE, vehicleNeonAlpha, vehicleNeonSize } from '@/presentation/vehicleNeon'
 import { cloudOpacity } from './cloudParticleArt'
 import { particleTexture } from './nativeRaceParticles'
 import { createRainRandom } from '@/presentation/raceWeather'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
-
-export { paintEffectTier } from '@/domain/progression/carPaint'
 
 const STAR_KEY = 'trackforge-paint-gold-star-v2'
 // Source artwork faces +X; outlets sit in the side gaps between the tires.
@@ -96,13 +93,8 @@ export class PaintRarityEffects {
     if (this.emit) this.carry %= interval
   }
 
-  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, { moving, neonColor, alpha = 1 }: {
-    moving: boolean
-    neonColor?: PaintColor | undefined
-    alpha?: number | undefined
-  }): void {
-    const color = resolvePaintNeon(car, paint, neonColor)
-    if (!color) return
+  /** Draw an explicit glow independently of the body's paint tier. */
+  drawNeon(pose: PaintEffectPose, color: PaintColor, alpha = 1): void {
     const key = neonTexture(this.scene, color)
     let glow = this.glows[this.used++]
     if (!glow) {
@@ -117,14 +109,13 @@ export class PaintRarityEffects {
     glow.setPosition(pose.x, pose.y).setRotation(pose.angle)
       .setDisplaySize(size.width, size.height)
       .setAlpha(vehicleNeonAlpha(this.night) * alpha).setVisible(true)
-    if (moving && this.emit && paintEffectTier(car, paint) === 'glitter') this.emitStar(pose)
   }
 
   /** Each skin selects its cosmetic trail without affecting the simulation. */
   drawLegendarySkin(pose: PaintEffectPose, moving: boolean, skin: VehicleSkinId): void {
     if (!moving || !this.emit) return
     if (skin === MONSTER_TRUCK_SKIN_ID) this.emitSmoke(pose)
-    else this.emitStar(pose, true)
+    else this.emitStar(pose)
   }
 
   private availableParticles(): number {
@@ -170,7 +161,7 @@ export class PaintRarityEffects {
     smoke.velocityY = -s * SMOKE_OUTLET.backSpeed + c * lateral
   }
 
-  private emitStar(pose: PaintEffectPose, legendary = false): void {
+  private emitStar(pose: PaintEffectPose): void {
     const upper = pose.depth === WORLD_RENDER_DEPTH.upperVehicle
     const key = upper ? 'upper-star' : 'lower-star'
     let emitter = this.particles.get(key)
@@ -186,9 +177,9 @@ export class PaintRarityEffects {
       this.particles.set(key, emitter)
     }
     // Share the budget across elevations; never grow pools with race duration.
-    const count = Math.min(this.availableParticles(), legendary && this.budget >= 16 ? 2 : 1)
+    const count = Math.min(this.availableParticles(), this.budget >= 16 ? 2 : 1)
     // The emission callback reads this synchronously; existing particles retain their own scale.
-    this.starScaleMultiplier = legendary ? Math.max(1, pose.height / 5) : 1
+    this.starScaleMultiplier = Math.max(1, pose.height / 5)
     for (let i = 0; i < count; i++) this.emitBehind(emitter, pose, count === 2 ? (i === 0 ? -.27 : .27) : undefined)
   }
 

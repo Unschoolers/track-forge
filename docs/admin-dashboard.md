@@ -15,6 +15,14 @@ Distinct reporting accounts per exact content revision, or explicitly reported c
 
 Creator suspension reversal remains available using the existing terminal operator route; the dashboard does not yet include a suspension registry browser. Track review displays a route preview and lets you save the exact signed track for in-game inspection. Cup review displays the name, time and replay traces. These are inspection aids, not proof of a violation.
 
+## Shop Studio (owner-only)
+
+A fresh configuration offers six unlocks on each of four cars. An existing eight-item configuration retains its prices and publication states. Review the 16 additional listings and publish them when ready. The game refreshes terms on opening, resuming, reconnecting and at offer boundaries. An active storefront also checks for operator changes once per minute. Checkout verifies current terms on the server.
+
+Open **Shop Studio** from Home or the **Studio** group under More. Set coins per eligible Super Rare can, then adjust the base price, publication and featured placement for each car and cosmetic. **Schedule and sale** accepts listing and sale times in UTC. Set both dates for each enabled window. A listing or sale starts at its opening time and ends just before its closing time. Sale prices use whole coins and must be below the base price.
+
+Select a listing and time in **Storefront preview** to see draft terms and vehicle artwork. Neon uses a sample Gold swatch. Clear the preview time to check the current time. Publish changes after reviewing the confirmation. The server creates a new revision and records the owner, time and changes in **Publication history**. If another browser publishes first, the conflicting draft remains visible until you discard it and load the live terms. Unpublishing stops new purchases and preserves existing purchases.
+
 ## Season Studio (owner-only)
 
 Open **Season Studio** from Home or the Studio group under More. **Cup schedule**, **Editor** and **Simulator** are the three top-level tabs. Cup schedule opens first. The banner shows local pass dates and the number of results that count. Each championship week uses its registered Cup ID, even when a race moves. Tap a week to open that exact entry in Cup Studio. The owner calendar covers the current Cup and seven future Cups. Earlier weeks and weeks beyond the calendar have no race details here.
@@ -154,6 +162,35 @@ minus cans traded away. Gameplay divides finishes by all days selected,
 including zero days. Older unclassified records can make totals incomplete.
 
 Owner-authenticated `GET /api/trackforge/admin/analytics` with
+Deploy the Shop-aware daily feed processor before opening the storefront. Keep one
+version of the timer active. Preserve that processor and its event markers during
+a client rollback. Older processors can skip Shop receipts or recount a partially
+committed page. Check the economy checkpoint for pendingOverflow and wait for
+the current processor to finish before changing the timer. Preserve the existing
+paint checkpoint and report gaps in Shop coverage instead of resetting it.
+
+The Shop economy section adds recorded coin credits, gross purchase spend,
+manual and checkout sales, purchases by car and cosmetic, and independently recorded
+Super Rare paint debits. An operation and its linked paint debit are each counted once.
+Previously skipped receipts can make historical coverage incomplete. Coin gifts
+count on their UTC claim date, separately from SR credits. Gift revocations, cosmetic
+gifts and rehearsals contribute no coin income. Terms revisions show the actual
+spend and price range paid by players. The report keeps up to 16 named revisions
+and groups earlier purchases, with a separate total for unclassified receipts.
+
+The stock timer reads at most five pages of 128 projected accounts per invocation.
+The dashboard reads the last complete sweep from `shop-stock-v1/stock` while the
+next sweep resumes. It shows the collection interval, coverage, outstanding coins,
+and the median and 90th percentile for sellable SR. The highest bucket starts at
+1,025 cans. Accounts deleted after their page was sampled disappear on the next
+complete sweep. A sweep spans an interval, so compare its dates to the ledger
+window before investigating differences.
+
+Mean hours to first purchase includes accounts with a known first SR sale and
+a first purchase at or after that sale. A combined checkout counts as zero hours.
+A prior purchase funded by gifts and older wallets with incomplete histories are
+excluded. The sample size appears with the report.
+
 `report=economy` or `report=activity`, `days` and `end` (YYYY-MM-DD)
 reads a checkpoint and a bounded range from one analytics partition.
 Shares use summed counts across the entire window. See also

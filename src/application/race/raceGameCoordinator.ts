@@ -18,6 +18,11 @@ import { validateTrack } from '@/domain/track/trackValidation'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import { courseIdentity, timeMedal, promotedTimeMedal } from './raceRecords'
 import { recordCupResult, retryCupRace, cupWeeklyResolver, type CircuitCup } from './circuitCup'
+import { isVehicleTestDrive } from './raceSessionTypes'
+import { shopTrialAvailable, startShopTrial, type ShopTrialContext } from './shopTrial'
+import type { ReadShopTrialConfig, ShopTrialConfig } from './shopTrialConfig'
+import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
+import { SHOP_TRIAL_TRACK } from './shopTrialTrack'
 import { matchesVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
 
@@ -35,6 +40,8 @@ interface RaceGameDependencies {
   readonly cloud: Pick<CloudGameCoordinator, 'recordQuestActivity' | 'hasCupPractice'> & Partial<Pick<CloudGameCoordinator, 'activityScope'>>
   readonly cupFlow: () => Pick<CupFlow, 'persistCup'>
   readonly nearbyActive: () => boolean
+  readonly nearbyBusy: () => boolean
+  readonly readShopTrialConfig?: ReadShopTrialConfig
   readonly recordNearbyQuestWin: () => boolean
   readonly snapshot: () => AppSnapshot
   readonly update: (state: AppSnapshot) => void
@@ -49,6 +56,8 @@ export class RaceGameCoordinator {
   private activityRunId: number | undefined
   private activityScope: string | undefined
   private restoringChallenge = false
+  private shopTrial: ShopTrialContext | undefined
+  private pendingShopTrial: AppSnapshot['overlay'] | undefined
 
   constructor(private readonly dependencies: RaceGameDependencies) {}
 
@@ -82,6 +91,123 @@ export class RaceGameCoordinator {
       return
     }
     this.saveFinishedRaceResult(snapshot, result)
+  }
+
+  dispatchShopTrial(command: AppCommand): boolean {
+    if (command.type === 'test-drive-shop') {
+      const pending = this.requestShopTrial(command)
+      void pending?.catch(error => this.reportFailedShopTrial(error))
+      return true
+    }
+    if (!this.shopTrial) return false
+    if (!this.sameShopTrialProfile(this.shopTrial)) {
+      this.finishShopTrial()
+      return true
+    }
+    switch (command.type) {
+      case 'go-home':
+      case 'abandon-race':
+        this.finishShopTrial()
+        break
+      case 'restart-race':
+        this.dependencies.raceSession.restart()
+        this.dependencies.update({ ...this.state, paused: false, overlay: { type: 'none' } })
+        break
+      case 'pause-race':
+      case 'resume-race':
+        this.dispatchRaceLifecycle(command)
+        break
+      case 'close-overlay':
+        if (this.state.overlay.type === 'pause') this.dispatchRaceLifecycle({ type: 'resume-race' })
+        break
+    }
+    return true
+  }
+
+  requestShopTrial(command: Extract<AppCommand, { type: 'test-drive-shop' }>, signal?: AbortSignal): void | Promise<void> {
+    if (signal?.aborted || this.pendingShopTrial || !shopTrialAvailable(this.state)) return
+    const { overlay } = this.state
+    const profile = this.shopTrialProfile()
+    const read = this.dependencies.readShopTrialConfig
+    const config = read ? read() : DEFAULT_SHOP_CONFIG
+    if (!config || !('then' in config)) {
+      this.launchShopTrial(command, config)
+      return
+    }
+    this.pendingShopTrial = overlay
+    return config.then(terms => {
+      const current = this.shopTrialProfile()
+      if (signal?.aborted || this.dependencies.isDestroyed?.() || this.state.overlay !== overlay ||
+          current.owner !== profile.owner || current.epoch !== profile.epoch) return
+      this.launchShopTrial(command, terms)
+    }).finally(() => { this.pendingShopTrial = undefined })
+  }
+
+  private reportFailedShopTrial(error: unknown): void {
+    if (this.state.overlay.type !== 'garage') return
+    const notice = error instanceof Error ? error.message : 'Shop test drive could not start.'
+    this.dependencies.update({ ...this.state, notice })
+  }
+
+  private launchShopTrial(command: Extract<AppCommand, { type: 'test-drive-shop' }>, config: ShopTrialConfig): void {
+    const { raceSession, geometry, nearbyBusy } = this.dependencies
+    const snapshot = raceSession.snapshot()
+    const trial = startShopTrial({ state: this.state, command, geometry, profile: this.shopTrialProfile(),
+      config, now: this.dependencies.now(),
+      busy: nearbyBusy() || Boolean(snapshot?.state || snapshot?.result) })
+    if (trial.kind === 'blocked') {
+      if (this.state.overlay.type === 'garage') this.dependencies.update({ ...this.state, notice: trial.notice })
+      return
+    }
+    this.shopTrial = trial.context
+    try {
+      raceSession.start(SHOP_TRIAL_TRACK, trial.setup)
+    } catch (error) {
+      // The first race snapshot can fail after the session has already published.
+      if (this.shopTrial === trial.context) {
+        this.shopTrial = undefined
+        if (raceSession.snapshot().setup?.shopTrial) raceSession.stop()
+      }
+      throw error
+    }
+    if (this.shopTrial !== trial.context) return
+    this.dependencies.update({ ...this.state, currentTrack: SHOP_TRIAL_TRACK,
+      mode: 'race', shopTrial: true, paused: false, overlay: { type: 'none' }, newTimeMedal: null, notice: null })
+  }
+
+  observeShopTrial(snapshot: RaceSessionSnapshot): boolean {
+    if (!snapshot.setup?.shopTrial) return false
+    if (this.shopTrial && (snapshot.result || !this.sameShopTrialProfile(this.shopTrial))) this.finishShopTrial()
+    return true
+  }
+
+  interruptShopTrial(state: AppSnapshot): AppSnapshot {
+    const trial = this.shopTrial
+    if (!trial) return state
+    if (!this.sameShopTrialProfile(trial) || (state.shopTrial && state.mode !== 'race'))
+      return this.leaveShopTrial(state, trial)
+    return state
+  }
+
+  private shopTrialProfile(): ShopTrialContext['profile'] {
+    return { owner: this.dependencies.challengeOwner?.(), epoch: this.dependencies.challengeEpoch?.() }
+  }
+
+  private sameShopTrialProfile({ profile }: ShopTrialContext): boolean {
+    const current = this.shopTrialProfile()
+    return profile.owner === current.owner && profile.epoch === current.epoch
+  }
+
+  private finishShopTrial(): void {
+    if (this.shopTrial) this.dependencies.update(this.leaveShopTrial(this.state, this.shopTrial))
+  }
+
+  private leaveShopTrial(state: AppSnapshot, context: ShopTrialContext): AppSnapshot {
+    this.shopTrial = undefined
+    const currentProfile = this.sameShopTrialProfile(context)
+    return { ...state, currentTrack: context.previousTrack, mode: 'home', shopTrial: undefined, paused: false,
+      overlay: currentProfile ? context.garage : { type: 'none' },
+      notice: currentProfile ? null : 'The test drive ended because your profile changed.' }
   }
 
   private isRaceResultAlreadyPresented(): boolean {
@@ -300,13 +426,13 @@ export class RaceGameCoordinator {
   rememberRace(): void {
     if (!this.dependencies.lastRaceStore) return
     const { track, setup } = this.dependencies.raceSession.snapshot()
-    if (!track || !setup || setup.cupPractice || setup.skinTrial) return
+    if (!track || !setup || setup.cupPractice || isVehicleTestDrive(setup)) return
     this.dependencies.lastRaceStore?.save({ trackId: track.id, course: courseIdentity(track), ...(track.inboxChallengeOrigin ? { challenge: track.inboxChallengeOrigin } : {}), setup: { ...setup, mode: setup.mode ?? 'normal', lighting: setup.lighting ?? track.lighting } })
   }
 
   resolveLastRace(): { race: LastRace; track: Track } | null {
     const race = this.dependencies.lastRaceStore?.load()
-    if (!race || race.setup.skinTrial) return null
+    if (!race || isVehicleTestDrive(race.setup)) return null
     const track = this.dependencies.trackStore.find(race.trackId) ?? OFFICIAL_COURSES.find((entry) => entry.track.id === race.trackId)?.track
     if (!track || courseIdentity(track) !== race.course) return null
     const { path } = this.dependencies.geometry.get(track)

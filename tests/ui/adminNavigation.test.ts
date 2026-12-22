@@ -13,6 +13,7 @@ const destinations = [
   { id: 'content', label: 'Content Studio', action: 'admin-content-studio' },
   { id: 'seasons', label: 'Season Studio', action: 'admin-season-studio' },
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
+  { id: 'shop', label: 'Shop Studio', action: 'admin-shop-studio' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
 ] as const
 

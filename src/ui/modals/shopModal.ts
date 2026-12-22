@@ -1,0 +1,343 @@
+import { CAR_SPECS } from '@/domain/config'
+import type { CarId } from '@/domain/model'
+import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import { isShopEffect, type ShopItemId } from '@/domain/progression/shopCatalog'
+import { nextShopTransition } from '@/domain/progression/shopOffers'
+import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
+import { createUiSurface, element } from '@/ui/dom'
+import { createMenuAction } from '@/ui/menu/menuControls'
+import { createModalFrame, type ModalFrame } from './modalFrame'
+import { createShopCheckout, quoteCheckout, sameShopReview, shopNow, type ShopCheckoutDraft, type ShopReview } from './shopCheckout'
+import { catalogSelection, createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopProductAppearance, shopVehiclePreview, type ShopCategory } from './shopProducts'
+import type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest } from './shopStorefrontModel'
+
+export type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest, ShopStorefrontResult } from './shopStorefrontModel'
+
+type Stage =
+  | { readonly kind: 'browse' }
+  | { readonly kind: 'draft'; readonly draft: ShopCheckoutDraft }
+  | { readonly kind: 'review'; readonly draft: ShopCheckoutDraft; readonly review: ShopReview }
+
+interface ShopScreen {
+  model: ShopStorefrontModel
+  readonly actions: ShopStorefrontActions
+  readonly frame: ModalFrame
+  car: CarId
+  item: ShopItemId | undefined
+  color: PaintColor | undefined
+  category: ShopCategory
+  stage: Stage
+  busy: AbortController | undefined
+  waiting: boolean
+  disposed: boolean
+  alert: string | undefined
+  transition: ReturnType<typeof setTimeout> | undefined
+}
+
+const screens = new WeakMap<HTMLElement, ShopScreen>()
+const MAX_TIMER_DELAY = 2_147_483_647
+const REVIEW_CHANGED = 'Shop terms changed. Review the updated quantities before confirming.'
+
+export function createShopModal(model: ShopStorefrontModel, actions: ShopStorefrontActions): HTMLElement {
+  const frame = createModalFrame('Shop', '', () => back(screen), 'shop-modal', 'screen')
+  const screen: ShopScreen = {
+    model, actions, frame, car: model.car, item: model.item, color: model.color, category: 'all',
+    stage: initialStage(model), busy: undefined, waiting: false, disposed: false, alert: undefined, transition: undefined,
+  }
+  actions.registerCleanup?.(() => dispose(screen))
+  if (!screen.disposed) {
+    screens.set(frame.overlay, screen)
+    render(screen)
+    scheduleTransition(screen)
+  }
+  return frame.overlay
+}
+
+function dispose(screen: ShopScreen): void {
+  if (screen.disposed) return
+  screen.disposed = true
+  screen.busy?.abort()
+  clearTimeout(screen.transition)
+  screens.delete(screen.frame.overlay)
+}
+
+export function refreshShopModal(root: HTMLElement, model: ShopStorefrontModel): boolean {
+  const screen = screens.get(root)
+  if (!screen) return false
+  updateModel(screen, model)
+  render(screen)
+  scheduleTransition(screen)
+  return true
+}
+
+function initialStage(model: ShopStorefrontModel): Stage {
+  return model.startInExchange ? { kind: 'draft', draft: {} } : { kind: 'browse' }
+}
+
+function updateModel(screen: ShopScreen, model: ShopStorefrontModel): void {
+  const scopeChanged = screen.model.accountScope !== model.accountScope
+  const revisionChanged = screen.model.revision !== model.revision
+  screen.model = model
+  if (revisionChanged) screen.waiting = false
+  if (scopeChanged) {
+    screen.busy?.abort()
+    screen.busy = undefined
+    screen.waiting = false
+    screen.alert = undefined
+    screen.car = model.car
+    screen.item = model.item
+    screen.color = model.color
+    screen.category = 'all'
+    screen.stage = initialStage(model)
+    return
+  }
+  if (screen.stage.kind === 'review' && !screen.busy) validateReview(screen, screen.stage)
+}
+
+function scheduleTransition(screen: ShopScreen): void {
+  clearTimeout(screen.transition)
+  const { model } = screen
+  if (model.now !== undefined || screen.disposed) return
+  const now = shopNow(model)
+  const transition = nextShopTransition(model.config, now)
+  if (!transition) return
+  screen.transition = setTimeout(() => {
+    if (screen.disposed) return
+    refreshShopModal(screen.frame.overlay, screen.model)
+    if (Date.now() >= transition) screen.actions.refreshOffers?.()
+  }, Math.min(MAX_TIMER_DELAY, Math.max(1, transition - now)))
+}
+
+function back(screen: ShopScreen): void {
+  if (screen.disposed) return
+  screen.busy?.abort()
+  screen.busy = undefined
+  screen.alert = undefined
+  if (screen.stage.kind === 'browse') {
+    dispose(screen)
+    screen.actions.close()
+    return
+  }
+  if (screen.stage.kind === 'review') {
+    screen.stage = { kind: 'draft', draft: screen.stage.draft }
+    render(screen, 'shop-review')
+  } else {
+    const wasPurchase = Boolean(screen.stage.draft.key)
+    screen.stage = { kind: 'browse' }
+    render(screen, wasPurchase ? 'shop-buy' : 'shop-exchange')
+  }
+}
+
+function render(screen: ShopScreen, focusAction?: string): void {
+  const { frame, model, stage, alert } = screen
+  const active = document.activeElement
+  const restore = active instanceof HTMLElement && frame.overlay.contains(active) ? active.dataset.action : undefined
+  const body = element('div', 'shop-body')
+  const wallet = shopWalletStrip(screen)
+  const previousWallet = frame.header.querySelector('.shop-wallet')
+  if (previousWallet) previousWallet.replaceWith(wallet)
+  else frame.header.append(wallet)
+  if (model.guest) body.append(guestReminder(screen.actions))
+  if (alert || model.unavailable || screen.waiting) {
+    const notice = element('p', 'shop-notice', alert ?? model.unavailable ?? 'Refreshing your Shop balance…')
+    notice.setAttribute('role', alert ? 'alert' : 'status')
+    body.append(notice)
+  }
+  if (stage.kind === 'browse') body.append(browse(screen))
+  else if (stage.kind === 'draft') body.append(createShopCheckout(screenModel(screen), stage.draft, review => {
+    screen.stage = { kind: 'review', draft: stage.draft, review }
+    render(screen, 'shop-review-back')
+  }))
+  else body.append(confirmation(screen, stage))
+  frame.body.replaceChildren(body)
+  const action = focusAction ?? restore
+  if (action) (frame.overlay.querySelector<HTMLButtonElement>(`[data-action="${action}"]:not(:disabled)`)
+    ?? frame.header.querySelector<HTMLButtonElement>('.modal-back'))?.focus({ preventScroll: true })
+  if (focusAction) frame.body.scrollTop = 0
+}
+
+function shopWalletStrip(screen: ShopScreen): HTMLElement {
+  const { model, stage } = screen
+  const panel = createUiSurface('section', 'shop-wallet', 'dense')
+  panel.setAttribute('aria-label', 'Shop wallet')
+  const funds = element('div', 'shop-wallet-funds')
+  const rate = element('span', 'shop-note', `${model.config.rate} coins / spare SR`)
+  rate.setAttribute('aria-label', `${model.config.rate} coins per spare Super Rare can`)
+  funds.append(element('strong', 'shop-balance', `${model.wallet.coins.toLocaleString()} coins`), rate)
+  panel.append(funds)
+  if (stage.kind === 'browse') {
+    const exchange = createMenuAction('Sell cans', 'shop-exchange', () => beginCheckout(screen, {}))
+    exchange.setAttribute('aria-label', 'Sell spare Super Rare cans')
+    exchange.disabled = Boolean(screen.busy || screen.waiting)
+    panel.append(exchange)
+  }
+  return panel
+}
+
+function guestReminder(actions: ShopStorefrontActions): HTMLElement {
+  const panel = createUiSurface('section', 'shop-account')
+  panel.append(element('p', 'shop-guest', 'Guest accounts expire after 30 days of inactivity.'))
+  if (actions.secureAccount) panel.append(createMenuAction('Secure account', 'shop-secure-account', actions.secureAccount))
+  return panel
+}
+
+function screenModel(screen: ShopScreen): ShopStorefrontModel {
+  const { model, actions, waiting, busy } = screen
+  const unavailable = model.unavailable ?? (waiting ? 'Refreshing your Shop balance…' : busy ? 'Please wait…' : undefined)
+  const trialUnavailable = model.trialUnavailable ?? (actions.testDrive ? undefined : 'Test drive unavailable.')
+  return { ...model, unavailable, trialUnavailable }
+}
+
+function browse(screen: ShopScreen): HTMLElement {
+  const model = screenModel(screen)
+  screen.item = catalogSelection(model, screen)
+  const products = element('div', 'shop-browse')
+  const { carPicker, catalog } = createShopCatalog(model, screen, {
+    selectCar: car => select(screen, { car, color: undefined }),
+    selectCategory: category => select(screen, { category, item: undefined, color: undefined }),
+    selectItem: item => selectProduct(screen, item),
+  })
+  products.append(carPicker)
+  const product = currentProduct(screen)
+  if (product?.owned || product?.offer) {
+    products.append(createShopProduct(model, product, Boolean(screen.busy || screen.waiting), {
+      selectColor: color => select(screen, { color }),
+      checkout: () => beginCheckout(screen, { key: product.key }),
+      equip: () => { void equip(screen) },
+      drive: () => { void tryDrive(screen) },
+    }))
+  }
+  products.append(catalog)
+  return products
+}
+
+function select(screen: ShopScreen, choice: Partial<Pick<ShopScreen, 'car' | 'category' | 'item' | 'color'>>): void {
+  if (screen.busy || screen.disposed) return
+  Object.assign(screen, choice)
+  screen.alert = undefined
+  render(screen)
+  if (choice.color) {
+    const selected = screen.frame.body.querySelector<HTMLElement>('.garage-shop-colors [aria-pressed="true"]')
+    selected?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+  }
+}
+
+function selectProduct(screen: ShopScreen, item: ShopItemId): void {
+  if (screen.busy || screen.disposed) return
+  select(screen, { item, color: undefined })
+  screen.frame.body.querySelector('.shop-selected-product')?.scrollIntoView?.({ block: 'nearest' })
+}
+
+function currentProduct(screen: ShopScreen) {
+  const { model, car, item, color } = screen
+  return item ? selectedShopProduct(model, { car, item }, color) : undefined
+}
+
+function beginCheckout(screen: ShopScreen, draft: ShopCheckoutDraft): void {
+  if (screen.busy || screen.waiting || screen.disposed) return
+  if (draft.key && screen.model.unavailable) return
+  screen.alert = undefined
+  screen.stage = { kind: 'draft', draft }
+  render(screen, 'shop-review')
+}
+
+function confirmation(screen: ShopScreen, stage: Extract<Stage, { kind: 'review' }>): HTMLElement {
+  const { request, balance, credited } = stage.review
+  const section = createUiSurface('section', 'shop-confirmation')
+  section.setAttribute('aria-label', 'Confirm Shop transaction')
+  if (request.kind === 'purchase') {
+    const { key } = request
+    section.append(element('h3', 'shop-title', `Buy ${SHOP_ITEM_DETAILS[key.item].label} for ${CAR_SPECS[key.car].name}?`),
+      shopVehiclePreview(selectedShopProduct(screen.model, key, screen.color)))
+  } else section.append(element('h3', 'shop-title', 'Sell these cans?'))
+  const lines = element('ul', 'shop-confirm-lines')
+  for (const { color, count } of request.lines) {
+    lines.append(element('li', '', `${count} ${PAINT_COLORS[color].label} ${count === 1 ? 'can' : 'cans'}`))
+  }
+  section.append(element('p', 'shop-note', `Current balance: ${screen.model.wallet.coins} coins`))
+  if (request.kind === 'purchase') section.append(element('p', 'shop-note', `Price: ${request.price} coins`))
+  if (request.lines.length) section.append(lines, element('p', 'shop-note', `Coins added: ${credited}`))
+  section.append(element('p', 'shop-total', `Coins remaining: ${balance}`))
+  const buttons = element('div', 'shop-actions')
+  const accept = createMenuAction(screen.busy ? 'Submitting…' : 'Confirm', 'shop-confirm',
+    () => { void confirm(screen, stage) }, 'primary')
+  accept.disabled = Boolean(screen.busy || screen.waiting || screen.model.unavailable)
+  buttons.append(createMenuAction('Back to quantities', 'shop-review-back', () => back(screen)), accept)
+  section.append(buttons)
+  return section
+}
+
+function validateReview(screen: ShopScreen, stage: Extract<Stage, { kind: 'review' }>): boolean {
+  const current = quoteCheckout(screen.model, stage.draft)
+  if (current.ok && sameShopReview(stage.review, current.review) && !screen.model.unavailable) return true
+  screen.stage = { kind: 'draft', draft: stage.draft }
+  screen.alert = screen.model.unavailable ?? REVIEW_CHANGED
+  return false
+}
+
+async function confirm(screen: ShopScreen, stage: Extract<Stage, { kind: 'review' }>): Promise<void> {
+  if (screen.stage !== stage || screen.busy || screen.waiting || screen.disposed) return
+  if (!validateReview(screen, stage)) { render(screen, 'shop-review'); return }
+  const request = stage.review.request
+  const appearance = request.kind === 'purchase' ? shopProductAppearance(selectedShopProduct(screen.model, request.key, screen.color)) : undefined
+  await submit(screen, request, appearance)
+}
+
+async function equip(screen: ShopScreen): Promise<void> {
+  const product = currentProduct(screen)
+  if (!product?.owned || (isShopEffect(product.key.item) && !product.color)) return
+  await submit(screen, { kind: 'equip', car: product.key.car, equipment: equipmentForProduct(product), expectedRevision: screen.model.revision })
+}
+
+async function submit(screen: ShopScreen, request: ShopStorefrontRequest, appearance?: ShopAppearance): Promise<void> {
+  if (screen.busy || screen.waiting || screen.disposed || screen.model.unavailable) return
+  const controller = startOperation(screen)
+  const submittedRevision = screen.model.revision
+  try {
+    const result = await screen.actions.submit(request, controller.signal)
+    if (controller.signal.aborted) return
+    if (result.model) updateModel(screen, result.model)
+    if (controller.signal.aborted) return
+    if (!result.ok) {
+      if (screen.stage.kind === 'review') screen.stage = { kind: 'draft', draft: screen.stage.draft }
+      screen.alert = result.message
+      return
+    }
+    screen.waiting = !result.model && screen.model.revision === submittedRevision
+    screen.stage = { kind: 'browse' }
+    if (result.receipt.command.kind === 'purchase' && appearance) screen.actions.purchaseConfirmed?.(result.receipt, appearance)
+  } catch {
+    if (!controller.signal.aborted) screen.alert = 'The Shop could not confirm this action. Try again when connected.'
+  } finally {
+    finishOperation(screen, controller)
+  }
+}
+
+async function tryDrive(screen: ShopScreen): Promise<void> {
+  const { actions, model } = screen
+  const product = currentProduct(screen)
+  if (!product?.appearance || !product.offer || !actions.testDrive || model.trialUnavailable || screen.busy || screen.disposed) return
+  const controller = startOperation(screen)
+  try {
+    await actions.testDrive(product.appearance, controller.signal)
+  } catch {
+    if (!controller.signal.aborted) screen.alert = 'Test drive unavailable. Try again.'
+  } finally {
+    finishOperation(screen, controller)
+  }
+}
+
+function startOperation(screen: ShopScreen): AbortController {
+  const controller = new AbortController()
+  screen.busy = controller
+  screen.alert = undefined
+  render(screen)
+  return controller
+}
+
+function finishOperation(screen: ShopScreen, controller: AbortController): void {
+  if (controller.signal.aborted || screen.disposed) return
+  screen.busy = undefined
+  render(screen)
+}

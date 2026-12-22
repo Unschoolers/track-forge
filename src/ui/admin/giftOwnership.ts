@@ -3,9 +3,11 @@ import { isCareerReactionId } from '@/domain/progression/careerReactions'
 import { ownsReaction } from '@/domain/progression/reactionLoadout'
 import { canonicalOutfit } from '@/domain/progression/outfits'
 import { vehicleSkinSelection, VEHICLE_SKIN_SLOTS } from '@/domain/progression/vehicleSkins'
+import { decodeShopWallet, ownsShopItem, type ShopWallet } from '@/domain/progression/shopWallet'
 import type { GiftOption } from './giftSelection'
 
 export interface GiftOwnership {
+  readonly shop?: ShopWallet | undefined
   readonly skins: ReadonlySet<string>
   readonly outfits: ReadonlySet<string> | undefined
   readonly driver: DriverProgressSnapshot | undefined
@@ -22,13 +24,17 @@ export function decodeGiftOwnership(progress: Record<string, unknown>): GiftOwne
   }
   const outfits = Array.isArray(progress.ownedOutfits) && progress.ownedOutfits.every(id => typeof id === 'string')
     ? new Set<string>(progress.ownedOutfits.map(canonicalOutfit)) : undefined
-  return { skins, outfits, driver: decodeDriverProgress(progress.driverProgress) }
+  const shop = decodeShopWallet(progress.shop)
+  if (!shop) throw new Error('Invalid Shop ownership snapshot.')
+  return { skins, outfits, shop, driver: decodeDriverProgress(progress.driverProgress) }
 }
 
 export function giftAlreadyOwned(option: GiftOption, ownership?: GiftOwnership): boolean {
   if (!ownership) return false
   const { kind, id } = option.candidate
   switch (kind) {
+    case 'shop-coins': return false
+    case 'shop-cosmetic': return Boolean(ownership.shop && option.source?.kind === kind && ownsShopItem(ownership.shop, option.source.shopKey))
     case 'vehicle-skin': return ownership.skins.has(id)
     case 'racer-card':
     case 'avatar': return ownership.outfits?.has(canonicalOutfit(id)) ?? false

@@ -15,6 +15,7 @@ export interface HomeActions {
   readonly discover?: (() => void) | undefined
   readonly nearby?: (() => void) | undefined
   readonly garage?: () => void
+  readonly shop?: () => void
   readonly collection?: () => void
   readonly inbox?: (() => void) | undefined
   readonly friends?: (() => void) | undefined
