@@ -9,9 +9,13 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
 import { commitShopProgress, readProgress, shopOperationRecordId, type StoredProgress } from './repository.js'
 
 const MAX_COMMIT_ATTEMPTS = 5
+
+type ReceiptRead = 'cached' | 'current'
+type StoredShopOperation = { id: string; userId: string; kind: string; schemaVersion: number; receipt: unknown }
 
 async function shopProgress(config: ApiConfig, playerId: string): Promise<StoredProgress | null> {
   const current = await readProgress(config, playerId)
@@ -20,11 +24,13 @@ async function shopProgress(config: ApiConfig, playerId: string): Promise<Stored
   return current
 }
 
-async function readReceipt(config: ApiConfig, playerId: string, operationId: string): Promise<ShopReceipt | null> {
+async function readReceipt(config: ApiConfig, playerId: string, operationId: string, read: ReceiptRead): Promise<ShopReceipt | null> {
   const id = shopOperationRecordId(operationId)
-  const item = cosmosContainer(config, 'players').item(id, playerId)
+  const players = cosmosContainer(config, 'players')
   try {
-    const { resource } = await withCosmosRetry(() => item.read<{ id: string; userId: string; kind: string; schemaVersion: number; receipt: unknown }>())
+    const { resource } = read === 'current'
+      ? await readCurrentPartitionItem<StoredShopOperation>(players, 'userId', playerId, id)
+      : await withCosmosRetry(() => players.item(id, playerId).read<StoredShopOperation>())
     if (!resource) return null
     const receipt = decodeShopReceipt(resource.receipt)
     if (!receipt || receipt.operationId !== operationId || resource.id !== id || resource.userId !== playerId ||
@@ -38,18 +44,29 @@ async function readReceipt(config: ApiConfig, playerId: string, operationId: str
 
 export async function readShopOperation(config: ApiConfig, playerId: string, operationId: string): Promise<ShopReceipt | null> {
   if (!isShopOperationId(operationId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation ID.')
-  if (!await shopProgress(config, playerId)) return null
+  const current = await shopProgress(config, playerId)
+  const receipt = await readReceipt(config, playerId, operationId, 'current')
+  if (!receipt) return null
+  if (!current) throw new Error('Shop progress unavailable for stored receipt.')
   await guestActivityFence(config, playerId)
-  return readReceipt(config, playerId, operationId)
+  return receipt
 }
 
-async function recoverReceipt(config: ApiConfig, current: StoredProgress, command: ShopCommand): Promise<ShopReceipt | null> {
-  const receipt = await readReceipt(config, current.userId, command.operationId)
+async function recoverReceipt(config: ApiConfig, current: StoredProgress, command: ShopCommand, read: ReceiptRead): Promise<ShopReceipt | null> {
+  const receipt = await readReceipt(config, current.userId, command.operationId, read)
   if (!receipt) return null
   if (!sameShopCommand(receipt.command, command))
     throw new HttpError(HTTP_STATUS.conflict, 'This shop operation ID already belongs to a different request.')
   await guestActivityFence(config, current.userId)
   return receipt
+}
+
+async function recoverOrConflict(config: ApiConfig, current: StoredProgress, command: ShopCommand): Promise<ShopReceipt> {
+  // The client can drop its pending command after a definitive conflict. Check
+  // the write-region observation before concluding that no receipt committed.
+  const receipt = await recoverReceipt(config, current, command, 'current')
+  if (receipt) return receipt
+  throw new HttpError(HTTP_STATUS.conflict, 'These shop terms or choices have changed. Refresh and confirm again.')
 }
 
 export async function commitShopOperation(config: ApiConfig, playerId: string, raw: unknown, now?: number): Promise<ShopReceipt> {
@@ -58,16 +75,16 @@ export async function commitShopOperation(config: ApiConfig, playerId: string, r
   for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
     const current = await shopProgress(config, playerId)
     if (!current) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
-    const saved = await recoverReceipt(config, current, command)
+    if (current.revision !== command.expectedRevision) return recoverOrConflict(config, current, command)
+    const saved = await recoverReceipt(config, current, command, 'cached')
     if (saved) return saved
     const terms = command.kind === 'equip' ? DEFAULT_SHOP_CONFIG : await readShopConfig(config)
     const result = applyShopCommand({ ledger: current.ledger, wallet: current.shop ?? emptyShopWallet(),
       revision: current.revision, command, config: terms, now: now ?? Date.now() })
-    if (!result.ok) throw new HttpError(HTTP_STATUS.conflict, 'These shop terms or choices have changed. Refresh and confirm again.')
+    if (!result.ok) return recoverOrConflict(config, current, command)
     if (await commitShopProgress(config, current, result)) return result.receipt
   }
   const latest = await shopProgress(config, playerId)
-  const saved = latest && await recoverReceipt(config, latest, command)
-  if (saved) return saved
+  if (latest) return recoverOrConflict(config, latest, command)
   throw new HttpError(HTTP_STATUS.conflict, 'Your inventory changed. Refresh and confirm again.')
 }
