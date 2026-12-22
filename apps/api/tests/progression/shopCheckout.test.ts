@@ -16,6 +16,7 @@ const storage = vi.hoisted(() => ({
   beforeBatch: undefined as (() => void) | undefined,
   loseResponse: false,
   staleReceiptRead: false,
+  staleProgressRead: false,
   failObservation: false,
   revision: 0,
   config: vi.fn(),
@@ -24,6 +25,7 @@ const storage = vi.hoisted(() => ({
 function item(id: string, userId: string) {
   return {
     read: async (options?: { sessionToken?: string }) => {
+      if (storage.staleProgressRead && id === 'progress') return { resource: undefined }
       if (storage.staleReceiptRead && id.startsWith('shop:') && options?.sessionToken !== 'synthetic-stable')
         throw Object.assign(new Error('Receipt replica is behind'), { code: 404 })
       return { resource: structuredClone(storage.rows.get(`${userId}:${id}`)) }
@@ -123,6 +125,7 @@ beforeEach(() => {
   storage.beforeBatch = undefined
   storage.loseResponse = false
   storage.staleReceiptRead = false
+  storage.staleProgressRead = false
   storage.failObservation = false
   storage.config.mockReset().mockResolvedValue({
     ...DEFAULT_SHOP_CONFIG,
@@ -212,6 +215,16 @@ it('keeps a receipt outcome indeterminate when a fresh partition read is unavail
   await expect(readShopOperation(config, userId, firstId)).rejects.toThrow('Partition observation unavailable')
   await expect(commitShopOperation(config, userId, buy(153), now + 1)).rejects.toThrow('Partition observation unavailable')
   expect(await readProgress(config, userId)).toMatchObject({ revision: 2, ledger: { inventory: { gold: 5 } }, shop: { coins: 3 } })
+})
+
+it('keeps reconciliation pending when a receipt exists but progress is unavailable', async () => {
+  seed(153)
+  await commitShopOperation(config, userId, buy(153), now)
+  storage.staleProgressRead = true
+  await expect(readShopOperation(config, userId, firstId)).rejects.toThrow('Shop progress unavailable for stored receipt.')
+  await expect(commitShopOperation(config, userId, buy(153), now + 1)).rejects.toThrow('Shop progress unavailable for stored receipt.')
+  storage.staleProgressRead = false
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 2, shop: { coins: 3 } })
 })
 
 it('rejects the other checkout after one concurrent checkout commits', async () => {

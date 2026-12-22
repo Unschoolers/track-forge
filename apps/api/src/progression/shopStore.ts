@@ -69,12 +69,17 @@ async function recoverOrConflict(config: ApiConfig, current: StoredProgress, com
   throw new HttpError(HTTP_STATUS.conflict, 'These shop terms or choices have changed. Refresh and confirm again.')
 }
 
+async function rejectMissingProgress(config: ApiConfig, playerId: string, operationId: string): Promise<never> {
+  if (await readReceipt(config, playerId, operationId, 'current')) throw new Error('Shop progress unavailable for stored receipt.')
+  throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
+}
+
 export async function commitShopOperation(config: ApiConfig, playerId: string, raw: unknown, now?: number): Promise<ShopReceipt> {
   const command = decodeShopCommand(raw)
   if (!command) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation.')
   for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
     const current = await shopProgress(config, playerId)
-    if (!current) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
+    if (!current) return rejectMissingProgress(config, playerId, command.operationId)
     if (current.revision !== command.expectedRevision) return recoverOrConflict(config, current, command)
     const saved = await recoverReceipt(config, current, command, 'cached')
     if (saved) return saved
@@ -86,5 +91,5 @@ export async function commitShopOperation(config: ApiConfig, playerId: string, r
   }
   const latest = await shopProgress(config, playerId)
   if (latest) return recoverOrConflict(config, latest, command)
-  throw new HttpError(HTTP_STATUS.conflict, 'Your inventory changed. Refresh and confirm again.')
+  return rejectMissingProgress(config, playerId, command.operationId)
 }
