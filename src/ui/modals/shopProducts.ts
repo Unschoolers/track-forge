@@ -1,7 +1,7 @@
 import { CAR_SPECS } from '@/domain/config'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { effectPalette, resolveShopAppearance, type ShopAppearance } from '@/domain/progression/shopAppearance'
-import { SHOP_PREVIEW_ITEMS, type ShopItemId, type ShopKey } from '@/domain/progression/shopCatalog'
+import { isShopFinish, isShopEffect, SHOP_PREVIEW_ITEMS, type ShopItemId, type ShopKey } from '@/domain/progression/shopCatalog'
 import { resolveOffer, type ShopOffer } from '@/domain/progression/shopOffers'
 import { ownsShopItem, type ShopEquipment } from '@/domain/progression/shopWallet'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
@@ -9,7 +9,7 @@ import { SLEIGH_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicle
 import { getVehicleBodyBitmap, vehicleBitmapUrl, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { canApplyVehicleFinish, createShopVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
-import { createShopNeonChoices, SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
+import { createShopColorChoices, SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
 import { needsStudioArt } from '@/ui/components/vehicleSkinPreview'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -18,7 +18,6 @@ import type { ShopStorefrontModel } from './shopStorefrontModel'
 
 export type ShopCategory = 'all' | 'finishes' | 'effects'
 const categoryNames = { all: 'All', finishes: 'Finishes', effects: 'Effects' } as const
-const itemCategories = { metallic: 'finishes', neon: 'effects' } satisfies Record<ShopItemId, ShopCategory>
 
 interface ShopCatalogSelection {
   readonly car: CarId
@@ -72,7 +71,7 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
 function carProducts(model: ShopStorefrontModel, { car, category }: ShopCatalogSelection): Product[] {
   const now = shopNow(model)
   return SHOP_PREVIEW_ITEMS.flatMap(item => {
-    if (category !== 'all' && category !== itemCategories[item]) return []
+    if (category !== 'all' && category !== (isShopFinish(item) ? 'finishes' : 'effects')) return []
     const key = { car, item }
     const owned = ownsShopItem(model.wallet, key)
     const offer = resolveOffer(model.config, key, now)
@@ -89,15 +88,21 @@ export function catalogSelection(model: ShopStorefrontModel, selection: ShopCata
 }
 
 function productGroup(label: string, products: readonly Product[], selection: ShopCatalogSelection, select: CatalogActions['selectItem']): HTMLElement {
-  const section = createUiSurface('section', 'shop-product-group')
+  const section = createUiSurface('section', 'shop-product-group', 'dense')
   section.setAttribute('aria-label', label)
-  section.append(element('h3', 'shop-title', label))
+  const promoted = label === 'Featured'
   for (const { key: { item }, owned, offer } of products) {
     const button = pressedAction(SHOP_ITEM_DETAILS[item].label, `shop-item-${item}`, selection.item === item, () => select(item))
     const name = element('strong', 'shop-product-name', SHOP_ITEM_DETAILS[item].label)
     const price = element('span', 'shop-product-price', owned ? 'Owned' : `${offer?.price} coins`)
     if (!owned && offer?.basePrice && offer.basePrice > offer.price)
       price.prepend(element('del', 'shop-old-price', `${offer.basePrice} coins`), ' ')
+    button.dataset.cosmetic = item
+    if (promoted) {
+      const badge = element('span', 'shop-feature-star', '★')
+      badge.setAttribute('aria-label', 'Featured offer')
+      name.prepend(badge)
+    }
     button.replaceChildren(name, price)
     section.append(button)
   }
@@ -115,7 +120,7 @@ export function selectedShopProduct(model: ShopStorefrontModel, key: ShopKey, ch
   const garage = model.ledger.paintGarage
   const colors = effectPalette(garage)
   const equipment = model.wallet.equipped[key.car] ?? {}
-  const requested = chosen ?? equipment.neon
+  const requested = chosen ?? (isShopEffect(key.item) ? equipment[key.item] : undefined)
   const color = requested && colors.includes(requested) ? requested : colors[0]
   const skin = model.skinForCar?.(key.car)
   const appearance = resolveShopAppearance({ ...key, garage, skin, color })
@@ -126,10 +131,20 @@ export function selectedShopProduct(model: ShopStorefrontModel, key: ShopKey, ch
 
 export type SelectedShopProduct = ReturnType<typeof selectedShopProduct>
 
-export function equipmentForProduct({ key, equipment, color }: SelectedShopProduct): ShopEquipment {
-  const { finish, neon } = equipment
-  if (key.item === 'metallic') return { ...(neon ? { neon } : {}), ...(finish ? {} : { finish: 'metallic' as const }) }
-  return { ...(finish ? { finish } : {}), ...(color && color !== neon ? { neon: color } : {}) }
+export function alreadyEquipped({ key: { item }, equipment, color }: SelectedShopProduct): boolean {
+  return isShopFinish(item) ? equipment.finish === item : Boolean(color && equipment[item] === color)
+}
+
+export function equipmentForProduct(product: SelectedShopProduct): ShopEquipment {
+  const { key: { item }, color } = product
+  const equipment = { ...product.equipment }
+  const remove = alreadyEquipped(product)
+  if (isShopFinish(item)) {
+    if (remove) delete equipment.finish
+    else equipment.finish = item
+  } else if (remove) delete equipment[item]
+  else if (color) equipment[item] = color
+  return equipment
 }
 
 interface ProductActions {
@@ -139,11 +154,12 @@ interface ProductActions {
   drive(): void
 }
 
-function equipmentAction({ key, equipment, color }: SelectedShopProduct, busy: boolean, onEquip: () => void) {
-  const equipped = key.item === 'metallic' ? Boolean(equipment.finish) : Boolean(color && equipment.neon === color)
-  const label = equipped ? 'Remove' : equipment.neon && key.item === 'neon' ? 'Change color' : 'Equip'
+function equipmentAction(product: SelectedShopProduct, busy: boolean, onEquip: () => void) {
+  const { key, equipment, color } = product
+  const recolor = isShopEffect(key.item) && equipment[key.item]
+  const label = alreadyEquipped(product) ? 'Remove' : recolor ? 'Change color' : 'Equip'
   const equip = createMenuAction(label, 'shop-equip', onEquip, 'primary')
-  equip.disabled = busy || (key.item === 'neon' && !color)
+  equip.disabled = busy || (isShopEffect(key.item) && !color)
   return equip
 }
 
@@ -154,7 +170,7 @@ export function createShopProduct(model: ShopStorefrontModel, product: SelectedS
   const name = SHOP_ITEM_DETAILS[key.item].label
   section.append(element('h3', 'shop-title', `${name} · ${CAR_SPECS[key.car].name}`), shopVehiclePreview(product),
     element('p', 'shop-note', SHOP_ITEM_DETAILS[key.item].description))
-  if (key.item === 'neon') section.append(createShopNeonChoices({ colors, color, driving: busy }, actions.selectColor))
+  if (isShopEffect(key.item)) section.append(createShopColorChoices({ item: key.item, colors, color, driving: busy }, actions.selectColor))
   const shopActions = element('div', 'shop-actions')
   if (offer) {
     const drive = createMenuAction('Test drive', 'shop-drive', actions.drive)
@@ -191,7 +207,7 @@ function renderVehiclePreview(preview: HTMLElement, product: SelectedShopProduct
   const car = key.car
   const body = appearance ? appearance.skin : skin
   const bitmap = getVehicleBodyBitmap(car, body)
-  const fixed = key.item === 'metallic' && (skin === SLEIGH_SKIN_ID || Boolean(body && bitmap && !canApplyVehicleFinish(bitmap)))
+  const fixed = isShopFinish(key.item) && (skin === SLEIGH_SKIN_ID || Boolean(body && bitmap && !canApplyVehicleFinish(bitmap)))
   const resolvedBody = fixed ? undefined : body
   const previewAppearance = paintedAppearance(appearance, equipment, resolvedBody, bitmap)
   const art = previewArtwork(car, resolvedBody, previewAppearance)
@@ -199,7 +215,7 @@ function renderVehiclePreview(preview: HTMLElement, product: SelectedShopProduct
   if (glow) preview.style.setProperty('--shop-glow', PAINT_COLORS[glow].swatch)
   else preview.style.removeProperty('--shop-glow')
   preview.replaceChildren(art)
-  if (fixed) preview.append(element('p', 'shop-note', 'Metallic is shown on the stock body for this skin.'))
+  if (fixed) preview.append(element('p', 'shop-note', `${SHOP_ITEM_DETAILS[key.item].label} is shown on the stock body for this skin.`))
 }
 
 function paintedAppearance(appearance: ShopAppearance | undefined, equipment: ShopEquipment,
@@ -208,8 +224,8 @@ function paintedAppearance(appearance: ShopAppearance | undefined, equipment: Sh
   if (!appearance) return undefined
   const neon = appearance.neon ?? equipment.neon
   const canShowFinish = !bitmap || canApplyVehicleFinish(bitmap)
-  const finish = appearance.neon && equipment.finish && canShowFinish ? equipment.finish : appearance.finish
-  return { ...appearance, skin, finish, neon }
+  const finish = appearance.finish === 'matte' && equipment.finish && canShowFinish ? equipment.finish : appearance.finish
+  return { ...equipment, ...appearance, skin, finish, neon }
 }
 
 function previewArtwork(car: CarId, skin: VehicleSkinId | undefined, appearance: ShopAppearance | undefined): HTMLElement {

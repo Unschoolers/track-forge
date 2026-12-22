@@ -118,3 +118,39 @@ it('uses dedicated visual shapes for water and sparks while retaining snow powde
   expect(raceParticleStyle({ ...particle(2), kind: 'exhaust' }).shape).toBe('puff')
   expect(raceParticleStyle({ ...particle(2), kind: 'spark' }).shape).toBe('spark')
 })
+
+
+it.each([false, true])('keeps native drift tint local at both birth depths and graphics qualities (low=%s)', low => {
+  const births: { color: number; depth: number }[] = []
+  const scene = {
+    textures: { exists: () => true },
+    add: { particles: () => {
+      let color = 0
+      let depth = 0
+      const emitter = {
+        setDepth(value: number) { depth = value; return emitter },
+        setActive: () => emitter, preUpdate: vi.fn(), setParticleLifespan: vi.fn(), getAliveParticleCount: () => 0,
+        setParticleTint(value: number) { color = value },
+        emitParticleAt() { births.push({ color, depth }); return { velocityX: 0, velocityY: 0 } },
+        destroy: vi.fn(),
+      }
+      return emitter
+    } },
+  } as unknown as Phaser.Scene
+  const native = new NativeRaceParticles(scene, 6, false, low, 16)
+  const particles: RaceParticle[] = [
+    { ...particle(2), kind: 'tire-smoke', vehicleId: 'local', drift: true, raised: true },
+    { ...particle(4), kind: 'tire-smoke', vehicleId: 'same-model-rival', drift: true, raised: true },
+    { ...particle(6), kind: 'tire-smoke', vehicleId: 'local' },
+    { ...particle(8), kind: 'tire-smoke', vehicleId: 'local', drift: true },
+  ]
+  const effects = { particles, skids: [], previousTires: {} }
+  const colors = { vehicleId: 'local', smoke: 0xa65bdf, streaks: undefined }
+  native.render(effects, 1, colors)
+  native.render(effects, 1, colors)
+  expect(births).toEqual([
+    { color: 0xa65bdf, depth: 16 }, { color: 0xb9c0c8, depth: 16 },
+    { color: 0xb9c0c8, depth: 6 }, { color: 0xa65bdf, depth: 6 },
+  ])
+  native.destroy()
+})

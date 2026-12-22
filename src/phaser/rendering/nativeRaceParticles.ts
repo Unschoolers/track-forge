@@ -1,6 +1,7 @@
 import type Phaser from 'phaser'
 import type { RaceEffectsState, RaceParticle } from '@/domain/race/effects'
 import { raceParticleStyle, type ParticleShape } from '@/phaser/rendering/raceParticleStyle'
+import type { PlayerTireColors } from './playerTireColors'
 import { CLOUD_TEXTURE_SIZE, cloudTexturePixels, cloudExpansion, cloudOpacity, cloudMotion } from './cloudParticleArt'
 
 /** Feed each live emission to Phaser once, including emissions from skipped simulation ticks. */
@@ -158,7 +159,7 @@ export class NativeRaceParticles {
     return item.alpha * (item.cloud ? cloudOpacity(this.ageAt(item, t)) : 1 - t)
   }
 
-  render(effects: RaceEffectsState, tick: number): void {
+  render(effects: RaceEffectsState, tick: number, colors?: PlayerTireColors): void {
     // Advance from the fixed-step clock rather than wall time.
     if (this.tick !== undefined && tick > this.tick) {
       for (const pool of [this.emitters, this.upperEmitters]) {
@@ -166,12 +167,12 @@ export class NativeRaceParticles {
       }
     }
     this.tick = tick
-    for (const item of this.cursor.update(effects)) this.emitBirth(item)
+    for (const item of this.cursor.update(effects)) this.emitBirth(item, colors)
   }
 
-  private emitBirth(item: RaceParticle): void {
+  private emitBirth(item: RaceParticle, colors: PlayerTireColors | undefined): void {
     if (this.low && item.kind !== 'water-ripple' && (item.emissionId ?? 0) % 2 !== 0) return
-    const style = raceParticleStyle(item, this.desert)
+    const style = raceParticleStyle(item, this.desert, colors)
     const lower = this.emitters.get(style.shape)
     if (!lower) throw new Error(`Missing particle emitter: ${style.shape}`)
     let upper = this.upperEmitters.get(style.shape)

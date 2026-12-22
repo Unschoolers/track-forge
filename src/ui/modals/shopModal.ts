@@ -2,7 +2,7 @@ import { CAR_SPECS } from '@/domain/config'
 import type { CarId } from '@/domain/model'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
-import type { ShopItemId } from '@/domain/progression/shopCatalog'
+import { isShopEffect, type ShopItemId } from '@/domain/progression/shopCatalog'
 import { nextShopTransition } from '@/domain/progression/shopOffers'
 import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
 import { createUiSurface, element } from '@/ui/dom'
@@ -210,7 +210,7 @@ function select(screen: ShopScreen, choice: Partial<Pick<ShopScreen, 'car' | 'ca
 
 function selectProduct(screen: ShopScreen, item: ShopItemId): void {
   if (screen.busy || screen.disposed) return
-  select(screen, { item })
+  select(screen, { item, color: undefined })
   screen.frame.body.querySelector('.shop-selected-product')?.scrollIntoView?.({ block: 'nearest' })
 }
 
@@ -271,7 +271,7 @@ async function confirm(screen: ShopScreen, stage: Extract<Stage, { kind: 'review
 
 async function equip(screen: ShopScreen): Promise<void> {
   const product = currentProduct(screen)
-  if (!product?.owned || (product.key.item === 'neon' && !product.color)) return
+  if (!product?.owned || (isShopEffect(product.key.item) && !product.color)) return
   await submit(screen, { kind: 'equip', car: product.key.car, equipment: equipmentForProduct(product), expectedRevision: screen.model.revision })
 }
 

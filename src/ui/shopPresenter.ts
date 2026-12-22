@@ -1,11 +1,12 @@
 import type { AppSnapshot } from '@/application/appState'
-import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import { isShopEffect } from '@/domain/progression/shopCatalog'
+import { shopEffectColor, shopTrialItem, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { ShopReceipt } from '@/domain/progression/shopCommand'
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { showShopReveal } from './components/shopReveal'
 import { garageShopTrialActions } from './garageShopTrialActions'
 import { createShopModal, refreshShopModal, type ShopStorefrontModel } from './modals/shopModal'
-import { selectedShopProduct } from './modals/shopProducts'
+import { selectedShopProduct, alreadyEquipped, equipmentForProduct } from './modals/shopProducts'
 import { ShopSession } from './shopSession'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
@@ -54,10 +55,11 @@ export class ShopPresenter {
   private model(): ShopStorefrontModel {
     const { overlay, controller } = this.context
     const look = overlay.restoreShop
+    const item = look && shopTrialItem(look)
     const car = overlay.car ?? controller.snapshot().preferences.car
     return {
       ...this.session.model(car), trialUnavailable: this.trial.shopTrialUnavailable,
-      item: look ? (look.neon ? 'neon' : 'metallic') : undefined, color: look?.neon,
+      item, color: shopEffectColor(look, item),
       startInExchange: overlay.shop === 'collection' && !look,
     }
   }
@@ -73,13 +75,12 @@ export class ShopPresenter {
       onDone: () => { this.reveal = undefined; this.refresh() },
       onEquip: async () => {
         const model = this.model()
-        const selected = selectedShopProduct(model, key, appearance.neon)
+        const color = shopEffectColor(appearance, key.item)
+        const selected = selectedShopProduct(model, key, color)
         if (!selected.owned) throw new Error('Refresh your balance before equipping this item.')
-        if (key.item === 'neon' && !appearance.neon) throw new Error('Select an earned color for Neon.')
-        const equipment = key.item === 'metallic'
-          ? { ...selected.equipment, finish: 'metallic' as const }
-          : { ...selected.equipment, ...(appearance.neon ? { neon: appearance.neon } : {}) }
-        if (selected.equipment.finish === equipment.finish && selected.equipment.neon === equipment.neon) return
+        if (isShopEffect(key.item) && (!color || selected.color !== color)) throw new Error('Choose an earned effect color first.')
+        if (alreadyEquipped(selected)) return
+        const equipment = equipmentForProduct(selected)
         const result = await this.session.submit({
           kind: 'equip', expectedRevision: model.revision, car: key.car, equipment,
         }, this.lifetime.signal)
