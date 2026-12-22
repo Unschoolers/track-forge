@@ -23,7 +23,7 @@ function readCredentials(raw = process.env.TRACKFORGE_FCM_SERVICE_ACCOUNT_JSON):
   try {
     const value = JSON.parse(raw) as Record<string, unknown>
     if (typeof value.project_id === 'string' && FCM_PROJECT.test(value.project_id) &&
-        typeof value.client_email === 'string' && value.client_email.endsWith('.iam.gserviceaccount.com') &&
+        typeof value.client_email === 'string' && value.client_email.endsWith('.gserviceaccount.com') &&
         typeof value.private_key === 'string' && keyPattern.test(value.private_key))
       return { projectId: value.project_id, email: value.client_email, key: value.private_key }
   } catch { /* Malformed secret is never logged. the operator is told it is unconfigured. */ }
@@ -40,7 +40,7 @@ export function buildFcmMessage(device: PushDevice, job: NotificationJob, now: n
     data,
     ...(device.platform === 'android'
       ? { android: { priority: 'HIGH', ttl: `${ttl}s` } }
-      : { webpush: { headers: { TTL: String(ttl) }, notification: { title: job.title, body: job.body, tag: job.id } } }),
+      : { webpush: { headers: { TTL: String(ttl) } } }),
   }
 }
 
