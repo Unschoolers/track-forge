@@ -27,7 +27,8 @@ export function emptyEconomyDaily() {
 export type EconomyDaily = ReturnType<typeof emptyEconomyDaily> & { shop?: ShopEconomyDaily }
 
 export function shopEconomyTotals(day: EconomyDaily): ShopEconomyDaily {
-  return day.shop ??= emptyShopEconomyDaily()
+  day.shop ??= emptyShopEconomyDaily()
+  return day.shop
 }
 
 export function addEconomyTransaction(totals: EconomyDaily, tx: PaintTransaction): void {
