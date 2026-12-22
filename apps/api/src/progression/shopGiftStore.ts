@@ -11,12 +11,14 @@ import { giftId, isGiftKey, isGiftTimestamp, validGiftWindow, type GiftReceipt }
 import { giftTransactionStore, progressGuard } from './giftTransactionStore.js'
 
 type ShopGiftRequest = { readonly key: string } & ShopGiftReward
+type CoinGift = Extract<ShopGiftReward, { rewardKind: 'shop-coins' }> & { readonly walletRevision?: number }
+type CosmeticGift = Extract<ShopGiftReward, { rewardKind: 'shop-cosmetic' }> & { readonly offerRevision: number }
+
 export type ShopGiftRecord = GiftReceipt & {
   readonly kind: 'shop-gift'
   readonly schemaVersion: 1
   readonly ttl: -1
-} & (Extract<ShopGiftReward, { rewardKind: 'shop-coins' }> |
-  (Extract<ShopGiftReward, { rewardKind: 'shop-cosmetic' }> & { readonly offerRevision: number }))
+} & (CoinGift | CosmeticGift)
 export type StoredShopGift = ShopGiftRecord & { readonly _etag: string }
 
 function decodeShopGiftRequest(raw: unknown): ShopGiftRequest {
@@ -31,9 +33,16 @@ function decodeShopGiftRequest(raw: unknown): ShopGiftRequest {
   throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Shop gift request.')
 }
 
+function validWalletRevision(row: GiftReceipt & CoinGift): boolean {
+  const { walletRevision } = row
+  return walletRevision === undefined || (row.status === 'claimed' && isShopAmount(walletRevision) && walletRevision > 1)
+}
+
 function validReward(row: ShopGiftRecord): boolean {
-  if (row.rewardKind === 'shop-coins') return isShopCoinGiftQuantity(row.quantity) && row.status !== 'already-owned'
-  return row.rewardKind === 'shop-cosmetic' && isShopKey(row.shopKey) && isShopAmount(row.offerRevision)
+  if (row.rewardKind === 'shop-coins')
+    return isShopCoinGiftQuantity(row.quantity) && row.status !== 'already-owned' && validWalletRevision(row)
+  return row.rewardKind === 'shop-cosmetic' && isShopKey(row.shopKey) && isShopAmount(row.offerRevision) &&
+    !('walletRevision' in row)
 }
 
 export function validateShopGift(row: StoredShopGift, userId: string, key: string): StoredShopGift {
@@ -83,7 +92,8 @@ const store = giftTransactionStore<ShopGiftRequest, ShopGiftRecord>({
     if (owns(wallet, gift)) return { status: 'already-owned', operations: [progressGuard(current, [])] }
     if (current.revision === Number.MAX_SAFE_INTEGER) throw new HttpError(HTTP_STATUS.conflict, 'Inventory revision limit reached.')
     const next = grant(wallet, gift)
-    return { status: 'claimed', operations: [progressGuard(current, [{ op: 'set', path: '/shop', value: next }])] }
+    return { status: 'claimed', operations: [progressGuard(current, [{ op: 'set', path: '/shop', value: next }])],
+      ...(gift.rewardKind === 'shop-coins' ? { walletRevision: current.revision + 1 } : {}) }
   },
 })
 
