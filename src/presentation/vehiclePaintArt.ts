@@ -2,7 +2,7 @@ import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { CarId } from '@/domain/model'
 import { PAINT_COLORS, paintRarity, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
-import { drawMetallicReflection, METALLIC_STUDIO_ANGLE } from './metallicVehicleFinish'
+import { drawMetallicReflection, finishStyle, METALLIC_STUDIO_ANGLE, type FinishStyle } from './metallicVehicleFinish'
 
 const FACTORY_HUE: Record<CarId, number> = { blue: 210, red: 0, green: 110, yellow: 50 }
 
@@ -86,7 +86,7 @@ export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: Pa
     if (!alpha) continue
     const offset = paintPanelOffset(data, index, source, keyed)
     if (offset === undefined) continue
-    if (mask) mask[index + 3] = keyed ? alpha : alpha * stockReflectionWeight(data, index)
+    if (mask) mask[index + 3] = alpha * (keyed ? (keyed[index + 3] ?? 0) / 255 : stockReflectionWeight(data, index))
     if (target) recolorPixel(data, index, offset, keyed !== undefined, target)
   }
 }
@@ -129,7 +129,7 @@ interface VehiclePaintOptions {
   onMetallicMask?: ((mask: HTMLCanvasElement) => void) | undefined
 }
 
-function applyMetallicFinish(context: CanvasRenderingContext2D, mask: ImageData, night: boolean, onMask: VehiclePaintOptions['onMetallicMask']): void {
+function applyFinish(context: CanvasRenderingContext2D, mask: ImageData, night: boolean, style: FinishStyle, onMask: VehiclePaintOptions['onMetallicMask']): void {
   const body = createVehiclePaintContext(mask.width, mask.height)
   body.putImageData(mask, 0, 0)
   if (onMask) {
@@ -137,10 +137,14 @@ function applyMetallicFinish(context: CanvasRenderingContext2D, mask: ImageData,
     return
   }
   const reflection = createVehiclePaintContext(mask.width, mask.height)
-  drawMetallicReflection(reflection, body.canvas, METALLIC_STUDIO_ANGLE, night)
+  drawMetallicReflection(reflection, body.canvas, METALLIC_STUDIO_ANGLE, night, style)
   // Preserve the factory bitmap's alpha around its antialiased silhouette.
   context.globalCompositeOperation = 'source-atop'
   context.drawImage(reflection.canvas, 0, 0)
+}
+
+function legacyFinish(car: CarId, paint: PaintChoice): 'matte' | 'metallic' {
+  return paint !== 'factory' && paintRarity(car, paint) === 'Super rare' ? 'metallic' : 'matte'
 }
 
 /** Paint canvases and reflection masks are prepared outside the race render tick. */
@@ -155,15 +159,15 @@ export function createPaintedVehicleBitmap(
   context.drawImage(paint === 'factory' ? image : original?.source ?? image, 0, 0)
   // Unmasked uploads are fixed artwork, identical to the Studio preview.
   if (!canApplyVehicleFinish(image)) return context.canvas
-  const metallic = finish === undefined ? paint !== 'factory' && paintRarity(car, paint) === 'Super rare' : finish === 'metallic'
-  if (paint === 'factory' && !metallic) return context.canvas
+  const material = finishStyle(finish ?? legacyFinish(car, paint))
+  if (paint === 'factory' && !material) return context.canvas
   const pixels = context.getImageData(0, 0, width, height)
-  const mask = metallic ? context.createImageData(width, height) : undefined
+  const mask = material ? context.createImageData(width, height) : undefined
   const key = paintMask ?? original?.mask
   const keyed = key && readMask(key, width, height)
   recolorBodyPixels(pixels.data, car, paint, mask?.data, keyed)
   if (paint !== 'factory') context.putImageData(pixels, 0, 0)
-  if (mask) applyMetallicFinish(context, mask, night, onMetallicMask)
+  if (mask && material) applyFinish(context, mask, night, material, onMetallicMask)
   return context.canvas
 }
 

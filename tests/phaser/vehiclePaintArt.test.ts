@@ -2,11 +2,11 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { canApplyVehicleFinish, createPaintedVehicleBitmap, createShopVehicleBitmap, registerPaintSource } from '@/presentation/vehiclePaintArt'
-import { drawMetallicReflection } from '@/presentation/metallicVehicleFinish'
+import { drawMetallicReflection, finishStyle } from '@/presentation/metallicVehicleFinish'
 
-vi.mock('@/presentation/metallicVehicleFinish', () => ({
+vi.mock(import('@/presentation/metallicVehicleFinish'), async importOriginal => ({
+  ...await importOriginal(),
   drawMetallicReflection: vi.fn(),
-  METALLIC_STUDIO_ANGLE: -1.15,
 }))
 
 type Bitmap = HTMLImageElement | HTMLCanvasElement
@@ -80,7 +80,7 @@ describe('explicit shop finish artwork', () => {
     expect(rgba(vi.mocked(drawMetallicReflection).mock.calls[0]?.[1])).toEqual([0, 0, 0, 120, 0, 0, 0, 0])
   })
 
-  it('uses the authored factory image unchanged for fixed-color artwork', () => {
+  it.each(['metallic', 'chrome', 'pearlescent'] as const)('keeps fixed artwork unchanged under %s', finish => {
     const { bitmap, rgba } = paintCanvas()
     const factory = [20, 180, 30, 255]
     const image = bitmap(factory)
@@ -89,11 +89,23 @@ describe('explicit shop finish artwork', () => {
     expect(canApplyVehicleFinish(image)).toBe(false)
     const onMetallicMask = vi.fn()
 
-    const canvas = createPaintedVehicleBitmap(image, 'green', 'factory', { finish: 'metallic', onMetallicMask })
+    const canvas = createPaintedVehicleBitmap(image, 'green', 'factory', { finish, onMetallicMask })
 
     expect(rgba(canvas)).toEqual(factory)
     expect(onMetallicMask).not.toHaveBeenCalled()
     expect(drawMetallicReflection).not.toHaveBeenCalled()
+  })
+
+  it.each(['chrome', 'pearlescent'] as const)('uses the %s style and feathers an authored reflection mask', finish => {
+    const { bitmap, rgba } = paintCanvas()
+    const source = bitmap([20, 120, 210, 216, 90, 90, 90, 255, 55, 58, 62, 255])
+    const bodyMask = bitmap([0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0])
+    registerPaintSource(source, source, bodyMask)
+
+    createShopVehicleBitmap(source, { car: 'blue', paint: 'silver', finish })
+    const call = vi.mocked(drawMetallicReflection).mock.calls[0]
+    expect(call?.[4]).toBe(finishStyle(finish))
+    expect(rgba(call?.[1])).toEqual([0, 0, 0, 108, 0, 0, 0, 0, 0, 0, 0, 0])
   })
 
   it('uses matte even when the selected paint would normally be metallic', () => {

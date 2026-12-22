@@ -8,6 +8,7 @@ import { racePlayerSkin, VehicleSpriteRenderer } from '@/phaser/rendering/vehicl
 import { vehicleBitmapBounds, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import * as vehicleBitmapArt from '@/presentation/vehicleBitmapArt'
 import { createGhostVehicleArtwork } from '@/phaser/rendering/ghostVehicleArtwork'
+import { finishStyle } from '@/presentation/metallicVehicleFinish'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { canApplyVehicleFinish, createPaintedVehicleBitmap, createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
 
@@ -266,7 +267,7 @@ function mockMetallicArtwork() {
   mask.width = 768
   mask.height = 384
   vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _car, _paint, options) => {
-    if (options?.finish === 'metallic') options?.onMetallicMask?.(mask)
+    options?.onMetallicMask?.(mask)
     return document.createElement('canvas')
   })
   const context = { canvas: mask, drawImage: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn(),
@@ -336,6 +337,9 @@ it('recreates masks on restart, skips them in static mode and cleans up on failu
 it.each([
   ['factory', 'metallic', undefined, true, 'trackforge-shop-paint-blue-stock-factory-metallic-reflection'],
   ['factory', 'metallic', undefined, false, undefined],
+  ['factory', 'chrome', undefined, true, 'trackforge-shop-paint-blue-stock-factory-chrome-reflection'],
+  ['cyan', 'pearlescent', undefined, true, 'trackforge-shop-paint-blue-stock-cyan-pearlescent-reflection'],
+  ['factory', 'pearlescent', undefined, false, undefined],
   ['factory', 'matte', 'gold', true, undefined],
   ['silver', 'matte', 'gold', true, undefined],
 ] as const)('stages %s shop %s independently of the same body and paint in another draw',
@@ -362,11 +366,37 @@ it.each([
       trialKey, paint === 'factory' ? 'trackforge-vehicle-blue' : `trackforge-player-paint-blue-${paint}`, 'trackforge-vehicle-red',
     ])
     expect(shaders.map(item => item.sprite.texture.key)).toEqual(shaderKey ? [shaderKey] : [])
+    if (shaderKey) expect(shaders[0]?.uniforms().finishMaterial).toEqual(finishStyle(finish)?.material)
     expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual(neon ? [neon] : [])
     renderer.destroy()
     expect(scene.textures.remove).toHaveBeenCalledWith(trialKey)
     if (shaderKey) expect(scene.textures.remove).toHaveBeenCalledWith(shaderKey)
   })
+
+it.each(['chrome', 'pearlescent'] as const)('updates the equipped %s lighting without re-uploading the mask', finish => {
+  const { scene, shaders } = fakeScene()
+  const image = mockMetallicArtwork()
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, {
+    playerAppearance: { car: 'red', paint: 'factory', finish },
+    reflectionLight: { angle: 0, strength: .8, night: true, dynamic: true },
+  })
+  const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 23 }
+  renderer.beginFrame()
+  renderer.drawPlayer('red', 0, 0, pose)
+  renderer.endFrame()
+  const first = shaders[0]?.uniforms()
+  const uploads = scene.textures.addCanvas.mock.calls.length
+  renderer.beginFrame()
+  renderer.drawPlayer('red', 0, 0, { ...pose, angle: Math.PI })
+  renderer.endFrame()
+  expect(first?.night).toBe(1)
+  expect(first?.finishBands).toEqual(finishStyle(finish)?.bands)
+  expect(shaders[0]?.uniforms().lightDirection).not.toEqual(first?.lightDirection)
+  expect(shaders[0]?.sprite.texture.key).toBe(`trackforge-shop-paint-red-stock-factory-${finish}-reflection`)
+  expect(scene.textures.addCanvas).toHaveBeenCalledTimes(uploads)
+  expect(scene.add.shader).toHaveBeenCalledOnce()
+  renderer.destroy()
+})
 
 it('keys a trial finish by its loaded skin and falls back to stock when that skin is unavailable', () => {
   const { scene, images } = fakeScene()
