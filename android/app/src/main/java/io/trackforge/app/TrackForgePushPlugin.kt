@@ -75,8 +75,8 @@ class TrackForgePushPlugin : Plugin() {
             return
         }
         try {
-            PushConsent.write(context, PushConsent.Registration(owner, token))
             FirebaseMessaging.getInstance().isAutoInitEnabled = true
+            PushConsent.write(context, PushConsent.Registration(owner, token))
             call.resolve()
         } catch (_: Exception) {
             call.reject("Could not save notification preferences.")
