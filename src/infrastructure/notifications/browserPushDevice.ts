@@ -41,7 +41,7 @@ function supportedBrowser(): boolean {
  * Loading the SDK and registering a service worker are deferred until explicit
  * opt-in or refresh of an already registered installation. */
 export function createBrowserPushDevice(config = decodeWebPushConfig(
-  import.meta.env.VITE_TRACKFORGE_FIREBASE_WEB_CONFIG_JSON, import.meta.env.VITE_TRACKFORGE_FIREBASE_VAPID_KEY,
+  import.meta.env.TRACKFORGE_FIREBASE_WEB_CONFIG_JSON, import.meta.env.TRACKFORGE_FIREBASE_VAPID_KEY,
 )): PushNotificationDevice | undefined {
   if (!config || !supportedBrowser()) return undefined
   let runtime: Promise<MessagingRuntime> | undefined
