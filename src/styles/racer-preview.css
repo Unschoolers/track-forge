@@ -34,26 +34,30 @@
 .racer-reveal-caption { align-self: end; z-index: 1; color: var(--foil-edge, #e5edfc); text-shadow: 0 1px 5px #000; padding: .3rem; }
 .racer-reveal-foil {
   position: absolute; inset: -45%;
-  background: linear-gradient(117deg, transparent 34%, var(--foil-light, #bde5ff4d) 48%, #fff8 50%, transparent 65%);
-  transform: translateX(-45%); opacity: .72;
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: var(--foil-sheen);
+  transform: translateX(-45%); opacity: var(--foil-opacity, .72);
 }
 .racer-reveal-card[data-rarity='Rare'] { --foil-edge: #d4ecff; --foil-light: #c2eeff9c; }
 .racer-reveal-card[data-rarity='Super Rare'] { --foil-edge: #d6a8ff; --foil-light: #ae54ffb8; }
 .racer-reveal-card[data-rarity='Legendary'] { --foil-edge: #ffe096; }
-.racer-reveal-card[data-rarity='Legendary'] .racer-reveal-foil {
-  background: linear-gradient(118deg, transparent 27%, #ffb48b52 38%, #fff29cbb 45%, #9bebffb0 51%, #d497ff88 56%, transparent 68%);
+.racer-reveal-card {
+  --foil-sheen: linear-gradient(117deg, transparent 34%, var(--foil-light, #bde5ff4d) 48%, #fff8 50%, transparent 65%);
 }
-.racer-reveal-card[data-rarity='Common'] .racer-reveal-foil { opacity: .32; }
-.racer-reveal-card[data-rarity='Super Rare'] .racer-reveal-foil {
-  background: linear-gradient(120deg, transparent 33%, #a37aff55 43%, #76e9ff99 48%, #ee8eff77 54%, transparent 64%);
+.racer-reveal-card[data-rarity='Legendary'] {
+  --foil-sheen: linear-gradient(118deg, transparent 27%, #ffb48b52 38%, #fff29cbb 45%, #9bebffb0 51%, #d497ff88 56%, transparent 68%);
+}
+.racer-reveal-card[data-rarity='Common'] { --foil-opacity: .32; }
+.racer-reveal-card[data-rarity='Super Rare'] {
+  --foil-sheen: linear-gradient(120deg, transparent 33%, #a37aff55 43%, #76e9ff99 48%, #ee8eff77 54%, transparent 64%);
 }
 .racer-reveal-card[data-revealed='true'] .racer-reveal-foil { transform: translateX(8%); }
-.racer-reveal-card[data-revealed='true'][data-instant='false'] .racer-reveal-foil { animation: racer-foil-sweep .88s .35s both; }
 @keyframes racer-foil-sweep { from { transform: translateX(-55%); } to { transform: translateX(8%); } }
 .racer-reveal-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: .35rem; }
 @media (prefers-reduced-motion: reduce) {
   .racer-reveal-card { transition: none; }
-  .racer-reveal-card[data-revealed='true'][data-instant='false'] .racer-reveal-foil { animation: none; }
 }
 
 .racer-card-rank {
@@ -79,6 +83,7 @@
   position: absolute;
   inset: 0;
   content: '';
+  z-index: 2;
   pointer-events: none;
   background: radial-gradient(circle at 10% 28%, #fff 0 1px, transparent 2px),
     radial-gradient(circle at 89% 38%, var(--foil-edge) 0 1px, transparent 2px),
@@ -87,7 +92,10 @@
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-graphics-quality]:not([data-graphics-quality='low']) .racer-reveal-card:is([data-rarity='Legendary'], [data-rarity='Super Rare'])[data-revealed='true'][data-instant='false'] .racer-reveal-front::after {
+  #app:not([data-graphics-quality='low']) .racer-reveal-card[data-revealed='true'][data-instant='false'] .racer-reveal-foil {
+    animation: racer-foil-sweep .88s .35s both;
+  }
+  #app:not([data-graphics-quality='low']) .racer-reveal-card:is([data-rarity='Legendary'], [data-rarity='Super Rare'])[data-revealed='true'][data-instant='false'] .racer-reveal-front::after {
     animation: racer-foil-sparks .9s .45s both;
   }
 }
@@ -221,21 +229,21 @@
 }
 
 /* Artwork shares the existing reveal. Keep Continue and Display visible above the fold. */
-.racer-reveal[data-edition] .racer-reveal-stage { width: min(78vw, 22rem, calc((100svh - 14rem) * .75)); }
+.racer-reveal[data-edition]:not([data-fullscreen='true']) .racer-reveal-stage { width: min(78vw, 22rem, calc((100svh - 14rem) * .75)); }
 @media (orientation: landscape) and (max-height: 32rem) {
-  .racer-reveal[data-edition] {
+  .racer-reveal[data-edition]:not([data-fullscreen='true']) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
     grid-template-rows: 1fr 1fr;
     max-width: 32rem;
     margin-inline: auto;
     align-items: center;
   }
-  .racer-reveal[data-edition] .racer-reveal-stage {
+  .racer-reveal[data-edition]:not([data-fullscreen='true']) .racer-reveal-stage {
     width: min(100%, calc((100svh - 7.5rem) * .75));
     grid-area: 1 / 1 / -1 / 2;
   }
-  .racer-reveal[data-edition] .modal-subtitle { align-self: end; }
-  .racer-reveal[data-edition] .racer-reveal-actions { align-self: start; }
+  .racer-reveal[data-edition]:not([data-fullscreen='true']) .modal-subtitle { align-self: end; }
+  .racer-reveal[data-edition]:not([data-fullscreen='true']) .racer-reveal-actions { align-self: start; }
 }
 
 .racer-reveal-front > .winter-flurry { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
