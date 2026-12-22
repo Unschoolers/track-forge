@@ -117,7 +117,7 @@ it('bounds Shop reconciliation to one account and flags a moving progress snapsh
   vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }), items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
   query.mockReturnValue({ fetchAll: async () => ({ resources: [] }) })
   expect(await readShopWalletReconciliation(config, userId)).toMatchObject({
-    observedBalance: 0, complete: false, recordedPaidBalance: null, coverage: 'recorded-shop-operations',
+    observedBalance: 0, complete: false, recordedPaidBalance: null, coverage: 'recorded-shop-operations-and-coin-gifts',
   })
   expect(query).toHaveBeenCalledWith(expect.objectContaining({
     query: expect.stringContaining('SELECT TOP 251'),
@@ -177,4 +177,22 @@ it('queries claimed Shop receipts only after opting in and separates legacy cont
   if (!legacy.nextCursor || !modern.nextCursor) throw new Error('Expected both continuations.')
   await expect(listRewardProvenance(config, { userId, cursor: modern.nextCursor })).rejects.toMatchObject({ status: 400 })
   await expect(listRewardProvenance(config, { userId, cursor: legacy.nextCursor, version: 2 })).rejects.toMatchObject({ status: 400 })
+})
+
+it('reconciles only claimed coin gifts from the same bounded partition as purchases', async () => {
+  const progress = { ...createProgress(userId, timestamp), revision: 2, _etag: 'rev-2',
+    shop: { coins: claimedCoins.quantity, owned: [], equipped: {} } }
+  const read = async () => ({ resource: progress })
+  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }), items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
+  query.mockReturnValue({ fetchAll: async () => ({ resources: [{ ...claimedCoins, walletRevision: 2 }] }) })
+  expect(await readShopWalletReconciliation(config, userId)).toMatchObject({
+    complete: true, coinsEarned: 0, coinsGifted: 75, coinGiftReceipts: 1,
+    recordedPaidBalance: 75, unattributedCoins: 0, balanceDiscontinuities: 0,
+  })
+  expect(query).toHaveBeenCalledWith(expect.objectContaining({
+    query: expect.stringContaining('c.kind = @shopGift AND c.rewardKind = @shopCoins AND c.status = @claimed'),
+    parameters: expect.arrayContaining([
+      { name: '@shopGift', value: 'shop-gift' }, { name: '@shopCoins', value: 'shop-coins' }, { name: '@claimed', value: 'claimed' },
+    ]),
+  }), { partitionKey: userId, maxItemCount: 251 })
 })
