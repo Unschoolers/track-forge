@@ -8,6 +8,10 @@ export { isGiftKey } from '../../../../src/domain/progression/gifting.js'
 
 const digestPattern = /^[a-f0-9]{64}$/
 
+export class GiftUnavailableError extends HttpError {
+  constructor() { super(HTTP_STATUS.gone, 'Gift is no longer available.') }
+}
+
 export type GiftReceiptKind = 'vehicle-gift' | 'outfit-gift' | 'reaction-gift' | 'paint-gift' | 'shop-gift'
 
 export interface GiftReceipt {
