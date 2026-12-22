@@ -1,4 +1,4 @@
-import { WORLD_ELEVATION } from '@/domain/config'
+import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
 import type {
@@ -27,6 +27,8 @@ export interface JumpLip {
   readonly afterIndex: number
   readonly center: Vector2
   readonly tangent: Vector2
+  /** Length of the incoming segment immediately before the lip. */
+  readonly segmentLength: number
   readonly height: number
   readonly grade: number
 }
@@ -96,9 +98,83 @@ function buildJumpLips(path: RoadStructurePath, terrainSurface: TerrainSurface, 
       runId: run.id, startIndex: run.startIndex, length: run.length, beforeIndex: run.endIndex, afterIndex,
       center: { x: after.x, y: after.y },
       tangent: { x: (after.x - before.x) / length, y: (after.y - before.y) / length },
-      height, grade,
+      segmentLength: length, height, grade,
     }]
   })
+}
+
+/** Signed distance along and across the lip's launch direction. */
+export function jumpLipCoordinates(lip: JumpLip, position: Vector2) {
+  const x = position.x - lip.center.x
+  const y = position.y - lip.center.y
+  return {
+    along: x * lip.tangent.x + y * lip.tangent.y,
+    lateral: -x * lip.tangent.y + y * lip.tangent.x,
+  }
+}
+
+export function distanceFromJumpLip(path: RoadStructurePath, index: number, lip: JumpLip): number {
+  const distance = Math.abs((path.points[index]?.distance ?? 0) - (path.points[lip.afterIndex]?.distance ?? 0))
+  return path.closed ? Math.min(distance, path.totalLength - distance) : distance
+}
+
+function indexJumpLipSide(path: RoadStructurePath, lip: JumpLip, direction: -1 | 1, result: Map<number, JumpLip>): void {
+  // A nearest sample can be slightly further along the route than the actual
+  // wheel contact. Bound the lookup to the local incoming and receiving arms.
+  const radius = ROAD_GEOMETRY.onRoadRadius + lip.segmentLength
+  for (let offset = 0; offset < path.points.length; offset++) {
+    const rawIndex = lip.afterIndex + direction * offset
+    if (!path.closed && (rawIndex < 0 || rawIndex >= path.points.length)) break
+    const index = sampleIndex(path, rawIndex)
+    const distance = distanceFromJumpLip(path, index, lip)
+    if (distance > radius) break
+    const existing = result.get(index)
+    if (!existing || distance < distanceFromJumpLip(path, index, existing)) result.set(index, lip)
+  }
+}
+
+function createJumpLipIndex(path: RoadStructurePath, lips: readonly JumpLip[]): ReadonlyMap<number, JumpLip> {
+  const result = new Map<number, JumpLip>()
+  for (const lip of lips) {
+    indexJumpLipSide(path, lip, -1, result)
+    indexJumpLipSide(path, lip, 1, result)
+  }
+  return result
+}
+
+function closestIncomingJumpSegment(path: RoadStructurePath, lip: JumpLip, position: Vector2) {
+  let best: { index: number; ratio: number; distanceSquared: number } | undefined
+  for (let offset = 0; offset < path.points.length; offset++) {
+    if (!path.closed && offset > lip.beforeIndex) break
+    const index = sampleIndex(path, lip.beforeIndex - offset)
+    const start = path.points[index]
+    const end = path.points[sampleIndex(path, index + 1)]
+    if (!start || !end || start.structure !== 'jump') break
+    if (offset > 0 && distanceFromJumpLip(path, index, lip) > ROAD_GEOMETRY.onRoadRadius + lip.segmentLength) break
+    const projection = projectOntoSegment(position, start, end)
+    if (!best || projection.distanceSquared < best.distanceSquared) best = { index, ...projection }
+  }
+  return best && best.distanceSquared <= ROAD_GEOMETRY.onRoadRadius ** 2 ? best : undefined
+}
+
+function resolveJumpBoundary(
+  path: RoadStructurePath, structure: StructureProfile, segment: ReturnType<typeof nearestRoadSegment>,
+  position: Vector2, lip: JumpLip | undefined,
+): typeof segment {
+  if (!lip) return segment
+  const { along, lateral } = jumpLipCoordinates(lip, position)
+  if (Math.abs(lateral) > ROAD_GEOMETRY.onRoadRadius || Math.abs(along) > ROAD_GEOMETRY.onRoadRadius + lip.segmentLength) return segment
+  const runId = structure.at(segment.index, segment.ratio).runId
+  // The ramp strip and curved receiving road can overlap in nearest-point
+  // distance. Before the lip, retain the actual nearby ramp support rather
+  // than dropping to a closer ordinary road sample on the receiving arm.
+  if (along < 0 && runId === null) return closestIncomingJumpSegment(path, lip, position) ?? segment
+  if (along >= 0 && runId === lip.runId) {
+    const after = path.points[lip.afterIndex]
+    const next = path.points[sampleIndex(path, lip.afterIndex + 1)]
+    if (after && next) return { index: lip.afterIndex, ratio: projectOntoSegment(position, after, next).ratio }
+  }
+  return segment
 }
 
 function createGradeSampler(
@@ -162,6 +238,7 @@ export function buildRoadSurfaceProfile(
   })
   const jumpRuns = new Map(structure.runs.filter(run => run.kind === 'jump').map(run => [run.id, run]))
   const jumpLips = buildJumpLips(path, terrainSurface, structure)
+  const jumpLipIndex = createJumpLipIndex(path, jumpLips)
   const calculateGrade = createGradeSampler(path, composed, jumpRuns)
   const samples: readonly RoadSurfaceSample[] = composed.map(
     (sample, index) => ({ ...sample, grade: calculateGrade(index) }),
@@ -194,9 +271,10 @@ export function buildRoadSurfaceProfile(
         }
       }
       const index = sampleIndex(path, pathIndex)
-      const segment = structure.runs.length > 0
+      const nearest = structure.runs.length > 0
         ? nearestRoadSegment(path, index, position)
         : { index, ratio: 0 }
+      const segment = resolveJumpBoundary(path, structure, nearest, position, jumpLipIndex.get(nearest.index))
       const relative = structure.at(segment.index, segment.ratio)
       const { terrainHeight, material } = sampleTerrain(position)
       const startGrade = samples[segment.index]?.grade ?? 0
