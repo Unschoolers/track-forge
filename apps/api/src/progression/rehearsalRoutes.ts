@@ -86,9 +86,10 @@ async function readAction(action: ReadAction, scope: Scope, request: HttpRequest
   switch (action) {
     case 'inventory': return account(run, scope.now, await resolveFeaturedPaintCar(scope.config, scope.now))
     case 'paint-history': return paintHistory(run, request.query.get('before'))
-    case 'progression-history': return progressionHistory(run.progress, {
-      ...(await readSeasonCardDates(scope.config, run.progress, { testRunId: run.runId }) ?? {}),
-    })
+    case 'progression-history': {
+      const seasonCardDates = await readSeasonCardDates(scope.config, run.progress, { testRunId: run.runId })
+      return progressionHistory(run.progress, seasonCardDates ? { seasonCardDates } : {})
+    }
     case 'events': return rehearsalEventStatus(run, await loadRehearsalEvents(scope.config, scope.userId, scope.now), scope.now)
     case 'driver-receipt': return careerReceipt(run, raceId(request.query.get('raceId')))
   }
