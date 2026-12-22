@@ -12,7 +12,7 @@ import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { readProgress } from './repository.js'
 import { requireRegisteredReward } from './rewardEligibility.js'
-import { giftId, normalizeGiftMessage, requireGiftKind, type GiftReceipt } from './giftReceipt.js'
+import { GiftUnavailableError, giftId, normalizeGiftMessage, requireGiftKind, type GiftReceipt } from './giftReceipt.js'
 
 const MAX_ATTEMPTS = 5
 
@@ -82,7 +82,7 @@ function claimBatch(gift: StoredGift<GiftReceipt>, plan: GiftClaimPlan, now: num
 
 function requireClaimWindow(gift: GiftReceipt, now: number): void {
   if (!Number.isSafeInteger(now) || now < gift.issuedAt || now >= gift.expiresAt)
-    throw new HttpError(HTTP_STATUS.gone, 'Gift is no longer available.')
+    throw new GiftUnavailableError()
 }
 
 /** One fenced transaction protocol for cosmetic and paint rewards. Callers
@@ -135,7 +135,7 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
       const current = await requirePlayer(config, userId)
       const gift = await read(config, userId, key)
       if (!gift) throw new HttpError(HTTP_STATUS.notFound, 'Gift unavailable.')
-      if (gift.status === 'revoked') throw new HttpError(HTTP_STATUS.gone, 'Gift is no longer available.')
+      if (gift.status === 'revoked') throw new GiftUnavailableError()
       if (gift.status !== 'issued') return gift
       requireClaimWindow(gift, now)
       const plan = await adapter.planClaim(config, current, gift, now)
