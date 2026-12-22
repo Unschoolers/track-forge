@@ -464,9 +464,7 @@ export class RaceScene extends Phaser.Scene {
     const race = this.raceSession.presentationState?.() ?? this.raceSession.snapshot().state
     if (!race) return
     const player = race.vehicles.find((vehicle) => vehicle.player)
-    this.nearbyFrames = this.raceSession.nearbyGhosts?.().map(pose => ({
-      pose, raised: pose.structureRunId !== null || pose.z - race.path.terrainSurface.heightAt(pose) > 10,
-    })) ?? []
+    this.updateNearbyFrames(race)
     const cameraRotation = this.renderCameraAndGround(race, player, frameSeconds)
     this.renderRaceEffects(race, player, cameraRotation, frameSeconds)
     const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time, cameraRotation)
@@ -476,6 +474,12 @@ export class RaceScene extends Phaser.Scene {
     benchmark?.endUpdate()
     this.frameDiagnostics?.endUpdate()
     this.recordFramePresentation(cameraRotation)
+  }
+
+  private updateNearbyFrames(race: RaceState): void {
+    this.nearbyFrames = this.raceSession.nearbyGhosts?.().map(pose => ({
+      pose, raised: pose.structureRunId !== null || pose.z - race.path.terrainSurface.heightAt(pose) > 10,
+    })) ?? []
   }
 
   private recordFramePresentation(cameraRotation: number): void {

@@ -45,7 +45,9 @@ it('does not revive held or stale activity, bridge cuts, recovery, or a departed
   effects.advance([frame(1, 0, 100)], 1, true)
   expect(effects.advance([held], 9, true)).toHaveLength(1)
   expect(effects.advance([held], 21, true)).toHaveLength(0)
-  expect(effects.advance([{ ...held, pose: { ...held.pose, tireActivity: undefined } }], 25, true)).toHaveLength(0)
+  const { tireActivity, ...stalePose } = held.pose
+  expect(tireActivity).toBe(MARKS_AND_SMOKE)
+  expect(effects.advance([{ ...held, pose: stalePose }], 25, true)).toHaveLength(0)
   expect(effects.advance([held], 27, true)).toHaveLength(0)
   expect(effects.advance([frame(1, 500, 350)], 29, true)).toHaveLength(0)
   const recovery = frame(1, 30, 470)

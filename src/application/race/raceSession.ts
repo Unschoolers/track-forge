@@ -31,7 +31,6 @@ import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import {
   ghostPoseAt,
   type GhostAvailability,
-  type GhostPose,
   type GhostRun,
   type GhostSetup,
   type GhostStore,

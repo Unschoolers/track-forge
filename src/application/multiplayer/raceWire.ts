@@ -222,6 +222,13 @@ function wrappedTurn(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle))
 }
 
+function isFreshSample(sampleAt: number, now: number, previous: number | undefined): boolean {
+  // Compare shared-GO times on the receiver's monotonic clock before mutating the buffer.
+  return Number.isFinite(sampleAt) && sampleAt >= 0 &&
+    sampleAt <= now + 100 && sampleAt >= now - REMOTE_POSE_EXPIRY_MS &&
+    (previous === undefined || sampleAt > previous)
+}
+
 export interface NearbyTireSample {
   readonly tireActivity: number
   readonly sampleSequence: number
@@ -253,11 +260,7 @@ export class RemoteGhost {
   receive(packet: PosePacket, now: number, sampleAt: number): boolean {
     if (!isNewerWireSequence(packet.sequence, this.sequence)) return false
     const last = this.frames.at(-1)
-    // Timed samples are on the receiver's monotonic clock via shared GO.
-    // Reject implausibly old/future or regressing samples before changing state.
-    if (!Number.isFinite(sampleAt) || sampleAt < 0 ||
-        sampleAt > now + 100 || sampleAt < now - REMOTE_POSE_EXPIRY_MS ||
-        (last && sampleAt <= last.t)) return false
+    if (!isFreshSample(sampleAt, now, last?.t)) return false
     const continuous = !!last && now - this.arrival <= 500 &&
       packet.recovery === this.recovery && packet.pose.structureRunId === last.structureRunId
     // Capture the old predicted position at the same playback timestamp before

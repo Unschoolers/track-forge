@@ -159,7 +159,7 @@ function render(screen: ShopScreen, focusAction?: string): void {
 
 function shopWalletStrip(screen: ShopScreen): HTMLElement {
   const { model, stage } = screen
-  const panel = element('section', 'shop-wallet')
+  const panel = createUiSurface('section', 'shop-wallet', 'dense')
   panel.setAttribute('aria-label', 'Shop wallet')
   const funds = element('div', 'shop-wallet-funds')
   const rate = element('span', 'shop-note', `${model.config.rate} coins / spare SR`)
