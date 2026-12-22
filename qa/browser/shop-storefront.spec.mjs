@@ -77,6 +77,15 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
   await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
   await capture(page, testInfo, '01-shop-blue-metallic-390x844')
 
+  for (const viewport of [{ width: 320, height: 680 }, { width: 780, height: 360 }]) {
+    await page.setViewportSize(viewport)
+    const buy = action(page, 'shop-buy')
+    await buy.scrollIntoViewIfNeeded()
+    await expect(buy).toBeInViewport({ ratio: 0.99 })
+    await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
+    await capture(page, testInfo, `01-shop-blue-metallic-${viewport.width}x${viewport.height}`)
+  }
+  await page.setViewportSize(VIEWPORT)
   await action(page, 'shop-buy').tap()
   for (let count = 0; count < 4; count++) await action(page, 'shop-cans-silver-decrease').tap()
   await action(page, 'shop-cans-gold-max').tap()
