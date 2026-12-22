@@ -52,6 +52,20 @@ describe('explicit shop finish artwork', () => {
     expect(rgba(onMetallicMask.mock.calls[0]?.[0])).toEqual([0, 0, 0, 129, ...Array(12).fill(0)])
   })
 
+  it('keeps blue-tinted glass dark and blends the boundary of a stock panel before recoloring', () => {
+    const { bitmap, rgba } = paintCanvas()
+    const samples = [21, 38, 55, 255, 25, 70, 115, 255, 10, 90, 220, 255]
+    for (const paint of ['factory', 'silver'] as const) {
+      const onMetallicMask = vi.fn<(mask: HTMLCanvasElement) => void>()
+      createPaintedVehicleBitmap(bitmap(samples), 'blue', paint, { finish: 'metallic', onMetallicMask })
+      const mask = rgba(onMetallicMask.mock.calls[0]?.[0])
+      expect(mask?.[3]).toBe(0)
+      expect(mask?.[7]).toBeGreaterThan(0)
+      expect(mask?.[7]).toBeLessThan(255)
+      expect(mask?.[11]).toBe(255)
+    }
+  })
+
   it('bakes a masked reflection onto the authored factory image in the Garage', () => {
     const { bitmap, rgba } = paintCanvas()
     const factory = [120, 200, 80, 120, 150, 160, 180, 255]

@@ -60,7 +60,7 @@ function setup(guest = false) {
   const race = new RaceSession({ geometry, scoreStore: scores, ghostStore: ghost, drivingTicks, feedback,
     random: { next: () => 0.5 }, step: finishSecondTick })
   const nearby = { snapshot: () => ({ phase: nearbyPhase }), setIdentity: vi.fn(), setDisplayName: vi.fn(),
-    close: vi.fn(), subscribe: () => () => undefined, onStart: () => () => undefined,
+    close: vi.fn(), destroy: vi.fn(), subscribe: () => () => undefined, onStart: () => () => undefined,
     onCountdown: () => () => undefined } as unknown as NearbyRace
   const app = new AppController({ ...(guest ? {} : { cloudProgress: cloud }), cloudActivityQueue: activity, careerDiagnosticStorage: storage,
     geometry, trackStore, scoreStore: scores, raceSession: race, nearby,
