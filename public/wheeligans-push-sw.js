@@ -9,11 +9,18 @@ const TITLE_LIMIT = 100
 const BODY_LIMIT = 1000
 const OWNER_LIMIT = 256
 const TOKEN_LIMIT = 4096
+let queue = Promise.resolve()
+
+function serialize(operation) {
+  const next = queue.then(operation, operation)
+  queue = next
+  return next
+}
 
 function consentAddress() { return new URL(CONSENT_URL, sw.location.origin).href }
 function validConsent(value) {
-  return typeof value?.owner === 'string' && value.owner.length > 0 && value.owner.length <= OWNER_LIMIT &&
-    typeof value.token === 'string' && value.token.length > 0 && value.token.length <= TOKEN_LIMIT
+  return typeof value?.owner === 'string' && value.owner.length > 0 && value.owner.length <= OWNER_LIMIT && value.owner.trim() === value.owner &&
+    typeof value.token === 'string' && value.token.length > 0 && value.token.length <= TOKEN_LIMIT && value.token.trim() === value.token
 }
 
 async function readConsent() {
@@ -37,10 +44,23 @@ async function closePushNotifications(tag) {
   for (const notification of notifications) if (notification.tag.startsWith(TAG_PREFIX)) notification.close()
 }
 
+async function unsubscribePush() {
+  try {
+    const subscription = await sw.registration.pushManager.getSubscription()
+    if (subscription && !await subscription.unsubscribe()) sw.console.warn('Browser push subscription could not be removed.')
+  } catch { sw.console.warn('Browser push subscription could not be removed.') }
+}
+
 async function revokeConsent() {
-  const previous = await readConsent()
+  let previous = {}
+  try { previous = await readConsent() }
+  catch { sw.console.warn('Stored browser push consent could not be read and will be cleared.') }
+  // Local display must be revoked even with unreadable prior consent, or while
+  // the push service is offline. Return the previous valid identity for API cleanup.
   await sw.caches.delete(CACHE)
-  await closePushNotifications()
+  try { await closePushNotifications() }
+  catch { sw.console.warn('Existing browser notifications could not be dismissed.') }
+  await unsubscribePush()
   return previous
 }
 
@@ -59,7 +79,12 @@ async function display(data) {
   await sw.registration.showNotification(copy.title, { body: copy.body, tag: copy.tag,
     icon: '/icons/icon-192.png', data: { wheeligans: true }, renotify: false })
   // If opt-out or an account switch raced delivery, retract the local alert.
-  const current = await readConsent()
+  let current
+  try { current = await readConsent() }
+  catch (error) {
+    await closePushNotifications(copy.tag)
+    throw error
+  }
   if (current.owner !== consent.owner || current.token !== consent.token) await closePushNotifications(copy.tag)
   return {}
 }
@@ -77,7 +102,7 @@ function execute(command) {
 async function respond(event) {
   const port = event.ports[0]
   if (!port || !event.source?.url || new URL(event.source.url).origin !== sw.location.origin) return
-  try { port.postMessage({ ok: true, ...await execute(event.data) }) }
+  try { port.postMessage({ ok: true, ...await serialize(() => execute(event.data)) }) }
   catch { port.postMessage({ ok: false }) }
 }
 
@@ -103,4 +128,4 @@ const config = JSON.parse(new URL(sw.location.href).searchParams.get('config') ?
 if (!config) throw new Error('Browser push configuration unavailable.')
 sw.importScripts('https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js', 'https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging-compat.js')
 sw.firebase.initializeApp(config)
-sw.firebase.messaging().onBackgroundMessage(payload => display(payload.data))
+sw.firebase.messaging().onBackgroundMessage(payload => serialize(() => display(payload.data)))
