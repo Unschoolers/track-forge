@@ -48,7 +48,10 @@ export class ShopPresenter {
       },
       purchaseConfirmed: (receipt, look) => queueMicrotask(() => this.celebrate(receipt, look)),
     })
-    window.addEventListener('online', () => { void this.session.load() }, { signal: this.lifetime.signal })
+    const { signal } = this.lifetime
+    const reconnect = () => { if (!document.hidden) void this.session.load() }
+    window.addEventListener('online', reconnect, { signal })
+    document.addEventListener('visibilitychange', reconnect, { signal })
     void this.session.load()
   }
 

@@ -8,6 +8,7 @@ import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import type { ShopStorefrontModel, ShopStorefrontRequest, ShopStorefrontResult } from './modals/shopModal'
 
 const RECONNECT = 'Reconnect and reopen the Shop to check your latest balance.'
+const OFFERS_POLL_MS = 60_000
 const CHANGED = 'Your inventory or the offer changed. Review the new values and confirm again.'
 
 function accountScope(cloud: CloudProgressPort | undefined): string {
@@ -22,6 +23,7 @@ export class ShopSession {
   private readonly lifetime = new AbortController()
   private writing = false
   private generation = 0
+  private refreshTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly cloud: CloudProgressPort | undefined, private readonly updated: () => void) {
     this.scope = accountScope(cloud)
@@ -31,7 +33,35 @@ export class ShopSession {
     return !this.lifetime.signal.aborted && this.scope === accountScope(this.cloud)
   }
 
-  dispose(): void { this.lifetime.abort() }
+  dispose(): void {
+    this.lifetime.abort()
+    clearTimeout(this.refreshTimer)
+  }
+
+  private scheduleOfferRefresh(): void {
+    clearTimeout(this.refreshTimer)
+    if (!this.active() || !this.config || this.message) return
+    this.refreshTimer = setTimeout(() => { void this.refreshOffers() }, OFFERS_POLL_MS)
+  }
+
+  private async refreshOffers(): Promise<void> {
+    const { cloud, generation } = this
+    if (!this.active() || !cloud?.shop || document.hidden || this.writing || this.blocker()) return
+    try {
+      const config = await cloud.shop.getConfig()
+      if (!this.active() || this.writing || generation !== this.generation) return
+      if (config.revision !== this.config?.revision) {
+        this.config = config
+        this.updated()
+      }
+    } catch {
+      if (!this.active() || this.writing || generation !== this.generation) return
+      this.message = 'Prices could not refresh. Reopen the Shop before spending.'
+      this.updated()
+    } finally {
+      if (generation === this.generation) this.scheduleOfferRefresh()
+    }
+  }
 
   model(car: CarId): ShopStorefrontModel {
     const account = this.active() ? this.cloud?.snapshot() : undefined
@@ -53,9 +83,10 @@ export class ShopSession {
   }
 
   async load(): Promise<void> {
-    const id = ++this.generation
     const { cloud } = this
     if (!this.active() || this.writing) return
+    clearTimeout(this.refreshTimer)
+    const id = ++this.generation
     this.message = this.blocker()
     if (!cloud?.shop || this.message) {
       this.updated()
@@ -76,7 +107,10 @@ export class ShopSession {
       if (error instanceof ShopConflict) await this.requote(cloud)
       else this.message = RECONNECT
     }
-    if (this.active() && this.generation === id) this.updated()
+    if (this.active() && this.generation === id) {
+      this.scheduleOfferRefresh()
+      this.updated()
+    }
   }
 
   private async requote(cloud: CloudProgressPort): Promise<void> {
@@ -96,6 +130,8 @@ export class ShopSession {
     if (!this.active() || signal.aborted || this.writing || !cloud?.shop || this.message || this.blocker())
       return { ok: false, message: this.message ?? RECONNECT }
     this.writing = true
+    this.generation++
+    clearTimeout(this.refreshTimer)
     try {
       const receipt = await cloud.shop.submit({ ...request, operationId: crypto.randomUUID() })
       if (!this.active()) return { ok: false, message: RECONNECT }
@@ -115,6 +151,7 @@ export class ShopSession {
       return { ok: false, message: this.message }
     } finally {
       this.writing = false
+      this.scheduleOfferRefresh()
       if (this.active()) this.updated()
     }
   }

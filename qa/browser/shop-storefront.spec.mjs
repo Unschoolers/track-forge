@@ -118,3 +118,30 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
   await capture(page, testInfo, '03-shop-review-390x844')
   expect(unexpected).toEqual([])
 })
+
+test('shows a confirmed Metallic unlock with previously earned equipment and no purchase request', async ({ page, baseURL }, testInfo) => {
+  await page.setViewportSize(VIEWPORT)
+  const unexpected = await mountStorefront(page, baseURL)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.evaluate(async () => {
+    const { showShopReveal } = await import('/src/ui/components/shopReveal.ts')
+    const operationId = '00000000-0000-4000-8000-000000000151'
+    const receipt = {
+      operationId, timestamp: 1_000, credited: 50, spent: 200, balance: 3,
+      command: { kind: 'purchase', key: { car: 'blue', item: 'metallic' }, price: 200, operationId,
+        rate: 5, offerRevision: 1, expectedRevision: 4, lines: [{ color: 'silver', count: 4 }, { color: 'gold', count: 6 }] },
+    }
+    showShopReveal(document.querySelector('.shop-modal'), {
+      receipt, appearance: { car: 'blue', paint: 'factory', finish: 'metallic', neon: 'gold' },
+      quality: 'high', feedback: { handle() {} }, onEquip: async () => {}, onDone() {},
+    })
+  })
+  await expect(page.locator('.shop-reveal h2')).toHaveText('Metallic unlocked')
+  await expect(action(page, 'shop-reveal-equip')).toBeInViewport({ ratio: .99 })
+  await expect(action(page, 'shop-reveal-done')).toBeInViewport({ ratio: .99 })
+  await page.screenshot({ path: testInfo.outputPath('purchase.png'), animations: 'disabled' })
+  await testInfo.attach('05-metallic-unlocked-390x844', { path: testInfo.outputPath('purchase.png'), contentType: 'image/png' })
+  await action(page, 'shop-reveal-done').tap()
+  await expect(page.getByLabel('Shop wallet')).toBeVisible()
+  expect(unexpected).toEqual([])
+})

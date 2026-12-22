@@ -1,4 +1,6 @@
-.shop-reveal-open {
+.modal-card.shop-reveal-open {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   background: #080d16;
 }
 
@@ -13,6 +15,8 @@
   justify-items: center;
   gap: clamp(0.45rem, 2dvh, 1rem);
   min-block-size: 0;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
   padding: clamp(0.75rem, 3dvh, 1.75rem) clamp(0.75rem, 4vw, 2rem);
   overflow: auto;
   text-align: center;
@@ -24,8 +28,10 @@
 }
 
 .shop-reveal h2 {
-  font-size: clamp(1.4rem, 5vw, 2.5rem);
-  line-height: 1.12;
+  font: italic 800 clamp(1.4rem, 5vw, 2.5rem)/1.12 'Track Forge Title', system-ui, sans-serif;
+  text-transform: uppercase;
+  color: #ffe7b3;
+  text-shadow: 0 2px 8px #0008;
 }
 
 .shop-reveal-details {
@@ -45,7 +51,11 @@
   inline-size: min(100%, 34rem);
   block-size: clamp(7rem, 37dvh, 18rem);
   overflow: hidden;
-  background: radial-gradient(ellipse at 48% 15%, #39475d, #0a111d 68%, #050910);
+  background:
+    radial-gradient(ellipse at 50% 115%, #bb76184d, transparent 55%),
+    repeating-linear-gradient(116deg, transparent 0 25px, #bedaff09 25px 26px),
+    radial-gradient(ellipse at 48% 15%, #39475d, #0a111d 68%, #050910);
+  box-shadow: inset 0 0 0 1px #ffdb9333, inset 0 1px #ffe2aa38;
   border-radius: 1rem;
 }
 
@@ -74,12 +84,15 @@
   position: relative;
   display: grid;
   place-items: center;
-  inline-size: min(78%, 24rem);
+  min-inline-size: 0;
+  inline-size: min(86%, 24rem);
+  filter: drop-shadow(0 10px 8px #0009) drop-shadow(0 0 10px var(--shop-reveal-neon, transparent));
   background: radial-gradient(ellipse closest-side, var(--shop-reveal-neon, transparent), transparent);
   transform: rotate(-9deg);
 }
 
 .shop-reveal-car :is(canvas, img) {
+  min-inline-size: 0;
   inline-size: 100%;
   max-block-size: 25dvh;
   block-size: auto;

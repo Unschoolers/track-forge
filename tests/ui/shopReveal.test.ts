@@ -70,6 +70,7 @@ it('skips motion and audio, retains the purchase, and restores Shop state on Don
   expect(overlay.querySelector('.shop-reveal-car')?.getAttribute('style')).toContain('--shop-reveal-neon')
   const cue = options.feedback.handle.mock.calls[0]?.[0]
   if (cue?.type !== 'ui') throw new Error('Missing reveal cue')
+  expect(cue.sound).toBe('shop-unlock')
   expect(cue.signal?.aborted).toBe(false)
 
   control('skip').click()

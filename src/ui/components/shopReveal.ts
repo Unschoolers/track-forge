@@ -127,7 +127,7 @@ function startEffects(options: ShopRevealOptions, sparks: HTMLElement, revealRes
   const timer = window.setTimeout(revealResult, REVEAL_DURATION_MS)
   let stopParticles: (() => void) | undefined
   try {
-    options.feedback.handle({ type: 'ui', emphasis: 'confirm', sound: 'reward-avatar', signal: sound.signal })
+    options.feedback.handle({ type: 'ui', emphasis: 'confirm', sound: 'shop-unlock', signal: sound.signal })
     stopParticles = options.playVictoryFireworks?.(sparks, options.quality)
   } catch (error) {
     console.error('Shop celebration feedback unavailable.', error)

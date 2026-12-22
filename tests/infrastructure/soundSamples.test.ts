@@ -66,6 +66,16 @@ it('loads the six reward cues with the menu and plays each exactly once without 
   for (const source of sources) expect(source.stop).toHaveBeenCalledOnce()
 })
 
+it('layers the Shop unlock cue from loaded samples and cancels both voices on skip', async () => {
+  const { samples, sources, played } = sampleFixture()
+  await samples.preload('menu')
+  const scope = new AbortController()
+  expect(samples.menu('shop-unlock', true, scope.signal)).toBe(true)
+  expect(played.mock.calls).toEqual([['garage-lock'], ['legendary-foil']])
+  scope.abort()
+  for (const source of sources) expect(source.stop).toHaveBeenCalledOnce()
+})
+
 it('fades a skipped charge without silencing a newer card or replaying a tap', async () => {
   const { samples, sources, played } = sampleFixture()
   await samples.preload('menu')

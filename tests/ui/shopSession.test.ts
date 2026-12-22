@@ -32,7 +32,25 @@ function fixture() {
   return { session, submit, refresh, recover, getConfig, update, switchProfile: () => { epoch++ } }
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+it('refreshes published terms in a foreground storefront without reloading player inventory', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const { session, getConfig, refresh, update } = fixture()
+  await session.load()
+  getConfig.mockResolvedValueOnce({ ...DEFAULT_SHOP_CONFIG, revision: 2, rate: 7 })
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(session.model('blue').config.rate).toBe(7)
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(update).toHaveBeenCalledTimes(2)
+  session.dispose()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(getConfig).toHaveBeenCalledTimes(2)
+})
 
 it('checks for a pending receipt and refreshes confirmed ownership before offering equip', async () => {
   const { session, submit, refresh, recover } = fixture()

@@ -20,7 +20,7 @@ export const FEEDBACK_EVENT_TYPES = [
 export type UiSound =
   | 'switch' | 'open' | 'back' | 'paint' | 'garage-lock' | 'card-turn' | 'legendary-foil'
   | 'paint-pop' | 'paint-jackpot' | 'paint-batch'
-  | 'reward-charge' | 'reward-flip' | 'reward-avatar'
+  | 'reward-charge' | 'reward-flip' | 'reward-avatar' | 'shop-unlock'
 
 export type FeedbackEvent =
   | { readonly type: 'countdown'; readonly cue: CountdownCue }

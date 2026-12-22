@@ -28,6 +28,7 @@ it('requires a function key and rejects invalid dates before any read', async ()
 it('registers independent daily and season projections', () => {
   expect(timers).toEqual([
     ['trackForgeProjectEconomyDaily', '0 */5 * * * *'],
+    ['trackForgeProjectShopStock', '0 */5 * * * *'],
     ['trackForgeProjectActivityDaily', '0 */5 * * * *'],
     ['trackForgeProjectSeason', '0 23 * * * *'],
     ['trackForgeProjectCupAnalytics', '0 2,17,32,47 * * * *'],

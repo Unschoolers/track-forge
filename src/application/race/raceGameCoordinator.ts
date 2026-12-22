@@ -96,7 +96,7 @@ export class RaceGameCoordinator {
   dispatchShopTrial(command: AppCommand): boolean {
     if (command.type === 'test-drive-shop') {
       const pending = this.requestShopTrial(command)
-      if (pending) void pending.catch(error => this.reportFailedShopTrial(error))
+      void pending?.catch(error => this.reportFailedShopTrial(error))
       return true
     }
     if (!this.shopTrial) return false
