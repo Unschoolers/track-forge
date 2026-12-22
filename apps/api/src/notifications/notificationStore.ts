@@ -43,31 +43,34 @@ export async function readNotificationJob(config: ApiConfig, id: string): Promis
   return row
 }
 
+function requireSameManualJob(existing: NotificationJob, job: NotificationJob): void {
+  if (existing.type !== 'manual' || existing.occurredAt !== job.occurredAt ||
+      existing.title !== job.title || existing.body !== job.body)
+    throw new HttpError(HTTP_STATUS.conflict, 'This notification ID already belongs to another message.')
+}
+
+async function admitManualJob(config: ApiConfig, job: NotificationJob): Promise<boolean> {
+  const existing = await readNotificationJob(config, job.id)
+  if (existing) {
+    requireSameManualJob(existing, job)
+    return false
+  }
+  if (job.status === 'skipped') throw new HttpError(HTTP_STATUS.badRequest, 'This notification time has already expired.')
+  if ((await queuedManualNotifications(config)).length >= MAX_QUEUED_MANUAL)
+    throw new HttpError(HTTP_STATUS.tooManyRequests, 'Too many pending manual announcements. Cancel one before scheduling more.')
+  return true
+}
+
 /** Stable domain event identities reserve one immutable delivery job, even across timer retries. */
 export async function createNotificationJob(config: ApiConfig, job: NotificationJob): Promise<void> {
-  if (job.type === 'manual') {
-    const existing = await readNotificationJob(config, job.id)
-    if (existing) {
-      if (!sameManualJob(existing, job)) throw new HttpError(HTTP_STATUS.conflict, 'This notification ID already belongs to another message.')
-      return
-    }
-    if (job.status === 'skipped') throw new HttpError(HTTP_STATUS.badRequest, 'This notification time has already expired.')
-    if ((await queuedManualNotifications(config)).length >= MAX_QUEUED_MANUAL)
-      throw new HttpError(HTTP_STATUS.tooManyRequests, 'Too many pending manual announcements. Cancel one before scheduling more.')
-  }
+  if (job.type === 'manual' && !await admitManualJob(config, job)) return
   try { await withCosmosRetry(() => container(config).items.create(job)) }
   catch (error) {
     if (!isConflictError(error)) throw error
     const existing = await readNotificationJob(config, job.id)
     if (!existing) throw new Error('Notification ID reservation unavailable.')
-    if (job.type === 'manual' && !sameManualJob(existing, job))
-      throw new HttpError(HTTP_STATUS.conflict, 'This notification ID already belongs to another message.')
+    if (job.type === 'manual') requireSameManualJob(existing, job)
   }
-}
-
-function sameManualJob(existing: NotificationJob, job: NotificationJob): boolean {
-  return existing.type === 'manual' && existing.occurredAt === job.occurredAt &&
-    existing.title === job.title && existing.body === job.body
 }
 
 export async function replaceNotificationJob(config: ApiConfig, job: NotificationJob, now: number): Promise<NotificationJob | undefined> {
