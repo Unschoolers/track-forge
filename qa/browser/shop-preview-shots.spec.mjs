@@ -154,3 +154,43 @@ test('captures earned Neon in the real Garage UI across mobile viewports', async
   await checkTouchTargets(shop, LANDSCAPE)
   await capture(page, testInfo, '05-neon-780x360')
 })
+
+test('captures two moving Blue cars with distinct streaks and drift smoke', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: PORTRAIT.width, height: 610 })
+  await page.route('**/shop-motion-fixture', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+      <body style="margin:0;background:#191919;color:#fafafa;font:14px system-ui">
+        <h1 style="padding:18px 0;margin:0;text-align:center;font-size:18px">Drift effects · Blue chassis</h1>
+        <div style="display:grid;grid-template-columns:1fr 1fr;text-align:center;padding:12px 0;background:#212121">
+          <span>Gold streaks · Magenta smoke</span><span>Blue streaks · Green smoke</span>
+        </div>
+        <div id="race-fixture"></div>
+      </body>`,
+  }))
+  await page.goto('/shop-motion-fixture')
+  await page.evaluate(async () => {
+    const { mountShopMotion } = await import('/qa/browser/shop-motion-fixture.mjs')
+    window.renderShopMotion = await mountShopMotion()
+  })
+
+  const [earlyLeft, earlyRight] = await page.evaluate(() => window.renderShopMotion(24))
+  expect(earlyLeft.colors.gold).toBeGreaterThan(10)
+  expect(earlyLeft.colors.magenta).toBeGreaterThan(8)
+  expect(earlyRight.colors.blue).toBeGreaterThan(10)
+  expect(earlyRight.colors.green).toBeGreaterThan(8)
+  await capture(page, testInfo, '07-drift-effects-frame-24')
+
+  const [lateLeft, lateRight] = await page.evaluate(() => window.renderShopMotion(36))
+  expect(lateLeft.colors.gold).toBeGreaterThan(earlyLeft.colors.gold)
+  expect(lateLeft.colors.magenta).toBeGreaterThan(8)
+  expect(lateRight.colors.blue).toBeGreaterThan(earlyRight.colors.blue)
+  expect(lateRight.colors.green).toBeGreaterThan(8)
+  for (const [early, late] of [[earlyLeft, lateLeft], [earlyRight, lateRight]]) {
+    expect(late.y).toBeLessThan(early.y)
+    expect(late.marks).toBeGreaterThan(early.marks)
+    expect(late.puff.emissionId).toBe(early.puff.emissionId)
+    expect(late.puff.y).toBeGreaterThan(early.puff.y)
+  }
+  await capture(page, testInfo, '08-drift-effects-frame-36')
+})
