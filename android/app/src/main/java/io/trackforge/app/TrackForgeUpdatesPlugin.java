@@ -119,7 +119,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
             long attempt = Long.parseLong(match.group(2));
             if (run < 1 || attempt < 1 || attempt >= ATTEMPTS_PER_RUN) return false;
             long releaseCode = Math.addExact(RELEASE_VERSION_OFFSET,
-                    Math.addExact(Math.multiplyExact(run, ATTEMPTS_PER_RUN), attempt));
+                    Math.addExact(Math.multiplyExact(run, (long) ATTEMPTS_PER_RUN), attempt));
             return installedCode >= releaseCode;
         } catch (NumberFormatException | ArithmeticException invalidRelease) {
             return false;
