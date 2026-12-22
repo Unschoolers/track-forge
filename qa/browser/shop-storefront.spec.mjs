@@ -73,6 +73,8 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
   await expect(page.getByLabel('Shop wallet')).toContainText('153 coins')
   await expect(page.getByLabel('Featured')).toContainText('200 coins')
   await expect(page.getByRole('region', { name: 'Selected cosmetic' }).locator('canvas')).toBeVisible()
+  await expect(action(page, 'shop-buy')).toBeInViewport({ ratio: 0.99 })
+  await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
   await capture(page, testInfo, '01-shop-blue-metallic-390x844')
 
   await action(page, 'shop-buy').tap()

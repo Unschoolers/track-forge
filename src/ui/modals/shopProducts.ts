@@ -61,8 +61,10 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
   const products = carProducts(model, selection)
   const featured = products.filter(product => product.offer?.featured && !product.owned)
   const remaining = products.filter(product => !featured.includes(product))
-  if (featured.length) content.append(productGroup('Featured', featured, selection, actions.selectItem))
-  if (remaining.length) content.append(productGroup('Cosmetics', remaining, selection, actions.selectItem))
+  const groups = element('div', 'shop-collections')
+  if (featured.length) groups.append(productGroup('Featured', featured, selection, actions.selectItem))
+  if (remaining.length) groups.append(productGroup('Cosmetics', remaining, selection, actions.selectItem))
+  if (products.length) content.append(groups)
   if (!products.length) content.append(element('p', 'shop-note', 'No offers in this category for this car.'))
   return content
 }

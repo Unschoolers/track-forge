@@ -1,6 +1,6 @@
 .shop-body {
   display: grid;
-  gap: .8rem;
+  gap: .55rem;
   min-width: 0;
 }
 
@@ -36,7 +36,7 @@
 
 .shop-browse, .shop-catalog, .shop-quantity-rows {
   display: grid;
-  gap: .65rem;
+  gap: .45rem;
   align-content: start;
   min-width: 0;
 }
@@ -80,10 +80,30 @@
   object-fit: contain;
 }
 
-.shop-product-group .shop-choice {
-  justify-content: space-between;
+.shop-collections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
+  align-items: start;
   gap: .45rem;
-  padding-inline: .65rem;
+}
+
+.shop-product-group {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: .35rem;
+  padding: .5rem;
+}
+
+.shop-product-group .shop-title {
+  grid-column: 1 / -1;
+  padding-inline: .2rem;
+  font-size: .88rem;
+}
+
+.shop-product-group .shop-choice {
+  display: grid;
+  justify-items: center;
+  gap: .1rem;
+  padding: .4rem .2rem;
 }
 
 .shop-product-name, .shop-product-price {
@@ -95,7 +115,7 @@
 .shop-product-price {
   color: var(--menu-muted);
   font-variant-numeric: tabular-nums;
-  text-align: end;
+  text-align: center;
 }
 
 .shop-old-price {
@@ -132,7 +152,7 @@
 .shop-vehicle-art > :is(img, canvas) {
   display: block;
   width: min(100%, 19rem);
-  height: clamp(4rem, 18svh, 10rem);
+  height: clamp(4rem, 17svh, 10rem);
   object-fit: contain;
   filter: drop-shadow(0 5px 5px #0008) drop-shadow(0 0 8px var(--shop-glow, transparent));
 }
