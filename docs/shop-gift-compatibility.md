@@ -1,0 +1,18 @@
+# Shop gift compatibility
+
+Released clients call `/api/trackforge/gifts?v=1`. Their history decoder rejects the entire page when any gift has an unknown reward kind, and their claim decoder expects one of the existing receipt kinds. Sending a shop gift through v1 would break a recipient’s existing gift feed. Keep shop gifting closed until the typed claim, versioned feed and owner controls can ship together.
+
+## Compatible delivery
+
+1. Add `v=2` to the existing authenticated gift route and have the updated game client request it for both history and claims. Preserve v1’s request and response shapes. Filter storage kinds in the history query and pending count **before** paging. V1 sees its current kinds, and v2 sees those kinds plus shop gifts. Reject a v1 claim for a shop receipt before planning any mutation. Preserve existing v1 cursor encoding and bind v2 cursors to the v2 feed and recipient. Update the admin catalog, history and composer together so the existing owner flow stays usable during rollout.
+2. Extend the typed catalog, commands and receipt decoder with a bounded coin quantity and an exact car/cosmetic key. Derive candidates from the Shop catalog and use the server offer resolver to authorize a cosmetic at issuance. Require a listing that is published and currently available. Record its identity and issuance revision. Honor valid issued gifts after the listing closes or is unpublished.
+3. Add a narrow Shop gift adapter to the existing `giftTransactionStore`. Share Shop wallet validation and ownership rules. Commit the wallet change and status in the same recipient partition, using the existing progress ETag and deletion fence shared with checkout. Coin gifts add the issued quantity and leave paint untouched. Cosmetic gifts add one exact entitlement and leave the coin balance and equipment untouched. If a purchase wins the race, the claim records `already-owned` and adds no second entitlement. Retries use the existing immutable gift key.
+4. Decode v2 receipts in the existing inbox claim and refresh flow. Present the claimed coin quantity or car/cosmetic using shared gift artwork and controls. Keep committed claim results visible if inbox or inventory refresh fails. Project claimed Shop gifts once from the committed gift document using its stable source identity. Update provenance consumers alongside the new item kinds before exposing those rows.
+5. Deploy compatible API readers and writers first. Verify a released v1 client can use its existing inbox on a partition containing mixed gift kinds. Release the v2 client before using the new owner issuance controls. Keep wallet, gift and receipt readers compatible with committed data throughout rollout or rollback.
+
+## Contract tests
+
+- Mixed v1/v2 history across page boundaries, including equal timestamps. Check counts, no dropped legacy gifts, recipient isolation, and cross-version cursor rejection. Verify a v1 shop claim changes neither the receipt nor progress.
+- Owner-only issuance, exact recipient binding, quantity and reward validation, unavailable listing rejection and immutable issue retry with the same key. Verify claim after unpublish and reject a claim at the exclusive expiry boundary.
+- Purchase versus claim and revoke versus claim races, concurrent duplicate delivery, claim retry after a lost response, account deletion during a batch, and rejection of wallet overflow. Compare complete wallet and paint snapshots before and after.
+- Admin confirmation and retry, v2 individual and bulk inbox claims, post-commit refresh failure, and one provenance entry per successful gift. Verify `already-owned`, revoked and expired gifts produce no grant.
