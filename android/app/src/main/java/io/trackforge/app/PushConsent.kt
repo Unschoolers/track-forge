@@ -48,11 +48,14 @@ internal object PushConsent {
 
     @Synchronized
     fun clear(context: Context): Registration? {
-        val previous = read(context)
         val storage = file(context)
-        storage.delete()
-        check(!storage.baseFile.exists() && !File(storage.baseFile.path + ".bak").exists())
-        return previous
+        try {
+            return read(context)
+        } finally {
+            // A damaged consent record must not prevent local revocation.
+            storage.delete()
+            check(!storage.baseFile.exists() && !File(storage.baseFile.path + ".bak").exists())
+        }
     }
 
     @Synchronized
