@@ -72,17 +72,18 @@ it('keeps the initial sync across sources, ignores invalid dates and removes fen
   const guest = `guest_${'a'.repeat(32)}`
   const _ts = Math.floor(now / 1000) - 1
   const { queries } = setup(false, [
-    { userId: guest, _ts, firstSyncedAt: now - 950 },
+    { userId: guest, _ts, firstSyncedAt: now - 950, raceMilestones: { firstDay: true, nextDay: false, daySeven: false } },
     { userId: '123', _ts, firstSyncedAt: now - 3 * 86_400_000 },
     { userId: '456', _ts, firstSyncedAt: now - 1000 },
-    { userId: '222', _ts, firstSyncedAt: now + 1 },
+    { userId: '222', _ts, firstSyncedAt: now + 1, raceMilestones: { firstDay: true, nextDay: true, daySeven: true } },
     { userId: '333', _ts, firstSyncedAt: 'yesterday' },
   ])
   const activity = await activePlayerActivity(config, now)
   expect(queries).toHaveLength(3)
-  expect(queries.some(row => row.query.includes('c.firstSyncedAt'))).toBe(true)
+  expect(queries.some(row => row.query.includes('c.firstSyncedAt,c.raceMilestones'))).toBe(true)
   expect(activity).toHaveLength(4)
-  expect(activity).toContainEqual({ userId: guest, lastActivityAt: now - 950, firstSyncedAt: now - 950 })
+  expect(activity).toContainEqual({ userId: guest, lastActivityAt: now - 950, firstSyncedAt: now - 950,
+    raceMilestones: { firstDay: true, nextDay: false, daySeven: false } })
   expect(activity).toContainEqual({ userId: '123', lastActivityAt: now - 1000, firstSyncedAt: now - 3 * 86_400_000 })
   expect(activity.filter(row => row.firstSyncedAt === undefined).map(row => row.userId)).toEqual(['222', '333'])
 })

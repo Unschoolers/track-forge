@@ -1,4 +1,5 @@
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
+import { readRaceMilestones, type RaceMilestones } from '../admin/playerLaunch.js'
 import { deletionJobId } from '../account/accountDeletionContract.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -7,8 +8,8 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 const DAY = 86_400_000
 const ACTIVITY_PAGE_SIZE = 100
 type Presence = { id: 'inbox-presence'; kind: 'inbox-presence'; userId: string; lastConnectedAt: number; _etag?: string }
-type ActivityRow = { userId?: string; lastConnectedAt?: number; _ts?: number; firstSyncedAt?: number }
-type PlayerActivity = { userId: string; lastActivityAt: number; firstSyncedAt?: number }
+type ActivityRow = { userId?: string; lastConnectedAt?: number; _ts?: number; firstSyncedAt?: number; raceMilestones?: unknown }
+type PlayerActivity = { userId: string; lastActivityAt: number; firstSyncedAt?: number; raceMilestones?: RaceMilestones }
 
 type ActivityQueryContainer = ReturnType<typeof cosmosContainer>['items']
 
@@ -74,11 +75,16 @@ export async function activePlayerActivity(config: ApiConfig, now: number): Prom
   const cutoffParam = { name: '@cutoff', value: cutoff }
   const secondsParam = { name: '@seconds', value: Math.floor(cutoff / 1000) }
   const activity = new Map<string, PlayerActivity>()
-  const include = (userId: unknown, timestamp: unknown, firstSync?: number) => {
+  const include = (userId: unknown, timestamp: unknown, firstSync?: number, rawMilestones?: unknown) => {
     if (!isPlayerId(userId) || typeof timestamp !== 'number' || !Number.isSafeInteger(timestamp)) return
     const player: PlayerActivity = activity.get(userId) ?? { userId, lastActivityAt: timestamp }
-    if (typeof firstSync === 'number' && Number.isSafeInteger(firstSync) && firstSync >= 0 && firstSync <= now)
+    if (typeof firstSync === 'number' && Number.isSafeInteger(firstSync) && firstSync >= 0 && firstSync <= now &&
+        (player.firstSyncedAt === undefined || firstSync < player.firstSyncedAt)) {
       player.firstSyncedAt = firstSync
+      const milestones = readRaceMilestones(rawMilestones)
+      if (milestones) player.raceMilestones = milestones
+      else delete player.raceMilestones
+    }
     // Cosmos _ts is rounded to seconds. A first sync at the window boundary is activity too.
     player.lastActivityAt = Math.max(player.lastActivityAt, timestamp, player.firstSyncedAt ?? 0)
     activity.set(userId, player)
@@ -87,8 +93,8 @@ export async function activePlayerActivity(config: ApiConfig, now: number): Prom
     forEachActivityRow<ActivityRow>(players.items, 'SELECT c.userId,c.lastConnectedAt FROM c WHERE c.kind = "inbox-presence" AND c.lastConnectedAt >= @cutoff', row => {
       include(row.userId, row.lastConnectedAt)
     }, cutoffParam),
-    forEachActivityRow<ActivityRow>(players.items, 'SELECT c.userId,c._ts,c.firstSyncedAt FROM c WHERE c.id = "progress" AND c._ts >= @seconds', row => {
-      include(row.userId, typeof row._ts === 'number' ? row._ts * 1000 : row._ts, row.firstSyncedAt)
+    forEachActivityRow<ActivityRow>(players.items, 'SELECT c.userId,c._ts,c.firstSyncedAt,c.raceMilestones FROM c WHERE c.id = "progress" AND c._ts >= @seconds', row => {
+      include(row.userId, typeof row._ts === 'number' ? row._ts * 1000 : row._ts, row.firstSyncedAt, row.raceMilestones)
     }, secondsParam),
     ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? [
       forEachActivityRow<ActivityRow>(cosmosContainer(config, 'sessions').items, 'SELECT c.userId,c._ts FROM c WHERE c.kind = "device-session" AND c._ts >= @seconds', row => {

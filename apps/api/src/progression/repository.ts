@@ -37,6 +37,7 @@ import { eligibleChallengeAnnouncements } from '../admin/adminInboxStore.js';
 import { advanceLiveEventProgress, claimLiveEvent, liveEventStatus } from './liveChallengeProgress.js';
 import type { LiveEvent } from '../../../../src/domain/progression/liveChallenge.js';
 import { activityReceipt, requireCurrentActivity, type ActivityReceipt, type VerifiedActivity } from "./verifiedActivity.js";
+import { emptyRaceMilestones, markRaceMilestone, readRaceMilestones, type RaceMilestones } from '../admin/playerLaunch.js'
 
 function container(config: ApiConfig) { return cosmosContainer(config, "players"); }
 
@@ -50,7 +51,7 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 }
 
 // Older profiles have no trustworthy creation date. Only the winning create records one.
-type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number; readonly firstSyncedAt?: number };
+type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number; readonly firstSyncedAt?: number; readonly raceMilestones?: RaceMilestones };
 function validateStoredCosmetics(resource: StoredProgress): void {
   if (resource.profileAvatarId !== undefined && resource.profileAvatarId !== null && typeof resource.profileAvatarId !== 'string') throw new Error('Invalid profile avatar selection.');
   if (!decodeSkinOwnership(resource)) throw new Error('Invalid vehicle skin state.');
@@ -94,7 +95,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
 export async function initializeProgress(config: ApiConfig, userId: string, now: number, legacy?: unknown): Promise<PlayerProgress> {
   const existing = await readProgress(config, userId);
   if (existing) return existing;
-  const proposed = { ...createProgress(userId, now, legacy), firstSyncedAt: now };
+  const proposed = { ...createProgress(userId, now, legacy), firstSyncedAt: now, raceMilestones: emptyRaceMilestones() };
   const fence = await guestActivityFence(config, userId);
   if (fence.length) return initializeGuestProgress(config, proposed, fence);
   try {
@@ -480,6 +481,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
 function storedProgressMetadata(current: StoredProgress) {
   return {
     ...(current.firstSyncedAt === undefined ? {} : { firstSyncedAt: current.firstSyncedAt }),
+    ...(current.raceMilestones === undefined ? {} : { raceMilestones: current.raceMilestones }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }),
     ...(current.accountDeletionRequestedAt === undefined ? {} : { accountDeletionRequestedAt: current.accountDeletionRequestedAt }) };
 }
@@ -508,6 +510,13 @@ async function progressFromActivity(config: ApiConfig, current: StoredProgress, 
   return advanceLiveEventProgress(seasonal, liveEvents, activity, now)
 }
 
+function activityDocument(current: StoredProgress, next: PlayerProgress, receipt: ActivityReceipt, now: number) {
+  const document = nextDocument(current, next)
+  const milestones = readRaceMilestones(current.raceMilestones)
+  if (receipt.summary?.kind !== 'finish' || current.firstSyncedAt === undefined || !milestones) return document
+  return { ...document, raceMilestones: markRaceMilestone(milestones, current.firstSyncedAt, now) }
+}
+
 /** Internal only. Receipt creation and conditional progress replacement commit
  * in one logical-partition transaction. A retry after an ambiguous commit is safe. */
 export async function commitVerifiedActivity(config: ApiConfig, userId: string, now: number, activity: VerifiedActivity, casual = false): Promise<PlayerProgress> {
@@ -527,7 +536,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);
     const next = await progressFromActivity(config, current, activity, now, { catalog, season })
-    const document = nextDocument(current, next);
+    const document = activityDocument(current, next, receipt, now)
     const grants = progressionRewardGrants(current, next, now)
     if (await commitReceipts(config, current, [receipt, ...grants], document, casual ? now : undefined)) return document;
   }
