@@ -54,7 +54,7 @@ async function firstGrant(config: ApiConfig, userId: string, outfitId: string, s
 
 /** Return first recorded season-pass grant times for currently owned Winter Legends cards. */
 export async function readSeasonCardDates(config: ApiConfig, progress: PlayerProgress | null | undefined,
-  scope: GrantScope = {}): Promise<SeasonCardDate[] | undefined> {
+  scope: GrantScope = {}): Promise<SeasonCardAcquisitionDate[] | undefined> {
   if (!progress) return undefined
   const outfits = [...new Set(progress.ownedOutfits.filter(outfitId => winterCard(outfitId)))]
   if (outfits.length > MAX_SEASON_CARD_LOOKUPS) throw new Error('Season card date lookup exceeded its limit.')
