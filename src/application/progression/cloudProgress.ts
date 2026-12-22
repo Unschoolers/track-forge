@@ -33,6 +33,8 @@ import { credentialExpiry, abortableCredential } from './cloudCredentialSupport'
 import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
+import { createCloudPushPreferences, type CloudPushPreferences } from './cloudPushNotifications'
+import type { PushNotificationDevice } from './pushNotificationPreferences'
 import { decodePaintHistory, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { announcementId } from '@/domain/progression/inbox'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
@@ -95,13 +97,15 @@ export class CloudProgressClient implements CloudProgressPort {
     () => this.account?.trackBackupsAllowed === true, () => this.account?.personalRecordsAllowed === true)
   private readonly mode: boolean | 'discover'
   private readonly remembered: RememberedCloudAccount | undefined
+  readonly pushNotifications?: CloudPushPreferences
 
   constructor(baseUrl: string, private readonly identity: PlayerAuthenticationPort,
-    fetcher: typeof fetch = fetch, { mode = false, remembered, httpOptions, shopStorage }: {
+    fetcher: typeof fetch = fetch, { mode = false, remembered, httpOptions, shopStorage, pushDevice }: {
       mode?: (boolean | 'discover') | undefined
       remembered?: RememberedCloudAccount | undefined
       httpOptions?: CloudHttpOptions | undefined
       shopStorage?: KeyValueStore
+      pushDevice?: PushNotificationDevice | undefined
     } = {}) {
     if (identity.hasGuestRecovery) this.hasGuestRecovery = identity.hasGuestRecovery.bind(identity)
     const forgetGuest = identity.forgetGuestCredential?.bind(identity)
@@ -149,6 +153,9 @@ export class CloudProgressClient implements CloudProgressPort {
     this.mode = mode
     this.remembered = remembered
     this.transport = new CloudHttpTransport(baseUrl, fetcher, httpOptions)
+    if (pushDevice) this.pushNotifications = createCloudPushPreferences(pushDevice, { transport: this.transport,
+      current: () => this.account ? { owner: this.account.userId, epoch: this.generation } : undefined,
+      accessToken: () => this.token, signal: () => this.accountAbort.signal })
     if (shopStorage) this.shop = new CloudShopClient(this.accountAccess.request, shopStorage,
       () => this.shopAccount(), receipt => {
         if ((this.account?.progress?.revision ?? 0) <= receipt.command.expectedRevision) this.lastInventoryReadAt = null
@@ -181,6 +188,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   private async linkSelectedAccount(token: string, owner: string, link: () => Promise<string>): Promise<CloudAccount> {
+    if (this.pushNotifications && owner !== this.account?.userId) await this.pushNotifications.disconnectCurrent()
     this.linkingToken = token
     const generation = this.advanceGeneration()
     try {
@@ -234,6 +242,7 @@ export class CloudProgressClient implements CloudProgressPort {
       return this.linkGuest()
     }
     // An explicit switch replaces the remembered account, even if cancelled.
+    if (this.pushNotifications) await this.pushNotifications.disconnectCurrent()
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
     return this.connect(() => this.requestCredentialOnce())
   }
@@ -433,6 +442,7 @@ export class CloudProgressClient implements CloudProgressPort {
       if (expectedKind && account.accountKind !== expectedKind) throw new Error('Cloud account changed.')
       if (this.remembered && !this.remembered.write(account.userId)) throw new Error('Could not remember this account on the device.')
       this.automaticRestoreBlocked = undefined
+      this.pushNotifications?.refreshQuietly()
       return account
     } catch (error) {
       if (generation === this.generation) {
@@ -449,6 +459,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   async signOut(): Promise<void> {
+    const pushCleanup = this.pushNotifications?.disconnectCurrent()
     this.advanceGeneration(true)
     this.pendingRemembered = undefined
     this.lastAccountFailure = undefined
@@ -463,6 +474,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.automaticRestoreBlocked = undefined
     if (this.credentialRequest) delete this.credentialRequest.owner
     const cleared = !this.remembered || this.remembered.clear()
+    if (pushCleanup) await pushCleanup
     await this.identity.clearCredentialState()
     if (!cleared) throw new Error('Could not remove the remembered account from this device.')
   }
