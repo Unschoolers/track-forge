@@ -7,11 +7,14 @@ import { CloudHttpError } from './cloudHttp'
 
 export interface ShopClient {
   getConfig(): Promise<ShopConfig>
+  lastPublishedConfig?(): ShopConfig | undefined
   submit(command: ShopCommand): Promise<ShopReceipt>
   recover(): Promise<ShopReceipt | null>
 }
 
 export class ShopConflict extends Error {}
+
+const PUBLIC_CONFIG_KEY = 'trackforge-shop-public-config-v1'
 
 function readConfig(raw: unknown): ShopConfig {
   const config = raw && typeof raw === 'object' && 'config' in raw ? decodeShopConfig(raw.config) : undefined
@@ -40,6 +43,7 @@ function decodePending(raw: string, owner: string): ShopCommand {
 
 /** Confirmed commands are persisted before sending and kept while their outcome is uncertain. */
 export class CloudShopClient implements ShopClient {
+  private lastConfig: ShopConfig | undefined
   private readonly flight = new AccountSyncFlight<ShopReceipt>('Another account shop operation is finishing.')
 
   constructor(private readonly request: CloudAccountRequest, private readonly storage: KeyValueStore,
@@ -50,7 +54,20 @@ export class CloudShopClient implements ShopClient {
     const scope = this.requireAccount()
     const config = await this.request('shop', { method: 'GET' }, async response => readConfig(await response.json()))
     this.checkAccount(scope)
+    this.lastConfig = config
+    this.storage.set(PUBLIC_CONFIG_KEY, JSON.stringify({ config }))
     return config
+  }
+
+  lastPublishedConfig(): ShopConfig | undefined {
+    if (this.lastConfig) return this.lastConfig
+    const raw = this.storage.get(PUBLIC_CONFIG_KEY)
+    if (raw === null) return undefined
+    try {
+      return readConfig(JSON.parse(raw))
+    } catch {
+      return undefined
+    }
   }
 
   async submit(value: ShopCommand): Promise<ShopReceipt> {

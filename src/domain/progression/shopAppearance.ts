@@ -13,6 +13,15 @@ export interface ShopAppearance {
   readonly smoke?: PaintColor | undefined
 }
 
+/** Overlay one trial item on the confirmed look while preserving the trial body. */
+export function shopAppearanceWithTrial(equipped: ShopAppearance | undefined, trial: ShopAppearance | undefined): ShopAppearance | undefined {
+  if (!trial || trial.car !== equipped?.car) return trial ?? equipped
+  return {
+    ...trial, finish: trial.finish === 'matte' ? equipped.finish : trial.finish,
+    neon: trial.neon ?? equipped.neon, streaks: trial.streaks ?? equipped.streaks, smoke: trial.smoke ?? equipped.smoke,
+  }
+}
+
 interface PreviewInput extends ShopKey {
   readonly garage: PaintGarage | undefined
   readonly skin?: VehicleSkinId | undefined

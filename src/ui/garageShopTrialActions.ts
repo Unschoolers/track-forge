@@ -1,16 +1,17 @@
-import type { AppSnapshot } from '@/application/appState'
+import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { shopTrialAvailable } from '@/application/race/shopTrial'
+import { readShopTrialConfig } from '@/application/race/shopTrialConfig'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import type { UiControllerPort } from './uiHostPorts'
 
-type TrialAccount = Pick<CloudProgressPort, 'snapshot' | 'accountEpoch'>
+type TrialAccount = Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'shop'>
 
 /** Public test drives never need access to the owner's draft skin catalog. */
 export function garageShopTrialActions(
-  state: AppSnapshot, controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>,
+  state: AppSnapshot, controller: Pick<UiControllerPort, 'snapshot' | 'dispatch' | 'testDriveShop'>,
   cloud: TrialAccount | undefined, lifetime: AbortSignal,
 ) {
   if (!shopTrialAvailable(state)) {
@@ -25,13 +26,16 @@ export function garageShopTrialActions(
     }
   }
   return {
+    loadShopTrialConfig: () => readShopTrialConfig(cloud),
     async shopTestDrive(appearance: ShopAppearance, draft: PlayerBuilds, signal: AbortSignal) {
       assertActive(signal)
       if (appearance.skin) {
         await loadStudioSkin(appearance.skin)
         assertActive(signal)
       }
-      controller.dispatch({ type: 'test-drive-shop', appearance, draft, accountEpoch })
+      const command: Extract<AppCommand, { type: 'test-drive-shop' }> = { type: 'test-drive-shop', appearance, draft, accountEpoch }
+      if (controller.testDriveShop) await controller.testDriveShop(command, signal)
+      else controller.dispatch(command)
     },
   }
 }

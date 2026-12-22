@@ -17,7 +17,7 @@ import { canApplyVehicleFinish, createPaintedVehicleBitmap, createShopVehicleBit
 import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
 import { SHOP_EFFECTS, isShopFinish } from '@/domain/progression/shopCatalog'
-import { effectPalette, resolveShopAppearance, shopTrialItem, shopEffectColor, type ShopAppearance } from '@/domain/progression/shopAppearance'
+import { effectPalette, resolveShopAppearance, shopAppearanceWithTrial, shopTrialItem, shopEffectColor, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import { createShopPreview, SHOP_ITEM_DETAILS, type ShopPreviewItem } from '@/ui/components/shopPreview'
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
 import { equippedAvatar } from '@/domain/progression/outfits'
@@ -35,6 +35,8 @@ import { createModalFrame, setModalTitle } from '@/ui/modals/modalFrame'
 import { createGarageCardViewer, type GarageCardViewer } from './garageCardViewer'
 import { renderGarageRacerCollection } from './garageRacerCollection'
 import { createGarageTuningPanel } from './garageTuningPanel'
+import { GarageShopAvailability } from './garageShopAvailability'
+import type { ReadShopTrialConfig } from '@/application/race/shopTrialConfig'
 
 type GarageTab = 'performance' | 'paint' | 'shop' | 'collection' | 'outfits' | 'history' | 'reactions'
 const refreshers = new WeakMap<HTMLElement, (snapshot: QuestSnapshot | undefined, notice: string | null) => void>()
@@ -71,6 +73,7 @@ type GarageActions = {
   testDrive?: (car: CarId, skin: VehicleSkinId, signal: AbortSignal) => void | Promise<void>
   shopTestDrive?: (appearance: ShopAppearance, draft: PlayerBuilds, signal: AbortSignal) => void | Promise<void>
   shopTrialUnavailable?: string | undefined
+  loadShopTrialConfig?: ReadShopTrialConfig
   close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: ConvertPaint; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; reactions?: ReactionGarageActions }
 type GarageFrame = ReturnType<typeof createModalFrame>
 type GarageModeView = ReturnType<typeof garageModePresentation>
@@ -84,6 +87,7 @@ interface GarageState {
   saved: PlayerBuilds
   draft: Record<CarId, PlayerBuilds[CarId]>
   selected: CarId
+  shopAvailability: GarageShopAvailability
   shop?: { item: ShopPreviewItem; color?: PaintColor | undefined } | undefined
   shopReturnScroll?: number
   artError?: string | undefined
@@ -133,7 +137,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     paintSnapshot: initialPaint, activeTab: restoreTab ?? (multiplayer ? 'paint' : showCards && !mode.tuneOnly ? 'outfits' : 'performance'),
     history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection', saved,
     draft: { ...(initialDraft ? createPlayerBuilds(initialDraft) : saved) }, selected: initialCar,
-    lifetime: new AbortController(), artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
+    lifetime: new AbortController(), shopAvailability: new GarageShopAvailability(actions.loadShopTrialConfig), artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
   }
   const clearHistory = () => { state.history?.dispose(); state.history = undefined }
   actions.registerCleanup?.(() => { disposeSkinPreview(state); clearHistory() })
@@ -369,12 +373,13 @@ function openGarageShop(context: GarageContext, restore?: ShopAppearance): void 
   const item = (restore && shopTrialItem(restore)) ?? 'metallic'
   state.shop = { item, color: shopEffectColor(restore, item) }
   setModalTitle(frame, 'Shop preview')
-  update()
+  state.shopAvailability.open(update)
   focusShopItem(context)
 }
 
 function closeGarageShop({ state, frame, mode, setTab, view: { shopEntry } }: GarageContext): void {
   if (state.activeTab !== 'shop') return
+  state.shopAvailability.close()
   setModalTitle(frame, mode.title)
   setTab('paint')
   frame.body.scrollTop = state.shopReturnScroll ?? 0
@@ -382,7 +387,9 @@ function closeGarageShop({ state, frame, mode, setTab, view: { shopEntry } }: Ga
 }
 
 function focusShopItem({ state, view: { shopContent } }: GarageContext): void {
-  shopContent.querySelector<HTMLButtonElement>(`[data-action="shop-preview-${state.shop?.item}"]`)?.focus({ preventScroll: true })
+  const { item } = garageShopAppearance(state)
+  const control = shopContent.querySelector<HTMLButtonElement>(item ? `[data-action="shop-preview-${item}"]` : '[data-action="shop-preview-back"]')
+  control?.focus({ preventScroll: true })
 }
 
 function garageShopAppearance(state: GarageState) {
@@ -390,10 +397,12 @@ function garageShopAppearance(state: GarageState) {
   const colors = effectPalette(garage)
   const selectedColor = state.shop?.color
   const color = selectedColor && colors.includes(selectedColor) ? selectedColor : colors[0]
-  const item = state.shop?.item ?? 'metallic'
+  const items = state.shopAvailability.items(state.selected)
+  const requested = state.shop?.item
+  const item = requested && items.includes(requested) ? requested : items[0]
   const skin = equippedVehicleSkin(state.paintSnapshot, state.selected)
-  const appearance = resolveShopAppearance({ car: state.selected, garage, skin, item, color })
-  return { item, colors, color, appearance, stockBody: isShopFinish(item) && skin === SLEIGH_SKIN_ID }
+  const appearance = item ? resolveShopAppearance({ car: state.selected, garage, skin, item, color }) : undefined
+  return { items, item, colors, color, appearance, stockBody: isShopFinish(item) && skin === SLEIGH_SKIN_ID }
 }
 
 function shopNeedsStockBody(appearance: ShopAppearance | undefined): boolean {
@@ -420,10 +429,10 @@ function updateGarageShop(context: GarageContext, shop: ReturnType<typeof garage
   const { state, actions, view: { shopContent } } = context
   const focus = document.activeElement
   const focusedAction = focus instanceof HTMLElement && shopContent.contains(focus) ? focus.dataset.action : undefined
-  const driveUnavailable = actions.shopTrialUnavailable ?? artworkStatus
+  const driveUnavailable = state.shopAvailability.status() ?? actions.shopTrialUnavailable ?? artworkStatus
   const preview = createShopPreview({ ...shop, driveUnavailable, driving: Boolean(state.driving), driveError: Boolean(state.driveError) }, {
     selectItem: item => selectShopItem(context, item, state.shop?.color),
-    selectColor: color => selectShopItem(context, shop.item, color),
+    selectColor: color => { if (shop.item) selectShopItem(context, shop.item, color) },
     drive: () => startShopTestDrive(context, shop.appearance, driveUnavailable),
     close: () => closeGarageShop(context),
   })
@@ -492,6 +501,7 @@ function clearPreview(state: GarageState): void {
 function disposeSkinPreview(state: GarageState): void {
   clearPreview(state)
   state.artKey = ''
+  state.shopAvailability.close()
   state.lifetime.abort()
 }
 
@@ -779,11 +789,13 @@ function footerStatus(edits: number, tab: GarageTab, snapshot: QuestSnapshot | u
 
 
 
-function updateGarageShopArtwork(context: GarageContext, shop: ReturnType<typeof garageShopAppearance> | undefined, equipped: ShopAppearance | undefined) {
-  const appearance = shop?.appearance
-  const stockBody = shopNeedsStockBody(appearance)
-  const art = stockBody && appearance ? { ...appearance, skin: undefined } : appearance
-  return { stockBody, unavailable: updateGarageArtwork(context, shop ? art : equipped) }
+function updateGarageShopArtwork(context: GarageContext, shop: ReturnType<typeof garageShopAppearance> | undefined, equipped: ReturnType<typeof garageEquippedAppearance> | undefined) {
+  const trial = shop?.appearance
+  const stockBody = shopNeedsStockBody(trial)
+  const look = shopAppearanceWithTrial(equipped?.appearance, trial)
+  const art = stockBody && look ? { ...look, skin: undefined } : look
+  const fixed = trial?.finish === 'matte' && equipped?.fixedBody
+  return { stockBody, unavailable: updateGarageArtwork(context, fixed && art ? { ...art, paint: 'factory' } : art) }
 }
 
 function updateGarageArtwork(context: GarageContext, appearance: ShopAppearance | undefined): string | undefined {
@@ -898,8 +910,8 @@ function updateGarage(context: GarageContext): void {
   paintTab.hidden = !state.paintSnapshot && !actions.previewCatalog && !shopAvailable(actions, mode)
   if ((paintTab.hidden || (!state.paintSnapshot && isPaintSubpage(state.activeTab))) && state.activeTab !== 'performance' && state.activeTab !== 'outfits' && state.activeTab !== 'reactions') { clearHistory(); state.activeTab = 'performance' }
   const shop = state.shop ? garageShopAppearance(state) : undefined
-  const equipped = state.activeTab === 'paint' ? garageEquippedAppearance(state) : undefined
-  const shopArt = updateGarageShopArtwork(context, shop, equipped?.appearance)
+  const equipped = shop || state.activeTab === 'paint' ? garageEquippedAppearance(state) : undefined
+  const shopArt = updateGarageShopArtwork(context, shop, equipped)
   tuning.update(state.selected, state.draft[state.selected], remaining(state.selected))
   const edits = CAR_IDS.filter(changed).length
   updateGarageCollection(context)
@@ -918,7 +930,7 @@ function updateGarage(context: GarageContext): void {
   else frame.footer.hidden = state.activeTab === 'shop'
   context.view.shopContent.hidden = state.activeTab !== 'shop'
   if (shop) updateGarageShop(context, { ...shop, stockBody: shop.stockBody || shopArt.stockBody }, shopArt.unavailable)
-  if (equipped) updateGaragePaintPanel(context, equipped)
+  if (equipped && state.activeTab === 'paint') updateGaragePaintPanel(context, equipped)
 }
 
 

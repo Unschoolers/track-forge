@@ -1,3 +1,5 @@
+import type { ShopClient } from '@/application/progression/shopClient'
+import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AppController } from '@/application/appController'
 import { handleBackground } from '@/application/backgroundLifecycle'
@@ -31,10 +33,10 @@ function finishSecondTick(state: RaceState) {
     vehicle.player ? { ...vehicle, finishedAt: 1 } : vehicle) }, events: [] }
 }
 
-function setup(guest = false) {
+function setup(guest = false, shop?: ShopClient, isOnline?: () => boolean) {
   let epoch = 4
   let nearbyPhase = 'idle'
-  const account: CloudAccount = { userId: 'driver', accountKind: 'registered', progress: {
+  const account: CloudAccount = { userId: 'driver', accountKind: shop ? 'guest' : 'registered', progress: {
     driverProgress: { totalXp: 0, mastery: {} },
     ledger: { ...newQuestLedger(0), paintGarage: { red: { owned: ['gold'], equipped: 'factory' } } },
     equippedOutfits: {}, ownedOutfits: [], revision: 1, legacyImported: true,
@@ -42,7 +44,7 @@ function setup(guest = false) {
   const startCareerRace = vi.fn()
   const finishCareerRace = vi.fn()
   const recordActivity = vi.fn()
-  const cloud = { snapshot: () => account, accountEpoch: () => epoch, startCareerRace, finishCareerRace, recordActivity } as unknown as CloudProgressPort
+  const cloud = { snapshot: () => account, accountEpoch: () => epoch, shop, startCareerRace, finishCareerRace, recordActivity } as unknown as CloudProgressPort
   const storageWrite = vi.fn(() => true)
   const storage = { get: () => null, set: storageWrite, remove: vi.fn(() => true) }
   const activity = new CloudActivityQueue(storage)
@@ -63,7 +65,7 @@ function setup(guest = false) {
     close: vi.fn(), destroy: vi.fn(), subscribe: () => () => undefined, onStart: () => () => undefined,
     onCountdown: () => () => undefined } as unknown as NearbyRace
   const app = new AppController({ ...(guest ? {} : { cloudProgress: cloud }), cloudActivityQueue: activity, careerDiagnosticStorage: storage,
-    geometry, trackStore, scoreStore: scores, raceSession: race, nearby,
+    geometry, trackStore, scoreStore: scores, raceSession: race, nearby, ...(isOnline ? { isOnline } : {}),
     preferencesStore: { load: () => preference, save: savePreference },
     lastRaceStore: { save: saveLastRace, load: () => null }, createTrackId: () => asTrackId('new'), now: () => 1000 })
   onTestFinished(() => app.destroy())
@@ -195,6 +197,44 @@ describe('public Garage test drive', () => {
     expect(race.snapshot().track).toBeNull()
     start()
     expect(race.snapshot().setup?.shopTrial).toEqual(appearance)
+  })
+
+
+  it('requires fresh published terms online and permits cached available terms offline for a signed-in guest', async () => {
+    const getConfig = vi.fn().mockResolvedValue({ ...DEFAULT_SHOP_CONFIG, listings: [] })
+    const shop: ShopClient = {
+      getConfig, lastPublishedConfig: () => DEFAULT_SHOP_CONFIG, recover: vi.fn(), submit: vi.fn(),
+    }
+    let online = true
+    const { app, race, start } = setup(false, shop, () => online)
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    start()
+    await vi.waitFor(() => expect(app.snapshot().notice).toBe('This item is currently unavailable for a test drive.'))
+    expect(race.snapshot().track).toBeNull()
+
+    getConfig.mockRejectedValueOnce(new Error('Service unavailable'))
+    const signal = new AbortController().signal
+    await app.testDriveShop({ type: 'test-drive-shop', appearance, accountEpoch: 4 }, signal)
+    expect(race.snapshot().track).toBeNull()
+
+    online = false
+    await app.testDriveShop({ type: 'test-drive-shop', appearance, accountEpoch: 4 }, signal)
+    expect(race.snapshot().setup?.shopTrial).toEqual(appearance)
+    expect(getConfig).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not start a trial when its Garage closes during the live availability check', async () => {
+    let release: ((config: typeof DEFAULT_SHOP_CONFIG) => void) | undefined
+    const live = new Promise<typeof DEFAULT_SHOP_CONFIG>(resolve => { release = resolve })
+    const shop: ShopClient = { getConfig: () => live, recover: vi.fn(), submit: vi.fn() }
+    const { app, race } = setup(false, shop)
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    const pending = app.testDriveShop({ type: 'test-drive-shop', appearance, accountEpoch: 4 }, new AbortController().signal)
+    app.dispatch({ type: 'close-overlay' })
+    release?.(DEFAULT_SHOP_CONFIG)
+    await pending
+    expect(race.snapshot().track).toBeNull()
+    expect(app.snapshot().overlay.type).toBe('none')
   })
 
   it('cannot displace an active race or its outstanding results', async () => {
