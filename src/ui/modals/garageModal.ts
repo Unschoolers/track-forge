@@ -658,7 +658,7 @@ function openGarageAvatarReward(context: GarageContext, reward: Extract<RewardRe
   }, canEquipGarageAvatar(context, reward.outfitId) ? () => {
     if (canEquipGarageAvatar(context, reward.outfitId) && state.selected === reward.car) actions.outfit?.(reward.car, reward.outfitId)
     update()
-  } : undefined)
+  } : undefined, false, { fullscreen: false, neutral: false, readHistory: actions.progressionHistory })
   reveal.dataset.avatarOutfit = reward.outfitId
   outfitPanel.replaceChildren(reveal)
   reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()

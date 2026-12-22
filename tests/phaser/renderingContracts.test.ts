@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CAR_IDS, asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
@@ -27,7 +27,9 @@ import {
 } from '@/phaser/rendering/lighting'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { ROAD_BITMAP_DEPTH, ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
-import { renderRoadTransitions, renderRecoveryCheckpoints } from '@/phaser/rendering/trackCues'
+import { createRaceCheckpointBatches, renderRoadTransitions, renderRecoveryCheckpoints } from '@/phaser/rendering/trackCues'
+import { terrainChunkVisible } from '@/phaser/rendering/raceTerrainChunks'
+import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 
 function shadowRace(id: string) {
   const track = createStarterTrack(asTrackId(id), 1)
@@ -148,6 +150,65 @@ describe('race rendering contracts', () => {
     widths.length = 0
     renderRecoveryCheckpoints(graphics as never, path, checkpoints, 2, 12)
     expect(widths.filter((_, index) => index % 2 === 0)).toEqual([3, 3])
+  })
+
+  it('keeps independently culled checkpoint geometry and redraws only on active changes', () => {
+    const track = createStarterTrack(asTrackId('checkpoint-batches'), 1)
+    const path = buildRoadPath(track.points, track.terrain)
+    const objects: ReturnType<typeof checkpointGraphics>[] = []
+    function checkpointGraphics() {
+      const graphics = {
+        setDepth: vi.fn(),
+        clear: vi.fn(),
+        lineStyle: vi.fn(),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        strokePath: vi.fn(),
+        fillStyle: vi.fn(),
+        fillCircle: vi.fn(),
+      }
+      graphics.setDepth.mockReturnValue(graphics)
+      return graphics
+    }
+    const scene = { add: { graphics: () => {
+      const graphics = checkpointGraphics()
+      objects.push(graphics)
+      return graphics
+    } } }
+    const batches = createRaceCheckpointBatches(scene as never, path, [-1, 4, 12], 12)
+    expect(batches.map(batch => batch.index)).toEqual([4, 12])
+    const first = batches[0]
+    const graphics = objects[0]
+    const second = objects[1]
+    if (!first || !graphics || !second) throw new Error('Missing checkpoint batches')
+    expect(graphics.setDepth).toHaveBeenCalledWith(WORLD_RENDER_DEPTH.lamp)
+    expect(graphics.lineStyle).toHaveBeenLastCalledWith(3, 0x38a5c4, 0.46)
+    expect(second.lineStyle).toHaveBeenLastCalledWith(7, 0x79efff, 0.94)
+    const bounds = first.bounds
+    const offscreen = { left: bounds.right + 100, right: bounds.right + 200, top: bounds.top, bottom: bounds.bottom }
+    expect(terrainChunkVisible(bounds, offscreen)).toBe(false)
+    first.setActive(false)
+    expect(graphics.clear).not.toHaveBeenCalled()
+    first.setActive(true)
+    expect(graphics.clear).toHaveBeenCalledOnce()
+    expect(graphics.lineStyle).toHaveBeenLastCalledWith(7, 0x79efff, 0.94)
+    for (const [x, y, radius] of graphics.fillCircle.mock.calls.slice(-2)) {
+      expect(radius).toBe(5)
+      expect(bounds.left).toBeLessThanOrEqual(x - radius)
+      expect(bounds.right).toBeGreaterThanOrEqual(x + radius)
+      expect(bounds.top).toBeLessThanOrEqual(y - radius)
+      expect(bounds.bottom).toBeGreaterThanOrEqual(y + radius)
+    }
+    expect(terrainChunkVisible(bounds, bounds)).toBe(true)
+    first.setActive(true)
+    expect(graphics.clear).toHaveBeenCalledOnce()
+    first.setActive(false)
+    expect(graphics.clear).toHaveBeenCalledTimes(2)
+    expect(graphics.lineStyle).toHaveBeenLastCalledWith(3, 0x38a5c4, 0.46)
+    expect(second.clear).not.toHaveBeenCalled()
+    expect(createRaceCheckpointBatches(scene as never, path, Array(MAX_RECOVERY_CHECKPOINTS + 1).fill(4)))
+      .toHaveLength(MAX_RECOVERY_CHECKPOINTS)
   })
 
   it('separates and softens a vehicle shadow as airborne clearance increases', () => {

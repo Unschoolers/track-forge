@@ -16,7 +16,6 @@ import {
 } from '@/phaser/rendering/nightRenderer'
 import {
   renderRaceTrackGeometryBase,
-  renderRecoveryCheckpoints,
   type RaceTrackVisibility,
 } from '@/phaser/rendering/trackRenderer'
 import {
@@ -45,6 +44,7 @@ import {
   RACE_CAMERA_TUNING,
   type RaceCameraState,
 } from '@/phaser/camera/raceCamera'
+import { createRaceCheckpointBatches, type RaceCheckpointBatch } from '@/phaser/rendering/trackCues'
 import { renderRaceEffects } from '@/phaser/rendering/raceEffectsRenderer'
 import { NativeRaceParticles } from '@/phaser/rendering/nativeRaceParticles'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -55,7 +55,7 @@ import {
 } from '@/phaser/rendering/lampPostRenderer'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { buildTerrainPresentation, renderTerrainPrimitives } from '@/phaser/rendering/terrainRenderer'
-import { chunkRaceTerrain, chunkSpatialItems, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
+import { chunkRaceTerrain, chunkRaceLampPosts, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
 import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
@@ -123,7 +123,7 @@ export class RaceScene extends Phaser.Scene {
   private staticGraphicsVisibilityBounds: WorldBounds | undefined
   private nightBeamRenderer: NightBeamRenderer | undefined
   private nightLightGraphics?: Phaser.GameObjects.Graphics
-  private checkpointGraphics?: Phaser.GameObjects.Graphics
+  private checkpointGraphics: RaceCheckpointBatch[] = []
   private renderedNextCheckpoint: number | undefined
   private snapshot: AppSnapshot | undefined
   private raceCamera: RaceCameraState | undefined
@@ -194,7 +194,8 @@ export class RaceScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(palette.raceGround)
     this.cameras.main.setZoom(this.renderPixelRatio())
     this.raceSun?.start(this.geometry.get(track).path.points)
-    this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering === 'snow')
+    const snow = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering === 'snow'
+    this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, snow, this.textures)
     this.renderGroundPresentation(night)
     this.environmentSceneryRenderer = new SceneryRenderer(
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
@@ -211,12 +212,10 @@ export class RaceScene extends Phaser.Scene {
     this.createLampLayers(geometry, night)
     this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
     this.createWeather(geometry, night)
-    this.checkpointGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
-    const checkpointRace = this.raceSession.snapshot().state
-    this.renderedNextCheckpoint = initialPlayer && checkpointRace
-      ? checkpointRace.timingGates?.[initialPlayer.nextSector - 1]
-      : undefined
-    renderRecoveryCheckpoints(this.checkpointGraphics, geometry.path, checkpointRace?.recoveryCheckpoints ?? [], undefined, this.renderedNextCheckpoint)
+    this.renderedNextCheckpoint = initialPlayer ? initialRace.timingGates?.[initialPlayer.nextSector - 1] : undefined
+    this.checkpointGraphics = createRaceCheckpointBatches(
+      this, geometry.path, initialRace.recoveryCheckpoints ?? [], this.renderedNextCheckpoint,
+    )
     // The initial ground pass happens before lamp batches exist; force their
     // first visibility update to use the race camera's actual viewport.
     this.staticGraphicsVisibilityBounds = undefined
@@ -418,7 +417,7 @@ export class RaceScene extends Phaser.Scene {
 
   private createLampLayers(geometry: TrackGeometry, night: boolean): void {
     const lamps = buildLampPosts(geometry)
-    for (const batch of chunkSpatialItems(lamps, lamp => [lamp.position, lamp.shadowEnd], 64, 8)) {
+    for (const batch of chunkRaceLampPosts(lamps)) {
       const graphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
       renderLampPosts(graphics, batch.items, night)
       this.lampGraphics.push({ graphics, bounds: batch.bounds })
@@ -493,10 +492,9 @@ export class RaceScene extends Phaser.Scene {
     const snapshot = this.snapshot
     if (!snapshot) return 0
     const nextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
-    if (nextCheckpoint !== this.renderedNextCheckpoint && this.checkpointGraphics) {
+    if (nextCheckpoint !== this.renderedNextCheckpoint) {
       this.renderedNextCheckpoint = nextCheckpoint
-      this.checkpointGraphics.clear()
-      renderRecoveryCheckpoints(this.checkpointGraphics, race.path, race.recoveryCheckpoints ?? [], undefined, nextCheckpoint)
+      for (const gate of this.checkpointGraphics) gate.setActive(gate.index === nextCheckpoint)
     }
     if (player && this.raceCamera) {
       this.raceCamera = advanceRaceCamera(
@@ -757,6 +755,7 @@ export class RaceScene extends Phaser.Scene {
     this.staticGraphicsVisibilityBounds = window
     this.lampBatches = this.bridgeBatches = this.bridgePrimitives = 0
     this.updateVisibleGraphics(this.turnSignGraphics, window)
+    this.updateVisibleGraphics(this.checkpointGraphics, window)
     for (const { graphics, bounds } of this.lampGraphics) {
       const visible = terrainChunkVisible(bounds, window)
       if (graphics.visible !== visible) graphics.setVisible(visible)
@@ -887,7 +886,9 @@ export class RaceScene extends Phaser.Scene {
     this.staticGraphicsVisibilityBounds = undefined
     this.lampGraphics = []
     this.turnSignGraphics = []
+    this.checkpointGraphics = []
     this.bridgeGraphics = []
+    this.groundRenderer?.destroy()
     this.groundRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined

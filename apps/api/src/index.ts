@@ -23,6 +23,7 @@ import { claimDriverLevel } from './progression/driverProgressRepository.js'
 import { claimForgeSpin, claimForgeSpinBatch } from './progression/forgeSpin.js'
 import { progressionHistory } from './progression/progressionHistory.js'
 import { readOutfitHistory } from './progression/outfitHistory.js'
+import { readSeasonCardDates } from './progression/seasonCardHistory.js'
 import './account/accountDeletionRoutes.js'
 import './account/guestCleanupTimer.js'
 import { accountDeletionEnabled } from './account/accountDeletionStore.js'
@@ -139,6 +140,14 @@ function paintHistoryVersion(request: HttpRequest): 1 | 2 {
   throw new HttpError(HTTP_STATUS.badRequest, 'Invalid paint history version.')
 }
 
+async function readPlayerProgressionHistory(config: ApiConfig, userId: string) {
+  const progress = await readProgress(config, userId)
+  const [outfits, seasonCardDates] = await Promise.all([
+    readOutfitHistory(config, progress), readSeasonCardDates(config, progress),
+  ])
+  return progressionHistory(progress, { ...outfits, ...(seasonCardDates ? { seasonCardDates } : {}) })
+}
+
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -162,8 +171,7 @@ export function handler(action: Action) {
         return response(HTTP_STATUS.ok, await listPaintTransactions(config, userId, now, paintHistoryCursor(request), paintHistoryVersion(request)), origin)
       }
       if (action === 'progression-history') {
-        const progress = await readProgress(config, userId)
-        return response(HTTP_STATUS.ok, progressionHistory(progress, await readOutfitHistory(config, progress)), origin)
+        return response(HTTP_STATUS.ok, await readPlayerProgressionHistory(config, userId), origin)
       }
       const body = principal.kind === 'guest' && action === 'outfit' ? await readBody(request) : undefined
       if (body && (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`))

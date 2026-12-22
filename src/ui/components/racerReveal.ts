@@ -4,7 +4,7 @@ import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { winterCard, WINTER_DRIVER_LABEL } from '@/domain/progression/winterCards'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
 import { showReleasedCupScene } from './cardScene'
-import { seasonCardMilestone, type SeasonCardPlacement } from './seasonCardBack'
+import { seasonCardMilestone, type ReadSeasonCardHistory, type SeasonCardPlacement } from './seasonCardBack'
 import type { CarId } from '@/domain/carId'
 import type { RacerCardAward } from '@/domain/progression/racerCards'
 import { cardRewardReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
@@ -60,6 +60,7 @@ interface RevealDisplay {
   celebration?: boolean
   seasonCard?: SeasonCardPlacement
   history?: readonly RacerCardAward[]
+  readHistory?: ReadSeasonCardHistory | undefined
 }
 
 function pairedPortrait(reward: RewardReveal, winter: ReturnType<typeof winterCard>) {

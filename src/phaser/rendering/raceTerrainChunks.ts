@@ -38,6 +38,19 @@ export function chunkSpatialItems<T>(
 	return result
 }
 
+// A pair of posts spans one road interval. A circuit-wide Graphics buffer
+// otherwise tessellates every fixture on every frame, even far from the camera.
+const LAMP_POSTS_PER_BATCH = 2
+const MAX_LAMP_BATCHES = 128
+const LAMP_FIXTURE_PADDING = 9
+
+export function chunkRaceLampPosts<T extends { position: Vector2; shadowEnd: Vector2 }>(
+  posts: readonly T[],
+): readonly SpatialBatch<T>[] {
+  const size = Math.max(LAMP_POSTS_PER_BATCH, Math.ceil(posts.length / MAX_LAMP_BATCHES))
+  return chunkSpatialItems(posts, post => [post.position, post.shadowEnd], size, LAMP_FIXTURE_PADDING)
+}
+
 /** Split consecutive drawing commands without changing their painter's order. */
 export function chunkRaceTerrain(
 	primitives: readonly TerrainPrimitive[],

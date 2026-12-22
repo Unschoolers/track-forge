@@ -1,6 +1,6 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
-import { chunkRaceTerrain, chunkSpatialItems, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
+import { chunkRaceLampPosts, chunkRaceTerrain, chunkSpatialItems, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
 
 it('chunks static objects in painter order and bounds every batch conservatively', () => {
 	const items = [0, 1, 2, 3, 4].map(x => ({ x, y: x * 2 }))
@@ -102,4 +102,17 @@ it('skips culling scans while a moving or rotating camera stays inside its safe 
   // Invalid viewport bounds preserve the old conservative render-all behavior.
   expect(terrainChunkVisible({ left: 1000, right: 1010, top: 1000, bottom: 1010 },
     { left: Number.NaN, top: 0, right: 10, bottom: 10 })).toBe(true)
+})
+
+it('keeps distant lamp posts out of a bridge view while retaining shadows cast into it', () => {
+  const lamps = Array.from({ length: 60 }, (_, i) => ({
+    position: { x: i * 150, y: 0 }, shadowEnd: { x: i * 150 + 100, y: 80 },
+  }))
+  const batches = chunkRaceLampPosts(lamps)
+  const view = { left: 100, right: 450, top: 78, bottom: 90 }
+  const visible = batches.filter(batch => terrainChunkVisible(batch.bounds, view)).flatMap(batch => batch.items)
+  expect(visible).toContain(lamps[0])
+  expect(visible.length).toBeLessThan(8)
+  expect(batches.flatMap(batch => batch.items)).toEqual(lamps)
+  expect(batches[0]?.bounds.top).toBeLessThanOrEqual(-8)
 })
