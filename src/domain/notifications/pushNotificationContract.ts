@@ -1,0 +1,63 @@
+/** Event names and admin wire contract shared by the API and the owner console. */
+export const PUSH_NOTIFICATION_EVENT_TYPES = ['cup.started', 'cup.ending', 'season.started'] as const
+export type PushNotificationEventType = typeof PUSH_NOTIFICATION_EVENT_TYPES[number]
+
+export const PUSH_NOTIFICATION_TEMPLATE_VARIABLES = ['name', 'startsAt', 'endsAt'] as const
+export type PushNotificationTemplateVariable = typeof PUSH_NOTIFICATION_TEMPLATE_VARIABLES[number]
+
+export const PUSH_NOTIFICATION_TITLE_LIMIT = 100
+export const PUSH_NOTIFICATION_BODY_LIMIT = 1000
+const DAY_MS = 86_400_000
+const MAX_SCHEDULE_DAYS = 90
+export const PUSH_NOTIFICATION_MAX_SCHEDULE_MS = MAX_SCHEDULE_DAYS * DAY_MS
+
+export interface PushNotificationRule {
+  type: PushNotificationEventType
+  enabled: boolean
+  title: string
+  body: string
+}
+
+export const PUSH_NOTIFICATION_STATUSES = ['pending', 'processing', 'sent', 'failed', 'cancelled', 'skipped'] as const
+export type PushNotificationStatus = typeof PUSH_NOTIFICATION_STATUSES[number]
+
+export interface PushNotificationRecent {
+  id: string
+  type: PushNotificationEventType | 'manual'
+  status: PushNotificationStatus
+  occurredAt: number
+  title: string
+  body: string
+  delivered?: number
+  failed?: number
+}
+
+export interface PushNotificationOverview {
+  providerConfigured: boolean
+  rules: PushNotificationRule[]
+  recent: PushNotificationRecent[]
+}
+
+export type PushNotificationCommand =
+  | { action: 'save-rule'; rule: PushNotificationRule }
+  | { action: 'schedule'; id: string; title: string; body: string; scheduledAt: number }
+  | { action: 'cancel'; id: string }
+
+const PLACEHOLDER = /\{\{(name|startsAt|endsAt)\}\}/gu
+
+export function isPushNotificationEventType(value: unknown): value is PushNotificationEventType {
+  return PUSH_NOTIFICATION_EVENT_TYPES.some(type => type === value)
+}
+
+export function isPushNotificationStatus(value: unknown): value is PushNotificationStatus {
+  return PUSH_NOTIFICATION_STATUSES.some(status => status === value)
+}
+
+export function isPushNotificationTemplate(template: string): boolean {
+  const remaining = template.replace(PLACEHOLDER, '')
+  return !remaining.includes('{{') && !remaining.includes('}}')
+}
+
+export function renderPushNotificationTemplate(template: string, variables: Record<string, string>): string {
+  return template.replace(PLACEHOLDER, (_placeholder, variable: string) => variables[variable] ?? '')
+}
