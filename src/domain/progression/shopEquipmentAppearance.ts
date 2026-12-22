@@ -1,6 +1,7 @@
 import type { CarId } from '../carId.js'
-import { getCarPaint, type PaintGarage } from './carPaint.js'
+import { getCarPaint, type PaintColor, type PaintGarage } from './carPaint.js'
 import { effectPalette, type ShopAppearance } from './shopAppearance.js'
+import { SHOP_EFFECTS, type ShopEffect } from './shopCatalog.js'
 import { ownsShopItem, type ShopWallet } from './shopWallet.js'
 import { matchesVehicleSkin, SLEIGH_SKIN_ID, type VehicleSkinId } from './vehicleSkins.js'
 
@@ -18,9 +19,13 @@ export function equippedShopAppearance({ car, garage, skin, wallet }: EquippedAp
   const appearance: ShopAppearance = { car, paint, ...(body ? { skin: body } : {}), finish: 'matte' }
   const equipped = wallet?.equipped[car]
   if (!wallet || !equipped) return appearance
-  const finish = body !== SLEIGH_SKIN_ID && equipped.finish === 'metallic' && ownsShopItem(wallet, { car, item: 'metallic' })
-    ? 'metallic' : 'matte'
-  const neon = equipped.neon && ownsShopItem(wallet, { car, item: 'neon' }) && effectPalette(garage).includes(equipped.neon)
-    ? equipped.neon : undefined
-  return { ...appearance, finish, ...(neon ? { neon } : {}) }
+  const finish = body !== SLEIGH_SKIN_ID && equipped.finish && ownsShopItem(wallet, { car, item: equipped.finish })
+    ? equipped.finish : 'matte'
+  const colors = effectPalette(garage)
+  const effects: Partial<Record<ShopEffect, PaintColor>> = {}
+  for (const item of SHOP_EFFECTS) {
+    const color = equipped[item]
+    if (color && colors.includes(color) && ownsShopItem(wallet, { car, item })) effects[item] = color
+  }
+  return { ...appearance, finish, ...effects }
 }
