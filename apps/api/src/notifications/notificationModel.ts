@@ -111,7 +111,10 @@ export function notificationTtl(expiresAt: number, now: number): number {
   return Math.max(1, Math.ceil((expiresAt - now) / 1000))
 }
 
-function newJob(type: NotificationJob['type'], uid: string, occurredAt: number, deadline: number, text: Copy, now: number, enabled = true): NotificationJob {
+type JobSource = { type: NotificationJob['type']; uid: string; occurredAt: number; deadline: number }
+
+function newJob(source: JobSource, text: Copy, now: number, enabled = true): NotificationJob {
+  const { type, uid, occurredAt, deadline } = source
   const expiresAt = occurredAt + HISTORY_MS
   return {
     id: notificationJobId(type, externalId(uid)), externalId: uid, kind: PUSH_JOB_KIND, type, occurredAt,
@@ -121,7 +124,7 @@ function newJob(type: NotificationJob['type'], uid: string, occurredAt: number, 
 }
 
 export function manualNotificationJob(command: Extract<PushNotificationCommand, { action: 'schedule' }>, now: number): NotificationJob {
-  return newJob('manual', command.id, command.scheduledAt, command.scheduledAt + DAY_MS,
+  return newJob({ type: 'manual', uid: command.id, occurredAt: command.scheduledAt, deadline: command.scheduledAt + DAY_MS },
     { title: command.title, body: command.body }, now)
 }
 
@@ -138,7 +141,8 @@ export function gameNotificationJob(event: NotificationEvent, rule: PushNotifica
   const title = renderPushNotificationTemplate(rule.title, event.variables).trim().slice(0, PUSH_NOTIFICATION_TITLE_LIMIT)
   const body = renderPushNotificationTemplate(rule.body, event.variables).trim().slice(0, PUSH_NOTIFICATION_BODY_LIMIT)
   if (rule.enabled && (!title || !body)) throw new Error('Notification template rendered empty.')
-  return newJob(event.type, event.id, event.occurredAt, gameEventDeadline(event), { title, body }, now, rule.enabled)
+  return newJob({ type: event.type, uid: event.id, occurredAt: event.occurredAt, deadline: gameEventDeadline(event) },
+    { title, body }, now, rule.enabled)
 }
 
 export function publicNotificationJob(job: NotificationJob): PushNotificationRecent {
