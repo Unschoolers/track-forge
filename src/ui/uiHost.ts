@@ -75,8 +75,9 @@ import { CupResultsPresenter } from './cupResultsPresenter'
 import { isProgressOverlay, isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 function flyoverAppearance(state: AppSnapshot, car: CarId) {
-  return { skin: equippedVehicleSkin(state.quests, car), paint: getCarPaint(state.quests?.ledger.paintGarage, car).equipped,
-    neonColor: state.preferences.neonColor }
+  const look = state.raceShopAppearances?.[car]
+  if (look) return { skin: look.skin, paint: look.paint, finish: look.finish, neonColor: look.neon }
+  return { skin: equippedVehicleSkin(state.quests, car), paint: getCarPaint(state.quests?.ledger.paintGarage, car).equipped }
 }
 export class DomUiHost implements UiHost {
   private readonly controller: UiControllerPort
