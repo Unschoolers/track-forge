@@ -24,12 +24,12 @@ export interface ShopPreviewActions {
 }
 
 export const SHOP_ITEM_DETAILS = {
-  metallic: { label: 'Metallic', description: 'A reflective finish in your current paint.' },
-  chrome: { label: 'Chrome', description: 'A mirror finish with sharp, high-contrast reflections.' },
-  pearlescent: { label: 'Pearlescent', description: 'Color shifts across the body as the car turns.' },
-  streaks: { label: 'Tire streaks', description: 'Leave colored tire marks when you skid on asphalt.' },
-  smoke: { label: 'Drift smoke', description: 'Choose the smoke color for your next drift.' },
-  neon: { label: 'Neon', description: 'Underglow in any paint color you’ve unlocked.' },
+  metallic: { label: 'Metallic', description: 'Fine metallic shine in your chosen paint.' },
+  chrome: { label: 'Chrome', description: 'Mirror-bright bands of reflected light.' },
+  pearlescent: { label: 'Pearlescent', description: 'Shifts color as you turn.' },
+  streaks: { label: 'Tire streaks', description: 'Leave twin tracks on asphalt when you skid.' },
+  smoke: { label: 'Drift smoke', description: 'Kick up colored smoke as you drift.' },
+  neon: { label: 'Neon', description: 'Light up the road in any unlocked color.' },
 } satisfies Record<ShopPreviewItem, { label: string; description: string }>
 
 export function shopDisplayName({ car, item }: ShopKey): string {

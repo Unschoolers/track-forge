@@ -21,6 +21,14 @@
   padding: .74rem .85rem;
 }
 
+.shop-modal .modal-header:has(> .modal-back) > div {
+  min-width: max-content;
+}
+
+.shop-modal .modal-title {
+  font-size: clamp(1.05rem, 5.3vw, 1.45rem);
+}
+
 .shop-modal .modal-body {
   padding: .7rem;
   scrollbar-width: none;
@@ -34,7 +42,7 @@
   display: flex;
   align-items: center;
   justify-content: end;
-  gap: .7rem;
+  gap: .52rem;
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -315,13 +323,13 @@
 }
 
 @media (max-width: 375px) {
-  .shop-modal .modal-header { gap: .32rem; padding: .5rem; }
-  .shop-modal .modal-title { font-size: 1.2rem; }
+  .shop-modal .modal-header { gap: .3rem; padding: .5rem .38rem; }
+  .shop-modal .modal-title { font-size: 1rem; }
   .shop-modal .modal-body { padding: .46rem; }
   .shop-wallet { gap: .36rem; }
   .shop-wallet .shop-note { font-size: .68rem; }
-  .shop-wallet .tf-menu-action, .shop-actions .tf-menu-action { padding-inline: .4rem; font-size: .8rem; }
-  .shop-balance { font-size: .9rem; }
+  .shop-wallet .tf-menu-action, .shop-actions .tf-menu-action { padding-inline: .3rem; font-size: .78rem; }
+  .shop-balance { font-size: .86rem; }
   .shop-product-group .shop-choice { padding-inline: .06rem; }
 }
 

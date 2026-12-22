@@ -62,6 +62,11 @@ async function mountStorefront(page, baseURL) {
 }
 
 async function capture(page, testInfo, name) {
+  const gap = await page.locator('.shop-wallet').evaluate(wallet => {
+    const title = document.querySelector('.modal-title')
+    return wallet.getBoundingClientRect().left - title.getBoundingClientRect().right
+  })
+  expect(gap).toBeGreaterThanOrEqual(2)
   const path = testInfo.outputPath(`${name}.png`)
   await page.screenshot({ path, animations: 'disabled' })
   await testInfo.attach(name, { path, contentType: 'image/png' })

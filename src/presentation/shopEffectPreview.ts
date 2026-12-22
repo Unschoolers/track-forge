@@ -119,9 +119,9 @@ function paintSmoke(context: CanvasRenderingContext2D, trail: TrailLayout, paint
 function paintSmokeLobe(context: CanvasRenderingContext2D, trail: TrailLayout, lobe: SmokeLobe, side: RearSide, swatch: string): void {
   const { height, wheelX, left } = trail
   const { distance, radius, opacity, stretch, sway } = lobe
-  const size = height * radius
+  const size = height * radius * 1.32
   const x = wheelX - (wheelX - left) * distance
-  const driftY = rearWheelY(trail, side) + height * (sway * side + distance * .055)
+  const driftY = rearWheelY(trail, side) + height * (sway * side * .42 + distance * .05)
   const gutter = size * 1.12
   const y = Math.max(gutter, Math.min(height - gutter, driftY))
   context.save()
@@ -129,13 +129,19 @@ function paintSmokeLobe(context: CanvasRenderingContext2D, trail: TrailLayout, l
   context.rotate(.14 * side)
   context.scale(stretch, 1)
 
-  const gradient = context.createRadialGradient(-size * .16, -size * .20, 0, 0, 0, size)
-  gradient.addColorStop(0, withAlpha('#edf3fb', opacity * .56))
-  gradient.addColorStop(.28, withAlpha(swatch, opacity))
-  gradient.addColorStop(.62, withAlpha(swatch, opacity * .53))
-  gradient.addColorStop(.86, withAlpha('#d1deed', opacity * .11))
+  const gradient = context.createRadialGradient(-size * .18, -size * .24, 0, 0, 0, size)
+  gradient.addColorStop(0, withAlpha(swatch, opacity * 1.55))
+  gradient.addColorStop(.42, withAlpha(swatch, opacity * 1.22))
+  gradient.addColorStop(.72, withAlpha(swatch, opacity * .42))
+  gradient.addColorStop(.88, withAlpha('#d1deed', opacity * .14))
   gradient.addColorStop(1, withAlpha(swatch, 0))
   context.fillStyle = gradient
+  context.fillRect(-size, -size, size * 2, size * 2)
+  // Offset a cooler, translucent edge above the main plume.
+  const wisp = context.createRadialGradient(0, -size * .34, 0, 0, -size * .34, size * .6)
+  wisp.addColorStop(0, withAlpha('#f2f6ff', opacity * .58))
+  wisp.addColorStop(1, withAlpha('#f2f6ff', 0))
+  context.fillStyle = wisp
   context.fillRect(-size, -size, size * 2, size * 2)
   context.restore()
 }
