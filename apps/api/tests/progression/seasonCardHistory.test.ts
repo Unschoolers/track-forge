@@ -20,10 +20,10 @@ function progress(ownedOutfits: string[] = [outfitId]): PlayerProgress {
   return { userId, ownedOutfits } as PlayerProgress
 }
 
-function grant(at: number, scope: { testRunId?: string } = {}) {
+function grant(at: number, scope: { testRunId?: string } = {}, seasonId = FORGE_PASS.id) {
   return createRewardGrant({
-    userId, sourceType: 'season-pass', sourceId: 'forge-slot:winter-legends-2026:3:free',
-    seasonId: FORGE_PASS.id, grantedAt: at, isTest: scope.testRunId !== undefined,
+    userId, sourceType: 'season-pass', sourceId: `forge-slot:${seasonId}:3:free`,
+    seasonId, grantedAt: at, isTest: scope.testRunId !== undefined,
     ...(scope.testRunId ? { testRunId: scope.testRunId } : {}),
     items: [{ kind: 'card', rewardId: outfitId, quantity: 1 }],
   })
@@ -45,10 +45,18 @@ it('returns the earliest recorded season-pass grant for an owned card from the p
   expect(spec.query).toContain('ORDER BY c.grantedAt ASC')
   expect(spec.query).toContain('c.userId = @user')
   expect(spec.query).toContain('ARRAY_CONTAINS(c.items, @item, true)')
-  expect(spec.parameters).toContainEqual({ name: '@season', value: FORGE_PASS.id })
   expect(spec.parameters).toContainEqual({ name: '@isTest', value: false })
   expect(spec.parameters).toContainEqual({ name: '@item', value: { kind: 'card', quantity: 1, rewardId: outfitId } })
   expect(spec.query).not.toContain('c.testRunId')
+})
+
+it('selects the first grant across authored seasons for the same owned outfit', async () => {
+  const earlier = Date.UTC(2026, 8, 1)
+  fetchNext.mockResolvedValue({ resources: [grant(earlier, {}, 'autumn-rally-2026')] })
+  await expect(readSeasonCardDates(config, progress())).resolves.toEqual([{ outfitId, at: earlier }])
+  const [spec] = query.mock.calls[0] ?? []
+  expect(spec.query).toContain('ORDER BY c.grantedAt ASC')
+  expect(spec.query).not.toContain('c.seasonId = @season')
 })
 
 it('omits owned legacy cards and unowned card receipts without inferring a date', async () => {
