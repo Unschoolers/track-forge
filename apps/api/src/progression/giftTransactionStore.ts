@@ -31,6 +31,7 @@ export interface GiftTransactionAdapter<Request extends GiftRequest, Receipt ext
 export interface GiftClaimPlan {
   readonly status: 'claimed' | 'already-owned'
   readonly operations: readonly OperationInput[]
+  readonly walletRevision?: number
 }
 
 /** Cosmetic adapters can only mutate ownership/presentation fields, never XP or race results. */
@@ -64,16 +65,19 @@ function issueBatch(current: ObservedPlayer, record: GiftReceipt): OperationInpu
     { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(record)) }]
 }
 
-function giftStatusPatch(gift: StoredGift<GiftReceipt>, status: GiftClaimPlan['status'] | 'revoked', now: number): OperationInput {
+function giftStatusPatch(gift: StoredGift<GiftReceipt>, status: GiftClaimPlan['status'] | 'revoked', now: number, walletRevision?: number): OperationInput {
   const timestamp = status === 'revoked' ? '/revokedAt' : '/claimedAt'
   return { operationType: 'Patch', id: gift.id, ifMatch: gift._etag, resourceBody: {
     condition: 'FROM c WHERE c.status = "issued"',
-    operations: [{ op: 'set', path: '/status', value: status }, { op: 'set', path: timestamp, value: now }],
+    operations: [
+      { op: 'set', path: '/status', value: status }, { op: 'set', path: timestamp, value: now },
+      ...(walletRevision === undefined ? [] : [{ op: 'set' as const, path: '/walletRevision', value: walletRevision }]),
+    ],
   } }
 }
 
 function claimBatch(gift: StoredGift<GiftReceipt>, plan: GiftClaimPlan, now: number): OperationInput[] {
-  return [...transientPartitionFence('userId', gift.userId, deletionJobId), ...plan.operations, giftStatusPatch(gift, plan.status, now)]
+  return [...transientPartitionFence('userId', gift.userId, deletionJobId), ...plan.operations, giftStatusPatch(gift, plan.status, now, plan.walletRevision)]
 }
 
 function requireClaimWindow(gift: GiftReceipt, now: number): void {
@@ -136,7 +140,8 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
       requireClaimWindow(gift, now)
       const plan = await adapter.planClaim(config, current, gift, now)
       if (await writePlayerOwnerBatch(config, userId, [...await guestActivityFence(config, userId), ...claimBatch(gift, plan, now)]))
-        return { ...gift, status: plan.status, claimedAt: now }
+        return { ...gift, status: plan.status, claimedAt: now,
+          ...(plan.walletRevision === undefined ? {} : { walletRevision: plan.walletRevision }) }
     }
     throw new HttpError(HTTP_STATUS.conflict, 'Gift claim changed. Retry.')
   }
