@@ -1,5 +1,5 @@
 import type { GiftIssueCommand } from '@/domain/progression/giftWire'
-import { isGiftKey, MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, type GiftCatalogPage, type GiftableReward, type GiftReleaseSource } from '@/domain/progression/gifting'
+import { isGiftKey, isShopCoinGiftQuantity, shopGiftCatalogId, MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, type GiftCatalogPage, type GiftableReward, type GiftReleaseSource } from '@/domain/progression/gifting'
 import { isCareerReactionId } from '@/domain/progression/careerReactions'
 import { isPaintColor } from '@/domain/progression/carPaint'
 import { isGiftableVehicleSkin } from '@/domain/progression/vehicleSkins'
@@ -25,7 +25,24 @@ export function createGiftCommand(option: GiftOption, key: string, quantity: num
   const id = candidate.id
   if (candidate.availability === 'after-release' && (!source || source.kind !== rewardKind || source.id !== id))
     throw new Error('Reward release is not verified.')
+  return selectedReward(base, candidate, source, quantity)
+}
+
+function selectedReward(
+  base: { key: string; message?: string },
+  candidate: GiftableReward,
+  source: GiftReleaseSource | undefined,
+  quantity: number,
+): GiftIssueCommand {
+  const { kind: rewardKind, id } = candidate
   switch (rewardKind) {
+    case 'shop-coins':
+      if (id === 'coins' && isShopCoinGiftQuantity(quantity)) return { ...base, rewardKind, quantity }
+      break
+    case 'shop-cosmetic':
+      if (source?.kind === rewardKind && shopGiftCatalogId(source.shopKey) === id)
+        return { ...base, rewardKind, shopKey: source.shopKey }
+      break
     case 'vehicle-skin':
     case 'racer-card':
     case 'avatar':

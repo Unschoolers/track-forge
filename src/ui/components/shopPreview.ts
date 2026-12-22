@@ -1,5 +1,6 @@
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
-import { isShopEffect, SHOP_PREVIEW_ITEMS } from '@/domain/progression/shopCatalog'
+import { CAR_SPECS } from '@/domain/config'
+import { isShopEffect, SHOP_PREVIEW_ITEMS, type ShopKey } from '@/domain/progression/shopCatalog'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
@@ -30,6 +31,10 @@ export const SHOP_ITEM_DETAILS = {
   smoke: { label: 'Drift smoke', description: 'Choose the smoke color for your next drift.' },
   neon: { label: 'Neon', description: 'Underglow in any paint color you’ve unlocked.' },
 } satisfies Record<ShopPreviewItem, { label: string; description: string }>
+
+export function shopDisplayName({ car, item }: ShopKey): string {
+  return `${CAR_SPECS[car].name} · ${SHOP_ITEM_DETAILS[item].label}`
+}
 
 export function createShopPreview(model: ShopPreviewModel, actions: ShopPreviewActions): HTMLElement {
   const preview = createUiSurface('section', 'garage-shop-preview')

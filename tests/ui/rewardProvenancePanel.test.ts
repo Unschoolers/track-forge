@@ -112,6 +112,6 @@ describe('reward provenance panel', () => {
     click(panel, 'admin-player-lookup')
     await vi.waitFor(() => expect(panel.querySelector('[data-action="admin-provenance-toggle"]')).not.toBeNull())
     click(panel, 'admin-provenance-toggle')
-    await vi.waitFor(() => expect(route).toHaveBeenCalledWith('reward-provenance', { userId, includeTest: false }))
+    await vi.waitFor(() => expect(route).toHaveBeenCalledWith('reward-provenance?v=2', { userId, includeTest: false }))
   })
 })

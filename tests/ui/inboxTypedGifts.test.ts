@@ -24,6 +24,26 @@ function continueReveal(root: HTMLElement): void {
 
 afterEach(() => { document.body.replaceChildren() })
 
+it('keeps both Shop receipts after a bulk claim when inventory refresh fails', async () => {
+  const common = { status: 'issued', issuedAt: 1, expiresAt: 2 } as const
+  const coins: GiftView = { ...common, key: 'credit', rewardKind: 'shop-coins', quantity: 250 }
+  const finish: GiftView = {
+    ...common, key: 'finish', rewardKind: 'shop-cosmetic', shopKey: { car: 'red', item: 'chrome' }, offerRevision: 3,
+  }
+  const claim = vi.fn(async (key: string) => ({
+    gift: { ...(key === 'credit' ? coins : finish), status: 'claimed' as const }, inventoryRefreshFailed: key === 'finish',
+  }))
+  const root = createInboxTypedGifts({ list: async () => ({ items: [coins, finish] }), claim }, new AbortController().signal, () => true)
+  document.body.append(root)
+  await vi.waitFor(() => expect(action(root, 'inbox-typed-claim-credit').disabled).toBe(false))
+  action(root, 'inbox-typed-all').click()
+  await vi.waitFor(() => expect(root.textContent).toContain('250 Shop coins · Claimed'))
+  expect(root.textContent).toContain('Red · Chrome · Claimed')
+  expect(root.textContent).toContain('Inventory could not refresh')
+  expect(claim).toHaveBeenCalledTimes(2)
+  expect(root.querySelector('[data-action="inbox-typed-claim-credit"]')).toBeNull()
+})
+
 it('reveals claimed avatars with their actual rarity and advances to the receipt summary', async () => {
   const gift = avatar('one')
   const claim = vi.fn().mockResolvedValue({ gift: avatar('one', 'claimed'), inventoryRefreshFailed: false })

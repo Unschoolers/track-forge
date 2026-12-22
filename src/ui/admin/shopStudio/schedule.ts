@@ -1,12 +1,8 @@
 import { isShopUtcInstant, MAX_SHOP_PRICE, type ShopDiscount, type ShopListing, type ShopWindow } from '@/domain/progression/shopOffers'
-import type { ShopKey } from '@/domain/progression/shopCatalog'
+import { shopDisplayName as listingName } from '@/ui/components/shopPreview'
 import { createUiSurface, element } from '@/ui/dom'
 
-import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
-
-export function listingName({ car, item }: ShopKey): string {
-  return `${car[0]?.toUpperCase()}${car.slice(1)} · ${SHOP_ITEM_DETAILS[item].label}`
-}
+export { listingName }
 
 export function datetime(value?: number): HTMLInputElement {
   const input = element('input', 'tf-menu-input')
