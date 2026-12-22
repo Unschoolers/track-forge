@@ -10,35 +10,49 @@ const MIN_TOUCH_TARGET = 44
 
 const action = (root, name) => root.locator(`[data-action="${name}"]`)
 
-async function seedGarage(page) {
-  // Use the real browser repository over a local origin and an empty synthetic page.
-  await page.route('**/shop-qa-fixture', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Garage QA</title>' }))
+async function openFixtureGarage(page) {
+  // Paint inventory is cloud-backed in the full app. Mount the real Garage
+  // against a fictional snapshot without signing in or contacting the API.
+  await page.route('**/shop-qa-fixture', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><div id="app" data-graphics-quality="high"><div id="ui-root"></div></div>',
+  }))
   await page.goto('/shop-qa-fixture')
   await page.evaluate(async () => {
     const [
-      { BrowserStorage },
-      { BrowserQuestRepository },
-      { STORAGE_KEYS },
+      { createGarageModal },
       { newQuestLedger },
+      { loadVehicleBitmapArt },
+      { attachMenuGlass },
     ] = await Promise.all([
-      import('/src/infrastructure/storage/browserStorage.ts'),
-      import('/src/infrastructure/storage/questRepository.ts'),
-      import('/src/infrastructure/storage/storageKeys.ts'),
+      import('/src/ui/modals/garageModal.ts'),
       import('/src/domain/progression/quests.ts'),
+      import('/src/presentation/vehicleBitmapArt.ts'),
+      import('/src/ui/menu/menuGlass.ts'),
+      import('/src/styles/app.css'),
     ])
-    const storage = new BrowserStorage()
-    const saved = new BrowserQuestRepository(storage).save({
-      ...newQuestLedger(Date.now()),
-      paintGarage: {
-        blue: { owned: ['turquoise'], equipped: 'factory' },
-        red: { owned: ['magenta', 'gold'], equipped: 'gold' },
-        green: { owned: ['teal'], equipped: 'teal' },
-      },
+    await loadVehicleBitmapArt()
+    const garage = createGarageModal(undefined, 'blue', {
+      close: () => undefined,
+      save: () => true,
+      shopTestDrive: () => undefined,
+    }, {
+      initialPaint: { error: null, ledger: {
+        ...newQuestLedger(Date.now()),
+        paintGarage: {
+          blue: { owned: ['turquoise'], equipped: 'factory' },
+          red: { owned: ['magenta', 'gold'], equipped: 'gold' },
+          green: { owned: ['teal'], equipped: 'teal' },
+        },
+      } },
     })
-    if (!saved || !storage.set(STORAGE_KEYS.car, 'blue') ||
-      !storage.set(STORAGE_KEYS.pedalMode, 'manual') ||
-      !storage.set(STORAGE_KEYS.graphicsQuality, 'high')) throw new Error('Could not seed the Garage QA profile')
+    document.querySelector('#ui-root').append(garage)
+    attachMenuGlass(document.querySelector('#app'), garage)
   })
+  const garage = page.locator('.garage-modal')
+  await action(garage, 'garage-paint-tab').tap()
+  await action(garage, 'garage-open-shop').tap()
+  return garage
 }
 
 async function capture(page, testInfo, name) {
@@ -77,10 +91,14 @@ async function driveWithTouch(page, race) {
   }
 }
 
-test('captures the Garage try-on and a solo test drive on mobile Chromium', async ({ page }, testInfo) => {
+test('captures factory Metallic and the real mobile test drive', async ({ page }, testInfo) => {
   test.setTimeout(45_000)
   await page.setViewportSize(PORTRAIT)
-  await seedGarage(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('trackforge-last-car', 'blue')
+    localStorage.setItem('trackforge-pedal-mode', 'manual')
+    localStorage.setItem('trackforge-graphics-quality', 'high')
+  })
   await page.goto('/?qa')
   await enterTrackForge(page)
   await page.getByRole('button', { name: 'Garage', exact: true }).tap()
@@ -95,8 +113,30 @@ test('captures the Garage try-on and a solo test drive on mobile Chromium', asyn
   await expect(garage.locator('canvas.garage-car-art')).toBeVisible()
   await capture(page, testInfo, '02-metallic-390x844')
 
+  await action(shop, 'shop-test-drive').tap()
+  const race = page.locator('[data-screen="race"]')
+  await expect(race).toBeVisible()
+  await expect(page.locator('#game-container canvas')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup?.shopTrial))
+    .toMatchObject({ car: 'blue', paint: 'factory', finish: 'metallic' })
+  await advanceCountdown(page)
+  await driveWithTouch(page, race)
+  await expect(race.getByText('TEST DRIVE', { exact: true })).toBeVisible()
+  await capture(page, testInfo, '06-test-drive-390x844')
+  await race.getByRole('button', { name: 'Brake', exact: true }).tap()
+  await race.getByRole('button', { name: 'Pause race', exact: true }).tap()
+  await page.getByRole('dialog', { name: 'Test drive paused' }).getByRole('button', { name: 'RETURN TO GARAGE' }).tap()
+  await expect(action(shop, 'shop-preview-metallic')).toHaveAttribute('aria-pressed', 'true')
+  await expect(action(shop, 'shop-preview-metallic')).toBeFocused()
+})
+
+test('captures earned Neon in the real Garage UI across mobile viewports', async ({ page }, testInfo) => {
+  await page.setViewportSize(PORTRAIT)
+  const garage = await openFixtureGarage(page)
+  const shop = page.getByRole('region', { name: 'Shop try-on' })
   await action(shop, 'shop-preview-neon').tap()
   await action(shop, 'shop-color-gold').tap()
+  await expect(shop.locator('[data-action^="shop-color-"]')).toHaveCount(4)
   await expect(action(shop, 'shop-preview-metallic')).toHaveAttribute('aria-pressed', 'false')
   await expect(action(shop, 'shop-color-gold')).toHaveAttribute('aria-pressed', 'true')
   await capture(page, testInfo, '03-neon-390x844')
@@ -113,20 +153,4 @@ test('captures the Garage try-on and a solo test drive on mobile Chromium', asyn
   await page.setViewportSize(LANDSCAPE)
   await checkTouchTargets(shop, LANDSCAPE)
   await capture(page, testInfo, '05-neon-780x360')
-
-  await page.setViewportSize(PORTRAIT)
-  await action(shop, 'shop-test-drive').tap()
-  const race = page.locator('[data-screen="race"]')
-  await expect(race).toBeVisible()
-  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup?.shopTrial))
-    .toMatchObject({ car: 'blue', paint: 'factory', finish: 'matte', neon: 'gold' })
-  await advanceCountdown(page)
-  await driveWithTouch(page, race)
-  await expect(race.getByText('TEST DRIVE', { exact: true })).toBeVisible()
-  await capture(page, testInfo, '06-test-drive-390x844')
-  await race.getByRole('button', { name: 'Brake', exact: true }).tap()
-  await race.getByRole('button', { name: 'Pause race', exact: true }).tap()
-  await page.getByRole('dialog', { name: 'Test drive paused' }).getByRole('button', { name: 'RETURN TO GARAGE' }).tap()
-  await expect(action(shop, 'shop-color-gold')).toHaveAttribute('aria-pressed', 'true')
-  await expect(action(shop, 'shop-preview-neon')).toBeFocused()
 })
