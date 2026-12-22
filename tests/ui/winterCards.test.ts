@@ -104,6 +104,24 @@ it.each([
   }
 })
 
+it('keeps event dates in previews and does not confuse an offline history with an absent receipt', async () => {
+  const failure = new Error('Offline')
+  const readHistory = vi.fn(async () => { throw failure })
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const options = { fullscreen: true, neutral: true, readHistory }
+    const preview = createRewardReveal(winterCardReveal('yellow', 'Common', true), vi.fn(), undefined, false, options)
+    expect(preview.querySelector('.season-dates')?.textContent).toMatch(/Dec 21, 2026.+Jan 17, 2027/)
+    expect(readHistory).not.toHaveBeenCalled()
+    const owned = createRewardReveal(winterCardReveal('yellow', 'Common', false), vi.fn(), undefined, false, options)
+    expect(owned.querySelector('.season-dates')?.textContent).toBe('Loading acquisition date…')
+    await vi.waitFor(() => expect(owned.querySelector('.season-dates')?.textContent).toBe('Acquisition date unavailable'))
+    expect(warning).toHaveBeenCalledWith('Could not read season card acquisition date.', failure)
+  } finally {
+    warning.mockRestore()
+  }
+})
+
 it('uses the published framing only on the matching collectible and preserves it when opening the card', async () => {
   const id = winterCardOutfit('green', 'Common')
   const other = winterCardOutfit('green', 'Legendary')
