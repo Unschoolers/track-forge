@@ -49,6 +49,7 @@ export function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, ac
   const tracks = trackMenu(play, actions)
   nav.append(tracks.trigger)
   if (actions.garage) nav.append(destination('Garage', 'garage', actions.garage))
+  if (actions.shop) nav.append(destination('Shop', 'shop', actions.shop))
   if (actions.collection) {
     const control = destination('Collection', 'collection', actions.collection)
     if (state.quests?.racerCards?.some(card => !card.revealed)) {

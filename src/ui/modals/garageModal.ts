@@ -63,6 +63,7 @@ function garageModePresentation(mode: GarageMode, car: CarId) {
 
 type GarageSkin = { id: VehicleSkinId; label: string }
 type GarageActions = {
+  openStore?: (car: CarId, draft: PlayerBuilds, exchange: boolean) => void
   previewCatalog?: (signal: AbortSignal) => Promise<readonly GarageSkin[]>
   testDrive?: (car: CarId, skin: VehicleSkinId, signal: AbortSignal) => void | Promise<void>
   shopTestDrive?: (appearance: ShopAppearance, draft: PlayerBuilds, signal: AbortSignal) => void | Promise<void>
@@ -112,13 +113,14 @@ interface GarageContext {
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
   actions: GarageActions,
-  { notice = null, initialPaint, showCards = false, initialNeon, initialDraft, restoreShop, rematch = false, multiplayer = false }: {
+  { notice = null, initialPaint, showCards = false, initialNeon, initialDraft, restoreShop, restoreTab, rematch = false, multiplayer = false }: {
     notice?: (string | null) | undefined
     initialPaint?: QuestSnapshot | undefined
     showCards?: boolean | undefined
     initialNeon?: PaintColor | undefined
     initialDraft?: PlayerBuilds | undefined
     restoreShop?: ShopAppearance | undefined
+    restoreTab?: 'paint' | 'collection' | undefined
     rematch?: GarageMode | undefined
     multiplayer?: boolean | undefined
   } = {}): HTMLElement {
@@ -127,7 +129,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const frame = createModalFrame(mode.title, subtitle, () => requestGarageBack(context), 'garage-modal', 'screen')
   const saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
   const state: GarageState = {
-    paintSnapshot: initialPaint, neonColor: initialNeon, activeTab: multiplayer ? 'paint' : showCards && !mode.tuneOnly ? 'outfits' : 'performance',
+    paintSnapshot: initialPaint, neonColor: initialNeon, activeTab: restoreTab ?? (multiplayer ? 'paint' : showCards && !mode.tuneOnly ? 'outfits' : 'performance'),
     history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection', saved,
     draft: { ...(initialDraft ? createPlayerBuilds(initialDraft) : saved) }, selected: initialCar,
     lifetime: new AbortController(), artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
@@ -141,7 +143,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const view = createGarageView(frame, state, actions, { initialCar, tuneOnly: mode.tuneOnly, notice, showRacers: showCards }, {
     openHistory: () => openGarageHistory(context, 'paint'),
     selectCar: car => selectGarageCar(context, car),
-    openShop: () => openGarageShop(context),
+    openShop: () => openStorefront(context, false),
     tune: (attribute, delta) => {
       const { draft, selected } = state
       const next = draft[selected][attribute] + delta
@@ -238,7 +240,7 @@ function createGarageView(frame: GarageFrame, state: GarageState, actions: Garag
   const paintPanel = createUiSurface('section', 'garage-paint-panel')
   paintPanel.setAttribute('aria-label', 'Car paint')
   const paintContent = element('div')
-  const shopEntry = createMenuAction('Shop preview', 'garage-open-shop', callbacks.openShop)
+  const shopEntry = createMenuAction(actions.openStore ? 'Shop' : 'Shop preview', 'garage-open-shop', callbacks.openShop)
   shopEntry.classList.add('garage-shop-entry')
   const shopContent = element('div', 'garage-shop-content')
   paintPanel.append(shopEntry, paintContent)
@@ -338,8 +340,14 @@ function setGarageTab(context: GarageContext, tab: GarageTab): void {
   state.activeTab = tab
   update()
 }
+function openStorefront(context: GarageContext, exchange: boolean): void {
+  const { state, actions } = context
+  if (!actions.openStore) return openGarageShop(context)
+  actions.openStore(state.selected, createPlayerBuilds(state.draft), exchange)
+}
+
 function shopAvailable(actions: GarageActions, mode: GarageModeView): boolean {
-  return !mode.tuneOnly && Boolean(actions.shopTestDrive || actions.shopTrialUnavailable)
+  return !mode.tuneOnly && Boolean(actions.openStore || actions.shopTestDrive || actions.shopTrialUnavailable)
 }
 
 function selectGarageCar({ state, update }: GarageContext, car: CarId): void {
@@ -743,6 +751,7 @@ function updateGarageCollection(context: GarageContext): void {
     toolbar.setAttribute('aria-label', 'Paint collection navigation')
     toolbar.append(createMenuAction('‹ Appearance', 'garage-collection-back', () => { setTab('paint'); collectionTab.focus() }))
     if (actions.history && !state.paintSnapshot.unavailable) toolbar.append(createMenuAction('Reward history', 'garage-paint-history', () => openGarageHistory(context, 'collection')))
+    if (actions.openStore) toolbar.append(createMenuAction('Sell SR cans', 'garage-sell-sr', () => openStorefront(context, true)))
     toolbar.querySelector('[data-action="garage-paint-history"]')?.setAttribute('aria-label', 'Reward history')
     collectionPanel.prepend(toolbar)
   } else if (state.activeTab === 'history' && actions.history && state.paintSnapshot && !state.history) {

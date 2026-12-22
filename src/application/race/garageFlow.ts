@@ -51,8 +51,34 @@ export class GarageFlow {
     }
   }
 
+  private openShop({ car, draft, exchange }: Extract<AppCommand, { type: 'open-shop' }>): void {
+    const { overlay } = this.state
+    if (this.canOpenGarage('home')) {
+      this.dependencies.update({ ...this.state, overlay: { type: 'garage', shop: 'home', returnTo: 'home' }, notice: null })
+      return
+    }
+    if (overlay.type !== 'garage' || overlay.shop || overlay.weeklyCup || !car || !draft) return
+    if (overlay.returnTo !== 'home' && overlay.returnTo !== 'race-setup') return
+    this.dependencies.update({ ...this.state, notice: null, overlay: {
+      ...overlay, car, draft: createPlayerBuilds(draft), shop: exchange ? 'collection' : 'paint',
+    } })
+  }
+
+  private leaveStorefront(): boolean {
+    const { overlay } = this.state
+    if (overlay.type !== 'garage' || !overlay.shop || overlay.shop === 'home') return false
+    const { shop, restoreShop: _preview, ...garage } = overlay
+    this.dependencies.update({ ...this.state, overlay: { ...garage, restoreTab: shop }, notice: null })
+    return true
+  }
+
   dispatch(command: AppCommand): boolean {
     switch (command.type) {
+      case 'open-shop':
+        this.openShop(command)
+        return true
+      case 'close-overlay':
+        return this.leaveStorefront()
       case 'open-garage':
         this.openGarage(command)
         break
