@@ -184,6 +184,14 @@ function rewardRoad(progress: ForgeProgress | undefined, actions: RoadActions) {
   return road
 }
 
+function keepFocusedRewardVisible(road: HTMLElement, body: HTMLElement, heading: HTMLElement) {
+  road.addEventListener('focusin', ({ target }) => {
+    if (!(target instanceof HTMLElement) || !target.matches(':focus-visible')) return
+    const overlap = heading.getBoundingClientRect().bottom - target.getBoundingClientRect().top
+    if (overlap > 0) body.scrollTop -= Math.ceil(overlap)
+  })
+}
+
 function controls(frame: ModalFrame, props: ForgePassProps, actions: RoadActions) {
   const today = periodIds(props.now).daily
   const completed = props.daily.id === today ? completedQuests(props.daily, 'daily') : 0
@@ -378,7 +386,9 @@ export function createForgePassModal(props: ForgePassProps, existing?: HTMLEleme
     const selector = seasonSelector({ ...props, ...(seasons ? { seasons } : {}) }, season, frame.overlay)
     const heading = createUiSurface('div', 'forge-road-heading', 'dense')
     heading.append(overview(props, progress, season), roadLabels(advanced, season))
-    frame.body.replaceChildren(...(selector ? [selector] : []), ...(rehearsal ? [rehearsal] : []), heading, rewardRoad(progress, actions))
+    const rewards = rewardRoad(progress, actions)
+    keepFocusedRewardVisible(rewards, frame.body, heading)
+    frame.body.replaceChildren(...(selector ? [selector] : []), ...(rehearsal ? [rehearsal] : []), heading, rewards)
     showPublishedFraming(frame.body, props.readCardFraming)
     controls(frame, props, actions)
     navigation.restore()
