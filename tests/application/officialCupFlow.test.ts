@@ -290,7 +290,7 @@ it('validates course integrity before issuing the first session', async () => {
   const f = await fixture()
   const course = f.courses[0]
   if (!course) throw new Error('Missing fixture course.')
-  f.downloadCourse.mockResolvedValueOnce({ ...course, content: course.content + ' ' })
+  f.downloadCourse.mockResolvedValueOnce({ ...course, content: `${course.content} ` })
   f.flow.dispatch({ type: 'prepare-weekly-cup', week: f.week })
   await vi.waitFor(() => expect(f.state().notice).toContain('integrity'))
   expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read'])

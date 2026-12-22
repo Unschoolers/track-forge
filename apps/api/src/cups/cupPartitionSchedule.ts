@@ -30,6 +30,7 @@ interface PartitionGate {
   readonly revision: string
   readonly effectiveWindow: CupEffectiveWindow
   readonly state: CupLifecycle
+  readonly physicsVersion?: string
   readonly recoveryCheckedAt?: number
   readonly outgoingHandoff?: CupHandoff
   readonly incomingHandoff?: CupHandoff
@@ -71,6 +72,12 @@ export function partitionedCupArtifactsFrozen(gate: Pick<PartitionGate, 'state' 
     closure.revision === revision && closure.endsAt === effectiveWindow.endsAt && state.writers.length === 0
 }
 
+function verifierPin(version: unknown) {
+  if (version === undefined) return {}
+  if (!isDigest(version)) throw new Error('Invalid partitioned Cup verifier.')
+  return { physicsVersion: version }
+}
+
 function validateGate(raw: PartitionGate, week: number): PartitionGate {
   const state = decodeCupLifecycle(raw.state)
   const recoveryCheckedAt = raw.recoveryCheckedAt
@@ -82,7 +89,7 @@ function validateGate(raw: PartitionGate, week: number): PartitionGate {
   if (raw.artifactRetentionComplete !== undefined && (raw.artifactRetentionComplete !== true ||
       !partitionedCupArtifactsFrozen({ ...raw, state }))) throw new Error('Invalid Cup artifact retention marker.')
   return { cupId: raw.cupId, id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1, revision: raw.revision,
-    effectiveWindow: raw.effectiveWindow, state, ...handoffMetadata(raw, week),
+    effectiveWindow: raw.effectiveWindow, state, ...handoffMetadata(raw, week), ...verifierPin(raw.physicsVersion),
     ...(raw.artifactRetentionComplete ? { artifactRetentionComplete: true as const } : {}),
     ...(recoveryCheckedAt === undefined ? {} : { recoveryCheckedAt }) }
 }

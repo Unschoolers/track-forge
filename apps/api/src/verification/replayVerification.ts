@@ -6,10 +6,28 @@ import { digest, isDigest, MAX_TRACK_CHARS, MAX_TRACK_BYTES } from '../tracks/tr
 import { decodeControls, decodeReplaySetup, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayControl, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
 
 const bundleUrl = new URL('../race-verifier.mjs', import.meta.url)
-let version: Promise<string> | undefined
-export function physicsVersion(): Promise<string> {
-  version ??= readFile(bundleUrl).then(bytes => digest(bytes.toString('utf8')))
-  return version
+interface VerifierBuild { readonly version: string; readonly url: URL }
+let liveBuild: VerifierBuild | undefined
+const retained = new Map<string, VerifierBuild>()
+
+/** Only server-pinned Cup sessions may select a historical, locally packaged
+ * verifier. Missing builds stay retryable. Never run a different simulation. */
+async function verifierBuild(pinned?: string): Promise<VerifierBuild> {
+  liveBuild ??= { version: digest(await readFile(bundleUrl, 'utf8')), url: bundleUrl }
+  if (pinned === undefined || pinned === liveBuild.version) return liveBuild
+  if (!isDigest(pinned)) throw new Error('Invalid Cup verifier identity.')
+  const known = retained.get(pinned)
+  if (known) return known
+  const url = new URL(`../cup-verifiers/${pinned}.mjs`, import.meta.url)
+  const bytes = await readFile(url)
+  if (digest(bytes.toString('utf8')) !== pinned) throw new Error('Cup verifier does not match its original build.')
+  const build = { version: pinned, url }
+  retained.set(pinned, build)
+  return build
+}
+
+export async function physicsVersion(pinnedCupVersion?: string): Promise<string> {
+  return (await verifierBuild(pinnedCupVersion)).version
 }
 export interface RaceProofSession {
   readonly sessionId: string
@@ -29,12 +47,13 @@ interface Verifier {
  * authenticated subject and owned/published revision before returning it.
  * Never accept this descriptor back from an untrusted client as authority. */
 export async function createRaceProofSession(userId: string, trackId: string, revision: string,
-  race: Pick<ReplaySetup, 'car' | 'laps' | 'cup'>, now: number): Promise<RaceProofSession> {
-  const setup = decodeReplaySetup({ ...race, seed: randomBytes(4).readUInt32LE(0) })
+  race: Pick<ReplaySetup, 'car' | 'laps' | 'cup'> & { readonly cupPhysicsVersion?: string }, now: number): Promise<RaceProofSession> {
+  const { cupPhysicsVersion, ...settings } = race
+  const setup = decodeReplaySetup({ ...settings, seed: randomBytes(4).readUInt32LE(0) })
   if (!validUserId(userId) || !isDigest(trackId) || !isDigest(revision) ||
       !Number.isSafeInteger(now) || now < 0 || !setup) throw new Error('Invalid race session.')
   if (setup.cup) Object.freeze(setup.cup)
-  return Object.freeze({ sessionId: randomUUID(), userId, trackId, revision, physicsVersion: await physicsVersion(),
+  return Object.freeze({ sessionId: randomUUID(), userId, trackId, revision, physicsVersion: await physicsVersion(setup.cup ? cupPhysicsVersion : undefined),
     issuedAt: now, expiresAt: now + 15 * 60_000, setup: Object.freeze(setup) })
 }
 
@@ -51,7 +70,8 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
   if (session.userId !== userId || !validUserId(userId) || !validSessionWindow(session, now) ||
       !/^[a-f0-9-]{36}$/.test(session.sessionId) || !isDigest(session.trackId) ||
       !isDigest(session.revision) || !validSetup(session.setup)) throw new Error('Invalid or expired race session.')
-  if (session.physicsVersion !== await physicsVersion()) throw new Error('Race physics version changed.')
+  const build = await verifierBuild(session.setup.cup ? session.physicsVersion : undefined)
+  if (session.physicsVersion !== build.version) throw new Error('Race physics version changed.')
   if (content.length > MAX_TRACK_CHARS || Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES ||
       digest(content) !== session.revision) throw new Error('Race track revision changed.')
   const { controls, ticks } = decodeRaceProof(session.sessionId, raw)
@@ -59,7 +79,7 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
   // live driving, and must not be used as a human/bot detector.
   if (now - session.issuedAt + 1000 < ticks * 1000 / 60) throw new ReplayProofRejected('Replay exceeds elapsed server time.')
   // The client cannot report a result, clock, seed or setup in this payload.
-  const verifier = await import(bundleUrl.href) as Verifier
+  const verifier = await import(build.url.href) as Verifier
   const result = await verifier.simulateReplay(content, session.setup, controls)
   if (!result.finished) throw new ReplayProofRejected(result.reason)
   if (result.ticks !== ticks) throw new ReplayProofRejected('Replay contains controls after finish.')

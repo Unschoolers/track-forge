@@ -66,7 +66,7 @@ async function finishProof(config: ApiConfig, ref: PartitionProofRef, leaseId: s
 
 async function frozenContent(context: ParticipantContext, job: CupProofAdmissionJob): Promise<string> {
   const round = job.session.setup.cup
-  if (!round || job.session.physicsVersion !== await physicsVersion()) throw new Error('Pending Cup proof requires its original verifier build.')
+  if (!round || job.session.physicsVersion !== await physicsVersion(job.session.physicsVersion)) throw new Error('Pending Cup proof requires its original verifier build.')
   const selection = await partitionSelection(context.repository, context.gate)
   const courseId = selection.snapshot.trackIds[round.roundIndex]
   if (!courseId || selection.revision !== round.revision || digest(JSON.stringify(['weekly-cup-course', courseId])) !== job.session.trackId)
