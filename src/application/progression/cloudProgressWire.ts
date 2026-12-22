@@ -262,6 +262,7 @@ export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefre
 export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
 
 export interface CloudProgressPort {
+  readonly pushNotifications?: import('./pushNotificationPreferences').PushNotificationPreferencesPort
   readonly shop?: ShopClient
   recordDrivingTime?(owner: import('./drivingTimeRecorder').DrivingOwner,
     minutes: readonly import('./drivingTimeRecorder').DrivingMinute[]): Promise<void>
