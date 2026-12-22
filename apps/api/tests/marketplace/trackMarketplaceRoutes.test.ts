@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { HttpError } from '../../src/http/http.js'
-import { marketplaceHandler } from '../../src/marketplace/trackMarketplaceRoutes.js'
+import { encodeContent } from '../../src/infrastructure/compressedContent.js'
+import { digest } from '../../src/tracks/trackBackup.js'
+import { marketplaceHandler, reviewCommunityReport } from '../../src/marketplace/trackMarketplaceRoutes.js'
 import { getConfig } from '../../src/infrastructure/config.js'
 import { gameUser, registeredGameUser } from '../../src/auth/auth.js'
 import { cosmosTrackMarketplace } from '../../src/marketplace/trackMarketplace.js'
@@ -168,3 +170,52 @@ it('rejects guest publishing before marketplace storage', async () => {
   expect((await marketplaceHandler('publish')(request('POST', '{}'), context)).status).toBe(403)
   expect(cosmosTrackMarketplace).not.toHaveBeenCalled()
 })
+
+it.each(['123', 'guest_0123456789abcdef0123456789abcdef'])(
+  'inspects and resolves stored reports for stable player ID %s', async reporter => {
+    const content = 'synthetic track export'
+    const trackId = digest('track'), revision = digest(content), reportId = digest('report')
+    type Report = import('../../src/moderation/publicContentSafety.js').Report
+    let row: Report = {
+      id: reportId, userId: reporter, trackId, revision, creatorKey: digest('creator'), createdAt: 1,
+      type: 'public-content-report', kind: 'track', reason: 'spam', review: 'pending', _etag: 'initial',
+    }
+    const byId = vi.fn(async (userId: string, id: string) => userId === row.userId && id === row.id ? row : undefined)
+    const reviewState = vi.fn(async (_old: Report, patch: Pick<Report, 'review' | 'requestedReview'>) => {
+      const { requestedReview: _previous, ...base } = row
+      row = { ...base, ...patch, _etag: 'updated' }
+    })
+    const safety = { ...cosmosPublicContentSafety(config), byId, reviewState }
+    vi.mocked(cosmosPublicContentSafety).mockReturnValue(safety)
+    const read = vi.fn(async () => ({
+      id: 'published' as const, trackId, revision, name: 'Harbor', author: 'Creator', authorVerified: true,
+      userId: '456', localTrackId: 'local', kind: 'public-track' as const, publishedAt: 1,
+      payload: encodeContent(content, 1024),
+    }))
+    const hide = vi.fn(async () => undefined)
+    vi.mocked(cosmosTrackMarketplace).mockReturnValue({
+      publish: vi.fn(), list: vi.fn(), read, readVote: vi.fn(), unpublish: vi.fn(), vote: vi.fn(), hide,
+    })
+    const address = { reporter, reportId }
+    const inspection = await reviewCommunityReport(config, { ...address, action: 'inspect' })
+    expect(inspection.status).toBe(200)
+    expect(inspection.jsonBody).toEqual({ trackId, revision, content })
+    const decision = await reviewCommunityReport(config, { ...address, action: 'track-hidden' })
+    expect(decision.status).toBe(204)
+    expect(byId).toHaveBeenCalledWith(reporter, reportId)
+    expect(hide).toHaveBeenCalledWith(trackId, revision)
+    expect(row.review).toBe('track-hidden')
+    expect((await reviewCommunityReport(config, { ...address, action: 'track-hidden' })).status).toBe(204)
+    expect(hide).toHaveBeenCalledTimes(1)
+  },
+)
+
+it.each([undefined, 123, '', 'guest_abc', 'guest_0123456789ABCDEF0123456789ABCDEF', '123x', '1'.repeat(129)])(
+  'rejects malformed reporter identity %s before reading a report', async reporter => {
+    const byId = vi.fn()
+    vi.mocked(cosmosPublicContentSafety).mockReturnValue({ ...cosmosPublicContentSafety(config), byId })
+    await expect(reviewCommunityReport(config, { reporter, reportId: digest('report'), action: 'inspect' }))
+      .rejects.toMatchObject({ status: 400 })
+    expect(byId).not.toHaveBeenCalled()
+  },
+)
