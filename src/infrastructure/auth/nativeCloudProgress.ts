@@ -201,7 +201,7 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
     clear: () => plugin.clearSession(),
   }, createCloudSessionFetch(storage, readInstalledClientBuild()), undefined, android)
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
-  return new CloudProgressClient(api, createNativeIdentity(storage, createGoogleProvider(plugin, sessions), sessions), sessions.fetch, { mode: 'discover', remembered: {
+  return new CloudProgressClient(api, createNativeIdentity(storage, createGoogleProvider(plugin, sessions), sessions), sessions.fetch, { mode: 'discover', shopStorage: storage, remembered: {
     read: remembered,
     write: userId => storage.set(STORAGE_KEYS.rememberedCloudAccount, userId),
     clear: () => storage.remove(STORAGE_KEYS.rememberedCloudAccount),
