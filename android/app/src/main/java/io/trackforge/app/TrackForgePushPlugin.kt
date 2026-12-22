@@ -1,0 +1,103 @@
+package io.trackforge.app
+
+import android.Manifest
+import android.os.Build
+import androidx.core.app.NotificationManagerCompat
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
+
+@CapacitorPlugin(name = "TrackForgePush", permissions = [
+    Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS])
+])
+class TrackForgePushPlugin : Plugin() {
+    private fun configured() = FirebaseApp.getApps(context).isNotEmpty()
+    private fun permissionGranted() = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    @PluginMethod
+    fun state(call: PluginCall) {
+        try {
+            val consent = PushConsent.read(context)
+            val result = JSObject().put("available", configured()).put("permitted", permissionGranted())
+            if (consent != null) {
+                result.put("owner", consent.owner)
+                result.put("token", consent.token)
+            }
+            call.resolve(result)
+        } catch (_: Exception) {
+            call.reject("Could not read notification preferences.")
+        }
+    }
+
+    @PluginMethod
+    fun requestNotificationPermission(call: PluginCall) {
+        if (!configured()) {
+            call.reject("Push messaging is not configured in this build.")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissionGranted()) {
+            requestPermissionForAlias("notifications", call, "notificationPermissionResult")
+        } else {
+            notificationPermissionResult(call)
+        }
+    }
+
+    @PermissionCallback
+    private fun notificationPermissionResult(call: PluginCall) {
+        call.resolve(JSObject().put("permitted", permissionGranted()))
+    }
+
+    @PluginMethod
+    fun getToken(call: PluginCall) {
+        if (!configured() || !permissionGranted()) {
+            call.reject("Push messaging is unavailable or permission is denied.")
+            return
+        }
+        FirebaseMessaging.getInstance().token.addOnCompleteListener { result ->
+            val token = if (result.isSuccessful) result.result else null
+            if (token.isNullOrEmpty()) call.reject("Could not register this device for notifications.")
+            else call.resolve(JSObject().put("token", token))
+        }
+    }
+
+    @PluginMethod
+    fun activate(call: PluginCall) {
+        val owner = call.getString("owner")
+        val token = call.getString("token")
+        if (!configured() || !permissionGranted() || owner.isNullOrBlank() || token.isNullOrBlank()) {
+            call.reject("Cannot enable notifications on this device.")
+            return
+        }
+        try {
+            PushConsent.write(context, PushConsent.Registration(owner, token))
+            FirebaseMessaging.getInstance().isAutoInitEnabled = true
+            call.resolve()
+        } catch (_: Exception) {
+            call.reject("Could not save notification preferences.")
+        }
+    }
+
+    @PluginMethod
+    fun deactivate(call: PluginCall) {
+        try {
+            val previous = PushConsent.clear(context)
+            // Public data messages are gated by the consent file, even offline.
+            TrackForgePushService.cancelNotifications(context)
+            if (configured()) FirebaseMessaging.getInstance().isAutoInitEnabled = false
+            val result = JSObject()
+            if (previous != null) {
+                result.put("owner", previous.owner)
+                result.put("token", previous.token)
+            }
+            call.resolve(result)
+        } catch (_: Exception) {
+            call.reject("Could not remove notification preferences.")
+        }
+    }
+}
