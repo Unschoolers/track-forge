@@ -15,13 +15,21 @@ const storage = vi.hoisted(() => ({
   rows: new Map<string, Row>(),
   beforeBatch: undefined as (() => void) | undefined,
   loseResponse: false,
+  staleReceiptRead: false,
+  staleProgressRead: false,
+  failObservation: false,
   revision: 0,
   config: vi.fn(),
 }))
 
 function item(id: string, userId: string) {
   return {
-    read: async () => ({ resource: structuredClone(storage.rows.get(`${userId}:${id}`)) }),
+    read: async (options?: { sessionToken?: string }) => {
+      if (storage.staleProgressRead && id === 'progress') return { resource: undefined }
+      if (storage.staleReceiptRead && id.startsWith('shop:') && options?.sessionToken !== 'synthetic-stable')
+        throw Object.assign(new Error('Receipt replica is behind'), { code: 404 })
+      return { resource: structuredClone(storage.rows.get(`${userId}:${id}`)) }
+    },
     replace: async (row: Row, options: { accessCondition: { condition: string } }) => {
       if (storage.rows.get(`${userId}:${id}`)?._etag !== options.accessCondition.condition) throw new Error('Progress ETag mismatch')
       storage.rows.set(`${userId}:${id}`, { ...structuredClone(row), _etag: String(++storage.revision) })
@@ -52,7 +60,8 @@ function changedRow(operation: OperationInput, userId: string): Row {
 async function batch(operations: OperationInput[], userId: string) {
   const first = operations[0]
   if (first?.operationType === 'Create' && (first.resourceBody as Row).kind === 'session-observation') {
-    return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': 'synthetic' } }
+    if (storage.failObservation) throw new Error('Partition observation unavailable')
+    return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': 'synthetic-stable' } }
   }
   storage.beforeBatch?.()
   const rejected = operations.map(operation => rejectedOperation(operation, userId))
@@ -115,6 +124,9 @@ beforeEach(() => {
   storage.rows.clear()
   storage.beforeBatch = undefined
   storage.loseResponse = false
+  storage.staleReceiptRead = false
+  storage.staleProgressRead = false
+  storage.failObservation = false
   storage.config.mockReset().mockResolvedValue({
     ...DEFAULT_SHOP_CONFIG,
     listings: DEFAULT_SHOP_CONFIG.listings.map(listing => ({ ...listing, published: true })),
@@ -167,6 +179,52 @@ it('honors the committed receipt after a lost response and a rate change', async
   expect(await readShopOperation(config, '222', firstId)).toBeNull()
   await expect(commitShopOperation(config, userId, { ...buy(153), expectedRevision: 2 }, now)).rejects.toMatchObject({ status: 409 })
   expect((await readProgress(config, userId))?.ledger.inventory.gold).toBe(5)
+})
+
+it('recovers a committed operation when an unfenced receipt read would return 404', async () => {
+  seed(153)
+  storage.loseResponse = true
+  await expect(commitShopOperation(config, userId, buy(153), now)).rejects.toThrow('Response lost after commit')
+  storage.loseResponse = false
+  storage.staleReceiptRead = true
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 2 })
+  storage.config.mockReset().mockRejectedValue(new Error('Current terms unavailable'))
+
+  const recovered = await readShopOperation(config, userId, firstId)
+  expect(recovered).toMatchObject({ operationId: firstId, balance: 3 })
+  expect(await commitShopOperation(config, userId, buy(153), now + 1)).toEqual(recovered)
+  expect(storage.config).not.toHaveBeenCalled()
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 2, ledger: { inventory: { gold: 5 } }, shop: { coins: 3 } })
+})
+
+it('settles one operation when concurrent tries share an ID and receipt replicas are behind', async () => {
+  seed(153)
+  storage.staleReceiptRead = true
+  const [first, second] = await Promise.all([
+    commitShopOperation(config, userId, buy(153), now),
+    commitShopOperation(config, userId, buy(153), now + 1),
+  ])
+  expect(first).toEqual(second)
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 2, ledger: { inventory: { gold: 5 } }, shop: { coins: 3 } })
+})
+
+it('keeps a receipt outcome indeterminate when a fresh partition read is unavailable', async () => {
+  seed(153)
+  await commitShopOperation(config, userId, buy(153), now)
+  storage.failObservation = true
+  await expect(readShopOperation(config, userId, firstId)).rejects.toThrow('Partition observation unavailable')
+  await expect(commitShopOperation(config, userId, buy(153), now + 1)).rejects.toThrow('Partition observation unavailable')
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 2, ledger: { inventory: { gold: 5 } }, shop: { coins: 3 } })
+})
+
+it('keeps reconciliation pending when a receipt exists but progress is unavailable', async () => {
+  seed(153)
+  await commitShopOperation(config, userId, buy(153), now)
+  storage.staleProgressRead = true
+  await expect(readShopOperation(config, userId, firstId)).rejects.toThrow('Shop progress unavailable for stored receipt.')
+  await expect(commitShopOperation(config, userId, buy(153), now + 1)).rejects.toThrow('Shop progress unavailable for stored receipt.')
+  storage.staleProgressRead = false
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 2, shop: { coins: 3 } })
 })
 
 it('rejects the other checkout after one concurrent checkout commits', async () => {
