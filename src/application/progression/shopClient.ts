@@ -43,7 +43,8 @@ export class CloudShopClient implements ShopClient {
   private readonly flight = new AccountSyncFlight<ShopReceipt>('Another account shop operation is finishing.')
 
   constructor(private readonly request: CloudAccountRequest, private readonly storage: KeyValueStore,
-    private readonly scope: () => AccountSyncScope | undefined) {}
+    private readonly scope: () => AccountSyncScope | undefined,
+    private readonly confirmed?: (receipt: ShopReceipt) => void) {}
 
   async getConfig(): Promise<ShopConfig> {
     const scope = this.requireAccount()
@@ -110,6 +111,7 @@ export class CloudShopClient implements ShopClient {
 
   private accept(scope: AccountSyncScope, receipt: ShopReceipt): ShopReceipt {
     this.clearPending(scope, receipt.command)
+    this.confirmed?.(receipt)
     return receipt
   }
 
