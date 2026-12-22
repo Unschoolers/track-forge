@@ -8,6 +8,10 @@
   min-inline-size: 0;
 }
 
+.shop-studio-field {
+  align-items: center;
+}
+
 .shop-studio [hidden] {
   display: none;
 }
@@ -40,10 +44,6 @@
 .shop-studio-preview h2,
 .shop-studio-preview p {
   margin: 0;
-}
-
-.shop-studio-field {
-  align-items: center;
 }
 
 .shop-studio-field input,

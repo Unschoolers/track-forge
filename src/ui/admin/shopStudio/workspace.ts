@@ -83,7 +83,7 @@ function readWorkspace(value: unknown): ShopConfigWorkspace {
   return workspace
 }
 
-export function createShopWorkspace(request: Request, validSession: () => boolean) {
+function createWorkspaceView(publish: () => Promise<void>, discard: () => Promise<void>) {
   const root = element('div', 'shop-studio')
   const status = element('p', 'admin-status', 'Loading live terms…')
   status.setAttribute('role', 'status')
@@ -93,10 +93,21 @@ export function createShopWorkspace(request: Request, validSession: () => boolea
   const preview = createPreview()
   const save = button('Publish changes', 'shop-studio-publish', () => { void publish() }, 'tf-menu-action tf-menu-action--primary')
   const reload = button('Discard draft and reload', 'shop-studio-discard', () => {
-    if (window.confirm('Discard your unsaved changes and reload live shop terms?')) void refresh(true)
+    if (window.confirm('Discard your unsaved changes and reload live shop terms?')) void discard()
   }, 'tf-menu-action')
   actions.append(save, reload)
   root.append(status, actions, preview.element, form, history)
+  return { root, status, actions, form, history, preview, save, reload }
+}
+
+function confirmPublication(base: ShopConfig, draft: ShopConfig): boolean {
+  const changes = listingChanges(base, draft).length
+  const rate = base.rate !== draft.rate ? ` The exchange rate will be ${draft.rate} coins per SR can.` : ''
+  return window.confirm(`Publish revision ${base.revision + 1} with changes to ${changes} listings?${rate}`)
+}
+
+export function createShopWorkspace(request: Request, validSession: () => boolean) {
+  const { root, status, actions, form, history, preview, save, reload } = createWorkspaceView(publish, () => refresh(true))
   preview.element.addEventListener('input', showPreview)
   let base: ShopConfig | undefined
   let editor: ReturnType<typeof createEditor> | undefined
@@ -143,21 +154,25 @@ export function createShopWorkspace(request: Request, validSession: () => boolea
     }
   }
 
-  async function refresh(discard = false): Promise<void> {
-    if (!active() || busy) return
+  async function updateWorkspace(load: () => Promise<unknown>, accept: (workspace: ShopConfigWorkspace) => void): Promise<void> {
     busy = true
     syncControls()
     try {
-      const workspace = readWorkspace(await request())
-      if (!active()) return
-      if (discard) apply(workspace)
-      else considerLive(workspace)
+      const workspace = readWorkspace(await load())
+      if (active()) accept(workspace)
     } catch (error) {
-      if (active()) status.textContent = errorMessage(error)
+      if (!active()) return
+      if (error instanceof ShopConfigConflict) stale = true
+      status.textContent = errorMessage(error)
     } finally {
       busy = false
       syncControls()
     }
+  }
+
+  async function refresh(discard = false): Promise<void> {
+    if (!active() || busy) return
+    return updateWorkspace(request, discard ? apply : considerLive)
   }
 
   async function publish(): Promise<void> {
@@ -167,23 +182,9 @@ export function createShopWorkspace(request: Request, validSession: () => boolea
       status.textContent = 'Use whole positive prices and rates, enter both UTC dates for each window, and set the sale price below the base price.'
       return
     }
-    const changes = listingChanges(base, draft).length
-    const rate = base.rate !== draft.rate ? ` The exchange rate will be ${draft.rate} coins per SR can.` : ''
-    if (!window.confirm(`Publish revision ${base.revision + 1} with changes to ${changes} listings?${rate}`)) return
-    busy = true
-    syncControls()
-    try {
-      const payload = { expectedRevision: base.revision, rate: draft.rate, listings: draft.listings }
-      const workspace = readWorkspace(await request(payload))
-      if (active()) apply(workspace)
-    } catch (error) {
-      if (!active()) return
-      stale = error instanceof ShopConfigConflict
-      status.textContent = errorMessage(error)
-    } finally {
-      busy = false
-      syncControls()
-    }
+    if (!confirmPublication(base, draft)) return
+    const payload = { expectedRevision: base.revision, rate: draft.rate, listings: draft.listings }
+    return updateWorkspace(() => request(payload), apply)
   }
 
   return { element: root, refresh, dispose: () => { disposed = true; preview.dispose() } }

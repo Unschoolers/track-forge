@@ -437,19 +437,19 @@ async function switchTab(next: typeof tab): Promise<void> {
   places.restore(tab, list)
   await ready
 }
-function refreshTab(explicitRefresh = false): Promise<void> {
+async function refreshTab(explicitRefresh = false): Promise<void> {
   if (explicitRefresh) decisionFeedback.clear()
-  if (!authenticated || authBusy || tab === 'races') return Promise.resolve()
-  if (tab === 'seasons') return seasonStudio?.refresh(explicitRefresh) ?? Promise.resolve()
-  if (tab === 'shop') return shopStudio?.refresh() ?? Promise.resolve()
+  if (!authenticated || authBusy || tab === 'races') return
+  if (tab === 'seasons') return seasonStudio?.refresh(explicitRefresh)
+  if (tab === 'shop') return shopStudio?.refresh()
   if (isTool(tab)) {
     if (tab === 'market' && marketPanel) return marketPanel.refresh()
     mountTool(tab)
-    return Promise.resolve()
+    return
   }
   if (tab === 'content') return refreshContentStudio(explicitRefresh)
-  if (tab === 'cups') return cupPanel?.refresh() ?? Promise.resolve()
-  if (tab === 'announcements') return announcementPanel?.refresh() ?? Promise.resolve()
+  if (tab === 'cups') return cupPanel?.refresh()
+  if (tab === 'announcements') return announcementPanel?.refresh()
   if (tab === 'overview') return refreshHome(explicitRefresh)
   return loadQueue()
 }
