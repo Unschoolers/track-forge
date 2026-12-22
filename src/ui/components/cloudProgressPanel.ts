@@ -8,6 +8,7 @@ import { androidRelease } from '@/infrastructure/updates/androidRelease'
 import { readGamePhysicsVersion } from '@/infrastructure/updates/gamePhysicsVersion'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
+import { createPushNotificationPanel } from './pushNotificationPanel'
 import { hasCloudSyncFailure, hasPendingCloudSync } from '@/ui/components/cloudSyncStatus'
 
 function accountIcon(): SVGSVGElement {
@@ -158,6 +159,7 @@ type CloudPanelContext = {
   render: () => void
   action: (parent: HTMLElement, label: string, id: string, operation: () => Promise<void>, preserveError?: boolean) => void
   report: (info: CloudSyncInfo | undefined) => ReturnType<typeof createCloudDiagnosticsReport>
+  pushPanel: ReturnType<typeof createPushNotificationPanel> | undefined
 }
 
 export function createCloudProgressPanel(client: CloudProgressPort, _local: QuestLedger | undefined,
@@ -172,6 +174,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   const run = createCloudOperationRunner(client, state, render, options.careerAccountReady)
   const context: CloudPanelContext = {
     root, client, syncDevice, options, state, render,
+    pushPanel: client.pushNotifications ? createPushNotificationPanel(client.pushNotifications) : undefined,
     action(parent, label, id, operation, preserveError = false) {
       const control = createMenuAction(label, id, () => run(operation, preserveError))
       control.disabled = state.controlsDisabled
@@ -472,6 +475,10 @@ function renderCloudPanel(context: CloudPanelContext): void {
     appendDeletionMessage()
     renderAccountActions(info)
     renderDiagnostics(info)
+    if (context.pushPanel) {
+      root.append(context.pushPanel.root)
+      void context.pushPanel.refresh()
+    }
   }
   render()
 }
