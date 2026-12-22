@@ -1,11 +1,11 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vitest/config'
-import { parseGameVersion } from './src/infrastructure/gameVersion'
 
 export default defineConfig(({ command }) => ({
   ...(command === 'build' ? {
     define: {
-      'import.meta.env.TRACKFORGE_GAME_VERSION': JSON.stringify(parseGameVersion(process.env.GITHUB_SHA)),
+      // Keep config independent of game source: matched physics runs this config on the base revision.
+      'import.meta.env.TRACKFORGE_GAME_VERSION': JSON.stringify(process.env.GITHUB_SHA ?? null),
     },
   } : {}),
   // The same game bundle must load at the site root and in itch.io's
