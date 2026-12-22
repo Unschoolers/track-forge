@@ -182,6 +182,9 @@ jobs:
     needs: web-build
     if: needs.web-build.outputs.android == 'true'
     runs-on: ubuntu-latest
+    env:
+      # Firebase client configuration is bundled in the APK; never pass service-account keys here.
+      TRACKFORGE_FIREBASE_CONFIG_JSON: ${{ vars.TRACKFORGE_FIREBASE_CONFIG_JSON }}
     outputs:
       apk_artifact_id: ${{ steps.apk.outputs.artifact-id }}
       preview_apk_artifact_id: ${{ steps.preview-apk.outputs.artifact-id }}
