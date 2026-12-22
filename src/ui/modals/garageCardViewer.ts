@@ -139,7 +139,13 @@ export function createGarageCardViewer(initial: RewardReveal, actions: CardViewe
   let current = initial
   const read = actions.readHistory
   let history: ReturnType<ReadSeasonCardHistory> | undefined
+  let historyOutfits = actions.snapshot()?.ownedOutfits
   const readHistory = read && (() => {
+    const outfits = actions.snapshot()?.ownedOutfits
+    if (outfits !== historyOutfits) {
+      historyOutfits = outfits
+      history = undefined
+    }
     history ??= read()
     return history
   })
