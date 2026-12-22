@@ -131,6 +131,14 @@ function paintHistoryCursor(request: HttpRequest): number | undefined {
   return before
 }
 
+async function readPlayerProgressionHistory(config: ApiConfig, userId: string) {
+  const progress = await readProgress(config, userId)
+  const [outfits, seasonCardDates] = await Promise.all([
+    readOutfitHistory(config, progress), readSeasonCardDates(config, progress),
+  ])
+  return progressionHistory(progress, { ...outfits, ...(seasonCardDates ? { seasonCardDates } : {}) })
+}
+
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -154,13 +162,7 @@ export function handler(action: Action) {
         return response(HTTP_STATUS.ok, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
       }
       if (action === 'progression-history') {
-        const progress = await readProgress(config, userId)
-        const [outfits, seasonCardDates] = await Promise.all([
-          readOutfitHistory(config, progress), readSeasonCardDates(config, progress),
-        ])
-        return response(HTTP_STATUS.ok, progressionHistory(progress, {
-          ...outfits, ...(seasonCardDates ? { seasonCardDates } : {}),
-        }), origin)
+        return response(HTTP_STATUS.ok, await readPlayerProgressionHistory(config, userId), origin)
       }
       const body = principal.kind === 'guest' && action === 'outfit' ? await readBody(request) : undefined
       if (body && (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`))
