@@ -5,6 +5,8 @@ import { guestNavigationController } from './guestNavigation'
 import { GuestAccountPrompt, guestAccountActions } from './guestAccountPrompt'
 import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
+import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
+import { ShopPresenter } from './shopPresenter'
 import { garageShopTrialActions } from './garageShopTrialActions'
 import { garageSkinTrialActions } from './garageSkinTrialActions'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
@@ -104,6 +106,7 @@ export class DomUiHost implements UiHost {
   private inboxAccount: string | undefined
   private inboxEpoch: number | undefined
   private inboxAllowed: boolean | undefined
+  private shopPresenter: ShopPresenter | undefined
   private garageAccount: string | undefined
   private garageEpoch: number | undefined
   private readonly profileCollection = new ProfileCollectionPresenter()
@@ -126,11 +129,7 @@ export class DomUiHost implements UiHost {
     this.controller = guestNavigationController(controller, () =>
       runtime.cloudProgress?.snapshot()?.accountKind === 'guest',
     () => {
-      const link = runtime.secureAccount ?? (runtime.cloudProgress?.linkGuest ? async () => { await runtime.cloudProgress?.linkGuest?.() } : undefined)
-      if (link) this.guestPrompt.show(this.root, link, () => {
-        if (this.mounted) this.render(this.controller.snapshot())
-      }, guestAccountActions(runtime.cloudProgress))
-      else this.showTransientNotice('Securing accounts is not available yet.')
+      this.secureGuestAccount()
     })
     this.cupResults = new CupResultsPresenter(this.controller, runtime, {
       getCleanup: () => this.overlayCleanup,
@@ -379,13 +378,23 @@ export class DomUiHost implements UiHost {
       this.root.querySelector('.racer-reward-modal'))
   }
 
+  private secureGuestAccount(): void {
+    const runtime = this.runtime
+    const link = runtime.secureAccount ?? (runtime.cloudProgress?.linkGuest ? async () => { await runtime.cloudProgress?.linkGuest?.() } : undefined)
+    if (link) this.guestPrompt.show(this.root, link, () => {
+      if (this.mounted) this.render(this.controller.snapshot())
+    }, guestAccountActions(runtime.cloudProgress))
+    else this.showTransientNotice('Securing accounts is not available yet.')
+  }
+
   private refreshExistingGarage(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
     if (previous?.overlay.type !== 'garage' || state.overlay.type !== 'garage' ||
-      previous.overlay.returnTo !== state.overlay.returnTo || previous.mode !== state.mode ||
+      previous.overlay.shop !== state.overlay.shop || previous.overlay.returnTo !== state.overlay.returnTo || previous.mode !== state.mode ||
       previous.cupPracticeAllowed !== state.cupPracticeAllowed ||
       previous.preferences.graphicsQuality !== state.preferences.graphicsQuality ||
       this.garageAccount !== this.runtime.cloudProgress?.snapshot()?.userId ||
       this.garageEpoch !== this.runtime.cloudProgress?.accountEpoch?.()) return false
+    if (state.overlay.shop) return this.shopPresenter?.refresh() ?? false
     const existing = this.root.querySelector<HTMLElement>('.garage-modal')
     return Boolean(existing && refreshGarageModal(existing, state.quests, state.notice))
   }
@@ -601,6 +610,14 @@ export class DomUiHost implements UiHost {
     const cloud = this.runtime.cloudProgress
     this.garageAccount = cloud?.snapshot()?.userId
     this.garageEpoch = cloud?.accountEpoch?.()
+    if (overlay.shop) {
+      const shop = new ShopPresenter({
+        controller: this.controller, runtime: this.runtime, overlay, close, secureAccount: () => this.secureGuestAccount(),
+      })
+      this.shopPresenter = shop
+      this.overlayCleanup = () => { shop.dispose(); this.shopPresenter = undefined }
+      return shop.root
+    }
     const history = cloud?.paintHistory?.bind(cloud)
     const progressionHistory = cloud?.progressionHistory?.bind(cloud)
     const trialController = new AbortController()
@@ -617,21 +634,16 @@ export class DomUiHost implements UiHost {
       raceAgain: () => this.controller.dispatch(weeklyCup ? { type: 'start-weekly-cup', week: weeklyCup.week } : { type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
       ...(this.runtime.cloudProgress?.convertPaint ? { convert: (car, color, batches) => this.controller.dispatch({ type: 'convert-car-paint', car, color, batches }) } : {}),
-      neon: color => {
-        const preferences = { ...this.controller.snapshot().preferences }
-        if (color) preferences.neonColor = color
-        else delete preferences.neonColor
-        this.controller.dispatch({ type: 'set-preferences', preferences })
-        return this.controller.snapshot().preferences.neonColor === color
-      },
+      ...((overlay.returnTo === 'home' || overlay.returnTo === 'race-setup') && cloud?.shop && cloud.snapshot()?.progress
+        ? { openStore: (car: CarId, draft: PlayerBuilds, exchange: boolean) => this.controller.dispatch({ type: 'open-shop', car, draft, exchange }) } : {}),
       outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(history ? { history } : {}),
       ...(progressionHistory ? { progressionHistory } : {}),
       historyRevision: () => cloud?.snapshot()?.progress?.revision,
       registerCleanup: cleanup => { this.overlayCleanup = () => { trialController.abort(); cleanup() } },
-    }, { initialDraft: overlay.draft, restoreShop: overlay.restoreShop,
-      notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, initialNeon: state.preferences.neonColor, multiplayer: overlay.returnTo === 'nearby', rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
+    }, { initialDraft: overlay.draft, restoreShop: overlay.restoreShop, restoreTab: overlay.restoreTab,
+      notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, multiplayer: overlay.returnTo === 'nearby', rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
   }
   private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {
     if (!state.quests) return

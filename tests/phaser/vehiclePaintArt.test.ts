@@ -14,16 +14,15 @@ type Bitmap = HTMLImageElement | HTMLCanvasElement
 function paintCanvas() {
   const pixels = new Map<Bitmap, Uint8ClampedArray>()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
-    const canvas = this
     return {
-      canvas,
+      canvas: this,
       drawImage: (image: Bitmap) => {
         const source = pixels.get(image)
-        if (source) pixels.set(canvas, source.slice())
+        if (source) pixels.set(this, source.slice())
       },
-      getImageData: () => ({ data: pixels.get(canvas)?.slice() }),
+      getImageData: () => ({ data: pixels.get(this)?.slice() }),
       createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
-      putImageData: ({ data }: ImageData) => pixels.set(canvas, data.slice()),
+      putImageData: ({ data }: ImageData) => pixels.set(this, data.slice()),
       globalCompositeOperation: 'source-over',
     } as unknown as CanvasRenderingContext2D
   })
@@ -50,6 +49,20 @@ describe('explicit shop finish artwork', () => {
 
     expect(rgba(canvas)).toEqual(factory)
     expect(rgba(onMetallicMask.mock.calls[0]?.[0])).toEqual([0, 0, 0, 129, ...Array(12).fill(0)])
+  })
+
+  it('keeps blue-tinted glass dark and blends the boundary of a stock panel before recoloring', () => {
+    const { bitmap, rgba } = paintCanvas()
+    const samples = [21, 38, 55, 255, 25, 70, 115, 255, 10, 90, 220, 255]
+    for (const paint of ['factory', 'silver'] as const) {
+      const onMetallicMask = vi.fn<(mask: HTMLCanvasElement) => void>()
+      createPaintedVehicleBitmap(bitmap(samples), 'blue', paint, { finish: 'metallic', onMetallicMask })
+      const mask = rgba(onMetallicMask.mock.calls[0]?.[0])
+      expect(mask?.[3]).toBe(0)
+      expect(mask?.[7]).toBeGreaterThan(0)
+      expect(mask?.[7]).toBeLessThan(255)
+      expect(mask?.[11]).toBe(255)
+    }
   })
 
   it('bakes a masked reflection onto the authored factory image in the Garage', () => {
