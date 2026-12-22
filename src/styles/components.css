@@ -139,9 +139,10 @@
 }
 .align-right { justify-self: end; text-align: right; }
 .hud-value { font-size: clamp(1rem, 4vw, 1.35rem); line-height: 1.2; }
-.race-countdown { position: absolute; inset: 50% auto auto 50%; display: grid; justify-items: center; gap: .3rem; opacity: 0; translate: -50% -50%; scale: .7; color: var(--color-text); font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 1rem; font-weight: 1000; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 .4rem 1.5rem #000b; transition: 120ms ease; pointer-events: none; }
+/* Keep the last cue above the enlarged car, even with Cup details above it. */
+.race-countdown { position: absolute; inset: auto auto max(46%, calc(100% / 3 + 3.5rem)) 50%; display: grid; justify-items: center; gap: .3rem; opacity: 0; translate: -50% 0; scale: .7; color: var(--color-text); font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 1rem; font-weight: 1000; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 .4rem 1.5rem #000b; transition: 120ms ease; pointer-events: none; }
 .race-countdown.visible { opacity: 1; scale: 1; }
-.countdown-value { font-size: clamp(4rem, 18vw, 9rem); line-height: 1; }
+.countdown-value { font-size: clamp(3.25rem, min(18vw, 16vh), 9rem); line-height: 1; }
 .cup-round-intro {
   display: grid;
   justify-items: center;
@@ -165,7 +166,17 @@
 .cup-round-intro > span { font-size: .75rem; }
 .cup-round-intro[hidden] { display: none; }
 .countdown-lights { display: flex; gap: .4rem; padding: .4rem .7rem; border-top: 2px solid var(--color-accent); background: #1d2737e8; clip-path: polygon(0 0, 100% 0, 100% 75%, calc(100% - .55rem) 100%, 0 100%); }
-.countdown-light { width: clamp(1rem, 4vw, 1.7rem); aspect-ratio: 1; border-radius: 50%; background: #59616b; box-shadow: inset 0 0 .25rem #000a; }
+.countdown-light { width: clamp(1rem, 4vmin, 1.7rem); aspect-ratio: 1; border-radius: 50%; background: #59616b; box-shadow: inset 0 0 .25rem #000a; }
+@media (max-height: 600px) {
+  .race-countdown { grid-template-columns: auto auto; align-items: center; column-gap: .65rem; }
+  .cup-round-intro { grid-column: 1 / -1; }
+  .countdown-lights { justify-self: end; }
+  .countdown-value { justify-self: start; }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .cup-round-intro { max-inline-size: min(35vw, 21rem); padding: .3rem .5rem; }
+  .cup-round-intro strong { font-size: 1rem; }
+}
 .race-countdown[data-signal='red'] .countdown-light-red { background: #ff5363; box-shadow: 0 0 .8rem #ff5363, inset 0 0 .2rem #fff9; }
 .race-countdown[data-signal='yellow'] .countdown-light-yellow { background: #ffdc58; box-shadow: 0 0 .8rem #ffdc58, inset 0 0 .2rem #fff9; }
 .race-countdown[data-signal='green'] .countdown-light-green { background: #69ed9b; box-shadow: 0 0 .8rem #69ed9b, inset 0 0 .2rem #fff9; }
@@ -331,7 +342,7 @@
   #ui-root .race-controls[data-layout='drag'] .steering-pad {
     --touch-steering-inset: 24px;
     font-size: min(2rem, 8vh, 9cqi);
-    transform: translate(var(--touch-steering-inset), -2.25rem);
+    transform: translate(var(--touch-steering-inset), var(--wheel-lift, -2.25rem));
     pointer-events: none;
   }
   #ui-root .race-controls[data-layout='drag'][data-hand='right'] .steering-pad {
@@ -352,6 +363,11 @@
     pointer-events: none;
     text-shadow: 0 2px 6px #000;
   }
+}
+
+/* On short phones the raised rim would cover the player's rear wheels. */
+@media (orientation: portrait) and (max-height: 700px) {
+  .race-controls { --wheel-lift: 0px; }
 }
 
 .race-controls[data-layout='buttons'] .steering-pad, .race-controls[data-layout='buttons'] .touch-steer-hint { display: none; }

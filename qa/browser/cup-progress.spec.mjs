@@ -62,11 +62,14 @@ test('championship scrolls and curated Cup starts on its first grid', async ({ p
       textFits: intro.scrollWidth <= intro.clientWidth + 1,
       focusSize: parseFloat(getComputedStyle(intro.querySelector('span:last-child')).fontSize),
       countdownSize: parseFloat(getComputedStyle(document.querySelector('.countdown-value')).fontSize),
+      carClearance: window.innerHeight * 2 / 3 - intro.parentElement.getBoundingClientRect().bottom,
     }))
     expect(layout.width).toBeLessThanOrEqual(layout.viewport * .85 + 1)
     expect(layout.textFits).toBe(true)
     expect(layout.focusSize).toBeLessThan(20)
     expect(layout.countdownSize).toBeGreaterThan(48)
+    // Leave room for the top half of the enlarged player car on the grid.
+    expect(layout.carClearance).toBeGreaterThan(48)
     // Intro layout has been rendered and measured; its dismissal follows the
     // race phase, not wall-clock countdown timing (covered by production smoke).
     await advanceCountdown(page)

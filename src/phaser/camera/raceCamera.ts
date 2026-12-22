@@ -1,7 +1,7 @@
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
-import type { RaceCameraHints } from '@/domain/race/raceState'
+import { RACE_COUNTDOWN_SECONDS, type RaceCameraHints } from '@/domain/race/raceState'
 
 export interface RaceCameraState {
   readonly x: number
@@ -25,6 +25,8 @@ export interface RaceCameraOptions {
  * follow/rotation algorithm. Higher zoom values move the camera closer.
  */
 export const RACE_CAMERA_TUNING = {
+  playerScreenY: 2 / 3,
+  countdownZoomMultiplier: 2,
   initialZoom: 1.2,
   normalStraightZoom: 1.2,
   fastestStraightZoom: 1.16,
@@ -63,6 +65,38 @@ export function createRaceCamera(
     zoom: options?.comfortMode ? comfortCameraZoom(options.viewport) : RACE_CAMERA_TUNING.initialZoom,
     shake: { x: 0, y: 0 },
   }
+}
+
+interface RaceCameraViewOptions extends Pick<RaceCameraOptions, 'dynamicZoom' | 'comfortMode'> {
+  readonly height: number
+  readonly countdown: number
+  readonly reducedMotion?: boolean
+}
+
+function presentationZoom(zoom: number, options: RaceCameraViewOptions): number {
+  if (!options.dynamicZoom) return RACE_CAMERA_TUNING.fixedZoom
+  if (options.reducedMotion || options.countdown <= 0) return zoom
+  // Smoothstep keeps the lens still at both ends, including a longer Nearby wait.
+  const remaining = clamp(options.countdown / RACE_COUNTDOWN_SECONDS, 0, 1)
+  const eased = remaining * remaining * (3 - 2 * remaining)
+  return zoom * (1 + (RACE_CAMERA_TUNING.countdownZoomMultiplier - 1) * eased)
+}
+
+/** Compose the rendered view without feeding the countdown back into gameplay zoom. */
+export function raceCameraView(
+  camera: RaceCameraState,
+  player: Vector2,
+  options: RaceCameraViewOptions,
+): Pick<RaceCameraState, 'x' | 'y' | 'zoom'> {
+  if (options.comfortMode) return camera
+  const zoom = presentationZoom(camera.zoom, options)
+  const forwardX = Math.cos(camera.angle)
+  const forwardY = Math.sin(camera.angle)
+  // Replace only the forward part of the smoothed preview. Keep its lateral
+  // movement through bends and use the displayed zoom to hold a steady anchor.
+  const along = (camera.x - player.x) * forwardX + (camera.y - player.y) * forwardY
+  const offset = (RACE_CAMERA_TUNING.playerScreenY - 0.5) * options.height / zoom - along
+  return { x: camera.x + forwardX * offset, y: camera.y + forwardY * offset, zoom }
 }
 
 function wrapAngle(angle: number): number {
