@@ -1,6 +1,7 @@
 import {
   PUSH_NOTIFICATION_EVENT_TYPES, type PushNotificationEventType, type PushNotificationRule,
 } from '../../../../src/domain/notifications/pushNotificationContract.js'
+import type { ItemDefinition } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -11,17 +12,18 @@ import { defaultPushRule, decodePushRule, notificationJobId, notificationTtl, PU
 const RULE_KIND = 'push-notification-rule-v1'
 const MAX_READY = 4
 const MAX_RECENT = 30
+const MAX_QUEUED_MANUAL = 30
 const container = (config: ApiConfig) => cosmosContainer(config, 'sessions')
 const item = (config: ApiConfig, id: string) => container(config).item(id, id)
 const ruleId = (type: PushNotificationEventType) => `push-rule:${type}`
 
-async function optionalRead<T>(config: ApiConfig, id: string): Promise<T | undefined> {
+async function optionalRead<T extends ItemDefinition>(config: ApiConfig, id: string): Promise<T | undefined> {
   try { return (await withCosmosRetry(() => item(config, id).read<T>())).resource }
   catch (error) { if (isNotFoundError(error)) return undefined; throw error }
 }
 
 export async function readPushRule(config: ApiConfig, type: PushNotificationEventType): Promise<PushNotificationRule> {
-  const row = await optionalRead<Record<string, unknown>>(config, ruleId(type))
+  const row = await optionalRead<Record<string, unknown> & ItemDefinition>(config, ruleId(type))
   if (!row) return defaultPushRule(type)
   if (row.kind !== RULE_KIND || row.type !== type) throw new Error('Invalid stored notification rule.')
   return decodePushRule(row)
@@ -50,6 +52,8 @@ export async function createNotificationJob(config: ApiConfig, job: Notification
       return
     }
     if (job.status === 'skipped') throw new HttpError(HTTP_STATUS.badRequest, 'This notification time has already expired.')
+    if ((await queuedManualNotifications(config)).length >= MAX_QUEUED_MANUAL)
+      throw new HttpError(HTTP_STATUS.tooManyRequests, 'Too many pending manual announcements. Cancel one before scheduling more.')
   }
   try { await withCosmosRetry(() => container(config).items.create(job)) }
   catch (error) {
@@ -70,7 +74,7 @@ export async function replaceNotificationJob(config: ApiConfig, job: Notificatio
   const { _etag, ...value } = job
   if (!_etag) throw new Error('Missing notification job revision.')
   try {
-    const result = await withCosmosRetry(() => item(config, job.id).replace({ ...value, ttl: notificationTtl(job.expiresAt, now) },
+    const result = await withCosmosRetry(() => item(config, job.id).replace<NotificationJob>({ ...value, ttl: notificationTtl(job.expiresAt, now) },
       { accessCondition: { type: 'IfMatch', condition: _etag } }))
     const next = result.resource
     if (!next?._etag) throw new Error('Notification checkpoint unavailable.')
@@ -97,10 +101,23 @@ export async function readyNotificationJobs(config: ApiConfig, now: number): Pro
   return result.resources
 }
 
-export async function recentNotificationJobs(config: ApiConfig): Promise<NotificationJob[]> {
+async function queuedManualNotifications(config: ApiConfig): Promise<NotificationJob[]> {
   const result = await withCosmosRetry(() => container(config).items.query<NotificationJob>({
-    query: 'SELECT TOP 30 * FROM c WHERE c.kind = @kind ORDER BY c.occurredAt DESC',
+    query: 'SELECT TOP 30 * FROM c WHERE c.kind = @kind AND c.type = "manual" AND (c.status = "pending" OR c.status = "processing") ORDER BY c.occurredAt ASC',
     parameters: [{ name: '@kind', value: PUSH_JOB_KIND }],
-  }, { maxItemCount: MAX_RECENT }).fetchAll())
+  }, { maxItemCount: MAX_QUEUED_MANUAL }).fetchAll())
   return result.resources
+}
+
+/** Pending manual announcements stay visible and cancellable ahead of recent history. */
+export async function recentNotificationJobs(config: ApiConfig): Promise<NotificationJob[]> {
+  const [queued, recent] = await Promise.all([
+    queuedManualNotifications(config),
+    withCosmosRetry(() => container(config).items.query<NotificationJob>({
+      query: 'SELECT TOP 30 * FROM c WHERE c.kind = @kind ORDER BY c.occurredAt DESC',
+      parameters: [{ name: '@kind', value: PUSH_JOB_KIND }],
+    }, { maxItemCount: MAX_RECENT }).fetchAll()),
+  ])
+  const included = new Set(queued.map(job => job.id))
+  return [...queued, ...recent.resources.filter(job => !included.has(job.id))]
 }
