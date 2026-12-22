@@ -1,7 +1,7 @@
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { decodeShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
 
-export function shopOperationRecordId(operationId: string): string {
+function shopOperationRecordId(operationId: string): string {
   return `shop:${operationId}`
 }
 

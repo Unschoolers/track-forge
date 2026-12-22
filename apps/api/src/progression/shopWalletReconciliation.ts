@@ -21,27 +21,33 @@ function duplicateReceipt(left: ShopReceipt, right: ShopReceipt): boolean {
     left.balance === right.balance && left.timestamp === right.timestamp
 }
 
+function indexOperation(operations: Map<string, ShopReceipt>, row: Record<string, unknown>, revision: number): void {
+  const saved = decodeShopOperationRecord(row)
+  if (!saved) throw new Error('Invalid Shop wallet operation.')
+  const { receipt, id } = saved
+  if (receipt.command.expectedRevision >= revision) return
+  const prior = operations.get(id)
+  if (prior && !duplicateReceipt(prior, receipt)) throw new Error('Conflicting Shop wallet operation.')
+  operations.set(id, receipt)
+}
+
+function indexDebit(debits: Map<string, PaintTransaction>, row: Record<string, unknown>, sequence: number): void {
+  const debit = decodePaintTransaction(row)
+  if (debit?.type !== 'shop-sale') throw new Error('Invalid Shop wallet paint debit.')
+  if (debit.sequence > sequence) return
+  const prior = debits.get(debit.sourceId)
+  if (prior && JSON.stringify(prior) !== JSON.stringify(debit)) throw new Error('Conflicting Shop paint debit.')
+  debits.set(debit.sourceId, debit)
+}
+
 function indexRows({ owner, revision, rows, paintSequence }: ShopReconciliationInput) {
   const operations = new Map<string, ShopReceipt>()
   const debits = new Map<string, PaintTransaction>()
   for (const row of rows) {
     if (!ownerRecord(row, owner)) throw new Error('Unexpected Shop wallet owner.')
-    if (row.kind === 'shop-operation') {
-      const saved = decodeShopOperationRecord(row)
-      if (!saved) throw new Error('Invalid Shop wallet operation.')
-      const { receipt, id } = saved
-      if (receipt.command.expectedRevision >= revision) continue
-      const prior = operations.get(id)
-      if (prior && !duplicateReceipt(prior, receipt)) throw new Error('Conflicting Shop wallet operation.')
-      operations.set(id, receipt)
-      continue
-    }
-    const debit = decodePaintTransaction(row)
-    if (debit?.type !== 'shop-sale') throw new Error('Invalid Shop wallet paint debit.')
-    if (debit.sequence > paintSequence) continue
-    const prior = debits.get(debit.sourceId)
-    if (prior && JSON.stringify(prior) !== JSON.stringify(debit)) throw new Error('Conflicting Shop paint debit.')
-    debits.set(debit.sourceId, debit)
+    if (row.isTest === true) continue
+    if (row.kind === 'shop-operation') indexOperation(operations, row, revision)
+    else indexDebit(debits, row, paintSequence)
   }
   return { operations, debits }
 }
@@ -105,6 +111,9 @@ export function reconcileShopWallet(input: ShopReconciliationInput) {
   return {
     complete: input.complete, observedBalance: input.balance, openingCoins: 0, operations: operations.size,
     ...summary, ...links, recordedPaidBalance: input.complete ? reconstructed : null,
+    balanceDiscontinuities: input.complete ? summary.balanceDiscontinuities : null,
+    missingDebits: input.complete ? links.missingDebits : null,
+    orphanDebits: input.complete ? links.orphanDebits : null,
     unattributedCoins: input.complete && Number.isSafeInteger(difference) ? difference : null,
     coverage: 'recorded-shop-operations' as const,
   }

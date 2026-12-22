@@ -48,7 +48,8 @@ it('detects a different debit with the same can count and preserves unexplained 
 
 it('keeps incomplete coverage unknown and refuses foreign or conflicting operation rows', () => {
   expect(reconcileShopWallet({ ...base, complete: false, rows: [purchased] })).toMatchObject({
-    recordedPaidBalance: null, unattributedCoins: null, complete: false,
+    recordedPaidBalance: null, unattributedCoins: null, missingDebits: null, orphanDebits: null,
+    balanceDiscontinuities: null, complete: false,
   })
   expect(() => reconcileShopWallet({ ...base, rows: [{ ...purchased, userId: '222' }] })).toThrow('Unexpected Shop wallet owner')
   expect(() => reconcileShopWallet({ ...base, rows: [purchased, operation(purchase, 2, 50, 200, 4)] }))
