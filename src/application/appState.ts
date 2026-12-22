@@ -114,6 +114,7 @@ export interface AppSnapshot {
   readonly rankedRun?: RankedRunStatus | undefined
   readonly cupPracticeAllowed?: boolean
   readonly quests?: QuestSnapshot | undefined
+  readonly raceShopAppearances?: Readonly<Record<CarId, import('@/domain/progression/shopAppearance').ShopAppearance>> | undefined
   readonly careerMastery?: MasteryOverview | undefined
   readonly careerRun?: CareerRunStatus | undefined
   readonly career?: { readonly owner: string; readonly progress: DriverProgressSnapshot; readonly readOnly: boolean; readonly error: string | null } | undefined
