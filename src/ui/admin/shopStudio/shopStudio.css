@@ -1,0 +1,86 @@
+.shop-studio,
+.shop-studio-listing,
+.shop-studio-dates,
+.shop-studio-field,
+.shop-studio-preview {
+  display: grid;
+  gap: 0.65rem;
+  min-inline-size: 0;
+}
+
+.shop-studio [hidden] {
+  display: none;
+}
+
+.shop-studio-actions,
+.shop-studio-listings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+}
+
+.shop-studio-editor,
+.shop-studio-history,
+.shop-studio-preview,
+.shop-studio-listing {
+  padding: 0.75rem;
+}
+
+.shop-studio-editor,
+.shop-studio-editor > .shop-studio-field {
+  margin-block-end: 0.75rem;
+  min-inline-size: 0;
+}
+
+.shop-studio-editor legend {
+  font-weight: 700;
+}
+
+.shop-studio-listing h3,
+.shop-studio-preview h2,
+.shop-studio-preview p {
+  margin: 0;
+}
+
+.shop-studio-field {
+  align-items: center;
+}
+
+.shop-studio-field input,
+.shop-studio-field select {
+  box-sizing: border-box;
+  min-block-size: 44px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  font-size: 1rem;
+}
+
+.shop-studio-field:has(input[type="checkbox"]) {
+  grid-template-columns: 1fr auto;
+  min-block-size: 44px;
+}
+
+.shop-studio-field input[type="checkbox"] {
+  margin: 0 0.5rem 0 0;
+  inline-size: 1.3rem;
+}
+
+.shop-studio-dates summary,
+.shop-studio-history summary {
+  align-content: center;
+  min-block-size: 44px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.shop-studio-art {
+  display: grid;
+  min-block-size: 5rem;
+  place-items: center;
+  background: radial-gradient(ellipse closest-side, var(--shop-preview-glow, transparent), transparent);
+}
+
+.shop-studio-art canvas {
+  max-inline-size: min(70%, 12rem);
+  block-size: auto;
+}

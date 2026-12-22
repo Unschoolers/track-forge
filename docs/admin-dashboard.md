@@ -15,6 +15,12 @@ Distinct reporting accounts per exact content revision, or explicitly reported c
 
 Creator suspension reversal remains available using the existing terminal operator route; the dashboard does not yet include a suspension registry browser. Track review displays a route preview and lets you save the exact signed track for in-game inspection. Cup review displays the name, time and replay traces. These are inspection aids, not proof of a violation.
 
+## Shop Studio (owner-only)
+
+Open **Shop Studio** from Home or the **Studio** group under More. Set coins per eligible Super Rare can, then adjust the base price, publication and featured placement for each car and cosmetic. **Schedule and sale** accepts listing and sale times in UTC. Set both dates for each enabled window. A listing or sale starts at its opening time and ends just before its closing time. Sale prices use whole coins and must be below the base price.
+
+Select a listing and time in **Storefront preview** to see draft terms and vehicle artwork. Neon uses a sample Gold swatch. Clear the preview time to check the current time. Publish changes after reviewing the confirmation. The server creates a new revision and records the owner, time and changes in **Publication history**. If another browser publishes first, the conflicting draft remains visible until you discard it and load the live terms. Unpublishing stops new purchases and preserves existing purchases.
+
 ## Season Studio (owner-only)
 
 Open **Season Studio** from Home or the Studio group under More. **Cup schedule**, **Editor** and **Simulator** are the three top-level tabs. Cup schedule opens first. The banner shows local pass dates and the number of results that count. Each championship week uses its registered Cup ID, even when a race moves. Tap a week to open that exact entry in Cup Studio. The owner calendar covers the current Cup and seven future Cups. Earlier weeks and weeks beyond the calendar have no race details here.
