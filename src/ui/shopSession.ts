@@ -63,9 +63,9 @@ export class ShopSession {
     }
     this.message = 'Checking your inventory…'
     try {
-      const receipt = await cloud.shop.recover()
+      await cloud.shop.recover()
       if (!this.active() || this.generation !== id) return
-      if (receipt) await cloud.refresh(this.lifetime.signal, false)
+      await cloud.refresh(this.lifetime.signal, false)
       if (!this.active() || this.generation !== id) return
       const config = await cloud.shop.getConfig()
       if (!this.active() || this.generation !== id) return

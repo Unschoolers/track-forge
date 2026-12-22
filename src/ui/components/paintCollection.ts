@@ -92,17 +92,17 @@ function conversionPicker(color: PaintColor, target: PaintColor, available: numb
   const remainder = element('small', 'paint-convert-remainder')
   preview.append(exchange, remainder)
   const source = PAINT_COLORS[color].label
-  const describe = (count: number) => `${count * PAINT_CONVERSION_COST} ${source} cans → ${count} ${PAINT_COLORS[target].label} ${count === 1 ? 'can' : 'cans'}`
+  const describeConversion = (count: number) => `${count * PAINT_CONVERSION_COST} ${source} cans → ${count} ${PAINT_COLORS[target].label} ${count === 1 ? 'can' : 'cans'}`
   let batches = 1
   const change = (count: number) => {
     batches = count
     const left = available - count * PAINT_CONVERSION_COST
-    exchange.textContent = describe(count)
+    exchange.textContent = describeConversion(count)
     remainder.textContent = `${left} ${source} ${left === 1 ? 'can' : 'cans'} left`
   }
   const controls = createPaintQuantity({
     action: 'paint-convert', label: 'Paint conversion quantity', min: 1, max: maximum, value: batches,
-    stepLabel: String(PAINT_CONVERSION_COST), format: describe, change,
+    stepLabel: String(PAINT_CONVERSION_COST), format: describeConversion, change,
   })
   return { preview, controls: maximum > 1 ? [controls] : [], batches: () => batches }
 }

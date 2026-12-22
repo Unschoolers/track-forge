@@ -52,7 +52,7 @@ function changedRow(operation: OperationInput, userId: string): Row {
   if (operation.operationType === 'Create' || operation.operationType === 'Replace') return operation.resourceBody as Row
   if (operation.operationType !== 'Patch') throw new Error('Unexpected shop batch operation')
   const row = storage.rows.get(`${userId}:${operation.id}`)
-  if (!row || row.state !== 'active') throw new Error('Invalid guest activity update')
+  if (row?.state !== 'active') throw new Error('Invalid guest activity update')
   const patch = operation.resourceBody as { operations: { value: number }[] }
   return { ...row, lastActiveAt: patch.operations[0]?.value }
 }

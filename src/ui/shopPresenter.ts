@@ -5,7 +5,7 @@ import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { showShopReveal } from './components/shopReveal'
 import { garageShopTrialActions } from './garageShopTrialActions'
 import { createShopModal, refreshShopModal, type ShopStorefrontModel } from './modals/shopModal'
-import { equipmentForProduct, selectedShopProduct } from './modals/shopProducts'
+import { selectedShopProduct } from './modals/shopProducts'
 import { ShopSession } from './shopSession'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
@@ -75,7 +75,11 @@ export class ShopPresenter {
         const model = this.model()
         const selected = selectedShopProduct(model, key, appearance.neon)
         if (!selected.owned) throw new Error('Refresh your balance before equipping this item.')
-        const equipment = equipmentForProduct(selected)
+        if (key.item === 'neon' && !appearance.neon) throw new Error('Select an earned color for Neon.')
+        const equipment = key.item === 'metallic'
+          ? { ...selected.equipment, finish: 'metallic' as const }
+          : { ...selected.equipment, ...(appearance.neon ? { neon: appearance.neon } : {}) }
+        if (selected.equipment.finish === equipment.finish && selected.equipment.neon === equipment.neon) return
         const result = await this.session.submit({
           kind: 'equip', expectedRevision: model.revision, car: key.car, equipment,
         }, this.lifetime.signal)

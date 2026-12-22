@@ -606,6 +606,14 @@ export class DomUiHost implements UiHost {
     this.controller.dispatch({ type: 'open-inbox-action', action })
   }
 
+  private storefrontEntry(overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>) {
+    const cloud = this.runtime.cloudProgress
+    if (overlay.returnTo !== 'home' && overlay.returnTo !== 'race-setup') return {}
+    if (!cloud?.shop || !cloud.snapshot()?.progress) return {}
+    return { openStore: (car: CarId, draft: PlayerBuilds, exchange: boolean) =>
+      this.controller.dispatch({ type: 'open-shop', car, draft, exchange }) }
+  }
+
   private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
     const weeklyCup = overlay.weeklyCup
     const cloud = this.runtime.cloudProgress
@@ -635,8 +643,7 @@ export class DomUiHost implements UiHost {
       raceAgain: () => this.controller.dispatch(weeklyCup ? { type: 'start-weekly-cup', week: weeklyCup.week } : { type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
       ...(this.runtime.cloudProgress?.convertPaint ? { convert: (car, color, batches) => this.controller.dispatch({ type: 'convert-car-paint', car, color, batches }) } : {}),
-      ...((overlay.returnTo === 'home' || overlay.returnTo === 'race-setup') && cloud?.shop && cloud.snapshot()?.progress
-        ? { openStore: (car: CarId, draft: PlayerBuilds, exchange: boolean) => this.controller.dispatch({ type: 'open-shop', car, draft, exchange }) } : {}),
+      ...this.storefrontEntry(overlay),
       outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(history ? { history } : {}),

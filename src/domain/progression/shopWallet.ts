@@ -45,6 +45,6 @@ export function decodeShopWallet(value: unknown): ShopWallet | null {
   const { coins, owned, equipped } = value
   if (typeof coins !== 'number' || !Number.isSafeInteger(coins) || coins < 0) return null
   if (!Array.isArray(owned) || !owned.every(isShopKey)) return null
-  if (new Set(owned.map(key => key.car + '/' + key.item)).size !== owned.length || !validEquipment(equipped, owned)) return null
+  if (new Set(owned.map(key => `${key.car}/${key.item}`)).size !== owned.length || !validEquipment(equipped, owned)) return null
   return { coins, owned, equipped }
 }

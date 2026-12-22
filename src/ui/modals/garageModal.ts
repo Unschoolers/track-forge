@@ -342,8 +342,8 @@ function setGarageTab(context: GarageContext, tab: GarageTab): void {
 }
 function openStorefront(context: GarageContext, exchange: boolean): void {
   const { state, actions } = context
-  if (!actions.openStore) return openGarageShop(context)
-  actions.openStore(state.selected, createPlayerBuilds(state.draft), exchange)
+  if (actions.openStore) actions.openStore(state.selected, createPlayerBuilds(state.draft), exchange)
+  else openGarageShop(context)
 }
 
 function shopAvailable(actions: GarageActions, mode: GarageModeView): boolean {
@@ -797,6 +797,10 @@ function updateGarageArtwork(context: GarageContext, appearance: ShopAppearance 
   if (studioPending && display.previousKey !== key && state.artError !== key) loadGarageStudioArtwork(context, skin, key)
   updateCarChoices(choices, choiceStates, selected, remaining, changed)
   if (activeTab !== 'shop' || !appearance) return undefined
+  return shopArtworkStatus(context, key, studioPending)
+}
+
+function shopArtworkStatus({ state, view: { art } }: GarageContext, key: string, studioPending: boolean): string | undefined {
   if (state.artError === key) return 'Vehicle preview unavailable. Select the item to retry.'
   if (studioPending) return 'Loading vehicle artwork…'
   return art.querySelector('canvas') ? undefined : 'Vehicle preview unavailable.'

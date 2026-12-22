@@ -28,7 +28,7 @@ const active = new WeakMap<HTMLElement, { operationId: string; cleanup: () => vo
 
 function purchaseForAppearance({ receipt, appearance }: ShopRevealOptions) {
   const verified = decodeShopReceipt(receipt)
-  if (!verified || verified.command.kind !== 'purchase') return undefined
+  if (verified?.command.kind !== 'purchase') return undefined
   const { item, car } = verified.command.key
   if (car !== appearance.car) return undefined
   const matches = item === 'metallic' ? appearance.finish === 'metallic' : Boolean(appearance.neon)
@@ -138,16 +138,17 @@ function startEffects(options: ShopRevealOptions, sparks: HTMLElement, revealRes
   }
 }
 
-function handleRevealKeys(event: KeyboardEvent, controls: readonly HTMLButtonElement[], escape: () => void) {
+function handleRevealKeys(event: KeyboardEvent, controls: readonly HTMLButtonElement[], dismiss: () => void) {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
-    escape()
+    dismiss()
     return
   }
   if (event.key !== 'Tab') return
   const available = controls.filter(control => !control.hidden && !control.disabled)
-  const index = available.findIndex(control => control === document.activeElement)
+  const focused = document.activeElement
+  const index = focused instanceof HTMLButtonElement ? available.indexOf(focused) : -1
   const step = event.shiftKey ? -1 : 1
   available[(index + step + available.length) % available.length]?.focus()
   event.preventDefault()
