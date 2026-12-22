@@ -19,7 +19,7 @@ const now = winterSeason.endsAt
 const week = WEEKLY_CUP_START
 const cup: WeeklyCupConfiguration = { schemaVersion: 1, source: 'published', revision: 'a'.repeat(64), snapshot: weeklyCup(week) }
 const effective = { ...cup, effectiveWindow: { startsAt: now, endsAt: now + 7 * 86_400_000 } }
-const season = { ...winterSeason, startsAt: now, endsAt: now + 28 * 86_400_000, id: 'published-season', title: 'Next season' }
+const season = { ...winterSeason, startsAt: now, endsAt: now + 28 * 86_400_000, id: 'a1b2c3d4-1234-4123-8123-1234567890ab', title: 'Next season' }
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -40,7 +40,7 @@ describe('scheduled game event observation', () => {
       id: `cup:${week}:started`, occurredAt: now, variables: expect.objectContaining({ startsAt: new Date(now).toISOString() }),
     }))
     expect(publishNotificationEvent).toHaveBeenCalledWith(config, expect.objectContaining({
-      id: 'season:published-season:started', type: 'season.started',
+      id: `season:${season.id}:started`, type: 'season.started',
     }))
   })
 
