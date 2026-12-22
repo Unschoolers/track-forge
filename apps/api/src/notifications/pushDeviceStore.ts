@@ -8,7 +8,9 @@ import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js
 import { pushDeviceId, PUSH_DEVICE_KIND } from './pushDeviceIdentity.js'
 
 const DAY_MS = 86_400_000
-const DEVICE_TTL_SECONDS = 30 * DAY_MS / 1000
+const DEVICE_TTL_DAYS = 30
+const MS_PER_SECOND = 1000
+const DEVICE_TTL_SECONDS = DEVICE_TTL_DAYS * DAY_MS / MS_PER_SECOND
 const MAX_TOKEN_LENGTH = 4096
 const MAX_DEVICES_PER_ACCOUNT = 10
 const MAX_WRITE_ATTEMPTS = 3
@@ -100,7 +102,7 @@ export async function registerPushDevice(config: ApiConfig, userId: string, inpu
     const row: PushDevice = {
       id, kind: PUSH_DEVICE_KIND, userId, ...input,
       registeredAt: sameOwner ? existing.registeredAt : now,
-      expiresAt: now + DEVICE_TTL_SECONDS * 1000, ttl: DEVICE_TTL_SECONDS,
+      expiresAt: now + DEVICE_TTL_SECONDS * MS_PER_SECOND, ttl: DEVICE_TTL_SECONDS,
     }
     if (await writeDevice(config, row, existing?._etag)) {
       await verifyOwnerStillActive(config, userId, input)
