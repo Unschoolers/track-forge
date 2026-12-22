@@ -38,3 +38,12 @@ it('keeps receipt reporting available while a current stock snapshot is warming 
   expect(content).toContain('Current Shop stock is waiting for the first complete sync.')
   expect(content).toContain('Coins spent on purchases')
 })
+
+it('labels actual campaign price ranges and keeps older receipt history visible', () => {
+  const campaigns = { revisions: [{ revision: 6, count: 2, coins: 320, minPrice: 120, maxPrice: 200 }],
+    earlier: null, unclassified: { count: 1, coins: 100 } }
+  const data = decodeReport({ ...economy, shop: { ...shop, purchaseCount: 3, campaigns } }, 'economy', 1)
+  const content = renderReport(data).textContent
+  expect(content).toContain('Revision 6 · 2 purchases · 320 gross coins · 120–200 coins per item')
+  expect(content).toContain('Unclassified · 1 purchase · 100 gross coins')
+})

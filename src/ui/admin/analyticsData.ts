@@ -58,6 +58,31 @@ function decodeStock(raw: unknown) {
     medianEligibleCans: stockRank(data.medianEligibleCans), p90EligibleCans: stockRank(data.p90EligibleCans) }
 }
 
+function campaignPurchases(raw: unknown) {
+  const row = analyticsObject(raw)
+  const count = analyticsCount(row.count)
+  const coins = analyticsCount(row.coins)
+  const minPrice = analyticsCount(row.minPrice)
+  const maxPrice = analyticsCount(row.maxPrice)
+  if (!count || !minPrice || minPrice > maxPrice) throw new Error(error)
+  return { count, coins, minPrice, maxPrice }
+}
+
+function decodeCampaigns(raw: unknown) {
+  if (raw === undefined) return null
+  const data = analyticsObject(raw)
+  if (!Array.isArray(data.revisions) || data.revisions.length > 16) throw new Error(error)
+  const unclassified = analyticsObject(data.unclassified)
+  return {
+    revisions: data.revisions.map(value => {
+      const row = analyticsObject(value)
+      return { ...campaignPurchases(row), revision: analyticsCount(row.revision) }
+    }),
+    earlier: data.earlier === null ? null : campaignPurchases(data.earlier),
+    unclassified: { count: analyticsCount(unclassified.count), coins: analyticsCount(unclassified.coins) },
+  }
+}
+
 function decodeShopReport(raw: unknown) {
   const data = analyticsObject(raw)
   if (data.coverage !== 'recorded-shop-operations') throw new Error(error)
@@ -66,7 +91,7 @@ function decodeShopReport(raw: unknown) {
     coinsEarned: analyticsCount(data.coinsEarned), coinsSpent: analyticsCount(data.coinsSpent),
     coinsGifted: data.coinsGifted === null ? null : analyticsCount(data.coinsGifted),
     outstandingCoins: data.outstandingCoins === null ? null : analyticsCount(data.outstandingCoins),
-    stock: decodeStock(data.stock),
+    stock: decodeStock(data.stock), campaigns: decodeCampaigns(data.campaigns),
     sales: analyticsCount(data.sales), fundedPurchases: analyticsCount(data.fundedPurchases),
     purchaseCount: analyticsCount(data.purchaseCount), debitReceipts: analyticsCount(data.debitReceipts),
     receiptCans: counts(data.receiptCans, COLORS), debitedCans: counts(data.debitedCans, COLORS),

@@ -135,6 +135,31 @@ function shopStockReport(stock: Stock, outstandingCoins: number | null) {
 
 const SHOP_STOCK_STALE_MS = 15 * 60_000
 
+type Campaigns = NonNullable<ShopReport['campaigns']>
+type CampaignPrice = NonNullable<Campaigns['earlier']>
+
+function purchaseCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'purchase' : 'purchases'}`
+}
+
+function campaignRow(label: string, campaign: CampaignPrice) {
+  const price = campaign.minPrice === campaign.maxPrice ? String(campaign.minPrice) : `${campaign.minPrice}–${campaign.maxPrice}`
+  return element('li', '', `${label} · ${purchaseCountLabel(campaign.count)} · ${campaign.coins} gross coins · ${price} coins per item`)
+}
+
+function campaignReport(data: Campaigns): HTMLElement {
+  const root = section('Purchases by Shop revision')
+  const list = element('ul')
+  for (const revision of data.revisions) list.append(campaignRow(`Revision ${revision.revision}`, revision))
+  if (data.earlier) list.append(campaignRow('Earlier revisions', data.earlier))
+  if (data.unclassified.count) {
+    const { count, coins } = data.unclassified
+    list.append(element('li', '', `Unclassified · ${purchaseCountLabel(count)} · ${coins} gross coins`))
+  }
+  root.append(list)
+  return root
+}
+
 function shopEconomy(data: ShopReport) {
   const shop = section('Shop economy')
   const metrics = createUiSurface('div', 'data-metrics', 'dense')
@@ -152,6 +177,7 @@ function shopEconomy(data: ShopReport) {
   if (data.coinsGifted === null) shop.append(element('p', 'admin-muted', 'Gifted coin totals are unavailable.'))
   if (data.stock) shop.append(shopStockReport(data.stock, data.outstandingCoins))
   else shop.append(element('p', 'admin-muted', 'Current Shop stock is waiting for the first complete sync.'))
+  if (data.campaigns && data.purchaseCount) shop.append(campaignReport(data.campaigns))
   if (Object.entries(data.receiptCans).some(([color, value]) => value !== data.debitedCans[color as PaintColor]))
     shop.append(element('p', 'data-warning', 'Recorded sales and paint debits differ in this window. Check projection freshness.'))
   return shop
