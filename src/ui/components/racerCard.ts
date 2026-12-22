@@ -1,5 +1,6 @@
 import { GAME_NAME } from '@/domain/gameBrand'
 import '@/styles/winter-flurry.css'
+import '@/styles/racer-card-foil.css'
 import { FORGE_PASS, forgeCardSlot } from '@/domain/progression/forgePass'
 import { winterCard } from '@/domain/progression/winterCards'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
@@ -21,10 +22,15 @@ interface CardOptions {
   history?: readonly RacerCardAward[]
 }
 
-function createCardFront(rarity: string, collected: boolean, winter: boolean) {
-  const front = element('div', 'racer-reveal-front')
+export function createCardFoil(): HTMLElement {
   const foil = element('span', 'racer-reveal-foil')
   foil.setAttribute('aria-hidden', 'true')
+  return foil
+}
+
+function createCardFront(rarity: string, collected: boolean, winter: boolean) {
+  const front = element('div', 'racer-reveal-front')
+  const foil = createCardFoil()
   const art = element('img')
   art.draggable = false
   art.alt = ''
@@ -99,6 +105,7 @@ function attachRevealTilt(stage: HTMLElement, card: HTMLElement): void {
     if (!bounds.width || !bounds.height) return
     const x = Math.max(-.5, Math.min(.5, (event.clientX - bounds.left) / bounds.width - .5))
     const y = Math.max(-.5, Math.min(.5, (event.clientY - bounds.top) / bounds.height - .5))
+    if (!card.dataset.inspecting) card.style.setProperty('--foil-duration', '0s')
     card.dataset.inspecting = 'true'
     card.style.setProperty('--card-tilt-x', `${-y * 16}deg`)
     card.style.setProperty('--card-tilt-y', `${x * 20}deg`)

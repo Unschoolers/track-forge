@@ -11,6 +11,7 @@ import { awardOutfit, racerCardOutfit, RACER_CARD_RARITIES, racerCardRarity, typ
 import { availableOutfits, canonicalOwnedOutfits, defaultOutfit, equippedAvatar, legendaryOutfit } from '@/domain/progression/outfits'
 import { cardRewardReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { menuRacer, racerArtwork, racerRewardArtwork, setRacerImage, racerCardKey, selectedRacerAward } from '@/presentation/racerArtwork'
+import { createCardFoil } from '@/ui/components/racerCard'
 import { racerCardWeek } from '@/ui/components/racerReveal'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -160,7 +161,7 @@ function createCardTile(id: string, history: RacerCardAward[], current: string, 
   if (gallery) {
     gallery.set(tile, cardRewardReveal(best))
     applyRacerTint(mini, tile)
-    inspect.append(mini, metadata)
+    inspect.append(mini, createCardFoil(), metadata)
     tile.append(inspect)
   } else {
     const portrait = element('span', 'garage-card-portrait')
@@ -206,7 +207,7 @@ function createCollectibleTile(model: Collection, reward: Collection['collectibl
       gallery.set(tile, reveal)
       applySeasonCardScene(tile, art, reward.outfitId)
     } else applyRacerTint(art, tile)
-    inspect.append(art, metadata)
+    inspect.append(art, createCardFoil(), metadata)
     tile.append(inspect)
     return tile
   }

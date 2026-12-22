@@ -64,6 +64,7 @@
 :is(.racer-collection-modal, .racer-card-preview) .racer-collection-metadata {
   position: absolute;
   inset: auto 0 5%;
+  z-index: 2;
   text-align: left;
   padding-inline: 12%;
   color: var(--ink);
@@ -122,6 +123,7 @@
 #app :is(.racer-collection-modal, .racer-card-preview) .collection-card-scene .modal-subtitle {
   position: absolute;
   bottom: 4.6%;
+  z-index: 2;
   right: 5%;
   width: 38%;
   padding: 0;
