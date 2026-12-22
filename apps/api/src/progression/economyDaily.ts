@@ -1,5 +1,6 @@
 import { createPaintInventory, paintTotal, PAINT_IDS, type PaintColor } from '../../../../src/domain/progression/carPaint.js'
 import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
+import { emptyShopEconomyDaily, type ShopEconomyDaily } from './shopEconomyDaily.js'
 
 type PaintCounts = Record<PaintColor, number>
 type RewardType = Exclude<PaintTransaction['type'], 'opening-balance' | 'paint-purchase' | 'paint-conversion' | 'shop-sale'>
@@ -22,7 +23,12 @@ export function emptyEconomyDaily() {
   }
 }
 
-export type EconomyDaily = ReturnType<typeof emptyEconomyDaily>
+// Previous projection rows have no Shop counters and remain readable.
+export type EconomyDaily = ReturnType<typeof emptyEconomyDaily> & { shop?: ShopEconomyDaily }
+
+export function shopEconomyTotals(day: EconomyDaily): ShopEconomyDaily {
+  return day.shop ??= emptyShopEconomyDaily()
+}
 
 export function addEconomyTransaction(totals: EconomyDaily, tx: PaintTransaction): void {
   if (tx.type === 'opening-balance' || tx.type === 'shop-sale') return

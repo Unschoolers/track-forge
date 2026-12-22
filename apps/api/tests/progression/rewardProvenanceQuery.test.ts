@@ -5,7 +5,8 @@ import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { createVehicleGift } from '../../src/progression/vehicleGiftRecord.js'
-import { listRewardProvenance, rewardProvenancePage } from '../../src/progression/rewardProvenanceQuery.js'
+import { createProgress } from '../../src/progression/progress.js'
+import { listRewardProvenance, readShopWalletReconciliation, rewardProvenancePage } from '../../src/progression/rewardProvenanceQuery.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 
@@ -105,4 +106,26 @@ it('validates new provenance and excludes test grants unless explicitly requeste
   expect(() => rewardProvenancePage([test], filter)).toThrow('Unexpected test reward provenance.')
   expect(rewardProvenancePage([test], { userId, includeTest: true })).toEqual([test])
   expect(() => rewardProvenancePage([{ ...production, id: 'forged' }], filter)).toThrow()
+})
+
+it('bounds Shop reconciliation to one account and flags a moving progress snapshot', async () => {
+  const progress = createProgress(userId, timestamp)
+  const read = vi.fn().mockResolvedValueOnce({ resource: { ...progress, _etag: 'initial' } })
+    .mockResolvedValueOnce({ resource: { ...progress, _etag: 'changed' } })
+  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }), items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
+  query.mockReturnValue({ fetchAll: async () => ({ resources: [] }) })
+  expect(await readShopWalletReconciliation(config, userId)).toMatchObject({
+    observedBalance: 0, complete: false, recordedPaidBalance: null, coverage: 'recorded-shop-operations',
+  })
+  expect(query).toHaveBeenCalledWith(expect.objectContaining({
+    query: expect.stringContaining('SELECT TOP 251'),
+  }), { partitionKey: userId, maxItemCount: 251 })
+})
+
+it('returns no Shop balance for an account being deleted', async () => {
+  const progress = { ...createProgress(userId, timestamp), accountDeletionRequestedAt: timestamp, _etag: 'deleting' }
+  const read = async () => ({ resource: progress })
+  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }), items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
+  expect(await readShopWalletReconciliation(config, userId)).toBeNull()
+  expect(query).not.toHaveBeenCalled()
 })

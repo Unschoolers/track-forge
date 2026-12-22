@@ -10,6 +10,7 @@ import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { ECONOMY_PARTITION } from '../progression/economyFeed.js'
 import { ACTIVITY_PARTITION } from '../progression/activityFeed.js'
 import { emptyEconomyDaily, type EconomyDaily } from '../progression/economyDaily.js'
+import { emptyShopEconomyDaily, mergeShopEconomyDaily } from '../progression/shopEconomyDaily.js'
 import { emptyActivityDaily } from '../progression/activityDaily.js'
 
 type Activity = ReturnType<typeof emptyActivityDaily>
@@ -47,6 +48,7 @@ async function readDays<T>(store: Container, partitionKey: string, range: Return
 function economySummary(rows: Map<string, EconomyDaily>) {
   const granted = emptyEconomyDaily().granted
   const sources = { 'quest-reward': 0, 'inbox-gift': 0, 'driver-level-reward': 0, 'live-event-reward': 0 }
+  const shop = emptyShopEconomyDaily()
   let spent = 0
   let convertedIn = 0
   let convertedOut = 0
@@ -56,8 +58,10 @@ function economySummary(rows: Map<string, EconomyDaily>) {
     spent += paintTotal(day.spent)
     convertedIn += paintTotal(day.conversions.granted)
     convertedOut += paintTotal(day.conversions.spent)
+    if (day.shop) mergeShopEconomyDaily(shop, day.shop)
   }
-  return { granted, sources, spent, convertedIn, convertedOut }
+  return { granted, sources, spent, convertedIn, convertedOut,
+    shop: { ...shop, coverage: 'recorded-shop-operations' as const, coinsGifted: null, outstandingCoins: null } }
 }
 
 function activitySummary(rows: Map<string, Activity>) {

@@ -45,3 +45,36 @@ it('combines successive pages and leaves the initial backfill visibly incomplete
   await expect(projectEconomy(players, store)).rejects.toThrow('503')
   expect(await readEconomyDay(store, '1970-01-01')).toMatchObject({ transactions: 2, totalGranted: 8, caughtUpAt: null })
 })
+
+const operationId = 'b9333e55-ba3b-4948-90b5-0b46768f15ed'
+const sourceId = `shop:${operationId}`
+const purchase = { id: sourceId, kind: 'shop-operation', schemaVersion: 1, userId: '111',
+  receipt: { operationId, timestamp: 0, credited: 50, spent: 200, balance: 3, command: {
+    operationId, kind: 'purchase', expectedRevision: 1, offerRevision: 1, rate: 5, price: 200,
+    key: { car: 'blue', item: 'metallic' }, lines: [{ color: 'gold', count: 10 }],
+  } } }
+const debit = { ...grant, id: `paint:${sourceId}`, sourceId, userId: '111', type: 'shop-sale', sequence: 2,
+  delta: { gold: -10 }, shopSale: { rate: 5, credited: 50 } }
+
+it('deduplicates Shop operations and linked paint debits across pages without changing the paint grant distribution', async () => {
+  const { players, store, readNext, batch } = fixture([grant, purchase, debit, purchase])
+  readNext.mockResolvedValueOnce({ statusCode: 200, continuationToken: 'second',
+    result: [purchase, debit, { ...purchase, userId: '222' }, { ...purchase, userId: '333', isTest: true },
+      { ...debit, userId: '333', isTest: true }, { ...grant, kind: 'reward-provenance', isTest: true }] })
+  await projectEconomy(players, store)
+  const report = await readEconomyDay(store, '1970-01-01')
+  expect(report).toMatchObject({
+    transactions: 1, totalGranted: 4, percentGranted: { rose: 25, cyan: 75 },
+    totals: { shop: { coinsEarned: 100, coinsSpent: 400, sales: 0, purchaseCount: 2, fundedPurchases: 2,
+      receiptCans: { gold: 20 }, debitedCans: { gold: 10 }, purchases: { blue: { metallic: 2 } }, debitReceipts: 1 } },
+  })
+  const writes = batch.mock.calls.flatMap(([ops]) => ops).filter(op => op.resourceBody.id.startsWith('shop-event:'))
+  expect(writes).toHaveLength(3)
+  expect(writes.every(op => /^shop-event:[a-f0-9]{64}$/.test(op.resourceBody.id))).toBe(true)
+})
+
+it('does not commit an event marker when its Shop receipt is malformed', async () => {
+  const { players, store, batch } = fixture([grant, { ...purchase, id: 'shop:bad-id' }])
+  await expect(projectEconomy(players, store)).rejects.toThrow('Invalid Shop operation')
+  expect(batch).not.toHaveBeenCalled()
+})

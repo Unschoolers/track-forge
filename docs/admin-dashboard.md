@@ -160,6 +160,12 @@ minus cans traded away. Gameplay divides finishes by all days selected,
 including zero days. Older unclassified records can make totals incomplete.
 
 Owner-authenticated `GET /api/trackforge/admin/analytics` with
+The Shop economy section adds recorded coin credits, gross purchase spend,
+manual and checkout sales, purchases by car and cosmetic, and independently recorded
+Super Rare paint debits. An operation and its linked paint debit are each counted once.
+Previously skipped receipts can make historical coverage incomplete. Gifted coins and
+outstanding balances stay unavailable until their separate reporting covers those sources.
+
 `report=economy` or `report=activity`, `days` and `end` (YYYY-MM-DD)
 reads a checkpoint and a bounded range from one analytics partition.
 Shares use summed counts across the entire window. See also
