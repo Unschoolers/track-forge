@@ -159,3 +159,13 @@ describe('Garage shop try-on', () => {
     expect(button('shop-test-drive').disabled).toBe(true)
   })
 })
+
+it('passes the chosen car and unsaved builds into the shared storefront', () => {
+  const openStore = vi.fn()
+  const { open, button } = mountGarage({ openStore }, { initialPaint: goldPaint })
+  open()
+  expect(openStore).toHaveBeenCalledWith('blue', DEFAULT_PLAYER_BUILDS, false)
+  button('garage-collection-tab').click()
+  button('garage-sell-sr').click()
+  expect(openStore).toHaveBeenCalledWith('blue', DEFAULT_PLAYER_BUILDS, true)
+})

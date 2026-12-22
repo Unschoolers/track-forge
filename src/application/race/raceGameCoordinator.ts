@@ -129,7 +129,16 @@ export class RaceGameCoordinator {
       return
     }
     this.shopTrial = trial.context
-    raceSession.start(SHOP_TRIAL_TRACK, trial.setup)
+    try {
+      raceSession.start(SHOP_TRIAL_TRACK, trial.setup)
+    } catch (error) {
+      // The first race snapshot can fail after the session has already published.
+      if (this.shopTrial === trial.context) {
+        this.shopTrial = undefined
+        if (raceSession.snapshot().setup?.shopTrial) raceSession.stop()
+      }
+      throw error
+    }
     if (this.shopTrial !== trial.context) return
     this.dependencies.update({ ...this.state, currentTrack: SHOP_TRIAL_TRACK,
       mode: 'race', shopTrial: true, paused: false, overlay: { type: 'none' }, newTimeMedal: null, notice: null })

@@ -60,7 +60,7 @@ function setup(guest = false) {
   const race = new RaceSession({ geometry, scoreStore: scores, ghostStore: ghost, drivingTicks, feedback,
     random: { next: () => 0.5 }, step: finishSecondTick })
   const nearby = { snapshot: () => ({ phase: nearbyPhase }), setIdentity: vi.fn(), setDisplayName: vi.fn(),
-    close: vi.fn(), subscribe: () => () => undefined, onStart: () => () => undefined,
+    close: vi.fn(), destroy: vi.fn(), subscribe: () => () => undefined, onStart: () => () => undefined,
     onCountdown: () => () => undefined } as unknown as NearbyRace
   const app = new AppController({ ...(guest ? {} : { cloudProgress: cloud }), cloudActivityQueue: activity, careerDiagnosticStorage: storage,
     geometry, trackStore, scoreStore: scores, raceSession: race, nearby,
@@ -100,6 +100,40 @@ describe('public Garage test drive', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled()
     app.dispatch({ type: 'close-overlay' })
     expect(app.snapshot()).toMatchObject({ raceLighting: 'night', overlay: { type: 'race-setup', returnTo: { type: 'track-library', purpose: 'edit' } } })
+  })
+
+  it('returns from the Shop to its origin and keeps a Garage draft after a drive', () => {
+    const { app, start } = setup()
+    app.dispatch({ type: 'open-shop' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', shop: 'home' })
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay.type).toBe('none')
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    const draft = { ...DEFAULT_PLAYER_BUILDS, blue: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS.blue, 'speed', 'braking') }
+    app.dispatch({ type: 'open-shop', car: 'blue', draft, exchange: true })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', shop: 'collection', draft })
+    start(appearance, draft)
+    app.dispatch({ type: 'abandon-race' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', shop: 'collection', restoreShop: appearance })
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'home', draft, restoreTab: 'collection' })
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay.type).toBe('none')
+  })
+
+  it('rolls back a partially published trial when a race listener fails at startup', () => {
+    const { app, race, start, writes } = setup()
+    app.dispatch({ type: 'open-garage', returnTo: 'home' })
+    const unsubscribe = race.subscribe(snapshot => {
+      if (snapshot.setup?.shopTrial) throw new Error('Track renderer unavailable')
+    })
+    expect(() => start()).toThrow('Track renderer unavailable')
+    unsubscribe()
+    expect(race.snapshot().track).toBeNull()
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'garage' } })
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay.type).toBe('none')
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
   it('restarts, exits and backgrounds without writing any race state or opening other activities', () => {
