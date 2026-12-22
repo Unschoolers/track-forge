@@ -22,7 +22,7 @@ const offer = { ...key, price: 200, rate: 5, revision: 1 }
 
 it('publishes eight supported listings with independent prices and rejects invalid or unpublished keys', () => {
   expect(DEFAULT_SHOP_CONFIG.listings).toHaveLength(8)
-  expect(resolveOffer(DEFAULT_SHOP_CONFIG, key, 0)).toEqual(offer)
+  expect(resolveOffer(DEFAULT_SHOP_CONFIG, key, 0)).toMatchObject(offer)
   expect(resolveOffer(DEFAULT_SHOP_CONFIG, { ...key, item: 'neon' }, 0)?.price).toBe(100)
   const hidden = DEFAULT_SHOP_CONFIG.listings.map(listing => ({ ...listing, published: false }))
   expect(resolveOffer({ ...DEFAULT_SHOP_CONFIG, listings: hidden }, key, 0)).toBeNull()

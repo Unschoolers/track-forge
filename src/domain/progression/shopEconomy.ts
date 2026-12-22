@@ -37,6 +37,10 @@ export function eligibleSales(ledger: QuestLedger): readonly CanLine[] {
   }).sort((left, right) => right.count - left.count)
 }
 
+export function cansRequired(coins: number, price: number, rate: number): number {
+  return Math.ceil(Math.max(0, price - coins) / rate)
+}
+
 function suggestLines(ledger: QuestLedger, required: number): CanLine[] {
   let remaining = required
   const lines: CanLine[] = []
@@ -64,11 +68,11 @@ function checkedQuantity(ledger: QuestLedger, lines: readonly CanLine[]): number
 function quoteExchange({ ledger, wallet, rate, lines }: SaleInput, price: number): QuoteResult {
   const count = checkedQuantity(ledger, lines)
   if (count === null || !isShopAmount(rate)) return { ok: false, reason: 'Select eligible spare Super Rare cans.' }
-  if (price && count !== Math.ceil(Math.max(0, price - wallet.coins) / rate))
+  if (price && count !== cansRequired(wallet.coins, price, rate))
     return { ok: false, reason: 'The selected cans must cover exactly the shortfall.' }
   const credited = count * rate
   const total = wallet.coins + credited
-  if (wallet.coins < 0 || !Number.isSafeInteger(credited) || !Number.isSafeInteger(total))
+  if (!Number.isSafeInteger(wallet.coins) || wallet.coins < 0 || !Number.isSafeInteger(credited) || !Number.isSafeInteger(total))
     return { ok: false, reason: 'Invalid coin total.' }
   return { ok: true, lines, credited, balance: total - price }
 }
@@ -83,7 +87,7 @@ export function quotePurchase({ ledger, wallet, offer, lines }: QuoteInput): Quo
   if (ownsShopItem(wallet, offer)) return { ok: false, reason: 'Already owned on this car.' }
   if (offer.item === 'neon' && !effectPalette(ledger.paintGarage).length)
     return { ok: false, reason: 'Unlock a paint color first.' }
-  const needed = Math.ceil(Math.max(0, offer.price - wallet.coins) / offer.rate)
+  const needed = cansRequired(wallet.coins, offer.price, offer.rate)
   const selected = lines ?? suggestLines(ledger, needed)
   return quoteExchange({ ledger, wallet, rate: offer.rate, lines: selected }, offer.price)
 }
