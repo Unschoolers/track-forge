@@ -22,8 +22,8 @@ vi.mock('../../src/progression/giftHistory.js', async () => ({
 }))
 
 const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown, method = 'POST', origin = ADMIN_ORIGIN) => ({
-  method, headers: new Headers({ origin }), text: async () => JSON.stringify(body),
+const request = (body: unknown, method = 'POST', origin = ADMIN_ORIGIN, query = '') => ({
+  method, query: new URLSearchParams(query), headers: new Headers({ origin }), text: async () => JSON.stringify(body),
 }) as unknown as HttpRequest
 const recipient = { mode: 'name', value: 'Driver Name', token: giftRecipientToken('12345') }
 const key = 'a'.repeat(32)
@@ -109,4 +109,22 @@ it('honors cloud availability, preflight and method restrictions', async () => {
   expect(await adminGiftsHandler(request({}, 'GET'), context)).toMatchObject({ status: 405 })
   expect(await adminGiftsHandler(request({ action: 'history', recipient }), context)).toMatchObject({ status: 503 })
   expect(resolveChallengeRecipient).not.toHaveBeenCalled()
+})
+
+it('authorizes v2 Shop actions and passes only the token-bound recipient', async () => {
+  const shopGift = { key, rewardKind: 'shop-cosmetic', shopKey: { car: 'green', item: 'smoke' } }
+  const issue = request({ action: 'issue', recipient, gift: shopGift }, 'POST', ADMIN_ORIGIN, 'v=2')
+  vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'Forbidden'))
+  expect(await adminGiftsHandler(issue, context)).toMatchObject({ status: 403 })
+  expect(issueGift).not.toHaveBeenCalled()
+  expect(await adminGiftsHandler(issue, context)).toMatchObject({ status: 200 })
+  expect(issueGift).toHaveBeenCalledWith(getConfig(), '12345', shopGift, expect.any(Number), 2)
+  expect(publicGift).toHaveBeenCalledWith(issued, expect.any(Number), 2)
+  expect(await adminGiftsHandler(request({ action: 'revoke', recipient, key }, 'POST', ADMIN_ORIGIN, 'v=2'), context))
+    .toMatchObject({ status: 200 })
+  expect(revokeGift).toHaveBeenCalledWith(getConfig(), '12345', key, expect.any(Number), 2)
+  vi.mocked(listGiftHistory).mockResolvedValue({ items: [] })
+  expect(await adminGiftsHandler(request({ action: 'history', recipient, cursor }, 'POST', ADMIN_ORIGIN, 'v=2'), context))
+    .toMatchObject({ status: 200 })
+  expect(listGiftHistory).toHaveBeenCalledWith(getConfig(), '12345', expect.any(Number), cursor, { version: 2 })
 })

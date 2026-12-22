@@ -12,6 +12,7 @@ import { issueVehicleGift, claimVehicleGift, revokeVehicleGift } from '../../src
 import { issueOutfitGift, claimOutfitGift, revokeOutfitGift } from '../../src/progression/outfitGiftStore.js'
 import { issuePaintGift, claimPaintGift, revokePaintGift } from '../../src/progression/paintGiftStore.js'
 import { issueReactionGift, claimReactionGift, revokeReactionGift } from '../../src/progression/reactionGiftStore.js'
+import { claimShopGift, issueShopGift, revokeShopGift } from '../../src/progression/shopGiftStore.js'
 import { issueGift, claimGift, revokeGift, validateGiftRecord } from '../../src/progression/giftDispatch.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -28,6 +29,11 @@ vi.mock('../../src/progression/paintGiftStore.js', () => ({
 vi.mock('../../src/progression/reactionGiftStore.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/progression/reactionGiftStore.js')>(),
   issueReactionGift: vi.fn(), claimReactionGift: vi.fn(), revokeReactionGift: vi.fn(),
+}))
+
+vi.mock('../../src/progression/shopGiftStore.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/progression/shopGiftStore.js')>(),
+  claimShopGift: vi.fn(), issueShopGift: vi.fn(), revokeShopGift: vi.fn(),
 }))
 
 const config = {} as ApiConfig
@@ -118,4 +124,23 @@ it('preserves adapter conflicts and storage errors', async () => {
   read.mockRejectedValueOnce(unavailable)
   await expect(claimGift(config, userId, key, now)).rejects.toBe(unavailable)
   expect(claimVehicleGift).not.toHaveBeenCalled()
+})
+
+it('never dispatches a v1 Shop claim, revocation or issuance', async () => {
+  const request = { key, rewardKind: 'shop-coins', quantity: 75 }
+  const gift = { id: `gift:${key}`, ...request, userId, kind: 'shop-gift', schemaVersion: 1, ttl: -1,
+    issuedAt: now, expiresAt: now + INBOX_RETENTION_MS, status: 'issued', _etag: 'etag' }
+  read.mockResolvedValue({ resource: gift })
+  await expect(claimGift(config, userId, key, now)).rejects.toMatchObject({ status: 404 })
+  await expect(revokeGift(config, userId, key, now)).rejects.toMatchObject({ status: 404 })
+  await expect(issueGift(config, userId, request, now)).rejects.toMatchObject({ status: 400 })
+  expect(claimShopGift).not.toHaveBeenCalled()
+  expect(revokeShopGift).not.toHaveBeenCalled()
+  expect(issueShopGift).not.toHaveBeenCalled()
+  await claimGift(config, userId, key, now, 2)
+  await revokeGift(config, userId, key, now, 2)
+  await issueGift(config, userId, request, now, 2)
+  expect(claimShopGift).toHaveBeenCalledOnce()
+  expect(revokeShopGift).toHaveBeenCalledOnce()
+  expect(issueShopGift).toHaveBeenCalledOnce()
 })

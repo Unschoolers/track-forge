@@ -1,3 +1,5 @@
+import { DEFAULT_SHOP_CONFIG } from '../../../../src/domain/progression/shopOffers.js'
+import { readShopConfig } from '../../src/admin/shopConfig.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { PODIUM_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { decodeSeasonalQuestFeatures } from '../../../../src/domain/progression/seasonalQuest.js'
@@ -9,6 +11,7 @@ import { readGiftCatalog } from '../../src/progression/giftCatalogStore.js'
 import { HttpError } from '../../src/http/http.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
+vi.mock('../../src/admin/shopConfig.js', () => ({ readShopConfig: vi.fn() }))
 vi.mock('../../src/cups/cupEffectiveSchedule.js', () => ({ activeCupWeek: vi.fn() }))
 vi.mock('../../src/progression/vehicleGiftRelease.js', () => ({ requireReleasedGiftCup: vi.fn() }))
 vi.mock('../../src/progression/seasonal.js', () => ({ readSeasonalGiftFeatures: vi.fn() }))
@@ -65,4 +68,22 @@ it('does not list legacy card release evidence for a custom racer Cup', async ()
   vi.mocked(requireReleasedGiftCup).mockResolvedValue({ ...historicalCupManifest(first), _etag: 'manifest', racerReward })
   const page = await readGiftCatalog(config, now, first)
   expect(page.released.some(source => source.kind === 'racer-card')).toBe(false)
+})
+
+it('includes only released Shop offer evidence in the v2 catalog', async () => {
+  vi.mocked(readShopConfig).mockResolvedValue({ ...DEFAULT_SHOP_CONFIG, revision: 7, listings: [
+    { car: 'blue', item: 'chrome', published: true, price: 200 },
+    { car: 'red', item: 'chrome', published: false, price: 200 },
+    { car: 'green', item: 'smoke', published: true, price: 100, window: { startsAt: now + 1, endsAt: now + 100 } },
+    { car: 'yellow', item: 'neon', published: true, price: 100, window: { startsAt: now - 100, endsAt: now } },
+  ] })
+  const legacy = await readGiftCatalog(config, now)
+  expect(legacy.candidates.some(entry => entry.kind.startsWith('shop-'))).toBe(false)
+  expect(readShopConfig).not.toHaveBeenCalled()
+  const modern = await readGiftCatalog(config, now, undefined, 2)
+  expect(modern.candidates).toContainEqual({ kind: 'shop-coins', id: 'coins', availability: 'available' })
+  expect(modern.candidates.filter(entry => entry.kind === 'shop-cosmetic')).toHaveLength(DEFAULT_SHOP_CONFIG.listings.length)
+  expect(modern.released.filter(source => source.kind === 'shop-cosmetic')).toEqual([
+    { kind: 'shop-cosmetic', id: 'blue:chrome', release: 7, shopKey: { car: 'blue', item: 'chrome' } },
+  ])
 })

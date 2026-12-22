@@ -1,6 +1,9 @@
+import { isShopCoinGiftQuantity } from './gifting.js'
+import { isShopKey } from './shopCatalog.js'
+
 /** Immutable provenance for a committed reward grant. Ownership remains with the grant authority. */
 const SOURCES = ['season-pass', 'cup', 'quest', 'gift', 'driver', 'live-event'] as const
-const ITEM_KINDS = ['paint', 'card', 'reaction', 'skin', 'outfit', 'avatar', 'spin-right', 'xp'] as const
+const ITEM_KINDS = ['paint', 'card', 'reaction', 'skin', 'outfit', 'avatar', 'spin-right', 'xp', 'shop-coins', 'shop-cosmetic'] as const
 const INPUT_KEYS = ['userId', 'sourceType', 'sourceId', 'seasonId', 'grantedAt', 'isTest', 'testRunId', 'items']
 // Cosmos system metadata is ignored when decoding and never returned.
 const GRANT_KEYS = [...INPUT_KEYS, 'id', 'kind', 'schemaVersion', 'ttl', '_rid', '_self', '_etag', '_attachments', '_ts']
@@ -57,10 +60,18 @@ function itemKind(value: unknown): value is RewardGrantItemKind {
   return ITEM_KINDS.some(candidate => candidate === value)
 }
 
+function validShopGrantItem({ kind, rewardId, quantity }: RewardGrantItem): boolean {
+  if (kind === 'shop-coins') return rewardId === 'coins' && isShopCoinGiftQuantity(quantity)
+  if (kind !== 'shop-cosmetic') return true
+  const [car, item, ...rest] = rewardId.split(':')
+  return quantity === 1 && rest.length === 0 && isShopKey({ car, item })
+}
+
 function decodeItem(value: unknown): RewardGrantItem | undefined {
   if (!object(value) || !hasOnlyKeys(value, ITEM_KEYS) || !identifier(value.rewardId) || !itemKind(value.kind) ||
       typeof value.quantity !== 'number' || !Number.isSafeInteger(value.quantity) || value.quantity <= 0) return
-  return { rewardId: value.rewardId, kind: value.kind, quantity: value.quantity }
+  const item = { rewardId: value.rewardId, kind: value.kind, quantity: value.quantity }
+  return validShopGrantItem(item) ? item : undefined
 }
 
 function decodeItems(value: unknown): readonly RewardGrantItem[] | undefined {

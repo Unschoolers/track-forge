@@ -1,3 +1,4 @@
+import type { ShopWallet } from '../../../../src/domain/progression/shopWallet.js'
 import { guestActivityFence } from '../auth/guestActivityFence.js'
 import type { OperationInput } from '@azure/cosmos'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -35,6 +36,8 @@ export interface GiftClaimPlan {
 /** Cosmetic adapters can only mutate ownership/presentation fields, never XP or race results. */
 export type GiftPatch = { readonly op: 'set'; readonly path: '/vintageSkin' | '/monsterTruckSkin' | '/ownedOutfits' | '/giftedAvatarRewards' | '/driverProgress'; readonly value: unknown }
 
+type ProgressPatch = GiftPatch | { readonly op: 'set'; readonly path: '/shop'; readonly value: ShopWallet }
+
 export function requireObservedPlayer(current: Awaited<ReturnType<typeof readProgress>>) {
   if (!current?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Player inventory is not initialized.')
   if (current.accountDeletionRequestedAt !== undefined)
@@ -48,7 +51,7 @@ async function requirePlayer(config: ApiConfig, userId: string): Promise<Observe
   return requireObservedPlayer(await readProgress(config, userId))
 }
 
-export function progressGuard(current: ObservedPlayer, patches: readonly GiftPatch[]): OperationInput {
+export function progressGuard(current: ObservedPlayer, patches: readonly ProgressPatch[]): OperationInput {
   const revision = current.revision + Number(patches.length > 0)
   return { operationType: 'Patch', id: current.id, ifMatch: current._etag, resourceBody: {
     condition: 'FROM c WHERE NOT IS_DEFINED(c.accountDeletionRequestedAt)',

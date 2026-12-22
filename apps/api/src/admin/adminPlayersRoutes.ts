@@ -20,6 +20,7 @@ function readOnlyProgress(progress: NonNullable<Awaited<ReturnType<typeof readPr
     activityWeek: progress.activityWeek,
     inventory: { balance: paintTotal(inventory), items: PAINT_IDS.map(color => ({ color, label: PAINT_COLORS[color].label, quantity: inventory[color] })) },
     paintGarage: progress.ledger.paintGarage ?? {},
+    ...(progress.shop === undefined ? {} : { shop: progress.shop }),
     quests: { daily: progress.ledger.daily, weekly: progress.ledger.weekly },
     ownedOutfits: progress.ownedOutfits,
     equippedOutfits: progress.equippedOutfits ?? {},

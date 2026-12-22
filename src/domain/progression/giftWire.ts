@@ -1,4 +1,6 @@
-import { isGiftKey, MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY } from './gifting.js'
+import { isGiftKey, isShopCoinGiftQuantity, isShopGiftKind, MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, type GiftProtocolVersion, type ShopGiftReward } from './gifting.js'
+import { isShopKey } from './shopCatalog.js'
+import { isShopAmount } from './shopOffers.js'
 import { INBOX_RETENTION_MS } from './inbox.js'
 import { isCareerReactionId, type CareerReaction } from './careerReactions.js'
 import { isPaintColor, type PaintColor } from './carPaint.js'
@@ -24,6 +26,8 @@ export type GiftView = GiftViewBase & (
   | { readonly rewardKind: 'reaction'; readonly reactionId: CareerReaction }
   | { readonly rewardKind: 'paint-can'; readonly color: PaintColor; readonly quantity: number }
   | { readonly rewardKind: 'random-spray-can'; readonly quantity: number; readonly selection?: Readonly<Partial<Record<PaintColor, number>>> }
+  | Extract<ShopGiftReward, { rewardKind: 'shop-coins' }>
+  | (Extract<ShopGiftReward, { rewardKind: 'shop-cosmetic' }> & { readonly offerRevision: number })
 )
 type GiftCommandBase = { readonly key: string; readonly message?: string }
 export type GiftIssueCommand = GiftCommandBase & (
@@ -33,6 +37,7 @@ export type GiftIssueCommand = GiftCommandBase & (
   | { readonly rewardKind: 'reaction'; readonly reactionId: CareerReaction }
   | { readonly rewardKind: 'paint-can'; readonly color: PaintColor; readonly quantity: number }
   | { readonly rewardKind: 'random-spray-can'; readonly quantity: number }
+  | ShopGiftReward
 )
 export interface GiftHistoryPage {
   readonly items: readonly GiftView[]
@@ -137,18 +142,28 @@ function decodeRandomPaint(value: Record<string, unknown>, common: GiftViewBase)
   if (selection) return { ...common, rewardKind: 'random-spray-can', quantity: value.quantity, selection }
 }
 /** Rebuild the wire object from allowlisted fields. Reject malformed responses. */
-export function decodeGiftView(value: unknown): GiftView | undefined {
+function decodeShopGift(value: Record<string, unknown>, common: GiftViewBase): GiftView | undefined {
+  const { rewardKind, quantity, shopKey, offerRevision } = value
+  if (rewardKind === 'shop-coins' && common.status !== 'already-owned' && isShopCoinGiftQuantity(quantity))
+    return { ...common, rewardKind, quantity }
+  if (rewardKind === 'shop-cosmetic' && isShopKey(shopKey) && isShopAmount(offerRevision))
+    return { ...common, rewardKind, shopKey: { car: shopKey.car, item: shopKey.item }, offerRevision }
+}
+
+export function decodeGiftView(value: unknown, version: GiftProtocolVersion = 1): GiftView | undefined {
   if (!object(value)) return
   const common = base(value)
-  return common ? decodeReward(value, common) : undefined
+  if (!common) return
+  if (isShopGiftKind(value.rewardKind)) return version === 2 ? decodeShopGift(value, common) : undefined
+  return decodeReward(value, common)
 }
-export function decodeGiftHistoryPage(value: unknown): GiftHistoryPage | undefined {
+export function decodeGiftHistoryPage(value: unknown, version: GiftProtocolVersion = 1): GiftHistoryPage | undefined {
   if (!object(value) || !Array.isArray(value.items) || value.items.length > GIFT_HISTORY_PAGE_SIZE) return
   if (value.nextCursor !== undefined && !isGiftHistoryCursor(value.nextCursor)) return
   if (value.pendingCount !== undefined && !time(value.pendingCount)) return
   const items: GiftView[] = []
   for (const raw of value.items) {
-    const item = decodeGiftView(raw)
+    const item = decodeGiftView(raw, version)
     if (!item || items.some(existing => existing.key === item.key)) return
     items.push(item)
   }

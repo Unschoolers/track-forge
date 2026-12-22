@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { decodeRewardGrant, type RewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
-import { isGiftKey } from '../../../../src/domain/progression/gifting.js'
+import { isGiftKey, isShopGiftKind, type GiftProtocolVersion } from '../../../../src/domain/progression/gifting.js'
 import { validateGiftRecord } from './giftDispatch.js'
 import { decodePaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -26,10 +26,11 @@ export interface RewardProvenanceFilter {
   readonly seasonId?: string
   readonly includeTest?: boolean
   readonly cursor?: string
+  readonly version?: GiftProtocolVersion
 }
 
-function scope({ userId, seasonId, includeTest }: RewardProvenanceFilter): string {
-  return createHash('sha256').update(JSON.stringify(['reward-provenance-v1', userId, seasonId ?? null, includeTest === true])).digest('hex')
+function scope({ userId, seasonId, includeTest, version = 1 }: RewardProvenanceFilter): string {
+  return createHash('sha256').update(JSON.stringify([`reward-provenance-v${version}`, userId, seasonId ?? null, includeTest === true])).digest('hex')
 }
 
 function validToken(value: unknown): value is string {
@@ -48,7 +49,7 @@ function decodeCursor(filter: RewardProvenanceFilter): string | undefined {
   if (bytes.toString('base64url') !== cursor) return invalidCursor()
   let value: unknown
   try { value = JSON.parse(bytes.toString('utf8')) } catch { return invalidCursor() }
-  if (!value || typeof value !== 'object' || !('v' in value) || value.v !== 1 ||
+  if (!value || typeof value !== 'object' || !('v' in value) || value.v !== (filter.version ?? 1) ||
       !('scope' in value) || value.scope !== scope(filter) || !('token' in value) || !validToken(value.token))
     return invalidCursor()
   return value.token
@@ -56,7 +57,7 @@ function decodeCursor(filter: RewardProvenanceFilter): string | undefined {
 
 function encodeCursor(filter: RewardProvenanceFilter, token: string): string {
   if (!validToken(token)) throw new Error('Invalid reward provenance continuation.')
-  const cursor = Buffer.from(JSON.stringify({ v: 1, scope: scope(filter), token })).toString('base64url')
+  const cursor = Buffer.from(JSON.stringify({ v: filter.version ?? 1, scope: scope(filter), token })).toString('base64url')
   if (cursor.length > MAX_CURSOR_LENGTH) throw new Error('Reward provenance continuation is too large.')
   return cursor
 }
@@ -81,13 +82,20 @@ function normalizePaint(raw: Record<string, unknown>, userId: string): RewardGra
   return paintRewardGrant(userId, transaction)
 }
 
+function giftKind(kind: unknown, version: GiftProtocolVersion = 1): boolean {
+  return kind === 'vehicle-gift' || kind === 'outfit-gift' || kind === 'reaction-gift' ||
+    (version === 2 && kind === 'shop-gift')
+}
+
 function normalize(raw: unknown, filter: RewardProvenanceFilter): RewardGrant {
   if (!record(raw) || raw.userId !== filter.userId) throw new Error('Invalid reward provenance owner.')
   let grant: RewardGrant | undefined
   if (raw.kind === 'reward-provenance') {
     grant = decodeRewardGrant(raw)
     if (grant?.isTest && !filter.includeTest) throw new Error('Unexpected test reward provenance.')
-  } else if (raw.kind === 'vehicle-gift' || raw.kind === 'outfit-gift' || raw.kind === 'reaction-gift') {
+    if (filter.version !== 2 && grant?.items.some(item => isShopGiftKind(item.kind)))
+      throw new Error('Unexpected Shop reward provenance.')
+  } else if (giftKind(raw.kind, filter.version)) {
     grant = normalizeGift(raw, filter.userId)
   } else if (raw.kind === 'paint-transaction') {
     grant = normalizePaint(raw, filter.userId)
@@ -109,12 +117,15 @@ export function rewardProvenancePage(rows: readonly unknown[], filter: RewardPro
   })
 }
 
-function querySpec({ userId, seasonId, includeTest }: RewardProvenanceFilter) {
+function querySpec({ userId, seasonId, includeTest, version }: RewardProvenanceFilter) {
   const paintTypes = PAINT_REWARD_TYPES.map((_, index) => `@paint${index}`)
   const testClause = includeTest ? '' : ' AND c.isTest = false'
   const seasonClause = seasonId === undefined ? '' : ' AND c.seasonId = @season'
   const paintSeasonClause = seasonId === undefined ? '' : ' AND c.type = @live AND STARTSWITH(c.sourceId, @spinPrefix)'
-  const giftClause = seasonId === undefined ? ' OR (c.kind IN (@vehicleGift, @outfitGift, @reactionGift) AND c.status = @claimed)' : ''
+  const shopParameter = version === 2 && seasonId === undefined ? [{ name: '@shopGift', value: 'shop-gift' }] : []
+  const shopClause = shopParameter.length === 0 ? '' : ', @shopGift'
+  const giftClause = seasonId === undefined
+    ? ` OR (c.kind IN (@vehicleGift, @outfitGift, @reactionGift${shopClause}) AND c.status = @claimed)` : ''
   return {
     query: `SELECT * FROM c WHERE c.userId = @user AND ((c.kind = @grant${testClause}${seasonClause}) OR (c.kind = @paint AND c.type IN (${paintTypes.join(', ')})${paintSeasonClause})${giftClause})`,
     parameters: [
@@ -123,7 +134,7 @@ function querySpec({ userId, seasonId, includeTest }: RewardProvenanceFilter) {
       ...PAINT_REWARD_TYPES.map((value, index) => ({ name: `@paint${index}`, value: String(value) })),
       ...(seasonId === undefined ? [
         { name: '@vehicleGift', value: 'vehicle-gift' }, { name: '@outfitGift', value: 'outfit-gift' },
-        { name: '@reactionGift', value: 'reaction-gift' }, { name: '@claimed', value: 'claimed' },
+        { name: '@reactionGift', value: 'reaction-gift' }, ...shopParameter, { name: '@claimed', value: 'claimed' },
       ] : []),
       ...(seasonId === undefined ? [] : [
         { name: '@season', value: seasonId }, { name: '@live', value: 'live-event-reward' },
