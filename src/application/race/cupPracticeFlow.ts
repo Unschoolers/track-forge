@@ -188,7 +188,7 @@ export class CupPracticeFlow {
     run.ticket = session
     delete run.proof
     const race = this.dependencies.race
-    race.startProofCapture?.(track, session.setup)
+    race.startProofCapture?.(track, session.setup, undefined, 'private')
     const snapshot = race.snapshot()
     if (race.proofCaptureResult?.()?.status !== 'recording' || snapshot.runId === undefined ||
         snapshot.track !== track || !snapshot.setup?.cupPractice) throw new Error('Practice input capture could not start.')

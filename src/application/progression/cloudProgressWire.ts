@@ -259,6 +259,8 @@ export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefre
 export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
 
 export interface CloudProgressPort {
+  recordDrivingTime?(owner: import('./drivingTimeRecorder').DrivingOwner,
+    minutes: readonly import('./drivingTimeRecorder').DrivingMinute[]): Promise<void>
   readonly emailOnly?: boolean
   requestEmailCode?(email: string): Promise<{ challengeId: string }>
   verifyEmailCode?(challengeId: string, code: string, secureGuest: boolean): Promise<CloudAccount>

@@ -1,4 +1,5 @@
 import { readSeasonAnalytics } from './seasonAnalytics.js'
+import { readDrivingAnalytics } from './drivingAnalytics.js'
 import type { Container } from '@azure/cosmos'
 import { readCupAnalytics } from './cupAnalyticsReport.js'
 import { paintTotal, PAINT_IDS } from '../../../../src/domain/progression/carPaint.js'
@@ -72,6 +73,7 @@ export async function analyticsReport(store: Container, params: URLSearchParams,
   const report = params.get('report')
   if (report === 'season') return readSeasonAnalytics(store)
   if (report === 'cup') return readCupAnalytics(store)
+  if (report === 'driving') return readDrivingAnalytics(store)
   const range = reportRange(params, now)
   if (report === 'economy') {
     const { rows, caughtUpAt } = await readDays<EconomyDaily>(store, ECONOMY_PARTITION, range)

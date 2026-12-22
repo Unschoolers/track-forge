@@ -120,6 +120,7 @@ it('certifies every private round using server seed and stock capture, never leg
     if (index < tracks.length - 1) f.flow.dispatch({ type: 'next-cup-practice' })
   }
   expect(f.startProofCapture).toHaveBeenCalledTimes(tracks.length)
+  expect(f.startProofCapture).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined, 'private')
   expect(f.request.mock.calls.filter(([body]) => body.action === 'complete')).toHaveLength(0)
   expect(f.state().notice).toContain('All Cup rounds server-certified')
   f.flow.dispatch({ type: 'next-cup-practice' })
