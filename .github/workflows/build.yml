@@ -108,6 +108,16 @@ jobs:
         if: steps.changes.outputs.admin == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID != '' && vars.TRACKFORGE_ADMIN_API_URL != ''
         with:
           path: dist-admin
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - name: Set bundled physics verifier identity
+        run: bash scripts/stamp-physics-version.sh
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
       - name: Set web build release identity
         id: version
         run: |

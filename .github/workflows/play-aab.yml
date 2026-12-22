@@ -7,6 +7,10 @@ on:
       - '.github/workflows/play-aab.yml'
       - 'android/**'
       - 'scripts/sign-play-bundle.sh'
+      - 'scripts/stamp-physics-version.sh'
+      - 'apps/api/package*.json'
+      - 'apps/api/scripts/build-track-validator.mjs'
+      - 'apps/api/validation/**'
       - 'capacitor.config.*'
       - 'vite.config.ts'
       - 'scripts/android-build-policy.mjs'
@@ -63,6 +67,16 @@ jobs:
           fi
           "$sdk_manager" --channel=0 'platforms;android-37.0' 'build-tools;37.0.0'
       - run: npm ci
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - name: Set bundled physics verifier identity
+        run: bash scripts/stamp-physics-version.sh
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
       - name: Build web assets without the GitHub APK updater
         env:
           VITE_TRACKFORGE_UPDATE_CHANNEL: play
