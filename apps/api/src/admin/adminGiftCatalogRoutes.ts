@@ -3,6 +3,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { getConfig } from '../infrastructure/config.js'
 import { HttpError, response } from '../http/http.js'
+import { giftProtocolVersion } from '../progression/giftProtocol.js'
 import { readGiftCatalog } from '../progression/giftCatalogStore.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 
@@ -20,8 +21,12 @@ export const adminGiftCatalogHandler = createAdminRouteHandler({
   async handle(request, _context, origin) {
     if (process.env.TRACKFORGE_ENABLED !== 'true')
       throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
+    const version = giftProtocolVersion(request.query, true)
     const beforeWeek = catalogCursor(request.query.get('beforeWeek'))
-    return response(HTTP_STATUS.ok, await readGiftCatalog(getConfig(), Date.now(), beforeWeek), origin)
+    const config = getConfig()
+    const now = Date.now()
+    const catalog = version === 1 ? await readGiftCatalog(config, now, beforeWeek) : await readGiftCatalog(config, now, beforeWeek, version)
+    return response(HTTP_STATUS.ok, catalog, origin)
   },
 })
 
