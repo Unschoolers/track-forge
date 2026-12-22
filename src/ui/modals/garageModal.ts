@@ -15,8 +15,9 @@ import { getVehicleBodyBitmap, vehicleBitmapUrl, vehicleSkinUrl } from '@/presen
 import { canApplyVehicleFinish, createPaintedVehicleBitmap, createShopVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
-import { effectPalette, resolveShopAppearance, type ShopAppearance } from '@/domain/progression/shopAppearance'
-import { createShopPreview, type ShopPreviewItem } from '@/ui/components/shopPreview'
+import { SHOP_EFFECTS, isShopFinish } from '@/domain/progression/shopCatalog'
+import { effectPalette, resolveShopAppearance, shopTrialItem, shopEffectColor, type ShopAppearance } from '@/domain/progression/shopAppearance'
+import { createShopPreview, SHOP_ITEM_DETAILS, type ShopPreviewItem } from '@/ui/components/shopPreview'
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
 import { equippedAvatar } from '@/domain/progression/outfits'
 import { createRewardHistory } from '@/ui/components/rewardHistory'
@@ -241,7 +242,7 @@ function createGarageView(frame: GarageFrame, state: GarageState, actions: Garag
   const paintContent = element('div')
   const shopEntry = createMenuAction(actions.openStore ? 'Shop' : 'Shop preview', 'garage-open-shop', callbacks.openShop)
   shopEntry.classList.add('garage-shop-entry')
-  if (actions.openStore) shopEntry.setAttribute('aria-label', 'Open Shop to change finish and Neon')
+  if (actions.openStore) shopEntry.setAttribute('aria-label', 'Open Shop to change finishes and effects')
   const shopContent = element('div', 'garage-shop-content')
   paintPanel.append(shopEntry, paintContent)
   const outfitPanel = createUiSurface('section', 'garage-racer-collection', 'artwork')
@@ -364,7 +365,8 @@ function openGarageShop(context: GarageContext, restore?: ShopAppearance): void 
   clearPreview(state)
   state.shopReturnScroll = frame.body.scrollTop
   state.activeTab = 'shop'
-  state.shop = restore?.neon ? { item: 'neon', color: restore.neon } : { item: 'metallic' }
+  const item = (restore && shopTrialItem(restore)) ?? 'metallic'
+  state.shop = { item, color: shopEffectColor(restore, item) }
   setModalTitle(frame, 'Shop preview')
   update()
   focusShopItem(context)
@@ -390,18 +392,18 @@ function garageShopAppearance(state: GarageState) {
   const item = state.shop?.item ?? 'metallic'
   const skin = equippedVehicleSkin(state.paintSnapshot, state.selected)
   const appearance = resolveShopAppearance({ car: state.selected, garage, skin, item, color })
-  return { item, colors, color, appearance, stockBody: item === 'metallic' && skin === SLEIGH_SKIN_ID }
+  return { item, colors, color, appearance, stockBody: isShopFinish(item) && skin === SLEIGH_SKIN_ID }
 }
 
 function shopNeedsStockBody(appearance: ShopAppearance | undefined): boolean {
-  if (appearance?.finish !== 'metallic' || !isStudioSkinId(appearance.skin) || needsStudioArt(appearance.car, appearance.skin)) return false
+  if (!appearance || appearance.finish === 'matte' || !isStudioSkinId(appearance.skin) || needsStudioArt(appearance.car, appearance.skin)) return false
   const bitmap = getVehicleBodyBitmap(appearance.car, appearance.skin)
   return Boolean(bitmap && !canApplyVehicleFinish(bitmap))
 }
 
 function shopArtworkKey(appearance: ShopAppearance | undefined): string {
   if (!appearance) return ''
-  return `${appearance.car}:${appearance.paint}:${appearance.skin ?? ''}:${appearance.finish}:${appearance.neon ?? ''}`
+  return `${appearance.car}:${appearance.paint}:${appearance.skin ?? ''}:${appearance.finish}:${appearance.neon ?? ''}:${appearance.streaks ?? ''}:${appearance.smoke ?? ''}`
 }
 
 function selectShopItem({ state, update }: GarageContext, item: ShopPreviewItem, color?: PaintColor): void {
@@ -420,7 +422,7 @@ function updateGarageShop(context: GarageContext, shop: ReturnType<typeof garage
   const driveUnavailable = actions.shopTrialUnavailable ?? artworkStatus
   const preview = createShopPreview({ ...shop, driveUnavailable, driving: Boolean(state.driving), driveError: Boolean(state.driveError) }, {
     selectItem: item => selectShopItem(context, item, state.shop?.color),
-    selectColor: color => selectShopItem(context, 'neon', color),
+    selectColor: color => selectShopItem(context, shop.item, color),
     drive: () => startShopTestDrive(context, shop.appearance, driveUnavailable),
     close: () => closeGarageShop(context),
   })
@@ -457,14 +459,19 @@ function garageEquippedAppearance({ selected: car, paintSnapshot, preview }: Gar
   const equipped = equippedShopAppearance({ car, garage: paintSnapshot?.ledger.paintGarage,
     skin: fixedBody ? undefined : skin, wallet: preview ? undefined : paintSnapshot?.shop })
   const appearance = fixedBody ? { ...equipped, skin, paint: 'factory' as const, finish: 'matte' as const } : equipped
-  return { appearance, fixedBody, hiddenMetallic: fixedBody && equipped.finish === 'metallic' }
+  return { appearance, fixedBody, selectedFinish: equipped.finish }
 }
 
-function garageEquipmentDetails({ appearance, hiddenMetallic }: ReturnType<typeof garageEquippedAppearance>): HTMLElement {
+function garageEquipmentDetails({ appearance, selectedFinish, fixedBody }: ReturnType<typeof garageEquippedAppearance>): HTMLElement {
   const summary = element('dl', 'garage-appearance-details')
-  const finish = hiddenMetallic ? 'Metallic · hidden on this body' : appearance.finish === 'metallic' ? 'Metallic' : 'Matte'
-  summary.append(element('dt', undefined, 'Finish'), element('dd', 'garage-appearance-finish', finish),
-    element('dt', undefined, 'Neon'), element('dd', 'garage-appearance-neon', appearance.neon ? PAINT_COLORS[appearance.neon].label : 'Off'))
+  const style = selectedFinish === 'matte' ? 'Matte' : SHOP_ITEM_DETAILS[selectedFinish].label
+  const finish = fixedBody && selectedFinish !== 'matte' ? style + ' · hidden on this body' : style
+  summary.append(element('dt', undefined, 'Finish'), element('dd', 'garage-appearance-finish', finish))
+  for (const effect of SHOP_EFFECTS) {
+    const color = appearance[effect]
+    summary.append(element('dt', undefined, SHOP_ITEM_DETAILS[effect].label),
+      element('dd', 'garage-appearance-' + effect, color ? PAINT_COLORS[color].label : 'Off'))
+  }
   return summary
 }
 
@@ -785,7 +792,7 @@ function updateGarageArtwork(context: GarageContext, appearance: ShopAppearance 
   const equipped = getCarPaint(state.paintSnapshot?.ledger.paintGarage, selected).equipped
   const paint = appearance?.paint ?? equipped
   const skin = appearance ? appearance.skin : preview?.id ?? equippedVehicleSkin(state.paintSnapshot, selected)
-  const key = `${activeTab}:${selected}:${paint}:${skin ?? ''}:${appearance?.finish ?? ''}`
+  const key = `${activeTab}:${selected}:${paint}:${skin ?? ''}:${shopArtworkKey(appearance)}`
   const display = { tab: activeTab, key, previousKey: state.artKey, target: art, car: selected, paint, skin, name: spec.name, appearance }
   frame.overlay.style.setProperty('--garage-accent', spec.color)
   hero.style.setProperty('--garage-accent', paint === 'factory' ? spec.color : PAINT_COLORS[paint].swatch)
@@ -866,7 +873,7 @@ function paintedVehicleArtwork(bitmap: HTMLImageElement | undefined, { tab, car,
   if (!bitmap) return undefined
   if (tab === 'shop' && appearance) return createShopVehicleBitmap(bitmap, appearance)
   const finish = appearance?.finish ?? 'matte'
-  if (paint !== 'factory' || finish === 'metallic') return createPaintedVehicleBitmap(bitmap, car, paint, { skin, finish })
+  if (paint !== 'factory' || finish !== 'matte') return createPaintedVehicleBitmap(bitmap, car, paint, { skin, finish })
   return undefined
 }
 

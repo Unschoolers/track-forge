@@ -1,5 +1,5 @@
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
-import { SHOP_PREVIEW_ITEMS } from '@/domain/progression/shopCatalog'
+import { isShopEffect, SHOP_PREVIEW_ITEMS } from '@/domain/progression/shopCatalog'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
@@ -24,6 +24,10 @@ export interface ShopPreviewActions {
 
 export const SHOP_ITEM_DETAILS = {
   metallic: { label: 'Metallic', description: 'A reflective finish in your current paint.' },
+  chrome: { label: 'Chrome', description: 'A mirror finish with sharp, high-contrast reflections.' },
+  pearlescent: { label: 'Pearlescent', description: 'Color shifts across the body as the car turns.' },
+  streaks: { label: 'Tire streaks', description: 'Leave colored tire marks when you skid on asphalt.' },
+  smoke: { label: 'Drift smoke', description: 'Choose the smoke color for your next drift.' },
   neon: { label: 'Neon', description: 'Underglow in any paint color you’ve unlocked.' },
 } satisfies Record<ShopPreviewItem, { label: string; description: string }>
 
@@ -41,13 +45,13 @@ export function createShopPreview(model: ShopPreviewModel, actions: ShopPreviewA
     items.append(choice)
   }
   preview.append(items, element('p', 'garage-shop-note', SHOP_ITEM_DETAILS[model.item].description))
-  if (model.stockBody) preview.append(element('p', 'garage-shop-note', 'Metallic is shown on the stock body for this skin.'))
-  if (model.item === 'neon') preview.append(createShopNeonChoices(model, actions.selectColor))
+  if (model.stockBody) preview.append(element('p', 'garage-shop-note', `${SHOP_ITEM_DETAILS[model.item].label} is shown on the stock body for this skin.`))
+  if (isShopEffect(model.item)) preview.append(createShopColorChoices(model, actions.selectColor))
   const status = element('p', model.driveError ? 'garage-error' : 'garage-shop-note', previewStatus(model))
   status.setAttribute('role', model.driveError ? 'alert' : 'status')
   const footer = element('div', 'garage-shop-actions')
   const drive = createMenuAction(model.driving ? 'Loading…' : 'Test drive', 'shop-test-drive', actions.drive, 'primary')
-  drive.disabled = model.driving || Boolean(model.driveUnavailable) || (model.item === 'neon' && !model.color)
+  drive.disabled = model.driving || Boolean(model.driveUnavailable) || (isShopEffect(model.item) && !model.color)
   const back = createMenuAction('Back to Appearance', 'shop-preview-back', actions.close)
   back.classList.add('garage-shop-action')
   drive.classList.add('garage-shop-action')
@@ -62,11 +66,11 @@ function previewStatus(model: ShopPreviewModel): string {
   return model.driveUnavailable ?? 'Preview only. Your equipment stays the same.'
 }
 
-export function createShopNeonChoices(model: Pick<ShopPreviewModel, 'colors' | 'color' | 'driving'>, select: ShopPreviewActions['selectColor']): HTMLElement {
-  if (!model.colors.length) return element('p', 'garage-shop-note', 'Unlock a paint color to preview Neon.')
+export function createShopColorChoices(model: Pick<ShopPreviewModel, 'item' | 'colors' | 'color' | 'driving'>, select: ShopPreviewActions['selectColor']): HTMLElement {
+  if (!model.colors.length) return element('p', 'garage-shop-note', `Unlock a paint color to preview ${SHOP_ITEM_DETAILS[model.item].label}.`)
   const choices = element('div', 'garage-shop-colors')
   choices.setAttribute('role', 'group')
-  choices.setAttribute('aria-label', 'Earned Neon colors')
+  choices.setAttribute('aria-label', `Earned ${SHOP_ITEM_DETAILS[model.item].label} colors`)
   for (const color of model.colors) {
     const { label, swatch } = PAINT_COLORS[color]
     const choice = createMenuAction(label, `shop-color-${color}`, () => select(color))

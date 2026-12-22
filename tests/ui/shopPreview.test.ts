@@ -66,7 +66,8 @@ describe('Garage shop try-on', () => {
     )
     const controls = [...modal.querySelectorAll<HTMLElement>('.garage-shop-preview [data-action]')]
     expect(controls.map(control => control.dataset.action).sort()).toEqual([
-      'shop-color-gold', 'shop-color-orange', 'shop-preview-back', 'shop-preview-metallic', 'shop-preview-neon', 'shop-test-drive',
+      'shop-color-gold', 'shop-color-orange', 'shop-preview-back', 'shop-preview-chrome', 'shop-preview-metallic',
+      'shop-preview-neon', 'shop-preview-pearlescent', 'shop-preview-smoke', 'shop-preview-streaks', 'shop-test-drive',
     ])
     expect(actions.paint).not.toHaveBeenCalled()
     expect(actions.outfit).not.toHaveBeenCalled()

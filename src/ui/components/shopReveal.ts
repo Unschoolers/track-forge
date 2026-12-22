@@ -2,6 +2,8 @@ import type { FeedbackPort } from '@/application/ports/feedback'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import { CAR_SPECS } from '@/domain/config'
 import { PAINT_COLORS } from '@/domain/progression/carPaint'
+import { SHOP_ITEM_DETAILS } from './shopPreview'
+import { isShopFinish } from '@/domain/progression/shopCatalog'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { decodeShopReceipt, type ShopReceipt } from '@/domain/progression/shopCommand'
 import { getVehicleBodyBitmap, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
@@ -21,7 +23,6 @@ interface ShopRevealOptions {
   readonly onDone: () => void
 }
 
-const ITEM_NAMES = { metallic: 'Metallic', neon: 'Neon' } as const
 const REVEAL_DURATION_MS = 1_900
 const presented = new Set<string>()
 const active = new WeakMap<HTMLElement, { operationId: string; cleanup: () => void }>()
@@ -31,15 +32,15 @@ function purchaseForAppearance({ receipt, appearance }: ShopRevealOptions) {
   if (verified?.command.kind !== 'purchase') return undefined
   const { item, car } = verified.command.key
   if (car !== appearance.car) return undefined
-  const matches = item === 'metallic' ? appearance.finish === 'metallic' : Boolean(appearance.neon)
-  return matches ? ITEM_NAMES[item] : undefined
+  const matches = isShopFinish(item) ? appearance.finish === item : Boolean(appearance[item])
+  return matches ? SHOP_ITEM_DETAILS[item].label : undefined
 }
 
 function vehicleArt(appearance: ShopAppearance, label: string): HTMLCanvasElement | HTMLImageElement {
   const { car, skin, finish } = appearance
   try {
     const body = getVehicleBodyBitmap(car, skin)
-    if (body && (finish !== 'metallic' || canApplyVehicleFinish(body))) {
+    if (body && (finish === 'matte' || canApplyVehicleFinish(body))) {
       return labeledVehicle(createShopVehicleBitmap(body, appearance), label)
     }
     const stock = skin ? getVehicleBodyBitmap(car) : undefined

@@ -220,7 +220,7 @@ function createFlyoverCarPainter(night: boolean) {
     if (key !== cachedKey || cachedSource !== image) {
       cachedKey = key
       cachedSource = image
-      bitmap = image && (paint !== 'factory' || finish === 'metallic')
+      bitmap = image && (paint !== 'factory' || finish !== 'matte')
         ? createPaintedVehicleBitmap(image, car, paint, { skin: validSkin, night, finish }) : undefined
     }
     const bounds = vehicleSkinBounds(car, validSkin)

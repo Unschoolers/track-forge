@@ -2,10 +2,10 @@ import { isShopUtcInstant, MAX_SHOP_PRICE, type ShopDiscount, type ShopListing, 
 import type { ShopKey } from '@/domain/progression/shopCatalog'
 import { createUiSurface, element } from '@/ui/dom'
 
-const ITEM_LABELS = { metallic: 'Metallic', neon: 'Neon' } as const
+import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
 
 export function listingName({ car, item }: ShopKey): string {
-  return `${car[0]?.toUpperCase()}${car.slice(1)} · ${ITEM_LABELS[item]}`
+  return `${car[0]?.toUpperCase()}${car.slice(1)} · ${SHOP_ITEM_DETAILS[item].label}`
 }
 
 export function datetime(value?: number): HTMLInputElement {
