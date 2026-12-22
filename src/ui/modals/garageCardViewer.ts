@@ -1,19 +1,35 @@
 import { racerCardKey } from '@/presentation/racerArtwork'
-import { attachCollectionStats } from '@/ui/components/collectionStats'
+import type { CarId } from '@/domain/model'
+import { outfitCar } from '@/domain/progression/outfits'
+import { cardRewardReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
+import { winterCard } from '@/domain/progression/winterCards'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { awardOutfit, type RacerCardAward } from '@/domain/progression/racerCards'
-import { createRacerReveal } from '@/ui/components/racerReveal'
+import { createRewardReveal } from '@/ui/components/racerReveal'
+import { showPublishedFraming, type ReadFraming } from '@/ui/components/seasonCardScene'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 interface CardViewerActions {
   readonly snapshot: () => QuestSnapshot | undefined
-  readonly canEquip: (award: RacerCardAward) => boolean
-  readonly equip: (award: RacerCardAward) => void
+  readonly canEquip: (outfitId: string) => boolean
+  readonly equip: ((car: CarId, outfitId: string, revealWeek?: number) => void) | undefined
   readonly acknowledge: (award: RacerCardAward) => void
   readonly close: () => void
-  readonly displayLabel?: string
-  readonly neutral?: boolean
+  readonly collection?: () => readonly RewardReveal[]
+  readonly readCardFraming?: ReadFraming | undefined
+}
+
+function outfitId(reward: RewardReveal): string {
+  return reward.kind === 'card' ? awardOutfit(reward.award) : reward.outfitId
+}
+
+function cardKey(reward: RewardReveal): string {
+  return reward.kind === 'card' ? racerCardKey(reward.award) : reward.outfitId
+}
+
+function owned(snapshot: QuestSnapshot | undefined, reward: RewardReveal): boolean {
+  return reward.kind === 'card' ? ownedCard(snapshot, reward.award) : Boolean(snapshot?.ownedOutfits?.includes(reward.outfitId))
 }
 
 const SWIPE_DISTANCE = 48
@@ -59,85 +75,100 @@ export interface GarageCardViewer {
   readonly refresh: () => boolean
 }
 
-export function createGarageCardViewer(initial: RacerCardAward, actions: CardViewerActions): GarageCardViewer {
+function navigation(cards: readonly RewardReveal[], index: number, move: (direction: number) => void, neutral: boolean): HTMLElement | undefined {
+  if (cards.length < 2 || index < 0) return undefined
+  const rail = createUiSurface('nav', 'garage-card-viewer-navigation', 'dense')
+  rail.setAttribute('aria-label', 'Browse owned racer cards')
+  const previous = createMenuAction('‹', 'racer-card-previous', () => move(-1))
+  const next = createMenuAction('›', 'racer-card-next', () => move(1))
+  previous.setAttribute('aria-label', 'Previous card')
+  next.setAttribute('aria-label', 'Next card')
+  previous.disabled = index === 0
+  next.disabled = index === cards.length - 1
+  const label = element('span', 'garage-card-viewer-count', `${index + 1} / ${cards.length} · Swipe to browse`)
+  if (neutral) {
+    label.textContent = `${index + 1} / ${cards.length}`
+    label.setAttribute('aria-live', 'polite')
+    previous.classList.add('tf-menu-icon-action')
+    next.classList.add('tf-menu-icon-action')
+  }
+  if (!neutral || !previous.disabled) rail.append(previous)
+  rail.append(label)
+  if (!neutral || !next.disabled) rail.append(next)
+  attachCollectionSwipe(rail, move)
+  return rail
+}
+
+/** Browse a filtered Collection or the Garage's complete Cup history. */
+export function createGarageCardViewer(initial: RewardReveal, actions: CardViewerActions): GarageCardViewer {
   const root = createUiSurface('section', 'garage-card-viewer', 'artwork')
+  const neutral = Boolean(actions.collection)
   let current = initial
+  const canEquip = () => actions.canEquip(outfitId(current))
+  const fullscreen = () => current.kind === 'card' || Boolean(winterCard(current.outfitId))
+
   function focus(): void {
-    const target = actions.neutral && current.revealed ? root.closest('.modal-card')?.querySelector<HTMLButtonElement>('.modal-back')
+    const target = neutral && current.revealed && fullscreen() ? root.closest('.modal-card')?.querySelector<HTMLButtonElement>('.modal-back')
       : root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')
     target?.focus({ preventScroll: true })
   }
-  const dismiss = () => {
+
+  function dismiss(): void {
     const flipped = root.querySelector('.racer-reveal-card')?.getAttribute('data-revealed') === 'true'
-    const acknowledge = !current.revealed && flipped && ownedCard(actions.snapshot(), current)
+    const award = current.kind === 'card' && !current.revealed && flipped && owned(actions.snapshot(), current) ? current.award : undefined
     actions.close()
-    if (acknowledge) actions.acknowledge(current)
+    if (award) actions.acknowledge(award)
+  }
+
+  function position() {
+    const snapshot = actions.snapshot()
+    const cards = actions.collection?.().filter(card => owned(snapshot, card)) ?? revealedCollection(snapshot).map(card => cardRewardReveal(card))
+    return { cards, index: cards.findIndex(card => cardKey(card) === cardKey(current)) }
   }
 
   function move(direction: number): void {
-    const collection = revealedCollection(actions.snapshot())
-    const index = collection.findIndex(card => racerCardKey(card) === racerCardKey(current))
-    const next = index >= 0 ? collection[index + direction] : undefined
+    const { cards, index } = position()
+    const next = index >= 0 ? cards[index + direction] : undefined
     if (!next) return
     current = next
     render()
     focus()
   }
 
-  function navigation(): HTMLElement | undefined {
-    if (!current.revealed) return undefined
-    const cards = revealedCollection(actions.snapshot())
-    const index = cards.findIndex(card => racerCardKey(card) === racerCardKey(current))
-    if (cards.length < 2 || index < 0) return undefined
-    const rail = createUiSurface('nav', 'garage-card-viewer-navigation', 'dense')
-    rail.setAttribute('aria-label', 'Browse owned racer cards')
-    const previous = createMenuAction('‹', 'racer-card-previous', () => move(-1))
-    const next = createMenuAction('›', 'racer-card-next', () => move(1))
-    previous.setAttribute('aria-label', 'Previous card')
-    next.setAttribute('aria-label', 'Next card')
-    previous.disabled = index === 0
-    next.disabled = index === cards.length - 1
-    const label = element('span', 'garage-card-viewer-count', `${index + 1} / ${cards.length} · Swipe to browse`)
-    if (actions.neutral) {
-      label.textContent = `${index + 1} / ${cards.length}`
-      label.setAttribute('aria-live', 'polite')
-      previous.classList.add('tf-menu-icon-action')
-      next.classList.add('tf-menu-icon-action')
-    }
-    if (!actions.neutral || !previous.disabled) rail.append(previous)
-    rail.append(label)
-    if (!actions.neutral || !next.disabled) rail.append(next)
-    attachCollectionSwipe(rail, move)
-    return rail
-  }
-
   function equip(): void {
-    if (!actions.canEquip(current)) return
-    const award = current
+    if (!canEquip()) return
+    const id = outfitId(current)
     actions.close()
-    actions.equip(award)
+    if (current.kind === 'card') actions.equip?.(outfitCar(id) ?? current.car, id, current.revealed ? undefined : current.award.week)
+    else actions.equip?.(current.car, id)
   }
 
   function render(): void {
-    const reveal = createRacerReveal(current.car, dismiss, current, { fullscreen: true, neutral: actions.neutral, equip: actions.canEquip(current) ? equip : undefined })
-    if (actions.neutral && current.revealed) {
-      const stage = reveal.querySelector<HTMLElement>('.racer-reveal-stage')
-      if (stage) { attachCollectionSwipe(stage, move); attachCollectionStats(stage, current, actions.snapshot()?.racerCards ?? []) }
-    }
-    const nav = navigation()
-    if (nav) reveal.append(nav)
+    const reveal = createRewardReveal(current, dismiss, current.revealed || canEquip() ? equip : undefined, false, {
+      fullscreen: fullscreen(), neutral, continueLabel: 'Back to collection',
+      ...(neutral ? { history: actions.snapshot()?.racerCards ?? [] } : {}),
+    })
+    const stage = reveal.querySelector<HTMLElement>('.racer-reveal-stage')
+    if (stage && neutral && current.revealed) attachCollectionSwipe(stage, move)
     root.replaceChildren(reveal)
-    const control = root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
-    if (control) {
-      control.disabled = !actions.canEquip(current)
-      if (actions.displayLabel) control.textContent = actions.displayLabel
-    }
+    showPublishedFraming(reveal, actions.readCardFraming)
+    refresh()
   }
 
   function refresh(): boolean {
-    if (!ownedCard(actions.snapshot(), current)) return false
-    const equipControl = root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
-    if (equipControl) equipControl.disabled = !actions.canEquip(current)
+    if (!owned(actions.snapshot(), current)) return false
+    const control = root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
+    if (control) {
+      control.disabled = !canEquip()
+      if (current.revealed) control.hidden = control.disabled
+      if (neutral) control.textContent = 'Display at home'
+    }
+    if (current.revealed) {
+      const { cards, index } = position()
+      root.querySelector('.garage-card-viewer-navigation')?.remove()
+      const nav = navigation(cards, index, move, neutral)
+      if (nav) root.firstElementChild?.append(nav)
+    }
     return true
   }
 
