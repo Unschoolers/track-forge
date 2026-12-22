@@ -1,9 +1,11 @@
 import { JWT } from 'google-auth-library'
+import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 import type { NotificationJob } from './notificationModel.js'
 import type { PushDevice } from './pushDeviceStore.js'
 
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
 const MAX_SEND_MS = 10_000
+const MS_PER_SECOND = 1000
 const FCM_PROJECT = /^[a-z][a-z0-9-]{4,62}$/
 const keyPattern = /^-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----\s*$/
 
@@ -33,7 +35,7 @@ function readCredentials(raw = process.env.TRACKFORGE_FCM_SERVICE_ACCOUNT_JSON):
 export function isFcmConfigured(): boolean { return readCredentials() !== undefined }
 
 export function buildFcmMessage(device: PushDevice, job: NotificationJob, now: number) {
-  const ttl = Math.max(0, Math.floor((job.deadline - now) / 1000))
+  const ttl = Math.max(0, Math.floor((job.deadline - now) / MS_PER_SECOND))
   const data = { title: job.title, body: job.body, eventId: job.id, type: job.type }
   return {
     token: device.token,
@@ -57,9 +59,9 @@ function fcmErrorCode(payload: unknown): string | undefined {
 }
 
 export function classifyFcmResponse(status: number, payload?: unknown): PushSendResult {
-  if (status >= 200 && status < 300) return 'accepted'
+  if (isHttpSuccess(status)) return 'accepted'
   if (fcmErrorCode(payload) === 'UNREGISTERED') return 'invalid-token'
-  if (status === 408 || status === 429 || status >= 500) return 'retry'
+  if (status === HTTP_STATUS.requestTimeout || status === HTTP_STATUS.tooManyRequests || status >= HTTP_STATUS.internalServerError) return 'retry'
   // A malformed payload or permission/project mismatch must not erase valid tokens.
   return 'rejected'
 }
