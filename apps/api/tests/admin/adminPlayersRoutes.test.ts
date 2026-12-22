@@ -90,3 +90,10 @@ it('rejects invalid IDs, bad origins, and unsupported methods', async () => {
   expect(await adminPlayersHandler(request({ mode: 'id', value: '1' }, 'POST', 'https://attacker.example'), context)).toMatchObject({ status: 403 })
   expect(await adminPlayersHandler(request({}, 'GET'), context)).toMatchObject({ status: 405 })
 })
+
+it('returns Shop ownership and balance in the admin recipient lookup', async () => {
+  const shop = { coins: 75, owned: [{ car: 'red', item: 'streaks' }], equipped: { red: { streaks: 'blue' } } } as const
+  vi.mocked(readProgress).mockResolvedValueOnce({ ...progress, shop })
+  const result = await adminPlayersHandler(request({ mode: 'id', value: '12345' }), context)
+  expect(result).toMatchObject({ status: 200, jsonBody: { progress: { shop } } })
+})
