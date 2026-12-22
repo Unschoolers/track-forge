@@ -93,12 +93,6 @@
   padding: .5rem;
 }
 
-.shop-product-group .shop-title {
-  grid-column: 1 / -1;
-  padding-inline: .2rem;
-  font-size: .88rem;
-}
-
 .shop-product-group .shop-choice {
   display: grid;
   justify-items: center;
@@ -128,6 +122,12 @@
 
 .shop-title {
   font-size: 1rem;
+}
+
+.shop-product-group .shop-title {
+  grid-column: 1 / -1;
+  padding-inline: .2rem;
+  font-size: .88rem;
 }
 
 .shop-note {

@@ -139,8 +139,16 @@ interface ProductActions {
   drive(): void
 }
 
+function equipmentAction({ key, equipment, color }: SelectedShopProduct, busy: boolean, onEquip: () => void) {
+  const equipped = key.item === 'metallic' ? Boolean(equipment.finish) : Boolean(color && equipment.neon === color)
+  const label = equipped ? 'Remove' : equipment.neon && key.item === 'neon' ? 'Change color' : 'Equip'
+  const equip = createMenuAction(label, 'shop-equip', onEquip, 'primary')
+  equip.disabled = busy || (key.item === 'neon' && !color)
+  return equip
+}
+
 export function createShopProduct(model: ShopStorefrontModel, product: SelectedShopProduct, busy: boolean, actions: ProductActions): HTMLElement {
-  const { key, colors, color, appearance, owned, offer, equipment } = product
+  const { key, colors, color, appearance, owned, offer } = product
   const section = createUiSurface('section', 'shop-selected-product')
   section.setAttribute('aria-label', 'Selected cosmetic')
   const name = SHOP_ITEM_DETAILS[key.item].label
@@ -153,13 +161,8 @@ export function createShopProduct(model: ShopStorefrontModel, product: SelectedS
     drive.disabled = busy || !appearance || Boolean(model.trialUnavailable)
     shopActions.append(drive)
   }
-  if (owned) {
-    const equipped = key.item === 'metallic' ? Boolean(equipment.finish) : Boolean(color && equipment.neon === color)
-    const label = equipped ? 'Remove' : equipment.neon && key.item === 'neon' ? 'Change color' : 'Equip'
-    const equip = createMenuAction(label, 'shop-equip', actions.equip, 'primary')
-    equip.disabled = busy || Boolean(model.unavailable) || (key.item === 'neon' && !color)
-    shopActions.append(equip)
-  } else if (offer) {
+  if (owned) shopActions.append(equipmentAction(product, busy || Boolean(model.unavailable), actions.equip))
+  else if (offer) {
     const checkout = createMenuAction(`Buy for ${offer.price} coins`, 'shop-buy', actions.checkout, 'primary')
     checkout.disabled = busy || !appearance || Boolean(model.unavailable)
     shopActions.append(checkout)

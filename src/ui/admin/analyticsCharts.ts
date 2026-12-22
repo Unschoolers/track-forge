@@ -143,14 +143,18 @@ function activity(data: Extract<ReportData, {report: 'activity'}>) {
   return { metrics, primary, secondary }
 }
 
+function hasRecordedEconomy(data: Extract<ReportData, { report: 'economy' }>): boolean {
+  const { spent, convertedOut, shop, trend } = data
+  return Boolean(spent || convertedOut || shop?.coinsEarned || shop?.coinsSpent || shop?.debitReceipts || trend.some(row => row.count))
+}
+
 export function renderReport(data: ReportData) {
   const root = createUiSurface('div', 'data-results', 'dense')
   const sync = data.caughtUpAt
   const stale = !sync || Date.now() - sync > 15 * 60_000
   const note = sync ? `Last sync · ${new Date(sync).toLocaleString()}` : 'Waiting for the first sync. Totals may be incomplete.'
   root.append(element('p', stale ? 'data-warning' : 'admin-muted', stale && sync ? `Delayed · ${note}` : note))
-  if (!sync && !data.trend.some(row => row.count) && data.report === 'economy' && !data.spent && !data.convertedOut &&
-      !data.shop?.coinsEarned && !data.shop?.coinsSpent && !data.shop?.debitReceipts) return root
+  if (!sync && data.report === 'economy' && !hasRecordedEconomy(data)) return root
   const { metrics, primary, secondary } = data.report === 'economy' ? economy(data) : activity(data)
   const grid = createUiSurface('div', 'data-grid', 'dense')
   const side = createUiSurface('div', 'data-side', 'dense')

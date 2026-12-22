@@ -35,6 +35,10 @@ function shopChange(change: { kind?: string }) {
     countTransaction: false, apply: (totals: EconomyDaily) => addShopOperation(shopEconomyTotals(totals), receipt) }
 }
 
+function paintOwner(change: { kind?: string }): unknown {
+  return 'userId' in change ? change.userId : undefined
+}
+
 function economyChange(change: { kind?: string }) {
   const testReceipt = 'isTest' in change && change.isTest === true
   if (change.kind === 'shop-operation') return testReceipt ? null : shopChange(change)
@@ -44,12 +48,12 @@ function economyChange(change: { kind?: string }) {
   if (tx.type === 'opening-balance') return null
   if (tx.type === 'shop-sale') {
     if (testReceipt) return null
-    const owner = 'userId' in change ? change.userId : undefined
-    if (typeof owner !== 'string' || !isPlayerId(owner)) throw new Error('Invalid Shop paint debit owner.')
+    const owner = paintOwner(change)
+    if (!isPlayerId(owner)) throw new Error('Invalid Shop paint debit owner.')
     return { date: utcDate(tx.timestamp), deduplicationId: shopMarker('debit', owner, tx.sourceId),
       countTransaction: false, apply: (totals: EconomyDaily) => addShopPaintDebit(shopEconomyTotals(totals), tx) }
   }
-  const overflowId = paintOverflowMarker('userId' in change ? change.userId : undefined, tx.id)
+  const overflowId = paintOverflowMarker(paintOwner(change), tx.id)
   return { date: utcDate(tx.timestamp), ...(overflowId ? { overflowId } : {}),
     apply: (totals: EconomyDaily) => addEconomyTransaction(totals, tx) }
 }
