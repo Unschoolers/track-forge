@@ -3,10 +3,13 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CloudProgressClient, type CloudProgressPort, type CloudSyncInfo, type CloudAccount, type CloudConnectionDiagnostics } from '@/application/progression/cloudProgress'
 import { newQuestLedger } from '@/domain/progression/quests'
+import * as nativeReleaseSource from '@/infrastructure/updates/androidRelease'
+import * as physicsVersionSource from '@/infrastructure/updates/gamePhysicsVersion'
 import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 
 afterEach(() => {
   document.body.replaceChildren()
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
 })
 
@@ -91,6 +94,10 @@ it('shows one compact row when synced, with only Disconnect and Diagnostics in t
 
 it('offers Sync only after a failure and exports diagnostics without credentials or account identifiers', async () => {
   const gameVersion = 'b'.repeat(40)
+  const physicsVersion = 'c'.repeat(64)
+  const nativeRelease = { channel: 'play', versionCode: 1000000, versionName: '2.0.0' } as const
+  vi.spyOn(nativeReleaseSource, 'androidRelease').mockReturnValue(nativeRelease)
+  vi.spyOn(physicsVersionSource, 'readGamePhysicsVersion').mockReturnValue(physicsVersion)
   vi.stubEnv('TRACKFORGE_GAME_VERSION', gameVersion)
   vi.stubEnv('VITE_TRACKFORGE_BUILD_RUN', '123')
   vi.stubEnv('VITE_TRACKFORGE_BUILD_ATTEMPT', '2')
@@ -103,7 +110,7 @@ it('offers Sync only after a failure and exports diagnostics without credentials
   requireFixture(control('cloud-diagnostics')).click()
   expect(root.querySelector('details')?.open).toBe(false)
   const report = JSON.parse(requireFixture(requireFixture(root.querySelector('pre')).textContent))
-  expect(report).toMatchObject({ gameVersion, buildRun: '123', buildAttempt: '2',
+  expect(report).toMatchObject({ nativeRelease, gameVersion, physicsVersion, buildRun: '123', buildAttempt: '2',
     inventoryRevision: 7, pendingActivities: 0, lastError: 'HTTP 503; Bearer [redacted]',
     careerRaceDiagnostics: { recent: [], storageError: 'write-failed' } })
   expect(JSON.stringify(report)).not.toContain('private-google-subject')
