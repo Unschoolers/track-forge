@@ -50,18 +50,24 @@ export async function readPushDevice(config: ApiConfig, id: string): Promise<Pus
 }
 
 /** Delete only the exact revision that was read. A device can have changed owner meanwhile. */
-export async function removePushDeviceRevision(config: ApiConfig, row: PushDevice): Promise<void> {
+export async function removePushDeviceRevision(config: ApiConfig, row: PushDevice): Promise<boolean> {
   if (!row._etag) throw new Error('Missing push device revision.')
   try {
     await withCosmosRetry(() => address(config, row.id).delete({ accessCondition: { type: 'IfMatch', condition: row._etag ?? '' } }))
+    return true
   } catch (error) {
-    if (!isNotFoundError(error) && !isPreconditionFailedError(error)) throw error
+    if (isNotFoundError(error)) return true
+    if (isPreconditionFailedError(error)) return false
+    throw error
   }
 }
 
 export async function unregisterPushDevice(config: ApiConfig, userId: string, input: PushDeviceInput): Promise<void> {
-  const row = await readPushDevice(config, pushDeviceId(input.token))
-  if (row?.userId === userId) await removePushDeviceRevision(config, row)
+  for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
+    const row = await readPushDevice(config, pushDeviceId(input.token))
+    if (row?.userId !== userId || await removePushDeviceRevision(config, row)) return
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Push device changed. Please retry.')
 }
 
 async function checkDeviceCapacity(config: ApiConfig, userId: string, now: number): Promise<void> {
@@ -89,10 +95,11 @@ export async function registerPushDevice(config: ApiConfig, userId: string, inpu
   const id = pushDeviceId(input.token)
   for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
     const existing = await readPushDevice(config, id)
-    if (existing?.userId !== userId) await checkDeviceCapacity(config, userId, now)
+    const sameOwner = existing?.userId === userId && existing.expiresAt > now
+    if (!sameOwner) await checkDeviceCapacity(config, userId, now)
     const row: PushDevice = {
       id, kind: PUSH_DEVICE_KIND, userId, ...input,
-      registeredAt: existing?.userId === userId ? existing.registeredAt : now,
+      registeredAt: sameOwner ? existing.registeredAt : now,
       expiresAt: now + DEVICE_TTL_SECONDS * 1000, ttl: DEVICE_TTL_SECONDS,
     }
     if (await writeDevice(config, row, existing?._etag)) {
