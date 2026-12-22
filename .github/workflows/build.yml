@@ -128,6 +128,8 @@ jobs:
         run: npx --no-install vite build
         env:
           VITE_TRACKFORGE_UPDATE_CHANNEL: production
+          VITE_TRACKFORGE_FIREBASE_WEB_CONFIG_JSON: ${{ vars.TRACKFORGE_FIREBASE_WEB_CONFIG_JSON }}
+          VITE_TRACKFORGE_FIREBASE_VAPID_KEY: ${{ vars.TRACKFORGE_FIREBASE_VAPID_KEY }}
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       - uses: actions/upload-artifact@v7.0.2
@@ -147,6 +149,8 @@ jobs:
         run: npx vite build --outDir dist-preview
         env:
           VITE_TRACKFORGE_UPDATE_CHANNEL: preview
+          VITE_TRACKFORGE_FIREBASE_WEB_CONFIG_JSON: ${{ vars.TRACKFORGE_FIREBASE_WEB_CONFIG_JSON }}
+          VITE_TRACKFORGE_FIREBASE_VAPID_KEY: ${{ vars.TRACKFORGE_FIREBASE_VAPID_KEY }}
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       - uses: actions/upload-artifact@v7.0.2
