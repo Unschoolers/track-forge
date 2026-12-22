@@ -18,7 +18,7 @@ function harness(ids: string[], results: PushSendResult[] = []) {
   const port: NotificationDispatchPort = {
     now: () => now,
     checkpoint: vi.fn(async job => { row = { ...job, _etag: 'next' }; return row }),
-    deviceIds: vi.fn(async after => ids.filter(id => id > after)),
+    deviceIds: vi.fn(async after => ({ ids: ids.filter(id => id > after), hasMore: false })),
     activeDevice: vi.fn(async id => id === 'revoked' ? undefined : device(id)),
     removeDevice: vi.fn(async () => {}),
   }
@@ -31,7 +31,7 @@ function harness(ids: string[], results: PushSendResult[] = []) {
 it('checkpoints each accepted device, ignores revoked opt-ins and removes invalid registration revisions', async () => {
   const h = harness(['a', 'b', 'revoked'], ['accepted', 'invalid-token'])
   await dispatchNotificationJob(h.port, h.provider, h.read())
-  expect(h.read()).toMatchObject({ status: 'processing', cursor: 'revoked', delivered: 1, failed: 1 })
+  expect(h.read()).toMatchObject({ status: 'sent', cursor: 'revoked', delivered: 1, failed: 1 })
   expect(h.provider.send).toHaveBeenCalledTimes(2)
   expect(h.port.removeDevice).toHaveBeenCalledWith(device('b'))
   await dispatchNotificationJob(h.port, h.provider, h.read())
