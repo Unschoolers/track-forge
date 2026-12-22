@@ -431,14 +431,6 @@
   gap: .4rem;
 }
 
-.garage-shop-colors .garage-shop-action {
-  gap: .35rem;
-}
-
-.garage-shop-colors .garage-shop-action:only-child {
-  grid-column: 1 / -1;
-}
-
 .garage-shop-action {
   min-width: 44px;
   min-height: 44px;
@@ -453,6 +445,10 @@
   min-height: 48px;
 }
 
+.garage-shop-colors .garage-shop-action {
+  gap: .35rem;
+}
+
 .garage-shop-action[aria-pressed='true'] {
   outline: 2px solid var(--menu-accent);
   outline-offset: -2px;
@@ -460,6 +456,10 @@
 
 .garage-shop-action:focus-visible {
   outline-offset: 2px;
+}
+
+.garage-shop-colors .garage-shop-action:only-child {
+  grid-column: 1 / -1;
 }
 
 .garage-shop-swatch {
