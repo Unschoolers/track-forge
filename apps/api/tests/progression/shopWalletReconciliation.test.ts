@@ -1,3 +1,4 @@
+import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 import { expect, it } from 'vitest'
 import type { ShopCommand } from '../../../../src/domain/progression/shopCommand.js'
 import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
@@ -54,4 +55,56 @@ it('keeps incomplete coverage unknown and refuses foreign or conflicting operati
   expect(() => reconcileShopWallet({ ...base, rows: [{ ...purchased, userId: '222' }] })).toThrow('Unexpected Shop wallet owner')
   expect(() => reconcileShopWallet({ ...base, rows: [purchased, operation(purchase, 2, 50, 200, 4)] }))
     .toThrow('Conflicting Shop wallet operation')
+})
+
+function coinGift(walletRevision?: number, quantity = 75) {
+  const key = 'a'.repeat(32)
+  return { id: `gift:${key}`, key, userId: owner, kind: 'shop-gift', schemaVersion: 1, ttl: -1, _etag: 'gift-etag',
+    rewardKind: 'shop-coins', quantity, issuedAt: 0, claimedAt: 2, expiresAt: INBOX_RETENTION_MS,
+    status: 'claimed', ...(walletRevision === undefined ? {} : { walletRevision }) }
+}
+
+it('orders a duplicate gift between sale and purchase using the committed wallet revision', () => {
+  const gift = coinGift(4)
+  const purchaseWithGift = operation(purchase, 2, 50, 200, 78)
+  expect(reconcileShopWallet({
+    ...base, balance: 78, rows: [purchaseWithGift, gift, saleDebit, purchaseDebit, sold, gift],
+  })).toMatchObject({
+    operations: 2, coinsEarned: 203, coinsGifted: 75, coinGiftReceipts: 1, grossSpend: 200,
+    recordedPaidBalance: 78, unattributedCoins: 0, balanceDiscontinuities: 0, matchedDebits: 2,
+    missingDebits: 0, mismatchedDebits: 0, orphanDebits: 0,
+  })
+})
+
+it('counts legacy gifts without inventing their order among wallet operations', () => {
+  expect(reconcileShopWallet({ ...base, balance: 78, rows: [...base.rows, coinGift()] })).toMatchObject({
+    complete: true, recordedPaidBalance: 78, coinsGifted: 75, coinGiftReceipts: 1,
+    unattributedCoins: 0, balanceDiscontinuities: null,
+  })
+})
+
+it('fences future coin gifts and suppresses totals reconstructed from partial pages', () => {
+  expect(reconcileShopWallet({ ...base, rows: [...base.rows, coinGift(7)] })).toMatchObject({
+    recordedPaidBalance: 3, coinsGifted: 0, coinGiftReceipts: 0, balanceDiscontinuities: 0,
+  })
+  expect(reconcileShopWallet({ ...base, complete: false, rows: [coinGift(4)] })).toMatchObject({
+    recordedPaidBalance: null, coinsGifted: 75, coinGiftReceipts: 1,
+    unattributedCoins: null, balanceDiscontinuities: null,
+  })
+})
+
+it('excludes uncommitted gifts and cosmetics, while rejecting conflicting credit evidence', () => {
+  const { claimedAt, ...unclaimed } = coinGift()
+  const pending = { ...unclaimed, status: 'issued' }
+  const revoked = { ...unclaimed, status: 'revoked', revokedAt: claimedAt }
+  const key = 'b'.repeat(32)
+  const { quantity: _, ...common } = coinGift()
+  const cosmetic = { ...common, id: `gift:${key}`, key, rewardKind: 'shop-cosmetic', offerRevision: 3,
+    shopKey: { car: 'green', item: 'smoke' }, status: 'already-owned' }
+  expect(reconcileShopWallet({ ...base, rows: [...base.rows, revoked, pending, cosmetic] }))
+    .toMatchObject({ recordedPaidBalance: 3, coinsGifted: 0, coinGiftReceipts: 0 })
+  expect(() => reconcileShopWallet({ ...base, rows: [coinGift(4), coinGift(4, 76)] }))
+    .toThrow('Conflicting Shop coin gift')
+  expect(() => reconcileShopWallet({ ...base, rows: [sold, coinGift(2)] }))
+    .toThrow('Multiple Shop mutations share a wallet revision')
 })

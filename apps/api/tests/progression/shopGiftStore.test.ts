@@ -47,16 +47,22 @@ it('rejects unbounded or player-controlled currency and extra evidence before is
 
 it('credits a legacy wallet with one revision change and returns the stored receipt on retry', async () => {
   read.mockResolvedValue({ resource: { ...record, ...coins } })
-  await expect(claimShopGift(config, userId, key, now + 1)).resolves.toMatchObject({ status: 'claimed' })
+  await expect(claimShopGift(config, userId, key, now + 1)).resolves.toMatchObject({ status: 'claimed', walletRevision: player.revision + 1 })
   const operations = vi.mocked(writePlayerOwnerBatch).mock.calls[0]?.[2]
   expect(operations).toContainEqual({ operationType: 'Patch', id: 'progress', ifMatch: player._etag, resourceBody: {
     condition: 'FROM c WHERE NOT IS_DEFINED(c.accountDeletionRequestedAt)',
     operations: [{ op: 'set', path: '/revision', value: player.revision + 1 },
       { op: 'set', path: '/shop', value: { coins: 75, owned: [], equipped: {} } }],
   } })
-  expect(operations).toContainEqual(expect.objectContaining({ id: record.id, ifMatch: record._etag }))
-  read.mockResolvedValue({ resource: { ...record, ...coins, status: 'claimed', claimedAt: now + 1 } })
-  await expect(claimShopGift(config, userId, key, now + 2)).resolves.toMatchObject({ status: 'claimed', claimedAt: now + 1 })
+  expect(operations).toContainEqual(expect.objectContaining({ id: record.id, ifMatch: record._etag,
+    resourceBody: expect.objectContaining({ operations: expect.arrayContaining([
+      { op: 'set', path: '/walletRevision', value: player.revision + 1 },
+    ]) }),
+  }))
+  read.mockResolvedValue({ resource: { ...record, ...coins, status: 'claimed', claimedAt: now + 1, walletRevision: player.revision + 1 } })
+  await expect(claimShopGift(config, userId, key, now + 2)).resolves.toMatchObject({
+    status: 'claimed', claimedAt: now + 1, walletRevision: player.revision + 1,
+  })
   expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(1)
 })
 
