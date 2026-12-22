@@ -5,7 +5,13 @@ import { racerCardRarity, type RacerCardAward } from '@/domain/progression/racer
 import { createUiSurface, element } from '@/ui/dom'
 import { attachCardFlip } from './cardFlip'
 import { createRacerPortrait } from './racerPortrait'
-import { cupStamp } from './racerReveal'
+import { weeklyCup } from '@/domain/race/cupLeaderboard'
+
+export function cupStamp(week: number): string {
+  const cup = weeklyCup(week)
+  const format = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+  return format.formatRange(new Date(cup.startsAt), new Date(cup.endsAt - 1))
+}
 
 const RESULTS = 3
 
