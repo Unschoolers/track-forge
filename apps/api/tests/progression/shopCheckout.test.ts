@@ -88,7 +88,7 @@ function query(spec: { query: string; parameters: { name: string; value: unknown
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
   cosmosContainer: () => ({ item, items: { batch, query } }),
 }))
-vi.mock('../../src/admin/shopConfig.js', () => ({ readShopConfig: storage.config }))
+vi.mock('../../src/admin/shopConfig.js', () => ({ readCheckoutConfig: storage.config }))
 
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 const now = Date.UTC(2026, 11, 22)

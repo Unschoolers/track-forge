@@ -2,7 +2,7 @@ import { applyShopCommand, decodeShopCommand, sameShopCommand, type ShopCommand,
 import { isShopOperationId } from '../../../../src/domain/progression/shopOperationId.js'
 import { DEFAULT_SHOP_CONFIG } from '../../../../src/domain/progression/shopOffers.js'
 import { emptyShopWallet } from '../../../../src/domain/progression/shopWallet.js'
-import { readShopConfig } from '../admin/shopConfig.js'
+import { readCheckoutConfig } from '../admin/shopConfig.js'
 import { guestActivityFence } from '../auth/guestActivityFence.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -83,7 +83,7 @@ export async function commitShopOperation(config: ApiConfig, playerId: string, r
     if (current.revision !== command.expectedRevision) return recoverOrConflict(config, current, command)
     const saved = await recoverReceipt(config, current, command, 'cached')
     if (saved) return saved
-    const terms = command.kind === 'equip' ? DEFAULT_SHOP_CONFIG : await readShopConfig(config)
+    const terms = command.kind === 'equip' ? DEFAULT_SHOP_CONFIG : await readCheckoutConfig(config)
     const result = applyShopCommand({ ledger: current.ledger, wallet: current.shop ?? emptyShopWallet(),
       revision: current.revision, command, config: terms, now: now ?? Date.now() })
     if (!result.ok) return recoverOrConflict(config, current, command)

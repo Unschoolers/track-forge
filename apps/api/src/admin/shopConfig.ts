@@ -10,6 +10,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import type { ApiConfig } from '../infrastructure/config.js'
+import { requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 
 const PARTITION = 'admin-shop-config-v1'
 const CONFIG_ID = 'published'
@@ -41,8 +42,8 @@ function readPublishedConfig(value: unknown): ShopConfig | undefined {
   return { ...decoded, listings }
 }
 
-async function readDocument(container: Container): Promise<{ config: ShopConfig; etag: string } | undefined> {
-  const row = await readRow(container)
+async function readDocument(container: Container, sessionToken?: string): Promise<{ config: ShopConfig; etag: string } | undefined> {
+  const row = await readRow(container, sessionToken)
   if (!row) {
     // An absent config and an absent Cosmos container can both report 404.
     const { resource } = await withCosmosRetry(() => container.read())
@@ -55,16 +56,23 @@ async function readDocument(container: Container): Promise<{ config: ShopConfig;
   return { config, etag: row._etag }
 }
 
-async function readRow(container: Container): Promise<ConfigDocument | undefined> {
+async function readRow(container: Container, sessionToken?: string): Promise<ConfigDocument | undefined> {
   try {
-    return (await withCosmosRetry(() => container.item(CONFIG_ID, PARTITION).read<ConfigDocument>())).resource
+    return (await withCosmosRetry(() => container.item(CONFIG_ID, PARTITION).read<ConfigDocument>(sessionToken ? { sessionToken } : {}))).resource
   } catch (error) {
     if (isNotFoundError(error)) return undefined
     throw error
   }
 }
 
-/** Checkout always reads the same published revision as the storefront. */
+/** A different instance may have just published new prices. Observe that partition
+ * before validating a debit, without adding a write to every storefront refresh. */
+export async function readCheckoutConfig(config: ApiConfig): Promise<ShopConfig> {
+  const container = cosmosContainer(config, 'inbox')
+  const sessionToken = await requirePartitionSession(container, 'userId', PARTITION)
+  return (await readDocument(container, sessionToken))?.config ?? structuredClone(DEFAULT_SHOP_CONFIG)
+}
+
 export async function readShopConfig(config: ApiConfig): Promise<ShopConfig> {
   return (await readDocument(cosmosContainer(config, 'inbox')))?.config ?? structuredClone(DEFAULT_SHOP_CONFIG)
 }

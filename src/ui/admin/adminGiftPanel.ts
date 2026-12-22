@@ -317,34 +317,24 @@ function createGiftRunner(isBusy: () => boolean, setBusy: (value: boolean) => vo
   }
 }
 
-export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipient, name: string, current: () => boolean, ownership?: GiftOwnership): HTMLElement {
-  const root = createUiSurface('section', 'admin-case')
-  const { status, search, select, quantity, message, review, history, preview, historyStatus } = createGiftFields()
-  let options: GiftOption[] = []
-  let nextWeek: number | undefined
+interface GiftReviewContext {
+  request: GiftRequest
+  recipient: GiftRecipient
+  valid: () => boolean
+  selected: () => GiftOption | undefined
+  busy: () => boolean
+  run: GiftHistoryContext['run']
+  sync: () => void
+  readHistory: () => Promise<void>
+  fields: ReturnType<typeof createGiftFields>
+}
+
+function createGiftReview(context: GiftReviewContext) {
+  const { request, recipient, valid, selected, busy, run, sync, readHistory } = context
+  const { status, select, quantity, message } = context.fields
   let pending: GiftIssueCommand | undefined
   let journal: ShopGiftJournal | undefined
-  let busy = verifiedGiftBinding(recipient.token)
-  let catalogState: 'idle' | 'loading' | 'loaded' | 'failed' = 'idle'
   let retry = false
-  const valid = () => current() && root.parentElement !== null
-  const { load, send, cancel, older, refresh } = createGiftActions({
-    load: () => { if (!pending) void loadCatalog() },
-    submit: () => void submit(),
-    cancel: cancelReview,
-    older: () => void loadCatalog(nextWeek),
-    history: () => void loadHistory(),
-  })
-  const selected = () => availableGiftOption(select, options, ownership)
-  const controls = { load, search, select, preview, quantity, message, review, send, cancel, older, refresh, status, history, historyStatus }
-  function sync(): void {
-    syncGiftControls(controls, { busy, pending, nextWeek, catalogState, retry, name, option: selected() })
-  }
-  function filter(): void {
-    renderGiftOptions(select, options, search.value, ownership)
-    sync()
-  }
-  const run = createGiftRunner(() => busy, value => { busy = value }, valid, sync, status)
   async function restoreReview(): Promise<void> {
     status.textContent = 'Checking for a pending Shop gift…'
     try {
@@ -355,13 +345,10 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
       status.textContent = retry ? 'The previous send may have succeeded. Retry to verify the same gift.' : ''
     } catch {
       if (valid()) status.textContent = 'Could not open Shop gift recovery. Check gift history before sending.'
-    } finally {
-      busy = false
-      if (valid()) sync()
     }
   }
   function cancelReview(): void {
-    if (!valid() || busy || !pending || !canCancelGiftReview(retry)) return
+    if (!valid() || busy() || !pending || !canCancelGiftReview(retry)) return
     try {
       if (isPendingShopGift(pending)) {
         if (retry) journal?.forget(pending)
@@ -374,28 +361,8 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
       status.textContent = 'Could not discard the pending Shop gift. Retry the same send to verify it.'
     }
   }
-  async function loadCatalog(week?: number): Promise<void> {
-    if (busy || !valid()) return
-    catalogState = 'loading'
-    status.textContent = 'Loading reward catalog…'
-    await run(async () => {
-      try {
-        const page = await request(week === undefined ? 'gift-catalog?v=2' : `gift-catalog?v=2&beforeWeek=${week}`) as GiftCatalogPage
-        if (!valid()) return
-        if (!Array.isArray(page.candidates) || !Array.isArray(page.released)) throw new Error('Invalid gift catalog.')
-        options = mergeGiftOptions(options, page)
-        nextWeek = page.nextWeek
-        catalogState = 'loaded'
-        filter()
-        status.textContent = 'Catalog loaded.'
-      } catch (error) {
-        catalogState = 'failed'
-        throw error
-      }
-    })
-  }
   async function submit(): Promise<void> {
-    if (!valid() || busy) return
+    if (!valid() || busy()) return
     if (!pending) {
       try {
         const option = selected()
@@ -427,12 +394,70 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
       await readHistory()
     })
   }
-  const readHistory = (cursor?: string): Promise<void> => refreshGiftHistory({ request, recipient, name, valid, blocked: () => busy || Boolean(pending), run, history, historyStatus, status, loadHistory }, cursor)
+  return { restoreReview, cancelReview, submit, get pending() { return pending }, get retry() { return retry } }
+}
+
+export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipient, name: string, current: () => boolean, ownership?: GiftOwnership): HTMLElement {
+  const root = createUiSurface('section', 'admin-case')
+  const fields = createGiftFields()
+  const { status, search, select, history, historyStatus } = fields
+  let options: GiftOption[] = []
+  let nextWeek: number | undefined
+  let busy = verifiedGiftBinding(recipient.token)
+  let catalogState: 'idle' | 'loading' | 'loaded' | 'failed' = 'idle'
+  const valid = () => current() && root.parentElement !== null
+  const actions = createGiftActions({
+    load: () => { if (!review.pending) void loadCatalog() },
+    submit: () => void review.submit(),
+    cancel: () => review.cancelReview(),
+    older: () => void loadCatalog(nextWeek),
+    history: () => void loadHistory(),
+  })
+  const selected = () => availableGiftOption(select, options, ownership)
+  const controls = { ...fields, ...actions }
+  function sync(): void {
+    syncGiftControls(controls, { busy, pending: review.pending, nextWeek, catalogState, retry: review.retry, name, option: selected() })
+  }
+  function filter(): void {
+    renderGiftOptions(select, options, search.value, ownership)
+    sync()
+  }
+  const run = createGiftRunner(() => busy, value => { busy = value }, valid, sync, status)
+  async function loadCatalog(week?: number): Promise<void> {
+    if (busy || !valid()) return
+    catalogState = 'loading'
+    status.textContent = 'Loading reward catalog…'
+    await run(async () => {
+      try {
+        const page = await request(week === undefined ? 'gift-catalog?v=2' : `gift-catalog?v=2&beforeWeek=${week}`) as GiftCatalogPage
+        if (!valid()) return
+        if (!Array.isArray(page.candidates) || !Array.isArray(page.released)) throw new Error('Invalid gift catalog.')
+        options = mergeGiftOptions(options, page)
+        nextWeek = page.nextWeek
+        catalogState = 'loaded'
+        filter()
+        status.textContent = 'Catalog loaded.'
+      } catch (error) {
+        catalogState = 'failed'
+        throw error
+      }
+    })
+  }
+  function readHistory(cursor?: string): Promise<void> {
+    return refreshGiftHistory({
+      request, recipient, name, valid, blocked: () => busy || Boolean(review.pending),
+      run, history, historyStatus, status, loadHistory,
+    }, cursor)
+  }
+  const review = createGiftReview({ request, recipient, valid, selected, busy: () => busy, run, sync, readHistory, fields })
   async function loadHistory(cursor?: string): Promise<void> { await run(() => readHistory(cursor)) }
   search.addEventListener('input', filter)
   select.addEventListener('change', sync)
   mountGiftComposer(root, name, controls)
   filter()
-  if (busy) void restoreReview()
+  if (busy) void review.restoreReview().finally(() => {
+    busy = false
+    if (valid()) sync()
+  })
   return root
 }

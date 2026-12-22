@@ -3,7 +3,7 @@ import type { OperationInput } from '@azure/cosmos'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { DEFAULT_SHOP_CONFIG, type ShopConfig, type ShopConfigAudit } from '../../../../src/domain/progression/shopOffers.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
-import { publishShopConfig, readShopConfig } from '../../src/admin/shopConfig.js'
+import { publishShopConfig, readCheckoutConfig, readShopConfig } from '../../src/admin/shopConfig.js'
 import { adminShopConfigHandler } from '../../src/admin/shopConfigRoutes.js'
 import { HttpError } from '../../src/http/http.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
@@ -56,6 +56,31 @@ function database(existing?: ShopConfig) {
 }
 
 afterEach(() => vi.clearAllMocks())
+
+it('observes a completed publish before authorizing spend on a different instance', async () => {
+  const newer = { ...DEFAULT_SHOP_CONFIG, rate: 7, revision: DEFAULT_SHOP_CONFIG.revision + 1 }
+  const batch = vi.fn(async () => ({
+    result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': 'after-publish' },
+  }))
+  const container = {
+    items: { batch },
+    item: (id: string, userId: string) => ({
+      read: async (options?: { sessionToken?: string }) => ({
+        resource: { id, userId, _etag: 'cfg', config: options?.sessionToken === 'after-publish' ? newer : DEFAULT_SHOP_CONFIG },
+      }),
+    }),
+  }
+  vi.mocked(cosmosContainer).mockReturnValue(container as unknown as ReturnType<typeof cosmosContainer>)
+  expect(await readShopConfig(config)).toEqual(DEFAULT_SHOP_CONFIG)
+  expect(batch).not.toHaveBeenCalled()
+  expect(await readCheckoutConfig(config)).toEqual(newer)
+  expect(batch).toHaveBeenCalledWith([
+    expect.objectContaining({ operationType: 'Create', resourceBody: expect.objectContaining({ userId: 'admin-shop-config-v1' }) }),
+    expect.objectContaining({ operationType: 'Delete' }),
+  ], 'admin-shop-config-v1')
+  batch.mockRejectedValueOnce(new Error('Session unavailable'))
+  await expect(readCheckoutConfig(config)).rejects.toThrow('Session unavailable')
+})
 
 it('guards live config and draft writes with the approved origin and owner identity', async () => {
   const { batch } = database()
