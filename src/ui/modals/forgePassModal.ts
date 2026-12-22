@@ -376,7 +376,7 @@ export function createForgePassModal(props: ForgePassProps, existing?: HTMLEleme
     const seasons = props.seasons?.map(option => option.season.id === season.id
       ? { ...option, progress: updatedProgress } : option)
     const selector = seasonSelector({ ...props, ...(seasons ? { seasons } : {}) }, season, frame.overlay)
-    const heading = element('div', 'forge-road-heading')
+    const heading = createUiSurface('div', 'forge-road-heading', 'dense')
     heading.append(overview(props, progress, season), roadLabels(advanced, season))
     frame.body.replaceChildren(...(selector ? [selector] : []), ...(rehearsal ? [rehearsal] : []), heading, rewardRoad(progress, actions))
     showPublishedFraming(frame.body, props.readCardFraming)
