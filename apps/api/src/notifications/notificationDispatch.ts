@@ -60,7 +60,12 @@ async function processDevice(
     return undefined
   }
   const device = await port.activeDevice(id, job.audienceAt ?? now, now)
-  const result = device ? await provider.send(device, job, now) : undefined
+  const sendAt = port.now()
+  if (sendAt >= job.deadline) {
+    await port.checkpoint(expiredJob(job), sendAt)
+    return undefined
+  }
+  const result = device ? await provider.send(device, job, sendAt) : undefined
   if (device && result === 'invalid-token') await port.removeDevice(device)
   return checkpointResult(port, job, id, result)
 }
