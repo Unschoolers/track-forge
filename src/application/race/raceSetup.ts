@@ -3,7 +3,7 @@ import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import type { Preferences } from '@/application/ports/storage'
 import type { AppSnapshot } from '@/application/appState'
-import type { RaceSetup, RaceSessionSnapshot } from './raceSessionTypes'
+import { isVehicleTestDrive, type RaceSetup, type RaceSessionSnapshot } from './raceSessionTypes'
 import { randomGridPositions } from '@/domain/race/startGrid'
 import { DRIFT_BOOST_V1_RULES } from '@/domain/race/driftBoost'
 import type { LightingMode, Track } from '@/domain/model'
@@ -87,7 +87,7 @@ export function raceSetupFromPreferences(
 
 export function personalRematch({ track, setup }: RaceSessionSnapshot) {
   if (!track || !setup || track.inboxChallengeOrigin || setup.weeklyGhost !== undefined ||
-      setup.mode === 'nearby' || setup.mode === 'boost-practice' || setup.cupPractice || setup.skinTrial) return undefined
+      setup.mode === 'nearby' || setup.mode === 'boost-practice' || setup.cupPractice || isVehicleTestDrive(setup)) return undefined
   const { ghostOpponent: _previousOpponent, ...settings } = setup
   return { track, setup: { ...settings, mode: 'ghost' as const } }
 }
@@ -108,7 +108,7 @@ export function carSwapAvailable(race: RaceSessionSnapshot): boolean {
 
 /** Solo retries include friend ghosts: their race conditions stay frozen while the local build can change. */
 export function garagePauseAvailable(race: RaceSessionSnapshot): boolean {
-  return Boolean(race.track && race.setup && !race.result && !race.setup.cupPractice && !race.setup.skinTrial &&
+  return Boolean(race.track && race.setup && !race.result && !race.setup.cupPractice && !isVehicleTestDrive(race.setup) &&
     race.setup.weeklyGhost === undefined && race.setup.mode !== 'nearby' && race.setup.mode !== 'boost-practice')
 }
 

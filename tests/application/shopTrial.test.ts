@@ -43,7 +43,7 @@ function setup() {
   const recordActivity = vi.fn()
   const cloud = { snapshot: () => account, accountEpoch: () => epoch, startCareerRace, finishCareerRace, recordActivity } as unknown as CloudProgressPort
   const storageWrite = vi.fn(() => true)
-  const storage = { getItem: () => null, setItem: storageWrite, removeItem: vi.fn() }
+  const storage = { get: () => null, set: storageWrite, remove: vi.fn(() => true) }
   const activity = new CloudActivityQueue(storage)
   const trackStore: TrackStore = {
     list: () => [original], find: id => id === original.id ? original : undefined,
@@ -142,11 +142,12 @@ describe('public Garage test drive', () => {
     expect(race.snapshot().track).toBeNull()
   })
 
-  it('cannot displace an active race or its outstanding results', () => {
+  it('cannot displace an active race or its outstanding results', async () => {
     const { app, race, start } = setup()
     app.dispatch({ type: 'open-track-library', purpose: 'race' })
     app.dispatch({ type: 'select-track-for-race', id: original.id })
     app.dispatch({ type: 'start-race' })
+    await Promise.resolve()
     const run = race.snapshot().runId
     start()
     expect(race.snapshot()).toMatchObject({ runId: run, track: original })
