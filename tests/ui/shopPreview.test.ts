@@ -11,7 +11,7 @@ type GarageActions = Parameters<typeof createGarageModal>[2]
 type GarageOptions = NonNullable<Parameters<typeof createGarageModal>[3]>
 
 const goldPaint: NonNullable<GarageOptions['initialPaint']> = {
-  ledger: { ...newQuestLedger(0), paintGarage: { red: { owned: ['gold'], equipped: 'gold' } } },
+  ledger: { ...newQuestLedger(0), paintGarage: { red: { owned: ['orange', 'gold'], equipped: 'gold' } } },
   error: null,
 }
 
@@ -54,6 +54,10 @@ describe('Garage shop try-on', () => {
     button('shop-preview-neon').click()
     expect(button('shop-preview-metallic').getAttribute('aria-pressed')).toBe('false')
     expect(button('shop-preview-neon').getAttribute('aria-pressed')).toBe('true')
+    button('shop-color-orange').click()
+    expect(button('shop-color-orange').getAttribute('aria-pressed')).toBe('true')
+    button('shop-color-gold').click()
+    expect(button('shop-color-orange').getAttribute('aria-pressed')).toBe('false')
     expect(button('shop-color-gold').getAttribute('aria-pressed')).toBe('true')
     button('shop-test-drive').click()
     expect(actions.shopTestDrive).toHaveBeenCalledWith(
@@ -62,8 +66,8 @@ describe('Garage shop try-on', () => {
       expect.any(AbortSignal),
     )
     const controls = [...modal.querySelectorAll<HTMLElement>('.garage-shop-preview [data-action]')]
-    expect(controls.map(control => control.dataset.action)).toEqual([
-      'shop-preview-metallic', 'shop-preview-neon', 'shop-color-gold', 'shop-preview-back', 'shop-test-drive',
+    expect(controls.map(control => control.dataset.action).sort()).toEqual([
+      'shop-color-gold', 'shop-color-orange', 'shop-preview-back', 'shop-preview-metallic', 'shop-preview-neon', 'shop-test-drive',
     ])
     expect(actions.paint).not.toHaveBeenCalled()
     expect(actions.outfit).not.toHaveBeenCalled()
@@ -83,10 +87,13 @@ describe('Garage shop try-on', () => {
   })
 
   it('cancels to Appearance, restores focus, and keeps unsaved tuning intact', () => {
-    const { actions, button, modal, open } = mountGarage()
+    const drive = vi.fn<NonNullable<GarageActions['shopTestDrive']>>()
+    const { actions, button, modal, open } = mountGarage({ shopTestDrive: drive })
     button('garage-minus-braking').click()
     open()
+    button('shop-test-drive').click()
     button('close-dialog').click()
+    expect(drive.mock.calls[0]?.[2].aborted).toBe(true)
     expect(modal.dataset.garageView).toBe('paint')
     expect(document.activeElement).toBe(button('garage-open-shop'))
     expect(actions.close).not.toHaveBeenCalled()

@@ -413,7 +413,7 @@ function updateGarageShop(context: GarageContext, shop: ReturnType<typeof garage
   const preview = createShopPreview({ ...shop, driveUnavailable, driving: Boolean(state.driving), driveError: Boolean(state.driveError) }, {
     selectItem: item => selectShopItem(context, item, state.shop?.color),
     selectColor: color => selectShopItem(context, 'neon', color),
-    drive: () => { void startShopTestDrive(context, shop.appearance, driveUnavailable) },
+    drive: () => startShopTestDrive(context, shop.appearance, driveUnavailable),
     close: () => closeGarageShop(context),
   })
   shopContent.replaceChildren(preview)
@@ -424,25 +424,12 @@ function updateGarageShop(context: GarageContext, shop: ReturnType<typeof garage
   }
 }
 
-async function startShopTestDrive(context: GarageContext, appearance: ShopAppearance | undefined, blocked: string | undefined): Promise<void> {
-  const { state, actions, update } = context
-  if (!appearance || blocked || !actions.shopTestDrive || state.driving || state.lifetime.signal.aborted || state.activeTab !== 'shop') return
+function startShopTestDrive(context: GarageContext, appearance: ShopAppearance | undefined, blocked: string | undefined): void {
+  const { state, actions: { shopTestDrive } } = context
+  if (!appearance || blocked || !shopTestDrive || state.activeTab !== 'shop') return
   const current = garageShopAppearance(state).appearance
   if (shopArtworkKey(current) !== shopArtworkKey(appearance)) return
-  const drive = new AbortController()
-  state.driving = drive
-  state.driveError = false
-  update()
-  try {
-    await actions.shopTestDrive(appearance, createPlayerBuilds(state.draft), drive.signal)
-  } catch {
-    if (!drive.signal.aborted) state.driveError = true
-  } finally {
-    if (!drive.signal.aborted) {
-      state.driving = undefined
-      update()
-    }
-  }
+  void runGarageTestDrive(context, signal => shopTestDrive(appearance, createPlayerBuilds(state.draft), signal))
 }
 
 function openGarageHistory(context: GarageContext, from: GarageState['historyReturn']): void {
@@ -582,19 +569,25 @@ function appendPreviewStatus(context: GarageContext, section: HTMLElement, headi
     section.append(warning)
   }
   const drive = createMenuAction(state.driving ? 'Loading…' : 'Test Drive', 'garage-test-drive',
-    () => { void startTestDrive(context, preview, selected) }, 'primary')
+    () => startTestDrive(context, preview, selected), 'primary')
   drive.disabled = Boolean(state.driving)
   heading.append(drive)
 }
 
-async function startTestDrive({ actions, state, update }: GarageContext, preview: GarageSkin, selected: CarId) {
-  if (!actions.testDrive || state.driving || state.lifetime.signal.aborted || state.preview !== preview || state.selected !== selected) return
+function startTestDrive(context: GarageContext, preview: GarageSkin, selected: CarId): void {
+  const { actions: { testDrive }, state } = context
+  if (!testDrive || state.preview !== preview || state.selected !== selected) return
+  void runGarageTestDrive(context, signal => testDrive(selected, preview.id, signal))
+}
+
+async function runGarageTestDrive({ state, update }: GarageContext, launch: (signal: AbortSignal) => void | Promise<void>): Promise<void> {
+  if (state.driving || state.lifetime.signal.aborted) return
   const drive = new AbortController()
   state.driving = drive
   state.driveError = false
   update()
   try {
-    await actions.testDrive(selected, preview.id, drive.signal)
+    await launch(drive.signal)
   } catch {
     if (!drive.signal.aborted) state.driveError = true
   } finally {
