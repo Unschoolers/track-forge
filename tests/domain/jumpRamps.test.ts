@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { WORLD_ELEVATION } from '@/domain/config'
+import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
-import { buildRoadPath } from '@/domain/track/pathBuilder'
+import { buildRoadPath, type RoadPathPoint } from '@/domain/track/pathBuilder'
 import { findJumpTakeoff } from '@/domain/race/jumpTakeoff'
+import { advanceVehicle, raceVehicleContext } from '@/domain/race/raceVehicleStepper'
+import { buildRoadSurfaceProfile } from '@/domain/track/roadSurface'
 import { asTrackId, type TrackPoint, type Track } from '@/domain/model'
 import { createRace } from '@/domain/race/raceFactory'
 import { stepRace } from '@/domain/race/raceEngine'
@@ -59,6 +61,58 @@ describe('authored jump ramps', () => {
     expect(findJumpTakeoff(path, { ...before, y: 100 }, { ...after, y: 100 }, lip.runId)).toBeUndefined()
   })
 
+  it('uses one physical support width for ramp contact and the finite lip', () => {
+    const path = jumpPath()
+    const lip = path.roadSurface.jumpLips[0]
+    if (!lip) throw new Error('Expected a compiled jump lip')
+    const cross = (y: number) => findJumpTakeoff(path,
+      { x: lip.center.x - 1, y, grounded: true, pathIndex: lip.beforeIndex },
+      { x: lip.center.x + 1, y, vx: 100, vy: 0 }, lip.runId)
+    expect(cross(38)?.longitudinalSpeed).toBeCloseTo(100)
+    expect(cross(-ROAD_GEOMETRY.onRoadRadius)).toBeDefined()
+    expect(cross(ROAD_GEOMETRY.onRoadRadius + 0.01)).toBeUndefined()
+  })
+
+  it('samples height and grade at the actual lane crossing on sloped ground', () => {
+    const flat = jumpPath()
+    const flatLip = flat.roadSurface.jumpLips[0]
+    if (!flatLip) throw new Error('Expected a compiled jump lip')
+    const terrainSurface = { ...flat.terrainSurface,
+      heightAt: ({ x, y }: { x: number; y: number }) => 40 + y * 0.2 + y * 0.001 * (x - flatLip.center.x) }
+    const path = { ...flat, terrainSurface, roadSurface: buildRoadSurfaceProfile(flat, terrainSurface) }
+    const lip = path.roadSurface.jumpLips[0]
+    if (!lip) throw new Error('Expected a compiled jump lip')
+    const y = 30
+    const launch = findJumpTakeoff(path,
+      { x: lip.center.x - 2, y, grounded: true, pathIndex: lip.beforeIndex },
+      { x: lip.center.x + 2, y, vx: 150, vy: 0 }, lip.runId)
+    expect(launch?.height).toBeCloseTo(40 + y * 0.2 + WORLD_ELEVATION.levelHeight)
+    const localGrade = Math.atan2(Math.tan(lip.grade) + y * 0.001, 1)
+    expect(launch?.grade).toBeCloseTo(localGrade)
+    expect(launch?.height).toBeGreaterThan(lip.height)
+  })
+
+  it('retains the ramp before its lip even when the curved receiving arm is nearer', () => {
+    const flat = jumpPath()
+    const coordinates = [[-120, 0], [-90, 0], [-6, 0], [0, 0], [6, 6], [12, 12], [48, 48]] as const
+    let distance = 0
+    const points: RoadPathPoint[] = coordinates.map(([x, y], index) => {
+      const prior = coordinates[index - 1]
+      if (prior) distance += Math.hypot(x - prior[0], y - prior[1])
+      return { x, y, distance, segment: index, sectionId: String(index), surface: 'street',
+        structure: index === 1 || index === 2 ? 'jump' : 'surface' }
+    })
+    const geometry = { ...flat, points, totalLength: distance }
+    const path = { ...geometry, roadSurface: buildRoadSurfaceProfile(geometry, geometry.terrainSurface) }
+    const lip = path.roadSurface.jumpLips[0]
+    if (!lip) throw new Error('Expected a compiled jump lip')
+    const prior = { x: -1, y: 20, grounded: true, pathIndex: 5 }
+    const next = { x: 1, y: 20, vx: 100, vy: 0 }
+    expect(path.roadSurface.at(prior.pathIndex, prior).structureRunId).toBe(lip.runId)
+    expect(path.roadSurface.at(prior.pathIndex, next).structureRunId).toBeNull()
+    expect(findJumpTakeoff(path, prior, next, lip.runId)?.longitudinalSpeed).toBeCloseTo(100)
+  })
+
   it('does not create a launch lip for an ordinary bridge', () => {
     const points: TrackPoint[] = [
       { x: 0, y: 0, surface: 'street' },
@@ -83,6 +137,25 @@ it('rejects jumps without an ordinary landing or approach', () => {
   expect(jumpValidationMessage(track, jumpPath())).toBeUndefined()
   expect(jumpValidationMessage({ ...track, points: track.points.map((point, index) => index >= 1 ? { ...point, structure: 'jump' } : point) })).toMatch(/jump/i)
   expect(jumpValidationMessage({ ...track, routeKind: 'circuit', start: { ratio: 0, reversed: true } })).toMatch(/forward/i)
+})
+
+it('launches from a diagonal swept contact even if the frame ends outside the road', () => {
+  const path = jumpPath()
+  const lip = path.roadSurface.jumpLips[0]
+  if (!lip) throw new Error('Missing jump lip')
+  const race = createRace({ path, routeKind: 'point-to-point', playerCar: 'red', difficulty: 'hard', laps: 1 })
+  const original = race.vehicles[0]
+  if (!original) throw new Error('Missing player')
+  const position = { x: lip.center.x - 1, y: 39.5 }
+  const support = path.roadSurface.at(lip.beforeIndex, position)
+  const vehicle = { ...original, ...position, z: support.height, pathIndex: lip.beforeIndex, angle: Math.atan2(240, 120),
+    speed: Math.hypot(120, 240), vx: 120, vy: 240, grounded: true, structureRunId: support.structureRunId }
+  expect(raceVehicleContext(race, vehicle).onRoad).toBe(true)
+  const moved = advanceVehicle(vehicle, race, { steering: 0, throttle: 0, braking: false }, 1 / 60, { random: { next: () => 0.5 } })
+  expect(raceVehicleContext(race, moved).onRoad).toBe(false)
+  expect(moved.jumpLaunched).toBe(true)
+  expect(moved.grounded).toBe(false)
+  expect(moved.verticalVelocity).toBeGreaterThan(0)
 })
 
 it('launches and lands through the real race tick without bridge-fall recovery', () => {
