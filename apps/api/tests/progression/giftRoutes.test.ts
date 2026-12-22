@@ -61,7 +61,7 @@ it('enforces cloud availability and propagates authentication guards', async () 
   expect(mocks.claim).not.toHaveBeenCalled()
 })
 
-it.each(['', 'v=2', 'v=1&v=1', 'v=1&cursor=', 'v=1&cursor=bad',
+it.each(['', 'v=3', 'v=1&v=1', 'v=1&v=2', 'v=1&cursor=', 'v=1&cursor=bad',
   `v=1&cursor=${cursor}&cursor=${cursor}`, 'v=1&userId=456'])(
   'rejects invalid or ambiguous query %s', async query => {
     expect((await giftHandler(request('GET', query), context)).status).toBe(400)
@@ -128,4 +128,16 @@ it('never substitutes a client identity for the authenticated recipient', async 
   expect((await giftHandler(post, context)).status).toBe(404)
   expect(mocks.claim).toHaveBeenCalledWith(config, '456', key, expect.any(Number))
   expect(mocks.project).not.toHaveBeenCalled()
+})
+
+it('opts history and claims into shop gifts only when v2 is requested', async () => {
+  const gift = { key, rewardKind: 'shop-coins', status: 'claimed', quantity: 75 }
+  mocks.claim.mockResolvedValue(gift)
+  mocks.project.mockReturnValue(gift)
+  expect((await giftHandler(request('GET', 'v=2'), context)).status).toBe(200)
+  expect(mocks.history).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, { version: 2, includePendingCount: true })
+  expect(await giftHandler(request('POST', 'v=2', JSON.stringify({ key })), context))
+    .toMatchObject({ status: 200, jsonBody: { gift } })
+  expect(mocks.claim).toHaveBeenCalledWith(config, '123', key, expect.any(Number), 2)
+  expect(mocks.project).toHaveBeenCalledWith(gift, expect.any(Number), 2)
 })
