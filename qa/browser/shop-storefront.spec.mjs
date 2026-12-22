@@ -43,7 +43,7 @@ async function mountStorefront(page, baseURL) {
     const config = { ...DEFAULT_SHOP_CONFIG, listings: DEFAULT_SHOP_CONFIG.listings.map(listing =>
       listing.car === 'blue' && listing.item === 'metallic' ? { ...listing, featured: true } : listing) }
     const shop = createShopModal({
-      car: 'blue', item: 'metallic', now, revision: 4, config,
+      car: 'blue', now, revision: 4, config,
       accountScope: 'fictional-shop-fixture',
       ledger: { ...newQuestLedger(now), inventory, balance: paintTotal(inventory), paintGarage: {
         blue: { owned: ['silver'], equipped: 'factory' },

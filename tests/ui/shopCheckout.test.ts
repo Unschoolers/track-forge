@@ -47,6 +47,21 @@ function mount(initial: ShopStorefrontModel = model, extra: Partial<ShopStorefro
 afterEach(() => document.body.replaceChildren())
 
 describe('player Shop checkout', () => {
+  it('previews the featured offer after loading and keeps an explicit selection on refresh', () => {
+    const initial = { ...model, item: undefined }
+    const { control, modal, find } = mount({ ...initial, config: { ...model.config, listings: [] } })
+    expect(find('shop-buy')).toBeNull()
+    const config = { ...model.config, listings: model.config.listings.map(listing =>
+      listing.item === 'neon' ? { ...listing, featured: true } : listing) }
+    refreshShopModal(modal, { ...initial, config })
+    expect(control('shop-item-neon').getAttribute('aria-pressed')).toBe('true')
+    control('shop-item-metallic').click()
+    refreshShopModal(modal, { ...initial, config })
+    expect(control('shop-item-metallic').getAttribute('aria-pressed')).toBe('true')
+    control('shop-category-effects').click()
+    expect(control('shop-item-neon').getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('reviews the exact mixed-color sale and confirms only once with the displayed change', async () => {
     const submit = vi.fn<ShopStorefrontActions['submit']>(async request => ({ ok: true, receipt: receipt(request, 50, 200, 3) }))
     const { control, actions, modal, find } = mount(model, { submit })

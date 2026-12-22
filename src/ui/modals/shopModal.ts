@@ -9,7 +9,7 @@ import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame, type ModalFrame } from './modalFrame'
 import { createShopCheckout, quoteCheckout, sameShopReview, shopNow, type ShopCheckoutDraft, type ShopReview } from './shopCheckout'
-import { createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopVehiclePreview, type ShopCategory } from './shopProducts'
+import { catalogSelection, createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopVehiclePreview, type ShopCategory } from './shopProducts'
 import type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest } from './shopStorefrontModel'
 
 export type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest, ShopStorefrontResult } from './shopStorefrontModel'
@@ -182,6 +182,7 @@ function screenModel(screen: ShopScreen): ShopStorefrontModel {
 
 function browse(screen: ShopScreen): HTMLElement {
   const model = screenModel(screen)
+  screen.item = catalogSelection(model, screen)
   const products = element('div', 'shop-browse')
   products.append(createShopCatalog(model, screen, {
     selectCar: car => select(screen, { car, color: undefined }),

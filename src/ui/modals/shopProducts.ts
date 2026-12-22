@@ -80,6 +80,14 @@ function carProducts(model: ShopStorefrontModel, { car, category }: ShopCatalogS
   })
 }
 
+export function catalogSelection(model: ShopStorefrontModel, selection: ShopCatalogSelection): ShopItemId | undefined {
+  const products = carProducts(model, selection)
+  if (products.some(product => product.key.item === selection.item)) return selection.item
+  if (model.unavailable && selection.item) return selection.item
+  const featured = products.find(product => product.offer?.featured && !product.owned)
+  return (featured ?? products[0])?.key.item
+}
+
 function productGroup(label: string, products: readonly Product[], selection: ShopCatalogSelection, select: CatalogActions['selectItem']): HTMLElement {
   const section = createUiSurface('section', 'shop-product-group')
   section.setAttribute('aria-label', label)
