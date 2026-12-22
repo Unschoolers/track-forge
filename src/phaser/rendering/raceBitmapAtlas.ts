@@ -9,9 +9,9 @@ import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 export const RACE_ATLAS_BUDGET = 128 * 1024 * 1024
 const PAGE_SIZE = 1024
-const GUTTER = 1
+export const ATLAS_GUTTER = 1
 // Two frames per axis, including gutters, on a full page.
-export const MAX_RACE_TILE_RESOLUTION = PAGE_SIZE / 2 - 2 * GUTTER
+export const MAX_RACE_TILE_RESOLUTION = PAGE_SIZE / 2 - 2 * ATLAS_GUTTER
 let nextAtlas = 0
 
 interface AtlasPage {
@@ -35,9 +35,9 @@ export function planRaceAtlas(count: number, budget = RACE_ATLAS_BUDGET): RaceAt
   if (!Number.isSafeInteger(count) || count < 0 || !Number.isSafeInteger(budget) || budget < 36) {
     throw new RangeError('Invalid race atlas budget or tile count')
   }
-  const start = Math.min(MAX_RACE_TILE_RESOLUTION, Math.floor(Math.sqrt(budget / (4 * Math.max(1, count)))) - 2 * GUTTER)
+  const start = Math.min(MAX_RACE_TILE_RESOLUTION, Math.floor(Math.sqrt(budget / (4 * Math.max(1, count)))) - 2 * ATLAS_GUTTER)
   for (let resolution = start; resolution >= 1; resolution--) {
-    const stride = resolution + 2 * GUTTER
+    const stride = resolution + 2 * ATLAS_GUTTER
     const columns = Math.floor(PAGE_SIZE / stride)
     const capacity = columns * columns
     const pages: AtlasPage[] = []
@@ -67,7 +67,7 @@ interface AtlasFrame {
 }
 
 /** Duplicate edge texels so linear sampling cannot bleed adjacent atlas frames. */
-function drawTile(context: CanvasRenderingContext2D, source: HTMLCanvasElement, x: number, y: number, size: number): void {
+export function drawAtlasTile(context: CanvasRenderingContext2D, source: HTMLCanvasElement, x: number, y: number, size: number): void {
   const w = source.width, h = source.height
   context.drawImage(source, x, y, size, size)
   context.drawImage(source, 0, 0, w, 1, x, y - 1, size, 1)
@@ -90,7 +90,7 @@ export function registerRaceAtlasFrames(
 ): void {
   const sheet = textures.addSpriteSheet('', texture, {
     frameWidth: resolution, frameHeight: resolution,
-    margin: GUTTER, spacing: 2 * GUTTER, endFrame: count - 1,
+    margin: ATLAS_GUTTER, spacing: 2 * ATLAS_GUTTER, endFrame: count - 1,
   })
   if (!sheet) throw new Error('Could not register race atlas sprite sheet')
   for (let frame = 0; frame < count; frame++) {
@@ -219,9 +219,9 @@ function* bakeAtlas(job: AtlasJob): Generator<number, boolean, void> {
     context.imageSmoothingQuality = 'high'
     const pageEntries = entries.slice(offset, offset + page.count)
     for (const [i, entry] of pageEntries.entries()) {
-      const x = (i % page.columns) * plan.stride + GUTTER
-      const y = Math.floor(i / page.columns) * plan.stride + GUTTER
-      drawTile(context, entry.source.bake(entry.tile, plan.resolution), x, y, plan.resolution)
+      const x = (i % page.columns) * plan.stride + ATLAS_GUTTER
+      const y = Math.floor(i / page.columns) * plan.stride + ATLAS_GUTTER
+      drawAtlasTile(context, entry.source.bake(entry.tile, plan.resolution), x, y, plan.resolution)
       yield ++completed / total
     }
     const key = `${prefix}:${pageIndex}`

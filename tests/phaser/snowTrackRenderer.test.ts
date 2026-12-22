@@ -15,7 +15,9 @@ vi.mock('@/phaser/rendering/snowTrackSurface', () => ({
   },
 }))
 
-it('keeps offscreen rival marks and shows them when the camera returns', () => {
+it.each([
+  ['grass', 'grass'], ['desert', 'sand'], ['cityscape', 'rubber'], ['kids-room', 'carpet'],
+] as const)('preserves offscreen rival marks on %s until the camera returns', (environment, material) => {
   surfaces.length = 0
   const camera = { width: 200, height: 200, scrollX: 0, scrollY: 0, rotation: 0, zoom: 1 }
   const images: { x: number; y: number; visible: boolean }[] = []
@@ -35,7 +37,7 @@ it('keeps offscreen rival marks and shows them when the camera returns', () => {
     path: { closed: false, terrainSurface: { contours: [], materialAt: () => 'grass' } },
     ribbon: [],
   } as unknown as TrackGeometry
-  const renderer = new SnowTrackRenderer(scene, geometry, 'medium', { night: false, roadCoverage: undefined })
+  const renderer = new SnowTrackRenderer(scene, geometry, 'medium', { night: false, roadCoverage: undefined, environment })
   const rival = {
     id: 'rival', x: 1000, y: 1000, angle: 0, speed: 200, slip: 40, braking: true,
     grounded: true, structureRunId: null, finishedAt: null, currentSurface: 'grass', pathIndex: 0,
@@ -45,6 +47,7 @@ it('keeps offscreen rival marks and shows them when the camera returns', () => {
   renderer.render([{ ...rival, x: 1050 }], .1, camera.rotation)
   renderer.render([], .1, camera.rotation)
   expect(surfaces.some(surface => surface.paint.mock.calls.length && surface.flush.mock.calls.length)).toBe(true)
+  expect(surfaces[0]?.paint).toHaveBeenCalledWith(expect.objectContaining({ material }))
   expect(images.length).toBeGreaterThan(0)
   expect(images.every(image => !image.visible)).toBe(true)
 

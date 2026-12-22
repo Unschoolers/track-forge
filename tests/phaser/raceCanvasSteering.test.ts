@@ -26,7 +26,7 @@ vi.mock('@/phaser/rendering/trackRenderer', () => ({
 vi.mock('@/phaser/rendering/lampPostRenderer', () => ({ buildLampPosts: () => [], renderLampPosts: vi.fn() }))
 vi.mock('@/phaser/rendering/treeRenderer', () => ({ renderTrees: vi.fn() }))
 vi.mock('@/phaser/rendering/terrainRenderer', () => ({ buildTerrainPresentation: vi.fn(() => []), renderTerrainPrimitives: vi.fn() }))
-vi.mock('@/phaser/rendering/environmentRenderer', () => ({ GroundTextureRenderer: class { render() {} } }))
+vi.mock('@/phaser/rendering/environmentRenderer', () => ({ GroundTextureRenderer: class { render() {} destroy() {} } }))
 vi.mock('@/phaser/rendering/sceneryRenderer', () => ({ SceneryRenderer: class { render() {} destroy() {} } }))
 
 import { RaceInputController, STEERING_RETURN_MS } from '@/phaser/input/raceInput'

@@ -2,10 +2,11 @@ import type Phaser from 'phaser'
 import type { RaceSun } from './raceSun'
 import { EditorGroundOverview } from './editorGroundOverview'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
-import { GROUND_TILE_SIZE, type GroundViewport, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
+import { GROUND_TILE_SIZE, GROUND_TILE_VARIANTS, type GroundViewport, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
 import { getEnvironmentBitmapArt, getSnowGroundArt } from '@/presentation/environments/meadowBitmapArt'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { ATLAS_GUTTER, drawAtlasTile, registerRaceAtlasFrames, type RaceAtlasTextureManager } from './raceBitmapAtlas'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { SNOW_REPEAT_WORLD_SIZE } from '@/presentation/environments/snowGround'
 
@@ -15,6 +16,13 @@ function baseTextureKey(environmentId: TrackEnvironmentId, night: boolean): stri
   return `trackforge-${environmentId}-hd-base-${night ? 'night' : 'day'}`
 }
 
+function ensureBase(textures: GroundTextureManager, environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean) {
+  const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
+  const key = baseTextureKey(environmentId, night)
+  if (base && !textures.exists(key)) textures.addCanvas(key, base)
+  return Boolean(base)
+}
+
 export function ensureGroundTexture(
   textures: GroundTextureManager,
   environmentId: TrackEnvironmentId,
@@ -22,31 +30,96 @@ export function ensureGroundTexture(
   night: boolean,
   lowQuality = false,
 ): string {
-  const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
-  if (base) {
-    const baseKey = baseTextureKey(environmentId, night)
-    if (!textures.exists(baseKey)) textures.addCanvas(baseKey, base)
-  }
+  const base = ensureBase(textures, environmentId, night, lowQuality)
   const key = `trackforge-${environmentId}-${variant}-${night ? 'night' : 'day'}${base ? '-overlay' : ''}`
   if (!textures.exists(key)) {
-    textures.addCanvas(key, getEnvironmentTileImage(environmentId, variant, night, Boolean(base)))
+    textures.addCanvas(key, getEnvironmentTileImage(environmentId, variant, night, base))
   }
   return key
+}
+
+export type GroundAtlasTextures = GroundTextureManager & RaceAtlasTextureManager
+// The single race scene keeps its current sheet. A flyover or rematch can
+// retain one idle sheet without accumulating every environment and lighting.
+const idleSheets = new WeakMap<GroundAtlasTextures, string>()
+const GROUND_COLUMNS = 4
+const VARIANT_SIZE = GROUND_TILE_SIZE + 2 * GRASS_TILE_PADDING
+const STRIDE = VARIANT_SIZE + 2 * ATLAS_GUTTER
+
+/** Keep the overlapping decorations in painter order. Mobile WebGL can
+ * draw them in one batch when every variant uses the same backing texture. */
+export function* prepareGroundAtlas(textures: GroundAtlasTextures, environment: TrackEnvironmentId, night: boolean,
+  lowQuality = false): Generator<void, string, void> {
+  const overlay = ensureBase(textures, environment, night, lowQuality)
+  const key = `trackforge-${environment}-ground-sheet-${night ? 'night' : 'day'}${overlay ? '-overlay' : ''}`
+  if (textures.exists(key)) return key
+  const canvas = document.createElement('canvas')
+  canvas.width = STRIDE * GROUND_COLUMNS
+  canvas.height = STRIDE * Math.ceil(GROUND_TILE_VARIANTS / GROUND_COLUMNS)
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Cannot prepare ground texture sheet')
+  for (let variant = 0; variant < GROUND_TILE_VARIANTS; variant++) {
+    const x = variant % GROUND_COLUMNS * STRIDE + ATLAS_GUTTER
+    const y = Math.floor(variant / GROUND_COLUMNS) * STRIDE + ATLAS_GUTTER
+    drawAtlasTile(context, getEnvironmentTileImage(environment, variant, night, overlay), x, y, VARIANT_SIZE)
+    yield
+  }
+  // Race creation can complete a sheet while a flyover is still preparing it.
+  if (textures.exists(key)) return key
+  const texture = textures.addCanvas(key, canvas)
+  if (!texture) throw new Error('Cannot register ground texture sheet')
+  try {
+    registerRaceAtlasFrames(textures, texture, VARIANT_SIZE, GROUND_TILE_VARIANTS)
+  } catch (error) {
+    textures.remove(key)
+    throw error
+  }
+  const previous = idleSheets.get(textures)
+  if (previous && previous !== key) textures.remove(previous)
+  idleSheets.set(textures, key)
+  return key
+}
+
+function groundAtlasKey(textures: GroundAtlasTextures, environment: TrackEnvironmentId, night: boolean, lowQuality: boolean) {
+  const work = prepareGroundAtlas(textures, environment, night, lowQuality)
+  let step = work.next()
+  while (!step.done) step = work.next()
+  return step.value
 }
 
 /** Reuses a bounded pool of sprites backed by shared baked tile textures. */
 export class GroundTextureRenderer {
   private key: string | undefined
+  private activeSheet: string | undefined
   private readonly images: Phaser.GameObjects.Image[] = []
   private readonly baseImages: Phaser.GameObjects.Image[] = []
 
   private readonly overview: EditorGroundOverview | undefined
 
-  constructor(private readonly scene: Phaser.Scene, preserveEditorOverview = false, private readonly sun?: RaceSun, private readonly snow = false) {
+  constructor(private readonly scene: Phaser.Scene, preserveEditorOverview = false, private readonly sun?: RaceSun, private readonly snow = false,
+    private readonly atlasTextures?: GroundAtlasTextures) {
     if (preserveEditorOverview || snow) this.overview = new EditorGroundOverview(scene)
   }
 
-  destroy(): void { this.overview?.destroy() }
+  destroy(): void {
+    this.overview?.destroy()
+    if (!this.atlasTextures || !this.activeSheet) return
+    if (idleSheets.has(this.atlasTextures)) this.atlasTextures.remove(this.activeSheet)
+    else idleSheets.set(this.atlasTextures, this.activeSheet)
+    this.activeSheet = undefined
+  }
+
+  private bindGroundSheet(environment: TrackEnvironmentId, night: boolean, lowQuality: boolean) {
+    const textures = this.atlasTextures
+    if (!textures) return undefined
+    const key = groundAtlasKey(textures, environment, night, lowQuality)
+    if (key !== this.activeSheet) {
+      if (this.activeSheet) textures.remove(this.activeSheet)
+      if (idleSheets.get(textures) === key) idleSheets.delete(textures)
+      this.activeSheet = key
+    }
+    return key
+  }
 
   render(view: GroundViewport, night: boolean, environmentId: TrackEnvironmentId = 'grass', lowQuality = false): void {
     if (this.snow) {
@@ -64,8 +137,9 @@ export class GroundTextureRenderer {
     const last = tiles.at(-1)
     const key = first && last ? `${environmentId}:${night}:${Boolean(base)}:${first.x},${first.y}:${last.x},${last.y}` : `${environmentId}:${night}:fallback`
     if (this.key === key) return
+    const sheet = first && this.bindGroundSheet(environmentId, night, lowQuality)
     tiles.forEach((tile, index) => {
-      const textureKey = ensureGroundTexture(this.scene.textures, environmentId, tile.variant, night, lowQuality)
+      const textureKey = sheet ?? ensureGroundTexture(this.scene.textures, environmentId, tile.variant, night, lowQuality)
       if (base) {
         const baseKey = baseTextureKey(environmentId, night)
         const renderedKey = this.sun?.texture(baseKey, 'ground') ?? baseKey
@@ -84,7 +158,7 @@ export class GroundTextureRenderer {
         image = this.scene.add.image(0, 0, textureKey).setOrigin(0).setDepth(WORLD_RENDER_DEPTH.ground)
         this.images.push(image)
       }
-      image.setTexture(textureKey)
+      image.setTexture(textureKey, sheet ? String(tile.variant) : undefined)
       image.setPosition(tile.x * GROUND_TILE_SIZE - GRASS_TILE_PADDING, tile.y * GROUND_TILE_SIZE - GRASS_TILE_PADDING)
       image.setVisible(true)
     })
