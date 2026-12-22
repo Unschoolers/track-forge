@@ -338,6 +338,7 @@ it('recreates masks on restart, skips them in static mode and cleans up on failu
 it.each([
   ['factory', 'metallic', undefined, true, 'trackforge-shop-paint-blue-stock-factory-metallic-reflection'],
   ['factory', 'metallic', undefined, false, undefined],
+  ['factory', 'matte', 'gold', true, undefined],
   ['silver', 'matte', 'gold', true, 'trackforge-player-paint-blue-silver-reflection'],
 ] as const)('stages %s shop %s independently of the same body and paint in another draw',
   (paint, finish, neon, dynamic, shaderKey) => {
