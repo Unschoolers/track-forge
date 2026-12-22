@@ -114,18 +114,29 @@ function stockGroupLabel({ from, through }: Stock['distribution'][number]): stri
   return from === through ? String(from) : `${from}–${through}`
 }
 
+function purchaseTimingNote(timing: NonNullable<Stock['purchaseTiming']>) {
+  const cohort = `${timing.accounts} ${timing.accounts === 1 ? 'account' : 'accounts'} with tracked first sale and purchase`
+  return element('p', 'admin-muted', `${cohort}. Checkout sales count as zero. The sample excludes earlier untracked history and purchases made before the first SR sale.`)
+}
+
 function shopStockReport(stock: Stock, outstandingCoins: number | null) {
   const sectionRoot = section('Current Shop stock')
   const metrics = createUiSurface('div', 'data-metrics', 'dense')
   metrics.append(adminMetric('Outstanding coins', outstandingCoins ?? '—'),
     adminMetric('Median sellable SR cans', stockRankLabel(stock.medianEligibleCans)),
     adminMetric('90th percentile sellable SR cans', stockRankLabel(stock.p90EligibleCans)))
+  if (stock.purchaseTiming) {
+    const hours = stock.purchaseTiming.meanHours
+    const formatted = hours === null ? '—' : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(hours)
+    metrics.append(adminMetric('Mean hours from first SR sale to first purchase', formatted))
+  }
   const freshness = Date.now() - stock.startedAt > SHOP_STOCK_STALE_MS
   const sampled = `${new Date(stock.startedAt).toLocaleString()} – ${new Date(stock.completedAt).toLocaleString()}`
   sectionRoot.append(metrics, element('p', freshness ? 'data-warning' : 'admin-muted',
     `${freshness ? 'Delayed · ' : ''}Snapshot window ${sampled}. Current stock is independent of the report dates.`),
   element('p', stock.unreadableAccounts ? 'data-warning' : 'admin-muted',
     `${stock.coveredAccounts} of ${stock.coveredAccounts + stock.unreadableAccounts} account snapshots included. Deleting accounts are excluded.`))
+  if (stock.purchaseTiming) sectionRoot.append(purchaseTimingNote(stock.purchaseTiming))
   if (stock.coveredAccounts) {
     sectionRoot.append(breakdown('Accounts by sellable SR cans',
       stock.distribution.map(group => ({ label: stockGroupLabel(group), value: group.accounts })), 'given'))

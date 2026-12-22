@@ -44,6 +44,15 @@ function stockGroup(raw: unknown) {
   return group
 }
 
+function decodePurchaseTiming(raw: unknown) {
+  if (raw === undefined) return null
+  const { accounts: rawAccounts, meanHours } = analyticsObject(raw)
+  const accounts = analyticsCount(rawAccounts)
+  if (meanHours === null && accounts === 0) return { accounts, meanHours }
+  if (!accounts || typeof meanHours !== 'number' || !Number.isFinite(meanHours) || meanHours < 0) throw new Error(error)
+  return { accounts, meanHours }
+}
+
 function decodeStock(raw: unknown) {
   if (raw === undefined || raw === null) return null
   const data = analyticsObject(raw)
@@ -55,6 +64,7 @@ function decodeStock(raw: unknown) {
   const distribution = data.distribution.map(stockGroup)
   if (distribution.reduce((sum, bucket) => sum + bucket.accounts, 0) !== coveredAccounts) throw new Error(error)
   return { startedAt, completedAt, coveredAccounts, unreadableAccounts, distribution,
+    purchaseTiming: decodePurchaseTiming(data.purchaseTiming),
     medianEligibleCans: stockRank(data.medianEligibleCans), p90EligibleCans: stockRank(data.p90EligibleCans) }
 }
 

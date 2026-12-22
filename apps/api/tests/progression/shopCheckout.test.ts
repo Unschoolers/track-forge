@@ -103,10 +103,11 @@ function seedGuest(coins: number): void {
     state: 'active', lastActiveAt: now - 1000, _etag: 'guest-active' })
 }
 
-function seed(coins: number, locked = false, owner = userId): void {
+function seed(coins: number, locked = false, owner = userId, trackTiming = false): void {
   const progress = createProgress(owner, now, { version: 3, balance: 30, inventory: { ...createPaintInventory(), gold: 30 } })
   const current = locked ? progress : equipPaint(progress, { car: 'red', choice: 'gold' })
-  storage.rows.set(`${owner}:progress`, { ...current, _etag: 'initial', shop: { coins, owned: [], equipped: {} } })
+  storage.rows.set(`${owner}:progress`, { ...current, _etag: 'initial', shop: { coins, owned: [], equipped: {} },
+    ...(trackTiming ? { shopTiming: {} } : {}) })
 }
 
 function buy(coins: number, operationId = firstId): ShopCommand {
@@ -305,4 +306,38 @@ it.each([
   seed(153)
   await expect(commitShopOperation(config, userId, { ...buy(153), ...fields }, now)).rejects.toMatchObject({ status })
   expect(await readProgress(config, userId)).toMatchObject({ revision: 1, shop: { coins: 153 }, ledger: { inventory: { gold: 15 } } })
+})
+
+it('atomically records a combined sale and purchase at zero elapsed time, once per receipt', async () => {
+  seed(153, false, userId, true)
+  storage.loseResponse = true
+  await expect(commitShopOperation(config, userId, buy(153), now)).rejects.toThrow('Response lost after commit')
+  storage.loseResponse = false
+  await expect(commitShopOperation(config, userId, buy(153), now + 10)).resolves.toMatchObject({ timestamp: now })
+  const before = await readProgress(config, userId)
+  expect(before?.shopTiming).toEqual({ firstSrSaleAt: now, firstPurchaseAt: now })
+  const updated = await changeProgress(config, userId, current => ({
+    ...acceptCommunityPolicy(current, COMMUNITY_POLICY_VERSION, now), shopTiming: {},
+  }), undefined, now)
+  expect(updated.shopTiming).toEqual(before?.shopTiming)
+  expect(publicProgress(updated)).not.toHaveProperty('shopTiming')
+})
+
+it('keeps the first observed sale and first paid purchase timestamps separate', async () => {
+  seed(200, false, userId, true)
+  await commitShopOperation(config, userId, sale(1), now)
+  await commitShopOperation(config, userId, { ...buy(275, secondId), expectedRevision: 2 }, now + 3600_000)
+  expect((await readProgress(config, userId))?.shopTiming).toEqual({ firstSrSaleAt: now, firstPurchaseAt: now + 3600_000 })
+})
+
+it('keeps a gift-funded first purchase earlier than its first SR sale and leaves earlier wallets unclassified', async () => {
+  seed(200, false, userId, true)
+  await commitShopOperation(config, userId, buy(200), now)
+  await commitShopOperation(config, userId, { ...sale(2), operationId: secondId }, now + 10)
+  expect((await readProgress(config, userId))?.shopTiming).toEqual({ firstPurchaseAt: now, firstSrSaleAt: now + 10 })
+
+  const old = '222'
+  seed(153, false, old)
+  await commitShopOperation(config, old, buy(153), now)
+  expect((await readProgress(config, old))?.shopTiming).toBeUndefined()
 })
