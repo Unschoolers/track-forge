@@ -654,3 +654,36 @@ it('stages finish and Neon by live slot while keeping the same model and replay 
   renderer.destroy()
   lookup.mockRestore()
 })
+
+it.each(['fixed', 'paintable', 'disposed'])('loads a previously unseen Nearby Studio body without delaying staging (%s)', async mode => {
+  const { scene, images } = fakeScene()
+  const id = studioSkinId('blue:remote', 'c'.repeat(64))
+  const bitmap = document.createElement('img')
+  const skin = { id, car: 'blue' as const, bitmap, bounds: vehicleBitmapBounds('blue') }
+  const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValueOnce(undefined).mockReturnValue(skin)
+  const loadNearbySkin = vi.fn(() => Promise.resolve())
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => bitmap, undefined, {
+    loadNearbySkin, nearbyPaints: [
+      { car: 'blue', paint: 'silver', slot: 2, nearbyAppearance: { car: 'blue', paint: 'silver', skin: id, finish: 'chrome' } },
+    ],
+  })
+  const draw = () => {
+    renderer.beginFrame()
+    renderer.drawPaint('blue', 'silver', 0, { slot: 2, y: 0, angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+    renderer.endFrame()
+    return images[0]?.texture.key
+  }
+  try {
+    expect(loadNearbySkin).toHaveBeenCalledWith(id)
+    expect(draw()).toBe('trackforge-vehicle-blue')
+    if (mode === 'disposed') renderer.destroy()
+    else vi.mocked(canApplyVehicleFinish).mockReturnValueOnce(mode === 'paintable')
+    await Promise.resolve()
+    const key = `trackforge-vehicle-${id.replace(':', '-')}`
+    if (mode === 'disposed') expect(scene.textures.exists(key)).toBe(false)
+    else expect(draw()).toBe(mode === 'fixed' ? key : `trackforge-shop-paint-blue-${id}-silver-chrome`)
+  } finally {
+    if (mode !== 'disposed') renderer.destroy()
+    lookup.mockRestore()
+  }
+})

@@ -10,7 +10,7 @@ import type { PaintEffectPose, PaintRarityEffects } from './paintRarityEffects'
 import { VehicleMetallicReflections, type MetallicReflectionLight } from './vehicleMetallicReflections'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { getVehicleBitmap, seasonalVehicleBitmap, vehicleBitmapBounds, type SeasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
-import { equippedVehicleSkin, matchesVehicleSkin, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VINTAGE_SKIN_ID, type VehicleSkinId, type VehicleSkinOwnership } from '@/domain/progression/vehicleSkins'
+import { equippedVehicleSkin, isStudioSkinId, matchesVehicleSkin, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VINTAGE_SKIN_ID, type VehicleSkinId, type VehicleSkinOwnership } from '@/domain/progression/vehicleSkins'
 
 import { MonsterTruckTreads } from './monsterTruckTreads'
 import { createGhostVehicleArtwork } from './ghostVehicleArtwork'
@@ -56,6 +56,7 @@ function bodyKey(car: CarId, paint: PaintChoice, skin?: SeasonalVehicleBitmap, f
 interface VehicleRenderOptions {
   ghost?: GhostPose | undefined
   nearbyPaints?: readonly RaceVehicleFinish[] | undefined
+  loadNearbySkin?: (id: VehicleSkinId) => Promise<void>
   skin?: SeasonalVehicleBitmap | undefined
   sun?: RaceSun | undefined
   rarityEffects?: PaintRarityEffects | undefined
@@ -91,6 +92,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private used = 0
   private readonly playerPaints = new Map<CarId, VehicleBodyPaint>()
   private readonly remotePaints = new Map<number, RemoteVehicleArtwork>()
+  private readonly loadNearbySkin: VehicleRenderOptions['loadNearbySkin']
   private readonly paintKeys = new Set<string>()
   private ghostKey: string | undefined
   private readonly skins = new Map<VehicleSkinId, SeasonalVehicleBitmap>()
@@ -104,6 +106,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
 
   constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage, options: VehicleRenderOptions = {}) {
     const { skin, sun, rarityEffects, reflectionLight, playerAppearance, shopTrial } = options
+    this.loadNearbySkin = options.loadNearbySkin
     this.shopTrial = shopTrial
     this.skin = shopTrial ? this.shopTrialSkin(shopTrial) : skin
     this.sun = sun
@@ -161,7 +164,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       }
       this.sun?.texture(key, car)
       this.available.add(car)
-      this.stageSkins(car)
+      for (const body of this.skins.values()) if (body.car === car) this.stageSkin(body)
       const local = nearbyPaints.find(choice => choice.local && choice.car === car)
       const skin = this.skin?.car === car ? this.skin : undefined
       const appearance = this.playerBodyPaint(car, garage, playerAppearance, skin, local?.paint)
@@ -188,11 +191,30 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private stageRemotePaint(peer: RaceVehicleFinish, bitmap: HTMLImageElement, night: boolean): void {
     const { car, slot } = peer
     const appearance = peer.nearbyAppearance?.car === car ? peer.nearbyAppearance : undefined
-    const skin = this.matchSkin(car, appearance?.skin ?? peer.skin)
+    const id = appearance?.skin ?? peer.skin
+    const skin = this.matchSkin(car, id)
+    if (!skin && isStudioSkinId(id) && matchesVehicleSkin(id, car) && slot !== undefined) {
+      // Until the uploaded mask is available, a stock finish could misrepresent fixed artwork.
+      const fallback: RemoteVehicleArtwork = { car, paint: 'factory', neon: appearance?.neon }
+      this.remotePaints.set(slot, fallback)
+      void this.loadNearbySkin?.(id).then(() => {
+        if (this.remotePaints.get(slot) !== fallback) return
+        const loaded = seasonalVehicleBitmap(id)
+        if (loaded?.car !== car || loaded.id !== id) throw new Error('Unexpected Nearby vehicle artwork.')
+        this.stageSkin(loaded)
+        this.applyRemotePaint(peer, bitmap, night, appearance, loaded)
+      }).catch(error => console.warn('Could not load Nearby vehicle artwork.', error))
+      return
+    }
+    this.applyRemotePaint(peer, bitmap, night, appearance, skin)
+  }
+
+  private applyRemotePaint({ car, slot, paint }: RaceVehicleFinish, bitmap: HTMLImageElement, night: boolean,
+    appearance: ShopAppearance | undefined, skin?: SeasonalVehicleBitmap): void {
     const compatible = !fixedBody(skin)
     const body: RemoteVehicleArtwork = {
       car, skin,
-      paint: compatible ? appearance?.paint ?? peer.paint : 'factory',
+      paint: compatible ? appearance?.paint ?? paint : 'factory',
       finish: compatible && appearance?.finish !== 'matte' ? appearance?.finish : undefined,
       neon: appearance?.neon,
     }
@@ -211,14 +233,11 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     this.ghostKey = key
   }
 
-  private stageSkins(car: CarId): void {
-    const { scene } = this
-    for (const vehicleSkin of this.skins.values()) {
-      if (vehicleSkin.car !== car) continue
-      const key = skinTextureKey(vehicleSkin)
-      if (!scene.textures.exists(key) && !scene.textures.addImage(key, vehicleSkin.bitmap)) throw new Error(`Could not register seasonal vehicle artwork: ${vehicleSkin.id}`)
-      this.sun?.texture(key, skinNormalKey(vehicleSkin))
-    }
+  private stageSkin(skin: SeasonalVehicleBitmap): void {
+    const key = skinTextureKey(skin)
+    const textures = this.scene.textures
+    if (!textures.exists(key) && !textures.addImage(key, skin.bitmap)) throw new Error(`Could not register seasonal vehicle artwork: ${skin.id}`)
+    this.sun?.texture(key, skinNormalKey(skin))
   }
 
   private matchSkin(car: CarId, id?: VehicleSkinId): SeasonalVehicleBitmap | undefined {
