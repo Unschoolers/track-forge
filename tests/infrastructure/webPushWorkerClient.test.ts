@@ -28,6 +28,17 @@ describe('browser push worker lifecycle and replies', () => {
     expect(register).not.toHaveBeenCalled()
   })
 
+  it('does not trust a matching script path on a different origin', async () => {
+    const { registration, post } = registrationFor(address.replace(ORIGIN, 'https://other.example'))
+    const register = vi.fn()
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: vi.fn().mockResolvedValue(registration), register } })
+    expect(await existingPushWorker()).toBeUndefined()
+    await expect(pushWorkerCommand(registration, { action: 'state' })).rejects.toThrow(/worker unavailable/)
+    await expect(ensurePushWorker(config)).rejects.toThrow(/Another browser service worker/)
+    expect(post).not.toHaveBeenCalled()
+    expect(register).not.toHaveBeenCalled()
+  })
+
   it('registers only its same-origin worker and uses the expected active script', async () => {
     const { registration } = registrationFor(address)
     const register = vi.fn().mockResolvedValue(registration)
