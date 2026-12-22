@@ -73,6 +73,17 @@ describe('installation push consent', () => {
     expect(await preferences.status()).toBe('off')
   })
 
+  it('allows a reopened browser without a session to revoke existing consent', async () => {
+    const { preferences, setAccount, mutate } = fixture('web')
+    await preferences.enable()
+    mutate.mockClear()
+    setAccount(undefined)
+    expect(await preferences.status()).toBe('on')
+    await preferences.disable()
+    expect(await preferences.status()).toBe('signed-out')
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
   it('does not carry consent to another account', async () => {
     const { preferences, setAccount, mutate, device } = fixture()
     await preferences.enable()
