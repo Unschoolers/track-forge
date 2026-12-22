@@ -1,6 +1,8 @@
 import { PAINT_IDS } from '../../../../src/domain/progression/carPaint.js'
+import { isGiftKey } from '../../../../src/domain/progression/gifting.js'
 import { decodePaintTransaction, type PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { sameShopCommand, type ShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
+import { validateShopGift, type StoredShopGift } from './shopGiftStore.js'
 import { decodeShopOperationRecord } from './shopReceiptRecord.js'
 
 export interface ShopReconciliationInput {
@@ -40,16 +42,31 @@ function indexDebit(debits: Map<string, PaintTransaction>, row: Record<string, u
   debits.set(debit.sourceId, debit)
 }
 
+type StoredCoinGift = Extract<StoredShopGift, { rewardKind: 'shop-coins' }>
+
+function indexCoinGift(gifts: Map<string, StoredCoinGift>, row: Record<string, unknown>, revision: number): void {
+  if (typeof row.userId !== 'string' || !isGiftKey(row.key)) throw new Error('Invalid Shop coin gift identity.')
+  const gift = validateShopGift(row as unknown as StoredShopGift, row.userId, row.key)
+  if (gift.rewardKind !== 'shop-coins' || gift.status !== 'claimed') return
+  if (gift.walletRevision !== undefined && gift.walletRevision > revision) return
+  const existing = gifts.get(gift.id)
+  if (existing && (existing.quantity !== gift.quantity || existing.walletRevision !== gift.walletRevision ||
+      existing.claimedAt !== gift.claimedAt)) throw new Error('Conflicting Shop coin gift.')
+  gifts.set(gift.id, gift)
+}
+
 function indexRows({ owner, revision, rows, paintSequence }: ShopReconciliationInput) {
   const operations = new Map<string, ShopReceipt>()
   const debits = new Map<string, PaintTransaction>()
+  const gifts = new Map<string, StoredCoinGift>()
   for (const row of rows) {
     if (!ownerRecord(row, owner)) throw new Error('Unexpected Shop wallet owner.')
     if (row.isTest === true) continue
     if (row.kind === 'shop-operation') indexOperation(operations, row, revision)
+    else if (row.kind === 'shop-gift') indexCoinGift(gifts, row, revision)
     else indexDebit(debits, row, paintSequence)
   }
-  return { operations, debits }
+  return { operations, debits, gifts }
 }
 
 function receiptMatchesDebit(receipt: ShopReceipt, debit: PaintTransaction): boolean {
@@ -76,18 +93,35 @@ function checkDebits(operations: ReadonlyMap<string, ShopReceipt>, debits: Reado
     orphanDebits: debits.size - matched.size }
 }
 
-function summarizeReceipts(receipts: Iterable<ShopReceipt>) {
+type WalletMovement =
+  | { readonly kind: 'operation'; readonly revision: number; readonly receipt: ShopReceipt }
+  | { readonly kind: 'coin-gift'; readonly revision: number; readonly quantity: number }
+
+function orderedMovements(receipts: Iterable<ShopReceipt>, gifts: Iterable<StoredCoinGift>): WalletMovement[] {
+  const movements: WalletMovement[] = []
+  for (const receipt of receipts) movements.push({ kind: 'operation', revision: receipt.command.expectedRevision, receipt })
+  for (const gift of gifts) {
+    if (gift.walletRevision !== undefined)
+      movements.push({ kind: 'coin-gift', revision: gift.walletRevision - 1, quantity: gift.quantity })
+  }
+  return movements.sort((left, right) => left.revision - right.revision)
+}
+
+function summarizeReceipts(movements: readonly WalletMovement[]) {
   let coinsEarned = 0
   let grossSpend = 0
   let balance = 0
   let balanceDiscontinuities = 0
-  const sorted = [...receipts].sort((left, right) => left.command.expectedRevision - right.command.expectedRevision)
-  const revisions = new Set<number>()
-  for (const receipt of sorted) {
-    const revision = receipt.command.expectedRevision
-    const before = receipt.balance + receipt.spent - receipt.credited
-    if (revisions.has(revision)) throw new Error('Multiple Shop operations share a wallet revision.')
-    revisions.add(revision)
+  let previousRevision = -1
+  for (const movement of movements) {
+    if (movement.revision === previousRevision) throw new Error('Multiple Shop mutations share a wallet revision.')
+    previousRevision = movement.revision
+    if (movement.kind === 'coin-gift') {
+      balance += movement.quantity
+      continue
+    }
+    const { receipt } = movement
+    const before = receipt.balance - receipt.credited + receipt.spent
     if (before !== balance) balanceDiscontinuities++
     balance = receipt.balance
     coinsEarned += receipt.credited
@@ -99,23 +133,28 @@ function summarizeReceipts(receipts: Iterable<ShopReceipt>) {
 }
 
 /**
- * Reconcile recorded operations with exact linked paint debits. Shop wallets
- * start at zero. Credits from sources outside this projection remain unattributed.
+ * Reconcile recorded operations, linked paint debits and committed coin gifts.
+ * Older gifts record the credit without the wallet revision needed to order it.
  */
 export function reconcileShopWallet(input: ShopReconciliationInput) {
-  const { operations, debits } = indexRows(input)
-  const summary = summarizeReceipts(operations.values())
+  const { operations, debits, gifts } = indexRows(input)
+  const coinGifts = [...gifts.values()]
+  const coinsGifted = coinGifts.reduce((total, gift) => total + gift.quantity, 0)
+  const summary = summarizeReceipts(orderedMovements(operations.values(), coinGifts))
   const links = checkDebits(operations, debits)
-  const reconstructed = summary.coinsEarned - summary.grossSpend
+  const reconstructed = summary.coinsEarned - summary.grossSpend + coinsGifted
+  if (!Number.isSafeInteger(reconstructed)) throw new Error('Shop wallet reconciliation exceeds the safe coin range.')
+  const orderKnown = coinGifts.every(gift => gift.walletRevision !== undefined)
   const difference = input.balance - reconstructed
   return {
     complete: input.complete, observedBalance: input.balance, openingCoins: 0, operations: operations.size,
-    ...summary, ...links, recordedPaidBalance: input.complete ? reconstructed : null,
-    balanceDiscontinuities: input.complete ? summary.balanceDiscontinuities : null,
+    ...summary, ...links, coinsGifted, coinGiftReceipts: gifts.size,
+    recordedPaidBalance: input.complete ? reconstructed : null,
+    balanceDiscontinuities: input.complete && orderKnown ? summary.balanceDiscontinuities : null,
     missingDebits: input.complete ? links.missingDebits : null,
     orphanDebits: input.complete ? links.orphanDebits : null,
     unattributedCoins: input.complete && Number.isSafeInteger(difference) ? difference : null,
-    coverage: 'recorded-shop-operations' as const,
+    coverage: 'recorded-shop-operations-and-coin-gifts' as const,
   }
 }
 
