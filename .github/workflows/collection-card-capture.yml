@@ -1,0 +1,121 @@
+name: Collection card visual capture
+
+on:
+  push:
+    branches: [qa/collection-card-foil-capture]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium --only-shell
+      - name: Capture collection card views
+        shell: bash
+        run: |
+          npm run dev -- --host 127.0.0.1 --port 4174 --strictPort > /tmp/card-capture-vite.log 2>&1 &
+          vite_pid=$!
+          trap 'kill "$vite_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4174/ > /dev/null; then break; fi
+            sleep 1
+          done
+          cat > .card-capture.mjs <<'EOF'
+          import { chromium } from '@playwright/test'
+
+          const browser = await chromium.launch()
+          const errors = []
+          try {
+            for (const [width, height] of [[390, 844], [320, 568], [568, 320]]) {
+              const context = await browser.newContext({
+                viewport: { width, height }, deviceScaleFactor: 1,
+                isMobile: true, hasTouch: true,
+              })
+              try {
+                const page = await context.newPage()
+                page.on('pageerror', error => errors.push(error.message))
+                await page.route('**/__card_capture__', route => route.fulfill({
+                  contentType: 'text/html',
+                  body: '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="stylesheet" href="/src/styles/app.css?direct"></head><body><div id="app"></div></body></html>',
+                }))
+                await page.goto('http://127.0.0.1:4174/__card_capture__')
+                const views = width === 390
+                  ? [['cup', 'Common'], ['cup', 'Rare'], ['cup', 'Super Rare'], ['cup', 'Legendary'], ['season', 'Common'], ['season', 'Legendary']]
+                  : [['cup', 'Legendary'], ['season', 'Legendary']]
+                for (const [kind, rarity] of views) {
+                  await page.evaluate(async ({ kind, rarity }) => {
+                    const [{ createRacerCollectionModal }, { newQuestLedger }, { awardOutfit },
+                      { PODIUM_CUP_START }, { winterCardOutfit }] = await Promise.all([
+                      import('/src/ui/modals/racerCollectionModal.ts'),
+                      import('/src/domain/progression/quests.ts'),
+                      import('/src/domain/progression/racerCards.ts'),
+                      import('/src/domain/race/cupLeaderboard.ts'),
+                      import('/src/domain/progression/winterCards.ts'),
+                    ])
+                    const rank = { Common: 26, Rare: 6, 'Super Rare': 4, Legendary: 1 }[rarity]
+                    const award = { week: PODIUM_CUP_START, car: 'red', rank, entrants: 100, revealed: true }
+                    const winter = winterCardOutfit('blue', rarity === 'Legendary' ? 'Legendary' : 'Common')
+                    const snapshot = {
+                      ledger: newQuestLedger(0), error: null,
+                      ownedOutfits: [awardOutfit(award), winter], racerCards: [award],
+                    }
+                    const modal = createRacerCollectionModal(snapshot, { close() {}, outfit() {} })
+                    document.querySelector('#app').replaceChildren(modal)
+                    const category = modal.querySelector('[data-action="collection-category-' + (kind === 'cup' ? 'cups' : 'season') + '"]')
+                    if (!category) throw new Error('Missing collection category')
+                    category.click()
+                    const selector = kind === 'cup' ? '[data-action^="garage-inspect-"]' : '[data-action^="garage-reveal-seasonal-"]'
+                    const tile = modal.querySelector(selector)
+                    if (!tile) throw new Error('Missing card: ' + kind)
+                    tile.click()
+                  }, { kind, rarity })
+                  const card = page.locator('.racer-reveal-card')
+                  await card.waitFor({ state: 'visible' })
+                  await page.waitForFunction(() => document.querySelector('.racer-reveal-card')?.dataset.revealed === 'true')
+                  await page.evaluate(async () => {
+                    await document.fonts.ready
+                    await Promise.all([...document.images].map(image => image.decode().catch(() => {})))
+                  })
+                  await page.waitForTimeout(2800)
+                  const name = width + 'x' + height + '-' + kind + '-' + rarity.toLowerCase().replaceAll(' ', '-')
+                  async function emit(suffix) {
+                    const jpeg = await page.screenshot({ type: 'jpeg', quality: 60 })
+                    console.log('CARDMETA:' + name + suffix + ':' + jpeg.length + ' bytes')
+                    console.log('CARDIMAGE:' + name + suffix + ':' + jpeg.toString('base64'))
+                  }
+                  await emit('-front')
+                  if (width === 390 && kind === 'season' && rarity === 'Legendary') {
+                    const stage = await page.locator('.racer-reveal-stage').boundingBox()
+                    if (!stage) throw new Error('Missing reveal stage bounds')
+                    await page.mouse.move(stage.x + stage.width * .5, stage.y + stage.height * .5)
+                    await page.mouse.down()
+                    await page.mouse.move(stage.x + stage.width * .83, stage.y + stage.height * .25, { steps: 5 })
+                    await page.waitForFunction(() => document.querySelector('.racer-reveal-card')?.dataset.inspecting === 'true')
+                    await page.waitForTimeout(150)
+                    await emit('-tilt')
+                    await page.mouse.up()
+                    await page.locator('[data-action="collection-flip"]').click()
+                    await page.waitForFunction(() => document.querySelector('.racer-reveal-card')?.hasAttribute('data-stats'))
+                    await page.waitForTimeout(800)
+                    await emit('-back')
+                  }
+                  if (errors.length) throw new Error(errors.join('\\n'))
+                }
+              } finally {
+                await context.close()
+              }
+            }
+          } finally {
+            await browser.close()
+          }
+          EOF
+          node .card-capture.mjs
