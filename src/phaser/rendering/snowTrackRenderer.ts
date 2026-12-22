@@ -9,9 +9,8 @@ import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/enviro
 import { inRoadQuad } from '@/presentation/stormPuddles'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
-import { createSnowTrackSurface, type SnowTrackSurface } from './snowTrackSurface'
+import { createSnowTrackSurface, prepareSnowTrackSurfaces, SNOW_TRACK_POOL_LIMIT, type SnowTrackSurface } from './snowTrackSurface'
 
-const CHUNK_LIMIT = 48
 const UPLOAD_INTERVAL = 1 / 15
 const UPLOAD_BUDGET = 4
 let nextRenderer = 0
@@ -53,6 +52,7 @@ export class SnowTrackRenderer {
     this.environment = environment
     this.wet = wet
     this.pixels = quality === 'high' ? SIZE : SIZE / 2
+    prepareSnowTrackSurfaces(scene, this.pixels)
     this.quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   }
 
@@ -108,7 +108,7 @@ export class SnowTrackRenderer {
   }
 
   private createChunk(key: string, cell: Vector2, profile: TireTrailProfile): Chunk {
-    if (this.chunks.size >= CHUNK_LIMIT) {
+    if (this.chunks.size >= SNOW_TRACK_POOL_LIMIT) {
       let oldest: string | undefined
       let time = Infinity
       for (const [candidate, chunk] of this.chunks) {

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('phaser', () => ({
   default: {
+    WEBGL: 2,
     Scene: class {},
     BlendModes: { ADD: 1 },
     Scenes: { Events: { SHUTDOWN: 'shutdown' } },
