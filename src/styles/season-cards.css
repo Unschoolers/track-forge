@@ -46,11 +46,17 @@
   padding: 3% 2% 20%;
   box-sizing: border-box;
 }
-/* Keep the original print proportions inside the taller Collection card. */
-#app .racer-collection-modal .garage-card-viewer .racer-reveal[data-fullscreen='true'] .season-card-face .season-driver {
+/* Match Studio's print area for published pan and zoom. */
+#app .racer-collection-modal .garage-card-viewer [data-driver-framed='season'] .season-card-face .season-driver {
   inset: 50% 0 auto;
   height: min(100%, 133.333cqw);
   translate: 0 -50%;
+}
+#app .racer-collection-modal .garage-card-viewer [data-rarity='Common']:not([data-driver-framed]) > .season-card-face .season-driver {
+  padding: 4% 1% 12%;
+}
+#app .racer-collection-modal .garage-card-viewer [data-rarity='Legendary']:not([data-driver-framed]) > .season-card-face .season-driver {
+  padding: 4% 2% 22%;
 }
 #app [data-edition='winter'] .racer-collection-metadata {
   display: grid;
@@ -90,6 +96,7 @@
   letter-spacing: -.02em;
   white-space: nowrap;
 }
+#app .racer-collection-modal [data-edition='winter']:not([data-pass-card]) > .racer-reveal-stage .racer-card-rank { font-size: 9.5cqw; }
 #app [data-edition='winter'][data-pass-card] .racer-card-rank {
   white-space: normal;
   font-size: 8cqw;
@@ -128,9 +135,6 @@
 .season-card-back .season-return { text-align: center; font-weight: 600; font-size: 4cqw; margin-top: auto; }
 .racer-reveal[data-edition='winter'] .racer-reveal-stage { cursor: pointer; }
 .racer-reveal[data-edition='winter'] .racer-reveal-front:has(.season-card-face) { border-radius: 1rem; }
-@media (prefers-reduced-motion: no-preference) {
-  .racer-reveal[data-edition='winter'] .racer-reveal-card[data-inspecting='true'] { transition: none; }
-}
 @media (max-width: 360px) and (orientation: portrait) {
   #app .racer-reveal[data-edition='winter'] .racer-reveal-actions button { font-size: .83rem; padding-inline: .55rem; }
 }

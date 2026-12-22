@@ -33,6 +33,7 @@ function owned(snapshot: QuestSnapshot | undefined, reward: RewardReveal): boole
 }
 
 const SWIPE_DISTANCE = 48
+const SWIPE_WINDOW_MS = 450
 
 function ownedCard(snapshot: QuestSnapshot | undefined, award: RacerCardAward): boolean {
   return Boolean(snapshot?.ownedOutfits?.includes(awardOutfit(award)) &&
@@ -52,17 +53,20 @@ function revealedCollection(snapshot: QuestSnapshot | undefined): RacerCardAward
 }
 
 function attachCollectionSwipe(rail: HTMLElement, move: (direction: number) => void): void {
-  let start: { x: number; y: number; pointer: number } | undefined
+  let start: PointerEvent | undefined
   rail.addEventListener('pointerdown', event => {
     if (!event.isPrimary || (event.target instanceof Element && event.target.closest('button'))) return
-    start = { x: event.clientX, y: event.clientY, pointer: event.pointerId }
+    start = event
   })
   rail.addEventListener('pointercancel', () => { start = undefined })
   rail.addEventListener('pointerup', event => {
-    if (!start || event.pointerId !== start.pointer) return
-    const dx = event.clientX - start.x
-    const dy = event.clientY - start.y
+    if (!start || event.pointerId !== start.pointerId) return
+    const down = start
     start = undefined
+    // A deliberate drag to examine the foil should keep the same card.
+    if (event.timeStamp - down.timeStamp > SWIPE_WINDOW_MS) return
+    const dx = event.clientX - down.clientX
+    const dy = event.clientY - down.clientY
     if (Math.abs(dx) >= SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy)) move(dx < 0 ? 1 : -1)
   })
 }
@@ -99,6 +103,33 @@ function navigation(cards: readonly RewardReveal[], index: number, move: (direct
   return rail
 }
 
+function focusedArrow(root: HTMLElement): string | undefined {
+  return root.querySelector<HTMLElement>('.garage-card-viewer-navigation button:focus')?.dataset.action
+}
+
+function restoreArrow(root: HTMLElement, action: string | undefined): boolean {
+  if (!action) return false
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>('.garage-card-viewer-navigation button:enabled')]
+  const target = buttons.find(button => button.dataset.action === action) ?? buttons[0]
+  target?.focus({ preventScroll: true })
+  return Boolean(target)
+}
+
+function updateNavigation(root: HTMLElement, position: { cards: readonly RewardReveal[]; index: number }, move: (direction: number) => void, neutral: boolean) {
+  const { cards, index } = position
+  const existing = root.querySelector<HTMLElement>('.garage-card-viewer-navigation')
+  const key = `${index}/${cards.length}`
+  if (existing?.dataset.position === key) return
+  const action = focusedArrow(root)
+  existing?.remove()
+  const nav = navigation(cards, index, move, neutral)
+  if (nav) {
+    nav.dataset.position = key
+    root.firstElementChild?.append(nav)
+  }
+  if (action && !restoreArrow(root, action)) root.querySelector<HTMLButtonElement>('.collection-flip')?.focus({ preventScroll: true })
+}
+
 /** Browse a filtered Collection or the Garage's complete Cup history. */
 export function createGarageCardViewer(initial: RewardReveal, actions: CardViewerActions): GarageCardViewer {
   const root = createUiSurface('section', 'garage-card-viewer', 'artwork')
@@ -130,9 +161,10 @@ export function createGarageCardViewer(initial: RewardReveal, actions: CardViewe
     const { cards, index } = position()
     const next = index >= 0 ? cards[index + direction] : undefined
     if (!next) return
+    const action = focusedArrow(root)
     current = next
     render()
-    focus()
+    if (!restoreArrow(root, action)) focus()
   }
 
   function equip(): void {
@@ -163,12 +195,7 @@ export function createGarageCardViewer(initial: RewardReveal, actions: CardViewe
       if (current.revealed) control.hidden = control.disabled
       if (neutral) control.textContent = 'Display at home'
     }
-    if (current.revealed) {
-      const { cards, index } = position()
-      root.querySelector('.garage-card-viewer-navigation')?.remove()
-      const nav = navigation(cards, index, move, neutral)
-      if (nav) root.firstElementChild?.append(nav)
-    }
+    if (current.revealed) updateNavigation(root, position(), move, neutral)
     return true
   }
 
