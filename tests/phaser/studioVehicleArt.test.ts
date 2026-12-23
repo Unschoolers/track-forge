@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { StudioContent } from '@/domain/contentStudio/catalog'
 import { studioSkinId } from '@/domain/progression/vehicleSkinId'
-import { registerStudioVehicleArt, seasonalVehicleBitmap, vehicleBitmapUrl, vehicleSkinBounds, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
+import { registerStudioVehicleArt, seasonalVehicleBitmap, vehicleArtworkDescriptor, vehicleBitmapUrl, vehicleSkinBounds, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { resolveVehicleLightAnchors } from '@/presentation/vehicleArtwork'
 import { createPaintedVehicleBitmap, registerPaintSource } from '@/presentation/vehiclePaintArt'
 
@@ -36,6 +36,11 @@ it('shares the masked factory skin, bounds and lamp positions across race and ga
   await registerStudioVehicleArt(skin, content)
   expect(createPaintedVehicleBitmap).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ src: 'original' }), { car: 'red', paint: 'red', finish: 'matte' }, { paintMask: expect.objectContaining({ src: 'mask' }) })
   expect(registerPaintSource).toHaveBeenCalledWith(seasonalVehicleBitmap(skin)?.bitmap, expect.objectContaining({ src: 'original' }), expect.objectContaining({ src: 'mask' }))
+  expect(vehicleArtworkDescriptor('red', skin)).toMatchObject({
+    kind: 'studio', skin, pixels: [300, 100], paintable: true, normal: undefined,
+    paintSource: { src: 'original' }, paintMask: { src: 'mask' },
+  })
+  expect(vehicleArtworkDescriptor('green', skin)).toMatchObject({ kind: 'stock', skin: undefined, paintable: true })
   expect(vehicleSkinUrl('red', skin)).toBe('factory')
   expect(vehicleSkinBounds('red', skin)).toMatchObject({ width: 45, height: 15 })
   expect(resolveVehicleLightAnchors('red', skin)).toEqual(content.lights)
