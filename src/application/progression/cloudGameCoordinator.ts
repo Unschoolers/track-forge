@@ -307,6 +307,8 @@ export class CloudGameCoordinator {
     return { source: 'cloud', ...this.liveEventPresentation(cloud, account.userId),
       ...(account.accountKind ? { accountKind: account.accountKind } : {}),
       ledger: progress.ledger, ...(progress.shop ? { shop: progress.shop } : {}), featuredPaintCar: progress.featuredPaintCar ?? null, readOnly: this.cloudBusy || Boolean(this.cloudError),
+      ...(progress.backgroundAwards ? { backgroundAwards: progress.backgroundAwards } : {}),
+      ...(progress.selectedBackgroundSeasonId === undefined ? {} : { selectedBackgroundSeasonId: progress.selectedBackgroundSeasonId }),
       ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.studioSkins ? { studioSkins: progress.studioSkins } : {}),
@@ -500,6 +502,34 @@ export class CloudGameCoordinator {
       await this.accountSync.synchronizeAccount(cloud, false, undefined, { report: undefined, accountOnly: false, reuseFresh })
       if (this.state.overlay.type === 'quests') await this.loadLiveEvents(cloud)
     }, true)
+  }
+
+  /** Save only selections owned by the currently connected account. */
+  selectSeasonBackground(seasonId: string | null): Promise<void> {
+    const cloud = this.dependencies.cloudProgress
+    const account = cloud?.snapshot()
+    const epoch = cloud?.accountEpoch?.()
+    if (!account?.progress || !this.economyAvailable() || this.cloudBusy ||
+        (seasonId !== null && !account.progress.backgroundAwards?.some(award => award.seasonId === seasonId))) {
+      return Promise.reject(new Error('Season background is unavailable.'))
+    }
+    if ((account.progress.selectedBackgroundSeasonId ?? null) === seasonId) return Promise.resolve()
+    this.clearError()
+    return new Promise((resolve, reject) => {
+      let confirmed = false
+      const started = this.runCloudMutation(async service => {
+        if (service.snapshot()?.userId !== account.userId || service.accountEpoch?.() !== epoch ||
+            !service.equipSeasonBackground) throw new Error('Account or background selection changed.')
+        const result = await service.equipSeasonBackground(seasonId)
+        if (result.userId !== account.userId || service.accountEpoch?.() !== epoch ||
+            result.progress?.selectedBackgroundSeasonId !== seasonId) throw new Error('Season background selection was not confirmed.')
+        confirmed = true
+      }, false, () => {
+        if (confirmed) resolve()
+        else reject(new Error(this.cloudError ?? 'Season background selection could not be saved.'))
+      })
+      if (!started) reject(new Error('Connect to your account to save your background.'))
+    })
   }
 
   runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false, settled?: () => void): boolean {
