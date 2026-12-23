@@ -1,3 +1,5 @@
+import type { SeasonBackgroundAward } from '@/domain/progression/seasonBackground'
+import { createHomeBackgroundPicker, type HomeBackgroundOptions } from '@/ui/components/homeBackgroundPicker'
 import { DEFAULT_AVATAR_PLACEMENT, normalizeAvatarPlacement, type AvatarPlacement } from '@/application/avatarPlacement'
 import { applyAvatarPlacement } from '@/ui/components/avatarSticker'
 import { bindPlacementGestures } from '@/ui/components/placementGestures'
@@ -39,11 +41,18 @@ function attachAvatarGestures(
 /** Attach to the real artwork and its actual positioning container, never a replica. */
 export function attachAvatarPlacement(
   screen: HTMLElement, stage: HTMLElement, image: HTMLImageElement,
-  { value, save, chrome }: { value: AvatarPlacement | undefined; save: (placement: AvatarPlacement) => boolean; chrome: readonly HTMLElement[] },
+  { value, save, chrome, background }: {
+    value: AvatarPlacement | undefined
+    save: (placement: AvatarPlacement) => boolean
+    chrome: readonly HTMLElement[]
+    background?: HomeBackgroundOptions & { preview: (award?: SeasonBackgroundAward) => void }
+  },
 ): HTMLButtonElement {
   let saved = normalizeAvatarPlacement(value)
   let draft = saved
   let editing = false
+  let savingBackground = false
+  let savedBackground = background?.selected ?? null
   const { toolbar, hint, status, controls } = createPlacementToolbar()
   const previousInert = new Map<HTMLElement, boolean>()
   const previousStageHidden = stage.getAttribute('aria-hidden')
@@ -72,15 +81,19 @@ export function attachAvatarPlacement(
   smaller.setAttribute('aria-label', 'Make racer smaller')
   const larger = createMenuAction('+', 'avatar-larger', () => resize(.05))
   larger.setAttribute('aria-label', 'Make racer larger')
+  const backgroundPicker = background ? createHomeBackgroundPicker(background, background.preview) : undefined
   controls.append(smaller, larger, toggle, reset, cancel, done)
-  toolbar.append(hint, controls, status)
+  toolbar.append(hint, controls)
+  if (backgroundPicker) toolbar.append(backgroundPicker.element)
+  toolbar.append(status)
   screen.append(toolbar)
 
-  const clearGestures = attachAvatarGestures(stage, image, () => draft, preview, () => editing)
+  const clearGestures = attachAvatarGestures(stage, image, () => draft, preview, () => editing && !savingBackground)
   function begin(): void {
     if (editing) return
     editing = true
     status.textContent = ''
+    if (backgroundPicker) backgroundPicker.input.value = savedBackground ?? ''
     screen.classList.add('avatar-placement-active')
     stage.classList.add('avatar-placement-stage')
     stage.removeAttribute('aria-hidden')
@@ -93,6 +106,8 @@ export function attachAvatarPlacement(
     else image.focus({ preventScroll: true })
   }
   function close(): void {
+    if (savingBackground) return
+    if (background) background.preview(background.awards.find(award => award.seasonId === savedBackground))
     clearGestures()
     editing = false
     preview(saved)
@@ -106,7 +121,33 @@ export function attachAvatarPlacement(
     place.focus({ preventScroll: true })
   }
   function finish(): void {
+    if (savingBackground) return
     clearGestures()
+    if (backgroundPicker && backgroundPicker.selected() !== savedBackground) {
+      void saveBackground()
+      return
+    }
+    finishPlacement()
+  }
+  async function saveBackground(): Promise<void> {
+    if (!background || !backgroundPicker) return
+    const selected = backgroundPicker.selected()
+    savingBackground = true
+    toolbar.inert = true
+    status.textContent = 'Saving background…'
+    try {
+      await background.save(selected)
+      savedBackground = selected
+      savingBackground = false
+      toolbar.inert = false
+      finishPlacement()
+    } catch (error) {
+      savingBackground = false
+      toolbar.inert = false
+      status.textContent = error instanceof Error ? error.message : 'Background could not be saved. Try again.'
+    }
+  }
+  function finishPlacement(): void {
     if (JSON.stringify(saved) !== JSON.stringify(draft) && !save(draft)) {
       status.textContent = 'Placement could not be saved. Try again.'
       return
@@ -114,7 +155,7 @@ export function attachAvatarPlacement(
     saved = draft
     close()
   }
-  bindPlacementKeyboard(screen, image, { enabled: () => editing, close, read: () => draft, preview, resize })
+  bindPlacementKeyboard(screen, image, { enabled: () => editing && !savingBackground, close, read: () => draft, preview, resize })
   return place
 }
 
