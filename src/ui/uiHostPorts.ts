@@ -19,7 +19,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 export interface UiControllerPort {
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
-  selectSeasonBackground?(seasonId: string | null): Promise<void>
+  selectSeasonBackground?(backgroundId: string | null): Promise<void>
   testDriveShop?(command: Extract<AppCommand, { type: 'test-drive-shop' }>, signal: AbortSignal): Promise<void>
   importMarketplaceTrack?(request: MarketplaceImportRequest): Promise<void>
   importInboxChallenge?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, messageId: string): Promise<void>
