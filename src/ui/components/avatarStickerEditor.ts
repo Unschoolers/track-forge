@@ -67,7 +67,7 @@ export function attachAvatarPlacement(
     preview({ ...draft, scale: draft.scale + delta })
   }
   const { place, done, cancel, toggle, toggleLabel, reset, smaller, larger } = createAvatarPlacementActions({
-    begin, finish, close, preview, resize,
+    begin, finish, close, preview, resize, toggleVisibility: () => preview({ ...draft, hidden: !draft.hidden }),
   })
   const backgroundEditor = background ? createPlacementBackground(background, toolbar, status) : undefined
   controls.append(smaller, larger, toggle, reset, cancel, done)
@@ -114,15 +114,20 @@ export function attachAvatarPlacement(
     if (!backgroundEditor?.saveIfChanged(finishPlacement)) finishPlacement()
   }
   function finishPlacement(): void {
-    if (JSON.stringify(saved) !== JSON.stringify(draft) && !save(draft)) {
-      status.textContent = 'Placement could not be saved. Try again.'
-      return
-    }
+    if (!saveAvatarPlacement(saved, draft, save, status)) return
     saved = draft
     close()
   }
   bindPlacementKeyboard(screen, image, { enabled: () => editing && !backgroundEditor?.isBusy(), close, read: () => draft, preview, resize })
   return place
+}
+
+function saveAvatarPlacement(
+  saved: AvatarPlacement, draft: AvatarPlacement, save: (placement: AvatarPlacement) => boolean, status: HTMLElement,
+): boolean {
+  if (JSON.stringify(saved) === JSON.stringify(draft) || save(draft)) return true
+  status.textContent = 'Placement could not be saved. Try again.'
+  return false
 }
 
 function createAvatarPlacementActions(actions: {
@@ -131,13 +136,14 @@ function createAvatarPlacementActions(actions: {
   close: () => void
   preview: (value: AvatarPlacement) => void
   resize: (delta: number) => void
+  toggleVisibility: () => void
 }) {
-  const { begin, finish, close, preview, resize } = actions
+  const { begin, finish, close, preview, resize, toggleVisibility } = actions
   const place = createMenuAction('Place racer', 'place-racer', begin)
   place.classList.add('avatar-place-trigger')
   const done = createMenuAction('Done', 'avatar-done', finish, 'primary')
   const cancel = createMenuAction('Cancel', 'avatar-cancel', () => close())
-  const toggle = createMenuAction('Hide', 'avatar-visibility', () => preview({ ...draft, hidden: !draft.hidden }))
+  const toggle = createMenuAction('Hide', 'avatar-visibility', toggleVisibility)
   const toggleLabel = element('span', '', 'Hide')
   toggle.replaceChildren(toggleLabel)
   const reset = createMenuAction('Reset', 'avatar-reset', () => preview(DEFAULT_AVATAR_PLACEMENT))
