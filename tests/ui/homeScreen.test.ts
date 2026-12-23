@@ -423,6 +423,7 @@ it('previews a background with racer placement and commits both on Done', async 
   const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward],
     ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } }
   const screen = createHomeScreen({ ...state, quests }, { ...backgroundActions, selectBackground, placeRacer })
+  expect(screen.querySelector('[data-action="home-background"]')).toBeNull()
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="place-racer"]')).click()
   chooseHomeBackground(screen, backgroundAward.id)
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="avatar-smaller"]')).click()
