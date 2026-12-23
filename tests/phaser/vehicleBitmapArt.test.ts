@@ -1,3 +1,4 @@
+import { BUNDLED_SKIN_IDS, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { vehiclePaintSource } from '@/presentation/vehiclePaintArt'
 import { describe, expect, it, vi } from 'vitest'
 import { CAR_IDS } from '@/domain/model'
@@ -47,11 +48,11 @@ describe('shared vehicle bitmap assets', () => {
           paintSource: art.keyUrl, paintMask: art.maskUrl, paintable: true, normal: art.normal,
         })
       }
-      for (const adapter of Object.values(SEASONAL_VEHICLE_ART)) {
+      for (const id of BUNDLED_SKIN_IDS) {
+        const adapter = SEASONAL_VEHICLE_ART[id]
         const factory = adapter.bitmap()
         if (!factory) throw new Error('Missing factory artwork')
-        const descriptor = vehicleArtworkDescriptor(Object.values(SEASONAL_VEHICLE_ART).find(value => value === adapter) === SEASONAL_VEHICLE_ART['yellow:vintage'] ? 'yellow' : 'green',
-          adapter === SEASONAL_VEHICLE_ART['yellow:vintage'] ? 'yellow:vintage' : adapter === SEASONAL_VEHICLE_ART['green:santas-sleigh'] ? 'green:santas-sleigh' : 'green:monster-truck')
+        const descriptor = vehicleArtworkDescriptor(VEHICLE_SKINS[id].car, id)
         expect(descriptor.normal).toBe(adapter.normal)
         expect(VEHICLE_NORMAL_MAPS).toContain(adapter.normal)
         if (adapter === SEASONAL_VEHICLE_ART['green:santas-sleigh']) {
