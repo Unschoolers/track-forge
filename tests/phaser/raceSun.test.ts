@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { RACE_SUN_DEFAULTS, raceSunConfig, raceSunPlacement } from '@/phaser/rendering/raceSun'
+import { describe, expect, it, vi } from 'vitest'
+import type Phaser from 'phaser'
+import { RaceSun, RACE_SUN_DEFAULTS, raceSunConfig, raceSunPlacement } from '@/phaser/rendering/raceSun'
+import { VEHICLE_NORMAL_MAPS } from '@/presentation/vehicleBitmapArt'
 
 describe('race sun', () => {
   it('enables daytime lighting without any flag and leaves low quality and night unchanged', () => {
@@ -12,6 +14,21 @@ describe('race sun', () => {
     expect(raceSunConfig('?qa&raceSun=1', true, false)).toBeUndefined()
     expect(raceSunConfig('?qa&raceSun=1', false, true)).toBeUndefined()
     expect(RACE_SUN_DEFAULTS.color).toBe(0xffffff)
+  })
+
+  it('preloads exactly the registered stock and bundled normal maps, including Sleigh', () => {
+    const image = vi.fn()
+    const scene = { textures: { exists: () => false }, load: { image } }
+    const sun = new RaceSun(scene as unknown as Phaser.Scene, 'grass',
+      { angle: 0, intensity: 1, ambient: .5, selfShadow: false })
+    sun.preload()
+    expect(new Set(VEHICLE_NORMAL_MAPS.map(map => map.key))).toEqual(new Set([
+      'blue', 'red', 'green', 'yellow', 'vintage', 'green:monster-truck', 'green:santas-sleigh',
+    ]))
+    for (const normal of VEHICLE_NORMAL_MAPS) {
+      expect(image).toHaveBeenCalledWith(`race-sun-normal-${normal.key}`, normal.url)
+    }
+    expect(image).toHaveBeenCalledTimes(VEHICLE_NORMAL_MAPS.length + 1)
   })
 
   it('allows independent self-shadow comparison', () => {

@@ -15,6 +15,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 ENVIRONMENTS = ("meadow", "desert", "cityscape", "kids-room")
+SLEIGH_SOURCE = "seasonal/winter-legends-2026/car/santas-sleigh.webp"
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ def source_sheets() -> tuple[Sheet, ...]:
     for name in ("blue", "red", "green", "yellow", "yellow-vintage"):
         sheets.append(Sheet(f"vehicles/{name}.webp", 1, 1, 384,
                             (0.65,), (False,)))
+    sheets.append(Sheet(SLEIGH_SOURCE, 1, 1, 384, (0.65,), (False,)))
     return tuple(sheets)
 
 
@@ -124,6 +126,8 @@ VEHICLE_PROFILES = {
     "green": (.52, .86, .70),
     "yellow": (.34, .94, .85),
     "yellow-vintage": (.30, .92, .88),
+    # Conservative broad curvature across the visible sleigh and rail envelope.
+    "santas-sleigh": (.24, .74, .81),
 }
 
 
@@ -150,7 +154,7 @@ def vehicle_normal_cell(source: Image.Image, car: str, strength: float) -> Image
 
 def material_normal_cell(cell: Image.Image, sheet: Sheet, index: int,
                          strength: float, wrap: bool) -> Image.Image:
-    if sheet.source.startswith("vehicles/"):
+    if sheet.source.startswith("vehicles/") or sheet.source == SLEIGH_SOURCE:
         return vehicle_normal_cell(cell, Path(sheet.source).stem, strength)
     if sheet.source.endswith("/polish.webp") and index == 0:
         return wave_normal_cell(cell, strength)

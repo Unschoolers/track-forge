@@ -9,8 +9,8 @@ import type { RaceSun } from './raceSun'
 import type { PaintEffectPose, PaintRarityEffects } from './paintRarityEffects'
 import { VehicleMetallicReflections, type MetallicReflectionLight } from './vehicleMetallicReflections'
 import { CAR_IDS, type CarId } from '@/domain/model'
-import { getVehicleBitmap, seasonalVehicleBitmap, vehicleBitmapBounds, type SeasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
-import { equippedVehicleSkin, isStudioSkinId, matchesVehicleSkin, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VINTAGE_SKIN_ID, type VehicleSkinId, type VehicleSkinOwnership } from '@/domain/progression/vehicleSkins'
+import { getVehicleBitmap, seasonalVehicleBitmap, vehicleArtworkDescriptor, vehicleBitmapBounds, type SeasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
+import { equippedVehicleSkin, isStudioSkinId, matchesVehicleSkin, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, type VehicleSkinId, type VehicleSkinOwnership } from '@/domain/progression/vehicleSkins'
 
 import { MonsterTruckTreads } from './monsterTruckTreads'
 import { createGhostVehicleArtwork } from './ghostVehicleArtwork'
@@ -40,11 +40,6 @@ export interface VehicleBodyPainter {
   drawPlayer?(car: CarId, x: number, y: number, options: { angle: number; scaleX: number; scaleY: number; depth: number; moving?: boolean | undefined; speed?: number | undefined }): boolean
 }
 
-// Uploaded artwork inherits the base car's lighting profile until it has an authored normal map.
-function skinNormalKey(skin: SeasonalVehicleBitmap) {
-  if (skin.id === VINTAGE_SKIN_ID) return 'vintage' as const
-  return skin.id === MONSTER_TRUCK_SKIN_ID ? skin.id : skin.car
-}
 const skinTextureKey = (skin: SeasonalVehicleBitmap): string => `trackforge-vehicle-${skin.id.replace(':', '-')}`
 const textureKey = (car: CarId): string => `trackforge-vehicle-${car}`
 function bodyKey(car: CarId, paint: PaintChoice, skin?: SeasonalVehicleBitmap, finish?: ShopAppearance['finish']): string {
@@ -94,6 +89,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private readonly remotePaints = new Map<number, RemoteVehicleArtwork>()
   private readonly loadNearbySkin: VehicleRenderOptions['loadNearbySkin']
   private readonly paintKeys = new Set<string>()
+  private readonly litBodyKeys = new Map<string, string>()
   private ghostKey: string | undefined
   private readonly skins = new Map<VehicleSkinId, SeasonalVehicleBitmap>()
   private readonly treads: MonsterTruckTreads | undefined
@@ -162,7 +158,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       if (!scene.textures.exists(key) && !scene.textures.addImage(key, bitmap)) {
         throw new Error(`Could not register vehicle artwork for ${car}`)
       }
-      this.sun?.texture(key, car)
+      this.stageBodyLighting(key, car)
       this.available.add(car)
       this.stageSkinsForCar(car)
       const local = nearbyPaints.find(choice => choice.local && choice.car === car)
@@ -241,7 +237,16 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const key = skinTextureKey(skin)
     const textures = this.scene.textures
     if (!textures.exists(key) && !textures.addImage(key, skin.bitmap)) throw new Error(`Could not register seasonal vehicle artwork: ${skin.id}`)
-    this.sun?.texture(key, skinNormalKey(skin))
+    this.stageBodyLighting(key, skin.car, skin)
+  }
+
+  private stageBodyLighting(key: string, car: CarId, skin?: SeasonalVehicleBitmap): void {
+    if (!this.sun || this.litBodyKeys.has(key)) return
+    const descriptor = vehicleArtworkDescriptor(car, skin?.id)
+    // A loaded custom body may be supplied without a registered normal. Never
+    // attach the stock map to a different silhouette or a fallback descriptor.
+    if (descriptor.skin !== skin?.id || !descriptor.normal) return
+    this.litBodyKeys.set(key, this.sun.texture(key, descriptor.normal.key))
   }
 
   private matchSkin(car: CarId, id?: VehicleSkinId): SeasonalVehicleBitmap | undefined {
@@ -254,13 +259,14 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const { scene, reflections } = this
     const style = finishStyle(finish ?? 'matte')
     const key = bodyKey(car, paint, skin, finish)
-    if (scene.textures.exists(key)) return
-    const artwork = createPaintedVehicleBitmap(skin?.bitmap ?? bitmap, { car, paint, skin: skin?.id, finish: finish ?? 'matte' }, {
-      night, onMetallicMask: reflections && style ? mask => reflections.stage(key, mask, style) : undefined,
-    })
-    if (!scene.textures.addCanvas(key, artwork)) throw new Error(`Could not register vehicle paint for ${car}`)
-    this.paintKeys.add(key)
-    this.sun?.texture(key, skin ? skinNormalKey(skin) : car)
+    if (!scene.textures.exists(key)) {
+      const artwork = createPaintedVehicleBitmap(skin?.bitmap ?? bitmap, { car, paint, skin: skin?.id, finish: finish ?? 'matte' }, {
+        night, onMetallicMask: reflections && style ? mask => reflections.stage(key, mask, style) : undefined,
+      })
+      if (!scene.textures.addCanvas(key, artwork)) throw new Error(`Could not register vehicle paint for ${car}`)
+      this.paintKeys.add(key)
+    }
+    this.stageBodyLighting(key, car, skin)
   }
 
   beginFrame(deltaSeconds = 0, running = false): void {
@@ -321,9 +327,10 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const ghost = alpha < 1
     const key = ghost ? bodyKey(car, paint, renderedSkin) : this.stagedBodyKey(car, paint, renderedSkin, finish)
     const bounds = this.bodyBounds(car, renderedSkin)
-    const renderedKey = this.renderedBodyKey(car, key, renderedSkin, ghost)
+    const litKey = ghost ? undefined : this.litBodyKeys.get(key)
+    const renderedKey = ghost ? this.ghostKey ?? key : litKey ?? key
     const sprite = this.acquireSprite(x, y, renderedKey, depth, alpha)
-    if (this.sun) sprite.setLighting(!ghost)
+    if (this.sun) sprite.setLighting(litKey !== undefined)
     sprite.setOrigin(-bounds.x / bounds.width, 0.5)
       .setPosition(x, y).setRotation(angle)
       .setDisplaySize(bounds.width * scaleX, bounds.height * scaleY)
@@ -347,11 +354,6 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const key = bodyKey(car, paint, skin, finish)
     if (!this.scene.textures.exists(key)) throw new Error(`Missing staged vehicle texture for ${car}`)
     return key
-  }
-
-  private renderedBodyKey(car: CarId, key: string, skin: SeasonalVehicleBitmap | undefined, ghost: boolean): string {
-    if (ghost) return this.ghostKey ?? key
-    return this.sun?.texture(key, skin ? skinNormalKey(skin) : car) ?? key
   }
 
   /** Acquire and order a reusable body; ghosts always sit below solid bodies. */
@@ -388,6 +390,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     this.ghostKey = undefined
     for (const key of this.paintKeys) this.scene.textures.remove(key)
     this.paintKeys.clear()
+    this.litBodyKeys.clear()
     this.playerPaints.clear()
     this.remotePaints.clear()
     this.treads?.destroy()
