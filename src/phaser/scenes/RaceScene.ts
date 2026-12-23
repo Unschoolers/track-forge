@@ -1,5 +1,6 @@
 import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
 import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
+import { raceShopAppearance } from '@/application/race/raceShopAppearance'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { inputForPedals } from '@/phaser/input/raceInput'
@@ -301,9 +302,9 @@ export class RaceScene extends Phaser.Scene {
   private racePlayerAppearance(snapshot: AppSnapshot, setup: RaceSetup | null) {
     const car = setup?.car ?? snapshot.preferences.car
     const skinTrial = setup?.skinTrial
-    const equipped = skinTrial ? undefined : snapshot.raceShopAppearances?.[car]
-    return equipped ?? equippedShopAppearance({ car, garage: snapshot.quests?.ledger.paintGarage,
-      skin: racePlayerSkin(car, snapshot.quests, skinTrial), wallet: skinTrial ? undefined : snapshot.quests?.shop })
+    if (!skinTrial) return raceShopAppearance(snapshot, car)
+    return equippedShopAppearance({ car, garage: snapshot.quests?.ledger.paintGarage,
+      skin: racePlayerSkin(car, snapshot.quests, skinTrial), wallet: undefined })
   }
 
 
