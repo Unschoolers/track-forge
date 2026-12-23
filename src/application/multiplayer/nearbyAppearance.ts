@@ -41,6 +41,12 @@ export function nearbyShopAppearance(car: CarId, cosmetics: NearbyCosmetics): Sh
   }
 }
 
+function committedCosmetics(car: CarId, committed: ShopAppearance): NearbyCosmetics {
+  const { paint, skin, neon, finish, streaks, smoke, lightTrails } = committed
+  return { paint, ...(skin && matchesVehicleSkin(skin, car) ? { skin } : {}), ...(neon ? { neonColor: neon } : {}),
+    appearance: { finish, ...(streaks ? { streaks } : {}), ...(smoke ? { smoke } : {}), ...(lightTrails ? { lightTrails } : {}) } }
+}
+
 /** Snapshot the confirmed choice at Ready, with legacy providers for older hosts and adapters. */
 export class NearbyAppearanceSelection {
   paint: (car: CarId) => PaintChoice = () => 'factory'
@@ -58,11 +64,7 @@ export class NearbyAppearanceSelection {
   forCar(car: CarId): NearbyCosmetics {
     if (this.ready?.car === car) return this.ready.cosmetics
     const committed = this.committed(car)
-    if (committed?.car === car) {
-      const { paint, skin, neon, finish, streaks, smoke, lightTrails } = committed
-      return { paint, ...(skin && matchesVehicleSkin(skin, car) ? { skin } : {}), ...(neon ? { neonColor: neon } : {}),
-        appearance: { finish, ...(streaks ? { streaks } : {}), ...(smoke ? { smoke } : {}), ...(lightTrails ? { lightTrails } : {}) } }
-    }
+    if (committed?.car === car) return committedCosmetics(car, committed)
     const skin = this.skin(car)
     const neonColor = this.neon()
     return { paint: this.paint(car), ...(skin && matchesVehicleSkin(skin, car) ? { skin } : {}), ...(neonColor ? { neonColor } : {}) }

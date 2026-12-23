@@ -74,9 +74,15 @@ async function rejectMissingProgress(config: ApiConfig, playerId: string, operat
   throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
 }
 
+function supportedShopCommand(command: ShopCommand, expanded: boolean): boolean {
+  if (expanded) return true
+  if (command.kind === 'purchase') return command.key.item !== 'lightTrails'
+  return command.kind !== 'equip' || command.equipment.lightTrails === undefined
+}
+
 export async function commitShopOperation(config: ApiConfig, playerId: string, raw: unknown, now?: number, expanded = true): Promise<ShopReceipt> {
   const command = decodeShopCommand(raw)
-  if (!command || (!expanded && (command.kind === 'purchase' && command.key.item === 'lightTrails' || command.kind === 'equip' && command.equipment.lightTrails))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation.')
+  if (!command || !supportedShopCommand(command, expanded)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation.')
   for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
     const current = await shopProgress(config, playerId)
     if (!current) return rejectMissingProgress(config, playerId, command.operationId)
