@@ -398,7 +398,7 @@ const backgroundAward = { id: 'theme:winter', seasonId: winterSeason.id, title: 
 const backgroundActions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
 
 function chooseHomeBackground(root: HTMLElement, value: string): void {
-  const picker = requireFixture(root.querySelector<HTMLSelectElement>('[aria-label="Home background"]'))
+  const picker = requireFixture(root.querySelector<HTMLSelectElement>('select[aria-label="Home background"]'))
   picker.value = value
   picker.dispatchEvent(new Event('change'))
 }
