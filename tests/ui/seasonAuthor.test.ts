@@ -4,6 +4,7 @@ import { seasonSlots, winterSeason, type SeasonCommand, type SeasonRecord } from
 import { createRacerClient } from '@/ui/admin/contentStudio/racerClient'
 import { createSeasonWorkspace } from '@/ui/admin/seasonStudio/workspace'
 import { createSeasonLibrary } from '@/ui/admin/seasonStudio/library'
+import { cardBackgroundUrl } from '@/presentation/cardBackground'
 import { assignReward, createSeasonLineup } from '@/ui/admin/seasonStudio/lineup'
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -54,6 +55,9 @@ it('preserves the typed name while filling slots, rehearses the draft locally an
   requireFixture(document.getElementById('app')).append(studio.element)
   await studio.refresh()
   action('admin-season-view-1').click()
+  const welcome = requireFixture(document.querySelector<HTMLElement>('.season-welcome-background'))
+  expect(welcome.querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
+  expect(welcome.closest('.season-promo')).toBeNull()
   action('season-new').click()
   expect(action('season-publish').disabled).toBe(true)
   const title = requireFixture(document.querySelector<HTMLInputElement>('[aria-label="Season title"]'))
