@@ -22,9 +22,9 @@ it('uses a dedicated bearer without sending ambient cookies, then imports the ex
   const ledger = newQuestLedger(0)
   await client.signIn()
   await client.initialize(ledger)
-  expect(transport).toHaveBeenNthCalledWith(1, 'https://game.example/api/trackforge/inventory',
+  expect(transport).toHaveBeenNthCalledWith(1, 'https://game.example/api/trackforge/inventory?backgrounds=1',
     expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
-  expect(transport).toHaveBeenNthCalledWith(2, 'https://game.example/api/trackforge/initialize',
+  expect(transport).toHaveBeenNthCalledWith(2, 'https://game.example/api/trackforge/initialize?backgrounds=1',
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ legacy: ledger }) }))
 })
 
@@ -125,7 +125,7 @@ it('authentication-only mode verifies the account without allowing inventory wri
   const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: '1002', progress: null, authOnly: true })))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport, { mode: true })
   await expect(client.signIn()).resolves.toMatchObject({ userId: '1002', authOnly: true })
-  expect(transport).toHaveBeenNthCalledWith(1, 'https://game.example/api/trackforge/session',
+  expect(transport).toHaveBeenNthCalledWith(1, 'https://game.example/api/trackforge/session?backgrounds=1',
     expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('disabled')
   expect(transport).toHaveBeenCalledTimes(1)
@@ -154,13 +154,13 @@ it('uses the current revision for cosmetic mutations and refreshes after conflic
   await client.signIn()
   transport.mockResolvedValueOnce(new Response('', { status: 409 }))
   await expect(client.paint('blue', 'factory')).rejects.toThrow('Refresh')
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/paint',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/paint?backgrounds=1',
     expect.objectContaining({ body: JSON.stringify({ car: 'blue', choice: 'factory', expectedRevision: 1 }) }))
   transport.mockResolvedValueOnce(progressReply(2))
   await client.refresh()
   transport.mockResolvedValueOnce(progressReply(3))
   await client.equipOutfit('blue', 'blue:default')
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/outfit',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/outfit?backgrounds=1',
     expect.objectContaining({ body: JSON.stringify({ car: 'blue', outfitId: 'blue:default', expectedRevision: 2 }) }))
   expect(client.snapshot()?.progress?.revision).toBe(3)
 })
@@ -178,7 +178,7 @@ it('binds a paint conversion acknowledgement to the confirmed price, source and 
   transport.mockResolvedValueOnce(conversionReceipt('convert:blue:cyan:1', { cyan: -100, turquoise: 1 }))
   await expect(client.convertPaint('blue', 'cyan')).rejects.toThrow('does not match')
   expect(client.snapshot()?.progress?.revision).toBe(1)
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/paint-convert',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/paint-convert?backgrounds=1',
     expect.objectContaining({ body: JSON.stringify({ car: 'blue', color: 'cyan', expectedRevision: 1, expectedCost: 10 }) }))
   transport.mockResolvedValueOnce(conversionReceipt('convert-v2:blue:cyan:2', { cyan: -10, turquoise: 1 }))
   await expect(client.convertPaint('blue', 'cyan')).rejects.toThrow('does not match')
@@ -193,7 +193,7 @@ it('sends one batch exchange and accepts only the confirmed batch receipt', asyn
   transport.mockResolvedValueOnce(conversionReceipt('convert-v3:blue:cyan:1:2', { cyan: -20, turquoise: 2 }))
   await expect(client.convertPaint('blue', 'cyan', 6)).rejects.toThrow('does not match')
   expect(client.snapshot()?.progress?.revision).toBe(1)
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/paint-convert',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/paint-convert?backgrounds=1',
     expect.objectContaining({ body: JSON.stringify({ car: 'blue', color: 'cyan', expectedRevision: 1, expectedCost: 60, batches: 6 }) }))
   transport.mockResolvedValueOnce(conversionReceipt('convert-v3:blue:cyan:1:6', { cyan: -60, turquoise: 6 }))
   await expect(client.convertPaint('blue', 'cyan', 6)).resolves.toMatchObject({
@@ -254,7 +254,7 @@ it('discovers inventory only after server authorization and preserves auth-only 
   expect(transport).toHaveBeenCalledTimes(1)
   transport.mockResolvedValueOnce(sessionReply('1001', true)).mockResolvedValueOnce(progressReply(3))
   await expect(client.refresh()).resolves.toMatchObject({ progress: { revision: 3 } })
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory', expect.anything())
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory?backgrounds=1', expect.anything())
   transport.mockResolvedValueOnce(progressReply(4))
   await expect(client.refresh()).resolves.toMatchObject({ progress: { revision: 4 } })
 })
@@ -269,8 +269,8 @@ it('does not accept an inventory belonging to a different verified Google subjec
 it('two clients read updated inventory from the same account without overwriting local data', async () => {
   let revision = 1
   const transport: typeof fetch = async (input, init) => {
-    if (String(input).endsWith('/session')) return sessionReply('1001', true)
-    if (String(input).endsWith('/paint')) {
+    if (new URL(String(input)).pathname.endsWith('/session')) return sessionReply('1001', true)
+    if (new URL(String(input)).pathname.endsWith('/paint')) {
       expect(JSON.parse(String(init?.body)).expectedRevision).toBe(revision)
       revision++
     }
@@ -330,7 +330,7 @@ it('remembers only the verified subject and restores a fresh credential after re
   await expect(reopened.restore()).resolves.toMatchObject({ userId: '1001', progress: { revision: 2 } })
   expect(google.requestCredential).toHaveBeenCalledOnce()
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory?backgrounds=1',
     expect.objectContaining({ headers: { Authorization: 'Bearer fresh-google-token' } }))
 })
 
@@ -386,7 +386,7 @@ it('does not automatically replay a mutation rejected with an expired credential
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
   expect(client.snapshot()).toBeUndefined()
   await expect(client.restore()).resolves.toMatchObject({ userId: '1001' })
-  expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/paint'))).toHaveLength(1)
+  expect(transport.mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith('/paint'))).toHaveLength(1)
 })
 
 it('deduplicates concurrent restoration and ignores a credential returned after sign-out', async () => {
@@ -489,7 +489,7 @@ it('submits a stable casual activity ID and never sends another account identity
   await client.signIn()
   const activity = { id: 'race-1', occurredAt: 500, event: { kind: 'race', activities: ['finish'] } } as const
   await client.recordActivity(activity)
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/activity', expect.objectContaining({
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/activity?backgrounds=1', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ ...activity, economyProtocol: 1 }),
   }))
 })
@@ -503,7 +503,7 @@ it('ignores a late cloud inventory response after startup cancellation', async (
   transport.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
   const controller = new AbortController()
   const pending = client.refresh(controller.signal)
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory?backgrounds=1',
     expect.objectContaining({ signal: expect.any(AbortSignal) }))
   controller.abort(new Error('Boot deadline'))
   expect(transport.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
@@ -642,7 +642,7 @@ it.each([404, 429, 503])('retries a returning account after HTTP %s without requ
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   expect(google.requestCredential).not.toHaveBeenCalled()
   expect(transport).toHaveBeenCalledTimes(2)
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory?backgrounds=1',
     expect.objectContaining({ headers: { Authorization: 'Bearer fresh-google-token' } }))
   expect(client.connectionDiagnostics().lastAccountFailure).toBeUndefined()
 })
@@ -777,7 +777,7 @@ it('loads and persists current community consent without repeating the acceptanc
   expect(client.snapshot()?.acceptedCommunityPolicyVersion).toBeUndefined()
   transport.mockResolvedValueOnce(accepted('1001'))
   await client.acceptCommunityPolicy()
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/accept-community-policy',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/accept-community-policy?backgrounds=1',
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ policyVersion: COMMUNITY_POLICY_VERSION }) }))
   await client.acceptCommunityPolicy()
   expect(transport).toHaveBeenCalledTimes(2)
