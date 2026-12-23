@@ -7,7 +7,7 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 export interface HomeBackgroundOptions {
   readonly awards: readonly SeasonBackgroundAward[]
   readonly selected: string | null
-  readonly save: (seasonId: string | null) => Promise<void>
+  readonly save: (backgroundId: string | null) => Promise<void>
 }
 
 /** Leave the session artwork in place when the player selects the default. */
@@ -38,13 +38,12 @@ export function createHomeBackgroundPicker(
   const input = element('select')
   input.setAttribute('aria-label', 'Home background')
   input.append(new Option('Default background', ''))
-  for (const award of options.awards) input.append(new Option(award.title, award.seasonId))
+  for (const award of options.awards) input.append(new Option(award.title, award.id))
   input.value = options.selected ?? ''
-  if (!input.value && options.selected) input.value = ''
   label.append(element('span', '', 'Home background'), input)
   surface.append(label)
   const selected = () => input.value || null
-  input.addEventListener('change', () => preview(options.awards.find(award => award.seasonId === input.value)))
+  input.addEventListener('change', () => preview(options.awards.find(award => award.id === input.value)))
   return { element: surface, selected, input }
 }
 
@@ -52,7 +51,7 @@ export function createHomeBackgroundPicker(
 export function openHomeBackgroundDialog(
   screen: HTMLElement, artwork: HTMLElement, options: HomeBackgroundOptions, trigger: HTMLElement,
 ): void {
-  const original = options.awards.find(award => award.seasonId === options.selected)
+  const original = options.awards.find(award => award.id === options.selected)
   let busy = false
   const close = () => {
     if (busy) return
