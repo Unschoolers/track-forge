@@ -39,7 +39,7 @@ async function setup(saved = false, pinned = false) {
 it('previews only published uploads and saves the exact revision separately from the season', async () => {
   const { input, image, choose, save, request, library } = await setup()
   const welcome = createWelcomeBackground(library)
-  expect(welcome.querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
+  expect(welcome.querySelector('img')?.getAttribute('src')).toBe(cardBackgroundUrl('hearth'))
   expect([...input.options].map(option => option.value)).toEqual(['', key])
   expect(save.disabled).toBe(true)
   choose(key)
@@ -51,7 +51,7 @@ it('previews only published uploads and saves the exact revision separately from
   await vi.waitFor(() => expect(library.poster).toEqual(ref))
   expect(save.disabled).toBe(true)
   expect(library.dirty).toBe(false)
-  expect(createWelcomeBackground(library).querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
+  expect(createWelcomeBackground(library).querySelector('img')?.getAttribute('src')).toBe(cardBackgroundUrl('hearth'))
 })
 
 it('allows reverting to bundled art and keeps the previous poster on a conflict', async () => {
@@ -86,10 +86,10 @@ it('shows the corrected room for a legacy pinned promo without tying it to the s
   const welcome = createWelcomeBackground(library)
   expect(panel.querySelector('.season-welcome-background')).toBeNull()
   expect(welcome.textContent).toContain('Fixed')
-  expect(welcome.querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
+  expect(welcome.querySelector('img')?.getAttribute('src')).toBe(cardBackgroundUrl('hearth'))
   choose('')
   request.mockResolvedValueOnce({ id, poster: null })
   save.click()
   await vi.waitFor(() => expect(library.poster).toBeNull())
-  expect(createWelcomeBackground(library).querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
+  expect(createWelcomeBackground(library).querySelector('img')?.getAttribute('src')).toBe(cardBackgroundUrl('hearth'))
 })
