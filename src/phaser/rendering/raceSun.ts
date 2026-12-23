@@ -5,19 +5,11 @@ import grass from '@/assets/normal-maps/environments/meadow/ground.png?url&no-in
 import desert from '@/assets/normal-maps/environments/desert/ground.png?url&no-inline'
 import cityscape from '@/assets/normal-maps/environments/cityscape/ground.png?url&no-inline'
 import kidsRoom from '@/assets/normal-maps/environments/kids-room/ground.png?url&no-inline'
-import blue from '@/assets/normal-maps/vehicles/blue.png?url&no-inline'
-import red from '@/assets/normal-maps/vehicles/red.png?url&no-inline'
-import green from '@/assets/normal-maps/vehicles/green.png?url&no-inline'
-import yellow from '@/assets/normal-maps/vehicles/yellow.png?url&no-inline'
-import vintage from '@/assets/normal-maps/vehicles/yellow-vintage.png?url&no-inline'
-import monsterTruck from '@/assets/normal-maps/vehicles/green-monster-truck.png?url&no-inline'
-import { MONSTER_TRUCK_SKIN_ID } from '@/domain/progression/vehicleSkins'
+import { VEHICLE_NORMAL_MAPS, type VehicleNormalKey } from '@/presentation/vehicleBitmapArt'
 import { WORLD_LIGHTING } from './lighting'
 import { bakeGroundSun } from './groundSunBake'
 
 const groundMaps = { grass, desert, cityscape, 'kids-room': kidsRoom } satisfies Record<TrackEnvironmentId, string>
-const carMaps = { blue, red, green, yellow, vintage, [MONSTER_TRUCK_SKIN_ID]: monsterTruck }
-type VehicleNormalKey = keyof typeof carMaps
 export const RACE_SUN_DEFAULTS = { intensity: 1.3, ambient: .50, color: 0xffffff } as const
 const mapKey = (name: string): string => `race-sun-normal-${name}`
 
@@ -84,7 +76,7 @@ export class RaceSun {
 
   preload(): void {
     this.queue('ground', groundMaps[this.environment])
-    for (const [car, url] of Object.entries(carMaps)) this.queue(car, url)
+    for (const { key, url } of VEHICLE_NORMAL_MAPS) this.queue(key, url)
   }
 
   private queue(name: string, url: string): void {
