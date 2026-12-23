@@ -554,7 +554,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const rehearsal = Boolean(this.rehearsalKey())
     const owner = this.account?.userId
     const epoch = this.generation
-    const result = await this.accountRequest(`events/${encodeURIComponent(eventId)}/claim`, {
+    const result = await this.accountRequest(backgroundCapablePath(`events/${encodeURIComponent(eventId)}/claim`), {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     }, async response => decodeLiveEventClaim(await response.json(), eventId, rehearsal), signal)
     const account = this.account
@@ -589,8 +589,8 @@ export class CloudProgressClient implements CloudProgressPort {
       expectedCost: PAINT_CONVERSION_COST * batches, ...(batches === 1 ? {} : { batches }) })
   }
   acknowledgeRacerCard(week: number) { return this.request('card-reveal', { week }) }
-  async equipSeasonBackground(seasonId: string | null) {
-    return this.request('season-background', { seasonId, expectedRevision: this.revision() })
+  async equipSeasonBackground(backgroundId: string | null) {
+    return this.request('season-background', { backgroundId, expectedRevision: this.revision() })
   }
 
   async equipProfileAvatar(avatarId: string | null) {
@@ -931,7 +931,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!this.allowsAction(action)) throw new Error('Cloud inventory is disabled in the authentication preview.')
     this.expireRehearsalIfNeeded()
     const scope = this.account?.rehearsal
-    const routedAction = this.scopedPath(action, body === undefined ? 'GET' : 'POST')
+    const routedAction = backgroundCapablePath(this.scopedPath(action, body === undefined ? 'GET' : 'POST'))
     const token = this.token
     const generation = this.generation
     const sequence = ++this.sequence
@@ -960,6 +960,11 @@ export class CloudProgressClient implements CloudProgressPort {
     if (body === undefined) this.lastInventoryReadMs = Math.max(0, Date.now() - started)
     return account
   }
+}
+
+/** Opt in to background rewards so older clients never receive unknown season slots. */
+function backgroundCapablePath(path: string): string {
+  return `${path}${path.includes('?') ? '&' : '?'}backgrounds=1`
 }
 
 function isLiveEventRoute(path: string): boolean {
