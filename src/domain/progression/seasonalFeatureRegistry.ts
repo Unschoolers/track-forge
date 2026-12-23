@@ -1,7 +1,7 @@
 import { SEASON_CHAMPIONSHIP } from './winterEdition.js'
 import { FORGE_PASS } from './winterEdition.js'
-import type { SeasonDefinition } from './seasonDefinition.js'
-import { seasonBackgroundFeature, type SeasonBackgroundDefinition } from './seasonBackground.js'
+import { seasonSlots, type SeasonDefinition } from './seasonDefinition.js'
+import { backgroundDefinitionForReward, seasonBackgroundFeature, type SeasonBackgroundDefinition } from './seasonBackground.js'
 import { WEEKLY_PAINT_BOOST_FEATURE } from './carPaint.js'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES } from './racerCards.js'
 import { registeredStudioSkins, VEHICLE_SKIN_FEATURES } from './vehicleSkins.js'
@@ -18,6 +18,21 @@ export const SEASON_CHAMPIONSHIP_FEATURE = {
   gifting: 'not-giftable', preview: { places: [1, 2, 3, 4] },
 } as const satisfies SeasonalFeature<'season-championship'>
 
+function backgroundFeatures(seasons: readonly SeasonDefinition[], pinned: readonly SeasonBackgroundDefinition[]) {
+  const features = new Map(pinned.map(definition => {
+    const feature = seasonBackgroundFeature(definition)
+    return [feature.id, feature] as const
+  }))
+  for (const season of seasons) {
+    for (const { reward } of seasonSlots(season)) {
+      if (reward?.kind !== 'background') continue
+      const feature = seasonBackgroundFeature(backgroundDefinitionForReward(season.id, reward))
+      if (!features.has(feature.id)) features.set(feature.id, feature)
+    }
+  }
+  return [...features.values()]
+}
+
 /** The registry assembles authoritative production definitions, not a second seasonal catalog. */
 export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'seasonal-quest'>[] = [], seasons: readonly SeasonDefinition[] = [],
   backgrounds: readonly SeasonBackgroundDefinition[] = []): readonly SeasonalFeature[] {
@@ -28,7 +43,7 @@ export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'season
     'weekly-rotation': [WEEKLY_ROTATION_FEATURE],
     'paint-boost': [WEEKLY_PAINT_BOOST_FEATURE],
     'seasonal-quest': quests,
-    'season-background': backgrounds.map(seasonBackgroundFeature),
+    'season-background': backgroundFeatures(seasons, backgrounds),
     'forge-pass': [{ kind: 'forge-pass', id: FORGE_PASS.id, definition: FORGE_PASS, gifting: 'not-giftable',
       preview: { mode: 'read-only', title: FORGE_PASS.title } },
       ...seasons.map(season => ({ kind: 'forge-pass' as const, id: season.id, definition: season, gifting: 'not-giftable' as const,
