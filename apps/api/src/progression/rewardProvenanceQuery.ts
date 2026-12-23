@@ -119,6 +119,8 @@ export function rewardProvenancePage(rows: readonly unknown[], filter: RewardPro
 
 function querySpec({ userId, seasonId, includeTest, version }: RewardProvenanceFilter) {
   const paintTypes = PAINT_REWARD_TYPES.map((_, index) => `@paint${index}`)
+  // Background receipts are absent from the legacy provenance protocol.
+  const backgroundClause = ' AND NOT STARTSWITH(c.sourceId, @backgroundPrefix)'
   const testClause = includeTest ? '' : ' AND c.isTest = false'
   const seasonClause = seasonId === undefined ? '' : ' AND c.seasonId = @season'
   const paintSeasonClause = seasonId === undefined ? '' : ' AND c.type = @live AND STARTSWITH(c.sourceId, @spinPrefix)'
@@ -127,9 +129,10 @@ function querySpec({ userId, seasonId, includeTest, version }: RewardProvenanceF
   const giftClause = seasonId === undefined
     ? ` OR (c.kind IN (@vehicleGift, @outfitGift, @reactionGift${shopClause}) AND c.status = @claimed)` : ''
   return {
-    query: `SELECT * FROM c WHERE c.userId = @user AND ((c.kind = @grant${testClause}${seasonClause}) OR (c.kind = @paint AND c.type IN (${paintTypes.join(', ')})${paintSeasonClause})${giftClause})`,
+    query: `SELECT * FROM c WHERE c.userId = @user AND ((c.kind = @grant${testClause}${seasonClause}${backgroundClause}) OR (c.kind = @paint AND c.type IN (${paintTypes.join(', ')})${paintSeasonClause})${giftClause})`,
     parameters: [
       { name: '@user', value: userId }, { name: '@grant', value: 'reward-provenance' },
+      { name: '@backgroundPrefix', value: 'season-background:' },
       { name: '@paint', value: 'paint-transaction' },
       ...PAINT_REWARD_TYPES.map((value, index) => ({ name: `@paint${index}`, value: String(value) })),
       ...(seasonId === undefined ? [

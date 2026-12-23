@@ -61,6 +61,8 @@ import './admin/cups/adminCupCalendarRoutes.js'
 import './admin/cups/adminCupAdvanceRoutes.js'
 import './cups/automaticCupScheduleTimer.js'
 import './cups/cupVerifiedRecoveryTimer.js'
+import { syncSeasonBackground } from './progression/seasonBackgroundProgress.js'
+import { equipSeasonBackground } from './progression/seasonBackgroundOwnership.js'
 import { seasonAccess } from './progression/seasonAccess.js'
 import { progressionResponse, type ProgressResponse } from './progression/progressionResponse.js'
 import './progression/rehearsalRoutes.js'
@@ -79,7 +81,7 @@ import { readSeasonalCatalog, seasonalStatus } from './progression/seasonal.js'
 import { eligibleChallengeAnnouncements } from './admin/adminInboxStore.js'
 import { liveEventStatus } from './progression/liveChallengeProgress.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy' | 'forge-pass/spin' | 'forge-pass/spin-batch'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'season-background' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy' | 'forge-pass/spin' | 'forge-pass/spin-batch'
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history' | 'progression-history'>, request: HttpRequest,
   config: ApiConfig, userId: string, context: { now: number; featured: CarId; body?: Record<string, unknown> }): Promise<ProgressResponse> {
@@ -115,6 +117,11 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
       return changeProgressWithReceipt(config, userId, current => exchangePaint(current, command),
         { type: 'paint-conversion', sourceId: command.sourceId }, now)
     }
+    case 'season-background':
+      return changeProgressWithReceipt(config, userId, current => {
+        requireRevision(current, body)
+        return equipSeasonBackground(current, body)
+      }, undefined, now)
     case 'paint':
     case 'outfit':
     case 'avatar':
@@ -148,6 +155,21 @@ async function readPlayerProgressionHistory(config: ApiConfig, userId: string) {
   return progressionHistory(progress, { ...outfits, ...(seasonCardDates ? { seasonCardDates } : {}) })
 }
 
+const REGISTERED_ONLY_ACTIONS = new Set<Action>(['avatar', 'accept-community-policy', 'forge-pass/spin', 'forge-pass/spin-batch'])
+
+async function authorizedBody(principal: Awaited<ReturnType<typeof gamePrincipal>>, action: Action,
+  request: HttpRequest): Promise<Record<string, unknown> | undefined> {
+  if (action === 'season-background' && request.query.get('backgrounds') !== '1')
+    throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to select season backgrounds.')
+  if (principal.kind !== 'guest') return undefined
+  if (REGISTERED_ONLY_ACTIONS.has(action)) throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
+  if (action !== 'outfit') return undefined
+  const body = await readBody(request)
+  if (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`)
+    throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
+  return body
+}
+
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -158,8 +180,7 @@ export function handler(action: Action) {
       const config = getConfig()
       const principal = await gamePrincipal(request, config.googleClientId)
       const { userId } = principal
-      if (principal.kind === 'guest' && (action === 'avatar' || action === 'accept-community-policy' || action === 'forge-pass/spin' || action === 'forge-pass/spin-batch'))
-        throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
+      const body = await authorizedBody(principal, action, request)
       const now = Date.now()
       if (action === 'events') {
         const progress = await readProgress(config, userId)
@@ -173,13 +194,13 @@ export function handler(action: Action) {
       if (action === 'progression-history') {
         return response(HTTP_STATUS.ok, await readPlayerProgressionHistory(config, userId), origin)
       }
-      const body = principal.kind === 'guest' && action === 'outfit' ? await readBody(request) : undefined
-      if (body && (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`))
-        throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const featured = await resolveFeaturedPaintCar(config, now)
-      const result = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
-      const access = await seasonAccess(config, principal, now)
-      return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured), ...access }, origin)
+      const resolved = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
+      const result = action === 'inventory' || action === 'initialize'
+        ? { ...resolved, progress: await syncSeasonBackground(config, resolved.progress, now) } : resolved
+      const supportsBackgrounds = request.query.get('backgrounds') === '1'
+      const access = await seasonAccess(config, principal, now, supportsBackgrounds)
+      return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured, supportsBackgrounds), ...access }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Track Forge progression failed', error)
@@ -195,7 +216,7 @@ registerHttp('trackForgePassSpinBatch', {
   methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/forge-pass/spin-batch', handler: handler('forge-pass/spin-batch'),
 })
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'avatar', 'events', 'activity', 'paint-history', 'progression-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'avatar', 'season-background', 'events', 'activity', 'paint-history', 'progression-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
   registerHttp(`trackForge${action}`, {
     methods: [action === 'inventory' || action === 'events' || action === 'paint-history' || action === 'progression-history' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: `trackforge/${action}`, handler: handler(action),
@@ -212,7 +233,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     const config = getConfig()
     const principal = await gamePrincipal(request, config.googleClientId)
     const { userId, kind } = principal
-    const access = await seasonAccess(config, principal, Date.now())
+    const access = await seasonAccess(config, principal, Date.now(), request.query.get('backgrounds') === '1')
     const registered = kind === 'registered'
     return response(HTTP_STATUS.ok, { userId, accountKind: kind, progress: null, authOnly: true, ...access,
       inventoryEnabled: true, inboxAllowed: registered, trackChallengesAllowed: registered, friendsAllowed: registered, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)

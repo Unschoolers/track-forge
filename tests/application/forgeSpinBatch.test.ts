@@ -34,7 +34,7 @@ it('accepts a batch only with all matching individual receipts', async () => {
   transport.mockResolvedValueOnce(Response.json({ userId: '1001', progress: committed, transactions }))
   const result = await client.spinForgeWheelBatch(spins)
   expect(result.progress?.forgePass?.spins).toHaveLength(10)
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin-batch',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin-batch?backgrounds=1',
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ spins }) }))
 })
 

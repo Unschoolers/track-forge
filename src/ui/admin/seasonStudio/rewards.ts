@@ -4,6 +4,7 @@ import { reactionLabel } from '@/domain/progression/reactionLoadout'
 import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { WINTER_DRIVER_LABEL, winterCardReveal } from '@/domain/progression/winterCards'
 import { vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
+import { seasonBackgroundUrl } from '@/presentation/seasonBackground'
 import { showPublishedFraming, seasonThumbnail } from '@/ui/components/seasonCardScene'
 import { createRaceReaction } from '@/ui/components/raceReaction'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
@@ -19,6 +20,7 @@ const sleigh = VEHICLE_SKINS[SLEIGH_SKIN_ID]
 export function rewardName(reward: Collectible) {
   if (reward.kind === 'reaction') return reactionLabel(reward.id)
   if (reward.kind === 'sleigh') return sleigh.label
+  if (reward.kind === 'background') return reward.title
   return `${reward.rarity} · ${WINTER_DRIVER_LABEL[reward.car]}`
 }
 
@@ -28,7 +30,7 @@ function art(reward: Collectible) {
   const image = element('img')
   image.alt = ''
   image.loading = 'lazy'
-  image.src = vehicleSkinUrl(sleigh.car, SLEIGH_SKIN_ID)
+  image.src = reward.kind === 'background' ? seasonBackgroundUrl(reward.artwork) : vehicleSkinUrl(sleigh.car, SLEIGH_SKIN_ID)
   return image
 }
 

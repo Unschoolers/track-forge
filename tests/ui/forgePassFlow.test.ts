@@ -92,7 +92,7 @@ it('opens from the Home promo, lands on the receipted paint and updates Home on 
   transport.mockResolvedValueOnce(Response.json({ userId: '1001', progress: committed, transaction }))
   tap('forge-spin')
   await vi.waitFor(() => expect(root.querySelector('.paint-reward-card[data-paint-color=gold]')?.getAttribute('data-paint-rarity')).toBe('Super rare'))
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin?backgrounds=1',
     expect.objectContaining({ method: 'POST' }))
   expect(JSON.parse(String(transport.mock.calls.at(-1)?.[1]?.body))).toEqual(spin)
   tap('dismiss-paint-reward')
@@ -135,7 +135,7 @@ it('spends ten slots once, returns directly to their receipt and keeps the histo
   expect(controller.snapshot().overlay.type).toBe('forge-pass')
   await vi.waitFor(() => expect(root.querySelector('.paint-reward-reveal[data-instant=true]')).not.toBeNull())
   expect(root.querySelector('.paint-reward-quantity')?.textContent).toBe('×10')
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin-batch',
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin-batch?backgrounds=1',
     expect.objectContaining({ method: 'POST' }))
   expect(JSON.parse(String(transport.mock.calls.at(-1)?.[1]?.body))).toEqual({ spins: slots })
   rewardBackControl(root)?.click()

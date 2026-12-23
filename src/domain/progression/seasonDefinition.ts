@@ -1,6 +1,7 @@
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId } from '../race/weeklyEvents.js'
 import { FORGE_PASS, SEASON_CHAMPIONSHIP } from './winterEdition.js'
+import { backgroundRewardId, decodeBackgroundReward, type BackgroundReward } from './backgroundCollectible.js'
 
 export type ForgeLane = 'free' | 'founder'
 export type ForgeReward =
@@ -8,6 +9,7 @@ export type ForgeReward =
   | { readonly kind: 'card'; readonly car: CarId; readonly rarity: 'Common' | 'Legendary' }
   | { readonly kind: 'reaction'; readonly id: 'happy-santa' | 'cheeky-snowman' }
   | { readonly kind: 'sleigh' }
+  | BackgroundReward
 
 export type SeasonDefinition = {
   readonly id: string
@@ -78,6 +80,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function decodeReward(value: unknown): ForgeReward | null | undefined {
   if (value === null) return null
   if (!record(value)) return undefined
+  if (value.kind === 'background') return decodeBackgroundReward(value)
   if (value.kind === 'spin' && Object.keys(value).length === 1) return { kind: 'spin' }
   if (value.kind === 'sleigh' && Object.keys(value).length === 1) return { kind: 'sleigh' }
   if (value.kind === 'reaction' && Object.keys(value).length === 2 &&
@@ -143,12 +146,13 @@ export function decodeSeasonRecord(value: unknown): SeasonRecord | undefined {
   return definition ? { state: value.state, definition } : undefined
 }
 
-function collectibleKey(reward: ForgeReward): string | undefined {
+export function seasonCollectibleKey(reward: ForgeReward): string | undefined {
   switch (reward.kind) {
     case 'spin': return undefined
     case 'card': return `card:${reward.car}:${reward.rarity}`
     case 'reaction': return `reaction:${reward.id}`
     case 'sleigh': return 'sleigh'
+    case 'background': return backgroundRewardId(reward.artwork)
   }
 }
 
@@ -174,7 +178,7 @@ export function validateSeason(season: SeasonDefinition, others: readonly Season
   if (!season.welcome || season.welcome.kind === 'spin') issues.push('Choose a welcome collectible.')
   const slots = seasonSlots(season)
   if (slots.some(slot => !slot.reward && slot.day > 0)) issues.push('Fill every enabled level slot.')
-  const keys = slots.flatMap(({ reward }) => reward ? [collectibleKey(reward)].filter((key): key is string => key !== undefined) : [])
+  const keys = slots.flatMap(({ reward }) => reward ? [seasonCollectibleKey(reward)].filter((key): key is string => key !== undefined) : [])
   if (new Set(keys).size !== keys.length) issues.push('A collectible can only appear once in a season.')
   return issues
 }

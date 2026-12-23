@@ -1,3 +1,6 @@
+import type { BackgroundReward } from '@/domain/progression/backgroundCollectible'
+import { seasonBackgroundUrl } from '@/presentation/seasonBackground'
+import '@/styles/forge-background.css'
 import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { createSeasonPoster, seasonPromotion, type ReadPoster } from './promotion'
 import { PASS_NAME } from '@/domain/gameBrand'
@@ -83,6 +86,7 @@ function overview(props: ForgePassProps, progress: ForgeProgress | undefined, se
 
 interface RoadActions {
   readonly preview: (card: PassCard, earned: boolean, slot: ForgeSpin) => void
+  readonly previewBackground: (reward: BackgroundReward, earned: boolean) => void
   readonly wheel: () => void
   readonly advanced: boolean
   readonly season: SeasonDefinition
@@ -143,6 +147,13 @@ function rewardCell(slot: ForgeSpin, reached: boolean, actions: RoadActions) {
     const card = collectibleCard(slot, reward, earned, actions)
     return rewardDetail(card, gated ? 'preview' : state, reward.rarity, 'Card + avatar')
   }
+  if (reward.kind === 'background') {
+    const cell = createMenuAction('', `forge-background-${slot.day}-${slot.lane}`, () => actions.previewBackground(reward, earned))
+    cell.classList.add('forge-cell', 'forge-background-preview')
+    cell.append(artwork(seasonBackgroundUrl(reward.artwork)))
+    cell.setAttribute('aria-label', `View ${reward.title} background · ${earned ? 'Earned' : 'Locked · Preview'}`)
+    return rewardDetail(cell, gated ? 'preview' : state, reward.title, 'Home background')
+  }
   const prize = element('span', 'forge-cell')
   if (reward.kind === 'reaction') {
     prize.append(createRaceReaction(reward.id, true))
@@ -150,6 +161,19 @@ function rewardCell(slot: ForgeSpin, reached: boolean, actions: RoadActions) {
   }
   prize.append(artwork(vehicleSkinUrl(vehicle.car, SLEIGH_SKIN_ID)))
   return rewardDetail(prize, state, vehicle.label)
+}
+
+function showBackgroundReward(
+  frame: ModalFrame, navigation: ReturnType<typeof passNavigation>, reward: BackgroundReward, earned: boolean, back: () => void,
+) {
+  frame.header.querySelector('[data-action="forge-level"]')?.remove()
+  navigation.detail(reward.title, earned ? 'Home background · Earned' : 'Home background · Preview')
+  const surface = createUiSurface('section', 'forge-background-detail', 'artwork')
+  const image = artwork(seasonBackgroundUrl(reward.artwork))
+  image.alt = `${reward.title} background`
+  surface.append(image, createMenuAction('Back to pass', 'forge-background-back', back))
+  frame.body.replaceChildren(surface)
+  surface.querySelector('button')?.focus({ preventScroll: true })
 }
 
 /** Group lenses mount only while on screen, even with an entire season of unspent spins. */
@@ -379,7 +403,8 @@ export function createForgePassModal(props: ForgePassProps, existing?: HTMLEleme
     navigation.view(season.title, `${dates.format(season.startsAt)} – ${dates.format(season.endsAt - 1)} UTC`)
     frame.header.append(jump)
     available.length = 0
-    const actions = { preview, wheel, receipts, available, advanced, season, ready: props.featured !== null }
+    const previewBackground = (reward: BackgroundReward, earned: boolean) => showBackgroundReward(frame, navigation, reward, earned, road)
+    const actions = { preview, previewBackground, wheel, receipts, available, advanced, season, ready: props.featured !== null }
     const rehearsal = props.rehearsal && createForgeRehearsalControls(props.rehearsal, forgeLevel(progress))
     const seasons = props.seasons?.map(option => option.season.id === season.id
       ? { ...option, progress: updatedProgress } : option)

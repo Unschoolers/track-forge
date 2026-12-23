@@ -31,10 +31,17 @@ interface CloudGameDependencies {
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
 }
 
+function selectedSeasonBackground(account: ReturnType<CloudProgressPort['snapshot']>) {
+  const progress = account?.progress
+  return progress?.backgroundAwards?.find(award => award.id === progress.selectedBackgroundId)
+}
+
 function seasonQuestPresentation(account: NonNullable<ReturnType<CloudProgressPort['snapshot']>>) {
   return {
     ...(account.progress?.seasonPasses ? { seasonPasses: account.progress.seasonPasses } : {}),
     ...(account.currentSeason ? { currentSeason: account.currentSeason } : {}),
+    ...(account.progress?.backgroundAwards ? { backgroundAwards: account.progress.backgroundAwards } : {}),
+    ...(account.progress?.selectedBackgroundId === undefined ? {} : { selectedBackgroundId: account.progress.selectedBackgroundId }),
   }
 }
 
@@ -502,10 +509,43 @@ export class CloudGameCoordinator {
     }, true)
   }
 
+  /** Save only selections owned by the currently connected account. */
+  selectSeasonBackground(backgroundId: string | null): Promise<void> {
+    const cloud = this.dependencies.cloudProgress
+    const account = cloud?.snapshot()
+    const epoch = cloud?.accountEpoch?.()
+    if (!account?.progress || !this.economyAvailable() || this.cloudBusy ||
+        (backgroundId !== null && !account.progress.backgroundAwards?.some(award => award.id === backgroundId))) {
+      return Promise.reject(new Error('Season background is unavailable.'))
+    }
+    if ((account.progress.selectedBackgroundId ?? null) === backgroundId) return Promise.resolve()
+    this.clearError()
+    return new Promise((resolve, reject) => {
+      let confirmed = false
+      const started = this.runCloudMutation(async service => {
+        if (service.snapshot()?.userId !== account.userId || service.accountEpoch?.() !== epoch ||
+            !service.equipSeasonBackground) throw new Error('Account or background selection changed.')
+        const result = await service.equipSeasonBackground(backgroundId)
+        if (result.userId !== account.userId || service.accountEpoch?.() !== epoch ||
+            result.progress?.selectedBackgroundId !== backgroundId) throw new Error('Season background selection was not confirmed.')
+        confirmed = true
+      }, false, () => {
+        if (cloud?.snapshot()?.userId !== account.userId || cloud.accountEpoch?.() !== epoch) {
+          reject(new Error('Account changed.'))
+          return
+        }
+        if (confirmed) resolve()
+        else reject(new Error(this.cloudError ?? 'Season background selection could not be saved.'))
+      })
+      if (!started) reject(new Error('Connect to your account to save your background.'))
+    })
+  }
+
   runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false, settled?: () => void): boolean {
     const cloud = this.dependencies.cloudProgress
     if (!cloud || !(this.dependencies.isOnline?.() ?? true) || this.cloudBusy || (!read && (!this.economyAvailable() || this.cloudError))) return false
     const owner = cloud.snapshot()?.userId
+    const epoch = cloud.accountEpoch?.()
     this.cloudError = null
     this.personalSyncNotice = null
     this.setCloudBusy(true)
@@ -520,7 +560,7 @@ export class CloudGameCoordinator {
     }
     void perform().catch((error: unknown) => {
       const currentOwner = cloud.snapshot()?.userId
-      if (owner && currentOwner && owner !== currentOwner) return
+      if (owner && (currentOwner !== owner || cloud.accountEpoch?.() !== epoch)) return
       this.cloudError = error instanceof Error ? error.message : 'Cloud inventory request failed.'
     }).finally(() => {
       this.setCloudBusy(false)
@@ -542,8 +582,10 @@ export class CloudGameCoordinator {
     const invalidOverlay = next.overlay.type === 'career' ? next.overlay.owner !== owner :
       this.invalidCampaign(next)
     const avatarOwner = this.cloudOwner()
-    const { profileAvatarAccount: _oldAvatarOwner, ...withoutAvatarOwner } = next as AppSnapshot & { profileAvatarAccount?: string }
-    const projected = { ...withoutAvatarOwner, ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}), career,
+    const { profileAvatarAccount: _oldAvatarOwner, selectedSeasonBackground: _oldBackground, ...withoutAvatarOwner } = next
+    const background = selectedSeasonBackground(account)
+    const projected = { ...withoutAvatarOwner, ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}),
+      ...(background ? { selectedSeasonBackground: background } : {}), career,
       raceShopAppearances: this.raceShopAppearances(), ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
       careerRedemption: next.overlay.type === 'career' && next.careerRedemption?.owner === owner
         ? next.careerRedemption : undefined }

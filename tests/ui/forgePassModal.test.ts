@@ -1,3 +1,5 @@
+import { winterSeason } from '@/domain/progression/seasonDefinition'
+import { seasonBackgroundUrl } from '@/presentation/seasonBackground'
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { winterCardOutfit } from '@/domain/progression/winterCards'
@@ -411,4 +413,23 @@ it('retries the same ten slots after an error and rejects incomplete responses w
   button('close-dialog').click()
   expect(button('forge-wheel').textContent).toContain('30 spins')
   expect(modal.querySelector('[data-reward-state="won"], .paint-reward-reveal')).toBeNull()
+})
+
+it('shows earned and locked background previews without granting or spinning', () => {
+  const earned = { kind: 'background', title: 'Winter scene', artwork: 'winter' } as const
+  const locked = { kind: 'background', title: 'Circuit scene', artwork: 'circuit' } as const
+  const season = { ...winterSeason, welcome: earned, free: winterSeason.free.map((reward, index) => index === 4 ? locked : reward) }
+  const { modal, button, spin } = fixture({ season, progress: fourLevels })
+  const first = expectRewardState(modal, 0, 'founder', 'earned', 'Winter scene')
+  expect(first.querySelector('img')?.getAttribute('src')).toBe(seasonBackgroundUrl('winter'))
+  button('forge-background-0-founder').click()
+  expect(modal.querySelector('.forge-background-detail img')?.getAttribute('src')).toBe(seasonBackgroundUrl('winter'))
+  expect(modal.querySelector('.modal-subtitle')?.textContent).toContain('Earned')
+  button('forge-background-back').click()
+  const next = expectRewardState(modal, 5, 'free', 'locked', 'Circuit scene')
+  expect(next.querySelector('img')?.getAttribute('src')).toBe(seasonBackgroundUrl('circuit'))
+  button('forge-background-5-free').click()
+  expect(modal.querySelector('.modal-subtitle')?.textContent).toContain('Preview')
+  button('close-dialog').click()
+  expect(spin).not.toHaveBeenCalled()
 })

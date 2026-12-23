@@ -28,13 +28,13 @@ import { claimRehearsalEvent, loadRehearsalEvents, rehearsalEventStatus } from '
 type ReadAction = 'inventory' | 'paint-history' | 'progression-history' | 'events' | 'driver-receipt'
 type SpecialAction = 'start' | 'close' | 'initialize' | 'driver-start' | 'driver-finish' | 'event-claim'
 type Action = RehearsalAction | ReadAction | SpecialAction
-interface Scope { readonly config: ApiConfig; readonly userId: string; readonly runId: string; readonly now: number }
+interface Scope { readonly config: ApiConfig; readonly userId: string; readonly runId: string; readonly now: number; readonly supportsBackgrounds: boolean }
 
 function account(run: RehearsalRun, now: number, featured: CarId,
-  receipts?: { transaction?: PaintTransaction; transactions?: readonly PaintTransaction[] }) {
+  receipts?: { transaction?: PaintTransaction; transactions?: readonly PaintTransaction[] }, supportsBackgrounds = false) {
   return { userId: run.userId, accountKind: 'registered', ownerPremium: true, rehearsalAvailable: true,
     rehearsal: { runId: run.runId, seasonId: run.seasonId, expiresAt: run.expiresAt },
-    progress: publicProgress(refreshProgress(run.progress, now), featured), ...receipts }
+    progress: publicProgress(refreshProgress(run.progress, now), featured, supportsBackgrounds), ...receipts }
 }
 
 async function scopedRead({ config, userId, runId, now }: Scope) {
@@ -84,7 +84,7 @@ async function driverFinish(scope: Scope, body: Record<string, unknown>) {
 async function readAction(action: ReadAction, scope: Scope, request: HttpRequest) {
   const run = await scopedRead(scope)
   switch (action) {
-    case 'inventory': return account(run, scope.now, await resolveFeaturedPaintCar(scope.config, scope.now))
+    case 'inventory': return account(run, scope.now, await resolveFeaturedPaintCar(scope.config, scope.now), undefined, scope.supportsBackgrounds)
     case 'paint-history': return paintHistory(run, request.query.get('before'))
     case 'progression-history': {
       const seasonCardDates = await readSeasonCardDates(scope.config, run.progress, { testRunId: run.runId })
@@ -101,7 +101,7 @@ async function actionResponse(action: RehearsalAction, scope: Scope, body: Recor
   const events = action === 'activity' ? await loadRehearsalEvents(scope.config, scope.userId, scope.now, race) : undefined
   const command = prepareRehearsalAction(action, body, { now: scope.now, featured, ...(events ? { events } : {}) })
   const run = await scopedChange(scope, command.change)
-  return account(run, scope.now, featured, command.receipts?.(run))
+  return account(run, scope.now, featured, command.receipts?.(run), scope.supportsBackgrounds)
 }
 
 async function eventClaim(scope: Scope, request: HttpRequest, body: Record<string, unknown>) {
@@ -115,18 +115,18 @@ async function eventClaim(scope: Scope, request: HttpRequest, body: Record<strin
   if (!transaction) throw new Error('Missing rehearsal event receipt.')
   const featured = await resolveFeaturedPaintCar(scope.config, scope.now)
   const event = run.progress.liveEventProgress?.find(entry => entry.id === eventId && entry.claimed)
-  return { progress: publicProgress(refreshProgress(run.progress, scope.now), featured), transaction, ...(event ? { event } : {}) }
+  return { progress: publicProgress(refreshProgress(run.progress, scope.now), featured, scope.supportsBackgrounds), transaction, ...(event ? { event } : {}) }
 }
 
-async function liveAccount({ config, userId, now }: Scope) {
+async function liveAccount({ config, userId, now, supportsBackgrounds }: Scope) {
   const principal = { userId, kind: 'registered' as const }
   const progress = await ensurePaintLedger(config, userId, now)
   const featured = await resolveFeaturedPaintCar(config, now)
-  return { ...progressionResponse(principal, { progress }, now, featured), ...await seasonAccess(config, principal, now) }
+  return { ...progressionResponse(principal, { progress }, now, featured, supportsBackgrounds), ...await seasonAccess(config, principal, now, supportsBackgrounds) }
 }
 
 const readActions = ['inventory', 'paint-history', 'progression-history', 'events', 'driver-receipt'] as const
-const mutationActions = ['activity', 'advance', 'claim', 'driver-claim', 'paint', 'paint-convert', 'outfit', 'avatar',
+const mutationActions = ['activity', 'advance', 'claim', 'driver-claim', 'paint', 'paint-convert', 'outfit', 'avatar', 'season-background',
   'card-reveal', 'forge-pass/spin', 'forge-pass/spin-batch'] as const
 
 function isReadAction(action: Action): action is ReadAction {
@@ -139,7 +139,7 @@ async function dispatch(action: Action, scope: Scope, request: HttpRequest) {
   switch (action) {
     case 'start': {
       const run = await startRehearsal(scope.config, scope.userId, scope.now)
-      return account(run, scope.now, await resolveFeaturedPaintCar(scope.config, scope.now))
+      return account(run, scope.now, await resolveFeaturedPaintCar(scope.config, scope.now), undefined, scope.supportsBackgrounds)
     }
     case 'close':
       await closeRehearsal(scope.config, scope.userId, scope.runId, scope.now)
@@ -167,7 +167,9 @@ export function rehearsalHandler(action: Action) {
       await requireRehearsalOwner(config, principal)
       const runId = request.params.runId ?? ''
       const now = Date.now()
-      const result = await dispatch(action, { config, userId: principal.userId, runId, now }, request)
+      const supportsBackgrounds = request.query.get('backgrounds') === '1'
+      if (action === 'season-background' && !supportsBackgrounds) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to select season backgrounds.')
+      const result = await dispatch(action, { config, userId: principal.userId, runId, now, supportsBackgrounds }, request)
       if (action !== 'close' && Date.now() >= FORGE_PASS.startsAt)
         throw new HttpError(HTTP_STATUS.conflict, 'Season rehearsal ended.')
       return response(HTTP_STATUS.ok, result, origin)

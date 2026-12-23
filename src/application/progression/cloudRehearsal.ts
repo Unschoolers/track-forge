@@ -20,7 +20,7 @@ export function decodeSeasonRehearsal(value: unknown): SeasonRehearsal | undefin
 const SCOPED_GET = new Set(['inventory', 'driver-receipt', 'paint-history', 'progression-history',
   'events', 'weekly-cup', 'weekly-cup/course', 'vehicle-skins'])
 const SCOPED_POST = new Set(['initialize', 'activity', 'claim', 'paint', 'paint-convert', 'outfit', 'avatar',
-  'card-reveal', 'driver-claim', 'forge-pass/spin', 'forge-pass/spin-batch', 'driver-start',
+  'season-background', 'card-reveal', 'driver-claim', 'forge-pass/spin', 'forge-pass/spin-batch', 'driver-start',
   'driver-finish', 'advance', 'close', 'weekly-cup/attempt'])
 
 /** Never send an unrecognized operation to the live API while a rehearsal is selected. */

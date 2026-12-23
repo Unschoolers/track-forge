@@ -2568,7 +2568,7 @@ describe('cloud gameplay inventory', () => {
     const transport = vi.fn<typeof fetch>(async (url, init) => {
       let transaction: unknown
       if (String(url).endsWith('/events')) return new Response(JSON.stringify({ events: [], liveEvents: liveEvent ? [liveEvent] : [] }))
-      if (liveEvent && String(url).endsWith(`/events/${liveEvent.id}/claim`)) {
+      if (liveEvent && new URL(String(url)).pathname.endsWith(`/events/${liveEvent.id}/claim`)) {
         const { rewardColor, rewardCount } = liveEvent.challenge
         ledger = { ...ledger, balance: ledger.balance + rewardCount, inventory: { ...ledger.inventory, [rewardColor]: ledger.inventory[rewardColor] + rewardCount } }
         revision++
@@ -2579,14 +2579,14 @@ describe('cloud gameplay inventory', () => {
           transaction: { id: `paint:${sourceId}`, kind: 'paint-transaction', type: 'live-event-reward',
             schemaVersion: 1, economyVersion: 1, sequence: 3, sourceId, timestamp: 500, delta: { [rewardColor]: rewardCount } } }))
       }
-      if (String(url).endsWith('/paint')) {
+      if (new URL(String(url)).pathname.endsWith('/paint')) {
         const body = JSON.parse(String(init?.body))
         const selection = selectCarPaint(ledger.paintGarage, ledger.inventory, body.car, body.choice)
         if (!selection || body.expectedRevision !== revision) return new Response('', { status: 409 })
         ledger = { ...ledger, paintGarage: selection.garage, inventory: selection.inventory, balance: paintTotal(selection.inventory) }
         revision++
       }
-      if (String(url).endsWith('/claim')) {
+      if (new URL(String(url)).pathname.endsWith('/claim')) {
         const claim = JSON.parse(String(init?.body))
         ledger = claimQuestReward(ledger, 500, claim, () => 0)
         revision++
@@ -2650,7 +2650,7 @@ describe('cloud gameplay inventory', () => {
     controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId, reward: 'build' } })
     await waitForUpdate(() => expect(controller.snapshot().quests?.ledger.daily.claimed).toContain('build'))
     expect(controller.snapshot().questRedemption).toEqual([{ color: 'cyan', count: 10 }])
-    expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/claim'))).toHaveLength(1)
+    expect(transport.mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith('/claim'))).toHaveLength(1)
     expect(save).not.toHaveBeenCalled()
     await cloud.signOut()
     controller.dispatch({ type: 'close-overlay' })
@@ -2673,7 +2673,7 @@ describe('cloud gameplay inventory', () => {
     await waitForUpdate(() => expect(controller.snapshot().quests?.liveEvents?.[0]?.claimed).toBe(true))
     expect(controller.snapshot().questRedemption).toEqual([{ color: 'gold', count: 1 }])
     expect(controller.snapshot().quests?.ledger.inventory.gold).toBe(1)
-    expect(transport.mock.calls.filter(([url]) => String(url).endsWith(`/events/${event.id}/claim`))).toHaveLength(1)
+    expect(transport.mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith(`/events/${event.id}/claim`))).toHaveLength(1)
     expect(save).not.toHaveBeenCalled()
   })
 

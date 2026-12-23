@@ -7,6 +7,7 @@ import { newSeason, winterSeason, type SeasonDefinition } from '../../../../src/
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { seasonMediaHandler, adminSeasonsHandler } from '../../src/admin/seasons/routes.js'
 import { changeSeason } from '../../src/admin/seasons/store.js'
+import { activeSeasonBackgroundReward } from '../../src/admin/seasons/backgroundReward.js'
 import { listSeasons, publishedSeasons, seasonAt } from '../../src/admin/seasons/registry.js'
 import { requireSeasonCalendar } from '../../src/admin/seasons/calendar.js'
 import { withCupScheduleLock } from '../../src/cups/cupScheduleLock.js'
@@ -251,4 +252,40 @@ it('rejects unregistered music, unpublished artwork, stale edits and concurrent 
   db.race = true
   expect((await edit(music)).status).toBe(409)
   expect(await publicMedia()).toMatchObject({ track: null, poster })
+})
+
+it('pins one exact welcome artwork for the entire active season, independent of subsequent poster edits', async () => {
+  expect((await edit(artwork)).status).toBe(200)
+  const pinned = { id: `asset:${poster.id}@${poster.revision}`, seasonId: winterSeason.id, title: winterSeason.title, artwork: poster }
+  expect(await activeSeasonBackgroundReward(config, winterSeason.startsAt - 1)).toBeUndefined()
+  expect(await activeSeasonBackgroundReward(config, now)).toEqual(pinned)
+  const writes = db.writes
+  expect(await activeSeasonBackgroundReward(config, now)).toEqual(pinned)
+  expect(db.writes).toBe(writes)
+  expect((await edit({ ...artwork, poster: null, expectedPoster: poster })).status).toBe(200)
+  await change('save', ready())
+  expect(await activeSeasonBackgroundReward(config, now)).toEqual(pinned)
+  expect((await adminSeasonsHandler(request('GET'), context)).jsonBody).toMatchObject({ backgroundRewards: [pinned] })
+  expect(await activeSeasonBackgroundReward(config, winterSeason.endsAt)).toBeUndefined()
+})
+
+it('pins the bundled theme if no poster is assigned and never pins a draft', async () => {
+  const draft = await change('save', ready())
+  expect(await activeSeasonBackgroundReward(config, start)).toBeUndefined()
+  await change('publish', draft.definition)
+  expect(await activeSeasonBackgroundReward(config, now)).toEqual({
+    id: 'theme:winter', seasonId: winterSeason.id, title: winterSeason.title, artwork: 'winter',
+  })
+  expect(await activeSeasonBackgroundReward(config, start)).toEqual({
+    id: `theme:${draft.definition.theme}`, seasonId: draft.definition.id, title: draft.definition.title, artwork: draft.definition.theme,
+  })
+})
+
+it('does not return a grant candidate after a pin write conflict', async () => {
+  db.race = true
+  await expect(activeSeasonBackgroundReward(config, now)).rejects.toMatchObject({ status: 409 })
+  expect(db.row).toBeUndefined()
+  db.race = false
+  const reward = await activeSeasonBackgroundReward(config, now)
+  expect(reward?.seasonId).toBe(winterSeason.id)
 })
