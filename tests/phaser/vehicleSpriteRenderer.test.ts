@@ -241,9 +241,9 @@ it.each([
     renderer.drawPaint(car, paint, 30, { ...pose, y: 0 })
     renderer.endFrame()
     const [local, peer, replay, rival] = images
-    expect(painter).toHaveBeenCalledWith(skin.bitmap, car, paint, expect.objectContaining({ skin: id }))
-    expect(painter).toHaveBeenCalledWith(skin.bitmap, car, peerPaint, expect.objectContaining({ skin: id }))
-    expect(painter).toHaveBeenCalledWith(stock, car, paint, expect.any(Object))
+    expect(painter).toHaveBeenCalledWith(skin.bitmap, { car, paint, skin: id, finish: 'matte' }, expect.any(Object))
+    expect(painter).toHaveBeenCalledWith(skin.bitmap, { car, paint: peerPaint, skin: id, finish: 'matte' }, expect.any(Object))
+    expect(painter).toHaveBeenCalledWith(stock, { car, paint, skin: undefined, finish: 'matte' }, expect.any(Object))
     expect(replay?.texture.key).toBe(`trackforge-ghost-${id}`)
     expect(replay?.depth).toBeLessThan(local?.depth ?? 0)
     expect(replay?.setLighting).toHaveBeenLastCalledWith(false)
@@ -266,7 +266,7 @@ function mockMetallicArtwork() {
   const mask = document.createElement('canvas')
   mask.width = 768
   mask.height = 384
-  vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _car, _paint, options) => {
+  vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _appearance, options) => {
     options?.onMetallicMask?.(mask)
     return document.createElement('canvas')
   })

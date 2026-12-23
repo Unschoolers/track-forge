@@ -1,6 +1,8 @@
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { CAR_IDS, type CarId } from '@/domain/carId'
-import { isPaintColor, PAINT_COLORS, PAINT_IDS, type PaintColor } from '@/domain/progression/carPaint'
+import { FACTORY_PAINT, isPaintColor, PAINT_COLORS, PAINT_IDS, type PaintColor } from '@/domain/progression/carPaint'
+import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
+import { decodeShopWallet, type ShopWallet } from '@/domain/progression/shopWallet'
 import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VEHICLE_SKINS, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { createUiSurface, element } from '@/ui/dom'
@@ -15,11 +17,13 @@ export function playerGarage(progress: Record<string, unknown>): HTMLElement {
   const inventory = record(progress.inventory)
 
   const garage = record(progress.paintGarage)
-  if (garage) {
+  const wallet = decodeShopWallet(progress.shop)
+  if (!wallet) throw new Error('Invalid Shop ownership snapshot.')
+  if (garage || wallet.owned.length) {
     const grid = element('div', 'admin-player-garage__cars')
     for (const car of CAR_IDS) {
-      const paint = readCarPaint(garage[car])
-      if (paint) grid.append(carCard(car, paint, inventory))
+      const paint = readCarPaint(garage?.[car]) ?? (wallet.owned.some(item => item.car === car) ? FACTORY_PAINT : undefined)
+      if (paint) grid.append(carCard(car, paint, inventory, wallet))
     }
     if (grid.childElementCount) {
       const section = createUiSurface('section', 'admin-player-garage__section', 'dense')
@@ -61,17 +65,18 @@ function appendInventory(root: HTMLElement, inventory: Record<string, unknown>):
   root.append(section)
 }
 
-function carCard(car: CarId, paint: PlayerPaint, inventory: Record<string, unknown> | undefined): HTMLElement {
+function carCard(car: CarId, paint: PlayerPaint, inventory: Record<string, unknown> | undefined, wallet: ShopWallet): HTMLElement {
   const card = createUiSurface('article', 'admin-player-garage__car', 'dense')
   const art = createUiSurface('div', 'admin-player-garage__art', 'artwork')
   const image = element('img', 'admin-player-garage__vehicle')
-  const finish = paint.equipped
-  if (isPaintColor(finish)) {
+  const equippedPaint = isPaintColor(paint.equipped) ? paint.equipped : 'factory'
+  const appearance = equippedShopAppearance({ car, garage: { [car]: { owned: paint.owned, equipped: equippedPaint } }, wallet })
+  if (appearance.paint !== 'factory' || appearance.finish !== 'matte') {
     image.addEventListener('load', () => {
-      const canvas = createPaintedVehicleBitmap(image, car, finish)
+      const canvas = createPaintedVehicleBitmap(image, appearance)
       canvas.className = image.className
       canvas.setAttribute('role', 'img')
-      canvas.setAttribute('aria-label', `${image.alt} · ${paintName(finish)}`)
+      canvas.setAttribute('aria-label', `${image.alt} · ${paintName(equippedPaint)} · ${appearance.finish}`)
       image.replaceWith(canvas)
     }, { once: true })
   }

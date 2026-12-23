@@ -655,7 +655,7 @@ test('Legendary paint and metallic masks follow the actual panels and preserve t
       source.height = bitmap.naturalHeight
       source.getContext('2d').drawImage(bitmap, 0, 0)
       let mask
-      const painted = createPaintedVehicleBitmap(bitmap, car, paint, { skin, onMetallicMask: canvas => { mask = canvas } })
+      const painted = createPaintedVehicleBitmap(bitmap, { car, paint, skin, finish: 'metallic' }, { onMetallicMask: canvas => { mask = canvas } })
       const pixel = (canvas, [x, y]) => [...canvas.getContext('2d').getImageData(x, y, 1, 1).data]
       return {
         paint: pixel(painted, panel), coverage: pixel(mask, panel)[3],

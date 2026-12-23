@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as paintArt from '@/presentation/vehiclePaintArt'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { playerGarage } from '@/ui/admin/playerGarage'
+
+afterEach(() => vi.restoreAllMocks())
 
 describe('admin player garage', () => {
   it('renders named inventory counts and keeps legacy inventory-only players image-free', () => {
@@ -25,6 +28,22 @@ describe('admin player garage', () => {
     expect(view.textContent).toContain('Violet · Owned')
     expect(view.textContent).toContain('Lime · Owned · 4 cans')
     expect(view.textContent).toContain('Equipped · Factory finish')
+  })
+
+  it('renders Super Rare paint matte and an owned factory finish on its own car', () => {
+    const paint = vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
+    const view = playerGarage({
+      paintGarage: { yellow: { owned: ['blue'], equipped: 'blue' } },
+      shop: { coins: 0, owned: [{ car: 'blue', item: 'metallic' }], equipped: { blue: { finish: 'metallic' } } },
+    })
+    const pickup = view.querySelector<HTMLImageElement>('[data-car="yellow"] img')
+    const racer = view.querySelector<HTMLImageElement>('[data-car="blue"] img')
+    expect(pickup).not.toBeNull()
+    expect(racer).not.toBeNull()
+    pickup?.dispatchEvent(new Event('load'))
+    racer?.dispatchEvent(new Event('load'))
+    expect(paint).toHaveBeenCalledWith(pickup, { car: 'yellow', paint: 'blue', finish: 'matte' })
+    expect(paint).toHaveBeenCalledWith(racer, { car: 'blue', paint: 'factory', finish: 'metallic' })
   })
 
   it('shows the owned Vintage skin as distinct from a paint finish', () => {
