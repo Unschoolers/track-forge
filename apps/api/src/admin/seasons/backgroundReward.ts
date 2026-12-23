@@ -1,4 +1,3 @@
-import { decodeAssetRef } from '../../../../../src/domain/contentStudio/cardBackground.js'
 import { winterSeason, type SeasonDefinition } from '../../../../../src/domain/progression/seasonDefinition.js'
 import { seasonBackgroundDefinition, seasonBackgroundFeature, type SeasonBackgroundDefinition } from '../../../../../src/domain/progression/seasonBackground.js'
 import { HttpError } from '../../http/http.js'
@@ -16,13 +15,6 @@ function activeSeason(registry: SeasonRegistry | undefined, now: number): Season
   return [winterSeason, ...published].find(season => season.startsAt <= now && now < season.endsAt)
 }
 
-function pinDefinition(registry: SeasonRegistry | undefined, season: SeasonDefinition): SeasonBackgroundDefinition {
-  const assigned = registry?.posters?.find(row => row.id === season.id)?.poster
-  const poster = assigned === undefined ? undefined : decodeAssetRef(assigned)
-  if (assigned !== undefined && !poster) throw new Error('Invalid season background assignment.')
-  return seasonBackgroundFeature(seasonBackgroundDefinition(season, poster)).definition
-}
-
 function withPinnedBackground(previous: SeasonRegistry | undefined, background: SeasonBackgroundDefinition): SeasonRegistry {
   const registry: SeasonRegistry = previous ?? {
     id: SEASON_REGISTRY_ID, userId: SEASON_PARTITION, kind: SEASON_REGISTRY_KIND, ttl: -1, records: [], audit: [],
@@ -30,8 +22,8 @@ function withPinnedBackground(previous: SeasonRegistry | undefined, background: 
   return { ...registry, backgroundRewards: [...registry.backgroundRewards ?? [], background] }
 }
 
-/** First eligible account synchronization freezes the exact live poster edition for every player.
- * The registry ETag arbitrates a concurrent poster edit or another player's initial award.
+/** First eligible account synchronization freezes the automatic welcome scene for every player.
+ * The registry ETag arbitrates concurrent initial awards.
  * This is called only by the authenticated reward owner, never an artwork or preview read. */
 export async function activeSeasonBackgroundReward(config: ApiConfig, now: number): Promise<SeasonBackgroundDefinition | undefined> {
   for (let attempt = 0; attempt < PIN_ATTEMPTS; attempt++) {
@@ -40,7 +32,7 @@ export async function activeSeasonBackgroundReward(config: ApiConfig, now: numbe
     if (!season) return undefined
     const pinned = previous?.backgroundRewards?.find(row => row.seasonId === season.id)
     if (pinned) return pinned
-    const background = pinDefinition(previous, season)
+    const background = seasonBackgroundFeature(seasonBackgroundDefinition(season)).definition
     try {
       await writeRegistry(config, previous, withPinnedBackground(previous, background))
       return background
