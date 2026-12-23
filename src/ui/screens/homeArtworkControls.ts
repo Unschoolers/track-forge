@@ -26,10 +26,7 @@ function backgroundOptions(state: AppSnapshot, actions: HomeActions): HomeBackgr
 }
 
 export function appendHomeArtworkControls({ screen, stage, artwork, content, chrome, image, state, actions }: HomeArtworkControls): void {
-  const quests = state.quests
-  const selectedId = quests?.selectedBackgroundSeasonId
-  const selected = quests?.backgroundAwards?.find(award => award.seasonId === selectedId)
-  applyHomeBackground(artwork, selected)
+  applyHomeBackground(artwork, state.selectedSeasonBackground)
   const background = backgroundOptions(state, actions)
   const group = element('div', 'home-artwork-actions')
   if (image && actions.placeRacer) {
