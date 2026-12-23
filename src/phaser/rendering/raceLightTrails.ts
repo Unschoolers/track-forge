@@ -15,6 +15,11 @@ const MAX_SEGMENT_DISTANCE = 34
 const MIN_MOVEMENT = .3
 const MIN_PLAYER_SPEED = 8
 const TRAIL_DEPTH_OFFSET = .18
+const TRAIL_STYLE = {
+  halo: { width: 5.5, opacity: .22 },
+  color: { width: 2.9, opacity: .94 },
+  core: { width: .85, opacity: .87, tint: 0xf5fbff },
+} as const
 const TRAIL_QUALITY = {
   high: { sampleTicks: 2, lifeTicks: 28, points: 15, halo: true },
   medium: { sampleTicks: 3, lifeTicks: 24, points: 9, halo: true },
@@ -144,12 +149,12 @@ export class LightTrailHistory {
     // Normal blending preserves dark swatches on bright tracks; the luminous
     // core keeps the same selected color legible on dark asphalt and at night.
     if (this.quality.halo) {
-      graphics.lineStyle(5.5, tint, fade * .22)
+      graphics.lineStyle(TRAIL_STYLE.halo.width, tint, fade * TRAIL_STYLE.halo.opacity)
       strokePair(graphics, from.lamps, to.lamps)
     }
-    graphics.lineStyle(2.9, tint, fade * .94)
+    graphics.lineStyle(TRAIL_STYLE.color.width, tint, fade * TRAIL_STYLE.color.opacity)
     strokePair(graphics, from.lamps, to.lamps)
-    graphics.lineStyle(.85, 0xf5fbff, fade * .87)
+    graphics.lineStyle(TRAIL_STYLE.core.width, TRAIL_STYLE.core.tint, fade * TRAIL_STYLE.core.opacity)
     strokePair(graphics, from.lamps, to.lamps)
   }
 }

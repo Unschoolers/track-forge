@@ -24,7 +24,7 @@ it('issues a bound session and sends only canonical input controls with the exis
   expect(ticket).toMatchObject({ owner: '111', session: { sessionId: session.sessionId, setup: session.setup } })
   expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/ranked/sessions',
     expect.objectContaining({ method: 'POST', credentials: 'omit', body: JSON.stringify(request),
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer google-id-token' } }))
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer google-id-token', 'X-TrackForge-Shop': '2' } }))
   fetcher.mockResolvedValueOnce(Response.json(receipt))
   await expect(client.submitRankedRace(ticket, [[60, 0, 1, 0, 0], [60, 0, 1, 0, 0]])).resolves.toEqual(receipt)
   expect(fetcher).toHaveBeenLastCalledWith(`https://game.example/api/trackforge/ranked/sessions/${session.sessionId}/proof`,

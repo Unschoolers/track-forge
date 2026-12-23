@@ -1,5 +1,6 @@
 import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
-import { shopAppearanceWithTrial } from '@/domain/progression/shopAppearance'
+import { shopAppearanceWithTrial, type ShopAppearance } from '@/domain/progression/shopAppearance'
+import type { GraphicsQuality } from '@/application/ports/storage'
 import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
 import { raceShopAppearance } from '@/application/race/raceShopAppearance'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
@@ -299,9 +300,13 @@ export class RaceScene extends Phaser.Scene {
       { ghost: race.ghost ?? undefined, nearbyPaints, loadNearbySkin: loadStudioSkin, skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
       }, playerAppearance, shopTrial: setup?.shopTrial })
-    const trailColor = shopAppearanceWithTrial(playerAppearance, setup?.shopTrial)?.lightTrails
-    if (!reducedMotion && (trailColor || setup?.mode === 'nearby')) this.lightTrails = new RaceLightTrails(this, quality, trailColor)
+    this.createLightTrails(quality, playerAppearance, setup)
     return playerTireColors(playerId, playerAppearance, setup?.shopTrial)
+  }
+
+  private createLightTrails(quality: GraphicsQuality, appearance: ShopAppearance, setup: RaceSetup | null): void {
+    const color = shopAppearanceWithTrial(appearance, setup?.shopTrial)?.lightTrails
+    if (!this.reducedMotion && (color || setup?.mode === 'nearby')) this.lightTrails = new RaceLightTrails(this, quality, color)
   }
 
   private racePlayerAppearance(snapshot: AppSnapshot, setup: RaceSetup | null) {
@@ -477,9 +482,7 @@ export class RaceScene extends Phaser.Scene {
     const player = race.vehicles.find((vehicle) => vehicle.player)
     this.updateNearbyFrames(race)
     const cameraRotation = this.renderCameraAndGround(race, player, frameSeconds)
-    this.renderRaceEffects(race, player, cameraRotation, frameSeconds)
-    this.lightTrails?.render({ race, player, nearby: this.nearbyFrames, artwork: this.vehicleSprites,
-      playerRecovery: sessionAfterAdvance.playerRecoveryRevision })
+    this.renderRaceEffects(race, player, cameraRotation, frameSeconds, sessionAfterAdvance.playerRecoveryRevision)
     const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time, cameraRotation)
     const lights = this.renderNightVehicleLights(race, visibleVehicles)
     this.updateWeather(race, cameraRotation, frameSeconds, lights)
@@ -547,7 +550,8 @@ export class RaceScene extends Phaser.Scene {
     return cameraRotation
   }
 
-  private renderRaceEffects(race: RaceState, player: RaceVehicle | undefined, cameraRotation: number, frameSeconds: number): void {
+  private renderRaceEffects(race: RaceState, player: RaceVehicle | undefined, cameraRotation: number, frameSeconds: number,
+    playerRecovery: number | undefined): void {
     const { vehicleGraphics, shadowGraphics, upperVehicleGraphics, effectGraphics, lowerRaceEffects, upperRaceEffects } = this
     if (!vehicleGraphics || !shadowGraphics || !upperVehicleGraphics || !effectGraphics || !lowerRaceEffects || !upperRaceEffects) return
     vehicleGraphics.clear()
@@ -565,6 +569,7 @@ export class RaceScene extends Phaser.Scene {
     renderRaceEffects(lowerRaceEffects, race.effects, ground)
     renderRaceEffects(upperRaceEffects, race.effects, bridge)
     this.renderNearbyTireEffects(race, lowerRaceEffects, upperRaceEffects)
+    this.lightTrails?.render({ race, player, nearby: this.nearbyFrames, artwork: this.vehicleSprites, playerRecovery })
     const restart = manualRecoverySignal(race)
     if (!player || !restart) return
     // Counter-rotate and scale to keep the local signal upright and legible.
