@@ -1,0 +1,30 @@
+import { expect, it } from 'vitest'
+import {
+  decodeSeasonBackgroundAwards, decodeSeasonBackgroundDefinition, decodeSeasonBackgroundDefinitions,
+  seasonBackgroundDefinition, seasonBackgroundFeature,
+} from '@/domain/progression/seasonBackground'
+import { winterSeason } from '@/domain/progression/seasonDefinition'
+import { seasonalFeatureRegistry } from '@/domain/progression/seasonalFeatureRegistry'
+
+const art = { id: 'winter-night', revision: 'a'.repeat(64) }
+const reward = seasonBackgroundDefinition(winterSeason, art)
+const award = { ...reward, acquiredAt: winterSeason.startsAt }
+
+it('uses the exact poster revision, with a bundled theme as a permanent fallback', () => {
+  expect(reward.artwork).toEqual(art)
+  expect(seasonBackgroundDefinition(winterSeason).artwork).toBe('winter')
+  expect(decodeSeasonBackgroundDefinition(reward)).toEqual(reward)
+  expect(seasonBackgroundFeature(reward)).toMatchObject({ id: winterSeason.id, gifting: 'not-giftable', preview: { mode: 'background' } })
+  expect(seasonalFeatureRegistry([], [], [reward]).find(feature => feature.kind === 'season-background')).toEqual(seasonBackgroundFeature(reward))
+})
+
+it('preserves acquisition time and rejects duplicate season identities and untrusted artwork', () => {
+  expect(decodeSeasonBackgroundAwards([award])).toEqual([award])
+  expect(decodeSeasonBackgroundAwards([award, award])).toBeUndefined()
+  expect(decodeSeasonBackgroundDefinitions([reward, reward])).toBeUndefined()
+  for (const artwork of ['https://example.com/a.png', { id: 'ok', revision: 'bad' }, { ...art, url: 'https://example.com' }])
+    expect(decodeSeasonBackgroundAwards([{ ...award, artwork }])).toBeUndefined()
+  expect(decodeSeasonBackgroundAwards([{ ...award, acquiredAt: -1 }])).toBeUndefined()
+  expect(decodeSeasonBackgroundAwards([{ ...award, seasonId: 'bad' }])).toBeUndefined()
+  expect(decodeSeasonBackgroundAwards([{ ...award, title: '' }])).toBeUndefined()
+})
