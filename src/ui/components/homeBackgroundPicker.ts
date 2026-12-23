@@ -33,7 +33,7 @@ export function applyHomeBackground(artwork: HTMLElement, award?: SeasonBackgrou
 export function createHomeBackgroundPicker(
   options: HomeBackgroundOptions, preview: (award?: SeasonBackgroundAward) => void,
 ) {
-  const surface = createUiSurface('div', 'home-background-picker')
+  const surface = createUiSurface('div', 'home-background-picker', 'dense')
   const label = element('label')
   const input = element('select')
   input.setAttribute('aria-label', 'Home background')
