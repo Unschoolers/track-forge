@@ -8,6 +8,7 @@ import { createSeasonLineup } from './lineup'
 import { seasonState, withWindows, type SeasonLibrary } from './library'
 import { createMusicEditor } from './musicEditor'
 import { createPromoEditor } from './promoEditor'
+import { createWelcomeBackground } from './welcomeBackground'
 import './author.css'
 
 const date = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -112,7 +113,7 @@ function mediaEditors(library: SeasonLibrary, client: FramingClient, changed: ()
   if (!library.loaded || state === 'Ended' || state === 'Cancelled') return []
   if (state === 'Draft' && !library.current.definition.revision)
     return [element('p', 'season-hint', 'Save the draft to choose home music and promotional artwork.')]
-  return [createMusicEditor(library, changed), createPromoEditor(library, changed, client.listBackgrounds)]
+  return [createWelcomeBackground(library), createMusicEditor(library, changed), createPromoEditor(library, changed, client.listBackgrounds)]
 }
 
 export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient, changed: () => void) {
