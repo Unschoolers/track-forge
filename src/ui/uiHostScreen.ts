@@ -85,6 +85,7 @@ function createHostHomeScreen(
   openLibrary: (purpose: 'edit' | 'race') => void,
 ): HTMLElement {
   const guest = context.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
+  const selectBackground = context.controller.selectSeasonBackground?.bind(context.controller)
   const screen = createHomeScreen(state, {
         guest,
         lobby: context.lobby,
@@ -109,8 +110,7 @@ function createHostHomeScreen(
         garage: () => context.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
         shop: () => context.controller.dispatch({ type: 'open-shop' }),
         collection: () => context.controller.dispatch({ type: 'open-collection' }),
-        selectBackground: context.controller.selectSeasonBackground
-          ? seasonId => context.controller.selectSeasonBackground!(seasonId) : undefined,
+        ...(selectBackground ? { selectBackground } : {}),
         placeRacer: placement => {
           const preferences = context.controller.snapshot().preferences
           const avatarPlacements = normalizeAvatarPlacements({ home: placement })
