@@ -20,7 +20,7 @@ interface HomeArtworkControls {
 
 function backgroundOptions(state: AppSnapshot, actions: HomeActions): HomeBackgroundOptions | undefined {
   const quests = state.quests
-  if (actions.guest || !actions.selectBackground || quests?.readOnly || quests?.unavailable || !quests?.backgroundAwards?.length)
+  if (!actions.selectBackground || quests?.readOnly || quests?.unavailable || !quests?.backgroundAwards?.length)
     return undefined
   return { awards: quests.backgroundAwards, selected: quests.selectedBackgroundSeasonId ?? null, save: actions.selectBackground }
 }
