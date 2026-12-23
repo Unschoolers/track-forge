@@ -109,6 +109,19 @@ function blankDraft(source?: SeasonDefinition) {
   return source ? template : { ...template, free: template.free.map(() => null), founder: template.founder.map(() => null) }
 }
 
+async function saveMusic(request: SeasonRequest, id: string, music: Map<string, HomeTrack>, track: HomeTrack) {
+  const raw = await request({ action: 'music', id, track, expectedTrack: music.get(id) ?? null }, 'seasons')
+  if (!object(raw) || raw.id !== id || raw.track !== track) throw new Error('Could not confirm home music. Reload to check the season.')
+  music.set(id, track)
+}
+async function savePoster(request: SeasonRequest, id: string, posters: Map<string, AssetRef>, poster: AssetRef | null) {
+  const raw = await request({ action: 'poster', id, poster, expectedPoster: posters.get(id) ?? null }, 'seasons')
+  if (!object(raw) || raw.id !== id || !(poster ? sameBackground(decodeAssetRef(raw.poster), poster) : raw.poster === null))
+    throw new Error('Could not confirm the poster. Reload to check the season.')
+  if (poster) posters.set(id, poster)
+  else posters.delete(id)
+}
+
 export function createSeasonLibrary(request: SeasonRequest) {
   let music = new Map<string, HomeTrack>()
   let posters = new Map<string, AssetRef>()
@@ -154,20 +167,6 @@ export function createSeasonLibrary(request: SeasonRequest) {
     }
   }
   function homeTrack() { return music.get(current.definition.id) ?? null }
-  async function saveMusic(track: HomeTrack) {
-    const id = current.definition.id
-    const raw = await request({ action: 'music', id, track, expectedTrack: music.get(id) ?? null }, 'seasons')
-    if (!object(raw) || raw.id !== id || raw.track !== track) throw new Error('Could not confirm home music. Reload to check the season.')
-    music.set(id, track)
-  }
-  async function savePoster(poster: AssetRef | null) {
-    const id = current.definition.id
-    const raw = await request({ action: 'poster', id, poster, expectedPoster: posters.get(id) ?? null }, 'seasons')
-    if (!object(raw) || raw.id !== id || !(poster ? sameBackground(decodeAssetRef(raw.poster), poster) : raw.poster === null))
-      throw new Error('Could not confirm the poster. Reload to check the season.')
-    if (poster) posters.set(id, poster)
-    else posters.delete(id)
-  }
   async function write(action: SeasonCommand['action']) {
     const definition = action === 'cancel' && dirty ? savedDraft(records, current) : current.definition
     if (action === 'publish' && (dirty || !definition.revision)) throw new Error('Save your draft before publishing.')
@@ -179,8 +178,8 @@ export function createSeasonLibrary(request: SeasonRequest) {
   return {
     request, homeTrack, get poster() { return posters.get(current.definition.id) ?? null },
     get backgroundReward() { return backgrounds.find(item => item.seasonId === current.definition.id) },
-    saveMusic: (choice: HomeTrack) => save(() => saveMusic(choice)),
-    savePoster: (poster: AssetRef | null) => save(() => savePoster(poster)),
+    saveMusic: (choice: HomeTrack) => save(() => saveMusic(request, current.definition.id, music, choice)),
+    savePoster: (poster: AssetRef | null) => save(() => savePoster(request, current.definition.id, posters, poster)),
     write: (action: SeasonCommand['action']) => save(() => write(action)),
     create(copy: boolean) {
       const draft = blankDraft(copy ? current.definition : undefined)
