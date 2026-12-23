@@ -530,7 +530,11 @@ export class CloudGameCoordinator {
             result.progress?.selectedBackgroundId !== backgroundId) throw new Error('Season background selection was not confirmed.')
         confirmed = true
       }, false, () => {
-        if (confirmed && cloud?.snapshot()?.userId === account.userId && cloud.accountEpoch?.() === epoch) resolve()
+        if (cloud?.snapshot()?.userId !== account.userId || cloud.accountEpoch?.() !== epoch) {
+          reject(new Error('Account changed.'))
+          return
+        }
+        if (confirmed) resolve()
         else reject(new Error(this.cloudError ?? 'Season background selection could not be saved.'))
       })
       if (!started) reject(new Error('Connect to your account to save your background.'))
@@ -541,6 +545,7 @@ export class CloudGameCoordinator {
     const cloud = this.dependencies.cloudProgress
     if (!cloud || !(this.dependencies.isOnline?.() ?? true) || this.cloudBusy || (!read && (!this.economyAvailable() || this.cloudError))) return false
     const owner = cloud.snapshot()?.userId
+    const epoch = cloud.accountEpoch?.()
     this.cloudError = null
     this.personalSyncNotice = null
     this.setCloudBusy(true)
@@ -555,7 +560,7 @@ export class CloudGameCoordinator {
     }
     void perform().catch((error: unknown) => {
       const currentOwner = cloud.snapshot()?.userId
-      if (owner && currentOwner && owner !== currentOwner) return
+      if (owner && (currentOwner !== owner || cloud.accountEpoch?.() !== epoch)) return
       this.cloudError = error instanceof Error ? error.message : 'Cloud inventory request failed.'
     }).finally(() => {
       this.setCloudBusy(false)
