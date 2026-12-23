@@ -3,6 +3,14 @@ import { decodeAssetRef, type AssetRef } from '../contentStudio/cardBackground.j
 const THEMES = ['winter', 'blue', 'red', 'green', 'yellow', 'hearth', 'circuit'] as const
 const MAX_TITLE = 80
 export type SeasonBackgroundArt = AssetRef | typeof THEMES[number]
+/** Ownership refers to the exact collectible, with the season as attribution. */
+export interface SeasonBackgroundDefinition {
+  readonly id: string
+  readonly seasonId: string
+  readonly title: string
+  readonly artwork: SeasonBackgroundArt
+}
+
 export interface BackgroundReward {
   readonly kind: 'background'
   readonly title: string

@@ -1,16 +1,9 @@
 import type { AssetRef } from '../contentStudio/cardBackground.js'
 import { isSeasonId, type SeasonDefinition } from './seasonDefinition.js'
 import type { SeasonalFeature } from './seasonalFeature.js'
-import { backgroundRewardId, decodeBackgroundReward, type BackgroundReward, type SeasonBackgroundArt } from './backgroundCollectible.js'
-export type { SeasonBackgroundArt } from './backgroundCollectible.js'
+import { backgroundRewardId, decodeBackgroundReward, type BackgroundReward, type SeasonBackgroundDefinition } from './backgroundCollectible.js'
+export type { SeasonBackgroundArt, SeasonBackgroundDefinition } from './backgroundCollectible.js'
 
-/** A seasonal welcome background is pinned to an exact published image or bundled theme. */
-export interface SeasonBackgroundDefinition {
-  readonly id: string
-  readonly seasonId: string
-  readonly title: string
-  readonly artwork: SeasonBackgroundArt
-}
 export type SeasonBackgroundAward = SeasonBackgroundDefinition & { readonly acquiredAt: number }
 
 // At most 65 releases, each with up to 40 levels, a configured and an automatic welcome.
