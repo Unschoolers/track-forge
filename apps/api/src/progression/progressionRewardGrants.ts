@@ -17,12 +17,12 @@ function configuredEventGrants(before: PlayerProgress, after: PlayerProgress, gr
 }
 
 function backgroundGrants(before: PlayerProgress, after: PlayerProgress, grantedAt: number): RewardGrant[] {
-  const previous = new Set((before.backgroundAwards ?? []).map(award => award.seasonId))
-  return (after.backgroundAwards ?? []).filter(award => !previous.has(award.seasonId)).map(award =>
+  const previous = new Set((before.backgroundAwards ?? []).map(award => award.id))
+  return (after.backgroundAwards ?? []).filter(award => !previous.has(award.id)).map(award =>
     createRewardGrant({
-      userId: after.userId, sourceType: 'season-pass', sourceId: `season-background:${award.seasonId}`,
+      userId: after.userId, sourceType: 'season-pass', sourceId: `season-background:${award.id}`,
       seasonId: award.seasonId, grantedAt, isTest: false,
-      items: [{ rewardId: award.seasonId, kind: 'background', quantity: 1 }],
+      items: [{ rewardId: award.id, kind: 'background', quantity: 1 }],
     }))
 }
 

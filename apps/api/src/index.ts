@@ -61,7 +61,8 @@ import './admin/cups/adminCupCalendarRoutes.js'
 import './admin/cups/adminCupAdvanceRoutes.js'
 import './cups/automaticCupScheduleTimer.js'
 import './cups/cupVerifiedRecoveryTimer.js'
-import { equipSeasonBackground, syncSeasonBackground } from './progression/seasonBackgroundProgress.js'
+import { syncSeasonBackground } from './progression/seasonBackgroundProgress.js'
+import { equipSeasonBackground } from './progression/seasonBackgroundOwnership.js'
 import { seasonAccess } from './progression/seasonAccess.js'
 import { progressionResponse, type ProgressResponse } from './progression/progressionResponse.js'
 import './progression/rehearsalRoutes.js'
@@ -164,6 +165,8 @@ export function handler(action: Action) {
       const config = getConfig()
       const principal = await gamePrincipal(request, config.googleClientId)
       const { userId } = principal
+      if (action === 'season-background' && request.query.get('backgrounds') !== '1')
+        throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to select season backgrounds.')
       if (principal.kind === 'guest' && (action === 'avatar' || action === 'accept-community-policy' || action === 'forge-pass/spin' || action === 'forge-pass/spin-batch'))
         throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const now = Date.now()
@@ -186,8 +189,9 @@ export function handler(action: Action) {
       const resolved = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
       const result = action === 'inventory' || action === 'initialize'
         ? { ...resolved, progress: await syncSeasonBackground(config, resolved.progress, now) } : resolved
-      const access = await seasonAccess(config, principal, now)
-      return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured), ...access }, origin)
+      const supportsBackgrounds = request.query.get('backgrounds') === '1'
+      const access = await seasonAccess(config, principal, now, supportsBackgrounds)
+      return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured, supportsBackgrounds), ...access }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Track Forge progression failed', error)
@@ -220,7 +224,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     const config = getConfig()
     const principal = await gamePrincipal(request, config.googleClientId)
     const { userId, kind } = principal
-    const access = await seasonAccess(config, principal, Date.now())
+    const access = await seasonAccess(config, principal, Date.now(), request.query.get('backgrounds') === '1')
     const registered = kind === 'registered'
     return response(HTTP_STATUS.ok, { userId, accountKind: kind, progress: null, authOnly: true, ...access,
       inventoryEnabled: true, inboxAllowed: registered, trackChallengesAllowed: registered, friendsAllowed: registered, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)

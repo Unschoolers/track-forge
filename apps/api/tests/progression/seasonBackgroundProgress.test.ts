@@ -1,40 +1,65 @@
 import { expect, it } from 'vitest'
-import { seasonBackgroundDefinition } from '../../../../src/domain/progression/seasonBackground.js'
-import { winterSeason } from '../../../../src/domain/progression/seasonDefinition.js'
-import { createProgress, publicProgress } from '../../src/progression/progress.js'
+import { WEEKLY_CUP_START } from '../../../../src/domain/race/weeklyEvents.js'
+import { backgroundDefinitionForReward, seasonBackgroundDefinition } from '../../../../src/domain/progression/seasonBackground.js'
+import { winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
+import { advanceForgePassFromCup, createProgress, publicProgress } from '../../src/progression/progress.js'
 import { progressionRewardGrants } from '../../src/progression/progressionRewardGrants.js'
-import { awardSeasonBackground, equipSeasonBackground } from '../../src/progression/seasonBackgroundProgress.js'
+import { awardSeasonBackground, equipSeasonBackground } from '../../src/progression/seasonBackgroundOwnership.js'
 
-const now = winterSeason.startsAt
-const definition = seasonBackgroundDefinition(winterSeason)
+const now = winterSeason.endsAt
+const seasonId = '12345678-1234-4234-8234-123456789abc'
+const red = { kind: 'background', title: 'Red background', artwork: 'red' } as const
+const blue = { kind: 'background', title: 'Blue background', artwork: 'blue' } as const
+const season: SeasonDefinition = { ...winterSeason, id: seasonId, title: 'Next season',
+  startsAt: now, endsAt: now + 30 * 86_400_000, weeks: [WEEKLY_CUP_START, WEEKLY_CUP_START + 7],
+  free: winterSeason.free.map((reward, index) => index === 0 ? red : index === 1 ? blue : reward) }
 const initial = createProgress('player', now)
 
-it('grants the pinned welcome artwork once without modifying pass progress or wallet', () => {
-  const awarded = awardSeasonBackground(initial, definition, now)
-  expect(awarded.backgroundAwards).toEqual([{ ...definition, acquiredAt: now }])
-  expect(awarded.ledger).toBe(initial.ledger)
-  expect(awarded.forgePass).toBe(initial.forgePass)
-  expect(awarded.seasonPasses).toBe(initial.seasonPasses)
-  expect(awardSeasonBackground(awarded, { ...definition, artwork: 'red' }, now + 1)).toBe(awarded)
-  const grants = progressionRewardGrants(initial, awarded, now)
-  expect(grants).toMatchObject([{ userId: 'player', sourceType: 'season-pass',
-    sourceId: `season-background:${definition.seasonId}`, seasonId: definition.seasonId,
-    grantedAt: now, items: [{ kind: 'background', rewardId: definition.seasonId, quantity: 1 }] }])
-  expect(progressionRewardGrants(awarded, awarded, now + 1)).toEqual([])
-  expect(progressionRewardGrants(initial, awarded, now + 1)[0]?.id).toBe(grants[0]?.id)
+it('awards multiple backgrounds from the same season only after their levels are earned', () => {
+  const first = advanceForgePassFromCup(initial, WEEKLY_CUP_START, now, season)
+  expect(first.backgroundAwards).toEqual([{ ...backgroundDefinitionForReward(seasonId, red), acquiredAt: now }])
+  const second = advanceForgePassFromCup(first, WEEKLY_CUP_START + 7, now + 1, season)
+  expect(second.backgroundAwards).toEqual([
+    { ...backgroundDefinitionForReward(seasonId, red), acquiredAt: now },
+    { ...backgroundDefinitionForReward(seasonId, blue), acquiredAt: now + 1 },
+  ])
+  expect(advanceForgePassFromCup(second, WEEKLY_CUP_START + 7, now + 2, season)).toBe(second)
+  expect(progressionRewardGrants(first, second, now + 1).filter(grant => grant.items.some(item => item.kind === 'background'))).toMatchObject([{
+    sourceType: 'season-pass', sourceId: 'season-background:theme:blue', seasonId,
+    items: [{ kind: 'background', rewardId: 'theme:blue', quantity: 1 }],
+  }])
 })
 
-it('selects and clears only owned backgrounds without issuing another reward', () => {
-  expect(() => equipSeasonBackground(initial, { seasonId: definition.seasonId })).toThrow('not owned')
-  const awarded = awardSeasonBackground(initial, definition, now)
-  expect(() => equipSeasonBackground(awarded, { seasonId: 'another-season' })).toThrow('not owned')
-  expect(() => equipSeasonBackground(awarded, {})).toThrow()
-  const selected = equipSeasonBackground(awarded, { seasonId: definition.seasonId })
-  expect(publicProgress(selected)).toMatchObject({ backgroundAwards: [{ ...definition, acquiredAt: now }],
-    selectedBackgroundSeasonId: definition.seasonId })
-  expect(equipSeasonBackground(selected, { seasonId: definition.seasonId })).toBe(selected)
-  expect(progressionRewardGrants(awarded, selected, now)).toEqual([])
-  const cleared = equipSeasonBackground(selected, { seasonId: null })
-  expect(publicProgress(cleared).selectedBackgroundSeasonId).toBeNull()
-  expect(cleared.backgroundAwards).toBe(awarded.backgroundAwards)
+it('deduplicates the same artwork across welcome and track rewards and preserves its original provenance', () => {
+  const welcome = seasonBackgroundDefinition(winterSeason)
+  const owned = awardSeasonBackground(initial, welcome, now)
+  const same = { ...welcome, seasonId, title: 'Another title' }
+  expect(awardSeasonBackground(owned, same, now + 1)).toBe(owned)
+  expect(progressionRewardGrants(owned, owned, now + 1)).toEqual([])
+  const retry = awardSeasonBackground(initial, welcome, now + 1)
+  expect(progressionRewardGrants(initial, retry, now + 1)[0]?.id)
+    .toBe(progressionRewardGrants(initial, owned, now)[0]?.id)
+})
+
+it('only equips owned backgrounds and explicitly clears selection', () => {
+  expect(() => equipSeasonBackground(initial, { backgroundId: 'theme:red' })).toThrow('not owned')
+  const owned = awardSeasonBackground(initial, backgroundDefinitionForReward(seasonId, red), now)
+  expect(() => equipSeasonBackground(owned, {})).toThrow()
+  expect(() => equipSeasonBackground(owned, { backgroundId: 'theme:blue' })).toThrow('not owned')
+  const selected = equipSeasonBackground(owned, { backgroundId: 'theme:red' })
+  expect(publicProgress(selected, undefined, true).selectedBackgroundId).toBe('theme:red')
+  expect(equipSeasonBackground(selected, { backgroundId: 'theme:red' })).toBe(selected)
+  const cleared = equipSeasonBackground(selected, { backgroundId: null })
+  expect(publicProgress(cleared, undefined, true).selectedBackgroundId).toBeNull()
+  expect(cleared.backgroundAwards).toBe(owned.backgroundAwards)
+})
+
+it('omits incompatible season definitions and ownership from legacy responses', () => {
+  const progress = advanceForgePassFromCup(initial, WEEKLY_CUP_START, now, season)
+  expect(publicProgress(progress).seasonPasses).toBeUndefined()
+  expect(publicProgress(progress)).not.toHaveProperty('backgroundAwards')
+  expect(publicProgress(progress, undefined, true).seasonPasses?.[0]?.season).toEqual(season)
+  expect(publicProgress(progress, undefined, true).backgroundAwards).toHaveLength(1)
+  expect(publicProgress({ ...initial, seasonPasses: [{ season: { ...season, free: winterSeason.free },
+    progress: { seasonId, days: [], spins: [] } }] }).seasonPasses).toHaveLength(1)
 })

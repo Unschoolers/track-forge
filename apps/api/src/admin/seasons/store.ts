@@ -1,4 +1,7 @@
-import type { SeasonCommand, SeasonRecord } from '../../../../../src/domain/progression/seasonDefinition.js'
+import type { SeasonCommand, SeasonDefinition, SeasonRecord } from '../../../../../src/domain/progression/seasonDefinition.js'
+import { backgroundRewardId } from '../../../../../src/domain/progression/backgroundCollectible.js'
+import type { AssetRef } from '../../../../../src/domain/contentStudio/cardBackground.js'
+import { requirePublishedBackground } from '../cardBackgrounds.js'
 import { withCupScheduleLock, type CupScheduleGuard } from '../../cups/cupScheduleLock.js'
 import { HttpError } from '../../http/http.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
@@ -44,6 +47,16 @@ export async function writeRegistry(config: ApiConfig, previous: SeasonRegistry 
   }
 }
 
+/** Published track collectibles must reference immutable, published artwork. */
+async function requireSeasonBackgrounds(season: SeasonDefinition): Promise<void> {
+  const assets = new Map<string, AssetRef>()
+  for (const reward of [season.welcome, ...season.free, ...season.founder]) {
+    if (reward?.kind === 'background' && typeof reward.artwork !== 'string')
+      assets.set(backgroundRewardId(reward.artwork), reward.artwork)
+  }
+  await Promise.all([...assets.values()].map(asset => requirePublishedBackground(asset)))
+}
+
 async function commitSeason(config: ApiConfig, command: SeasonCommand, actor: string,
   lease?: SeasonPublicationLease): Promise<SeasonRecord> {
   const requestHash = hash(stable(command))
@@ -57,6 +70,7 @@ async function commitSeason(config: ApiConfig, command: SeasonCommand, actor: st
   let next = applySeasonCommand(command, current, published, Date.now())
   if (command.action === 'publish') {
     if (!lease) return invalidCommand()
+    await requireSeasonBackgrounds(command.definition)
     await requireSeasonCalendar(config, command.definition, lease.guard)
     next = applySeasonCommand(command, current, published, Date.now())
   }

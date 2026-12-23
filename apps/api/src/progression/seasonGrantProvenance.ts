@@ -5,7 +5,7 @@ import { SLEIGH_SKIN_ID } from '../../../../src/domain/progression/vehicleSkins.
 import { createRewardGrant, type RewardGrant, type RewardGrantItem } from '../../../../src/domain/progression/rewardGrant.js'
 import type { PlayerProgress } from './progress.js'
 
-function slotItem(reward: ForgeReward, sourceId: string): RewardGrantItem {
+function slotItem(reward: Exclude<ForgeReward, { kind: 'background' }>, sourceId: string): RewardGrantItem {
   switch (reward.kind) {
     case 'card': return { kind: 'card', rewardId: winterCardOutfit(reward.car, reward.rarity), quantity: 1 }
     case 'reaction': return { kind: 'reaction', rewardId: reward.id, quantity: 1 }
@@ -21,7 +21,8 @@ function grantsForSeason(previous: ForgeProgress | undefined, pass: ForgeProgres
   const level = forgeLevel(pass)
   if (level < previousLevel) return []
   return seasonSlots(season).flatMap(({ day, lane, reward }) => {
-    if (!reward || day <= previousLevel || day > level) return []
+    // Backgrounds use ownership-deduplicated receipts, including automatic welcomes.
+    if (!reward || reward.kind === 'background' || day <= previousLevel || day > level) return []
     const sourceId = `forge-slot:${pass.seasonId}:${day}:${lane}`
     return [createRewardGrant({
       userId: context.userId, sourceType: 'season-pass', sourceId, seasonId: pass.seasonId,

@@ -24,7 +24,9 @@ import type { AvatarReward } from '../../../../src/domain/progression/seasonalFe
 import type { LiveEventProgress } from '../../../../src/domain/progression/liveChallenge.js';
 
 import { seasonSlots, winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js';
-import type { SeasonBackgroundAward } from '../../../../src/domain/progression/seasonBackground.js'
+import { backgroundDefinitionForReward, type SeasonBackgroundAward } from '../../../../src/domain/progression/seasonBackground.js'
+import { awardSeasonBackground } from './seasonBackgroundOwnership.js'
+import { legacyCompatibleSeason } from './seasonBackgroundProjection.js'
 import type { SeasonPass } from '../../../../src/domain/progression/seasonProgress.js';
 
 export interface PlayerProgress {
@@ -49,7 +51,7 @@ export interface PlayerProgress {
   forgePass?: ForgeProgress;
   seasonPasses?: readonly SeasonPass[];
   backgroundAwards?: readonly SeasonBackgroundAward[];
-  selectedBackgroundSeasonId?: string | null;
+  selectedBackgroundId?: string | null;
   liveEventProgress?: LiveEventProgress[];
   paintSequence?: number;
   racerCards?: RacerCardAward[];
@@ -262,13 +264,13 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
 
 export function advanceForgePass(current: PlayerProgress, now: number, season = winterSeason): PlayerProgress {
   const previous = playerSeasonPass(current, season.id)?.progress
-  return grantForgeLevel(current, advanceForgeProgress(previous, current.ledger.daily, now, season), season)
+  return grantForgeLevel(current, advanceForgeProgress(previous, current.ledger.daily, now, season), season, now)
 }
 
 export function advanceForgePassFromCup(current: PlayerProgress, cup: number, receivedAt: number, season = winterSeason): PlayerProgress {
   if (current.forgePass?.cups?.includes(cup) || current.seasonPasses?.some(pass => pass.progress.cups?.includes(cup))) return current
   const previous = playerSeasonPass(current, season.id)?.progress
-  return grantForgeLevel(current, advanceForgeCupProgress(previous, cup, receivedAt, season), season)
+  return grantForgeLevel(current, advanceForgeCupProgress(previous, cup, receivedAt, season), season, receivedAt)
 }
 
 export function playerSeasonPass(current: PlayerProgress, seasonId: string): SeasonPass | undefined {
@@ -285,7 +287,7 @@ export function storeSeasonProgress(current: PlayerProgress, season: SeasonDefin
 }
 
 /** Commits every crossed milestone alongside the qualifying activity. */
-function grantForgeLevel(current: PlayerProgress, pass: ForgeProgress | undefined, season = winterSeason): PlayerProgress {
+function grantForgeLevel(current: PlayerProgress, pass: ForgeProgress | undefined, season = winterSeason, acquiredAt = Date.now()): PlayerProgress {
   const previous = playerSeasonPass(current, season.id)?.progress
   if (!pass || pass === previous) return current
   let next = storeSeasonProgress(current, season, pass)
@@ -293,6 +295,7 @@ function grantForgeLevel(current: PlayerProgress, pass: ForgeProgress | undefine
     if (day <= (previous ? forgeLevel(previous) : -1) || day > forgeLevel(pass)) continue
     if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
     if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
+    if (reward?.kind === 'background') next = awardSeasonBackground(next, backgroundDefinitionForReward(season.id, reward), acquiredAt)
   }
   return next
 }
@@ -345,16 +348,17 @@ export function acceptCommunityPolicy(current: PlayerProgress, version: unknown,
   return { ...current, communityPolicyAcceptance: { version, acceptedAt: now } };
 }
 
-export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId) {
+export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId, supportsBackgrounds = false) {
+  const seasonPasses = current.seasonPasses?.filter(pass => supportsBackgrounds || legacyCompatibleSeason(pass.season))
   const avatarRewards = earnedAndGiftedAvatars(current).filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId && !isRetiredParticipationOutfit(reward.outfitId));
   return { ledger: current.ledger, shop: current.shop ?? emptyShopWallet(), ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: canonicalOwnedOutfits(current.ownedOutfits),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.profileAvatarId === undefined ? {} : { profileAvatarId: current.profileAvatarId }),
     // Earlier APKs reject the entire inventory on a new UTC date or Cup-earned spin.
     ...(current.forgePass ? { forgePassV2: current.forgePass } : {}),
-    ...(current.seasonPasses ? { seasonPasses: current.seasonPasses } : {}),
-    ...(current.backgroundAwards ? { backgroundAwards: current.backgroundAwards } : {}),
-    ...(current.selectedBackgroundSeasonId === undefined ? {} : { selectedBackgroundSeasonId: current.selectedBackgroundSeasonId }),
+    ...(seasonPasses?.length ? { seasonPasses } : {}),
+    ...(supportsBackgrounds && current.backgroundAwards ? { backgroundAwards: current.backgroundAwards } : {}),
+    ...(supportsBackgrounds && current.selectedBackgroundId !== undefined ? { selectedBackgroundId: current.selectedBackgroundId } : {}),
     ...(current.studioSkins ? { studioSkins: current.studioSkins } : {}),
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
     ...(current.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: current.monsterTruckSkin }),

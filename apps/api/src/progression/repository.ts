@@ -70,8 +70,8 @@ function validateStoredCosmetics(resource: StoredProgress): void {
 function validateStoredCollections(resource: StoredProgress): void {
   if (resource.forgePass !== undefined && !decodeForgeProgress(resource.forgePass)) throw new Error('Invalid Forge Pass progress.')
   const backgrounds = resource.backgroundAwards === undefined ? [] : decodeSeasonBackgroundAwards(resource.backgroundAwards)
-  if (!backgrounds || (resource.selectedBackgroundSeasonId !== undefined && resource.selectedBackgroundSeasonId !== null &&
-    !backgrounds.some(award => award.seasonId === resource.selectedBackgroundSeasonId))) throw new Error('Invalid season background ownership.')
+  if (!backgrounds || (resource.selectedBackgroundId !== undefined && resource.selectedBackgroundId !== null &&
+    !backgrounds.some(award => award.id === resource.selectedBackgroundId))) throw new Error('Invalid season background ownership.')
   if (resource.seasonPasses !== undefined && !decodeSeasonPasses(resource.seasonPasses)) throw new Error('Invalid season progress.')
   const cups = [...(resource.forgePass?.cups ?? []), ...(resource.seasonPasses ?? []).flatMap(pass => pass.progress.cups ?? [])]
   if (new Set(cups).size !== cups.length) throw new Error('Duplicate season Cup credit.')
@@ -516,7 +516,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.forgePass ? { forgePass: next.forgePass } : {}),
     ...(next.seasonPasses ? { seasonPasses: next.seasonPasses } : {}),
     ...(next.backgroundAwards ? { backgroundAwards: next.backgroundAwards } : {}),
-    ...(next.selectedBackgroundSeasonId === undefined ? {} : { selectedBackgroundSeasonId: next.selectedBackgroundSeasonId }),
+    ...(next.selectedBackgroundId === undefined ? {} : { selectedBackgroundId: next.selectedBackgroundId }),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.studioSkins ? { studioSkins: next.studioSkins } : {}),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
