@@ -78,7 +78,8 @@ function stockReflectionWeight(data: Uint8ClampedArray, index: number): number {
 export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintChoice, mask?: Uint8ClampedArray, keyed?: Uint8ClampedArray): void {
   const source = FACTORY_HUE[car]
   const target = paint === 'factory' ? undefined : {
-    hue: PAINT_COLORS[paint].hue, neutral: NEUTRAL_PAINT[paint], saturation: paint === 'gold' ? .82 : 1,
+    hue: PAINT_COLORS[paint].hue, neutral: NEUTRAL_PAINT[PAINT_COLORS[paint].visualId],
+    saturation: PAINT_COLORS[paint].visualId === 'gold' ? .82 : 1,
   }
   for (let index = 0; index + 3 < data.length; index += 4) {
     const alpha = data[index + 3] ?? 0

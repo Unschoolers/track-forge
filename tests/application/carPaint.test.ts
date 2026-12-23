@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CAR_PALETTE, PAINT_COLORS, PAINT_IDS, createPaintInventory, decodePaintGarage, getCarPaint, selectCarPaint } from '@/domain/progression/carPaint'
+import { CAR_PALETTE, PAINT_COLORS, PAINT_IDS, createPaintInventory, decodePaintGarage, getCarPaint, paintRarity, paintUnlockCost, selectCarPaint } from '@/domain/progression/carPaint'
+import { factoryPaintId } from '@/domain/progression/paintColors'
 import { newQuestLedger, type QuestLedger } from '@/domain/progression/quests'
 import { QuestService } from '@/application/progression/questService'
 import { recolorBodyPixels } from '@/presentation/vehiclePaintArt'
@@ -29,6 +30,33 @@ describe('paint shop', () => {
     expect(selectCarPaint(garage, inventory, 'blue', 'cyan')?.inventory).toEqual(inventory)
     expect(selectCarPaint(garage, inventory, 'green', 'lime')?.inventory).toEqual(inventory)
     expect(decodePaintGarage(garage)).toEqual(garage)
+  })
+
+  it('swaps rally and truck appearance without changing their earned paint slots', () => {
+    expect(CAR_PALETTE.green[2]).toBe('green')
+    expect(CAR_PALETTE.yellow[1]).toBe('black')
+    expect(PAINT_COLORS.green).toMatchObject({ visualId: 'black', label: 'Black', swatch: '#222832' })
+    expect(PAINT_COLORS.black).toMatchObject({ visualId: 'green', label: 'Green', swatch: '#32d65a' })
+    expect(paintRarity('green', 'green')).toBe('Rare')
+    expect(paintRarity('yellow', 'black')).toBe('Uncommon')
+    expect(paintUnlockCost('green', 'green')).toBe(30)
+    expect(paintUnlockCost('yellow', 'black')).toBe(50)
+    const garage = { green: { owned: ['green'], equipped: 'green' }, yellow: { owned: ['black'], equipped: 'black' } } as const
+    const inventory = { ...createPaintInventory(), green: 7, black: 13 }
+    expect(decodePaintGarage(garage)).toEqual(garage)
+    expect(selectCarPaint(garage, inventory, 'green', 'green')).toEqual({ garage, inventory })
+    expect(selectCarPaint(garage, inventory, 'yellow', 'black')).toEqual({ garage, inventory })
+    const factoryGarage = { ...garage, green: { ...garage.green, equipped: 'factory' }, yellow: { ...garage.yellow, equipped: 'factory' } } as const
+    expect(selectCarPaint(factoryGarage, inventory, 'green', 'green')).toEqual({ garage: { ...factoryGarage, green: garage.green }, inventory })
+    expect(selectCarPaint(factoryGarage, inventory, 'yellow', 'black')).toEqual({ garage: { ...factoryGarage, yellow: garage.yellow }, inventory })
+  })
+
+  it('keeps every visual atlas cell unique and resolves factory colors by appearance', () => {
+    expect(new Set(PAINT_IDS.map(id => PAINT_COLORS[id].visualId))).toEqual(new Set(PAINT_IDS))
+    expect(factoryPaintId('blue')).toBe('blue')
+    expect(factoryPaintId('red')).toBe('red')
+    expect(factoryPaintId('green')).toBe('black')
+    expect(factoryPaintId('yellow')).toBe('yellow')
   })
 
   it('charges once per car and offers free re-equipping and factory reset', () => {

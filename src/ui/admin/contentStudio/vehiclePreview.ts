@@ -1,3 +1,4 @@
+import { factoryPaintId } from '@/domain/progression/paintColors'
 import { vehiclePaintSource } from '@/presentation/vehiclePaintArt'
 import { decodePaintImage, paintedImage, paintSelector } from './studioPaint'
 import type { StudioContent, StudioLightAnchors } from '@/domain/contentStudio/catalog'
@@ -157,10 +158,11 @@ async function setupPaint(result: Artwork, content: StudioContent, modes: HTMLEl
   const mask = upload ? await decodePaintImage(upload) : bundled?.mask
   if (!mask) return result
   const source = bundled?.source ?? result.image
-  if (upload) result.image = await paintedImage(source, content.car, mask, content.car)
+  const factoryPaint = factoryPaintId(content.car)
+  if (upload) result.image = await paintedImage(source, content.car, mask, factoryPaint)
   let revision = 0
   const factory = result.image
-  const selector = paintSelector(bundled ? 'factory' : content.car, choice => {
+  const selector = paintSelector(bundled ? 'factory' : factoryPaint, choice => {
     const current = ++revision
     const next = choice === 'factory' ? Promise.resolve(factory) : paintedImage(source, content.car, mask, choice)
     void next.then(image => {

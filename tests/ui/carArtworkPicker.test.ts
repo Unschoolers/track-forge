@@ -50,7 +50,7 @@ describe('car picker artwork', () => {
     expect(paintArt.createPaintedVehicleBitmap).toHaveBeenCalledWith(bitmap, appearances.yellow)
     expect(paintArt.createPaintedVehicleBitmap).toHaveBeenCalledWith(bitmap, appearances.green)
     expect(picker.querySelector('[data-car="yellow"]')?.getAttribute('aria-label')).toBe('Yellow, Vintage 1920, Red paint, Metallic')
-    expect(picker.querySelector('[data-car="green"]')?.getAttribute('aria-label')).toBe('Green, Monster Truck 1980, Green paint')
+    expect(picker.querySelector('[data-car="green"]')?.getAttribute('aria-label')).toBe('Green, Monster Truck 1980, Black paint')
   })
 
   it('keeps the Yellow model, Blue paint, selection, and mastery achievement distinct', () => {

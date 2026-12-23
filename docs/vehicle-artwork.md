@@ -106,6 +106,10 @@ New local recordings capture paint, optional skin and neon color at race start. 
 
 Blue common paint retains the `cyan` ID but now appears lime; Green common paint retains the `lime` ID but now appears cyan. Ownership and equipped paint require no migration. These IDs also identify paint cans, transaction history, legacy paints and neon selections, so their displayed colors change globally. Mixed client versions interpret these IDs differently until all players update. The spray-can atlas maps the two IDs to their new visible colors.
 
+## Rally and Truck paint color swap
+
+The Rally Rare slot (`green`) now appears Black, and the Truck Uncommon slot (`black`) now appears Green. Existing ownership, equipped paint, can balances, rarity, prices, drop odds, conversions, effects and receipts retain their IDs. The shared paint catalog owns the displayed visual ID, hue and swatch; the sprite atlas and neutral body material use that visual ID instead of the persisted slot. Stock factory artwork is unchanged, and masked Studio factory artwork resolves its matching visible chassis color rather than assuming the chassis ID is a paint ID. No account migration or schema change. Mixed client versions display the swapped slots differently until updated.
+
 ## Winter Legends sleigh
 
 Santa's Sleigh (`green:santas-sleigh`) is the final Winter Legends pass reward.

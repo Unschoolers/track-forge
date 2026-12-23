@@ -1,3 +1,4 @@
+import { factoryPaintId } from '@/domain/progression/paintColors'
 import { decodePaintImage, paintedImage } from './studioPaint'
 import './studioLibrary.css'
 import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
@@ -42,7 +43,7 @@ export async function createStudioThumbnail(content: StudioContent): Promise<Stu
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Thumbnail creation is unavailable.')
   const mask = content.artwork.paintMask
-  const bitmap = mask ? await paintedImage(image, content.car, await decodePaintImage(mask), content.car) : image
+  const bitmap = mask ? await paintedImage(image, content.car, await decodePaintImage(mask), factoryPaintId(content.car)) : image
   context.imageSmoothingQuality = 'high'
   context.drawImage(bitmap, 0, 0, width, height, 0, 0, canvas.width, canvas.height)
   const qualities = large ? [0.95, 0.9, 0.85, 0.7] : [0.7]
