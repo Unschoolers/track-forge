@@ -375,7 +375,7 @@
   white-space: normal;
 }
 
-.shop-product-group:has(> .shop-item-card[data-cosmetic='lightTrails']) .shop-item-card {
+:where(.shop-product-group:has(> .shop-item-card[data-cosmetic='lightTrails'])) .shop-item-card {
   padding-inline: .25rem;
 }
 

@@ -27,7 +27,7 @@ function shopHandler(action: 'config' | 'commit' | 'receipt') {
       }
       const receipt = action === 'commit'
         ? await commitShopOperation(config, playerId, await readBody(request, 4096), undefined, expanded)
-        : await readShopOperation(config, playerId, request.params.operationId ?? '')
+        : await readShopOperation(config, playerId, request.params.operationId ?? '', expanded)
       return response(HTTP_STATUS.ok, { receipt }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)

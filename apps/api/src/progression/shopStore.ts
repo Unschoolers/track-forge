@@ -42,12 +42,14 @@ async function readReceipt(config: ApiConfig, playerId: string, operationId: str
   }
 }
 
-export async function readShopOperation(config: ApiConfig, playerId: string, operationId: string): Promise<ShopReceipt | null> {
+export async function readShopOperation(config: ApiConfig, playerId: string, operationId: string, expanded = true): Promise<ShopReceipt | null> {
   if (!isShopOperationId(operationId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation ID.')
   const current = await shopProgress(config, playerId)
   const receipt = await readReceipt(config, playerId, operationId, 'current')
   if (!receipt) return null
   if (!current) throw new Error('Shop progress unavailable for stored receipt.')
+  if (!supportedShopCommand(receipt.command, expanded))
+    throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to recover this shop operation.')
   await guestActivityFence(config, playerId)
   return receipt
 }
