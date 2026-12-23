@@ -50,7 +50,7 @@ export function attachAvatarPlacement(
   let saved = normalizeAvatarPlacement(value)
   let draft = saved
   let editing = false
-  const { toolbar, hint, status, controls } = createPlacementToolbar()
+  const { toolbar, hint, status, controls } = createPlacementToolbar(screen)
   const previousInert = new Map<HTMLElement, boolean>()
   const previousStageHidden = stage.getAttribute('aria-hidden')
 
@@ -74,7 +74,6 @@ export function attachAvatarPlacement(
   toolbar.append(hint, controls)
   if (backgroundEditor) toolbar.append(backgroundEditor.element)
   toolbar.append(status)
-  screen.append(toolbar)
 
   const clearGestures = attachAvatarGestures(stage, image, () => draft, preview, () => editing && !backgroundEditor?.isBusy())
   function begin(): void {
@@ -154,7 +153,7 @@ function createAvatarPlacementActions(actions: {
   return { place, done, cancel, toggle, toggleLabel, reset, smaller, larger }
 }
 
-function createPlacementToolbar() {
+function createPlacementToolbar(screen: HTMLElement) {
   const toolbar = element('div', 'avatar-placement-toolbar')
   toolbar.hidden = true
   toolbar.setAttribute('role', 'group')
@@ -163,6 +162,7 @@ function createPlacementToolbar() {
   const status = element('p', 'avatar-placement-hint')
   status.setAttribute('role', 'status')
   const controls = element('div', 'avatar-placement-actions')
+  screen.append(toolbar)
   return { toolbar, hint, status, controls }
 }
 
