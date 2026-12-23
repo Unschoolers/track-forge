@@ -1,4 +1,4 @@
-import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
+import { raceShopAppearance } from '@/application/race/raceShopAppearance'
 import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { RaceSessionPort } from '@/application/race/raceSession'
@@ -69,9 +69,7 @@ export class NearbyGameCoordinator {
     const dependencies = this.dependencies
     dependencies.nearby?.setIdentity(this.state.preferences.playerIdentity)
     dependencies.nearby?.setPaintProvider?.(car => getCarPaint(this.state.quests?.ledger.paintGarage, car).equipped)
-    dependencies.nearby?.setAppearanceProvider?.(car => this.state.raceShopAppearances?.[car] ?? equippedShopAppearance({
-      car, garage: this.state.quests?.ledger.paintGarage, skin: equippedVehicleSkin(this.state.quests, car), wallet: this.state.quests?.shop,
-    }))
+    dependencies.nearby?.setAppearanceProvider?.(car => raceShopAppearance(this.state, car))
     dependencies.nearby?.setSkinProvider?.(car => equippedVehicleSkin(this.state.quests, car))
     dependencies.nearby?.setDisplayName(this.state.preferences.displayName)
     this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, weather, gridSlot, startsAt }) => {
