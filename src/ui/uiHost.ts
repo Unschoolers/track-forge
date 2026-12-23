@@ -3,7 +3,7 @@ import { accountWelcomeOptions } from './guestAccountActions'
 import { downloadNearbyDiagnostics } from './nearbyDiagnosticsExport'
 import { guestNavigationController } from './guestNavigation'
 import { GuestAccountPrompt, guestAccountActions } from './guestAccountPrompt'
-import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
+import { raceShopAppearance, raceShopAppearances } from '@/application/race/raceShopAppearance'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { ShopPresenter } from './shopPresenter'
@@ -16,7 +16,6 @@ import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { MenuParticles } from './components/menuParticles'
 import { renderCardAward } from './cardAwardPresenter'
 import { QuestRewardPresenter } from './questRewardPresenter'
-import { getCarPaint } from '@/domain/progression/carPaint'
 import type { QuestClaim } from '@/domain/progression/quests'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
@@ -75,9 +74,8 @@ import { CupResultsPresenter } from './cupResultsPresenter'
 import { isProgressOverlay, isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 function flyoverAppearance(state: AppSnapshot, car: CarId) {
-  const look = state.raceShopAppearances?.[car]
-  if (look) return { skin: look.skin, paint: look.paint, finish: look.finish, neonColor: look.neon }
-  return { skin: equippedVehicleSkin(state.quests, car), paint: getCarPaint(state.quests?.ledger.paintGarage, car).equipped }
+  const look = raceShopAppearance(state, car)
+  return { skin: look.skin, paint: look.paint, finish: look.finish, neonColor: look.neon }
 }
 export class DomUiHost implements UiHost {
   private readonly controller: UiControllerPort
@@ -763,7 +761,7 @@ export class DomUiHost implements UiHost {
       connectByIp: (ip) => nearby.connectByIp(ip),
       saveTrack: () => this.controller.dispatch({ type: 'save-nearby-track' }),
       declineTrack: () => this.controller.dispatch({ type: 'decline-nearby-track' }),
-    }, this.runtime.nearbyConnections, flyover)
+    }, this.runtime.nearbyConnections, flyover, raceShopAppearances(state))
   }
   private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createTrackLibraryModal(state, {
