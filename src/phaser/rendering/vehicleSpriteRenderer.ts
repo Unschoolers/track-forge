@@ -255,8 +255,8 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const style = finishStyle(finish ?? 'matte')
     const key = bodyKey(car, paint, skin, finish)
     if (scene.textures.exists(key)) return
-    const artwork = createPaintedVehicleBitmap(skin?.bitmap ?? bitmap, car, paint, {
-      skin: skin?.id, night, finish: finish ?? 'matte', onMetallicMask: reflections && style ? mask => reflections.stage(key, mask, style) : undefined,
+    const artwork = createPaintedVehicleBitmap(skin?.bitmap ?? bitmap, { car, paint, skin: skin?.id, finish: finish ?? 'matte' }, {
+      night, onMetallicMask: reflections && style ? mask => reflections.stage(key, mask, style) : undefined,
     })
     if (!scene.textures.addCanvas(key, artwork)) throw new Error(`Could not register vehicle paint for ${car}`)
     this.paintKeys.add(key)

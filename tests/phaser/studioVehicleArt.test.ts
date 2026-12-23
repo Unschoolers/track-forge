@@ -34,7 +34,7 @@ it('shares the masked factory skin, bounds and lamp positions across race and ga
   expect(vehicleSkinUrl('red', skin)).toBe(vehicleBitmapUrl('red'))
   await registerStudioVehicleArt(skin, content)
   await registerStudioVehicleArt(skin, content)
-  expect(createPaintedVehicleBitmap).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ src: 'original' }), 'red', 'red', { paintMask: expect.objectContaining({ src: 'mask' }) })
+  expect(createPaintedVehicleBitmap).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ src: 'original' }), { car: 'red', paint: 'red', finish: 'matte' }, { paintMask: expect.objectContaining({ src: 'mask' }) })
   expect(registerPaintSource).toHaveBeenCalledWith(seasonalVehicleBitmap(skin)?.bitmap, expect.objectContaining({ src: 'original' }), expect.objectContaining({ src: 'mask' }))
   expect(vehicleSkinUrl('red', skin)).toBe('factory')
   expect(vehicleSkinBounds('red', skin)).toMatchObject({ width: 45, height: 15 })

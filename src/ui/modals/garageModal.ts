@@ -886,7 +886,7 @@ function paintedVehicleArtwork(bitmap: HTMLImageElement | undefined, { tab, car,
   if (!bitmap) return undefined
   if (tab === 'shop' && appearance) return withShopEffectPreview(createShopVehicleBitmap(bitmap, appearance), appearance)
   const finish = appearance?.finish ?? 'matte'
-  if (paint !== 'factory' || finish !== 'matte') return createPaintedVehicleBitmap(bitmap, car, paint, { skin, finish })
+  if (paint !== 'factory' || finish !== 'matte') return createPaintedVehicleBitmap(bitmap, { car, paint, skin, finish })
   return undefined
 }
 

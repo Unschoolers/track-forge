@@ -59,6 +59,6 @@ export function paintSelector(factory: PaintColor | 'factory', change: (paint: P
 export async function paintedImage(source: HTMLImageElement, car: CarId, mask: HTMLImageElement, paint: PaintColor | 'mask' | 'source') {
   if (paint === 'source') return source
   if (paint === 'mask') return mask
-  const canvas = createPaintedVehicleBitmap(source, car, paint, { paintMask: mask })
+  const canvas = createPaintedVehicleBitmap(source, { car, paint, finish: 'matte' }, { paintMask: mask })
   return decodePaintImage(canvas.toDataURL('image/png'))
 }
