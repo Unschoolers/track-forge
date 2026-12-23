@@ -1,4 +1,7 @@
 import { createRewardGrant, type RewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
+import { seasonBackgroundDefinition, type SeasonBackgroundAward } from '../../../../src/domain/progression/seasonBackground.js'
+import { winterSeason } from '../../../../src/domain/progression/seasonDefinition.js'
+import { isIncorrectWinterWelcome } from './seasonBackgroundOwnership.js'
 import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import { cupRewardGrants } from './cupGrantProvenance.js'
 import { seasonRewardGrants } from './seasonGrantProvenance.js'
@@ -16,11 +19,25 @@ function configuredEventGrants(before: PlayerProgress, after: PlayerProgress, gr
   })
 }
 
+function backgroundSourceId(award: SeasonBackgroundAward): string {
+  // An earlier incorrect Winter poster has a historical receipt keyed only by artwork ID.
+  // A later genuine uploaded reward can use the same poster without colliding with that receipt.
+  return award.seasonId !== winterSeason.id && typeof award.artwork === 'object'
+    ? `season-background:${award.seasonId}:${award.id}` : `season-background:${award.id}`
+}
+
+function newBackgroundGrant(award: SeasonBackgroundAward, previous: ReadonlyMap<string, SeasonBackgroundAward>, correcting: boolean): boolean {
+  const existing = previous.get(award.id)
+  if (existing) return isIncorrectWinterWelcome(existing) && !isIncorrectWinterWelcome(award)
+  return !correcting || award.id !== seasonBackgroundDefinition(winterSeason).id
+}
+
 function backgroundGrants(before: PlayerProgress, after: PlayerProgress, grantedAt: number): RewardGrant[] {
-  const previous = new Set((before.backgroundAwards ?? []).map(award => award.id))
-  return (after.backgroundAwards ?? []).filter(award => !previous.has(award.id)).map(award =>
+  const previous = new Map((before.backgroundAwards ?? []).map(award => [award.id, award]))
+  const correcting = (before.backgroundAwards ?? []).some(isIncorrectWinterWelcome)
+  return (after.backgroundAwards ?? []).filter(award => newBackgroundGrant(award, previous, correcting)).map(award =>
     createRewardGrant({
-      userId: after.userId, sourceType: 'season-pass', sourceId: `season-background:${award.id}`,
+      userId: after.userId, sourceType: 'season-pass', sourceId: backgroundSourceId(award),
       seasonId: award.seasonId, grantedAt, isTest: false,
       items: [{ rewardId: award.id, kind: 'background', quantity: 1 }],
     }))
