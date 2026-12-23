@@ -1,4 +1,4 @@
-import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
+import { raceShopAppearance, raceShopAppearances } from '@/application/race/raceShopAppearance'
 import { ghostOpponentPicker } from './ghostOpponentPicker'
 import { createMapMastery, trackMastery } from '@/ui/components/masteryStars'
 import { courseIdentity } from '@/application/race/raceRecords'
@@ -6,21 +6,20 @@ import { createFriendChallengeModal } from './friendChallengeModal'
 import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
-import { CAR_IDS, type LightingMode } from '@/domain/model'
+import type { LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppSnapshot } from '@/application/appState'
 import { createGarageShortcut, populateRacePreparation } from '@/ui/components/racePreparationLayout'
 import { createSelectedRaceCar } from '@/ui/components/selectedRaceCar'
 import { createHomeHeroIcon, createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
-import { createCarPicker } from '@/ui/components/carPicker'
+import { updateCarPicker } from '@/ui/components/carPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { createLightingToggle, updateLightingToggle } from '@/ui/components/lightingToggle'
 import { formatRaceTime } from '@/ui/format'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
-import { getCarPaint } from '@/domain/progression/carPaint'
 
 type Actions = {
   readonly close: () => void
@@ -57,19 +56,6 @@ function describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, g
   if (ghostAvailable) return `Best ghost: ${formatRaceTime(ghostTime ?? 0)}. Ghost Race is you against your replay; ${openRoute ? 'Race AI' : 'Normal Race'} has AI opponents.`
   if (ghost.kind === 'different-setup') return `Saved ghost: ${CAR_SPECS[ghost.setup.car].name} · ${openRoute ? 'single run' : `${ghost.setup.laps} ${ghost.setup.laps === 1 ? 'lap' : 'laps'}`}.`
   return 'Finish a race on this layout to save a ghost.'
-}
-
-function syncCarIndicators(choice: HTMLButtonElement, next: HTMLButtonElement): void {
-  for (const selector of ['.car-choice-paint', '.setup-ghost-indicator', '.setup-mastery-indicator']) {
-    choice.querySelector(selector)?.remove()
-    const marker = next.querySelector(selector)
-    if (marker) choice.append(marker)
-  }
-  for (const attribute of ['aria-label', 'aria-description', 'title']) {
-    const value = next.getAttribute(attribute)
-    if (value === null) choice.removeAttribute(attribute)
-    else choice.setAttribute(attribute, value)
-  }
 }
 
 function cycleControl(action: string, activate: () => void): HTMLButtonElement {
@@ -151,7 +137,7 @@ function createSoloRaceSetupModal(
   frame.footer.append(start)
   const syncRankedEntry = createRankedEntry(frame, actions, read, start)
   const updateMastery = createSetupMasteryUpdater(actions)
-  const updateCarPicker = createSetupCarPickerUpdater(frame, selectCar, showcase)
+  const updateCarPicker = createSetupCarPickerUpdater(frame, showcase)
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
     syncRankedEntry()
@@ -279,8 +265,7 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
   settings.append(...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), mode)
 
   const { picker, metadata } = populateRacePreparation(frame.body, {
-    car: state.preferences.car, selectCar, preview: flyover, metadata: '', ownership: state.quests,
-    paints: Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped])),
+    car: state.preferences.car, selectCar, preview: flyover, metadata: '', appearances: raceShopAppearances(state),
     sections: [settings, lightingSection],
   })
   metadata.classList.add('setup-race-context')
@@ -366,35 +351,19 @@ function createSetupMasteryUpdater(actions: Actions) {
 }
 
 function createSetupCarPickerUpdater(
-  frame: SetupFrame, selectCar: (car: AppSnapshot['preferences']['car']) => void, showcase: ReturnType<typeof createSelectedRaceCar>,
+  frame: SetupFrame, showcase: ReturnType<typeof createSelectedRaceCar>,
 ) {
   let previousPickerKey: string | undefined
   function updateCarPicker(state: AppSnapshot, savedSetups: readonly GhostSetup[]): void {
-    const ownership = state.quests
-    const paints = Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped]))
+    const appearances = raceShopAppearances(state)
     const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
-    const skins = CAR_IDS.map(car => equippedVehicleSkin(ownership, car))
-    const pickerKey = JSON.stringify([masteredCars ?? [], state.preferences.car, skins, savedSetups, paints])
-    if (pickerKey !== previousPickerKey) {
-      previousPickerKey = pickerKey
-      const selected = state.preferences.car
-      showcase.update(selected, skins[CAR_IDS.indexOf(selected)], paints[selected])
-      const picker = frame.body.querySelector('.race-preparation-picker')
-      const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups, ownership, paints, masteredCars })
-      // Retain buttons, images and focus; update selection, replay badges and summary only.
-      for (const choice of picker?.querySelectorAll<HTMLButtonElement>('.car-choice') ?? []) {
-        const next = fresh.querySelector<HTMLButtonElement>(`[data-car="${choice.dataset.car}"]`)
-        if (!next) continue
-        const image = choice.querySelector<HTMLImageElement>('.car-silhouette')
-        const nextImage = next.querySelector<HTMLImageElement>('.car-silhouette')
-        if (image && nextImage && image.src !== nextImage.src) image.src = nextImage.src
-        choice.classList.toggle('active', next.classList.contains('active'))
-        choice.setAttribute('aria-pressed', next.getAttribute('aria-pressed') ?? 'false')
-        syncCarIndicators(choice, next)
-      }
-      const summary = fresh.querySelector('.car-summary')
-      if (summary) picker?.querySelector('.car-summary')?.replaceWith(summary)
-    }
+    const pickerKey = JSON.stringify([masteredCars ?? [], state.preferences.car, appearances, savedSetups])
+    if (pickerKey === previousPickerKey) return
+    previousPickerKey = pickerKey
+    const selected = state.preferences.car
+    showcase.update(raceShopAppearance(state, selected))
+    const picker = frame.body.querySelector<HTMLElement>('.race-preparation-picker')
+    if (picker) updateCarPicker(picker, selected, { appearances, ghostSetups: savedSetups, masteredCars })
   }
   return updateCarPicker
 }
