@@ -7,7 +7,7 @@ describe('race shop appearance', () => {
     const confirmed = { car: 'yellow', paint: 'blue', finish: 'metallic' } as const
     const appearances = { ...raceShopAppearances({}), yellow: confirmed }
     expect(raceShopAppearance({ raceShopAppearances: appearances }, 'yellow')).toBe(confirmed)
-    const ledger = { ...newQuestLedger(0), paintGarage: { yellow: { owned: ['green'], equipped: 'green' } } } as const
+    const ledger = { ...newQuestLedger(0), paintGarage: { yellow: { owned: ['white'], equipped: 'white' } } } as const
     expect(raceShopAppearance({ raceShopAppearances: appearances, quests: { ledger, error: null } }, 'yellow')).toBe(confirmed)
   })
 
