@@ -16,6 +16,7 @@ import { applySessionTitleArtwork } from '@/ui/components/titlePresentation'
 import { winterSeason } from '@/domain/progression/seasonDefinition'
 import { winterCardOutfit } from '@/domain/progression/winterCards'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
+import { cardBackgroundUrl } from '@/presentation/cardBackground'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
 const state: AppSnapshot = {
@@ -393,8 +394,8 @@ it('refreshes the Cup clock, removes expired time and cancels work on unmount', 
   } finally { vi.useRealTimers() }
 })
 
-const backgroundAward = { id: 'theme:winter', seasonId: winterSeason.id, title: 'Winter Legends',
-  artwork: 'winter' as const, acquiredAt: 1 }
+const backgroundAward = { id: 'theme:hearth', seasonId: winterSeason.id, title: 'Winter Legends',
+  artwork: 'hearth' as const, acquiredAt: 1 }
 const backgroundActions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
 
 function chooseHomeBackground(root: HTMLElement, value: string): void {
@@ -411,7 +412,7 @@ it('offers owned backgrounds without a racer and restores the preview on cancel'
   expect(screen.querySelector('[data-action="place-racer"]')).toBeNull()
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background"]')).click()
   chooseHomeBackground(screen, backgroundAward.id)
-  expect(art.style.getPropertyValue('--session-artwork-image')).not.toBe('')
+  expect(art.style.getPropertyValue('--session-artwork-image')).toContain(cardBackgroundUrl('hearth'))
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background-cancel"]')).click()
   expect(art.style.getPropertyValue('--session-artwork-image')).toBe('')
   expect(selectBackground).not.toHaveBeenCalled()
@@ -476,8 +477,9 @@ it('lists multiple backgrounds from the same season by collectible identity', ()
   expect(selectBackground).toHaveBeenCalledWith(second.id)
 })
 
-it('renders the confirmed background while inventory is unavailable', () => {
-  const screen = createHomeScreen({ ...state, selectedSeasonBackground: backgroundAward }, backgroundActions)
-  expect(screen.querySelector<HTMLElement>('.home-artwork')?.style.getPropertyValue('--session-artwork-image')).not.toBe('')
+it('renders the cozy hearth while offline even for a previously cached Winter theme reward', () => {
+  const legacyAward = { ...backgroundAward, id: 'theme:winter', artwork: 'winter' as const }
+  const screen = createHomeScreen({ ...state, selectedSeasonBackground: legacyAward }, backgroundActions)
+  expect(screen.querySelector<HTMLElement>('.home-artwork')?.style.getPropertyValue('--session-artwork-image')).toContain(cardBackgroundUrl('hearth'))
   expect(screen.querySelector('[data-action="home-background"]')).toBeNull()
 })
