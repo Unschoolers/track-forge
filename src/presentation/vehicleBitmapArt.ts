@@ -205,18 +205,22 @@ function bodyAdapter(car: CarId, skin?: VehicleSkinId) {
 }
 
 /** Factory artwork, authored paint resources and normal geometry for one body. */
-export interface VehicleArtworkDescriptor {
-  readonly kind: 'stock' | 'bundled' | 'studio'
+interface VehicleArtworkResources {
   readonly car: CarId
-  readonly skin: VehicleSkinId | undefined
   readonly factoryUrl: string
   readonly bitmap: HTMLImageElement | undefined
   readonly pixels: readonly [number, number]
   readonly paintSource: string | HTMLImageElement | undefined
   readonly paintMask: string | HTMLImageElement | undefined
-  readonly normal: VehicleNormalDescriptor | undefined
+  readonly paintable: boolean
   readonly bounds: ReturnType<typeof vehicleBitmapBounds>
 }
+
+export type VehicleArtworkDescriptor = VehicleArtworkResources & (
+  | { readonly kind: 'stock'; readonly skin: undefined; readonly normal: VehicleNormalDescriptor }
+  | { readonly kind: 'bundled'; readonly skin: BundledVehicleSkinId; readonly normal: VehicleNormalDescriptor }
+  | { readonly kind: 'studio'; readonly skin: StudioSkinId; readonly normal: undefined }
+)
 
 /** Resolve the actual body once. Missing or mismatched Studio art uses stock geometry. */
 export function vehicleArtworkDescriptor(car: CarId, skin?: VehicleSkinId): VehicleArtworkDescriptor {
@@ -225,19 +229,19 @@ export function vehicleArtworkDescriptor(car: CarId, skin?: VehicleSkinId): Vehi
     if (art) return {
       kind: 'studio', car, skin, factoryUrl: art.bitmap.src, bitmap: art.bitmap,
       pixels: [art.bitmap.naturalWidth, art.bitmap.naturalHeight],
-      paintSource: art.source, paintMask: art.mask, normal: undefined, bounds: art.bounds,
+      paintSource: art.source, paintMask: art.mask, paintable: Boolean(art.mask), normal: undefined, bounds: art.bounds,
     }
   } else if (skin && VEHICLE_SKIN_FEATURES[skin].definition.car === car) {
     const art = SEASONAL_VEHICLE_ART[skin]
     return {
       kind: 'bundled', car, skin, factoryUrl: art.url, bitmap: art.bitmap(), pixels: art.pixels,
-      paintSource: art.keyUrl, paintMask: art.maskUrl, normal: art.normal, bounds: art.bounds(),
+      paintSource: art.keyUrl, paintMask: art.maskUrl, paintable: Boolean(art.maskUrl), normal: art.normal, bounds: art.bounds(),
     }
   }
   const art = STOCK_VEHICLE_ART[car]
   return {
     kind: 'stock', car, skin: undefined, factoryUrl: art.url, bitmap: getVehicleBitmap(car), pixels: art.pixels,
-    paintSource: art.keyUrl, paintMask: art.maskUrl, normal: art.normal, bounds: vehicleBitmapBounds(car),
+    paintSource: art.keyUrl, paintMask: art.maskUrl, paintable: Boolean(art.maskUrl), normal: art.normal, bounds: vehicleBitmapBounds(car),
   }
 }
 
