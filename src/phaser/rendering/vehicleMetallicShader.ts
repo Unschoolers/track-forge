@@ -21,14 +21,17 @@ void main() {
   float sky = smoothstep(.70, .84, t) * (1.0 - smoothstep(.84, 1.0, t));
   float shadow = smoothstep(.0, .26, t) * (1.0 - smoothstep(.26, .39, t));
   shadow += smoothstep(.62, .71, t) * (1.0 - smoothstep(.71, .84, t));
+  // Chrome has a subtle smoked mirror tint even between the reflected bands.
+  shadow += finishMaterial.x * .18;
   vec3 bright = mix(vec3(1.0, .97, .90), vec3(.76, .87, 1.0), night);
   vec3 dark = mix(vec3(.09, .13, .20), vec3(.04, .08, .20), night);
   bright = mix(bright, vec3(.95, .98, 1.0), finishMaterial.x * .78);
+  dark = mix(dark, vec3(.035, .055, .09), finishMaterial.x * .6);
   if (finishMaterial.y > 0.0) {
     // The body turns beneath the same world light. Only the highlight shifts hue.
     vec2 view = lightDirection * .5 + .5;
-    vec3 pearl = mix(vec3(.39, 1.0, .83), vec3(.96, .58, 1.0), view.x);
-    pearl = mix(pearl, mix(vec3(1.0, .73, .52), vec3(.49, .76, 1.0), view.y), .40);
+    vec3 pearl = mix(vec3(.15, .96, .79), vec3(.96, .32, 1.0), view.x);
+    pearl = mix(pearl, mix(vec3(1.0, .60, .28), vec3(.30, .62, 1.0), view.y), .32);
     bright = mix(bright, pearl, finishMaterial.y);
   }
   float a = clamp(dot(vec3(highlight, sky, shadow), finishBands) * mask * strength, 0.0, 1.0);
