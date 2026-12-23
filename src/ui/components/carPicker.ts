@@ -2,42 +2,58 @@ import { needsStudioArt } from './vehicleSkinPreview'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
-import { PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
-import { SLEIGH_SKIN_ID, equippedVehicleSkin, vehicleSkinDefinition, type VehicleSkinOwnership, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { PAINT_COLORS } from '@/domain/progression/carPaint'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import { SLEIGH_SKIN_ID, vehicleSkinDefinition } from '@/domain/progression/vehicleSkins'
 import { getVehicleBodyBitmap, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
-import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
+import { canApplyVehicleFinish, createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type { GhostSetup } from '@/application/race/ghostReplay'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
+import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
 import { button, element } from '@/ui/dom'
 
-function carSilhouette(car: CarId, skin: VehicleSkinId | undefined): HTMLImageElement {
+export function carArtworkKey({ car, skin, paint, finish }: ShopAppearance): string {
+  return JSON.stringify([car, skin, paint, finish])
+}
+
+function fixedArtwork(appearance: ShopAppearance, bitmap: HTMLImageElement | undefined): boolean {
+  return appearance.skin === SLEIGH_SKIN_ID || Boolean(bitmap && !canApplyVehicleFinish(bitmap))
+}
+
+/** Labels describe the actual visible body rather than a saved finish hidden by fixed artwork. */
+export function carAppearanceLabels(appearance: ShopAppearance) {
+  const { car, skin, paint, finish } = appearance
+  const bitmap = skin ? getVehicleBodyBitmap(car, skin) : undefined
+  const fixed = fixedArtwork(appearance, bitmap)
+  return {
+    skin: skin ? vehicleSkinDefinition(skin).label : undefined,
+    paint: !fixed && paint !== 'factory' ? `${PAINT_COLORS[paint].label} paint` : undefined,
+    finish: !fixed && finish !== 'matte' ? SHOP_ITEM_DETAILS[finish].label : undefined,
+  }
+}
+
+function renderCarArtwork(image: HTMLImageElement, appearance: ShopAppearance): void {
+  const { car, skin, paint, finish } = appearance
+  const custom = skin !== SLEIGH_SKIN_ID && (paint !== 'factory' || finish !== 'matte')
+  const bitmap = custom ? getVehicleBodyBitmap(car, skin) : undefined
+  const fixed = fixedArtwork(appearance, bitmap)
+  image.src = bitmap && !fixed ? createPaintedVehicleBitmap(bitmap, appearance).toDataURL('image/png') : vehicleSkinUrl(car, skin)
+  if (!fixed && paint !== 'factory') image.dataset.paint = paint
+  else delete image.dataset.paint
+  image.dataset.finish = fixed ? 'matte' : finish
+}
+
+/** Render the same equipped body and finish in every car selection surface. */
+export function createCarArtwork(appearance: ShopAppearance, onReady?: () => void): HTMLImageElement {
   const image = document.createElement('img')
-  image.src = vehicleSkinUrl(car, skin)
   image.alt = ''
   image.setAttribute('aria-hidden', 'true')
   image.classList.add('car-silhouette')
   image.draggable = false
-  return image
-}
-
-function carArtwork(car: CarId, skin: VehicleSkinId | undefined, paint: PaintChoice | undefined): HTMLImageElement {
-  const image = carSilhouette(car, skin)
-  if (paint && paint !== 'factory') {
-    const bitmap = getVehicleBodyBitmap(car, skin)
-    if (bitmap) image.src = createPaintedVehicleBitmap(bitmap, car, paint, { skin }).toDataURL('image/png')
-    image.dataset.paint = paint
-  }
-  return image
-}
-
-/** Render the same equipped body and finish in every car selection surface. */
-export function createCarArtwork(
-  car: CarId, skin: VehicleSkinId | undefined, paint: PaintChoice | undefined, onReady?: () => void,
-): HTMLImageElement {
-  const image = carArtwork(car, skin, paint)
-  if (needsStudioArt(car, skin)) {
-    void loadStudioSkin(skin).then(() => {
-      image.src = carArtwork(car, skin, paint).src
+  renderCarArtwork(image, appearance)
+  if (needsStudioArt(appearance.car, appearance.skin)) {
+    void loadStudioSkin(appearance.skin).then(() => {
+      renderCarArtwork(image, appearance)
       onReady?.()
     }, () => { image.title = 'Skin preview unavailable' })
   }
@@ -54,21 +70,63 @@ export function appendCarMasteryIndicator(choice: HTMLElement): void {
   choice.title = description
 }
 
-function paintLabel(choice: HTMLButtonElement, car: CarId, label: string | undefined, skin: VehicleSkinId | undefined): void {
-  if (label || skin) choice.setAttribute('aria-label', [CAR_SPECS[car].name, skin && vehicleSkinDefinition(skin).label, label].filter(Boolean).join(', '))
+function updateAppearanceLabels(choice: HTMLButtonElement, appearance: ShopAppearance): void {
+  const { skin, paint, finish } = carAppearanceLabels(appearance)
+  const details = [paint, finish].filter(Boolean).join(' · ')
+  const previous = choice.querySelector('.car-choice-paint')
+  if (details) {
+    if (previous) previous.textContent = details
+    else choice.append(element('span', 'car-choice-paint', details))
+  } else previous?.remove()
+  const cosmetics = [skin, paint, finish].filter(Boolean)
+  if (cosmetics.length) choice.setAttribute('aria-label', [CAR_SPECS[appearance.car].name, ...cosmetics].join(', '))
+  else choice.removeAttribute('aria-label')
+}
+
+const currentArtwork = new WeakMap<HTMLButtonElement, string>()
+
+/** Preserve the mounted choice and refresh its actual image only when body equipment changes. */
+export function updateCarChoiceAppearance(choice: HTMLButtonElement, appearance: ShopAppearance): void {
+  const key = carArtworkKey(appearance)
+  if (currentArtwork.get(choice) === key) return
+  currentArtwork.set(choice, key)
+  const updateLabels = () => {
+    if (currentArtwork.get(choice) === key) updateAppearanceLabels(choice, appearance)
+  }
+  const image = createCarArtwork(appearance, updateLabels)
+  choice.querySelector('.car-silhouette')?.remove()
+  choice.prepend(image)
+  updateLabels()
+}
+
+export interface CarPickerOptions {
+  readonly masteredCars?: readonly CarId[] | undefined
+  readonly disabled?: boolean
+  readonly ghostSetups?: readonly GhostSetup[] | undefined
+  readonly appearances?: Readonly<Partial<Record<CarId, ShopAppearance>>> | undefined
 }
 
 export function createCarPicker(
   selected: CarId,
   select: (car: CarId) => void,
-  options: { masteredCars?: readonly CarId[] | undefined; disabled?: boolean; ghostSetups?: readonly GhostSetup[] | undefined; vintage?: boolean | undefined; ownership?: VehicleSkinOwnership | undefined; paints?: Partial<Record<CarId, PaintChoice>> | undefined } = {},
+  options: CarPickerOptions = {},
 ): HTMLElement {
   const section = element('section', 'setup-section')
   section.append(element('h3', 'setup-label', 'CHOOSE YOUR CAR'))
   const row = element('div', 'car-picker')
   for (const car of CAR_IDS) {
-    row.append(createCarChoice(car, selected, select, options))
+    const spec = CAR_SPECS[car]
+    const choice = button(spec.name.toUpperCase(), `car-${car}`, () => select(car), 'car-choice')
+    choice.dataset.car = car
+    choice.style.setProperty('--car-color', spec.color)
+    row.append(choice)
   }
+  section.append(row)
+  updateCarPicker(section, selected, options)
+  return section
+}
+
+function carSummary(selected: CarId): HTMLElement {
   const spec = CAR_SPECS[selected]
   const summary = element('div', 'car-summary')
   summary.append(
@@ -97,34 +155,33 @@ export function createCarPicker(
     stats.append(stat)
   }
   summary.append(stats)
-  section.append(row, summary)
-  return section
+  return summary
 }
 
-function createCarChoice(
-  car: CarId,
-  selected: CarId,
-  select: (car: CarId) => void,
-  options: NonNullable<Parameters<typeof createCarPicker>[2]>,
-): HTMLButtonElement {
-  const spec = CAR_SPECS[car]
-  const choice = button(spec.name.toUpperCase(), `car-${car}`, () => select(car),
-    `car-choice${car === selected ? ' active' : ''}`)
-  choice.disabled = options.disabled ?? false
-  const skin = equippedVehicleSkin(options.ownership ?? (options.vintage ? { vintageSkin: 'equipped' } : undefined), car)
-  const paint = skin === SLEIGH_SKIN_ID ? 'factory' : options.paints?.[car]
-  const label = paint && paint !== 'factory' ? `${PAINT_COLORS[paint].label} paint` : undefined
-  const image = createCarArtwork(car, skin, paint, () => paintLabel(choice, car, label, skin))
-  choice.prepend(image)
-  choice.dataset.car = car
-  choice.style.setProperty('--car-color', spec.color)
-  choice.setAttribute('aria-pressed', String(car === selected))
-  if (label) choice.append(element('span', 'car-choice-paint', label))
-  paintLabel(choice, car, label, skin)
+function updateIndicators(choice: HTMLButtonElement, car: CarId, options: CarPickerOptions): void {
+  choice.querySelector('.setup-ghost-indicator')?.remove()
+  choice.querySelector('.setup-mastery-indicator')?.remove()
+  choice.removeAttribute('aria-description')
+  choice.removeAttribute('title')
   const ghostLaps = options.ghostSetups?.filter(setup => setup.car === car).map(setup => setup.laps)
   if (ghostLaps?.length) appendAvailableGhost(choice, ghostLaps)
   if (options.masteredCars?.includes(car)) appendCarMasteryIndicator(choice)
-  return choice
+}
+
+/** Keep selection, accessible indicators and actual mounted images in sync. */
+export function updateCarPicker(picker: HTMLElement, selected: CarId, options: CarPickerOptions): void {
+  for (const car of CAR_IDS) {
+    const choice = picker.querySelector<HTMLButtonElement>(`[data-car="${car}"]`)
+    if (!choice) continue
+    choice.disabled = options.disabled ?? false
+    choice.classList.toggle('active', car === selected)
+    choice.setAttribute('aria-pressed', String(car === selected))
+    updateCarChoiceAppearance(choice, options.appearances?.[car] ?? { car, paint: 'factory', finish: 'matte' })
+    updateIndicators(choice, car, options)
+  }
+  const previous = picker.querySelector('.car-summary')
+  if (previous) previous.replaceWith(carSummary(selected))
+  else picker.append(carSummary(selected))
 }
 
 function appendAvailableGhost(choice: HTMLButtonElement, laps: readonly number[]): void {
