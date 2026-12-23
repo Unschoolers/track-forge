@@ -62,11 +62,13 @@ async function mountStorefront(page, baseURL) {
 }
 
 async function capture(page, testInfo, name) {
-  const gap = await page.locator('.shop-wallet').evaluate(wallet => {
-    const title = document.querySelector('.modal-title')
-    return wallet.getBoundingClientRect().left - title.getBoundingClientRect().right
+  const headerFits = await page.locator('.shop-wallet').evaluate(wallet => {
+    const title = document.querySelector('.modal-title').getBoundingClientRect()
+    const bounds = wallet.getBoundingClientRect()
+    const overlap = bounds.left < title.right && bounds.right > title.left && bounds.top < title.bottom && bounds.bottom > title.top
+    return !overlap && bounds.left >= 0 && bounds.right <= window.innerWidth
   })
-  expect(gap).toBeGreaterThanOrEqual(2)
+  expect(headerFits).toBe(true)
   const path = testInfo.outputPath(`${name}.png`)
   await page.screenshot({ path, animations: 'disabled' })
   await testInfo.attach(name, { path, contentType: 'image/png' })
@@ -76,14 +78,20 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
   await page.setViewportSize(VIEWPORT)
   const unexpected = await mountStorefront(page, baseURL)
   await expect(page.getByLabel('Shop wallet')).toContainText('153 coins')
-  await expect(page.getByLabel('Featured')).toContainText('200 coins')
+  await expect(action(page, 'shop-item-metallic')).toHaveAttribute('aria-label', 'Metallic, 200 coins, Featured')
+  await expect(page.locator('.shop-purchase-dock')).toContainText('200 coins')
+  await expect(action(page, 'shop-buy')).toHaveText('Get coins')
   await expect(page.getByRole('region', { name: 'Selected cosmetic' }).locator('canvas')).toBeVisible()
   await expect(action(page, 'shop-buy')).toBeInViewport({ ratio: 0.99 })
   await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
-  await expect(page.locator('[data-cosmetic]')).toHaveCount(6)
-  await expect(action(page, 'shop-item-smoke')).toBeInViewport({ ratio: 0.99 })
+  await expect(action(page, 'shop-item-smoke')).toHaveCount(0)
+  await expect(action(page, 'shop-item-pearlescent')).toBeInViewport({ ratio: 0.99 })
   await capture(page, testInfo, '01-shop-blue-metallic-390x844')
   for (const item of ['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'metallic']) {
+    const category = ['neon', 'streaks', 'smoke'].includes(item) ? 'effects' : 'finishes'
+    const tab = action(page, `shop-category-${category}`)
+    if (await tab.getAttribute('aria-pressed') !== 'true') await tab.tap()
+    await expect(action(page, category === 'effects' ? 'shop-item-metallic' : 'shop-item-smoke')).toHaveCount(0)
     await action(page, `shop-item-${item}`).tap()
     await expect(action(page, `shop-item-${item}`)).toHaveAttribute('aria-pressed', 'true')
     if (item === 'streaks' || item === 'smoke') await action(page, 'shop-color-gold').tap()
@@ -97,6 +105,7 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
     const buy = action(page, 'shop-buy')
     await buy.scrollIntoViewIfNeeded()
     await expect(buy).toBeInViewport({ ratio: 0.99 })
+    await action(page, 'shop-drive').scrollIntoViewIfNeeded()
     await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
     await capture(page, testInfo, `01-shop-blue-metallic-${viewport.width}x${viewport.height}`)
   }

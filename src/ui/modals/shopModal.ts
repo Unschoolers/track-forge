@@ -9,7 +9,7 @@ import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame, type ModalFrame } from './modalFrame'
 import { createShopCheckout, quoteCheckout, sameShopReview, shopNow, type ShopCheckoutDraft, type ShopReview } from './shopCheckout'
-import { catalogSelection, createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopProductAppearance, shopVehiclePreview, type ShopCategory } from './shopProducts'
+import { catalogSelection, createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopCategoryFor, shopProductAppearance, shopVehiclePreview, type ShopCategory } from './shopProducts'
 import type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest } from './shopStorefrontModel'
 
 export type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest, ShopStorefrontResult } from './shopStorefrontModel'
@@ -26,7 +26,7 @@ interface ShopScreen {
   car: CarId
   item: ShopItemId | undefined
   color: PaintColor | undefined
-  category: ShopCategory
+  category: ShopCategory | undefined
   stage: Stage
   busy: AbortController | undefined
   waiting: boolean
@@ -42,7 +42,7 @@ const REVIEW_CHANGED = 'Shop terms changed. Review the updated quantities before
 export function createShopModal(model: ShopStorefrontModel, actions: ShopStorefrontActions): HTMLElement {
   const frame = createModalFrame('Shop', '', () => back(screen), 'shop-modal', 'screen')
   const screen: ShopScreen = {
-    model, actions, frame, car: model.car, item: model.item, color: model.color, category: 'all',
+    model, actions, frame, car: model.car, item: model.item, color: model.color, category: undefined,
     stage: initialStage(model), busy: undefined, waiting: false, disposed: false, alert: undefined, transition: undefined,
   }
   actions.registerCleanup?.(() => dispose(screen))
@@ -88,7 +88,7 @@ function updateModel(screen: ShopScreen, model: ShopStorefrontModel): void {
     screen.car = model.car
     screen.item = model.item
     screen.color = model.color
-    screen.category = 'all'
+    screen.category = undefined
     screen.stage = initialStage(model)
     return
   }
@@ -133,6 +133,7 @@ function render(screen: ShopScreen, focusAction?: string): void {
   const { frame, model, stage, alert } = screen
   const active = document.activeElement
   const restore = active instanceof HTMLElement && frame.overlay.contains(active) ? active.dataset.action : undefined
+  frame.overlay.classList.toggle('shop-browsing', stage.kind === 'browse')
   const body = element('div', 'shop-body')
   const wallet = shopWalletStrip(screen)
   const previousWallet = frame.header.querySelector('.shop-wallet')
@@ -161,16 +162,23 @@ function shopWalletStrip(screen: ShopScreen): HTMLElement {
   const { model, stage } = screen
   const panel = createUiSurface('section', 'shop-wallet', 'dense')
   panel.setAttribute('aria-label', 'Shop wallet')
-  const funds = element('div', 'shop-wallet-funds')
-  const rate = element('span', 'shop-note', `${model.config.rate} coins / spare SR`)
-  rate.setAttribute('aria-label', `${model.config.rate} coins per spare Super Rare can`)
-  funds.append(element('strong', 'shop-balance', `${model.wallet.coins.toLocaleString()} coins`), rate)
-  panel.append(funds)
+  const balance = `${model.wallet.coins.toLocaleString()} coins`
   if (stage.kind === 'browse') {
-    const exchange = createMenuAction('Sell cans', 'shop-exchange', () => beginCheckout(screen, {}))
-    exchange.setAttribute('aria-label', 'Sell spare Super Rare cans')
+    const exchange = createMenuAction('', 'shop-exchange', () => beginCheckout(screen, {}))
+    exchange.classList.add('shop-wallet-exchange')
+    exchange.setAttribute('aria-label', `Sell spare Super Rare cans (${balance})`)
+    exchange.title = `${model.config.rate} coins per spare Super Rare can`
+    const plus = element('span', 'shop-wallet-plus', '+')
+    plus.setAttribute('aria-hidden', 'true')
+    exchange.append(element('strong', 'shop-balance', balance), plus)
     exchange.disabled = Boolean(screen.busy || screen.waiting)
     panel.append(exchange)
+  } else {
+    const funds = element('div', 'shop-wallet-funds')
+    const rate = element('span', 'shop-note', `${model.config.rate} coins / spare SR`)
+    rate.setAttribute('aria-label', `${model.config.rate} coins per spare Super Rare can`)
+    funds.append(element('strong', 'shop-balance', balance), rate)
+    panel.append(funds)
   }
   return panel
 }
@@ -192,6 +200,7 @@ function screenModel(screen: ShopScreen): ShopStorefrontModel {
 function browse(screen: ShopScreen): HTMLElement {
   const model = screenModel(screen)
   screen.item = catalogSelection(model, screen)
+  if (screen.item && !screen.category) screen.category = shopCategoryFor(screen.item)
   const products = element('div', 'shop-browse')
   const { carPicker, catalog } = createShopCatalog(model, screen, {
     selectCar: car => select(screen, { car, color: undefined }),
@@ -201,14 +210,14 @@ function browse(screen: ShopScreen): HTMLElement {
   products.append(carPicker)
   const product = currentProduct(screen)
   if (product?.owned || product?.offer) {
-    products.append(createShopProduct(model, product, Boolean(screen.busy || screen.waiting), {
+    const { preview, dock } = createShopProduct(model, product, Boolean(screen.busy || screen.waiting), {
       selectColor: color => select(screen, { color }),
       checkout: () => beginCheckout(screen, { key: product.key }),
       equip: () => { void equip(screen) },
       drive: () => { void tryDrive(screen) },
-    }))
-  }
-  products.append(catalog)
+    })
+    products.append(preview, catalog, dock)
+  } else products.append(catalog)
   return products
 }
 
@@ -226,7 +235,6 @@ function select(screen: ShopScreen, choice: Partial<Pick<ShopScreen, 'car' | 'ca
 function selectProduct(screen: ShopScreen, item: ShopItemId): void {
   if (screen.busy || screen.disposed) return
   select(screen, { item, color: undefined })
-  screen.frame.body.querySelector('.shop-selected-product')?.scrollIntoView?.({ block: 'nearest' })
 }
 
 function currentProduct(screen: ShopScreen) {

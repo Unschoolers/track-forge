@@ -17,13 +17,17 @@ import { createMenuAction } from '@/ui/menu/menuControls'
 import { shopNow } from './shopCheckout'
 import type { ShopStorefrontModel } from './shopStorefrontModel'
 
-export type ShopCategory = 'all' | 'finishes' | 'effects'
-const categoryNames = { all: 'All', finishes: 'Finishes', effects: 'Effects' } as const
+export type ShopCategory = 'finishes' | 'effects'
+const categoryNames = { finishes: 'Finishes', effects: 'Effects' } as const
+
+export function shopCategoryFor(item: ShopItemId | undefined): ShopCategory {
+  return isShopEffect(item) ? 'effects' : 'finishes'
+}
 
 interface ShopCatalogSelection {
   readonly car: CarId
   readonly item: ShopItemId | undefined
-  readonly category: ShopCategory
+  readonly category: ShopCategory | undefined
 }
 
 interface Product {
@@ -55,16 +59,13 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
   const categories = createUiSurface('nav', 'shop-category-picker')
   categories.setAttribute('aria-label', 'Shop categories')
   for (const [category, name] of Object.entries(categoryNames) as [ShopCategory, string][]) {
-    categories.append(pressedAction(name, `shop-category-${category}`, selection.category === category, () => actions.selectCategory(category)))
+    categories.append(pressedAction(name, `shop-category-${category}`, (selection.category ?? 'finishes') === category, () => actions.selectCategory(category)))
   }
   content.append(categories)
   const products = carProducts(model, selection)
   const featured = products.filter(product => product.offer?.featured && !product.owned)
   const remaining = products.filter(product => !featured.includes(product))
-  const groups = element('div', 'shop-collections')
-  if (featured.length) groups.append(productGroup('Featured', featured, selection, actions.selectItem))
-  if (remaining.length) groups.append(productGroup('Cosmetics', remaining, selection, actions.selectItem))
-  if (products.length) content.append(groups)
+  if (products.length) content.append(productGroup([...featured, ...remaining], selection, actions.selectItem))
   if (!products.length) content.append(element('p', 'shop-note', 'No offers in this category for this car.'))
   return { carPicker, catalog: content }
 }
@@ -72,7 +73,7 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
 function carProducts(model: ShopStorefrontModel, { car, category }: ShopCatalogSelection): Product[] {
   const now = shopNow(model)
   return SHOP_PREVIEW_ITEMS.flatMap(item => {
-    if (category !== 'all' && category !== (isShopFinish(item) ? 'finishes' : 'effects')) return []
+    if (category && category !== shopCategoryFor(item)) return []
     const key = { car, item }
     const owned = ownsShopItem(model.wallet, key)
     const offer = resolveOffer(model.config, key, now)
@@ -88,26 +89,31 @@ export function catalogSelection(model: ShopStorefrontModel, selection: ShopCata
   return (featured ?? products[0])?.key.item
 }
 
-function productGroup(label: string, products: readonly Product[], selection: ShopCatalogSelection, select: CatalogActions['selectItem']): HTMLElement {
-  const section = createUiSurface('section', 'shop-product-group', 'dense')
-  section.setAttribute('aria-label', label)
-  const promoted = label === 'Featured'
-  for (const { key: { item }, owned, offer } of products) {
-    const button = pressedAction('', `shop-item-${item}`, selection.item === item, () => select(item))
-    const name = element('strong', 'shop-product-name', SHOP_ITEM_DETAILS[item].label)
-    const price = element('span', 'shop-product-price', owned ? 'Owned' : `${offer?.price} coins`)
-    if (!owned && offer?.basePrice && offer.basePrice > offer.price)
-      price.prepend(element('del', 'shop-old-price', `${offer.basePrice} coins`), ' ')
-    button.dataset.cosmetic = item
-    if (promoted) {
-      const badge = element('span', 'shop-feature-star', '★')
-      badge.setAttribute('aria-hidden', 'true')
-      button.append(badge)
-    }
-    button.append(name, price)
-    section.append(button)
-  }
+function productGroup(products: readonly Product[], selection: ShopCatalogSelection, select: CatalogActions['selectItem']): HTMLElement {
+  const section = createUiSurface('section', 'shop-product-group')
+  section.setAttribute('aria-label', 'Shop items')
+  for (const product of products) section.append(productChoice(product, selection.item, select))
   return section
+}
+
+function productChoice({ key: { item }, owned, offer }: Product, selected: ShopItemId | undefined, select: CatalogActions['selectItem']): HTMLElement {
+  const control = pressedAction('', `shop-item-${item}`, selected === item, () => select(item))
+  const label = SHOP_ITEM_DETAILS[item].label
+  const promoted = Boolean(offer?.featured && !owned)
+  const price = owned ? 'Owned' : `${offer?.price} coins`
+  control.classList.add('shop-item-card')
+  control.dataset.cosmetic = item
+  control.setAttribute('aria-label', `${label}, ${price}${promoted ? ', Featured' : ''}`)
+  const sample = element('span', 'shop-item-sample')
+  sample.setAttribute('aria-hidden', 'true')
+  control.append(sample, element('strong', 'shop-product-name', label))
+  if (owned) control.append(element('span', 'shop-item-status', 'Owned'))
+  if (promoted) {
+    const badge = element('span', 'shop-feature-star', '★')
+    badge.setAttribute('aria-hidden', 'true')
+    control.append(badge)
+  }
+  return control
 }
 
 function pressedAction(label: string, action: string, pressed: boolean, run: () => void): HTMLButtonElement {
@@ -164,29 +170,61 @@ function equipmentAction(product: SelectedShopProduct, busy: boolean, onEquip: (
   return equip
 }
 
-export function createShopProduct(model: ShopStorefrontModel, product: SelectedShopProduct, busy: boolean, actions: ProductActions): HTMLElement {
-  const { key, colors, color, appearance, owned, offer } = product
-  const section = createUiSurface('section', 'shop-selected-product')
-  section.setAttribute('aria-label', 'Selected cosmetic')
-  const name = SHOP_ITEM_DETAILS[key.item].label
-  section.append(element('h3', 'shop-title', `${name} · ${CAR_SPECS[key.car].name}`), shopVehiclePreview(product),
-    element('p', 'shop-note', SHOP_ITEM_DETAILS[key.item].description))
-  if (isShopEffect(key.item)) section.append(createShopColorChoices({ item: key.item, colors, color, driving: busy }, actions.selectColor))
-  const shopActions = element('div', 'shop-actions')
+export function createShopProduct(model: ShopStorefrontModel, product: SelectedShopProduct, busy: boolean, actions: ProductActions) {
+  const { key, colors, color, offer } = product
+  const preview = createUiSurface('section', 'shop-selected-product', 'dense')
+  preview.setAttribute('aria-label', 'Selected cosmetic')
+  preview.append(productHeading(model, product, busy, actions.drive), shopVehiclePreview(product))
+  if (isShopEffect(key.item)) preview.append(createShopColorChoices({ item: key.item, colors, color, driving: busy }, actions.selectColor))
+  if (model.trialUnavailable && offer) preview.append(element('p', 'shop-note', model.trialUnavailable))
+  return { preview, dock: purchaseDock(model, product, busy, actions) }
+}
+
+function productHeading(model: ShopStorefrontModel, product: SelectedShopProduct, busy: boolean, onDrive: () => void): HTMLElement {
+  const { key, offer, appearance } = product
+  const heading = element('div', 'shop-product-heading')
+  const details = element('div')
+  details.append(element('h3', 'shop-title', SHOP_ITEM_DETAILS[key.item].label), element('p', 'shop-note', SHOP_ITEM_DETAILS[key.item].description))
+  heading.append(details)
   if (offer) {
-    const drive = createMenuAction('Test drive', 'shop-drive', actions.drive)
+    const drive = createMenuAction('Test drive', 'shop-drive', onDrive)
+    drive.classList.add('shop-test-drive')
     drive.disabled = busy || !appearance || Boolean(model.trialUnavailable)
-    shopActions.append(drive)
+    heading.append(drive)
   }
-  if (owned) shopActions.append(equipmentAction(product, busy || Boolean(model.unavailable), actions.equip))
-  else if (offer) {
-    const checkout = createMenuAction(`Buy · ${offer.price} coins`, 'shop-buy', actions.checkout, 'primary')
-    checkout.disabled = busy || !appearance || Boolean(model.unavailable)
-    shopActions.append(checkout)
+  return heading
+}
+
+function purchaseDock(model: ShopStorefrontModel, product: SelectedShopProduct, busy: boolean, actions: ProductActions): HTMLElement {
+  const { owned, offer, appearance } = product
+  const dock = createUiSurface('section', 'shop-purchase-dock')
+  dock.setAttribute('aria-label', 'Purchase and equipment')
+  const status = element('div', 'shop-product-status')
+  const disabled = busy || Boolean(model.unavailable)
+  if (owned) {
+    status.append(element('strong', 'shop-dock-price', alreadyEquipped(product) ? 'Equipped' : 'Owned'))
+    const equip = equipmentAction(product, disabled, actions.equip)
+    equip.classList.add('shop-primary-action')
+    dock.append(status, equip)
+  } else if (offer) {
+    const shortfall = Math.max(0, offer.price - model.wallet.coins)
+    status.append(offerPrice(offer))
+    if (shortfall) status.append(element('p', 'shop-note', `${shortfall.toLocaleString()} more coins needed`))
+    const checkout = createMenuAction(shortfall ? 'Get coins' : 'Buy', 'shop-buy', actions.checkout, 'primary')
+    checkout.classList.add('shop-primary-action')
+    checkout.disabled = disabled || !appearance
+    dock.append(status, checkout)
   }
-  if (model.trialUnavailable && offer) section.append(element('p', 'shop-note', model.trialUnavailable))
-  section.append(shopActions)
-  return section
+  return dock
+}
+
+function offerPrice(offer: ShopOffer): HTMLElement {
+  const price = element('strong', 'shop-dock-price', `${offer.price.toLocaleString()} coins`)
+  const coin = element('span', 'shop-coin-icon')
+  coin.setAttribute('aria-hidden', 'true')
+  price.prepend(coin)
+  if (offer.basePrice && offer.basePrice > offer.price) price.prepend(element('del', 'shop-old-price', `${offer.basePrice.toLocaleString()} coins`), ' ')
+  return price
 }
 
 export function shopVehiclePreview(product: SelectedShopProduct): HTMLElement {
