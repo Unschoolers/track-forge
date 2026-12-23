@@ -5,6 +5,7 @@ import { winterSeason } from '@/domain/progression/seasonDefinition'
 import { cardBackgroundUrl } from '@/presentation/cardBackground'
 import { createSeasonLibrary } from '@/ui/admin/seasonStudio/library'
 import { createPromoEditor } from '@/ui/admin/seasonStudio/promoEditor'
+import { createWelcomeBackground } from '@/ui/admin/seasonStudio/welcomeBackground'
 import { winterPromotion } from '@/ui/modals/promotion'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -37,6 +38,8 @@ async function setup(saved = false, pinned = false) {
 
 it('previews only published uploads and saves the exact revision separately from the season', async () => {
   const { input, image, choose, save, request, library } = await setup()
+  const welcome = createWelcomeBackground(library)
+  expect(welcome.querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
   expect([...input.options].map(option => option.value)).toEqual(['', key])
   expect(save.disabled).toBe(true)
   choose(key)
@@ -48,6 +51,7 @@ it('previews only published uploads and saves the exact revision separately from
   await vi.waitFor(() => expect(library.poster).toEqual(ref))
   expect(save.disabled).toBe(true)
   expect(library.dirty).toBe(false)
+  expect(createWelcomeBackground(library).querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
 })
 
 it('allows reverting to bundled art and keeps the previous poster on a conflict', async () => {
@@ -77,14 +81,15 @@ it('blocks a broken preview without letting a late image error disable the curre
   expect(save.disabled).toBe(false)
 })
 
-it('shows the pinned collectible separately from an editable startup image', async () => {
+it('shows the corrected room for a legacy pinned promo without tying it to the startup image', async () => {
   const { choose, panel, save, request, library } = await setup(true, true)
-  const welcome = () => requireFixture(panel.querySelector<HTMLElement>('.season-welcome-background'))
-  expect(welcome().textContent).toContain('Locked')
-  expect(welcome().querySelector('img')?.src).toBe(cardBackgroundUrl(ref))
+  const welcome = createWelcomeBackground(library)
+  expect(panel.querySelector('.season-welcome-background')).toBeNull()
+  expect(welcome.textContent).toContain('Fixed')
+  expect(welcome.querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
   choose('')
   request.mockResolvedValueOnce({ id, poster: null })
   save.click()
   await vi.waitFor(() => expect(library.poster).toBeNull())
-  expect(welcome().querySelector('img')?.src).toBe(cardBackgroundUrl(ref))
+  expect(createWelcomeBackground(library).querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
 })
