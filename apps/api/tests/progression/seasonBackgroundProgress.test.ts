@@ -4,7 +4,7 @@ import { backgroundDefinitionForReward, seasonBackgroundDefinition } from '../..
 import { winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import { advanceForgePassFromCup, createProgress, publicProgress } from '../../src/progression/progress.js'
 import { progressionRewardGrants } from '../../src/progression/progressionRewardGrants.js'
-import { awardSeasonBackground, equipSeasonBackground } from '../../src/progression/seasonBackgroundOwnership.js'
+import { awardSeasonBackground, correctWinterWelcome, equipSeasonBackground } from '../../src/progression/seasonBackgroundOwnership.js'
 
 const now = winterSeason.endsAt
 const seasonId = '12345678-1234-4234-8234-123456789abc'
@@ -62,4 +62,49 @@ it('omits incompatible season definitions and ownership from legacy responses', 
   expect(publicProgress(progress, undefined, true).backgroundAwards).toHaveLength(1)
   expect(publicProgress({ ...initial, seasonPasses: [{ season: { ...season, free: winterSeason.free },
     progress: { seasonId, days: [], spins: [] } }] }).seasonPasses).toHaveLength(1)
+})
+
+const wrongPoster = { id: 'winter-promo', revision: 'a'.repeat(64) }
+
+it.each(['winter', wrongPoster] as const)('corrects a previously owned Winter welcome without changing its acquisition date or issuing a duplicate reward ($artwork)', artwork => {
+  const old = backgroundDefinitionForReward(winterSeason.id, { kind: 'background', title: winterSeason.title, artwork })
+  const owned = { ...initial, backgroundAwards: [{ ...old, acquiredAt: now - 1 }], selectedBackgroundId: old.id }
+  const corrected = correctWinterWelcome(owned)
+  const intended = seasonBackgroundDefinition(winterSeason)
+  expect(corrected.backgroundAwards).toEqual([{ ...intended, acquiredAt: now - 1 }])
+  expect(corrected.selectedBackgroundId).toBe(intended.id)
+  expect(progressionRewardGrants(owned, corrected, now)).toEqual([])
+  expect(correctWinterWelcome(corrected)).toBe(corrected)
+  expect(awardSeasonBackground(corrected, intended, now)).toBe(corrected)
+})
+
+it('deduplicates an already owned hearth, preserves first acquisition and leaves unrelated selections alone', () => {
+  const old = backgroundDefinitionForReward(winterSeason.id, { kind: 'background', title: winterSeason.title, artwork: 'winter' })
+  const hearth = backgroundDefinitionForReward(seasonId, { kind: 'background', title: 'Cozy home', artwork: 'hearth' })
+  const unrelated = backgroundDefinitionForReward(seasonId, red)
+  const owned = { ...initial, backgroundAwards: [
+    { ...old, acquiredAt: now - 2 }, { ...hearth, acquiredAt: now - 1 }, { ...unrelated, acquiredAt: now },
+  ], selectedBackgroundId: unrelated.id }
+  const corrected = correctWinterWelcome(owned)
+  expect(corrected.backgroundAwards).toEqual([
+    { ...unrelated, acquiredAt: now }, { ...seasonBackgroundDefinition(winterSeason), acquiredAt: now - 2 },
+  ])
+  expect(corrected.selectedBackgroundId).toBe(unrelated.id)
+  expect(progressionRewardGrants(owned, corrected, now)).toEqual([])
+})
+
+it('allows a later genuine explicit reward of the retired poster without colliding with the historical Winter receipt', () => {
+  const old = backgroundDefinitionForReward(winterSeason.id, { kind: 'background', title: winterSeason.title, artwork: wrongPoster })
+  const owned = { ...initial, backgroundAwards: [{ ...old, acquiredAt: now - 1 }], selectedBackgroundId: old.id }
+  const historical = progressionRewardGrants(initial, owned, now - 1)[0]
+  const actual = backgroundDefinitionForReward(seasonId, { kind: 'background', title: 'Collector artwork', artwork: wrongPoster })
+  const earned = awardSeasonBackground(owned, actual, now + 1)
+  expect(earned.backgroundAwards).toEqual([
+    { ...seasonBackgroundDefinition(winterSeason), acquiredAt: now - 1 }, { ...actual, acquiredAt: now + 1 },
+  ])
+  expect(earned.selectedBackgroundId).toBe('theme:hearth')
+  const grants = progressionRewardGrants(owned, earned, now + 1)
+  expect(grants).toHaveLength(1)
+  expect(grants[0]?.id).not.toBe(historical?.id)
+  expect(grants[0]?.items).toEqual([{ rewardId: actual.id, kind: 'background', quantity: 1 }])
 })
