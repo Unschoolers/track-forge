@@ -393,7 +393,7 @@ it('refreshes the Cup clock, removes expired time and cancels work on unmount', 
   } finally { vi.useRealTimers() }
 })
 
-const backgroundAward = { seasonId: '12345678-1234-4234-8234-123456789abc', title: 'Winter Legends',
+const backgroundAward = { id: 'background-winter', title: 'Winter Legends',
   artwork: 'winter' as const, acquiredAt: 1 }
 const backgroundActions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
 
@@ -405,12 +405,12 @@ function chooseHomeBackground(root: HTMLElement, value: string): void {
 
 it('offers owned backgrounds without a racer and restores the preview on cancel', () => {
   const selectBackground = vi.fn(async () => undefined)
-  const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward], selectedBackgroundSeasonId: null }
+  const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward], selectedBackgroundId: null }
   const screen = createHomeScreen({ ...state, quests }, { ...backgroundActions, selectBackground })
   const art = requireFixture(screen.querySelector<HTMLElement>('.home-artwork'))
   expect(screen.querySelector('[data-action="place-racer"]')).toBeNull()
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background"]')).click()
-  chooseHomeBackground(screen, backgroundAward.seasonId)
+  chooseHomeBackground(screen, backgroundAward.id)
   expect(art.style.getPropertyValue('--session-artwork-image')).not.toBe('')
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background-cancel"]')).click()
   expect(art.style.getPropertyValue('--session-artwork-image')).toBe('')
@@ -424,11 +424,11 @@ it('previews a background with racer placement and commits both on Done', async 
     ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } }
   const screen = createHomeScreen({ ...state, quests }, { ...backgroundActions, selectBackground, placeRacer })
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="place-racer"]')).click()
-  chooseHomeBackground(screen, backgroundAward.seasonId)
+  chooseHomeBackground(screen, backgroundAward.id)
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="avatar-smaller"]')).click()
   expect(selectBackground).not.toHaveBeenCalled()
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="avatar-done"]')).click()
-  await vi.waitFor(() => expect(selectBackground).toHaveBeenCalledWith(backgroundAward.seasonId))
+  await vi.waitFor(() => expect(selectBackground).toHaveBeenCalledWith(backgroundAward.id))
   await vi.waitFor(() => expect(placeRacer).toHaveBeenCalledWith(expect.objectContaining({ scale: expect.closeTo(.65) })))
   expect(screen.classList.contains('avatar-placement-active')).toBe(false)
 })
@@ -440,7 +440,7 @@ it('keeps the placement draft open when background saving fails and allows cance
     ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } }
   const screen = createHomeScreen({ ...state, quests }, { ...backgroundActions, selectBackground, placeRacer })
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="place-racer"]')).click()
-  chooseHomeBackground(screen, backgroundAward.seasonId)
+  chooseHomeBackground(screen, backgroundAward.id)
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="avatar-done"]')).click()
   await vi.waitFor(() => expect(screen.querySelector('[role="status"]')?.textContent).toContain('Offline'))
   expect(screen.classList.contains('avatar-placement-active')).toBe(true)
@@ -452,7 +452,7 @@ it('keeps the placement draft open when background saving fails and allows cance
 it('restores the default background and hides controls without an available inventory', async () => {
   const selectBackground = vi.fn(async () => undefined)
   const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward],
-    selectedBackgroundSeasonId: backgroundAward.seasonId }
+    selectedBackgroundId: backgroundAward.id }
   const screen = createHomeScreen({ ...state, quests }, { ...backgroundActions, selectBackground })
   requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background"]')).click()
   chooseHomeBackground(screen, '')
