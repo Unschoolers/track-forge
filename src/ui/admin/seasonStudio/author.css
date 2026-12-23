@@ -30,3 +30,6 @@
 @media (min-width: 480px) {
   .season-fields.season-music { grid-template-columns: minmax(0, 1fr) auto; }
 }
+
+.season-welcome-background { display: grid; grid-template-columns: minmax(0, 96px) minmax(0, 1fr); align-items: center; gap: .75rem; }
+.season-welcome-background img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: .4rem; }
