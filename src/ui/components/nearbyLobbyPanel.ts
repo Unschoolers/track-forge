@@ -1,3 +1,5 @@
+import type { CarId } from '@/domain/model'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { weatherDefinition } from '@/domain/race/weather'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CAR_SPECS } from '@/domain/config'
@@ -70,7 +72,9 @@ function lobbyPlayerRow(
   return row
 }
 
-export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, preview?: HTMLElement, garage?: () => void): void {
+export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, {
+  preview, garage, appearances,
+}: { preview?: HTMLElement | undefined; garage?: (() => void) | undefined; appearances?: Readonly<Partial<Record<CarId, ShopAppearance>>> | undefined } = {}): void {
   const localSlot = nearby.localSlot()
   const metadata = lobbyMetadata(snapshot)
   const rosterPanel = createUiSurface('section', 'setup-section nearby-lobby-roster')
@@ -86,6 +90,7 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
   rosterPanel.append(heading, roster)
   populateRacePreparation(frame.body, {
     car: snapshot.localCar,
+    appearances,
     selectCar: car => nearby.selectLobbyCar(car),
     carLocked: Boolean(snapshot.hostCar) || snapshot.unlockPending || snapshot.localReady,
     preview,
