@@ -32,9 +32,12 @@ it('retains bright highlights and opaque white panels on keyed bodies', () => {
   const black = pixels.slice()
   recolorBodyPixels(pixels, 'yellow', 'white', undefined, mask)
   expect(pixels[0]).toBeGreaterThan(245)
-  recolorBodyPixels(black, 'yellow', 'black', undefined, mask)
+  recolorBodyPixels(black, 'green', 'green', undefined, mask)
   expect(black[0]).toBeLessThan(80)
   expect(black[4]).toBeGreaterThan(200)
+  const green = new Uint8ClampedArray([255, 0, 255, 255])
+  recolorBodyPixels(green, 'yellow', 'black', undefined, mask)
+  expect([...green]).toEqual([0, 255, 0, 255])
 })
 
 it('offers the original bundled factory finish independently of unlocked paints', () => {

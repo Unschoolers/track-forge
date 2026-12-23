@@ -48,6 +48,14 @@ it('shares the masked factory skin, bounds and lamp positions across race and ga
   expect(seasonalVehicleBitmap(other)).toBeUndefined()
 })
 
+it('preserves the green factory color for masked Rally skins after the paint slot swap', async () => {
+  vi.stubGlobal('Image', FakeImage)
+  const green = { ...content, id: 'green:firebird', car: 'green' } as const
+  const skin = studioSkinId(green.id, '4'.repeat(64))
+  await registerStudioVehicleArt(skin, green)
+  expect(createPaintedVehicleBitmap).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ src: 'original' }), { car: 'green', paint: 'black', finish: 'matte' }, { paintMask: expect.objectContaining({ src: 'mask' }) })
+})
+
 it('never publishes a partially decoded or mismatched Studio revision to the renderer', async () => {
   vi.stubGlobal('Image', FakeImage)
   const skin = studioSkinId(content.id, '3'.repeat(64))

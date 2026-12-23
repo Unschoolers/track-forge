@@ -1,3 +1,4 @@
+import { factoryPaintId } from '@/domain/progression/paintColors'
 import type { StudioContent, StudioLightAnchors } from '@/domain/contentStudio/catalog'
 import { isStudioSkinId, parseStudioSkinId, type BundledVehicleSkinId, type StudioSkinId, type VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { createPaintedVehicleBitmap, registerPaintSource } from './vehiclePaintArt'
@@ -186,7 +187,7 @@ export async function registerStudioVehicleArt(id: StudioSkinId, content: Studio
   let bitmap = source
   const paintMask = upload.paintMask ? await decodeVehicleBitmap(upload.paintMask, pixels, id) : undefined
   if (paintMask) {
-    const factory = createPaintedVehicleBitmap(source, { car, paint: car, finish: 'matte' }, { paintMask })
+    const factory = createPaintedVehicleBitmap(source, { car, paint: factoryPaintId(car), finish: 'matte' }, { paintMask })
     bitmap = await decodeVehicleBitmap(factory.toDataURL('image/png'), pixels, id)
   }
   registerPaintSource(bitmap, source, paintMask)

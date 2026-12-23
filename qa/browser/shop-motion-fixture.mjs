@@ -13,7 +13,7 @@ const STEP = 1 / 60
 const CHASSIS = 'blue'
 const LANES = [
   { x: 42, streaks: 'gold', smoke: 'magenta' },
-  { x: 137, streaks: 'blue', smoke: 'green' },
+  { x: 137, streaks: 'blue', smoke: 'black' },
 ]
 
 function driftPose(lane, tick) {

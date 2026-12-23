@@ -2,9 +2,7 @@ import { PAINT_IDS, PAINT_COLORS, type PaintColor } from '@/domain/progression/c
 
 export function createSprayCanIcon(color?: PaintColor): SVGSVGElement | HTMLElement {
   if (color) {
-    // The legacy cyan/lime IDs keep their ownership; their displayed colors are swapped.
-    const atlasColor = color === 'cyan' ? 'lime' : color === 'lime' ? 'cyan' : color
-    const index = PAINT_IDS.indexOf(atlasColor)
+    const index = PAINT_IDS.indexOf(PAINT_COLORS[color].visualId)
     const icon = document.createElement('span')
     icon.className = 'quest-can-icon paint-can-sprite'
     icon.dataset.paintColor = color
