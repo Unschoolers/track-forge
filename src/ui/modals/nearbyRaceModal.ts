@@ -1,3 +1,5 @@
+import type { CarId } from '@/domain/model'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { createNearbyRaceSettings } from '@/ui/components/nearbyRaceSettings'
@@ -25,6 +27,7 @@ type NearbyModalContext = {
   actions: NearbyModalActions
   connections: NearbyConnectionModes | undefined
   preview: HTMLElement | undefined
+  appearances: Readonly<Partial<Record<CarId, ShopAppearance>>> | undefined
   frame: ReturnType<typeof createModalFrame>
   snapshot: NearbyModalSnapshot
 }
@@ -66,6 +69,7 @@ export function createNearbyRaceModal(
   actions: NearbyModalActions,
   connections?: NearbyConnectionModes,
   preview?: HTMLElement,
+  appearances?: Readonly<Partial<Record<CarId, ShopAppearance>>>,
 ): HTMLElement {
   const snapshot = nearby.snapshot()
   const { phase, room, track, error } = snapshot
@@ -76,7 +80,7 @@ export function createNearbyRaceModal(
     message.setAttribute('role', 'status')
     frame.body.append(message)
   }
-  nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, frame, snapshot })
+  nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, appearances, frame, snapshot })
   if (actions.garage && phase === 'idle') {
     frame.footer.prepend(button('Garage', 'nearby-garage', actions.garage))
   }
@@ -226,8 +230,8 @@ function renderNearbyWaiting({ frame, snapshot }: NearbyModalContext): void {
         : 'Waiting for the host to start the race.'))
 }
 
-function renderNearbyLobby({ frame, nearby, snapshot, preview, actions }: NearbyModalContext): void {
-  populateNearbyLobby(frame, nearby, snapshot, preview, actions.garage)
+function renderNearbyLobby({ frame, nearby, snapshot, preview, actions, appearances }: NearbyModalContext): void {
+  populateNearbyLobby(frame, nearby, snapshot, { preview, garage: actions.garage, appearances })
 }
 
 function renderNearbyPreparing({ frame, snapshot }: NearbyModalContext): void {

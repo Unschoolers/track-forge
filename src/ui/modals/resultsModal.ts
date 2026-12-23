@@ -1,5 +1,6 @@
 import { createCarPicker } from '@/ui/components/carPicker'
 import type { CarId } from '@/domain/model'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { createGhostReplyControls, type GhostReplyAction } from '@/ui/components/ghostChallengeReply'
 import { ghostRaceOutcome } from '@/application/race/ghostRaceOutcome'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
@@ -30,7 +31,7 @@ interface ResultsActions {
   readonly exportRace?: (() => void) | undefined
   readonly diagnosticsOpened?: (() => void) | undefined
   readonly changeTrack?: () => void
-  readonly swap?: { readonly car: CarId; readonly masteredCars?: readonly CarId[] | undefined; readonly select: (car: CarId) => void } | undefined
+  readonly swap?: { readonly car: CarId; readonly masteredCars?: readonly CarId[] | undefined; readonly appearances?: Readonly<Partial<Record<CarId, ShopAppearance>>> | undefined; readonly select: (car: CarId) => void } | undefined
   readonly home: () => void
   readonly garage?: (() => void) | undefined
 }
@@ -309,7 +310,7 @@ function appendSwapActions(
 ): void {
   frame.footer.classList.add('results-swap-footer')
   const open = button('SWAP CAR & RETRY', 'swap-car-and-retry', () => {
-    const picker = createCarPicker(swap.car, swap.select, { masteredCars: swap.masteredCars })
+    const picker = createCarPicker(swap.car, swap.select, { masteredCars: swap.masteredCars, appearances: swap.appearances })
     picker.querySelector('.car-summary')?.remove()
     const cancel = button('CANCEL', 'cancel-car-swap', () => {
       frame.footer.replaceChildren(primary, secondary)

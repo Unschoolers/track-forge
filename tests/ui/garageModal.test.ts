@@ -41,12 +41,12 @@ describe('garage modal', () => {
       const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
       control('garage-paint-tab').click()
       expect(resolve).toHaveBeenCalledWith(car, skin)
-      expect(paint).toHaveBeenCalledWith(bitmap, car, rare, { skin, finish: 'metallic' })
+      expect(paint).toHaveBeenCalledWith(bitmap, { car, paint: rare, skin, finish: 'metallic' })
       expect(modal.querySelector('.garage-art-slot [role="img"]')?.getAttribute('aria-label')).toBe(`${name} in ${PAINT_COLORS[rare].label}`)
       expect(modal.querySelector('.garage-appearance-finish')?.textContent).toBe('Metallic')
       expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Gold')
       refreshGarageModal(modal, { ...snapshot, ledger: { ...ledger, paintGarage: { ...ledger.paintGarage, [car]: { owned: [rare, superRare, common], equipped: common } } } }, null)
-      expect(paint).toHaveBeenLastCalledWith(bitmap, car, common, { skin, finish: 'metallic' })
+      expect(paint).toHaveBeenLastCalledWith(bitmap, { car, paint: common, skin, finish: 'metallic' })
       expect(requireFixture(modal.querySelector<HTMLElement>('.garage-art-slot')).style.getPropertyValue('--underglow')).toBe(PAINT_COLORS.gold.swatch)
 
     } finally {
@@ -242,7 +242,7 @@ describe('garage modal', () => {
     'keeps fixed artwork %s and shows why owned Metallic cannot be displayed', skin => {
       const bitmap = document.createElement('img')
       const lookup = vi.spyOn(bitmapArt, 'getVehicleBodyBitmap').mockReturnValue(bitmap)
-      const studioArt = vi.spyOn(bitmapArt, 'studioVehicleArt').mockReturnValue({ id: skin, car: 'green', bitmap, bounds: bitmapArt.vehicleBitmapBounds('green') })
+      const studioArt = vi.spyOn(bitmapArt, 'studioVehicleArt').mockReturnValue({ id: skin, car: 'green', bitmap, source: bitmap, mask: undefined, bounds: bitmapArt.vehicleBitmapBounds('green') })
       const mask = vi.spyOn(paintArt, 'canApplyVehicleFinish').mockReturnValue(false)
       const painter = vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockReturnValue(document.createElement('canvas'))
       const ledger = { ...newQuestLedger(0), paintGarage: {

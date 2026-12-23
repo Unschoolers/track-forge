@@ -241,9 +241,9 @@ it.each([
     renderer.drawPaint(car, paint, 30, { ...pose, y: 0 })
     renderer.endFrame()
     const [local, peer, replay, rival] = images
-    expect(painter).toHaveBeenCalledWith(skin.bitmap, car, paint, expect.objectContaining({ skin: id }))
-    expect(painter).toHaveBeenCalledWith(skin.bitmap, car, peerPaint, expect.objectContaining({ skin: id }))
-    expect(painter).toHaveBeenCalledWith(stock, car, paint, expect.any(Object))
+    expect(painter).toHaveBeenCalledWith(skin.bitmap, { car, paint, skin: id, finish: 'matte' }, expect.any(Object))
+    expect(painter).toHaveBeenCalledWith(skin.bitmap, { car, paint: peerPaint, skin: id, finish: 'matte' }, expect.any(Object))
+    expect(painter).toHaveBeenCalledWith(stock, { car, paint, skin: undefined, finish: 'matte' }, expect.any(Object))
     expect(replay?.texture.key).toBe(`trackforge-ghost-${id}`)
     expect(replay?.depth).toBeLessThan(local?.depth ?? 0)
     expect(replay?.setLighting).toHaveBeenLastCalledWith(false)
@@ -266,7 +266,7 @@ function mockMetallicArtwork() {
   const mask = document.createElement('canvas')
   mask.width = 768
   mask.height = 384
-  vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _car, _paint, options) => {
+  vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _appearance, options) => {
     options?.onMetallicMask?.(mask)
     return document.createElement('canvas')
   })
@@ -444,6 +444,62 @@ it('applies purchased neon to common paint while legacy Nearby neon stays out of
   renderer.drawPlayer('blue', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5, moving: true })
   renderer.drawPaint('blue', 'silver', 10, { y: 0, angle: 0, scaleX: 1, scaleY: 1, depth: 5, skinId: undefined, neonColor: 'magenta' })
   expect(effects.drawNeon.mock.calls.map(call => call[1])).toEqual(['gold'])
+  renderer.destroy()
+})
+
+it('binds the dedicated Sleigh normal while the same-model stock rival keeps the Green normal', () => {
+  const { scene, images } = fakeScene()
+  const bitmap = document.createElement('img')
+  const id = 'green:santas-sleigh' as const
+  const skin = { id, car: 'green' as const, bitmap, bounds: SEASONAL_VEHICLE_ART[id].bounds() }
+  const sun = { texture: vi.fn((key: string) => key), apply: vi.fn() }
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => bitmap, undefined,
+    { skin, sun: sun as never })
+  const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
+  expect(sun.texture).toHaveBeenCalledWith('trackforge-vehicle-green-santas-sleigh', id)
+  expect(sun.texture).toHaveBeenCalledWith('trackforge-vehicle-green', 'green')
+  expect(sun.texture).not.toHaveBeenCalledWith('trackforge-vehicle-green-santas-sleigh', 'green')
+  const staged = sun.texture.mock.calls.length
+  renderer.beginFrame()
+  renderer.drawPlayer('green', 0, 0, pose)
+  renderer.draw('green', 20, 0, pose)
+  renderer.endFrame()
+  expect(images[0]?.texture.key).toBe('trackforge-vehicle-green-santas-sleigh')
+  expect(images[0]?.setLighting).toHaveBeenLastCalledWith(true)
+  expect(images[1]?.texture.key).toBe('trackforge-vehicle-green')
+  expect(images[1]?.setLighting).toHaveBeenLastCalledWith(true)
+  expect(sun.texture).toHaveBeenCalledTimes(staged)
+  renderer.destroy()
+})
+
+it.each(['fixed', 'paintable'] as const)('keeps a loaded %s Studio body unlit and restores pooled stock lighting', kind => {
+  const { scene, images } = fakeScene()
+  const bitmap = document.createElement('img')
+  const id = studioSkinId('blue:not-stock', 'e'.repeat(64))
+  const skin = { id, car: 'blue' as const, bitmap, bounds: vehicleBitmapBounds('blue') }
+  const sun = { texture: vi.fn((key: string) => key), apply: vi.fn() }
+  vi.mocked(canApplyVehicleFinish).mockReturnValueOnce(kind === 'paintable')
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => bitmap, undefined, {
+    skin, sun: sun as never, playerAppearance: { car: 'blue', skin: id, paint: 'silver', finish: 'matte' },
+  })
+  const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
+  renderer.beginFrame()
+  renderer.draw('blue', 0, 0, pose)
+  renderer.endFrame()
+  expect(images[0]?.setLighting).toHaveBeenLastCalledWith(true)
+
+  renderer.beginFrame()
+  renderer.drawPlayer('blue', 0, 0, pose)
+  renderer.endFrame()
+  const key = kind === 'fixed' ? `trackforge-vehicle-${id.replace(':', '-')}` : `trackforge-player-paint-${id}-silver`
+  expect(images[0]?.texture.key).toBe(key)
+  expect(images[0]?.setLighting).toHaveBeenLastCalledWith(false)
+  expect(sun.texture).not.toHaveBeenCalledWith(key, 'blue')
+
+  renderer.beginFrame()
+  renderer.draw('blue', 0, 0, pose)
+  renderer.endFrame()
+  expect(images[0]?.setLighting).toHaveBeenLastCalledWith(true)
   renderer.destroy()
 })
 
@@ -662,8 +718,9 @@ it.each(['fixed', 'paintable', 'disposed'])('loads a previously unseen Nearby St
   const skin = { id, car: 'blue' as const, bitmap, bounds: vehicleBitmapBounds('blue') }
   const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValueOnce(undefined).mockReturnValue(skin)
   const loadNearbySkin = vi.fn(() => Promise.resolve())
+  const sun = { texture: vi.fn((key: string) => key), apply: vi.fn() }
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => bitmap, undefined, {
-    loadNearbySkin, nearbyPaints: [
+    loadNearbySkin, sun: sun as never, nearbyPaints: [
       { car: 'blue', paint: 'silver', slot: 2, nearbyAppearance: { car: 'blue', paint: 'silver', skin: id, finish: 'chrome' } },
     ],
   })
@@ -676,12 +733,18 @@ it.each(['fixed', 'paintable', 'disposed'])('loads a previously unseen Nearby St
   try {
     expect(loadNearbySkin).toHaveBeenCalledWith(id)
     expect(draw()).toBe('trackforge-vehicle-blue')
+    expect(images[0]?.setLighting).toHaveBeenLastCalledWith(true)
     if (mode === 'disposed') renderer.destroy()
     else vi.mocked(canApplyVehicleFinish).mockReturnValueOnce(mode === 'paintable')
     await Promise.resolve()
     const key = `trackforge-vehicle-${id.replace(':', '-')}`
     if (mode === 'disposed') expect(scene.textures.exists(key)).toBe(false)
-    else expect(draw()).toBe(mode === 'fixed' ? key : `trackforge-shop-paint-blue-${id}-silver-chrome`)
+    else {
+      const bodyKey = mode === 'fixed' ? key : `trackforge-shop-paint-blue-${id}-silver-chrome`
+      expect(draw()).toBe(bodyKey)
+      expect(images[0]?.setLighting).toHaveBeenLastCalledWith(false)
+      expect(sun.texture).not.toHaveBeenCalledWith(bodyKey, 'blue')
+    }
   } finally {
     if (mode !== 'disposed') renderer.destroy()
     lookup.mockRestore()

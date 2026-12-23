@@ -1,8 +1,6 @@
 import { CAR_SPECS } from '@/domain/config'
-import type { CarId } from '@/domain/model'
-import { PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
-import { SLEIGH_SKIN_ID, vehicleSkinDefinition, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
-import { createCarArtwork } from './carPicker'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import { carAppearanceLabels, carArtworkKey, createCarArtwork } from './carPicker'
 import { createUiSurface, element } from '@/ui/dom'
 
 /** Artwork and description for the currently selected solo race car. */
@@ -16,28 +14,26 @@ export function createSelectedRaceCar() {
   root.append(info)
   let previous: string | undefined
 
-  function update(car: CarId, skin: VehicleSkinId | undefined, paint: PaintChoice | undefined): void {
-    const key = JSON.stringify([car, skin, paint])
+  function update(appearance: ShopAppearance): void {
+    const key = carArtworkKey(appearance)
     if (key === previous) return
     previous = key
-    const spec = CAR_SPECS[car]
+    const spec = CAR_SPECS[appearance.car]
     root.style.setProperty('--car-color', spec.color)
     name.textContent = spec.name
     role.textContent = spec.role
 
     function updateFinish() {
       if (previous !== key) return
-      const parts = [
-        skin ? vehicleSkinDefinition(skin).label : undefined,
-        paint && paint !== 'factory' && skin !== SLEIGH_SKIN_ID ? `${PAINT_COLORS[paint].label} paint` : undefined,
-      ].filter(Boolean)
+      const labels = carAppearanceLabels(appearance)
+      const parts = [labels.skin, labels.paint, labels.finish].filter(Boolean)
       if (parts.length) {
         finish.textContent = parts.join(' · ')
         info.append(finish)
       } else finish.remove()
     }
 
-    const image = createCarArtwork(car, skin, skin === SLEIGH_SKIN_ID ? 'factory' : paint, updateFinish)
+    const image = createCarArtwork(appearance, updateFinish)
     image.classList.replace('car-silhouette', 'selected-car-art')
     root.querySelector('.selected-car-art')?.remove()
     root.prepend(image)

@@ -65,6 +65,19 @@ class NormalMapTests(unittest.TestCase):
         stripes.putpixel((0, 0), (255, 255, 255, 0))
         self.assertEqual(maps.vehicle_normal_cell(stripes, "red", .65).getpixel((0, 0)), FLAT)
 
+    def test_sleigh_normal_uses_geometry_not_gold_trim_or_red_livery(self):
+        sheet = next(s for s in maps.source_sheets() if s.source == maps.SLEIGH_SOURCE)
+        source = Image.new("RGBA", (32, 16), (180, 0, 0, 255))
+        source.putpixel((0, 0), (0, 0, 0, 0))
+        alternate = source.copy()
+        alternate.paste((255, 200, 0, 255), (5, 3, 27, 5))
+        first = maps.build_sheet(source, sheet)
+        self.assertEqual(first.tobytes(), maps.build_sheet(alternate, sheet).tobytes())
+        self.assertGreater(len(set(first.getdata())), 1)
+        self.assertEqual(first.getpixel((0, 0)), FLAT)
+        self.assertLess(first.getpixel((0, 8))[0], 128)
+        self.assertGreater(first.getpixel((31, 8))[0], 128)
+
     def test_wave_normals_ignore_caustics_and_are_not_flat(self):
         plain = Image.new("RGBA", (64, 64), (0, 80, 180, 255))
         caustics = plain.copy()
@@ -88,7 +101,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_all_environments_and_shared_artwork_are_covered(self):
         sheets = maps.source_sheets()
-        self.assertEqual(len(sheets), 22)
+        self.assertEqual(len(sheets), 23)
         self.assertEqual(len({sheet.source for sheet in sheets}), len(sheets))
         for environment in maps.ENVIRONMENTS:
             for material in ("ground", "roads", "polish"):

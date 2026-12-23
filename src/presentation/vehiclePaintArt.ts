@@ -1,6 +1,5 @@
-import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { CarId } from '@/domain/model'
-import { PAINT_COLORS, paintRarity, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { drawMetallicReflection, finishStyle, METALLIC_STUDIO_ANGLE, type FinishStyle } from './metallicVehicleFinish'
 
@@ -123,9 +122,7 @@ export function registerPaintSource(factory: HTMLImageElement, source: HTMLImage
 
 interface VehiclePaintOptions {
   paintMask?: HTMLImageElement
-  skin?: VehicleSkinId | undefined
   night?: boolean
-  finish?: ShopAppearance['finish'] | undefined
   onMetallicMask?: ((mask: HTMLCanvasElement) => void) | undefined
 }
 
@@ -143,14 +140,10 @@ function applyFinish(context: CanvasRenderingContext2D, mask: ImageData, night: 
   context.drawImage(reflection.canvas, 0, 0)
 }
 
-function legacyFinish(car: CarId, paint: PaintChoice): 'matte' | 'metallic' {
-  return paint !== 'factory' && paintRarity(car, paint) === 'Super rare' ? 'metallic' : 'matte'
-}
-
 /** Paint canvases and reflection masks are prepared outside the race render tick. */
 export function createPaintedVehicleBitmap(
-  image: HTMLImageElement, car: CarId, paint: PaintChoice,
-  { night = false, finish, onMetallicMask, paintMask }: VehiclePaintOptions = {},
+  image: HTMLImageElement, { car, paint, finish }: Pick<ShopAppearance, 'car' | 'paint' | 'finish' | 'skin'>,
+  { night = false, onMetallicMask, paintMask }: VehiclePaintOptions = {},
 ): HTMLCanvasElement {
   const original = paintSources.get(image)
   const width = image.naturalWidth
@@ -159,7 +152,7 @@ export function createPaintedVehicleBitmap(
   context.drawImage(paint === 'factory' ? image : original?.source ?? image, 0, 0)
   // Unmasked uploads are fixed artwork, identical to the Studio preview.
   if (!canApplyVehicleFinish(image)) return context.canvas
-  const material = finishStyle(finish ?? legacyFinish(car, paint))
+  const material = finishStyle(finish)
   if (paint === 'factory' && !material) return context.canvas
   const pixels = context.getImageData(0, 0, width, height)
   const mask = material ? context.createImageData(width, height) : undefined
@@ -172,6 +165,6 @@ export function createPaintedVehicleBitmap(
 }
 
 /** The Garage uses the same body and masked finish as the test drive. */
-export function createShopVehicleBitmap(image: HTMLImageElement, { car, paint, skin, finish }: ShopAppearance): HTMLCanvasElement {
-  return createPaintedVehicleBitmap(image, car, paint, { skin, finish })
+export function createShopVehicleBitmap(image: HTMLImageElement, appearance: ShopAppearance): HTMLCanvasElement {
+  return createPaintedVehicleBitmap(image, appearance)
 }

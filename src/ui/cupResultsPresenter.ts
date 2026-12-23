@@ -10,6 +10,7 @@ import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { formatRaceTime } from '@/ui/format'
 import type { AppSnapshot } from '@/application/appState'
+import { raceShopAppearances } from '@/application/race/raceShopAppearance'
 import { createCupPracticeEntry, createCupPracticePicker, createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
 import { createSeasonChampionshipPanel } from '@/ui/components/seasonChampionshipPanel'
 import { createCupModal, nextCupPresentationBoundary, type CupMenuActions } from '@/ui/modals/cupModal'
@@ -366,7 +367,7 @@ export class CupResultsPresenter {
   private swapAction(state: AppSnapshot) {
     const race = this.runtime.raceSession.snapshot()
     if (state.rankedRun || state.cup || !race.setup || !carSwapAvailable(race)) return undefined
-    return { car: race.setup.car, masteredCars: trackMastery(state.career, race.track ?? null)?.winningCars,
+    return { car: race.setup.car, appearances: raceShopAppearances(state), masteredCars: trackMastery(state.career, race.track ?? null)?.winningCars,
       select: (car: CarId) => this.controller.dispatch({ type: 'swap-car-and-retry', car }) }
   }
 

@@ -45,7 +45,7 @@ describe('explicit shop finish artwork', () => {
     const factory = [20, 110, 200, 129, 90, 90, 90, 255, 255, 30, 30, 255, 20, 110, 200, 0]
     const onMetallicMask = vi.fn<(mask: HTMLCanvasElement) => void>()
 
-    const canvas = createPaintedVehicleBitmap(bitmap(factory), 'blue', 'factory', { finish: 'metallic', onMetallicMask })
+    const canvas = createPaintedVehicleBitmap(bitmap(factory), { car: 'blue', paint: 'factory', finish: 'metallic' }, { onMetallicMask })
 
     expect(rgba(canvas)).toEqual(factory)
     expect(rgba(onMetallicMask.mock.calls[0]?.[0])).toEqual([0, 0, 0, 129, ...Array(12).fill(0)])
@@ -56,13 +56,29 @@ describe('explicit shop finish artwork', () => {
     const samples = [21, 38, 55, 255, 25, 70, 115, 255, 10, 90, 220, 255]
     for (const paint of ['factory', 'silver'] as const) {
       const onMetallicMask = vi.fn<(mask: HTMLCanvasElement) => void>()
-      createPaintedVehicleBitmap(bitmap(samples), 'blue', paint, { finish: 'metallic', onMetallicMask })
+      createPaintedVehicleBitmap(bitmap(samples), { car: 'blue', paint, finish: 'metallic' }, { onMetallicMask })
       const mask = rgba(onMetallicMask.mock.calls[0]?.[0])
       expect(mask?.[3]).toBe(0)
       expect(mask?.[7]).toBeGreaterThan(0)
       expect(mask?.[7]).toBeLessThan(255)
       expect(mask?.[11]).toBe(255)
     }
+  })
+
+  it('recolors authored stock panels without changing glass, trim or alpha', () => {
+    const { bitmap, rgba } = paintCanvas()
+    const factory = bitmap([220, 180, 20, 220, 20, 45, 60, 255, 100, 100, 100, 255])
+    const source = bitmap([200, 10, 200, 220, 20, 45, 60, 255, 100, 100, 100, 255])
+    const mask = bitmap([0, 0, 0, 220, 0, 0, 0, 0, 0, 0, 0, 0])
+    registerPaintSource(factory, source, mask)
+    const onMetallicMask = vi.fn()
+
+    const painted = createPaintedVehicleBitmap(factory, { car: 'yellow', paint: 'blue', finish: 'metallic' }, { onMetallicMask })
+    const pixels = rgba(painted)
+    expect(pixels?.slice(0, 4)).not.toEqual([200, 10, 200, 220])
+    expect(pixels?.slice(3)).toEqual([220, 20, 45, 60, 255, 100, 100, 100, 255])
+    // The reflection is clipped by both silhouette alpha and authored mask coverage.
+    expect(rgba(onMetallicMask.mock.calls[0]?.[0])).toEqual([0, 0, 0, Math.round(220 * 220 / 255), ...Array(8).fill(0)])
   })
 
   it('bakes a masked reflection onto the authored factory image in the Garage', () => {
@@ -89,7 +105,7 @@ describe('explicit shop finish artwork', () => {
     expect(canApplyVehicleFinish(image)).toBe(false)
     const onMetallicMask = vi.fn()
 
-    const canvas = createPaintedVehicleBitmap(image, 'green', 'factory', { finish, onMetallicMask })
+    const canvas = createPaintedVehicleBitmap(image, { car: 'green', paint: 'factory', finish }, { onMetallicMask })
 
     expect(rgba(canvas)).toEqual(factory)
     expect(onMetallicMask).not.toHaveBeenCalled()
@@ -108,16 +124,23 @@ describe('explicit shop finish artwork', () => {
     expect(rgba(call?.[1])).toEqual([0, 0, 0, 108, 0, 0, 0, 0, 0, 0, 0, 0])
   })
 
-  it('uses matte even when the selected paint would normally be metallic', () => {
+  it.each([
+    ['blue', 'silver', [20, 110, 200, 255]],
+    ['yellow', 'blue', [220, 180, 20, 255]],
+  ] as const)('renders %s Super Rare %s paint matte unless explicitly given a finish', (car, paint, samples) => {
     const { bitmap, rgba } = paintCanvas()
-    const image = bitmap([20, 110, 200, 255])
-    const regular = createPaintedVehicleBitmap(image, 'blue', 'silver')
-    expect(drawMetallicReflection).toHaveBeenCalledOnce()
+    const image = bitmap([...samples])
+    const onMetallicMask = vi.fn()
+    const matte = createPaintedVehicleBitmap(image, { car, paint, finish: 'matte' }, { onMetallicMask })
+    const trial = createShopVehicleBitmap(image, { car, paint, finish: 'matte', neon: 'gold' })
 
-    const trial = createShopVehicleBitmap(image, { car: 'blue', paint: 'silver', finish: 'matte', neon: 'gold' })
+    expect(rgba(matte)).not.toEqual(rgba(image))
+    expect(rgba(trial)).toEqual(rgba(matte))
+    expect(onMetallicMask).not.toHaveBeenCalled()
+    expect(drawMetallicReflection).not.toHaveBeenCalled()
 
-    expect(rgba(trial)).toEqual(rgba(regular))
-    expect(rgba(trial)).not.toEqual(rgba(image))
+    createPaintedVehicleBitmap(image, { car, paint, finish: 'metallic' })
     expect(drawMetallicReflection).toHaveBeenCalledOnce()
+    expect(vi.mocked(drawMetallicReflection).mock.calls[0]?.[4]).toBe(finishStyle('metallic'))
   })
 })
