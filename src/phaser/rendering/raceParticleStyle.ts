@@ -1,5 +1,5 @@
 import type { RaceParticle } from '@/domain/race/effects'
-import { driftSmokeTint, type PlayerTireColors } from './playerTireColors'
+import { tireSmokeTint, type PlayerTireColors } from './playerTireColors'
 
 export type ParticleShape = 'puff' | 'debris' | 'wind' | 'droplet' | 'ripple' | 'spark'
 
@@ -10,7 +10,7 @@ function dirtStyle(item: RaceParticle, angle: number, desert: boolean, id: numbe
 }
 
 function smokeStyle(item: RaceParticle, angle: number, colors?: PlayerTireColors) {
-  const color = driftSmokeTint(item, colors)
+  const color = tireSmokeTint(item, colors)
   const puff = { shape: 'puff' as const, angle }
   if (color === undefined) return { ...puff, color: 0xb9c0c8, opacity: .62, size: item.size, growth: .8 }
   // A wider, softer plume makes consecutive colored puffs overlap at race zoom.

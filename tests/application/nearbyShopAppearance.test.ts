@@ -110,14 +110,15 @@ it('retains all appearances on a full v10 lineup with maximum Studio skin IDs an
   expect(decodeControl(bytes)).toEqual(lineup)
 })
 
-it('keeps pose size fixed, rejects unknown activities and encodes asphalt braking and drift independently', () => {
+it('keeps pose size fixed, rejects unknown activities and encodes asphalt tire smoke and streaks independently', () => {
   const vehicle = { ...nearbyCar('blue', 0), currentSurface: 'street' as const, speed: 100, grounded: true, braking: false, slip: 60 }
   const pose = (changes = {}) => encodePose(1, 1, 0, { vehicle: { ...vehicle, ...changes }, round: 0, sampleTimeMs: 0 })
   const bytes = pose()
   expect(bytes).toHaveLength(POSE_BYTES)
   expect(POSE_BYTES).toBe(24)
   expect(decodePose(bytes)?.tireActivity).toBe(NEARBY_TIRE_ACTIVITY.streaks | NEARBY_TIRE_ACTIVITY.smoke)
-  expect(decodePose(pose({ braking: true }))?.tireActivity).toBe(NEARBY_TIRE_ACTIVITY.streaks)
+  expect(decodePose(pose({ braking: true, slip: 0 }))?.tireActivity).toBe(NEARBY_TIRE_ACTIVITY.streaks | NEARBY_TIRE_ACTIVITY.smoke)
+  expect(decodePose(pose({ braking: true, speed: 65 }))?.tireActivity).toBe(NEARBY_TIRE_ACTIVITY.streaks)
   expect(decodePose(pose({ slip: 30 }))?.tireActivity).toBe(NEARBY_TIRE_ACTIVITY.smoke)
   expect(decodePose(pose({ grounded: false }))?.tireActivity).toBe(0)
   expect(decodePose(pose({ currentSurface: 'dirt' }))?.tireActivity).toBe(0)
@@ -133,7 +134,7 @@ it('uses the source sample when interpolating and rejects stale activity after a
   const racers = new Map<number, PoseRacer>([[1, { ghost: new RemoteGhost('blue'), identity }]])
   const moving = { ...nearbyCar('blue', 0), currentSurface: 'street' as const, speed: 100, grounded: true, braking: false, slip: 50 }
   const drift = encodePose(1, 1, 0, { vehicle: moving, sampleTimeMs: 0, round: 0 })
-  const brake = encodePose(1, 2, 1, { vehicle: { ...moving, x: 150, braking: true }, sampleTimeMs: 50, round: 0 })
+  const brake = encodePose(1, 2, 1, { vehicle: { ...moving, x: 150, braking: true, speed: 65 }, sampleTimeMs: 50, round: 0 })
   sync.receive(drift, false, 1, 0, racers)
   now = 1_050
   sync.receive(brake, false, 1, 0, racers)

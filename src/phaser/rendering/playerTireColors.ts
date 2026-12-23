@@ -32,6 +32,7 @@ export function tireStreakTint(skid: SkidMark, colors: PlayerTireColors | undefi
   return skid.street && colors && skid.vehicleId === colors.vehicleId ? colors.streaks : undefined
 }
 
-export function driftSmokeTint(smoke: RaceParticle, colors: PlayerTireColors | undefined): number | undefined {
-  return smoke.drift && colors && smoke.vehicleId === colors.vehicleId ? colors.smoke : undefined
+/** Tire smoke descriptors are emitted on asphalt; both brake and drift births use the selected tint. */
+export function tireSmokeTint(smoke: RaceParticle, colors: PlayerTireColors | undefined): number | undefined {
+  return smoke.kind === 'tire-smoke' && colors && smoke.vehicleId === colors.vehicleId ? colors.smoke : undefined
 }

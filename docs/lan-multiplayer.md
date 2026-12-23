@@ -134,7 +134,7 @@ full Studio skin IDs and display names fit. Cosmetics carry no balances, grants
 or control data. Older race versions require an update to join.
 
 V10 appends one activity byte to the previously 23-byte pose. Two independent bits
-advertise asphalt tire streaks and slip-driven asphalt smoke. Unknown bits and
+advertise asphalt tire streaks and asphalt tire smoke during braking or sliding. Unknown bits and
 older pose sizes are rejected. The receiver associates activity with the accepted
 source sample and its recovery counter. Activity expires after 250 ms even while
 the vehicle remains visible through a short radio gap. Packet cadence, the shared

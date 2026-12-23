@@ -65,7 +65,7 @@ it('presents one name and one readable price per product through a catalog refre
   expect(modal.querySelectorAll('.shop-wallet')).toHaveLength(1)
   expect(modal.querySelectorAll('[data-cosmetic]')).toHaveLength(6)
   expect(control('shop-item-metallic').textContent).toBe('Metallic200 coins')
-  expect(control('shop-item-smoke').textContent).toBe('Drift smoke100 coins')
+  expect(control('shop-item-smoke').textContent).toBe('Tire smoke100 coins')
 })
 
 describe('player Shop checkout', () => {
