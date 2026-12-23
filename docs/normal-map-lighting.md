@@ -30,6 +30,28 @@ height maps or neutral normals. Hills and ramps require normals from the
 authoritative elevation geometry, not luminance. Water is a static candidate
 in this phase, not a reflection simulation.
 
+## Vehicle map additions
+
+Bundled Santa's Sleigh has a separate paint-independent, alpha-aware
+384×194 RGB candidate normal, generated from its actual 768×389 source
+with a conservative rounded-envelope profile. It preserves the rail and
+body footprint; it is not a detailed panel or gold ornament height bake.
+The six previously shipped maps are unchanged. Monster Truck retains its
+independent authored candidate. The historical exhaustive generator and
+validation workflow predate the Monster Truck asset and upgraded Vintage
+source; their all-map reproducibility check requires a separate reconciliation,
+not regeneration or replacement of already-shipped maps in this change.
+
+The normal key is independent of key-painted source artwork and paint masks.
+Preserve the source crop, dimensions, orientation and silhouette alpha when
+migrating a stock body to magenta-key artwork. Otherwise the normal texture
+must be re-reviewed against the new body footprint. A directional CPU preview
+validates broad lighting and alpha, not GPU frame mapping. Phaser documents
+equal diffuse/normal dimensions; the existing reduced maps use the same
+full-frame footprint at reduced resolution. Keep the existing memory budget
+and verify sampling and rotation with an actual GPU capture before changing
+resolution or applying the same approach to atlases.
+
 ## Runtime integration contract (next slice)
 
 - Use one material path across Meadow (domain ID grass), Desert, City Port
