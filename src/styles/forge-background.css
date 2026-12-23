@@ -1,10 +1,4 @@
 /* Background artwork is content inside the existing pass controls. */
-.forge-pass .forge-background-preview img {
-  width: 39%;
-  height: 3rem;
-  border-radius: .35rem;
-  object-fit: cover;
-}
 .forge-background-detail {
   display: grid;
   justify-items: center;
@@ -18,4 +12,11 @@
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .forge-background-detail img { max-height: 48svh; }
+}
+
+.forge-pass .forge-background-preview img {
+  width: 39%;
+  height: 3rem;
+  border-radius: .35rem;
+  object-fit: cover;
 }
