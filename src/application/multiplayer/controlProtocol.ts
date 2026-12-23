@@ -13,7 +13,7 @@ import { validNearbyAppearance, type NearbyAppearance } from './nearbyAppearance
 
 export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
 /** Version 10 appends a validated cosmetic activity byte to race poses. */
-export const NEARBY_WIRE_PROTOCOL_VERSION = 10
+export const NEARBY_WIRE_PROTOCOL_VERSION = 11
 // Eight named racers may have full Studio IDs and independent equipped effects.
 const MAX_CONTROL_BYTES = 4096
 const encoder = new TextEncoder()

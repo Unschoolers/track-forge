@@ -3,6 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { PAINT_COLORS } from '@/domain/progression/paintColors'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { withShopEffectPreview } from '@/presentation/shopEffectPreview'
+import { MONSTER_TRUCK_SKIN_ID } from '@/domain/progression/vehicleSkinId'
+import { resolveVehicleLightAnchors } from '@/presentation/vehicleArtwork'
+import { vehicleSkinBounds } from '@/presentation/vehicleBitmapArt'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const blue = { car: 'blue', paint: 'factory', finish: 'matte' } as const satisfies ShopAppearance
@@ -60,11 +63,12 @@ it('renders both curved tread trails to the left and composites the untouched ca
   expect(context.createRadialGradient).not.toHaveBeenCalled()
 })
 
-it('keeps the two selected colors distinct in a combined composition', () => {
+it('keeps the selected trail, streak and smoke colors distinct in a combined composition', () => {
   const { context, streakStops, smokeStops } = captureArtwork()
-  withShopEffectPreview(carCanvas(), { ...blue, streaks: 'gold', smoke: 'violet' })
+  withShopEffectPreview(carCanvas(), { ...blue, streaks: 'gold', smoke: 'violet', lightTrails: 'blue' })
   expect(streakStops.mock.calls.some(([, color]) => color.startsWith(PAINT_COLORS.gold.swatch))).toBe(true)
   expect(smokeStops.mock.calls.some(([, color]) => color.startsWith(PAINT_COLORS.violet.swatch))).toBe(true)
+  expect(streakStops.mock.calls.some(([, color]) => color.startsWith(PAINT_COLORS.blue.swatch))).toBe(true)
   expect(context.fillRect.mock.calls.length).toBeGreaterThan(2)
 })
 
@@ -73,4 +77,29 @@ it('does not draw skid lines when only Smoke is selected', () => {
   withShopEffectPreview(carCanvas(), { ...blue, smoke: 'blue' })
   expect(smokeStops.mock.calls.some(([, color]) => color.startsWith(PAINT_COLORS.blue.swatch))).toBe(true)
   expect(context.stroke).not.toHaveBeenCalled()
+})
+
+it.each([
+  { car: 'blue', skin: undefined },
+  { car: 'green', skin: MONSTER_TRUCK_SKIN_ID },
+] as const)('renders two smooth, fading light ribbons from the $car body lamps', ({ car, skin }) => {
+  const { context, streakStops } = captureArtwork()
+  const original = carCanvas()
+  const composed = withShopEffectPreview(original, { car, skin, paint: 'factory', finish: 'matte', lightTrails: 'gold' })
+  const padding = composed.width - original.width
+  const bounds = vehicleSkinBounds(car, skin)
+  const expected = resolveVehicleLightAnchors(car, skin).taillights.map(lamp => [
+    padding + (lamp.x - bounds.x) / bounds.width * original.width,
+    (lamp.y - bounds.y) / bounds.height * original.height,
+  ])
+  expect(context.moveTo.mock.calls).toHaveLength(6)
+  expect(context.moveTo.mock.calls).toEqual(expected.flatMap(lamp => [lamp, lamp, lamp]))
+  expect(streakStops.mock.calls).toContainEqual([0, `${PAINT_COLORS.gold.swatch}00`])
+  expect(streakStops.mock.calls.some(([, color]) => color.startsWith('#f7f8fa'))).toBe(true)
+  expect(context.setLineDash).not.toHaveBeenCalled()
+  expect(context.createRadialGradient).not.toHaveBeenCalled()
+  expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(original, padding, 0)
+  expect(requireFixture(context.drawImage.mock.invocationCallOrder[0])).toBeGreaterThan(
+    requireFixture(context.stroke.mock.invocationCallOrder.at(-1)),
+  )
 })

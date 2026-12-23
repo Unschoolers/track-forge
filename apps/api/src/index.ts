@@ -64,6 +64,7 @@ import './cups/cupVerifiedRecoveryTimer.js'
 import { syncSeasonBackground } from './progression/seasonBackgroundProgress.js'
 import { equipSeasonBackground } from './progression/seasonBackgroundOwnership.js'
 import { seasonAccess } from './progression/seasonAccess.js'
+import { supportsLightTrails } from './progression/shopCompatibility.js'
 import { progressionResponse, type ProgressResponse } from './progression/progressionResponse.js'
 import './progression/rehearsalRoutes.js'
 import './progression/economyDailyRoutes.js'
@@ -200,7 +201,7 @@ export function handler(action: Action) {
         ? { ...resolved, progress: await syncSeasonBackground(config, resolved.progress, now) } : resolved
       const supportsBackgrounds = request.query.get('backgrounds') === '1'
       const access = await seasonAccess(config, principal, now, supportsBackgrounds)
-      return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured, supportsBackgrounds), ...access }, origin)
+      return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured, { supportsBackgrounds, expandedShop: supportsLightTrails(request) }), ...access }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Track Forge progression failed', error)

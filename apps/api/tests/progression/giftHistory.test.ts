@@ -160,3 +160,28 @@ it('filters Shop receipts before paging and counting and scopes continuation to 
   const second = await listGiftHistory(config, userId, now, modern.nextCursor, { version: 2 })
   expect(second.items.map(item => item.key)).toEqual([old.key])
 })
+
+it('hides Light trails gifts from older v2 clients before paging and counting', async () => {
+  const old = row(1)
+  const trail = { id: `gift:${row(2).key}`, key: row(2).key, userId, _etag: 'etag', ttl: -1, schemaVersion: 1,
+    kind: 'shop-gift', rewardKind: 'shop-cosmetic', shopKey: { car: 'blue', item: 'lightTrails' }, offerRevision: 1,
+    status: 'issued', issuedAt: now, expiresAt: gift.expiresAt }
+  query.mockImplementation((spec: { query: string }) => {
+    const filtered = spec.query.includes('c.shopKey.item != @lightTrails')
+    if (spec.query.includes('COUNT(1)')) return { fetchAll: async () => ({ resources: [filtered ? 1 : 2] }) }
+    return { fetchNext: async () => ({ resources: filtered ? [old] : [trail, old], continuationToken: 'next' }) }
+  })
+  const legacy = await listGiftHistory(config, userId, now, undefined, { version: 2, includeLightTrails: false, includePendingCount: true })
+  const current = await listGiftHistory(config, userId, now, undefined, { version: 2, includeLightTrails: true, includePendingCount: true })
+  expect(legacy.items.map(item => item.key)).toEqual([old.key])
+  expect(legacy.pendingCount).toBe(1)
+  expect(current.items[0]).toMatchObject({ key: trail.key, shopKey: trail.shopKey })
+  expect(current.pendingCount).toBe(2)
+  expect(query).toHaveBeenCalledWith(expect.objectContaining({
+    parameters: expect.arrayContaining([{ name: '@lightTrails', value: 'lightTrails' }]),
+    query: expect.stringContaining('NOT IS_DEFINED(c.shopKey.item)'),
+  }), expect.any(Object))
+  expect(giftHistoryPage([trail, old], userId, now, 2, false).items.map(item => item.key)).toEqual([old.key])
+  await expect(listGiftHistory(config, userId, now, legacy.nextCursor, { version: 2, includeLightTrails: true })).rejects.toMatchObject({ status: 400 })
+  await expect(listGiftHistory(config, userId, now, current.nextCursor, { version: 2, includeLightTrails: false })).rejects.toMatchObject({ status: 400 })
+})

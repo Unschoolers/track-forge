@@ -41,11 +41,11 @@ describe('scheduled shop offers', () => {
   })
 })
 
-it('publishes 24 distinct factory listings with all four new prices and 4,000 total coins', () => {
+it('publishes 28 distinct factory listings with Light trails and 4,800 total coins', () => {
   const listings = publicShopConfig(DEFAULT_SHOP_CONFIG, 100).listings
-  expect(listings).toHaveLength(24)
-  expect(listings.reduce((sum, listing) => sum + listing.price, 0)).toBe(4_000)
+  expect(listings).toHaveLength(28)
+  expect(listings.reduce((sum, listing) => sum + listing.price, 0)).toBe(4_800)
   expect(listings.filter(listing => listing.car === 'blue').map(({ item, price }) => [item, price])).toEqual([
-    ['metallic', 200], ['chrome', 200], ['pearlescent', 300], ['neon', 100], ['streaks', 100], ['smoke', 100],
+    ['metallic', 200], ['chrome', 200], ['pearlescent', 300], ['neon', 100], ['streaks', 100], ['smoke', 100], ['lightTrails', 200],
   ])
 })

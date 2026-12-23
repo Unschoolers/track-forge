@@ -131,6 +131,12 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   /** Brake lamps and night beams must follow the same body that was staged at creation. */
   get playerSkinId(): VehicleSkinId | undefined { return this.skin?.id }
 
+  /** Resolve the actual staged remote body, including asynchronous Studio fallback. */
+  nearbySkinId(car: CarId, slot: number | undefined, requested?: VehicleSkinId): VehicleSkinId | undefined {
+    const remote = slot === undefined ? undefined : this.remotePaints.get(slot)
+    return remote?.car === car ? remote.skin?.id : this.matchSkin(car, requested)?.id
+  }
+
   private shopTrialSkin({ car, skin, finish }: ShopAppearance): SeasonalVehicleBitmap | undefined {
     const bitmap = seasonalVehicleBitmap(skin)
     if (bitmap?.car !== car) return undefined

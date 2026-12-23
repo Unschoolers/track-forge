@@ -413,7 +413,8 @@ function shopNeedsStockBody(appearance: ShopAppearance | undefined): boolean {
 
 function shopArtworkKey(appearance: ShopAppearance | undefined): string {
   if (!appearance) return ''
-  return `${appearance.car}:${appearance.paint}:${appearance.skin ?? ''}:${appearance.finish}:${appearance.neon ?? ''}:${appearance.streaks ?? ''}:${appearance.smoke ?? ''}`
+  const effects = SHOP_EFFECTS.map(effect => appearance[effect] ?? '').join(':')
+  return `${appearance.car}:${appearance.paint}:${appearance.skin ?? ''}:${appearance.finish}:${effects}`
 }
 
 function selectShopItem({ state, update }: GarageContext, item: ShopPreviewItem, color?: PaintColor): void {

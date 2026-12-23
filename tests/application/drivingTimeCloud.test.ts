@@ -19,7 +19,7 @@ it('posts cumulative minutes through the existing account boundary and accepts o
   await client.recordDrivingTime(owner, minutes)
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/driving-time', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ minutes }), credentials: 'omit',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token', 'X-TrackForge-Shop': '2' },
   }))
   transport.mockResolvedValueOnce(Response.json({}))
   await expect(client.recordDrivingTime(owner, minutes)).rejects.toThrow('Invalid cloud response')

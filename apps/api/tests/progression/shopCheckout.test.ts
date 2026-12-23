@@ -341,3 +341,30 @@ it('keeps a gift-funded first purchase earlier than its first SR sale and leaves
   await commitShopOperation(config, old, buy(153), now)
   expect((await readProgress(config, old))?.shopTiming).toBeUndefined()
 })
+
+it('retains a modern trail purchase and equip when the same account uses a legacy device', async () => {
+  seed(200)
+  const purchase = { ...buy(200), key: { car: 'blue', item: 'lightTrails' } }
+  await expect(commitShopOperation(config, userId, purchase, now, false)).rejects.toMatchObject({ status: 400 })
+  await expect(commitShopOperation(config, userId, purchase, now, true)).resolves.toMatchObject({ balance: 0, spent: 200 })
+  await commitShopOperation(config, userId, {
+    kind: 'equip', operationId: secondId, expectedRevision: 2, car: 'blue', equipment: { lightTrails: 'gold' },
+  }, now + 1, true)
+  const legacyEquip: ShopCommand = {
+    kind: 'equip', operationId: 'e7a29dbc-111d-4ab2-95c3-1095b801a8d5', expectedRevision: 3, car: 'blue', equipment: {},
+  }
+  const receipt = await commitShopOperation(config, userId, legacyEquip, now + 2, false)
+  expect(receipt.command).toEqual(legacyEquip)
+  await expect(readShopOperation(config, userId, firstId, false)).rejects.toMatchObject({ status: 426 })
+  await expect(readShopOperation(config, userId, secondId, false)).rejects.toMatchObject({ status: 426 })
+  await expect(readShopOperation(config, userId, firstId, true)).resolves.toMatchObject({ command: purchase })
+  await expect(readShopOperation(config, userId, legacyEquip.operationId, false)).resolves.toEqual(receipt)
+  await expect(commitShopOperation(config, userId, legacyEquip, now + 3, false)).resolves.toEqual(receipt)
+  const progress = await readProgress(config, userId)
+  expect(progress?.shop?.equipped.blue?.lightTrails).toBe('gold')
+  for (const supportsBackgrounds of [false, true]) {
+    expect(progress && publicProgress(progress, undefined, supportsBackgrounds, false).shop)
+      .toEqual({ coins: 0, owned: [], equipped: { blue: {} } })
+    expect(progress && publicProgress(progress, undefined, supportsBackgrounds, true).shop).toEqual(progress?.shop)
+  }
+})

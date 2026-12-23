@@ -49,15 +49,15 @@ it('preserves fixed Sleigh artwork and allows the independent Neon selection', (
   expect(wallet).toEqual(before)
 })
 
-it('resolves three distinct earned effect swatches alongside Pearlescent', () => {
+it('resolves four distinct earned effect swatches alongside Pearlescent', () => {
   const extendedGarage = { ...garage, red: { owned: ['gold', 'orange'], equipped: 'gold' } } as const
-  const equipment = { finish: 'pearlescent', neon: 'cyan', streaks: 'gold', smoke: 'orange' } as const
+  const equipment = { finish: 'pearlescent', neon: 'cyan', streaks: 'gold', smoke: 'orange', lightTrails: 'silver' } as const
   const wallet: ShopWallet = { coins: 0, equipped: { blue: equipment }, owned: [
     { car: 'blue', item: 'pearlescent' }, { car: 'blue', item: 'neon' },
-    { car: 'blue', item: 'streaks' }, { car: 'blue', item: 'smoke' },
+    { car: 'blue', item: 'streaks' }, { car: 'blue', item: 'smoke' }, { car: 'blue', item: 'lightTrails' },
   ] }
   expect(equippedShopAppearance({ car: 'blue', garage: extendedGarage, wallet })).toEqual({ car: 'blue', paint: 'cyan', ...equipment })
   expect(equippedShopAppearance({ car: 'blue', garage, wallet })).toEqual({
-    car: 'blue', paint: 'cyan', finish: 'pearlescent', neon: 'cyan', streaks: 'gold',
+    car: 'blue', paint: 'cyan', finish: 'pearlescent', neon: 'cyan', streaks: 'gold', lightTrails: 'silver',
   })
 })

@@ -348,3 +348,13 @@ The shop requires a live authenticated account with initialized progress, includ
 The player partition owns the shop wallet and receipts. The ETag-protected batch commits the new wallet, the immutable shop receipt, and any linked paint debit alongside the guest activity fence. Paint inventory and shop coins keep independent totals. The first successful sale can establish the paint ledger opening in the same batch. The existing player erasure process clears these records.
 
 The client saves one confirmed pending request per account before POST. On recovery it checks `GET /api/trackforge/shop/operations/{operationId}` and uses the returned receipt when present. A missing receipt allows the same confirmed command to be resubmitted with its original operation ID. A confirmed conflict clears that request and requires a fresh quote and confirmation. Account changes and rehearsals block replay. The client refreshes the live account snapshot after successful checkout. Updated history clients opt in to sale receipts using `paint-history?v=2`.
+
+Light trails are a permanent, per-car cosmetic, initially 200 coins for each
+of the four cars. They use the same earned-color palette and equipment/receipt
+transactions as other effects. The existing persisted 24-listing and legacy
+8-listing catalog configurations retain their terms when the four editable
+trail listings are added. New clients advertise expanded Shop protocol 2
+(`X-TrackForge-Shop: 2`); the legacy response omits the trail listings, ownership
+and equipment slot without modifying storage. Legacy equip commands retain
+the invisible slot, so alternating between an updated client and an older
+APK cannot unequip a purchased trail. Existing coin balances are unchanged.

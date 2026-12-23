@@ -31,6 +31,7 @@ export const SHOP_ITEM_DETAILS = {
   streaks: { label: 'Tire streaks', description: 'Leave twin tracks on asphalt when you skid.' },
   smoke: { label: 'Tire smoke', description: 'Color your tire smoke when braking or drifting on asphalt.' },
   neon: { label: 'Neon', description: 'Light up the road in any unlocked color.' },
+  lightTrails: { label: 'Light trails', description: 'Leave glowing ribbons from your rear lights while moving.' },
 } satisfies Record<ShopPreviewItem, { label: string; description: string }>
 
 export function shopDisplayName({ car, item }: ShopKey): string {

@@ -138,13 +138,35 @@ it('extends existing eight-item Studio terms without reopening unpublished offer
   const current = await readShopConfig(config)
   expect(current.revision).toBe(7)
   expect(current.rate).toBe(6)
-  expect(current.listings).toHaveLength(24)
+  expect(current.listings).toHaveLength(28)
   expect(current.listings).toEqual(expect.arrayContaining(previous.listings))
   expect(current.listings.filter(({ item }) => item === 'chrome').map(({ published, price }) => [published, price]))
     .toEqual(Array.from({ length: 4 }, () => [false, 200]))
+  expect(current.listings.filter(({ item }) => item === 'lightTrails').map(({ published, price }) => [published, price]))
+    .toEqual(Array.from({ length: 4 }, () => [true, 200]))
   expect(batch).not.toHaveBeenCalled()
   await expect(publishShopConfig(config, { expectedRevision: 7, rate: 6, listings: previous.listings }, actor, 500))
     .rejects.toMatchObject({ status: 400 })
   await expect(publishShopConfig(config, { expectedRevision: 7, rate: 6, listings: current.listings }, actor, 500))
     .resolves.toMatchObject({ config: { revision: 8, listings: current.listings } })
+})
+
+it('launches Light trails on existing complete Studio catalogs without changing their other terms', async () => {
+  const previous: ShopConfig = { revision: 9, rate: 7, listings: DEFAULT_SHOP_CONFIG.listings
+    .filter(({ item }) => item !== 'lightTrails')
+    .map(listing => listing.car === 'red' && listing.item === 'smoke'
+      ? { ...listing, published: false, price: 125, featured: true, window: { startsAt: 100, endsAt: 300 },
+        discount: { price: 70, startsAt: 120, endsAt: 180 } } : listing) }
+  expect(previous.listings).toHaveLength(24)
+  const { batch } = database(previous)
+  const current = await readShopConfig(config)
+  expect(current.revision).toBe(previous.revision)
+  expect(current.rate).toBe(previous.rate)
+  expect(current.listings.filter(({ item }) => item !== 'lightTrails')).toEqual(previous.listings)
+  expect(current.listings.filter(({ item }) => item === 'lightTrails')).toEqual(
+    DEFAULT_SHOP_CONFIG.listings.filter(({ item }) => item === 'lightTrails'))
+  expect(batch).not.toHaveBeenCalled()
+  const incomplete = { ...previous, listings: DEFAULT_SHOP_CONFIG.listings.slice(0, 24) }
+  database(incomplete)
+  await expect(readShopConfig(config)).rejects.toThrow('Invalid published shop configuration.')
 })

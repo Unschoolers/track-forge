@@ -156,7 +156,7 @@ export class RaceSession implements RaceSessionPort {
   private current = EMPTY_RACE
   private runId = 0
   private startGate?: (runId: number) => boolean
-  private playerRecovered = false
+  private playerRecoveryRevision = 0
   private recoveryCooldownUntilTick = 0
   private lastPositionCueAt = Number.NEGATIVE_INFINITY
   private remainder = 0
@@ -233,7 +233,7 @@ export class RaceSession implements RaceSessionPort {
   private resetRunState(proofCapture?: ProofCapture, privateProof?: boolean): void {
     this.rehearsalRun = Boolean(this.dependencies.rehearsalKey?.())
     this.recoveryCooldownUntilTick = 0
-    this.playerRecovered = false
+    this.playerRecoveryRevision = 0
     this.proofCapture = proofCapture ?? null
     this.privateProof = privateProof === true
     this.previousPresentationTick = null
@@ -429,7 +429,7 @@ export class RaceSession implements RaceSessionPort {
     const before = state.vehicles.find((vehicle) => vehicle.player)
     const after = recovered.vehicles.find((vehicle) => vehicle.player)
     if (!before || !after) return
-    this.playerRecovered = true
+    this.playerRecoveryRevision++
     this.recording?.recover(before, after, state.elapsed)
     this.proofCapture?.acceptedRecovery()
     this.diagnostics?.manualReset(recovered, after.id)
@@ -694,7 +694,7 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private recordPlayerRecovery(state: RaceState, before: RaceState['vehicles'][number] | undefined, player: RaceState['vehicles'][number] | undefined, nearby: RaceSessionDependencies['nearby']): void {
-    this.playerRecovered = true
+    this.playerRecoveryRevision++
     this.timing.recover()
     nearby?.recovered()
     if (before && player) this.recording?.recover(before, player, state.elapsed)
@@ -812,7 +812,8 @@ export class RaceSession implements RaceSessionPort {
     const elapsed = this.snapshotElapsed(setup, state, result)
     return {
       runId: this.runId,
-      playerRecovered: this.playerRecovered,
+      playerRecovered: this.playerRecoveryRevision > 0,
+      playerRecoveryRevision: this.playerRecoveryRevision,
       recoveryCooldownUntilTick: this.recoveryCooldownUntilTick,
       track,
       setup,

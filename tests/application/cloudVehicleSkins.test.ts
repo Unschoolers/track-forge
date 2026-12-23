@@ -24,7 +24,7 @@ it('reads the owner catalog through authenticated pages and keeps newest revisio
     .mockResolvedValueOnce(Response.json({ items: [older, blue] }))
   await expect(client.vehicleSkinCatalog()).resolves.toEqual([firebird, blue])
   expect(transport).toHaveBeenNthCalledWith(3, 'https://game.example/api/trackforge/vehicle-skins?cursor=%2B1%2F%3D',
-    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer test-token' } }))
+    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { 'X-TrackForge-Shop': '2', Authorization: 'Bearer test-token' } }))
   expect(client.snapshot()).toBe(before)
 })
 

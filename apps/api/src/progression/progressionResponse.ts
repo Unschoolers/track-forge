@@ -7,11 +7,11 @@ import { publicProgress, refreshProgress, type PlayerProgress } from './progress
 
 export type ProgressResponse = { progress: PlayerProgress | null; transaction?: PaintTransaction; transactions?: readonly PaintTransaction[] }
 
-export function progressionResponse(principal: { userId: string; kind: 'guest' | 'registered' }, result: ProgressResponse, now: number, featured: CarId, supportsBackgrounds = false) {
+export function progressionResponse(principal: { userId: string; kind: 'guest' | 'registered' }, result: ProgressResponse, now: number, featured: CarId, { supportsBackgrounds = false, expandedShop = true }: { supportsBackgrounds?: boolean; expandedShop?: boolean } = {}) {
   const { progress, transaction, transactions } = result
   const { userId, kind } = principal
   const registered = kind === 'registered'
-  return { userId, accountKind: kind, progress: progress ? publicProgress(refreshProgress(progress, now), featured, supportsBackgrounds) : null,
+  return { userId, accountKind: kind, progress: progress ? publicProgress(refreshProgress(progress, now), featured, supportsBackgrounds, expandedShop) : null,
         ...(isCupPracticeOwner(userId) ? { cupPracticeAllowed: true } : {}),
         ...(transaction ? { transaction } : {}),
         ...(transactions ? { transactions } : {}),

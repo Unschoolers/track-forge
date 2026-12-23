@@ -1,7 +1,7 @@
 import { isCarId, type CarId } from '../carId.js'
 
 export const SHOP_FINISHES = ['metallic', 'chrome', 'pearlescent'] as const
-export const SHOP_EFFECTS = ['neon', 'streaks', 'smoke'] as const
+export const SHOP_EFFECTS = ['neon', 'streaks', 'smoke', 'lightTrails'] as const
 export const SHOP_PREVIEW_ITEMS = [...SHOP_FINISHES, ...SHOP_EFFECTS] as const
 export type ShopFinish = typeof SHOP_FINISHES[number]
 export type ShopEffect = typeof SHOP_EFFECTS[number]

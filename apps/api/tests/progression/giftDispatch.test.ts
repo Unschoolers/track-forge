@@ -144,3 +144,13 @@ it('never dispatches a v1 Shop claim, revocation or issuance', async () => {
   expect(revokeShopGift).toHaveBeenCalledOnce()
   expect(issueShopGift).toHaveBeenCalledOnce()
 })
+
+it('never dispatches a Light trails claim to an unsupported v2 client', async () => {
+  const gift = { id: `gift:${key}`, key, rewardKind: 'shop-cosmetic', shopKey: { car: 'blue', item: 'lightTrails' }, offerRevision: 1,
+    userId, kind: 'shop-gift', schemaVersion: 1, ttl: -1, issuedAt: now, expiresAt: now + INBOX_RETENTION_MS, status: 'issued', _etag: 'etag' }
+  read.mockResolvedValue({ resource: gift })
+  await expect(claimGift(config, userId, key, now, { version: 2, includeLightTrails: false })).rejects.toMatchObject({ status: 404 })
+  expect(claimShopGift).not.toHaveBeenCalled()
+  await claimGift(config, userId, key, now, { version: 2, includeLightTrails: true })
+  expect(claimShopGift).toHaveBeenCalledWith(config, userId, key, now)
+})

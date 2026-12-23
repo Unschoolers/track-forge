@@ -354,6 +354,10 @@
   min-width: 0;
 }
 
+.shop-product-group:has(> .shop-item-card[data-cosmetic='lightTrails']) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .shop-item-card {
   position: relative;
   display: grid;
@@ -369,6 +373,10 @@
   color: #fff;
   text-align: left;
   white-space: normal;
+}
+
+:where(.shop-product-group:has(> .shop-item-card[data-cosmetic='lightTrails'])) .shop-item-card {
+  padding-inline: .25rem;
 }
 
 .shop-item-card[aria-pressed='true'] {
@@ -426,6 +434,11 @@
   --finish-sample: radial-gradient(ellipse, #e8d4ff, #ab73ef 46%, transparent 72%);
 }
 
+.shop-item-card[data-cosmetic='lightTrails'] {
+  --finish-sample: linear-gradient(90deg, transparent, #9dd5ff 65%, #f5fcff) top / 100% 32% no-repeat,
+    linear-gradient(90deg, transparent, #9dd5ff 65%, #f5fcff) bottom / 100% 32% no-repeat;
+}
+
 .shop-feature-star {
   position: absolute;
   top: .25rem;
@@ -441,6 +454,10 @@
   color: #fff;
   text-align: left;
   text-shadow: 0 1px 3px #000;
+}
+
+.shop-product-name {
+  text-wrap: balance;
 }
 
 .shop-item-status {
@@ -607,6 +624,23 @@
   .shop-browsing .shop-vehicle-art > :is(img, canvas) {
     height: clamp(5rem, 28svh, 16rem);
   }
+
+  .shop-browsing .shop-selected-product:has(.garage-shop-colors) {
+    gap: .4rem;
+  }
+
+  .shop-selected-product:has(.garage-shop-colors) .shop-title {
+    font-size: 1.35rem;
+  }
+
+  .shop-browsing .shop-selected-product:has(.garage-shop-colors) .shop-vehicle-art {
+    min-height: clamp(5rem, 23svh, 16rem);
+    padding: .2rem;
+  }
+
+  .shop-browsing .shop-selected-product:has(.garage-shop-colors) .shop-vehicle-art > :is(img, canvas) {
+    height: clamp(4.5rem, 20svh, 14rem);
+  }
 }
 
 @media (orientation: portrait) and (max-width: 520px) and (max-height: 740px) {
@@ -620,6 +654,19 @@
 
   .shop-browsing .shop-vehicle-art > :is(img, canvas) {
     height: clamp(7rem, 20svh, 12rem);
+  }
+
+  .shop-browsing .shop-selected-product:has(.garage-shop-colors) {
+    gap: .4rem;
+  }
+
+  .shop-browsing .shop-selected-product:has(.garage-shop-colors) .shop-vehicle-art {
+    min-height: 6.5rem;
+    padding: .45rem;
+  }
+
+  .shop-browsing .shop-selected-product:has(.garage-shop-colors) .shop-vehicle-art > :is(img, canvas) {
+    height: clamp(5.5rem, 14svh, 8rem);
   }
 }
 
@@ -659,3 +706,4 @@
     border: 1px solid #c1cad4;
   }
 }
+

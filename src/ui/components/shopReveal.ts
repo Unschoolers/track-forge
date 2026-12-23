@@ -45,7 +45,10 @@ function vehicleArt(appearance: ShopAppearance, label: string): HTMLCanvasElemen
       return labeledVehicle(withShopEffectPreview(createShopVehicleBitmap(body, appearance), appearance), label)
     }
     const stock = skin ? getVehicleBodyBitmap(car) : undefined
-    if (stock) return labeledVehicle(withShopEffectPreview(createShopVehicleBitmap(stock, { ...appearance, skin: undefined }), appearance), label)
+    if (stock) {
+      const stockAppearance = { ...appearance, skin: undefined }
+      return labeledVehicle(withShopEffectPreview(createShopVehicleBitmap(stock, stockAppearance), stockAppearance), label)
+    }
   } catch (error) {
     console.error('Shop reveal vehicle rendering failed.', error)
   }

@@ -42,12 +42,14 @@ async function readReceipt(config: ApiConfig, playerId: string, operationId: str
   }
 }
 
-export async function readShopOperation(config: ApiConfig, playerId: string, operationId: string): Promise<ShopReceipt | null> {
+export async function readShopOperation(config: ApiConfig, playerId: string, operationId: string, expanded = true): Promise<ShopReceipt | null> {
   if (!isShopOperationId(operationId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation ID.')
   const current = await shopProgress(config, playerId)
   const receipt = await readReceipt(config, playerId, operationId, 'current')
   if (!receipt) return null
   if (!current) throw new Error('Shop progress unavailable for stored receipt.')
+  if (!supportedShopCommand(receipt.command, expanded))
+    throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to recover this shop operation.')
   await guestActivityFence(config, playerId)
   return receipt
 }
@@ -74,9 +76,15 @@ async function rejectMissingProgress(config: ApiConfig, playerId: string, operat
   throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
 }
 
-export async function commitShopOperation(config: ApiConfig, playerId: string, raw: unknown, now?: number): Promise<ShopReceipt> {
+function supportedShopCommand(command: ShopCommand, expanded: boolean): boolean {
+  if (expanded) return true
+  if (command.kind === 'purchase') return command.key.item !== 'lightTrails'
+  return command.kind !== 'equip' || command.equipment.lightTrails === undefined
+}
+
+export async function commitShopOperation(config: ApiConfig, playerId: string, raw: unknown, now?: number, expanded = true): Promise<ShopReceipt> {
   const command = decodeShopCommand(raw)
-  if (!command) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation.')
+  if (!command || !supportedShopCommand(command, expanded)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation.')
   for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
     const current = await shopProgress(config, playerId)
     if (!current) return rejectMissingProgress(config, playerId, command.operationId)
@@ -85,7 +93,7 @@ export async function commitShopOperation(config: ApiConfig, playerId: string, r
     if (saved) return saved
     const terms = command.kind === 'equip' ? DEFAULT_SHOP_CONFIG : await readCheckoutConfig(config)
     const result = applyShopCommand({ ledger: current.ledger, wallet: current.shop ?? emptyShopWallet(),
-      revision: current.revision, command, config: terms, now: now ?? Date.now() })
+      revision: current.revision, command, config: terms, now: now ?? Date.now(), preserveHiddenLightTrails: !expanded })
     if (!result.ok) return recoverOrConflict(config, current, command)
     if (await commitShopProgress(config, current, result)) return result.receipt
   }

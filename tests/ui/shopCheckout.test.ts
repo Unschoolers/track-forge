@@ -60,6 +60,26 @@ it('shows an effect purchase on the equipped finish and preserves the other two 
     expect.objectContaining({ car: 'blue', finish: 'chrome', neon: 'gold', smoke: 'gold', streaks: 'silver' })))
 })
 
+it('purchases Light trails for one car and previews the existing finish and other effects', async () => {
+  const submit = vi.fn<ShopStorefrontActions['submit']>(async request => ({ ok: true, receipt: receipt(request, 0, 200, 50) }))
+  const { control, actions, modal } = mount({ ...model, item: 'lightTrails', color: 'gold',
+    wallet: { coins: 250, owned: [{ car: 'red', item: 'lightTrails' }, { car: 'blue', item: 'chrome' },
+      { car: 'blue', item: 'smoke' }, { car: 'blue', item: 'streaks' }, { car: 'blue', item: 'neon' }],
+      equipped: { blue: { finish: 'chrome', streaks: 'silver', smoke: 'gold', neon: 'silver' } } },
+  }, { submit })
+  expect(control('shop-buy').textContent).toBe('Buy')
+  expect(requireFixture(modal.querySelector('.shop-purchase-dock')).textContent).toContain('200 coins')
+  control('shop-buy').click()
+  control('shop-review').click()
+  control('shop-confirm').click()
+  expect(submit).toHaveBeenCalledWith({
+    kind: 'purchase', key: { car: 'blue', item: 'lightTrails' }, expectedRevision: 4,
+    price: 200, rate: 5, offerRevision: DEFAULT_SHOP_CONFIG.revision, lines: [],
+  }, expect.any(AbortSignal))
+  await vi.waitFor(() => expect(actions.purchaseConfirmed).toHaveBeenCalledWith(expect.anything(),
+    expect.objectContaining({ car: 'blue', finish: 'chrome', neon: 'silver', smoke: 'gold', streaks: 'silver', lightTrails: 'gold' })))
+})
+
 it('shows each catalog name once and puts the selected price in the purchase dock', () => {
   const { control, modal } = mount()
   refreshShopModal(modal, model)
@@ -76,6 +96,7 @@ it('shows each catalog name once and puts the selected price in the purchase doc
   control('shop-category-effects').click()
   expect(catalog.isConnected).toBe(false)
   expect(control('shop-item-smoke').textContent).toBe('Tire smoke')
+  expect(control('shop-item-lightTrails').textContent).toBe('Light trails')
   expect(modal.querySelectorAll('[data-cosmetic]')).toHaveLength(SHOP_EFFECTS.length)
 })
 
@@ -178,8 +199,8 @@ describe('player Shop checkout', () => {
   })
 
   it('keeps each earned effect color independent while switching finishes on the same car', () => {
-    const owned = (['chrome', 'pearlescent', 'neon', 'streaks', 'smoke'] as const).map(item => ({ car: 'blue' as const, item }))
-    const equipped = { blue: { finish: 'chrome', neon: 'gold', smoke: 'silver', streaks: 'gold' } } as const
+    const owned = (['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'lightTrails'] as const).map(item => ({ car: 'blue' as const, item }))
+    const equipped = { blue: { finish: 'chrome', neon: 'gold', smoke: 'silver', streaks: 'gold', lightTrails: 'silver' } } as const
     const { actions, control } = mount({ ...model, wallet: { coins: 0, owned, equipped } })
     control('shop-category-effects').click()
     control('shop-item-smoke').click()
@@ -192,6 +213,30 @@ describe('player Shop checkout', () => {
     control('shop-equip').click()
     expect(actions.submit).toHaveBeenCalledWith({
       kind: 'equip', car: 'blue', expectedRevision: 4, equipment: { ...equipped.blue, finish: 'pearlescent' },
+    }, expect.any(AbortSignal))
+  })
+
+  it('tries only the chosen Light trails color before purchase without mutating equipment', () => {
+    const { control, actions } = mount({ ...model, item: 'lightTrails',
+      wallet: { ...model.wallet, owned: [{ car: 'blue', item: 'neon' }], equipped: { blue: { neon: 'gold' } } },
+    })
+    control('shop-color-silver').click()
+    control('shop-drive').click()
+    expect(actions.testDrive).toHaveBeenCalledWith({ car: 'blue', paint: 'factory', finish: 'matte', lightTrails: 'silver' }, expect.any(AbortSignal))
+    expect(actions.submit).not.toHaveBeenCalled()
+  })
+
+  it.each(['equip', 'recolor', 'remove'] as const)('%ss Light trails independently of other cosmetics', mode => {
+    const others = { finish: 'chrome', neon: 'gold', smoke: 'silver', streaks: 'gold' } as const
+    const owned = (['chrome', 'neon', 'streaks', 'smoke', 'lightTrails'] as const).map(item => ({ car: 'blue' as const, item }))
+    const equipped = { ...others, ...(mode !== 'equip' ? { lightTrails: 'silver' as const } : {}) }
+    const { control, actions } = mount({ ...model, item: 'lightTrails', wallet: { coins: 0, owned, equipped: { blue: equipped } } })
+    if (mode !== 'remove') control('shop-color-gold').click()
+    expect(control('shop-equip').textContent).toBe({ equip: 'Equip', recolor: 'Change color', remove: 'Remove' }[mode])
+    control('shop-equip').click()
+    expect(actions.submit).toHaveBeenCalledWith({
+      kind: 'equip', car: 'blue', expectedRevision: 4,
+      equipment: { ...others, ...(mode !== 'remove' ? { lightTrails: 'gold' } : {}) },
     }, expect.any(AbortSignal))
   })
 
@@ -275,9 +320,9 @@ describe('player Shop checkout', () => {
     expect(actions.close).not.toHaveBeenCalled()
   })
 
-  it('blocks Neon checkout and trial until a color is earned', () => {
-    const { control, modal } = mount({ ...model, item: 'neon', ledger: newQuestLedger(now) })
-    expect(modal.textContent).toContain('Unlock a paint color to preview Neon.')
+  it.each([['neon', 'Neon'], ['lightTrails', 'Light trails']] as const)('blocks %s checkout and trial until a color is earned', (item, label) => {
+    const { control, modal } = mount({ ...model, item, ledger: newQuestLedger(now) })
+    expect(modal.textContent).toContain(`Unlock a paint color to preview ${label}.`)
     expect(control('shop-buy').disabled).toBe(true)
     expect(control('shop-drive').disabled).toBe(true)
   })

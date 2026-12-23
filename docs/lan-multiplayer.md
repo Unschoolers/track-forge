@@ -126,14 +126,15 @@ again without replacing the room.
 Nearby and LAN races use stock vehicle performance. Garage tuning remains
 saved for solo races.
 
-## Shop appearance and cosmetic activity (race protocol v10)
+## Shop appearance and cosmetic activity (race protocol v11)
 
 Reliable lobby controls carry per-slot finish and effect colors alongside existing
 body paint, skin and identity fields. The control byte ceiling is 4 KiB so eight
 full Studio skin IDs and display names fit. Cosmetics carry no balances, grants
 or control data. Older race versions require an update to join.
 
-V10 appends one activity byte to the previously 23-byte pose. Two independent bits
+V11 adds the optional Light trails color to the reliable appearance controls;
+the 24-byte pose and activity bits remain unchanged. V10 appended one activity byte to the previously 23-byte pose. Two independent bits
 advertise asphalt tire streaks and asphalt tire smoke during braking or sliding. Unknown bits and
 older pose sizes are rejected. The receiver associates activity with the accepted
 source sample and its recovery counter. Activity expires after 250 ms even while

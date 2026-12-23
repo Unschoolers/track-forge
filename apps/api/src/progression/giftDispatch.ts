@@ -20,6 +20,10 @@ import { claimShopGift, issueShopGift, revokeShopGift, validateShopGift, type Sh
 export type GiftRecord = VehicleGiftRecord | OutfitGiftRecord | ReactionGiftRecord | PaintGiftRecord | ShopGiftRecord
 export type StoredGiftRecord = GiftRecord & { readonly _etag: string }
 
+export function isLightTrailsGift(record: GiftRecord): boolean {
+  return record.kind === 'shop-gift' && record.rewardKind === 'shop-cosmetic' && record.shopKey.item === 'lightTrails'
+}
+
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -85,9 +89,13 @@ export async function issueGift(config: ApiConfig, userId: string, raw: unknown,
   }
 }
 
-export async function claimGift(config: ApiConfig, userId: string, key: string, now: number, version: GiftProtocolVersion = 1): Promise<GiftRecord> {
+type ClaimProtocol = GiftProtocolVersion | { readonly version: GiftProtocolVersion; readonly includeLightTrails: boolean }
+
+export async function claimGift(config: ApiConfig, userId: string, key: string, now: number, protocol: ClaimProtocol = 1): Promise<GiftRecord> {
   await requireAccountNotDeleting(config, userId)
+  const { version, includeLightTrails } = typeof protocol === 'number' ? { version: protocol, includeLightTrails: true } : protocol
   const gift = await readGift(config, userId, key, version)
+  if (!includeLightTrails && isLightTrailsGift(gift)) throw new HttpError(HTTP_STATUS.notFound, 'Gift unavailable.')
   switch (gift.kind) {
     case 'vehicle-gift': return claimVehicleGift(config, userId, key, now)
     case 'outfit-gift': return claimOutfitGift(config, userId, key, now)

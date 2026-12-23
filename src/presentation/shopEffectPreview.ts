@@ -1,5 +1,6 @@
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/paintColors'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import { resolveVehicleLightAnchors } from './vehicleArtwork'
 import { vehicleSkinBounds } from './vehicleBitmapArt'
 import { createVehiclePaintContext } from './vehiclePaintArt'
 
@@ -16,14 +17,15 @@ type RearSide = typeof REAR_SIDES[number]
 
 /** Paint a static effect behind the original car image, which faces right. */
 export function withShopEffectPreview(vehicle: HTMLCanvasElement, appearance: ShopAppearance): HTMLCanvasElement {
-  const { streaks, smoke } = appearance
-  if ((!streaks && !smoke) || !vehicle.width || !vehicle.height) return vehicle
+  const { streaks, smoke, lightTrails } = appearance
+  if ((!streaks && !smoke && !lightTrails) || !vehicle.width || !vehicle.height) return vehicle
 
   const padding = Math.ceil(vehicle.width * .34)
   const context = createVehiclePaintContext(vehicle.width + padding, vehicle.height)
   const trail = trailLayout(vehicle, appearance, padding)
   if (smoke) paintSmoke(context, trail, smoke)
   if (streaks) paintStreaks(context, trail, streaks)
+  if (lightTrails) paintLightTrails(context, vehicle, appearance, padding, lightTrails)
   context.drawImage(vehicle, padding, 0)
   return context.canvas
 }
@@ -48,17 +50,20 @@ function withAlpha(swatch: string, opacity: number): string {
 function traceStreak(context: CanvasRenderingContext2D, trail: TrailLayout, side: RearSide, offset = 0): void {
   const { wheelX, left, height } = trail
   const y = rearWheelY(trail, side) + offset
-  const travel = wheelX - left
   // Both tracks curve in the same direction, as they would in one slide.
-  const bend = height * (.105 + side * .015)
+  traceTrail(context, wheelX, left, y, height * (.105 + side * .015))
+}
+
+function traceTrail(context: CanvasRenderingContext2D, start: number, left: number, y: number, bend: number): void {
+  const travel = start - left
   context.beginPath()
-  context.moveTo(wheelX, y)
-  context.bezierCurveTo(wheelX - travel * .32, y - bend * .2, left + travel * .26, y + bend, left, y + bend * .8)
+  context.moveTo(start, y)
+  context.bezierCurveTo(start - travel * .32, y - bend * .2, left + travel * .26, y + bend, left, y + bend * .8)
   context.stroke()
 }
 
-function streakGradient(context: CanvasRenderingContext2D, trail: TrailLayout, color: string, opacity: number): CanvasGradient {
-  const gradient = context.createLinearGradient(trail.left, 0, trail.wheelX, 0)
+function trailGradient(context: CanvasRenderingContext2D, left: number, start: number, color: string, opacity: number): CanvasGradient {
+  const gradient = context.createLinearGradient(left, 0, start, 0)
   gradient.addColorStop(0, withAlpha(color, 0))
   gradient.addColorStop(.25, withAlpha(color, opacity * .36))
   gradient.addColorStop(.72, withAlpha(color, opacity))
@@ -73,19 +78,47 @@ function paintStreaks(context: CanvasRenderingContext2D, trail: TrailLayout, pai
   context.lineCap = 'round'
 
   context.lineWidth = height * .068
-  context.strokeStyle = streakGradient(context, trail, color, .20)
+  context.strokeStyle = trailGradient(context, trail.left, trail.wheelX, color, .20)
   for (const side of REAR_SIDES) traceStreak(context, trail, side)
 
   context.lineWidth = height * .031
-  context.strokeStyle = streakGradient(context, trail, color, .92)
+  context.strokeStyle = trailGradient(context, trail.left, trail.wheelX, color, .92)
   for (const side of REAR_SIDES) traceStreak(context, trail, side)
 
   context.lineWidth = height * .009
-  context.strokeStyle = streakGradient(context, trail, '#fff4df', .57)
+  context.strokeStyle = trailGradient(context, trail.left, trail.wheelX, '#fff4df', .57)
   context.setLineDash([height * .025, height * .023, height * .012, height * .034])
   for (const side of REAR_SIDES) {
     context.lineDashOffset = side * height * .022
     traceStreak(context, trail, side, side * height * .008)
+  }
+  context.restore()
+}
+
+/** Continuous fading light ribbons use the authored rear lamps, not wheel contacts. */
+function paintLightTrails(context: CanvasRenderingContext2D, vehicle: HTMLCanvasElement,
+  appearance: ShopAppearance, padding: number, paint: PaintColor): void {
+  const { width, height } = vehicle
+  const bounds = vehicleSkinBounds(appearance.car, appearance.skin)
+  const { taillights } = resolveVehicleLightAnchors(appearance.car, appearance.skin)
+  const color = PAINT_COLORS[paint].swatch
+  const layers = [
+    { width: .105, color, opacity: .20 },
+    { width: .045, color, opacity: .96 },
+    { width: .014, color: '#f7f8fa', opacity: .88 },
+  ]
+  const left = Math.min(height * .11, padding * .24)
+  context.save()
+  context.lineCap = 'round'
+  for (const lamp of taillights) {
+    const x = padding + (lamp.x - bounds.x) / bounds.width * width
+    const y = (lamp.y - bounds.y) / bounds.height * height
+    const bend = Math.min(height * .14, (height - y) * .55)
+    for (const layer of layers) {
+      context.lineWidth = height * layer.width
+      context.strokeStyle = trailGradient(context, left, x, layer.color, layer.opacity)
+      traceTrail(context, x, left, y, bend)
+    }
   }
   context.restore()
 }

@@ -1,3 +1,4 @@
+import { compatibleShopWallet, supportsLightTrails } from './shopCompatibility.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
@@ -122,7 +123,7 @@ async function liveAccount({ config, userId, now, supportsBackgrounds }: Scope) 
   const principal = { userId, kind: 'registered' as const }
   const progress = await ensurePaintLedger(config, userId, now)
   const featured = await resolveFeaturedPaintCar(config, now)
-  return { ...progressionResponse(principal, { progress }, now, featured, supportsBackgrounds), ...await seasonAccess(config, principal, now, supportsBackgrounds) }
+  return { ...progressionResponse(principal, { progress }, now, featured, { supportsBackgrounds }), ...await seasonAccess(config, principal, now, supportsBackgrounds) }
 }
 
 const readActions = ['inventory', 'paint-history', 'progression-history', 'events', 'driver-receipt'] as const
@@ -172,7 +173,9 @@ export function rehearsalHandler(action: Action) {
       const result = await dispatch(action, { config, userId: principal.userId, runId, now, supportsBackgrounds }, request)
       if (action !== 'close' && Date.now() >= FORGE_PASS.startsAt)
         throw new HttpError(HTTP_STATUS.conflict, 'Season rehearsal ended.')
-      return response(HTTP_STATUS.ok, result, origin)
+      const body = !supportsLightTrails(request) && 'progress' in result && result.progress
+        ? { ...result, progress: { ...result.progress, shop: compatibleShopWallet(result.progress.shop, false) } } : result
+      return response(HTTP_STATUS.ok, body, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Season rehearsal unavailable', error)

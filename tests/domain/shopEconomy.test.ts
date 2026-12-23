@@ -20,13 +20,14 @@ function wallet(coins: number): ShopWallet {
 }
 const offer = { ...key, price: 200, rate: 5, revision: 1 }
 
-it('prices the 24 listings independently and respects unpublishing', () => {
+it('prices the 28 listings independently and respects unpublishing', () => {
   const { listings } = DEFAULT_SHOP_CONFIG
-  expect(listings).toHaveLength(24)
-  expect(new Set(listings.map(({ car, item }) => `${car}:${item}`)).size).toBe(24)
-  expect(listings.reduce((sum, { price }) => sum + price, 0)).toBe(4_000)
+  expect(listings).toHaveLength(28)
+  expect(new Set(listings.map(({ car, item }) => `${car}:${item}`)).size).toBe(28)
+  expect(listings.reduce((sum, { price }) => sum + price, 0)).toBe(4_800)
   expect(resolveOffer(DEFAULT_SHOP_CONFIG, key, 0)).toMatchObject(offer)
   expect(resolveOffer(DEFAULT_SHOP_CONFIG, { ...key, item: 'neon' }, 0)?.price).toBe(100)
+  expect(resolveOffer(DEFAULT_SHOP_CONFIG, { ...key, item: 'lightTrails' }, 0)?.price).toBe(200)
   const hidden = DEFAULT_SHOP_CONFIG.listings.map(listing => ({ ...listing, published: false }))
   expect(resolveOffer({ ...DEFAULT_SHOP_CONFIG, listings: hidden }, key, 0)).toBeNull()
 })

@@ -74,6 +74,31 @@ async function capture(page, testInfo, name) {
   await testInfo.attach(name, { path, contentType: 'image/png' })
 }
 
+async function verifyLightTrails(page) {
+  await expect(action(page, 'shop-color-gold')).toHaveAttribute('aria-pressed', 'true')
+  const trails = action(page, 'shop-item-lightTrails')
+  await expect(trails).toHaveAttribute('aria-pressed', 'true')
+  const sample = await trails.locator('.shop-item-sample').evaluate(element =>
+    getComputedStyle(element).getPropertyValue('--finish-sample'))
+  expect(sample).toContain('#9dd5ff')
+  // With the normal two-color palette, the whole showroom and catalog fit together.
+  await page.locator('.shop-modal .modal-body').evaluate(body => { body.scrollTop = 0 })
+  await expect(page.locator('.shop-car-picker')).toBeInViewport({ ratio: 0.99 })
+  await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
+  await expect(page.locator('.shop-vehicle-art canvas')).toBeInViewport({ ratio: 0.99 })
+  await expect(action(page, 'shop-color-gold')).toBeInViewport({ ratio: 0.99 })
+  for (const item of ['neon', 'streaks', 'smoke', 'lightTrails']) {
+    const tile = action(page, `shop-item-${item}`)
+    await expect(tile).toBeInViewport({ ratio: 0.99 })
+    expect(await tile.evaluate(button => {
+      const bounds = button.getBoundingClientRect()
+      return bounds.width >= 44 && bounds.height >= 44 &&
+        button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2))
+    })).toBe(true)
+  }
+  await expect(action(page, 'shop-buy')).toBeInViewport({ ratio: 0.99 })
+}
+
 test('captures the mobile Shop, Max quantity and exact Metallic confirmation', async ({ page, baseURL }, testInfo) => {
   await page.setViewportSize(VIEWPORT)
   const unexpected = await mountStorefront(page, baseURL)
@@ -87,14 +112,15 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
   await expect(action(page, 'shop-item-smoke')).toHaveCount(0)
   await expect(action(page, 'shop-item-pearlescent')).toBeInViewport({ ratio: 0.99 })
   await capture(page, testInfo, '01-shop-blue-metallic-390x844')
-  for (const item of ['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'metallic']) {
-    const category = ['neon', 'streaks', 'smoke'].includes(item) ? 'effects' : 'finishes'
+  for (const item of ['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'lightTrails', 'metallic']) {
+    const category = ['neon', 'streaks', 'smoke', 'lightTrails'].includes(item) ? 'effects' : 'finishes'
     const tab = action(page, `shop-category-${category}`)
     if (await tab.getAttribute('aria-pressed') !== 'true') await tab.tap()
     await expect(action(page, category === 'effects' ? 'shop-item-metallic' : 'shop-item-smoke')).toHaveCount(0)
     await action(page, `shop-item-${item}`).tap()
     await expect(action(page, `shop-item-${item}`)).toHaveAttribute('aria-pressed', 'true')
-    if (item === 'streaks' || item === 'smoke') await action(page, 'shop-color-gold').tap()
+    if (item === 'streaks' || item === 'smoke' || item === 'lightTrails') await action(page, 'shop-color-gold').tap()
+    if (item === 'lightTrails') await verifyLightTrails(page)
     if (item === 'metallic') break
     await expect(action(page, 'shop-drive')).toBeEnabled()
     await capture(page, testInfo, `04-blue-${item}-390x844`)
@@ -109,6 +135,13 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
     await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
     await expect(action(page, 'shop-item-pearlescent')).toBeInViewport({ ratio: 0.99 })
     await capture(page, testInfo, `01-shop-blue-metallic-${viewport.width}x${viewport.height}`)
+    await action(page, 'shop-category-effects').tap()
+    await action(page, 'shop-item-lightTrails').tap()
+    await action(page, 'shop-color-gold').tap()
+    await verifyLightTrails(page)
+    await capture(page, testInfo, `05-blue-lightTrails-${viewport.width}x${viewport.height}`)
+    await action(page, 'shop-category-finishes').tap()
+    await action(page, 'shop-item-metallic').tap()
   }
   await page.setViewportSize(VIEWPORT)
   await action(page, 'shop-buy').tap()
@@ -155,3 +188,4 @@ test('shows a confirmed Metallic unlock with previously earned equipment and no 
   await expect(page.getByLabel('Shop wallet')).toBeVisible()
   expect(unexpected).toEqual([])
 })
+
