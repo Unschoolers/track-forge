@@ -198,12 +198,6 @@ export function studioVehicleArt(car: CarId, skin: StudioSkinId): StudioArt | un
   return entry?.car === car ? entry : undefined
 }
 
-function bodyAdapter(car: CarId, skin?: VehicleSkinId) {
-  if (!skin) return undefined
-  if (isStudioSkinId(skin)) return studioVehicleArt(car, skin)
-  return VEHICLE_SKIN_FEATURES[skin].definition.car === car ? SEASONAL_VEHICLE_ART[skin] : undefined
-}
-
 /** Factory artwork, authored paint resources and normal geometry for one body. */
 interface VehicleArtworkResources {
   readonly car: CarId
