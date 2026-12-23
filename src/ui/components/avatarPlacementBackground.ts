@@ -10,7 +10,7 @@ export function createPlacementBackground(options: PlacementBackground, toolbar:
   const picker = createHomeBackgroundPicker(options, options.preview)
   function restore() {
     picker.input.value = saved ?? ''
-    options.preview(options.awards.find(award => award.seasonId === saved))
+    options.preview(options.awards.find(award => award.id === saved))
   }
   async function persist(done: () => void) {
     const selected = picker.selected()
