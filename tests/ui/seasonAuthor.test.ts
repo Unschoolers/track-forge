@@ -56,7 +56,7 @@ it('preserves the typed name while filling slots, rehearses the draft locally an
   await studio.refresh()
   action('admin-season-view-1').click()
   const welcome = requireFixture(document.querySelector<HTMLElement>('.season-welcome-background'))
-  expect(welcome.querySelector('img')?.src).toBe(cardBackgroundUrl('hearth'))
+  expect(welcome.querySelector('img')?.getAttribute('src')).toBe(cardBackgroundUrl('hearth'))
   expect(welcome.closest('.season-promo')).toBeNull()
   action('season-new').click()
   expect(action('season-publish').disabled).toBe(true)
