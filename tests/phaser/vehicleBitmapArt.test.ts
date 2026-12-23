@@ -1,8 +1,8 @@
-import { BUNDLED_SKIN_IDS, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { BUNDLED_SKIN_IDS, studioSkinId, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { vehiclePaintSource } from '@/presentation/vehiclePaintArt'
 import { describe, expect, it, vi } from 'vitest'
 import { CAR_IDS } from '@/domain/model'
-import { getVehicleBitmap, loadVehicleBitmapArt, vehicleBitmapBounds, vehicleBitmapUrl, SEASONAL_VEHICLE_ART, STOCK_VEHICLE_ART, seasonalVehicleBitmap, vehicleArtworkDescriptor, VEHICLE_NORMAL_MAPS } from '@/presentation/vehicleBitmapArt'
+import { getVehicleBitmap, loadVehicleBitmapArt, vehicleBitmapBounds, vehicleBitmapUrl, SEASONAL_VEHICLE_ART, STOCK_VEHICLE_ART, seasonalVehicleBitmap, vehicleArtworkDescriptor, VEHICLE_NORMAL_MAPS, registerStudioVehicleArt } from '@/presentation/vehicleBitmapArt'
 import { drawVehicleArtworkOnCanvas } from '@/presentation/vehicleArtwork'
 
 describe('shared vehicle bitmap assets', () => {
@@ -15,8 +15,15 @@ describe('shared vehicle bitmap assets', () => {
       naturalHeight = 0
       url = ''
       constructor() { created.push(this) }
+      get src() { return this.url }
       set src(url: string) {
         this.url = url
+        if (url === 'studio-original') {
+          this.naturalWidth = 300
+          this.naturalHeight = 100
+          this.onload?.()
+          return
+        }
         for (const adapter of Object.values(SEASONAL_VEHICLE_ART)) {
           if (![adapter.url, adapter.keyUrl, adapter.maskUrl].includes(url)) continue
           this.naturalHeight = adapter.pixels[1]
@@ -85,6 +92,18 @@ describe('shared vehicle bitmap assets', () => {
       const bounds = vehicleBitmapBounds('yellow', true)
       expect(drawImage).toHaveBeenLastCalledWith(vintage, bounds.x, bounds.y, bounds.width, bounds.height)
       expect(drawImage).toHaveBeenCalledTimes(CAR_IDS.length + 3)
+
+      const skin = studioSkinId('red:firebird', '1'.repeat(64))
+      const fallback = vehicleArtworkDescriptor('red', skin)
+      expect(fallback.kind).toBe('stock')
+      expect(vehicleArtworkDescriptor('red', skin)).toBe(fallback)
+      await registerStudioVehicleArt(skin, {
+        id: 'red:firebird', label: 'Firebird', kind: 'vehicle-skin', rarity: 'Legendary', car: 'red',
+        artwork: { type: 'upload', dataUrl: 'studio-original', width: 300, height: 100 },
+      })
+      const uploaded = vehicleArtworkDescriptor('red', skin)
+      expect(uploaded).toMatchObject({ kind: 'studio', skin, paintable: false, normal: undefined })
+      expect(vehicleArtworkDescriptor('red', skin)).toBe(uploaded)
     } finally {
       vi.unstubAllGlobals()
     }
