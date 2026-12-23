@@ -49,17 +49,17 @@ it('routes scoped mutations and reads privately, then restores the live account'
   expect(client.accountEpoch()).toBeGreaterThan(liveEpoch)
   expect(client.rehearsalKey()).toBe(RUN)
   await client.refresh()
-  expect(String(transport.mock.calls.at(-1)?.[0])).toBe(`https://game.example/api/trackforge/rehearsal/${RUN}/inventory`)
+  expect(String(transport.mock.calls.at(-1)?.[0])).toBe(`https://game.example/api/trackforge/rehearsal/${RUN}/inventory?backgrounds=1`)
   await client.advanceSeasonRehearsal()
   expect(transport.mock.calls.at(-1)).toEqual([
-    `https://game.example/api/trackforge/rehearsal/${RUN}/advance`,
+    `https://game.example/api/trackforge/rehearsal/${RUN}/advance?backgrounds=1`,
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedRevision: 1 }) }),
   ])
   const scopeEpoch = client.accountEpoch()
   await expect(client.closeSeasonRehearsal()).resolves.toMatchObject({ progress: { revision: 10 } })
   expect(client.rehearsalKey()).toBeUndefined()
   expect(client.accountEpoch()).toBeGreaterThan(scopeEpoch)
-  expect(String(transport.mock.calls.at(-1)?.[0])).toBe(`https://game.example/api/trackforge/rehearsal/${RUN}/close`)
+  expect(String(transport.mock.calls.at(-1)?.[0])).toBe(`https://game.example/api/trackforge/rehearsal/${RUN}/close?backgrounds=1`)
 })
 
 it('blocks unrelated mutations while scoped and never sends them to the live API', async () => {
@@ -95,7 +95,7 @@ it('expires at launch and refreshes live inventory without replaying a scoped wr
   expect(client.accountEpoch()).toBeGreaterThan(epoch)
   expect(client.rehearsalKey()).toBeUndefined()
   expect(client.snapshot()?.progress?.revision).toBe(10)
-  expect(String(transport.mock.calls.at(-1)?.[0])).toBe('https://game.example/api/trackforge/inventory')
+  expect(String(transport.mock.calls.at(-1)?.[0])).toBe('https://game.example/api/trackforge/inventory?backgrounds=1')
 })
 
 it('rejects unverified rehearsal metadata and scoped responses on live routes', async () => {
@@ -121,8 +121,8 @@ it.each([404, 409])('returns to live inventory when the server closes the run (%
   expect(client.accountEpoch()).toBeGreaterThan(epoch)
   expect(client.rehearsalKey()).toBeUndefined()
   expect(changed).toHaveBeenCalledTimes(2)
-  expect(String(transport.mock.calls.at(-2)?.[0])).toBe(`https://game.example/api/trackforge/rehearsal/${RUN}/inventory`)
-  expect(String(transport.mock.calls.at(-1)?.[0])).toBe('https://game.example/api/trackforge/inventory')
+  expect(String(transport.mock.calls.at(-2)?.[0])).toBe(`https://game.example/api/trackforge/rehearsal/${RUN}/inventory?backgrounds=1`)
+  expect(String(transport.mock.calls.at(-1)?.[0])).toBe('https://game.example/api/trackforge/inventory?backgrounds=1')
   unsubscribe()
 })
 
