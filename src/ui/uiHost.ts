@@ -750,7 +750,7 @@ export class DomUiHost implements UiHost {
     const appearances = raceShopAppearances(state)
     // A locked guest knows the host's car, but the host's paint is not sent until lineup.
     const lobbyAppearances = lobby.role === 'guest' && lobby.hostCar
-      ? { ...appearances, [lobby.localCar]: { car: lobby.localCar, paint: 'factory' as const, finish: 'matte' as const } }
+      ? { ...appearances, [lobby.localCar]: { ...appearances[lobby.localCar], paint: 'factory' as const } }
       : appearances
     const geometry = track && this.runtime.geometry.get(track)
     const flyover = track && geometry && geometry.path.points.length > 1
