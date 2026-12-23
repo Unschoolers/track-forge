@@ -31,7 +31,7 @@ Open **Season Studio** from Home or the Studio group under More. **Cup schedule*
 
 **Home music and startup image** are available in Editor for saved drafts, scheduled seasons and live seasons, including Winter Legends. Preview the standard soundtrack or Turbo Arpeggio (Remix) and tap **Save music**. New songs ship with the game. Switching between installed tracks requires no release.
 
-For the startup promotion and the cropped pass banner, publish a landscape image in **Content Studio → Backgrounds**. Open **Season Pass startup image**, select the published revision and tap **Save image**. Keep important details near the center and preview both views in Simulator. Choose **Season default** to restore the theme artwork. Neither control republishes a season, changes rewards or resets player dismissal preferences.
+For the startup promotion and the cropped pass banner, publish a landscape image in **Content Studio → Backgrounds**. Open **Season Pass startup image**, select the published revision and tap **Save image**. Keep important details near the center and preview both views in Simulator. Choose **Season default** to restore the theme artwork. Neither control republishes a season or resets player dismissal preferences. The startup artwork is pinned as the free seasonal welcome background on the first eligible account sync; later poster changes do not change that collectible. Published Content Studio backgrounds are also available in the reward picker for individual Free and Advanced pass slots.
 
 **Simulator** rehearses the selected season locally. Winter Legends starts on December 21, 2026 UTC with an empty pass. Simulation works outside the live season. Switching views preserves the rehearsal.
 

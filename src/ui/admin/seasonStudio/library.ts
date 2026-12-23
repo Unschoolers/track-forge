@@ -3,6 +3,7 @@ import {
   decodeSeasonRecord, isSeasonId, newSeason, validateSeason, winterSeason, type SeasonCommand, type SeasonDefinition, type SeasonRecord,
 } from '@/domain/progression/seasonDefinition'
 import { decodeAssetRef, sameBackground, type AssetRef } from '@/domain/contentStudio/cardBackground'
+import { decodeSeasonBackgroundDefinitions, type SeasonBackgroundDefinition } from '@/domain/progression/seasonBackground'
 import { isHomeTrack, type HomeTrack } from '@/domain/progression/seasonMedia'
 import { isWeeklyCupId } from '@/domain/race/weeklyEvents'
 
@@ -49,7 +50,9 @@ function readLibrary(value: unknown) {
   })
   const music = assignments(value.music, 'track', input => isHomeTrack(input) ? input : undefined)
   const posters = assignments(value.posters, 'poster', decodeAssetRef)
-  return { items: [bundled, ...items], music, posters, windows: value.windows as CupWindow[] }
+  const backgrounds = value.backgroundRewards === undefined ? [] : decodeSeasonBackgroundDefinitions(value.backgroundRewards)
+  if (!backgrounds) throw new Error('Invalid season background rewards.')
+  return { items: [bundled, ...items], music, posters, backgrounds, windows: value.windows as CupWindow[] }
 }
 
 export function withWindows(season: SeasonDefinition, windows: readonly CupWindow[]): SeasonDefinition {
@@ -109,6 +112,7 @@ function blankDraft(source?: SeasonDefinition) {
 export function createSeasonLibrary(request: SeasonRequest) {
   let music = new Map<string, HomeTrack>()
   let posters = new Map<string, AssetRef>()
+  let backgrounds: readonly SeasonBackgroundDefinition[] = []
   let records: SeasonRecord[] = [bundled]
   let windows: CupWindow[] = []
   let current = bundled
@@ -132,6 +136,7 @@ export function createSeasonLibrary(request: SeasonRequest) {
     if (ticket !== version) return
     music = result.music
     posters = result.posters
+    backgrounds = result.backgrounds
     records = result.items
     windows = result.windows
     loaded = true
@@ -173,6 +178,7 @@ export function createSeasonLibrary(request: SeasonRequest) {
   }
   return {
     request, homeTrack, get poster() { return posters.get(current.definition.id) ?? null },
+    get backgroundReward() { return backgrounds.find(item => item.seasonId === current.definition.id) },
     saveMusic: (choice: HomeTrack) => save(() => saveMusic(choice)),
     savePoster: (poster: AssetRef | null) => save(() => savePoster(poster)),
     write: (action: SeasonCommand['action']) => save(() => write(action)),

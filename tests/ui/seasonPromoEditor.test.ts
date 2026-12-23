@@ -14,8 +14,9 @@ const ref = { id: item.id, revision: item.revision }
 const key = `${ref.id}@${ref.revision}`
 const id = winterSeason.id
 
-async function setup(saved = false) {
-  const request = vi.fn().mockResolvedValueOnce({ items: [], windows: [], posters: saved ? [{ id, poster: ref }] : [] })
+async function setup(saved = false, pinned = false) {
+  const request = vi.fn().mockResolvedValueOnce({ items: [], windows: [], posters: saved ? [{ id, poster: ref }] : [],
+    ...(pinned ? { backgroundRewards: [{ id: `asset:${ref.id}@${ref.revision}`, seasonId: id, title: winterSeason.title, artwork: ref }] } : {}) })
   const library = createSeasonLibrary(request)
   await library.load()
   const list = vi.fn(async (): Promise<StudioSummary[]> => [item, { ...item, id: 'draft', state: 'draft' }])
@@ -74,4 +75,16 @@ it('blocks a broken preview without letting a late image error disable the curre
   choose(key)
   broken.dispatchEvent(new Event('error'))
   expect(save.disabled).toBe(false)
+})
+
+it('shows the pinned collectible separately from an editable startup image', async () => {
+  const { choose, panel, save, request, library } = await setup(true, true)
+  const welcome = () => requireFixture(panel.querySelector<HTMLElement>('.season-welcome-background'))
+  expect(welcome().textContent).toContain('Locked')
+  expect(welcome().querySelector('img')?.src).toBe(cardBackgroundUrl(ref))
+  choose('')
+  request.mockResolvedValueOnce({ id, poster: null })
+  save.click()
+  await vi.waitFor(() => expect(library.poster).toBeNull())
+  expect(welcome().querySelector('img')?.src).toBe(cardBackgroundUrl(ref))
 })

@@ -1,6 +1,6 @@
 import { decodeAssetRef, type AssetRef } from '../contentStudio/cardBackground.js'
 
-const THEMES = ['winter', 'blue', 'red', 'green', 'yellow'] as const
+const THEMES = ['winter', 'blue', 'red', 'green', 'yellow', 'hearth', 'circuit'] as const
 const MAX_TITLE = 80
 export type SeasonBackgroundArt = AssetRef | typeof THEMES[number]
 export interface BackgroundReward {

@@ -1,11 +1,30 @@
 import { sameBackground, type AssetRef } from '@/domain/contentStudio/cardBackground'
 import { cardBackgroundUrl } from '@/presentation/cardBackground'
+import { seasonBackgroundUrl } from '@/presentation/seasonBackground'
+import { seasonBackgroundDefinition, seasonBackgroundFeature } from '@/domain/progression/seasonBackground'
 import { createBackgroundPicker, type ListBackgrounds } from '@/ui/admin/backgroundPicker'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { seasonPromotion } from '@/ui/modals/promotion'
 import type { SeasonLibrary } from './library'
 import './promoEditor.css'
+
+function welcomeBackground(library: SeasonLibrary) {
+  const pinned = library.backgroundReward
+  const { definition } = seasonBackgroundFeature(pinned ?? seasonBackgroundDefinition(library.current.definition, library.poster ?? undefined))
+  const row = createUiSurface('div', 'season-welcome-background', 'dense')
+  const image = element('img')
+  image.alt = `${definition.title} welcome background`
+  image.src = seasonBackgroundUrl(definition.artwork)
+  image.loading = 'lazy'
+  const copy = element('div')
+  copy.append(element('strong', '', pinned ? 'Free welcome background · Locked' : 'Free welcome background'),
+    element('p', 'season-hint', pinned
+      ? 'Awarded once to all players on their first online sync during this season. Later poster edits do not change it.'
+      : 'The saved startup artwork becomes a permanent welcome collectible when the first player syncs during this season.'))
+  row.append(image, copy)
+  return row
+}
 
 function posterControls(library: SeasonLibrary, changed: () => void, list: ListBackgrounds) {
   const root = createUiSurface('section', 'season-promo-editor', 'dense')
@@ -40,6 +59,9 @@ function posterControls(library: SeasonLibrary, changed: () => void, list: ListB
     try {
       await pending
       status.textContent = selected ? 'Startup image saved.' : 'Default image restored.'
+      const nextReward = welcomeBackground(library)
+      reward.replaceWith(nextReward)
+      reward = nextReward
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : 'Could not save image.'
       save.disabled = false
@@ -54,8 +76,9 @@ function posterControls(library: SeasonLibrary, changed: () => void, list: ListB
   })
   picker.set(selected ?? undefined)
   refresh(selected)
+  let reward = welcomeBackground(library)
   root.append(preview, element('p', 'season-hint', 'Publish a 16:9 image in Content Studio → Backgrounds to add it here.'),
-    picker.element, save, status)
+    picker.element, save, status, reward)
   return root
 }
 

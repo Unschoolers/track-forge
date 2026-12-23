@@ -4,7 +4,8 @@ import { seasonSlots, winterSeason, type SeasonCommand, type SeasonRecord } from
 import { createRacerClient } from '@/ui/admin/contentStudio/racerClient'
 import { createSeasonWorkspace } from '@/ui/admin/seasonStudio/workspace'
 import { createSeasonLibrary } from '@/ui/admin/seasonStudio/library'
-import { assignReward } from '@/ui/admin/seasonStudio/lineup'
+import { assignReward, createSeasonLineup } from '@/ui/admin/seasonStudio/lineup'
+import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const week = 7 * 86_400_000
@@ -205,4 +206,29 @@ it('keeps season media isolated and preserves dirty draft edits across saves and
   library.select(requireFixture(library.records.find(row => row.definition.id === winterSeason.id)))
   expect(library.homeTrack()).toBeNull()
   expect(library.poster).toBeNull()
+})
+
+it('offers published background revisions as independently assignable track rewards', async () => {
+  const library = createSeasonLibrary(server().request)
+  await library.load()
+  library.create(false)
+  const item: StudioSummary = { kind: 'card-background', id: 'harbor', label: 'Harbor lights', rarity: 'Common',
+    car: 'blue', revision: 'a'.repeat(64), state: 'published', publishedAt: 1, updatedAt: 1 }
+  const list = vi.fn(async (): Promise<StudioSummary[]> => [
+    item, { ...item, revision: 'b'.repeat(64) }, { ...item, id: 'draft', state: 'draft' },
+  ])
+  const lineup = createSeasonLineup(async () => ({ revision: 0, cards: {} }), () => library.current.definition,
+    definition => { library.update(definition); lineup.refresh() }, list)
+  document.body.append(lineup.welcome, lineup.details)
+  lineup.refresh()
+  action('season-slot-1-free').click()
+  await vi.waitFor(() => expect(document.querySelectorAll('[data-action^=season-background-choice-]').length).toBe(4))
+  action('season-background-choice-0').click()
+  expect(library.current.definition.free[0]).toEqual({ kind: 'background', title: item.label, artwork: { id: item.id, revision: item.revision } })
+  action('season-slot-2-free').click()
+  await vi.waitFor(() => expect(action('season-background-choice-0').disabled).toBe(true))
+  expect(action('season-background-choice-1').disabled).toBe(false)
+  action('season-background-choice-1').click()
+  expect(library.current.definition.free[1]).toMatchObject({ kind: 'background', artwork: { revision: 'b'.repeat(64) } })
+  lineup.suspend()
 })
