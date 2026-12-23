@@ -36,6 +36,30 @@ try {
 		console.log(
 			`TRACKFORGE_VERSION_CODE=${code}\nTRACKFORGE_VERSION_NAME=2.0.${run}.${attempt}\nTRACKFORGE_BUILD_RUN=${run}\nTRACKFORGE_BUILD_ATTEMPT=${attempt}`,
 		)
+	} else if (mode === 'play-version' && args.length === 3) {
+		if (!args.every((value) => /^[1-9]\d*$/.test(value)))
+			throw new Error('Play version inputs must be positive decimal integers')
+		const [baseCode, run, attempt] = args.map(Number)
+		if (
+			!Number.isSafeInteger(baseCode) ||
+			baseCode < 1 ||
+			baseCode > 2_100_000_000 ||
+			!Number.isSafeInteger(run) ||
+			run < 1 ||
+			!Number.isSafeInteger(attempt) ||
+			attempt < 1 ||
+			attempt > 99
+		) {
+			throw new Error(
+				'Play version requires a positive existing version code and valid run/attempt identifiers',
+			)
+		}
+		const code = baseCode + run * 100 + attempt
+		if (!Number.isSafeInteger(code) || code > 2_100_000_000)
+			throw new Error('Android versionCode limit exceeded')
+		console.log(
+			`TRACKFORGE_VERSION_CODE=${code}\nTRACKFORGE_VERSION_NAME=2.0.${run}.${attempt}`,
+		)
 	} else if (mode === 'metadata' && args.length === 3) {
 		verifyMetadata(...args)
 		console.log(`Verified Android metadata: ${args[2]} (${args[1]})`)
@@ -67,7 +91,7 @@ try {
 		)
 	} else {
 		throw new Error(
-			'Use version RUN ATTEMPT or verify BADGING CERTIFICATES CODE NAME',
+			'Use version RUN ATTEMPT, play-version BASE RUN ATTEMPT, or verify BADGING CERTIFICATES CODE NAME',
 		)
 	}
 } catch (error) {

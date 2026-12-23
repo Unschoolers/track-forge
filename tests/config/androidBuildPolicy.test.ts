@@ -26,6 +26,14 @@ function version(run: string, attempt: string) {
 			.map((line) => line.split('=')),
 	)
 }
+function playVersion(baseCode: string, run: string, attempt: string) {
+	return Object.fromEntries(
+		policy('play-version', baseCode, run, attempt)
+			.trim()
+			.split('\n')
+			.map((line) => line.split('=')),
+	)
+}
 
 describe('Android build identity', () => {
 	it('increases version codes across builds and reruns and exposes the build in versionName', () => {
@@ -55,6 +63,30 @@ describe('Android build identity', () => {
 			expect(() => version(run, attempt)).toThrow()
 		},
 	)
+
+	it('allocates monotonically increasing Play version codes above the configured store maximum', () => {
+		const first = playVersion('1250600', '116', '1')
+		const retry = playVersion('1250600', '116', '2')
+		const next = playVersion('1250600', '117', '1')
+		expect(Number(first.TRACKFORGE_VERSION_CODE)).toBeGreaterThan(1250600)
+		expect(Number(retry.TRACKFORGE_VERSION_CODE)).toBeGreaterThan(
+			Number(first.TRACKFORGE_VERSION_CODE),
+		)
+		expect(Number(next.TRACKFORGE_VERSION_CODE)).toBeGreaterThan(
+			Number(retry.TRACKFORGE_VERSION_CODE),
+		)
+		expect(next.TRACKFORGE_VERSION_NAME).toBe('2.0.117.1')
+	})
+
+	it.each([
+		['0', '1', '1'],
+		['1.2506e6', '1', '1'],
+		['1250600', '0', '1'],
+		['1250600', '1', '100'],
+		['2100000000', '1', '1'],
+	])('rejects invalid Play version inputs %s/%s/%s', (base, run, attempt) => {
+		expect(() => playVersion(base, run, attempt)).toThrow()
+	})
 
 	it('rejects a real legacy APK certificate instead of distributing another incompatible update', () => {
 		const directory = mkdtempSync(join(tmpdir(), 'trackforge-apk-policy-'))

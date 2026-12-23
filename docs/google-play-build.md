@@ -42,10 +42,39 @@ APK builds and their signing flow are unchanged.
    the base manifest's package, version and lack of APK-installer permission.
    The protected signing job verifies the upload certificate and signs/verifies
    the AAB separately. Download `trackforge-play.aab` from the signed run
-   artifact. **Nothing uploads to Play or creates a GitHub Release.** GitHub
-   Actions artifacts on a public repo can be downloaded by signed-in GitHub
-   users with repository read access. For a private artifact, download the
-   unsigned bundle and sign it locally instead of enabling the signing job.
+   artifact. Manual dispatch does not upload to Play or create a GitHub
+   Release. GitHub Actions artifacts on a public repo can be downloaded by
+   signed-in GitHub users with repository read access. For a private artifact,
+   download the unsigned bundle and sign it locally instead of enabling the
+   signing job.
+
+## Automatic internal testing uploads
+
+Successful pushes to `main` that change game or Android build files build,
+sign, and upload an AAB to the **internal testing** track. Pull requests only
+build and validate an unsigned bundle. Production releases and Play-version
+policy promotion remain separate, operator-controlled steps.
+
+Before enabling automatic uploads:
+
+1. In Play Console, grant a dedicated service account permission to release
+   to testing tracks for `io.trackforge.app`. Do not grant production-release
+   access.
+2. Create **play-internal-signing** and **play-internal** GitHub environments,
+   each restricted to the exact `main` branch with no required reviewers.
+   Add the upload-keystore secrets and key-certificate variables from
+   **play-signing** to **play-internal-signing**. Add
+   `TRACKFORGE_PLAY_SERVICE_ACCOUNT_JSON` as an environment secret only in
+   **play-internal**, containing the service-account JSON.
+3. Set repository variable `TRACKFORGE_PLAY_VERSION_CODE_BASE` to the highest
+   version code already uploaded to any Play track. Automatic builds add the
+   workflow run number and attempt to this baseline; after any upload outside
+   this workflow, update the baseline before the next push. The workflow fails
+   rather than producing a version above Android's supported limit.
+
+The upload job serializes internal-track releases and skips a queued build if
+`main` has moved on. It never uploads from a pull request, changes the
+production track, or advances the server's Play minimum.
 
 For local packaging, use the same SDK, Node and Java versions as CI:
 
