@@ -1,7 +1,7 @@
 import { vehiclePaintSource } from '@/presentation/vehiclePaintArt'
 import { describe, expect, it, vi } from 'vitest'
 import { CAR_IDS } from '@/domain/model'
-import { getVehicleBitmap, loadVehicleBitmapArt, vehicleBitmapBounds, vehicleBitmapUrl, SEASONAL_VEHICLE_ART, STOCK_VEHICLE_ART, seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
+import { getVehicleBitmap, loadVehicleBitmapArt, vehicleBitmapBounds, vehicleBitmapUrl, SEASONAL_VEHICLE_ART, STOCK_VEHICLE_ART, seasonalVehicleBitmap, vehicleArtworkDescriptor, VEHICLE_NORMAL_MAPS } from '@/presentation/vehicleBitmapArt'
 import { drawVehicleArtworkOnCanvas } from '@/presentation/vehicleArtwork'
 
 describe('shared vehicle bitmap assets', () => {
@@ -42,11 +42,20 @@ describe('shared vehicle bitmap assets', () => {
         if (!factory) throw new Error('Missing stock artwork')
         const art = STOCK_VEHICLE_ART[car]
         expect(vehiclePaintSource(factory)).toMatchObject({ source: { url: art.keyUrl }, mask: { url: art.maskUrl } })
+        expect(vehicleArtworkDescriptor(car)).toMatchObject({
+          kind: 'stock', bitmap: factory, factoryUrl: art.url, pixels: art.pixels,
+          paintSource: art.keyUrl, paintMask: art.maskUrl, paintable: true, normal: art.normal,
+        })
       }
       for (const adapter of Object.values(SEASONAL_VEHICLE_ART)) {
         const factory = adapter.bitmap()
         if (!factory) throw new Error('Missing factory artwork')
+        const descriptor = vehicleArtworkDescriptor(Object.values(SEASONAL_VEHICLE_ART).find(value => value === adapter) === SEASONAL_VEHICLE_ART['yellow:vintage'] ? 'yellow' : 'green',
+          adapter === SEASONAL_VEHICLE_ART['yellow:vintage'] ? 'yellow:vintage' : adapter === SEASONAL_VEHICLE_ART['green:santas-sleigh'] ? 'green:santas-sleigh' : 'green:monster-truck')
+        expect(descriptor.normal).toBe(adapter.normal)
+        expect(VEHICLE_NORMAL_MAPS).toContain(adapter.normal)
         if (adapter === SEASONAL_VEHICLE_ART['green:santas-sleigh']) {
+          expect(descriptor.paintable).toBe(false)
           expect(vehiclePaintSource(factory)).toEqual({ source: factory, mask: undefined })
           continue
         }
