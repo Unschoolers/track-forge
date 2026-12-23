@@ -1,4 +1,3 @@
-import type { AssetRef } from '../contentStudio/cardBackground.js'
 import { isSeasonId, type SeasonDefinition } from './seasonDefinition.js'
 import type { SeasonalFeature } from './seasonalFeature.js'
 import { backgroundRewardId, decodeBackgroundReward, type BackgroundReward, type SeasonBackgroundDefinition } from './backgroundCollectible.js'
@@ -54,9 +53,9 @@ export function decodeSeasonBackgroundDefinitions(value: unknown): SeasonBackgro
   return decodeBackgrounds(value, decodeSeasonBackgroundDefinition, item => item.seasonId)
 }
 
-/** The welcome artwork is independent of every pass level, including its existing welcome slot. */
-export function seasonBackgroundDefinition(season: SeasonDefinition, poster?: AssetRef): SeasonBackgroundDefinition {
-  return backgroundDefinitionForReward(season.id, { kind: 'background', title: season.title, artwork: poster ?? season.theme })
+/** Automatic welcome scenes are independent of promotional artwork and pass level rewards. */
+export function seasonBackgroundDefinition(season: SeasonDefinition): SeasonBackgroundDefinition {
+  return backgroundDefinitionForReward(season.id, { kind: 'background', title: season.title, artwork: season.theme === 'winter' ? 'hearth' : 'circuit' })
 }
 
 export function backgroundDefinitionForReward(seasonId: string, reward: BackgroundReward): SeasonBackgroundDefinition {
