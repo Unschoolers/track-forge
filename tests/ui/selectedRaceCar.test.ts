@@ -13,7 +13,7 @@ describe('selected race car', () => {
 
   it('updates the vehicle artwork, name, role and color without rebuilding unchanged artwork', () => {
     const figure = createSelectedRaceCar()
-    figure.update('red', undefined, 'factory')
+    figure.update({ car: 'red', paint: 'factory', finish: 'matte' })
     const image = figure.element.querySelector<HTMLImageElement>('.selected-car-art')
     expect(figure.element.dataset.uiSurface).toBe('artwork')
     expect(figure.element.style.getPropertyValue('--car-color')).toBe('#ff4f4f')
@@ -22,9 +22,9 @@ describe('selected race car', () => {
     expect(figure.element.querySelector('.selected-car-name')?.textContent).toBe('Red')
     expect(figure.element.querySelector('.selected-car-role')?.textContent).toBe('Pavement specialist')
     expect(figure.element.querySelector('.selected-car-finish')).toBeNull()
-    figure.update('red', undefined, 'factory')
+    figure.update({ car: 'red', paint: 'factory', finish: 'matte' })
     expect(figure.element.querySelector('.selected-car-art')).toBe(image)
-    figure.update('green', undefined, undefined)
+    figure.update({ car: 'green', paint: 'factory', finish: 'matte' })
     expect(figure.element.querySelector('.selected-car-name')?.textContent).toBe('Green')
     expect(figure.element.querySelector('.selected-car-art')?.getAttribute('src')).toBe(vehicleBitmapUrl('green'))
   })
@@ -36,13 +36,41 @@ describe('selected race car', () => {
       toDataURL: () => 'data:image/png;base64,painted',
     } as HTMLCanvasElement)
     const figure = createSelectedRaceCar()
-    figure.update('yellow', VINTAGE_SKIN_ID, 'blue')
-    expect(paint).toHaveBeenCalledWith(bitmap, 'yellow', 'blue', { skin: VINTAGE_SKIN_ID })
+    const appearance = { car: 'yellow', skin: VINTAGE_SKIN_ID, paint: 'blue', finish: 'matte' } as const
+    figure.update(appearance)
+    expect(paint).toHaveBeenCalledWith(bitmap, appearance)
     expect(figure.element.querySelector<HTMLImageElement>('.selected-car-art')?.src).toBe('data:image/png;base64,painted')
     expect(figure.element.querySelector('.selected-car-finish')?.textContent).toBe('Vintage 1920 · Blue paint')
-    figure.update('green', SLEIGH_SKIN_ID, 'green')
+    expect(figure.element.querySelector<HTMLImageElement>('.selected-car-art')?.dataset.finish).toBe('matte')
+    figure.update({ car: 'green', skin: SLEIGH_SKIN_ID, paint: 'green', finish: 'metallic' })
     expect(paint).toHaveBeenCalledOnce()
     expect(figure.element.querySelector('.selected-car-finish')?.textContent).toBe("Santa's Sleigh")
+  })
+
+  it('redraws immediately when only the equipped finish changes, including factory paint', () => {
+    const bitmap = {} as HTMLImageElement
+    vi.spyOn(bitmapArt, 'getVehicleBodyBitmap').mockReturnValue(bitmap)
+    const render = vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockReturnValue({
+      toDataURL: () => 'data:image/png;base64,metallic',
+    } as HTMLCanvasElement)
+    const matte = { car: 'yellow', paint: 'factory', finish: 'matte' } as const
+    const metallic = { ...matte, finish: 'metallic' } as const
+    const figure = createSelectedRaceCar()
+    figure.update(matte)
+    const original = figure.element.querySelector('.selected-car-art')
+    figure.update(metallic)
+    const painted = figure.element.querySelector<HTMLImageElement>('.selected-car-art')
+    expect(painted).not.toBe(original)
+    expect(painted?.src).toBe('data:image/png;base64,metallic')
+    expect(painted?.dataset.finish).toBe('metallic')
+    expect(render).toHaveBeenCalledWith(bitmap, metallic)
+    expect(figure.element.querySelector('.selected-car-finish')?.textContent).toBe('Metallic')
+    figure.update(metallic)
+    expect(figure.element.querySelector('.selected-car-art')).toBe(painted)
+    figure.update(matte)
+    expect(figure.element.querySelector<HTMLImageElement>('.selected-car-art')?.dataset.finish).toBe('matte')
+    expect(figure.element.querySelector('.selected-car-finish')).toBeNull()
+    expect(render).toHaveBeenCalledOnce()
   })
 
   it('refreshes studio artwork and its registered label after loading, without changing a later selection', async () => {
@@ -53,7 +81,7 @@ describe('selected race car', () => {
     let loaded = false
     vi.spyOn(bitmapArt, 'vehicleSkinUrl').mockImplementation((car, id) => loaded && id === skin ? '/studio.webp' : vehicleBitmapUrl(car))
     const figure = createSelectedRaceCar()
-    figure.update('red', skin, 'factory')
+    figure.update({ car: 'red', skin, paint: 'factory', finish: 'matte' })
     expect(figure.element.querySelector('.selected-car-finish')?.textContent).toBe('review car')
     const image = figure.element.querySelector<HTMLImageElement>('.selected-car-art')
     loaded = true
@@ -64,8 +92,8 @@ describe('selected race car', () => {
     expect(image?.src).toMatch(/\/studio\.webp$/)
     expect(figure.element.querySelector('.selected-car-finish')?.textContent).toBe('Review Edition')
 
-    figure.update('red', skin, undefined)
-    figure.update('blue', undefined, 'factory')
+    figure.update({ car: 'red', skin, paint: 'factory', finish: 'chrome' })
+    figure.update({ car: 'blue', paint: 'factory', finish: 'matte' })
     await Promise.resolve()
     expect(figure.element.querySelector('.selected-car-name')?.textContent).toBe('Blue')
     expect(figure.element.querySelector('.selected-car-finish')).toBeNull()
