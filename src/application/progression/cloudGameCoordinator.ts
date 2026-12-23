@@ -31,6 +31,11 @@ interface CloudGameDependencies {
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
 }
 
+function selectedSeasonBackground(account: ReturnType<CloudProgressPort['snapshot']>) {
+  const progress = account?.progress
+  return progress?.backgroundAwards?.find(award => award.seasonId === progress.selectedBackgroundSeasonId)
+}
+
 function seasonQuestPresentation(account: NonNullable<ReturnType<CloudProgressPort['snapshot']>>) {
   return {
     ...(account.progress?.seasonPasses ? { seasonPasses: account.progress.seasonPasses } : {}),
@@ -525,7 +530,7 @@ export class CloudGameCoordinator {
             result.progress?.selectedBackgroundSeasonId !== seasonId) throw new Error('Season background selection was not confirmed.')
         confirmed = true
       }, false, () => {
-        if (confirmed) resolve()
+        if (confirmed && cloud?.snapshot()?.userId === account.userId && cloud.accountEpoch?.() === epoch) resolve()
         else reject(new Error(this.cloudError ?? 'Season background selection could not be saved.'))
       })
       if (!started) reject(new Error('Connect to your account to save your background.'))
@@ -572,8 +577,10 @@ export class CloudGameCoordinator {
     const invalidOverlay = next.overlay.type === 'career' ? next.overlay.owner !== owner :
       this.invalidCampaign(next)
     const avatarOwner = this.cloudOwner()
-    const { profileAvatarAccount: _oldAvatarOwner, ...withoutAvatarOwner } = next as AppSnapshot & { profileAvatarAccount?: string }
-    const projected = { ...withoutAvatarOwner, ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}), career,
+    const { profileAvatarAccount: _oldAvatarOwner, selectedSeasonBackground: _oldBackground, ...withoutAvatarOwner } = next
+    const background = selectedSeasonBackground(account)
+    const projected = { ...withoutAvatarOwner, ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}),
+      ...(background ? { selectedSeasonBackground: background } : {}), career,
       raceShopAppearances: this.raceShopAppearances(), ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
       careerRedemption: next.overlay.type === 'career' && next.careerRedemption?.owner === owner
         ? next.careerRedemption : undefined }
