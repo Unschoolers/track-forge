@@ -1,5 +1,4 @@
-import type { SeasonBackgroundAward } from '@/domain/progression/seasonBackground'
-import { createHomeBackgroundPicker, type HomeBackgroundOptions } from '@/ui/components/homeBackgroundPicker'
+import { createPlacementBackground, type PlacementBackground } from '@/ui/components/avatarPlacementBackground'
 import { DEFAULT_AVATAR_PLACEMENT, normalizeAvatarPlacement, type AvatarPlacement } from '@/application/avatarPlacement'
 import { applyAvatarPlacement } from '@/ui/components/avatarSticker'
 import { bindPlacementGestures } from '@/ui/components/placementGestures'
@@ -45,14 +44,12 @@ export function attachAvatarPlacement(
     value: AvatarPlacement | undefined
     save: (placement: AvatarPlacement) => boolean
     chrome: readonly HTMLElement[]
-    background?: HomeBackgroundOptions & { preview: (award?: SeasonBackgroundAward) => void }
+    background?: PlacementBackground
   },
 ): HTMLButtonElement {
   let saved = normalizeAvatarPlacement(value)
   let draft = saved
   let editing = false
-  let savingBackground = false
-  let savedBackground = background?.selected ?? null
   const { toolbar, hint, status, controls } = createPlacementToolbar()
   const previousInert = new Map<HTMLElement, boolean>()
   const previousStageHidden = stage.getAttribute('aria-hidden')
@@ -69,31 +66,22 @@ export function attachAvatarPlacement(
   function resize(delta: number): void {
     preview({ ...draft, scale: draft.scale + delta })
   }
-  const place = createMenuAction('Place racer', 'place-racer', begin)
-  place.classList.add('avatar-place-trigger')
-  const done = createMenuAction('Done', 'avatar-done', finish, 'primary')
-  const cancel = createMenuAction('Cancel', 'avatar-cancel', () => close())
-  const toggle = createMenuAction('Hide', 'avatar-visibility', () => preview({ ...draft, hidden: !draft.hidden }))
-  const toggleLabel = element('span', '', 'Hide')
-  toggle.replaceChildren(toggleLabel)
-  const reset = createMenuAction('Reset', 'avatar-reset', () => preview(DEFAULT_AVATAR_PLACEMENT))
-  const smaller = createMenuAction('−', 'avatar-smaller', () => resize(-.05))
-  smaller.setAttribute('aria-label', 'Make racer smaller')
-  const larger = createMenuAction('+', 'avatar-larger', () => resize(.05))
-  larger.setAttribute('aria-label', 'Make racer larger')
-  const backgroundPicker = background ? createHomeBackgroundPicker(background, background.preview) : undefined
+  const { place, done, cancel, toggle, toggleLabel, reset, smaller, larger } = createAvatarPlacementActions({
+    begin, finish, close, preview, resize,
+  })
+  const backgroundEditor = background ? createPlacementBackground(background, toolbar, status) : undefined
   controls.append(smaller, larger, toggle, reset, cancel, done)
   toolbar.append(hint, controls)
-  if (backgroundPicker) toolbar.append(backgroundPicker.element)
+  if (backgroundEditor) toolbar.append(backgroundEditor.element)
   toolbar.append(status)
   screen.append(toolbar)
 
-  const clearGestures = attachAvatarGestures(stage, image, () => draft, preview, () => editing && !savingBackground)
+  const clearGestures = attachAvatarGestures(stage, image, () => draft, preview, () => editing && !backgroundEditor?.isBusy())
   function begin(): void {
     if (editing) return
     editing = true
     status.textContent = ''
-    if (backgroundPicker) backgroundPicker.input.value = savedBackground ?? ''
+    backgroundEditor?.restore()
     screen.classList.add('avatar-placement-active')
     stage.classList.add('avatar-placement-stage')
     stage.removeAttribute('aria-hidden')
@@ -106,8 +94,8 @@ export function attachAvatarPlacement(
     else image.focus({ preventScroll: true })
   }
   function close(): void {
-    if (savingBackground) return
-    if (background) background.preview(background.awards.find(award => award.seasonId === savedBackground))
+    if (backgroundEditor?.isBusy()) return
+    backgroundEditor?.restore()
     clearGestures()
     editing = false
     preview(saved)
@@ -121,31 +109,9 @@ export function attachAvatarPlacement(
     place.focus({ preventScroll: true })
   }
   function finish(): void {
-    if (savingBackground) return
+    if (backgroundEditor?.isBusy()) return
     clearGestures()
-    if (backgroundPicker && backgroundPicker.selected() !== savedBackground) {
-      void saveBackground()
-      return
-    }
-    finishPlacement()
-  }
-  async function saveBackground(): Promise<void> {
-    if (!background || !backgroundPicker) return
-    const selected = backgroundPicker.selected()
-    savingBackground = true
-    toolbar.inert = true
-    status.textContent = 'Saving background…'
-    try {
-      await background.save(selected)
-      savedBackground = selected
-      savingBackground = false
-      toolbar.inert = false
-      finishPlacement()
-    } catch (error) {
-      savingBackground = false
-      toolbar.inert = false
-      status.textContent = error instanceof Error ? error.message : 'Background could not be saved. Try again.'
-    }
+    if (!backgroundEditor?.saveIfChanged(finishPlacement)) finishPlacement()
   }
   function finishPlacement(): void {
     if (JSON.stringify(saved) !== JSON.stringify(draft) && !save(draft)) {
@@ -155,8 +121,31 @@ export function attachAvatarPlacement(
     saved = draft
     close()
   }
-  bindPlacementKeyboard(screen, image, { enabled: () => editing && !savingBackground, close, read: () => draft, preview, resize })
+  bindPlacementKeyboard(screen, image, { enabled: () => editing && !backgroundEditor?.isBusy(), close, read: () => draft, preview, resize })
   return place
+}
+
+function createAvatarPlacementActions(actions: {
+  begin: () => void
+  finish: () => void
+  close: () => void
+  preview: (value: AvatarPlacement) => void
+  resize: (delta: number) => void
+}) {
+  const { begin, finish, close, preview, resize } = actions
+  const place = createMenuAction('Place racer', 'place-racer', begin)
+  place.classList.add('avatar-place-trigger')
+  const done = createMenuAction('Done', 'avatar-done', finish, 'primary')
+  const cancel = createMenuAction('Cancel', 'avatar-cancel', () => close())
+  const toggle = createMenuAction('Hide', 'avatar-visibility', () => preview({ ...draft, hidden: !draft.hidden }))
+  const toggleLabel = element('span', '', 'Hide')
+  toggle.replaceChildren(toggleLabel)
+  const reset = createMenuAction('Reset', 'avatar-reset', () => preview(DEFAULT_AVATAR_PLACEMENT))
+  const smaller = createMenuAction('−', 'avatar-smaller', () => resize(-.05))
+  smaller.setAttribute('aria-label', 'Make racer smaller')
+  const larger = createMenuAction('+', 'avatar-larger', () => resize(.05))
+  larger.setAttribute('aria-label', 'Make racer larger')
+  return { place, done, cancel, toggle, toggleLabel, reset, smaller, larger }
 }
 
 function createPlacementToolbar() {
