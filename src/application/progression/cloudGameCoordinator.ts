@@ -40,6 +40,8 @@ function seasonQuestPresentation(account: NonNullable<ReturnType<CloudProgressPo
   return {
     ...(account.progress?.seasonPasses ? { seasonPasses: account.progress.seasonPasses } : {}),
     ...(account.currentSeason ? { currentSeason: account.currentSeason } : {}),
+    ...(account.progress?.backgroundAwards ? { backgroundAwards: account.progress.backgroundAwards } : {}),
+    ...(account.progress?.selectedBackgroundId === undefined ? {} : { selectedBackgroundId: account.progress.selectedBackgroundId }),
   }
 }
 
@@ -312,8 +314,6 @@ export class CloudGameCoordinator {
     return { source: 'cloud', ...this.liveEventPresentation(cloud, account.userId),
       ...(account.accountKind ? { accountKind: account.accountKind } : {}),
       ledger: progress.ledger, ...(progress.shop ? { shop: progress.shop } : {}), featuredPaintCar: progress.featuredPaintCar ?? null, readOnly: this.cloudBusy || Boolean(this.cloudError),
-      ...(progress.backgroundAwards ? { backgroundAwards: progress.backgroundAwards } : {}),
-      ...(progress.selectedBackgroundId === undefined ? {} : { selectedBackgroundId: progress.selectedBackgroundId }),
       ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.studioSkins ? { studioSkins: progress.studioSkins } : {}),
