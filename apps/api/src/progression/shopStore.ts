@@ -74,9 +74,9 @@ async function rejectMissingProgress(config: ApiConfig, playerId: string, operat
   throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
 }
 
-export async function commitShopOperation(config: ApiConfig, playerId: string, raw: unknown, now?: number): Promise<ShopReceipt> {
+export async function commitShopOperation(config: ApiConfig, playerId: string, raw: unknown, now?: number, expanded = true): Promise<ShopReceipt> {
   const command = decodeShopCommand(raw)
-  if (!command) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation.')
+  if (!command || (!expanded && (command.kind === 'purchase' && command.key.item === 'lightTrails' || command.kind === 'equip' && command.equipment.lightTrails))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid shop operation.')
   for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
     const current = await shopProgress(config, playerId)
     if (!current) return rejectMissingProgress(config, playerId, command.operationId)
@@ -85,7 +85,7 @@ export async function commitShopOperation(config: ApiConfig, playerId: string, r
     if (saved) return saved
     const terms = command.kind === 'equip' ? DEFAULT_SHOP_CONFIG : await readCheckoutConfig(config)
     const result = applyShopCommand({ ledger: current.ledger, wallet: current.shop ?? emptyShopWallet(),
-      revision: current.revision, command, config: terms, now: now ?? Date.now() })
+      revision: current.revision, command, config: terms, now: now ?? Date.now(), preserveHiddenLightTrails: !expanded })
     if (!result.ok) return recoverOrConflict(config, current, command)
     if (await commitShopProgress(config, current, result)) return result.receipt
   }

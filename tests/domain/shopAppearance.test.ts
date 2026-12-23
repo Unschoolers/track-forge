@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/carId'
 import type { PaintGarage } from '@/domain/progression/carPaint'
 import { SHOP_EFFECTS, SHOP_FINISHES, SHOP_PREVIEW_ITEMS } from '@/domain/progression/shopCatalog'
-import { effectPalette, isShopTrialAppearance, resolveShopAppearance, shopEffectColor, shopTrialItem } from '@/domain/progression/shopAppearance'
+import { effectPalette, isShopTrialAppearance, resolveShopAppearance, shopAppearanceWithTrial, shopEffectColor, shopTrialItem } from '@/domain/progression/shopAppearance'
 import { MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 
 const garage = {
@@ -11,7 +11,7 @@ const garage = {
 } as const satisfies PaintGarage
 
 it('offers every paid finish and effect on each car without turning factory paint into an earned swatch', () => {
-  expect(SHOP_PREVIEW_ITEMS).toEqual(['metallic', 'chrome', 'pearlescent', 'neon', 'streaks', 'smoke'])
+  expect(SHOP_PREVIEW_ITEMS).toEqual(['metallic', 'chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'lightTrails'])
   expect(effectPalette(undefined)).toEqual([])
   for (const car of CAR_IDS) {
     for (const item of SHOP_FINISHES) {
@@ -56,7 +56,7 @@ it('previews a finish on stock bodywork when the equipped artwork has fixed colo
   expect(resolveShopAppearance({ ...input, item: 'metallic', skin: VINTAGE_SKIN_ID })).toBeUndefined()
 })
 
-it.each(['neon', 'streaks', 'smoke'] as const)('restores the single %s trial and rejects extra effects', item => {
+it.each(SHOP_EFFECTS)('restores the single %s trial and rejects extra effects', item => {
   const appearance = resolveShopAppearance({ car: 'blue', garage, item, color: 'gold' })
   expect(appearance).toEqual({ car: 'blue', paint: 'violet', finish: 'matte', [item]: 'gold' })
   if (!appearance) throw new Error('Expected the selected appearance')
@@ -64,4 +64,12 @@ it.each(['neon', 'streaks', 'smoke'] as const)('restores the single %s trial and
   expect(shopEffectColor(appearance, item)).toBe('gold')
   expect(isShopTrialAppearance(appearance, garage)).toBe(true)
   expect(isShopTrialAppearance({ ...appearance, finish: 'pearlescent' }, garage)).toBe(false)
+})
+
+it('overlays a Light trails trial independently without clearing the confirmed paint or other effects', () => {
+  const equipped = { car: 'blue', paint: 'violet', finish: 'metallic', neon: 'gold', streaks: 'violet', smoke: 'gold', lightTrails: 'violet' } as const
+  const trial = resolveShopAppearance({ car: 'blue', garage, item: 'lightTrails', color: 'gold' })
+  expect(shopAppearanceWithTrial(equipped, trial)).toEqual({ ...equipped, lightTrails: 'gold' })
+  const finish = resolveShopAppearance({ car: 'blue', garage, item: 'chrome' })
+  expect(shopAppearanceWithTrial(equipped, finish)).toEqual({ ...equipped, finish: 'chrome' })
 })

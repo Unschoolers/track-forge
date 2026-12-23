@@ -3,8 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { createShopWorkspace, ShopConfigConflict } from '@/ui/admin/shopStudio/workspace'
 
+const { show } = vi.hoisted(() => ({ show: vi.fn() }))
 vi.mock('@/ui/admin/shopStudio/artwork', () => ({
-  createShopStudioArtwork: () => ({ element: document.createElement('div'), show: vi.fn(), dispose: vi.fn() }),
+  createShopStudioArtwork: () => ({ element: document.createElement('div'), show, dispose: vi.fn() }),
 }))
 
 const live = { config: DEFAULT_SHOP_CONFIG, history: [] }
@@ -68,4 +69,22 @@ it('does not load owner shop data after session invalidation', async () => {
   const workspace = createShopWorkspace(request, () => false)
   await workspace.refresh()
   expect(request).not.toHaveBeenCalled()
+})
+
+it('lists and previews the 200-coin Light trails effect for each car', async () => {
+  const request = vi.fn().mockResolvedValue(live)
+  const workspace = createShopWorkspace(request, () => true)
+  await workspace.refresh()
+  for (const name of ['Blue', 'Red', 'Green', 'Yellow']) {
+    const card = workspace.element.querySelector<HTMLElement>(`[aria-label="${name} · Light trails"]`)
+    if (!card) throw new Error(`Missing ${name} Light trails listing`)
+    expect(field(card, 'Base price (coins)').valueAsNumber).toBe(200)
+  }
+  const select = workspace.element.querySelector('select')
+  if (!select) throw new Error('Missing listing selector')
+  select.value = 'Blue · Light trails'
+  select.dispatchEvent(new Event('input', { bubbles: true }))
+  expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ car: 'blue', item: 'lightTrails' }))
+  expect(workspace.element.querySelector('.shop-studio-preview-terms')?.textContent).toBe('Available · 200 coins')
+  expect(request).toHaveBeenCalledExactlyOnceWith()
 })

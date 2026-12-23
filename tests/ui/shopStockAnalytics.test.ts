@@ -47,6 +47,20 @@ it('keeps receipt reporting available while a current stock snapshot is warming 
   expect(content).toContain('Coins spent on purchases')
 })
 
+it('pads historic two- and six-item purchase reports while preserving recorded Light trails counts', () => {
+  const legacyPair = { metallic: 1, neon: 2 }
+  const preTrails = { ...legacyPair, chrome: 3, pearlescent: 4, streaks: 5, smoke: 6 }
+  const purchaseHistory = Object.fromEntries(CAR_IDS.map(car => [car, car === 'blue' ? legacyPair : preTrails]))
+  const data = decodeReport({ ...economy, shop: { ...shop, purchases: purchaseHistory } }, 'economy', 1)
+  expect(data).toMatchObject({ shop: { purchases: expect.arrayContaining([
+    { car: 'blue', items: { ...legacyPair, chrome: 0, pearlescent: 0, streaks: 0, smoke: 0, lightTrails: 0 } },
+    { car: 'red', items: { ...preTrails, lightTrails: 0 } },
+  ]) } })
+  const latest = decodeReport({ ...economy, shop: { ...shop, purchases: { ...purchaseHistory, blue: { ...preTrails, lightTrails: 7 } } } }, 'economy', 1)
+  expect(latest).toMatchObject({ shop: { purchases: expect.arrayContaining([{ car: 'blue', items: { ...preTrails, lightTrails: 7 } }]) } })
+  expect(() => decodeReport({ ...economy, shop: { ...shop, purchases: { ...purchaseHistory, blue: { ...legacyPair, lightTrails: 7 } } } }, 'economy', 1)).toThrow('Invalid analytics response.')
+})
+
 it('labels actual campaign price ranges and keeps older receipt history visible', () => {
   const campaigns = { revisions: [{ revision: 6, count: 2, coins: 320, minPrice: 120, maxPrice: 200 }],
     earlier: null, unclassified: { count: 1, coins: 100 } }

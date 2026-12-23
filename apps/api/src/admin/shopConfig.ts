@@ -34,11 +34,15 @@ function readPublishedConfig(value: unknown): ShopConfig | undefined {
   const decoded = decodeShopConfig(value)
   if (!decoded) return undefined
   if (decoded.listings.length === DEFAULT_SHOP_CONFIG.listings.length) return decoded
-  if (decoded.listings.length !== CAR_IDS.length * 2 ||
-      !decoded.listings.every(({ item }) => item === 'metallic' || item === 'neon')) return undefined
-  // Existing Studio editions keep their prices and revision. New items await publication.
+  const legacyPair = decoded.listings.length === CAR_IDS.length * 2 &&
+    decoded.listings.every(({ item }) => item === 'metallic' || item === 'neon')
+  const preTrails = decoded.listings.length === DEFAULT_SHOP_CONFIG.listings.length - CAR_IDS.length &&
+    decoded.listings.every(({ item }) => item !== 'lightTrails')
+  if (!legacyPair && !preTrails) return undefined
+  // Existing Studio editions keep their terms and revision. Light trails launch
+  // published; any older items omitted by the original two-product catalog remain hidden.
   const listings = DEFAULT_SHOP_CONFIG.listings.map(listing =>
-    decoded.listings.find(existing => sameShopKey(existing, listing)) ?? { ...listing, published: false })
+    decoded.listings.find(existing => sameShopKey(existing, listing)) ?? { ...listing, published: listing.item === 'lightTrails' })
   return { ...decoded, listings }
 }
 

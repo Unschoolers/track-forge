@@ -185,6 +185,11 @@
   --finish-sample: radial-gradient(ellipse, #e8d4ff, #ab73ef 46%, transparent 72%);
 }
 
+.shop-choice[data-cosmetic='lightTrails'] {
+  --finish-sample: linear-gradient(90deg, transparent, #9dd5ff 65%, #f5fcff) top / 100% 32% no-repeat,
+    linear-gradient(90deg, transparent, #9dd5ff 65%, #f5fcff) bottom / 100% 32% no-repeat;
+}
+
 .shop-feature-star {
   position: absolute;
   top: .18rem;
@@ -320,6 +325,10 @@
   font-size: 1.12rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 376px) {
+  .shop-collections:has(.shop-choice[data-cosmetic='lightTrails']) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @media (max-width: 375px) {

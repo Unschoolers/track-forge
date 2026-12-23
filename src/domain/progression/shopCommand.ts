@@ -41,6 +41,8 @@ interface ShopInput {
   readonly config: ShopConfig
   readonly now: number
   readonly command: ShopCommand
+  /** Older clients replace only the slots they can display. */
+  readonly preserveHiddenLightTrails?: boolean
 }
 
 type ShopResult =
@@ -161,7 +163,8 @@ export function applyShopCommand(input: ShopInput): ShopResult {
     const { car, equipment } = command
     if (!ownsEquipment(wallet.owned, car, equipment)) return { ok: false, reason: 'not-owned' }
     if (!usesEarnedColors(equipment, ledger)) return { ok: false, reason: 'color-locked' }
-    const equipped = { ...wallet.equipped, [car]: equipment }
+    const lightTrails = input.preserveHiddenLightTrails ? wallet.equipped[car]?.lightTrails : undefined
+    const equipped = { ...wallet.equipped, [car]: lightTrails === undefined ? equipment : { ...equipment, lightTrails } }
     return settle(input, ledger, { ...wallet, equipped }, 0)
   }
   const result = quote(input, command)

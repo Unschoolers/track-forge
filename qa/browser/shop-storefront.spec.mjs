@@ -80,13 +80,13 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
   await expect(page.getByRole('region', { name: 'Selected cosmetic' }).locator('canvas')).toBeVisible()
   await expect(action(page, 'shop-buy')).toBeInViewport({ ratio: 0.99 })
   await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
-  await expect(page.locator('[data-cosmetic]')).toHaveCount(6)
-  await expect(action(page, 'shop-item-smoke')).toBeInViewport({ ratio: 0.99 })
+  await expect(page.locator('[data-cosmetic]')).toHaveCount(7)
+  await expect(action(page, 'shop-item-lightTrails')).toBeInViewport({ ratio: 0.99 })
   await capture(page, testInfo, '01-shop-blue-metallic-390x844')
-  for (const item of ['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'metallic']) {
+  for (const item of ['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'lightTrails', 'metallic']) {
     await action(page, `shop-item-${item}`).tap()
     await expect(action(page, `shop-item-${item}`)).toHaveAttribute('aria-pressed', 'true')
-    if (item === 'streaks' || item === 'smoke') await action(page, 'shop-color-gold').tap()
+    if (['streaks', 'smoke', 'lightTrails'].includes(item)) await action(page, 'shop-color-gold').tap()
     if (item === 'metallic') break
     await expect(action(page, 'shop-drive')).toBeEnabled()
     await capture(page, testInfo, `04-blue-${item}-390x844`)

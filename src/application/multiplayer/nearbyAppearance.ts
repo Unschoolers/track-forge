@@ -9,6 +9,7 @@ export interface NearbyAppearance {
   readonly finish?: ShopAppearance['finish']
   readonly streaks?: PaintColor | undefined
   readonly smoke?: PaintColor | undefined
+  readonly lightTrails?: PaintColor | undefined
 }
 
 export interface NearbyCosmetics {
@@ -22,7 +23,7 @@ export function validNearbyAppearance(value: unknown): value is NearbyAppearance
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   return Object.entries(value).every(([key, entry]) => {
     if (key === 'finish') return entry === 'matte' || isShopFinish(entry)
-    return (key === 'streaks' || key === 'smoke') && isPaintColor(entry)
+    return (key === 'streaks' || key === 'smoke' || key === 'lightTrails') && isPaintColor(entry)
   })
 }
 
@@ -36,6 +37,7 @@ export function nearbyShopAppearance(car: CarId, cosmetics: NearbyCosmetics): Sh
     ...(neonColor ? { neon: neonColor } : {}),
     ...(appearance.streaks ? { streaks: appearance.streaks } : {}),
     ...(appearance.smoke ? { smoke: appearance.smoke } : {}),
+    ...(appearance.lightTrails ? { lightTrails: appearance.lightTrails } : {}),
   }
 }
 
@@ -57,9 +59,9 @@ export class NearbyAppearanceSelection {
     if (this.ready?.car === car) return this.ready.cosmetics
     const committed = this.committed(car)
     if (committed?.car === car) {
-      const { paint, skin, neon, finish, streaks, smoke } = committed
+      const { paint, skin, neon, finish, streaks, smoke, lightTrails } = committed
       return { paint, ...(skin && matchesVehicleSkin(skin, car) ? { skin } : {}), ...(neon ? { neonColor: neon } : {}),
-        appearance: { finish, ...(streaks ? { streaks } : {}), ...(smoke ? { smoke } : {}) } }
+        appearance: { finish, ...(streaks ? { streaks } : {}), ...(smoke ? { smoke } : {}), ...(lightTrails ? { lightTrails } : {}) } }
     }
     const skin = this.skin(car)
     const neonColor = this.neon()

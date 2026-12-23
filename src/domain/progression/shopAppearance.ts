@@ -11,6 +11,7 @@ export interface ShopAppearance {
   readonly neon?: PaintColor | undefined
   readonly streaks?: PaintColor | undefined
   readonly smoke?: PaintColor | undefined
+  readonly lightTrails?: PaintColor | undefined
 }
 
 /** Overlay one trial item on the confirmed look while preserving the trial body. */
@@ -19,6 +20,7 @@ export function shopAppearanceWithTrial(equipped: ShopAppearance | undefined, tr
   return {
     ...trial, finish: trial.finish === 'matte' ? equipped.finish : trial.finish,
     neon: trial.neon ?? equipped.neon, streaks: trial.streaks ?? equipped.streaks, smoke: trial.smoke ?? equipped.smoke,
+    lightTrails: trial.lightTrails ?? equipped.lightTrails,
   }
 }
 

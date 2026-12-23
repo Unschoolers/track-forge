@@ -23,7 +23,7 @@ it('uses a dedicated bearer without sending ambient cookies, then imports the ex
   await client.signIn()
   await client.initialize(ledger)
   expect(transport).toHaveBeenNthCalledWith(1, 'https://game.example/api/trackforge/inventory',
-    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
+    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { 'X-TrackForge-Shop': '2', Authorization: 'Bearer google-id-token' } }))
   expect(transport).toHaveBeenNthCalledWith(2, 'https://game.example/api/trackforge/initialize',
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ legacy: ledger }) }))
 })
@@ -37,7 +37,7 @@ it.each(['guest', 'registered'] as const)('uses the server owner and %s account 
   const client = new CloudProgressClient('https://game.example/api', auth, transport, { remembered })
   await expect(client.signIn()).resolves.toMatchObject({ userId: owner, accountKind })
   expect(remembered.read()).toBe(owner)
-  expect(transport).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ headers: { Authorization: `Bearer ${credential}` } }))
+  expect(transport).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ headers: { 'X-TrackForge-Shop': '2', Authorization: `Bearer ${credential}` } }))
 })
 
 it('does not silently fall back to local writes if the server fails', async () => {
@@ -126,7 +126,7 @@ it('authentication-only mode verifies the account without allowing inventory wri
   const client = new CloudProgressClient('https://game.example/api', identity(), transport, { mode: true })
   await expect(client.signIn()).resolves.toMatchObject({ userId: '1002', authOnly: true })
   expect(transport).toHaveBeenNthCalledWith(1, 'https://game.example/api/trackforge/session',
-    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
+    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { 'X-TrackForge-Shop': '2', Authorization: 'Bearer google-id-token' } }))
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('disabled')
   expect(transport).toHaveBeenCalledTimes(1)
 })
@@ -331,7 +331,7 @@ it('remembers only the verified subject and restores a fresh credential after re
   expect(google.requestCredential).toHaveBeenCalledOnce()
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory',
-    expect.objectContaining({ headers: { Authorization: 'Bearer fresh-google-token' } }))
+    expect.objectContaining({ headers: { 'X-TrackForge-Shop': '2', Authorization: 'Bearer fresh-google-token' } }))
 })
 
 it('does not request credentials for offline players or after explicit sign-out', async () => {
@@ -434,7 +434,7 @@ it('uses the verified account to authorize explicit private backup and paginated
   transport.mockResolvedValueOnce(new Response(JSON.stringify(trackRevision())))
   await expect(client.backupTrack('track file')).resolves.toMatchObject({ trackId, revision })
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/backup', expect.objectContaining({
-    method: 'POST', body: 'track file', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token', 'Content-Type': 'text/plain; charset=utf-8' },
+    method: 'POST', body: 'track file', credentials: 'omit', headers: { 'X-TrackForge-Shop': '2', Authorization: 'Bearer google-id-token', 'Content-Type': 'text/plain; charset=utf-8' },
   }))
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ items: [trackRevision()], cursor: 'next + page' })))
   await expect(client.listTrackBackups()).resolves.toMatchObject({ items: [{ trackId, revision }], cursor: 'next + page' })
@@ -643,7 +643,7 @@ it.each([404, 429, 503])('retries a returning account after HTTP %s without requ
   expect(google.requestCredential).not.toHaveBeenCalled()
   expect(transport).toHaveBeenCalledTimes(2)
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory',
-    expect.objectContaining({ headers: { Authorization: 'Bearer fresh-google-token' } }))
+    expect.objectContaining({ headers: { 'X-TrackForge-Shop': '2', Authorization: 'Bearer fresh-google-token' } }))
   expect(client.connectionDiagnostics().lastAccountFailure).toBeUndefined()
 })
 
@@ -827,7 +827,7 @@ it('fetches the requested Cup revision using the authenticated transport and rej
   transport.mockResolvedValueOnce(new Response(JSON.stringify(configuration)))
   await expect(client.weeklyCupConfiguration(week)).resolves.toEqual(configuration)
   expect(transport).toHaveBeenLastCalledWith(`https://game.example/api/trackforge/weekly-cup?week=${week}`,
-    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
+    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { 'X-TrackForge-Shop': '2', Authorization: 'Bearer google-id-token' } }))
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ ...configuration, snapshot: weeklyCup(week - 7) })))
   await expect(client.weeklyCupConfiguration(week)).rejects.toThrow('Invalid Weekly Cup configuration.')
   transport.mockResolvedValueOnce(new Response('', { status: 404 }))

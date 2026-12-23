@@ -15,6 +15,7 @@ import { CloudStorageClient } from './cloudStorageClient'
 import { CloudSocialClient } from './cloudSocialClient'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { CloudShopClient, type ShopClient } from './shopClient'
+import { SHOP_PROTOCOL_HEADER, SHOP_PROTOCOL_VERSION } from '@/domain/progression/shopProtocol'
 import type { CloudAccountAccess } from './cloudAccountAccess'
 import type { DrivingMinute, DrivingOwner } from './drivingTimeRecorder'
 import { rehearsalPath, type SeasonRehearsal } from './cloudRehearsal'
@@ -807,7 +808,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const accountRoute = logicalPath === 'session' || logicalPath === 'inventory' ? logicalPath : undefined
     if (token === this.linkingToken) throw new Error('Account linking in progress.')
     try {
-      const headers = { ...init.headers, Authorization: `Bearer ${token}` }
+      const headers = { ...init.headers, Authorization: `Bearer ${token}`, [SHOP_PROTOCOL_HEADER]: SHOP_PROTOCOL_VERSION }
       const result = await this.transport.send(path, { ...init, headers },
         decode, [signal, this.accountAbort.signal], isChallengeRoute(logicalPath) ? readChallengeRejection : logicalPath === 'driver-finish' ? readCareerFinishRejection : logicalPath === 'initialize' ? async response => {
           if (response.status !== 403) return undefined

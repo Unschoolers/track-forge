@@ -149,6 +149,26 @@ it('only mounts a confirmed receipt for the purchased car and item', () => {
   expect(options.feedback.handle).not.toHaveBeenCalled()
 })
 
+it('reveals a confirmed Light trails purchase at its own price and can equip it immediately', async () => {
+  const { overlay, options, control } = checkout()
+  const receipt: ShopReceipt = {
+    ...options.receipt, spent: 200,
+    command: {
+      kind: 'purchase', operationId: options.receipt.operationId, expectedRevision: 0,
+      key: { car: 'blue', item: 'lightTrails' }, price: 200, lines: [], offerRevision: 1, rate: 5,
+    },
+  }
+  showShopReveal(overlay, {
+    ...options, receipt, quality: 'low',
+    appearance: { car: 'blue', paint: 'factory', finish: 'matte', lightTrails: 'gold' },
+  })
+  expect(overlay.querySelector('.shop-reveal h2')?.textContent).toBe('Light trails unlocked')
+  expect(overlay.querySelector('.shop-reveal-details')?.textContent).toBe('Blue · 200 coins spent · 5 left')
+  control('equip').click()
+  await vi.waitFor(() => expect(options.onDone).toHaveBeenCalledOnce())
+  expect(options.onEquip).toHaveBeenCalledOnce()
+})
+
 it('leaves the shared audio adapter muted while playing the cinematic', () => {
   const { overlay, options } = checkout()
   const playMenu = vi.fn(() => true)

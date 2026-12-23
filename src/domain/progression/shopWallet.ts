@@ -7,6 +7,7 @@ export interface ShopEquipment {
   readonly neon?: PaintColor
   readonly streaks?: PaintColor
   readonly smoke?: PaintColor
+  readonly lightTrails?: PaintColor
 }
 
 export interface ShopWallet {

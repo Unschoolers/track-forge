@@ -66,11 +66,32 @@ describe('Garage shop try-on', () => {
     )
     const controls = [...modal.querySelectorAll<HTMLElement>('.garage-shop-preview [data-action]')]
     expect(controls.map(control => control.dataset.action).sort()).toEqual([
-      'shop-color-gold', 'shop-color-orange', 'shop-preview-back', 'shop-preview-chrome', 'shop-preview-metallic',
+      'shop-color-gold', 'shop-color-orange', 'shop-preview-back', 'shop-preview-chrome', 'shop-preview-lightTrails', 'shop-preview-metallic',
       'shop-preview-neon', 'shop-preview-pearlescent', 'shop-preview-smoke', 'shop-preview-streaks', 'shop-test-drive',
     ])
     expect(actions.paint).not.toHaveBeenCalled()
     expect(actions.outfit).not.toHaveBeenCalled()
+    expect(actions.save).not.toHaveBeenCalled()
+  })
+
+  it('refreshes Light trails artwork for every selected swatch and restores its trial', async () => {
+    const { actions, button, modal } = mountGarage({}, {
+      initialPaint: goldPaint, restoreShop: { car: 'blue', paint: 'factory', finish: 'matte', lightTrails: 'gold' },
+    })
+    await Promise.resolve()
+    expect(modal.dataset.garageView).toBe('shop')
+    expect(button('shop-preview-lightTrails').getAttribute('aria-pressed')).toBe('true')
+    expect(document.activeElement).toBe(button('shop-preview-lightTrails'))
+    expect(paintArt.createShopVehicleBitmap).toHaveBeenLastCalledWith(expect.any(HTMLImageElement),
+      expect.objectContaining({ lightTrails: 'gold' }))
+    button('shop-color-orange').click()
+    expect(paintArt.createShopVehicleBitmap).toHaveBeenLastCalledWith(expect.any(HTMLImageElement),
+      expect.objectContaining({ lightTrails: 'orange' }))
+    button('shop-test-drive').click()
+    expect(actions.shopTestDrive).toHaveBeenCalledWith(
+      { car: 'blue', paint: 'factory', finish: 'matte', lightTrails: 'orange' },
+      DEFAULT_PLAYER_BUILDS, expect.any(AbortSignal),
+    )
     expect(actions.save).not.toHaveBeenCalled()
   })
 
@@ -169,16 +190,19 @@ it('passes the chosen car and unsaved builds into the shared storefront', () => 
   expect(openStore).toHaveBeenCalledWith('blue', DEFAULT_PLAYER_BUILDS, true)
 })
 
-it('restores the equipped finish and Neon after previewing a different earned color', () => {
-  const shop = { coins: 0, owned: [{ car: 'blue', item: 'metallic' }, { car: 'blue', item: 'neon' }],
-    equipped: { blue: { finish: 'metallic', neon: 'gold' } } } as const
+it('restores the equipped finish, Neon and Light trails after previewing a different earned color', () => {
+  const shop = { coins: 0, owned: [{ car: 'blue', item: 'metallic' }, { car: 'blue', item: 'neon' }, { car: 'blue', item: 'lightTrails' }],
+    equipped: { blue: { finish: 'metallic', neon: 'gold', lightTrails: 'orange' } } } as const
   vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
   const { actions, modal, button, open } = mountGarage({}, { initialPaint: { ...goldPaint, shop } })
   open()
   button('shop-preview-neon').click()
   button('shop-color-orange').click()
+  button('shop-preview-lightTrails').click()
+  button('shop-color-gold').click()
   button('shop-preview-back').click()
   expect(modal.querySelector('.garage-appearance-finish')?.textContent).toBe('Metallic')
   expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Gold')
+  expect(modal.querySelector('.garage-appearance-lightTrails')?.textContent).toBe('Orange')
   expect(actions.save).not.toHaveBeenCalled()
 })

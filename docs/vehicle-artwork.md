@@ -124,3 +124,13 @@ other bodies. The sleigh uses Green's lighting profile, dedicated lamp
 positions and the shared Legendary star trail. Before release check light
 alignment, body alignment and the Garage on a device. Deploy the API and
 updated appearance decoders before releasing clients that equip the sleigh.
+
+## Light trails
+
+The Shop's Light trails effect is purchased independently for each car and
+uses its unlocked effect colors. Two luminous, fading ribbons originate from
+the actual rear-light anchors while moving, independent of braking, drift
+smoke, neon and skid marks. The same skin-aware anchors drive the static
+Shop preview and on-track rendering, including Test Drive and Nearby peers.
+The race effect uses bounded time-based history, resets on recovery and
+scene changes, and does not change physics, collision or race timing.

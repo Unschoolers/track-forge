@@ -19,7 +19,7 @@ const GOOGLE_FIXTURE = `window.google = { accounts: { id: {
 } } }`
 
 function shopFixture() {
-  const prices = { metallic: 200, chrome: 200, pearlescent: 300, neon: 100, streaks: 100, smoke: 100 }
+  const prices = { metallic: 200, chrome: 200, pearlescent: 300, neon: 100, streaks: 100, smoke: 100, lightTrails: 200 }
   const listings = ['blue', 'red', 'green', 'yellow'].flatMap(car =>
     Object.entries(prices).map(([item, price]) => ({ car, item, published: true, price })))
   Object.assign(listings[0], {

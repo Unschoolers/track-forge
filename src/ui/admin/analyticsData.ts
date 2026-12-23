@@ -25,8 +25,10 @@ const COLORS = Object.keys(PAINT_COLORS) as (keyof typeof PAINT_COLORS)[]
 function purchaseCounts(raw: unknown) {
   const items = analyticsObject(raw)
   if (Object.keys(items).length === 2 && 'metallic' in items && 'neon' in items) {
-    return counts({ ...items, chrome: 0, pearlescent: 0, streaks: 0, smoke: 0 }, SHOP_PREVIEW_ITEMS)
+    return counts({ ...items, chrome: 0, pearlescent: 0, streaks: 0, smoke: 0, lightTrails: 0 }, SHOP_PREVIEW_ITEMS)
   }
+  if (Object.keys(items).length === SHOP_PREVIEW_ITEMS.length - 1 && !Object.hasOwn(items, 'lightTrails'))
+    return counts({ ...items, lightTrails: 0 }, SHOP_PREVIEW_ITEMS)
   return counts(items, SHOP_PREVIEW_ITEMS)
 }
 

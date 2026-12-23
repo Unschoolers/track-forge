@@ -49,8 +49,8 @@ it('freezes consent for the selected car and sends the updated confirmed cosmeti
   const network = new NearbyNetwork()
   const host = new NearbyRace(network.endpoint('host'), () => true)
   const guest = new NearbyRace(network.endpoint('guest'), () => true)
-  const different: ShopAppearance = { car: 'blue', paint: 'silver', finish: 'chrome', streaks: 'gold', smoke: 'cyan' }
-  const original: ShopAppearance = { car: 'red', paint: 'gold', finish: 'metallic', neon: 'green' }
+  const different: ShopAppearance = { car: 'blue', paint: 'silver', finish: 'chrome', streaks: 'gold', smoke: 'cyan', lightTrails: 'violet' }
+  const original: ShopAppearance = { car: 'red', paint: 'gold', finish: 'metallic', neon: 'green', lightTrails: 'cyan' }
   let equipped = original
   host.setAppearanceProvider(() => different)
   guest.setAppearanceProvider(car => ({ ...equipped, car }))
@@ -96,7 +96,7 @@ it('freezes consent for the selected car and sends the updated confirmed cosmeti
 })
 
 
-it('retains all appearances on a full v10 lineup with maximum Studio skin IDs and Unicode names', () => {
+it('retains all appearances on a full v11 lineup with maximum Studio skin IDs and Unicode names', () => {
   const skin = `studio:yellow:${'a'.repeat(73)}@${'b'.repeat(64)}` as const
   const lineup = {
     type: 'lineup', round: 0, cars: Array(8).fill('yellow'), identities: Array(8).fill(identity),

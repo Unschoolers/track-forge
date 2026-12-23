@@ -1,3 +1,4 @@
+import { compatibleShopConfig, supportsLightTrails } from './shopCompatibility.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { publicShopConfig } from '../../../../src/domain/progression/shopOffers.js'
 import { readShopConfig } from '../admin/shopConfig.js'
@@ -19,12 +20,13 @@ function shopHandler(action: 'config' | 'commit' | 'receipt') {
         return response(HTTP_STATUS.serviceUnavailable, { error: 'The shop is unavailable.' }, origin)
       const config = getConfig()
       const playerId = await gameUser(request, config.googleClientId)
+      const expanded = supportsLightTrails(request)
       if (action === 'config') {
         const terms = await readShopConfig(config)
-        return response(HTTP_STATUS.ok, { config: publicShopConfig(terms, Date.now()) }, origin)
+        return response(HTTP_STATUS.ok, { config: compatibleShopConfig(publicShopConfig(terms, Date.now()), expanded) }, origin)
       }
       const receipt = action === 'commit'
-        ? await commitShopOperation(config, playerId, await readBody(request, 4096))
+        ? await commitShopOperation(config, playerId, await readBody(request, 4096), undefined, expanded)
         : await readShopOperation(config, playerId, request.params.operationId ?? '')
       return response(HTTP_STATUS.ok, { receipt }, origin)
     } catch (error) {

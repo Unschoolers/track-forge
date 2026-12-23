@@ -1,3 +1,4 @@
+import { supportsLightTrails } from './shopCompatibility.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -28,14 +29,14 @@ async function claimEvent(request: HttpRequest, origin: string | undefined) {
     if (!progress) throw new Error('Live event claim progress unavailable.')
     const event = progress.liveEventProgress?.find(item => item.id === eventId && item.claimed)
     return response(HTTP_STATUS.ok, { ...(event ? { event } : {}), transaction: existing,
-      progress: publicProgress(refreshProgress(progress, now), featured) }, origin)
+      progress: publicProgress(refreshProgress(progress, now), featured, supportsLightTrails(request)) }, origin)
   }
   const event = (await eligibleChallengeAnnouncements(config, userId, now)).find(candidate => candidate.id === eventId)
   if (!event) throw new HttpError(HTTP_STATUS.notFound, 'Live event unavailable.')
   if (now > eventEndsAt(event) + CLAIM_GRACE_MS) throw new HttpError(HTTP_STATUS.conflict, 'Live event claim window expired.')
   const result = await claimLiveEventReward(config, userId, event, now)
   return response(HTTP_STATUS.ok, { event: result.event, transaction: result.transaction,
-    progress: publicProgress(refreshProgress(result.progress, now), featured) }, origin)
+    progress: publicProgress(refreshProgress(result.progress, now), featured, supportsLightTrails(request)) }, origin)
 }
 
 export async function liveEventClaimHandler(request: HttpRequest, context: InvocationContext) {

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { newQuestLedger, type QuestLedger } from '@/domain/progression/quests'
 import { applyShopCommand, decodeShopCommand, decodeShopReceipt, sameShopCommand, type ShopCommand } from '@/domain/progression/shopCommand'
+import { SHOP_EFFECTS } from '@/domain/progression/shopCatalog'
 import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { decodeShopWallet, emptyShopWallet, type ShopWallet } from '@/domain/progression/shopWallet'
 
@@ -87,15 +88,15 @@ it('refuses mismatched receipts and accepts an intact receipt after a network ro
 })
 
 it('binds all effect colors to the immutable operation and validates ownership on the chosen car', () => {
-  const equipment = { finish: 'chrome', neon: 'gold', streaks: 'gold', smoke: 'gold' } as const
+  const equipment = { finish: 'chrome', neon: 'gold', streaks: 'gold', smoke: 'gold', lightTrails: 'gold' } as const
   const command = { ...equip, equipment }
   const current: ShopWallet = { ...wallet, owned: [
     { car: 'blue', item: 'chrome' }, { car: 'blue', item: 'neon' },
-    { car: 'blue', item: 'streaks' }, { car: 'blue', item: 'smoke' },
+    { car: 'blue', item: 'streaks' }, { car: 'blue', item: 'smoke' }, { car: 'blue', item: 'lightTrails' },
   ] }
   expect(decodeShopCommand(command)).toEqual(command)
   expect(commit(command, current)).toMatchObject({ ok: true, wallet: { equipped: { blue: equipment } } })
-  for (const item of ['streaks', 'smoke'] as const) {
+  for (const item of SHOP_EFFECTS) {
     const changed = { ...command, equipment: { ...equipment, [item]: 'silver' as const } }
     expect(sameShopCommand(command, changed)).toBe(false)
     expect(commit(changed, current)).toMatchObject({ ok: false, reason: 'color-locked' })
@@ -104,8 +105,35 @@ it('binds all effect colors to the immutable operation and validates ownership o
   }
 })
 
-it.each(['neon', 'streaks', 'smoke'] as const)('requires an earned swatch for a voluntary %s purchase', item => {
-  const command: ShopCommand = { ...buy, key: { car: 'blue', item }, price: 100, lines: [] }
-  expect(applyShopCommand({ ...input, ledger: newQuestLedger(0), command })).toMatchObject({ ok: false })
-  expect(applyShopCommand({ ...input, command })).toMatchObject({ ok: true, wallet: { coins: 53, owned: [{ car: 'blue', item }] } })
+it.each(SHOP_EFFECTS)('requires an earned swatch for a voluntary %s purchase', item => {
+  const price = item === 'lightTrails' ? 200 : 100
+  const funded = { ...wallet, coins: 250 }
+  const command: ShopCommand = { ...buy, key: { car: 'blue', item }, price, lines: [] }
+  expect(applyShopCommand({ ...input, wallet: funded, ledger: newQuestLedger(0), command })).toMatchObject({ ok: false })
+  expect(applyShopCommand({ ...input, wallet: funded, command })).toMatchObject({ ok: true, wallet: { coins: funded.coins - price, owned: [{ car: 'blue', item }] } })
+})
+
+it('purchases Light trails for only the chosen car, restores its appearance and validates the receipt', () => {
+  const trail = { car: 'blue', item: 'lightTrails' } as const
+  const command = { ...buy, key: trail }
+  const purchased = commit(command)
+  if (!purchased.ok) throw new Error(purchased.reason)
+  expect(purchased.receipt).toMatchObject({ spent: 200, command })
+  expect(decodeShopReceipt(JSON.parse(JSON.stringify(purchased.receipt)))).toEqual(purchased.receipt)
+  expect(purchased.wallet).toMatchObject({ coins: 3, owned: [trail], equipped: {} })
+  const equipment = { lightTrails: 'gold' } as const
+  const equipped = commit({ ...equip, equipment }, purchased.wallet)
+  if (!equipped.ok) throw new Error(equipped.reason)
+  expect(decodeShopWallet(JSON.parse(JSON.stringify(equipped.wallet)))).toEqual(equipped.wallet)
+  expect(equipped.wallet.equipped).toEqual({ blue: equipment })
+  expect(commit({ ...equip, car: 'red', equipment }, purchased.wallet)).toMatchObject({ ok: false, reason: 'not-owned' })
+})
+
+it('preserves hidden Light trails on a legacy equipment replacement but honors their removal by a current client', () => {
+  const current: ShopWallet = { ...wallet, owned: [{ car: 'blue', item: 'lightTrails' }, { car: 'blue', item: 'neon' }],
+    equipped: { blue: { lightTrails: 'gold', neon: 'gold' } } }
+  const command = { ...equip, equipment: {} }
+  const legacy = applyShopCommand({ ...input, wallet: current, command, preserveHiddenLightTrails: true })
+  expect(legacy).toMatchObject({ ok: true, wallet: { equipped: { blue: { lightTrails: 'gold' } } }, receipt: { command } })
+  expect(commit(command, current)).toMatchObject({ ok: true, wallet: { equipped: { blue: {} } } })
 })

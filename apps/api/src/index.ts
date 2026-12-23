@@ -62,6 +62,7 @@ import './admin/cups/adminCupAdvanceRoutes.js'
 import './cups/automaticCupScheduleTimer.js'
 import './cups/cupVerifiedRecoveryTimer.js'
 import { seasonAccess } from './progression/seasonAccess.js'
+import { supportsLightTrails } from './progression/shopCompatibility.js'
 import { progressionResponse, type ProgressResponse } from './progression/progressionResponse.js'
 import './progression/rehearsalRoutes.js'
 import './progression/economyDailyRoutes.js'
@@ -179,7 +180,7 @@ export function handler(action: Action) {
       const featured = await resolveFeaturedPaintCar(config, now)
       const result = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
       const access = await seasonAccess(config, principal, now)
-      return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured), ...access }, origin)
+      return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured, supportsLightTrails(request)), ...access }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Track Forge progression failed', error)

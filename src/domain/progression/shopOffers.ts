@@ -48,7 +48,7 @@ export interface ShopConfigWorkspace {
   readonly history: readonly ShopConfigAudit[]
 }
 
-const PRICES = { metallic: 200, chrome: 200, pearlescent: 300, neon: 100, streaks: 100, smoke: 100 } satisfies Record<ShopItemId, number>
+const PRICES = { metallic: 200, chrome: 200, pearlescent: 300, neon: 100, streaks: 100, smoke: 100, lightTrails: 200 } satisfies Record<ShopItemId, number>
 export const MAX_SHOP_RATE = 1_000
 export const MAX_SHOP_PRICE = 1_000_000
 

@@ -1,3 +1,4 @@
+import { compatibleShopWallet, supportsLightTrails } from './shopCompatibility.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
@@ -170,7 +171,9 @@ export function rehearsalHandler(action: Action) {
       const result = await dispatch(action, { config, userId: principal.userId, runId, now }, request)
       if (action !== 'close' && Date.now() >= FORGE_PASS.startsAt)
         throw new HttpError(HTTP_STATUS.conflict, 'Season rehearsal ended.')
-      return response(HTTP_STATUS.ok, result, origin)
+      const body = !supportsLightTrails(request) && 'progress' in result && result.progress
+        ? { ...result, progress: { ...result.progress, shop: compatibleShopWallet(result.progress.shop, false) } } : result
+      return response(HTTP_STATUS.ok, body, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Season rehearsal unavailable', error)
