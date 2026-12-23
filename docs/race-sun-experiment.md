@@ -23,11 +23,20 @@ ground images remain on the original batching path. Only car bodies use
 native dynamic lighting. The ground bake is not a per-frame operation. The distant
 Phaser light approximates a directional sun (not a mathematically uniform
 directional shader). It does not follow the camera or rotate with the car.
-Existing night lighting, low quality, Canvas renderer, editor and previews
-are unchanged.
+Existing night lighting, low quality, Canvas renderer, editor and ordinary
+menu/flyover previews are unchanged. Content Studio's isolated daytime WebGL
+track preview uses this same body lighting for its bundled skins.
 
-Ground base textures and car bodies (factory, paint and Vintage) participate.
-Only the active environment ground map and shared car normals are loaded.
+Ground base textures and stock/bundled car bodies (factory and equipped
+paint/finish; including Vintage, Monster Truck and Santa's Sleigh) participate.
+The shared artwork descriptor owns the normal-map identity and URL, separate
+from livery, mask and equipped finish. RaceSun preloads those registered maps
+and the active environment ground map. Each staged diffuse body texture has
+at most one lit counterpart, reused across frames. Uploaded Studio bodies
+have no authored normals yet: the loaded custom silhouette stays unlit,
+rather than receiving a mismatched stock map. An actual stock fallback while
+upload artwork loads still receives its own normal. Replay ghosts stay unlit
+and pooled sprites restore lighting when reused for a body with a normal.
 Lit copies are scoped to the race and removed at shutdown. One bounded CPU
 bake of the shared 1024px diffuse ground texture happens at scene setup,
 using its upsampled 512px normal map. No per-frame pixel readback or generation. The existing diffuse
