@@ -42,7 +42,7 @@ export function appendHomeArtworkControls({ screen, stage, artwork, content, chr
     place.replaceChildren(createHomeNavigationIcon('editor'))
     group.append(place)
   }
-  if (background) {
+  if (background && !(image && actions.placeRacer)) {
     const trigger = createMenuAction('Background', 'home-background', () => openHomeBackgroundDialog(screen, artwork, background, trigger))
     group.append(trigger)
   }
