@@ -191,6 +191,7 @@ export async function registerStudioVehicleArt(id: StudioSkinId, content: Studio
   }
   registerPaintSource(bitmap, source, paintMask)
   studioArt.set(id, { id, car, bitmap, source, mask: paintMask, bounds: seasonalBounds(car, pixels, 1), lights: content.lights })
+  artworkDescriptors.get(car)?.delete(id)
 }
 
 export function studioVehicleArt(car: CarId, skin: StudioSkinId): StudioArt | undefined {
@@ -224,8 +225,8 @@ export function vehicleArtworkDescriptor(car: CarId, skin?: VehicleSkinId): Vehi
   const cached = descriptors?.get(skin)
   if (cached) return cached
   const descriptor = resolveVehicleArtworkDescriptor(car, skin)
-  // Do not cache before decoding or while a requested Studio body is still loading.
-  if (descriptor.bitmap && descriptor.skin === skin) {
+  // Stock fallback is cached too. Registering a Studio revision invalidates its entry.
+  if (descriptor.bitmap) {
     if (!descriptors) {
       descriptors = new Map()
       artworkDescriptors.set(car, descriptors)
