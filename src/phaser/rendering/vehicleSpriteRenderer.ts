@@ -327,10 +327,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const ghost = alpha < 1
     const key = ghost ? bodyKey(car, paint, renderedSkin) : this.stagedBodyKey(car, paint, renderedSkin, finish)
     const bounds = this.bodyBounds(car, renderedSkin)
-    const litKey = ghost ? undefined : this.litBodyKeys.get(key)
-    const renderedKey = ghost ? this.ghostKey ?? key : litKey ?? key
-    const sprite = this.acquireSprite(x, y, renderedKey, depth, alpha)
-    if (this.sun) sprite.setLighting(litKey !== undefined)
+    const sprite = this.acquireSprite(x, y, key, depth, alpha)
     sprite.setOrigin(-bounds.x / bounds.width, 0.5)
       .setPosition(x, y).setRotation(angle)
       .setDisplaySize(bounds.width * scaleX, bounds.height * scaleY)
@@ -358,17 +355,21 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
 
   /** Acquire and order a reusable body; ghosts always sit below solid bodies. */
   private acquireSprite(x: number, y: number, key: string, depth: number, alpha: number): Phaser.GameObjects.Image {
+    const ghost = alpha < 1
+    const litKey = ghost ? undefined : this.litBodyKeys.get(key)
+    const renderedKey = ghost ? this.ghostKey ?? key : litKey ?? key
     let sprite = this.sprites[this.used]
     if (!sprite) {
-      sprite = this.scene.add.image(x, y, key)
+      sprite = this.scene.add.image(x, y, renderedKey)
       this.sun?.apply(sprite)
       this.sprites.push(sprite)
     }
     // Keep bodies below overlays but above shadows on the same bridge layer.
-    const spriteDepth = alpha < 1 ? depth - .12 : depth - 0.1 / (this.used + 1)
+    const spriteDepth = ghost ? depth - .12 : depth - 0.1 / (this.used + 1)
     this.used++
     if (sprite.depth !== spriteDepth) sprite.setDepth(spriteDepth)
-    if (sprite.texture.key !== key) sprite.setTexture(key)
+    if (sprite.texture.key !== renderedKey) sprite.setTexture(renderedKey)
+    if (this.sun) sprite.setLighting(litKey !== undefined)
     return sprite
   }
 
