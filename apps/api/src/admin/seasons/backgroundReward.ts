@@ -1,4 +1,3 @@
-import { decodeAssetRef } from '../../../../../src/domain/contentStudio/cardBackground.js'
 import { winterSeason, type SeasonDefinition } from '../../../../../src/domain/progression/seasonDefinition.js'
 import { seasonBackgroundDefinition, seasonBackgroundFeature, type SeasonBackgroundDefinition } from '../../../../../src/domain/progression/seasonBackground.js'
 import { HttpError } from '../../http/http.js'
@@ -16,33 +15,40 @@ function activeSeason(registry: SeasonRegistry | undefined, now: number): Season
   return [winterSeason, ...published].find(season => season.startsAt <= now && now < season.endsAt)
 }
 
-function pinDefinition(registry: SeasonRegistry | undefined, season: SeasonDefinition): SeasonBackgroundDefinition {
-  const assigned = registry?.posters?.find(row => row.id === season.id)?.poster
-  const poster = assigned === undefined ? undefined : decodeAssetRef(assigned)
-  if (assigned !== undefined && !poster) throw new Error('Invalid season background assignment.')
-  return seasonBackgroundFeature(seasonBackgroundDefinition(season, poster)).definition
-}
-
 function withPinnedBackground(previous: SeasonRegistry | undefined, background: SeasonBackgroundDefinition): SeasonRegistry {
   const registry: SeasonRegistry = previous ?? {
     id: SEASON_REGISTRY_ID, userId: SEASON_PARTITION, kind: SEASON_REGISTRY_KIND, ttl: -1, records: [], audit: [],
   }
-  return { ...registry, backgroundRewards: [...registry.backgroundRewards ?? [], background] }
+  const remaining = (registry.backgroundRewards ?? []).filter(row => row.seasonId !== background.seasonId)
+  return { ...registry, backgroundRewards: [...remaining, background] }
 }
 
-/** First eligible account synchronization freezes the exact live poster edition for every player.
- * The registry ETag arbitrates a concurrent poster edit or another player's initial award.
- * This is called only by the authenticated reward owner, never an artwork or preview read. */
+/** Correct only the built-in Winter welcome pin; explicit track rewards are unchanged. */
+function correctWinterPin(previous: SeasonRegistry | undefined): SeasonRegistry | undefined {
+  const pinned = previous?.backgroundRewards?.find(row => row.seasonId === winterSeason.id)
+  const intended = seasonBackgroundDefinition(winterSeason)
+  return pinned && pinned.id !== intended.id ? withPinnedBackground(previous, intended) : previous
+}
+
+function pinActiveReward(previous: SeasonRegistry | undefined, now: number) {
+  const season = activeSeason(previous, now)
+  if (!season) return { registry: previous, background: undefined }
+  const pinned = previous?.backgroundRewards?.find(row => row.seasonId === season.id)
+  if (pinned) return { registry: previous, background: pinned }
+  const background = seasonBackgroundFeature(seasonBackgroundDefinition(season)).definition
+  return { registry: withPinnedBackground(previous, background), background }
+}
+
+/** First eligible account synchronization pins the actual home scene, not promotional media.
+ * A previous incorrect Winter pin is corrected even after the season has ended.
+ * The registry ETag arbitrates concurrent edits and first awards. */
 export async function activeSeasonBackgroundReward(config: ApiConfig, now: number): Promise<SeasonBackgroundDefinition | undefined> {
   for (let attempt = 0; attempt < PIN_ATTEMPTS; attempt++) {
     const previous = await readSeasonRegistry(config, 'current')
-    const season = activeSeason(previous, now)
-    if (!season) return undefined
-    const pinned = previous?.backgroundRewards?.find(row => row.seasonId === season.id)
-    if (pinned) return pinned
-    const background = pinDefinition(previous, season)
+    const { registry, background } = pinActiveReward(correctWinterPin(previous), now)
+    if (!registry || registry === previous) return background
     try {
-      await writeRegistry(config, previous, withPinnedBackground(previous, background))
+      await writeRegistry(config, previous, registry)
       return background
     } catch (error) {
       if (!(error instanceof HttpError) || error.status !== HTTP_STATUS.conflict || attempt === PIN_ATTEMPTS - 1) throw error
