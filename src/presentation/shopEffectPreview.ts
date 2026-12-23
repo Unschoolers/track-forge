@@ -95,7 +95,7 @@ function paintStreaks(context: CanvasRenderingContext2D, trail: TrailLayout, pai
   context.restore()
 }
 
-/** Continuous tapered light ribbons use the authored rear lamps, not wheel contacts. */
+/** Continuous fading light ribbons use the authored rear lamps, not wheel contacts. */
 function paintLightTrails(context: CanvasRenderingContext2D, vehicle: HTMLCanvasElement,
   appearance: ShopAppearance, padding: number, paint: PaintColor): void {
   const { width, height } = vehicle

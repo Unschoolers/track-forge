@@ -1,4 +1,5 @@
 import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
+import { shopAppearanceWithTrial } from '@/domain/progression/shopAppearance'
 import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
 import { raceShopAppearance } from '@/application/race/raceShopAppearance'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
@@ -51,6 +52,7 @@ import { createRaceCheckpointBatches, type RaceCheckpointBatch } from '@/phaser/
 import { NearbyTireEffects, type NearbyEffectPose } from '@/phaser/rendering/nearbyTireEffects'
 import { renderRaceEffects, type RaceEffectLayer } from '@/phaser/rendering/raceEffectsRenderer'
 import { playerTireColors, type PlayerTireColors } from '@/phaser/rendering/playerTireColors'
+import { RaceLightTrails } from '@/phaser/rendering/raceLightTrails'
 import { NativeRaceParticles } from '@/phaser/rendering/nativeRaceParticles'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -126,6 +128,7 @@ export class RaceScene extends Phaser.Scene {
   private upperRaceEffects?: Phaser.GameObjects.Graphics
   private nativeParticles: NativeRaceParticles | undefined
   private nearbyTires: NearbyTireEffects | undefined
+  private lightTrails: RaceLightTrails | undefined
   private nearbyFrames: readonly NearbyEffectPose[] = []
   private raceEffectLayers = DEFAULT_EFFECT_LAYERS
   private desertParticles = false
@@ -296,6 +299,8 @@ export class RaceScene extends Phaser.Scene {
       { ghost: race.ghost ?? undefined, nearbyPaints, loadNearbySkin: loadStudioSkin, skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
       }, playerAppearance, shopTrial: setup?.shopTrial })
+    const trailColor = shopAppearanceWithTrial(playerAppearance, setup?.shopTrial)?.lightTrails
+    if (!reducedMotion && (trailColor || setup?.mode === 'nearby')) this.lightTrails = new RaceLightTrails(this, quality, trailColor)
     return playerTireColors(playerId, playerAppearance, setup?.shopTrial)
   }
 
@@ -466,12 +471,15 @@ export class RaceScene extends Phaser.Scene {
     this.frameDiagnostics?.endSimulation()
     // Draw interpolated poses while the simulation, HUD, and network
     // systems continue to use the authoritative 60 Hz state.
-    const race = this.raceSession.presentationState?.() ?? this.raceSession.snapshot().state
+    const sessionAfterAdvance = this.raceSession.snapshot()
+    const race = this.raceSession.presentationState?.() ?? sessionAfterAdvance.state
     if (!race) return
     const player = race.vehicles.find((vehicle) => vehicle.player)
     this.updateNearbyFrames(race)
     const cameraRotation = this.renderCameraAndGround(race, player, frameSeconds)
     this.renderRaceEffects(race, player, cameraRotation, frameSeconds)
+    this.lightTrails?.render({ race, player, nearby: this.nearbyFrames, artwork: this.vehicleSprites,
+      playerRecovery: sessionAfterAdvance.playerRecoveryRevision })
     const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time, cameraRotation)
     const lights = this.renderNightVehicleLights(race, visibleVehicles)
     this.updateWeather(race, cameraRotation, frameSeconds, lights)
@@ -880,6 +888,7 @@ export class RaceScene extends Phaser.Scene {
     this.controls.reset()
     this.boostRequestPending = false
     this.nearbyTires?.breakContinuity()
+    this.lightTrails?.breakContinuity()
   }
   private readonly onVisibility = (): void => {
     if (document.hidden) this.onBlur()
@@ -893,6 +902,8 @@ export class RaceScene extends Phaser.Scene {
     this.nativeParticles?.destroy()
     this.nativeParticles = undefined
     this.nearbyTires = undefined
+    this.lightTrails?.destroy()
+    this.lightTrails = undefined
     this.nearbyFrames = []
     this.raceEffectLayers = DEFAULT_EFFECT_LAYERS
     delete this.lowerRaceEffects

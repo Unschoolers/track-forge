@@ -12,7 +12,7 @@ import { nearbyCar, nearbyTrack as track } from '../fixtures/nearbyRace'
 
 const version = NEARBY_WIRE_PROTOCOL_VERSION
 const ready = { type: 'ready', car: 'blue', identity, accepted: true, choice: 1, protocolVersion: version } satisfies Control
-const full = { finish: 'pearlescent', streaks: 'gold', smoke: 'violet' } as const
+const full = { finish: 'pearlescent', streaks: 'gold', smoke: 'violet', lightTrails: 'turquoise' } as const
 
 function packet(message: unknown): Uint8Array {
   return new Uint8Array([Packet.Control, ...new TextEncoder().encode(JSON.stringify(message))])
@@ -22,7 +22,7 @@ it('retains legacy Ready and validates the optional Shop finish and each indepen
   expect(decodeControl(encodeControl(ready))).toEqual(ready)
   const current = { ...ready, appearance: full }
   expect(decodeControl(encodeControl(current))).toEqual(current)
-  for (const appearance of [null, [], { finish: 'mirror' }, { streaks: 'whitewash' }, { smoke: 17 },
+  for (const appearance of [null, [], { finish: 'mirror' }, { streaks: 'whitewash' }, { smoke: 17 }, { lightTrails: 'whitewash' },
     { ...full, coins: 100 }, { ...full, car: 'red' }]) {
     expect(decodeControl(packet({ ...ready, appearance }))).toBeNull()
   }

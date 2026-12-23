@@ -55,7 +55,7 @@ it('admits browser email requests only from the dedicated game origin', async ()
   for (const action of [start, verify]) {
     const result = await action(request(undefined, preflight, 'OPTIONS'), context)
     expect(result).toMatchObject({ status: 204, headers: { 'Access-Control-Allow-Origin': gameOrigin,
-      'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client, X-TrackForge-Installation' } })
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client, X-TrackForge-Installation, X-TrackForge-Shop' } })
     const forbidden = await action(request(undefined, { ...preflight, origin: 'https://html-classic.itch.zone' }, 'OPTIONS'), context)
     expect(forbidden.status).toBe(403)
     expect(forbidden.headers).not.toHaveProperty('Access-Control-Allow-Origin')

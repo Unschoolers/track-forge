@@ -106,6 +106,8 @@ export interface RaceSessionSnapshot {
   readonly runId?: number
   /** True after any accepted player recovery (manual or automatic) in this run. */
   readonly playerRecovered?: boolean
+  /** Increments on each accepted recovery for render-only continuity breaks within a run. */
+  readonly playerRecoveryRevision?: number
   /** Running tick at which a new manual recovery request is accepted. */
   readonly recoveryCooldownUntilTick?: number
   readonly track: Track | null

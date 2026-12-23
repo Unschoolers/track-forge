@@ -66,18 +66,19 @@ it('credits a legacy wallet with one revision change and returns the stored rece
   expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(1)
 })
 
-it('pins cosmetic release at issuance and returns an existing gift after delisting', async () => {
+it.each(['chrome', 'lightTrails'] as const)('pins %s release at issuance and returns an existing gift after delisting', async item => {
+  const gift = { ...cosmetic, shopKey: { ...cosmetic.shopKey, item } }
   const offerRevision = 9
   vi.mocked(readShopConfig).mockResolvedValue({ ...DEFAULT_SHOP_CONFIG, revision: offerRevision })
-  await expect(issueShopGift(config, userId, cosmetic, now)).resolves.toMatchObject({ ...cosmetic, offerRevision })
+  await expect(issueShopGift(config, userId, gift, now)).resolves.toMatchObject({ ...gift, offerRevision })
   vi.mocked(readShopConfig).mockResolvedValue({ ...DEFAULT_SHOP_CONFIG, listings: [] })
-  await expect(issueShopGift(config, userId, { ...cosmetic, key: 'b'.repeat(32) }, now)).rejects.toMatchObject({ status: 409 })
-  read.mockResolvedValue({ resource: { ...record, ...cosmetic, offerRevision } })
-  await expect(issueShopGift(config, userId, cosmetic, now + 1)).resolves.toMatchObject({ offerRevision })
+  await expect(issueShopGift(config, userId, { ...gift, key: 'b'.repeat(32) }, now)).rejects.toMatchObject({ status: 409 })
+  read.mockResolvedValue({ resource: { ...record, ...gift, offerRevision } })
+  await expect(issueShopGift(config, userId, gift, now + 1)).resolves.toMatchObject({ offerRevision })
   await expect(claimShopGift(config, userId, key, now + 2)).resolves.toMatchObject({ status: 'claimed' })
   const operations = vi.mocked(writePlayerOwnerBatch).mock.calls[1]?.[2]
   expect(operations).toContainEqual(expect.objectContaining({ id: 'progress', resourceBody: expect.objectContaining({
-    operations: expect.arrayContaining([{ op: 'set', path: '/shop', value: { coins: 0, owned: [cosmetic.shopKey], equipped: {} } }]),
+    operations: expect.arrayContaining([{ op: 'set', path: '/shop', value: { coins: 0, owned: [gift.shopKey], equipped: {} } }]),
   }) }))
 })
 

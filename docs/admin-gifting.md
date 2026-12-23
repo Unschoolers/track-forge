@@ -86,3 +86,9 @@ Register the authoritative definition; explicitly select a gifting policy; imple
 Phase 1 is additive source metadata only: reverting it changes no stored data or player inventory. Later phases must preserve committed gift receipts and ownership on rollback and retain decode compatibility. Never revoke an already claimed gift as a side effect of retracting its message.
 
 Free starter profile avatars are always available to all players, not gifts or collectible entitlements. Gifting a collectible retains the existing grant and provenance rules; the eligible portrait becomes an independent profile choice.
+
+New Light trails items are ordinary per-car Shop cosmetic gifts: they must be
+published at dispatch, ownership is independent of equipment, and no new reward
+kind is required. Updated game clients opt in with `X-TrackForge-Shop: 2`. Older
+v2 clients see and can claim other Shop gifts, but trail gifts are excluded from
+history and pending counts until those clients update.

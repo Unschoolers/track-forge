@@ -7,7 +7,7 @@ import { HttpError } from '../http/http.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import type { ApiConfig } from '../infrastructure/config.js'
-import { validateGiftRecord, type GiftRecord } from './giftDispatch.js'
+import { isLightTrailsGift, validateGiftRecord, type GiftRecord } from './giftDispatch.js'
 import { readProgress } from './repository.js'
 
 export { isGiftHistoryCursor } from '../../../../src/domain/progression/giftWire.js'
@@ -50,48 +50,48 @@ export function publicGift(record: GiftRecord, now: number, version: GiftProtoco
   return view
 }
 
-function scope(userId: string, version: GiftProtocolVersion): string {
-  const namespace = version === 1 ? 'gift-history' : 'gift-history-v2'
+function scope(userId: string, version: GiftProtocolVersion, includeLightTrails: boolean): string {
+  const namespace = version === 1 ? 'gift-history' : includeLightTrails ? 'gift-history-v2-light-trails' : 'gift-history-v2'
   return createHash('sha256').update(`${namespace}:${userId}`).digest('hex')
 }
 function validToken(token: unknown): token is string {
   return typeof token === 'string' && token.length > 0 && token.length <= MAX_TOKEN_LENGTH &&
     /^[\x20-\x7e]+$/.test(token)
 }
-function encodeCursor(userId: string, token: string, version: GiftProtocolVersion): string {
+function encodeCursor(userId: string, token: string, version: GiftProtocolVersion, includeLightTrails: boolean): string {
   if (!validToken(token)) throw new Error('Invalid gift history continuation.')
-  const cursor = Buffer.from(JSON.stringify({ v: version, scope: scope(userId, version), token })).toString('base64url')
+  const cursor = Buffer.from(JSON.stringify({ v: version, scope: scope(userId, version, includeLightTrails), token })).toString('base64url')
   if (!isGiftHistoryCursor(cursor)) throw new Error('Gift history continuation is too large.')
   return cursor
 }
 function invalidCursor(): never {
   throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift history cursor.')
 }
-function decodeCursor(userId: string, cursor: string, version: GiftProtocolVersion): string {
+function decodeCursor(userId: string, cursor: string, version: GiftProtocolVersion, includeLightTrails: boolean): string {
   if (!isGiftHistoryCursor(cursor)) return invalidCursor()
   const bytes = Buffer.from(cursor, 'base64url')
   if (bytes.toString('base64url') !== cursor) return invalidCursor()
   let value: unknown
   try { value = JSON.parse(bytes.toString('utf8')) } catch { return invalidCursor() }
   if (!value || typeof value !== 'object' || !('v' in value) || value.v !== version ||
-      !('scope' in value) || value.scope !== scope(userId, version) || !('token' in value) || !validToken(value.token))
+      !('scope' in value) || value.scope !== scope(userId, version, includeLightTrails) || !('token' in value) || !validToken(value.token))
     return invalidCursor()
   return value.token
 }
 
 /** Cosmos preserves the position among equal timestamps in its continuation token. */
-export function giftHistoryPage(rows: readonly unknown[], userId: string, now: number, version: GiftProtocolVersion = 1): GiftHistoryPage {
+export function giftHistoryPage(rows: readonly unknown[], userId: string, now: number, version: GiftProtocolVersion = 1, includeLightTrails = true): GiftHistoryPage {
   if (rows.length > GIFT_HISTORY_PAGE_SIZE) throw new Error('Invalid gift history page.')
   let previous = Number.MAX_SAFE_INTEGER
   const keys = new Set<string>()
-  const items = rows.map(raw => {
+  const items = rows.flatMap(raw => {
     if (!raw || typeof raw !== 'object' || !('key' in raw) || !isGiftKey(raw.key))
       throw new Error('Invalid stored gift history key.')
     const record = validateGiftRecord(raw, userId, raw.key)
     if (record.issuedAt > previous || keys.has(record.key)) throw new Error('Invalid gift history order.')
     previous = record.issuedAt
     keys.add(record.key)
-    return publicGift(record, now, version)
+    return !includeLightTrails && isLightTrailsGift(record) ? [] : [publicGift(record, now, version)]
   })
   return { items }
 }
@@ -104,18 +104,22 @@ async function requireHistoryAccess(config: ApiConfig, userId: string): Promise<
   return !!progress
 }
 
-function historyKinds(version: GiftProtocolVersion) {
+function historyKinds(version: GiftProtocolVersion, includeLightTrails: boolean) {
   const legacy = [
     { name: '@vehicle', value: 'vehicle-gift' }, { name: '@outfit', value: 'outfit-gift' },
     { name: '@reaction', value: 'reaction-gift' }, { name: '@paint', value: 'paint-gift' },
   ]
   const parameters = version === 1 ? legacy : [...legacy, { name: '@shop', value: 'shop-gift' }]
-  return { predicate: `c.kind IN (${parameters.map(parameter => parameter.name).join(', ')})`, parameters }
+  const predicate = `c.kind IN (${parameters.map(parameter => parameter.name).join(', ')})`
+  return version === 2 && !includeLightTrails ? {
+    predicate: `${predicate} AND (NOT IS_DEFINED(c.shopKey.item) OR c.shopKey.item != @lightTrails)`,
+    parameters: [...parameters, { name: '@lightTrails', value: 'lightTrails' }],
+  } : { predicate, parameters }
 }
 
 /** Aggregate only live issued gifts in the authenticated owner's partition. */
-async function pendingGiftCount(config: ApiConfig, userId: string, now: number, version: GiftProtocolVersion): Promise<number> {
-  const kinds = historyKinds(version)
+async function pendingGiftCount(config: ApiConfig, userId: string, now: number, version: GiftProtocolVersion, includeLightTrails: boolean): Promise<number> {
+  const kinds = historyKinds(version, includeLightTrails)
   const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<number>({
     query: `SELECT VALUE COUNT(1) FROM c WHERE ${kinds.predicate} AND c.status = @issued AND c.expiresAt > @now`,
     parameters: [
@@ -132,25 +136,26 @@ async function pendingGiftCount(config: ApiConfig, userId: string, now: number, 
 interface GiftHistoryOptions {
   readonly version: GiftProtocolVersion
   readonly includePendingCount?: boolean
+  readonly includeLightTrails?: boolean
 }
 
 export async function listGiftHistory(
   config: ApiConfig, userId: string, now: number, cursor?: string, options: boolean | GiftHistoryOptions = false,
 ): Promise<GiftHistoryPage> {
-  const { version, includePendingCount } = typeof options === 'boolean'
+  const { version, includePendingCount, includeLightTrails = true } = typeof options === 'boolean'
     ? { version: 1 as const, includePendingCount: options } : options
-  const token = cursor === undefined ? undefined : decodeCursor(userId, cursor, version)
+  const token = cursor === undefined ? undefined : decodeCursor(userId, cursor, version, includeLightTrails)
   if (!await requireHistoryAccess(config, userId)) return { items: [], ...(includePendingCount && !cursor ? { pendingCount: 0 } : {}) }
-  const kinds = historyKinds(version)
+  const kinds = historyKinds(version, includeLightTrails)
   const page = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<unknown>({
     query: `SELECT * FROM c WHERE ${kinds.predicate} ORDER BY c.issuedAt DESC`,
     parameters: kinds.parameters,
   }, { partitionKey: userId, maxItemCount: GIFT_HISTORY_PAGE_SIZE, ...(token ? { continuationToken: token } : {}) }).fetchNext())
-  const pageResult = giftHistoryPage(page.resources, userId, now, version)
-  const pendingCount = includePendingCount && !cursor ? await pendingGiftCount(config, userId, now, version) : undefined
+  const pageResult = giftHistoryPage(page.resources, userId, now, version, includeLightTrails)
+  const pendingCount = includePendingCount && !cursor ? await pendingGiftCount(config, userId, now, version, includeLightTrails) : undefined
   if (!await requireHistoryAccess(config, userId)) return { items: [], ...(pendingCount !== undefined ? { pendingCount: 0 } : {}) }
   const result = { ...pageResult, ...(pendingCount !== undefined ? { pendingCount } : {}) }
   if (!page.continuationToken) return result
   if (page.continuationToken === token) throw new Error('Gift history continuation did not advance.')
-  return { ...result, nextCursor: encodeCursor(userId, page.continuationToken, version) }
+  return { ...result, nextCursor: encodeCursor(userId, page.continuationToken, version, includeLightTrails) }
 }

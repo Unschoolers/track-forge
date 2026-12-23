@@ -733,6 +733,7 @@ it.each(['fixed', 'paintable', 'disposed'])('loads a previously unseen Nearby St
   try {
     expect(loadNearbySkin).toHaveBeenCalledWith(id)
     expect(draw()).toBe('trackforge-vehicle-blue')
+    expect(renderer.nearbySkinId('blue', 2, id)).toBeUndefined()
     expect(images[0]?.setLighting).toHaveBeenLastCalledWith(true)
     if (mode === 'disposed') renderer.destroy()
     else vi.mocked(canApplyVehicleFinish).mockReturnValueOnce(mode === 'paintable')
@@ -742,6 +743,7 @@ it.each(['fixed', 'paintable', 'disposed'])('loads a previously unseen Nearby St
     else {
       const bodyKey = mode === 'fixed' ? key : `trackforge-shop-paint-blue-${id}-silver-chrome`
       expect(draw()).toBe(bodyKey)
+      expect(renderer.nearbySkinId('blue', 2, id)).toBe(id)
       expect(images[0]?.setLighting).toHaveBeenLastCalledWith(false)
       expect(sun.texture).not.toHaveBeenCalledWith(bodyKey, 'blue')
     }

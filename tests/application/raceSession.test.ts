@@ -379,6 +379,40 @@ describe('RaceSession', () => {
     expect(session.snapshot().playerRecovered).toBe(false)
   })
 
+  it('tracks every accepted player recovery without changing the race identity or counting rejected requests', () => {
+    const step: RaceStep = (state, _input, deltaSeconds) => ({
+      state: { ...state, tick: state.tick + 1, elapsed: state.elapsed + deltaSeconds },
+      events: [0, 2].includes(state.tick)
+        ? [{ type: 'vehicle-recovered', vehicleId: 'player', reason: 'off-road', x: 0, y: 0, pathIndex: 0 }]
+        : [],
+    })
+    const session = new RaceSession({ scoreStore: createScoreStore().store,
+      random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    session.start(track, setup)
+    const runId = session.snapshot().runId
+    session.resetPlayer()
+    expect(session.snapshot().playerRecoveryRevision).toBe(0)
+    session.advance(3.7, noInput)
+    session.advance(1 / 60, noInput)
+    expect(session.snapshot().playerRecoveryRevision).toBe(1)
+    session.advance(1 / 60, noInput)
+    expect(session.snapshot().playerRecoveryRevision).toBe(1)
+    session.advance(1 / 60, noInput)
+    expect(session.snapshot().playerRecoveryRevision).toBe(2)
+    session.setPaused(true)
+    session.resetPlayer()
+    expect(session.snapshot().playerRecoveryRevision).toBe(2)
+    session.setPaused(false)
+    session.resetPlayer()
+    expect(session.snapshot()).toMatchObject({ runId, playerRecovered: true, playerRecoveryRevision: 3 })
+    session.resetPlayer()
+    expect(session.snapshot().playerRecoveryRevision).toBe(3)
+    session.restart()
+    expect(session.snapshot()).toMatchObject({ playerRecovered: false, playerRecoveryRevision: 0 })
+    expect(session.snapshot().runId).not.toBe(runId)
+    session.destroy()
+  })
+
   it('gives each rematch a fresh run identity without changing it during Nearby staging', () => {
     const { store } = createScoreStore()
     const session = new RaceSession({

@@ -24,10 +24,10 @@ const key = 'a'.repeat(32)
 const cursor = 'b'.repeat(128)
 const context = { error: vi.fn() } as unknown as InvocationContext
 
-function request(method = 'GET', query = 'v=1', body = '', origin?: string): HttpRequest {
+function request(method = 'GET', query = 'v=1', body = '', origin?: string, includeLightTrails = false): HttpRequest {
   return {
     method, query: new URLSearchParams(query),
-    headers: new Headers(origin ? { origin } : {}),
+    headers: new Headers({ ...(origin ? { origin } : {}), ...(includeLightTrails ? { 'X-TrackForge-Shop': '2' } : {}) }),
     text: async () => body,
   } as unknown as HttpRequest
 }
@@ -131,15 +131,15 @@ it('never substitutes a client identity for the authenticated recipient', async 
   expect(mocks.project).not.toHaveBeenCalled()
 })
 
-it('opts history and claims into shop gifts only when v2 is requested', async () => {
+it.each([false, true])('opts history and claims into shop gifts and advertises Light trails support %s', async includeLightTrails => {
   const gift = { key, rewardKind: 'shop-coins', status: 'claimed', quantity: 75 }
   mocks.claim.mockResolvedValue(gift)
   mocks.project.mockReturnValue(gift)
-  expect((await giftHandler(request('GET', 'v=2'), context)).status).toBe(200)
-  expect(mocks.history).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, { version: 2, includePendingCount: true })
-  expect(await giftHandler(request('POST', 'v=2', JSON.stringify({ key })), context))
+  expect((await giftHandler(request('GET', 'v=2', '', undefined, includeLightTrails), context)).status).toBe(200)
+  expect(mocks.history).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, { version: 2, includePendingCount: true, includeLightTrails })
+  expect(await giftHandler(request('POST', 'v=2', JSON.stringify({ key }), undefined, includeLightTrails), context))
     .toMatchObject({ status: 200, jsonBody: { gift } })
-  expect(mocks.claim).toHaveBeenCalledWith(config, '123', key, expect.any(Number), 2)
+  expect(mocks.claim).toHaveBeenCalledWith(config, '123', key, expect.any(Number), { version: 2, includeLightTrails })
   expect(mocks.project).toHaveBeenCalledWith(gift, expect.any(Number), 2)
 })
 

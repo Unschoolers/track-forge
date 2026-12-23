@@ -117,7 +117,7 @@ it('answers CORS preflights only for the configured game origins', async () => {
   expect(accepted.status).toBe(204)
   expect(accepted.headers).toMatchObject({
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client, X-TrackForge-Installation',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client, X-TrackForge-Installation, X-TrackForge-Shop',
   })
   expect((await sessionHandler(preflight('https://untrusted.example'), context)).status).toBe(403)
   expect((await handler('inventory')(preflight(origin), context)).status).toBe(204)
@@ -125,7 +125,7 @@ it('answers CORS preflights only for the configured game origins', async () => {
   expect((await sessionHandler(preflight(browserOrigin), context)).status).toBe(403)
   vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', `${origin},${desktopOrigin},${browserOrigin}`)
   expect(await sessionHandler(preflight(desktopOrigin), context)).toMatchObject({
-    status: 204, headers: { 'Access-Control-Allow-Origin': desktopOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client, X-TrackForge-Installation' },
+    status: 204, headers: { 'Access-Control-Allow-Origin': desktopOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client, X-TrackForge-Installation, X-TrackForge-Shop' },
   })
   expect((await handler('inventory')(preflight(desktopOrigin), context)).status).toBe(204)
   expect((await sessionHandler(preflight(origin), context)).status).toBe(204)

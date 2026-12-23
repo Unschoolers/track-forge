@@ -10,6 +10,7 @@ import { claimGift } from './giftDispatch.js'
 import { isGiftHistoryCursor, listGiftHistory, publicGift } from './giftHistory.js'
 import { giftProtocolErrorStatus, giftProtocolVersion } from './giftProtocol.js'
 import { isGiftKey } from './giftReceipt.js'
+import { supportsLightTrails } from './shopCompatibility.js'
 
 function giftCursor(request: HttpRequest): string | undefined {
   const query = request.query
@@ -43,12 +44,14 @@ export async function giftHandler(request: HttpRequest, context: InvocationConte
     const config = getConfig()
     const owner = await gameUser(request, config.googleClientId)
     version = giftProtocolVersion(request.query)
+    const includeLightTrails = supportsLightTrails(request)
     const cursor = giftCursor(request)
     const now = Date.now()
     if (request.method === 'GET')
-      return response(HTTP_STATUS.ok, await listGiftHistory(config, owner, now, cursor, version === 1 ? true : { version, includePendingCount: true }), origin)
+      return response(HTTP_STATUS.ok, await listGiftHistory(config, owner, now, cursor,
+        version === 1 ? true : { version, includePendingCount: true, includeLightTrails }), origin)
     const key = await giftKey(request)
-    const record = version === 1 ? await claimGift(config, owner, key, now) : await claimGift(config, owner, key, now, version)
+    const record = version === 1 ? await claimGift(config, owner, key, now) : await claimGift(config, owner, key, now, { version, includeLightTrails })
     return response(HTTP_STATUS.ok, { gift: version === 1 ? publicGift(record, now) : publicGift(record, now, version) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(giftProtocolErrorStatus(version, error), { error: error.message }, origin)
