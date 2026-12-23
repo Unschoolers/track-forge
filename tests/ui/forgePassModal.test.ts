@@ -1,3 +1,4 @@
+import { winterSeason } from '@/domain/progression/seasonDefinition'
 import { seasonBackgroundUrl } from '@/presentation/seasonBackground'
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
@@ -417,7 +418,7 @@ it('retries the same ten slots after an error and rejects incomplete responses w
 it('shows earned and locked background previews without granting or spinning', () => {
   const earned = { kind: 'background', title: 'Winter scene', artwork: 'winter' } as const
   const locked = { kind: 'background', title: 'Circuit scene', artwork: 'circuit' } as const
-  const season = { ...FORGE_PASS, welcome: earned, free: FORGE_PASS.free.map((reward, index) => index === 4 ? locked : reward) }
+  const season = { ...winterSeason, welcome: earned, free: winterSeason.free.map((reward, index) => index === 4 ? locked : reward) }
   const { modal, button, spin } = fixture({ season, progress: fourLevels })
   const first = expectRewardState(modal, 0, 'founder', 'earned', 'Winter scene')
   expect(first.querySelector('img')?.getAttribute('src')).toBe(seasonBackgroundUrl('winter'))
