@@ -256,7 +256,7 @@ it('rejects unregistered music, unpublished artwork, stale edits and concurrent 
 
 it('pins one exact welcome artwork for the entire active season, independent of subsequent poster edits', async () => {
   expect((await edit(artwork)).status).toBe(200)
-  const pinned = { seasonId: winterSeason.id, title: winterSeason.title, artwork: poster }
+  const pinned = { id: `asset:${poster.id}@${poster.revision}`, seasonId: winterSeason.id, title: winterSeason.title, artwork: poster }
   expect(await activeSeasonBackgroundReward(config, winterSeason.startsAt - 1)).toBeUndefined()
   expect(await activeSeasonBackgroundReward(config, now)).toEqual(pinned)
   const writes = db.writes
@@ -274,10 +274,10 @@ it('pins the bundled theme if no poster is assigned and never pins a draft', asy
   expect(await activeSeasonBackgroundReward(config, start)).toBeUndefined()
   await change('publish', draft.definition)
   expect(await activeSeasonBackgroundReward(config, now)).toEqual({
-    seasonId: winterSeason.id, title: winterSeason.title, artwork: 'winter',
+    id: 'theme:winter', seasonId: winterSeason.id, title: winterSeason.title, artwork: 'winter',
   })
   expect(await activeSeasonBackgroundReward(config, start)).toEqual({
-    seasonId: draft.definition.id, title: draft.definition.title, artwork: draft.definition.theme,
+    id: `theme:${draft.definition.theme}`, seasonId: draft.definition.id, title: draft.definition.title, artwork: draft.definition.theme,
   })
 })
 
