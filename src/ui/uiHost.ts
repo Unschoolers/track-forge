@@ -4,6 +4,7 @@ import { downloadNearbyDiagnostics } from './nearbyDiagnosticsExport'
 import { guestNavigationController } from './guestNavigation'
 import { GuestAccountPrompt, guestAccountActions } from './guestAccountPrompt'
 import { raceShopAppearance, raceShopAppearances } from '@/application/race/raceShopAppearance'
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { ShopPresenter } from './shopPresenter'
@@ -73,8 +74,7 @@ import { createHostScreen } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
 import { isProgressOverlay, isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
-function flyoverAppearance(state: AppSnapshot, car: CarId) {
-  const look = raceShopAppearance(state, car)
+function flyoverAppearance(look: ShopAppearance) {
   return { skin: look.skin, paint: look.paint, finish: look.finish, neonColor: look.neon }
 }
 export class DomUiHost implements UiHost {
@@ -747,9 +747,14 @@ export class DomUiHost implements UiHost {
     })
     const lobby = nearby.snapshot()
     const track = lobby.lobbyTrack
+    const appearances = raceShopAppearances(state)
+    // A locked guest knows the host's car, but the host's paint is not sent until lineup.
+    const lobbyAppearances = lobby.role === 'guest' && lobby.hostCar
+      ? { ...appearances, [lobby.localCar]: { car: lobby.localCar, paint: 'factory' as const, finish: 'matte' as const } }
+      : appearances
     const geometry = track && this.runtime.geometry.get(track)
     const flyover = track && geometry && geometry.path.points.length > 1
-      ? this.flyover.get(track, geometry, lobby.localCar, { lighting: lobby.lighting ?? track.lighting, ghost: false, retainCanvas: true, ...flyoverAppearance(state, lobby.localCar) })
+      ? this.flyover.get(track, geometry, lobby.localCar, { lighting: lobby.lighting ?? track.lighting, ghost: false, retainCanvas: true, ...flyoverAppearance(lobbyAppearances[lobby.localCar]) })
       : undefined
     return createNearbyRaceModal(nearby, {
       close,
@@ -761,7 +766,7 @@ export class DomUiHost implements UiHost {
       connectByIp: (ip) => nearby.connectByIp(ip),
       saveTrack: () => this.controller.dispatch({ type: 'save-nearby-track' }),
       declineTrack: () => this.controller.dispatch({ type: 'decline-nearby-track' }),
-    }, this.runtime.nearbyConnections, flyover, raceShopAppearances(state))
+    }, this.runtime.nearbyConnections, flyover, lobbyAppearances)
   }
   private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createTrackLibraryModal(state, {
@@ -837,7 +842,7 @@ export class DomUiHost implements UiHost {
           { lighting,
           ghost: preferences.raceMode === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
           retainCanvas: true,
-          ...flyoverAppearance(state, preferences.car) },
+          ...flyoverAppearance(raceShopAppearance(state, preferences.car)) },
         )
       : undefined
     const prepareFlyoverRace = () => {
