@@ -1,4 +1,5 @@
-import type { SeasonBackgroundAward, SeasonBackgroundDefinition } from '../../../../src/domain/progression/seasonBackground.js'
+import { seasonBackgroundDefinition, type SeasonBackgroundAward, type SeasonBackgroundDefinition } from '../../../../src/domain/progression/seasonBackground.js'
+import { winterSeason } from '../../../../src/domain/progression/seasonDefinition.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 
@@ -7,10 +8,31 @@ interface BackgroundOwnership {
   readonly selectedBackgroundId?: string | null
 }
 
+const WINTER_WELCOME = seasonBackgroundDefinition(winterSeason)
+
+export function isIncorrectWinterWelcome(award: SeasonBackgroundAward): boolean {
+  // Built-in Winter contains no explicit background reward slots.
+  return award.seasonId === winterSeason.id && award.id !== WINTER_WELCOME.id
+}
+
+/** Replace the erroneous automatic welcome, retaining first acquisition and equipped state. */
+export function correctWinterWelcome<T extends BackgroundOwnership>(current: T): T {
+  const awards = current.backgroundAwards ?? []
+  const previous = awards.find(isIncorrectWinterWelcome)
+  if (!previous) return current
+  const existing = awards.find(award => award.id === WINTER_WELCOME.id)
+  const corrected = existing && existing.acquiredAt <= previous.acquiredAt ? existing : { ...WINTER_WELCOME, acquiredAt: previous.acquiredAt }
+  const remaining = awards.filter(award => !isIncorrectWinterWelcome(award) && award.id !== corrected.id)
+  const selected = awards.some(award => isIncorrectWinterWelcome(award) && award.id === current.selectedBackgroundId)
+    ? corrected.id : current.selectedBackgroundId
+  return { ...current, backgroundAwards: [...remaining, corrected], ...(selected === undefined ? {} : { selectedBackgroundId: selected }) }
+}
+
 /** One exact art revision is owned once, even when another season awards it. */
 export function awardSeasonBackground<T extends BackgroundOwnership>(current: T, definition: SeasonBackgroundDefinition, now: number): T {
-  if (current.backgroundAwards?.some(award => award.id === definition.id)) return current
-  return { ...current, backgroundAwards: [...(current.backgroundAwards ?? []), { ...definition, acquiredAt: now }] }
+  const corrected = correctWinterWelcome(current)
+  if (corrected.backgroundAwards?.some(award => award.id === definition.id)) return corrected
+  return { ...corrected, backgroundAwards: [...(corrected.backgroundAwards ?? []), { ...definition, acquiredAt: now }] }
 }
 
 /** Selection is account-owned and never grants a collectible. */
