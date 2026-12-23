@@ -52,7 +52,7 @@ import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestCl
 
 export interface CloudProgress {
   readonly backgroundAwards?: readonly SeasonBackgroundAward[]
-  readonly selectedBackgroundSeasonId?: string | null
+  readonly selectedBackgroundId?: string | null
   readonly forgePass?: ForgeProgress
   readonly seasonPasses?: readonly SeasonPass[]
   readonly profileAvatarId?: string | null
@@ -459,8 +459,8 @@ export async function decodeAccountResponse(response: Response, action: string, 
 }
 
 function validateBackgroundAcknowledgement(body: unknown, progress: CloudProgress | null): void {
-  if (!object(body) || !progress || progress.selectedBackgroundSeasonId !== body.seasonId ||
-      (body.seasonId !== null && typeof body.seasonId !== 'string')) {
+  if (!object(body) || !progress || progress.selectedBackgroundId !== body.backgroundId ||
+      (body.backgroundId !== null && typeof body.backgroundId !== 'string')) {
     throw new Error('Season background selection was not confirmed.')
   }
 }
@@ -676,14 +676,14 @@ function decodePassFields({ forgePass, forgePassV2 }: Record<string, unknown>, a
   return decoded ? { forgePass: decoded } : null
 }
 
-function decodeBackgroundCollection(value: Record<string, unknown>): Pick<CloudProgress, 'backgroundAwards' | 'selectedBackgroundSeasonId'> | undefined {
+function decodeBackgroundCollection(value: Record<string, unknown>): Pick<CloudProgress, 'backgroundAwards' | 'selectedBackgroundId'> | undefined {
   const awards = value.backgroundAwards === undefined ? undefined : decodeSeasonBackgroundAwards(value.backgroundAwards)
   if (value.backgroundAwards !== undefined && !awards) return undefined
-  const selected = value.selectedBackgroundSeasonId
+  const selected = value.selectedBackgroundId
   if (selected !== undefined && selected !== null &&
-      (typeof selected !== 'string' || !awards?.some(award => award.seasonId === selected))) return undefined
+      (typeof selected !== 'string' || !awards?.some(award => award.id === selected))) return undefined
   return { ...(awards ? { backgroundAwards: awards } : {}),
-    ...(selected === undefined ? {} : { selectedBackgroundSeasonId: selected }) }
+    ...(selected === undefined ? {} : { selectedBackgroundId: selected }) }
 }
 
 type ProgressFields = Record<string, unknown> & {
