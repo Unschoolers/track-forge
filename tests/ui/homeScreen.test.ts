@@ -393,7 +393,7 @@ it('refreshes the Cup clock, removes expired time and cancels work on unmount', 
   } finally { vi.useRealTimers() }
 })
 
-const backgroundAward = { id: 'background-winter', title: 'Winter Legends',
+const backgroundAward = { id: 'theme:winter', seasonId: winterSeason.id, title: 'Winter Legends',
   artwork: 'winter' as const, acquiredAt: 1 }
 const backgroundActions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
 
@@ -461,4 +461,22 @@ it('restores the default background and hides controls without an available inve
   expect(createHomeScreen({ ...state, quests: { ...quests, readOnly: true } }, { ...backgroundActions, selectBackground })
     .querySelector('[data-action="home-background"]')).toBeNull()
   expect(createHomeScreen(state, { ...backgroundActions, selectBackground }).querySelector('[data-action="home-background"]')).toBeNull()
+})
+
+it('lists multiple backgrounds from the same season by collectible identity', () => {
+  const second = { ...backgroundAward, id: 'theme:circuit', title: 'Circuit', artwork: 'circuit' as const }
+  const selectBackground = vi.fn(async () => undefined)
+  const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward, second],
+    selectedBackgroundId: backgroundAward.id }
+  const screen = createHomeScreen({ ...state, quests, selectedSeasonBackground: backgroundAward }, { ...backgroundActions, selectBackground })
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background"]')).click()
+  chooseHomeBackground(screen, second.id)
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background-apply"]')).click()
+  expect(selectBackground).toHaveBeenCalledWith(second.id)
+})
+
+it('renders the confirmed background while inventory is unavailable', () => {
+  const screen = createHomeScreen({ ...state, selectedSeasonBackground: backgroundAward }, backgroundActions)
+  expect(screen.querySelector<HTMLElement>('.home-artwork')?.style.getPropertyValue('--session-artwork-image')).not.toBe('')
+  expect(screen.querySelector('[data-action="home-background"]')).toBeNull()
 })
