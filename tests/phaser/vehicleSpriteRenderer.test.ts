@@ -452,7 +452,7 @@ it('binds the dedicated Sleigh normal while the same-model stock rival keeps the
   const bitmap = document.createElement('img')
   const id = 'green:santas-sleigh' as const
   const skin = { id, car: 'green' as const, bitmap, bounds: SEASONAL_VEHICLE_ART[id].bounds() }
-  const sun = { texture: vi.fn((key: string) => key) }
+  const sun = { texture: vi.fn((key: string) => key), apply: vi.fn() }
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => bitmap, undefined,
     { skin, sun: sun as never })
   const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
@@ -477,7 +477,7 @@ it.each(['fixed', 'paintable'] as const)('keeps a loaded %s Studio body unlit an
   const bitmap = document.createElement('img')
   const id = studioSkinId('blue:not-stock', 'e'.repeat(64))
   const skin = { id, car: 'blue' as const, bitmap, bounds: vehicleBitmapBounds('blue') }
-  const sun = { texture: vi.fn((key: string) => key) }
+  const sun = { texture: vi.fn((key: string) => key), apply: vi.fn() }
   vi.mocked(canApplyVehicleFinish).mockReturnValueOnce(kind === 'paintable')
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => bitmap, undefined, {
     skin, sun: sun as never, playerAppearance: { car: 'blue', skin: id, paint: 'silver', finish: 'matte' },
@@ -718,7 +718,7 @@ it.each(['fixed', 'paintable', 'disposed'])('loads a previously unseen Nearby St
   const skin = { id, car: 'blue' as const, bitmap, bounds: vehicleBitmapBounds('blue') }
   const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValueOnce(undefined).mockReturnValue(skin)
   const loadNearbySkin = vi.fn(() => Promise.resolve())
-  const sun = { texture: vi.fn((key: string) => key) }
+  const sun = { texture: vi.fn((key: string) => key), apply: vi.fn() }
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => bitmap, undefined, {
     loadNearbySkin, sun: sun as never, nearbyPaints: [
       { car: 'blue', paint: 'silver', slot: 2, nearbyAppearance: { car: 'blue', paint: 'silver', skin: id, finish: 'chrome' } },

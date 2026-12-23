@@ -77,7 +77,8 @@ describe('explicit shop finish artwork', () => {
     const pixels = rgba(painted)
     expect(pixels?.slice(0, 4)).not.toEqual([200, 10, 200, 220])
     expect(pixels?.slice(3)).toEqual([220, 20, 45, 60, 255, 100, 100, 100, 255])
-    expect(rgba(onMetallicMask.mock.calls[0]?.[0])).toEqual([0, 0, 0, 220, ...Array(8).fill(0)])
+    // The reflection is clipped by both silhouette alpha and authored mask coverage.
+    expect(rgba(onMetallicMask.mock.calls[0]?.[0])).toEqual([0, 0, 0, Math.round(220 * 220 / 255), ...Array(8).fill(0)])
   })
 
   it('bakes a masked reflection onto the authored factory image in the Garage', () => {
