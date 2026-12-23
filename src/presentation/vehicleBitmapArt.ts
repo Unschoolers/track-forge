@@ -216,8 +216,26 @@ export type VehicleArtworkDescriptor = VehicleArtworkResources & (
   | { readonly kind: 'studio'; readonly skin: StudioSkinId; readonly normal: undefined }
 )
 
+const artworkDescriptors = new Map<CarId, Map<VehicleSkinId | undefined, VehicleArtworkDescriptor>>()
+
 /** Resolve the actual body once. Missing or mismatched Studio art uses stock geometry. */
 export function vehicleArtworkDescriptor(car: CarId, skin?: VehicleSkinId): VehicleArtworkDescriptor {
+  let descriptors = artworkDescriptors.get(car)
+  const cached = descriptors?.get(skin)
+  if (cached) return cached
+  const descriptor = resolveVehicleArtworkDescriptor(car, skin)
+  // Do not cache before decoding or while a requested Studio body is still loading.
+  if (descriptor.bitmap && descriptor.skin === skin) {
+    if (!descriptors) {
+      descriptors = new Map()
+      artworkDescriptors.set(car, descriptors)
+    }
+    descriptors.set(skin, descriptor)
+  }
+  return descriptor
+}
+
+function resolveVehicleArtworkDescriptor(car: CarId, skin?: VehicleSkinId): VehicleArtworkDescriptor {
   if (skin && isStudioSkinId(skin)) {
     const art = studioVehicleArt(car, skin)
     if (art) return {
