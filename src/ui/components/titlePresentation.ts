@@ -1,3 +1,5 @@
+import type { RoadPath } from '@/domain/track/pathBuilder'
+import { createTrackPreview } from '@/ui/modals/trackPreview'
 import { titleArtworkByCar } from '@/presentation/titleArtwork'
 export { titleArtworkByCar } from '@/presentation/titleArtwork'
 const artwork = Object.values(titleArtworkByCar)
