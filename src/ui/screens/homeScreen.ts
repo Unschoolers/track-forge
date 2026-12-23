@@ -4,7 +4,7 @@ import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createSocialIcon } from '@/ui/components/socialIcon'
 import { createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
 import { createHomeIdentity } from '@/ui/components/homeIdentity'
-import { attachAvatarPlacement } from '@/ui/components/avatarStickerEditor'
+import { appendHomeArtworkControls } from './homeArtworkControls'
 import { createAvatarSticker } from '@/ui/components/avatarSticker'
 import { menuRacer, equippedRacerRank, racerArtwork, setRacerImage } from '@/presentation/racerArtwork'
 import type { HomeActions } from './homeActions'
@@ -26,20 +26,13 @@ export function createHomeScreen(
   trackArt.setAttribute('aria-hidden', 'true')
   media.append(trackArt)
   const racer = actions.guest ? undefined : menuRacer(state.quests)
+  let image: HTMLImageElement | undefined
   if (racer) {
-    const image = createAvatarSticker(racer.artwork, 'home-racer-avatar', state.preferences.avatarPlacements?.home)
+    image = createAvatarSticker(racer.artwork, 'home-racer-avatar', state.preferences.avatarPlacements?.home)
     setRacerImage(image, racer.artwork, racerArtwork(racer.car))
     media.append(image)
-    if (actions.placeRacer) {
-      const place = attachAvatarPlacement(screen, media, image, { value: state.preferences.avatarPlacements?.home,
-        save: actions.placeRacer, chrome: [header, content, footer] })
-      place.setAttribute('aria-label', 'Place racer')
-      place.title = 'Place racer'
-      place.classList.add('tf-menu-icon-action')
-      place.replaceChildren(createHomeNavigationIcon('editor'))
-      content.append(place)
-    }
   }
+  appendHomeArtworkControls({ screen, stage: media, artwork: trackArt, content, chrome: [header, content, footer], image, state, actions })
 
   const title = element('h1', 'home-title')
   title.setAttribute('aria-label', GAME_NAME)
