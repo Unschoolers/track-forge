@@ -3,6 +3,7 @@ import { requirePublishedBackground } from '../../src/admin/cardBackgrounds.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { randomUUID } from 'node:crypto'
+import { backgroundDefinitionForReward, seasonBackgroundDefinition, type SeasonBackgroundDefinition } from '../../../../src/domain/progression/seasonBackground.js'
 import { newSeason, winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { seasonMediaHandler, adminSeasonsHandler } from '../../src/admin/seasons/routes.js'
@@ -13,7 +14,7 @@ import { requireSeasonCalendar } from '../../src/admin/seasons/calendar.js'
 import { withCupScheduleLock } from '../../src/cups/cupScheduleLock.js'
 import { HttpError } from '../../src/http/http.js'
 
-type Row = { id: string; userId: string; kind: string; ttl: number; records: unknown[]; audit: unknown[]; _etag?: string }
+type Row = { id: string; userId: string; kind: string; ttl: number; records: unknown[]; audit: unknown[]; backgroundRewards?: SeasonBackgroundDefinition[]; _etag?: string }
 const db = vi.hoisted(() => ({ row: undefined as Row | undefined, race: false, reads: 0, writes: 0 }))
 vi.mock('../../src/admin/cardBackgrounds.js', () => ({ requirePublishedBackground: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -254,9 +255,9 @@ it('rejects unregistered music, unpublished artwork, stale edits and concurrent 
   expect(await publicMedia()).toMatchObject({ track: null, poster })
 })
 
-it('pins one exact welcome artwork for the entire active season, independent of subsequent poster edits', async () => {
+it('pins the actual welcome home scene, independent of subsequent poster edits', async () => {
   expect((await edit(artwork)).status).toBe(200)
-  const pinned = { id: `asset:${poster.id}@${poster.revision}`, seasonId: winterSeason.id, title: winterSeason.title, artwork: poster }
+  const pinned = seasonBackgroundDefinition(winterSeason)
   expect(await activeSeasonBackgroundReward(config, winterSeason.startsAt - 1)).toBeUndefined()
   expect(await activeSeasonBackgroundReward(config, now)).toEqual(pinned)
   const writes = db.writes
@@ -269,16 +270,31 @@ it('pins one exact welcome artwork for the entire active season, independent of 
   expect(await activeSeasonBackgroundReward(config, winterSeason.endsAt)).toBeUndefined()
 })
 
-it('pins the bundled theme if no poster is assigned and never pins a draft', async () => {
+it('pins only actual default home scenes of active published seasons', async () => {
   const draft = await change('save', ready())
   expect(await activeSeasonBackgroundReward(config, start)).toBeUndefined()
   await change('publish', draft.definition)
   expect(await activeSeasonBackgroundReward(config, now)).toEqual({
-    id: 'theme:winter', seasonId: winterSeason.id, title: winterSeason.title, artwork: 'winter',
+    id: 'theme:hearth', seasonId: winterSeason.id, title: winterSeason.title, artwork: 'hearth',
   })
   expect(await activeSeasonBackgroundReward(config, start)).toEqual({
-    id: `theme:${draft.definition.theme}`, seasonId: draft.definition.id, title: draft.definition.title, artwork: draft.definition.theme,
+    id: 'theme:circuit', seasonId: draft.definition.id, title: draft.definition.title, artwork: 'circuit',
   })
+})
+
+it.each([
+  { artwork: poster, when: now },
+  { artwork: 'winter' as const, when: winterSeason.endsAt },
+])('corrects old Winter welcome pins during or after the season, independently of promotional media ($artwork)', async ({ artwork, when }) => {
+  const old = backgroundDefinitionForReward(winterSeason.id, { kind: 'background', title: winterSeason.title, artwork })
+  db.row = { id: 'registry', userId: 'admin-season-registry-v1', kind: 'admin-season-registry', ttl: -1,
+    records: [], audit: [], backgroundRewards: [old], _etag: 'seed' }
+  const corrected = seasonBackgroundDefinition(winterSeason)
+  expect(await activeSeasonBackgroundReward(config, when)).toEqual(when < winterSeason.endsAt ? corrected : undefined)
+  expect(db.row.backgroundRewards).toEqual([corrected])
+  const writes = db.writes
+  await activeSeasonBackgroundReward(config, when)
+  expect(db.writes).toBe(writes)
 })
 
 it('does not return a grant candidate after a pin write conflict', async () => {
