@@ -65,6 +65,21 @@ describe('explicit shop finish artwork', () => {
     }
   })
 
+  it('recolors authored stock panels without changing glass, trim or alpha', () => {
+    const { bitmap, rgba } = paintCanvas()
+    const factory = bitmap([220, 180, 20, 220, 20, 45, 60, 255, 100, 100, 100, 255])
+    const source = bitmap([200, 10, 200, 220, 20, 45, 60, 255, 100, 100, 100, 255])
+    const mask = bitmap([0, 0, 0, 220, 0, 0, 0, 0, 0, 0, 0, 0])
+    registerPaintSource(factory, source, mask)
+    const onMetallicMask = vi.fn()
+
+    const painted = createPaintedVehicleBitmap(factory, { car: 'yellow', paint: 'blue', finish: 'metallic' }, { onMetallicMask })
+    const pixels = rgba(painted)
+    expect(pixels?.slice(0, 4)).not.toEqual([200, 10, 200, 220])
+    expect(pixels?.slice(3)).toEqual([220, 20, 45, 60, 255, 100, 100, 100, 255])
+    expect(rgba(onMetallicMask.mock.calls[0]?.[0])).toEqual([0, 0, 0, 220, ...Array(8).fill(0)])
+  })
+
   it('bakes a masked reflection onto the authored factory image in the Garage', () => {
     const { bitmap, rgba } = paintCanvas()
     const factory = [120, 200, 80, 120, 150, 160, 180, 255]
