@@ -1,4 +1,5 @@
 import type { AssetRef } from '../../../../../src/domain/contentStudio/cardBackground.js'
+import { decodeSeasonBackgroundDefinitions, type SeasonBackgroundDefinition } from '../../../../../src/domain/progression/seasonBackground.js'
 import type { HomeTrack } from '../../../../../src/domain/progression/seasonMedia.js'
 import {
   decodeSeasonRecord, validateSeason, winterSeason, type SeasonCommand, type SeasonDefinition, type SeasonRecord,
@@ -32,6 +33,7 @@ export interface SeasonRegistry {
   readonly records: readonly SeasonRecord[]
   readonly music?: readonly { id: string; track: NonNullable<HomeTrack> }[]
   readonly posters?: readonly { id: string; poster: AssetRef }[]
+  readonly backgroundRewards?: readonly SeasonBackgroundDefinition[]
   readonly audit: readonly SeasonAudit[]
   readonly _etag?: string
 }
@@ -46,6 +48,12 @@ function decodeAudit(value: SeasonAudit): SeasonAudit {
   return value
 }
 
+function decodeBackgroundRewards(raw: unknown, published: readonly SeasonDefinition[]): SeasonBackgroundDefinition[] {
+  const backgrounds = decodeSeasonBackgroundDefinitions(raw)
+  if (!backgrounds || backgrounds.some(item => item.seasonId !== winterSeason.id && !published.some(season => season.id === item.seasonId))) return invalid()
+  return backgrounds
+}
+
 function decodeRegistry(row: SeasonRegistry): SeasonRegistry {
   if (row.id !== SEASON_REGISTRY_ID || row.userId !== SEASON_PARTITION || row.kind !== SEASON_REGISTRY_KIND || row.ttl !== -1 ||
     !row._etag || !Array.isArray(row.records) || row.records.length > MAX_SEASONS ||
@@ -55,7 +63,8 @@ function decodeRegistry(row: SeasonRegistry): SeasonRegistry {
     new Set(records.map(record => record.definition.id)).size !== records.length) return invalid()
   const published = records.filter(record => record.state === 'published').map(record => record.definition)
   if (published.some(season => validateSeason(season, published).length > 0)) return invalid()
-  return { ...row, records, audit: row.audit.map(decodeAudit) }
+  const backgroundRewards = row.backgroundRewards === undefined ? {} : { backgroundRewards: decodeBackgroundRewards(row.backgroundRewards, published) }
+  return { ...row, records, audit: row.audit.map(decodeAudit), ...backgroundRewards }
 }
 
 export async function readSeasonRegistry(config: ApiConfig, consistency?: 'current'): Promise<SeasonRegistry | undefined> {

@@ -1,4 +1,5 @@
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
+import type { SeasonBackgroundAward } from '@/domain/progression/seasonBackground'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { PlayerIdentity } from './multiplayer/playerIdentity'
@@ -108,6 +109,8 @@ export type AppOverlay =
 
 export interface AppSnapshot {
   /** Public cosmetic practice, scoped to the current profile and held only in memory. */
+  /** Confirmed account appearance remains available during temporary network loss. */
+  readonly selectedSeasonBackground?: SeasonBackgroundAward | undefined
   readonly raceShopAppearances?: Readonly<Record<CarId, ShopAppearance>> | undefined
   readonly shopTrial?: true | undefined
   readonly profileAvatarAccount?: string | undefined

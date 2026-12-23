@@ -6,3 +6,6 @@
   .season-promo-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
   .season-promo-editor .promotion-artwork { grid-row: 1 / 5; }
 }
+
+.season-welcome-background { display: grid; grid-template-columns: minmax(0, 96px) minmax(0, 1fr); align-items: center; grid-column: 1 / -1; gap: .75rem; }
+.season-welcome-background img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .4rem; }

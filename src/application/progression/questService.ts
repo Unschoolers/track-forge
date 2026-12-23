@@ -14,6 +14,8 @@ export interface QuestStore {
 }
 
 export interface QuestSnapshot {
+  readonly backgroundAwards?: readonly import('@/domain/progression/seasonBackground').SeasonBackgroundAward[]
+  readonly selectedBackgroundId?: string | null
   readonly forgePass?: import('@/domain/progression/forgePass').ForgeProgress
   readonly seasonPasses?: readonly import('@/domain/progression/seasonProgress').SeasonPass[]
   readonly currentSeason?: import('@/domain/progression/seasonDefinition').SeasonDefinition

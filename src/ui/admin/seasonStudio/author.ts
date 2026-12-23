@@ -122,7 +122,7 @@ export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient
   const status = element('p', 'season-hint')
   status.setAttribute('role', 'status')
   const artwork = createSeasonEditor(client)
-  const lineup = createSeasonLineup(client.read, () => library.current.definition, update)
+  const lineup = createSeasonLineup(client.read, () => library.current.definition, update, client.listBackgrounds)
   const controls = element('fieldset')
   controls.append(actions, status, body)
   root.append(controls)

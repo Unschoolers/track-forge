@@ -3,9 +3,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { FeedbackEvent } from '@/application/ports/feedback'
 import type { ShopReceipt } from '@/domain/progression/shopCommand'
 import { WebAudioAdapter, type ToneSink } from '@/infrastructure/feedback/webAudioAdapter'
+import { withShopEffectPreview } from '@/presentation/shopEffectPreview'
 import { showShopReveal } from '@/ui/components/shopReveal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
+vi.mock('@/presentation/shopEffectPreview', () => ({
+  withShopEffectPreview: vi.fn((vehicle: HTMLCanvasElement) => vehicle),
+}))
 vi.mock('@/presentation/vehicleBitmapArt', () => ({
   getVehicleBodyBitmap: () => document.createElement('img'),
   vehicleBitmapUrl: () => '/vehicle.webp',
@@ -163,6 +167,9 @@ it('reveals a confirmed Light trails purchase at its own price and can equip it 
     appearance: { car: 'blue', paint: 'factory', finish: 'matte', lightTrails: 'gold' },
   })
   expect(overlay.querySelector('.shop-reveal h2')?.textContent).toBe('Light trails unlocked')
+  expect(overlay.querySelector('.shop-reveal-car canvas')).not.toBeNull()
+  expect(withShopEffectPreview).toHaveBeenLastCalledWith(expect.any(HTMLCanvasElement),
+    expect.objectContaining({ lightTrails: 'gold' }))
   expect(overlay.querySelector('.shop-reveal-details')?.textContent).toBe('Blue · 200 coins spent · 5 left')
   control('equip').click()
   await vi.waitFor(() => expect(options.onDone).toHaveBeenCalledOnce())

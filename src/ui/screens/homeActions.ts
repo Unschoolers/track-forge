@@ -26,6 +26,7 @@ export interface HomeActions {
   readonly career?: () => void
   readonly cup?: () => void
   readonly resumeCup?: () => void
+  readonly selectBackground?: (backgroundId: string | null) => Promise<void>
   readonly placeRacer?: (placement: AvatarPlacement) => boolean
   readonly options: () => void
   readonly updates?: (() => void) | undefined

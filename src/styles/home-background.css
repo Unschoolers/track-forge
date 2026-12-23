@@ -1,0 +1,47 @@
+/* Native controls sit on the existing shared menu material. */
+.home-artwork-actions {
+  display: flex;
+  grid-row: 3;
+  justify-self: end;
+  align-self: end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+.home-screen .home-artwork-actions .avatar-place-trigger { margin: 0; }
+.home-background-picker {
+  display: grid;
+  gap: .3rem;
+  min-width: 0;
+  pointer-events: auto;
+}
+.home-background-picker label {
+  display: grid;
+  gap: .3rem;
+  color: var(--tf-ink, #fff);
+  font-size: .85rem;
+}
+.home-background-picker select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: .4rem .65rem;
+  border: 1px solid var(--color-line, #697481);
+  border-radius: .7rem;
+  background: #182330;
+  color: #fff;
+  font: inherit;
+}
+.avatar-placement-toolbar .home-background-picker {
+  width: min(100%, 22rem);
+}
+.home-background-modal .modal-body { gap: .65rem; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .home-artwork-actions { grid-column: 2; grid-row: 2; }
+  .avatar-placement-toolbar .home-background-picker label {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+}
+@media (orientation: portrait) and (max-height: 455px) {
+  .home-artwork-actions { grid-column: 2; grid-row: 1 / -1; }
+}

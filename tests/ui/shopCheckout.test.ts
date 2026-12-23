@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPaintInventory, paintTotal } from '@/domain/progression/carPaint'
 import { newQuestLedger } from '@/domain/progression/quests'
 import type { ShopCommand, ShopReceipt } from '@/domain/progression/shopCommand'
+import { SHOP_EFFECTS, SHOP_FINISHES } from '@/domain/progression/shopCatalog'
 import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { createShopModal, refreshShopModal, type ShopStorefrontActions, type ShopStorefrontModel, type ShopStorefrontRequest } from '@/ui/modals/shopModal'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -61,12 +62,13 @@ it('shows an effect purchase on the equipped finish and preserves the other two 
 
 it('purchases Light trails for one car and previews the existing finish and other effects', async () => {
   const submit = vi.fn<ShopStorefrontActions['submit']>(async request => ({ ok: true, receipt: receipt(request, 0, 200, 50) }))
-  const { control, actions } = mount({ ...model, item: 'lightTrails', color: 'gold',
+  const { control, actions, modal } = mount({ ...model, item: 'lightTrails', color: 'gold',
     wallet: { coins: 250, owned: [{ car: 'red', item: 'lightTrails' }, { car: 'blue', item: 'chrome' },
       { car: 'blue', item: 'smoke' }, { car: 'blue', item: 'streaks' }, { car: 'blue', item: 'neon' }],
       equipped: { blue: { finish: 'chrome', streaks: 'silver', smoke: 'gold', neon: 'silver' } } },
   }, { submit })
-  expect(control('shop-buy').textContent).toBe('Buy · 200 coins')
+  expect(control('shop-buy').textContent).toBe('Buy')
+  expect(requireFixture(modal.querySelector('.shop-purchase-dock')).textContent).toContain('200 coins')
   control('shop-buy').click()
   control('shop-review').click()
   control('shop-confirm').click()
@@ -78,30 +80,60 @@ it('purchases Light trails for one car and previews the existing finish and othe
     expect.objectContaining({ car: 'blue', finish: 'chrome', neon: 'silver', smoke: 'gold', streaks: 'silver', lightTrails: 'gold' })))
 })
 
-it('presents one name and one readable price per product through a catalog refresh', () => {
+it('shows each catalog name once and puts the selected price in the purchase dock', () => {
   const { control, modal } = mount()
   refreshShopModal(modal, model)
+  const catalog = requireFixture(modal.querySelector('.shop-product-group'))
   expect(modal.querySelectorAll('.shop-wallet')).toHaveLength(1)
-  expect(modal.querySelectorAll('[data-cosmetic]')).toHaveLength(7)
-  expect(control('shop-item-metallic').textContent).toBe('Metallic200 coins')
-  expect(control('shop-item-smoke').textContent).toBe('Tire smoke100 coins')
-  expect(control('shop-item-lightTrails').textContent).toBe('Light trails200 coins')
+  expect(catalog.querySelectorAll('[data-cosmetic]')).toHaveLength(SHOP_FINISHES.length)
+  expect(control('shop-item-metallic').textContent).toBe('Metallic')
+  expect(control('shop-item-metallic').getAttribute('aria-label')).toContain('200 coins')
+  expect(catalog.textContent).not.toContain('coins')
+  expect(requireFixture(modal.querySelector('.shop-purchase-dock')).textContent).toContain('200 coins')
+  expect(control('shop-exchange').getAttribute('aria-label')).toBe('Sell spare Super Rare cans (153 coins)')
+  expect(control('shop-exchange').textContent).toContain('153 coins')
+  expect(control('shop-buy').textContent).toBe('Get coins')
+  control('shop-category-effects').click()
+  expect(catalog.isConnected).toBe(false)
+  expect(control('shop-item-smoke').textContent).toBe('Tire smoke')
+  expect(control('shop-item-lightTrails').textContent).toBe('Light trails')
+  expect(modal.querySelectorAll('[data-cosmetic]')).toHaveLength(SHOP_EFFECTS.length)
 })
 
 describe('player Shop checkout', () => {
-  it('previews the featured offer after loading and keeps an explicit selection on refresh', () => {
+  it('opens the supplied item category and retains the explicit selection on refresh', () => {
+    const { control, find, modal } = mount({ ...model, item: 'neon' })
+    expect(control('shop-category-effects').getAttribute('aria-pressed')).toBe('true')
+    expect(control('shop-item-neon').getAttribute('aria-pressed')).toBe('true')
+    expect(find('shop-item-metallic')).toBeNull()
+    control('shop-category-finishes').click()
+    control('shop-item-metallic').click()
+    refreshShopModal(modal, { ...model, item: 'neon' })
+    expect(control('shop-item-metallic').getAttribute('aria-pressed')).toBe('true')
+    expect(control('shop-category-finishes').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('opens the featured offer across categories after loading and preserves later choices', () => {
     const initial = { ...model, item: undefined }
     const { control, modal, find } = mount({ ...initial, config: { ...model.config, listings: [] } })
     expect(find('shop-buy')).toBeNull()
     const config = { ...model.config, listings: model.config.listings.map(listing =>
       listing.item === 'neon' ? { ...listing, featured: true } : listing) }
     refreshShopModal(modal, { ...initial, config })
+    expect(control('shop-category-effects').getAttribute('aria-pressed')).toBe('true')
     expect(control('shop-item-neon').getAttribute('aria-pressed')).toBe('true')
+    expect(control('shop-item-neon').getAttribute('aria-label')).toContain('Featured')
+    control('shop-category-finishes').click()
     control('shop-item-metallic').click()
     refreshShopModal(modal, { ...initial, config })
     expect(control('shop-item-metallic').getAttribute('aria-pressed')).toBe('true')
-    control('shop-category-effects').click()
-    expect(control('shop-item-neon').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('uses Buy when the selected offer is affordable', () => {
+    const { control } = mount({ ...model, wallet: { ...model.wallet, coins: 200 } })
+    expect(control('shop-buy').textContent).toBe('Buy')
+    control('shop-buy').click()
+    expect(control('shop-review').disabled).toBe(false)
   })
 
   it('reviews the exact mixed-color sale and confirms only once with the displayed change', async () => {
@@ -154,7 +186,8 @@ describe('player Shop checkout', () => {
     const { control, find, modal } = mount({ ...model, config, wallet: {
       ...model.wallet, owned: [{ car: 'red', item: 'metallic' }],
     } })
-    expect(modal.querySelector('[aria-label="Featured"]')?.textContent).toContain('150 coins')
+    expect(control('shop-item-metallic').getAttribute('aria-label')).toContain('Featured')
+    expect(requireFixture(modal.querySelector('.shop-purchase-dock')).textContent).toContain('150 coins')
     expect(modal.querySelector('del')?.textContent).toBe('200 coins')
     control('shop-category-effects').click()
     expect(find('shop-item-metallic')).toBeNull()
@@ -169,11 +202,13 @@ describe('player Shop checkout', () => {
     const owned = (['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'lightTrails'] as const).map(item => ({ car: 'blue' as const, item }))
     const equipped = { blue: { finish: 'chrome', neon: 'gold', smoke: 'silver', streaks: 'gold', lightTrails: 'silver' } } as const
     const { actions, control } = mount({ ...model, wallet: { coins: 0, owned, equipped } })
+    control('shop-category-effects').click()
     control('shop-item-smoke').click()
     expect(control('shop-color-silver').getAttribute('aria-pressed')).toBe('true')
     control('shop-color-gold').click()
     control('shop-item-streaks').click()
     expect(control('shop-color-gold').getAttribute('aria-pressed')).toBe('true')
+    control('shop-category-finishes').click()
     control('shop-item-pearlescent').click()
     control('shop-equip').click()
     expect(actions.submit).toHaveBeenCalledWith({
@@ -215,6 +250,33 @@ describe('player Shop checkout', () => {
     expect(actions.submit).toHaveBeenCalledWith({
       kind: 'sale', expectedRevision: 4, offerRevision: DEFAULT_SHOP_CONFIG.revision, rate: 5, lines: [{ color: 'gold', count: 6 }],
     }, expect.any(AbortSignal))
+  })
+
+  it('previews the selected cosmetic in a test drive without changing ownership', async () => {
+    const { control, actions } = mount()
+    control('shop-drive').click()
+    expect(actions.testDrive).toHaveBeenCalledWith(expect.objectContaining({ car: 'blue', finish: 'metallic' }), expect.any(AbortSignal))
+    expect(actions.submit).not.toHaveBeenCalled()
+    await Promise.resolve()
+  })
+
+  it('keeps equipped ownership separate from removing the finish', () => {
+    const { control, actions } = mount({ ...model, wallet: {
+      coins: 0, owned: [{ car: 'blue', item: 'metallic' }], equipped: { blue: { finish: 'metallic', neon: 'gold' } },
+    } })
+    expect(control('shop-equip').textContent).toBe('Remove')
+    control('shop-equip').click()
+    expect(actions.submit).toHaveBeenCalledWith({
+      kind: 'equip', car: 'blue', expectedRevision: 4, equipment: { neon: 'gold' },
+    }, expect.any(AbortSignal))
+  })
+
+  it('exposes the account action for guests without changing the checkout', () => {
+    const secureAccount = vi.fn()
+    const { control } = mount({ ...model, guest: true }, { secureAccount })
+    control('shop-secure-account').click()
+    expect(secureAccount).toHaveBeenCalledOnce()
+    expect(control('shop-buy').textContent).toBe('Get coins')
   })
 
   it('equips existing ownership when its offer is unpublished, preserving the other equipped effect', () => {

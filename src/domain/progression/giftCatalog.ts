@@ -21,6 +21,7 @@ const seasonalGiftAdapters = {
   'weekly-rotation': () => [],
   'paint-boost': () => [],
   'forge-pass': () => [],
+  'season-background': () => [],
   'live-challenge': () => [],
   'season-championship': () => [],
 } satisfies SeasonalFeatureAdapters<GiftableReward[]>

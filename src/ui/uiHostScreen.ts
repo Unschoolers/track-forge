@@ -13,7 +13,7 @@ import type { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControl
 import type { InboxIndicator } from '@/ui/components/inboxIndicator'
 
 interface ScreenContext {
-  controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>
+  controller: Pick<UiControllerPort, 'snapshot' | 'dispatch' | 'selectSeasonBackground'>
   runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls' | 'readPoster'>
   lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
@@ -85,6 +85,7 @@ function createHostHomeScreen(
   openLibrary: (purpose: 'edit' | 'race') => void,
 ): HTMLElement {
   const guest = context.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
+  const selectBackground = context.controller.selectSeasonBackground?.bind(context.controller)
   const screen = createHomeScreen(state, {
         guest,
         lobby: context.lobby,
@@ -109,6 +110,7 @@ function createHostHomeScreen(
         garage: () => context.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
         shop: () => context.controller.dispatch({ type: 'open-shop' }),
         collection: () => context.controller.dispatch({ type: 'open-collection' }),
+        ...(selectBackground ? { selectBackground } : {}),
         placeRacer: placement => {
           const preferences = context.controller.snapshot().preferences
           const avatarPlacements = normalizeAvatarPlacements({ home: placement })

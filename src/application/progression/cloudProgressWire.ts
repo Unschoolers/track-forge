@@ -1,3 +1,4 @@
+import { decodeSeasonBackgroundAwards, type SeasonBackgroundAward } from '@/domain/progression/seasonBackground'
 import { PASS_NAME } from '@/domain/gameBrand'
 import { decodeSeasonRehearsal, type SeasonRehearsal } from './cloudRehearsal'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
@@ -50,6 +51,8 @@ import { canonicalOwnedOutfits, canonicalOutfit, defaultOutfitSelections, isColl
 import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
 export interface CloudProgress {
+  readonly backgroundAwards?: readonly SeasonBackgroundAward[]
+  readonly selectedBackgroundId?: string | null
   readonly forgePass?: ForgeProgress
   readonly seasonPasses?: readonly SeasonPass[]
   readonly profileAvatarId?: string | null
@@ -275,6 +278,7 @@ export interface CloudProgressPort {
   closeSeasonRehearsal?(): Promise<CloudAccount>
   vehicleSkinCatalog?(signal?: AbortSignal): Promise<readonly VehicleSkinCatalogItem[]>
   equipProfileAvatar?(avatarId: string | null): Promise<CloudAccount>
+  equipSeasonBackground?(seasonId: string | null): Promise<CloudAccount>
   acceptCommunityPolicy?(): Promise<void>
   issueOwnedGhostRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
   submitOwnedGhostRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
@@ -436,6 +440,7 @@ function decodeAccountReceipt(value: Record<string, unknown>, action: string, bo
   }
   if (action === 'forge-pass/spin-batch') validateWheelBatch(body, value.transactions, progress)
   if (action === 'paint-convert') validateConversionAcknowledgement(body, progress, transaction)
+  if (action === 'season-background') validateBackgroundAcknowledgement(body, progress)
   return transaction
 }
 
@@ -451,6 +456,13 @@ export async function decodeAccountResponse(response: Response, action: string, 
   }
   const transaction = decodeAccountReceipt(value, action, requestBody, progress)
   return { value, userId, accountKind, progress, transaction, rehearsal }
+}
+
+function validateBackgroundAcknowledgement(body: unknown, progress: CloudProgress | null): void {
+  if (!object(body) || !progress || progress.selectedBackgroundId !== body.backgroundId ||
+      (body.backgroundId !== null && typeof body.backgroundId !== 'string')) {
+    throw new Error('Season background selection was not confirmed.')
+  }
 }
 
 function validateWheelBatch(body: unknown, raw: unknown, progress: CloudProgress | null): void {
@@ -664,6 +676,16 @@ function decodePassFields({ forgePass, forgePassV2 }: Record<string, unknown>, a
   return decoded ? { forgePass: decoded } : null
 }
 
+function decodeBackgroundCollection(value: Record<string, unknown>): Pick<CloudProgress, 'backgroundAwards' | 'selectedBackgroundId'> | undefined {
+  const awards = value.backgroundAwards === undefined ? undefined : decodeSeasonBackgroundAwards(value.backgroundAwards)
+  if (value.backgroundAwards !== undefined && !awards) return undefined
+  const selected = value.selectedBackgroundId
+  if (selected !== undefined && selected !== null &&
+      (typeof selected !== 'string' || !awards?.some(award => award.id === selected))) return undefined
+  return { ...(awards ? { backgroundAwards: awards } : {}),
+    ...(selected === undefined ? {} : { selectedBackgroundId: selected }) }
+}
+
 type ProgressFields = Record<string, unknown> & {
   ledger: Record<string, unknown>
   ownedOutfits: string[]
@@ -695,8 +717,9 @@ function decodeProgressFields(value: ProgressFields, allowRehearsal: boolean): C
   const seasonPasses = value.seasonPasses === undefined ? undefined : decodeSeasonPasses(value.seasonPasses)
   if (value.seasonPasses !== undefined && !seasonPasses) return undefined
   const metadata = decodeOptionalProgressMetadata(value)
-  if (!metadata) return undefined
-  return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
+  const backgrounds = decodeBackgroundCollection(value)
+  if (!metadata || !backgrounds) return undefined
+  return { ...backgrounds, ledger: ledger as unknown as QuestLedger, ownedOutfits,
     ...(value.profileAvatarId === undefined ? {} : { profileAvatarId: value.profileAvatarId as string | null }),
     ...pass,
     ...(seasonPasses ? { seasonPasses } : {}),

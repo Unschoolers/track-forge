@@ -392,3 +392,92 @@ it('refreshes the Cup clock, removes expired time and cancels work on unmount', 
     expect(vi.getTimerCount()).toBe(0)
   } finally { vi.useRealTimers() }
 })
+
+const backgroundAward = { id: 'theme:winter', seasonId: winterSeason.id, title: 'Winter Legends',
+  artwork: 'winter' as const, acquiredAt: 1 }
+const backgroundActions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
+
+function chooseHomeBackground(root: HTMLElement, value: string): void {
+  const picker = requireFixture(root.querySelector<HTMLSelectElement>('select[aria-label="Home background"]'))
+  picker.value = value
+  picker.dispatchEvent(new Event('change'))
+}
+
+it('offers owned backgrounds without a racer and restores the preview on cancel', () => {
+  const selectBackground = vi.fn(async () => undefined)
+  const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward], selectedBackgroundId: null }
+  const screen = createHomeScreen({ ...state, quests }, { ...backgroundActions, selectBackground })
+  const art = requireFixture(screen.querySelector<HTMLElement>('.home-artwork'))
+  expect(screen.querySelector('[data-action="place-racer"]')).toBeNull()
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background"]')).click()
+  chooseHomeBackground(screen, backgroundAward.id)
+  expect(art.style.getPropertyValue('--session-artwork-image')).not.toBe('')
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background-cancel"]')).click()
+  expect(art.style.getPropertyValue('--session-artwork-image')).toBe('')
+  expect(selectBackground).not.toHaveBeenCalled()
+})
+
+it('previews a background with racer placement and commits both on Done', async () => {
+  const selectBackground = vi.fn(async () => undefined)
+  const placeRacer = vi.fn(() => true)
+  const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward],
+    ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } }
+  const screen = createHomeScreen({ ...state, quests }, { ...backgroundActions, selectBackground, placeRacer })
+  expect(screen.querySelector('[data-action="home-background"]')).toBeNull()
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="place-racer"]')).click()
+  chooseHomeBackground(screen, backgroundAward.id)
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="avatar-smaller"]')).click()
+  expect(selectBackground).not.toHaveBeenCalled()
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="avatar-done"]')).click()
+  await vi.waitFor(() => expect(selectBackground).toHaveBeenCalledWith(backgroundAward.id))
+  await vi.waitFor(() => expect(placeRacer).toHaveBeenCalledWith(expect.objectContaining({ scale: expect.closeTo(.65) })))
+  expect(screen.classList.contains('avatar-placement-active')).toBe(false)
+})
+
+it('keeps the placement draft open when background saving fails and allows cancellation', async () => {
+  const selectBackground = vi.fn(async () => { throw new Error('Offline') })
+  const placeRacer = vi.fn(() => true)
+  const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward],
+    ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } }
+  const screen = createHomeScreen({ ...state, quests }, { ...backgroundActions, selectBackground, placeRacer })
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="place-racer"]')).click()
+  chooseHomeBackground(screen, backgroundAward.id)
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="avatar-done"]')).click()
+  await vi.waitFor(() => expect(screen.querySelector('[role="status"]')?.textContent).toContain('Offline'))
+  expect(screen.classList.contains('avatar-placement-active')).toBe(true)
+  expect(placeRacer).not.toHaveBeenCalled()
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="avatar-cancel"]')).click()
+  expect(screen.querySelector<HTMLElement>('.home-artwork')?.style.getPropertyValue('--session-artwork-image')).toBe('')
+})
+
+it('restores the default background and hides controls without an available inventory', async () => {
+  const selectBackground = vi.fn(async () => undefined)
+  const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward],
+    selectedBackgroundId: backgroundAward.id }
+  const screen = createHomeScreen({ ...state, quests }, { ...backgroundActions, selectBackground })
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background"]')).click()
+  chooseHomeBackground(screen, '')
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background-apply"]')).click()
+  await vi.waitFor(() => expect(selectBackground).toHaveBeenCalledWith(null))
+  expect(createHomeScreen({ ...state, quests: { ...quests, readOnly: true } }, { ...backgroundActions, selectBackground })
+    .querySelector('[data-action="home-background"]')).toBeNull()
+  expect(createHomeScreen(state, { ...backgroundActions, selectBackground }).querySelector('[data-action="home-background"]')).toBeNull()
+})
+
+it('lists multiple backgrounds from the same season by collectible identity', () => {
+  const second = { ...backgroundAward, id: 'theme:circuit', title: 'Circuit', artwork: 'circuit' as const }
+  const selectBackground = vi.fn(async () => undefined)
+  const quests = { ledger: newQuestLedger(0), error: null, backgroundAwards: [backgroundAward, second],
+    selectedBackgroundId: backgroundAward.id }
+  const screen = createHomeScreen({ ...state, quests, selectedSeasonBackground: backgroundAward }, { ...backgroundActions, selectBackground })
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background"]')).click()
+  chooseHomeBackground(screen, second.id)
+  requireFixture(screen.querySelector<HTMLButtonElement>('[data-action="home-background-apply"]')).click()
+  expect(selectBackground).toHaveBeenCalledWith(second.id)
+})
+
+it('renders the confirmed background while inventory is unavailable', () => {
+  const screen = createHomeScreen({ ...state, selectedSeasonBackground: backgroundAward }, backgroundActions)
+  expect(screen.querySelector<HTMLElement>('.home-artwork')?.style.getPropertyValue('--session-artwork-image')).not.toBe('')
+  expect(screen.querySelector('[data-action="home-background"]')).toBeNull()
+})

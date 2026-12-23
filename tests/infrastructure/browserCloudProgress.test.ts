@@ -88,8 +88,8 @@ it('signs in with email, rotates in the same tab, and does not persist credentia
   now.mockReturnValue(time + 600_000)
   await expect(client.refresh()).resolves.toMatchObject({ userId: '123' })
   expect(fetcher.mock.calls.map(([url]) => String(url).slice(TRACKFORGE_API_BASE.length))).toEqual([
-    '/trackforge/auth/email/start', '/trackforge/auth/email/verify', '/trackforge/session',
-    '/trackforge/auth/refresh', '/trackforge/session',
+    '/trackforge/auth/email/start', '/trackforge/auth/email/verify', '/trackforge/session?backgrounds=1',
+    '/trackforge/auth/refresh', '/trackforge/session?backgrounds=1',
   ])
   const verify = requireFixture(fetcher.mock.calls[1]?.[1])
   expect(Object.fromEntries(new Headers(verify.headers))).toMatchObject({
@@ -115,7 +115,7 @@ it('retries a temporary account read without consuming another email code', asyn
     .mockResolvedValueOnce(account())
   const client = requireFixture(createBrowserCloudProgress(storage))
   await expect(client.verifyEmailCode?.('first', '123456', false)).resolves.toMatchObject({ userId: '123' })
-  expect(fetcher.mock.calls.map(([url]) => String(url).split('/').at(-1))).toEqual(['verify', 'session', 'session'])
+  expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname.split('/').at(-1))).toEqual(['verify', 'session', 'session'])
 })
 
 it('clears an incomplete sign-in and offers resend when rate limited beyond the retry window', async () => {
@@ -125,7 +125,7 @@ it('clears an incomplete sign-in and offers resend when rate limited beyond the 
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
   const client = requireFixture(createBrowserCloudProgress(storage))
   await expect(client.verifyEmailCode?.('first', '123456', false)).rejects.toThrow('Resend code')
-  expect(fetcher.mock.calls.map(([url]) => String(url).split('/').at(-1))).toEqual(['verify', 'session', 'logout'])
+  expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname.split('/').at(-1))).toEqual(['verify', 'session', 'logout'])
   expect(client.snapshot()).toBeUndefined()
 })
 

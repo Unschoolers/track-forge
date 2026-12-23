@@ -1,3 +1,4 @@
+import { equipSeasonBackground } from './seasonBackgroundOwnership.js'
 import { GAME_NAME, PASS_NAME } from '../../../../src/domain/gameBrand.js'
 import type { CarId } from '../../../../src/domain/carId.js'
 import { decodeForgeSpinBatch, forgeSpinSourceId, type ForgeSpin } from '../../../../src/domain/progression/forgePass.js'
@@ -14,7 +15,7 @@ import type { RehearsalRun } from './rehearsalStore.js'
 import { advanceRehearsalEvents, type RehearsalEvents } from './rehearsalEvents.js'
 import { activityReceipt, decodeCasualActivity, requireCurrentActivity } from './verifiedActivity.js'
 
-export type RehearsalAction = 'activity' | 'advance' | 'claim' | 'driver-claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'card-reveal' | 'forge-pass/spin' | 'forge-pass/spin-batch'
+export type RehearsalAction = 'activity' | 'advance' | 'claim' | 'driver-claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'season-background' | 'card-reveal' | 'forge-pass/spin' | 'forge-pass/spin-batch'
 type Change = (run: RehearsalRun) => RehearsalRun
 interface CommandContext { readonly now: number; readonly featured: CarId; readonly events?: RehearsalEvents }
 export interface PreparedRehearsalAction {
@@ -90,10 +91,11 @@ function spinBatchChanges(spins: readonly ForgeSpin[], context: CommandContext):
   } }
 }
 
-function prepareEquip(action: 'paint' | 'outfit' | 'avatar', body: Record<string, unknown>, now: number): Change {
+function prepareEquip(action: 'paint' | 'outfit' | 'avatar' | 'season-background', body: Record<string, unknown>, now: number): Change {
   return run => walletChange(run, current => {
     requireRevision(current, body)
     const refreshed = refreshProgress(current, now)
+    if (action === 'season-background') return equipSeasonBackground(refreshed, body)
     return action === 'paint' ? equipPaint(refreshed, body) : action === 'outfit' ? equipOutfit(refreshed, body) : equipProfileAvatar(refreshed, body)
   }, now)
 }
@@ -138,7 +140,7 @@ export function prepareRehearsalAction(action: RehearsalAction, body: Record<str
     case 'claim': return questClaim(body, context)
     case 'driver-claim': return driverClaim(body, context)
     case 'paint-convert': return paintConversion(body, context.now)
-    case 'paint': case 'outfit': case 'avatar': return { change: prepareEquip(action, body, context.now) }
+    case 'paint': case 'outfit': case 'avatar': case 'season-background': return { change: prepareEquip(action, body, context.now) }
     case 'card-reveal': return { change: run => ({ ...run, progress: acknowledgeRacerCard(run.progress, body) }) }
     case 'forge-pass/spin': return prepareSpin(decodeSpin(body), context)
     case 'forge-pass/spin-batch': return prepareBatch(body, context)

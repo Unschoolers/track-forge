@@ -358,5 +358,9 @@ it('retains a modern trail purchase and equip when the same account uses a legac
   await expect(commitShopOperation(config, userId, legacyEquip, now + 3, false)).resolves.toEqual(receipt)
   const progress = await readProgress(config, userId)
   expect(progress?.shop?.equipped.blue?.lightTrails).toBe('gold')
-  expect(progress && publicProgress(progress, undefined, false).shop).toEqual({ coins: 0, owned: [], equipped: { blue: {} } })
+  for (const supportsBackgrounds of [false, true]) {
+    expect(progress && publicProgress(progress, undefined, supportsBackgrounds, false).shop)
+      .toEqual({ coins: 0, owned: [], equipped: { blue: {} } })
+    expect(progress && publicProgress(progress, undefined, supportsBackgrounds, true).shop).toEqual(progress?.shop)
+  }
 })

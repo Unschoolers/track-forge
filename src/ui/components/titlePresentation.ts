@@ -1,16 +1,12 @@
-import blue from '@/assets/title/startup-blue.webp'
-import red from '@/assets/title/startup-red.webp'
-import green from '@/assets/title/startup-green.webp'
-import yellow from '@/assets/title/startup-yellow.webp'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { createTrackPreview } from '@/ui/modals/trackPreview'
-
-export const titleArtworkByCar = { blue, red, green, yellow } as const
+import { titleArtworkByCar } from '@/presentation/titleArtwork'
+export { titleArtworkByCar } from '@/presentation/titleArtwork'
 const artwork = Object.values(titleArtworkByCar)
 
 /** Choose exactly once per boot; leave simulation randomness untouched. */
 export function chooseTitleArtwork(random: () => number = Math.random): string {
-  return artwork[Math.floor(random() * artwork.length)] ?? blue
+  return artwork[Math.floor(random() * artwork.length)] ?? titleArtworkByCar.blue
 }
 
 let sessionArtwork: string | undefined

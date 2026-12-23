@@ -6,6 +6,7 @@ import { progressionRewardGrants } from './progressionRewardGrants.js'
 import type { RewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
 import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import { decodeForgeProgress, isForgeActive, FORGE_PASS } from '../../../../src/domain/progression/forgePass.js'
+import { decodeSeasonBackgroundAwards } from '../../../../src/domain/progression/seasonBackground.js'
 import { decodeSeasonPasses } from '../../../../src/domain/progression/seasonProgress.js'
 import { winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import { seasonAt } from '../admin/seasons/registry.js'
@@ -56,7 +57,14 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 
 // Older profiles have no trustworthy creation date. Only the winning create records one.
 export type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number; readonly firstSyncedAt?: number; readonly raceMilestones?: RaceMilestones };
+function validateBackgroundOwnership(resource: StoredProgress): void {
+  const backgrounds = resource.backgroundAwards === undefined ? [] : decodeSeasonBackgroundAwards(resource.backgroundAwards)
+  if (!backgrounds || (resource.selectedBackgroundId !== undefined && resource.selectedBackgroundId !== null &&
+    !backgrounds.some(award => award.id === resource.selectedBackgroundId))) throw new Error('Invalid season background ownership.')
+}
+
 function validateStoredCosmetics(resource: StoredProgress): void {
+  validateBackgroundOwnership(resource)
   if (resource.profileAvatarId !== undefined && resource.profileAvatarId !== null && typeof resource.profileAvatarId !== 'string') throw new Error('Invalid profile avatar selection.');
   if (!decodeSkinOwnership(resource)) throw new Error('Invalid vehicle skin state.');
   if (resource.racerCards !== undefined) {
@@ -511,6 +519,8 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.giftedAvatarRewards === undefined ? {} : { giftedAvatarRewards: next.giftedAvatarRewards }),
     ...(next.forgePass ? { forgePass: next.forgePass } : {}),
     ...(next.seasonPasses ? { seasonPasses: next.seasonPasses } : {}),
+    ...(next.backgroundAwards ? { backgroundAwards: next.backgroundAwards } : {}),
+    ...(next.selectedBackgroundId === undefined ? {} : { selectedBackgroundId: next.selectedBackgroundId }),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.studioSkins ? { studioSkins: next.studioSkins } : {}),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),

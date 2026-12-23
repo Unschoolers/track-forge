@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import * as effectPreview from '@/presentation/shopEffectPreview'
 import * as bitmapArt from '@/presentation/vehicleBitmapArt'
 import * as paintArt from '@/presentation/vehiclePaintArt'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
@@ -35,6 +36,7 @@ function mountGarage(use: Partial<GarageActions> = {}, options: GarageOptions = 
 beforeEach(() => {
   vi.spyOn(bitmapArt, 'getVehicleBodyBitmap').mockReturnValue(document.createElement('img'))
   vi.spyOn(paintArt, 'createShopVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
+  vi.spyOn(effectPreview, 'withShopEffectPreview').mockImplementation(vehicle => vehicle)
 })
 
 afterEach(() => {
@@ -86,6 +88,8 @@ describe('Garage shop try-on', () => {
       expect.objectContaining({ lightTrails: 'gold' }))
     button('shop-color-orange').click()
     expect(paintArt.createShopVehicleBitmap).toHaveBeenLastCalledWith(expect.any(HTMLImageElement),
+      expect.objectContaining({ lightTrails: 'orange' }))
+    expect(effectPreview.withShopEffectPreview).toHaveBeenLastCalledWith(expect.any(HTMLCanvasElement),
       expect.objectContaining({ lightTrails: 'orange' }))
     button('shop-test-drive').click()
     expect(actions.shopTestDrive).toHaveBeenCalledWith(
