@@ -103,10 +103,11 @@ test('captures the mobile Shop, Max quantity and exact Metallic confirmation', a
   for (const viewport of [{ width: 320, height: 680 }, { width: 780, height: 360 }]) {
     await page.setViewportSize(viewport)
     const buy = action(page, 'shop-buy')
-    await buy.scrollIntoViewIfNeeded()
+    await page.locator('.shop-modal .modal-body').evaluate(body => { body.scrollTop = 0 })
+    await expect(page.locator('.shop-car-picker')).toBeInViewport({ ratio: 0.99 })
     await expect(buy).toBeInViewport({ ratio: 0.99 })
-    await action(page, 'shop-drive').scrollIntoViewIfNeeded()
     await expect(action(page, 'shop-drive')).toBeInViewport({ ratio: 0.99 })
+    await expect(action(page, 'shop-item-pearlescent')).toBeInViewport({ ratio: 0.99 })
     await capture(page, testInfo, `01-shop-blue-metallic-${viewport.width}x${viewport.height}`)
   }
   await page.setViewportSize(VIEWPORT)
