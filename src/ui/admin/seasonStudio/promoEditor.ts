@@ -11,7 +11,7 @@ import './promoEditor.css'
 
 function welcomeBackground(library: SeasonLibrary) {
   const pinned = library.backgroundReward
-  const { definition } = seasonBackgroundFeature(pinned ?? seasonBackgroundDefinition(library.current.definition, library.poster ?? undefined))
+  const { definition } = seasonBackgroundFeature(pinned ?? seasonBackgroundDefinition(library.current.definition))
   const row = createUiSurface('div', 'season-welcome-background', 'dense')
   const image = element('img')
   image.alt = `${definition.title} welcome background`
@@ -21,7 +21,7 @@ function welcomeBackground(library: SeasonLibrary) {
   copy.append(element('strong', '', pinned ? 'Free welcome background · Locked' : 'Free welcome background'),
     element('p', 'season-hint', pinned
       ? 'Awarded once to all players on their first online sync during this season. Later poster edits do not change it.'
-      : 'The saved startup artwork becomes a permanent welcome collectible when the first player syncs during this season.'))
+      : 'The season home scene becomes a permanent welcome collectible when the first player syncs during this season.'))
   row.append(image, copy)
   return row
 }
