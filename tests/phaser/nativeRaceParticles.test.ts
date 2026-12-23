@@ -120,7 +120,7 @@ it('uses dedicated visual shapes for water and sparks while retaining snow powde
 })
 
 
-it.each([false, true])('keeps native drift tint local at both birth depths and graphics qualities (low=%s)', low => {
+it.each([false, true])('keeps native braking and drift smoke tint local at both birth depths and graphics qualities (low=%s)', low => {
   const births: { color: number; depth: number }[] = []
   const scene = {
     textures: { exists: () => true },
@@ -143,6 +143,7 @@ it.each([false, true])('keeps native drift tint local at both birth depths and g
     { ...particle(4), kind: 'tire-smoke', vehicleId: 'same-model-rival', drift: true, raised: true },
     { ...particle(6), kind: 'tire-smoke', vehicleId: 'local' },
     { ...particle(8), kind: 'tire-smoke', vehicleId: 'local', drift: true },
+    { ...particle(10), kind: 'tire-smoke', vehicleId: 'same-model-rival' },
   ]
   const effects = { particles, skids: [], previousTires: {} }
   const colors = { vehicleId: 'local', smoke: 0xa65bdf, streaks: undefined }
@@ -150,7 +151,8 @@ it.each([false, true])('keeps native drift tint local at both birth depths and g
   native.render(effects, 1, colors)
   expect(births).toEqual([
     { color: 0xa65bdf, depth: 16 }, { color: 0xb9c0c8, depth: 16 },
-    { color: 0xb9c0c8, depth: 6 }, { color: 0xa65bdf, depth: 6 },
+    { color: 0xa65bdf, depth: 6 }, { color: 0xa65bdf, depth: 6 },
+    { color: 0xb9c0c8, depth: 6 },
   ])
   native.destroy()
 })

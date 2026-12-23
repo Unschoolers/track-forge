@@ -21,8 +21,15 @@ export function renderRaceEffects(
     if (Boolean(particle.raised) === raised) drawRaceParticle(graphics, particle, desert, tireColors)
 }
 
+const SKID_STYLE = {
+  standard: { opacity: .52, widthScale: 1 },
+  colored: { opacity: .92, widthScale: 1.25 },
+} as const
+
 export function drawRaceSkid(graphics: Phaser.GameObjects.Graphics, skid: SkidMark, tireColors?: PlayerTireColors): void {
-  graphics.lineStyle(skid.width, tireStreakTint(skid, tireColors) ?? 0x15191e, 0.52 * (skid.life / skid.maxLife))
+  const tint = tireStreakTint(skid, tireColors)
+  const style = tint === undefined ? SKID_STYLE.standard : SKID_STYLE.colored
+  graphics.lineStyle(skid.width * style.widthScale, tint ?? 0x15191e, style.opacity * (skid.life / skid.maxLife))
   graphics.lineBetween(skid.start.x, skid.start.y, skid.end.x, skid.end.y)
 }
 

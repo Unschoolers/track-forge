@@ -172,14 +172,14 @@ it('preserves the actual source and asphalt flag when same-model cars leave mark
   expect(result.particles.find(item => item.kind === 'tire-smoke')).toMatchObject({ vehicleId: local.id, drift: true, raised: true })
 })
 
-it('records braking smoke as neutral and does not add a random draw to drift smoke', () => {
+it('records asphalt braking and drift smoke sources without changing race RNG draws', () => {
   const player = vehicles().find(vehicle => vehicle.player)
   if (!player) throw new Error('Missing player fixture')
   const car = { ...player, currentSurface: 'street' as const }
   let draws = 0
   const random = { next: () => { draws++; return 0 } }
   const before = createRaceEffectsState()
-  const braking = advanceRaceEffects(before, [car], [], 1 / 60, { random, tick: 4 })
+  const braking = advanceRaceEffects(before, [{ ...car, slip: 0 }], [], 1 / 60, { random, tick: 4 })
   const smoke = braking.particles.find(item => item.kind === 'tire-smoke')
   expect(smoke?.vehicleId).toBe(car.id)
   expect(smoke?.drift).toBeUndefined()
@@ -187,4 +187,15 @@ it('records braking smoke as neutral and does not add a random draw to drift smo
   const sliding = advanceRaceEffects(before, [{ ...car, braking: false }], [], 1 / 60, { random, tick: 4 })
   expect(sliding.particles.find(item => item.kind === 'tire-smoke')).toMatchObject({ vehicleId: car.id, drift: true })
   expect(draws).toBe(2)
+})
+
+it.each(['dirt', 'grass', 'ice'] as const)('preserves the RNG draw budget without emitting asphalt smoke when braking on %s', currentSurface => {
+  const player = vehicles().find(vehicle => vehicle.player)
+  if (!player) throw new Error('Missing player fixture')
+  let draws = 0
+  const next = advanceRaceEffects(createRaceEffectsState(), [{ ...player, currentSurface, braking: true }], [], 1 / 60, {
+    random: { next: () => { draws++; return .9 } }, tick: 4,
+  })
+  expect(next.particles.some(item => item.kind === 'tire-smoke')).toBe(false)
+  expect(draws).toBe(3)
 })

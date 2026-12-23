@@ -153,9 +153,13 @@ function emitBoostTrail(vehicle: RaceVehicle, tick: number, particles: RaceParti
     vy: vy - sine * 35 + cosine * side * 12, life: .18, maxLife: .18, size: 1.4 })
 }
 
-/** Same visual eligibility for local and Nearby asphalt tire effects. */
-export function isDriftingForTireSmoke(vehicle: RaceVehicle): boolean {
-  return vehicle.grounded && vehicle.currentSurface === 'street' && !vehicle.braking && vehicle.speed > 70 && vehicle.slip > 24
+function hasTireSmokeSpeed(vehicle: RaceVehicle): boolean {
+  return vehicle.grounded && vehicle.speed > 70
+}
+
+/** Local and Nearby use the same asphalt braking and sliding smoke eligibility. */
+export function canEmitAsphaltTireSmoke(vehicle: RaceVehicle): boolean {
+  return hasTireSmokeSpeed(vehicle) && vehicle.currentSurface === 'street' && (vehicle.braking || vehicle.slip > 24)
 }
 
 export function canDrawSkidMarks(vehicle: RaceVehicle): boolean {
@@ -169,10 +173,11 @@ function emitTireSmoke(
   particles: RaceParticle[],
 ): void {
   const size = EFFECT_SIZE[vehicle.car]
-  if (vehicle.grounded && vehicle.braking && vehicle.speed > 70) {
+  if (hasTireSmokeSpeed(vehicle) && vehicle.braking) {
+    // Preserve the existing random draws for braking on non-asphalt surfaces.
     const smoke = particle('tire-smoke', vehicle, random, 0.38, 3.5 * size.smoke * intensity)
-    if (vehicle.currentSurface === 'street') particles.push({ ...smoke, vehicleId: vehicle.id })
-  } else if (isDriftingForTireSmoke(vehicle) && tick % 4 === 0) {
+    if (canEmitAsphaltTireSmoke(vehicle)) particles.push({ ...smoke, vehicleId: vehicle.id })
+  } else if (canEmitAsphaltTireSmoke(vehicle) && tick % 4 === 0) {
     const visualRandom = { next: () => ((tick * 17 + vehicle.pathIndex * 13) % 19) / 19 }
     const smoke = particle('tire-smoke', vehicle, visualRandom, 0.38, 3 * size.smoke * intensity)
     particles.push({ ...smoke, vehicleId: vehicle.id, drift: true })

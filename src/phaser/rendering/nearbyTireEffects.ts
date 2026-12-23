@@ -150,7 +150,7 @@ export class NearbyTireEffects {
     const dt = (time - prior.sample) / 1000
     const emissionId = ++this.nextEmission
     const origin = contact[emissionId % 2] ?? contact[0]
-    const particle: RaceParticle = { ...origin, kind: 'tire-smoke', drift: true, emissionId,
+    const particle: RaceParticle = { ...origin, kind: 'tire-smoke', emissionId,
       vx: (prior.pose.x - pose.x) / dt * .12, vy: (prior.pose.y - pose.y) / dt * .12,
       life: SMOKE_LIFE, maxLife: SMOKE_LIFE, size: 2.35,
       ...(colors ? { vehicleId: colors.vehicleId } : {}), ...(raised ? { raised: true } : {}) }

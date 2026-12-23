@@ -29,7 +29,7 @@ export const SHOP_ITEM_DETAILS = {
   chrome: { label: 'Chrome', description: 'Mirror-bright bands of reflected light.' },
   pearlescent: { label: 'Pearlescent', description: 'Shifts color as you turn.' },
   streaks: { label: 'Tire streaks', description: 'Leave twin tracks on asphalt when you skid.' },
-  smoke: { label: 'Drift smoke', description: 'Kick up colored smoke as you drift.' },
+  smoke: { label: 'Tire smoke', description: 'Color your tire smoke when braking or drifting on asphalt.' },
   neon: { label: 'Neon', description: 'Light up the road in any unlocked color.' },
 } satisfies Record<ShopPreviewItem, { label: string; description: string }>
 

@@ -1,6 +1,6 @@
 import { captureGhost, ghostPoseAt, type GhostPose } from '@/application/race/ghostReplay'
 import type { CarId } from '@/domain/model'
-import { canDrawSkidMarks, isDriftingForTireSmoke } from '@/domain/race/effects'
+import { canDrawSkidMarks, canEmitAsphaltTireSmoke } from '@/domain/race/effects'
 import type { RaceVehicle } from '@/domain/race/raceState'
 
 export const POSE_BYTES = 24
@@ -105,7 +105,7 @@ function poseCoordinate(value: number): number {
 function tireActivityBits(vehicle: RaceVehicle): number {
   if (vehicle.finishedAt !== null || vehicle.currentSurface !== 'street') return 0
   const streaks = canDrawSkidMarks(vehicle) ? NEARBY_TIRE_ACTIVITY.streaks : 0
-  const smoke = isDriftingForTireSmoke(vehicle) ? NEARBY_TIRE_ACTIVITY.smoke : 0
+  const smoke = canEmitAsphaltTireSmoke(vehicle) ? NEARBY_TIRE_ACTIVITY.smoke : 0
   return streaks | smoke
 }
 
