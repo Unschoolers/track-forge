@@ -65,6 +65,7 @@ async function commitSeason(config: ApiConfig, command: SeasonCommand, actor: st
   const updated = current ? records.map(record => record === current ? next : record) : [...records, next]
   await writeRegistry(config, previous, { id: SEASON_REGISTRY_ID, userId: SEASON_PARTITION, kind: SEASON_REGISTRY_KIND, ttl: -1,
     music: previous?.music ?? [], posters: previous?.posters ?? [],
+    ...(previous?.backgroundRewards ? { backgroundRewards: previous.backgroundRewards } : {}),
     records: updated, audit: [...previous?.audit ?? [], audit].slice(-MAX_SEASON_AUDIT) }, lease)
   return next
 }

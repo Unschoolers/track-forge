@@ -18,7 +18,8 @@ export const adminSeasonsHandler = createAdminRouteHandler({
     if (request.method === 'GET') {
       const [registry, windows] = await Promise.all([readSeasonRegistry(config, 'current'), seasonWindows(config, Date.now())])
       return response(HTTP_STATUS.ok, { items: registry?.records ?? [], windows,
-        music: registry?.music ?? [], posters: registry?.posters ?? [] }, origin)
+        music: registry?.music ?? [], posters: registry?.posters ?? [],
+        ...(registry?.backgroundRewards?.length ? { backgroundRewards: registry.backgroundRewards } : {}) }, origin)
     }
     const body = await readBody(request)
     if (body.action === 'music' || body.action === 'poster')
