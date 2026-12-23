@@ -171,9 +171,9 @@ export class AppController {
     if (!this.officialCup.dispatch(command) && !this.cupPractice.dispatch(command)) this.commandHandlers.some(handle => handle(command))
   }
 
-  selectSeasonBackground(seasonId: string | null): Promise<void> {
+  selectSeasonBackground(backgroundId: string | null): Promise<void> {
     if (this.destroyed || this.state.cupPublishing || this.transactions.pending) return Promise.reject(new Error('Background selection is unavailable.'))
-    return this.cloud.selectSeasonBackground(seasonId)
+    return this.cloud.selectSeasonBackground(backgroundId)
   }
 
   async testDriveShop(command: Extract<AppCommand, { type: 'test-drive-shop' }>, signal: AbortSignal): Promise<void> {
