@@ -22,7 +22,7 @@ function backgroundOptions(state: AppSnapshot, actions: HomeActions): HomeBackgr
   const quests = state.quests
   if (!actions.selectBackground || quests?.readOnly || quests?.unavailable || !quests?.backgroundAwards?.length)
     return undefined
-  return { awards: quests.backgroundAwards, selected: quests.selectedBackgroundSeasonId ?? null, save: actions.selectBackground }
+  return { awards: quests.backgroundAwards, selected: quests.selectedBackgroundId ?? null, save: actions.selectBackground }
 }
 
 export function appendHomeArtworkControls({ screen, stage, artwork, content, chrome, image, state, actions }: HomeArtworkControls): void {
