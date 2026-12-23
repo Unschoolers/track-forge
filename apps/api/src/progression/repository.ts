@@ -57,7 +57,14 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 
 // Older profiles have no trustworthy creation date. Only the winning create records one.
 export type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number; readonly firstSyncedAt?: number; readonly raceMilestones?: RaceMilestones };
+function validateBackgroundOwnership(resource: StoredProgress): void {
+  const backgrounds = resource.backgroundAwards === undefined ? [] : decodeSeasonBackgroundAwards(resource.backgroundAwards)
+  if (!backgrounds || (resource.selectedBackgroundId !== undefined && resource.selectedBackgroundId !== null &&
+    !backgrounds.some(award => award.id === resource.selectedBackgroundId))) throw new Error('Invalid season background ownership.')
+}
+
 function validateStoredCosmetics(resource: StoredProgress): void {
+  validateBackgroundOwnership(resource)
   if (resource.profileAvatarId !== undefined && resource.profileAvatarId !== null && typeof resource.profileAvatarId !== 'string') throw new Error('Invalid profile avatar selection.');
   if (!decodeSkinOwnership(resource)) throw new Error('Invalid vehicle skin state.');
   if (resource.racerCards !== undefined) {
@@ -69,9 +76,6 @@ function validateStoredCosmetics(resource: StoredProgress): void {
 
 function validateStoredCollections(resource: StoredProgress): void {
   if (resource.forgePass !== undefined && !decodeForgeProgress(resource.forgePass)) throw new Error('Invalid Forge Pass progress.')
-  const backgrounds = resource.backgroundAwards === undefined ? [] : decodeSeasonBackgroundAwards(resource.backgroundAwards)
-  if (!backgrounds || (resource.selectedBackgroundId !== undefined && resource.selectedBackgroundId !== null &&
-    !backgrounds.some(award => award.id === resource.selectedBackgroundId))) throw new Error('Invalid season background ownership.')
   if (resource.seasonPasses !== undefined && !decodeSeasonPasses(resource.seasonPasses)) throw new Error('Invalid season progress.')
   const cups = [...(resource.forgePass?.cups ?? []), ...(resource.seasonPasses ?? []).flatMap(pass => pass.progress.cups ?? [])]
   if (new Set(cups).size !== cups.length) throw new Error('Duplicate season Cup credit.')

@@ -155,6 +155,21 @@ async function readPlayerProgressionHistory(config: ApiConfig, userId: string) {
   return progressionHistory(progress, { ...outfits, ...(seasonCardDates ? { seasonCardDates } : {}) })
 }
 
+const REGISTERED_ONLY_ACTIONS = new Set<Action>(['avatar', 'accept-community-policy', 'forge-pass/spin', 'forge-pass/spin-batch'])
+
+async function authorizedBody(principal: Awaited<ReturnType<typeof gamePrincipal>>, action: Action,
+  request: HttpRequest): Promise<Record<string, unknown> | undefined> {
+  if (action === 'season-background' && request.query.get('backgrounds') !== '1')
+    throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to select season backgrounds.')
+  if (principal.kind !== 'guest') return undefined
+  if (REGISTERED_ONLY_ACTIONS.has(action)) throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
+  if (action !== 'outfit') return undefined
+  const body = await readBody(request)
+  if (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`)
+    throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
+  return body
+}
+
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -165,10 +180,7 @@ export function handler(action: Action) {
       const config = getConfig()
       const principal = await gamePrincipal(request, config.googleClientId)
       const { userId } = principal
-      if (action === 'season-background' && request.query.get('backgrounds') !== '1')
-        throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to select season backgrounds.')
-      if (principal.kind === 'guest' && (action === 'avatar' || action === 'accept-community-policy' || action === 'forge-pass/spin' || action === 'forge-pass/spin-batch'))
-        throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
+      const body = await authorizedBody(principal, action, request)
       const now = Date.now()
       if (action === 'events') {
         const progress = await readProgress(config, userId)
@@ -182,9 +194,6 @@ export function handler(action: Action) {
       if (action === 'progression-history') {
         return response(HTTP_STATUS.ok, await readPlayerProgressionHistory(config, userId), origin)
       }
-      const body = principal.kind === 'guest' && action === 'outfit' ? await readBody(request) : undefined
-      if (body && (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`))
-        throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const featured = await resolveFeaturedPaintCar(config, now)
       const resolved = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
       const result = action === 'inventory' || action === 'initialize'
