@@ -87,7 +87,7 @@ it('rejects a selection when the account changes during the save', async () => {
   epoch++
   if (!deferred.finish) throw new Error('Save did not start.')
   deferred.finish(account(award.id))
-  await expect(pending).rejects.toThrow('not confirmed')
+  await expect(pending).rejects.toThrow('Account changed')
   expect(game.gameplayQuests()?.selectedBackgroundId).toBeNull()
 })
 
