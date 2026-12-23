@@ -9,6 +9,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { courseIdentity } from '@/application/race/raceRecords'
+import { raceShopAppearances } from '@/application/race/raceShopAppearance'
 import type { AppSnapshot } from '@/application/appState'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { createNearbyRaceModal } from '@/ui/modals/nearbyRaceModal'
@@ -79,6 +80,35 @@ describe('Shared race preparation', () => {
     expect(lighting?.dataset.lightingMode).toBe(track.lighting)
     lighting?.click()
     expect(callbacks.lighting).toHaveBeenCalledOnce()
+  })
+
+  it('updates the hero and picker when only the equipped finish changes', () => {
+    const callbacks = actions()
+    const base = { ...state, preferences: { ...state.preferences, car: 'yellow' as const } }
+    const appearances = { ...raceShopAppearances(base), yellow: { car: 'yellow' as const, paint: 'blue' as const, finish: 'matte' as const } }
+    const initial = { ...base, raceShopAppearances: appearances }
+    const modal = createRaceSetupModal(initial, callbacks)
+    const choice = modal.querySelector<HTMLButtonElement>('[data-car="yellow"]')
+    const hero = modal.querySelector('.selected-car-art')
+    const image = choice?.querySelector('img')
+    expect(hero?.getAttribute('data-finish')).toBe('matte')
+    expect(image?.getAttribute('data-finish')).toBe('matte')
+
+    const updated = { ...initial, raceShopAppearances: {
+      ...appearances, yellow: { ...appearances.yellow, finish: 'metallic' as const },
+    } }
+    createRaceSetupModal(updated, callbacks, null, { existing: modal })
+    expect(modal.querySelector('[data-car="yellow"]')).toBe(choice)
+    expect(choice?.querySelector('img')).not.toBe(image)
+    expect(choice?.querySelector('img')?.getAttribute('data-finish')).toBe('metallic')
+    expect(modal.querySelector('.selected-car-art')).not.toBe(hero)
+    expect(modal.querySelector('.selected-car-art')?.getAttribute('data-finish')).toBe('metallic')
+
+    const updatedImage = choice?.querySelector('img')
+    createRaceSetupModal({ ...updated, preferences: { ...updated.preferences, car: 'red' } }, callbacks, null, { existing: modal })
+    expect(choice?.querySelector('img')).toBe(updatedImage)
+    choice?.click()
+    expect(callbacks.preferences).toHaveBeenCalledWith(updated.preferences)
   })
 
   it('refreshes paint names on the retained pickup when loading and clearing the garage', () => {
