@@ -16,12 +16,22 @@ function configuredEventGrants(before: PlayerProgress, after: PlayerProgress, gr
   })
 }
 
+function backgroundGrants(before: PlayerProgress, after: PlayerProgress, grantedAt: number): RewardGrant[] {
+  const previous = new Set((before.backgroundAwards ?? []).map(award => award.seasonId))
+  return (after.backgroundAwards ?? []).filter(award => !previous.has(award.seasonId)).map(award =>
+    createRewardGrant({
+      userId: after.userId, sourceType: 'season-pass', sourceId: `season-background:${award.seasonId}`,
+      seasonId: award.seasonId, grantedAt, isTest: false,
+      items: [{ rewardId: award.seasonId, kind: 'background', quantity: 1 }],
+    }))
+}
+
 /** Project only newly accepted authoritative grants, never changes to selection or wallet.
  * The calling repository commits these rows in the same owner batch as progress.
  */
 export function progressionRewardGrants(before: PlayerProgress, after: PlayerProgress, grantedAt: number, cupSkinId?: VehicleSkinId): RewardGrant[] {
   const season = before.forgePass !== after.forgePass || before.seasonPasses !== after.seasonPasses ? seasonRewardGrants(before, after, grantedAt) : []
-  const events = configuredEventGrants(before, after, grantedAt)
+  const events = [...configuredEventGrants(before, after, grantedAt), ...backgroundGrants(before, after, grantedAt)]
   if (before.racerCards === after.racerCards && before.weeklyCupXp === after.weeklyCupXp) return [...season, ...events]
   return [...season, ...events, ...cupRewardGrants(before, after, grantedAt, cupSkinId)]
 }

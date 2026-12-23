@@ -6,6 +6,7 @@ import { progressionRewardGrants } from './progressionRewardGrants.js'
 import type { RewardGrant } from '../../../../src/domain/progression/rewardGrant.js'
 import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import { decodeForgeProgress, isForgeActive, FORGE_PASS } from '../../../../src/domain/progression/forgePass.js'
+import { decodeSeasonBackgroundAwards } from '../../../../src/domain/progression/seasonBackground.js'
 import { decodeSeasonPasses } from '../../../../src/domain/progression/seasonProgress.js'
 import { winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import { seasonAt } from '../admin/seasons/registry.js'
@@ -68,6 +69,9 @@ function validateStoredCosmetics(resource: StoredProgress): void {
 
 function validateStoredCollections(resource: StoredProgress): void {
   if (resource.forgePass !== undefined && !decodeForgeProgress(resource.forgePass)) throw new Error('Invalid Forge Pass progress.')
+  const backgrounds = resource.backgroundAwards === undefined ? [] : decodeSeasonBackgroundAwards(resource.backgroundAwards)
+  if (!backgrounds || (resource.selectedBackgroundSeasonId !== undefined && resource.selectedBackgroundSeasonId !== null &&
+    !backgrounds.some(award => award.seasonId === resource.selectedBackgroundSeasonId))) throw new Error('Invalid season background ownership.')
   if (resource.seasonPasses !== undefined && !decodeSeasonPasses(resource.seasonPasses)) throw new Error('Invalid season progress.')
   const cups = [...(resource.forgePass?.cups ?? []), ...(resource.seasonPasses ?? []).flatMap(pass => pass.progress.cups ?? [])]
   if (new Set(cups).size !== cups.length) throw new Error('Duplicate season Cup credit.')
@@ -511,6 +515,8 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.giftedAvatarRewards === undefined ? {} : { giftedAvatarRewards: next.giftedAvatarRewards }),
     ...(next.forgePass ? { forgePass: next.forgePass } : {}),
     ...(next.seasonPasses ? { seasonPasses: next.seasonPasses } : {}),
+    ...(next.backgroundAwards ? { backgroundAwards: next.backgroundAwards } : {}),
+    ...(next.selectedBackgroundSeasonId === undefined ? {} : { selectedBackgroundSeasonId: next.selectedBackgroundSeasonId }),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.studioSkins ? { studioSkins: next.studioSkins } : {}),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),

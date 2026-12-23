@@ -24,6 +24,7 @@ import type { AvatarReward } from '../../../../src/domain/progression/seasonalFe
 import type { LiveEventProgress } from '../../../../src/domain/progression/liveChallenge.js';
 
 import { seasonSlots, winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js';
+import type { SeasonBackgroundAward } from '../../../../src/domain/progression/seasonBackground.js'
 import type { SeasonPass } from '../../../../src/domain/progression/seasonProgress.js';
 
 export interface PlayerProgress {
@@ -47,6 +48,8 @@ export interface PlayerProgress {
   seasonalProgress?: SeasonalProgress[];
   forgePass?: ForgeProgress;
   seasonPasses?: readonly SeasonPass[];
+  backgroundAwards?: readonly SeasonBackgroundAward[];
+  selectedBackgroundSeasonId?: string | null;
   liveEventProgress?: LiveEventProgress[];
   paintSequence?: number;
   racerCards?: RacerCardAward[];
@@ -350,6 +353,8 @@ export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId
     // Earlier APKs reject the entire inventory on a new UTC date or Cup-earned spin.
     ...(current.forgePass ? { forgePassV2: current.forgePass } : {}),
     ...(current.seasonPasses ? { seasonPasses: current.seasonPasses } : {}),
+    ...(current.backgroundAwards ? { backgroundAwards: current.backgroundAwards } : {}),
+    ...(current.selectedBackgroundSeasonId === undefined ? {} : { selectedBackgroundSeasonId: current.selectedBackgroundSeasonId }),
     ...(current.studioSkins ? { studioSkins: current.studioSkins } : {}),
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
     ...(current.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: current.monsterTruckSkin }),

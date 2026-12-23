@@ -3,7 +3,7 @@ import { isShopKey } from './shopCatalog.js'
 
 /** Immutable provenance for a committed reward grant. Ownership remains with the grant authority. */
 const SOURCES = ['season-pass', 'cup', 'quest', 'gift', 'driver', 'live-event'] as const
-const ITEM_KINDS = ['paint', 'card', 'reaction', 'skin', 'outfit', 'avatar', 'spin-right', 'xp', 'shop-coins', 'shop-cosmetic'] as const
+const ITEM_KINDS = ['paint', 'card', 'reaction', 'skin', 'outfit', 'avatar', 'spin-right', 'background', 'xp', 'shop-coins', 'shop-cosmetic'] as const
 const INPUT_KEYS = ['userId', 'sourceType', 'sourceId', 'seasonId', 'grantedAt', 'isTest', 'testRunId', 'items']
 // Cosmos system metadata is ignored when decoding and never returned.
 const GRANT_KEYS = [...INPUT_KEYS, 'id', 'kind', 'schemaVersion', 'ttl', '_rid', '_self', '_etag', '_attachments', '_ts']

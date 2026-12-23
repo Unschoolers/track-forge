@@ -61,6 +61,7 @@ import './admin/cups/adminCupCalendarRoutes.js'
 import './admin/cups/adminCupAdvanceRoutes.js'
 import './cups/automaticCupScheduleTimer.js'
 import './cups/cupVerifiedRecoveryTimer.js'
+import { equipSeasonBackground, syncSeasonBackground } from './progression/seasonBackgroundProgress.js'
 import { seasonAccess } from './progression/seasonAccess.js'
 import { progressionResponse, type ProgressResponse } from './progression/progressionResponse.js'
 import './progression/rehearsalRoutes.js'
@@ -79,7 +80,7 @@ import { readSeasonalCatalog, seasonalStatus } from './progression/seasonal.js'
 import { eligibleChallengeAnnouncements } from './admin/adminInboxStore.js'
 import { liveEventStatus } from './progression/liveChallengeProgress.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy' | 'forge-pass/spin' | 'forge-pass/spin-batch'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'season-background' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy' | 'forge-pass/spin' | 'forge-pass/spin-batch'
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history' | 'progression-history'>, request: HttpRequest,
   config: ApiConfig, userId: string, context: { now: number; featured: CarId; body?: Record<string, unknown> }): Promise<ProgressResponse> {
@@ -115,6 +116,11 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
       return changeProgressWithReceipt(config, userId, current => exchangePaint(current, command),
         { type: 'paint-conversion', sourceId: command.sourceId }, now)
     }
+    case 'season-background':
+      return changeProgressWithReceipt(config, userId, current => {
+        requireRevision(current, body)
+        return equipSeasonBackground(current, body)
+      }, undefined, now)
     case 'paint':
     case 'outfit':
     case 'avatar':
@@ -177,7 +183,9 @@ export function handler(action: Action) {
       if (body && (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`))
         throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const featured = await resolveFeaturedPaintCar(config, now)
-      const result = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
+      const resolved = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
+      const result = action === 'inventory' || action === 'initialize'
+        ? { ...resolved, progress: await syncSeasonBackground(config, resolved.progress, now) } : resolved
       const access = await seasonAccess(config, principal, now)
       return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured), ...access }, origin)
     } catch (error) {
@@ -195,7 +203,7 @@ registerHttp('trackForgePassSpinBatch', {
   methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/forge-pass/spin-batch', handler: handler('forge-pass/spin-batch'),
 })
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'avatar', 'events', 'activity', 'paint-history', 'progression-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'avatar', 'season-background', 'events', 'activity', 'paint-history', 'progression-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
   registerHttp(`trackForge${action}`, {
     methods: [action === 'inventory' || action === 'events' || action === 'paint-history' || action === 'progression-history' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: `trackforge/${action}`, handler: handler(action),
