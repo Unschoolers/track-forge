@@ -354,7 +354,7 @@ function createSetupCarPickerUpdater(
   frame: SetupFrame, showcase: ReturnType<typeof createSelectedRaceCar>,
 ) {
   let previousPickerKey: string | undefined
-  function updateCarPicker(state: AppSnapshot, savedSetups: readonly GhostSetup[]): void {
+  function syncPicker(state: AppSnapshot, savedSetups: readonly GhostSetup[]): void {
     const appearances = raceShopAppearances(state)
     const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
     const pickerKey = JSON.stringify([masteredCars ?? [], state.preferences.car, appearances, savedSetups])
@@ -365,7 +365,7 @@ function createSetupCarPickerUpdater(
     const picker = frame.body.querySelector<HTMLElement>('.race-preparation-picker')
     if (picker) updateCarPicker(picker, selected, { appearances, ghostSetups: savedSetups, masteredCars })
   }
-  return updateCarPicker
+  return syncPicker
 }
 
 function updateSetupStartLabel(start: HTMLButtonElement, { raceMode, creatorChallenge }: RaceModeState): void {
