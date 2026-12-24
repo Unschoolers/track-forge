@@ -2,6 +2,7 @@
 export interface PushDeviceState {
   readonly available: boolean
   readonly permitted: boolean
+  readonly autoPrompted?: boolean
   readonly owner?: string
   readonly token?: string
 }
@@ -15,6 +16,7 @@ export interface PushNotificationDevice {
   readonly platform: 'android' | 'web'
   state(): Promise<PushDeviceState>
   requestNotificationPermission(): Promise<{ permitted: boolean }>
+  markAutoPrompted?(): Promise<void>
   getToken(): Promise<{ token: string }>
   activate(registration: { owner: string; token: string }): Promise<void>
   deactivate(): Promise<PushRegistration>
@@ -27,6 +29,7 @@ export interface PushNotificationPreferencesPort {
   enable(): Promise<void>
   disable(): Promise<void>
   refresh(): Promise<void>
+  promptOnHome?(): Promise<void>
 }
 
 type PushOwner = { readonly owner: string; readonly epoch: number }
@@ -119,7 +122,25 @@ export class PushNotificationPreferences implements PushNotificationPreferencesP
     })
   }
 
-  disable(): Promise<void> {
+  promptOnHome(): Promise<void> {
+    const account = this.current()
+    const revision = this.revision
+    if (!account || this.device.platform !== 'android' || !this.device.markAutoPrompted) return Promise.resolve()
+    return this.queue(async () => {
+      this.requireCurrent(account, revision)
+      const state = await this.device.state()
+      if (!state.available || state.autoPrompted || state.owner) return
+      this.requireCurrent(account, revision)
+      await this.device.markAutoPrompted?.()
+      this.requireCurrent(account, revision)
+      if (!state.permitted && !(await this.device.requestNotificationPermission()).permitted) return
+      this.requireCurrent(account, revision)
+      await this.register(account, revision, state)
+    })
+  }
+
+  async disable(): Promise<void> {
+    await this.device.markAutoPrompted?.()
     const owner = this.current()?.owner
     return this.disconnect(owner, this.mutate)
   }
