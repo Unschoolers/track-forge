@@ -33,6 +33,7 @@ import type { CupBoard, CupEntryModeration, CupRankResponse, CupSubmission } fro
 import { credentialExpiry, abortableCredential } from './cloudCredentialSupport'
 import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
+import { backgroundCapablePath, isLiveEventRoute, preserveProtocolError, accountFailureDetail, exposesDomainError } from './cloudProgressRequestPolicy'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
 import { createCloudPushPreferences, type CloudPushPreferences } from './cloudPushNotifications'
 import type { PushNotificationDevice } from './pushNotificationPreferences'
@@ -983,26 +984,4 @@ export class CloudProgressClient implements CloudProgressPort {
     if (body === undefined) this.lastInventoryReadMs = Math.max(0, Date.now() - started)
     return account
   }
-}
-
-/** Opt in to background rewards so older clients never receive unknown season slots. */
-function backgroundCapablePath(path: string): string {
-  return `${path}${path.includes('?') ? '&' : '?'}backgrounds=1`
-}
-
-function isLiveEventRoute(path: string): boolean {
-  return path === 'events' || path.startsWith('events/')
-}
-
-function preserveProtocolError(path: string): boolean {
-  return path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || path.startsWith('shop/') ||
-    ['profile/name/ensure', 'profile/name', 'driver-start', 'driver-finish', 'driver-receipt'].includes(path.split('?')[0] ?? '')
-}
-
-function accountFailureDetail(error: CloudHttpError): string {
-  return error.status !== null ? `HTTP ${error.status}` : error.category === 'timeout' ? 'timeout' : 'network error'
-}
-
-function exposesDomainError(path: string, error: CloudHttpError): boolean {
-  return (error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) && error.cause instanceof Error
 }
