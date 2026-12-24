@@ -20,6 +20,19 @@ class TrackForgePushPlugin : Plugin() {
     private fun configured() = FirebaseApp.getApps(context).isNotEmpty()
     private fun permissionGranted() = NotificationManagerCompat.from(context).areNotificationsEnabled()
 
+    private fun promptMarker() = java.io.File(context.noBackupFilesDir, "trackforge-push-prompted-v1")
+
+    @PluginMethod
+    fun markAutoPrompted(call: PluginCall) {
+        try {
+            val marker = promptMarker()
+            check(marker.createNewFile() || marker.isFile)
+            call.resolve()
+        } catch (_: Exception) {
+            call.reject("Could not save notification prompt preference.")
+        }
+    }
+
     @PluginMethod
     fun state(call: PluginCall) {
         try {
@@ -27,6 +40,7 @@ class TrackForgePushPlugin : Plugin() {
             val result = JSObject()
             result.put("available", configured())
             result.put("permitted", permissionGranted())
+            result.put("autoPrompted", promptMarker().isFile)
             if (consent != null) {
                 result.put("owner", consent.owner)
                 result.put("token", consent.token)
@@ -84,6 +98,8 @@ class TrackForgePushPlugin : Plugin() {
         }
         try {
             // Tokens are requested explicitly on consent and resume; keep SDK auto-init off.
+            val marker = promptMarker()
+            check(marker.createNewFile() || marker.isFile)
             PushConsent.write(context, PushConsent.Registration(owner, token))
             call.resolve()
         } catch (_: Exception) {
