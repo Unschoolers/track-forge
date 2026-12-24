@@ -23,7 +23,7 @@ import '@/styles/menu-system.css'
 import './admin.css'
 import './adminMobile.css'
 import '@/styles/racer-preview.css'
-import { createAnnouncementPanel } from './announcementPanel'
+import { createNotificationsWorkspace } from './notificationsWorkspace'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { restoreRememberedAdminSession } from './adminSessionRestore'
@@ -183,7 +183,7 @@ function mountRaceInspector(): void {
 }
 function isTool(id: typeof tab): id is keyof typeof tools { return Object.hasOwn(tools, id) }
 
-let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
+let notificationsWorkspace: ReturnType<typeof createNotificationsWorkspace> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let contentStudioPanel: ContentStudioPanelElement | undefined
 let seasonStudio: ReturnType<typeof createSeasonWorkspace> | undefined
@@ -238,7 +238,7 @@ function renderActiveTab(): void {
 function activePanel(): HTMLElement | undefined {
   if (tab === 'overview') return overviewView()
   if (tab === 'cups') return cupPanel?.element
-  if (tab === 'announcements') return announcementPanel?.element
+  if (tab === 'announcements') return notificationsWorkspace?.element
   if (tab === 'seasons') {
     seasonStudio ??= createSeasonWorkspace(createRacerClient(request), live.readCalendar,
       week => { void openCupStudio('schedule', week) }, onSchedule => { refresh.hidden = !onSchedule }, request)
@@ -283,7 +283,7 @@ function clearOwnerViews() {
   places.reset()
   recent.clear()
   navigation.element.querySelector<HTMLDialogElement>('dialog[open]')?.close()
-  announcementPanel = undefined
+  notificationsWorkspace = undefined
   cupPanel = undefined
   contentStudioPanel?.dispose()
   contentStudioPanel = undefined
@@ -426,9 +426,10 @@ async function switchTab(next: typeof tab): Promise<void> {
     const session = epoch
     cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', live.readCalendar, body => request(body, 'cup-advance'), { recoveryRequest: body => request(body, 'operations/cup-verification'), racerClient: createRacerClient(request) })
   }
-  if (tab === 'announcements' && !announcementPanel) {
+  if (tab === 'announcements' && !notificationsWorkspace) {
     const session = epoch
-    announcementPanel = createAnnouncementPanel(body => request(body, 'inbox'), () => session === epoch && tab === 'announcements')
+    notificationsWorkspace = createNotificationsWorkspace(body => request(body, 'inbox'), body => request(body, 'push-notifications'),
+      () => session === epoch && authenticated && !authBusy && tab === 'announcements')
   }
   render()
   if (tab === 'content') contentStudioPanel?.resume()
@@ -449,7 +450,7 @@ async function refreshTab(explicitRefresh = false): Promise<void> {
   }
   if (tab === 'content') return refreshContentStudio(explicitRefresh)
   if (tab === 'cups') return cupPanel?.refresh()
-  if (tab === 'announcements') return announcementPanel?.refresh()
+  if (tab === 'announcements') return notificationsWorkspace?.refresh()
   if (tab === 'overview') return refreshHome(explicitRefresh)
   return loadQueue()
 }

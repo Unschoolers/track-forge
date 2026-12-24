@@ -1,0 +1,44 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { buildFcmMessage, classifyFcmResponse, isFcmConfigured } from '../../src/notifications/fcmProvider.js'
+import { manualNotificationJob } from '../../src/notifications/notificationModel.js'
+import { decodePushDevice, type PushDevice } from '../../src/notifications/pushDeviceStore.js'
+import { pushDeviceId } from '../../src/notifications/pushDeviceIdentity.js'
+
+const now = Date.parse('2026-12-22T12:00:00Z')
+const job = manualNotificationJob({ action: 'schedule', id: 'test-123', title: 'Race!', body: 'A Cup is ready', scheduledAt: now }, now)
+const device: PushDevice = {
+  id: pushDeviceId('sample-token'), kind: 'push-device-v1', userId: '1234', platform: 'android',
+  token: 'sample-token', registeredAt: now, expiresAt: now + 1000, ttl: 1,
+}
+
+afterEach(() => vi.unstubAllEnvs())
+
+it('sends data-only notifications on both platforms so the local opt-in gate runs', () => {
+  const data = { title: job.title, body: job.body, eventId: job.id, type: 'manual' }
+  expect(buildFcmMessage(device, job, job.deadline - 5000)).toEqual({
+    token: device.token, data, android: { priority: 'HIGH', ttl: '5s' },
+  })
+  expect(buildFcmMessage({ ...device, platform: 'web' }, job, job.deadline - 5000)).toEqual({
+    token: device.token, data, webpush: { headers: { TTL: '5' } },
+  })
+})
+
+it('only removes an explicitly unregistered token, not a malformed payload or bad project', () => {
+  expect(classifyFcmResponse(200)).toBe('accepted')
+  expect(classifyFcmResponse(429)).toBe('retry')
+  expect(classifyFcmResponse(503)).toBe('retry')
+  expect(classifyFcmResponse(400)).toBe('rejected')
+  expect(classifyFcmResponse(404)).toBe('rejected')
+  expect(classifyFcmResponse(404, { error: { details: [
+    { '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' },
+  ] } })).toBe('invalid-token')
+})
+
+it('rejects malformed configuration and device registration without exposing either secret', () => {
+  vi.stubEnv('TRACKFORGE_FCM_SERVICE_ACCOUNT_JSON', '{bad-secret')
+  expect(isFcmConfigured()).toBe(false)
+  expect(decodePushDevice({ token: 'abc:xyz', platform: 'android', userId: 'not-trusted' })).toEqual({ token: 'abc:xyz', platform: 'android' })
+  expect(() => decodePushDevice({ token: 'bad\ntoken', platform: 'android' })).toThrow('Invalid push device')
+  expect(() => decodePushDevice({ token: 'abc', platform: 'desktop' })).toThrow('Invalid push device')
+  expect(pushDeviceId('abc:xyz')).not.toContain('abc:xyz')
+})

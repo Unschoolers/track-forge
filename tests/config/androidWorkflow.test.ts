@@ -537,3 +537,21 @@ describe('Native GitHub release provenance', () => {
     expect(gradle).toContain('buildConfigField "int", "GITHUB_RELEASE_ATTEMPT", githubReleaseAttempt.toString()')
   })
 })
+
+
+it('includes optional public Firebase configuration in unsigned GitHub and Play builds without requiring credentials', () => {
+  const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
+  const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
+  const android = frontend.split('\n  android:\n')[1]?.split('\n  windows:\n')[0] ?? ''
+  const bundle = play.split('\n  bundle:\n')[1]?.split('\n  sign:')[0] ?? ''
+  for (const build of [android, bundle]) {
+    expect(build).toContain(`TRACKFORGE_FIREBASE_CONFIG_JSON: \${{ vars.TRACKFORGE_FIREBASE_CONFIG_JSON }}`)
+    expect(build).not.toContain('secrets.TRACKFORGE_FIREBASE')
+  }
+  const gradle = readFileSync('android/app/build.gradle', 'utf8')
+  const manifest = readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8')
+  expect(gradle).toContain('com.google.firebase:firebase-messaging:')
+  expect(gradle).toContain('if (servicesJSON.exists())')
+  expect(manifest).toContain('android:name="firebase_messaging_auto_init_enabled" android:value="false"')
+  expect(manifest).toContain('android:name=".TrackForgePushService" android:exported="false"')
+})

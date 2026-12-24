@@ -19,6 +19,7 @@ import { cupOwnerInventoryId } from '../cups/cupOwnerInventory.js'
 import { usesCupPartition } from '../cups/cupStorageLocation.js'
 import { orderedCupAttemptId } from '../cups/cupOrderedAttempt.js'
 import { withCupScoreWriter } from '../cups/cupScoreWriter.js'
+import { isPushDeviceId, PUSH_DEVICE_KIND } from '../notifications/pushDeviceIdentity.js'
 
 import { CUP_STAGE, RECORD_STAGE, DELETION_STAGE_COUNT, validDeletionCheckpoint, type DeletionCheckpoint } from './accountDeletionCheckpoint.js'
 export { validDeletionCheckpoint, type DeletionCheckpoint } from './accountDeletionCheckpoint.js'
@@ -98,10 +99,15 @@ function checkpointFor(context: PurgeContext, stage: number): DeletionCheckpoint
   return { stage }
 }
 
+function validAccountSession(row: Row): boolean {
+  return (row.kind === 'device-session' && /^[a-f0-9]{32}$/.test(row.id)) ||
+    (row.kind === PUSH_DEVICE_KIND && isPushDeviceId(row.id))
+}
+
 async function purgeSessions(context: PurgeContext): Promise<boolean> {
   const { sessions, userId, budget } = context
   return drainOwner(sessions, userId, budget, {}, async row => {
-    if (row.userId !== userId || row.kind !== 'device-session' || !/^[a-f0-9]{32}$/.test(row.id)) throw new Error('Invalid account session.')
+    if (row.userId !== userId || !validAccountSession(row)) throw new Error('Invalid account session.')
     await deleteOwned(sessions, row, row.id)
   })
 }

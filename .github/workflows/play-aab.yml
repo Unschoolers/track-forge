@@ -35,6 +35,8 @@ jobs:
   bundle:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      TRACKFORGE_FIREBASE_CONFIG_JSON: ${{ vars.TRACKFORGE_FIREBASE_CONFIG_JSON }}
     outputs:
       artifact_id: ${{ steps.bundle.outputs.artifact-id }}
     steps:

@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
         if (!BuildConfig.PLAY_DISTRIBUTION) registerPlugin(TrackForgeUpdatesPlugin.class);
         registerPlugin(TrackForgeAppPlugin.class);
         registerPlugin(TrackForgeGoogleIdentityPlugin.class);
+        registerPlugin(TrackForgePushPlugin.class);
         TrackExportPlugin.captureIncomingTrackIntent(getIntent());
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {

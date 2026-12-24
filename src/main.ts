@@ -558,6 +558,7 @@ function syncForeground(): void {
   seasonSoundtrack.setForeground(active)
   music.setForeground(active)
   if (active) requestStartupFollowupWhenOnline()
+  if (active && navigator.onLine) void cloudProgress?.pushNotifications?.refresh().catch(() => { console.warn('Could not refresh push device registration.') })
 }
 
 document.addEventListener('visibilitychange', () => {
