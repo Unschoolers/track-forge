@@ -82,8 +82,7 @@ events are not replayed as stale reminders; an unavailable provider is visible i
 Admin and must not be reported as successful delivery.
 
 No raw token, service credential or target player ID belongs in operator
-responses or routine logs. Do not request device permission from boot or race
-code. Send only to installations that have registered after an explicit opt-in.
+responses or routine logs. Android requests system notification permission once on the first authenticated, foreground home-screen visit after game entry. Already permitted Android installations register automatically. A persistent installation marker prevents repeated prompts after denial or explicit opt-out. Browser permission still requires an explicit gesture. Never request permission during a race. Send only to registered installations.
 Both Android and the browser service worker check the local opt-in state before displaying a received data message. The browser stores only installation consent (owner and messaging token), not its volatile authentication credentials. Closing a browser does not revoke consent for public broadcasts; explicit sign-out/opt-out and an account switch do.
 
 ## Firebase and Azure setup
@@ -106,8 +105,8 @@ Both Android and the browser service worker check the local opt-in state before 
    compatible API first, then build/install the compatible APK or AAB. The
    default build remains possible without client configuration, but that build
    cannot register for push.
-6. Start with test accounts and a non-production Firebase project/API. Enable
-   Android notifications explicitly in Profile, verify receipt with the app
+6. Start with test accounts and a non-production Firebase project/API. Accept
+   Android notifications on first authenticated home entry, verify receipt with the app
    backgrounded and closed, disable them and verify no further display.
    Verify web/PWA opt-in from an explicit gesture, a foreground and background service worker message, and closed-tab delivery on supported browsers; iOS requires an installed Home Screen app and a browser/OS combination supporting Web Push. Verify account switching, expiry, token refresh, sign-out and deletion.
    Only then configure and enable the production event rules.
