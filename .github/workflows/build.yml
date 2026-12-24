@@ -236,7 +236,7 @@ jobs:
           cat "$RUNNER_TEMP/trackforge-version.env" >> "$GITHUB_ENV"
           cat "$RUNNER_TEMP/trackforge-version.env" >> "$GITHUB_OUTPUT"
       - name: Test native Android behavior and assemble unsigned APK
-        run: cd android && ./gradlew testDebugUnitTest assembleDebug --build-cache
+        run: cd android && bash ../scripts/gradle-ci-retry.sh testDebugUnitTest assembleDebug --build-cache
       - name: Verify unsigned APK metadata
         run: |
           shopt -s nullglob
@@ -274,7 +274,7 @@ jobs:
           mv dist-preview dist
           npx cap sync android
           cd android
-          ./gradlew assembleDebug --build-cache
+          bash ../scripts/gradle-ci-retry.sh assembleDebug --build-cache
       - name: Verify unsigned preview APK metadata
         if: needs.web-build.outputs.release == 'true'
         run: |
