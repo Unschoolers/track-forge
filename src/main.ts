@@ -431,11 +431,25 @@ function preloadCupAfterAccountChange(): void {
   cupPrefetchEpoch = epoch
   if (owner) queueMicrotask(() => controller.preloadWeeklyCup())
 }
+let gameEntered = false
+let nativePaused = false
+let promptingNotifications = false
+function promptForHomeNotifications(): void {
+  const snapshot = controller.snapshot()
+  if (!gameEntered || nativePaused || document.hidden || !navigator.onLine || snapshot.mode !== 'home' || snapshot.overlay.type !== 'none') return
+  const account = cloudProgress?.snapshot()
+  if (!account?.progress || account.authOnly || account.rehearsal || promptingNotifications) return
+  const preferences = cloudProgress?.pushNotifications
+  if (!preferences?.promptOnHome || Capacitor.getPlatform() !== 'android') return
+  promptingNotifications = true
+  void preferences.promptOnHome().catch(() => { console.warn('Could not initialize Android notifications.') }).finally(() => { promptingNotifications = false })
+}
 const stopSceneSync = controller.subscribe((snapshot) => {
   preloadEquippedSkins(snapshot.quests?.studioSkins)
   sceneHost.start(snapshot.mode)
   syncAudio(snapshot)
   if (snapshot.mode === 'home') preloadCupAfterAccountChange()
+  promptForHomeNotifications()
 })
 
 // The QA bridge exists only on the Vite dev server with ?qa.
@@ -524,7 +538,6 @@ const unlockAudio = (): void => {
   music.unlock()
 }
 
-let gameEntered = false
 function requestStartupFollowupWhenOnline(initialEntry = false): void {
   if (!gameEntered || document.hidden || nativePaused || !navigator.onLine || (!cloudProgress?.snapshot() && !cloudProgress?.canRestore?.())) return
   controller.preloadWeeklyCup()
@@ -539,6 +552,7 @@ export function enterGame(): void {
   document.addEventListener('pointerup', unlockAudio)
   document.addEventListener('keydown', unlockAudio)
   requestStartupFollowupWhenOnline(true)
+  promptForHomeNotifications()
 }
 
 function background(): void {
@@ -547,7 +561,6 @@ function background(): void {
   } else handleBackground(controller)
 }
 
-let nativePaused = false
 function syncForeground(): void {
   const active = !document.hidden && !nativePaused
   sceneHost.setRacePreparationForeground(active)
@@ -558,6 +571,7 @@ function syncForeground(): void {
   seasonSoundtrack.setForeground(active)
   music.setForeground(active)
   if (active) requestStartupFollowupWhenOnline()
+  if (active) promptForHomeNotifications()
   if (active && navigator.onLine) void cloudProgress?.pushNotifications?.refresh().catch(() => { console.warn('Could not refresh push device registration.') })
 }
 
@@ -577,6 +591,7 @@ window.addEventListener('pageshow', syncForeground)
 const onConnectivityChanged = () => {
   if (navigator.onLine) void initializeAndroidRelease()
   controller.connectivityChanged(gameEntered)
+  promptForHomeNotifications()
   if (gameEntered && navigator.onLine && !document.hidden && !nativePaused) controller.preloadWeeklyCup()
 }
 window.addEventListener('online', onConnectivityChanged)
