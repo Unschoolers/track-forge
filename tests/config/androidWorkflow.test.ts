@@ -557,3 +557,14 @@ it('includes optional public Firebase configuration in unsigned GitHub and Play 
   expect(manifest).toContain('android:name="firebase_messaging_auto_init_enabled" android:value="false"')
   expect(manifest).toContain('android:name=".TrackForgePushService" android:exported="false"')
 })
+
+it('keeps the Android release identity aligned with the reused web artifact on partial reruns', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const android = workflow.split('\n  android:\n')[1]?.split('\n  windows:')[0] ?? ''
+  expect(android).toContain('WEB_BUILD_RUN: ${{ needs.web-build.outputs.build_run }}')
+  expect(android).toContain('WEB_BUILD_ATTEMPT: ${{ needs.web-build.outputs.build_attempt }}')
+  expect(android).toContain('android-build-policy.mjs version "$WEB_BUILD_RUN" "$WEB_BUILD_ATTEMPT"')
+  expect(android).not.toContain('android-build-policy.mjs version "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT"')
+  const promotion = workflow.split('\n  promote-client-version:\n')[1] ?? ''
+  expect(promotion).toContain('browser-release.mjs compatible "$BUILD_RUN" "$BUILD_ATTEMPT" "$GITHUB_SHA"')
+})
