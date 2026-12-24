@@ -19,3 +19,5 @@ A server-issued race ticket's physics digest identifies the verifier selected fo
 Future web bundle delivery must authenticate the actual bytes (a separate signed manifest and artifact digest), constrain allowed native releases, preserve any persisted data and active attempts, verify exact physics compatibility, and activate only at safe restart boundaries with recovery to a known-good bundle. Source revisions alone do not identify artifact bytes. Do not reuse the native version floor as a game-bundle version floor.
 
 Release and rollback continue using the existing GitHub and Play release workflows and their current server version-promotion policies. See [Google Play builds](google-play-build.md).
+
+For GitHub releases, the verified web artifact owns the shared run/attempt identity. Android packaging derives its native version from the web-build job outputs, not the current retry attempt. Retrying a failed native job therefore preserves the browser/Windows compatibility floor; a full web rebuild creates a new identity. Artifact names may still use the current job attempt for uniqueness. Browser compatibility verification remains mandatory before promotion.

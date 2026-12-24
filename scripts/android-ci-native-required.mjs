@@ -9,7 +9,7 @@ const nonProductPath = /^(?:apps\/api\/|tests\/|qa\/|docs\/|README\.md$|AGENTS\.
 
 // Platform-specific paths select only their owning native target. Shared bridge,
 // dependency, packaging and unknown paths conservatively select both targets.
-const androidPath = /^(?:android\/|capacitor\.config\.[^/]+$|scripts\/(?:android-build-policy\.mjs|VerifyApkSigner\.java|test-apk-signer\.sh|sign-play-bundle\.sh)$|\.github\/workflows\/play-aab\.yml$|src\/application\/androidBackNavigation\.ts$|src\/infrastructure\/multiplayer\/androidNearby\.ts$)/
+const androidPath = /^(?:android\/|capacitor\.config\.[^/]+$|scripts\/(?:android-build-policy\.mjs|VerifyApkSigner\.java|test-apk-signer\.sh|sign-play-bundle\.sh|gradle-ci-retry\.sh)$|\.github\/workflows\/play-aab\.yml$|src\/application\/androidBackNavigation\.ts$|src\/infrastructure\/multiplayer\/androidNearby\.ts$)/
 const windowsPath = /^(?:src-tauri\/|src\/infrastructure\/updates\/windowsPortableUpdate\.ts$)/
 const sharedBridge = /^src\/infrastructure\/(?:auth\/(?:nativeCloudProgress|cloudSessionFetch)\.ts|export\/trackExport\.ts|feedback\/hapticsAdapter\.ts|multiplayer\/(?:lanNearby|selectNearbyConnection)\.ts)$/
 const nativeCiPath = /^(?:\.github\/workflows\/build\.yml|scripts\/android-ci-native-required\.mjs)$/
