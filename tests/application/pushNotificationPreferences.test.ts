@@ -9,11 +9,12 @@ function fixture(platform: PushNotificationDevice['platform'] = 'android') {
     platform,
     state: vi.fn(async () => state),
     requestNotificationPermission: vi.fn(async () => { state = { ...state, permitted: true }; return { permitted: true } }),
+    markAutoPrompted: vi.fn(async () => { state = { ...state, autoPrompted: true } }),
     getToken: vi.fn(async () => ({ token })),
     activate: vi.fn(async registration => { state = { ...state, ...registration } }),
     deactivate: vi.fn(async () => {
       const previous = state
-      state = { available: state.available, permitted: state.permitted }
+      state = { available: state.available, permitted: state.permitted, ...(state.autoPrompted ? { autoPrompted: true } : {}) }
       return previous
     }),
   }
@@ -114,4 +115,31 @@ describe('installation push consent', () => {
     expect(device.activate).not.toHaveBeenCalled()
     expect(await preferences.status()).toBe('signed-out')
   })
+})
+
+it('automatically registers Android once on home entry after permission is granted', async () => {
+  const { preferences, device, mutate } = fixture()
+  await preferences.promptOnHome()
+  await preferences.promptOnHome()
+  expect(device.requestNotificationPermission).toHaveBeenCalledOnce()
+  expect(mutate).toHaveBeenCalledExactlyOnceWith('device-one', true)
+  await preferences.disable()
+  await preferences.promptOnHome()
+  expect(await preferences.status()).toBe('off')
+})
+
+it('does not repeat a denied Android permission prompt', async () => {
+  const { preferences, device, mutate } = fixture()
+  vi.mocked(device.requestNotificationPermission).mockResolvedValue({ permitted: false })
+  await preferences.promptOnHome()
+  await preferences.promptOnHome()
+  expect(device.requestNotificationPermission).toHaveBeenCalledOnce()
+  expect(mutate).not.toHaveBeenCalled()
+})
+
+it('does not automatically prompt browsers', async () => {
+  const { preferences, device, mutate } = fixture('web')
+  await preferences.promptOnHome()
+  expect(device.requestNotificationPermission).not.toHaveBeenCalled()
+  expect(mutate).not.toHaveBeenCalled()
 })
