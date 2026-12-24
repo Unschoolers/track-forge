@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/play-aab.yml'
       - 'android/**'
+      - 'scripts/gradle-ci-retry.sh'
       - 'scripts/sign-play-bundle.sh'
       - 'scripts/stamp-physics-version.sh'
       - 'apps/api/package*.json'
@@ -85,7 +86,7 @@ jobs:
         run: npm run android:sync
       - name: Build the unsigned release AAB
         working-directory: android
-        run: ./gradlew :app:bundleRelease --build-cache
+        run: bash ../scripts/gradle-ci-retry.sh :app:bundleRelease --build-cache
       - name: Verify bundle format, application ID, version and permissions
         run: |
           bundle=android/app/build/outputs/bundle/release/app-release.aab
