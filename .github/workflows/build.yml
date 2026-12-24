@@ -229,10 +229,13 @@ jobs:
           path: dist
           merge-multiple: true
       - run: npx cap sync android
-      - name: Set unique Android build version
+      - name: Set Android version from verified web artifact
         id: version
+        env:
+          WEB_BUILD_RUN: ${{ needs.web-build.outputs.build_run }}
+          WEB_BUILD_ATTEMPT: ${{ needs.web-build.outputs.build_attempt }}
         run: |
-          node scripts/android-build-policy.mjs version "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/trackforge-version.env"
+          node scripts/android-build-policy.mjs version "$WEB_BUILD_RUN" "$WEB_BUILD_ATTEMPT" > "$RUNNER_TEMP/trackforge-version.env"
           cat "$RUNNER_TEMP/trackforge-version.env" >> "$GITHUB_ENV"
           cat "$RUNNER_TEMP/trackforge-version.env" >> "$GITHUB_OUTPUT"
       - name: Test native Android behavior and assemble unsigned APK
