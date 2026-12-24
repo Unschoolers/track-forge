@@ -139,10 +139,13 @@ export class PushNotificationPreferences implements PushNotificationPreferencesP
     })
   }
 
-  async disable(): Promise<void> {
-    await this.device.markAutoPrompted?.()
+  disable(): Promise<void> {
     const owner = this.current()?.owner
-    return this.disconnect(owner, this.mutate)
+    ++this.revision
+    return this.queue(async () => {
+      await this.device.markAutoPrompted?.()
+      await this.remove(owner, this.mutate)
+    })
   }
 
   /** Sign-out invalidates pending consent and can remove the old token using the captured old session. */
