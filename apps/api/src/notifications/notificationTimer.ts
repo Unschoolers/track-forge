@@ -11,7 +11,7 @@ function dispatchPort(config: ApiConfig): NotificationDispatchPort {
   return {
     now: Date.now,
     checkpoint: (job, now) => replaceNotificationJob(config, job, now),
-    deviceIds: (after, audienceAt, now) => listPushDeviceIds(config, after, audienceAt, now),
+    deviceIds: (after, audienceAt, now, recipientId) => listPushDeviceIds(config, after, audienceAt, now, recipientId),
     activeDevice: (id, audienceAt, now) => activePushDevice(config, id, audienceAt, now),
     removeDevice: async device => { await removePushDeviceRevision(config, device) },
   }
