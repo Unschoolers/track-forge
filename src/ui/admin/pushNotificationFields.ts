@@ -12,6 +12,8 @@ export const pushEventLabels = {
   'cup.started': 'Cup starts',
   'cup.ending': 'Cup ends within 24 hours',
   'season.started': 'Season starts',
+  'challenge.received': 'Challenge received',
+  'friend_request.received': 'Friend request received',
 } satisfies Record<PushNotificationEventType, string>
 
 export function pushStatus() {
