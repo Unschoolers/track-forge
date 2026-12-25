@@ -96,6 +96,10 @@ export async function dispatchNotificationJob(
   port: NotificationDispatchPort, provider: PushDeliveryProvider | undefined, candidate: NotificationJob,
 ): Promise<void> {
   const now = port.now()
+  if ((candidate.type === 'challenge.received' || candidate.type === 'friend_request.received') && !candidate.recipientId) {
+    await port.checkpoint({ ...candidate, status: 'failed' }, now)
+    return
+  }
   if ((candidate.status !== 'pending' && candidate.status !== 'processing') || candidate.nextAttempt > now) return
   if (now >= candidate.deadline) {
     await port.checkpoint(expiredJob(candidate), now)
