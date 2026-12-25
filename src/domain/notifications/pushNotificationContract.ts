@@ -1,5 +1,5 @@
 /** Event names and admin wire contract shared by the API and the owner console. */
-export const PUSH_NOTIFICATION_EVENT_TYPES = ['cup.started', 'cup.ending', 'season.started'] as const
+export const PUSH_NOTIFICATION_EVENT_TYPES = ['cup.started', 'cup.ending', 'season.started', 'challenge.received', 'friend_request.received'] as const
 export type PushNotificationEventType = typeof PUSH_NOTIFICATION_EVENT_TYPES[number]
 
 export const PUSH_NOTIFICATION_TEMPLATE_VARIABLES = ['name', 'startsAt', 'endsAt'] as const
