@@ -21,6 +21,7 @@ export interface NotificationEvent {
   id: string
   type: PushNotificationEventType
   occurredAt: number
+  recipientId?: string
   variables: Record<string, string>
 }
 
@@ -51,11 +52,13 @@ type Copy = { title: string; body: string }
 const defaults: Record<PushNotificationEventType, Copy> = {
   'cup.started': { title: 'A new Cup is live!', body: '{{name}} has started. Ready to race?' },
   'cup.ending': { title: 'Last chance to race!', body: '{{name}} is ending soon.' },
+  'challenge.received': { title: 'New challenge!', body: 'Open Wheeligans to race.' },
+  'friend_request.received': { title: 'New friend request', body: 'Open Wheeligans to view your requests.' },
   'season.started': { title: 'A new season is here!', body: '{{name}} has started. Check out the rewards.' },
 }
 
 export function defaultPushRule(type: PushNotificationEventType): PushNotificationRule {
-  return { type, enabled: false, ...defaults[type] }
+  return { type, enabled: type === 'challenge.received' || type === 'friend_request.received', ...defaults[type] }
 }
 
 function badRequest(message: string): never {
@@ -144,8 +147,11 @@ export function gameNotificationJob(event: NotificationEvent, rule: PushNotifica
   const title = renderPushNotificationTemplate(rule.title, event.variables).trim().slice(0, PUSH_NOTIFICATION_TITLE_LIMIT)
   const body = renderPushNotificationTemplate(rule.body, event.variables).trim().slice(0, PUSH_NOTIFICATION_BODY_LIMIT)
   if (rule.enabled && (!title || !body)) throw new Error('Notification template rendered empty.')
-  return newJob({ type: event.type, uid: event.id, occurredAt: event.occurredAt, deadline: gameEventDeadline(event) },
+  const social = event.type === 'challenge.received' || event.type === 'friend_request.received'
+  if (social && !event.recipientId) throw new Error('Social notification requires a recipient.')
+  const job = newJob({ type: event.type, uid: event.id, occurredAt: event.occurredAt, deadline: gameEventDeadline(event) },
     { title, body }, now, rule.enabled)
+  return social ? { ...job, recipientId: event.recipientId } : job
 }
 
 export function publicNotificationJob(job: NotificationJob): PushNotificationRecent {
