@@ -6,6 +6,8 @@ import {
   type PushNotificationEventType, type PushNotificationRecent, type PushNotificationRule,
   type PushNotificationCommand, type PushNotificationStatus,
 } from '../../../../src/domain/notifications/pushNotificationContract.js'
+import { FRIEND_REQUEST_MS } from '../../../../src/domain/progression/friends.js'
+import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 
@@ -135,6 +137,8 @@ export function manualNotificationJob(command: Extract<PushNotificationCommand, 
 }
 
 function gameEventDeadline(event: NotificationEvent): number {
+  if (event.type === 'friend_request.received') return event.occurredAt + FRIEND_REQUEST_MS
+  if (event.type === 'challenge.received') return event.occurredAt + INBOX_RETENTION_MS
   if (event.type !== 'cup.ending') return event.occurredAt + PUSH_NOTIFICATION_START_WINDOW_MS
   const end = Date.parse(event.variables.endsAt ?? '')
   if (!Number.isFinite(end)) throw new Error('Cup ending event has no valid end time.')

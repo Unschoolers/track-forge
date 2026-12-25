@@ -24,13 +24,12 @@ existing Admin Inbox announcements, challenge rewards and audience snapshots
 continue to have their existing semantics; a push does not deliver items or
 grant progression.
 
-This is the first small event-driven slice, not a replacement for all existing
+This is a small event-driven slice, not a replacement for all existing
 application flows. A future event type or consumer must have a real authoritative
 producer, stable identity, validated payload, deduplication semantics and its
-own delivery contract. In particular friend challenges, record improvements and
-reward notifications need owner-scoped audiences, rather than the public
-broadcast path. Do not add a general event broker or new Azure resource until
-there is an actual need for additional subscribers or throughput.
+own delivery contract. Social notifications use a recipient-scoped audience,
+not the public broadcast path. Do not add a general event broker or new Azure
+resource until there is an actual need for additional subscribers or throughput.
 
 ## Events and owner operations
 
@@ -43,6 +42,8 @@ independently for the following automatic events:
 | `cup.started` | Active effective start, observed within one hour | Cup week + started |
 | `cup.ending` | At most 24 hours before effective end (after the start window) | Cup week + ending |
 | `season.started` | Active season start, observed within one hour | Season ID + started |
+| `friend_request.received` | When a friend request is committed; expires with the 30-day request | Relationship ID |
+| `challenge.received` | When a challenge or reply is committed; expires with the 90-day inbox item | Stable challenge source ID |
 
 The variables are `{{name}}`, `{{startsAt}}` and `{{endsAt}}` (dates are UTC ISO
 strings). Cup display titles and effective dates use the same server resolver
@@ -53,12 +54,12 @@ rehearsals do not generate public events. A title or schedule edit cannot
 re-trigger a previously observed competition event. A pending notification
 captures its event values; already sent notifications are not retractable.
 
-All automatic rules start disabled until the owner chooses their text and
-enables delivery. These are persisted notification preferences, not a feature
-flag or new deployment switch. Manual messages may be scheduled and cancelled
-while pending; review the delivery status in the admin. Push messages are
-public event/announcement text and never contain private account or reward
-details.
+Cup and season rules start disabled until the owner chooses their text and
+enables delivery. Social rules are enabled by default and can be disabled by the
+owner. These are persisted notification preferences, not a feature flag or new
+deployment switch. Manual messages may be scheduled and cancelled while
+pending; review the delivery status in the admin. Push messages never include
+target account IDs or private account/reward details.
 
 ## Storage, delivery and privacy
 

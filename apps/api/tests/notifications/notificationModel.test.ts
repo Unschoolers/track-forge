@@ -3,6 +3,8 @@ import {
   decodePushCommand, defaultPushRule, gameNotificationJob, manualNotificationJob,
   notificationJobId, publicNotificationJob, type NotificationEvent,
 } from '../../src/notifications/notificationModel.js'
+import { FRIEND_REQUEST_MS } from '../../../../src/domain/progression/friends.js'
+import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 
 const now = Date.parse('2026-12-22T12:00:00Z')
 const event: NotificationEvent = {
@@ -58,5 +60,20 @@ it('requires a recipient for both social events and omits it from admin history'
     const job = gameNotificationJob({ ...social, recipientId: '123' }, rule, now)
     expect(job.recipientId).toBe('123')
     expect(publicNotificationJob(job)).not.toHaveProperty('recipientId')
+  }
+})
+
+it('keeps social notifications eligible through their corresponding inbox lifetimes', () => {
+  const types = [
+    ['challenge.received', INBOX_RETENTION_MS],
+    ['friend_request.received', FRIEND_REQUEST_MS],
+  ] as const
+  for (const [type, lifetime] of types) {
+    const social = { ...event, type, recipientId: '123' }
+    const rule = defaultPushRule(type)
+    const job = gameNotificationJob(social, rule, now)
+    expect(job.deadline).toBe(now + lifetime)
+    expect(gameNotificationJob(social, rule, job.deadline - 1).status).toBe('pending')
+    expect(gameNotificationJob(social, rule, job.deadline).status).toBe('skipped')
   }
 })

@@ -231,7 +231,7 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   await checkDelivery(config, sender, recipient)
   await requireAcceptedFriend(config, sender, recipient, now)
   await commitWithQuota(config, record, 'receive', now)
-  if (previousTargetTime === undefined) await publishSocialNotification(config, {
+  await publishSocialNotification(config, {
     type: 'challenge.received', id: sourceId, recipientId: recipient, occurredAt: createdAt, variables: {},
   })
   if (replyReceipt) await acknowledgeReply(config, receipt.userId, receipt.id)

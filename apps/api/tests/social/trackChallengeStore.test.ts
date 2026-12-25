@@ -6,8 +6,10 @@ import { requireAccountNotDeleting } from '../../src/account/accountDeletionStor
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { replyTrackChallenge } from '../../src/social/trackChallengeStore.js'
+import { publishSocialNotification } from '../../src/notifications/notificationEvents.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../src/notifications/notificationEvents.js', () => ({ publishSocialNotification: vi.fn(async () => {}) }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
 vi.mock('../../src/auth/playerNames.js', () => ({ registeredPlayerName: vi.fn(async () => 'Racer') }))
 vi.mock('../../src/social/friendService.js', () => ({
@@ -81,6 +83,9 @@ it('replays an acknowledged operation across UTC days without charging or delive
   expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(1)
   expect(rows.get('111/challenge-quota:send')?.count).toBe(1)
   expect(rows.get('222/challenge-quota:receive')?.count).toBe(1)
+  expect(publishSocialNotification).toHaveBeenCalledExactlyOnceWith(config, expect.objectContaining({
+    type: 'challenge.received', recipientId: '222', occurredAt: now,
+  }))
   await expect(replyTrackChallenge(config, '111', { ...reply, content: 'different' }, now + day)).rejects.toMatchObject({ status: 409 })
   await expect(replyTrackChallenge(config, '111', { ...reply, reaction: 'cry' }, now + day)).rejects.toMatchObject({ status: 409 })
   await expect(replyTrackChallenge(config, '111', { ...reply, id: `${id}x` }, now + day)).rejects.toMatchObject({ status: 409 })
