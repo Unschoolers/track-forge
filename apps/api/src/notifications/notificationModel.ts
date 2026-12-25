@@ -36,6 +36,7 @@ export interface NotificationJob {
   body: string
   status: PushNotificationStatus
   nextAttempt: number
+  recipientId?: string
   audienceAt?: number
   cursor: string
   attempts: number
