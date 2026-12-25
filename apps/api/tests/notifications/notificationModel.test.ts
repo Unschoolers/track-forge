@@ -48,3 +48,15 @@ describe('notification event model', () => {
     expect(job).toMatchObject({ status: 'pending', nextAttempt: command.scheduledAt, title: 'Hello', body: 'World' })
   })
 })
+
+it('requires a recipient for both social events and omits it from admin history', () => {
+  for (const type of ['challenge.received', 'friend_request.received'] as const) {
+    const social = { ...event, type }
+    const rule = defaultPushRule(type)
+    expect(rule.enabled).toBe(true)
+    expect(() => gameNotificationJob(social, rule, now)).toThrow('recipient')
+    const job = gameNotificationJob({ ...social, recipientId: '123' }, rule, now)
+    expect(job.recipientId).toBe('123')
+    expect(publicNotificationJob(job)).not.toHaveProperty('recipientId')
+  }
+})
