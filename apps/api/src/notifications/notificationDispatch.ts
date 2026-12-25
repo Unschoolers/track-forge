@@ -11,7 +11,7 @@ const RETRY_BACKOFF_MULTIPLIER = 2
 export interface NotificationDispatchPort {
   now(): number
   checkpoint(job: NotificationJob, now: number): Promise<NotificationJob | undefined>
-  deviceIds(after: string, audienceAt: number, now: number): Promise<PushDevicePage>
+  deviceIds(after: string, audienceAt: number, now: number, recipientId?: string): Promise<PushDevicePage>
   activeDevice(id: string, audienceAt: number, now: number): Promise<PushDevice | undefined>
   removeDevice(device: PushDevice): Promise<void>
 }
@@ -66,7 +66,8 @@ async function processDevice(
     await port.checkpoint(expiredJob(job), sendAt)
     return undefined
   }
-  const result = device ? await provider.send(device, job, sendAt) : undefined
+  const eligible = device && (job.recipientId === undefined || device.userId === job.recipientId)
+  const result = eligible ? await provider.send(device, job, sendAt) : undefined
   if (device && result === 'invalid-token') await port.removeDevice(device)
   return checkpointResult(port, job, id, result)
 }
@@ -74,7 +75,7 @@ async function processDevice(
 async function dispatchClaimed(
   port: NotificationDispatchPort, provider: PushDeliveryProvider, claim: NotificationJob, started: number,
 ): Promise<void> {
-  const { ids, hasMore } = await port.deviceIds(claim.cursor, claim.audienceAt ?? started, started)
+  const { ids, hasMore } = await port.deviceIds(claim.cursor, claim.audienceAt ?? started, started, claim.recipientId)
   let job = claim
   for (const id of ids) {
     if (port.now() - started >= DISPATCH_BUDGET_MS) break
@@ -95,6 +96,10 @@ export async function dispatchNotificationJob(
   port: NotificationDispatchPort, provider: PushDeliveryProvider | undefined, candidate: NotificationJob,
 ): Promise<void> {
   const now = port.now()
+  if ((candidate.type === 'challenge.received' || candidate.type === 'friend_request.received') && !candidate.recipientId) {
+    await port.checkpoint({ ...candidate, status: 'failed' }, now)
+    return
+  }
   if ((candidate.status !== 'pending' && candidate.status !== 'processing') || candidate.nextAttempt > now) return
   if (now >= candidate.deadline) {
     await port.checkpoint(expiredJob(candidate), now)

@@ -1,3 +1,4 @@
+import { publishSocialNotification } from '../notifications/notificationEvents.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { ownsReaction, reactionEntitlement } from '../../../../src/domain/progression/reactionLoadout.js'
 import { readProgress } from '../progression/repository.js'
@@ -230,6 +231,9 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   await checkDelivery(config, sender, recipient)
   await requireAcceptedFriend(config, sender, recipient, now)
   await commitWithQuota(config, record, 'receive', now)
+  await publishSocialNotification(config, {
+    type: 'challenge.received', id: sourceId, recipientId: recipient, occurredAt: createdAt, variables: {},
+  })
   if (replyReceipt) await acknowledgeReply(config, receipt.userId, receipt.id)
 }
 

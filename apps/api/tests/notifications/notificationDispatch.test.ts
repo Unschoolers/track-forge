@@ -72,3 +72,19 @@ it('stops a provider rejection without deleting devices', async () => {
   expect(h.provider.send).toHaveBeenCalledTimes(1)
   expect(h.port.removeDevice).not.toHaveBeenCalled()
 })
+
+it('never sends a social notification to a device belonging to another account', async () => {
+  const h = harness(['a', 'b'])
+  vi.mocked(h.port.activeDevice).mockResolvedValueOnce({ ...device('a'), userId: 'other' })
+  await dispatchNotificationJob(h.port, h.provider, { ...h.read(), type: 'challenge.received', recipientId: '123' })
+  expect(h.provider.send).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(h.provider.send).mock.calls[0]?.[0].id).toBe('b')
+})
+
+it('fails closed when a social job lacks a recipient', async () => {
+  const h = harness(['a'])
+  await dispatchNotificationJob(h.port, h.provider, { ...h.read(), type: 'friend_request.received' })
+  expect(h.read().status).toBe('failed')
+  expect(h.port.deviceIds).not.toHaveBeenCalled()
+  expect(h.provider.send).not.toHaveBeenCalled()
+})

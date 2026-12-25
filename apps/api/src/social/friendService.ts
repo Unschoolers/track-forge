@@ -1,3 +1,4 @@
+import { publishSocialNotification } from '../notifications/notificationEvents.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { Friend, FriendAction, FriendAvatar, FriendRequestEvent } from '../../../../src/domain/progression/friends.js'
 import { readGuestIdentity } from '../auth/identityStore.js'
@@ -48,7 +49,12 @@ export async function requestFriend(config: ApiConfig, owner: string, raw: unkno
   await requestFriendPeer(config, owner, peer, now)
 }
 async function requestFriendPeer(config: ApiConfig, owner: string, peer: string, now: number): Promise<void> {
-  await mutateFriendship(cosmosContainer(config, 'players'), owner, peer, now, { action: 'request', authorize: () => requireAvailable(config, owner, peer) })
+  const container = cosmosContainer(config, 'players')
+  await mutateFriendship(container, owner, peer, now, { action: 'request', authorize: () => requireAvailable(config, owner, peer) })
+  const edge = (await friendEdges(container, owner, now)).find(item => item.peer === peer && item.state === 'outgoing')
+  if (edge) await publishSocialNotification(config, {
+    type: 'friend_request.received', id: edge.id, recipientId: peer, occurredAt: edge.createdAt, variables: {},
+  })
 }
 
 export async function creatorFriend(config: ApiConfig, owner: string, trackId: unknown, now: number, request: boolean): Promise<Friend | null> {

@@ -8,3 +8,9 @@ export async function publishNotificationEvent(config: ApiConfig, event: Notific
   const rule = await readPushRule(config, event.type)
   await createNotificationJob(config, gameNotificationJob(event, rule, Date.now()))
 }
+
+/** Social writes have already committed; a push outage must not turn them into failed requests. */
+export async function publishSocialNotification(config: ApiConfig, event: NotificationEvent): Promise<void> {
+  try { await publishNotificationEvent(config, event) }
+  catch { console.error('Social notification enqueue failed.') }
+}
