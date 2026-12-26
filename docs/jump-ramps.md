@@ -3,12 +3,12 @@
 ## User contract
 
 Select **Structure → Jump** and paint a contiguous road section in the editor.
-The ramp ascends in authored forward direction and ends in an abrupt lip;
-the road immediately following it is ordinary surface. Use the existing
-24-world-unit relative elevation, with ramp length determining slope.
-There is no height slider or speed boost.
+On a circuit, each painted ramp rises in the selected start direction.
+Reversing the start moves the takeoff lip to the other end of that same
+section. A point-to-point stage always follows the authored direction.
+The 24-world-unit rise, slope based on ramp length and ordinary landing
+road are unchanged. Driving back across the lip cannot launch the car.
 
-V1 is directional: a circuit containing jumps must be raced forward.
 Invalid or unsupported placements (missing approach/landing, short sections,
 water on the ramp, crossing conflicts, start-grid overlap) report an explicit
 race-readiness error. Surface painting removes the jump. Existing editor
@@ -23,15 +23,33 @@ section commands own history and serialization.
   from grounded ramp support. The existing vertical dynamics owns flight,
   gravity and landing. Intentional launch skips bridge-fall recovery;
   ordinary lateral raised-road departures keep their existing policy.
-- Phaser uses the existing cached bridge presentation with a discontinuous
-  lip face, no jump rails, and a directional takeoff cue. Physics never
-  depends on Phaser.
+- The direction changes the jump profile, leaving the authored sample order,
+  section IDs, checkpoint indices and bridge heights intact. Lip indices
+  follow travel order. Road grade keeps its authored sign until converted
+  for travel. Readiness checks use the new approach, landing and grid.
+- Phaser draws a shallow edge and caches the striped lip and chevrons above
+  the deck texture. Only the translucent sun shadow extends onto the landing.
+  The editor, race and flyover share the same marking geometry.
 - Local tracks retain schema 8. Unsigned/signed jump exports use envelope
   versions 3/4; ordinary tracks keep 1/2. Older importers therefore reject
   new jump exports rather than silently flattening them. Nearby geometry
   transfer uses the same envelope selection. Do not downgrade an installed
   app with jump tracks in its local library: older local codecs do not know
   the new structure value. Export before any rollback.
+
+## Reversing a circuit
+
+The editor, race, publication validator and replay compiler derive direction
+from the existing start flag. No saved points or replay inputs are rewritten.
+The verifier build generates a new physics digest. Keep existing Cup sessions
+on their pinned verifier. A rollback restores the previous restriction on
+reversed jump courses, so keep compatible clients and verifiers available
+for any attempts already started on those courses.
+
+Run `tests/domain/reverseJumps.test.ts`, `tests/phaser/jumpPresentation.test.ts`,
+`tests/application/compiledReplayTracks.test.ts` and the API publication tests.
+For a local track, `npm run qa:lanes -- --track path/to/track.json --direction both`
+compiles a separate path for each direction.
 
 ## Verification and release gate
 

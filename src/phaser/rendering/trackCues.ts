@@ -11,7 +11,7 @@ export interface RoadTransitionCue {
   readonly center: Vector2
   readonly tangent: Vector2
   readonly span: { readonly min: number; readonly max: number }
-  readonly kind: 'surface' | 'ramp-entry' | 'ramp-exit' | 'jump-lip'
+  readonly kind: 'surface' | 'ramp-entry' | 'ramp-exit'
   readonly color: number
   readonly markCount: 1 | 2 | 3
   readonly night: boolean
@@ -137,8 +137,12 @@ export function createRaceCheckpointBatches(
   return batches
 }
 
+const TRANSITION_MARGIN = 3
+const HALF_WIDTH = 0.5
+const RAMP_COLOR = { night: 0xffd36b, day: 0xf0a82d }
+
 const CUE_APPROACH: Record<RoadTransitionCue['kind'], number> = {
-  'jump-lip': 12, 'ramp-entry': -14, 'ramp-exit': 14, surface: 0,
+  'ramp-entry': -14, 'ramp-exit': 14, surface: 0,
 }
 
 /** Surface changes and elevated-road thresholds get a compact transverse cue. */
@@ -152,12 +156,11 @@ export function buildRoadTransitionCues(
     const before = path.points[index]
     const after = path.points[(index + 1) % path.points.length]
     if (!before || !after) continue
-    const jumpLip = path.roadSurface.jumpLips.find(lip => lip.beforeIndex === index)
-    const kind = transitionKind(before, after, Boolean(jumpLip))
+    const kind = transitionKind(before, after)
     if (!kind) continue
-    const gate = jumpLip ?? roadGateGeometry(path, index + 1)
+    const gate = roadGateGeometry(path, index + 1)
     if (!gate) continue
-    const span = jumpLip ? { min: -ROAD_GEOMETRY.surfaceWidth / 2 + 3, max: ROAD_GEOMETRY.surfaceWidth / 2 - 3 } : roadGateSpan(path, index + 1, ROAD_GEOMETRY.surfaceWidth / 2 - 3)
+    const span = roadGateSpan(path, index + 1, ROAD_GEOMETRY.surfaceWidth * HALF_WIDTH - TRANSITION_MARGIN)
     const approach = CUE_APPROACH[kind]
     const center = {
       x: gate.center.x + gate.tangent.x * approach,
@@ -175,8 +178,7 @@ export function buildRoadTransitionCues(
   return cues
 }
 
-function transitionKind(before: RoadPath['points'][number], after: RoadPath['points'][number], jumpLip: boolean): RoadTransitionCue['kind'] | undefined {
-  if (jumpLip) return 'jump-lip'
+function transitionKind(before: RoadPath['points'][number], after: RoadPath['points'][number]): RoadTransitionCue['kind'] | undefined {
   if (before.structure !== 'overpass' && after.structure === 'overpass') return 'ramp-entry'
   if (before.structure === 'overpass' && after.structure !== 'overpass') return 'ramp-exit'
   if (before.surface !== after.surface) return 'surface'
@@ -184,7 +186,7 @@ function transitionKind(before: RoadPath['points'][number], after: RoadPath['poi
 }
 
 function transitionCueStyle(kind: RoadTransitionCue['kind'], surface: RoadPath['points'][number]['surface'], night: boolean): Pick<RoadTransitionCue, 'markCount' | 'color'> {
-  if (kind !== 'surface') return { markCount: 1, color: kind === 'jump-lip' ? 0xffcf55 : night ? 0xffd36b : 0xf0a82d }
+  if (kind !== 'surface') return { markCount: 1, color: night ? RAMP_COLOR.night : RAMP_COLOR.day }
   if (surface === 'ice') return { markCount: 3, color: night ? 0x8eeaff : 0x58c9ea }
   if (surface === 'dirt') return { markCount: 2, color: night ? 0xffdc88 : 0xd39a4a }
   return { markCount: 1, color: night ? 0xe4f1ff : 0xffffff }
@@ -216,7 +218,7 @@ export function paintRoadTransitionCue(
   }
   // Ramp marks stay on the low ground approach, beyond opaque deck geometry.
   // Their arrow points toward the raised section from either end.
-  const towardRamp = kind === 'ramp-entry' || kind === 'jump-lip' ? 1 : -1
+  const towardRamp = kind === 'ramp-entry' ? 1 : -1
   graphics.lineStyle(3, color, night ? 0.98 : 0.92)
   for (const along of [-5, 5]) {
     const left = pointAt(span.min, along)

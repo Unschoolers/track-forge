@@ -8,9 +8,10 @@ import type { SurfaceId, Vector2 } from '@/domain/model'
 import type { RoadRibbonSample, TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { bridgePaintCommands, type BridgePaintCommand } from '@/presentation/environments/bridgeMaterials'
-import type { RoadSurfaceSample } from '@/domain/track/roadSurface'
+import { distanceFromJumpLip, type RoadSurfaceSample } from '@/domain/track/roadSurface'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import {
+  projectSunShadow,
   projectSunShadowOntoLocalGround,
   projectSunShadowOntoTerrain,
   type TrackShadowMode,
@@ -209,8 +210,11 @@ function sampleSection(path: TrackGeometry['path'], index: number, current: Road
   const currentRoad = path.roadSurface.at(index)
   const nextIndex = (index + 1) % path.points.length
   const jump = current.center.structure === 'jump'
-  const jumpLip = jump && next.center.structure !== 'jump'
-  const nextRoadAt = (position?: Vector2) => jumpLip
+  // Wheel contact exactly on a lip belongs to the landing road. Draw the
+  // raised side using the actual segment endpoints, even at a reverse lip.
+  const currentRoadAt = (position: Vector2) => jump
+    ? path.roadSurface.atSegmentEnd(nextIndex, position, -1) : path.roadSurface.at(index, position)
+  const nextRoadAt = (position?: Vector2) => jump && next.center.structure !== 'jump'
     ? path.roadSurface.atSegmentEnd(index, position) : path.roadSurface.at(nextIndex, position)
   const nextRoad = nextRoadAt()
   const currentHeight = currentRoad.structureHeight
@@ -222,14 +226,14 @@ function sampleSection(path: TrackGeometry['path'], index: number, current: Road
   // deck layer. Treat these shallow strips as part of the ground road.
   const rampApproach = Math.min(currentHeight, nextHeight) < wallClearance
 
-  const currentLeftRoad = path.roadSurface.at(index, current.edgeLeft)
-  const currentRightRoad = path.roadSurface.at(index, current.edgeRight)
+  const currentLeftRoad = currentRoadAt(current.edgeLeft)
+  const currentRightRoad = currentRoadAt(current.edgeRight)
   const nextLeftRoad = nextRoadAt(next.edgeLeft)
   const nextRightRoad = nextRoadAt(next.edgeRight)
   const currentDistance = current.center.distance
   const nextDistance = next.center.distance >= currentDistance ? next.center.distance : path.totalLength
   return {
-    current, next, currentRoad, nextRoad, currentHeight, nextHeight, jump, jumpLip, rampApproach,
+    current, next, currentRoad, nextRoad, currentHeight, nextHeight, jump, rampApproach,
     currentLeftRoad, currentRightRoad, nextLeftRoad, nextRightRoad, currentDistance, nextDistance, index,
   }
 }
@@ -329,8 +333,14 @@ function* appendCoreShadow(section: BridgeSection, projectShadow: ShadowProjecto
 
 type CoreShadow = ReturnType<typeof appendCoreShadow> extends Generator<void, infer Result> ? Result : never
 
+// A jump has a thin deck edge. Only its translucent shadow reaches the
+// ground projection, which can be several car lengths away on a hillside.
+const JUMP_EDGE_SCALE = 0.12
+const JUMP_MARKING_DEPTH = 36
+const DECK_STRIPE_INTERVAL = 3
+
 function appendSideFaces(section: BridgeSection, shadows: CoreShadow, sideFaces: BridgePrimitive[]): void {
-  const { current, next, nextRoad, nextHeight, jumpLip, rampApproach, currentLeftRoad, nextLeftRoad, currentRightRoad, nextRightRoad } = section
+  const { current, next, jump, rampApproach, currentLeftRoad, nextLeftRoad, currentRightRoad, nextRightRoad } = section
   const { currentLeftShadow, nextLeftShadow, nextRightShadow, currentRightShadow } = shadows
   const segmentLength = Math.max(
     0.001,
@@ -355,6 +365,8 @@ function appendSideFaces(section: BridgeSection, shadows: CoreShadow, sideFaces:
   const nextFaceRoad = selectShadowSide(nextLeftRoad, nextRightRoad)
   const currentFaceGround = selectShadowSide(currentLeftShadow, currentRightShadow)
   const nextFaceGround = selectShadowSide(nextLeftShadow, nextRightShadow)
+  const edgePoint = (point: Vector2, road: RoadSurfaceSample, shadow: CoreShadow['currentLeftShadow']) =>
+    jump ? projectSunShadow(point, road.structureHeight, JUMP_EDGE_SCALE) : shadow.point
   sideFaces.push({
     kind: 'side-face',
     rampApproach,
@@ -363,17 +375,15 @@ function appendSideFaces(section: BridgeSection, shadows: CoreShadow, sideFaces:
       currentFaceRoad.height,
       currentFaceGround.terrainHeight,
       shadowDistance(
-        Math.max(
-          currentFaceGround.clearance,
-          nextFaceGround.clearance,
-        ),
+        jump ? Math.max(section.currentHeight, section.nextHeight) : Math.max(currentFaceGround.clearance, nextFaceGround.clearance),
+        jump ? JUMP_EDGE_SCALE : 1,
       ),
     ),
     polygon: [
       currentFace,
       nextFace,
-      nextFaceGround.point,
-      currentFaceGround.point,
+      edgePoint(nextFace, nextFaceRoad, nextFaceGround),
+      edgePoint(currentFace, currentFaceRoad, currentFaceGround),
     ],
     deckHeights: [currentFaceRoad.height, nextFaceRoad.height],
     terrainHeights: [
@@ -381,14 +391,26 @@ function appendSideFaces(section: BridgeSection, shadows: CoreShadow, sideFaces:
       nextFaceGround.terrainHeight,
     ],
   })
-  if (jumpLip) {
-    // The ramp ends here, not on a fabricated descending road strip.
-    sideFaces.push({
-      kind: 'side-face',
-      ...elevationBase(current.surface, nextRoad.height, nextRoad.terrainHeight, shadowDistance(nextHeight)),
-      polygon: [next.edgeLeft, next.edgeRight, nextRightShadow.point, nextLeftShadow.point],
-      deckHeights: [nextRoad.height, nextRoad.height],
-      terrainHeights: [nextLeftRoad.terrainHeight, nextRightRoad.terrainHeight],
+}
+
+// Include the full painted footprint in tile and culling bounds. Order the
+// leading edge left-to-right as seen by a driver approaching the takeoff.
+function appendJumpMarkings({ path, ribbon }: TrackGeometry, markings: BridgePrimitive[]): void {
+  for (const lip of path.roadSurface.jumpLips) {
+    const edge = ribbon[lip.afterIndex]
+    const incoming = ribbon[lip.beforeIndex]
+    if (!edge || !incoming) continue
+    const left = lip.direction === 1 ? edge.edgeRight : edge.edgeLeft
+    const right = lip.direction === 1 ? edge.edgeLeft : edge.edgeRight
+    const depth = Math.min(JUMP_MARKING_DEPTH, lip.length)
+    const behind = (point: Vector2) => ({ x: point.x - depth * lip.tangent.x, y: point.y - depth * lip.tangent.y })
+    const ground = lip.height - WORLD_ELEVATION.levelHeight
+    markings.push({
+      kind: 'jump-lip',
+      ...elevationBase(incoming.surface, lip.height, ground, 0),
+      polygon: [left, right, behind(right), behind(left)],
+      deckHeights: [lip.height, lip.height],
+      terrainHeights: [ground, ground],
     })
   }
 }
@@ -448,10 +470,19 @@ function appendDeck(section: BridgeSection, { decks, deckCells }: BridgeLayers, 
   )
 }
 
+function hasDeckStripe(section: BridgeSection, path: TrackGeometry['path']): boolean {
+  if (section.index % DECK_STRIPE_INTERVAL !== 0) return false
+  if (!section.jump) return true
+  const lip = path.roadSurface.jumpLips.find(item => item.runId === section.currentRoad.structureRunId)
+  if (!lip) return true
+  const nearest = lip.direction === 1 ? (section.index + 1) % path.points.length : section.index
+  return distanceFromJumpLip(path, nearest, lip) > JUMP_MARKING_DEPTH
+}
+
 function appendBridgeDetails(section: BridgeSection, { markings, walls, pillars }: BridgeLayers,
   projectShadow: ShadowProjector, path: TrackGeometry['path']): void {
-  const { index, current, next, currentRoad, currentHeight, nextHeight, currentDistance, nextDistance, rampApproach, jump } = section
-  if (index % 3 === 0) {
+  const { current, next, currentRoad, currentHeight, nextHeight, currentDistance, nextDistance, rampApproach, jump } = section
+  if (hasDeckStripe(section, path)) {
     markings.push({
       kind: 'marking',
       rampApproach,
@@ -541,6 +572,7 @@ export function* prepareBridgePresentation(
     appendBridgeDetails(sample, layers, projectShadow, path)
   }
   const { softShadows, coreShadows, pillars, sideFaces, decks, markings, walls, deckCells } = layers
+  appendJumpMarkings(geometry, markings)
   const presentation = [
     ...softShadows,
     ...coreShadows,
@@ -607,6 +639,10 @@ export function renderBridgeUnderlay(
   }
 }
 
+function isDeckPrimitive({ kind }: BridgePrimitive): boolean {
+  return kind !== 'shadow-core' && kind !== 'shadow-soft' && kind !== 'pillar' && kind !== 'wall'
+}
+
 export function renderBridgeDeck(
   deckGraphics: Phaser.GameObjects.Graphics,
   geometry: TrackGeometry,
@@ -620,7 +656,7 @@ export function renderBridgeDeck(
 ): void {
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
   for (const primitive of presentation) {
-    if (primitive.kind !== 'edge' && primitive.kind !== 'surface' && primitive.kind !== 'side-face' && primitive.kind !== 'marking') continue
+    if (!isDeckPrimitive(primitive)) continue
     const graphics = primitive.rampApproach ? rampApproachGraphics : deckGraphics
     paint(graphics, bridgePaintCommands(primitive, environment, night, false, loopLength))
   }
