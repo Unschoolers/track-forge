@@ -166,6 +166,7 @@ function distanceIntoRun(
 
 export function buildRoadStructureProfile(
   path: RoadStructurePath,
+  jumpDirection: 1 | -1 = 1,
 ): RoadStructureProfile {
   const runs = [...deriveRuns(path, 'overpass'), ...deriveRuns(path, 'jump')]
   const sample = (
@@ -177,15 +178,17 @@ export function buildRoadStructureProfile(
     const run = runs.find((candidate) => contains(candidate, index))
     if (!run || run.length <= 0) return { height: 0, runId: null }
     const along = distanceIntoRun(path, run, index, segmentRatio)
-    const ratio =
-      run.kind === 'jump' ? along / run.length :
-      run.rampLength <= 0
-        ? 1
-        : along < run.rampLength
-          ? smootherstep(along / run.rampLength)
-          : along > run.length - run.rampLength
-            ? smootherstep((run.length - along) / run.rampLength)
-            : 1
+    if (run.kind === 'jump') {
+      const climb = jumpDirection === 1 ? along : run.length - along
+      return { height: (climb / run.length) * WORLD_ELEVATION.levelHeight, runId: run.id }
+    }
+    const ratio = run.rampLength <= 0
+      ? 1
+      : along < run.rampLength
+        ? smootherstep(along / run.rampLength)
+        : along > run.length - run.rampLength
+          ? smootherstep((run.length - along) / run.rampLength)
+          : 1
     return {
       height: ratio * WORLD_ELEVATION.levelHeight,
       runId: run.id,

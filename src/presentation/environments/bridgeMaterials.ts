@@ -141,8 +141,56 @@ function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: read
       faceBand(0.64, 1, palette.seam, night ? 0.40 : 0.28)
       faceBand(0.90, 1, palette.seam, 0.38)
       break
+    case 'jump-lip': appendJumpMarking(primitive.polygon, night, commands); break
     case 'edge': fill(palette.edge); break
     case 'surface': appendBridgeSurface(primitive, style, commands, line); break
+  }
+}
+
+const JUMP_PAINT = {
+  day: { amber: 0xffbc32, rim: 0xe4e3cd },
+  night: { amber: 0xffdb62, rim: 0xa7b6c4 },
+  graphite: 0x202125, bevel: 0x696860,
+  capDepth: 0.19, rimDepth: 0.025, bevelTop: 0.155, bevelBottom: 0.175,
+  stripe: { count: 9, top: 0.035, bottom: 0.15, width: 0.05 },
+  center: 0.5, centerOverlap: 0.006,
+  firstTip: 0.24, secondTip: 0.56,
+  outline: { width: 0.25, top: 0, drop: 0.21, thickness: 0.22, alpha: 0.84 },
+  arrow: { width: 0.23, top: 0.04, drop: 0.19, thickness: 0.12, alpha: 1 },
+} as const
+
+/** A metal nosing and painted chevrons sit on top of the ramp texture.
+ * All coordinates are fractions of the deck footprint, measured back from the lip. */
+function appendJumpMarking(
+  [a, b, c, d]: RoadRibbonQuad['edge'], night: boolean, commands: BridgePaintCommand[],
+): void {
+  const at = (across: number, back: number) => lerp(lerp(a, b, across), lerp(d, c, across), back)
+  const paint = (color: number, polygon: RoadRibbonQuad['edge'], alpha = 1) =>
+    commands.push({ kind: 'fill', color, alpha, polygon })
+  const band = (top: number, bottom: number, color: number) =>
+    paint(color, [at(0, top), at(1, top), at(1, bottom), at(0, bottom)])
+  const { graphite, stripe, center, centerOverlap, outline, arrow } = JUMP_PAINT
+  const { amber, rim } = night ? JUMP_PAINT.night : JUMP_PAINT.day
+  band(0, JUMP_PAINT.capDepth, graphite)
+  band(0, JUMP_PAINT.rimDepth, rim)
+  band(JUMP_PAINT.bevelTop, JUMP_PAINT.bevelBottom, JUMP_PAINT.bevel)
+  for (let i = 0; i < stripe.count; i++) {
+    const x = (i + center) / stripe.count
+    paint(amber, [at(x, stripe.top), at(x + stripe.width, stripe.top), at(x, stripe.bottom), at(x - stripe.width, stripe.bottom)])
+  }
+  for (const tip of [JUMP_PAINT.firstTip, JUMP_PAINT.secondTip]) {
+    for (const side of [-1, 1]) {
+      // Overlap the halves slightly to prevent a hairline seam on a baked tile.
+      const apex = center - side * centerOverlap
+      for (const layer of [outline, arrow]) {
+        const end = center + side * layer.width
+        const top = tip + layer.top
+        const tail = top + layer.drop
+        paint(layer === outline ? graphite : amber, [
+          at(apex, top), at(end, tail), at(end, tail + layer.thickness), at(apex, top + layer.thickness),
+        ], layer.alpha)
+      }
+    }
   }
 }
 

@@ -213,8 +213,9 @@ export function createRace(options: CreateRaceOptions): RaceState {
   const aiCars: readonly CarId[] = options.difficulty === 'hard' ? [options.playerCar, ...otherCars] : otherCars
 
   const open = options.routeKind === 'point-to-point'
-  if (!open && options.reversed && options.path.roadSurface.jumpLips.length) {
-    throw new Error('Jump ramps can only be raced in the authored direction.')
+  const reversed = !open && options.reversed === true
+  if (options.path.roadSurface.jumpLips.some(lip => lip.direction !== (reversed ? -1 : 1))) {
+    throw new Error('Jump ramp geometry does not match the race direction.')
   }
   const startDistance =
     options.path.totalLength *
@@ -225,7 +226,6 @@ export function createRace(options: CreateRaceOptions): RaceState {
   const resolvedStartIndex = Math.max(0, startPathIndex)
   const recoveryCheckpoints = resolveRecoveryCheckpoints(options.path, options.recoveryCheckpoints)
   const sampleCount = options.path.points.length
-  const reversed = !open && (options.reversed ?? false)
   const timingGates = orderedTimingGates(recoveryCheckpoints, resolvedStartIndex, sampleCount, open, reversed)
   const vehicles = createStartGrid(options, aiCars, open, resolvedStartIndex)
 

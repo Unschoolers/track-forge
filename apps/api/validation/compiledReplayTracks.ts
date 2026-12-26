@@ -1,8 +1,9 @@
-import { decodeTrackExport, parseSharedTrackImport } from '@/application/library/trackImport'
+import { decodeTrackExport, MAX_CROSSING_PAIR_CHECKS, parseSharedTrackImport } from '@/application/library/trackImport'
 import { roadControlLength } from '@/domain/track/roadLength'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
+import { jumpValidationMessage } from '@/domain/track/jumpValidation'
 import { EDITOR_LIMITS } from '@/domain/editor/editorGeometry'
-import type { RouteKind } from '@/domain/model'
+import type { RouteKind, Track } from '@/domain/model'
 import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
 import { CUP_REPLAY_TRACK_LIMITS } from '@/domain/race/replayContract'
@@ -88,10 +89,17 @@ async function compileTrack(content: string, laps: number, profile: ReplayTrackP
   const routeKind = track.routeKind ?? 'circuit'
   const reversed = routeKind === 'circuit' && Boolean(track.start?.reversed)
   if (routeKind === 'point-to-point' && laps !== 1) return { ok: false, reason: 'Stage requires one run.' }
-  const path = buildRoadPath(track.points, track.terrain, 100_000, routeKind)
+  return compileRoute(track, routeKind, reversed, limits.length)
+}
+
+function compileRoute(track: Track, routeKind: RouteKind, reversed: boolean, maximumLength: number): CompiledResult {
+  const path = buildRoadPath(track.points, track.terrain, MAX_CROSSING_PAIR_CHECKS, routeKind, reversed)
   if (!Number.isFinite(path.totalLength) || path.totalLength < EDITOR_LIMITS.minimumTrackLength ||
-      path.totalLength > limits.length || (routeKind === 'circuit' && !path.closed) ||
-      (reversed && path.roadSurface.jumpLips.length)) return { ok: false, reason: 'Unsupported race route.' }
+      path.totalLength > maximumLength || (routeKind === 'circuit' && !path.closed)) {
+    return { ok: false, reason: 'Unsupported race route.' }
+  }
+  const jumpError = reversed ? jumpValidationMessage(track, path) : undefined
+  if (jumpError) return { ok: false, reason: jumpError }
   return { ok: true, geometry: { path, routeKind, reversed, startRatio: track.start?.ratio,
     recoveryCheckpoints: track.recoveryCheckpoints } }
 }

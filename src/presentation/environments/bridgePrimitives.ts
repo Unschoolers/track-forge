@@ -5,6 +5,7 @@ type BridgePolygonKind =
   | 'shadow-soft'
   | 'shadow-core'
   | 'side-face'
+  | 'jump-lip'
   | 'edge'
   | 'surface'
 type BridgeLineKind = 'pillar' | 'marking' | 'wall'

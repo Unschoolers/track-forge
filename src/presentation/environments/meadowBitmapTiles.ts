@@ -364,13 +364,17 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, night: bo
  * The original opaque vector deck is retained at all zoom levels. */
 export function bridgeBitmapPrimitives(primitives: readonly BridgePrimitive[], approach: boolean): readonly BridgePrimitive[] {
   return primitives.filter(p => Boolean(p.rampApproach) === approach &&
-    (p.kind === 'surface' || p.kind === 'marking' || p.kind === 'wall'))
+    (p.kind === 'surface' || isBridgeMarking(p) || p.kind === 'wall'))
+}
+
+function isBridgeMarking(primitive: BridgePrimitive): boolean {
+  return primitive.kind === 'marking' || primitive.kind === 'jump-lip'
 }
 
 /** Opaque structural base for the complete bitmap pass. */
 function paintBridgeBase(context: CanvasRenderingContext2D, visible: readonly BridgePrimitive[], environment: TrackEnvironmentId, night: boolean): void {
   for (const p of visible) {
-    if (p.kind === 'marking') continue
+    if (isBridgeMarking(p)) continue
     if (p.kind === 'surface') {
       const spec = roadColorsForEnvironment(p.surface, environment)
       context.fillStyle = night ? spec.nightRoad : spec.road
@@ -400,7 +404,7 @@ function paintBridgeSurface({ context, primitive, paintRoad, source, structure, 
 }
 
 function paintBridgeItem({ context, primitive, complete, paintRoad, source, structure, repeat, environment, night }: { context: CanvasRenderingContext2D; primitive: BridgePrimitive; complete: boolean; paintRoad: (quad: RoadRibbonQuad) => void; source: HTMLCanvasElement | undefined; structure: CanvasPattern | undefined; repeat: number; environment: TrackEnvironmentId; night: boolean }): void {
-  if (complete && primitive.kind !== 'surface' && primitive.kind !== 'marking') return
+  if (complete && primitive.kind !== 'surface' && !isBridgeMarking(primitive)) return
   if (primitive.kind === 'surface') paintBridgeSurface({ context, primitive, paintRoad, source, structure, repeat })
   paintBridgeCanvas(context, bridgePaintCommands(primitive, environment, night, true))
 }

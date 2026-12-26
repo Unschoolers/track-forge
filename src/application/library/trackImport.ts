@@ -25,7 +25,7 @@ export type TrackImportResult =
 
 const MAX_POINTS = 2_000
 const MAX_TREES = 5_000
-const MAX_CROSSING_PAIR_CHECKS = 100_000
+export const MAX_CROSSING_PAIR_CHECKS = 100_000
 
 function coordinatesInBounds(point: Vector2): boolean {
   return Math.abs(point.x) <= 10_000_000 && Math.abs(point.y) <= 10_000_000
@@ -226,7 +226,7 @@ function preflightSharedTrack(track: Track): TrackImportResult {
   try {
     // Crossing candidates depend on road coordinates, never terrain height.
     // Preflight with a work limit before any untrusted circuit reaches storage.
-    buildRoadPath(previewPoints, EMPTY_TERRAIN, MAX_CROSSING_PAIR_CHECKS, track.routeKind)
+    buildRoadPath(previewPoints, EMPTY_TERRAIN, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed)
   } catch (error) {
     if (!(error instanceof CrossingWorkLimitError)) throw error
     return { ok: false, message: 'The shared track has too many overlapping road segments.' }

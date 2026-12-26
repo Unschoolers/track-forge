@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { CompiledReplayTracks } from '../../apps/api/validation/compiledReplayTracks'
 import { simulateReplay } from '../../apps/api/validation/race-verifier'
+import { reverseJumpCircuit } from '../fixtures/reverseJumpCircuit'
+import { serializeTrack } from '../../src/infrastructure/export/trackExport'
 
 function stage(name: string, spacing = 100): string {
   return JSON.stringify({ format: 'trackforge-track', formatVersion: 1,
@@ -57,4 +59,21 @@ it('accepts the larger frozen Cup course only in the Cup profile, retaining poin
   const overLimit = JSON.stringify({ ...track, id: `official-event-${'b'.repeat(64)}`, origin: 'seeded', lighting: 'day',
     points: track.points.map((point: { x: number }) => ({ ...point, x: point.x * 2 })) })
   expect((await cache.get(overLimit, 1, 'cup')).ok).toBe(false)
+})
+
+it('compiles reversed jump geometry through the shared direction-aware ramp validation', async () => {
+  const track = reverseJumpCircuit()
+  const content = serializeTrack(track).content
+  const cache = new CompiledReplayTracks()
+  const compiled = await cache.get(content, 2)
+  if (!compiled.ok) throw new Error(`Valid reversed jump route was rejected: ${compiled.reason}`)
+  expect(compiled.geometry.reversed).toBe(true)
+  expect(compiled.geometry.path.roadSurface.jumpLips).toMatchObject([{ direction: -1 }])
+  const cup = await cache.get(JSON.stringify({ ...track, id: `official-event-${'a'.repeat(64)}`, origin: 'seeded' }), 2, 'cup')
+  if (!cup.ok) throw new Error(cup.reason)
+  expect(cup.geometry.path.roadSurface.jumpLips).toEqual(compiled.geometry.path.roadSurface.jumpLips)
+
+  const invalid = reverseJumpCircuit(Array.from({ length: track.points.length }, (_, index) => index))
+  const rejected = await cache.get(serializeTrack(invalid).content, 2)
+  expect(rejected).toMatchObject({ ok: false, reason: expect.stringMatching(/jump/i) })
 })
