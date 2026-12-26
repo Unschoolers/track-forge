@@ -3,7 +3,6 @@ import type { RecentBankReply } from '@/domain/dialogue/dialogueBank'
 import { withBankReplies } from '@/domain/dialogue/curatedExchange'
 import type { PlayerDialogueMemory } from '@/domain/dialogue/playerMemory'
 import type { DialogueMemory } from '@/domain/dialogue/memory'
-import type { Exchange, Tone } from '@/domain/dialogue/story'
 import type { RacerPersonality } from '@/domain/contentStudio/racerPersonality'
 import { HomeConversation } from './racerReply'
 
@@ -14,8 +13,8 @@ interface DialogueStore {
   load(owner: string, racer: string): readonly DialogueMemory[]
   pending(owner: string, racer: string): readonly DialogueMemory[]
   pendingRacers(owner: string): readonly string[]
-  append(owner: string, racer: string, entry: DialogueMemory): void
-  reconcile(owner: string, racer: string, sent: readonly DialogueMemory[], server: readonly DialogueMemory[]): void
+  append(owner: string, racer: string, entry: DialogueMemory): boolean
+  reconcile(owner: string, racer: string, server: readonly DialogueMemory[]): void
 }
 
 interface Dependencies {
@@ -44,7 +43,7 @@ function createSync(deps: Dependencies) {
     const sent = deps.store.pending(owner, racer)
     if (!sent.length && !download) return
     const task = deps.sync(racer, sent).then(server => {
-      if (owner === deps.owner()) deps.store.reconcile(owner, racer, sent, server)
+      if (owner === deps.owner()) deps.store.reconcile(owner, racer, server)
     }).catch(() => {
       console.warn('Racer history unavailable. Keeping local replies for the next sync.')
     }).finally(() => active.delete(key))
@@ -68,29 +67,31 @@ export function createHomeDialogue(deps: Dependencies) {
   const sync = createSync(deps)
   let current: { owner: string; racer: string; chat: Promise<HomeConversation> } | undefined
 
-  function finish(owner: string, racer: string, exchange: Exchange, tone?: Tone) {
-    if (owner !== deps.owner() || current?.owner !== owner || current.racer !== racer) return
-    if (!tone) { finished.add(owner); current = undefined; return }
-    if (finished.has(owner)) return
-    finished.add(owner)
-    const { voice, story, recalled } = exchange
-    deps.store.append(owner, racer, {
-      id: deps.uuid(), at: deps.now(), story, tone, voice, ...(recalled ? { recalled } : {}),
-    })
-    void sync(owner, racer)
-  }
-
   async function prepare(owner: string, racer: string, isCurrent: () => boolean): Promise<HomeConversation> {
     const [profile] = await Promise.all([deps.readProfile(racer), allowBriefRestore(sync(owner, racer, true))])
     const memory = isCurrent() ? deps.readMemory(owner) : undefined
     const authored = composeExchange(profile, deps.store.load(owner, racer), deps.draw, racer, memory?.fact)
     const recent = recentReplies.get(owner) ?? []
     const { exchange, chosen } = withBankReplies(authored, racer, memory, recent, deps.draw)
+    let id: string | undefined
     return new HomeConversation(exchange, tone => {
-      finish(owner, racer, exchange, tone)
-      if (!tone || !isCurrent()) return
+      if (!isCurrent()) return false
+      if (tone === undefined) {
+        finished.add(owner)
+        current = undefined
+        return true
+      }
+      if (finished.has(owner)) return false
+      const { voice, story, recalled } = exchange
+      id ??= deps.uuid()
+      if (!deps.store.append(owner, racer, {
+        id, at: deps.now(), story, tone, voice, ...(recalled ? { recalled } : {}),
+      })) return false
+      finished.add(owner)
       const reply = chosen.get(tone)
       if (reply) recentReplies.set(owner, [...recent, reply].slice(-BANK_RECENT_LIMIT))
+      void sync(owner, racer)
+      return true
     }, isCurrent)
   }
 

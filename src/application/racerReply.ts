@@ -9,18 +9,20 @@ type Step =
 /** A single authored exchange with a short theatrical pause before the selected reaction. */
 export class HomeConversation {
   private stopped = false
+  private failedSave = false
   private timer: ReturnType<typeof setTimeout> | undefined
   private readonly listeners = new Set<() => void>()
   private state: Step = { kind: 'greet' }
 
   constructor(
     readonly exchange: Exchange,
-    private readonly finish: (tone?: Tone) => void,
+    private readonly finish: (tone?: Tone) => boolean,
     private readonly current: () => boolean,
   ) {}
 
   get step() { return this.state }
   get ending() { return this.state.kind === 'end' ? this.state.line : undefined }
+  get saveError() { return this.failedSave }
 
   observe(draw: () => void, signal: AbortSignal) {
     if (!this.active() || signal.aborted) return
@@ -47,11 +49,12 @@ export class HomeConversation {
     if (!this.active() || this.state.kind !== 'reply') return
     const choice = this.exchange.choices.find(item => item.tone === tone)
     if (!choice) return
+    this.failedSave = false
     this.timer = setTimeout(() => {
       this.timer = undefined
       if (!this.active()) return this.stop()
-      this.finish(tone)
-      this.show({ kind: 'end', line: choice.reaction })
+      this.failedSave = !this.finish(tone)
+      this.show(this.failedSave ? { kind: 'reply' } : { kind: 'end', line: choice.reaction })
     }, RACER_REPLY_DELAY_MS)
     this.show({ kind: 'writing' })
   }
