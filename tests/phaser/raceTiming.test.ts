@@ -2,16 +2,22 @@
 
 import { createRequire } from 'node:module'
 import { expect, it, vi } from 'vitest'
+import type { VehicleShadow } from '@/phaser/rendering/vehicleRenderer'
 
 vi.mock('phaser', () => ({ default: { Scene: class {}, Core: { Events: { POST_RENDER: 'postrender' } } } }))
 import { RaceScene } from '@/phaser/scenes/RaceScene'
+
+const vehicleShadows = {
+  draw(_shadow: VehicleShadow, _raised: boolean): void {},
+  endFrame(): void {},
+}
 
 it('uses the actual raw Phaser TimeStep delta after reset instead of its smoothed callback delta', () => {
   const require = createRequire(import.meta.url)
   const TimeStep = require(`${process.cwd()}/node_modules/phaser/src/core/TimeStep.js`)
   const loop = new TimeStep({}, {})
   const advance = vi.fn()
-  const scene = { vehicleGraphics: {}, shadowGraphics: {}, upperVehicleGraphics: {}, effectGraphics: {}, lowerRaceEffects: {}, upperRaceEffects: {}, snapshot: {}, controller: { snapshot: () => ({ preferences: { pedalMode: 'auto' } }) }, raceSession: { advance, snapshot: () => ({ state: null }) }, controls: { consumeBoostRequest: () => false, snapshot: () => ({}) }, game: { loop } }
+  const scene = { vehicleGraphics: {}, vehicleShadows, upperVehicleGraphics: {}, effectGraphics: {}, lowerRaceEffects: {}, upperRaceEffects: {}, snapshot: {}, controller: { snapshot: () => ({ preferences: { pedalMode: 'auto' } }) }, raceSession: { advance, snapshot: () => ({ state: null }) }, controls: { consumeBoostRequest: () => false, snapshot: () => ({}) }, game: { loop } }
   Object.setPrototypeOf(scene, RaceScene.prototype)
   loop.deltaHistory = Array(10).fill(loop._target)
   loop.resetDelta()
@@ -30,7 +36,7 @@ it('waits for the first submitted race frame and preserves visible local countdo
   const controls = { consumeBoostRequest: () => false, snapshot: () => ({}) }
   const loop = { rawDelta: 4000 }
   const scene = new RaceScene(controller as never, { advance, snapshot } as never, controls as never, { geometry: {} as never })
-  Object.assign(scene, { vehicleGraphics: {}, shadowGraphics: {}, upperVehicleGraphics: {}, effectGraphics: {}, lowerRaceEffects: {}, upperRaceEffects: {}, snapshot: {}, game: { loop, events: { once } } })
+  Object.assign(scene, { vehicleGraphics: {}, vehicleShadows, upperVehicleGraphics: {}, effectGraphics: {}, lowerRaceEffects: {}, upperRaceEffects: {}, snapshot: {}, game: { loop, events: { once } } })
   const update = (mode: string, phase: string, rawDelta: number) => {
     loop.rawDelta = rawDelta
     // The scene exits after advancing, so this test needs no renderer.

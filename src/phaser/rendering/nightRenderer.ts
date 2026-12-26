@@ -1,3 +1,4 @@
+import { drawVehicleFixtures } from './vehicleLightRenderer'
 import type Phaser from 'phaser'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { VehicleLightTransform } from '@/phaser/rendering/vehicleRenderer'
@@ -237,14 +238,8 @@ export function renderNightLights(
     renderLampGlow(graphics, lamp)
   }
 
-  for (const vehicle of lights) {
-    for (const headlight of vehicle.headlights) {
-      graphics.fillStyle(0xfff2b2, 0.12)
-      graphics.fillCircle(headlight.x, headlight.y, 3.2)
-    }
-    for (const taillight of vehicle.taillights) {
-      graphics.fillStyle(0xff2438, vehicle.braking ? 0.42 : 0.2)
-      graphics.fillCircle(taillight.x, taillight.y, vehicle.braking ? 9 : 5)
-    }
-  }
+  drawVehicleFixtures(lights, (x, y, style) => {
+    graphics.fillStyle(style.color, style.alpha)
+    graphics.fillCircle(x, y, style.radius)
+  })
 }

@@ -12,6 +12,9 @@ import {
   transformVehicleLights,
   vehicleScaleOnPath,
 } from '@/phaser/rendering/vehicleRenderer'
+import { RecordingVehicleShadows } from '../fixtures/recordingVehicleShadows'
+import { drawVehicleFixtures } from '@/phaser/rendering/vehicleLightRenderer'
+import type { VehicleLightTransform } from '@/phaser/rendering/vehicleRenderer'
 
 vi.mock('phaser', () => ({ default: { Scene: class {}, WEBGL: 2 } }))
 import { RaceScene } from '@/phaser/scenes/RaceScene'
@@ -53,7 +56,6 @@ class RecordingGraphics {
   lineTo() {}
   closePath() {}
   fillPath() {}
-  fillEllipse() { this.positions.push({ ...this.translated }) }
   fillRect() {}
   lineStyle() {}
   strokePath() {}
@@ -83,15 +85,20 @@ function createRenderingScenario() {
   let graphicsQuality: 'low' | 'medium' = 'medium'
   const vehicleGraphics = new RecordingGraphics()
   const upperVehicleGraphics = new RecordingGraphics()
-  const shadowGraphics = new RecordingGraphics()
+  const vehicleShadows = new RecordingVehicleShadows()
   const nightLightGraphics = new RecordingGraphics()
   const beamRenderer = { render: vi.fn() }
   const scene = {
     renderGroundPresentation() {},
     vehicleGraphics,
     upperVehicleGraphics,
-    shadowGraphics,
-    nightLightGraphics,
+    vehicleShadows,
+    vehicleLights: {
+      render(lights: readonly VehicleLightTransform[]) {
+        nightLightGraphics.clear()
+        drawVehicleFixtures(lights, (x, y, style) => nightLightGraphics.fillCircle(x, y, style.radius))
+      },
+    },
     nightBeamRenderer: beamRenderer,
     effectGraphics: new RecordingGraphics(),
     raceEffectLayers: [{}, { raised: true }],
@@ -113,7 +120,7 @@ function createRenderingScenario() {
     path,
     vehicleGraphics,
     upperVehicleGraphics,
-    shadowGraphics,
+    vehicleShadows,
     nightLightGraphics,
     beamRenderer,
     state: () => state,
@@ -155,7 +162,6 @@ it('removes finished opponent bodies from both height layers while retaining the
     { x: 300, y: 100 },
     { x: 400, y: 100 },
   ])
-
   scene.finishOpponents()
   scene.draw()
   expect(scene.vehicleGraphics.positions).toEqual([{ x: 100, y: 100 }])
@@ -170,7 +176,7 @@ it('removes finished opponent bodies from both height layers while retaining the
 it('clears shadows of finished opponents while retaining active shadows', () => {
   const scene = createRenderingScenario()
   scene.draw()
-  expect(scene.shadowGraphics.positions).toHaveLength(8)
+  expect(scene.vehicleShadows.calls).toHaveLength(8)
 
   scene.finishOpponents()
   scene.draw()
@@ -178,11 +184,11 @@ it('clears shadows of finished opponents while retaining active shadows', () => 
   const player = vehicles[0]
   const active = vehicles[2]
   if (!player || !active) throw new Error('Missing race fixtures')
-  expect(scene.shadowGraphics.positions).toEqual([
-    projectVehicleShadow(player, scene.path.terrainSurface, false)?.center,
-    projectVehicleContactShadow(player)?.center,
-    projectVehicleShadow(active, scene.path.terrainSurface, false)?.center,
-    projectVehicleContactShadow(active)?.center,
+  expect(scene.vehicleShadows.calls).toEqual([
+    { shadow: projectVehicleShadow(player, scene.path.terrainSurface, false), raised: false },
+    { shadow: projectVehicleContactShadow(player), raised: false },
+    { shadow: projectVehicleShadow(active, scene.path.terrainSurface, false), raised: false },
+    { shadow: projectVehicleContactShadow(active), raised: false },
   ])
 })
 

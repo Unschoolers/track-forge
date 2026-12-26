@@ -524,3 +524,20 @@ skip drawing. Storage, ageing, ownership and deck selection stay independent
 of the camera. The renderer regression puts 240 segments at x = 10i through
 10i + 4 and checks a window from -300 to 300. This reduces line submissions
 from 240 to 31 for that layout. It measures submitted geometry only.
+
+### Vehicle shadows and lighting
+
+RaceScene reuses one 128 × 72 feathered shadow mask and adds two 64 × 64
+radial glow masks at night. This costs 36 KiB of raw RGBA by day and 68 KiB
+at night, excluding driver overhead. The scene reuses images across frames
+and releases them on shutdown. Four grounded cars use eight shadow quads by
+day, or four shadow quads and sixteen light quads at night. This removes
+per-frame ellipse and lamp path construction. Beam occlusion, bridge height
+and flight projection still use the original geometry.
+
+When upgrading Phaser, check rotated vehicles with four different body
+textures in a single WebGL batch. The quad shader currently compares an
+interpolated texture index to integer slots. BootScene rounds the index
+before multi-texture lookup to prevent missing triangles. Check portrait
+and landscape, including braking and a rematch. Repeat with Canvas to
+verify the shared masks independently of the WebGL shader.

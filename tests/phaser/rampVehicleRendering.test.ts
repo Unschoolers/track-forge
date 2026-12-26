@@ -1,3 +1,4 @@
+import { RecordingVehicleShadows } from '../fixtures/recordingVehicleShadows'
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { CAR_IDS, asTrackId, type Track, type Vector2 } from '@/domain/model'
@@ -13,6 +14,7 @@ import { RaceScene } from '@/phaser/scenes/RaceScene'
 import { isVehicleAboveStructures, renderVehicles, projectVehicleShadow, projectVehicleContactShadow, elevationVisualScale, vehicleScaleOnPath, renderGhostVehicle, renderNearbyVehicle, transformVehicleLights } from '@/phaser/rendering/vehicleRenderer'
 import { VEHICLE_VISUAL_SCALE, vehiclePaintColor } from '@/presentation/vehicleArtwork'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
+import type { VehicleShadow } from '@/phaser/rendering/vehicleRenderer'
 
 vi.mock('phaser', () => ({ default: { Scene: class {} } }))
 
@@ -43,7 +45,6 @@ class Graphics {
 	readonly fillColors: number[] = []
 	readonly bodies: { x: number; y: number }[] = []
 	readonly scales: { x: number; y: number }[] = []
-	readonly shadows: { x: number; y: number }[] = []
 	readonly outlines: { x: number; y: number }[] = []
 	private position = { x: 0, y: 0 }
 	private strokeWidth = 0
@@ -52,7 +53,6 @@ class Graphics {
 		this.bodies.length = 0
 		this.fillColors.length = 0
 		this.scales.length = 0
-		this.shadows.length = 0
 		this.outlines.length = 0
 		this.strokes = 0
 	}
@@ -81,9 +81,6 @@ class Graphics {
 		if (this.strokeWidth === 4) this.outlines.push({ ...this.position })
 	}
 	fillCircle() {}
-	fillEllipse() {
-		this.shadows.push({ ...this.position })
-	}
 }
 
 describe('ramp vehicle rendering', () => {
@@ -177,6 +174,7 @@ describe('ramp vehicle rendering', () => {
 			})
 			const upper = new Graphics()
 			const lower = new Graphics()
+			const vehicleShadows = new RecordingVehicleShadows()
 			const scene = {
     renderGroundPresentation() {},
 					snapshot: { preferences: {} },
@@ -187,7 +185,7 @@ describe('ramp vehicle rendering', () => {
 				},
 				vehicleGraphics: lower,
 				upperVehicleGraphics: upper,
-				shadowGraphics: new Graphics(),
+				vehicleShadows,
 				effectGraphics: new Graphics(),
 				raceEffectLayers: [{}, { raised: true }],
 				lowerRaceEffects: new Graphics(),
@@ -223,9 +221,10 @@ describe('ramp vehicle rendering', () => {
 					`ramp index ${index}, height ${road.height}`,
 				).toHaveLength(4)
 				expect(lower.bodies).toHaveLength(0)
-				expect(upper.shadows).toHaveLength(8)
-				for (const [index, shadow] of upper.shadows.entries()) {
-					const offset = Math.hypot(shadow.x - point.x, shadow.y - point.y)
+				expect(vehicleShadows.calls).toHaveLength(8)
+				expect(vehicleShadows.calls.every(({ raised }) => raised)).toBe(true)
+				for (const [index, { shadow }] of vehicleShadows.calls.entries()) {
+					const offset = Math.hypot(shadow.center.x - point.x, shadow.center.y - point.y)
 					if (index % 2 === 0) expect(offset).toBeGreaterThan(2)
 					expect(offset).toBeLessThan(4)
 				}
@@ -247,6 +246,7 @@ describe('ramp vehicle rendering', () => {
     const surface = path.roadSurface.at(index)
     const upper = new Graphics()
     const lower = new Graphics()
+    const vehicleShadows = new RecordingVehicleShadows()
     const vehicles = base.vehicles.map((vehicle, i) => ({
       ...vehicle,
       x: point.x + i,
@@ -263,7 +263,7 @@ describe('ramp vehicle rendering', () => {
       controls: { consumeBoostRequest: () => false, snapshot: () => ({ steering: 0, throttle: 1, braking: false }) },
       vehicleGraphics: lower,
       upperVehicleGraphics: upper,
-      shadowGraphics: new Graphics(),
+      vehicleShadows,
       effectGraphics: new Graphics(),
       raceEffectLayers: [{}, { raised: true }],
       lowerRaceEffects: new Graphics(),
@@ -304,6 +304,7 @@ describe('ramp vehicle rendering', () => {
     }
     const lower = new Graphics()
     const upper = new Graphics()
+    const vehicleShadows = new RecordingVehicleShadows()
     const drawTopper = vi.fn()
     const scene = {
       topperSprites: { beginFrame() {}, endFrame() {}, draw: drawTopper },
@@ -315,7 +316,7 @@ describe('ramp vehicle rendering', () => {
       controls: { consumeBoostRequest: () => false, snapshot: () => ({ steering: 0, throttle: 1, braking: false }) },
       vehicleGraphics: lower,
       upperVehicleGraphics: upper,
-      shadowGraphics: new Graphics(),
+      vehicleShadows,
       effectGraphics: new Graphics(),
       raceEffectLayers: [{}, { raised: true }],
       lowerRaceEffects: new Graphics(),
@@ -371,6 +372,7 @@ describe('ramp vehicle rendering', () => {
 		const point = requireFixture(path.points[index])
 		const upper = new Graphics()
 		const lower = new Graphics()
+		const vehicleShadows = new RecordingVehicleShadows()
 		let state = {
 			...base,
 			vehicles: [
@@ -394,7 +396,7 @@ describe('ramp vehicle rendering', () => {
 			},
 			vehicleGraphics: lower,
 			upperVehicleGraphics: upper,
-			shadowGraphics: new Graphics(),
+			vehicleShadows,
 			effectGraphics: new Graphics(),
 			raceEffectLayers: [{}, { raised: true }],
 			lowerRaceEffects: new Graphics(),
@@ -409,7 +411,7 @@ describe('ramp vehicle rendering', () => {
 		expect(upper.bodies).toHaveLength(0)
 		expect(upper.outlines).toEqual(lower.bodies)
 		expect(upper.strokes).toBeGreaterThan(0)
-		expect(upper.shadows).toHaveLength(0)
+		expect(vehicleShadows.calls.filter(({ raised }) => raised)).toHaveLength(0)
 
 		const covered = requireFixture(state.vehicles[0])
 		state = { ...state, vehicles: [{ ...covered, player: false }] }
@@ -467,8 +469,13 @@ it('scales player, AI, ghost and nearby body art at level two without shifting t
   renderGhostVehicle(graphics as never, ghost)
   expect(graphics.scales).toEqual([{ x: scale, y: scale }])
   graphics.clear()
-  renderNearbyVehicle(graphics as never, ghost, { draw })
-  expect(graphics.scales).toEqual([{ x: VEHICLE_VISUAL_SCALE, y: VEHICLE_VISUAL_SCALE }, { x: scale, y: scale }])
+  const nearbyShadowDraw = vi.fn<(shadow: VehicleShadow, raised: boolean) => void>()
+  renderNearbyVehicle(graphics as never, { ...ghost, angle: 0 }, { draw }, { draw: nearbyShadowDraw }, true)
+  expect(draw).toHaveBeenLastCalledWith(car.car, car.x, car.y, { angle: 0, scaleX: scale, scaleY: scale, depth: 5 })
+  expect(nearbyShadowDraw).toHaveBeenCalledWith({
+    center: { x: ghost.x + 2 * VEHICLE_VISUAL_SCALE, y: ghost.y + 3 * VEHICLE_VISUAL_SCALE }, angle: 0,
+    length: 34 * VEHICLE_VISUAL_SCALE, width: 17 * VEHICLE_VISUAL_SCALE, alpha: 0.2,
+  }, true)
   const groundShadow = projectVehicleShadow({ ...car, z: 0 }, path.terrainSurface, false, 0)
   const highShadow = projectVehicleShadow(car, path.terrainSurface, false, 48)
   if (!groundShadow || !highShadow) throw new Error('Expected day shadows')
