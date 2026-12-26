@@ -1,5 +1,7 @@
 export const STORAGE_KEYS = {
+  racerPersonality: 'trackforge-racer-voice-v1',
   quests: 'trackforge-quests-v1',
+  dialogue: 'trackforge-dialogue-v1',
   accountWelcome: 'trackforge-account-welcome-v1',
   promotions: 'trackforge-promotions-v1',
   installationId: 'trackforge-installation-id-v1',

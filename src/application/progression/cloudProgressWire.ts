@@ -269,6 +269,7 @@ export interface CloudProgressPort {
   readonly shop?: ShopClient
   recordDrivingTime?(owner: import('./drivingTimeRecorder').DrivingOwner,
     minutes: readonly import('./drivingTimeRecorder').DrivingMinute[]): Promise<void>
+  syncRacerDialogue?(racerId: string, entries: readonly import('@/domain/dialogue/memory').DialogueMemory[]): Promise<readonly import('@/domain/dialogue/memory').DialogueMemory[]>
   readonly emailOnly?: boolean
   requestEmailCode?(email: string): Promise<{ challengeId: string }>
   verifyEmailCode?(challengeId: string, code: string, secureGuest: boolean): Promise<CloudAccount>

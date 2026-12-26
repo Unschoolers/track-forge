@@ -13,6 +13,8 @@ import { getConfig } from '../../src/infrastructure/config.js'
 import { issueSession, sessionStore } from '../../src/auth/deviceSessions.js'
 import { deviceSessionHandler } from '../../src/auth/deviceSessionRoutes.js'
 import { personalSyncHandler } from '../../src/tracks/personalSync.js'
+import { racerDialogueMemoryHandler } from '../../src/dialogue/racerDialogueMemoryRoutes.js'
+import { BUNDLED_RACERS } from '../../../../src/domain/dialogue/identity.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -234,6 +236,11 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   seed('inbox', { id: 'challenge:outgoing', userId: other, owner, kind: 'track-challenge' })
   seed('inbox', { id: 'challenge:unrelated', userId: other, owner: '333', kind: 'track-challenge' })
   const legacyToken = googleToken(owner)
+  const memoryRequest = (token: string) => ({ ...request(token, { entries: [{
+    id: '00000000-0000-4000-8000-000000000001', at: now, story: 'late-apex', tone: 'optimistic', voice: 'cool',
+  }] }), params: { id: BUNDLED_RACERS.blue } })
+  expect((await racerDialogueMemoryHandler(memoryRequest(device.accessToken), context)).status).toBe(200)
+  expect((await racerDialogueMemoryHandler(memoryRequest(secondDevice.accessToken), context)).status).toBe(200)
   expect((await accountDeletionHandler(request(undefined, {}, undefined, 'GET'), context)).status).toBe(200)
   expect((await accountDeletionHandler(request(undefined, { confirm: true }, origin), context)).status).toBe(401)
   expect((await accountDeletionHandler(request(legacyToken, { confirm: true, userId: other }, origin), context)).status).toBe(400)
@@ -252,6 +259,7 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
     accountDeletionHandler(request(device.accessToken, { confirm: true }), context),
   ])
   expect([oldClient.status, sessionClient.status, renewal.status, issueAgain.status, repeat.status]).toEqual([410, 410, 410, 410, 202])
+  expect((await racerDialogueMemoryHandler(memoryRequest(device.accessToken), context)).status).toBe(410)
   await timer()
   expect(rows.players.get(`${owner}:progress`)).toBeDefined()
   now += DELETION_GRACE_MS + 1
@@ -263,6 +271,9 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   expect(marker()?.releaseAfter).toBe(now + DELETION_FENCE_MS)
   expect(rows.players.get(`${owner}:progress`)).toBeUndefined()
   expect(rows.players.get(`${other}:progress`)).toBeDefined()
+  const memoryId = `racer-dialogue-memory:${BUNDLED_RACERS.blue}`
+  expect(rows.players.has(`${owner}:${memoryId}`)).toBe(false)
+  expect(rows.players.has(`${other}:${memoryId}`)).toBe(true)
   expect(rows.records.get(`${board}:cup-podium-final-v1`)).toBeDefined()
   expect(rows.records.size).toBe(4)
   expect(rows.ghosts.size).toBe(3)
