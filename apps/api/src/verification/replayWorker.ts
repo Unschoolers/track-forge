@@ -30,9 +30,14 @@ export class ReplayWorkerPool implements ReplayVerifier {
   }
 
   private runIsolated(request: ReplayWorkerRequest): Promise<VerifiedProof> {
-    const slot = this.slots.find(candidate => !candidate.busy)
-    if (!slot) throw new Error('Replay worker admission invariant failed.')
-    return slot.verify(request)
+    let idleSlot: ReplayWorkerSlot | undefined
+    for (const slot of this.slots) {
+      if (slot.busy) continue
+      if (slot.reusable) return slot.verify(request)
+      idleSlot ??= slot
+    }
+    if (!idleSlot) throw new Error('Replay worker admission invariant failed.')
+    return idleSlot.verify(request)
   }
 }
 
@@ -44,10 +49,14 @@ class ReplayWorkerSlot {
   private broken = false
   private jobs = 0
 
+  get reusable(): boolean { return this.worker !== undefined && !this.needsRetirement }
+
+  private get needsRetirement(): boolean { return this.broken || this.jobs >= MAX_JOBS_PER_WORKER }
+
   async verify(request: ReplayWorkerRequest): Promise<VerifiedProof> {
     this.busy = true
     try {
-      if (this.broken || this.jobs >= MAX_JOBS_PER_WORKER) await this.retire()
+      if (this.needsRetirement) await this.retire()
       const worker = this.worker ?? this.start()
       worker.ref()
       const id = ++this.jobs

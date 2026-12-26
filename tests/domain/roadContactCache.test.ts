@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { createRace } from '@/domain/race/raceFactory'
+import { cachedRaceRoadContact } from '@/domain/race/raceRoadContactCache'
 import { PLAYER_ROUTE_WINDOW, raceVehicleContext } from '@/domain/race/raceVehicleStepper'
 import { getVehicleStepContext } from '@/domain/race/trackContext'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
@@ -90,4 +91,31 @@ it('bounds contact storage and separates different route search windows', () => 
   const beforeEviction = at.mock.calls.length
   expect(raceVehicleContext(race, rival)).toEqual(first)
   expect(at.mock.calls.length).toBeGreaterThan(beforeEviction)
+})
+
+it('keeps signed-zero contact keys distinct', () => {
+  const path = stage()
+  const at = vi.fn(path.roadSurface.at)
+  const race = createRace({ path: { ...path, roadSurface: { ...path.roadSurface, at } },
+    routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'normal', laps: 1 })
+  const vehicle = requireFixture(race.vehicles[0])
+  const positiveZero = { ...vehicle, x: 0 }
+  const negativeZero = { ...vehicle, x: -0 }
+  at.mockClear()
+
+  raceVehicleContext(race, positiveZero)
+  const beforeNegativeZero = at.mock.calls.length
+  raceVehicleContext(race, negativeZero)
+  expect(at.mock.calls.length).toBeGreaterThan(beforeNegativeZero)
+  const afterNegativeZero = at.mock.calls.length
+  raceVehicleContext(race, negativeZero)
+  expect(at.mock.calls.length).toBe(afterNegativeZero)
+
+  cachedRaceRoadContact(race, vehicle, 0)
+  const beforeNegativeRadius = at.mock.calls.length
+  cachedRaceRoadContact(race, vehicle, -0)
+  expect(at.mock.calls.length).toBeGreaterThan(beforeNegativeRadius)
+  const afterNegativeRadius = at.mock.calls.length
+  cachedRaceRoadContact(race, vehicle, -0)
+  expect(at.mock.calls.length).toBe(afterNegativeRadius)
 })

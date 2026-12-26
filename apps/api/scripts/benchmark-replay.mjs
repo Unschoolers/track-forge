@@ -8,6 +8,7 @@ import { MAX_REPLAY_TICKS } from '../dist/apps/api/src/verification/replayContra
 const cars = ['blue', 'red', 'green', 'yellow']
 const surfaces = ['street', 'dirt', 'ice']
 const samples = 5
+const concurrentBatches = 10
 const budgetMs = 100
 const now = 1_800_000_000_000
 
@@ -62,6 +63,13 @@ async function benchmarkCase(car, surface, pool) {
   return { car, surface, ticks, proofBytes: Buffer.byteLength(request.raw), directMs, workerMs }
 }
 
+// The first batch on each new pool includes the cost of starting its workers.
+// Keep those samples in the original aggregate and its enforcement threshold.
+function workerTimings(durations, firstBatchSize) {
+  return { latency: stats(durations), coldLatency: stats(durations.slice(0, firstBatchSize)),
+    warmLatency: stats(durations.slice(firstBatchSize)) }
+}
+
 async function benchmarkConcurrent() {
   // Longer straight stages with mixed surfaces and distant terrain. No AI,
   // pose injection or shortcuts; generate legal proof inputs outside timing.
@@ -72,7 +80,7 @@ async function benchmarkConcurrent() {
   const inputs = await Promise.all([fixture('blue', content), fixture('red', content)])
   const pool = new ReplayWorkerPool()
   const durations = []
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < concurrentBatches; i++) {
     const jobs = inputs.map(input => measure(() => pool.verify(input.request)))
     const overflow = pool.verify(inputs[0].request).then(
       () => { throw new Error('Unexpected third worker admission.') },
@@ -85,7 +93,8 @@ async function benchmarkConcurrent() {
       durations.push(result.ms)
     }
   }
-  return { description: 'two concurrent legal 12k-unit mixed-surface stages, 1500 terrain cells', ticks: inputs.map(input => input.ticks), latency: stats(durations) }
+  return { description: 'two concurrent legal 12k-unit mixed-surface stages, 1500 terrain cells', ticks: inputs.map(input => input.ticks),
+    ...workerTimings(durations, inputs.length) }
 }
 
 async function benchmarkRejected() {
@@ -94,7 +103,7 @@ async function benchmarkRejected() {
     controls: [[MAX_REPLAY_TICKS, 0, 0, 0, 0]] })
   const pool = new ReplayWorkerPool()
   const durations = []
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < samples; i++) {
     const { ms } = await measure(async () => {
       try {
         await pool.verify({ ...request, raw })
@@ -106,7 +115,7 @@ async function benchmarkRejected() {
     })
     durations.push(ms)
   }
-  return { ticks: MAX_REPLAY_TICKS, latency: stats(durations) }
+  return { ticks: MAX_REPLAY_TICKS, ...workerTimings(durations, 1) }
 }
 
 const pool = new ReplayWorkerPool()
