@@ -3,7 +3,7 @@ import { crc32 } from '@/domain/contentStudio/raster'
 /** Already-compressed artwork is stored without a second compression pass. */
 export interface ZipEntry { readonly name: string; readonly bytes: Uint8Array }
 
-export const MAX_STORED_ZIP_BYTES = 64 * 1024 * 1024
+export const MAX_STORED_ZIP_BYTES = 67_108_864 // 64 MiB
 const MAX_ENTRIES = 0xffff
 const UTF8_FLAG = 0x0800
 const DOS_DATE = 0x0021 // January 1, 1980; deterministic exports.

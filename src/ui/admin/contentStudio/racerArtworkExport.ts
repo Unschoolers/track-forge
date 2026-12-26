@@ -5,6 +5,7 @@ import type { RacerClient } from './racerClient'
 
 type ArtClient = Pick<RacerClient, 'listAssets' | 'readAsset'>
 const MANIFEST_FILE = 'artwork-manifest.json'
+const MANIFEST_INDENT = 2
 const EXPORT_NAME = 'wheeligans-legendary-artwork.zip'
 const URL_RELEASE_DELAY_MS = 1000
 const PNG_PREFIX = 'data:image/png;base64,'
@@ -56,7 +57,7 @@ export async function exportLegendaryArtwork(client: ArtClient, progress: (statu
     entries.push(entry); artwork.push(metadata)
   }
   const manifest = { format: 'wheeligans-legendary-artwork', version: 1, artwork }
-  entries.push({ name: MANIFEST_FILE, bytes: new TextEncoder().encode(JSON.stringify(manifest, null, 2)) })
+  entries.push({ name: MANIFEST_FILE, bytes: new TextEncoder().encode(JSON.stringify(manifest, null, MANIFEST_INDENT)) })
   progress('Preparing ZIP…')
   return { bytes: createStoredZip(entries), count: artwork.length }
 }

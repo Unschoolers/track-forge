@@ -86,8 +86,8 @@ it('downloads one ZIP only after a successful manual export and restores the act
   const createUrl = vi.fn(() => 'blob:legendary')
   const revokeUrl = vi.fn()
   vi.stubGlobal('URL', class extends URL {
-    static createObjectURL = createUrl
-    static revokeObjectURL = revokeUrl
+    static override createObjectURL = createUrl
+    static override revokeObjectURL = revokeUrl
   })
   vi.useFakeTimers()
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {

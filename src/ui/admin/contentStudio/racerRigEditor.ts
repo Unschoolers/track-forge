@@ -6,13 +6,17 @@ import { createLegendaryArtworkExporter } from './racerArtworkExport'
 import { createRigArtworkPicker } from './racerRigArtworkPicker'
 import { firstRigKey, RacerRigWorkspace, rigError } from './racerRigWorkspace'
 
+function createRigStatus() {
+  const status = element('p', 'admin-status racer-rig-status')
+  status.setAttribute('role', 'status')
+  return status
+}
+
 export function createRacerRigEditor(client: RacerClient) {
   const root = createUiSurface('section', 'racer-rig-editor', 'dense')
   const sourceStatus = element('p', 'admin-status')
-  const loadStatus = element('p', 'admin-status racer-rig-status')
-  loadStatus.setAttribute('role', 'status')
-  const status = element('p', 'admin-status racer-rig-status')
-  status.setAttribute('role', 'status')
+  const loadStatus = createRigStatus()
+  const status = createRigStatus()
   const retry = button('Reload artwork list', 'racer-rig-retry', () => { void refresh() }, 'tf-menu-action')
   retry.hidden = true
   const workspace = new RacerRigWorkspace(status)
