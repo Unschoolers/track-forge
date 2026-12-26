@@ -278,7 +278,7 @@ describe('Championship event presentation', () => {
       expect(start?.disabled).toBe(false)
       start?.click()
       expect(callbacks.startWeekly).toHaveBeenLastCalledWith(Date.UTC(2026, 10, 30) / 86400000)
-      overlay.querySelector<HTMLButtonElement>('[data-action="cup-select-leaderboard"]')?.click()
+      overlay.querySelector<HTMLButtonElement>('.cup-prep-rules [data-action="cup-select-leaderboard"]')?.click()
       expect(callbacks.navigate).toHaveBeenLastCalledWith('leaderboard')
     } finally { vi.useRealTimers() }
   })
@@ -704,7 +704,15 @@ function checkPreparationLayout(overlay: HTMLElement) {
   expect(rules?.querySelector('.cup-collectible-reward')).toBeTruthy()
   expect(bodyChildren[1]?.classList.contains('cup-weekly-lineup-surface')).toBe(true)
   expect(overlay.querySelector('.cup-event-overview, .cup-rank-lockup')).toBeNull()
-  overlay.querySelector<HTMLButtonElement>('[data-action=cup-rules]')?.click()
-  expect(rules?.hidden).toBe(false)
+  const toggle = overlay.querySelector<HTMLButtonElement>('[data-action="cup-rules"]')
+  const body = overlay.querySelector<HTMLElement>('.modal-body')
+  if (!toggle || !body || !rules) throw new Error('Missing weekly Cup rules controls')
+  expect(toggle.getAttribute('aria-controls')).toBe(rules.id)
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  body.scrollTop = 100
+  toggle.click()
+  expect(body.scrollTop).toBe(0)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(rules.hidden).toBe(false)
   expect(overlay.dataset.featuredCar).toBe('blue')
 }
