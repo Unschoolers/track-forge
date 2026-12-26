@@ -1,27 +1,29 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { height, width } from '@/presentation/racerMotion/mesh'
 import { rigLandmarks, type RigLandmark, type RigProfile } from '@/presentation/racerMotion/rigEditing'
+import { createRigMarkers } from './racerRigMarkers'
+import { bindRigPointer } from './racerRigPointer'
+import { fitRigView, maxRigZoom, rigImageTransform, rigZoomStep, zoomRigView, type RigView } from './racerRigViewport'
 
-const labels = {
-  hip: 'Hip', neck: 'Neck', head: 'Head', hair: 'Hair', reach: 'Reaching arm',
-  prop: 'Other arm / prop', eye0: 'Eye 1', eye1: 'Eye 2',
-} satisfies Record<RigLandmark, string>
-export const jointLabel = (id: RigLandmark) => labels[id]
-const links: readonly (readonly [RigLandmark, RigLandmark])[] = [
-  ['hip', 'neck'], ['neck', 'head'], ['head', 'hair'], ['neck', 'reach'],
-  ['neck', 'prop'], ['head', 'eye0'], ['head', 'eye1'],
-]
-
-function createHandles(overlay: HTMLElement, onJoint: (id: RigLandmark) => void) {
-  const handles = new Map<RigLandmark, HTMLButtonElement>()
-  for (const id of Object.keys(labels) as RigLandmark[]) {
-    const handle = button('', `racer-rig-${id}`, () => onJoint(id), 'racer-rig-joint')
-    handle.setAttribute('aria-label', labels[id])
-    handle.dataset.joint = id
-    overlay.append(handle)
-    handles.set(id, handle)
+function createZoomControls(zoomBy: (delta: number) => void, reset: () => void, togglePan: () => void) {
+  const root = createUiSurface('div', 'racer-rig-zoom')
+  const minus = button('−', 'racer-rig-zoom-out', () => zoomBy(-rigZoomStep), 'tf-menu-action')
+  minus.setAttribute('aria-label', 'Zoom out')
+  const value = element('output', 'racer-rig-zoom-value', '100%')
+  const plus = button('+', 'racer-rig-zoom-in', () => zoomBy(rigZoomStep), 'tf-menu-action')
+  plus.setAttribute('aria-label', 'Zoom in')
+  const fit = button('Fit', 'racer-rig-zoom-fit', reset, 'tf-menu-action')
+  const pan = button('Pan', 'racer-rig-pan', togglePan, 'tf-menu-action')
+  pan.setAttribute('aria-label', 'Pan artwork')
+  root.append(minus, value, plus, fit, pan)
+  return {
+    root, render: (view: RigView, panning: boolean) => {
+      value.textContent = `${Math.round(view.zoom * 100)}%`
+      minus.disabled = fit.disabled = pan.disabled = view.zoom === 1
+      plus.disabled = view.zoom === maxRigZoom
+      pan.setAttribute('aria-pressed', String(panning))
+    },
   }
-  return handles
 }
 
 export function createRacerRigStage(onJoint: (id: RigLandmark) => void, onMove: (id: RigLandmark, x: number, y: number) => void, onTap: () => void) {
@@ -34,73 +36,43 @@ export function createRacerRigStage(onJoint: (id: RigLandmark) => void, onMove: 
   canvas.hidden = true
   canvas.addEventListener('click', onTap)
   const overlay = element('div', 'racer-rig-overlay')
-  const bones = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  bones.setAttribute('viewBox', `0 0 ${width} ${height}`)
-  bones.setAttribute('preserveAspectRatio', 'none')
-  bones.setAttribute('aria-hidden', 'true')
-  const lines = links.map(([from, to]) => {
-    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line')
-    bones.append(line)
-    return { from, to, line }
-  })
-  overlay.append(bones)
-  const handles = createHandles(overlay, onJoint)
+  const markers = createRigMarkers(overlay, onJoint)
+  root.append(image, canvas, overlay)
   let profile: RigProfile | undefined
   let selected: RigLandmark = 'head'
-  let drag: { pointer: number; id: RigLandmark; dx: number; dy: number } | undefined
+  let view = fitRigView
+  let panning = false
 
-  function local(event: PointerEvent) {
-    const rect = overlay.getBoundingClientRect()
-    return { x: (event.clientX - rect.left) * width / Math.max(1, rect.width), y: (event.clientY - rect.top) * height / Math.max(1, rect.height) }
+  function draw() {
+    image.style.transform = rigImageTransform(view)
+    overlay.classList.toggle('racer-rig-overlay--pan', panning)
+    if (profile) markers.render(profile, selected, view)
+    zoom.render(view, panning)
   }
-  function start(event: PointerEvent) {
-    if (drag || event.button !== 0 || !profile) return
-    const point = local(event)
-    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-joint]') : null
-    const joint = rigLandmarks(profile).find(item => item.id === target?.dataset.joint)
-    const id = joint?.id ?? selected
-    onJoint(id)
-    drag = { pointer: event.pointerId, id, dx: joint ? joint.x - point.x : 0, dy: joint ? joint.y - point.y : 0 }
-    overlay.setPointerCapture?.(event.pointerId)
-    if (!joint) onMove(id, point.x, point.y)
+  function setView(value: RigView) {
+    view = value
+    if (view.zoom === 1) panning = false
+    draw()
   }
-  function move(event: PointerEvent) {
-    if (!drag || event.pointerId !== drag.pointer) return
-    const { x, y } = local(event)
-    onMove(drag.id, x + drag.dx, y + drag.dy)
+  function center(zoomLevel: number) {
+    const point = profile && rigLandmarks(profile).find(item => item.id === selected)
+    setView(zoomRigView(zoomLevel, point ?? { x: width / 2, y: height / 2 }))
   }
-  function end(event: PointerEvent) {
-    if (drag?.pointer === event.pointerId) drag = undefined
-  }
-  overlay.addEventListener('pointerdown', start)
-  overlay.addEventListener('pointermove', move)
-  overlay.addEventListener('pointerup', end)
-  overlay.addEventListener('pointercancel', end)
-  overlay.addEventListener('lostpointercapture', end)
-  root.append(image, canvas, overlay)
-
+  const cancelDrag = bindRigPointer({ overlay, state: () => ({ profile, selected, view, panning }), onJoint, onMove, setView })
+  function resetView() { cancelDrag(); setView(fitRigView) }
+  const zoom = createZoomControls(delta => { cancelDrag(); center(view.zoom + delta) }, resetView, () => {
+    cancelDrag(); panning = !panning; draw()
+  })
   function render(value: RigProfile, active: RigLandmark) {
-    profile = value; selected = active
-    const points = new Map(rigLandmarks(value).map(point => [point.id, point]))
-    for (const [id, handle] of handles) {
-      const point = points.get(id)
-      handle.hidden = !point
-      if (!point) continue
-      handle.style.left = `${point.x / width * 100}%`
-      handle.style.top = `${point.y / height * 100}%`
-      handle.setAttribute('aria-pressed', String(id === active))
-    }
-    for (const { from, to, line } of lines) {
-      const a = points.get(from), b = points.get(to)
-      line.style.display = a && b ? '' : 'none'
-      if (!a || !b) continue
-      line.setAttribute('x1', String(a.x)); line.setAttribute('y1', String(a.y))
-      line.setAttribute('x2', String(b.x)); line.setAttribute('y2', String(b.y))
-    }
+    profile = value; selected = active; draw()
   }
-  return { root, image, canvas, render, preview: (playing: boolean) => {
-    drag = undefined
-    image.hidden = overlay.hidden = playing
-    canvas.hidden = !playing
-  } }
+  return {
+    root, image, canvas, controls: zoom.root, render, resetView,
+    focus: () => { if (view.zoom > 1) center(view.zoom) },
+    preview: (playing: boolean) => {
+      cancelDrag()
+      image.hidden = overlay.hidden = zoom.root.hidden = playing
+      canvas.hidden = !playing
+    },
+  }
 }

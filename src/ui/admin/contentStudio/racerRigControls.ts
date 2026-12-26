@@ -1,7 +1,7 @@
 import { createUiSurface, element } from '@/ui/dom'
 import { height, width } from '@/presentation/racerMotion/mesh'
 import { moveRigLandmark, rigLandmarks, setRigDirection, setRigEye, setRigEyeCount, setRigGesture, setRigIntensity, setRigLift, type RigLandmark, type RigProfile } from '@/presentation/racerMotion/rigEditing'
-import { jointLabel } from './racerRigStage'
+import { jointCode, jointName } from './racerRigMarkers'
 
 function range(label: string, bounds: readonly [number, number, number], onChange: (value: number) => void, format: (value: number) => string = String) {
   const [min, max, step] = bounds
@@ -47,7 +47,8 @@ export function createRigControls(get: () => RigProfile, joint: () => RigLandmar
   const slope = range('Eye angle', [-.9, .9, .05], value => update(setRigEye(get(), eyeIndex(), eye()?.[2] ?? 8, value)), value => value.toFixed(2))
   const eyeControls = element('div', 'racer-rig-eye-controls')
   eyeControls.append(radius.root, slope.root)
-  edit.append(points.root, x.root, y.root, count.root, eyeControls)
+  points.root.classList.add('racer-rig-selection')
+  edit.append(x.root, y.root, count.root, eyeControls)
   const gesture = createUiSurface('section', 'racer-rig-group')
   const direction = choice('Lean direction', [['1', 'Right'], ['-1', 'Left']], value => update(setRigDirection(get(), value === '-1' ? -1 : 1)))
   const gestureX = range('Arm movement X', [-16, 16, 1], value => update(setRigGesture(get(), value, get().rig.gesture[1])))
@@ -57,10 +58,10 @@ export function createRigControls(get: () => RigProfile, joint: () => RigLandmar
   let lastCount = -1
   function render(value: RigProfile, selected: RigLandmark, playing: boolean) {
     intensity.render(Math.round(value.intensity * 100))
-    edit.hidden = gesture.hidden = playing
+    edit.hidden = gesture.hidden = points.root.hidden = playing
     const landmarks = rigLandmarks(value)
     if (lastCount !== landmarks.length) {
-      points.select.replaceChildren(...landmarks.map(item => new Option(jointLabel(item.id), item.id)))
+      points.select.replaceChildren(...landmarks.map(item => new Option(`${jointCode(item.id, value.rig.eyes.length)} – ${jointName(item.id, value.rig.eyes.length)}`, item.id)))
       lastCount = landmarks.length
     }
     points.select.value = selected
@@ -73,5 +74,5 @@ export function createRigControls(get: () => RigProfile, joint: () => RigLandmar
     direction.select.value = String(value.rig.direction)
     gestureX.render(value.rig.gesture[0]); gestureY.render(value.rig.gesture[1]); lift.render(value.rig.lift)
   }
-  return { movement, edit, gesture, render }
+  return { movement, selection: points.root, edit, gesture, render }
 }

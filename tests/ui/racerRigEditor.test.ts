@@ -81,3 +81,90 @@ it('moves a joint with touch-style pointer coordinates at a scaled portrait size
   action('save').click()
   expect(loadRigProfile(localStorage, key).rig.head).toEqual([220, 60])
 })
+
+it('shows short codes and full joint names, without relying on colors', () => {
+  expect(action('head').textContent).toBe('HD')
+  expect(action('hair').textContent).toBe('HR')
+  expect(action('eye0').textContent).toBe('LE')
+  expect(action('eye1').textContent).toBe('RE')
+  expect(action('eye0').getAttribute('aria-label')).toBe('Left eye')
+  expect(action('eye1').getAttribute('aria-label')).toBe('Right eye')
+  const picker = control<HTMLSelectElement>('select[aria-label="Selected joint"]')
+  expect([...picker.options].map(option => option.text)).toContain('LE – Left eye')
+  picker.value = 'eye1'
+  picker.dispatchEvent(new Event('change'))
+  expect(action('eye1').getAttribute('aria-pressed')).toBe('true')
+  expect(editor.dirty()).toBe(false)
+})
+
+it('uses E for a single visible eye and hides the absent eye', () => {
+  action('eye1').click()
+  const count = control<HTMLSelectElement>('select[aria-label="Visible eyes"]')
+  count.value = '1'
+  count.dispatchEvent(new Event('change'))
+  expect(action('eye0').textContent).toBe('E')
+  expect(action('eye1').hidden).toBe(true)
+  expect(action('head').getAttribute('aria-pressed')).toBe('true')
+})
+
+function scaledOverlay() {
+  const overlay = control<HTMLElement>('.racer-rig-overlay')
+  vi.spyOn(overlay, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 50, 210, 280))
+  return overlay
+}
+function pointer(target: Element, name: string, x: number, y: number) {
+  target.dispatchEvent(new MouseEvent(name, { bubbles: true, button: 0, clientX: x, clientY: y }))
+}
+function selectJoint(id: string) {
+  const picker = control<HTMLSelectElement>('select[aria-label="Selected joint"]')
+  picker.value = id
+  picker.dispatchEvent(new Event('change'))
+}
+
+it('zooms and fits the art without editing the rig, with a separate pan mode', () => {
+  const image = control<HTMLImageElement>('.racer-rig-image')
+  const value = control<HTMLOutputElement>('.racer-rig-zoom-value')
+  const overlay = scaledOverlay()
+  expect(value.textContent).toBe('100%')
+  action('zoom-in').click()
+  expect(value.textContent).toBe('150%')
+  const centered = image.style.transform
+  expect(centered).toContain('scale(1.5)')
+  action('pan').click()
+  expect(action('pan').getAttribute('aria-pressed')).toBe('true')
+  pointer(overlay, 'pointerdown', 120, 100)
+  pointer(overlay, 'pointermove', 100, 80)
+  pointer(overlay, 'pointerup', 100, 80)
+  expect(image.style.transform).not.toBe(centered)
+  expect(editor.dirty()).toBe(false)
+  action('zoom-out').click()
+  expect(value.textContent).toBe('100%')
+  expect(action('pan').getAttribute('aria-pressed')).toBe('false')
+  action('zoom-in').click()
+  action('zoom-fit').click()
+  expect(value.textContent).toBe('100%')
+  expect(image.style.transform).toBe('translate(0%, 0%) scale(1)')
+  expect(editor.dirty()).toBe(false)
+})
+
+it('maps a zoomed tap back to unscaled artwork coordinates when selecting an offscreen joint', () => {
+  const overlay = scaledOverlay()
+  action('zoom-in').click()
+  selectJoint('prop')
+  // At 150%, selected prop [298,206] centers to translation [-210,-29].
+  // Scaled portrait client [134,187] is projected frame [228,274].
+  pointer(overlay, 'pointerdown', 134, 187)
+  pointer(overlay, 'pointerup', 134, 187)
+  action('save').click()
+  expect(loadRigProfile(localStorage, key).rig.prop).toEqual([292, 202])
+})
+
+it('hides zoom and the named joint selector while playing and keeps zoom when returning to edit', () => {
+  action('zoom-in').click()
+  action('play').click()
+  expect(action('zoom-in').closest('[hidden]')).not.toBeNull()
+  expect(control('select[aria-label="Selected joint"]').closest('[hidden]')).not.toBeNull()
+  action('play').click()
+  expect(action('zoom-in').closest('[hidden]')).toBeNull()
+  expect(control('.racer-rig-zoom-value').textContent).toBe('150%')
+})
