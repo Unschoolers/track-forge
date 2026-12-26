@@ -112,3 +112,14 @@
 
 .racer-rig-gallery .racer-rig-legendary-filter { justify-self: start; min-height: 44px; padding-inline: .85rem; }
 .racer-rig-legendary-filter[aria-pressed="true"] { outline: 2px solid var(--color-accent); outline-offset: -2px; color: var(--color-accent); }
+
+.racer-rig-session { display: grid; min-width: 0; }
+.layered-rig-stage .racer-rig-canvas { transform-origin: top left; }
+.layered-rig-mesh { fill: none; stroke: #7ae9ff; stroke-width: 1; opacity: .65; vector-effect: non-scaling-stroke; }
+.layered-rig-handles { position: absolute; inset: 0; pointer-events: none; }
+.layered-rig-handles .racer-rig-joint { pointer-events: auto; }
+.layered-rig-workspace .racer-rig-row button[aria-pressed="true"],
+.layered-rig-workspace .racer-rig-group > button[aria-pressed="true"] { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.layered-rig-workspace .racer-rig-group { width: 100%; box-sizing: border-box; }
+.layered-rig-workspace .racer-rig-art > .racer-rig-group { justify-self: stretch; }
+

@@ -62,11 +62,11 @@ export async function exportLegendaryArtwork(client: ArtClient, progress: (statu
   return { bytes: createStoredZip(entries), count: artwork.length }
 }
 
-function downloadArtwork(bytes: Uint8Array<ArrayBuffer>): void {
+export function downloadRigArchive(bytes: Uint8Array<ArrayBuffer>, filename: string): void {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }))
   const link = element('a')
   link.href = url
-  link.download = EXPORT_NAME
+  link.download = filename
   link.hidden = true
   document.body.append(link)
   try { link.click() }
@@ -93,7 +93,7 @@ export function createLegendaryArtworkExporter(client: ArtClient) {
       const result = await exportLegendaryArtwork(client, text => { status.textContent = text }, controller.signal)
       if (controller.signal.aborted) return
       if (!result) { status.textContent = 'No custom Legendary artwork found.'; return }
-      downloadArtwork(result.bytes)
+      downloadRigArchive(result.bytes, EXPORT_NAME)
       status.textContent = `Download started: ${result.count} Legendary artwork file(s).`
     } catch (error) {
       if (!controller.signal.aborted) status.textContent = error instanceof Error ? error.message : 'Could not export Legendary artwork.'
@@ -115,3 +115,4 @@ export function createLegendaryArtworkExporter(client: ArtClient) {
     },
   }
 }
+

@@ -1,95 +1,122 @@
 import './racerRigEditor.css'
 import { button, createUiSurface, element } from '@/ui/dom'
+import type { LayeredRigPackage } from '@/presentation/racerMotion/layeredRigFormat'
 import type { RacerClient } from './racerClient'
 import { bundledRigArtwork, savedRigArtwork, type RigArtworkOption } from './racerRigSources'
 import { createLegendaryArtworkExporter } from './racerArtworkExport'
 import { createRigArtworkPicker } from './racerRigArtworkPicker'
-import { firstRigKey, RacerRigWorkspace, rigError } from './racerRigWorkspace'
+import { firstRigKey, rigError } from './racerRigWorkspace'
+import { RacerRigWorkspaceHost } from './racerRigWorkspaceHost'
+import { createLayeredRigImporter } from './racerLayeredRigImporter'
 
-function createRigStatus() {
-  const status = element('p', 'admin-status racer-rig-status')
-  status.setAttribute('role', 'status')
-  return status
-}
-
-export function createRacerRigEditor(client: RacerClient) {
-  const root = createUiSurface('section', 'racer-rig-editor', 'dense')
-  const sourceStatus = element('p', 'admin-status')
-  const loadStatus = createRigStatus()
-  const status = createRigStatus()
-  const retry = button('Reload artwork list', 'racer-rig-retry', () => { void refresh() }, 'tf-menu-action')
-  retry.hidden = true
-  const workspace = new RacerRigWorkspace(status)
-  const workArea = element('div', 'racer-rig-work-area')
-  workArea.append(loadStatus, workspace.root)
-  const picker = createRigArtworkPicker(selectArtwork, open => {
-    workArea.hidden = open
-    if (open) workspace.stop()
+class RacerRigEditorController {
+  readonly root = createUiSurface('section', 'racer-rig-editor', 'dense')
+  private readonly sourceStatus = element('p', 'admin-status')
+  private readonly loadStatus = element('p', 'admin-status racer-rig-status')
+  private readonly retry = button('Reload artwork list', 'racer-rig-retry', () => { void this.refresh() }, 'tf-menu-action')
+  private readonly workspace = new RacerRigWorkspaceHost()
+  private readonly workArea = element('div', 'racer-rig-work-area')
+  private readonly picker = createRigArtworkPicker(option => this.selectArtwork(option), open => {
+    this.workArea.hidden = open
+    if (open) this.workspace.stop()
   })
-  const artworkExport = createLegendaryArtworkExporter(client)
-  root.append(picker.root, artworkExport.root, sourceStatus, retry, workArea)
-  const builtIn = bundledRigArtwork()
-  let options = builtIn
-  let selected = firstRigKey
-  let active = false, generation = 0, listGeneration = 0
+  private readonly artworkExport: ReturnType<typeof createLegendaryArtworkExporter>
+  private readonly importer = createLayeredRigImporter(pkg => this.importPackage(pkg))
+  private readonly builtIn = bundledRigArtwork()
+  private options = this.builtIn
+  private selected = firstRigKey
+  private active = false
+  private generation = 0
+  private listGeneration = 0
+  private readonly visibilityChanged = () => { if (document.hidden) this.workspace.stop() }
 
-  function selectArtwork(option: RigArtworkOption) {
-    if (option.key === selected && workspace.current === selected) { picker.setOpen(false); return }
-    if (workspace.dirty() && !window.confirm('Discard unsaved rig changes?')) return
-    selected = option.key
-    picker.populate(options, selected)
-    picker.setOpen(false)
-    void choose(option)
+  constructor(private readonly client: RacerClient) {
+    this.artworkExport = createLegendaryArtworkExporter(client)
+    this.loadStatus.setAttribute('role', 'status')
+    this.retry.hidden = true
+    this.workArea.append(this.loadStatus, this.workspace.root)
+    this.root.append(this.picker.root, this.importer.root, this.artworkExport.root, this.sourceStatus, this.retry, this.workArea)
+    document.addEventListener('visibilitychange', this.visibilityChanged)
   }
-
-  async function choose(option: RigArtworkOption) {
-    workspace.clear()
-    const token = ++generation
-    const isCurrent = () => active && token === generation
-    loadStatus.textContent = 'Loading artwork…'
+  private canSwitch() { return !this.workspace.dirty() || window.confirm('Discard unsaved rig changes?') }
+  private selectArtwork(option: RigArtworkOption) {
+    if (option.key === this.selected && this.workspace.current === this.selected) { this.picker.setOpen(false); return }
+    if (!this.canSwitch()) return
+    this.selected = option.key
+    this.picker.populate(this.options, this.selected)
+    this.picker.setOpen(false)
+    void this.choose(option)
+  }
+  private currentLoad() {
+    const token = ++this.generation
+    return () => this.active && token === this.generation
+  }
+  private async choose(option: RigArtworkOption) {
+    this.workspace.clear()
+    const current = this.currentLoad()
+    this.loadStatus.textContent = 'Loading artwork…'
     try {
       const artwork = await option.load()
-      if (!isCurrent()) return
-      await workspace.load(artwork, isCurrent)
-      if (isCurrent()) loadStatus.textContent = ''
+      if (!current()) return
+      await this.workspace.load(artwork, current)
+      if (current()) this.loadStatus.textContent = ''
     } catch (error) {
-      if (isCurrent()) loadStatus.textContent = rigError(error, 'Could not load artwork.')
+      if (current()) this.loadStatus.textContent = rigError(error, 'Could not load artwork.')
     }
   }
-  async function refresh() {
-    active = true
-    const listToken = ++listGeneration
-    picker.populate(options, selected)
-    const option = options.find(item => item.key === selected)
-    if (!workspace.current && option) void choose(option)
-    sourceStatus.textContent = 'Loading saved artwork…'
-    retry.hidden = true
+  private async importPackage(pkg: LayeredRigPackage) {
+    const option = this.options.find(item => item.key === pkg.manifest.source.key)
+    if (!option) throw new Error('Matching artwork revision is not in the gallery. Reload the artwork list and try again.')
+    if (!this.canSwitch()) return false
+    const current = this.currentLoad()
+    const artwork = await option.load()
+    if (!current()) return false
+    const imported = await this.workspace.import(artwork, pkg, current)
+    if (!imported || !current()) return false
+    this.selected = option.key
+    this.picker.populate(this.options, this.selected)
+    this.picker.setOpen(false)
+    this.loadStatus.textContent = ''
+    return true
+  }
+  async refresh() {
+    this.active = true
+    const listToken = ++this.listGeneration
+    this.picker.populate(this.options, this.selected)
+    const option = this.options.find(item => item.key === this.selected)
+    if (!this.workspace.current && option) void this.choose(option)
+    this.sourceStatus.textContent = 'Loading saved artwork…'
+    this.retry.hidden = true
     try {
-      const uploaded = await savedRigArtwork(client)
-      if (!active || listToken !== listGeneration) return
-      const keys = new Set([...builtIn, ...uploaded].map(item => item.key))
-      const retained = options.filter(item => item.key === selected && !keys.has(item.key))
-      options = [...builtIn, ...uploaded, ...retained]
-      picker.populate(options, selected)
-      sourceStatus.textContent = ''
+      const uploaded = await savedRigArtwork(this.client)
+      if (!this.active || listToken !== this.listGeneration) return
+      const keys = new Set([...this.builtIn, ...uploaded].map(item => item.key))
+      const retained = this.options.filter(item => item.key === this.selected && !keys.has(item.key))
+      this.options = [...this.builtIn, ...uploaded, ...retained]
+      this.picker.populate(this.options, this.selected)
+      this.sourceStatus.textContent = ''
     } catch (error) {
-      if (!active || listToken !== listGeneration) return
-      sourceStatus.textContent = rigError(error, 'Could not list saved artwork.')
-      retry.hidden = false
+      if (!this.active || listToken !== this.listGeneration) return
+      this.sourceStatus.textContent = rigError(error, 'Could not list saved artwork.')
+      this.retry.hidden = false
     }
   }
-  function suspend() {
-    active = false
-    generation++; listGeneration++
-    picker.setOpen(false)
-    workspace.stop()
-    artworkExport.stop()
+  dirty() { return this.workspace.dirty() }
+  suspend() {
+    this.active = false
+    this.generation++; this.listGeneration++
+    this.picker.setOpen(false)
+    this.workspace.stop()
+    this.artworkExport.stop()
+    this.importer.stop()
   }
-  function visibilityChanged() { if (document.hidden) workspace.stop() }
-  document.addEventListener('visibilitychange', visibilityChanged)
-  return Object.assign(root, { refresh, dirty: () => workspace.dirty(), suspend, dispose: () => {
-    suspend()
-    document.removeEventListener('visibilitychange', visibilityChanged)
-    workspace.dispose()
-  } })
+  dispose() {
+    this.suspend()
+    document.removeEventListener('visibilitychange', this.visibilityChanged)
+    this.workspace.dispose()
+  }
+}
+export function createRacerRigEditor(client: RacerClient) {
+  const editor = new RacerRigEditorController(client)
+  return Object.assign(editor.root, { refresh: () => editor.refresh(), dirty: () => editor.dirty(), suspend: () => editor.suspend(), dispose: () => editor.dispose() })
 }

@@ -3,7 +3,7 @@ import { height, width } from '@/presentation/racerMotion/mesh'
 import { defaultChestStrength, minChestRadius, maxChestRadius, moveRigLandmark, rigLandmarks, setRigChest, setRigChestCount, setRigDirection, setRigEye, setRigEyeCount, setRigGesture, setRigIntensity, setRigLift, type RigLandmark, type RigProfile } from '@/presentation/racerMotion/rigEditing'
 import { jointCode, jointName } from './racerRigMarkers'
 
-function range(label: string, bounds: readonly [number, number, number], onChange: (value: number) => void, format: (value: number) => string = String) {
+export function range(label: string, bounds: readonly [number, number, number], onChange: (value: number) => void, format: (value: number) => string = String) {
   const [min, max, step] = bounds
   const root = element('label', 'racer-rig-field', label)
   const display = element('output')
@@ -15,7 +15,7 @@ function range(label: string, bounds: readonly [number, number, number], onChang
   return { root, render: (value: number) => { input.value = String(value); display.textContent = format(value) } }
 }
 
-function choice(label: string, items: readonly (readonly [string, string])[], onChange: (value: string) => void) {
+export function choice(label: string, items: readonly (readonly [string, string])[], onChange: (value: string) => void) {
   const root = element('label', 'racer-rig-field', label)
   const select = element('select', 'admin-announcement-input')
   select.setAttribute('aria-label', label)
@@ -101,3 +101,4 @@ export function createRigControls(get: () => RigProfile, joint: () => RigLandmar
   }
   return { movement, selection: points.root, edit, gesture, render }
 }
+

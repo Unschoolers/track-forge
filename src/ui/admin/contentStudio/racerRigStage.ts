@@ -5,15 +5,15 @@ import { createRigMarkers } from './racerRigMarkers'
 import { bindRigPointer } from './racerRigPointer'
 import { fitRigView, maxRigZoom, rigImageTransform, rigZoomStep, zoomRigView, type RigView } from './racerRigViewport'
 
-function createZoomControls(zoomBy: (delta: number) => void, reset: () => void, togglePan: () => void) {
+export function createZoomControls(zoomBy: (delta: number) => void, reset: () => void, togglePan: () => void, prefix = 'racer-rig') {
   const root = createUiSurface('div', 'racer-rig-zoom')
-  const minus = button('−', 'racer-rig-zoom-out', () => zoomBy(-rigZoomStep), 'tf-menu-action')
+  const minus = button('−', `${prefix}-zoom-out`, () => zoomBy(-rigZoomStep), 'tf-menu-action')
   minus.setAttribute('aria-label', 'Zoom out')
   const value = element('output', 'racer-rig-zoom-value', '100%')
-  const plus = button('+', 'racer-rig-zoom-in', () => zoomBy(rigZoomStep), 'tf-menu-action')
+  const plus = button('+', `${prefix}-zoom-in`, () => zoomBy(rigZoomStep), 'tf-menu-action')
   plus.setAttribute('aria-label', 'Zoom in')
-  const fit = button('Fit', 'racer-rig-zoom-fit', reset, 'tf-menu-action')
-  const pan = button('Pan', 'racer-rig-pan', togglePan, 'tf-menu-action')
+  const fit = button('Fit', `${prefix}-zoom-fit`, reset, 'tf-menu-action')
+  const pan = button('Pan', `${prefix}-pan`, togglePan, 'tf-menu-action')
   pan.setAttribute('aria-label', 'Pan artwork')
   root.append(minus, value, plus, fit, pan)
   return {
@@ -76,3 +76,4 @@ export function createRacerRigStage(onJoint: (id: RigLandmark) => void, onMove: 
     },
   }
 }
+
