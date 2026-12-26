@@ -1,3 +1,4 @@
+import { preparationCar, preparationGhost, type PreparationActions } from './racePreparation'
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { Friend } from '@/domain/progression/friends'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
@@ -29,7 +30,7 @@ import { createTrackPreview } from './trackPreview'
 import { appendVerifiedCupActions } from './verifiedCupActions'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 
-export interface CupMenuActions {
+export interface CupMenuActions extends PreparationActions {
   readonly close: () => void
   readonly navigate: (view: CupMenuView) => void
   readonly difficulty: (difficulty: DifficultyId) => void
@@ -251,8 +252,18 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   }
   const destination = createCupDestination(actions, preview)
   const context: CupModalContext = { ...content, frame, state, actions, rewardContext, customLineup, checkpoint, findTrack, preview, destination, racerPreview: navigation.open }
+  return renderCupMenu(context)
+}
+
+function renderCupMenu(context: CupModalContext): HTMLElement {
+  const { view, frame } = context
   if (!view) return appendCupDestinations(context)
   if (view === 'leaderboard' || view === 'completed' || view === 'practice' || view === 'championship') return frame.overlay
+  return renderCupPreparation(context, view)
+}
+
+function renderCupPreparation(context: CupModalContext, view: CupDetailContext['view']): HTMLElement {
+  const { frame, weekly, customLineup, rewardContext } = context
   const hosting = view === 'nearby'
   const detail: CupDetailContext = {
     ...context, view, hosting, editable: view === 'custom' || hosting,
@@ -260,11 +271,11 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     connected: Boolean(rewardContext?.account && !rewardContext.reconnectRequired),
   }
   appendWeeklyStatus(detail)
-  appendWeeklyOverview(detail)
-  appendCupRules(detail)
-  appendTrackLineup(detail)
-  appendWeeklyReward(detail)
-  if (detail.view === 'weekly') frame.body.append(destination('leaderboard', 'Global standings'))
+  if (view === 'weekly' && weekly) appendWeeklyPreparation(detail, weekly)
+  else {
+    appendCupRules(detail)
+    appendTrackLineup(detail)
+  }
   appendStartControls(detail)
   return frame.overlay
 }
@@ -276,6 +287,7 @@ function createCupPreviewNavigation(frame: ReturnType<typeof createModalFrame>, 
     if (!previous) { close(); return }
     const saved = previous
     previous = undefined
+    frame.overlay.classList.remove('cup-viewing-cards')
     frame.body.replaceChildren(...saved.body)
     frame.footer.replaceChildren(...saved.footer)
     setModalTitle(frame, title)
@@ -284,6 +296,7 @@ function createCupPreviewNavigation(frame: ReturnType<typeof createModalFrame>, 
   }
   function open(car: CarId, week: number, racer?: RacerRef) {
     if (previous) return
+    frame.overlay.classList.add('cup-viewing-cards')
     previous = { body: [...frame.body.childNodes], footer: [...frame.footer.childNodes], scroll: frame.body.scrollTop }
     setModalTitle(frame, racer ? `${racer.label} cards` : `${capitalize(car)} racer cards`)
     frame.body.replaceChildren(createCupRacerCards(car, week, racer))
@@ -390,7 +403,7 @@ function appendFeaturedCup(context: CupModalContext): void {
       prize)
     const art = element('span', 'cup-featured-art')
     appendFeaturedArt(art, context, prize)
-    const enter = element('span', 'cup-featured-enter', 'Enter Cup')
+    const enter = element('span', 'cup-featured-enter', 'Prepare to race')
     enter.append(element('span', 'cup-chevron', '›'))
     featured.append(copy, art, details, enter)
     const spotlight = createUiSurface('section', 'cup-hub-featured', 'artwork')
@@ -460,16 +473,36 @@ function createWeeklyRank(): HTMLElement {
   return rank
 }
 
-function appendWeeklyOverview(context: CupDetailContext): void {
-  const { frame, view, weekly } = context
-  if (view !== 'weekly' || !weekly) return
-  const overview = createUiSurface('section', 'cup-event-overview', 'artwork')
-  overview.dataset.week = String(weekly.week)
-  const copy = element('div', 'cup-event-overview-copy')
-  copy.append(element('span', 'cup-eyebrow', weekly.special ? 'Special event' : 'Weekly championship'),
-    createEventDeadline(weekly.endsAt))
-  overview.append(copy, createWeeklyRank())
-  frame.body.append(overview)
+function appendWeeklyPreparation(context: CupDetailContext, weekly: NonNullable<CupDetailContext['weekly']>): void {
+  const { frame, actions, menu, state, destination } = context
+  const rules = createUiSurface('section', 'cup-prep-rules', 'dense')
+  rules.id = 'cup-prep-rules'
+  rules.hidden = true
+  const info = button('ⓘ', 'cup-rules', () => {
+    rules.hidden = !rules.hidden
+    info.setAttribute('aria-expanded', String(!rules.hidden))
+    frame.body.scrollTop = 0
+  }, 'button tf-menu-icon-action')
+  info.setAttribute('aria-label', 'Cup rules and rewards')
+  info.setAttribute('aria-controls', rules.id)
+  info.setAttribute('aria-expanded', 'false')
+  frame.header.append(info)
+  const details = { ...context, frame: { ...frame, body: rules } }
+  rules.append(createEventDeadline(weekly.endsAt))
+  appendWeeklyFacts(details)
+  if (actions.trainRound) rules.append(element('p', 'cup-format-note', 'Train on any course without using a Cup attempt. No records or rewards.'))
+  appendWeeklyReward(details)
+  rules.append(destination('leaderboard', 'Global standings'))
+  frame.body.append(rules)
+  appendTrackLineup(context)
+  const garage = menu?.status === 'ready' && !state.weeklyCupLoading ? actions.garage : undefined
+  frame.body.append(preparationCar(state, weekly.car, garage).element)
+  if (!isVerifiedCup(weekly)) {
+    const leader = createUiSurface('div', 'cup-ghost-choice', 'dense')
+    leader.append(cupIcon('ghost'), element('strong', '', 'Global leader ghost'))
+    frame.body.append(leader)
+  }
+  if (actions.showGhost) frame.body.append(preparationGhost(state, actions.showGhost))
 }
 
 function cupRacerRewardNote(week: number, selected: boolean): string {
@@ -528,7 +561,7 @@ function appendWeeklyFacts(context: CupDetailContext): void {
   }
   const verified = context.menu?.status === 'ready' && isVerifiedCup(context.menu.configuration.snapshot)
   const roundRule = verified ? `${MAX_VERIFIED_CUP_RESTARTS} retries per run` : 'One run each'
-  facts.append(fact('car', weekly ? `${capitalize(weekly.car)} only` : 'Unavailable', weekly ? 'Garage tuning allowed' : 'No weekly event'),
+  facts.append(fact('car', weekly ? `${capitalize(weekly.car)} only` : 'Unavailable', weekly ? (verified ? 'Stock performance' : 'Garage tuning allowed') : 'No weekly event'),
     fact('classic', `${lineup.length} rounds`, roundRule), fact('timer', 'Time trial', 'Solo'))
   frame.body.append(facts, element('p', 'cup-format-note cup-weekly-rule', 'Fastest combined time wins.'))
 }
@@ -628,8 +661,8 @@ function appendTrackLineup(context: CupDetailContext): void {
   const readyMenu = weeklyLineup && menu?.status === 'ready' ? menu : undefined
   if (weeklyLineup) list.classList.add('cup-weekly-lineup')
   lineup.forEach((id, index) => { list.append(createCupTrackRow(context, id, index, readyMenu)) })
-  frame.body.append(heading)
-  if (weeklyLineup) appendWeeklyTrackLineup(context, list, readyMenu)
+  if (!weeklyLineup) frame.body.append(heading)
+  if (weeklyLineup) appendWeeklyTrackLineup(context, list)
   else frame.body.append(list)
   if (editable) {
     const add = button('+ Add track', 'cup-add-track', actions.addTrack, 'button')
@@ -638,19 +671,11 @@ function appendTrackLineup(context: CupDetailContext): void {
   }
 }
 
-function appendWeeklyTrackLineup(context: CupDetailContext, list: HTMLElement, readyMenu?: ReadyWeeklyMenu): void {
-  const { frame, actions, connected, state } = context
+function appendWeeklyTrackLineup(context: CupDetailContext, list: HTMLElement): void {
+  const { frame, connected, state } = context
   const lineupSurface = createUiSurface('div', 'cup-weekly-lineup-surface')
   lineupSurface.append(list)
   frame.body.append(lineupSurface)
-  if (readyMenu && actions.trainRound) {
-    frame.body.append(element('p', 'cup-format-note', 'Train on any course without using a Cup attempt. No records or rewards.'))
-  }
-  const ghostLabel = createUiSurface('div', 'cup-ghost-choice', 'dense')
-  const copy = element('span', 'cup-ghost-copy')
-  copy.append(element('strong', '', 'Global leader ghost'), element('small', '', 'Race the current #1 player. Solo until a leader replay is available.'))
-  ghostLabel.append(cupIcon('ghost'), copy)
-  frame.body.append(ghostLabel)
   if (!connected) frame.body.append(element('p', 'cup-format-note', `Connect your ${GAME_NAME} account in Profile to enter the Weekly Cup.`))
   if (state.notice) frame.body.append(element('p', 'cup-format-note', state.notice))
 }
@@ -681,7 +706,6 @@ function appendVerifiedControls(context: CupDetailContext, configuration: Weekly
   const { frame, actions, connected, state } = context
   const week = configuration.snapshot.week
   const read = actions.readVerified
-  frame.body.append(element('p', 'cup-format-note', 'Verified Cup · Stock car · Only server-verified times count.'))
   appendVerifiedCupActions(frame, {
     enabled: connected && !state.weeklyCupLoading,
     rounds: configuration.snapshot.trackIds.length,

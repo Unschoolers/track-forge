@@ -683,8 +683,11 @@ it('shows read-only friend challenge settings and keeps garage and start availab
   const challenged = { ...track, inboxChallengeOrigin: { id: 'message', owner: 'friend' },
     creatorChallenge: { car: 'red' as const, laps: 3 as const, time: 61.25, frames: [],
       conditions: { difficulty: 'hard' as const, lighting: 'night' as const, weather: 'snowstorm' as const } } }
-  const callbacks = { ...actions(), weather: vi.fn(), garage: vi.fn() }
+  const callbacks = { ...actions(), weather: vi.fn(), garage: vi.fn(), showGhost: vi.fn() }
   const modal = createRaceSetupModal({ ...state, currentTrack: challenged }, callbacks)
+  expect(modal.querySelector('.selected-car-name')?.textContent).toBe('Red')
+  modal.querySelector<HTMLButtonElement>('[data-action="toggle-show-ghost"]')?.click()
+  expect(callbacks.showGhost).toHaveBeenCalledExactlyOnceWith(false)
   expect(modal.textContent).toContain('Locked race settings')
   expect(modal.textContent).toContain('3 laps')
   expect(modal.textContent).toContain('Snowstorm')
@@ -720,4 +723,25 @@ it('labels an owner skin test drive and explains that no progression is saved', 
   modal.querySelector<HTMLButtonElement>('[data-action="retry-race"]')?.click()
   expect(retry).toHaveBeenCalledOnce()
   expect(modal.querySelector('[data-action="results-submit-ranked"]')).toBeNull()
+})
+
+it('updates Show ghost in place without changing car, opponent or race mode', () => {
+  const callbacks = { ...actions(), showGhost: vi.fn() }
+  const ghost = { ...state, preferences: { ...state.preferences, raceMode: 'ghost' as const } }
+  const modal = createRaceSetupModal(ghost, callbacks, 61.25)
+  const toggle = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="toggle-show-ghost"]'))
+  expect(toggle.getAttribute('aria-pressed')).toBe('true')
+  toggle.prepend(document.createElement('lg-panel'))
+  toggle.click()
+  expect(callbacks.showGhost).toHaveBeenCalledExactlyOnceWith(false)
+  const hidden = { ...ghost, preferences: { ...ghost.preferences, showGhost: false } }
+  createRaceSetupModal(hidden, callbacks, 61.25, { existing: modal })
+  expect(toggle.textContent).toBe('OFF')
+  expect(toggle.querySelector('lg-panel')).toBeTruthy()
+  expect(modal.querySelector('#ghost-availability')?.textContent).toContain('01:01.250')
+  toggle.click()
+  expect(callbacks.showGhost).toHaveBeenLastCalledWith(true)
+  expect(callbacks.preferences).not.toHaveBeenCalled()
+  createRaceSetupModal(state, callbacks, null, { existing: modal })
+  expect(toggle.closest('.prep-ghost')?.hasAttribute('hidden')).toBe(true)
 })

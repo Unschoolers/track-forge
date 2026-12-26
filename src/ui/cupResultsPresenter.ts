@@ -177,6 +177,8 @@ export class CupResultsPresenter {
       close,
       navigate: view => this.controller.dispatch({ type: 'cup-navigate', view }),
       difficulty: difficulty => this.controller.dispatch({ type: 'set-preferences', preferences: { ...this.controller.snapshot().preferences, difficulty } }),
+      garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'cup' }),
+      showGhost: showGhost => this.controller.dispatch({ type: 'set-ghost-visibility', showGhost }),
       addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
       loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
       loadClassic: () => this.controller.dispatch({ type: 'cup-load-classic' }),

@@ -10,8 +10,8 @@ import type { LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppSnapshot } from '@/application/appState'
-import { createGarageShortcut, populateRacePreparation } from '@/ui/components/racePreparationLayout'
-import { createSelectedRaceCar } from '@/ui/components/selectedRaceCar'
+import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
+import { preparationCar, preparationGhost, syncPreparationGhost, type PreparationActions } from './racePreparation'
 import { createHomeHeroIcon, createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
 import { updateCarPicker } from '@/ui/components/carPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -21,7 +21,7 @@ import { createLightingToggle, updateLightingToggle } from '@/ui/components/ligh
 import { formatRaceTime } from '@/ui/format'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
 
-type Actions = {
+type Actions = PreparationActions & {
   readonly close: () => void
   readonly preferences: (preferences: AppSnapshot['preferences'], opponent?: 'personal' | 'creator') => void
   readonly lighting: (lighting: LightingMode) => void
@@ -29,7 +29,6 @@ type Actions = {
   readonly start: (opponent?: 'personal' | 'creator', mode?: AppSnapshot['preferences']['raceMode']) => void
   readonly startRanked?: (() => void) | undefined
   readonly options: () => void
-  readonly garage?: () => void
   readonly masteryEligible?: boolean
 }
 
@@ -53,6 +52,7 @@ function describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, g
 }): string {
   if (raceMode === 'boost-practice') return 'Solo, unranked Arcade run. Tap and release BRAKE while turning at speed to drift and charge boost.'
   if (creatorChallenge) return ghostAvailable ? 'Beat both times for personal ghost credit.' : 'Creator race · Set your first time.'
+  if (raceMode === 'ghost' && ghostTime !== null) return `Personal best · ${formatRaceTime(ghostTime)}`
   if (ghostAvailable) return `Best ghost: ${formatRaceTime(ghostTime ?? 0)}. Ghost Race is you against your replay; ${openRoute ? 'Race AI' : 'Normal Race'} has AI opponents.`
   if (ghost.kind === 'different-setup') return `Saved ghost: ${CAR_SPECS[ghost.setup.car].name} · ${openRoute ? 'single run' : `${ghost.setup.laps} ${ghost.setup.laps === 1 ? 'lap' : 'laps'}`}.`
   return 'Finish a race on this layout to save a ghost.'
@@ -92,7 +92,7 @@ export function createRaceSetupModal(
   } = {},
 ): HTMLElement {
   if (initial.currentTrack?.inboxChallengeOrigin && initial.currentTrack.creatorChallenge) {
-    return createFriendChallengeModal(initial.currentTrack, actions, flyover, existing)
+    return createFriendChallengeModal(initial, initial.currentTrack, actions, flyover, existing)
   }
   return createSoloRaceSetupModal(initial, actions, availability, { flyover, availableSetups, existing })
 }
@@ -126,7 +126,9 @@ function createSoloRaceSetupModal(
   const lapControls = createSetupLaps(actions, read)
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
   const showcase = populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
+  const visibility = actions.showGhost && preparationGhost(initial, actions.showGhost)
   modeControls.mode.after(modeControls.opponents.group, modeControls.description)
+  if (visibility) frame.body.append(visibility)
   const start = button('Start Race', 'setup-start', () => {
     const opponent = modeControls.opponents.creatorSelected() ? 'creator' : undefined
     if (state.raceAgainSelection) actions.start(opponent, displayedMode)
@@ -143,6 +145,13 @@ function createSoloRaceSetupModal(
     syncRankedEntry()
     const modeState = modeControls.updateMode(state, availability)
     displayedMode = modeState.raceMode
+    frame.overlay.classList.toggle('ghost-preparation', displayedMode === 'ghost')
+    const title = frame.header.querySelector('.modal-title')
+    if (title) title.textContent = displayedMode === 'ghost' ? 'Ghost Race' : 'Race setup'
+    if (visibility) {
+      visibility.hidden = displayedMode !== 'ghost'
+      syncPreparationGhost(frame.body, state)
+    }
     const savedSetups = lapControls.updateLaps(state, modeState, availableSetups)
     updateSetupPreview(frame, state, lightingControls, modeState.openRoute, preview)
     updateMastery(state, modeState.raceMode, preview)
@@ -270,12 +279,7 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
   })
   metadata.classList.add('setup-race-context')
   const vehicle = element('div', 'setup-vehicle')
-  const showcase = createSelectedRaceCar()
-  if (actions.garage) {
-    const garage = createGarageShortcut(actions.garage)
-    garage.prepend(createHomeNavigationIcon('garage'))
-    showcase.element.append(garage)
-  }
+  const showcase = preparationCar(state, state.preferences.car, actions.garage)
   vehicle.append(showcase.element, picker)
   frame.body.prepend(vehicle, metadata)
   return showcase
@@ -351,7 +355,7 @@ function createSetupMasteryUpdater(actions: Actions) {
 }
 
 function createSetupCarPickerUpdater(
-  frame: SetupFrame, showcase: ReturnType<typeof createSelectedRaceCar>,
+  frame: SetupFrame, showcase: ReturnType<typeof preparationCar>,
 ) {
   let previousPickerKey: string | undefined
   function syncPicker(state: AppSnapshot, savedSetups: readonly GhostSetup[]): void {

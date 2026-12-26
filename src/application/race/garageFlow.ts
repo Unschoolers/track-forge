@@ -7,6 +7,7 @@ import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { isVerifiedCup } from '@/domain/race/weeklyCupConfiguration'
 import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup, updateRaceAgainSelection } from '@/application/race/raceSetup'
 import { retainRaceSetupReturn } from '@/application/race/trackSelectionPolicy'
 
@@ -29,16 +30,16 @@ export class GarageFlow {
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
   private openGarage(command: Extract<AppCommand, { type: 'open-garage' }>): void {
+    if (command.returnTo === 'cup') {
+      this.openWeeklyCupGarage()
+      return
+    }
     if (command.returnTo === 'results' || command.returnTo === 'pause') {
       this.openRaceGarage(command.returnTo)
       return
     }
     if (command.returnTo === 'nearby') {
-      const car = this.nearbyGarageCar()
-      if (car) {
-        this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'nearby', car }, notice: null })
-        this.dependencies.cloud.refreshCloudGameplay()
-      }
+      this.openNearbyGarage()
       return
     }
     if (this.canOpenGarage(command.returnTo)) {
@@ -49,6 +50,23 @@ export class GarageFlow {
         ...(car ? { car } : {}), ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
       this.dependencies.cloud.refreshCloudGameplay()
     }
+  }
+
+  private openNearbyGarage(): void {
+    const car = this.nearbyGarageCar()
+    if (!car) return
+    this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'nearby', car }, notice: null })
+    this.dependencies.cloud.refreshCloudGameplay()
+  }
+
+  private openWeeklyCupGarage(): void {
+    const { mode, overlay, weeklyCupMenu, weeklyCupLoading } = this.state
+    if (mode !== 'home' || overlay.type !== 'cup' || overlay.view !== 'weekly' || overlay.returnTo ||
+        weeklyCupLoading || weeklyCupMenu?.status !== 'ready') return
+    const { snapshot } = weeklyCupMenu.configuration
+    this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', car: snapshot.car,
+      ...(isVerifiedCup(snapshot) ? { stockCup: true } : {}) }, notice: null })
+    this.dependencies.cloud.refreshCloudGameplay()
   }
 
   private openShop({ car, draft, exchange }: Extract<AppCommand, { type: 'open-shop' }>): void {
@@ -92,7 +110,7 @@ export class GarageFlow {
         if (this.canRetryFromGarage()) this.startGarageRematch(this.state.preferences)
         break
       case 'convert-car-paint':
-        if (this.canCustomizeGarage()) {
+        if (this.canCustomizeGarage(command.car)) {
           this.dependencies.cloud.runCloudMutation(async cloud => {
             if (!cloud.convertPaint) throw new Error('Paint conversion unavailable.')
             await cloud.convertPaint(command.car, command.color, command.batches)
@@ -100,7 +118,7 @@ export class GarageFlow {
         }
         break
       case 'select-car-paint':
-        if (this.canCustomizeGarage()) {
+        if (this.canCustomizeGarage(command.car)) {
           this.customize('paint', cloud => cloud.paint(command.car, command.paint))
         }
         break
@@ -118,7 +136,7 @@ export class GarageFlow {
         this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.acknowledgeRacerCard?.(command.week) })
         return true
       case 'select-cloud-outfit':
-        if (this.canCustomizeGarage() || (this.state.overlay.type === 'racer-collection' && this.dependencies.cloud.economyAvailable())) {
+        if (this.canCustomizeGarage(command.car) || (this.state.overlay.type === 'racer-collection' && this.dependencies.cloud.economyAvailable())) {
           this.customize('garage-lock', cloud => cloud.equipOutfit(command.car, command.outfitId, command.revealWeek))
         }
         break
@@ -148,9 +166,10 @@ export class GarageFlow {
 
   private saveBuilds(command: Extract<AppCommand, { type: 'save-player-builds' }>): void {
     const overlay = this.state.overlay
-    if (overlay.type !== 'garage') return
-    if (overlay.weeklyCup && overlay.car !== command.car) return
-    const builds = createPlayerBuilds(overlay.weeklyCup
+    if (overlay.type !== 'garage' || overlay.stockCup) return
+    const fixedCar = overlay.returnTo === 'cup'
+    if (fixedCar && overlay.car !== command.car) return
+    const builds = createPlayerBuilds(fixedCar
       ? { ...createPlayerBuilds(this.state.preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS), [command.car]: command.builds[command.car] }
       : command.builds)
     const preferences = { ...this.state.preferences, playerBuilds: builds }
@@ -181,8 +200,10 @@ export class GarageFlow {
     return this.state.overlay.type === 'race-setup'
   }
 
-  private canCustomizeGarage(): boolean {
-    return this.state.overlay.type === 'garage' && this.dependencies.cloud.economyAvailable()
+  private canCustomizeGarage(car: Preferences['car']): boolean {
+    const { overlay } = this.state
+    if (overlay.type !== 'garage') return false
+    return (overlay.returnTo !== 'cup' || overlay.car === car) && this.dependencies.cloud.economyAvailable()
   }
 
   private canTuneRace(returnTo: 'pause' | 'results'): boolean {
