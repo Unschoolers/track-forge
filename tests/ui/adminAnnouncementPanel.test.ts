@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createAnnouncementPanel } from '@/ui/admin/announcementPanel'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren() })
 describe('admin announcement composer', () => {
   it('displays the audience and retracts an announcement only after confirmation', async () => {
     const item = { id: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Thanks', body: 'Enjoy!', sprayCans: 3, createdAt: 1800000000000, state: 'sent', audience: 9, delivered: 0 }
@@ -14,6 +14,7 @@ describe('admin announcement composer', () => {
     expect(panel.element.textContent).toContain('3 spray cans per player')
     expect(panel.element.querySelector('.admin-announcement-history h2')?.textContent).toBe('Announcement history')
     expect(panel.element.textContent).toContain('Published · 9 eligible')
+    panel.element.querySelector<HTMLElement>('.admin-announcement-row-summary')?.click()
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcement-delete"]')?.click()
     expect(request).toHaveBeenCalledTimes(1)
     confirm.mockReturnValue(true)
@@ -23,29 +24,113 @@ describe('admin announcement composer', () => {
   })
 })
 
+it('shows a brief disclosure row and preserves the full bilingual message on expansion', async () => {
+  const body = `${'Discover the next Cup round and its featured courses. '.repeat(3)}\n\nDécouvrez la prochaine manche et les circuits en vedette.`
+  const item = { id: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Cup update', body, sprayCans: 0,
+    createdAt: 1800000000000, state: 'sent', audience: 7, delivered: 0 }
+  const request = vi.fn().mockResolvedValue({ audience: 7, items: [item] })
+  const panel = createAnnouncementPanel(request, () => true)
+  await panel.refresh()
+  const row = panel.element.querySelector<HTMLDetailsElement>('.admin-announcement-disclosure')
+  const summary = row?.querySelector('summary')
+  if (!row || !summary) throw new Error('Missing announcement disclosure')
+  expect(row.open).toBe(false)
+  expect(summary.textContent).toContain('Cup update')
+  expect(summary.textContent).toContain('Published · 7 eligible')
+  expect(summary.textContent).toContain('featured courses')
+  expect(summary.textContent).not.toContain('Découvrez')
+  expect(summary.querySelector('button, details')).toBeNull()
+  summary.click()
+  expect(row.open).toBe(true)
+  expect(row.querySelector('.admin-announcement-history-body')?.textContent).toBe(body)
+  expect(row.querySelector('[data-action="admin-announcement-edit"]')).not.toBeNull()
+  expect(row.querySelector('[data-action="admin-announcement-delete"]')).not.toBeNull()
+  expect(request).toHaveBeenCalledOnce()
+})
+
 it('keeps the composer closed by default and previews message and gift without sending', async () => {
   const request = vi.fn().mockResolvedValue({ audience: 5, items: [] })
   const panel = createAnnouncementPanel(request, () => true)
   await panel.refresh()
-  const compose = panel.element.querySelector<HTMLElement>('.admin-case')
-  expect(compose?.hidden).toBe(true)
+  const compose = panel.element.querySelector<HTMLElement>('.admin-announcement-compose')
+  if (!compose) throw new Error('Missing announcement composer')
+  expect(compose.hidden).toBe(true)
   panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcements-new"]')?.click()
-  expect(compose?.hidden).toBe(false)
-  const title = compose?.querySelector<HTMLInputElement>('input:not([type="number"])')
-  const body = compose?.querySelector<HTMLTextAreaElement>('textarea')
-  const cans = compose?.querySelector<HTMLInputElement>('input[type="number"]')
+  expect(compose.hidden).toBe(false)
+  const title = compose.querySelector<HTMLInputElement>('input:not([type="number"])')
+  const body = compose.querySelector<HTMLTextAreaElement>('textarea')
+  const cans = compose.querySelector<HTMLInputElement>('input[type="number"]')
   if (!title || !body || !cans) throw new Error('Missing composer fields')
   title.value = 'Race weekend'
   body.value = 'Enjoy the Cup!'
   cans.value = '2'
   for (const field of [title, body, cans]) field.dispatchEvent(new Event('input'))
-  const preview = compose?.querySelector('.admin-message-preview')
-  expect(preview?.textContent).toContain('Race weekend')
-  expect(preview?.textContent).toContain('Enjoy the Cup!')
-  expect(preview?.textContent).toContain('2 random spray cans')
-  expect(compose?.querySelector('.admin-announcement-fields')).not.toBeNull()
-  expect(panel.element.querySelector('.admin-announcement-history')).not.toBeNull()
+  const preview = compose.querySelector('.admin-message-preview')?.textContent
+  expect(preview).toContain('Race weekend')
+  expect(preview).toContain('Enjoy the Cup!')
+  expect(preview).toContain('2 random spray cans')
+  expect(compose.querySelector('.admin-announcement-fields')).not.toBeNull()
+  expect(panel.element.querySelector<HTMLElement>('.admin-announcement-browse')?.hidden).toBe(true)
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('returns from the dedicated composer only after confirming discard of a changed draft', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const request = vi.fn().mockResolvedValue({ audience: 5, items: [] })
+  const panel = createAnnouncementPanel(request, () => true)
+  document.body.append(panel.element)
+  await panel.refresh()
+  const history = panel.element.querySelector<HTMLElement>('.admin-announcement-browse')
+  const compose = panel.element.querySelector<HTMLElement>('.admin-announcement-compose')
+  const title = compose?.querySelector('input')
+  const back = compose?.querySelector<HTMLButtonElement>('[data-action="admin-announcements-close"]')
+  if (!history || !compose || !title || !back) throw new Error('Missing announcement navigation')
+  history.querySelector<HTMLButtonElement>('[data-action="admin-announcements-new"]')?.click()
+  expect(history.hidden).toBe(true)
+  expect(document.activeElement).toBe(compose.querySelector('h2'))
+  title.value = 'Draft'
+  back.click()
+  expect(confirm).toHaveBeenCalledWith('Discard this draft?')
+  expect(history.hidden).toBe(true)
+  expect(title.value).toBe('Draft')
+  confirm.mockReturnValue(true)
+  back.click()
+  expect(history.hidden).toBe(false)
+  expect(compose.hidden).toBe(true)
+  expect(title.value).toBe('')
+  expect(document.activeElement).toBe(history.querySelector('h2'))
+  expect(request).toHaveBeenCalledOnce()
+})
+
+it('keeps confirmed deletion available in the composer after an uncertain send', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const request = vi.fn().mockResolvedValueOnce({ audience: 5, items: [] }).mockRejectedValueOnce(new Error('No response.'))
+  const panel = createAnnouncementPanel(request, () => true)
+  await panel.refresh()
+  panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcements-new"]')?.click()
+  const title = panel.element.querySelector<HTMLInputElement>('.admin-announcement-input')
+  const body = panel.element.querySelector<HTMLTextAreaElement>('textarea')
+  const retract = panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcement-delete-pending"]')
+  if (!title || !body || !retract) throw new Error('Missing pending announcement controls')
+  title.value = 'Cup update'
+  body.value = 'Join the next round.'
+  panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcements-send"]')?.click()
+  await vi.waitFor(() => expect(panel.element.textContent).toContain('Unable to send.'))
+  expect(retract.hidden).toBe(true)
+  const id = request.mock.calls[1]?.[0]?.id
+  request.mockResolvedValueOnce({ audience: 5, items: [{ id, title: title.value, body: body.value, sprayCans: 0,
+    createdAt: 1800000000000, state: 'sending', audience: 5, delivered: 0 }] })
+  await panel.refresh()
+  expect(retract.hidden).toBe(false)
+  confirm.mockReturnValue(false)
+  retract.click()
+  expect(request).toHaveBeenCalledTimes(3)
+  confirm.mockReturnValue(true)
+  request.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ audience: 5, items: [] })
+  retract.click()
+  await vi.waitFor(() => expect(panel.element.textContent).toContain('Announcement deleted.'))
+  expect(request).toHaveBeenCalledWith({ action: 'retract', id })
+  expect(panel.element.querySelector<HTMLElement>('.admin-announcement-browse')?.hidden).toBe(false)
 })
 
 describe('announcement submission validation', () => {
@@ -177,6 +262,7 @@ describe('live challenge announcements', () => {
       .mockResolvedValueOnce({ audience: 5, items: [item] })
     const panel = createAnnouncementPanel(request, () => true)
     await panel.refresh()
+    panel.element.querySelector<HTMLElement>('.admin-announcement-row-summary')?.click()
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcement-edit"]')?.click()
     const enabled = panel.element.querySelector<HTMLInputElement>('#admin-live-challenge-enabled')
     const fieldset = panel.element.querySelector<HTMLFieldSetElement>('.admin-live-challenge-fields')
@@ -186,14 +272,17 @@ describe('live challenge announcements', () => {
     expect(enabled.checked).toBe(true)
     expect(enabled.disabled).toBe(true)
     expect(fieldset.disabled).toBe(true)
+    expect(panel.element.querySelector<HTMLElement>('.admin-announcement-browse')?.hidden).toBe(true)
+    expect(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcement-cancel-edit"]')?.hidden).toBe(false)
     title.value = 'Updated Red Fury'
     title.dispatchEvent(new Event('input', { bubbles: true }))
     send.click()
     await vi.waitFor(() => expect(panel.element.textContent).toContain('Announcement updated for everyone.'))
     expect(request).toHaveBeenNthCalledWith(2, expect.objectContaining({
-      action: 'edit', id: item.id, title: 'Updated Red Fury', body: item.body,
+      action: 'edit', id: item.id, title: 'Updated Red Fury', body: item.body, previousTitle: item.title, previousBody: item.body,
     }))
     expect(request.mock.calls[1]?.[0]).not.toHaveProperty('challenge')
+    expect(panel.element.querySelector<HTMLElement>('.admin-announcement-browse')?.hidden).toBe(false)
   })
 
   it('freezes a challenge draft after a failed send and retries the same definition', async () => {
@@ -218,6 +307,7 @@ describe('live challenge announcements', () => {
     send.click()
     await vi.waitFor(() => expect(panel.element.textContent).toContain('Unable to send. network unavailable'))
     expect(enabled.disabled).toBe(true)
+    expect(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcements-close"]')?.disabled).toBe(true)
     expect(panel.element.querySelector<HTMLSelectElement>('[aria-label="Required car"]')?.disabled).toBe(true)
     send.click()
     await vi.waitFor(() => expect(panel.element.textContent).toContain('Published for 5 eligible players.'))
