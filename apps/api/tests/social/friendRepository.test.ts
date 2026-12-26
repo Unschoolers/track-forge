@@ -65,6 +65,16 @@ it('commits mutual pending edges exactly once under crossing and concurrent requ
   expect(await friendEdges(container, receiver, now)).toEqual([])
 })
 
+it('returns the committed or existing request edge without changing its stable identity', async () => {
+  const { container } = store()
+  const created = await mutateFriendship(container, '111', '222', now, { action: 'request' })
+  expect(created).toMatchObject({ peer: '222', state: 'outgoing', createdAt: now })
+  const repeated = await mutateFriendship(container, '111', '222', now + 1, { action: 'request' })
+  expect(repeated).toEqual(created)
+  const incoming = await mutateFriendship(container, '222', '111', now + 2, { action: 'request' })
+  expect(incoming).toEqual({ ...created, peer: '111', state: 'incoming' })
+})
+
 it('rejects stale accept after expiry and a replacement request, and limits new requests', async () => {
   const { container } = store()
   await mutateFriendship(container, '111', '222', now, { action: 'request' })

@@ -1,4 +1,4 @@
-import { publishSocialNotification } from '../notifications/notificationEvents.js'
+import type { SocialNotificationPublisher } from '../notifications/notificationEvents.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { Friend, FriendAction, FriendAvatar, FriendRequestEvent } from '../../../../src/domain/progression/friends.js'
 import { readGuestIdentity } from '../auth/identityStore.js'
@@ -42,33 +42,33 @@ export async function findFriendName(config: ApiConfig, owner: string, raw: unkn
   if (!name) throw new HttpError(HTTP_STATUS.notFound, 'Player unavailable.')
   return name
 }
-export async function requestFriend(config: ApiConfig, owner: string, raw: unknown, now: number): Promise<void> {
+export async function requestFriend(config: ApiConfig, owner: string, raw: unknown, now: number, notify: SocialNotificationPublisher): Promise<void> {
   const [peer, ownName] = await Promise.all([resolveChallengeRecipient(config, raw), registeredPlayerName(config, owner)])
   if (!ownName) throw new HttpError(HTTP_STATUS.conflict, 'Register your player name first.')
   if (!peer) throw new HttpError(HTTP_STATUS.notFound, 'Player unavailable.')
-  await requestFriendPeer(config, owner, peer, now)
+  await requestFriendPeer(config, owner, peer, now, notify)
 }
-async function requestFriendPeer(config: ApiConfig, owner: string, peer: string, now: number): Promise<void> {
+async function requestFriendPeer(config: ApiConfig, owner: string, peer: string, now: number, notify: SocialNotificationPublisher): Promise<Edge | undefined> {
   const container = cosmosContainer(config, 'players')
-  await mutateFriendship(container, owner, peer, now, { action: 'request', authorize: () => requireAvailable(config, owner, peer) })
-  const edge = (await friendEdges(container, owner, now)).find(item => item.peer === peer && item.state === 'outgoing')
-  if (edge) await publishSocialNotification(config, {
+  const edge = await mutateFriendship(container, owner, peer, now,
+    { action: 'request', authorize: () => requireAvailable(config, owner, peer) })
+  if (edge?.state === 'outgoing') await notify({
     type: 'friend_request.received', id: edge.id, recipientId: peer, occurredAt: edge.createdAt, variables: {},
   })
+  return edge
 }
 
-export async function creatorFriend(config: ApiConfig, owner: string, trackId: unknown, now: number, request: boolean): Promise<Friend | null> {
+export async function creatorFriend(config: ApiConfig, owner: string, trackId: unknown, now: number,
+  { request, notify }: { request: boolean; notify: SocialNotificationPublisher }): Promise<Friend | null> {
   if (typeof trackId !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid public track.')
   const market = new TrackMarketplace(cosmosTrackMarketplace(config), undefined, cosmosPublicContentSafety(config))
   const peer = await market.resolveCreator(owner, trackId)
   await requireAvailable(config, owner, peer)
   const name = await registeredPlayerName(config, peer)
   if (!name) throw new HttpError(HTTP_STATUS.notFound, 'Player unavailable.')
-  if (request) {
-    if (!await registeredPlayerName(config, owner)) throw new HttpError(HTTP_STATUS.conflict, 'Register your player name first.')
-    await requestFriendPeer(config, owner, peer, now)
-  }
-  const edge = (await friendEdges(cosmosContainer(config, 'players'), owner, now)).find(item => item.peer === peer)
+  if (request && !await registeredPlayerName(config, owner)) throw new HttpError(HTTP_STATUS.conflict, 'Register your player name first.')
+  const edge = request ? await requestFriendPeer(config, owner, peer, now, notify)
+    : (await friendEdges(cosmosContainer(config, 'players'), owner, now)).find(item => item.peer === peer)
   return edge ? { id: edge.id, name, state: edge.state } : null
 }
 export async function actOnFriend(config: ApiConfig, owner: string, id: string, action: FriendAction, now: number): Promise<void> {
@@ -125,12 +125,15 @@ async function visibleName(config: ApiConfig, owner: string, edge: Edge): Promis
 export function friendAvatarFields(avatar: FriendAvatar | undefined) {
   return avatar ? ('starterId' in avatar ? { starterAvatar: avatar } : { avatar }) : {}
 }
-async function describe(config: ApiConfig, owner: string, edge: Edge): Promise<Friend | null> {
+async function describe(config: ApiConfig, owner: string, edge: Edge, onUnavailable: (error: unknown) => undefined): Promise<Friend | null> {
   const name = await visibleName(config, owner, edge)
   if (!name) return null
   const base: Friend = { id: edge.id, name, state: edge.state }
   if (edge.state !== 'accepted') return base
-  const [lastActiveDay, avatar] = await Promise.all([activeDay(config, edge.peer), earnedAvatar(config, edge.peer)])
+  const [lastActiveDay, avatar] = await Promise.all([
+    activeDay(config, edge.peer).catch(onUnavailable),
+    earnedAvatar(config, edge.peer).catch(onUnavailable),
+  ])
   const playerReference = formatPlayerReference(digest(playerReferenceInput(edge.peer)))
   return { ...base, playerReference, ...(lastActiveDay === undefined ? {} : { lastActiveDay }), ...friendAvatarFields(avatar) }
 }
@@ -139,9 +142,9 @@ async function boundedMap<T, R>(items: readonly T[], map: (item: T) => Promise<R
   for (let i = 0; i < items.length; i += 8) result.push(...await Promise.all(items.slice(i, i + 8).map(map)))
   return result
 }
-export async function listFriends(config: ApiConfig, owner: string, now: number): Promise<Friend[]> {
+export async function listFriends(config: ApiConfig, owner: string, now: number, onUnavailable: (error: unknown) => undefined): Promise<Friend[]> {
   const edges = await friendEdges(cosmosContainer(config, 'players'), owner, now)
-  const items = await boundedMap(edges, edge => describe(config, owner, edge))
+  const items = await boundedMap(edges, edge => describe(config, owner, edge, onUnavailable))
   return items.filter((item): item is Friend => item !== null).sort((a, b) => a.name.localeCompare(b.name))
 }
 export async function friendRequestEvents(config: ApiConfig, owner: string, now: number) {

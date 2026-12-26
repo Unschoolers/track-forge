@@ -89,6 +89,13 @@ Clamp the remaining message lifetime at that boundary; do not shorten the
 history retention. This prevents fresh social notifications from submitting an
 invalid TTL.
 
+If a friend request or challenge succeeded but there is no push job, check
+**Runtime exceptions** for `Friend notification enqueue failed.` or
+`Challenge notification enqueue failed.` on the original request. Friend
+requests use the relationship returned by the transaction without a second
+database lookup. A failed enqueue leaves the social action committed. Delivery
+can be missed if the job was never created.
+
 Recent push jobs retain a bounded list of allowlisted provider failure codes
 (for example `UNREGISTERED` or `INVALID_ARGUMENT`) and show them in the Admin
 notification history. This explains per-device delivery failures that do not

@@ -28,7 +28,21 @@ it.each([undefined, 'false', 'true'])('allows authenticated Friends regardless o
   vi.mocked(registeredGameUser).mockResolvedValue('123')
   vi.mocked(listFriends).mockResolvedValue([])
   expect(await friendsHandler(request(), context)).toMatchObject({ status: 200, jsonBody: { items: [] } })
-  expect(listFriends).toHaveBeenCalledWith(config, '123', expect.any(Number))
+  expect(listFriends).toHaveBeenCalledWith(config, '123', expect.any(Number), expect.any(Function))
+})
+
+it('logs optional profile failures once per request without exposing the provider message', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(registeredGameUser).mockResolvedValue('123')
+  vi.mocked(listFriends).mockImplementation(async (_config, _owner, _now, report) => {
+    report(Object.assign(new Error('private details'), { statusCode: 503 }))
+    report(new Error('Invalid friend presence.'))
+    return []
+  })
+  expect((await friendsHandler(request(), context)).status).toBe(200)
+  expect(context.error).toHaveBeenCalledExactlyOnceWith('Friend profile details unavailable.', expect.stringContaining('"status":503'))
+  expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain('private details')
 })
 
 it('keeps cloud maintenance and authentication checks', async () => {
@@ -74,7 +88,7 @@ it.each(['creator-status', 'creator-request'])('routes %s through authenticated 
   vi.mocked(creatorFriend).mockResolvedValue(friend)
   const post = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ action, trackId }) } as unknown as HttpRequest
   expect(await friendsHandler(post, context)).toMatchObject({ status: 200, jsonBody: { friend } })
-  expect(creatorFriend).toHaveBeenCalledWith(config, '123', trackId, expect.any(Number), action === 'creator-request')
+  expect(creatorFriend).toHaveBeenCalledWith(config, '123', trackId, expect.any(Number), { request: action === 'creator-request', notify: expect.any(Function) })
 })
 
 it('routes badge-only reads through authenticated inbox projection and rejects cursors', async () => {
