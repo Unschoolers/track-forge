@@ -312,7 +312,7 @@
   justify-content: center; align-items: center; text-align: center; gap: .25rem;
   background: radial-gradient(ellipse, #6385a733, transparent 72%); padding: 0 0 .75rem;
 }
-.garage-hero .garage-car-name { margin: 0; text-transform: uppercase; font-size: clamp(1.45rem, 6vw, 2rem); }
+.garage-hero .garage-car-name { grid-column: 2; grid-row: 1; margin: 0; text-transform: uppercase; font-size: clamp(1.45rem, 6vw, 2rem); }
 #app .garage-modal .garage-hero .tf-menu-action { min-width: 44px; min-height: 44px; padding: 0; font: 2.1rem/1 system-ui; color: #c6edff; }
 .garage-hero .garage-art-slot {
   grid-column: 1 / -1; grid-row: 2; width: min(86vw, 44svh, 28rem);

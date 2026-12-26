@@ -1,0 +1,199 @@
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { AppController } from '@/application/appController'
+import type { AppCommand } from '@/application/appState'
+import type { Preferences } from '@/application/ports/storage'
+import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
+import { personalHash, type CloudAccount, type CloudProgressPort } from '@/application/progression/cloudProgress'
+import { createCup } from '@/application/race/circuitCup'
+import { RaceSession } from '@/application/race/raceSession'
+import { asTrackId } from '@/domain/model'
+import { newQuestLedger } from '@/domain/progression/quests'
+import { SOLO_CUP_DIFFICULTY, weeklyCup } from '@/domain/race/cupLeaderboard'
+import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import type { RaceState } from '@/domain/race/raceState'
+import { VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { RALLY_FINALE } from '@/domain/track/officialCircuits'
+import { createStarterTrack } from '@/domain/track/starterTrack'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+
+const now = Date.UTC(2026, 11, 14)
+const week = now / 86_400_000
+const id = `official-event-${'a'.repeat(64)}`
+const revision = 'b'.repeat(64)
+const stage = freezeCupCourse(RALLY_FINALE, id)
+const roundSettings = [{ laps: 1, lighting: 'night', weather: 'snowstorm' }] as const
+const configuration: WeeklyCupConfiguration = {
+  schemaVersion: 1, source: 'published', revision,
+  snapshot: { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING, trackIds: [id],
+    roundSettings },
+}
+const train = { type: 'train-cup-round', week, revision, roundIndex: 0 } satisfies AppCommand
+const original = createStarterTrack(asTrackId('player-home'), 1)
+const prefs: Preferences = {
+  car: 'red', difficulty: 'easy', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true,
+}
+const input = { steering: 0, throttle: 1, braking: false }
+
+function finishSecondTick(state: RaceState) {
+  const advanced = { ...state, tick: state.tick + 1 }
+  if (advanced.tick < 2) return { state: advanced, events: [] }
+  return { state: { ...advanced, phase: 'finished' as const, vehicles: advanced.vehicles.map(vehicle =>
+    vehicle.player ? { ...vehicle, finishedAt: 1 } : vehicle) }, events: [] }
+}
+
+async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean } = {}) {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(now)
+  onTestFinished(() => { vi.useRealTimers() })
+  let epoch = 1
+  const account: CloudAccount = {
+    userId: 'driver', accountKind: 'registered', progress: {
+      driverProgress: { totalXp: 0, mastery: {} }, ledger: newQuestLedger(now),
+      equippedOutfits: {}, ownedOutfits: [], revision: 1, legacyImported: true,
+    },
+  }
+  const accountMutation = vi.fn(async () => account)
+  const cloud: CloudProgressPort = {
+    snapshot: () => account, accountEpoch: () => epoch,
+    signIn: accountMutation, refresh: accountMutation, initialize: accountMutation,
+    equipOutfit: accountMutation, claim: accountMutation, paint: accountMutation, signOut: vi.fn(async () => undefined),
+    startCareerRace: vi.fn(), finishCareerRace: vi.fn(), recordActivity: vi.fn(),
+    officialCupAttempt: vi.fn(), cupPractice: vi.fn(), verifiedCupLeaderRound: vi.fn(), weeklyLeaderGhost: vi.fn(),
+    issueRankedRace: vi.fn(), submitRankedRace: vi.fn(), publishCupResult: vi.fn(), claimWeeklyCupReward: vi.fn(),
+    weeklyCupConfiguration: vi.fn(async () => options.legacy
+      ? { ...configuration, snapshot: { ...weeklyCup(week), trackIds: [id], roundSettings } }
+      : configuration),
+    weeklyCupCourse: vi.fn(async () => {
+      await options.coursesReady
+      const content = JSON.stringify(stage)
+      return { trackId: id, content, contentDigest: await personalHash(content) }
+    }),
+  }
+  const progress = { checkpoint: createCup('blue', 'normal'), bestPlacement: 2 }
+  const cupStore = { load: () => progress, save: vi.fn(() => true) }
+  const scores = { forTrack: vi.fn(() => []), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
+  const ghost = { load: vi.fn(() => null), record: vi.fn(() => true) }
+  const trackStore = { list: () => [original], find: (id: typeof original.id) => id === original.id ? original : undefined,
+    save: vi.fn(() => true), remove: vi.fn(() => true) }
+  const storageWrite = vi.fn(() => true)
+  const activity = new CloudActivityQueue({ get: () => null, set: storageWrite, remove: storageWrite })
+  const lastRaceStore = { save: vi.fn(() => true), load: () => null }
+  const preferencesStore = { load: () => prefs, save: vi.fn(() => true) }
+  const drivingTicks = vi.fn()
+  const flushDrivingTime = vi.fn()
+  const geometry = new TrackGeometryService()
+  const race = new RaceSession({ geometry, scoreStore: scores, ghostStore: ghost, drivingTicks, flushDrivingTime,
+    feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() },
+    random: { next: () => 0.5 }, step: finishSecondTick })
+  const proof = vi.spyOn(race, 'startProofCapture')
+  const start = vi.spyOn(race, 'start')
+  const restart = vi.spyOn(race, 'restart')
+  const app = new AppController({ cloudProgress: cloud, cloudActivityQueue: activity, geometry, trackStore, scoreStore: scores,
+    raceSession: race, cupStore, lastRaceStore, preferencesStore, now: () => Date.now() })
+  onTestFinished(() => app.destroy())
+  app.setCloudForeground(false)
+  app.dispatch({ type: 'open-cup' })
+  await vi.waitFor(() => expect(app.snapshot().weeklyCupMenu?.status).toBe('ready'))
+  const courseStatus = options.coursesReady !== undefined ? 'loading' : undefined
+  await vi.waitFor(() => expect(app.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready', courseStatus }))
+  const writes = [accountMutation, cloud.startCareerRace, cloud.finishCareerRace, cloud.recordActivity,
+    cloud.officialCupAttempt, cloud.cupPractice, cloud.verifiedCupLeaderRound, cloud.weeklyLeaderGhost,
+    cloud.issueRankedRace, cloud.submitRankedRace, cloud.publishCupResult, cloud.claimWeeklyCupReward,
+    cupStore.save, scores.record, ghost.load, ghost.record, trackStore.save, storageWrite, lastRaceStore.save,
+    preferencesStore.save, proof, drivingTicks, flushDrivingTime]
+  return { app, race, start, restart, progress, writes, cupStore, preferencesStore, officialAttempt: cloud.officialCupAttempt,
+    changeEpoch: () => { epoch += 1 } }
+}
+
+describe('weekly Cup Garage', () => {
+  it.each([false, true])('pins the featured car and returns without affecting the attempt (legacy=%s)', async legacy => {
+    const { app, start, cupStore, preferencesStore, officialAttempt } = await fixture({ legacy })
+    app.dispatch({ type: 'cup-navigate', view: 'weekly' })
+    const before = app.snapshot()
+    const car = configuration.snapshot.car
+    app.dispatch({ type: 'open-garage', returnTo: 'cup' })
+    expect(app.snapshot().overlay).toEqual({ type: 'garage', returnTo: 'cup', car, ...(legacy ? {} : { stockCup: true }) })
+    const otherCar = car === 'red' ? 'blue' : 'red'
+    app.dispatch({ type: 'save-player-builds', car: legacy ? otherCar : car, builds: DEFAULT_PLAYER_BUILDS })
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay).toEqual(before.overlay)
+    expect(app.snapshot().cupProgress).toBe(before.cupProgress)
+    expect(app.snapshot().preferences).toEqual(before.preferences)
+    expect(cupStore.save).not.toHaveBeenCalled()
+    expect(officialAttempt).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+  })
+})
+
+describe('published Cup round training', () => {
+  it('runs the exact downloaded round, isolates attempts and persistence, and restores the Cup screen', async () => {
+    const { app, race, restart, writes, progress } = await fixture()
+    const before = app.snapshot()
+    app.dispatch(train)
+    expect(app.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' }, currentTrack: { id }, cupProgress: progress })
+    expect(race.snapshot()).toMatchObject({
+      track: { id, routeKind: 'point-to-point' },
+      setup: { car: configuration.snapshot.car, difficulty: SOLO_CUP_DIFFICULTY, mode: 'time-trial',
+        cupTraining: true, lighting: 'night', weather: 'snowstorm', laps: 1 },
+      state: { vehicles: [expect.objectContaining({ player: true })] },
+    })
+    expect(race.snapshot().setup?.playerTuning).toBeUndefined()
+    expect(race.snapshot().setup?.weeklyGhost).toBeUndefined()
+    expect(race.snapshot().setup?.cupPractice).toBeUndefined()
+    app.dispatch({ type: 'pause-race' })
+    expect(app.snapshot().overlay.type).toBe('pause')
+    app.dispatch({ type: 'start-weekly-cup', week })
+    app.dispatch({ type: 'open-track-share', track: original })
+    expect(app.snapshot().overlay.type).toBe('pause')
+    app.dispatch({ type: 'resume-race' })
+    const run = race.snapshot().runId
+    race.advance(4, input)
+    expect(app.snapshot().overlay.type).toBe('results')
+    expect(race.snapshot().result).toMatchObject({ outcome: 'finished', practiceOnly: true, newRecord: false })
+    app.dispatch({ type: 'restart-race' })
+    expect(restart).toHaveBeenCalledOnce()
+    expect(race.snapshot().runId).not.toBe(run)
+    expect(app.snapshot().overlay.type).toBe('none')
+    app.dispatch({ type: 'pause-race' })
+    app.dispatch({ type: 'go-home' })
+    expect(race.snapshot().track).toBeNull()
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: before.overlay, currentTrack: before.currentTrack,
+      cupProgress: before.cupProgress, editor: before.editor, preferences: prefs, notice: before.notice })
+    expect(app.snapshot().cup).toBe(before.cup)
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('rejects stale commands and an unavailable course before allowing the loaded legacy round', async () => {
+    let release: () => void = () => undefined
+    const coursesReady = new Promise<void>(resolve => { release = resolve })
+    const { app, race, start, writes } = await fixture({ coursesReady, legacy: true })
+    app.dispatch(train)
+    expect(start).not.toHaveBeenCalled()
+    release()
+    await vi.waitFor(() => expect(app.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready', courses: [expect.objectContaining({ id })] }))
+    for (const command of [
+      { ...train, week: week - 7 }, { ...train, revision: 'x' }, { ...train, roundIndex: -1 },
+      { ...train, roundIndex: 0.5 }, { ...train, roundIndex: 2 },
+    ]) app.dispatch(command)
+    expect(start).not.toHaveBeenCalled()
+    app.dispatch(train)
+    expect(race.snapshot().setup?.cupTraining).toBe(true)
+    app.dispatch({ type: 'abandon-race' })
+    expect(race.snapshot().track).toBeNull()
+    expect(app.snapshot().overlay.type).toBe('cup')
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('ends the local run if the account epoch changes without restoring an old Cup checkpoint over live state', async () => {
+    const { app, race, changeEpoch, progress, writes } = await fixture()
+    app.dispatch(train)
+    changeEpoch()
+    race.advance(0.05, input)
+    expect(race.snapshot().track).toBeNull()
+    expect(app.snapshot()).toMatchObject({ mode: 'home', cupProgress: progress,
+      overlay: { type: 'cup' }, currentTrack: original, notice: 'Training ended because your profile changed.' })
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+})

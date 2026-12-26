@@ -383,6 +383,7 @@
 }
 #app .cup-weekly-lineup .track-preview { width: 100%; max-width: 5.5rem; height: 2.65rem; }
 #app .cup-weekly-lineup .cup-track-name { font-size: .76rem; }
+#app .cup-weekly-lineup .cup-train-round { width: 100%; min-width: 0; min-height: 44px; padding: .25rem; font-size: .76rem; }
 #app .cup-round-label { color: var(--cup-muted); font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .045em; }
 #app .cup-ghost-choice {
   display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: .4rem .65rem;

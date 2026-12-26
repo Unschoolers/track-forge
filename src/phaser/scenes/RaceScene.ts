@@ -676,7 +676,7 @@ export class RaceScene extends Phaser.Scene {
     lowerGraphics: Phaser.GameObjects.Graphics,
     cameraRotation: number,
   ): void {
-    const replayGhost = this.raceSession.snapshot().ghost
+    const replayGhost = this.snapshot?.preferences.showGhost === false ? null : this.raceSession.snapshot().ghost
     if (replayGhost) {
       const raised = replayGhost.structureRunId !== null || replayGhost.z - race.path.terrainSurface.heightAt(replayGhost) > 10
       renderGhostVehicle(raised ? upperGraphics : lowerGraphics, replayGhost, this.vehicleSprites)

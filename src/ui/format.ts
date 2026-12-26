@@ -22,3 +22,12 @@ export function ordinalSuffix(place: number): string {
   return 'TH'
 }
 
+
+export function formatTrainingTime(value: number | null | undefined): string {
+  return value != null && Number.isFinite(value) && value >= 0 ? formatRaceTime(value) : '—'
+}
+
+export function formatTrainingGap(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return `${value < 0 ? '−' : '+'}${formatRaceTime(Math.abs(value))}`
+}

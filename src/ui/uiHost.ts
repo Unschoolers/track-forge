@@ -1,3 +1,5 @@
+import { garageLaunchActions, garageRematchMode } from './garageLaunchActions'
+import { refreshCupGhost, showPreviewGhost } from './modals/racePreparation'
 import { GAME_NAME } from '@/domain/gameBrand'
 import { accountWelcomeOptions } from './guestAccountActions'
 import { downloadNearbyDiagnostics } from './nearbyDiagnosticsExport'
@@ -8,8 +10,6 @@ import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { ShopPresenter } from './shopPresenter'
-import { garageShopTrialActions } from './garageShopTrialActions'
-import { garageSkinTrialActions } from './garageSkinTrialActions'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
 import { CareerPresenter } from './careerPresenter'
@@ -346,6 +346,7 @@ export class DomUiHost implements UiHost {
   }
 
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+    if (refreshCupGhost(this.root, previous, state)) return true
     if (this.questRewards.showing(previous, state, this.root) || reuseCampaign(previous, state, this.root)) return true
     if (this.careerPresenter.canReuse(previous, state, this.root)) return true
     if (this.canReuseInbox(previous, state) || this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
@@ -613,7 +614,6 @@ export class DomUiHost implements UiHost {
   }
 
   private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
-    const weeklyCup = overlay.weeklyCup
     const cloud = this.runtime.cloudProgress
     this.garageAccount = cloud?.snapshot()?.userId
     this.garageEpoch = cloud?.accountEpoch?.()
@@ -636,11 +636,9 @@ export class DomUiHost implements UiHost {
         return after.preferences !== before.preferences && after.notice === 'Garage builds saved.'
       },
       reactions: reactionGarageActions(this.controller, this.runtime.cloudProgress),
-      ...garageSkinTrialActions(state, this.controller, cloud, trialController.signal),
-      ...garageShopTrialActions(state, this.controller, cloud, trialController.signal),
-      raceAgain: () => this.controller.dispatch(weeklyCup ? { type: 'start-weekly-cup', week: weeklyCup.week } : { type: 'garage-race-again' }),
+      ...garageLaunchActions(state, overlay, this.controller, cloud, trialController.signal),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
-      ...(this.runtime.cloudProgress?.convertPaint ? { convert: (car, color, batches) => this.controller.dispatch({ type: 'convert-car-paint', car, color, batches }) } : {}),
+      ...(overlay.returnTo !== 'cup' && this.runtime.cloudProgress?.convertPaint ? { convert: (car, color, batches) => this.controller.dispatch({ type: 'convert-car-paint', car, color, batches }) } : {}),
       ...this.storefrontEntry(overlay),
       outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
@@ -649,7 +647,7 @@ export class DomUiHost implements UiHost {
       historyRevision: () => cloud?.snapshot()?.progress?.revision,
       registerCleanup: cleanup => { this.overlayCleanup = () => { trialController.abort(); cleanup() } },
     }, { initialDraft: overlay.draft, restoreShop: overlay.restoreShop, restoreTab: overlay.restoreTab,
-      notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, multiplayer: overlay.returnTo === 'nearby', rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
+      notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, multiplayer: overlay.returnTo === 'nearby', rematch: garageRematchMode(overlay) })
   }
   private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {
     if (!state.quests) return
@@ -840,7 +838,7 @@ export class DomUiHost implements UiHost {
           geometry,
           preferences.car,
           { lighting,
-          ghost: preferences.raceMode === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
+          ghost: showPreviewGhost(preferences, ghostTime),
           retainCanvas: true,
           ...flyoverAppearance(raceShopAppearance(state, preferences.car)) },
         )
@@ -855,6 +853,7 @@ export class DomUiHost implements UiHost {
     prepareFlyoverRace()
     return createRaceSetupModal(state, {
       close,
+      showGhost: showGhost => this.controller.dispatch({ type: 'set-ghost-visibility', showGhost }),
       masteryEligible: Boolean(geometry && isDriverXpCourseLengthEligible(geometry.path.totalLength)),
       lighting: (lighting) => this.controller.dispatch({ type: 'set-race-lighting', lighting }),
       weather: (weather) => this.controller.dispatch({ type: 'set-race-weather', weather }),
@@ -919,24 +918,27 @@ export class DomUiHost implements UiHost {
         nearby ? () => this.downloadNearbyDiagnostics(nearby, true) : undefined,
       )
     }
+    const actions = this.pauseActions()
+    if (race.setup?.cupTraining) {
+      return createPauseModal({ ...actions, cupTraining: true, abandon: () => this.controller.dispatch({ type: 'go-home' }) })
+    }
     return createPauseModal({
+      ...actions,
       shopTrial: Boolean(race.setup?.shopTrial),
       cupRestart: state.cupPractice?.competitive ? { remaining: state.cupPractice.remainingRestarts ?? 0,
         busy: state.cupPractice.status === 'loading' } : undefined,
       garage: !state.cupPractice?.competitive && state.paused && !state.cup && !state.rankedRun && garagePauseAvailable(race)
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'pause' }) : undefined,
-      resume: () =>
-        this.controller.dispatch({ type: 'resume-race' }),
-      restart: () =>
-        this.controller.dispatch({ type: 'restart-race' }),
-      options: () =>
-        this.controller.dispatch({
-          type: 'open-options',
-          returnTo: 'race',
-        }),
       abandon: () => this.controller.dispatch({ type: 'abandon-race' }),
       exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.exportRaceDiagnostics() } : undefined,
     })
+  }
+  private pauseActions() {
+    return {
+      resume: () => this.controller.dispatch({ type: 'resume-race' }),
+      restart: () => this.controller.dispatch({ type: 'restart-race' }),
+      options: () => this.controller.dispatch({ type: 'open-options', returnTo: 'race' }),
+    }
   }
   private renderEditorExitOverlay(state: AppSnapshot): HTMLElement | undefined {
     return createEditorExitModal({

@@ -2,6 +2,7 @@ import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/ra
 import { createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
+import { createCupTrainingHud } from './cupTrainingHud'
 import { raceActionButton, setTextIfChanged, setHiddenIfChanged, setAttributeIfChanged } from './raceHudDom'
 
 const ROUTE_PROGRESS_PERCENT = 100
@@ -12,11 +13,9 @@ function isGhostRace(snapshot: RaceSessionSnapshot): boolean {
   return (setup?.mode === 'ghost' || setup?.showBestGhost === true || setup?.weeklyGhost != null) && snapshot.ghostTime !== undefined
 }
 
-export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () => void) {
-  const hud = element('header', 'race-hud')
-  const fps = element('span', 'race-fps', '— FPS')
-  fps.setAttribute('aria-label', 'Frames per second')
-  fps.hidden = true
+export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void) {
+  const { hud, fps, minimap, pause } = createHudChrome(raceSession, pauseRace)
+  if (raceSession.snapshot().setup?.cupTraining) return createCupTrainingHud({ hud, fps, minimap, pause })
   const position = createUiSurface('div', 'hud-card race-position', 'live')
   const positionValue = createHudNumber('race-position-value', '1', '/4')
   positionValue.element.dataset.racePosition = ''
@@ -24,7 +23,6 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
   const rank = element('div', 'race-rank')
   rank.append(positionLabel, positionValue.element)
   position.append(rank)
-  const minimap = createRaceMinimap()
 
   const timing = createUiSurface('div', 'hud-card race-timing', 'live')
   const lapLabel = element('span', 'label', 'LAP ')
@@ -43,15 +41,24 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
   splitTime.dataset.raceSplit = ''
   const gap = element('span', 'label')
   gap.dataset.raceGhostGap = ''
-  const nearbyRace = raceSession.snapshot().setup?.mode === 'nearby'
-  const pause = raceActionButton(nearbyRace ? '☰' : 'Ⅱ', 'pause', pauseRace, 'icon-button race-pause')
-  pause.setAttribute('aria-label', nearbyRace ? 'Race menu' : 'Pause race')
   rank.append(gap)
   timing.append(element('span', 'label', 'RACE TIME'), timeValue.element, lapTimes, splitTime)
   hud.append(position, timing, pause, minimap.element, fps)
   const renderRacePosition = createPositionRenderer(positionValue, positionLabel, gap)
   const renderRaceTiming = createTimingRenderer({ lapLabel, lapValue, meter, timeValue, lapTimes, splitTime })
   return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming }
+}
+
+function createHudChrome(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void) {
+  const hud = element('header', 'race-hud')
+  const fps = element('span', 'race-fps', '— FPS')
+  fps.setAttribute('aria-label', 'Frames per second')
+  fps.hidden = true
+  const minimap = createRaceMinimap()
+  const nearbyRace = raceSession.snapshot().setup?.mode === 'nearby'
+  const pause = raceActionButton(nearbyRace ? '☰' : 'Ⅱ', 'pause', pauseRace, 'icon-button race-pause')
+  pause.setAttribute('aria-label', nearbyRace ? 'Race menu' : 'Pause race')
+  return { hud, fps, minimap, pause }
 }
 
 function createPositionRenderer(positionValue: ReturnType<typeof createHudNumber>, positionLabel: HTMLElement, gap: HTMLElement) {

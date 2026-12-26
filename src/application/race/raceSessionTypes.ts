@@ -20,6 +20,8 @@ export interface RaceSetup {
   readonly shopTrial?: ShopAppearance
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true
+  /** Public, local-only training of one published Cup round. Never a competitive run. */
+  readonly cupTraining?: true
   readonly showBestGhost?: boolean
   /** Selects the ghost source for creator tracks; defaults to the personal best. */
   readonly ghostOpponent?: 'personal' | 'creator'
@@ -64,6 +66,8 @@ export interface RaceTelemetry {
   readonly currentLapTime?: number | null
   readonly lastLapTime?: number | null
   readonly bestLapTime?: number | null
+  /** Completed valid training lap minus the session best before that lap. */
+  readonly trainingLapGap?: number | null
   readonly ghostGap?: number | null
 }
 

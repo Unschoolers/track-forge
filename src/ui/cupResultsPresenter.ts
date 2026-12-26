@@ -10,8 +10,10 @@ import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { formatRaceTime } from '@/ui/format'
 import type { AppSnapshot } from '@/application/appState'
+import type { RaceResult, RaceSessionSnapshot } from '@/application/race/raceSession'
 import { raceShopAppearances } from '@/application/race/raceShopAppearance'
 import { createCupPracticeEntry, createCupPracticePicker, createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
+import { createCupTrainingResults } from '@/ui/modals/cupTrainingModal'
 import { createSeasonChampionshipPanel } from '@/ui/components/seasonChampionshipPanel'
 import { createCupModal, nextCupPresentationBoundary, type CupMenuActions } from '@/ui/modals/cupModal'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
@@ -175,6 +177,8 @@ export class CupResultsPresenter {
       close,
       navigate: view => this.controller.dispatch({ type: 'cup-navigate', view }),
       difficulty: difficulty => this.controller.dispatch({ type: 'set-preferences', preferences: { ...this.controller.snapshot().preferences, difficulty } }),
+      garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'cup' }),
+      showGhost: showGhost => this.controller.dispatch({ type: 'set-ghost-visibility', showGhost }),
       addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
       loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
       loadClassic: () => this.controller.dispatch({ type: 'cup-load-classic' }),
@@ -204,7 +208,7 @@ export class CupResultsPresenter {
     return modal
   }
   private weeklyCupActions(state: AppSnapshot): Pick<CupMenuActions,
-    'startWeekly' | 'readVerified' | 'restartVerified' | 'abandonVerified' | 'pinnedRival' | 'listRivalFriends'> {
+    'startWeekly' | 'trainRound' | 'readVerified' | 'restartVerified' | 'abandonVerified' | 'pinnedRival' | 'listRivalFriends'> {
     const cloud = this.runtime.cloudProgress
     const owner = cloud?.snapshot()?.userId
     const epoch = cloud?.accountEpoch?.()
@@ -214,6 +218,7 @@ export class CupResultsPresenter {
       startWeekly: (week, rival) => {
         if (current()) this.controller.dispatch({ type: 'prepare-weekly-cup', week, ...(rival ? { rival } : {}) })
       },
+      trainRound: (week, revision, roundIndex) => this.controller.dispatch({ type: 'train-cup-round', week, revision, roundIndex }),
       pinnedRival: state.verifiedCupRival?.epoch === epoch ? state.verifiedCupRival : undefined,
       readVerified: configuration => cloud?.snapshot()?.accountKind === 'guest'
         ? Promise.resolve(null) : this.readVerifiedAttempt(configuration),
@@ -292,8 +297,13 @@ export class CupResultsPresenter {
   }
 
   renderResultsOverlay(state: AppSnapshot): HTMLElement | undefined {
-    const result = this.runtime.raceSession.snapshot().result
+    const snapshot = this.runtime.raceSession.snapshot()
+    const { result, setup } = snapshot
     if (!result) return undefined
+    if (setup?.cupTraining) return createCupTrainingResults(snapshot, result, {
+      retry: () => this.controller.dispatch({ type: 'restart-race' }),
+      exit: () => this.controller.dispatch({ type: 'go-home' }),
+    })
     if (state.cupPractice) return createCupPracticeResults(state, result, {
       retry: () => this.controller.dispatch({ type: 'restart-race' }),
       next: () => this.controller.dispatch({ type: 'next-cup-practice' }),
@@ -311,7 +321,10 @@ export class CupResultsPresenter {
       this.ports.setCleanup(results.cleanup)
       return results.element
     }
-    const { track, setup } = this.runtime.raceSession.snapshot()
+    return this.renderSoloResultsOverlay(state, snapshot, result)
+  }
+
+  private renderSoloResultsOverlay(state: AppSnapshot, { track, setup }: RaceSessionSnapshot, result: RaceResult): HTMLElement {
     if (setup?.skinTrial) return createResultsModal(result, { skinTrial: true,
       retry: () => this.controller.dispatch({ type: 'restart-race' }),
       home: () => this.controller.dispatch({ type: 'go-home' }) })

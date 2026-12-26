@@ -502,7 +502,7 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has('qa')) {
               elapsed: race.elapsed,
               paused: race.paused,
               vehicleCount: race.vehicles.length,
-              ghostVisible: Boolean(raceSession.snapshot().ghost),
+              ghostVisible: app.preferences.showGhost !== false && Boolean(raceSession.snapshot().ghost),
               vehicles: race.vehicles.map((vehicle) => ({
                 car: vehicle.car, player: vehicle.player, x: vehicle.x, y: vehicle.y,
                 z: vehicle.z, structureRunId: vehicle.structureRunId,

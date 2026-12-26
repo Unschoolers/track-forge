@@ -604,6 +604,26 @@ describe('modal application flows', () => {
     }
   })
 
+  it('shows and changes the saved ghost visibility in Display options', () => {
+    const initial = state({ type: 'options', returnTo: 'home' })
+    const { root, port, update, host } = setup(initial)
+    try {
+      root.querySelector<HTMLButtonElement>('[data-action="options-tab-display"]')?.click()
+      const toggle = () => root.querySelector<HTMLButtonElement>('[data-action="toggle-show-ghost"]')
+      expect(toggle()?.getAttribute('aria-label')).toBe('Show ghost')
+      expect(toggle()?.getAttribute('aria-pressed')).toBe('true')
+      toggle()?.click()
+      const saved = { ...preferences, showGhost: false }
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-preferences', preferences: saved })
+      update({ ...initial, preferences: saved })
+      expect(toggle()?.getAttribute('aria-pressed')).toBe('false')
+      toggle()?.click()
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-preferences', preferences: { ...saved, showGhost: true } })
+    } finally {
+      host.destroy()
+    }
+  })
+
   it('retains the selected option focus and scroll position through a preferences update', () => {
     const initial = state({ type: 'options', returnTo: 'race-setup' })
     const { root, update, host } = setup(initial)

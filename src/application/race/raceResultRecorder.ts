@@ -71,6 +71,10 @@ function raceResultTiming(track: Track, state: RaceState, splits: readonly RaceS
   return { routeKind: normalizeRouteKind(track.routeKind), splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1 }
 }
 
+function isPracticeOnlySetup(setup: RaceSetup): boolean {
+  return Boolean(setup.cupTraining || setup.cupPractice || isVehicleTestDrive(setup))
+}
+
 /** Record a completed race once, preserving category matching and write failures. */
 export function createRaceResult(input: RaceResultInput): RaceResult | null {
     const { track, setup, state, terminalReason, splits } = input
@@ -84,7 +88,7 @@ export function createRaceResult(input: RaceResultInput): RaceResult | null {
     const identity = { outcome, trackId: track.id, trackName: track.name, playerTime }
     const timing = raceResultTiming(track, state, splits)
     const unrecorded = { ...identity, newRecord: false, highScores: [] }
-    if (setup.cupPractice || isVehicleTestDrive(setup)) {
+    if (isPracticeOnlySetup(setup)) {
       return {
         ...unrecorded, ...timing, practiceOnly: true, mode: setup.mode ?? 'normal',
         playerPlace: ranked.indexOf(player) + 1, standings: ranked.map(toRaceStanding),

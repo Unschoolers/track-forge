@@ -64,10 +64,8 @@ export class RaceGameCoordinator {
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
   handleRaceSnapshot(snapshot: RaceSessionSnapshot): void {
-    if (snapshot.runId !== undefined && this.activityRunId !== snapshot.runId) {
-      this.activityRunId = snapshot.runId
-      this.activityScope = this.dependencies.cloud.activityScope?.()
-    }
+    if (snapshot.setup?.cupTraining) return
+    this.captureActivityScope(snapshot)
     this.dependencies.ranked.observe(snapshot)
     const result = snapshot.result
     if (!result || this.state.mode !== 'race' || this.state.overlay.type === 'nearby') return
@@ -79,18 +77,29 @@ export class RaceGameCoordinator {
       this.dependencies.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
       return
     }
-    const questEvent = questEventForRace(result, snapshot.setup?.car, snapshot.ghostOrigin)
-    if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
-      this.lastQuestRunId = snapshot.runId
-      if (this.activityScope === this.dependencies.cloud.activityScope?.())
-        this.dependencies.cloud.recordQuestActivity(questEvent)
-    }
+    this.recordRaceQuest(snapshot, result)
     if (result.mode === 'nearby') this.dependencies.recordNearbyQuestWin()
     if (result.mode === 'nearby' || result.mode === 'boost-practice') {
       this.dependencies.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
       return
     }
     this.saveFinishedRaceResult(snapshot, result)
+  }
+
+  private captureActivityScope(snapshot: RaceSessionSnapshot): void {
+    if (snapshot.runId !== undefined && this.activityRunId !== snapshot.runId) {
+      this.activityRunId = snapshot.runId
+      this.activityScope = this.dependencies.cloud.activityScope?.()
+    }
+  }
+
+  private recordRaceQuest(snapshot: RaceSessionSnapshot, result: NonNullable<RaceSessionSnapshot['result']>): void {
+    const questEvent = questEventForRace(result, snapshot.setup?.car, snapshot.ghostOrigin)
+    if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
+      this.lastQuestRunId = snapshot.runId
+      if (this.activityScope === this.dependencies.cloud.activityScope?.())
+        this.dependencies.cloud.recordQuestActivity(questEvent)
+    }
   }
 
   dispatchShopTrial(command: AppCommand): boolean {
@@ -426,13 +435,13 @@ export class RaceGameCoordinator {
   rememberRace(): void {
     if (!this.dependencies.lastRaceStore) return
     const { track, setup } = this.dependencies.raceSession.snapshot()
-    if (!track || !setup || setup.cupPractice || isVehicleTestDrive(setup)) return
+    if (!track || !setup || setup.cupPractice || setup.cupTraining || isVehicleTestDrive(setup)) return
     this.dependencies.lastRaceStore?.save({ trackId: track.id, course: courseIdentity(track), ...(track.inboxChallengeOrigin ? { challenge: track.inboxChallengeOrigin } : {}), setup: { ...setup, mode: setup.mode ?? 'normal', lighting: setup.lighting ?? track.lighting } })
   }
 
   resolveLastRace(): { race: LastRace; track: Track } | null {
     const race = this.dependencies.lastRaceStore?.load()
-    if (!race || isVehicleTestDrive(race.setup)) return null
+    if (!race || race.setup.cupTraining || isVehicleTestDrive(race.setup)) return null
     const track = this.dependencies.trackStore.find(race.trackId) ?? OFFICIAL_COURSES.find((entry) => entry.track.id === race.trackId)?.track
     if (!track || courseIdentity(track) !== race.course) return null
     const { path } = this.dependencies.geometry.get(track)

@@ -111,6 +111,21 @@ describe('durable preferences snapshot', () => {
     expect(new BrowserPreferencesRepository(store).load().showFps).toBe(true)
   })
 
+  it('defaults ghost visibility on for older snapshots and restores the saved choice', () => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    expect(repo.load().showGhost).toBe(true)
+    expect(repo.save({ ...repo.load(), car: 'red', showGhost: false })).toBe(true)
+    const snapshot = JSON.parse(requireFixture(store.get(STORAGE_KEYS.preferencesSnapshot))) as { values: Record<string, string> }
+    delete snapshot.values[STORAGE_KEYS.showGhost]
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(snapshot))
+    store.values.set(STORAGE_KEYS.car, 'blue')
+    expect(repo.load()).toMatchObject({ car: 'red', showGhost: true })
+    store.failed.add(STORAGE_KEYS.showGhost)
+    expect(repo.save({ ...repo.load(), showGhost: false })).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load().showGhost).toBe(false)
+  })
+
   it('loads old committed preferences and atomically persists independent garage builds', () => {
     const store = new FailingStore()
     const repo = new BrowserPreferencesRepository(store)
