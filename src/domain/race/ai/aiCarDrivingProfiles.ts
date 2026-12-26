@@ -51,8 +51,10 @@ export const CAR_DRIVING_PROFILES = {
     hardEdgeAvoidanceScale: 0.3,
     hardCornerTargetBonus: 0.12,
     hardStreetSweepCornerTargetBonus: 0.6,
-    normalCornerTargetBonus: 0.006,
-    lowerDifficultyReserveScale: 0.98,
+    normalCornerTargetBonus: 0.032,
+    technicalCornerPursuitByDifficulty: { normal: 0.9 },
+    // Stronger pavement brakes need less extra slowing on Normal and Easy.
+    lowerDifficultyReserveScale: 0.77,
   },
   // Red's low-grip, high-speed chassis needs a settled, slower-changing
   // turn-in; it uses the existing stable late-braking logic separately.
@@ -118,6 +120,7 @@ export function hardRivalProfiles(): Readonly<Record<CarId, CarDrivingProfile>> 
     },
     blue: {
       ...CAR_DRIVING_PROFILES.blue,
+      hardStreetCornerTargetBonus: 0.21,
       technicalCornerActivation: 0.8,
       technicalCornerPaceByDifficulty: { hard: 0.8 },
       hardIceApexPaceScale: 0.8,

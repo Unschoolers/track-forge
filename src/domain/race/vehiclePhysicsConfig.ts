@@ -197,7 +197,7 @@ export const BRAKE_CORNER_RESPONSE = {
     ice: [1.175, 1.225, 1, 1],
   },
   blue: {
-    street: [0.325, 0.9, 1, 1.025],
+    street: [0.2, 0.9, 1, 1.025],
     dirt: [0.75, 1, 0.975, 1.025],
     ice: [1.1, 1.425, 0.875, 1.05],
   },
@@ -264,6 +264,8 @@ export const CAR_PHYSICS_SPECS = {
     cornerStiffness: 8.6,
     brakeForce: 132_000,
     brakingTractionScale: 1,
+    // Second to Red on pavement. Keep Blue’s loose-surface stopping distances.
+    pavementBrakeMultiplier: 1.37,
     // Offset additional ice corner grip to retain the existing stopping target.
     iceBrakeMultiplier: 1.635229357798165,
     lateralStability: 1.2,

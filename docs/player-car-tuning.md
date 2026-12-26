@@ -162,6 +162,24 @@ layout remains unchanged. Values are shipped as provisional and can be character
 Garage Physics Lab (`npm run qa:garage`); human playtesting determines fun and
 competitive balance. No automated point-weight changes are made.
 
+### Blue braking on asphalt
+
+Blue uses the same pavement brake multiplier for players and AI. It sits
+between Red and Yellow at equal entry speed and equal garage settings.
+Increasing raw brake force alone would leave stock Blue at the tire grip
+limit. The pavement multiplier acts after that limit. A smaller steering
+response below 15 units/s keeps the trajectory under the 45° cap at full
+brake and steering lock. Dirt, grass, ice and the garage point mapping stay
+unchanged.
+
+Run `npm run qa:garage` for 60 Hz measurements. From 170 units/s on flat
+asphalt, the stock player stops in 97.6 simulation units for Red, 114.2 for
+Blue (previously 151.9), 124.7 for Yellow and 134.7 for Green. The handling
+tests also compare all four cars with the same low-braking build.
+
+The verifier build produces a new physics digest. Retain the old artifact
+for pinned Cup sessions. Replay fields and saved builds stay unchanged.
+
 ## Pause → garage → retry
 
 Ordinary solo races, including private friend challenges and public creator ghosts, expose Return to Garage from the pause menu. The existing Garage opens on the current race car; closing it returns to pause without changing the running session's frozen tuning. Retry starts a new attempt with the same course, car, laps, difficulty, weather, lighting and grid, applying the saved build. Save & retry saves edited builds first and only restarts after successful persistence. No abandoned result, record or reward is created by the interrupted run. Private friend challenges retain their exact signed ghost, course, direction, locked car, laps, mode, difficulty, lighting, weather and inbox reply binding; only the local car build is replaced. Ranked, Cup, Nearby, weekly ghost, Boost Practice and owner Cup practice runs do not expose this entry. Existing post-results garage behavior remains unchanged. The shared Garage and pause material are reused; no live-canvas refraction is added.
