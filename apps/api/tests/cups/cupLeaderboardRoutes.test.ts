@@ -606,3 +606,39 @@ it('blocks every weekly publication before score writes when the previous profil
   expect(admitGoogleCupParticipation).toHaveBeenCalledWith(expect.anything(), '111', week)
   expect(f.rows.size).toBe(0)
 })
+
+it('keeps the Cup standings and healthy avatars available when another profile cannot be read', async () => {
+  const f = setup()
+  await f.publish('First', 10, 10000)
+  vi.mocked(gameUser).mockResolvedValue('222')
+  await f.publish('Second', 10, 20000)
+  const card = { week: Date.UTC(2026, 10, 30) / 86400000, car: 'blue' as const, rank: 1, entrants: 2, revealed: true }
+  const earned = grantRacerCard(createProgress('222', Date.UTC(2026, 11, 7)), card)
+  vi.mocked(readProgress).mockImplementation(async (_config, owner) => {
+    if (owner === '111') throw Object.assign(new Error('private player data'), { code: 503 })
+    return { ...earned, racerCards: [card], equippedOutfits: { blue: awardOutfit(card) } }
+  })
+  const board = await f.read()
+  expect(board).toMatchObject({ status: 200, jsonBody: { personalRank: 2, totalPlayers: 2,
+    entries: [{ name: 'First', timeMs: 30000 }, { name: 'Second', avatar: { car: 'blue', rarity: 'Legendary' } }],
+    personalBest: { name: 'Second', avatar: { car: 'blue' } },
+  } })
+  expect(board.jsonBody).not.toHaveProperty('entries.0.avatar')
+  expect(context.error).toHaveBeenCalledExactlyOnceWith('Cup leaderboard avatar unavailable.', expect.stringContaining('"status":503'))
+  expect(JSON.stringify([board, vi.mocked(context.error).mock.calls])).not.toContain('private player data')
+})
+
+it('reports multiple unavailable portraits once and still requires moderation to succeed', async () => {
+  const f = setup()
+  await f.publish('First', 10, 10000)
+  vi.mocked(gameUser).mockResolvedValue('222')
+  await f.publish('Second', 10, 20000)
+  vi.mocked(readProgress).mockRejectedValue(new Error('Invalid Track Forge progress document.'))
+  expect((await f.read()).status).toBe(200)
+  expect(context.error).toHaveBeenCalledOnce()
+  vi.mocked(readProgress).mockClear()
+  const safety = cosmosPublicContentSafety(getConfig())
+  vi.spyOn(safety, 'blocked').mockRejectedValueOnce(new Error('moderation unavailable'))
+  expect(await f.read()).toMatchObject({ status: 503, jsonBody: { error: 'Cup leaderboard unavailable.' } })
+  expect(readProgress).not.toHaveBeenCalled()
+})
