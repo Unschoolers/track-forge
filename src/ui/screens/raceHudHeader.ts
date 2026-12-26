@@ -2,6 +2,7 @@ import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/ra
 import { createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
+import { createRaceHudGap, ghostGapTone } from './raceHudGap'
 import { createCupTrainingHud } from './cupTrainingHud'
 import { raceActionButton, setTextIfChanged, setHiddenIfChanged, setAttributeIfChanged } from './raceHudDom'
 
@@ -39,11 +40,10 @@ export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot
   lapTimes.dataset.raceLapTimes = ''
   const splitTime = element('span', 'label')
   splitTime.dataset.raceSplit = ''
-  const gap = element('span', 'label')
-  gap.dataset.raceGhostGap = ''
-  rank.append(gap)
+  const gap = createRaceHudGap()
+  rank.append(gap.label)
   timing.append(element('span', 'label', 'RACE TIME'), timeValue.element, lapTimes, splitTime)
-  hud.append(position, timing, pause, minimap.element, fps)
+  hud.append(position, timing, pause, minimap.element, fps, gap.cue)
   const renderRacePosition = createPositionRenderer(positionValue, positionLabel, gap)
   const renderRaceTiming = createTimingRenderer({ lapLabel, lapValue, meter, timeValue, lapTimes, splitTime })
   return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming }
@@ -61,7 +61,7 @@ function createHudChrome(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRa
   return { hud, fps, minimap, pause }
 }
 
-function createPositionRenderer(positionValue: ReturnType<typeof createHudNumber>, positionLabel: HTMLElement, gap: HTMLElement) {
+function createPositionRenderer(positionValue: ReturnType<typeof createHudNumber>, positionLabel: HTMLElement, gap: ReturnType<typeof createRaceHudGap>) {
   return (snapshot: RaceSessionSnapshot): void => {
     const { setup, telemetry } = snapshot
     const mode = setup?.mode
@@ -76,11 +76,7 @@ function createPositionRenderer(positionValue: ReturnType<typeof createHudNumber
     setAttributeIfChanged(positionValue.element, 'data-style', numericRank ? 'rank' : 'target')
     positionValue.update(positionText, numericRank ? '/' : '.')
     setTextIfChanged(positionLabel, racePositionLabel(snapshot))
-    const delta = telemetry.ghostGap
-    setTextIfChanged(gap, ghostRace && delta != null
-      ? `GAP ${delta >= 0 ? '+' : '−'}${formatRaceTime(Math.abs(delta))}` : '')
-    setHiddenIfChanged(gap, !gap.textContent)
-    setAttributeIfChanged(gap, 'data-gap-tone', ghostGapTone(ghostRace ? delta : null))
+    gap.update(snapshot, ghostRace)
   }
 }
 
@@ -122,11 +118,6 @@ function createHudNumber(className: string, initial: string, suffix: string) {
     setTextIfChanged(primary, index < 0 ? value : value.slice(0, index))
     setTextIfChanged(secondary, index < 0 ? '' : value.slice(index))
   } }
-}
-
-function ghostGapTone(delta: number | null | undefined, fallback = ''): string {
-  if (delta == null || !Number.isFinite(delta) || delta === 0) return fallback
-  return delta < 0 ? 'ahead' : 'behind'
 }
 
 function updateProgress({ telemetry }: RaceSessionSnapshot, label: HTMLElement, value: HTMLElement, meter: HTMLElement): void {

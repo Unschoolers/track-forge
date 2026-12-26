@@ -35,6 +35,7 @@ import {
   type GhostSetup,
   type GhostStore,
 } from '@/application/race/ghostReplay'
+import { ghostPlaybackSplits } from './ghostPlaybackSplits'
 import { LapTiming } from '@/application/race/lapTiming'
 import { GhostRecording } from '@/application/race/ghostRecording'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
@@ -321,11 +322,17 @@ export class RaceSession implements RaceSessionPort {
     })
   }
 
+  private ghostReference(created: RaceState): readonly number[] | undefined {
+    if (!this.bestGhost) return undefined
+    return this.bestGhost.splits ?? (this.ghostOrigin === 'weekly' ? ghostPlaybackSplits(created, this.bestGhost) : undefined)
+  }
+
   private createRunLapTiming(created: RaceState, setup: RaceSetup, trainingBestLap: number | null | undefined): LapTiming {
     const gatesPerLap = (created.timingGates?.length ?? 0) + 1
     const showGhost = setup.mode === 'ghost' || setup.showBestGhost || setup.weeklyGhost != null
+    const reference = this.ghostReference(created)
     return new LapTiming(
-      showGhost && this.bestGhost?.splits?.length === setup.laps * gatesPerLap ? this.bestGhost.splits : undefined,
+      showGhost && reference?.length === setup.laps * gatesPerLap ? reference : undefined,
       gatesPerLap,
       setup.cupTraining ? { bestLap: trainingBestLap ?? null } : undefined,
     )
