@@ -4,6 +4,7 @@ import type { GhostRun } from '@/application/race/ghostReplay'
 import { RaceSession } from '@/application/race/raceSession'
 import { simulateReplay } from '../../apps/api/validation/race-verifier'
 import { asTrackId } from '@/domain/model'
+import { GHOST_ORIGINS, type GhostOrigin } from '@/domain/race/ghostRaceConditions'
 import { createRace } from '@/domain/race/raceFactory'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -69,6 +70,72 @@ it('uses the driving order and cumulative lap times on a reversed circuit', () =
   const second = count - Math.round(count * .2)
   expect(ghostPlaybackSplits(reversed, { frames, car: 'red', time: count * 2 }))
     .toEqual([first, second, count, count + first, count + second, count * 2])
+})
+
+function firstGhostCheckpoint(origin: GhostOrigin, run: GhostRun) {
+  const session = new RaceSession({
+    scoreStore: { forTrack: () => [], record: () => false, removeTrack: () => false },
+    random: { next: () => .5 },
+    feedback: { unlock() {}, setEnabled() {}, handle() {}, silenceContinuous() {}, destroy() {} },
+    ghostStore: { load: () => origin === 'personal' ? run : null, record: () => false },
+  })
+  const external = origin === 'creator' || origin === 'friend'
+  const track = {
+    ...stage,
+    ...(external ? { creatorChallenge: { ...run, laps: 1 as const } } : {}),
+    ...(origin === 'friend' ? { inboxChallengeOrigin: { id: `1234567890123:${'a'.repeat(64)}`, owner: 'friend' } } : {}),
+  }
+  const input = { steering: 0, throttle: 1, braking: false }
+  try {
+    session.start(track, {
+      car: 'blue', laps: 1, difficulty: 'normal', mode: 'ghost',
+      ...(origin === 'creator' ? { ghostOpponent: 'creator' as const } : {}),
+      ...(origin === 'weekly' ? { weeklyGhost: run, weeklyGhostName: 'Leader' } : {}),
+    })
+    session.advance(3.7, input)
+    for (let tick = 0; tick < 3600 && !session.snapshot().telemetry.latestSplit; tick++) {
+      session.advance(1 / 60, input)
+    }
+    const snapshot = session.snapshot()
+    expect(snapshot.ghostOrigin).toBe(origin)
+    expect(snapshot.ghostTime).toBe(run.time)
+    expect(snapshot.telemetry.latestSplit?.gate).toBe(1)
+    return snapshot
+  } finally {
+    session.destroy()
+  }
+}
+
+it.each(GHOST_ORIGINS)('compares a splitless %s ghost at the first checkpoint', origin => {
+  const { telemetry } = firstGhostCheckpoint(origin, straightGhost(4))
+
+  expect(telemetry.ghostGap).not.toBeNull()
+  expect(telemetry.ghostGap).toBeCloseTo((telemetry.latestSplit?.time ?? 0) - 1, 1)
+})
+
+it('prefers complete stored splits over reconstructed timing', () => {
+  const run = { ...straightGhost(4), splits: [.5, 2, 3, 4] }
+  const { telemetry } = firstGhostCheckpoint('personal', run)
+
+  expect(telemetry.ghostGap).toBeCloseTo((telemetry.latestSplit?.time ?? 0) - .5)
+})
+
+it('reconstructs an incomplete stored checkpoint sequence', () => {
+  const run = { ...straightGhost(4), splits: [.5, 4] }
+  const { telemetry } = firstGhostCheckpoint('creator', run)
+
+  expect(telemetry.ghostGap).not.toBeNull()
+  expect(telemetry.ghostGap).toBeCloseTo((telemetry.latestSplit?.time ?? 0) - 1, 1)
+})
+
+it('does not invent a checkpoint gap across recovery cuts', () => {
+  const run = straightGhost(4)
+  const cutGhost = {
+    ...run,
+    frames: run.frames.map((frame, index) => index === 6 ? { ...frame, cut: true } : frame),
+  }
+
+  expect(firstGhostCheckpoint('personal', cutGhost).telemetry.ghostGap).toBeNull()
 })
 
 it('compares a real Cup replay before finish without changing the proof or rival frames', async () => {

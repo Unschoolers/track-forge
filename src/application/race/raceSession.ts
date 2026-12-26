@@ -326,17 +326,19 @@ export class RaceSession implements RaceSessionPort {
     })
   }
 
-  private ghostReference(created: RaceState): readonly number[] | undefined {
+  private ghostReference(created: RaceState, expectedSplits: number): readonly number[] | undefined {
     if (!this.bestGhost) return undefined
-    return this.bestGhost.splits ?? (this.ghostOrigin === 'weekly' ? ghostPlaybackSplits(created, this.bestGhost) : undefined)
+    const recorded = this.bestGhost.splits
+    return recorded?.length === expectedSplits ? recorded : ghostPlaybackSplits(created, this.bestGhost)
   }
 
   private createRunLapTiming(created: RaceState, setup: RaceSetup, trainingBestLap: number | null | undefined): LapTiming {
     const gatesPerLap = (created.timingGates?.length ?? 0) + 1
+    const expectedSplits = setup.laps * gatesPerLap
     const showGhost = setup.mode === 'ghost' || setup.showBestGhost || setup.weeklyGhost != null
-    const reference = this.ghostReference(created)
+    const reference = showGhost ? this.ghostReference(created, expectedSplits) : undefined
     return new LapTiming(
-      showGhost && reference?.length === setup.laps * gatesPerLap ? reference : undefined,
+      reference?.length === expectedSplits ? reference : undefined,
       gatesPerLap,
       setup.cupTraining ? { bestLap: trainingBestLap ?? null } : undefined,
     )
