@@ -99,15 +99,13 @@ describe('reward provenance panel', () => {
     const route = vi.fn().mockResolvedValue({ items: [], includeTest: false, coverage })
     const panel = createPlayersPanel(lookup, () => true, undefined, route)
     const field = panel.querySelector<HTMLInputElement>('input')
-    const mode = panel.querySelector<HTMLSelectElement>('select')
-    if (!field || !mode) throw new Error('Missing lookup controls')
+    if (!field) throw new Error('Missing lookup controls')
     field.value = 'Driver'
     click(panel, 'admin-player-lookup')
     await vi.waitFor(() => expect(panel.textContent).toContain('Look up the account ID'))
     expect(panel.querySelector('[data-action="admin-provenance-toggle"]')).toBeNull()
     click(panel, 'admin-player-change')
-    mode.value = 'id'
-    mode.dispatchEvent(new Event('change'))
+    click(panel, 'admin-lookup-id')
     field.value = userId
     click(panel, 'admin-player-lookup')
     await vi.waitFor(() => expect(panel.querySelector('[data-action="admin-provenance-toggle"]')).not.toBeNull())

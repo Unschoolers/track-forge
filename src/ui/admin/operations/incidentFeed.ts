@@ -195,13 +195,34 @@ function filterSelect(label: string, entries: readonly (readonly [string, string
   return { root, select }
 }
 
-function createFeedFilters() {
+function createFeedFilters(filters: IncidentFilters | undefined, onChange: () => void) {
   const service = filterSelect('Service', [['all', 'All services'], ['rewards', 'Rewards & Cup'], ['career', 'Career'], ['authentication', 'Authentication'], ['verification', 'Verification'], ['other', 'Other API operations']])
   const severity = filterSelect('Severity', [['all', 'All observations'], ['degraded', 'Degraded'], ['informational', 'Informational']])
   const review = filterSelect('Review', [['unchecked', 'Unchecked'], ['checked', 'Checked history'], ['all', 'All observations']])
+  service.select.value = filters?.service ?? 'all'
+  severity.select.value = filters?.severity ?? 'all'
+  review.select.value = filters?.review ?? 'unchecked'
+  const disclosure = element('details', 'admin-incident-filter-disclosure')
+  const summary = element('summary')
   const options = element('div', 'admin-incident-filters')
   options.append(service.root, severity.root, review.root)
-  return { service, severity, review, options }
+  disclosure.append(summary, options)
+
+  function summarize() {
+    const active = [review.select, ...[service.select, severity.select].filter(select => select.value !== 'all')]
+    const labels = active.map(select => select.selectedOptions[0]?.textContent)
+    summary.textContent = ['Filters', ...labels].join(' · ')
+  }
+  disclosure.open = service.select.value !== 'all' || severity.select.value !== 'all' || review.select.value !== 'unchecked'
+  summarize()
+  for (const { select } of [service, severity, review]) {
+    select.addEventListener('change', () => {
+      disclosure.open = true
+      summarize()
+      onChange()
+    })
+  }
+  return { service, severity, review, disclosure }
 }
 
 export function createIncidentFeed(request: DetailRequest, isCurrent: () => boolean, onSummary?: (summary: IncidentSummary) => void,
@@ -210,25 +231,19 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
   const filter = createUiSurface('div', 'admin-category admin-operations-windows')
   filter.setAttribute('role', 'group')
   filter.setAttribute('aria-label', 'Observation window')
-  const { service, severity, review, options } = createFeedFilters()
+  const filters = config?.filters
+  let selectedWindow: Window = filters?.window ?? '24h'
+  const { service, severity, review, disclosure } = createFeedFilters(filters, () => { void load(selectedWindow) })
   const state = element('div', 'admin-incident-state')
   state.setAttribute('role', 'status')
   const rows = element('div', 'admin-incident-list')
   const pagination = element('div', 'admin-actions')
   let pending = false
   let refreshQueued = false
-  const filters = config?.filters
-  service.select.value = filters?.service ?? 'all'
-  severity.select.value = filters?.severity ?? 'all'
-  review.select.value = filters?.review ?? 'unchecked'
-  let selectedWindow: Window = filters?.window ?? '24h'
   const controls = WINDOWS.map(window => button(WINDOW_LABELS[window], `admin-incidents-${window}`,
     () => { void load(window) }, 'tf-menu-action'))
   filter.append(...controls)
-  service.select.addEventListener('change', () => { void load(selectedWindow) })
-  severity.select.addEventListener('change', () => { void load(selectedWindow) })
-  review.select.addEventListener('change', () => { void load(selectedWindow) })
-  panel.append(element('p', 'admin-kicker', 'INCIDENT LOG'), element('h2', '', 'What needs your attention'), filter, options, state, rows, pagination)
+  panel.append(element('h2', '', 'Incident log'), filter, disclosure, state, rows, pagination)
   function setBusy(busy: boolean) {
     pending = busy
     service.select.disabled = severity.select.disabled = review.select.disabled = busy

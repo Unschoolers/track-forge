@@ -52,13 +52,13 @@ function failureReport(error: unknown): Record<string, unknown> {
 export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTMLElement {
   const view = migrationView()
   const summary = createMigrationScanSummary()
-  const { root, select, history, output, status, description, controls, diagnostics } = view
+  const { root, select, setup, archive, output, status, description, controls, diagnostics } = view
   let after: string | undefined
   let plan: Plan | undefined
   let busy = false
   let confirmed = false
   function reset() { after = undefined; plan = undefined; confirmed = false; output.replaceChildren(); summary.reset(select.value); showDiagnostics(diagnostics); status.textContent = ''; update() }
-  const dry = button('Dry run from start', 'migration-dry-run', () => { reset(); void run(loadPlan) }, 'tf-menu-action')
+  const dry = button('Dry run from start', 'migration-dry-run', () => { reset(); void run(loadPlan) }, 'tf-menu-action tf-menu-action--primary')
   const next = button('Next batch (read-only)', 'migration-next', () => {
     if (!plan || plan.next === after) return
     after = plan.next
@@ -120,8 +120,8 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
     })
   }
   controls.append(dry, next, apply, cancel)
-  root.append(element('h2', undefined, 'Database migrations'), description, select, controls, status, summary.root, output, diagnostics,
-    element('h3', undefined, 'Completed and retired'), history)
+  setup.append(element('h2', '', 'Review a migration'), select, controls, status)
+  root.append(setup, description, summary.root, output, diagnostics, archive)
   update()
   void run(() => loadCatalog(send, isCurrent, view))
   return root
@@ -137,7 +137,12 @@ function migrationView() {
   const root = createUiSurface('section', 'admin-migrations', 'dense')
   const select = element('select')
   select.setAttribute('aria-label', 'Reviewed migration')
+  const setup = createUiSurface('div', 'admin-migration-setup admin-case', 'dense')
+  const archive = element('details', 'admin-migration-archive')
+  archive.hidden = true
+  const archiveLabel = element('summary')
   const history = element('ul', 'admin-migration-history')
+  archive.append(archiveLabel, history)
   const output = element('dl', 'admin-migration-counts')
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
@@ -145,19 +150,23 @@ function migrationView() {
   const controls = element('div', 'admin-actions')
   const diagnostics = createUiSurface('section', 'admin-migration-diagnostics', 'dense')
   diagnostics.hidden = true
-  return { root, select, history, output, status, description, controls, diagnostics }
+  return { root, select, setup, archive, archiveLabel, history, output, status, description, controls, diagnostics }
 }
 
-async function loadCatalog(send: Send, isCurrent: () => boolean, { select, history, status }: ReturnType<typeof migrationView>) {
+async function loadCatalog(send: Send, isCurrent: () => boolean, view: ReturnType<typeof migrationView>) {
   const data = await send('migrations')
   if (!isCurrent()) return
   if (!object(data)) throw new Error('Invalid migration catalog.')
+  const { select, archive, archiveLabel, history, status } = view
   for (const id of ids(data.available)) {
     const option = element('option', undefined, id)
     option.value = id
     select.append(option)
   }
-  for (const id of ids(data.completed)) history.append(element('li', undefined, id))
+  const completed = ids(data.completed)
+  for (const id of completed) history.append(element('li', undefined, id))
+  archiveLabel.textContent = `Completed and retired (${completed.length})`
+  archive.hidden = !completed.length
   status.textContent = select.value ? 'Select a migration and run a dry run.' : 'No migrations available.'
 }
 
@@ -176,8 +185,10 @@ function updateControls({ select, dry, next, apply, cancel }: {
 }, { busy, confirmed, plan, after }: { busy: boolean; confirmed: boolean; plan: Plan | undefined; after: string | undefined }) {
   select.disabled = busy
   dry.disabled = busy || !select.value
-  next.disabled = busy || !plan || plan.next === after || confirmed
-  apply.disabled = busy || !plan?.operations
+  next.hidden = !plan || plan.next === after || confirmed
+  next.disabled = busy || next.hidden
+  apply.hidden = !plan?.operations
+  apply.disabled = busy || apply.hidden
   apply.textContent = confirmed ? 'Confirm apply' : 'Review apply'
   cancel.hidden = !confirmed
   cancel.disabled = busy

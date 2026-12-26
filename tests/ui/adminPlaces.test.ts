@@ -28,6 +28,8 @@ it('retains the selected incident filters when returning to a freshly queried pa
   const mount = () => createIncidentFeed(read, () => true, undefined, undefined, { filters, track: vi.fn() })
   const panel = mount()
   expect(read).toHaveBeenCalledWith(filters)
+  expect(panel.querySelector<HTMLDetailsElement>('.admin-incident-filter-disclosure')?.open).toBe(true)
+  expect(panel.querySelector('.admin-incident-filter-disclosure > summary')?.textContent).toBe('Filters · Checked history · Rewards & Cup · Degraded')
   await vi.waitFor(() => expect(panel.querySelector('select')?.disabled).toBe(false))
   panel.querySelector<HTMLButtonElement>('[data-action="admin-incidents-7d"]')?.click()
   mount()

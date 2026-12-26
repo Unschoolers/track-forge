@@ -146,7 +146,10 @@ function avatarTile(entry: Entry, choose: () => void) {
   const state = entry.record?.state
   const status = state === 'published' || !state && entry.bundled ? 'Published' : state === 'draft' || entry.suggestedCards ? 'Draft' : 'Unpublished'
   tile.dataset.state = status.toLowerCase()
-  tile.append(portraitStack(entry), element('strong', '', entry.label))
+  const art = element('span', 'racer-tile-art')
+  art.setAttribute('aria-hidden', 'true')
+  art.append(portraitStack(entry))
+  tile.append(art, element('strong', '', entry.label))
   if (entry.bundled) tile.append(element('span', 'racer-sets-label', `Cup · ${FORGE_PASS.title}`))
   tile.append(element('small', '', status))
   return tile
@@ -159,6 +162,8 @@ function controls(addAvatar: () => void) {
   const row = element('div', 'racer-tools')
   row.append(search, add)
   const filters = element('div', 'racer-filters')
+  filters.setAttribute('role', 'group')
+  filters.setAttribute('aria-label', 'Filter racers')
   const grid = element('div', 'racer-grid')
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
@@ -222,7 +227,7 @@ export function createRacerLibrary(options: Options) {
   const retry = button('Retry', 'racer-retry', () => { void refresh() }, 'tf-menu-action'); retry.hidden = true
   search.addEventListener('input', draw)
   for (const value of ['All', 'No cards', 'Cup ready']) filters.append(button(value, 'racer-filter', () => { filter = value; draw() }, 'tf-menu-action'))
-  list.append(element('h3', '', 'Racers'), row, filters, status, retry, grid); root.append(list)
+  list.append(row, filters, status, retry, grid); root.append(list)
   return Object.assign(root, {
     refresh, dirty: () => editor?.dirty() ?? false,
     suspend: () => { generation++ }, dispose: () => { generation++; editor?.dispose() },
@@ -235,17 +240,31 @@ export function studioSections(client: RacerClient, library: import('./studioLib
   const racers = createRacerLibrary({ client, addAvatar, editing: value => { tabs.hidden = value } })
   const categories = [
     ['Racers', 'racers'], ['Car skins', 'vehicle-skin'], ['Reactions', 'reaction'], ['Toppers', 'topper'],
-    ['Backgrounds', 'card-background'],
+    ['Backgrounds', 'card-background'], ['Racer artwork assets', 'legacy'],
   ] as const
-  type Category = (typeof categories)[number][1] | 'legacy'
+  type Category = (typeof categories)[number][1]
   let selected: Category = 'racers'
-  const buttons = categories.map(([label, value]) => button(label, `studio-${value}`, () => select(value), 'tf-menu-action'))
-  const legacy = button('View racer artwork assets', 'studio-library-legacy', () => select('legacy'), 'tf-menu-action')
-  const list = racers.querySelector('.racer-list'); const filters = list?.querySelector('.racer-filters')
-  if (list && filters) list.insertBefore(legacy, filters)
+  const picker = element('select', 'studio-category-picker')
+  picker.setAttribute('aria-label', 'Content category')
+  for (const [label, value] of categories) picker.append(new Option(label, value))
+  picker.addEventListener('change', () => {
+    const category = categories[picker.selectedIndex]?.[1]
+    if (category) select(category)
+  })
+  const desktop = element('div', 'studio-category-buttons')
+  const buttons = categories.filter(([, value]) => value !== 'legacy').map(([label, value]) => {
+    const control = button(label, `studio-${value}`, () => select(value), 'tf-menu-action')
+    control.setAttribute('aria-pressed', String(value === selected))
+    desktop.append(control)
+    return { control, value }
+  })
+  const legacy = button('View racer artwork assets', 'studio-library-legacy', () => select('legacy'), 'tf-menu-action studio-legacy-link')
+  racers.querySelector('.racer-filters')?.insertAdjacentElement('afterend', legacy)
   function select(value: Category) {
     selected = value; racers.hidden = value !== 'racers'; library.hidden = value === 'racers'
-    buttons.forEach((item, index) => { item.setAttribute('aria-pressed', String(value === categories[index]?.[1] || value === 'legacy' && index === 0)) })
+    picker.value = value
+    const activeButton = value === 'legacy' ? 'racers' : value
+    for (const item of buttons) item.control.setAttribute('aria-pressed', String(item.value === activeButton))
     if (value === 'racers') library.suspend()
     else { racers.suspend(); library.setCategory(value) }
     void resume()
@@ -254,9 +273,7 @@ export function studioSections(client: RacerClient, library: import('./studioLib
     if (selected === 'racers') return racers.refresh()
     library.resume(); return library.refresh()
   }
-  library.hidden = true; buttons[0]?.setAttribute('aria-pressed', 'true')
-  for (const item of buttons.slice(1)) item.setAttribute('aria-pressed', 'false')
-  tabs.append(...buttons); root.append(tabs, library, racers)
+  library.hidden = true; tabs.append(picker, desktop); root.append(tabs, library, racers)
   return Object.assign(root, {
     refresh: resume, dirty: racers.dirty,
     suspend: () => { racers.suspend(); library.suspend() },

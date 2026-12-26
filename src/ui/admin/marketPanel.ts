@@ -2,45 +2,56 @@ import { adminTime } from './adminTime'
 import { button, createUiSurface, element } from '@/ui/dom'
 import './market.css'
 import { adminSuccess } from './adminFeedback'
+import { adminIcon } from './adminIcons'
 
 interface MarketItem { trackId: string; revision: string; name: string; author: string; publishedAt: number; shortCode?: string; score: number; hidden: boolean }
 interface MarketPage { items: MarketItem[]; cursor?: string }
+type MarketNavigation = 'next' | 'previous' | 'reset' | 'none'
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
 export interface MarketPanelElement extends HTMLElement { refresh(): Promise<void> }
 
-function marketSearch(onClear: (previous: string) => void) {
+function marketSearch(feedback: HTMLElement, appliedQuery: () => string, runSearch: (query: string) => void) {
   const form = element('form', 'admin-market-toolbar')
   form.setAttribute('role', 'search')
   const search = element('input', 'admin-market-search')
   search.type = 'search'; search.maxLength = 128; search.placeholder = 'Search track or creator'
   search.setAttribute('aria-label', 'Search public tracks or creators')
-  const submit = button('Search', 'admin-market-search-submit', () => undefined, 'tf-menu-action')
+  const submit = button('Search', 'admin-market-search-submit', () => undefined, 'tf-menu-action tf-menu-action--primary')
   submit.type = 'submit'
   const clear = button('Clear', 'admin-market-search-clear', () => {
-    const previous = search.value
+    const previous = search.value || appliedQuery()
     search.value = ''
-    onClear(previous)
+    runSearch('')
+    updateClear()
+    search.focus()
+    if (!previous) return
+    adminSuccess(feedback, 'Search cleared.', () => {
+      search.value = previous
+      updateClear()
+      runSearch(previous.trim())
+      search.focus()
+    })
   }, 'tf-menu-action')
-  clear.type = 'button'
-  const searchActions = element('div', 'admin-market-search-actions')
-  searchActions.append(submit, clear)
-  form.append(search, searchActions)
-  return { form, search }
+  clear.hidden = true
+  function updateClear() { clear.hidden = !search.value && !appliedQuery() }
+  search.addEventListener('input', () => {
+    updateClear()
+    feedback.replaceChildren()
+  })
+  form.addEventListener('submit', event => {
+    event.preventDefault()
+    feedback.replaceChildren()
+    runSearch(search.value.trim())
+  })
+  form.append(search, submit, clear)
+  return { form, updateClear }
 }
 
 /** Owner-only, metadata-first catalog review; inspection is fetched only on demand. */
 export function createMarketPanel(request: Request, isCurrent: () => boolean, preview?: (content: string, target: HTMLElement) => Promise<void>): MarketPanelElement {
   const root = createUiSurface('section', 'admin-marketplace', 'dense')
   const feedback = element('div', 'admin-market-feedback')
-  const { form, search } = marketSearch(previous => {
-    void load(undefined, 'reset', '')
-    if (!previous) return
-    adminSuccess(feedback, 'Search cleared.', () => {
-      search.value = previous
-      void load(undefined, 'reset', previous.trim())
-      search.focus()
-    })
-  })
+  const { form, updateClear } = marketSearch(feedback, () => query, value => { void load(undefined, 'reset', value) })
   const results = element('div', 'admin-market-list')
   results.setAttribute('aria-label', 'Published tracks')
   results.setAttribute('role', 'list')
@@ -60,36 +71,35 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
   let cursor: string | undefined
   let pageCursor: string | undefined
   let pageHistory: (string | undefined)[] = []
-  let pageNumber = 1
   let query = ''
   const inspect = marketInspector(request, isCurrent, preview)
   let sequence = 0
-  const load = async (next?: string, navigation: 'next' | 'previous' | 'reset' | 'none' = 'none', requestedQuery = query) => {
+  function applyPage(page: MarketPage, next: string | undefined, navigation: MarketNavigation, requestedQuery: string) {
+    if (navigation === 'next') pageHistory.push(pageCursor)
+    if (navigation === 'previous') pageHistory.pop()
+    if (navigation === 'reset') pageHistory = []
+    pageCursor = next
+    query = requestedQuery
+    updateClear()
+    cursor = page.cursor
+    renderMarketPage(results, page, inspect)
+    pagination.hidden = !cursor && !pageHistory.length
+    previous.disabled = pageHistory.length === 0
+    nextButton.disabled = !cursor
+    pageLabel.textContent = `Page ${pageHistory.length + 1}`
+    status.textContent = `${page.items.length} publication${page.items.length === 1 ? '' : 's'} shown.`
+  }
+  const load = async (next?: string, navigation: MarketNavigation = 'none', requestedQuery = query) => {
     const ticket = ++sequence
     status.textContent = 'Loading marketplace…'
     try {
       const page = await request({ action: 'list', q: requestedQuery, ...(next ? { cursor: next } : {}) }) as MarketPage
       if (!isCurrent() || ticket !== sequence) return
-      if (navigation === 'next') pageHistory.push(pageCursor)
-      if (navigation === 'previous') pageHistory.pop()
-      if (navigation === 'reset') pageHistory = []
-      pageCursor = next
-      query = requestedQuery
-      cursor = page.cursor
-      pageNumber = pageHistory.length + 1
-      renderMarketPage(results, page, inspect)
-      pagination.hidden = !cursor && !pageHistory.length
-      previous.disabled = pageHistory.length === 0
-      nextButton.disabled = !cursor
-      pageLabel.textContent = `Page ${pageNumber}`
-      status.textContent = `${page.items.length} publication${page.items.length === 1 ? '' : 's'} shown.`
+      applyPage(page, next, navigation, requestedQuery)
     } catch (error) {
       if (isCurrent() && ticket === sequence) status.textContent = error instanceof Error ? error.message : 'Marketplace unavailable.'
     }
   }
-  function dismissUndo() { feedback.replaceChildren() }
-  search.addEventListener('input', dismissUndo)
-  form.addEventListener('submit', event => { event.preventDefault(); dismissUndo(); void load(undefined, 'reset', search.value.trim()) })
   void load()
   const panel = root as MarketPanelElement
   panel.refresh = () => load(pageCursor)
@@ -105,29 +115,33 @@ function renderMarketPage(results: HTMLElement, page: MarketPage, inspect: Param
 function renderMarketItem(item: MarketItem, inspect: (item: MarketItem, target: HTMLElement, detail: HTMLDetailsElement) => Promise<void>): HTMLElement {
   const card = createUiSurface('article', 'admin-market-row', 'dense')
   card.setAttribute('role', 'listitem')
-  card.append(marketIdentity(item), marketMetadata(item), inspectionDetails(item, inspect))
+  card.append(inspectionDetails(item, inspect))
   return card
 }
 
-function marketIdentity(item: MarketItem): HTMLElement {
-  const identity = element('div', 'admin-market-identity')
-  identity.append(element('h2', 'admin-market-title', item.name), element('p', 'admin-market-author', item.author))
-  return identity
-}
-
-function marketMetadata(item: MarketItem): HTMLElement {
-  const metadata = element('div', 'admin-market-metadata')
-  const date = adminTime(item.publishedAt)
-  date.classList.add('admin-market-date')
-  metadata.append(element('span', 'admin-market-code', item.shortCode ?? 'No code'), date, element('span', 'admin-market-score', `Score ${item.score}`))
+function marketSummary(item: MarketItem): HTMLElement {
+  const summary = element('summary', 'admin-market-summary')
+  const identity = element('span', 'admin-market-identity')
+  const heading = element('span', 'admin-market-heading')
+  heading.append(element('strong', 'admin-market-title', item.name), element('span', 'admin-market-code', item.shortCode ?? 'No code'))
+  const metadata = element('span', 'admin-market-metadata')
+  metadata.append(element('span', 'admin-market-author', item.author), element('span', 'admin-market-score', `Score ${item.score}`))
   if (item.hidden) metadata.append(element('span', 'admin-market-hidden', 'Hidden'))
-  return metadata
+  identity.append(heading, metadata)
+  const chevron = adminIcon('next')
+  chevron.classList.add('admin-market-chevron')
+  summary.append(element('span', 'admin-sr-only', 'Inspect publication'), identity, chevron)
+  return summary
 }
 
 function inspectionDetails(item: MarketItem, inspect: (item: MarketItem, target: HTMLElement, detail: HTMLDetailsElement) => Promise<void>): HTMLElement {
   const detail = element('details', 'admin-market-inspection')
-  const body = element('div')
-  detail.append(element('summary', '', 'Inspect publication'), body)
+  const expanded = element('div', 'admin-market-expanded')
+  const date = element('div', 'admin-market-date')
+  date.append(element('span', '', 'Published'), adminTime(item.publishedAt))
+  const body = element('div', 'admin-market-preview')
+  expanded.append(date, body)
+  detail.append(marketSummary(item), expanded)
   detail.addEventListener('toggle', () => {
     if (detail.open && detail.dataset.loaded !== 'true') void inspect(item, body, detail)
   })

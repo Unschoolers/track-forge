@@ -6,6 +6,7 @@ import { createIncidentFeed, type IncidentFilters } from './incidentFeed'
 import { createProductionStatus } from './productionStatus'
 import { createServiceObservations } from './serviceObservations'
 import { createCupVerificationRecovery } from './cupVerificationRecovery'
+import { createStudioNavigation } from '../studioNavigation'
 
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
 type OperationsRequest = (route: 'operations/cup-verification' | 'operations/health' | 'incidents/list' | 'incidents/detail' | 'operations/metrics' | 'incidents/runtime' | 'incidents/tracking', body: Record<string, unknown>) => Promise<unknown>
@@ -24,13 +25,14 @@ export function createOperationsPanel(request: Request, isCurrent: () => boolean
   })
   const diagnostics = element('details', 'admin-operations-diagnostics')
   diagnostics.append(element('summary', '', 'Technical diagnostics'), api)
-  const workspace = element('div', 'admin-operations-workspace')
   const checks = element('div', 'admin-operations-checks')
   checks.append(createDependencyHealth(() => operationsRequest('operations/health', {}), isCurrent, production.setStorage, apiRow),
     createServiceObservations(body => operationsRequest('operations/metrics', body), isCurrent),
-    createCupVerificationRecovery(body => operationsRequest('operations/cup-verification', body), isCurrent))
-  workspace.append(createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent, production.setIncidents,
-    body => operationsRequest('incidents/detail', body), { track: body => operationsRequest('incidents/tracking', body), filters, ...(onChecked ? { onChecked } : {}) }), checks)
-  panel.append(production.element, workspace, createRuntimeEvidence(body => operationsRequest('incidents/runtime', body), isCurrent), diagnostics)
-  return panel
+    createCupVerificationRecovery(body => operationsRequest('operations/cup-verification', body), isCurrent), diagnostics)
+  const incidents = createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent, production.setIncidents,
+    body => operationsRequest('incidents/detail', body), { track: body => operationsRequest('incidents/tracking', body), filters, ...(onChecked ? { onChecked } : {}) })
+  const runtime = createRuntimeEvidence(body => operationsRequest('incidents/runtime', body), isCurrent)
+  const navigation = createStudioNavigation([incidents, checks, runtime], ['Incidents', 'Services', 'Runtime'], 0, 'operations')
+  panel.append(production.element, navigation.element, incidents, checks, runtime)
+  return Object.assign(panel, { services: checks })
 }

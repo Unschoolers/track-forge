@@ -77,3 +77,22 @@
 .admin .admin-calendar-slot > p { margin-bottom: .65rem; font-size: .86rem; }
 .admin-calendar-date { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: start; gap: .4rem; }
 .admin-calendar-date > .admin-kicker { padding-top: .65rem; font-size: .7rem; }
+.admin-week-heading { display: flex; justify-content: space-between; gap: .5rem; align-items: center; }
+.admin-week-heading .tf-menu-action { flex: none; font-size: .85rem; padding-inline: .8rem; min-height: 44px; }
+.admin-week-heading [aria-pressed='true'] { color: var(--tf-accent); }
+.admin .admin-week-picker { grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: var(--radius-lg); }
+.admin-week-picker .tf-menu-action { min-height: 44px; font-variant-numeric: tabular-nums; }
+.admin-week-picker [aria-current='date'] { text-decoration: underline; text-underline-offset: .32rem; }
+.admin-calendar-grid.admin-calendar-focus { grid-template-columns: minmax(0, 1fr); }
+.admin-calendar-focus .admin-schedule-row { grid-template-columns: minmax(0, 1fr) 40%; gap: .8rem .5rem; }
+.admin-calendar-focus .admin-schedule-copy { gap: .4rem; }
+.admin-calendar-focus .admin-schedule-copy strong { font-size: clamp(1.35rem, 5.3cqi, 2rem); }
+.admin-calendar-focus .admin-schedule-art { height: clamp(7.5rem, 36cqi, 11rem); }
+.admin-calendar-focus .admin-schedule-portrait { width: clamp(3.2rem, 15cqi, 5rem); }
+.admin-calendar-focus .admin-calendar-slot > .tf-menu-action { width: 100%; }
+@container (min-width: 39rem) {
+  .admin .admin-week-picker { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .admin-calendar-focus .admin-schedule-art { height: 9rem; }
+  .admin-calendar-focus .admin-schedule-row { font-size: 1rem; }
+  .admin-calendar-focus .admin-calendar-slot > .tf-menu-action { width: auto; }
+}

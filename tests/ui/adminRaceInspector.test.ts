@@ -68,3 +68,25 @@ it('passes original lookup context without exposing the returned account ID', as
   expect(inspect).toHaveBeenCalledWith(lookup)
   expect(panel.textContent).not.toContain('12345')
 })
+
+it('gives receipts the full view and keeps filters when the search reopens', async () => {
+  const request = vi.fn().mockResolvedValue(list)
+  const panel = createRaceInspector(request, () => true)
+  document.body.append(panel)
+  const search = panel.querySelector<HTMLElement>('.admin-race-lookup')
+  const name = panel.querySelector('input')
+  const course = panel.querySelector<HTMLInputElement>('[aria-label="Canonical course key"]')
+  if (!name || !course || !search) throw new Error('Missing race search')
+  name.value = lookup.value
+  course.value = receipt.course
+  click(panel, 'race-search')
+  await vi.waitFor(() => expect(search.hidden).toBe(true))
+  expect(request).toHaveBeenCalledWith('list', { ...lookup, course: receipt.course })
+  click(panel, 'race-change')
+  expect(search.hidden).toBe(false)
+  expect(name.value).toBe(lookup.value)
+  expect(course.value).toBe(receipt.course)
+  click(panel, 'race-change')
+  expect(search.hidden).toBe(true)
+  expect(request).toHaveBeenCalledOnce()
+})

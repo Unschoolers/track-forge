@@ -23,34 +23,39 @@ function activityRow({ days, count, newPlayers }: PlayerWindow, scale: number) {
     bar.setAttribute('aria-valuetext', `${count} active, including ${newPlayers} new`)
   }
   track.append(bar)
-  row.append(element('span', '', `${days} days`), element('strong', 'data-new', newPlayers?.toLocaleString() ?? '—'),
-    element('strong', 'data-active', count.toLocaleString()),
+  row.append(element('span', '', `${days} days`), element('strong', 'data-active', count.toLocaleString()),
+    element('strong', 'data-new', newPlayers?.toLocaleString() ?? '—'),
     element('span', 'admin-muted', newPlayers === null ? '—' : analyticsRate(newPlayers, count)), track)
   return row
 }
 
-function playerComparison({ lastDay, windows, caveat }: PlayerReport) {
+function playerComparison({ lastDay, windows }: PlayerReport) {
   const card = createUiSurface('section', 'admin-case data-card data-player-comparison', 'dense')
   if (lastDay) {
-    const metrics = createUiSurface('div', 'data-metrics', 'dense')
-    metrics.append(adminMetric('New players', lastDay.newPlayers ?? '—'), adminMetric('Active players', lastDay.count))
+    const metrics = createUiSurface('div', 'data-metrics data-player-headline', 'dense')
+    metrics.append(adminMetric('Active players', lastDay.count), adminMetric('New players', lastDay.newPlayers ?? '—'))
     card.append(element('h2', '', 'Last 24 hours'), metrics)
   } else card.append(element('h2', '', 'Estimated active players'))
   const rows = element('div', 'admin-analytics-rows')
   const labels = element('div', 'data-window-heading admin-muted')
-  labels.append(element('span', '', 'Period'), element('span', 'data-new', 'New'), element('span', 'data-active', 'Active'),
+  labels.append(element('span', '', 'Period'), element('span', 'data-active', 'Active'), element('span', 'data-new', 'New'),
     element('span', '', '% new'))
   const scale = Math.max(1, ...windows.map(row => row.count))
   rows.append(labels, ...windows.map(window => activityRow(window, scale)))
-  const guidance = lastDay
-    ? 'Active includes new players. First syncs before tracking began are unknown.'
-    : 'New player counts are unavailable on this server.'
+  card.append(rows)
+  return card
+}
+
+function activityMethod({ lastDay, caveat }: PlayerReport, hasAccounts: boolean) {
   const details = element('details', 'data-method')
   details.append(element('summary', '', 'How players are counted'),
+    element('p', 'admin-muted', 'Active includes new players. First syncs before tracking began are unknown.'),
     element('p', 'admin-muted', 'A profile is new at its first online sync. Guests count once, even after linking an account. Periods overlap.'),
     element('p', 'admin-muted', caveat))
-  card.append(rows, element('p', 'admin-muted', guidance), details)
-  return card
+  if (!lastDay) details.append(element('p', 'admin-muted', '24-hour activity counts are unavailable on this server.'))
+  if (hasAccounts) details.append(element('p', 'admin-muted',
+    'Account mix uses current sign-in methods. The registered share includes email OTP and Google accounts.'))
+  return details
 }
 
 function accountBreakdown({ providers }: PlayerWindow) {
@@ -62,8 +67,7 @@ function accountBreakdown({ providers }: PlayerWindow) {
     { label: 'Guest', value: guest, color: '#ffab76' },
     ...(unknown ? [{ label: 'Unknown', value: unknown, color: 'var(--tf-muted)' }] : []),
   ])
-  const share = email + google ? `${analyticsRate(email, email + google)} of registered players use email OTP. ` : ''
-  chart.append(element('p', 'admin-muted', `${share}Grouped by current sign-in method.`))
+  if (email + google) chart.append(element('p', 'admin-muted', `${analyticsRate(email, email + google)} of registered players use email OTP.`))
   return chart
 }
 
@@ -94,15 +98,28 @@ function accountMix({ windows, lastDay }: PlayerReport) {
   return card
 }
 
-function launchChart(launch: NonNullable<PlayerReport['launch']>) {
-  const chart = comparisonChart('Who raced after first sync?', [
+function launchDetails(launch: NonNullable<PlayerReport['launch']>) {
+  const chart = comparisonChart('Reported race finishes', [
     { label: 'First 24 hours', ...launch.firstDay, color: '#ffab76' },
     { label: '24–48 hours', ...launch.nextDay, color: '#78c4ff' },
     { label: 'Day 7', ...launch.daySeven, color: '#8ce0bb' },
   ])
   chart.append(element('p', 'admin-muted',
     'Each bar counts new players who reported a finish in that window. Only profiles from the last 30 days with a full window count. Day 7 starts 168 hours after sync.'))
-  return chart
+  const details = element('details', 'data-method')
+  details.append(element('summary', '', 'Who raced after first sync?'), chart)
+  return details
+}
+
+function playerReport(data: PlayerReport) {
+  const grid = createUiSurface('div', 'data-grid data-player-grid', 'dense')
+  const hasAccounts = data.windows.some(row => row.providers !== undefined)
+  grid.append(playerComparison(data))
+  if (hasAccounts) grid.append(accountMix(data))
+  const details = element('div', 'data-player-details')
+  details.append(activityMethod(data, hasAccounts))
+  if (data.launch) details.append(launchDetails(data.launch))
+  return [grid, details]
 }
 
 export function createAnalyticsPanel(request: () => Promise<unknown>, isCurrent: () => boolean): HTMLElement {
@@ -113,13 +130,7 @@ export function createAnalyticsPanel(request: () => Promise<unknown>, isCurrent:
   panel.append(status)
   void request().then(value => {
     if (!isCurrent()) return
-    const data = decodeActivity(value)
-    const grid = createUiSurface('div', 'data-grid', 'dense')
-    const side = createUiSurface('div', 'data-side', 'dense')
-    if (data.windows.some(row => row.providers !== undefined)) side.append(accountMix(data))
-    if (data.launch) side.append(launchChart(data.launch))
-    grid.append(playerComparison(data), side)
-    panel.replaceChildren(grid)
+    panel.replaceChildren(...playerReport(decodeActivity(value)))
   }).catch(error => {
     if (!isCurrent()) return
     status.textContent = error instanceof Error ? error.message : 'Activity analytics unavailable.'

@@ -1,0 +1,34 @@
+.admin-player-actions .tf-menu-action { flex: 1; min-height: 44px; font-size: .91rem; }
+.admin-lookup {
+  display: grid; gap: 1rem; align-items: center;
+  grid-template-columns: minmax(0, 1fr); max-width: 58rem;
+}
+.admin-lookup-art {
+  display: grid; align-content: center; padding: 1.15rem 40% 1.15rem 1rem; box-sizing: border-box;
+  border-radius: var(--radius-lg); min-height: 9.5rem; background-color: var(--color-panel);
+  background-size: 100% 100%, auto 110%; background-repeat: no-repeat; background-position: right, right 6%;
+}
+.admin-player-lookup .admin-lookup-art {
+  background-size: 100% 100%, auto 163%;
+  background-image: linear-gradient(90deg, var(--color-panel) 47%, transparent 76%), url('../../assets/avatars/s1-blue.webp');
+}
+.admin-race-lookup .admin-lookup-art {
+  background-image: linear-gradient(90deg, var(--color-panel) 46%, transparent 81%), url('../../assets/title/startup-red.webp');
+  background-size: 100% 100%, 60% auto;
+  background-position: right, right 65%;
+}
+.admin .admin-lookup-art h2 { font-size: clamp(1.35rem, 6cqi, 2rem); letter-spacing: -.04em; margin: 0; }
+.admin-lookup-art p { line-height: 1.4; font-size: .91rem; }
+.admin .admin-lookup form { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
+.admin .admin-lookup-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--tf-pill); }
+.admin .admin-lookup-modes .tf-menu-action { min-height: 44px; font-size: .94rem; }
+.admin .admin-lookup form :is(input, select) { font-size: 1rem; min-height: 48px; }
+.admin-player-actions { display: flex; gap: .6rem; }
+@container (min-width: 37rem) {
+  .admin-lookup { grid-template-columns: 1fr 1.1fr; }
+  .admin-lookup-art { align-self: stretch; }
+}
+@media (height < 500px) {
+  .admin .admin-lookup form { gap: .42rem; }
+  .admin-lookup-art { align-self: start; }
+}

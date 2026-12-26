@@ -211,7 +211,8 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
     notice.textContent = section.notice ?? ''; notice.hidden = !section.notice
   }
   const searchRow = element('div', 'studio-library-controls'); searchRow.append(search, submit)
-  root.append(heading, newItem, notice, searchRow, status, grid, next, retry)
+  const header = element('header', 'studio-library-header'); header.append(heading, newItem)
+  root.append(header, searchRow, notice, status, grid, next, retry)
   setCategory('vehicle-skin')
   return Object.assign(root, { setCategory, refresh: () => load(), suspend: () => { active = false; generation++ }, resume: () => { active = true } })
 }

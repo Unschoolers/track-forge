@@ -1,46 +1,50 @@
 /* Race Control: player impact first, investigation second, diagnostics last.
  * Use shared optical actions; dense evidence is intentionally non-optical. */
-.admin-operations-page, .admin-operations-workspace {
+.admin-operations-page {
   display: grid;
-  gap: 1rem;
+  gap: .75rem;
   min-width: 0;
   align-items: start;
 }
 .admin-production-status, .admin-operations-health, .admin-operations-incidents {
   display: grid;
-  gap: .75rem;
+  gap: .55rem;
   min-width: 0;
 }
-.admin-production-status > .admin-kicker, .admin-operations-health > .admin-kicker, .admin-operations-incidents > .admin-kicker {
+.admin-operations-page > [hidden] {
+  display: none;
+}
+.admin-operations-health > .admin-kicker {
   margin: 0;
   font-size: .7rem;
   letter-spacing: .14em;
 }
 .admin-production-headline {
   display: grid;
-  gap: .3rem;
+  gap: .15rem;
   min-width: 0;
 }
 .admin-production-headline > strong {
-  font-size: clamp(1.65rem, 4vw, 2.6rem);
-  line-height: 1.12;
-  letter-spacing: -.045em;
+  font-size: clamp(1.22rem, 3vw, 1.75rem);
+  line-height: 1.2;
 }
 .admin-production-headline > p {
   max-width: 65ch;
-  line-height: 1.5;
+  font-size: .85rem;
+  line-height: 1.4;
 }
 .admin-production-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .65rem;
   border-top: 1px solid var(--color-line);
-  padding-top: .85rem;
+  padding-top: .45rem;
 }
 .admin-production-metric {
   display: grid;
-  align-content: start;
-  gap: .3rem;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: .15rem .4rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -49,13 +53,16 @@
   padding-inline-start: .7rem;
 }
 .admin-production-metric > strong {
-  font-size: clamp(1.85rem, 4vw, 2.8rem);
-  letter-spacing: -.04em;
+  font-size: 1.22rem;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 .admin-production-metric > .admin-muted {
   font-size: .78rem;
   line-height: 1.4;
+}
+.admin-production-metric > small {
+  grid-column: 1 / -1;
 }
 .admin-operations-grid {
   display: grid;
@@ -85,18 +92,17 @@
   font-size: .82rem;
   line-height: 1.5;
 }
-.admin-operations-windows {
+.admin-operations-navigation, .admin-operations-windows {
   min-width: 0;
   width: 100%;
   max-width: 27rem;
   box-sizing: border-box;
 }
-.admin-operations-windows .tf-menu-action {
+.admin-operations-navigation .tf-menu-action, .admin-operations-windows .tf-menu-action {
   min-height: 44px;
   white-space: normal;
 }
 .admin-incident-state {
-  padding-block: .65rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -111,7 +117,7 @@
   gap: .65rem;
   min-width: 0;
 }
-.admin-incident-list:empty {
+.admin-incident-list:empty, .admin-operations-incidents > .admin-actions:empty {
   display: none;
 }
 .admin-operations-group {
@@ -131,15 +137,18 @@
 .admin-operations-group > p {
   line-height: 1.5;
 }
-.admin-incident-details, .admin-system-details, .admin-operations-diagnostics {
+.admin-incident-details, .admin-incident-filter-disclosure, .admin-system-details, .admin-operations-diagnostics {
   border-block-start: 1px solid var(--color-line);
   min-width: 0;
 }
-.admin-incident-details > summary, .admin-system-details > summary, .admin-operations-diagnostics > summary {
+.admin-incident-details > summary, .admin-incident-filter-disclosure > summary, .admin-system-details > summary, .admin-operations-diagnostics > summary {
   box-sizing: border-box;
   min-height: 44px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+.admin-incident-filter-disclosure > summary {
+  align-content: center;
 }
 .admin-incident-details > summary {
   color: var(--tf-accent);
@@ -210,21 +219,34 @@
   text-decoration: underline;
 }
 @media (min-width: 1050px) {
-  .admin-operations-workspace {
-    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  .admin-operations-checks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .admin-operations-diagnostics {
+    grid-column: 1 / -1;
   }
   .admin-production-status {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     align-items: center;
   }
-  .admin-production-status > .admin-kicker { grid-column: 1; grid-row: 1; }
-  .admin-production-status > h2 { grid-column: 1; grid-row: 2; }
-  .admin-production-headline { grid-column: 1; grid-row: 3; }
+  .admin-production-status > h2 { grid-column: 1; grid-row: 1; }
+  .admin-production-headline { grid-column: 1; grid-row: 2; }
   .admin-production-metrics {
     grid-column: 2;
-    grid-row: 1 / span 3;
+    grid-row: 1 / span 2;
     border-top: 0;
     border-inline-start: 1px solid var(--color-line);
     padding: 0 0 0 1rem;
+  }
+}
+@media (height < 500px) {
+  @container (min-width: 39rem) {
+    .admin-operations-page { grid-template-columns: minmax(15rem, 40%) minmax(0, 1fr); grid-template-rows: auto 1fr; }
+    .admin-operations-page .admin-operations-navigation { grid-column: 1; grid-row: 1; width: auto; }
+    .admin-operations-page .admin-production-status { grid-column: 1; grid-row: 2; grid-template-columns: minmax(0, 1fr); }
+    .admin-operations-page > :not(.admin-operations-navigation, .admin-production-status) { grid-column: 2; grid-row: 1 / span 2; }
+    .admin-production-status .admin-production-metrics { grid-column: 1; grid-row: auto; border-inline-start: 0; padding-inline-start: 0; }
+    .admin-operations-page .admin-operations-checks { grid-template-columns: minmax(0, 1fr); }
   }
 }

@@ -28,15 +28,12 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin .tf-menu-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .admin-brand { min-width: 0; }
 .admin-brand .admin-kicker { margin: 0; font-size: .68rem; }
-.admin-brand > strong { font-size: 1.15rem; }
+.admin-brand h1 { margin: 0; font-size: clamp(1.25rem, 3.2vw, 1.7rem); line-height: 1.15; letter-spacing: -.04em; }
 .admin-header-tools { display: flex; align-items: center; gap: .35rem; }
 .admin-header-tools .tf-menu-action { padding-inline: .7rem; min-height: 44px; }
 .admin-account { position: relative; z-index: 3; }
 .admin-account-label { display: flex; align-items: center; min-height: 44px; padding: .4rem; cursor: pointer; color: var(--tf-muted); }
 .admin-account[open] > button { position: absolute; right: 0; top: 100%; white-space: nowrap; }
-.admin-page-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .15rem .75rem; margin-bottom: .65rem; }
-.admin-page-heading h1 { font-size: clamp(1.45rem, 3vw, 2rem); }
-.admin-page-heading .admin-status { font-size: .85rem; margin: 0; }
 .admin-status:empty { display: none; }
 .admin .tf-menu-actions { min-height: 0; }
 .admin-metric { display: grid; gap: .2rem; }
@@ -73,15 +70,12 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin .admin-actions [aria-pressed='true'] { color: var(--tf-accent); }
 
 
-.admin-player-form { display:flex; gap:.5rem; flex-wrap:wrap; }
-.admin-player-form input, .admin-market-search { min-width:0; max-width:100%; flex:1 1 12rem; }
 .admin-summary .admin-metric { min-width: 0; overflow-wrap: anywhere; }
 .admin-market-inspection svg { display: block; width: 100%; max-height: 18rem; }
 .admin-player-fields { margin: .35rem 0; }
 .admin-player-fields dt { font-size: .85rem; color: var(--color-muted); }
 .admin-player-fields dd { margin: .15rem 0 .6rem; font-variant-numeric: tabular-nums; }
 .admin-player-list { padding-inline-start: 1.2rem; margin-block: .4rem; }
-.admin-player-form select { max-width: 100%; color: var(--color-text); background: var(--color-bg); border: 1px solid var(--color-line); border-radius: var(--radius-md); padding: .5rem; }
 
 .admin {
   --tf-inset: clamp(.75rem, 2vw, 2rem);
@@ -100,11 +94,8 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
   transform: skew(-22deg);
 }
 .admin-brand .admin-kicker { letter-spacing: .2em; color: var(--tf-accent); }
-.admin-brand strong { letter-spacing: -.035em; }
 .admin-account-label::after { content: '⌄'; padding-inline-start: .35rem; }
 .admin .tf-menu-content { padding: .25rem .4rem 1rem; }
-.admin-page-heading h1 { margin: 0; letter-spacing: -.045em; line-height: 1.2; }
-.admin-page-heading { margin-bottom: 1.1rem; }
 .admin-workspace { min-width: 0; }
 .admin-summary { display: grid; gap: var(--tf-gap); margin-bottom: 1.5rem; }
 .admin-stats, .admin .admin-case {
@@ -132,7 +123,6 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin .admin-upcoming { margin: 0; padding: .8rem 1.5rem; font-size: .875rem; background: #080b10db; color: var(--tf-muted); }
 .admin[data-view='signin'] .tf-menu-media { background: linear-gradient(90deg, #080b10 35%, #080b10cc 44%, transparent 85%), url('../../assets/title/startup-blue.webp') right 65% / 65% auto no-repeat; }
 .admin[data-view='signin'] .tf-menu-content { display: grid; align-content: center; justify-items: start; padding-inline: 5%; }
-.admin[data-view='signin'] .admin-page-heading { display: block; }
 .admin-auth { max-width: 23rem; line-height: 1.55; }
 .admin-auth .admin-muted { margin-top: 1.1rem; }
 @media (min-width: 960px) and (min-height: 500px) {
@@ -146,7 +136,6 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
   .admin .tf-menu-content { padding-inline: .32rem; }
   .admin-brand::before { width: 1.25rem; height: 1.65rem; }
   .admin-brand { column-gap: .35rem; }
-  .admin-brand > strong { font-size: 1rem; }
   .admin-stats { gap: .55rem; }
   .admin-stats .admin-metric { grid-column: span 2; }
   .admin-stats .admin-metric + .admin-metric { padding-left: .55rem; }

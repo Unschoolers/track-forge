@@ -1,5 +1,6 @@
 import { confirmStatus } from './adminFeedback'
-import { adminTime } from './adminTime'
+import { adminDate, adminTime } from './adminTime'
+import { adminIcon } from './adminIcons'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { announcementId } from '@/domain/progression/inbox'
 import './announcement.css'
@@ -11,6 +12,12 @@ interface Announcement {
   state: 'sending' | 'sent'; audience: number; delivered: number; challenge?: LiveChallenge
 }
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
+type AnnouncementActions = {
+  publish: (item: Announcement) => Promise<void>
+  beginEdit: (item: Announcement) => void
+  retract: (item: Announcement) => Promise<void>
+}
+const MAX_ANNOUNCEMENT_SPRAY_CANS = 100
 
 function validGiftQuantity(cans: HTMLInputElement) {
   const quantity = Number(cans.value)
@@ -65,7 +72,7 @@ function decodeRow(value: unknown): Announcement {
   const challenge = row.challenge === undefined ? undefined : decodeLiveChallenge(row.challenge)
   if (row.challenge !== undefined && !challenge) throw new Error('Invalid announcement challenge.')
   if (!announcementId(row.id) || typeof row.title !== 'string' || typeof row.body !== 'string' ||
-      !count(row.sprayCans) || row.sprayCans > 100 || !count(row.createdAt) ||
+      !count(row.sprayCans) || row.sprayCans > MAX_ANNOUNCEMENT_SPRAY_CANS || !count(row.createdAt) ||
       (row.state !== 'sending' && row.state !== 'sent') || !count(row.audience) || !count(row.delivered) ||
       row.delivered > row.audience) throw new Error('Invalid announcement.')
   return { id: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans,
@@ -105,7 +112,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   const audienceLabel = element('p', 'admin-muted', 'Loading eligible players…')
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
-  const history = element('div', 'admin-list')
+  const history = createUiSurface('div', 'admin-list admin-announcement-rows')
   const state: AnnouncementPanelState = { audience: undefined, busy: false, draftId: undefined, editing: undefined, validationAttempted: false }
   function setStatus(message: string, error = false, confirmed = false) {
     status.classList.toggle('admin-announcement-error-summary', error)
@@ -114,20 +121,22 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   }
   const composer = createAnnouncementComposer(state, current, setStatus, {
     show: showComposer, hide: hideComposer, reset: () => resetAnnouncementComposer(context), setBusy,
-    start: () => startAnnouncement(context),
+    start: () => startAnnouncement(context), retract: item => retractAnnouncement(context, item),
   })
-  const { compose, composerActions, newAnnouncement } = composer
-  appendAnnouncementLayout(panel, status, history, audienceLabel, composer)
+  const { compose, composerActions, composerHeading, newAnnouncement } = composer
+  const { browse, historyHeading } = createAnnouncementHistory(history, audienceLabel, newAnnouncement)
+  panel.append(status, browse, compose)
   function showComposer() {
     compose.hidden = false
-    newAnnouncement.hidden = true
+    browse.hidden = true
     compose.insertBefore(status, composerActions)
+    composerHeading.focus()
   }
   function hideComposer() {
-    panel.insertBefore(status, compose)
+    panel.prepend(status)
     compose.hidden = true
-    newAnnouncement.hidden = false
-    newAnnouncement.focus()
+    browse.hidden = false
+    historyHeading.focus()
   }
 
   function setBusy(value: boolean): void {
@@ -139,6 +148,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     if (!current()) return
     state.audience = data.audience
     audienceLabel.textContent = `${state.audience} eligible players · estimated from the last 90 days`
+    composer.setPendingDraft(data.items.find(item => item.id === state.draftId))
     renderAnnouncementRows(history, data.items, {
       publish: item => publishAnnouncement(context, item),
       beginEdit: item => beginAnnouncementEdit(context, item),
@@ -167,7 +177,7 @@ function createAnnouncementFields() {
   const cans = element('input', 'admin-announcement-input')
   cans.type = 'number'
   cans.min = '0'
-  cans.max = '100'
+  cans.max = String(MAX_ANNOUNCEMENT_SPRAY_CANS)
   cans.step = '1'
   cans.value = '0'
   const fieldErrors = new Map<HTMLInputElement | HTMLTextAreaElement, HTMLElement>()
@@ -236,17 +246,18 @@ function createAnnouncementPreview(fields: ReturnType<typeof createAnnouncementF
 
 function createAnnouncementComposer(state: AnnouncementPanelState, current: () => boolean, setStatus: AnnouncementStatus, actions: {
   show: () => void; hide: () => void; reset: () => void; setBusy: (busy: boolean) => void; start: () => Promise<void>
+  retract: AnnouncementActions['retract']
 }) {
   const compose = createUiSurface('section', 'admin-case admin-announcement-compose', 'dense')
   const fields = createAnnouncementFields()
   const { title, body, cans, liveChallenge, composeFields } = fields
   const composerHeading = element('h2', '', 'New announcement')
+  composerHeading.tabIndex = -1
   const newAnnouncement = button('New announcement', 'admin-announcements-new', () => {
     if (state.busy || !current()) return
     actions.show()
-    title.focus()
   }, 'tf-menu-action tf-menu-action--primary')
-  const closeComposer = button('Close composer', 'admin-announcements-close', () => {
+  const closeComposer = button('Back to history', 'admin-announcements-close', () => {
     if (state.busy || state.draftId) return
     if ((state.editing || title.value.trim() || body.value.trim() || cans.value !== '0' || liveChallenge.enabled) && !window.confirm('Discard this draft?')) return
     actions.reset()
@@ -255,64 +266,98 @@ function createAnnouncementComposer(state: AnnouncementPanelState, current: () =
   const preview = createAnnouncementPreview(fields, state, setStatus)
   const send = button('Send announcement', 'admin-announcements-send', () => { void actions.start() }, 'tf-menu-action tf-menu-action--primary')
   send.disabled = true
+  let pendingDraft: Announcement | undefined
+  const deletePending = button('Delete for everyone', 'admin-announcement-delete-pending', () => {
+    if (pendingDraft) void actions.retract(pendingDraft)
+  }, 'tf-menu-action button-danger')
+  deletePending.hidden = true
+  function setPendingDraft(item?: Announcement) {
+    pendingDraft = item
+    deletePending.hidden = !item
+  }
   const cancelEdit = button('Cancel edit', 'admin-announcement-cancel-edit', () => { actions.reset(); actions.hide(); actions.setBusy(false) }, 'tf-menu-action')
   cancelEdit.hidden = true
-  compose.append(composerHeading, composeFields, preview.preview)
+  const header = element('div', 'admin-announcement-compose-header')
+  header.append(closeComposer, cancelEdit, composerHeading)
+  compose.append(header, composeFields, preview.preview)
   preview.updatePreview()
   preview.validateFields()
   const composerActions = element('div', 'admin-actions')
-  composerActions.append(send, cancelEdit, closeComposer)
+  composerActions.append(send, deletePending)
   compose.append(composerActions)
   compose.hidden = true
-  return { ...fields, ...preview, compose, composerHeading, newAnnouncement, closeComposer, send, cancelEdit, composerActions }
+  return { ...fields, ...preview, compose, composerHeading, newAnnouncement, closeComposer, send, cancelEdit, composerActions, deletePending, setPendingDraft }
 }
 
-function appendAnnouncementLayout(panel: HTMLElement, status: HTMLElement, history: HTMLElement, audienceLabel: HTMLElement, composer: ReturnType<typeof createAnnouncementComposer>): void {
-  const { compose, newAnnouncement } = composer
+function createAnnouncementHistory(history: HTMLElement, audienceLabel: HTMLElement, newAnnouncement: HTMLElement) {
+  const browse = element('div', 'admin-announcement-browse')
   const historySection = createUiSurface('section', 'admin-announcement-history', 'dense')
-  const historyHeader = element('div', 'admin-section-heading')
-  historyHeader.append(element('div', 'admin-announcement-history-title', ''), newAnnouncement)
-  historyHeader.firstElementChild?.append(element('h2', '', 'Announcement history'), audienceLabel)
+  const historyHeader = element('div', 'admin-announcement-history-title')
+  const historyHeading = element('h2', '', 'Announcement history')
+  historyHeading.tabIndex = -1
+  historyHeader.append(historyHeading, audienceLabel)
   history.append(element('p', 'admin-empty', 'Loading announcements…'))
   historySection.append(historyHeader, history)
-  panel.append(status, compose, historySection)
-
+  browse.append(newAnnouncement, historySection)
+  return { browse, historyHeading }
 }
 
-function renderAnnouncementRows(history: HTMLElement, items: Announcement[], actions: {
-  publish: (item: Announcement) => Promise<void>; beginEdit: (item: Announcement) => void; retract: (item: Announcement) => Promise<void>
-}): void {
+function renderAnnouncementRows(history: HTMLElement, items: Announcement[], actions: AnnouncementActions): void {
   history.replaceChildren()
   if (!items.length) history.append(element('p', 'admin-empty', 'No announcements yet. Create one to reach your players.'))
-  for (const item of items) {
-    const row = createUiSurface('article', 'admin-case admin-announcement-row', 'dense')
-    const summary = element('div', 'admin-announcement-row-summary')
-    const delivery = item.state === 'sending' ? `Sending · ${item.audience} eligible` : `Published · ${item.audience} eligible`
-    summary.append(element('div', '', ''), element('span', 'admin-announcement-state', delivery))
-    summary.firstElementChild?.append(element('h3', '', item.title), adminTime(item.createdAt))
-    row.append(summary, element('p', 'admin-announcement-body admin-announcement-history-body', item.body),
-      element('p', 'admin-muted admin-announcement-gift', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans ? `${item.sprayCans} spray cans per player` : 'No gift attached'))
-    const menu = element('details', 'admin-row-actions')
-    menu.append(element('summary', '', 'Manage announcement'))
-    const controls = element('div', 'admin-actions')
-    if (item.state === 'sending') controls.append(button('Resume sending', 'admin-announcement-resume', () => { void actions.publish(item) }, 'tf-menu-action tf-menu-action--primary'))
-    if (item.state === 'sent') controls.append(button('Edit title / message', 'admin-announcement-edit', () => actions.beginEdit(item), 'tf-menu-action'))
-    controls.append(button('Delete for everyone', 'admin-announcement-delete', () => { void actions.retract(item) }, 'tf-menu-action button-danger'))
-    menu.append(controls)
-    row.append(menu)
-    history.append(row)
-  }
+  for (const item of items) history.append(announcementRow(item, actions))
+}
+
+const BODY_PREVIEW_LENGTH = 120
+
+function announcementSummary(item: Announcement) {
+  const summary = element('summary', 'admin-announcement-row-summary')
+  const copy = element('span', 'admin-announcement-row-copy')
+  const status = item.state === 'sending' ? 'Sending' : 'Published'
+  const metadata = element('span', 'admin-announcement-state', `${status} · ${item.audience} eligible`)
+  const date = new Date(item.createdAt)
+  if (Number.isFinite(date.getTime())) metadata.append(` · ${adminDate(item.createdAt)}`)
+  const characters = Array.from(item.body.trim().replace(/\s+/gu, ' '))
+  const preview = characters.length > BODY_PREVIEW_LENGTH ? `${characters.slice(0, BODY_PREVIEW_LENGTH).join('')}…` : characters.join('')
+  copy.append(element('strong', 'admin-announcement-row-title', item.title), metadata,
+    element('span', 'admin-announcement-row-excerpt', preview))
+  const icon = adminIcon('announcements')
+  icon.classList.add('admin-announcement-row-icon')
+  const chevron = adminIcon('next')
+  chevron.classList.add('admin-announcement-row-chevron')
+  summary.append(icon, copy, chevron)
+  return summary
+}
+
+function announcementRow(item: Announcement, actions: AnnouncementActions) {
+  const row = createUiSurface('article', 'admin-announcement-row', 'dense')
+  const details = element('details', 'admin-announcement-disclosure')
+  details.open = item.state === 'sending'
+  const full = element('div', 'admin-announcement-row-content')
+  const message = element('p', 'admin-announcement-body admin-announcement-history-body', item.body)
+  message.dir = 'auto'
+  const gift = item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans ? `${item.sprayCans} spray cans per player` : 'No gift attached'
+  const controls = element('div', 'admin-actions')
+  if (item.state === 'sending') controls.append(button('Resume sending', 'admin-announcement-resume', () => { void actions.publish(item) }, 'tf-menu-action tf-menu-action--primary'))
+  else controls.append(button('Edit title / message', 'admin-announcement-edit', () => actions.beginEdit(item), 'tf-menu-action'))
+  controls.append(button('Delete for everyone', 'admin-announcement-delete', () => { void actions.retract(item) }, 'tf-menu-action button-danger'))
+  full.append(message, element('p', 'admin-muted admin-announcement-gift', gift), adminTime(item.createdAt), controls)
+  details.append(announcementSummary(item), full)
+  row.append(details)
+  return row
 }
 
 function setAnnouncementBusy(composer: ReturnType<typeof createAnnouncementComposer>, state: AnnouncementPanelState, history: HTMLElement, value: boolean): void {
-  const { send, cancelEdit, newAnnouncement, closeComposer, title, body, cans, liveChallenge } = composer
+  const { send, cancelEdit, newAnnouncement, closeComposer, title, body, cans, liveChallenge, deletePending } = composer
   send.disabled = value || (!state.editing && !state.draftId && (state.audience === undefined || state.audience === 0))
   cancelEdit.disabled = value
+  deletePending.disabled = value
   newAnnouncement.disabled = value
-  closeComposer.disabled = value || Boolean(state.draftId)
-  title.disabled = body.disabled = value || Boolean(state.draftId)
-  cans.disabled = value || Boolean(state.draftId) || Boolean(state.editing) || liveChallenge.enabled
-  liveChallenge.setDisabled(value || Boolean(state.draftId) || Boolean(state.editing))
+  const locked = value || Boolean(state.draftId)
+  const attachmentLocked = locked || Boolean(state.editing)
+  closeComposer.disabled = title.disabled = body.disabled = locked
+  cans.disabled = attachmentLocked || liveChallenge.enabled
+  liveChallenge.setDisabled(attachmentLocked)
   for (const control of history.querySelectorAll('button')) control.disabled = value
 }
 
@@ -358,13 +403,15 @@ async function publishAnnouncement(context: AnnouncementContext, item: Announcem
 
 function resetAnnouncementComposer(context: AnnouncementContext): void {
   const { state, setStatus, composer } = context
-  const { composerHeading, send, cancelEdit, title, body, cans, liveChallenge, updatePreview, validateFields } = composer
+  const { composerHeading, send, cancelEdit, closeComposer, title, body, cans, liveChallenge, updatePreview, validateFields } = composer
   state.editing = undefined
   if (state.validationAttempted) setStatus('')
   state.validationAttempted = false
+  composer.setPendingDraft()
   composerHeading.textContent = 'New announcement'
   send.textContent = 'Send announcement'
   cancelEdit.hidden = true
+  closeComposer.hidden = false
   title.value = body.value = ''
   cans.value = '0'
   liveChallenge.setValue(undefined)
@@ -377,7 +424,7 @@ function resetAnnouncementComposer(context: AnnouncementContext): void {
 
 function beginAnnouncementEdit(context: AnnouncementContext, item: Announcement): void {
   const { state, current, setStatus, setBusy, showComposer, composer } = context
-  const { title, body, cans, liveChallenge, composerHeading, send, cancelEdit, updatePreview, validateFields } = composer
+  const { title, body, cans, liveChallenge, composerHeading, send, cancelEdit, closeComposer, updatePreview, validateFields } = composer
   if (state.busy || !current()) return
   if (state.draftId) { setStatus('Finish or delete the pending broadcast before editing.', true); return }
   if ((state.editing || title.value.trim() || body.value.trim()) && !window.confirm('Replace your unsaved draft?')) return
@@ -392,12 +439,12 @@ function beginAnnouncementEdit(context: AnnouncementContext, item: Announcement)
   composerHeading.textContent = 'Edit sent announcement'
   send.textContent = 'Save changes'
   cancelEdit.hidden = false
+  closeComposer.hidden = true
   showComposer()
   updatePreview()
   validateFields()
   setStatus('Only the text changes. Recipients, gifts and challenge rules stay unchanged.')
   setBusy(false)
-  title.focus()
 }
 
 
