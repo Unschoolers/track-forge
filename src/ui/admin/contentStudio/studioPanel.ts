@@ -252,6 +252,12 @@ function draftStatus(name: string, artwork: StudioContent['artwork'] | undefined
   }
 }
 
+function showAssetEditor(editor: HTMLElement, library: ReturnType<typeof studioSections>, discard: HTMLElement): void {
+  const opening = editor.hidden
+  library.suspend(); library.hidden = true; editor.hidden = false; discard.hidden = true
+  if (opening) editor.closest('.tf-menu-content')?.scrollTo?.(0, 0)
+}
+
 export function createContentStudioPanel(request: Request): ContentStudioPanelElement {
   const { root, status, heading, editor, preview, confirmation, discard } = panelSurfaces()
   const f = editorFields()
@@ -275,9 +281,7 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     actions(); if (redraw && active) renderer.update()
     if (!uploadError) status.textContent = draftStatus(label.value, artwork, content)
   }
-  function showEditor(): void {
-    library.suspend(); library.hidden = true; editor.hidden = false; discard.hidden = true
-  }
+  const showEditor = () => showAssetEditor(editor, library, discard)
   function populate(value: StudioContent, record?: StudioRecord): void {
     if (disposed) return; importer.cancel(); importing = false; selected = record; dirty = !record && !(value.artwork.type === 'bundled' && value.kind !== 'vehicle-skin'); manualId = false; lockedIdentity = !!record
     fillFields(f, heading, value, record); topperColor = DEFAULT_PLAYER_IDENTITY.color; artwork = value.artwork; uploadError = false

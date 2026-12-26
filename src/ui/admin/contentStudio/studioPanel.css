@@ -8,7 +8,6 @@
 .studio-confirm { display: grid; gap: 0.5rem; }
 .studio-confirm[hidden] { display: none; }
 .studio-panel .admin-category [aria-pressed='true'] { outline: 2px solid #9edbff; }
-.studio-editor { border-top: 1px solid rgba(255, 255, 255, 0.25); padding-top: 1rem; }
 .studio-editor details > div { display: grid; gap: 0.5rem; }
 .studio-editor details > div[hidden] { display: none; }
 .studio-field:has(input[type='checkbox']) { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
@@ -18,8 +17,9 @@
 .studio-editor > .studio-editor-actions { padding: .5rem; }
 @media (min-width: 64rem) {
   .studio-editor { grid-template-columns: minmax(0, 1fr) minmax(18rem, 1fr); align-items: start; }
-  .studio-preview { grid-column: 1 / -1; }
-  .studio-editor-actions, .studio-confirm { grid-column: 1 / -1; }
+  .studio-editor > :is([data-action='studio-back'], .studio-editor-title, .studio-editor-guide, .studio-preview, .studio-editor-actions, .studio-confirm) {
+    grid-column: 1 / -1;
+  }
 }
 .studio-editor-title { margin: 0; font-size: 1.1rem; }
 .studio-editor-actions .admin-status { margin: 0 0 0.25rem; }
