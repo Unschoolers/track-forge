@@ -69,13 +69,16 @@ function notificationCopy(data) {
       typeof data.eventId !== 'string' || !EVENT_ID.test(data.eventId)) return undefined
   const title = data.title.trim().slice(0, TITLE_LIMIT)
   const body = data.body.trim().slice(0, BODY_LIMIT)
-  return title && body ? { title, body, tag: `${TAG_PREFIX}${data.eventId}` } : undefined
+  const recipientId = typeof data.recipientId === 'string' && data.recipientId.length <= OWNER_LIMIT
+    ? data.recipientId : undefined
+  return title && body ? { title, body, recipientId, tag: `${TAG_PREFIX}${data.eventId}` } : undefined
 }
 
 async function display(data) {
   const copy = notificationCopy(data)
   const consent = await readConsent()
   if (!copy || !validConsent(consent)) return {}
+  if (copy.recipientId && consent.owner !== copy.recipientId) return {}
   await sw.registration.showNotification(copy.title, { body: copy.body, tag: copy.tag,
     icon: '/icons/icon-192.png', data: { wheeligans: true }, renotify: false })
   // If opt-out or an account switch raced delivery, retract the local alert.

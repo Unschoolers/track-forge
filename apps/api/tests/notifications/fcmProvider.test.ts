@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { buildFcmMessage, classifyFcmResponse, isFcmConfigured } from '../../src/notifications/fcmProvider.js'
-import { manualNotificationJob } from '../../src/notifications/notificationModel.js'
+import { defaultPushRule, gameNotificationJob, manualNotificationJob, type NotificationEvent } from '../../src/notifications/notificationModel.js'
 import { decodePushDevice, type PushDevice } from '../../src/notifications/pushDeviceStore.js'
 import { pushDeviceId } from '../../src/notifications/pushDeviceIdentity.js'
 
@@ -21,6 +21,15 @@ it('sends data-only notifications on both platforms so the local opt-in gate run
   expect(buildFcmMessage({ ...device, platform: 'web' }, job, job.deadline - 5000)).toEqual({
     token: device.token, data, webpush: { headers: { TTL: '5' } },
   })
+})
+
+it('includes the recipient in private FCM data and keeps public data recipient-free', () => {
+  const event: NotificationEvent = {
+    id: 'friendship-1', type: 'challenge.received', occurredAt: now, recipientId: '1234', variables: {},
+  }
+  const privateJob = gameNotificationJob(event, defaultPushRule(event.type), now)
+  expect(buildFcmMessage(device, privateJob, now).data).toMatchObject({ recipientId: '1234', type: 'challenge.received' })
+  expect(buildFcmMessage(device, job, now).data).not.toHaveProperty('recipientId')
 })
 
 it('only removes an explicitly unregistered token, not a malformed payload or bad project', () => {

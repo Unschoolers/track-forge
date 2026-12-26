@@ -18,10 +18,14 @@ class TrackForgePushService : FirebaseMessagingService() {
         val title = message.data["title"]?.trim()?.take(100)
         val body = message.data["body"]?.trim()?.take(1000)
         val eventId = message.data["eventId"]
+        val recipientId = message.data["recipientId"]
         if (title.isNullOrBlank() || body.isNullOrBlank() || eventId.isNullOrBlank() || eventId.length > 256) return
         try {
             PushConsent.whenEnabled(this) {
-                if (NotificationManagerCompat.from(this).areNotificationsEnabled()) showNotification(eventId, title, body)
+                val consent = PushConsent.read(this)
+                if (recipientId.isNullOrBlank() || consent?.owner == recipientId) {
+                    if (NotificationManagerCompat.from(this).areNotificationsEnabled()) showNotification(eventId, title, body)
+                }
             }
         } catch (_: Exception) {
             // Do not expose tokens, event payloads or account identity in native logs.

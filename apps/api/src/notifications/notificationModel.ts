@@ -111,23 +111,24 @@ export function decodePushCommand(value: unknown, now: number): PushNotification
   }
 }
 
-export function notificationJobId(type: NotificationJob['type'], id: string): string {
-  return `push-event:${createHash('sha256').update(JSON.stringify([type, id])).digest('hex')}`
+export function notificationJobId(type: NotificationJob['type'], id: string, recipientId?: string): string {
+  return `push-event:${createHash('sha256').update(JSON.stringify([type, id, recipientId ?? null])).digest('hex')}`
 }
 
 export function notificationTtl(expiresAt: number, now: number): number {
   return Math.max(1, Math.ceil((expiresAt - now) / MS_PER_SECOND))
 }
 
-type JobSource = { type: NotificationJob['type']; uid: string; occurredAt: number; deadline: number }
+type JobSource = { type: NotificationJob['type']; uid: string; occurredAt: number; deadline: number; recipientId?: string }
 
 function newJob(source: JobSource, text: Copy, now: number, enabled = true): NotificationJob {
-  const { type, uid, occurredAt, deadline } = source
+  const { type, uid, occurredAt, deadline, recipientId } = source
   const expiresAt = occurredAt + HISTORY_MS
   return {
-    id: notificationJobId(type, externalId(uid)), externalId: uid, kind: PUSH_JOB_KIND, type, occurredAt,
+    id: notificationJobId(type, externalId(uid), recipientId), externalId: uid, kind: PUSH_JOB_KIND, type, occurredAt,
     deadline, expiresAt, ...text, status: enabled && now < deadline ? 'pending' : 'skipped',
     nextAttempt: occurredAt, cursor: '', attempts: 0, delivered: 0, failed: 0, ttl: notificationTtl(expiresAt, now),
+    ...(recipientId ? { recipientId } : {}),
   }
 }
 
@@ -153,7 +154,8 @@ export function gameNotificationJob(event: NotificationEvent, rule: PushNotifica
   if (rule.enabled && (!title || !body)) throw new Error('Notification template rendered empty.')
   const social = event.type === 'challenge.received' || event.type === 'friend_request.received'
   if (social && !event.recipientId) throw new Error('Social notification requires a recipient.')
-  const job = newJob({ type: event.type, uid: event.id, occurredAt: event.occurredAt, deadline: gameEventDeadline(event) },
+  const job = newJob({ type: event.type, uid: event.id, occurredAt: event.occurredAt, deadline: gameEventDeadline(event),
+    ...(event.recipientId ? { recipientId: event.recipientId } : {}) },
     { title, body }, now, rule.enabled)
   return social ? { ...job, recipientId: event.recipientId } : job
 }

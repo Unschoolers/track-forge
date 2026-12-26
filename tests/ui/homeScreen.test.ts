@@ -173,8 +173,7 @@ describe('home screen', () => {
     const forgePass = vi.fn()
     const actions = { options: vi.fn(), race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn() }
     const screen = createHomeScreen(state, { ...actions, forgePass })
-    const logo = requireFixture(screen.querySelector<HTMLImageElement>('h1[aria-label="Wheeligans"] img'))
-    expect(logo.src).toMatch(/\/icons\/wheeligans\.webp$/)
+    expect(screen.querySelector('h1[aria-label="Wheeligans"]')).toBeNull()
     const pass = requireFixture(screen.querySelector<HTMLButtonElement>('.tf-menu-content [data-action="open-forge-pass"]'))
     expect(pass.closest('[hidden]')).toBeNull()
     expect(pass.textContent).toContain('Season Pass')
