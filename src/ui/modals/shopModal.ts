@@ -9,7 +9,7 @@ import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame, type ModalFrame } from './modalFrame'
 import { createShopCheckout, quoteCheckout, sameShopReview, shopNow, type ShopCheckoutDraft, type ShopReview } from './shopCheckout'
-import { catalogSelection, createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopCategoryFor, shopProductAppearance, shopVehiclePreview, type ShopCategory } from './shopProducts'
+import { catalogSelection, createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopCarPreview, shopCategoryFor, shopProductAppearance, shopVehiclePreview, type ShopCategory } from './shopProducts'
 import type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest } from './shopStorefrontModel'
 
 export type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest, ShopStorefrontResult } from './shopStorefrontModel'
@@ -171,7 +171,7 @@ function shopWalletStrip(screen: ShopScreen): HTMLElement {
     const plus = element('span', 'shop-wallet-plus', '+')
     plus.setAttribute('aria-hidden', 'true')
     exchange.append(element('strong', 'shop-balance', balance), plus)
-    exchange.disabled = Boolean(screen.busy || screen.waiting)
+    exchange.disabled = Boolean(screen.busy || screen.waiting || model.unavailable)
     panel.append(exchange)
   } else {
     const funds = element('div', 'shop-wallet-funds')
@@ -217,7 +217,10 @@ function browse(screen: ShopScreen): HTMLElement {
       drive: () => { void tryDrive(screen) },
     })
     products.append(preview, catalog, dock)
-  } else products.append(catalog)
+  } else {
+    if (model.unavailable) products.append(shopCarPreview(screen.car))
+    products.append(catalog)
+  }
   return products
 }
 

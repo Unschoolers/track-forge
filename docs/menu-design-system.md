@@ -285,3 +285,7 @@ Profile → Topper opens a dedicated editor with a car artwork preview, eleven s
 Use the shared racer reveal for both Cup and season awards. The back uses the Wheeligans app icon. The charge, sparks, flip, foil and portrait follow the awarded rarity. Skip cancels the charge and brings up the final artwork immediately. Collection browsing and locked pass previews keep their inspection controls. Earned Season Pass cards open the shared celebration on a deliberate tap in the pass and remain face down until the player chooses to reveal them. Weekly Cup awards keep their existing presentation flow.
 
 Paint rewards use a transparent artwork layer over the originating screen with a tap-anywhere dismissal. Keep the underlying controls inert until dismissal. The stack puts the rarest can in front and lists every color and quantity beneath it. Present only confirmed draws and claims. All cues use the existing game sound setting. Reduced motion keeps the result readable without waiting through a spin or flip.
+
+## Shop opening
+
+Show the selected car while the first catalog loads. Use the last published public catalog for immediate previews on later visits. Keep transactions and test drives disabled until receipt recovery, account refresh and current offers are confirmed. Only show an empty category after a successful check.

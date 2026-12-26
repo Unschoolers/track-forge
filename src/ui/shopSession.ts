@@ -27,6 +27,9 @@ export class ShopSession {
 
   constructor(private readonly cloud: CloudProgressPort | undefined, private readonly updated: () => void) {
     this.scope = accountScope(cloud)
+    // Only published offers can be previewed before receipt recovery and account refresh.
+    if (!this.blocker()) this.config = cloud?.shop?.lastPublishedConfig?.()
+    if (this.config) this.message = 'Checking prices and inventory…'
   }
 
   active(): boolean {
