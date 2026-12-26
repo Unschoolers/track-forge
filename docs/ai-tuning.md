@@ -44,6 +44,15 @@ globally to compensate for a single hairpin regression.
 
 Green and Blue ease off in sharp turns based on local curvature. Red and Blue use separate ice entry targets from their engine defaults. Yellow targets more speed on paved bends while it holds a clean line. The existing slip and road-edge checks taper that allowance. Dirt and ice keep their previous targets.
 
+Blue’s stronger asphalt brakes use the same surface traction calculation in
+the vehicle step and the entry planner. Hard carries more speed into paved
+bends when settled. Normal aims closer in technical corners and raises its
+target speed while stable. Normal and Easy reserve less speed for bends.
+These lower-difficulty decisions apply across courses and surfaces. They
+leave physical grip, loose-surface braking and the recovery rules unchanged.
+Check the matched physics comparison, Émile, Kids Room and reverse bridge
+traffic together when adjusting this balance.
+
 Run the [recorded-input diagnostic](race-diagnostics.md#reproduce-a-race-against-the-recorded-player) before comparing seeded solo and traffic runs.
 
 ### Recovery-first technical-corner tuning (#315)

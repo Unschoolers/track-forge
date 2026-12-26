@@ -80,14 +80,19 @@ function travel(
   return vehicle
 }
 
-function stoppingDistance(car: CarId, surface: Surface = 'street', initialSpeed = 170): number {
+function stoppingDistance(
+  car: CarId,
+  surface: Surface = 'street',
+  initialSpeed = 170,
+  playerPhysics?: ReturnType<typeof resolvePlayerTuning>,
+): number {
   let vehicle = makeVehicle(car, initialSpeed, 0, surface)
   const road = context(surface)
   const heading = road.tangent
   const start = { x: vehicle.x, y: vehicle.y }
   const input = { steering: 0, throttle: 0, braking: true }
   for (let frame = 0; frame < 360 && vehicle.speed > 0.5; frame += 1) {
-    vehicle = stepVehicle(vehicle, input, road, dt)
+    vehicle = stepVehicle(vehicle, input, road, dt, playerPhysics ? { playerPhysics } : undefined)
   }
   expect(vehicle.speed).toBeLessThan(0.5)
   return (vehicle.x - start.x) * heading.x + (vehicle.y - start.y) * heading.y
@@ -158,22 +163,24 @@ describe('garage brake stability through the vehicle adapter', () => {
 })
 
 describe('Car handling personalities', () => {
-  it('makes Yellow stop shortest among the non-racing cars, with meaningful advantages over Green and Blue', () => {
-    const yellow = stoppingDistance('yellow')
-    const green = stoppingDistance('green')
-    const blue = stoppingDistance('blue')
-    expect(yellow).toBeLessThan(blue * 0.87)
-    expect(yellow).toBeLessThan(green)
-    expect(green).toBeLessThan(blue * 0.94)
-  })
-
-  it('gives Red the strongest pavement brakes while Yellow stays the all-terrain braking specialist', () => {
+  it('preserves Red’s pavement braking advantage', () => {
     const red = stoppingDistance('red')
     expect(red).toBeLessThan(stoppingDistance('blue') * 0.97)
     expect(red).toBeLessThan(stoppingDistance('yellow') * 0.85)
-    const fasterYellow = stoppingDistance('yellow', 'street', 180)
-    expect(stoppingDistance('red', 'street', 180)).toBeLessThan(fasterYellow)
-    expect(fasterYellow).toBeLessThan(Math.min(stoppingDistance('blue', 'street', 180), stoppingDistance('green', 'street', 180)))
+  })
+
+  it.each([120, 170, 180, 220])('stops Blue second on pavement from %i units/s with equal builds', speed => {
+    const allocation = { speed: 9, acceleration: 6, handling: 4, braking: 1, offroad: 5 }
+    for (const tuned of [false, true]) {
+      const distance = (car: CarId) => stoppingDistance(car, 'street', speed,
+        tuned ? resolvePlayerTuning(car, { revision: 'garage-v5', allocation }) : undefined)
+      const blue = distance('blue')
+      const yellow = distance('yellow')
+      const label = tuned ? 'matched build' : 'stock'
+      expect(distance('red'), label).toBeLessThan(blue)
+      expect(blue, label).toBeLessThan(yellow)
+      expect(yellow, label).toBeLessThan(distance('green'))
+    }
   })
 
   it('makes Yellow feel more planted than balanced Blue in the same paved corner', () => {
@@ -330,26 +337,29 @@ describe('Car handling personalities', () => {
     }
   })
 
-  it('scales Red service brakes on pavement and ice only', () => {
+  it.each([
+    { id: 'red', base: 1.38, pavement: 1.5, ice: 1.5268 },
+    { id: 'blue', base: 1, pavement: 1.37, ice: 1.635229357798165 },
+  ] as const)('scales $id service brakes on pavement and ice only', ({ id, base, pavement, ice }) => {
     for (const surface of ['street', 'dirt', 'grass', 'ice'] as const) {
       const spec = surface === 'grass' ? OFFROAD_SURFACE : SURFACE_SPECS[surface]
-      const terrain = VEHICLE_TERRAIN_SPECS.red[surface]
-      const initial = { ...makeVehicle('red', 170, 0, surface),
+      const terrain = VEHICLE_TERRAIN_SPECS[id][surface]
+      const initial = { ...makeVehicle(id, 170, 0, surface),
         brakePressure: 1, surfaceGrip: spec.grip * terrain.grip }
       const road = context(surface)
       const coast = stepVehicle({ ...initial, brakePressure: 0 },
         { steering: 0, throttle: 0, braking: false }, road, dt)
       const brake = stepVehicle(initial,
         { steering: 0, throttle: 0, braking: true }, road, dt)
-      const car = CAR_SPECS.red
+      const car = CAR_SPECS[id]
       const forces = VEHICLE_DYNAMICS_TUNING.forces
       // Freeze the pre-upgrade service-brake scale, not the new multiplier.
       const oldBrakeForce = Math.min(
         car.brakeForce / car.mass * car.brake * spec.brake * terrain.brake,
         forces.gravityAcceleration * car.grip * initial.surfaceGrip * forces.brakeGripUsage,
-      ) * forces.brakingTractionScale * 1.38
+      ) * forces.brakingTractionScale * base
       expect((coast.speed - brake.speed) / dt / oldBrakeForce, surface)
-        .toBeCloseTo(surface === 'street' ? 1.5 : surface === 'ice' ? 1.5268 : 1, 8)
+        .toBeCloseTo(surface === 'street' ? pavement : surface === 'ice' ? ice : 1, 8)
     }
   })
 })

@@ -42,12 +42,12 @@ describe('AI approach speed planning', () => {
     expect(correctionBrakePressure(red, 'ice', 1)).toBeCloseTo(1, 12)
     for (const car of ['red', 'blue', 'green', 'yellow'] as const) {
       for (const surface of ['street', 'dirt', 'ice', 'grass'] as const) {
-        if (surface === 'ice') {
+        const boostedPavement = surface === 'street' && (car === 'red' || car === 'blue')
+        if (surface === 'ice' || boostedPavement) {
           expect(correctionBrakePressure(CAR_SPECS[car], surface, 0.25)).toBeLessThan(0.25)
           expect(correctionBrakePressure(CAR_SPECS[car], surface, 1)).toBeCloseTo(1, 12)
           continue
         }
-        if (car === 'red' && surface === 'street') continue
         expect(correctionBrakePressure(CAR_SPECS[car], surface, 0.25)).toBe(0.25)
       }
     }
