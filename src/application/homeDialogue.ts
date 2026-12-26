@@ -1,11 +1,14 @@
 import { composeExchange } from '@/domain/dialogue/conversation'
+import type { RecentBankReply } from '@/domain/dialogue/dialogueBank'
+import { withBankReplies } from '@/domain/dialogue/curatedExchange'
 import type { PlayerDialogueMemory } from '@/domain/dialogue/playerMemory'
 import type { DialogueMemory } from '@/domain/dialogue/memory'
 import type { Exchange, Tone } from '@/domain/dialogue/story'
 import type { RacerPersonality } from '@/domain/contentStudio/racerPersonality'
-import { HomeConversation, type RacerModel } from './racerReply'
+import { HomeConversation } from './racerReply'
 
 export const DIALOGUE_RESTORE_MS = 850
+const BANK_RECENT_LIMIT = 50
 
 interface DialogueStore {
   load(owner: string, racer: string): readonly DialogueMemory[]
@@ -22,7 +25,6 @@ interface Dependencies {
   readMemory(owner: string): PlayerDialogueMemory | undefined
   sync(id: string, memories: readonly DialogueMemory[]): Promise<readonly DialogueMemory[]>
   readonly store: DialogueStore
-  readonly model: RacerModel
   draw(): number
   uuid(): string
   now(): number
@@ -62,6 +64,7 @@ async function allowBriefRestore(sync: Promise<void>) {
 /** One exchange per signed-in player per boot. No state in the simulation or progression snapshot. */
 export function createHomeDialogue(deps: Dependencies) {
   const finished = new Set<string>()
+  const recentReplies = new Map<string, readonly RecentBankReply[]>()
   const sync = createSync(deps)
   let current: { owner: string; racer: string; chat: Promise<HomeConversation> } | undefined
 
@@ -77,13 +80,18 @@ export function createHomeDialogue(deps: Dependencies) {
     void sync(owner, racer)
   }
 
-  async function prepare(owner: string, racer: string) {
+  async function prepare(owner: string, racer: string, isCurrent: () => boolean): Promise<HomeConversation> {
     const [profile] = await Promise.all([deps.readProfile(racer), allowBriefRestore(sync(owner, racer, true))])
-    const isCurrent = () => owner === deps.owner()
-    const memory = () => isCurrent() ? deps.readMemory(owner) : undefined
-    const exchange = composeExchange(profile, deps.store.load(owner, racer), deps.draw, racer, memory()?.fact)
-    return new HomeConversation(exchange, racer, deps.model, tone => finish(owner, racer, exchange, tone),
-      { memory: () => memory()?.markdown ?? '', current: isCurrent })
+    const memory = isCurrent() ? deps.readMemory(owner) : undefined
+    const authored = composeExchange(profile, deps.store.load(owner, racer), deps.draw, racer, memory?.fact)
+    const recent = recentReplies.get(owner) ?? []
+    const { exchange, chosen } = withBankReplies(authored, racer, memory, recent, deps.draw)
+    return new HomeConversation(exchange, tone => {
+      finish(owner, racer, exchange, tone)
+      if (!tone || !isCurrent()) return
+      const reply = chosen.get(tone)
+      if (reply) recentReplies.set(owner, [...recent, reply].slice(-BANK_RECENT_LIMIT))
+    }, isCurrent)
   }
 
   async function flush(except?: string) {
@@ -104,7 +112,8 @@ export function createHomeDialogue(deps: Dependencies) {
     if (current?.owner !== owner || current.racer !== racer) {
       leave()
       if (finished.has(owner)) return
-      current = { owner, racer, chat: prepare(owner, racer) }
+      const chat: Promise<HomeConversation> = prepare(owner, racer, () => current?.chat === chat && deps.owner() === owner)
+      current = { owner, racer, chat }
       void flush(racer)
     }
     const pending = current

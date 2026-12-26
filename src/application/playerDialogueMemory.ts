@@ -170,5 +170,7 @@ export function playerDialogueMemory(
   const present = currentSection(account, state, career, now)
   const focused = focusedFact(cup, race, career, now)
   const markdown = boundedText([past, present].filter(Boolean).join('\n\n'), MAX_MEMORY_LENGTH)
-  return { markdown, ...(focused ? { fact: focused } : {}) }
+  const selectedCar = state.preferences.car
+  return { markdown, ...(focused ? { fact: focused } : {}),
+    ...(isCarId(selectedCar) ? { car: CAR_SPECS[selectedCar].name } : {}) }
 }

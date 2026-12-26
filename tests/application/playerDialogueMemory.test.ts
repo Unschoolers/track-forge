@@ -69,7 +69,7 @@ describe('player dialogue memory', () => {
   })
 
   it('uses available preferences without assuming missing Career or race facts', () => {
-    expect(playerDialogueMemory(account(), home(), null)).toEqual({ markdown: '## Now\n- Selected car Green.' })
+    expect(playerDialogueMemory(account(), home(), null)).toEqual({ markdown: '## Now\n- Selected car Green.', car: 'Green' })
   })
 
   it('omits a Career projection from another account', () => {
@@ -131,6 +131,7 @@ describe('player dialogue memory', () => {
     expect(result.fact).toEqual({ kind: 'career', level: 4 })
     expect(result.markdown).toContain('Current season Desert Season.')
     expect(result.markdown).toContain('Selected car Red.')
+    expect(result.car).toBe('Red')
   })
 
   it('bounds malicious names without inserting control tokens, Markdown, or broken UTF-16', () => {

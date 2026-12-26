@@ -26,7 +26,7 @@ Deploy compatible API before the admin Pages site. No account schema change or e
 
 ## Racer personality
 
-In **Racers**, choose the voice and topic for [Home conversations](racer-dialogue.md). Preview the four scripted choices and publish the personality independently of artwork and rewards. Previews never install the model or save a player interaction. The game generates a final sentence on the player’s device, which may differ from the preview.
+In **Racers**, choose the voice and topic for [Home conversations](racer-dialogue.md). Preview the four scripted choices and publish the personality independently of artwork and rewards. Previews never save a player interaction. The game uses the same authored catalog and bank selection logic for the chosen story and tone, with personalized greetings based on available player facts.
 
 ## Racer rewards
 

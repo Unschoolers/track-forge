@@ -8,8 +8,6 @@ import { createMenuAction } from '@/ui/menu/menuControls'
 import { trackBalloon } from './driverBalloon'
 import '@/styles/home-dialogue.css'
 
-const PERCENT = 100
-
 export function bindHomeDialogue(screen: HTMLElement, state: AppSnapshot, dialogue?: ReturnType<typeof createHomeDialogue>) {
   const image = screen.querySelector<HTMLImageElement>('.home-racer-avatar')
   const racer = menuRacerAvatar(state.quests)
@@ -35,37 +33,19 @@ function replyChoices(chat: HomeConversation) {
   return replies
 }
 
-function balloonText(chat: HomeConversation) {
-  const step = chat.step
-  switch (step.kind) {
-    case 'checking': return 'Checking device…'
-    case 'offer': return 'Download once to get AI replies from every racer on this device.'
-    case 'downloading': return step.progress === 1 ? 'Preparing chat…' : `Downloading · ${Math.round(step.progress * PERCENT)}%`
-    case 'writing': return '...'
-    case 'error': return step.message
-    case 'end': return step.line
-    default: return chat.exchange.opening
-  }
-}
-
 function balloonContent(chat: HomeConversation) {
-  const { kind } = chat.step
-  const words = element('span', 'driver-words', balloonText(chat))
-  if (kind === 'writing') {
-    words.setAttribute('aria-label', 'Racer is typing')
-    words.replaceChildren(...Array.from('...', dot => element('span', 'driver-dot', dot)))
+  const step = chat.step
+  const words = element('span', 'driver-words', step.kind === 'end' ? step.line : chat.exchange.opening)
+  if (step.kind === 'writing') {
+    words.setAttribute('role', 'img')
+    words.setAttribute('aria-label', 'Racer is thinking')
+    words.replaceChildren(...Array.from('...', dot => {
+      const mark = element('span', 'driver-dot', dot)
+      mark.setAttribute('aria-hidden', 'true')
+      return mark
+    }))
   }
   return words
-}
-
-function modelAction(chat: HomeConversation) {
-  const actions = element('div', 'driver-model-actions')
-  const install = chat.step.kind === 'offer'
-  const action = install
-    ? createMenuAction('Download · 105 MB', 'racer-download', () => chat.download(), 'primary')
-    : createMenuAction('Try again', 'racer-retry', () => chat.retry(), 'primary')
-  actions.append(action)
-  return actions
 }
 
 export function showHomeDialogue(screen: HTMLElement, chat: HomeConversation, image: HTMLImageElement, signal: AbortSignal) {
@@ -100,13 +80,11 @@ export function showHomeDialogue(screen: HTMLElement, chat: HomeConversation, im
   function draw() {
     const { kind } = chat.step
     content.replaceChildren(balloonContent(chat))
-    if (kind === 'downloading' && stage.dataset.step === kind) return
     stage.dataset.step = kind
     balloon.disabled = kind !== 'greet' && kind !== 'end'
     if (!balloon.disabled) content.append(element('span', 'driver-next', kind === 'greet' ? 'Reply  ›' : 'Done  ›'))
-    stage.querySelector('.driver-answers, .driver-model-actions')?.remove()
+    stage.querySelector('.driver-answers')?.remove()
     if (kind === 'reply') stage.append(replyChoices(chat))
-    if (kind === 'offer' || kind === 'error') stage.append(modelAction(chat))
     if (kind === 'greet') return
     focusReply(stage, balloon, close)
   }
@@ -116,7 +94,7 @@ export function showHomeDialogue(screen: HTMLElement, chat: HomeConversation, im
 }
 
 function focusReply(stage: HTMLElement, balloon: HTMLButtonElement, close: HTMLButtonElement) {
-  const action = stage.querySelector<HTMLButtonElement>('[data-tone], .driver-model-actions button')
+  const action = stage.querySelector<HTMLButtonElement>('[data-tone]')
   const target = action ?? (balloon.disabled ? close : balloon)
   target.focus({ preventScroll: true })
 }

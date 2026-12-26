@@ -1,4 +1,3 @@
-import { racerModel } from './dialogue/racerModel'
 import { createHomeDialogue } from '@/application/homeDialogue'
 import { playerDialogueMemory } from '@/application/playerDialogueMemory'
 import type { AppSnapshot } from '@/application/appState'
@@ -12,7 +11,6 @@ const UINT32_RANGE = 0x1_0000_0000
 export function browserHomeDialogue(cloud: CloudProgressPort | undefined, storage: KeyValueStore,
   snapshot: () => AppSnapshot, syncInfo: () => CloudSyncInfo) {
   return createHomeDialogue({
-    model: racerModel,
     owner() {
       const account = cloud?.snapshot()
       return account?.accountKind === 'registered' && !account.rehearsal ? account.userId : undefined

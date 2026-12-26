@@ -1,6 +1,7 @@
 import { TOPICS, VOICES, type RacerPersonality, type RacerPersonalityRecord } from '@/domain/contentStudio/racerPersonality'
 import { defaultPersonality, driverId } from '@/domain/dialogue/identity'
 import { composeExchange } from '@/domain/dialogue/conversation'
+import { withBankReplies } from '@/domain/dialogue/curatedExchange'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { dialogueFace } from '@/ui/components/dialogueFace'
@@ -29,7 +30,8 @@ function picker<T extends string>(label: string, values: readonly T[], labels: R
 }
 
 function preview(personality: RacerPersonality, id: string) {
-  const sample = composeExchange(personality, [], () => PREVIEW_DRAW, id)
+  const authored = composeExchange(personality, [], () => PREVIEW_DRAW, id)
+  const { exchange: sample } = withBankReplies(authored, id, undefined, [], () => PREVIEW_DRAW)
   const box = createUiSurface('div', 'voice-preview')
   const line = element('p', '', sample.opening)
   const response = element('p')

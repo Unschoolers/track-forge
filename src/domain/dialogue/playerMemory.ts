@@ -1,5 +1,6 @@
 export interface PlayerDialogueMemory {
 	readonly markdown: string
+	readonly car?: string
 	readonly fact?: PlayerDialogueFact
 }
 

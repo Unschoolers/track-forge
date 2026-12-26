@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHomeDialogue } from '@/application/homeDialogue'
+import { RACER_REPLY_DELAY_MS } from '@/application/racerReply'
 import type { PlayerDialogueMemory } from '@/domain/dialogue/playerMemory'
-import { RacerReplyQualityError } from '@/domain/dialogue/replyQuality'
-import type { ReplyWriter } from '@/application/racerReply'
 import type { KeyValueStore } from '@/application/ports/storage'
+import { BUNDLED_RACERS } from '@/domain/dialogue/identity'
 import type { DialogueMemory } from '@/domain/dialogue/memory'
 import { BrowserDialogueRepository } from '@/infrastructure/storage/dialogueRepository'
 
@@ -40,8 +40,7 @@ function deferred<T>() {
 	return { promise, resolve }
 }
 
-const writer: ReplyWriter = async () => 'I’ll meet you at the next corner!'
-function setup(write: ReplyWriter = writer) {
+function setup() {
 	let owner: string | undefined = 'owner-a'
 	let online = true
 	let summary: PlayerDialogueMemory | undefined
@@ -50,7 +49,7 @@ function setup(write: ReplyWriter = writer) {
 	let respond: (
 		_id: string,
 		_entries: readonly DialogueMemory[],
-	) => Promise<readonly DialogueMemory[]> = async () => []
+	) => Promise<readonly DialogueMemory[]> = async (_id, entries) => entries
 	const store = new BrowserDialogueRepository(memoryStore())
 	const readProfile = vi.fn(async () => profile)
 	const sync = vi.fn((id: string, entries: readonly DialogueMemory[]) =>
@@ -60,7 +59,6 @@ function setup(write: ReplyWriter = writer) {
 		() => `00000000-0000-4000-8000-${String(++generatedId).padStart(12, '0')}`,
 	)
 	const dialogue = createHomeDialogue({
-    model: { cached: async () => write, install: async () => write },
 		owner: () => owner,
 		online: () => online,
 		readProfile,
@@ -93,47 +91,72 @@ function setup(write: ReplyWriter = writer) {
 	}
 }
 
+beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => vi.useRealTimers())
 
 describe('home dialogue', () => {
-  it('shares the live account summary across racers and refreshes before generation', async () => {
-    const write = vi.fn(writer)
-    const app = setup(write)
+  it('reads the same live account facts across racers and refreshes every new exchange', async () => {
+    const app = setup()
     app.setMemory({ markdown: '## Past\n- Weekly Cup rank 1 of 18.', fact: { kind: 'cup', rank: 1, entrants: 18, week: 1 } })
     const first = await app.dialogue.open(racer)
     expect(first?.exchange.opening).toContain('P1 of 18')
     const other = await app.dialogue.open('red-racer')
     expect(other?.exchange.opening).toContain('P1 of 18')
-    app.setMemory({ markdown: '## Now\n- Career level 4.' })
-    other?.expand()
-    other?.answer('optimistic')
-    await vi.waitFor(() => expect(other?.ending).toBeDefined())
-    expect(write.mock.calls[0]?.[0].memory).toBe('## Now\n- Career level 4.')
+    app.setMemory({ markdown: '## Now\n- Career level 4.', fact: { kind: 'career', level: 4 } })
+    app.dialogue.leave()
+    const next = await app.dialogue.open('green-racer')
+    expect(next?.exchange.opening.toLowerCase()).toContain('level 4')
+    next?.expand()
+    next?.answer('optimistic')
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    expect(next?.ending).toBe(next?.exchange.choices.find(item => item.tone === 'optimistic')?.reaction)
   })
 
-  it('uses the chosen story reaction after the generator rejects two unsuitable replies', async () => {
-    const write = vi.fn<ReplyWriter>().mockRejectedValue(new RacerReplyQualityError('No specific racer reply.'))
-    const app = setup(write)
+  it('shows the writing beat before revealing the authored reaction and recording the selected tone once', async () => {
+    const app = setup()
     app.respondWith(async (_id, entries) => entries)
     const chat = await app.dialogue.open(racer)
     const selected = chat?.exchange.choices.find(item => item.tone === 'sarcastic')
+    expect(selected?.reaction).toBeTruthy()
     chat?.expand()
     chat?.answer('sarcastic')
-    await vi.waitFor(() => expect(chat?.ending).toBe(selected?.reaction))
-    expect(write.mock.calls[0]?.[0].choice).toEqual({ text: selected?.text, tone: 'sarcastic' })
-    expect(app.store.load('owner-a', racer)).toHaveLength(1)
+    expect(chat?.step.kind).toBe('writing')
+    expect(chat?.ending).toBeUndefined()
+    expect(app.store.load('owner-a', racer)).toEqual([])
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS - 1)
+    expect(chat?.step.kind).toBe('writing')
+    expect(app.uuid).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(chat?.step.kind).toBe('end')
+    expect(chat?.ending).toBe(selected?.reaction)
+    expect(app.store.load('owner-a', racer)).toMatchObject([{ tone: 'sarcastic' }])
+    await expect(app.dialogue.open('red-racer')).resolves.toBeUndefined()
   })
 
-  it('does not start inference for an exchange whose account has changed', async () => {
-    const write = vi.fn(writer)
-    const app = setup(write)
+  it('rejects a new answer for an exchange whose account has changed', async () => {
+    const app = setup()
     const chat = await app.dialogue.open(racer)
+    chat?.expand()
     app.setOwner('owner-b')
+    chat?.answer('optimistic')
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    expect(chat?.ending).toBeUndefined()
+    expect(app.store.load('owner-a', racer)).toEqual([])
+    expect(app.store.load('owner-b', racer)).toEqual([])
+  })
+
+  it('discards an unfinished reply when the account changes during the writing beat', async () => {
+    const app = setup()
+    const chat = await app.dialogue.open(racer)
     chat?.expand()
     chat?.answer('optimistic')
-    await vi.waitFor(() => expect(chat?.step.kind).toBe('writing'))
-    expect(write).not.toHaveBeenCalled()
+    expect(chat?.step.kind).toBe('writing')
+    app.setOwner('owner-b')
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    expect(chat?.ending).toBeUndefined()
+    expect(app.uuid).not.toHaveBeenCalled()
     expect(app.store.load('owner-a', racer)).toEqual([])
+    expect(app.store.load('owner-b', racer)).toEqual([])
   })
 
 	it('reuses one exchange across Home re-renders for the boot', async () => {
@@ -148,29 +171,23 @@ describe('home dialogue', () => {
 	})
 
 	it('records only the first answer when a response is submitted twice', async () => {
-		const write = vi.fn(writer)
-		const app = setup(write)
+		const app = setup()
+		const chat = await app.dialogue.open(racer)
 		const upload = deferred<readonly DialogueMemory[]>()
 		app.respondWith(() => upload.promise)
-		const chat = await app.dialogue.open(racer)
 		if (!chat) throw new Error('Expected a dialogue exchange.')
 		const expected = { ...memory(1, chat.exchange.story), at: 100 }
-		const firstText = chat.exchange.choices.find(
+		const reaction = chat.exchange.choices.find(
 			(choice) => choice.tone === 'optimistic',
-		)?.text
+		)?.reaction
 
 		chat.expand()
 		chat.answer('optimistic')
 		chat.answer('angry')
-		await vi.waitFor(() => expect(chat.step.kind).toBe('end'))
-
-		expect(chat.ending).toBe('I’ll meet you at the next corner!')
-		expect(write.mock.calls[0]?.[0]).toEqual({
-			racer,
-			exchange: { voice: chat.exchange.voice, opening: chat.exchange.opening, story: chat.exchange.story },
-      memory: '',
-			choice: { tone: 'optimistic', text: firstText },
-		})
+		expect(app.uuid).not.toHaveBeenCalled()
+		await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+		expect(chat.step.kind).toBe('end')
+		expect(chat.ending).toBe(reaction)
 		expect(app.uuid).toHaveBeenCalledOnce()
 		expect(app.store.load('owner-a', racer)).toEqual([expected])
 		upload.resolve([expected])
@@ -181,6 +198,20 @@ describe('home dialogue', () => {
 		const chat = await app.dialogue.open(racer)
 		chat?.dismiss()
 
+		expect(app.store.load('owner-a', racer)).toEqual([])
+		expect(app.uuid).not.toHaveBeenCalled()
+		await expect(app.dialogue.open(racer)).resolves.toBeUndefined()
+	})
+
+	it('dismisses an unfinished reply without creating a history entry or waiting for a response', async () => {
+		const app = setup()
+		const chat = await app.dialogue.open(racer)
+		chat?.expand()
+		chat?.answer('optimistic')
+		expect(chat?.step.kind).toBe('writing')
+		chat?.dismiss()
+		await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+		expect(chat?.ending).toBeUndefined()
 		expect(app.store.load('owner-a', racer)).toEqual([])
 		expect(app.uuid).not.toHaveBeenCalled()
 		await expect(app.dialogue.open(racer)).resolves.toBeUndefined()
@@ -209,7 +240,6 @@ describe('home dialogue', () => {
 	})
 
 	it('opens after 850 ms while a pending upload continues and reconciles later', async () => {
-		vi.useFakeTimers()
 		const app = setup()
 		app.setNow(200)
 		app.store.append('owner-a', racer, memory(4))
@@ -238,7 +268,8 @@ describe('home dialogue', () => {
 
 		chat?.expand()
 		chat?.answer('sarcastic')
-		await vi.waitFor(() => expect(chat?.step.kind).toBe('end'))
+		await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+		expect(chat?.step.kind).toBe('end')
 		expect(app.sync).not.toHaveBeenCalled()
 		const pending = app.store.pending('owner-a', racer)
 		expect(pending).toHaveLength(1)
@@ -258,19 +289,127 @@ describe('home dialogue', () => {
 	})
 })
 
-it('releases inference on leaving Home and ignores a late result', async () => {
-  const reply = deferred<string>()
-  const write = vi.fn<ReplyWriter>(() => reply.promise)
-  const app = setup(write)
-  const chat = await app.dialogue.open(racer)
-  chat?.expand()
-  chat?.answer('angry')
-  await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
+it('rejects a stale answer and dismissal after leaving Home and reopening the same racer', async () => {
+  const app = setup()
+  const old = await app.dialogue.open(racer)
+  old?.expand()
   app.dialogue.leave()
-  await Promise.resolve()
-  expect(write.mock.calls[0]?.[1].aborted).toBe(true)
-  reply.resolve('Too late.')
-  await reply.promise
+  // leave() stops the old chat asynchronously. The session identity must reject a
+  // stale action even before that cleanup runs, and after another chat opens.
+  old?.answer('angry')
+  const next = await app.dialogue.open(racer)
+  expect(next).toBeDefined()
+  expect(next).not.toBe(old)
+  old?.answer('angry')
+  old?.dismiss()
+  await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+  expect(old?.ending).toBeUndefined()
+  expect(app.store.load('owner-a', racer)).toEqual([])
+  next?.expand()
+  next?.answer('sarcastic')
+  await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+  expect(next?.step.kind).toBe('end')
+  expect(app.uuid).toHaveBeenCalledOnce()
+  expect(app.store.load('owner-a', racer)).toMatchObject([{ tone: 'sarcastic' }])
+})
+
+it('cancels the writing beat on leaving Home without consuming its replacement exchange', async () => {
+  const app = setup()
+  const old = await app.dialogue.open(racer)
+  old?.expand()
+  old?.answer('angry')
+  expect(old?.step.kind).toBe('writing')
+  app.dialogue.leave()
+  const next = await app.dialogue.open(racer)
+  await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+  expect(old?.ending).toBeUndefined()
   expect(app.uuid).not.toHaveBeenCalled()
-  expect(chat?.ending).toBeUndefined()
+  expect(app.store.load('owner-a', racer)).toEqual([])
+  next?.expand()
+  next?.answer('sarcastic')
+  await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+  expect(next?.step.kind).toBe('end')
+  expect(app.store.load('owner-a', racer)).toMatchObject([{ tone: 'sarcastic' }])
+})
+
+describe('curated racer replies', () => {
+  it.each([
+    {
+      tone: 'optimistic',
+      choice: 'The crew gets the credit.',
+      reply: "Put your crew's names on the pit board for our next rematch!",
+    },
+    {
+      tone: 'pessimistic',
+      choice: 'I got lucky at the right time.',
+      reply: "Luck didn't work the pedals for you to earn P1 of 18.",
+    },
+  ] as const)('uses the specific Cup winner reply for $tone without persisting prose', async ({ tone, choice, reply }) => {
+    const app = setup()
+    app.setMemory({
+      markdown: '## Past\n- Weekly Cup rank 1 of 18.',
+      fact: { kind: 'cup', rank: 1, entrants: 18, week: 20801 },
+    })
+    const chat = await app.dialogue.open(BUNDLED_RACERS.blue)
+    expect(chat?.exchange.story).toBe('player-cup-first')
+    expect(chat?.exchange.opening).toContain('P1 of 18')
+    expect(chat?.exchange.choices.find(item => item.tone === tone)?.text).toBe(choice)
+    chat?.expand()
+    chat?.answer(tone)
+    expect(chat?.step.kind).toBe('writing')
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    expect(chat?.ending).toBe(reply)
+    expect(app.store.load('owner-a', BUNDLED_RACERS.blue)).toEqual([
+      { ...memory(1, 'player-cup-first'), tone, at: 100 },
+    ])
+  })
+
+  it('does not use the winner reply if the actual placement changes', async () => {
+    const app = setup()
+    app.setMemory({
+      markdown: '## Past\n- Weekly Cup rank 2 of 18.',
+      fact: { kind: 'cup', rank: 2, entrants: 18, week: 20801 },
+    })
+    const chat = await app.dialogue.open(BUNDLED_RACERS.blue)
+    expect(chat?.exchange.opening).toContain('P2 of 18')
+    expect(chat?.exchange.story).toBe('player-cup-place')
+    chat?.expand()
+    chat?.answer('pessimistic')
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    expect(chat?.ending).toBe('Check the sectors that cost you time before the next Cup.')
+    expect(chat?.ending).not.toContain('P1')
+  })
+
+  it('uses a curated signature-story reply even without any player facts', async () => {
+    const app = setup()
+    const chat = await app.dialogue.open(BUNDLED_RACERS.blue)
+    expect(chat?.exchange.story).toBe('blue-counts-in-fours')
+    chat?.expand()
+    chat?.answer('optimistic')
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    expect(chat?.ending).toBe('Save beat four for unwinding the wheel as you leave the bend!')
+  })
+
+  it('preserves the actual recalled-choice reply instead of using a signature story bank line', async () => {
+    const app = setup()
+    const history = [
+      memory(11, 'blue-counts-in-fours'),
+      memory(12),
+      memory(13),
+      memory(14),
+    ]
+    app.respondWith(async (_id, entries) => [...history, ...entries])
+    const chat = await app.dialogue.open(BUNDLED_RACERS.blue)
+    expect(chat?.exchange.story).toBe('blue-counts-in-fours')
+    expect(chat?.exchange.recalled).toBe('optimistic')
+    chat?.expand()
+    chat?.answer('optimistic')
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    expect(chat?.ending).toBe('That’s the answer I hoped for.')
+    expect(app.store.load('owner-a', BUNDLED_RACERS.blue).at(-1)).toMatchObject({
+      story: 'blue-counts-in-fours',
+      recalled: 'optimistic',
+      tone: 'optimistic',
+    })
+  })
 })

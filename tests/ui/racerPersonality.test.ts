@@ -56,6 +56,7 @@ describe('Racer personality editor', () => {
 		editor.root
 			.querySelector<HTMLButtonElement>('[data-action="voice-optimistic"]')
 			?.click()
+		expect(editor.root.textContent).toContain('Save beat four for unwinding the wheel as you leave the bend!')
 		expect(request).toHaveBeenCalledTimes(1)
 		expect(editor.dirty()).toBe(false)
 	})

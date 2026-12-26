@@ -18,7 +18,8 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [Admin gifting](admin-gifting.md) | Mandatory gifting policies, shared catalog and phased owner-to-player delivery |
 | [Solo moderation dashboard](admin-dashboard.md) | GitHub Pages owner setup, grouped report review and triage |
 | [Content Studio](content-studio.md) | Owner-only cosmetic authoring, validation, previews and publication boundaries |
-| [Home racer conversations](racer-dialogue.md) | Racer personality, on-device model installation and synced dialogue history |
+| [Home racer conversations](racer-dialogue.md) | Racer personality, contextual scripted dialogue and synced choice history |
+| [Dialogue bank pipeline](dialogue-bank-pipeline.md) | Curated racer lines, safe slots, cooldowns and offline asset production |
 | [Public track moderation](community-moderation.md) | Player controls, operator queue, and Play release checks |
 | [Mobile gameplay QA](gameplay-qa.md) | Touch/browser scenarios and limitations |
 | [AI lane checker](ai-lane-checker.md) | Deterministic simulation diagnostics and regressions |
