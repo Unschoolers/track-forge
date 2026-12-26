@@ -6,7 +6,7 @@ import { buildOfficialCupTracks } from '@/domain/track/officialCupTracks'
 import { proveInboxRetirement, flattenInboxRetirements, validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { challengeCourseLayout, hashCourseLayout, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
-import { parseSharedTrackImport } from '@/application/library/trackImport'
+import { MAX_CROSSING_PAIR_CHECKS, parseSharedTrackImport } from '@/application/library/trackImport'
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { validateTrack as validateRaceReadyTrack } from '@/domain/track/trackValidation'
@@ -26,7 +26,7 @@ export async function validateTrack(content: string) {
   if (!points.length && track.points.length) return { valid: false as const, reason: 'Track is not a complete race route.' }
   // Use the same full readiness contract as race setup, including route-kind
   // rules, checkpoints, jumps and all decoded track data.
-  const road = buildRoadPath(points, track.terrain, 100_000, track.routeKind)
+  const road = buildRoadPath(points, track.terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed)
   const readiness = validateRaceReadyTrack(track, road.totalLength, road)
   if (!readiness.ready) return { valid: false as const, reason: readiness.message }
   return { valid: true as const, track, name: track.name, routeKind: track.routeKind ?? 'circuit',
@@ -126,6 +126,6 @@ export function previewFrozenCupCourse(content: string, id: string) {
     throw new Error('Invalid frozen Cup course.')
   const points = roadPointsForPreview(track)
   if (!points.length) throw new Error('Invalid frozen Cup route.')
-  const road = buildRoadPath(points, track.terrain, 100_000, track.routeKind)
+  const road = buildRoadPath(points, track.terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed)
   return { name: track.name, preview: createCatalogPreview(road, track.environmentId) }
 }

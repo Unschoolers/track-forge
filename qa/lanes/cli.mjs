@@ -15,8 +15,12 @@ function* laneCases(options) {
 }
 
 function runTrackCases(track, options, { prepareLanePath, runLaneCheck, laneRegressions }, { runs, regressions }) {
-	const path = prepareLanePath(track)
+	const paths = new Map()
 	for (const { difficulty, car, mode, reversed, seed } of laneCases(options)) {
+		if (!paths.has(reversed)) {
+			paths.set(reversed, prepareLanePath({ ...track, start: { ratio: track.start?.ratio ?? 0, reversed } }))
+		}
+		const path = paths.get(reversed)
 		const run = runLaneCheck({
 			path,
 			trackName: track.name,

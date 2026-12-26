@@ -153,7 +153,8 @@ export function buildTrackGeometry(
 ): TrackGeometry {
   const routeKind = normalizeRouteKind(track.routeKind)
   const pointToPoint = routeKind === 'point-to-point'
-  const path = buildRoadPath(roadPointsForPreview(track), track.terrain, undefined, routeKind)
+  const reversed = !pointToPoint && (track.start?.reversed ?? false)
+  const path = buildRoadPath(roadPointsForPreview(track), track.terrain, undefined, routeKind, reversed)
   const ribbon = buildRoadRibbon(path)
   const ratio = pointToPoint ? 0 : Math.max(0, Math.min(0.999_999, track.start?.ratio ?? 0))
   const distance = path.totalLength * ratio
@@ -170,7 +171,7 @@ export function buildTrackGeometry(
     start: {
       distance,
       ratio,
-      reversed: pointToPoint ? false : (track.start?.reversed ?? false),
+      reversed,
       pathIndex,
       position: { x: startSample.center.x, y: startSample.center.y },
       tangent: startSample.tangent,

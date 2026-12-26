@@ -312,6 +312,7 @@ export function buildRoadPath(
   terrain: TerrainMap,
   maximumCrossingPairChecks = Infinity,
   routeKind: RouteKind = 'circuit',
+  reversed = false,
 ): RoadPath {
   if (points.length < 2) {
     const centerPath: readonly RoadPathPoint[] = []
@@ -335,7 +336,7 @@ export function buildRoadPath(
     centerPath.points,
     centerPath.closed,
   )
-  const roadSurface = buildRoadSurfaceProfile(centerPath, terrainSurface)
+  const roadSurface = buildRoadSurfaceProfile(centerPath, terrainSurface, reversed)
   const path = {
     ...centerPath,
     terrainSurface,

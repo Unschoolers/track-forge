@@ -36,7 +36,7 @@ export function prepareLanePath(track: Track): RoadPath {
 				`${track.name}: QA geometry-sample budget exceeded (10000)`,
 			)
 	}
-	const path = buildRoadPath(track.points, track.terrain, undefined, track.routeKind)
+	const path = buildRoadPath(track.points, track.terrain, undefined, track.routeKind, track.start?.reversed)
 	const validation = validateTrack(track, path.totalLength, path)
 	if (!validation.ready) throw new Error(`${track.name}: ${validation.message}`)
 	markersByPath.set(path, track.recoveryCheckpoints ?? [])

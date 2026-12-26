@@ -39,6 +39,18 @@ it('rejects a published track and Cup course whose only checkpoint resolves to t
   expect(await prepareCupCourse(usable, `official-event-${digest(usable)}`)).toMatchObject({ valid: true })
 })
 
+it('accepts reversed jump tracks only when the direction-aware shared readiness checks pass', async () => {
+  const { validatePublication } = await import(compiled)
+  const { reverseJumpCircuit } = await import('../../../../tests/fixtures/reverseJumpCircuit.js')
+  const { serializeTrack } = await import('../../../../src/infrastructure/export/trackExport.js')
+  const track = reverseJumpCircuit()
+  expect(await validatePublication(serializeTrack(track).content)).toMatchObject({ valid: true })
+  const invalid = { ...track, points: track.points.map(point => ({ ...point, structure: 'jump' as const })) }
+  expect(await validatePublication(serializeTrack(invalid).content)).toMatchObject({
+    valid: false, reason: expect.stringMatching(/jump/i),
+  })
+})
+
 it('requires full race readiness and a valid signed creator ghost for marketplace publishing', async () => {
   const { validatePublication } = await import(compiled)
   const { parseTrackImport } = await import('../../../../src/application/library/trackImport.js')

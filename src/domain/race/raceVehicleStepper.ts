@@ -84,13 +84,20 @@ export function advanceVehicle(
       { deltaSeconds, random, reversed: race.reversed, speedLimit: race.aiVehicleSpeedLimits?.[vehicle.id] ?? Number.POSITIVE_INFINITY, catchUp, hardProfileOverride: race.aiProfileOverrides?.[vehicle.car], passingPolicyOverride: race.aiPassingPolicyOverrides?.[vehicle.car], aiAiTrafficMode: race.aiAiTrafficMode, resolvedContext: previousContext, observeDecision: observeAiDecision },
     )
   }
+  return resolveVerticalMotion(vehicle, moved, race, previousContext, deltaSeconds)
+}
+
+function resolveVerticalMotion(
+  vehicle: RaceVehicle, moved: RaceVehicle, race: RaceState,
+  previousContext: VehicleStepContext, deltaSeconds: number,
+): RaceVehicle {
   const nextContext = raceVehicleContext(race, moved, previousContext)
   const longitudinalSpeed = Math.abs(
     moved.vx * nextContext.tangent.x +
       moved.vy * nextContext.tangent.y,
   )
   // The swept crossing owns takeoff, even if the endpoint has left the road.
-  const jumpTakeoff = !race.reversed && previousContext.onRoad
+  const jumpTakeoff = previousContext.onRoad
     ? findJumpTakeoff(race.path, vehicle, moved, previousContext.structureRunId)
     : undefined
   const vertical = stepVehicleVerticalDynamics(

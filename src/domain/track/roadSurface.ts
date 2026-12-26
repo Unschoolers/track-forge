@@ -19,7 +19,9 @@ export interface RoadSurfaceSample {
   readonly structureRunId: string | null
 }
 
+/** Vertex indices follow travel order. Segment ownership stays in authored order. */
 export interface JumpLip {
+  readonly direction: 1 | -1
   readonly runId: string
   readonly startIndex: number
   readonly length: number
@@ -36,7 +38,7 @@ export interface JumpLip {
 export interface RoadSurfaceProfile {
   readonly jumpLips: readonly JumpLip[]
   /** Incoming side of a road boundary, including the raised side of a jump lip. */
-  atSegmentEnd(pathIndex: number, position?: Vector2): RoadSurfaceSample
+  atSegmentEnd(pathIndex: number, position?: Vector2, direction?: 1 | -1): RoadSurfaceSample
   at(pathIndex: number, position?: Vector2): RoadSurfaceSample
   gradeAt(pathIndex: number): number
 }
@@ -83,19 +85,28 @@ function nearestRoadSegment(path: RoadStructurePath, index: number, position: Ve
 type StructureProfile = ReturnType<typeof buildRoadStructureProfile>
 type ComposedSurfaceSample = Omit<RoadSurfaceSample, 'grade'>
 
-function buildJumpLips(path: RoadStructurePath, terrainSurface: TerrainSurface, structure: StructureProfile): JumpLip[] {
+function jumpVertices(path: RoadStructurePath, run: StructureProfile['runs'][number], direction: 1 | -1) {
+  const end = path.closed ? sampleIndex(path, run.endIndex + 1) : run.endIndex + 1
+  if (direction === 1) return { startIndex: run.startIndex, beforeIndex: run.endIndex, afterIndex: end, landingIndex: end }
+  return {
+    startIndex: end, beforeIndex: sampleIndex(path, run.startIndex + 1),
+    afterIndex: run.startIndex, landingIndex: sampleIndex(path, run.startIndex - 1),
+  }
+}
+
+function buildJumpLips(path: RoadStructurePath, terrainSurface: TerrainSurface, structure: StructureProfile, direction: 1 | -1): JumpLip[] {
   return structure.runs.flatMap((run): JumpLip[] => {
     if (run.kind !== 'jump' || run.length <= 0) return []
-    const afterIndex = run.endIndex + 1 < path.points.length ? run.endIndex + 1 : path.closed ? 0 : -1
-    const before = path.points[run.endIndex]
+    const { startIndex, beforeIndex, afterIndex, landingIndex } = jumpVertices(path, run, direction)
+    const before = path.points[beforeIndex]
     const after = path.points[afterIndex]
-    if (!before || !after || after.structure !== 'surface') return []
+    if (!before || !after || path.points[landingIndex]?.structure !== 'surface') return []
     const length = Math.hypot(after.x - before.x, after.y - before.y)
     if (length < 0.001) return []
     const height = terrainSurface.heightAt(after) + WORLD_ELEVATION.levelHeight
-    const grade = Math.atan2(height - terrainSurface.heightAt(before) - structure.at(run.endIndex).height, length)
+    const grade = Math.atan2(height - terrainSurface.heightAt(before) - structure.at(beforeIndex).height, length)
     return [{
-      runId: run.id, startIndex: run.startIndex, length: run.length, beforeIndex: run.endIndex, afterIndex,
+      runId: run.id, direction, startIndex, length: run.length, beforeIndex, afterIndex,
       center: { x: after.x, y: after.y },
       tangent: { x: (after.x - before.x) / length, y: (after.y - before.y) / length },
       segmentLength: length, height, grade,
@@ -144,13 +155,14 @@ function createJumpLipIndex(path: RoadStructurePath, lips: readonly JumpLip[]): 
 
 function closestIncomingJumpSegment(path: RoadStructurePath, lip: JumpLip, position: Vector2) {
   let best: { index: number; ratio: number; distanceSquared: number } | undefined
-  for (let offset = 0; offset < path.points.length; offset++) {
-    if (!path.closed && offset > lip.beforeIndex) break
-    const index = sampleIndex(path, lip.beforeIndex - offset)
+  const incoming = lip.direction === 1 ? lip.beforeIndex : lip.afterIndex
+  const count = path.closed ? path.points.length : incoming + 1
+  for (let offset = 0; offset < count; offset++) {
+    const index = sampleIndex(path, incoming - offset * lip.direction)
     const start = path.points[index]
     const end = path.points[sampleIndex(path, index + 1)]
     if (!start || !end || start.structure !== 'jump') break
-    if (offset > 0 && distanceFromJumpLip(path, index, lip) > ROAD_GEOMETRY.onRoadRadius + lip.segmentLength) break
+    if (distanceFromJumpLip(path, index, lip) > ROAD_GEOMETRY.onRoadRadius + lip.segmentLength) break
     const projection = projectOntoSegment(position, start, end)
     if (!best || projection.distanceSquared < best.distanceSquared) best = { index, ...projection }
   }
@@ -170,9 +182,10 @@ function resolveJumpBoundary(
   // than dropping to a closer ordinary road sample on the receiving arm.
   if (along < 0 && runId === null) return closestIncomingJumpSegment(path, lip, position) ?? segment
   if (along >= 0 && runId === lip.runId) {
-    const after = path.points[lip.afterIndex]
-    const next = path.points[sampleIndex(path, lip.afterIndex + 1)]
-    if (after && next) return { index: lip.afterIndex, ratio: projectOntoSegment(position, after, next).ratio }
+    const index = lip.direction === 1 ? lip.afterIndex : sampleIndex(path, lip.afterIndex - 1)
+    const start = path.points[index]
+    const end = path.points[sampleIndex(path, index + 1)]
+    if (start && end) return { index, ratio: projectOntoSegment(position, start, end).ratio }
   }
   return segment
 }
@@ -181,7 +194,10 @@ function createGradeSampler(
   path: RoadStructurePath,
   composed: readonly ComposedSurfaceSample[],
   jumpRuns: ReadonlyMap<string, StructureProfile['runs'][number]>,
+  jumpDirection: 1 | -1,
 ): (pathIndex: number) => number {
+  const jumpAt = (sample?: ComposedSurfaceSample) =>
+    sample?.structureRunId ? jumpRuns.get(sample.structureRunId) : undefined
   return (pathIndex: number): number => {
     if (path.points.length < 2) return 0
     const index = sampleIndex(path, pathIndex)
@@ -198,12 +214,10 @@ function createGradeSampler(
     )
     if (horizontalDistance <= 0.000_1) return 0
     // A discontinuous lip must not contaminate the running grade on either side.
-    const current = composed[index]
-    const currentJump = current?.structureRunId ? jumpRuns.get(current.structureRunId) : undefined
-    if (currentJump || (before.structureRunId && jumpRuns.has(before.structureRunId)) ||
-        (after.structureRunId && jumpRuns.has(after.structureRunId))) {
+    const currentJump = jumpAt(composed[index])
+    if (currentJump || jumpAt(before) || jumpAt(after)) {
       return Math.atan2(after.terrainHeight - before.terrainHeight, horizontalDistance) +
-        (currentJump && currentJump.length > 0 ? Math.atan2(WORLD_ELEVATION.levelHeight, currentJump.length) : 0)
+        (currentJump && currentJump.length > 0 ? jumpDirection * Math.atan2(WORLD_ELEVATION.levelHeight, currentJump.length) : 0)
     }
     return Math.atan2(after.height - before.height, horizontalDistance)
   }
@@ -223,8 +237,10 @@ function createTerrainSampler(terrain: TerrainSurface) {
 export function buildRoadSurfaceProfile(
   path: RoadStructurePath,
   terrainSurface: TerrainSurface,
+  reversed = false,
 ): RoadSurfaceProfile {
-  const structure = buildRoadStructureProfile(path)
+  const jumpDirection = path.closed && reversed ? -1 : 1
+  const structure = buildRoadStructureProfile(path, jumpDirection)
   const composed = path.points.map((point, index) => {
     const terrainHeight = terrainSurface.heightAt(point)
     const relative = structure.at(index)
@@ -237,22 +253,31 @@ export function buildRoadSurfaceProfile(
     }
   })
   const jumpRuns = new Map(structure.runs.filter(run => run.kind === 'jump').map(run => [run.id, run]))
-  const jumpLips = buildJumpLips(path, terrainSurface, structure)
+  const jumpLips = buildJumpLips(path, terrainSurface, structure, jumpDirection)
   const jumpLipIndex = createJumpLipIndex(path, jumpLips)
-  const calculateGrade = createGradeSampler(path, composed, jumpRuns)
+  const calculateGrade = createGradeSampler(path, composed, jumpRuns, jumpDirection)
   const samples: readonly RoadSurfaceSample[] = composed.map(
     (sample, index) => ({ ...sample, grade: calculateGrade(index) }),
   )
   const gradeAt = (pathIndex: number): number => samples[sampleIndex(path, pathIndex)]?.grade ?? 0
   const sampleTerrain = createTerrainSampler(terrainSurface)
+  const segmentGrade = (index: number, ratio: number, runId: string | null) => {
+    const start = samples[index]?.grade ?? 0
+    if (runId && jumpRuns.has(runId)) return start
+    // The reverse landing ends at the raised vertex in authored order.
+    // Keep its grade separate from the ramp directly above it.
+    const next = samples[sampleIndex(path, index + 1)]
+    if (jumpDirection === -1 && next?.structureRunId && jumpRuns.has(next.structureRunId)) return start
+    return start + ((next?.grade ?? start) - start) * ratio
+  }
   return {
     jumpLips,
-    atSegmentEnd(pathIndex: number, position?: Vector2): RoadSurfaceSample {
-      const index = sampleIndex(path, pathIndex)
-      const nextIndex = sampleIndex(path, index + 1)
+    atSegmentEnd(pathIndex: number, position?: Vector2, direction: 1 | -1 = 1): RoadSurfaceSample {
+      const nextIndex = sampleIndex(path, pathIndex + direction)
+      const index = direction === 1 ? sampleIndex(path, pathIndex) : nextIndex
       const point = position ?? path.points[nextIndex]
       if (!point) return { terrainHeight: 0, structureHeight: 0, height: 0, grade: 0, material: 'grass', structureRunId: null }
-      const relative = structure.at(index, 1)
+      const relative = structure.at(index, direction === 1 ? 1 : 0)
       const terrainHeight = terrainSurface.heightAt(point)
       return {
         terrainHeight, structureHeight: relative.height, height: terrainHeight + relative.height,
@@ -277,14 +302,11 @@ export function buildRoadSurfaceProfile(
       const segment = resolveJumpBoundary(path, structure, nearest, position, jumpLipIndex.get(nearest.index))
       const relative = structure.at(segment.index, segment.ratio)
       const { terrainHeight, material } = sampleTerrain(position)
-      const startGrade = samples[segment.index]?.grade ?? 0
-      const endGrade = relative.runId && jumpRuns.has(relative.runId)
-        ? startGrade : samples[sampleIndex(path, segment.index + 1)]?.grade ?? startGrade
       return {
         terrainHeight,
         structureHeight: relative.height,
         height: terrainHeight + relative.height,
-        grade: startGrade + (endGrade - startGrade) * segment.ratio,
+        grade: segmentGrade(segment.index, segment.ratio, relative.runId),
         material,
         structureRunId: relative.runId,
       }

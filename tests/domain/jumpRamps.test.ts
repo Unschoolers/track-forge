@@ -136,7 +136,6 @@ it('rejects jumps without an ordinary landing or approach', () => {
   const track = jumpTrack()
   expect(jumpValidationMessage(track, jumpPath())).toBeUndefined()
   expect(jumpValidationMessage({ ...track, points: track.points.map((point, index) => index >= 1 ? { ...point, structure: 'jump' } : point) })).toMatch(/jump/i)
-  expect(jumpValidationMessage({ ...track, routeKind: 'circuit', start: { ratio: 0, reversed: true } })).toMatch(/forward/i)
 })
 
 it('launches from a diagonal swept contact even if the frame ends outside the road', () => {
