@@ -495,7 +495,7 @@ describe('DomUiHost', () => {
     const editor =
       root.querySelector<HTMLButtonElement>('[data-action="editor"]')
 
-    expect(root.querySelector('h1')?.getAttribute('aria-label')).toBe('Wheeligans')
+    expect(root.querySelector('h1[aria-label="Wheeligans"]')).toBeNull()
     expect(race?.textContent).toContain('Race')
     root.querySelector<HTMLButtonElement>('[data-action="tracks"]')?.click()
     editor?.click()
