@@ -202,6 +202,7 @@ export interface EditorUiState {
 
 export type AppCommand =
   | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly exchange?: boolean }
+  | { readonly type: 'open-garage-appearance'; readonly car: CarId }
   | { readonly type: 'test-drive-shop'; readonly appearance: ShopAppearance; readonly draft?: PlayerBuilds; readonly accountEpoch?: number | undefined }
   | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }

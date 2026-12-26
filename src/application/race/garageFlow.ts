@@ -82,10 +82,16 @@ export class GarageFlow {
     } })
   }
 
-  private leaveStorefront(): boolean {
+  private leaveStorefront(car?: Preferences['car']): boolean {
     const { overlay } = this.state
-    if (overlay.type !== 'garage' || !overlay.shop || overlay.shop === 'home') return false
+    if (overlay.type !== 'garage' || !overlay.shop) return false
     const { shop, restoreShop: _preview, ...garage } = overlay
+    if (car) {
+      this.dependencies.update({ ...this.state, overlay: { ...garage, car, restoreTab: 'paint' }, notice: null })
+      this.dependencies.cloud.refreshCloudGameplay()
+      return true
+    }
+    if (shop === 'home') return false
     this.dependencies.update({ ...this.state, overlay: { ...garage, restoreTab: shop }, notice: null })
     return true
   }
@@ -95,20 +101,29 @@ export class GarageFlow {
       case 'open-shop':
         this.openShop(command)
         return true
+      case 'open-garage-appearance':
+        return this.leaveStorefront(command.car)
       case 'close-overlay':
         return this.leaveStorefront()
       case 'open-garage':
         this.openGarage(command)
-        break
+        return true
       case 'save-player-builds':
         this.saveBuilds(command)
-        break
+        return true
       case 'swap-car-and-retry':
         this.swapCarAndRetry(command.car)
-        break
+        return true
       case 'garage-race-again':
         if (this.canRetryFromGarage()) this.startGarageRematch(this.state.preferences)
-        break
+        return true
+      default:
+        return this.dispatchGarageAction(command)
+    }
+  }
+
+  private dispatchGarageAction(command: AppCommand): boolean {
+    switch (command.type) {
       case 'convert-car-paint':
         if (this.canCustomizeGarage(command.car)) {
           this.dependencies.cloud.runCloudMutation(async cloud => {
@@ -123,14 +138,7 @@ export class GarageFlow {
         }
         break
       case 'open-racer-cards':
-        if (this.state.mode === 'home' && this.state.overlay.type === 'cup') {
-          this.dependencies.update({ ...this.state, overlay: { type: 'racer-collection', returnTo: this.state.overlay }, notice: null })
-          this.dependencies.cloud.runCloudMutation(async cloud => {
-            if (!cloud.snapshot()?.progress) return
-            await cloud.reconcileRewards?.()
-            await cloud.refresh(undefined, false)
-          }, true)
-        }
+        this.openRacerCards()
         break
       case 'racer-card-revealed':
         this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.acknowledgeRacerCard?.(command.week) })
@@ -144,6 +152,16 @@ export class GarageFlow {
         return false
     }
     return true
+  }
+
+  private openRacerCards(): void {
+    if (this.state.mode !== 'home' || this.state.overlay.type !== 'cup') return
+    this.dependencies.update({ ...this.state, overlay: { type: 'racer-collection', returnTo: this.state.overlay }, notice: null })
+    this.dependencies.cloud.runCloudMutation(async cloud => {
+      if (!cloud.snapshot()?.progress) return
+      await cloud.reconcileRewards?.()
+      await cloud.refresh(undefined, false)
+    }, true)
   }
 
   private customize(sound: 'paint' | 'garage-lock', operation: (cloud: CloudProgressPort) => Promise<unknown>): void {

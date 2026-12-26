@@ -180,14 +180,14 @@ describe('garage modal', () => {
     expect(start).toHaveBeenCalledOnce()
   })
 
-  it('shows an unlocked Super Rare body color with Matte and Neon Off until shop effects are equipped', () => {
+  it('shows an unlocked Super Rare body color with Matte and no neon until shop effects are equipped', () => {
     const ledger = { ...newQuestLedger(0), paintGarage: { blue: { owned: ['silver'], equipped: 'silver' } } } as const
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, {
       initialPaint: { ledger, error: null }, restoreTab: 'paint',
     })
     expect(modal.querySelector('.garage-paint-equipped')?.getAttribute('aria-label')).toBe('Current body color: Silver')
     expect(modal.querySelector('.garage-appearance-finish')?.textContent).toBe('Matte')
-    expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Off')
+    expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('None')
     expect(requireFixture(modal.querySelector<HTMLElement>('.garage-art-slot')).style.getPropertyValue('--underglow')).toBe('')
     expect(modal.querySelector('[data-action^="garage-neon-"]')).toBeNull()
   })
@@ -203,7 +203,7 @@ describe('garage modal', () => {
     expect(glow()).toBe(PAINT_COLORS.gold.swatch)
     control('garage-next').click()
     expect(glow()).toBe('')
-    expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('Off')
+    expect(modal.querySelector('.garage-appearance-neon')?.textContent).toBe('None')
     control('garage-previous').click()
     expect(glow()).toBe(PAINT_COLORS.gold.swatch)
   })

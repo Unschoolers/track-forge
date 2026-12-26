@@ -35,6 +35,7 @@ export type ShopStorefrontResult =
 
 export interface ShopStorefrontActions {
   close(): void
+  openGarage(car: CarId): void
   submit(request: ShopStorefrontRequest, signal: AbortSignal): Promise<ShopStorefrontResult>
   testDrive?(appearance: ShopAppearance, signal: AbortSignal): void | Promise<void>
   purchaseConfirmed?(receipt: ShopReceipt, appearance: ShopAppearance): void
