@@ -163,6 +163,10 @@ export class AppController {
     command => this.navigation.dispatch(command),
   ]
 
+  canNavigateNotification(): boolean {
+    return !this.destroyed && !this.state.cupPublishing && !this.transactions.pending
+  }
+
   dispatch(command: AppCommand): void {
     if (this.destroyed || this.state.cupPublishing) return
     // Stale results controls must not turn a test drive into a regular run or a shared challenge.

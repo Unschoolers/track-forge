@@ -84,7 +84,8 @@ export class AppNavigation {
           'open-app-exit': 'app-exit',
         } as const
         if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
-          this.dependencies.update({ ...this.state, overlay: { type: destination[command.type] }, notice: null })
+          this.dependencies.update({ ...this.state, overlay: command.type === 'open-inbox' && command.notification
+              ? { type: 'inbox', notification: command.notification } : { type: destination[command.type] }, notice: null })
         }
         break
       }
@@ -208,7 +209,7 @@ export class AppNavigation {
       return
     }
     if (action.kind === 'view-friends') {
-      this.dependencies.update({ ...this.state, overlay: { type: 'friends' }, notice: null })
+      this.dependencies.update({ ...this.state, overlay: { type: 'friends', ...(action.requests ? { requests: true as const } : {}) }, notice: null })
       return
     }
     const overlay = action.kind === 'view-racer-cards'

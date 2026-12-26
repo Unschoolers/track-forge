@@ -571,3 +571,68 @@ describe('inbox typed events', () => {
     expect(changed).not.toHaveBeenCalled()
   })
 })
+
+describe('actionable push destinations', () => {
+  const revision = 'b'.repeat(64)
+  const challenge: InboxMessage = { ...message, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64),
+    trackName: 'City Harbor', revision, targetTime: 84.382 } }
+
+  it('opens the exact challenge directly using the authenticated message revision and updates unread', async () => {
+    const list = vi.fn<() => Promise<InboxPage>>().mockResolvedValueOnce({ items: [challenge], unread: 1 })
+      .mockResolvedValue({ items: [{ ...challenge, readAt: now + 1 }], unread: 0 })
+    const read = vi.fn(async () => undefined)
+    const openChallenge = vi.fn(async () => undefined)
+    const changed = vi.fn()
+    const modal = createInboxModal({ notification: { kind: 'track-challenge', id: challenge.id },
+      list, read, openChallenge, changed, navigate: vi.fn(), current: () => true }, vi.fn())
+    try {
+      await waitForUpdate(() => expect(openChallenge).toHaveBeenCalledExactlyOnceWith(challenge.id, revision, expect.any(AbortSignal)))
+      expect(read).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal))
+      expect(changed).toHaveBeenLastCalledWith(0)
+      expect(list).toHaveBeenNthCalledWith(1, undefined, expect.any(AbortSignal))
+      expect(modal.element.querySelector('.inbox-challenge-reveal')).toBeNull()
+    } finally { modal.dispose() }
+  })
+
+  it('falls back to a fresh inbox when the challenge expired or was removed', async () => {
+    const list = vi.fn<() => Promise<InboxPage>>().mockResolvedValue({ items: [message], unread: 1 })
+    const openChallenge = vi.fn(async () => undefined)
+    const modal = createInboxModal({ notification: { kind: 'track-challenge', id: challenge.id },
+      list, read: vi.fn(), openChallenge, changed: vi.fn(), navigate: vi.fn(), current: () => true }, vi.fn())
+    try {
+      await waitForUpdate(() => expect(modal.element.textContent).toContain('This notification is no longer available.'))
+      expect(list).toHaveBeenLastCalledWith(undefined, expect.any(AbortSignal))
+      expect(openChallenge).not.toHaveBeenCalled()
+      expect(modal.element.textContent).toContain('Quest reward received')
+    } finally { modal.dispose() }
+  })
+
+  it('finds an old read challenge without replacing the latest inbox page', async () => {
+    const newer = { ...message, id: `${now}:${'e'.repeat(64)}` }
+    const list = vi.fn<() => Promise<InboxPage>>().mockResolvedValueOnce({ items: [newer], unread: 1, nextBefore: newer.id })
+      .mockResolvedValue({ items: [{ ...challenge, readAt: now }], unread: 1 })
+    const openChallenge = vi.fn(async () => { throw new Error('Unavailable') })
+    const modal = createInboxModal({ notification: { kind: 'track-challenge', id: challenge.id },
+      list, read: vi.fn(), openChallenge, changed: vi.fn(), navigate: vi.fn(), current: () => true }, vi.fn())
+    try {
+      await waitForUpdate(() => expect(modal.element.querySelector('.inbox-challenge-reveal')).not.toBeNull())
+      expect(list).toHaveBeenLastCalledWith(`${now}:${'a'.repeat(63)}b`, expect.any(AbortSignal))
+      modal.element.querySelector<HTMLButtonElement>('[data-action="close-dialog"]')?.click()
+      expect(modal.element.textContent).toContain('Quest reward received')
+    } finally { modal.dispose() }
+  })
+
+  it('opens the Requests tab for the actual pending friend notification, without accepting it', async () => {
+    const friend: InboxMessage = { ...message, event: { kind: 'friend-request', sender: 'Racer One', relationshipId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307' } }
+    const read = vi.fn(async () => undefined)
+    const navigate = vi.fn()
+    const resolveFriend = vi.fn(async () => undefined)
+    const modal = createInboxModal({ notification: { kind: 'friend-request', id: friend.id },
+      list: async () => ({ items: [friend], unread: 1 }), read, navigate, resolveFriend, changed: vi.fn(), current: () => true }, vi.fn())
+    try {
+      await waitForUpdate(() => expect(navigate).toHaveBeenCalledExactlyOnceWith({ kind: 'view-friends', requests: true }))
+      expect(read).toHaveBeenCalledOnce()
+      expect(resolveFriend).not.toHaveBeenCalled()
+    } finally { modal.dispose() }
+  })
+})

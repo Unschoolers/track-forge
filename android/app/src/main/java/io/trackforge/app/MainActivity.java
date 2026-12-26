@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(TrackForgeGoogleIdentityPlugin.class);
         registerPlugin(TrackForgePushPlugin.class);
         TrackExportPlugin.captureIncomingTrackIntent(getIntent());
+        if (savedInstanceState == null) PushNotificationTap.capture(this, getIntent());
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -40,6 +41,9 @@ public class MainActivity extends BridgeActivity {
         setIntent(intent);
         if (TrackExportPlugin.captureIncomingTrackIntent(intent) && getBridge() != null) {
             getBridge().triggerWindowJSEvent("trackforge:incoming-track");
+        }
+        if (PushNotificationTap.capture(this, intent) && getBridge() != null) {
+            getBridge().triggerWindowJSEvent("trackforge:notification-tap");
         }
     }
 

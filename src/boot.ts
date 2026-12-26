@@ -26,12 +26,15 @@ let disposeGlass: () => void = () => undefined
 let disposeReveal: () => void = () => undefined
 const disposeTouch = attachGlassTouch(title)
 
-start.addEventListener('click', () => {
+let entered = false
+const startGame = (): void => {
+  if (entered) return
   if (!enterGame) {
     window.location.reload()
     return
   }
 
+  entered = true
   disposeReveal()
   title.inert = true
   title.classList.add('title-screen--leaving')
@@ -45,7 +48,13 @@ start.addEventListener('click', () => {
     title.remove()
   })
   enterGame()
-}, { once: true })
+  window.removeEventListener('trackforge:notification-open', startFromNotification)
+}
+const startFromNotification = (): void => {
+  if (enterGame && title.dataset.state === 'ready') startGame()
+}
+start.addEventListener('click', startGame, { once: true })
+window.addEventListener('trackforge:notification-open', startFromNotification)
 
 const showRetry = () => {
   disposeReveal()
@@ -166,6 +175,9 @@ try {
   start.textContent = 'Tap to start'
   start.hidden = false
   start.focus({ preventScroll: true, focusVisible: false })
+  void game.hasStartupNotificationTap().then(pending => {
+    if (pending) startFromNotification()
+  })
 } catch (error) {
   if (error instanceof TrackRecoveryRequiredError) {
     console.warn('Track library recovery is available.', { undecodableTrackCount: error.rows.length })

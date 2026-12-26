@@ -23,6 +23,24 @@ class TrackForgePushPlugin : Plugin() {
     private fun promptMarker() = java.io.File(context.noBackupFilesDir, "trackforge-push-prompted-v1")
 
     @PluginMethod
+    fun consumeTap(call: PluginCall) {
+        try {
+            val tap = PushNotificationTap.consume(context)
+            if (tap == null) {
+                call.resolve()
+                return
+            }
+            call.resolve(JSObject().apply {
+                put("type", tap.type)
+                put("targetId", tap.targetId)
+                put("recipientId", tap.recipientId)
+            })
+        } catch (_: Exception) {
+            call.reject("Could not open the event notification.")
+        }
+    }
+
+    @PluginMethod
     fun markAutoPrompted(call: PluginCall) {
         try {
             val marker = promptMarker()
@@ -114,6 +132,7 @@ class TrackForgePushPlugin : Plugin() {
                 PushConsent.clear(context)
             } finally {
                 // Public data messages are gated by the consent file, even offline.
+                PushNotificationTap.clear()
                 TrackForgePushService.cancelNotifications(context)
             }
             val result = JSObject()

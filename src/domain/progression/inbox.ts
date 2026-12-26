@@ -17,7 +17,7 @@ export type InboxEvent =
 
 export type InboxAction = { readonly kind: 'view-racer-cards'; readonly week: number; readonly car: CarId }
   | { readonly kind: 'view-garage' }
-  | { readonly kind: 'view-friends' }
+  | { readonly kind: 'view-friends'; readonly requests?: true }
   | { readonly kind: 'view-quests' }
 
 export interface InboxMessage {
@@ -40,7 +40,7 @@ export function inboxAction(event: InboxEvent): InboxAction | undefined {
     case 'quest-reward': return { kind: 'view-garage' }
     case 'admin-announcement': return event.challenge ? { kind: 'view-quests' } : undefined
     case 'track-challenge': return undefined
-    case 'friend-request': return { kind: 'view-friends' }
+    case 'friend-request': return { kind: 'view-friends', requests: true }
   }
 }
 

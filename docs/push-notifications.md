@@ -61,6 +61,39 @@ deployment switch. Manual messages may be scheduled and cancelled while
 pending; review the delivery status in the admin. Push messages never include
 target account IDs or private account/reward details.
 
+## Notification taps and game navigation
+
+A push is a navigation hint, not a new entitlement. The existing event identity
+and occurrence time determine the optional FCM `targetId`: the canonical inbox
+message ID for social messages, snapshot week for Cups, or season ID. Manual
+messages carry no target. Existing queued jobs need no migration.
+
+| Notification | Destination |
+| --- | --- |
+| Challenge received (including replies) | The authenticated challenge's race preparation; never starts the race automatically |
+| Friend request received | Friends → Requests, after resolving the pending inbox message |
+| Cup started / ending | Weekly Cup, only while the notified competition is active |
+| Season started | The active notified Season Pass |
+| Manual announcement or unavailable target | Refreshed Inbox |
+
+Android uses independent, explicit notification intents through a non-exported
+activity alias and a one-shot native handoff. The PWA worker retains the latest
+tap with local installation consent and wakes the game at its fixed origin; no
+account or destination is put in the URL. Both platforms consume the latest tap
+once, including cold launches, and recheck the signed-in recipient and account
+epoch before using private inbox data. Old messages lacking a target fall back
+to the inbox; old Android binaries can only launch the game.
+
+The game queues navigation until account restoration and idle Home, keeping
+active races, editor work and other open dialogs intact. A cold notification
+launch enters the game after the existing startup checks without requiring the
+extra title-screen tap. Social items are looked up with the existing authorized
+inbox cursor and challenge revision; the tap cannot bypass download, safety,
+expiry or ownership validation. A missing item refreshes the normal inbox.
+Actual foreground transitions and explicit taps invalidate the unread badge
+cooldown; ordinary navigation retains it, and no notification network work is
+scheduled on the race render tick.
+
 ## Storage, delivery and privacy
 
 Use the existing TTL-enabled Cosmos `sessions` container, partitioned by

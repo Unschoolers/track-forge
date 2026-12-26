@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ensurePushWorker, existingPushWorker, pushWorkerCommand, type WorkerCommand } from '@/infrastructure/notifications/webPushWorkerClient'
+import { consumeBrowserPushTap, ensurePushWorker, existingPushWorker, pushWorkerCommand, watchBrowserPushTap, type WorkerCommand } from '@/infrastructure/notifications/webPushWorkerClient'
 import { workerAddress, type WebPushConfig } from '@/infrastructure/notifications/webPushConfig'
 
 const ORIGIN = 'https://wheeligans.whatfees.ca'
@@ -16,7 +16,10 @@ function registrationFor(scriptURL: string) {
 }
 
 describe('browser push worker lifecycle and replies', () => {
-  beforeEach(() => vi.stubGlobal('window', { location: { origin: ORIGIN } }))
+  beforeEach(() => {
+    const browser = { location: { origin: ORIGIN }, isSecureContext: true, get top(): object { return browser } }
+    vi.stubGlobal('window', browser)
+  })
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
   it('refuses to replace another service worker for the game scope', async () => {
@@ -80,5 +83,57 @@ describe('browser push worker lifecycle and replies', () => {
     const pending = expect(pushWorkerCommand(registration, { action: 'state' })).rejects.toThrow(/did not respond/)
     await vi.advanceTimersByTimeAsync(15_000)
     await pending
+  })
+
+  it('reads a tap only from the existing owned worker without registering one', async () => {
+    const { registration, post } = registrationFor(address)
+    const getRegistration = vi.fn().mockResolvedValue(registration)
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration } })
+    const tap = { type: 'challenge.received', targetId: `1735160000000:${'a'.repeat(64)}`, recipientId: '1234' }
+    post.mockImplementationOnce((_command, [port]) => port?.postMessage({ ok: true, tap }))
+    expect(await consumeBrowserPushTap()).toEqual(tap)
+    expect(post).toHaveBeenCalledExactlyOnceWith({ action: 'consume-tap' }, expect.any(Array))
+    getRegistration.mockResolvedValueOnce(registrationFor(`${ORIGIN}/other.js`).registration)
+    expect(await consumeBrowserPushTap()).toBeUndefined()
+    expect(post).toHaveBeenCalledOnce()
+  })
+
+  it('ignores browser taps when service workers are unavailable or the page is framed', async () => {
+    vi.stubGlobal('navigator', {})
+    expect(await consumeBrowserPushTap()).toBeUndefined()
+    watchBrowserPushTap(vi.fn())()
+
+    vi.stubGlobal('window', { location: { origin: ORIGIN }, isSecureContext: true, top: {} })
+    const addEventListener = vi.fn()
+    const getRegistration = vi.fn()
+    vi.stubGlobal('navigator', { serviceWorker: { addEventListener, getRegistration } })
+    expect(await consumeBrowserPushTap()).toBeUndefined()
+    watchBrowserPushTap(vi.fn())()
+    expect(getRegistration).not.toHaveBeenCalled()
+    expect(addEventListener).not.toHaveBeenCalled()
+  })
+
+  it('wakes only from the active owned worker and cleans up the listener', async () => {
+    const { registration } = registrationFor(address)
+    const getRegistration = vi.fn().mockResolvedValue(registration)
+    const addEventListener = vi.fn<(type: string, listener: (event: { source: unknown; data: unknown }) => Promise<void>) => void>()
+    const removeEventListener = vi.fn()
+    vi.stubGlobal('navigator', { serviceWorker: { addEventListener, getRegistration, removeEventListener } })
+    const wake = vi.fn()
+    const stop = watchBrowserPushTap(wake)
+    const receive = addEventListener.mock.calls[0]?.[1]
+    if (!receive) throw new Error('Missing browser push listener')
+    const data = 'wheeligans-push-tap'
+    await receive({ data: 'other-message', source: registration.active })
+    await receive({ data, source: registrationFor(address).registration.active })
+    expect(wake).not.toHaveBeenCalled()
+    await receive({ data, source: registration.active })
+    expect(wake).toHaveBeenCalledOnce()
+
+    const pending = receive({ data, source: registration.active })
+    stop()
+    await pending
+    expect(removeEventListener).toHaveBeenCalledExactlyOnceWith('message', receive)
+    expect(wake).toHaveBeenCalledOnce()
   })
 })

@@ -21,6 +21,7 @@ interface FriendsAccess {
   challenge?(friend: Friend): void
   challengeUnavailableReason?: keyof typeof challengeUnavailableMessages
   current(): boolean
+  requests?: true
 }
 
 function activity(friend: Friend): string {
@@ -99,6 +100,7 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     challenge: friend => { if (alive() && !busy) access.challenge?.(friend) },
   })
   const view = friendsView(ui, friendRows)
+  if (access.requests) view.select('requests')
   function controls() {
     ui.refresh.disabled = ui.add.disabled = busy
     ui.tabs.friends.disabled = ui.tabs.requests.disabled = busy

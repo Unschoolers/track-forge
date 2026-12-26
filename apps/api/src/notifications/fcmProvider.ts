@@ -2,6 +2,7 @@ import { JWT } from 'google-auth-library'
 import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 import { isPushNotificationFailureCode, type PushNotificationFailureCode } from '../../../../src/domain/notifications/pushNotificationContract.js'
 import type { NotificationJob } from './notificationModel.js'
+import { notificationTargetId } from './notificationTargetId.js'
 import type { PushDevice } from './pushDeviceStore.js'
 
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
@@ -42,8 +43,10 @@ export function isFcmConfigured(): boolean { return readCredentials() !== undefi
 
 export function buildFcmMessage(device: PushDevice, job: NotificationJob, now: number) {
   const ttl = Math.min(MAX_FCM_TTL_SECONDS, Math.max(0, Math.floor((job.deadline - now) / MS_PER_SECOND)))
+  const targetId = notificationTargetId(job)
   const data = { title: job.title, body: job.body, eventId: job.id, type: job.type,
-    ...(job.recipientId ? { recipientId: job.recipientId } : {}) }
+    ...(job.recipientId ? { recipientId: job.recipientId } : {}),
+    ...(targetId ? { targetId } : {}) }
   return {
     token: device.token,
     data,

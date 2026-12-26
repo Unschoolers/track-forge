@@ -9,20 +9,23 @@ const config: WebPushConfig = {
   vapidKey: 'B'.repeat(87),
 }
 const payload = { title: 'New Cup', body: 'Ready to race?', eventId: `push-event:${'a'.repeat(64)}` }
+const pushTag = `wheeligans-push:${payload.eventId}`
 
-function workerFixture() {
+function workerFixture(records = new Map<string, Response>()) {
   const listeners = new Map<string, (event: Record<string, unknown>) => void>()
-  const records = new Map<string, Response>()
-  const alerts: { tag: string; close: ReturnType<typeof vi.fn> }[] = []
+  const alerts: { tag: string; data?: unknown; close: ReturnType<typeof vi.fn> }[] = []
   const showNotification = vi.fn(async (_title: string, options: NotificationOptions) => {
-    alerts.push({ tag: options.tag ?? '', close: vi.fn() })
+    alerts.push({ tag: options.tag ?? '', data: options.data, close: vi.fn() })
   })
   const localFocus = vi.fn()
-  const foreignFocus = vi.fn()
+  const localPost = vi.fn()
+  const otherFocus = vi.fn()
   const clients = {
     matchAll: vi.fn().mockResolvedValue([
-      { url: 'https://other.example/', focus: foreignFocus },
-      { url: `${ORIGIN}/`, focus: localFocus },
+      { url: 'https://other.example/', frameType: 'top-level', focus: otherFocus },
+      { url: `${ORIGIN}/`, frameType: 'nested', focus: otherFocus },
+      { url: `${ORIGIN}/privacy.html`, frameType: 'top-level', focus: otherFocus },
+      { url: `${ORIGIN}/`, frameType: 'top-level', focus: localFocus, postMessage: localPost },
     ]),
     openWindow: vi.fn(),
   }
@@ -61,9 +64,9 @@ function workerFixture() {
     listener({ ...fields, waitUntil: (promise: Promise<unknown>) => { pending.push(promise) } })
     await Promise.all(pending)
   }
-  async function command(data: unknown, source = `${ORIGIN}/`) {
+  async function command(data: unknown, source = `${ORIGIN}/`, frameType = 'top-level') {
     const postMessage = vi.fn()
-    await event('message', { data, source: { url: source }, ports: [{ postMessage }] })
+    await event('message', { data, source: { url: source, frameType }, ports: [{ postMessage }] })
     return postMessage.mock.calls[0]?.[0] as unknown
   }
   async function deliver(data: unknown) {
@@ -73,7 +76,7 @@ function workerFixture() {
   function corruptConsent() {
     records.set(`${ORIGIN}/__wheeligans-push-consent-v1`, new Response('invalid'))
   }
-  return { listeners, command, deliver, event, clients, localFocus, foreignFocus, showNotification, alerts, importScripts, initializeApp, unsubscribe, warn, corruptConsent }
+  return { listeners, command, deliver, event, clients, localFocus, localPost, otherFocus, showNotification, alerts, importScripts, initializeApp, unsubscribe, warn, corruptConsent }
 }
 
 function deferred() {
@@ -103,7 +106,7 @@ describe('Wheeligans push service worker', () => {
     expect(worker.showNotification).not.toHaveBeenCalled()
     await worker.deliver(payload)
     expect(worker.showNotification).toHaveBeenCalledWith(payload.title, expect.objectContaining({
-      body: payload.body, tag: `wheeligans-push:${payload.eventId}`, data: { wheeligans: true },
+      body: payload.body, tag: pushTag, data: { wheeligans: true, owner: 'player-1', tap: { type: 'manual' } },
     }))
     expect(await worker.command({ action: 'state' })).toEqual({ ok: true, owner: 'player-1', token: 'token-1' })
   })
@@ -112,6 +115,7 @@ describe('Wheeligans push service worker', () => {
     const worker = workerFixture()
     await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })
     await worker.deliver({ ...payload, recipientId: 'player-2' })
+    await worker.deliver({ ...payload, recipientId: ' ' })
     expect(worker.showNotification).not.toHaveBeenCalled()
     await worker.deliver({ ...payload, recipientId: 'player-1' })
     expect(worker.showNotification).toHaveBeenCalledOnce()
@@ -187,17 +191,70 @@ describe('Wheeligans push service worker', () => {
     expect(await worker.command({ action: 'state' })).toEqual({ ok: true })
   })
 
-  it('focuses or opens only the same-origin game, ignoring URLs in notification data', async () => {
+  it('focuses and wakes only the top-level game, which consumes the validated tap once', async () => {
     const worker = workerFixture()
-    const notification = { data: { wheeligans: true, url: 'https://other.example/' }, close: vi.fn() }
+    const tap = { type: 'challenge.received', targetId: `1735160000000:${'a'.repeat(64)}`, recipientId: 'player-1' }
+    await worker.command({ action: 'activate', registration: { owner: tap.recipientId, token: 'token-1' } })
+    await worker.deliver({ ...payload, ...tap, url: 'https://other.example/' })
+    const notification = worker.alerts[0]
     await worker.event('notificationclick', { notification })
-    expect(notification.close).toHaveBeenCalled()
+    expect(notification?.close).toHaveBeenCalledOnce()
     expect(worker.localFocus).toHaveBeenCalledTimes(1)
-    expect(worker.foreignFocus).not.toHaveBeenCalled()
+    expect(worker.localPost).toHaveBeenCalledExactlyOnceWith('wheeligans-push-tap')
+    expect(worker.otherFocus).not.toHaveBeenCalled()
     expect(worker.clients.openWindow).not.toHaveBeenCalled()
-    worker.clients.matchAll.mockResolvedValueOnce([{ url: 'https://other.example/', focus: worker.foreignFocus }])
-    await worker.event('notificationclick', { notification })
+    const consume = { action: 'consume-tap' }
+    expect(await worker.command(consume, `${ORIGIN}/`, 'nested')).toBeUndefined()
+    expect(await worker.command(consume, `${ORIGIN}/privacy.html`)).toBeUndefined()
+    expect(await Promise.all([worker.command(consume), worker.command(consume)])).toEqual([{ ok: true, tap }, { ok: true }])
+  })
+
+  it('opens the fixed game root and retains only the latest tap across a cold worker start', async () => {
+    const records = new Map<string, Response>()
+    const worker = workerFixture(records)
+    worker.clients.matchAll.mockResolvedValue([])
+    await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })
+    await worker.deliver({ ...payload, type: 'cup.started', targetId: 'cup-1' })
+    await worker.event('notificationclick', { notification: worker.alerts[0] })
+    await worker.deliver({ ...payload, type: 'season.started', targetId: 'https://other.example/' })
+    await worker.event('notificationclick', { notification: worker.alerts[1] })
     expect(worker.clients.openWindow).toHaveBeenCalledWith('/')
-    expect(worker.foreignFocus).not.toHaveBeenCalled()
+    const restarted = workerFixture(records)
+    await restarted.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-refreshed' } })
+    expect(await restarted.command({ action: 'consume-tap' })).toEqual({ ok: true, tap: { type: 'season.started' } })
+  })
+
+  it('drops pending taps and blocks old account alerts after switching accounts or revoking consent', async () => {
+    const worker = workerFixture()
+    await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })
+    await worker.deliver({ ...payload, type: 'cup.started' })
+    const notification = worker.alerts[0]
+    await worker.event('notificationclick', { notification })
+    await worker.command({ action: 'activate', registration: { owner: 'player-2', token: 'token-2' } })
+    await worker.event('notificationclick', { notification })
+    expect(await worker.command({ action: 'consume-tap' })).toEqual({ ok: true })
+
+    await worker.deliver({ ...payload, type: 'cup.started' })
+    const currentNotification = worker.alerts[1]
+    await worker.event('notificationclick', { notification: currentNotification })
+    await worker.command({ action: 'deactivate' })
+    await worker.event('notificationclick', { notification: currentNotification })
+    expect(await worker.command({ action: 'consume-tap' })).toEqual({ ok: true })
+    expect(worker.localFocus).toHaveBeenCalledTimes(2)
+  })
+
+  it('treats owned legacy alerts as a generic inbox tap only with current consent', async () => {
+    const worker = workerFixture()
+    const legacy = { tag: pushTag, data: { wheeligans: true, url: 'https://other.example/' }, close: vi.fn() }
+    await worker.event('notificationclick', { notification: legacy })
+    expect(worker.localFocus).not.toHaveBeenCalled()
+
+    await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })
+    const unrelated = { ...legacy, tag: 'other-alert', close: vi.fn() }
+    await worker.event('notificationclick', { notification: unrelated })
+    expect(unrelated.close).not.toHaveBeenCalled()
+    await worker.event('notificationclick', { notification: legacy })
+    expect(await worker.command({ action: 'consume-tap' })).toEqual({ ok: true, tap: { type: 'manual' } })
+    expect(worker.localFocus).toHaveBeenCalledOnce()
   })
 })

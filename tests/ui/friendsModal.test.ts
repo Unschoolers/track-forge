@@ -348,3 +348,12 @@ it('does not substitute a relationship ID for a missing legacy public player ID'
     expect(modal.element.querySelector(`[data-action="friend-copy-name-${id}"]`)).not.toBeNull()
   } finally { modal.dispose() }
 })
+
+it('opens the Requests tab immediately when reached from a notification', async () => {
+  const modal = createFriendsModal({ requests: true, list: async () => [incoming], act: vi.fn(),
+    find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  try {
+    await vi.waitFor(() => expect(modal.element.querySelector(`[data-action="friend-accept-${id}"]`)).not.toBeNull())
+    expect(modal.element.querySelector('[data-action="friends-tab-requests"]')?.getAttribute('aria-pressed')).toBe('true')
+  } finally { modal.dispose() }
+})

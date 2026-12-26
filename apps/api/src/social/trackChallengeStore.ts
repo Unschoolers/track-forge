@@ -17,6 +17,7 @@ import { challengeFriend, earnedAvatar, requireAcceptedFriend } from './friendSe
 import { cosmosPublicContentSafety, creatorSafetyKey } from '../moderation/publicContentSafety.js'
 import { digest, isDigest, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { assertWinningChallengeReply, prepareTrackChallenge } from './trackChallengeContent.js'
+import { inboxMessageId } from './inboxMessageId.js'
 
 const DAY = 86_400_000
 const QUOTA_TTL = 2 * DAY / 1000
@@ -37,11 +38,8 @@ type ChallengeDelivery = ChallengePayload & {
 }
 type ChallengeSend = { readonly type: 'send'; readonly recipient: unknown; readonly content: string }
 
-function messageId(sourceId: string, createdAt: number): string {
-  return `${String(createdAt).padStart(13, '0')}:${digest(JSON.stringify(['track-challenge', sourceId]))}`
-}
-
 const storageId = (id: string) => `challenge:${id}`
+const projectedStorageId = (sourceId: string, createdAt: number) => storageId(inboxMessageId('track-challenge', sourceId, createdAt))
 
 async function read<T extends ItemDefinition>(config: ApiConfig, userId: string, id: string): Promise<T | undefined> {
   try { return (await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(id, userId).read<T>())).resource }
@@ -187,7 +185,7 @@ async function acknowledgeReply(config: ApiConfig, sender: string, id: string): 
 
 async function acknowledgeExpiredReply(config: ApiConfig, receipt: ReplyReceipt): Promise<void> {
   const sourceId = receipt.id.slice('challenge-sent:'.length)
-  const record = await read<Challenge>(config, receipt.recipient, storageId(messageId(sourceId, receipt.createdAt)))
+  const record = await read<Challenge>(config, receipt.recipient, projectedStorageId(sourceId, receipt.createdAt))
   if (!record) throw new HttpError(HTTP_STATUS.gone, 'Challenge delivery expired.')
   const event = validatedProjection(record)
   if (record.userId !== receipt.recipient || record.owner !== receipt.userId || record.sourceId !== sourceId ||
@@ -239,7 +237,7 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
     throw new Error('Invalid challenge send receipt.')
   if (replyReceipt && deliveredReply(receipt, replyReceipt)) return
   const expiresAt = createdAt + INBOX_RETENTION_MS
-  const record: Challenge = { id: storageId(messageId(sourceId, createdAt)), userId: validRecipient,
+  const record: Challenge = { id: projectedStorageId(sourceId, createdAt), userId: validRecipient,
     kind: 'track-challenge', owner: sender, sourceId, createdAt, expiresAt,
     ttl: Math.max(1, Math.ceil((expiresAt - now) / 1000)), ...prepared, event }
   ensureDocumentFits(record)
@@ -254,7 +252,7 @@ function validatedProjection(row: ChallengeProjection): TrackChallengeEvent {
   const event = decodeTrackChallengeEvent(row.event)
   if (!event || !isDigest(row.sourceId) || !Number.isSafeInteger(row.createdAt) ||
       row.expiresAt !== row.createdAt + INBOX_RETENTION_MS ||
-      row.id !== storageId(messageId(row.sourceId, row.createdAt))) throw new Error('Invalid stored challenge.')
+      row.id !== projectedStorageId(row.sourceId, row.createdAt)) throw new Error('Invalid stored challenge.')
   return event
 }
 

@@ -1,6 +1,8 @@
 import { createInboxTypedGifts, type TypedGiftAccess } from './inboxTypedGifts'
 import { completeInbox, hasUnclaimedGift } from '@/application/progression/completeInbox'
 import type { InboxAction, InboxEvent, InboxMessage, InboxPage } from '@/domain/progression/inbox'
+import type { InboxNotificationTarget } from '@/domain/notifications/pushNotificationTap'
+import { inboxCursorAfter } from '@/domain/progression/inboxChallengeOrigin'
 import { inboxAction } from '@/domain/progression/inbox'
 import { PAINT_COLORS, PAINT_IDS, paintOwner, paintRarity, type PaintReward } from '@/domain/progression/carPaint'
 import type { LiveChallenge } from '@/domain/progression/liveChallenge'
@@ -15,6 +17,7 @@ import { createSocialIcon, createSocialMoreIcon } from '@/ui/components/socialIc
 import { createInboxChallengeReveal } from '@/ui/components/inboxChallengeReveal'
 
 interface InboxAccess {
+  notification?: InboxNotificationTarget
   showFriends?: boolean
   typedGifts?: TypedGiftAccess
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
@@ -124,7 +127,14 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   })
   const context: InboxContext = { access, frame, status, list, abort, rows, state, alive, controls, createMessageRow }
   if (access.typedGifts) frame.body.prepend(createInboxTypedGifts(access.typedGifts, abort.signal, alive))
-  void loadInbox(context)
+  const refresh = () => {
+    if (!document.hidden && !state.reveal) void loadInbox(context)
+  }
+  window.addEventListener('trackforge:notification-refresh', refresh, { signal: abort.signal })
+  window.addEventListener('trackforge:resume', refresh, { signal: abort.signal })
+  document.addEventListener('visibilitychange', refresh, { signal: abort.signal })
+  if (access.notification) void loadNotificationTarget(context, access.notification)
+  else void loadInbox(context)
   return { element: frame.overlay, dispose: () => abort.abort() }
 }
 
@@ -463,7 +473,55 @@ async function loadInbox(context: InboxContext, before?: string): Promise<void> 
 }
 
 
-async function openInboxMessage(context: InboxContext, message: InboxMessage, navigate: boolean): Promise<void> {
+/** Resolve the authenticated inbox item rather than trusting the push payload
+ * as a challenge revision or granting access to an arbitrary track. */
+async function loadNotificationTarget(context: InboxContext, target: InboxNotificationTarget): Promise<void> {
+  await loadInbox(context)
+  if (!context.alive()) return
+  const message = context.rows.get(target.id) ?? await findOlderNotification(context, target.id)
+  if (!context.alive()) return
+  if (message?.event.kind === target.kind) await openInboxMessage(context, message, true, true)
+  else if (!context.status.textContent?.startsWith('Unable')) context.status.textContent = 'This notification is no longer available.'
+}
+
+async function findOlderNotification(context: InboxContext, id: string): Promise<InboxMessage | undefined> {
+  const { access, alive, abort, state, rows } = context
+  if (!state.cursor || id >= state.cursor) return undefined
+  state.busy = true
+  updateInboxControls(context)
+  try {
+    const page = await access.list(inboxCursorAfter(id), abort.signal)
+    if (!alive()) return undefined
+    const message = page.items.find(item => item.id === id)
+    // Retain the current inbox page/cursor; an old tap must not hide newer messages.
+    if (message) rows.set(id, message)
+    return message
+  } catch {
+    if (alive()) console.warn('Notification inbox item unavailable.')
+    return undefined
+  } finally {
+    state.busy = false
+    updateInboxControls(context)
+  }
+}
+
+async function openChallengeMessage(context: InboxContext, message: InboxMessage, event: Extract<InboxEvent, { kind: 'track-challenge' }>, direct: boolean): Promise<void> {
+  const { access, abort, alive, status } = context
+  if (direct && access.openChallenge) {
+    status.textContent = 'Opening challenge…'
+    try {
+      await access.openChallenge(message.id, event.revision, abort.signal)
+      return
+    } catch {
+      if (!alive()) return
+      console.warn('Notification challenge could not be opened directly.')
+    }
+  }
+  if (alive()) showInboxChallenge(context, message, event)
+  if (direct && alive()) status.textContent = 'Unable to open challenge. Retry.'
+}
+
+async function openInboxMessage(context: InboxContext, message: InboxMessage, navigate: boolean, direct = false): Promise<void> {
   const { state, alive, access, status } = context
   if (state.busy || state.reveal || !alive()) return
   state.busy = true
@@ -472,7 +530,7 @@ async function openInboxMessage(context: InboxContext, message: InboxMessage, na
     if (message.readAt === null) await acknowledgeInboxMessage(context, message)
     if (!alive()) return
     if (navigate && alive() && message.event.kind === 'track-challenge') {
-      showInboxChallenge(context, message, message.event)
+      await openChallengeMessage(context, message, message.event, direct)
     } else {
       const action = inboxAction(message.event)
       if (navigate && alive() && action) access.navigate(action)
