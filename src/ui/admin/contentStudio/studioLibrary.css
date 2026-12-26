@@ -4,8 +4,8 @@
 .studio-library-card img, .studio-library-placeholder { width: 100%; height: 80px; object-fit: contain; }
 .studio-library-placeholder { display: grid; place-items: center; }
 
-.studio-library-controls { display: flex; gap: 0.5rem; align-items: stretch; }
-.studio-library-controls input, .studio-library-controls select { flex: 1 1 auto; min-width: 0; }
+.studio-library-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: stretch; }
+.studio-library-controls input, .studio-library-controls select { flex: 1 1 14rem; min-width: 0; }
 .studio-library-controls button { flex: 0 0 auto; min-height: 44px; }
 .studio-library-card > span { font-size: 0.8rem; color: var(--color-text-muted, #b8c7d6); }
 .studio-library h4 { margin: 0.25rem 0 0; }

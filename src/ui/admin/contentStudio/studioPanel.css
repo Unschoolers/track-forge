@@ -11,6 +11,7 @@
 .studio-editor { border-top: 1px solid rgba(255, 255, 255, 0.25); padding-top: 1rem; }
 .studio-editor details > div { display: grid; gap: 0.5rem; }
 .studio-editor details > div[hidden] { display: none; }
+.studio-field:has(input[type='checkbox']) { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .studio-field input[type='checkbox'] { width: 1.5rem; min-height: 1.5rem; }
 .studio-editor[hidden], .studio-panel [hidden] { display: none; }
 .studio-preview { min-width: 0; }

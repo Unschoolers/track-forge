@@ -17,11 +17,13 @@ Creator suspension reversal remains available using the existing terminal operat
 
 ## Shop Studio (owner-only)
 
-A fresh configuration offers six unlocks on each of four cars. An existing eight-item configuration retains its prices and publication states. Review the 16 additional listings and publish them when ready. The game refreshes terms on opening, resuming, reconnecting and at offer boundaries. An active storefront also checks for operator changes once per minute. Checkout verifies current terms on the server.
+Open **Shop Studio** from Home or the **Studio** group under More. Choose a **Listing** to preview and edit the same car and cosmetic. Change its base price, publication and featured placement. Switch listings to edit more items in the same draft. **Coins per eligible SR can** applies to the whole shop.
 
-Open **Shop Studio** from Home or the **Studio** group under More. Set coins per eligible Super Rare can, then adjust the base price, publication and featured placement for each car and cosmetic. **Schedule and sale** accepts listing and sale times in UTC. Set both dates for each enabled window. A listing or sale starts at its opening time and ends just before its closing time. Sale prices use whole coins and must be below the base price.
+Use **Schedule and sale** for optional listing and sale windows. Supply both UTC dates for each window. The opening time is inclusive and the closing time is exclusive. A sale price must be a whole number of coins below the base price. Set **Preview time (UTC)** to check the draft at a specific time or leave it blank to preview now. Neon uses a sample Gold swatch.
 
-Select a listing and time in **Storefront preview** to see draft terms and vehicle artwork. Neon uses a sample Gold swatch. Clear the preview time to check the current time. Publish changes after reviewing the confirmation. The server creates a new revision and records the owner, time and changes in **Publication history**. If another browser publishes first, the conflicting draft remains visible until you discard it and load the live terms. Unpublishing stops new purchases and preserves existing purchases.
+**Publish changes** checks the entire draft and brings an invalid listing back into view. Review the confirmation before publishing. The server creates a revision and records the owner, time and changes in **Publication history**. If another browser publishes first, the conflicting draft remains visible until you discard it and load the live terms. **Discard draft** reloads all listings and the exchange rate.
+
+A fresh configuration offers seven unlocks on each of four cars. Existing listings retain their prices and publication states. Review additional listings before publishing them. Unpublishing stops new purchases and preserves existing purchases. The game refreshes terms on opening, resuming, reconnecting and at offer boundaries. An active storefront also checks for operator changes once per minute. Checkout verifies current terms on the server.
 
 ## Season Studio (owner-only)
 
@@ -135,7 +137,7 @@ these endpoints. Race Inspector is under Operations (More on mobile); Players ca
 
 ### Mobile Race Control
 
-Home puts the review queue, Cup shortcut and everyday tasks first. Expand Activity, health & recent updates for operational detail. Queue timing lives under Reports. Home, Players and Reports stay in the dock. More groups the remaining destinations. Tap the active destination to return to the top. Short phones in landscape use a side dock.
+Home puts the review queue, Cup shortcut and everyday tasks first. Expand Activity, health & recent updates for operational detail. Queue timing lives under Reports. Home, Players and Reports stay in the dock. More groups the remaining destinations. Tap the active destination to return to the top. The dock moves to the side on short screens at least 480 pixels wide and under 500 pixels tall. The desktop sidebar appears only when the viewport is at least 960 pixels wide and 500 pixels tall.
 
 Cup Studio opens on Schedule when the calendar is available. Expand a week for **Times & rewards**, **Tracks & rules** and any permitted edits. Tap a local time to inspect its exact UTC value. Course outlines load when opened. The header links the two Studios directly. The current week starts open. Drafts remain private until publication. An [unpublished verified week](weekly-cup-authoring.md#automatic-rotation-for-verified-cups) uses three rotating Classic or Curated tracks and standard rewards when the previous Cup reaches its five-minute cutoff. Player and race searches share an exact-name or numeric account ID field.
 
