@@ -33,7 +33,7 @@ function* playbackFrames(ghost: GhostRun): Iterable<GhostFrame> {
   if (!previous) return
   for (const frame of ghost.frames) {
     const distance = Math.hypot(frame.x - previous.x, frame.y - previous.y)
-    const steps = Math.min(MAX_SUBDIVISIONS, Math.ceil(distance / MAX_SEGMENT_LENGTH))
+    const steps = frame.cut ? 0 : Math.min(MAX_SUBDIVISIONS, Math.ceil(distance / MAX_SEGMENT_LENGTH))
     for (let i = 1; i < steps; i++) {
       const pose = ghostPoseAt(ghost, previous.t + (frame.t - previous.t) * i / steps)
       if (pose) yield pose
@@ -49,18 +49,20 @@ function* playbackFrames(ghost: GhostRun): Iterable<GhostFrame> {
  * a partial sequence that could align a checkpoint with the wrong lap.
  */
 export function ghostPlaybackSplits(race: RaceState, ghost: GhostRun): readonly number[] | undefined {
-  if (!race.timingGates?.length || ghost.frames.some(frame => frame.cut)) return undefined
+  if (!race.timingGates?.length) return undefined
   const expected = finishGateNumber(race) * race.totalLaps
   const times: number[] = []
   let before: PlaybackPoint | undefined
   let pathIndex = race.startPathIndex
   for (const frame of playbackFrames(ghost)) {
     if (times.length >= expected) return undefined
-    const nearest = nearestPathPoint(race.path, frame, pathIndex, PLAYBACK_SEARCH_RADIUS)
+    // A respawn may land far outside the usual followed-road search window.
+    const local = nearestPathPoint(race.path, frame, pathIndex, PLAYBACK_SEARCH_RADIUS)
+    const nearest = frame.cut && local?.distance !== 0 ? nearestPathPoint(race.path, frame) : local
     if (!nearest) return undefined
     pathIndex = nearest.index
     const after = { ...frame, pathIndex }
-    if (before) collectCrossings(race, before, after, times)
+    if (before && !frame.cut) collectCrossings(race, before, after, times)
     before = after
   }
   if (times.length !== expected || before?.t !== ghost.time) return undefined
