@@ -3,8 +3,8 @@ export { MAX_CUP_ROUNDS, validCupLineup, moveCupTrack, removeCupTrack } from '@/
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CarId, DifficultyId } from '@/domain/model'
-import { CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, isWeeklyCupId, matchesWeeklyCup, weeklyCup, weeklyCupId, type CupSubmission } from '@/domain/race/cupLeaderboard'
-import type { RaceStanding } from '@/application/race/raceSessionTypes'
+import { CUP_BOARDS, CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, isWeeklyCupId, matchesWeeklyCup, soloFixedCupBoardFor, weeklyCup, weeklyCupId, type CupBoard, type CupSubmission, type SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
+import type { RaceSetup, RaceStanding } from '@/application/race/raceSessionTypes'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { randomGridPositions } from '@/domain/race/startGrid'
 
@@ -18,13 +18,14 @@ export interface CircuitCup {
   readonly rounds: readonly (readonly CupDriver[])[]
   /** Frozen on starting a cup; legacy four-round cups omit this field. */
   readonly trackIds?: readonly string[]
+  readonly fixedBoard?: SoloFixedCupBoard
   readonly weeklyId?: number
   /** Exact configuration observed before starting an online solo Cup. */
   readonly weeklyRevision?: string
 
   readonly weeklyConfiguration?: WeeklyCupConfiguration
 
-  /** Frozen ruleset; absent on legacy AI weekly checkpoints. */
+  /** Frozen time-trial ruleset; absent on legacy and custom AI checkpoints. */
   readonly solo?: true
   readonly showBestGhost?: true // Legacy checkpoint only.
   readonly leaderGhost?: WeeklyLeaderGhost | null
@@ -45,9 +46,15 @@ export const CURATED_CUP_TRACK_IDS = CURATED_CUP_ROUNDS.map(({ trackId }) => tra
 
 export type CupMenuView = 'classic' | 'curated' | 'custom' | 'weekly' | 'leaderboard' | 'nearby' | 'completed' | 'practice' | 'championship'
 
+export function fixedCupBoardForView(view: CupMenuView | undefined): SoloFixedCupBoard | undefined {
+  if (view === 'classic') return 'classic-v2'
+  if (view === 'curated') return 'curated-v2'
+}
+
 /** Browsing a preset must not replace the player's editable lineup. */
 export function cupLineupForView(view: CupMenuView | undefined, lineup: readonly string[]): readonly string[] {
-  return view === 'classic' ? DEFAULT_CUP_TRACK_IDS : view === 'curated' ? CURATED_CUP_TRACK_IDS : lineup
+  const board = fixedCupBoardForView(view)
+  return board ? CUP_BOARDS[board] : lineup
 }
 export function cupTrackIds(cup: CircuitCup): readonly string[] {
   return cup.trackIds ?? DEFAULT_CUP_TRACK_IDS
@@ -71,7 +78,7 @@ export function cupDisplayName(ids: readonly string[], week?: number): string {
 export function unfinishedCup(cup: CircuitCup | null | undefined): CircuitCup | undefined {
   if (!cup || cup.rounds.length >= cupRoundCount(cup)) return undefined
   if (!cupPublicationOpen(cup)) return undefined
-  if (cup.solo && (cup.weeklyId === undefined || !isWeeklyCupId(cup.weeklyId) ||
+  if (cup.solo && !cup.fixedBoard && (cup.weeklyId === undefined || !isWeeklyCupId(cup.weeklyId) ||
       cup.car !== cupWeeklyResolver(cup)(cup.weeklyId).car || cup.leaderGhost === undefined)) return undefined
   return cup
 }
@@ -90,6 +97,11 @@ export function createCup(car: CarId = 'blue', difficulty: DifficultyId = 'norma
   if (!validCupLineup(trackIds) || !trackIds.length) throw new Error('A cup needs 1–12 tracks.')
   return { car, difficulty, index: 0, rounds: [], trackIds: [...trackIds], ...(owner ? { publicationOwner: owner } : {}) }
 }
+
+export function createSoloFixedCup(board: SoloFixedCupBoard, car: CarId, owner?: string): CircuitCup {
+  return { ...createCup(car, SOLO_CUP_DIFFICULTY, CUP_BOARDS[board], owner), fixedBoard: board, solo: true, leaderGhost: null }
+}
+
 export function createWeeklyCup(car: CarId, difficulty: DifficultyId, week: number, owner?: string): CircuitCup {
   return { ...createCup(car, difficulty, weeklyCup(week).trackIds), weeklyId: week, ...(owner ? { rewardOwner: owner } : {}) }
 }
@@ -102,22 +114,61 @@ export function createConfiguredSoloCup(configuration: WeeklyCupConfiguration, o
     solo: true, rewardOwner: owner, weeklyRevision: revision, weeklyConfiguration: configuration }
 }
 
+export function cupGhostSetup(cup: CircuitCup): Pick<RaceSetup, 'showBestGhost' | 'weeklyGhost' | 'weeklyGhostName'> {
+  if (!cup.solo) return {}
+  const leader = cup.leaderGhost
+  const replay = leader?.rounds[cup.index]?.replay
+  if (cup.fixedBoard && !replay) return { showBestGhost: true }
+  return { weeklyGhost: replay ?? null, ...(leader ? { weeklyGhostName: leader.name } : {}) }
+}
+
+function recordedDriver(driver: RaceStanding, solo: boolean): CupDriver {
+  const { id, player, car, place, finishTime } = driver
+  const points = solo ? CUP_POINTS[0] : CUP_POINTS[place - 1] ?? 0
+  return { id, label: player ? 'You' : car.toUpperCase(), points,
+    ...(player && finishTime !== null && Number.isFinite(finishTime) && finishTime > 0
+      ? { finishTimeMs: Math.round(finishTime * 1000) } : {}),
+  }
+}
+
+function validSoloFinish(cup: CircuitCup, player: RaceStanding | undefined): boolean {
+  return player?.car === cup.car && player.finishTime !== null && Number.isFinite(player.finishTime) && player.finishTime > 0
+}
+
 export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[], completedAt?: number): CircuitCup {
   if (cup.rounds.length > cup.index) return cup
   const player = standings.find(driver => driver.player)
-  if (cup.solo && (standings.length !== 1 || player?.car !== cup.car || player?.finishTime == null || !Number.isFinite(player.finishTime) || player.finishTime <= 0)) return cup
-  const complete = cup.weeklyId !== undefined && cup.index === cupRoundCount(cup) - 1 && player?.finishTime != null && completedAt !== undefined
-  return { ...cup, ...(complete && completedAt !== undefined ? { completedAt } : {}), rounds: [...cup.rounds, standings.map(driver => ({
-    id: driver.id, label: driver.player ? 'You' : driver.car.toUpperCase(), points: CUP_POINTS[driver.place - 1] ?? 0,
-    ...(driver.player && driver.finishTime !== null && Number.isFinite(driver.finishTime) && driver.finishTime > 0
-      ? { finishTimeMs: Math.round(driver.finishTime * 1000) } : {}),
-  }))] }
+  if (cup.solo && (standings.length !== 1 || !validSoloFinish(cup, player))) return cup
+  const complete = cup.weeklyId !== undefined && cup.index === cupRoundCount(cup) - 1 && player?.finishTime != null
+  const round = standings.map(driver => recordedDriver(driver, Boolean(cup.solo)))
+  return { ...cup, ...(complete && completedAt !== undefined ? { completedAt } : {}), rounds: [...cup.rounds, round] }
 }
+
+export function fixedCupSummary(cup: CircuitCup): CircuitCup {
+  if (!cup.fixedBoard) return cup
+  const { roundGhosts: _recordings, ...summary } = cup
+  return { ...summary, leaderGhost: null }
+}
+
+export function queuedCupResult(cup: CircuitCup): CircuitCup {
+  if (!cup.fixedBoard) return cup
+  const summary = fixedCupSummary(cup)
+  const recordings = cup.roundGhosts
+  return recordings?.length === cup.rounds.length && recordings.every(Boolean)
+    ? { ...summary, roundGhosts: recordings } : summary
+}
+
+function submissionBoard(cup: CircuitCup): CupBoard | undefined {
+  const ids = cupTrackIds(cup)
+  if (cup.fixedBoard) return cup.solo && cup.weeklyId === undefined && soloFixedCupBoardFor(ids) === cup.fixedBoard ? cup.fixedBoard : undefined
+  if (cup.weeklyId === undefined) return cup.solo ? undefined : cupBoardFor(ids)
+  if (matchesWeeklyCup(cup.weeklyId, ids, cupWeeklyResolver(cup))) return cup.solo ? SOLO_WEEKLY_BOARD : 'weekly-v1'
+}
+
 /** Legacy checkpoints without measured round times and custom lineups stay local. */
 export function completedCupSubmission(cup: CircuitCup): CupSubmission | undefined {
-  const board = cup.weeklyId === undefined ? cupBoardFor(cupTrackIds(cup)) :
-    matchesWeeklyCup(cup.weeklyId, cupTrackIds(cup), cupWeeklyResolver(cup)) ? (cup.solo ? SOLO_WEEKLY_BOARD : 'weekly-v1') : undefined
-  if (cup.solo && (cup.weeklyId === undefined || cup.difficulty !== SOLO_CUP_DIFFICULTY || cup.rounds.some(round => round.length !== 1 || round[0]?.id !== 'player'))) return undefined
+  const board = submissionBoard(cup)
+  if (cup.solo && (cup.difficulty !== SOLO_CUP_DIFFICULTY || cup.rounds.some(round => round.length !== 1 || round[0]?.id !== 'player'))) return undefined
   if (!board || cup.index !== cupRoundCount(cup) - 1 || cup.rounds.length !== cupRoundCount(cup)) return undefined
   return decodeCupSubmission({ board, car: cup.car, difficulty: cup.difficulty,
     ...(cup.weeklyId === undefined ? {} : { week: cup.weeklyId }),

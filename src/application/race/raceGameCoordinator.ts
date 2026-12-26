@@ -11,7 +11,7 @@ import type { CupFlow } from './cupFlow'
 import type { RankedGameCoordinator } from './rankedGameCoordinator'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { questEventForRace } from '@/application/progression/questService'
-import { decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
+import { decodeFixedRoundGhost, decodeWeeklyRoundGhost, MAX_WEEKLY_GHOST_JSON } from '@/domain/race/weeklyCupGhost'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { createEditorState } from '@/domain/editor/editorState'
 import { validateTrack } from '@/domain/track/trackValidation'
@@ -257,13 +257,19 @@ export class RaceGameCoordinator {
 
   private completedRaceCup(snapshot: RaceSessionSnapshot, result: NonNullable<RaceSessionSnapshot['result']>): CircuitCup | null {
     const cup = this.state.cup ? recordCupResult(this.state.cup, result.standings, this.dependencies.now()) : null
-    if (!cup?.solo || cup.weeklyId === undefined || cup.rounds.length !== cup.index + 1 || !snapshot.track || !snapshot.setup) return cup
-    const track = snapshot.track
-    const replay = this.dependencies.raceSession.creatorGhostChallenge?.(track, snapshot.setup, true)
-    const ghost = decodeWeeklyRoundGhost({ trackId: track.id, revision: track.raceRevision ?? track.updatedAt, replay },
-      cup.weeklyId, cup.index, cup.rounds[cup.index]?.find(driver => driver.id === 'player')?.finishTimeMs, cupWeeklyResolver(cup))
+    if (!cup?.solo || cup.rounds.length !== cup.index + 1 || !snapshot.track || !snapshot.setup) return cup
+    return this.captureCupReplay(cup, snapshot.track, snapshot.setup)
+  }
+
+  private captureCupReplay(cup: CircuitCup, track: Track, setup: RaceSetup): CircuitCup {
+    const replay = this.dependencies.raceSession.creatorGhostChallenge?.(track, setup, true)
+    const candidate = { trackId: track.id, revision: track.raceRevision ?? track.updatedAt, replay }
+    const timeMs = cup.rounds[cup.index]?.[0]?.finishTimeMs
+    const ghost = cup.fixedBoard ? decodeFixedRoundGhost(candidate, cup.fixedBoard, cup.index, cup.car, timeMs)
+      : cup.weeklyId === undefined ? undefined : decodeWeeklyRoundGhost(candidate, cup.weeklyId, cup.index, timeMs, cupWeeklyResolver(cup))
     const rounds = [...(cup.roundGhosts ?? Array.from({ length: cup.index }, () => null))].slice(0, cup.index)
-    return { ...cup, roundGhosts: [...rounds, ghost ?? null] }
+    const roundGhosts = [...rounds, ghost ?? null]
+    return { ...cup, roundGhosts: cup.fixedBoard && JSON.stringify(roundGhosts).length > MAX_WEEKLY_GHOST_JSON ? [...rounds, null] : roundGhosts }
   }
 
   private repeatSavedRace(): void {

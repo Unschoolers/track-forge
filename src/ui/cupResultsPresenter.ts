@@ -1,3 +1,4 @@
+import type { CupBoard } from '@/domain/race/cupLeaderboard'
 import { decodeOfficialAttempt } from '@/application/race/officialCupTransport'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { ghostRaceOutcome } from '@/application/race/ghostRaceOutcome'
@@ -54,10 +55,15 @@ function cupFinishStatus(state: AppSnapshot, archived: boolean, expired: boolean
   return state.notice ?? (hasFinish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.')
 }
 
+const boardNames: Record<CupBoard, string> = {
+  'weekly-v2': 'Weekly World Cup', 'classic-v2': 'Classic Cup', 'curated-v2': 'Curated Cup',
+  'weekly-v1': 'Legacy AI Weekly Cup', 'classic-v1': 'Legacy AI Classic Cup', 'curated-v1': 'Legacy AI Curated Cup',
+}
+
 function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmission>>, expired: boolean, wrongAccount: boolean): string {
-  const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
+  const name = boardNames[run.board]
   const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
-  return `${name + (run.board === 'weekly-v2' ? '' : ` · ${run.difficulty}`)} · ${formatRaceTime(time / 1000)}${expired ? ' · Closed' : wrongAccount ? ' · Original account required' : ''}`
+  return `${name + (run.board.endsWith('-v1') ? ` · ${run.difficulty}` : '')} · ${formatRaceTime(time / 1000)}${expired ? ' · Closed' : wrongAccount ? ' · Original account required' : ''}`
 }
 
 /** Only the frozen personal-ghost race can motivate the personal mastery objective. */
@@ -79,8 +85,8 @@ export class CupResultsPresenter {
     private readonly ports: CupResultsPorts,
   ) {}
 
-  private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot): HTMLElement {
-    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v2')
+  private attachCupLeaderboard(modal: HTMLElement): HTMLElement {
+    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress)
     modal.querySelector('.modal-body')?.append(panel.element)
     const previous = this.ports.getCleanup()
     this.ports.setCleanup(() => { panel.cleanup(); previous?.() })
@@ -195,7 +201,7 @@ export class CupResultsPresenter {
       integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
     this.appendPracticeEntry(modal, state, overlay)
     if (overlay.view === 'completed') this.appendPendingCupResults(modal, state)
-    if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
+    if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal)
     if (overlay.view === 'championship') {
       const panel = createSeasonChampionshipPanel(this.runtime.cloudProgress)
       modal.querySelector('.modal-body')?.append(panel.element)

@@ -29,7 +29,7 @@ import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCu
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
-import type { CupBoard, CupEntryModeration, CupRankResponse, CupSubmission } from '@/domain/race/cupLeaderboard'
+import type { CupBoard, CupEntryModeration, CupRankResponse, CupSubmission, SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
 import { credentialExpiry, abortableCredential } from './cloudCredentialSupport'
 import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
@@ -788,6 +788,9 @@ export class CloudProgressClient implements CloudProgressPort {
   currentWeeklyCupConfiguration(signal?: AbortSignal): Promise<WeeklyCupConfiguration> { return this.cup.currentWeeklyCupConfiguration(signal) }
   weeklyLeaderGhost(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null> {
     return this.cup.weeklyLeaderGhost(week, signal, configuration)
+  }
+  fixedCupLeaderGhost(board: SoloFixedCupBoard, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null> {
+    return this.cup.fixedCupLeaderGhost(board, signal)
   }
   verifiedCupLeaderRound(week: number, round: number, projection?: string, signal?: AbortSignal, rival?: VerifiedCupRival): Promise<unknown> {
     return this.cup.verifiedCupLeaderRound(week, round, projection, signal, rival)

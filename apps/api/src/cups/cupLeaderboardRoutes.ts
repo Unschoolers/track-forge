@@ -9,7 +9,7 @@ import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { matchesRemoteCupGhostRevisions } from '../../../../src/domain/race/cupPractice.js'
-import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../../src/domain/race/weeklyCupGhost.js'
+import { decodeCupSubmissionGhosts, decodeFixedLeaderGhost, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../../src/domain/race/weeklyCupGhost.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import type { SqlQuerySpec } from '@azure/cosmos'
 import { admitGoogleCupParticipation } from '../auth/guestLink.js'
@@ -26,7 +26,7 @@ import { cupIdentityHidden, cupRevision, legacyCupCreator, readCupContent, type 
 import { isDigest } from '../tracks/trackBackup.js'
 import { cupPlayerName } from '../auth/playerNames.js'
 import { awardWeeklyCupCompletion, registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
-import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../../src/domain/race/cupLeaderboard.js'
+import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isSoloFixedCupBoard, isWeeklyCupBoard, type CupBoard, type CupSubmission, type CupBoardEntry } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
 import { activeCupWeek } from './cupEffectiveSchedule.js'
@@ -50,6 +50,8 @@ interface CupRecord extends CupContent {
 }
 type CupStandingRecord = CupRecord | (Pick<CupRecord, 'car' | 'timeMs'> & { kind: typeof WITHDRAWN_CUP_RANK })
 type CupRankRecord = Omit<Pick<CupRecord, 'id' | 'leaderboardId' | 'kind' | 'car' | 'timeMs' | '_etag'>, 'kind'> & { kind: string }
+const MAX_CUP_METADATA_JSON = 16_384
+const MAX_CUP_BODY_WITH_GHOSTS = MAX_WEEKLY_GHOST_JSON + MAX_CUP_METADATA_JSON
 const projection = 'c.id, c.kind, c.name, c.creatorKey, c.userId, c.moderated, c._etag, c.car, c.points, c.timeMs'
 function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEntry['avatar']): CupBoardEntry {
   const mine = row.id === id
@@ -57,11 +59,17 @@ function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEnt
     ...(!hidden && avatar ? { avatar } : {}),
     ...(!mine && !hidden && row._etag ? { moderation: { entryId: row.id, revision: cupRevision(row) } } : {}) }
 }
+function requireCupDifficulty(board: CupBoard, difficulty: CupSubmission['difficulty']) {
+  if (difficulty === SOLO_CUP_DIFFICULTY) return
+  if (board === SOLO_WEEKLY_BOARD) throw new HttpError(HTTP_STATUS.badRequest, 'Weekly World Cup has no difficulty categories.')
+  if (isSoloFixedCupBoard(board)) throw new HttpError(HTTP_STATUS.badRequest, 'Solo Cups have no difficulty categories.')
+}
+
 async function readCupCategory(config: ReturnType<typeof getConfig>, query: HttpRequest['query'], now: number) {
   const board = query.get('board')
   const difficulty = query.get('difficulty')
   if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup category.')
-  if (board === SOLO_WEEKLY_BOARD && difficulty !== SOLO_CUP_DIFFICULTY) throw new HttpError(HTTP_STATUS.badRequest, 'Weekly World Cup has no difficulty categories.')
+  requireCupDifficulty(board, difficulty)
   const currentWeek = isWeeklyCupBoard(board) ? await activeCupWeek(config, now) : weeklyCupId(now)
   const rawWeek = query.get('week')
   const week = rawWeek === null ? undefined : Number(rawWeek)
@@ -98,11 +106,11 @@ function createCupReadStore(config: ReturnType<typeof getConfig>, userId: string
     ...(includeAnonymousRanks ? [{ name: '@withdrawn', value: WITHDRAWN_CUP_RANK }] : [])]
   const { leaderboardId, id } = boardAddress(category, userId)
   const safety = cosmosPublicContentSafety(config)
-  const hiddenForViewer = async (rows: readonly CupRecord[]) => {
+  const hiddenForViewer = async (rows: readonly CupContent[]) => {
     const keys = [...new Set(rows.flatMap(row => row.creatorKey ? [row.creatorKey] : []))]
     const [blocks, suspended] = await Promise.all([safety.blocked(userId), safety.suspendedAmong(keys)])
     const blocked = new Set(blocks.map(creator => creator.key))
-    return (row: CupRecord) => cupIdentityHidden(row, blocked, suspended)
+    return (row: CupContent) => cupIdentityHidden(row, blocked, suspended)
   }
   const read = async () => {
     const row = await reader.readRaw(id)
@@ -181,16 +189,19 @@ async function readRank(store: CupReadStore, origin: string | undefined) {
 
 async function readLeaderGhost(store: CupReadStore, origin: string | undefined) {
   const { board, week, currentWeek, queryRows, eligibilityClause, eligibilityParameters, hiddenForViewer, configuration } = store
-  if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(HTTP_STATUS.badRequest, 'Current Weekly Cup required.')
+  const fixed = isSoloFixedCupBoard(board)
+  if (!fixed && (board !== SOLO_WEEKLY_BOARD || week !== currentWeek))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Current Weekly Cup required.')
   if (isVerifiedCup(configuration?.snapshot)) return response(HTTP_STATUS.ok, { leader: null }, origin)
-  const top = await queryRows<CupRecord>({
-    query: `SELECT TOP 1 c.id, c.kind, c.name, c.creatorKey, c.moderated, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
+  const [row] = await queryRows<CupContent & Pick<CupRecord, 'car'>>({
+    query: `SELECT TOP 1 c.id, c.kind, c.name, c.creatorKey, c.moderated, c.car, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
     parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
   }, 1)
-  const row = top[0]
-  if (row?.ghosts && (await hiddenForViewer([row]))(row)) return response(HTTP_STATUS.ok, { leader: null }, origin)
-  const leader = row?.ghosts ? decodeWeeklyLeaderGhost({ name: row.name, timeMs: row.timeMs, rounds: row.ghosts }, week, cupConfigurationResolver(configuration)) : null
-  if (row?.ghosts && (!leader || !matchesRemoteCupGhostRevisions(leader.rounds))) throw new Error('Invalid stored leader replay.')
+  if (!row?.ghosts || (await hiddenForViewer([row]))(row)) return response(HTTP_STATUS.ok, { leader: null }, origin)
+  const value = { name: row.name, timeMs: row.timeMs, rounds: row.ghosts }
+  const leader = fixed ? decodeFixedLeaderGhost(value, board, row.car)
+    : decodeWeeklyLeaderGhost(value, currentWeek, cupConfigurationResolver(configuration))
+  if (!leader || !matchesRemoteCupGhostRevisions(leader.rounds)) throw new Error('Invalid stored leader replay.')
   return response(HTTP_STATUS.ok, { leader }, origin)
 }
 
@@ -315,16 +326,26 @@ function readPublicationRun(store: CupStore, body: Record<string, unknown>) {
   return { run, name }
 }
 
-function publicationGhosts(store: CupStore, body: Record<string, unknown>, run: CupSubmission) {
+function requireCupPublicationRevision(store: CupStore, revision: unknown, hasGhosts: boolean) {
   const { board, configuration } = store
-  const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run, cupConfigurationResolver(configuration))
-  if (body.ghosts !== undefined && (!ghosts || !matchesRemoteCupGhostRevisions(ghosts))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Weekly Cup ghost recordings.')
-  if (configuration?.source === 'published' && (board !== SOLO_WEEKLY_BOARD || !ghosts))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Published Cups require complete solo ghost recordings.')
-  if (configuration?.source === 'published' && body.cupRevision !== configuration.revision)
-    throw new HttpError(body.cupRevision === undefined ? HTTP_STATUS.upgradeRequired : HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
-  if (configuration && body.cupRevision !== undefined && body.cupRevision !== configuration.revision)
+  if (!configuration) return
+  if (configuration.source === 'published') {
+    if (board !== SOLO_WEEKLY_BOARD || !hasGhosts)
+      throw new HttpError(HTTP_STATUS.badRequest, 'Published Cups require complete solo ghost recordings.')
+    if (revision === undefined)
+      throw new HttpError(HTTP_STATUS.upgradeRequired, 'Cup revision changed. Refresh the Cup.')
+  }
+  if (revision !== undefined && revision !== configuration.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
+}
+
+function publicationGhosts(store: CupStore, body: Record<string, unknown>, run: CupSubmission) {
+  const ghosts = body.ghosts === undefined ? undefined : decodeCupSubmissionGhosts(body.ghosts, run, cupConfigurationResolver(store.configuration))
+  if (body.ghosts !== undefined && (!ghosts || !matchesRemoteCupGhostRevisions(ghosts))) {
+    const message = isSoloFixedCupBoard(store.board) ? 'Invalid solo Cup ghost recordings.' : 'Invalid Weekly Cup ghost recordings.'
+    throw new HttpError(HTTP_STATUS.badRequest, message)
+  }
+  requireCupPublicationRevision(store, body.cupRevision, ghosts !== undefined)
   return ghosts
 }
 
@@ -402,7 +423,8 @@ type CupMutation =
   | { action: 'claim-reward'; weeklyReward: string }
 
 async function processCupPost(store: CupStore, request: HttpRequest, origin: string | undefined): Promise<CupMutation> {
-  const body = await readBody(request, store.board === SOLO_WEEKLY_BOARD ? MAX_WEEKLY_GHOST_JSON + 16384 : 16384)
+  const supportsGhosts = store.board === SOLO_WEEKLY_BOARD || isSoloFixedCupBoard(store.board)
+  const body = await readBody(request, supportsGhosts ? MAX_CUP_BODY_WITH_GHOSTS : MAX_CUP_METADATA_JSON)
   const moderationResponse = await reportOrBlock(store, body, origin)
   if (moderationResponse) return { response: moderationResponse }
   if (body.action === 'withdraw') {
@@ -431,7 +453,7 @@ async function servePartitionedRewardClaim(store: CupReadStore, request: HttpReq
 
 async function servePartitionedCupRequest(store: CupReadStore, category: CupCategory, request: HttpRequest, origin: string | undefined, context: InvocationContext) {
   if (request.method === 'GET') return serveCupGet(store, request, origin, context)
-  const body = await readBody(request, MAX_WEEKLY_GHOST_JSON + 16384)
+  const body = await readBody(request, MAX_CUP_BODY_WITH_GHOSTS)
   const moderation = await reportOrBlock(store, body, origin)
   if (moderation) return moderation
   if (body.action === 'claim-reward') return servePartitionedRewardClaim(store, request, origin, context)

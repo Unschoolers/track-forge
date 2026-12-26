@@ -7,7 +7,7 @@ import { CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE } from '@
 import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
 import { expect, it, vi } from 'vitest'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
-import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+import { CUP_BOARDS, weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { newQuestLedger } from '@/domain/progression/quests'
 
 const identity = () => ({
@@ -57,6 +57,31 @@ it('requests a rank-only Cup response and decodes exact rank or unranked status'
   expect(String(transport.mock.calls.at(-1)?.[0])).toContain('response=rank')
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ ranking: 'time-v1', rank: null })))
   await expect(client.cupRank('weekly-v2', 'normal', undefined, 20700)).resolves.toEqual({ ranking: 'time-v1', rank: null })
+})
+
+it('loads the fixed Cup leader through the authenticated board route without a week', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const board = 'classic-v2'
+  const pose = { x: 0, y: 0, z: 0, angle: 0, structureRunId: null }
+  const replay = { car: 'red', laps: 1, time: 10, conditions: { difficulty: 'normal', lighting: 'day', weather: 'clear' },
+    frames: [{ ...pose, t: 0 }, { ...pose, t: 10 }] }
+  const rounds = CUP_BOARDS[board].map(trackId => ({ trackId, revision: 0, replay }))
+  const leader = { name: 'Racer', timeMs: 40_000, rounds }
+  transport.mockResolvedValueOnce(Response.json({ leader }))
+  await expect(client.fixedCupLeaderGhost(board)).resolves.toEqual(leader)
+  const request = new URL(String(transport.mock.calls.at(-1)?.[0]))
+  expect(request.pathname).toBe('/api/trackforge/cup-leaderboard')
+  expect(Object.fromEntries(request.searchParams)).toEqual({ board, difficulty: 'normal', response: 'leader-ghost' })
+  expect(transport.mock.calls.at(-1)?.[1]).toMatchObject({ method: 'GET', credentials: 'omit',
+    headers: { Authorization: 'Bearer google-id-token' } })
+
+  transport.mockResolvedValueOnce(Response.json({ leader: null }))
+  await expect(client.fixedCupLeaderGhost(board)).resolves.toBeNull()
+
+  transport.mockResolvedValueOnce(Response.json({ leader: { ...leader, timeMs: 1 } }))
+  await expect(client.fixedCupLeaderGhost(board)).rejects.toThrow('The leaderboard ghost is invalid.')
 })
 
 it('sends the selected verified Cup rival and pinned projection using the existing authenticated endpoint', async () => {

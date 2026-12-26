@@ -7,7 +7,8 @@ import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
 import { cupExtraReward, cupSnapshotRevisionPayload, isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
 import { compatibleWeeklyCupRevision, requireLegacyCupRace } from '@/application/race/weeklyCupCompatibility'
-import { decodeWeeklySubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
+import { FixedCupStart } from '@/application/race/fixedCupStart'
+import { decodeCupSubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { rememberCommunityPolicy } from '@/application/progression/communityConsent'
@@ -19,8 +20,8 @@ import type { Track } from '@/domain/model'
 import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, CUP_RANKING } from '@/domain/race/cupLeaderboard'
-import { MAX_CUP_ROUNDS, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createSoloWeeklyCup, createConfiguredSoloCup, cupWeeklyResolver, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, CUP_RANKING, type SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
+import { MAX_CUP_ROUNDS, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, fixedCupBoardForView, fixedCupSummary, queuedCupResult, completedCupSubmission, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createSoloFixedCup, createSoloWeeklyCup, createConfiguredSoloCup, cupWeeklyResolver, advanceCup, cupGhostSetup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
 type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-refresh-weekly' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'prepare-weekly-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
 
@@ -88,6 +89,7 @@ export class CupFlow {
   private preCupTrack: Track | null = null
   private publication: AbortController | undefined
   private weeklyStart: AbortController | undefined
+  private readonly fixedStart: FixedCupStart
   private menuRequest: AbortController | undefined
   private menuOwner: string | undefined
   private menuEpoch: number | undefined
@@ -98,11 +100,12 @@ export class CupFlow {
 
   constructor(private readonly dependencies: CupFlowDependencies) {
     this.menuCache = new WeeklyCupMenuCache(dependencies.weeklyMenuStorage)
+    this.fixedStart = new FixedCupStart(dependencies.cloud)
   }
 
   get previousTrack(): Track | null { return this.preCupTrack }
 
-  destroy(): void { this.publication?.abort(); this.publication = undefined; this.weeklyStart?.abort(); this.weeklyStart = undefined; this.menuRequest?.abort(); this.menuRequest = undefined }
+  destroy(): void { this.fixedStart.cancel(); this.publication?.abort(); this.publication = undefined; this.weeklyStart?.abort(); this.weeklyStart = undefined; this.menuRequest?.abort(); this.menuRequest = undefined }
 
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
@@ -142,12 +145,19 @@ break
     return true
   }
 
+  projectMenu(state: AppSnapshot): AppSnapshot { return this.projectWeeklyMenu(this.fixedStart.project(state)) }
+
   /** Restore only the current account's active display data; never authorize racing from cache. */
-  projectWeeklyMenu(state: AppSnapshot): AppSnapshot {
+  private projectWeeklyMenu(state: AppSnapshot): AppSnapshot {
     const cloud = this.dependencies.cloud
     const owner = cloud?.snapshot()?.userId
     const epoch = cloud?.accountEpoch?.()
     if (owner === this.menuOwner && epoch === this.menuEpoch) return this.expireWeeklyMenu(state)
+    return this.restoreMenu(state, owner, epoch)
+  }
+
+  private restoreMenu(state: AppSnapshot, owner: string | undefined, epoch: number | undefined): AppSnapshot {
+    const cloud = this.dependencies.cloud
     const switchedOwner = this.menuOwner !== undefined && this.menuOwner !== owner
     this.resetMenuResources()
     const rehearsal = Boolean(cloud?.rehearsalKey?.())
@@ -363,20 +373,31 @@ break
   }
 
 
-    private dispatchStartCup(command: CupCommand): boolean {
-    switch (command.type) {
-      case 'start-cup': {
-if (this.state.overlay.type !== 'cup' || !this.preserveStoredRewards()) break
-const ids = cupLineupForView(this.state.overlay.view, this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS)
-if (!this.validateCupTracks(ids) || !this.preserveCompletedCheckpoint()) break
-this.preCupTrack = this.state.currentTrack
-this.launchCupRace(createCup(this.state.preferences.car, this.state.preferences.difficulty, ids, this.dependencies.rewardOwner?.()))
-break
-}
-      default:
-        return false
-    }
+  private dispatchStartCup(command: CupCommand): boolean {
+    if (command.type !== 'start-cup') return false
+    const { overlay } = this.state
+    if (overlay.type !== 'cup' || this.fixedStart.pending || !this.preserveStoredRewards()) return true
+    const ids = cupLineupForView(overlay.view, this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS)
+    if (!this.validateCupTracks(ids) || !this.preserveCompletedCheckpoint() || this.state.overlay !== overlay) return true
+    const { car, difficulty } = this.state.preferences
+    const owner = this.dependencies.rewardOwner?.()
+    const board = fixedCupBoardForView(overlay.view)
+    this.preCupTrack = this.state.currentTrack
+    if (board) this.startFixedCup(board, createSoloFixedCup(board, car, owner))
+    else this.launchCupRace(createCup(car, difficulty, ids, owner))
     return true
+  }
+
+  private startFixedCup(board: SoloFixedCupBoard, cup: CircuitCup): void {
+    if (!this.weeklyOwner() || !this.dependencies.cloud?.fixedCupLeaderGhost) {
+      this.launchCupRace(cup)
+      return
+    }
+    const state = this.state
+    void this.fixedStart.load(board, state, next => this.update(next), leader => {
+      if (this.state.overlay !== state.overlay) return
+      this.launchCupRace({ ...cup, leaderGhost: this.leaderTracksMatch(leader) ? leader : null })
+    })
   }
 
   private dispatchStartWeeklyCup(command: CupCommand): boolean {
@@ -440,6 +461,7 @@ break
 
   private resumeValidatedCheckpoint(cup: CircuitCup): void {
     this.preCupTrack = this.state.currentTrack
+    if (cup.fixedBoard && !this.leaderTracksMatch(cup.leaderGhost ?? null)) cup = { ...cup, leaderGhost: null }
     if (cup.rounds.length > cup.index && cup.index === cupRoundCount(cup) - 1) {
       this.update({ ...this.state, cup, overlay: { type: 'cup-final' } })
     } else if (this.validateCupTracks(cupTrackIds(cup))) {
@@ -448,16 +470,16 @@ break
   }
 
   private resumeBlockReason(cup: CircuitCup): string | undefined {
-    const unfinished = cup.rounds.length < cupRoundCount(cup)
-    if (cup.weeklyId !== undefined && unfinished && (!this.weeklyOwner() || cup.rewardOwner !== this.weeklyOwner())) {
-      return `Connect the original ${GAME_NAME} account in Profile to resume the Weekly Cup.`
+    const wrongCar = 'This Cup used the wrong car. Start a new Weekly Cup.'
+    const week = cup.weeklyId
+    if (week === undefined) return cup.solo && !cup.fixedBoard ? wrongCar : undefined
+    if (cup.rounds.length < cupRoundCount(cup)) {
+      const owner = this.weeklyOwner()
+      if (!owner || cup.rewardOwner !== owner) return `Connect the original ${GAME_NAME} account in Profile to resume the Weekly Cup.`
+      if (cup.solo && cup.leaderGhost === undefined) return 'Start a new Weekly Cup to race the global leader.'
+      if (!cupPublicationOpen(cup)) return 'The Weekly Cup has ended. Start the current Cup.'
     }
-    if (cup.solo && cup.leaderGhost === undefined && unfinished) return 'Start a new Weekly Cup to race the global leader.'
-    if (cup.weeklyId !== undefined && unfinished && !cupPublicationOpen(cup)) return 'The Weekly Cup has ended. Start the current Cup.'
-    if (cup.solo && (cup.weeklyId === undefined || cup.car !== cupWeeklyResolver(cup)(cup.weeklyId).car)) {
-      return 'This Cup used the wrong car. Start a new Weekly Cup.'
-    }
-    return undefined
+    return cup.solo && cup.car !== cupWeeklyResolver(cup)(week).car ? wrongCar : undefined
   }
 
   private dispatchPublication(command: CupCommand): boolean {
@@ -706,10 +728,14 @@ case 'cup-discard-publication': {
   }
 
   private assertWeeklyLeaderTracks(leader: WeeklyLeaderGhost | null): void {
-    if (leader?.rounds.some(round => {
+    if (!this.leaderTracksMatch(leader)) throw new Error('The leader uses a different track revision. Update the game.')
+  }
+
+  private leaderTracksMatch(leader: WeeklyLeaderGhost | null): boolean {
+    return leader === null || leader.rounds.every(round => {
       const track = this.cupTrack(round.trackId)
-      return !track || (track.raceRevision ?? track.updatedAt) !== round.revision
-    })) throw new Error('The leader uses a different track revision. Update the game.')
+      return track !== undefined && (track.raceRevision ?? track.updatedAt) === round.revision
+    })
   }
 
   /** Finish is the explicit publication intent. The result is durable before the request starts. */
@@ -777,12 +803,12 @@ case 'cup-discard-publication': {
     const pending = pendingCupPublications(original)
     if (!original || !pending.some(entry => cupPublicationKey(entry) === key)) return undefined
     if (cupPublicationOwner(cup)) return key
-    const bound = { ...cup, publicationOwner: owner }
+    const bound = { ...queuedCupResult(cup), publicationOwner: owner }
     const latest = original.lastCompleted
     const updated = {
       ...original,
       pendingPublications: pending.map(entry => cupPublicationKey(entry) === key ? bound : entry),
-      ...(latest && cupPublicationKey(latest) === key ? { lastCompleted: bound } : {}),
+      ...(latest && cupPublicationKey(latest) === key ? { lastCompleted: fixedCupSummary(bound) } : {}),
     }
     if (!this.commitProgress(updated)) {
       if (finish) {
@@ -811,8 +837,8 @@ case 'cup-discard-publication': {
   }
 
   private async submitPublication(cup: CircuitCup, request: CupPublicationRequest): Promise<string | undefined> {
-    const ghosts = decodeWeeklySubmissionGhosts(cup.roundGhosts, request.run, cupWeeklyResolver(cup))
-    if (cup.solo && cup.leaderGhost !== undefined && !ghosts) throw new Error('Complete replay recordings are required for a new Weekly Cup result.')
+    const ghosts = decodeCupSubmissionGhosts(cup.roundGhosts, request.run, cupWeeklyResolver(cup))
+    if (request.run.board === SOLO_WEEKLY_BOARD && cup.leaderGhost !== undefined && !ghosts) throw new Error('Complete replay recordings are required for a new Weekly Cup result.')
     const name = validCupName(request.name) ? request.name : 'Player'
     const publish = request.cloud.publishCupResult
     if (!publish) throw new Error('Cup publication is unavailable.')
@@ -875,15 +901,16 @@ case 'cup-discard-publication': {
   private archiveCompletion(progress: CupProgress, cup: CircuitCup): CupProgress | undefined {
     const pending = pendingCupPublications(progress)
     const key = cupPublicationKey(cup)
-    if (!pending.some(entry => cupPublicationKey(entry) === key)) {
-      const now = Date.now()
-      if (cupPublicationOpen(cup, now) && pending.filter(entry => cupPublicationOpen(entry, now)).length >= MAX_PENDING_CUP_PUBLICATIONS) {
-        this.update({ ...this.state, notice: 'Pending Cup results are full. Publish or discard a saved result before continuing.' })
-        return undefined
-      }
-      return { ...progress, lastCompleted: cup, lastCompletedPublished: false, pendingPublications: [...pending, cup] }
+    const existing = pending.find(entry => cupPublicationKey(entry) === key)
+    const now = Date.now()
+    if (!existing && cupPublicationOpen(cup, now) && pending.filter(entry => cupPublicationOpen(entry, now)).length >= MAX_PENDING_CUP_PUBLICATIONS) {
+      this.update({ ...this.state, notice: 'Pending Cup results are full. Publish or discard a saved result before continuing.' })
+      return undefined
     }
-    return { ...progress, lastCompleted: cup, lastCompletedPublished: false, pendingPublications: pending }
+    const queued = queuedCupResult(cup)
+    const upgrade = existing && queued.fixedBoard && queued.roundGhosts && !existing.roundGhosts
+    const publications = existing ? pending.map(entry => upgrade && entry === existing ? queued : entry) : [...pending, queued]
+    return { ...progress, lastCompleted: fixedCupSummary(cup), lastCompletedPublished: false, pendingPublications: publications }
   }
 
   private preserveCompletedCheckpoint(): boolean {
@@ -948,7 +975,7 @@ case 'cup-discard-publication': {
       this.update({ ...this.state, notice: 'The next Cup track is unavailable.' })
       return
     }
-    const playerTuning = cup.solo ? playerTuningForBuild(cup.car, this.state.preferences.playerBuilds?.[cup.car]) : undefined
+    const playerTuning = cup.weeklyId !== undefined && cup.solo ? playerTuningForBuild(cup.car, this.state.preferences.playerBuilds?.[cup.car]) : undefined
     this.dependencies.raceSession.start(track, {
       car: cup.car,
       ...(playerTuning ? { playerTuning } : {}),
@@ -957,8 +984,7 @@ case 'cup-discard-publication': {
         ? cupRoundRaceSettings(cup.weeklyConfiguration.snapshot.roundSettings, cup.index, track.lighting) : { laps: 1 }),
 
       mode: cup.solo ? 'time-trial' : 'normal',
-      ...(cup.solo ? { weeklyGhost: cup.leaderGhost?.rounds[cup.index]?.replay ?? null,
-        ...(cup.leaderGhost ? { weeklyGhostName: cup.leaderGhost.name } : {}) } : {}),
+      ...cupGhostSetup(cup),
       gridPositions: cup.solo ? [0, 1, 2, 3] : cupGridPositions(cup),
     })
     const { progress, notice } = this.persistCup(cup)

@@ -337,7 +337,7 @@ export class AppController {
     const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
     const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation({ ...restoredTrack,
       careerRun: this.driver.status() }))
-    this.state = this.attachMastery(this.cupFlow.projectWeeklyMenu(normalized))
+    this.state = this.attachMastery(this.cupFlow.projectMenu(normalized))
     this.retryCareerOnTransition(enteringHome)
     this.finishStateTransition(this.state, enteringHome, leavingRace, closingNearby)
   }

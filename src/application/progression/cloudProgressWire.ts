@@ -40,7 +40,7 @@ import type { RewardIntegrity, WeeklyRewardSubmission } from '@/domain/progressi
 import type { CarId, DifficultyId } from '@/domain/model'
 import { isCarId } from '@/domain/carId'
 import type { ChampionshipRoster, ChampionshipStandings } from '@/domain/race/seasonChampionship'
-import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, CupSubmission } from '@/domain/race/cupLeaderboard'
+import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, CupSubmission, SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
 import type { DeviceSessionDiagnostics } from './deviceSession'
 import { decodeShopWallet, type ShopWallet } from '@/domain/progression/shopWallet'
 import type { ShopClient } from './shopClient'
@@ -315,6 +315,7 @@ export interface CloudProgressPort {
   verifiedCupLeaderRound?(week: number, round: number, projection?: string, signal?: AbortSignal, rival?: VerifiedCupRival): Promise<unknown>
   weeklyCupCourse?(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse>
   weeklyLeaderGhost?(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null>
+  fixedCupLeaderGhost?(board: SoloFixedCupBoard, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
   claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
   inbox?(before?: string, signal?: AbortSignal, unreadOnly?: boolean): Promise<InboxPage>
