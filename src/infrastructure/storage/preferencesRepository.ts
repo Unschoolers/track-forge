@@ -30,6 +30,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   comfortCameraEnabled: false,
   graphicsQuality: 'medium',
   showFps: false,
+  showGhost: true,
   steeringLayout: 'drag',
   steeringHand: 'left',
   controlSize: 'standard',
@@ -90,7 +91,8 @@ const SNAPSHOT_KEYS = [
   STORAGE_KEYS.favoriteTrackIds, STORAGE_KEYS.audio, STORAGE_KEYS.musicVolume,
   STORAGE_KEYS.soundEffectsVolume, STORAGE_KEYS.haptics, STORAGE_KEYS.dynamicZoom,
   STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera,
-  STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout, STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner,
+  STORAGE_KEYS.showFps, STORAGE_KEYS.showGhost, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout,
+  STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner,
 ] as const
 
 const LEGACY_HANDLING_KEY = 'trackforge-handling-mode'
@@ -107,7 +109,11 @@ function snapshotValues(raw: string | null): Record<string, string> | null {
     const legacy = !Object.hasOwn(record, STORAGE_KEYS.pedalMode) &&
       Object.hasOwn(record, LEGACY_HANDLING_KEY)
     // New optional settings must not invalidate older authoritative snapshots.
-    const optionalKeys: readonly string[] = [STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout, STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner]
+    const optionalKeys: readonly string[] = [
+      STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps,
+      STORAGE_KEYS.showGhost, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout,
+      STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner,
+    ]
     const presentKeys = SNAPSHOT_KEYS.filter(key =>
       !optionalKeys.includes(key) || Object.hasOwn(record, key))
     const keys = legacy ? presentKeys.map(key =>
@@ -216,6 +222,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       ),
       graphicsQuality: graphicsQuality === 'low' || graphicsQuality === 'high' ? graphicsQuality : 'medium',
       showFps: boolean(read(STORAGE_KEYS.showFps), DEFAULT_PREFERENCES.showFps ?? false),
+      showGhost: boolean(read(STORAGE_KEYS.showGhost), DEFAULT_PREFERENCES.showGhost ?? true),
       comfortCameraEnabled: read(STORAGE_KEYS.comfortCamera) === '1',
       dynamicZoomEnabled: boolean(
         read(STORAGE_KEYS.dynamicZoom),
@@ -265,6 +272,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.comfortCamera]: encodeBoolean(preferences.comfortCameraEnabled === true),
       [STORAGE_KEYS.graphicsQuality]: preferences.graphicsQuality ?? 'medium',
       [STORAGE_KEYS.showFps]: encodeBoolean(preferences.showFps === true),
+      [STORAGE_KEYS.showGhost]: encodeBoolean(preferences.showGhost !== false),
       [STORAGE_KEYS.reactionLoadout]: JSON.stringify(decodeReactionLoadout(preferences.reactionLoadout) ?? null),
       [STORAGE_KEYS.avatarPlacements]: JSON.stringify(normalizeAvatarPlacements(preferences.avatarPlacements)),
       [STORAGE_KEYS.neonColor]: isPaintColor(preferences.neonColor) ? preferences.neonColor : '',

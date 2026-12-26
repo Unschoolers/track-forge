@@ -3,6 +3,7 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 
 export function createPauseModal(actions: {
   readonly shopTrial?: boolean
+  readonly cupTraining?: boolean
   readonly cupRestart?: { readonly remaining: number; readonly busy: boolean } | undefined
   readonly resume: () => void
   readonly restart: () => void
@@ -11,6 +12,7 @@ export function createPauseModal(actions: {
   readonly abandon: () => void
   readonly exportRace?: (() => void) | undefined
 }): HTMLElement {
+  if (actions.cupTraining) return createTrainingPause(actions)
   const frame = createModalFrame(
     actions.shopTrial ? 'Test drive paused' : 'Race paused',
     actions.shopTrial ? 'Try this look without affecting your progress.' : 'Controls stay hidden until you resume.',
@@ -44,6 +46,17 @@ export function createPauseModal(actions: {
       actions.abandon,
       'button button-danger',
     ),
+  )
+  return frame.overlay
+}
+
+function createTrainingPause(actions: Parameters<typeof createPauseModal>[0]): HTMLElement {
+  const frame = createModalFrame('Training paused', 'No Cup attempts, records or rewards are affected.', undefined, 'pause-modal')
+  frame.body.classList.add('menu-buttons')
+  frame.body.append(
+    button('RESUME', 'resume-race', actions.resume, 'button button-primary'),
+    button('RESTART TRAINING', 'restart-race', actions.restart),
+    button('BACK TO CUP', 'abandon-race', actions.abandon),
   )
   return frame.overlay
 }

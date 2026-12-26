@@ -25,7 +25,7 @@ interface Run {
 
 function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined {
   const { track, setup } = snapshot
-  if (!track || !setup || setup.cupPractice || isVehicleTestDrive(setup)) return undefined
+  if (!track || !setup || setup.cupPractice || setup.cupTraining || isVehicleTestDrive(setup)) return undefined
   const mode = setup.mode ?? 'normal'
   if (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') return undefined
   const { signedSource: _signedSource, signedChallengeSource: _signedChallengeSource, inboxCourse: _inboxCourse,

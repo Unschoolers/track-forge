@@ -51,3 +51,33 @@ Verified daily/weekly quest claims and driver-level paint claims resolve the cur
 ## Paint presentation
 
 Inventory responses carry the featured paint car resolved by the server for the response's ledger week. The same resolution is reused for live quest and driver-level claims; event-claim responses preserve this metadata. Quests, Garage and My Paints display the confirmed car and existing domain probability table. If an older API does not send the field, actual cloud presentation omits unverified odds rather than inventing a featured car. The device-only preview still uses the bundled rotation. The ordinary inventory refresh updates the metadata; an already loaded screen is not a real-time subscription.
+
+## Player Cup Training
+
+The active Weekly Cup lineup exposes a per-round Train action. Training uses the
+selected ready menu revision and the exact resolved course, featured stock car,
+solo difficulty, lighting and weather. It is a distinct, local-only session;
+owner certification and official Cup attempt flows are never invoked. Missing
+or stale course/configuration data cannot be used to launch a different round.
+
+On circuits, the application advances a finite lap goal ahead of the player as
+accepted lap boundaries are crossed, so the physics engine and verified race finish
+contract are unchanged and the car continues driving without a new countdown.
+Point-to-point stages retain their real finish and may be retried without limit.
+The training HUD shows current/last/best valid lap (or stage) time and the last
+completed lap's signed delta from the previous session best. A negative delta
+means an improvement. Recoveries invalidate the affected lap; the next valid
+lap can still improve the best. Restarting the same training round retains its
+best time; selecting a round or leaving training discards it. No world-lap record
+is inferred from multi-round Cup times; a flying lap is not directly comparable
+to a standing-start official round.
+
+Training never records a score, ghost, replay diagnostics, driving-time event,
+quest, XP, reward, race history, ranked proof or Cup attempt/start/retry. Cup
+checkpoints and official session identity are not replaced or persisted. Exit
+returns to the Cup menu. The session keeps only bounded in-memory timing; there
+is no new storage, server endpoint, entitlement or physics compatibility version.
+
+Verification: focused session, controller and HUD component tests, standards,
+mobile portrait/landscape layout and unchanged packaged verifier digest. Existing
+official Cup proof/attempt regression suites remain required.

@@ -83,6 +83,18 @@ function lapAnnouncement({ lap, totalLaps, lastLapTime }: RaceSessionSnapshot['t
 	}
 }
 
+function canAnnouncePosition(snapshot: RaceSessionSnapshot): boolean {
+	const { telemetry, setup } = snapshot
+	return telemetry.vehicleCount > 1 && Boolean(
+		((setup?.mode ?? 'normal') === 'normal' || (setup?.mode === 'nearby' && telemetry.positionKnown))
+	)
+}
+
+function crossedLap(telemetry: RaceSessionSnapshot['telemetry'], lastLap: number | null, racing: boolean): boolean {
+	return racing && telemetry.routeKind !== 'point-to-point' && lastLap !== null &&
+		telemetry.lap === lastLap + 1 && telemetry.lap < telemetry.totalLaps
+}
+
 /** Owns the timing transitions for lap and confirmed-position announcements. */
 export class RaceHudAnnouncements {
 	private readonly positions = new RaceHudPositionTracker()
@@ -96,17 +108,16 @@ export class RaceHudAnnouncements {
 	}
 
 	update(snapshot: RaceSessionSnapshot, now: number): RaceHudAnnouncement | null {
+		if (snapshot.setup?.cupTraining) {
+			this.reset()
+			return null
+		}
 		const telemetry = snapshot.telemetry
 		const phase = telemetry.phase
 		const racing = phase === 'running' && snapshot.state?.paused !== true && telemetry.elapsed >= 0.7
-		const nearby = snapshot.setup?.mode === 'nearby'
-		const canAnnouncePosition = telemetry.vehicleCount > 1 && Boolean(
-			((snapshot.setup?.mode ?? 'normal') === 'normal' || (nearby && telemetry.positionKnown))
-		)
-		const lapCrossed = racing && telemetry.routeKind !== 'point-to-point' && this.lastLap !== null &&
-			telemetry.lap === this.lastLap + 1 && telemetry.lap < telemetry.totalLaps
+		const lapCrossed = crossedLap(telemetry, this.lastLap, racing)
 		const positionChange = this.positions.update(
-			telemetry.position, racing, canAnnouncePosition, now, now >= this.bannerUntil && !lapCrossed,
+			telemetry.position, racing, canAnnouncePosition(snapshot), now, now >= this.bannerUntil && !lapCrossed,
 		)
 
 		let announcement: RaceHudAnnouncement | null = null

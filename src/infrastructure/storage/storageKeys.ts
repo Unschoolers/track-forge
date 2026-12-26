@@ -28,6 +28,7 @@ export const STORAGE_KEYS = {
   comfortCamera: 'trackforge-comfort-camera',
   graphicsQuality: 'trackforge-graphics-quality',
   showFps: 'trackforge-show-fps',
+  showGhost: 'trackforge-show-ghost',
   reactionLoadout: 'trackforge-reaction-loadout-v1',
   avatarPlacements: 'trackforge-avatar-placements-v1',
   neonColor: 'trackforge-neon-color',

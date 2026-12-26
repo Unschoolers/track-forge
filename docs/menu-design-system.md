@@ -289,3 +289,9 @@ Paint rewards use a transparent artwork layer over the originating screen with a
 ## Shop opening
 
 Show the selected car while the first catalog loads. Use the last published public catalog for immediate previews on later visits. Keep transactions and test drives disabled until receipt recovery, account refresh and current offers are confirmed. Only show an empty category after a successful check.
+
+## Cup and ghost race preparation
+
+Championship owns the event spotlight and standings. Weekly preparation opens on the ordered course strip. Each Train action uses the exact Cup revision and round. Rules, deadlines, reward previews and standings are available from the information button. The optional Garage opens on the event car and returns to preparation without starting a run. Verified Cups keep stock performance. Legacy Cups retain their tuning step.
+
+Cup, personal, creator and friend preparation use the equipped car artwork and the same Show ghost preference as Options → Display. The preference defaults to on and persists on this device. Hiding a ghost affects the preview and replay car drawing only. It leaves the selected opponent, target time, timing comparisons, replay evidence and official attempts intact. Nearby human opponents remain visible.

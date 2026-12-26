@@ -5,6 +5,7 @@ import { PlayerIdentityCoordinator } from '@/application/progression/playerIdent
 import { NearbyGameCoordinator } from '@/application/multiplayer/nearbyGameCoordinator'
 import { OfficialCupFlow } from '@/application/race/officialCupFlow'
 import { CupPracticeFlow } from '@/application/race/cupPracticeFlow'
+import { CupTrainingFlow } from '@/application/race/cupTrainingFlow'
 import { CupFlow } from '@/application/race/cupFlow'
 import { RaceGameCoordinator } from '@/application/race/raceGameCoordinator'
 import { readShopTrialConfig } from '@/application/race/shopTrialConfig'
@@ -234,6 +235,8 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
   })
   const officialCup = new OfficialCupFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
   const cupPractice = new CupPracticeFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
+  const cupTraining = new CupTrainingFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession,
+    geometry: dependencies.geometry, now: wiring.now, nearbyBusy: () => (dependencies.nearby?.snapshot()?.phase ?? 'idle') !== 'idle' })
   const nearbyFlow = new NearbyGameCoordinator({
     nearby: dependencies.nearby,
     raceSession: dependencies.raceSession,
@@ -263,5 +266,5 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
     ...stateAccess,
     dispatch: wiring.dispatch,
   })
-  return { cupFlow, cupPractice, officialCup, nearbyFlow, navigation }
+  return { cupFlow, cupPractice, cupTraining, officialCup, nearbyFlow, navigation }
 }

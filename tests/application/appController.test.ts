@@ -1420,6 +1420,11 @@ describe('AppController', () => {
     expect(save).toHaveBeenCalledTimes(3)
     controller.dispatch({ type: 'set-preferences', preferences: { ...raceAgainPreferences(controller.snapshot()), raceLaps: 4, raceMode: 'ghost' } })
     expect(controller.snapshot().preferences).toEqual({ ...preferences, musicVolume: 0.5, playerBuilds: DEFAULT_PLAYER_BUILDS })
+    const beforeVisibility = controller.snapshot()
+    controller.dispatch({ type: 'set-ghost-visibility', showGhost: false })
+    expect(save).toHaveBeenLastCalledWith({ ...beforeVisibility.preferences, showGhost: false })
+    expect(controller.snapshot().preferences.showGhost).toBe(false)
+    expect(controller.snapshot().raceAgainSelection).toBe(beforeVisibility.raceAgainSelection)
     controller.dispatch({ type: 'start-race', setupMode: 'ghost' })
     expect(start).not.toHaveBeenCalled()
     expect(controller.snapshot().notice).toContain('ghost is no longer available')
@@ -1427,7 +1432,7 @@ describe('AppController', () => {
     expect(start).toHaveBeenCalledWith(track, expect.objectContaining({
       car: 'green', difficulty: 'hard', laps: 4, mode: 'normal', lighting: 'night', weather: 'thunderstorm',
     }))
-    expect(save).toHaveBeenCalledTimes(3)
+    expect(save).toHaveBeenCalledTimes(4)
     expect(saveLast).toHaveBeenCalledOnce()
   })
 
