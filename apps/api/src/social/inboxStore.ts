@@ -1,5 +1,5 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { createHash, randomInt } from 'node:crypto'
+import { randomInt } from 'node:crypto'
 import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, type InboxMessage, type InboxPage, type InboxEvent } from '../../../../src/domain/progression/inbox.js'
 import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import type { RacerCardAward } from '../../../../src/domain/progression/racerCards.js'
@@ -14,6 +14,7 @@ import { addRandomCans, featuredPaintCar, paintTotal } from '../../../../src/dom
 import { periodIds } from '../../../../src/domain/progression/quests.js'
 import { listTrackChallengeEvents } from './trackChallengeStore.js'
 import { friendRequestEvents } from './friendService.js'
+import { inboxMessageId } from './inboxMessageId.js'
 
 type Event = { event: InboxEvent; createdAt: number; sourceId: string }
 type StoredMessage = Omit<InboxMessage, 'event'> & { event?: InboxEvent; broadcastId?: string } & { kind: 'inbox-message'; userId: string; schemaVersion: 1; expiresAt: number; ttl: number; _etag?: string }
@@ -25,8 +26,7 @@ function ttl(expiresAt: number, now: number): number {
 export function messageFor(userId: string, event: Event, now: number): StoredMessage | null {
   const expiresAt = event.createdAt + INBOX_RETENTION_MS
   if (event.createdAt > now || expiresAt <= now) return null
-  const hash = createHash('sha256').update(JSON.stringify([event.event.kind, event.sourceId])).digest('hex')
-  const id = `${String(event.createdAt).padStart(13, '0')}:${hash}`
+  const id = inboxMessageId(event.event.kind, event.sourceId, event.createdAt)
   const message = decodeInboxMessage({ id, event: event.event, createdAt: event.createdAt, readAt: null })
   if (!message) throw new Error('Invalid automated inbox event.')
   return { ...message, kind: 'inbox-message', userId, schemaVersion: 1, expiresAt, ttl: ttl(expiresAt, now) }

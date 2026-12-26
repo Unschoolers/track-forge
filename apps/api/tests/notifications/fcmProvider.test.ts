@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { winterSeason } from '../../../../src/domain/progression/seasonDefinition.js'
+import { WEEKLY_CUP_START } from '../../../../src/domain/race/weeklyEvents.js'
 import { buildFcmMessage, classifyFcmResponse, configuredFcmProvider, isFcmConfigured } from '../../src/notifications/fcmProvider.js'
 import { defaultPushRule, gameNotificationJob, manualNotificationJob, type NotificationEvent } from '../../src/notifications/notificationModel.js'
 import { decodePushDevice, type PushDevice } from '../../src/notifications/pushDeviceStore.js'
@@ -42,7 +44,55 @@ it('includes the recipient in private FCM data and keeps public data recipient-f
   }
   const privateJob = gameNotificationJob(event, defaultPushRule(event.type), now)
   expect(buildFcmMessage(device, privateJob, now).data).toMatchObject({ recipientId: '1234', type: 'challenge.received' })
+  expect(buildFcmMessage(device, privateJob, now).data).not.toHaveProperty('targetId')
   expect(buildFcmMessage(device, job, now).data).not.toHaveProperty('recipientId')
+})
+
+it.each([
+  {
+    type: 'challenge.received', id: 'a'.repeat(64),
+    targetId: '1797940800000:3faa9a98be6ce0167aa7bbd4066fd78330c32a1c7a7df309707e80aacdda4e72',
+  },
+  {
+    type: 'friend_request.received', id: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307',
+    targetId: '1797940800000:b8563f671eef439fabac6a5a40fecfcb748ff6a6e3b1042672128d8297ff4d6e',
+  },
+] as const)('sends the exact inbox message ID for $type on both platforms', ({ type, id, targetId }) => {
+  const event: NotificationEvent = { id, type, occurredAt: now, recipientId: device.userId, variables: {} }
+  const privateJob = gameNotificationJob(event, defaultPushRule(type), now)
+  const data = { title: privateJob.title, body: privateJob.body, eventId: privateJob.id, type, recipientId: device.userId, targetId }
+  expect(buildFcmMessage(device, privateJob, now).data).toEqual(data)
+  expect(buildFcmMessage({ ...device, platform: 'web' }, privateJob, now).data).toEqual(data)
+})
+
+it.each([
+  { type: 'cup.started', id: `cup:${WEEKLY_CUP_START}:started`, targetId: String(WEEKLY_CUP_START) },
+  { type: 'cup.ending', id: `cup:${WEEKLY_CUP_START}:ending`, targetId: String(WEEKLY_CUP_START) },
+  { type: 'season.started', id: `season:${winterSeason.id}:started`, targetId: winterSeason.id },
+  { type: 'season.started', id: 'season:b4311ce9-984a-4f0a-9158-1e7b91a0b307:started', targetId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307' },
+] as const)('sends the public competition target for $id', ({ type, id, targetId }) => {
+  // The event date is independent of the Cup snapshot week because Cups can be rescheduled.
+  const event: NotificationEvent = { id, type, occurredAt: now, variables: { name: 'A Cup', endsAt: '2026-12-23T12:00:00Z' } }
+  const publicJob = gameNotificationJob(event, defaultPushRule(type), now)
+  expect(buildFcmMessage(device, publicJob, now).data).toEqual({
+    title: publicJob.title, body: publicJob.body, eventId: publicJob.id, type, targetId,
+  })
+})
+
+it.each([
+  { type: 'friend_request.received', externalId: 'social-1' },
+  { type: 'cup.started', externalId: `cup:0${WEEKLY_CUP_START}:started` },
+  { type: 'cup.started', externalId: `cup:${WEEKLY_CUP_START + 1}:started` },
+  { type: 'cup.ending', externalId: `cup:${WEEKLY_CUP_START}:started` },
+  { type: 'season.started', externalId: 'season:unknown:started' },
+  { type: 'season.started', externalId: `season:${winterSeason.id}:started:duplicate` },
+] as const)('omits a target for legacy or invalid event $externalId', ({ type, externalId }) => {
+  expect(buildFcmMessage(device, { ...job, type, externalId, recipientId: device.userId }, now).data).not.toHaveProperty('targetId')
+})
+
+it('omits an inbox target when the stored occurrence time cannot produce a valid message ID', () => {
+  const invalidJob = { ...job, type: 'challenge.received' as const, externalId: 'a'.repeat(64), recipientId: device.userId, occurredAt: 10 ** 13 }
+  expect(buildFcmMessage(device, invalidJob, now).data).not.toHaveProperty('targetId')
 })
 
 it('only removes an explicitly unregistered token, not a malformed payload or bad project', () => {

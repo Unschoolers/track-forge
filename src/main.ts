@@ -1,3 +1,6 @@
+import { PushTapNavigation } from '@/application/progression/pushTapNavigation'
+import { consumeNativePushTap } from '@/infrastructure/auth/nativePushDevice'
+import { consumeBrowserPushTap, watchBrowserPushTap } from '@/infrastructure/notifications/webPushWorkerClient'
 import { readSeasonMedia } from '@/infrastructure/seasonMedia'
 import { createFramingReader } from '@/infrastructure/seasonCardFraming'
 import { preloadEquippedSkins } from '@/presentation/loadStudioSkin'
@@ -434,6 +437,48 @@ function preloadCupAfterAccountChange(): void {
 let gameEntered = false
 let nativePaused = false
 let promptingNotifications = false
+const pushTapNavigation = new PushTapNavigation({
+  cloud: cloudProgress,
+  ready: () => {
+    const state = controller.snapshot()
+    return gameEntered && !nativePaused && !document.hidden && navigator.onLine && controller.canNavigateNotification() &&
+      state.mode === 'home' && (state.overlay.type === 'none' || state.overlay.type === 'promotion') &&
+      !uiRoot.querySelector('[data-required-update]')
+  },
+  dispatch: command => {
+    if (controller.snapshot().overlay.type === 'promotion') controller.dispatch({ type: 'close-overlay' })
+    controller.dispatch(command)
+    if (controller.snapshot().overlay.type === 'none' && command.type !== 'open-inbox') controller.dispatch({ type: 'open-inbox' })
+  },
+  refreshInbox: () => window.dispatchEvent(new Event('trackforge:notification-refresh')),
+})
+
+let pushTapRead: Promise<void> | undefined
+let pushTapReadAgain = false
+function readPushTap(): Promise<void> {
+  if (document.hidden || nativePaused) return Promise.resolve()
+  if (pushTapRead !== undefined) { pushTapReadAgain = true; return pushTapRead }
+  pushTapRead = (async () => {
+    do {
+      pushTapReadAgain = false
+      try {
+        const tap = await (Capacitor.getPlatform() === 'android' ? consumeNativePushTap() : consumeBrowserPushTap())
+        if (pushTapNavigation.receive(tap)) window.dispatchEvent(new Event('trackforge:notification-open'))
+      } catch { console.warn('Could not retrieve notification destination.') }
+    } while (pushTapReadAgain)
+  })().finally(() => { pushTapRead = undefined })
+  return pushTapRead
+}
+
+const stopBrowserPushTap = watchBrowserPushTap(() => { void readPushTap() })
+const wakeNativePushTap = () => { void readPushTap() }
+window.addEventListener('trackforge:notification-tap', wakeNativePushTap)
+
+export async function hasStartupNotificationTap(): Promise<boolean> {
+  await readPushTap()
+  return pushTapNavigation.hasPending
+}
+
 function promptForHomeNotifications(): void {
   const snapshot = controller.snapshot()
   if (!gameEntered || nativePaused || document.hidden || !navigator.onLine || snapshot.mode !== 'home' || snapshot.overlay.type !== 'none') return
@@ -450,6 +495,7 @@ const stopSceneSync = controller.subscribe((snapshot) => {
   syncAudio(snapshot)
   if (snapshot.mode === 'home') preloadCupAfterAccountChange()
   promptForHomeNotifications()
+  if (pushTapNavigation.hasPending) queueMicrotask(() => pushTapNavigation.flush())
 })
 
 // The QA bridge exists only on the Vite dev server with ?qa.
@@ -552,6 +598,8 @@ export function enterGame(): void {
   document.addEventListener('pointerup', unlockAudio)
   document.addEventListener('keydown', unlockAudio)
   requestStartupFollowupWhenOnline(true)
+  pushTapNavigation.flush()
+  void readPushTap()
   promptForHomeNotifications()
 }
 
@@ -572,6 +620,8 @@ function syncForeground(): void {
   music.setForeground(active)
   if (active && controller.snapshot().mode === 'home') void homeDialogue.flush()
   if (active) requestStartupFollowupWhenOnline()
+  pushTapNavigation.flush()
+  if (active) void readPushTap()
   if (active) promptForHomeNotifications()
   if (active && navigator.onLine) void cloudProgress?.pushNotifications?.refresh().catch(() => { console.warn('Could not refresh push device registration.') })
 }
@@ -592,6 +642,7 @@ window.addEventListener('pageshow', syncForeground)
 const onConnectivityChanged = () => {
   if (navigator.onLine) void initializeAndroidRelease()
   controller.connectivityChanged(gameEntered)
+  pushTapNavigation.flush()
   if (gameEntered && controller.snapshot().mode === 'home') void homeDialogue.flush()
   promptForHomeNotifications()
   if (gameEntered && navigator.onLine && !document.hidden && !nativePaused) controller.preloadWeeklyCup()
@@ -615,6 +666,9 @@ window.addEventListener(
     window.removeEventListener('online', onConnectivityChanged)
     window.removeEventListener('offline', onConnectivityChanged)
     stopSceneSync()
+    stopBrowserPushTap()
+    window.removeEventListener('trackforge:notification-tap', wakeNativePushTap)
+    pushTapNavigation.destroy()
     controller.destroy()
     seasonSoundtrack.setForeground(false)
     music.destroy()

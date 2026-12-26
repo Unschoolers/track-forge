@@ -361,6 +361,7 @@ export class DomUiHost implements UiHost {
     const account = cloud?.snapshot()
     return Boolean(previous?.mode === 'home' && state.mode === 'home' &&
       previous.overlay.type === 'inbox' && state.overlay.type === 'inbox' &&
+      previous.overlay.notification === state.overlay.notification &&
       previous.preferences.graphicsQuality === state.preferences.graphicsQuality &&
       this.inboxAccount === account?.userId && this.inboxEpoch === cloud?.accountEpoch?.() &&
       this.inboxAllowed === account?.inboxAllowed && this.root.querySelector('.inbox-modal'))
@@ -537,8 +538,8 @@ export class DomUiHost implements UiHost {
       case 'none': return undefined
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
       case 'racer-reward': return renderCardAward(state, state.overlay, this.controller)
-      case 'inbox': return this.renderInboxOverlay(close)
-      case 'friends': return this.renderFriendsOverlay(close)
+      case 'inbox': return this.renderInboxOverlay(state.overlay, close)
+      case 'friends': return this.renderFriendsOverlay(state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
@@ -564,7 +565,7 @@ export class DomUiHost implements UiHost {
     }
   }
 
-  private renderInboxOverlay(close: () => void): HTMLElement {
+  private renderInboxOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'inbox' }>, close: () => void): HTMLElement {
     const cloud = this.runtime.cloudProgress
     const account = cloud?.snapshot()
     this.inboxAccount = account?.userId
@@ -572,6 +573,7 @@ export class DomUiHost implements UiHost {
     this.inboxAllowed = account?.inboxAllowed
     const modal = createHostInboxOverlay({
       cloud, controller: this.controller, close, isMounted: () => this.mounted,
+      ...(overlay.notification ? { notification: overlay.notification } : {}),
       invalidateGifts: () => this.inboxIndicator.invalidateGifts(),
       setUnread: count => this.inboxIndicator.setUnread(count),
       navigate: action => this.navigateInbox(action),
@@ -580,7 +582,7 @@ export class DomUiHost implements UiHost {
     return modal.element
   }
 
-  private renderFriendsOverlay(close: () => void): HTMLElement {
+  private renderFriendsOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'friends' }>, close: () => void): HTMLElement {
     const cloud = this.runtime.cloudProgress
     const account = cloud?.snapshot()
     if (!cloud?.friends || !cloud.findFriend || !cloud.requestFriend || !cloud.actOnFriend || !account?.friendsAllowed)
@@ -591,6 +593,7 @@ export class DomUiHost implements UiHost {
     const eligibleTrack = track && !isSeededTrack(track) ? track : undefined
     const ghost = challengeAllowed && eligibleTrack ? this.creatorGhostForTrack(eligibleTrack) : undefined
     const modal = createFriendsModal({
+      ...(overlay.requests ? { requests: overlay.requests } : {}),
       list: cloud.friends.bind(cloud), find: cloud.findFriend.bind(cloud), request: cloud.requestFriend.bind(cloud),
       act: cloud.actOnFriend.bind(cloud),
       current: () => this.mounted && this.controller.snapshot().overlay.type === 'friends' &&

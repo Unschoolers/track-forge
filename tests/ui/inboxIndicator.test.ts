@@ -89,3 +89,38 @@ describe('typed gift badge', () => {
     } finally { indicator.destroy() }
   })
 })
+
+it('refreshes on actual app resume and a notification tap without waiting five minutes', async () => {
+  const { indicator, inbox } = setup()
+  try {
+    indicator.sync(home)
+    await vi.advanceTimersByTimeAsync(0)
+    window.dispatchEvent(new Event('trackforge:pause'))
+    inbox.mockResolvedValue({ items: [], unread: 5 })
+    window.dispatchEvent(new Event('trackforge:resume'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(indicator.unread).toBe(5)
+    expect(inbox).toHaveBeenCalledTimes(2)
+    indicator.sync({ mode: 'home', overlay: { type: 'cup', view: 'weekly' } })
+    inbox.mockResolvedValue({ items: [], unread: 6 })
+    window.dispatchEvent(new Event('trackforge:notification-refresh'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(indicator.unread).toBe(6)
+    expect(inbox).toHaveBeenCalledTimes(3)
+  } finally { indicator.destroy() }
+})
+
+it('defers a tapped notification refresh during a race until Home', async () => {
+  const { indicator, inbox } = setup()
+  try {
+    indicator.sync(home)
+    await vi.advanceTimersByTimeAsync(0)
+    indicator.sync(race)
+    window.dispatchEvent(new Event('trackforge:notification-refresh'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(inbox).toHaveBeenCalledTimes(1)
+    indicator.sync(home)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(inbox).toHaveBeenCalledTimes(2)
+  } finally { indicator.destroy() }
+})

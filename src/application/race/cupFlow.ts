@@ -122,14 +122,8 @@ export class CupFlow {
     private dispatchCupNavigation(command: CupCommand): boolean {
     switch (command.type) {
       case 'open-cup':
-if (this.state.mode === 'home' &&
-(this.state.overlay.type === 'none' ||
-  (this.state.overlay.type === 'nearby' && this.dependencies.nearby?.snapshot().phase === 'idle'))) {
-this.update({ ...this.state, overlay: { type: 'cup',
-...(this.state.overlay.type === 'nearby' ? { returnTo: 'nearby' as const } : {}) }, notice: null })
-void this.refreshWeeklyMenu()
-}
-break
+        this.openCupMenu(command)
+        break
 case 'cup-refresh-weekly':
   void this.refreshWeeklyMenu(true)
   break
@@ -143,6 +137,17 @@ break
         return false
     }
     return true
+  }
+
+  private openCupMenu(command: Extract<CupCommand, { type: 'open-cup' }>): void {
+    if (this.state.mode !== 'home') return
+    const overlay = this.state.overlay
+    const fromNearby = overlay.type === 'nearby' && this.dependencies.nearby?.snapshot().phase === 'idle'
+    if (overlay.type !== 'none' && !fromNearby) return
+    this.update({ ...this.state, overlay: { type: 'cup',
+      ...(command.view ? { view: command.view } : {}),
+      ...(fromNearby ? { returnTo: 'nearby' as const } : {}) }, notice: null })
+    void this.refreshWeeklyMenu()
   }
 
   projectMenu(state: AppSnapshot): AppSnapshot { return this.projectWeeklyMenu(this.fixedStart.project(state)) }

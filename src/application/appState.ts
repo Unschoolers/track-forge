@@ -7,6 +7,7 @@ import type { MasteryOverview } from '@/application/progression/masteryRecommend
 import type { CareerRunStatus } from '@/application/progression/driverRaceTransport'
 import type { DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
+import type { InboxNotificationTarget } from '@/domain/notifications/pushNotificationTap'
 import type { InboxAction } from '@/domain/progression/inbox'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { QuestClaim, QuestPeriod } from '@/domain/progression/quests'
@@ -71,13 +72,15 @@ export type OptionsOverlay = {
 
 type GarageOverlay = { readonly type: 'garage'; readonly shop?: 'home' | 'paint' | 'collection'; readonly restoreTab?: 'paint' | 'collection'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly restoreShop?: ShopAppearance; readonly car?: CarId; readonly stockCup?: true; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
 
+export type InboxNotificationNavigation = InboxNotificationTarget & { readonly owner: string; readonly epoch: number | undefined }
+
 export type AppOverlay =
   | GarageOverlay
   | { readonly type: 'profile-avatar'; readonly returnTo: OptionsOverlay }
   | { readonly type: 'profile-topper'; readonly returnTo: OptionsOverlay }
   | { readonly type: 'racer-collection'; readonly returnTo: OptionsOverlay | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView } | { readonly type: 'inbox' } | { readonly type: 'none' } }
-  | { readonly type: 'inbox' }
-  | { readonly type: 'friends' }
+  | { readonly type: 'inbox'; readonly notification?: InboxNotificationNavigation }
+  | { readonly type: 'friends'; readonly requests?: true }
   | { readonly type: 'promotion'; readonly owner: string; readonly campaign: string }
   | { readonly type: 'forge-pass'; readonly owner: string }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
@@ -208,7 +211,7 @@ export type AppCommand =
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
   | { readonly type: 'garage-race-again' }
   | { readonly type: 'swap-car-and-retry'; readonly car: CarId }
-  | { readonly type: 'open-inbox' }
+  | { readonly type: 'open-inbox'; readonly notification?: InboxNotificationNavigation }
   | { readonly type: 'open-friends' }
   | { readonly type: 'open-inbox-action'; readonly action: InboxAction }
   | { readonly type: 'open-promotion'; readonly campaign: string; readonly owner: string }
@@ -260,7 +263,7 @@ export type AppCommand =
   | { readonly type: 'next-cup-practice' }
   | { readonly type: 'restart-verified-cup'; readonly week: number; readonly attemptId: string; readonly rival?: VerifiedCupRival }
   | { readonly type: 'abandon-verified-cup'; readonly week: number; readonly attemptId: string }
-  | { readonly type: 'open-cup' }
+  | { readonly type: 'open-cup'; readonly view?: 'weekly' }
   | { readonly type: 'cup-navigate'; readonly view: CupMenuView }
   | { readonly type: 'cup-refresh-weekly' }
   | { readonly type: 'cup-add-track' }

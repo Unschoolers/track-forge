@@ -11,6 +11,10 @@ export class InboxIndicator {
   private timer: ReturnType<typeof setInterval> | undefined
   private last = -Infinity
   private active = false
+  private home = false
+  private refreshRequested = false
+  private forcedPending = false
+  private backgrounded = false
   private nativePaused = false
   private count = 0
   private gifts = 0
@@ -18,7 +22,9 @@ export class InboxIndicator {
   constructor(private readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'inbox' | 'gifts'> | undefined, private readonly changed: (count: number) => void) {}
 
   mount(): void {
+    this.backgrounded = document.hidden
     document.addEventListener('visibilitychange', this.lifecycle)
+    window.addEventListener('trackforge:notification-refresh', this.invalidate)
     window.addEventListener('online', this.lifecycle)
     window.addEventListener('offline', this.lifecycle)
     window.addEventListener('trackforge:pause', this.pause)
@@ -28,10 +34,13 @@ export class InboxIndicator {
 
   destroy(): void {
     this.active = false
+    this.home = false
     this.cancel()
+    this.refreshRequested = false
     if (this.timer !== undefined) clearInterval(this.timer)
     this.timer = undefined
     document.removeEventListener('visibilitychange', this.lifecycle)
+    window.removeEventListener('trackforge:notification-refresh', this.invalidate)
     window.removeEventListener('online', this.lifecycle)
     window.removeEventListener('offline', this.lifecycle)
     window.removeEventListener('trackforge:pause', this.pause)
@@ -54,13 +63,21 @@ export class InboxIndicator {
       this.owner = owner
       this.epoch = epoch
       this.last = -Infinity
+      this.refreshRequested = false
       this.gifts = 0
       this.setUnread(0)
     }
-    const active = Boolean(owner && state.mode === 'home' && state.overlay.type === 'none')
-    if (!active && this.active) this.cancel()
+    this.home = Boolean(owner && state.mode === 'home' && state.overlay.type !== 'inbox')
+    const active = this.home && state.overlay.type === 'none'
+    if (state.overlay.type === 'inbox' && this.active) {
+      // The full Inbox load owns the count until it closes; do not overwrite
+      // its acknowledged count with an older in-flight badge response.
+      this.cancel()
+      this.refreshRequested = false
+      this.last = -Infinity
+    } else if (!this.home || (!active && this.active && !this.forcedPending)) this.cancel()
     this.active = active
-    // Navigation and lifecycle events may be frequent; only account changes reset the cooldown.
+    // Routine navigation retains the cooldown; an actual foreground transition or tap invalidates it.
     this.refresh()
   }
 
@@ -85,23 +102,42 @@ export class InboxIndicator {
   private cancel(): void {
     this.pending?.abort()
     this.pending = undefined
+    if (this.forcedPending) {
+      this.refreshRequested = true
+      this.last = -Infinity
+    }
+    this.forcedPending = false
   }
 
-  private readonly pause = (): void => { this.nativePaused = true; this.cancel() }
+  private readonly invalidate = (): void => {
+    this.last = -Infinity
+    this.refreshRequested = true
+    this.refresh()
+  }
+
+  private readonly pause = (): void => { this.nativePaused = true; this.lifecycle() }
   private readonly resume = (): void => { this.nativePaused = false; this.lifecycle() }
   private readonly lifecycle = (): void => {
-    if (document.hidden || !navigator.onLine || this.nativePaused) this.cancel()
-    else this.refresh()
+    if (document.hidden || this.nativePaused) {
+      this.backgrounded = true
+      this.cancel()
+    } else if (!navigator.onLine) this.cancel()
+    else if (this.backgrounded) {
+      this.backgrounded = false
+      this.invalidate()
+    } else this.refresh()
   }
 
   private readonly refresh = (): void => {
     const cloud = this.cloud
     const owner = this.owner
     const epoch = this.epoch
-    if (!this.active || !owner || !cloud?.inbox || this.pending ||
+    if (!(this.active || (this.home && this.refreshRequested)) || !owner || !cloud?.inbox || this.pending ||
         document.hidden || this.nativePaused || !navigator.onLine || Date.now() - this.last < REFRESH_MS) return
     if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) return
     this.last = Date.now()
+    this.forcedPending = this.refreshRequested
+    this.refreshRequested = false
     const request = new AbortController()
     this.pending = request
     const current = () => !request.signal.aborted && this.pending === request && cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
@@ -116,7 +152,11 @@ export class InboxIndicator {
       if (!request.signal.aborted) console.error('Gift indicator refresh failed', error)
     })
     void Promise.all([inbox, gifts]).finally(() => {
-      if (this.pending === request) this.pending = undefined
+      if (this.pending === request) {
+        this.pending = undefined
+        this.forcedPending = false
+        if (this.refreshRequested) this.refresh()
+      }
     })
   }
 }
