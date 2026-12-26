@@ -17,7 +17,7 @@ export class LapTiming {
   recover(): void {
     this.valid = false
     this.lapValid = false
-    this.gap = null
+    // The last accepted checkpoint still describes a real crossing after recovery.
     if (this.training) this.trainingLapGap = null
   }
 
@@ -32,12 +32,15 @@ export class LapTiming {
     }
     this.accepted.push({ lap, gate, time: elapsed })
     if (!this.training) {
-      const index = lap * this.gatesPerLap + gate - 1
       if (this.valid) this.splits.push(elapsed)
-      const reference = this.target?.[index]
-      this.gap = this.valid && reference !== undefined ? elapsed - reference : null
+      this.gap = this.compareCheckpoint(lap, gate, elapsed)
     }
     if (gate === this.gatesPerLap) this.finishLap(elapsed)
+  }
+
+  private compareCheckpoint(lap: number, gate: number, elapsed: number): number | null {
+    const reference = this.target?.[lap * this.gatesPerLap + gate - 1]
+    return reference !== undefined ? elapsed - reference : null
   }
 
   private finishLap(elapsed: number): void {
@@ -55,6 +58,8 @@ export class LapTiming {
   abandonLap(lap: number): void {
     this.recover()
     while (this.accepted.at(-1)?.lap === lap) this.accepted.pop()
+    const latest = this.accepted.at(-1)
+    this.gap = !this.training && latest ? this.compareCheckpoint(latest.lap, latest.gate, latest.time) : null
   }
 
   currentLap(elapsed: number): number | null {

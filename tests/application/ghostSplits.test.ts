@@ -56,30 +56,127 @@ it('records real session gate crossings and compares a subsequent ghost race', (
   session.destroy()
 })
 
-it('invalidates recovered timing until the next lap and resets cleanly for a restart', () => {
+it('keeps and resumes cumulative ghost gaps after recovery without recording invalid lap timing', () => {
   const timing = new LapTiming([1, 2, 3, 4, 5, 6, 7, 8], 4)
-  timing.accept(0, 1, 1)
+  timing.accept(0, 1, 1.2)
   timing.recover()
   expect(timing.currentLap(2)).toBeNull()
-  expect(timing.gap).toBeNull()
-  timing.accept(0, 2, 2)
-  timing.accept(0, 3, 3)
-  timing.accept(0, 4, 4)
+  expect(timing.gap).toBeCloseTo(.2)
+  timing.accept(0, 2, 3.3)
+  expect(timing.gap).toBeCloseTo(1.3)
+  timing.accept(0, 3, 4.3)
+  timing.accept(0, 4, 5.3)
   expect(timing.lastLap).toBeNull()
   expect(timing.bestLap).toBeNull()
-  expect(timing.currentLap(5)).toBe(1)
-  timing.accept(1, 1, 5)
-  timing.accept(1, 2, 6)
-  timing.accept(1, 3, 7)
-  timing.accept(1, 4, 8)
-  expect(timing.lastLap).toBe(4)
-  expect(timing.bestLap).toBe(4)
+  expect(timing.currentLap(6.3)).toBe(1)
+  timing.accept(1, 1, 6.3)
+  expect(timing.gap).toBeCloseTo(1.3)
+  timing.accept(1, 2, 7.3)
+  timing.accept(1, 3, 8.3)
+  timing.accept(1, 4, 9.3)
+  expect(timing.lastLap).toBeCloseTo(4)
+  expect(timing.bestLap).toBeCloseTo(4)
+  expect(timing.splits).toEqual([1.2])
   expect(timing.complete(2)).toBeUndefined()
   const restarted = new LapTiming([1, 2, 3, 4])
   expect(restarted.currentLap(0)).toBe(0)
   expect(restarted.bestLap).toBeNull()
   restarted.accept(0, 1, 0.9)
   expect(restarted.gap).toBeCloseTo(-0.1)
+})
+
+it('clears the comparison when an abandoned first lap removes every accepted checkpoint', () => {
+  const timing = new LapTiming([1, 2, 3, 4])
+  timing.accept(0, 1, 1.2)
+  timing.accept(0, 2, 2.3)
+  timing.abandonLap(0)
+  expect(timing.accepted).toEqual([])
+  expect(timing.gap).toBeNull()
+  timing.accept(0, 1, 3)
+  expect(timing.gap).toBe(2)
+  expect(timing.complete(1)).toBeUndefined()
+})
+
+it('restores the preceding accepted lap comparison when abandoning a later lap', () => {
+  const timing = new LapTiming([1, 2, 3, 4, 5, 6, 7, 8], 4)
+  timing.accept(0, 1, 1.2)
+  timing.accept(0, 2, 2.3)
+  timing.accept(0, 3, 3.4)
+  timing.accept(0, 4, 4.5)
+  timing.accept(1, 1, 6)
+  timing.abandonLap(1)
+  expect(timing.accepted.at(-1)).toEqual({ lap: 0, gate: 4, time: 4.5 })
+  expect(timing.gap).toBe(.5)
+  timing.accept(1, 1, 7)
+  expect(timing.gap).toBe(2)
+  expect(timing.bestLap).toBe(4.5)
+  expect(timing.complete(2)).toBeUndefined()
+})
+
+it('keeps the last checkpoint gap through real manual recovery and includes elapsed recovery time at the next checkpoint', () => {
+  const data = new Map<string, string>()
+  const store = new BrowserGhostRepository({ get: (k) => data.get(k) ?? null,
+    set: (k, v) => { data.set(k, v); return true }, remove: (k) => data.delete(k) })
+  const stage = {
+    ...createStarterTrack(asTrackId('recovery-gap-stage'), 1),
+    routeKind: 'point-to-point' as const,
+    points: Array.from({ length: 13 }, (_, index) => ({
+      x: index * 100, y: 0, surface: 'street' as const,
+    })),
+    recoveryCheckpoints: [.25, .5, .75],
+  }
+  const setup = { car: 'blue' as const, difficulty: 'normal' as const, laps: 1, mode: 'ghost' as const }
+  const frames = [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: 60, x: 1200, y: 0, angle: 0, z: 0, structureRunId: null }]
+  expect(store.record(stage, setup, 60, frames, [15, 30, 45, 60])).toBe(true)
+  const session = new RaceSession({ ghostStore: store,
+    scoreStore: { forTrack: () => [], record: () => true, removeTrack: () => true },
+    random: { next: () => .5 },
+    feedback: { unlock() {}, setEnabled() {}, handle() {}, silenceContinuous() {}, destroy() {} },
+  })
+  const input = { steering: 0, throttle: 1, braking: false }
+  const advanceToGate = (gate: number) => {
+    for (let tick = 0; tick < 3600 && (session.snapshot().telemetry.latestSplit?.gate ?? 0) < gate; tick++) {
+      session.advance(1 / 60, input)
+    }
+    const split = session.snapshot().telemetry.latestSplit
+    if (split?.gate !== gate) throw new Error(`Expected checkpoint ${gate}`)
+    return split
+  }
+  try {
+    session.start(stage, setup)
+    session.advance(3.7, input)
+    const first = advanceToGate(1)
+    const gap = session.snapshot().telemetry.ghostGap
+    expect(gap).toBeCloseTo(first.time - 15)
+    session.resetPlayer()
+    expect(session.snapshot().playerRecovered).toBe(true)
+    expect(session.snapshot().telemetry.latestSplit).toEqual(first)
+    expect(session.snapshot().telemetry.ghostGap).toBe(gap)
+    const second = advanceToGate(2)
+    expect(session.snapshot().telemetry.ghostGap).toBeCloseTo(second.time - 30)
+    expect(session.snapshot().telemetry.currentLapTime).toBeNull()
+    advanceToGate(4)
+    expect(session.snapshot().result?.outcome).toBe('finished')
+    expect(session.snapshot().result?.ghostSaved).toBe(true)
+    expect(session.snapshot().telemetry.bestLapTime).toBeNull()
+    const saved = store.load(stage, setup)
+    expect(saved?.frames.some(frame => frame.cut)).toBe(true)
+    expect(saved?.splits).toBeUndefined()
+
+    // The next run races against the real recovered replay we just recorded.
+    session.restart()
+    session.advance(3.7, input)
+    const replayedFirst = advanceToGate(1)
+    expect(session.snapshot().ghostTime).toBe(saved?.time)
+    expect(session.snapshot().telemetry.ghostGap).toBeCloseTo(replayedFirst.time - first.time, 1)
+    session.resetPlayer()
+    expect(session.snapshot().playerRecovered).toBe(true)
+    const replayedSecond = advanceToGate(2)
+    expect(session.snapshot().telemetry.ghostGap).toBeCloseTo(replayedSecond.time - second.time, 1)
+  } finally {
+    session.destroy()
+  }
 })
 
 it('rejects malformed split metadata but accepts legacy pose-only runs', () => {
