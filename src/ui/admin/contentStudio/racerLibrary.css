@@ -1,5 +1,5 @@
 .studio-category-buttons, .racer-tools, .racer-filters { display: grid; align-items: stretch; gap: .4rem; }
-.studio-category-buttons { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.studio-category-buttons { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
 .studio-category-buttons .tf-menu-action, .racer-filters .tf-menu-action { min-width: 0; padding: .4rem; white-space: normal; }
 .studio-category-picker { display: none; }
 .admin .studio-panel :is(.studio-sections, .racer-filters) [aria-pressed='true'] { color: #c4eaff; outline: 2px solid #88d5ff; outline-offset: -2px; background: #19466a; }
