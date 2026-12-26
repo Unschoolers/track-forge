@@ -347,3 +347,18 @@ it('keeps cached products browsable with transactions and test drives locked unt
   refreshShopModal(modal, model)
   expect(control('shop-buy').disabled).toBe(false)
 })
+
+it('groups the car and picker separately from effect colors and checkout', () => {
+  const { modal, control } = mount()
+  control('shop-category-effects').click()
+  control('shop-item-neon').click()
+  const showroom = requireFixture(modal.querySelector('.shop-showroom'))
+  expect(showroom.contains(control('shop-car-blue'))).toBe(true)
+  expect(control('shop-car-blue').getAttribute('aria-label')).toBe('Blue')
+  expect(showroom.querySelector('.garage-shop-colors')).toBeNull()
+  control('shop-color-gold').click()
+  expect(modal.querySelector('.shop-color-caption')?.textContent).toContain('Gold')
+  const dock = requireFixture(modal.querySelector('.shop-controls .shop-purchase-dock'))
+  expect(dock.contains(control('shop-drive'))).toBe(true)
+  expect(dock.contains(control('shop-buy'))).toBe(true)
+})

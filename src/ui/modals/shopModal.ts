@@ -130,7 +130,7 @@ function back(screen: ShopScreen): void {
 }
 
 function render(screen: ShopScreen, focusAction?: string): void {
-  const { frame, model, stage, alert } = screen
+  const { frame, stage } = screen
   const active = document.activeElement
   const restore = active instanceof HTMLElement && frame.overlay.contains(active) ? active.dataset.action : undefined
   frame.overlay.classList.toggle('shop-browsing', stage.kind === 'browse')
@@ -139,23 +139,34 @@ function render(screen: ShopScreen, focusAction?: string): void {
   const previousWallet = frame.header.querySelector('.shop-wallet')
   if (previousWallet) previousWallet.replaceWith(wallet)
   else frame.header.append(wallet)
+  appendShopNotices(screen, body)
+  renderStage(screen, body)
+  frame.body.replaceChildren(body)
+  const action = focusAction ?? restore
+  if (action) (frame.overlay.querySelector<HTMLButtonElement>(`[data-action="${action}"]:not(:disabled)`)
+    ?? frame.header.querySelector<HTMLButtonElement>('.modal-back'))?.focus({ preventScroll: true })
+  if (focusAction) frame.body.scrollTop = 0
+}
+
+function appendShopNotices(screen: ShopScreen, body: HTMLElement): void {
+  const { model, alert } = screen
   if (model.guest) body.append(guestReminder(screen.actions))
   if (alert || model.unavailable || screen.waiting) {
     const notice = element('p', 'shop-notice', alert ?? model.unavailable ?? 'Refreshing your Shop balance…')
     notice.setAttribute('role', alert ? 'alert' : 'status')
     body.append(notice)
   }
+}
+
+function renderStage(screen: ShopScreen, body: HTMLElement): void {
+  const { frame, stage } = screen
+  if (stage.kind !== 'browse') frame.body.before(frame.header)
   if (stage.kind === 'browse') body.append(browse(screen))
   else if (stage.kind === 'draft') body.append(createShopCheckout(screenModel(screen), stage.draft, review => {
     screen.stage = { kind: 'review', draft: stage.draft, review }
     render(screen, 'shop-review-back')
   }))
   else body.append(confirmation(screen, stage))
-  frame.body.replaceChildren(body)
-  const action = focusAction ?? restore
-  if (action) (frame.overlay.querySelector<HTMLButtonElement>(`[data-action="${action}"]:not(:disabled)`)
-    ?? frame.header.querySelector<HTMLButtonElement>('.modal-back'))?.focus({ preventScroll: true })
-  if (focusAction) frame.body.scrollTop = 0
 }
 
 function shopWalletStrip(screen: ShopScreen): HTMLElement {
@@ -207,20 +218,23 @@ function browse(screen: ShopScreen): HTMLElement {
     selectCategory: category => select(screen, { category, item: undefined, color: undefined }),
     selectItem: item => selectProduct(screen, item),
   })
-  products.append(carPicker)
+  const showroom = element('div', 'shop-showroom')
+  showroom.append(screen.frame.header)
+  const controls = element('div', 'shop-controls')
+  controls.append(catalog)
   const product = currentProduct(screen)
   if (product?.owned || product?.offer) {
-    const { preview, dock } = createShopProduct(model, product, Boolean(screen.busy || screen.waiting), {
+    const { preview, options, dock } = createShopProduct(model, product, Boolean(screen.busy || screen.waiting), {
       selectColor: color => select(screen, { color }),
       checkout: () => beginCheckout(screen, { key: product.key }),
       equip: () => { void equip(screen) },
       drive: () => { void tryDrive(screen) },
     })
-    products.append(preview, catalog, dock)
-  } else {
-    if (model.unavailable) products.append(shopCarPreview(screen.car))
-    products.append(catalog)
-  }
+    showroom.append(preview)
+    controls.append(options, dock)
+  } else showroom.append(shopCarPreview(screen.car))
+  showroom.append(carPicker)
+  products.append(showroom, controls)
   return products
 }
 

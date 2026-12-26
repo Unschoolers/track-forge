@@ -289,3 +289,7 @@ Paint rewards use a transparent artwork layer over the originating screen with a
 ## Shop opening
 
 Show the selected car while the first catalog loads. Use the last published public catalog for immediate previews on later visits. Keep transactions and test drives disabled until receipt recovery, account refresh and current offers are confirmed. Only show an empty category after a successful check.
+
+### Shop layout
+
+The showroom groups the banner, vehicle artwork and car picker. The controls group owns the catalog, earned paint swatches and checkout in normal flow. Stack these groups in portrait and place them side by side in landscape. Keep the modal body as the single scroll container for small viewports and enlarged text. Preserve paint names for assistive technology and show the selected color above the palette.
