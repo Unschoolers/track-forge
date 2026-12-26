@@ -2,6 +2,7 @@ import { adminTime } from './adminTime'
 import { adminMetric, adminStatus } from './adminComponents'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
+import { adminIcon } from './adminIcons'
 import './moderation.css'
 
 export type Decision = 'dismissed' | 'track-hidden' | 'cup-entry-hidden' | 'creator-suspended'
@@ -32,26 +33,43 @@ export function createModerationPanel(queue: ModerationQueue, showMonitoring: bo
   const panel = element('div', 'admin-list admin-moderation-list')
   const visible = queue.items.filter(item => showMonitoring || item.priority !== 'monitor')
   if (!visible.length) panel.append(element('p', 'admin-empty', showMonitoring ? 'No pending reports.' : 'Nothing needs your attention.'))
-  for (const item of visible) panel.append(createModerationCase(item, actions))
+  const firstAttention = visible.find(item => item.priority !== 'monitor')
+  for (const item of visible) panel.append(createModerationCase(item, actions, item === firstAttention || item.requested.length > 0))
   if (queue.total > queue.items.length) panel.append(element('p', 'admin-muted', 'More cases are pending. Resolve cases and refresh to see more.'))
   return panel
 }
 
-function createModerationCase(item: ModerationCase, actions: ModerationActions): HTMLElement {
+function createModerationCase(item: ModerationCase, actions: ModerationActions, expanded: boolean): HTMLElement {
   const card = createUiSurface('article', 'admin-case admin-moderation-case', 'dense')
-  const type = caseType(item.scope)
-  const heading = element('div', 'admin-moderation-heading')
-  const titleGroup = element('div', 'admin-moderation-title')
-  titleGroup.append(element('span', 'admin-moderation-type', type), element('h2', '', item.title))
+  const disclosure = element('details', 'admin-moderation-disclosure')
+  disclosure.open = expanded
+  disclosure.append(moderationSummary(item), moderationDetails(item, actions))
+  card.append(disclosure)
+  return card
+}
+
+function moderationSummary(item: ModerationCase): HTMLElement {
+  const summary = element('summary', 'admin-moderation-summary')
+  const identity = element('span', 'admin-moderation-identity')
+  const heading = element('span', 'admin-moderation-heading')
   const priority = adminStatus(item.priority === 'urgent' ? 'Urgent' : item.priority === 'review' ? 'Review' : 'Monitoring', item.priority === 'urgent' ? 'critical' : item.priority === 'review' ? 'attention' : 'neutral')
   priority.classList.add('admin-priority')
   priority.dataset.priority = item.priority
-  heading.append(titleGroup, priority)
-
-  const reasons = element('ul', 'admin-moderation-reasons')
+  heading.append(priority, element('strong', 'admin-moderation-title', item.title))
   const reasonLabels = item.reasons.map(reason => COMMUNITY_REPORT_REASONS.find(([code]) => code === reason)?.[1] ?? reason)
-  for (const reason of reasonLabels) reasons.append(element('li', '', reason))
+  const metadata = element('span', 'admin-moderation-metadata')
+  metadata.append(element('span', 'admin-moderation-type', caseType(item.scope)),
+    element('span', 'admin-moderation-report-count', `${item.reporters24h} ${item.reporters24h === 1 ? 'reporter' : 'reporters'} in 24h`))
+  identity.append(heading, metadata)
+  if (reasonLabels.length) identity.append(element('span', 'admin-moderation-reasons', reasonLabels.join(' · ')))
+  const chevron = adminIcon('next')
+  chevron.classList.add('admin-moderation-chevron')
+  summary.append(identity, chevron)
+  return summary
+}
 
+function moderationDetails(item: ModerationCase, actions: ModerationActions): HTMLElement {
+  const details = element('div', 'admin-moderation-details')
   const metrics = element('div', 'admin-report-metrics admin-moderation-metrics')
   for (const metric of [{ label: '24h', value: item.reporters24h }, { label: '7 days', value: item.reporters7d }, { label: 'All time', value: item.reporters }]) {
     metrics.append(adminMetric(metric.label, metric.value))
@@ -76,10 +94,10 @@ function createModerationCase(item: ModerationCase, actions: ModerationActions):
   if (item.requested.length) {
     const retry = element('p', 'admin-moderation-retry', `Decision in progress · retry the original action: ${item.requested.join(', ')}`)
     retry.setAttribute('role', 'status')
-    card.append(retry)
+    details.append(retry)
   }
-  card.append(heading, reasons, element('span', 'admin-moderation-type', 'Distinct reporters'), metrics, oldest, evidenceTools, evidence, decisions)
-  return card
+  details.append(element('span', 'admin-moderation-type', 'Distinct reporters'), metrics, oldest, evidenceTools, evidence, decisions)
+  return details
 }
 
 function caseType(scope: ModerationCase['scope']): string {

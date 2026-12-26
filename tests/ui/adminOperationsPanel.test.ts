@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { createOperationsPanel } from '@/ui/admin/operations/operationsPanel'
 import { createIncidentFeed } from '@/ui/admin/operations/incidentFeed'
+import { requireFixture } from '../fixtures/requireFixture'
 
 const now = 1800000000000
 const to = new Date(now).toISOString()
@@ -20,6 +21,34 @@ it('distinguishes a reachable API from unavailable storage and monitoring', asyn
   expect(panel.textContent).toContain('Monitoring unavailable')
   expect(panel.textContent).toContain('Unknown')
   expect(operations).toHaveBeenCalledWith('incidents/list', { window: '24h', review: 'unchecked' })
+})
+
+it('switches health sections without reloading the selected incident window', async () => {
+  const request = vi.fn().mockResolvedValue({ status: 'ok', checkedAt: now })
+  const operations = vi.fn(async (route: string, body: Record<string, unknown>) => route === 'incidents/list'
+    ? { schemaVersion: 1, window: body.window, status: 'available', from, to,
+        evidence: { truncated: false, groups: [] } }
+    : { schemaVersion: 1, status: 'unavailable' })
+  const panel = createOperationsPanel(request, () => true, operations)
+  const incidents = requireFixture(panel.querySelector<HTMLElement>('.admin-operations-incidents'))
+  const services = requireFixture(panel.querySelector<HTMLElement>('.admin-operations-checks'))
+  const runtime = requireFixture(panel.querySelector<HTMLElement>('[data-action="admin-runtime-load"]')?.closest('section'))
+  const choose = (index: number) => requireFixture(panel.querySelector<HTMLButtonElement>(`[data-action="admin-operations-view-${index}"]`)).click()
+
+  expect([incidents.hidden, services.hidden, runtime.hidden]).toEqual([false, true, true])
+  const week = requireFixture(incidents.querySelector<HTMLButtonElement>('[data-action="admin-incidents-7d"]'))
+  await vi.waitFor(() => expect(week.disabled).toBe(false))
+  week.click()
+  await vi.waitFor(() => expect(week.disabled).toBe(false))
+  choose(1)
+  expect([incidents.hidden, services.hidden, runtime.hidden]).toEqual([true, false, true])
+  expect(services.querySelector('.admin-operations-diagnostics')).not.toBeNull()
+  choose(2)
+  expect([incidents.hidden, services.hidden, runtime.hidden]).toEqual([true, true, false])
+  choose(0)
+  expect([incidents.hidden, services.hidden, runtime.hidden]).toEqual([false, true, true])
+  expect(week.getAttribute('aria-pressed')).toBe('true')
+  expect(operations.mock.calls.filter(([route]) => route === 'incidents/list')).toHaveLength(2)
 })
 
 it('shows sampled estimates, first/last evidence and no inferred root cause', async () => {
@@ -71,8 +100,8 @@ it('uses plain language for throttling and leaves evidence in a native disclosur
   await vi.waitFor(() => expect(panel.textContent).toContain('Request throttled'))
   expect(panel.textContent).toContain('HTTP 429')
   expect(panel.textContent).toContain('more results exist')
-  expect(panel.querySelector('details')?.open).toBe(false)
-  expect(panel.querySelector('summary')?.textContent).toBe('Investigate')
+  expect(panel.querySelector<HTMLDetailsElement>('.admin-incident-details')?.open).toBe(false)
+  expect(panel.querySelector('.admin-incident-details > summary')?.textContent).toBe('Investigate')
 })
 
 it('leads with operational impact and keeps raw evidence behind investigation', async () => {
@@ -134,7 +163,10 @@ it('filters incident groups without changing the overall production estimate and
   try {
     await vi.waitFor(() => expect(panel.textContent).toContain('Reward processing'))
     expect(detail).not.toHaveBeenCalled()
-    const disclosure = panel.querySelector<HTMLDetailsElement>('details')
+    const filters = requireFixture(panel.querySelector<HTMLDetailsElement>('.admin-incident-filter-disclosure'))
+    expect(filters.open).toBe(false)
+    expect(filters.querySelector('summary')?.textContent).toBe('Filters · Unchecked')
+    const disclosure = panel.querySelector<HTMLDetailsElement>('.admin-incident-details')
     if (!disclosure) throw new Error('Missing investigation disclosure.')
     disclosure.open = true
     disclosure.querySelector<HTMLButtonElement>('[data-action="admin-incident-occurrences"]')?.click()
@@ -147,6 +179,8 @@ it('filters incident groups without changing the overall production estimate and
     filter.value = 'career'
     filter.dispatchEvent(new Event('change'))
     await vi.waitFor(() => expect(panel.textContent).toContain('No unchecked incidents match'))
+    expect(filters.open).toBe(true)
+    expect(filters.querySelector('summary')?.textContent).toBe('Filters · Unchecked · Career')
     expect(summary).toHaveBeenLastCalledWith(expect.objectContaining({ groups: 1, estimated: 5 }))
     expect(panel.textContent).not.toContain(operationId)
   } finally { panel.remove() }

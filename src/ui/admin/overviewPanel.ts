@@ -60,11 +60,14 @@ export function reportShortcut(queue: { needsReview: number; total: number }, op
 }
 
 export function overviewTools(open: (id: string) => void) {
-  const tools = createUiSurface('section', 'admin-home-tools')
+  const tools = createUiSurface('section', 'admin-home-tools', 'dense')
   tools.setAttribute('aria-label', 'Quick actions')
-  tools.append(shortcut('players', 'Find a player', open), shortcut('races', 'Inspect a race', open),
-    shortcut('market', 'Browse tracks', open), shortcut('announcements', 'Manage notifications', open),
-    shortcut('content', 'Content Studio', open), shortcut('seasons', 'Season Studio', open),
-    shortcut('shop', 'Shop Studio', open))
+  const tasks = createUiSurface('div', 'admin-tool-grid')
+  tasks.append(shortcut('players', 'Find player', open), shortcut('races', 'Races', open),
+    shortcut('market', 'Tracks', open), shortcut('announcements', 'Notify', open))
+  const studios = createUiSurface('div', 'admin-tool-grid')
+  studios.append(shortcut('content', 'Content', open), shortcut('seasons', 'Season', open),
+    shortcut('shop', 'Shop', open))
+  tools.append(tasks, studios)
   return tools
 }

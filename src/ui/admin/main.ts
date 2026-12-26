@@ -35,6 +35,7 @@ import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuLayout } from '@/ui/menu/menuLayout'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
+import './raceControl.css'
 import { createTrackPreview } from '@/ui/modals/trackPreview'
 import { createModerationPanel, type ModerationCase, type ModerationQueue, type Decision } from './moderationPanel'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
@@ -55,7 +56,7 @@ layout.root.classList.add('admin')
 app.append(layout.root)
 const heading = element('h1', '', 'Moderation')
 const brand = element('div', 'admin-brand')
-brand.append(element('p', 'admin-kicker', GAME_NAME.toUpperCase()), element('strong', '', 'Race Control'))
+brand.append(element('p', 'admin-kicker', GAME_NAME.toUpperCase()), heading)
 const headerTools = element('div', 'admin-header-tools')
 layout.header.append(brand, headerTools)
 const auth = element('div', 'admin-auth')
@@ -69,7 +70,7 @@ status.setAttribute('role', 'status')
 const summary = createUiSurface('section', 'admin-summary', 'dense')
 const list = element('div', 'admin-workspace')
 const outcome = element('div', 'admin-outcome')
-const toolbar = element('div', 'admin-actions')
+const toolbar = element('div', 'admin-review-tools')
 const signout = button('Sign out', 'admin-signout', () => { void logout() }, 'tf-menu-action')
 const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab(true) }, 'tf-menu-action')
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
@@ -112,7 +113,6 @@ accountLabel.setAttribute('aria-label', 'Account')
 account.append(accountLabel, signout)
 signout.addEventListener('click', () => { account.open = false })
 headerTools.append(refresh, account)
-const pageHeader = element('div', 'admin-page-heading')
 const studioLink = button('', 'admin-switch-studio', () => {
   if (tab === 'seasons') void openCupStudio('schedule')
   else if (tab === 'cups') {
@@ -121,9 +121,12 @@ const studioLink = button('', 'admin-switch-studio', () => {
     void switchTab('seasons')
   }
 }, 'tf-menu-action admin-studio-link')
-pageHeader.append(heading, studioLink, status)
+headerTools.prepend(studioLink)
+status.classList.add('admin-page-status')
 toolbar.append(toggle)
-layout.content.append(pageHeader, auth, outcome, summary, toolbar, list)
+const queueHeader = element('div', 'admin-queue-header')
+queueHeader.append(summary, toolbar)
+layout.content.append(status, auth, outcome, queueHeader, list)
 layout.actions.append(navigation.element)
 const clientId = import.meta.env.VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID as string | undefined
 const endpoint = import.meta.env.VITE_TRACKFORGE_ADMIN_API_URL as string | undefined
@@ -148,7 +151,8 @@ function createHealthTool(send: (body?: Record<string, unknown>) => Promise<unkn
   const panel = createOperationsPanel(send, valid, (route, body) => request(body, route), incidentFilters, () => {
     if (session === epoch && authenticated && !authBusy) void live.refreshIncidents(true)
   })
-  panel.insertBefore(createAccountCreationPolicyPanel(body => request(body, 'account-creation-policy'), valid), panel.children[1] ?? null)
+  const policy = createAccountCreationPolicyPanel(body => request(body, 'account-creation-policy'), valid)
+  panel.services.append(policy)
   return panel
 }
 let raceLookup: RaceLookup | undefined
@@ -203,21 +207,29 @@ function renderModerationSummary(): void {
   if (tab !== 'moderation') return
   const stats = element('div', 'admin-stats')
   stats.append(adminMetric('Needs review', queue.needsReview), adminMetric('Pending cases', queue.total))
-  stats.append(adminMetric('Report queue response', queueResponse(queueMs)))
+  stats.append(adminMetric('Response', queueResponse(queueMs)))
   summary.append(stats)
 }
 
-function render(): void {
+function renderHeader(): void {
   auth.hidden = authenticated || authBusy
+  const destination = destinations.find(item => item.id === tab)
+  heading.textContent = authenticated ? destination?.label ?? 'Race Control' : 'Owner sign-in'
   headerTools.hidden = !authenticated
   signout.disabled = authBusy
   refresh.hidden = ['analytics', 'players', 'races'].includes(tab) || (tab === 'seasons' && seasonStudio?.scheduleActive() === false)
-  studioLink.hidden = !authenticated || (tab !== 'cups' && tab !== 'seasons')
-  if (!studioLink.hidden) studioLink.replaceChildren(adminIcon(tab === 'cups' ? 'seasons' : 'cups'),
-    element('span', '', tab === 'cups' ? 'Season Studio' : 'Cup Studio'))
+  studioLink.hidden = !authenticated || !['cups', 'seasons'].includes(tab)
+  if (!studioLink.hidden) {
+    const target = tab === 'cups' ? 'Season Studio' : 'Cup Studio'
+    studioLink.setAttribute('aria-label', target)
+    studioLink.replaceChildren(adminIcon(tab === 'cups' ? 'seasons' : 'cups'), element('span', '', target))
+  }
+}
+
+function render(): void {
+  renderHeader()
   layout.actions.hidden = !authenticated
   toolbar.hidden = !authenticated || tab !== 'moderation'
-  heading.textContent = authenticated ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
   layout.root.dataset.view = authenticated ? tab : 'signin'
   navigation.select(tab)
   summary.hidden = !authenticated || (tab !== 'moderation' && tab !== 'overview') || !queue
@@ -263,10 +275,11 @@ function overviewView(): HTMLElement {
   const activity = element('details', 'admin-home-activity')
   activity.append(element('summary', '', 'Activity, health & recent updates'), live.monitoring,
     overviewInsights((route, body) => request(body, route), openDestination))
-  overviewPanel.append(recent.element, overviewTools(id => {
+  overviewPanel.prepend(overviewTools(id => {
     if (id === 'players') routeShortcut('find-player')
     else openDestination(id)
-  }), activity)
+  }))
+  overviewPanel.append(recent.element, activity)
   return overviewPanel
 }
 

@@ -1,10 +1,10 @@
 import { button, createUiSurface } from '@/ui/dom'
 
 export function createStudioNavigation(views: readonly HTMLElement[], labels: readonly string[], initial: number,
-  studio: 'cup' | 'season' | 'notifications', selected?: (index: number) => void) {
-  const nav = createUiSurface('div', `admin-category admin-${studio}-navigation`)
+  studio: 'cup' | 'season' | 'notifications' | 'operations', selected?: (index: number) => void) {
+  const nav = createUiSurface('div', `admin-category admin-sections admin-${studio}-navigation`)
   nav.setAttribute('role', 'group')
-  nav.setAttribute('aria-label', { cup: 'Cup Studio', season: 'Season Studio', notifications: 'Notifications' }[studio])
+  nav.setAttribute('aria-label', { cup: 'Cup Studio', season: 'Season Studio', notifications: 'Notifications', operations: 'Operations' }[studio])
   const controls = labels.map((label, index) => button(label, `admin-${studio}-view-${index}`, () => {
     if (views[index]?.hidden) {
       show(index)

@@ -1,4 +1,5 @@
 import type { AdminCupCalendar } from '@/domain/race/adminCupCalendar'
+import { adminIcon } from './adminIcons'
 import { button, createUiSurface, element } from '@/ui/dom'
 import './adminAttention.css'
 
@@ -49,11 +50,12 @@ export function adminAttention(calendar: AdminCupCalendar | undefined, incidents
   panel.setAttribute('aria-label', 'Needs attention')
   panel.hidden = items.length === 0
   if (!items.length) return panel
-  panel.append(element('h2', '', 'Needs attention'))
+  const list = createUiSurface('div', 'admin-alert-list')
+  panel.append(element('h2', '', 'Needs attention'), list)
   for (const item of items) {
     const control = button(item.title, `admin-attention-${item.id}`, () => item.week === undefined ? open(item.id) : open(item.id, item.week), 'tf-menu-action admin-attention-action')
-    control.replaceChildren(element('strong', '', item.title), element('small', '', item.detail))
-    panel.append(control)
+    control.replaceChildren(adminIcon(item.id), element('strong', '', item.title), element('small', '', item.detail), adminIcon('next'))
+    list.append(control)
   }
   return panel
 }

@@ -3,7 +3,7 @@
   stroke-linecap: round; stroke-linejoin: round;
 }
 .admin-header-tools svg { display: none; }
-.admin-home-tools { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.admin-home-tools { display: grid; gap: .55rem; min-width: 0; }
 #app .admin .admin-shortcut {
   width: 100%; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   text-align: left; gap: .8rem; align-items: center; padding: .65rem .85rem; min-height: 56px;
@@ -22,19 +22,11 @@
 .admin-home-activity > summary { font-weight: 650; color: var(--tf-muted); }
 @media (width < 960px), (height < 500px) {
   .admin .admin-header-tools svg { display: block; }
-  .admin-header-tools :is(button, summary) > span, .admin .admin-account-label::after { display: none; }
+  .admin-header-tools :is([data-action="admin-refresh"], summary) > span, .admin .admin-account-label::after { display: none; }
   .admin .admin-header-tools :is(.admin-account-label, [data-action='admin-refresh']) {
     min-height: 44px; width: 44px; padding: 0; justify-content: center; box-sizing: border-box;
   }
   .admin .admin-account[open] > button { background: var(--color-panel); }
-  .admin .admin-page-heading { margin-bottom: .75rem; }
-  .admin .admin-page-heading h1 { font-size: 1.35rem; }
-  .admin .admin-page-heading .admin-status { font-size: .79rem; }
-  .admin .admin-home-tools { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0; }
-  #app .admin .admin-home-tools .admin-shortcut {
-    box-shadow: none; background: transparent; border: 0; border-radius: 0;
-    padding-inline: .85rem; border-bottom: 1px solid var(--color-line);
-  }
   .admin .admin-overview { gap: .55rem; }
   .admin .admin-overview .admin-cup-spotlight > div { padding: .85rem; max-width: 66%; }
   .admin .admin-overview .admin-kicker { letter-spacing: .055em; font-size: .7rem; }
@@ -50,13 +42,11 @@
   .admin .admin-workspace .admin-case { padding: .85rem; }
   .admin .tf-menu-content { scroll-padding-block: 1rem; }
   #app .admin .tf-menu-action:active:not(:disabled) { background-color: #ff925c26; }
-  #app .admin .admin-home-tools .admin-shortcut:last-child { border-bottom: 0; }
   #app .admin .admin-home-tools .admin-shortcut:focus-visible { outline-offset: -3px; }
   @media (prefers-reduced-motion: no-preference) {
     #app .admin .admin-home-tools .admin-shortcut:active { transform: scale(.985); }
   }
 }
-.admin .admin-home-tools { border-radius: 18px; }
 
 @media (min-width: 480px) and (height < 500px) {
   .admin:not([data-view='signin']) {
@@ -66,8 +56,6 @@
     grid-template-rows: auto minmax(0, 1fr);
   }
   .admin .tf-menu-header { padding-bottom: 0; }
-  .admin .admin-page-heading { margin-bottom: .4rem; }
-  .admin .admin-page-heading h1 { font-size: 1.15rem; }
   .admin .tf-menu-actions { grid-column: 2; grid-row: 1 / -1; align-items: center; }
   .admin .admin-nav-shell { width: 100%; }
   .admin .admin-nav-mobile { grid-template-columns: minmax(0, 1fr); }
