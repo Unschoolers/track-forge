@@ -1,6 +1,6 @@
 import {
-  isPushNotificationEventType, isPushNotificationStatus, PUSH_NOTIFICATION_EVENT_TYPES, PUSH_NOTIFICATION_FAILURE_CODES,
-  type PushNotificationFailureCode, type PushNotificationOverview, type PushNotificationRecent, type PushNotificationRule,
+  isPushNotificationEventType, isPushNotificationStatus, PUSH_NOTIFICATION_EVENT_TYPES, sanitizePushNotificationFailureCodes,
+  type PushNotificationOverview, type PushNotificationRecent, type PushNotificationRule,
 } from '@/domain/notifications/pushNotificationContract'
 
 function record(value: unknown): Record<string, unknown> {
@@ -10,11 +10,6 @@ function record(value: unknown): Record<string, unknown> {
 
 function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
-
-function failureCodes(value: unknown): value is PushNotificationFailureCode[] {
-  return Array.isArray(value) && value.every(code =>
-    typeof code === 'string' && PUSH_NOTIFICATION_FAILURE_CODES.some(known => known === code))
 }
 
 function decodeRule(value: unknown): PushNotificationRule {
@@ -28,11 +23,11 @@ function decodeRecent(value: unknown): PushNotificationRecent {
   const { id, type, status, occurredAt, title, body, delivered, failed, failureCodes: reasons } = record(value)
   if (typeof id !== 'string' || !id || (type !== 'manual' && !isPushNotificationEventType(type)) ||
       !isPushNotificationStatus(status) || !count(occurredAt) || typeof title !== 'string' || typeof body !== 'string' ||
-      (delivered !== undefined && !count(delivered)) || (failed !== undefined && !count(failed)) ||
-      (reasons !== undefined && !failureCodes(reasons)))
+      (delivered !== undefined && !count(delivered)) || (failed !== undefined && !count(failed)))
     throw new Error('Invalid push delivery record.')
+  const failureCodes = sanitizePushNotificationFailureCodes(reasons)
   return { id, type, status, occurredAt, title, body, ...(delivered === undefined ? {} : { delivered }),
-    ...(failed === undefined ? {} : { failed }), ...(reasons === undefined ? {} : { failureCodes: reasons }) }
+    ...(failed === undefined ? {} : { failed }), ...(failureCodes.length ? { failureCodes } : {}) }
 }
 
 export function decodePushNotificationOverview(value: unknown): PushNotificationOverview {

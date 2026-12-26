@@ -1,19 +1,18 @@
 import type { NotificationJob } from './notificationModel.js'
 import type { PushDevice, PushDevicePage } from './pushDeviceStore.js'
 import type { PushDeliveryProvider, PushSendResult } from './fcmProvider.js'
-import type { PushNotificationFailureCode } from '../../../../src/domain/notifications/pushNotificationContract.js'
+import { MAX_PUSH_NOTIFICATION_FAILURE_CODES, sanitizePushNotificationFailureCodes, type PushNotificationFailureCode } from '../../../../src/domain/notifications/pushNotificationContract.js'
 
 const MINUTE_MS = 60_000
 const LEASE_MS = 180_000
 const DISPATCH_BUDGET_MS = 20_000
 const MAX_SEND_ATTEMPTS = 3
 const RETRY_BACKOFF_MULTIPLIER = 2
-const MAX_FAILURE_CODES = 5
 
 function withFailureCode(job: NotificationJob, failureCode: PushNotificationFailureCode): NotificationJob {
-  const failureCodes = job.failureCodes ?? []
-  return { ...job, failureCodes: failureCodes.includes(failureCode)
-    ? failureCodes : [...failureCodes, failureCode].slice(-MAX_FAILURE_CODES) }
+  const previous = sanitizePushNotificationFailureCodes(job.failureCodes)
+  const failureCodes = [...previous.filter(code => code !== failureCode), failureCode].slice(-MAX_PUSH_NOTIFICATION_FAILURE_CODES)
+  return { ...job, failureCodes }
 }
 
 export interface NotificationDispatchPort {
@@ -24,12 +23,24 @@ export interface NotificationDispatchPort {
   removeDevice(device: PushDevice): Promise<void>
 }
 
+function isSocialJob(job: NotificationJob): boolean {
+  return job.type === 'challenge.received' || job.type === 'friend_request.received'
+}
+
+function canContinueAfterRejection(job: NotificationJob, code: PushNotificationFailureCode): boolean {
+  // For private delivery, another installation may use valid credentials or a different platform.
+  return isSocialJob(job) && (code === 'SENDER_ID_MISMATCH' || code === 'THIRD_PARTY_AUTH_ERROR' || code === 'THIRD_PARTY_PERMISSION_DENIED')
+}
+
 function expiredJob(job: NotificationJob): NotificationJob {
-  return { ...job, status: job.delivered || job.failed ? 'failed' : 'skipped' }
+  return withFailureCode({ ...job, status: job.delivered || job.failed ? 'failed' : 'skipped' }, 'JOB_EXPIRED')
 }
 
 function completedJob(job: NotificationJob): NotificationJob {
-  return { ...job, status: job.delivered ? 'sent' : job.failed ? 'failed' : 'skipped' }
+  if (job.delivered) return { ...job, status: 'sent' }
+  if (job.failed) return { ...job, status: 'failed' }
+  const skipped: NotificationJob = { ...job, status: 'skipped' }
+  return isSocialJob(job) ? withFailureCode(skipped, 'NO_ELIGIBLE_DEVICES') : skipped
 }
 
 function acquire(job: NotificationJob, now: number): NotificationJob {
@@ -37,22 +48,22 @@ function acquire(job: NotificationJob, now: number): NotificationJob {
 }
 
 function advance(job: NotificationJob, id: string, now: number, result?: PushSendResult): NotificationJob {
-  const failed = result?.type === 'invalid-token' || result?.type === 'retry'
-  const failureCode = result?.type === 'invalid-token' ? result.failureCode :
-    result?.type === 'retry' ? 'RETRY_EXHAUSTED' : undefined
+  const failed = result !== undefined && result.type !== 'accepted'
   const advanced = {
     ...job, cursor: id, attempts: 0, nextAttempt: now + LEASE_MS,
     delivered: job.delivered + (result?.type === 'accepted' ? 1 : 0),
     failed: job.failed + (failed ? 1 : 0),
   }
-  return failureCode ? withFailureCode(advanced, failureCode) : advanced
+  if (result?.type === 'retry')
+    return withFailureCode(withFailureCode(advanced, result.failureCode), 'RETRY_EXHAUSTED')
+  return result && result.type !== 'accepted' ? withFailureCode(advanced, result.failureCode) : advanced
 }
 
 async function checkpointResult(
   port: NotificationDispatchPort, job: NotificationJob, id: string, result: PushSendResult | undefined,
 ): Promise<NotificationJob | undefined> {
   const now = port.now()
-  if (result?.type === 'rejected') {
+  if (result?.type === 'rejected' && !canContinueAfterRejection(job, result.failureCode)) {
     await port.checkpoint(withFailureCode({ ...job, status: 'failed', failed: job.failed + 1 }, result.failureCode), now)
     return undefined
   }
@@ -108,7 +119,7 @@ export async function dispatchNotificationJob(
   port: NotificationDispatchPort, provider: PushDeliveryProvider | undefined, candidate: NotificationJob,
 ): Promise<void> {
   const now = port.now()
-  if ((candidate.type === 'challenge.received' || candidate.type === 'friend_request.received') && !candidate.recipientId) {
+  if (isSocialJob(candidate) && !candidate.recipientId) {
     await port.checkpoint(withFailureCode({ ...candidate, status: 'failed' }, 'MISSING_RECIPIENT'), now)
     return
   }

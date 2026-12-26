@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
-  isPushNotificationEventType, isPushNotificationTemplate, renderPushNotificationTemplate,
+  isPushNotificationEventType, isPushNotificationTemplate, renderPushNotificationTemplate, sanitizePushNotificationFailureCodes,
   PUSH_NOTIFICATION_TITLE_LIMIT, PUSH_NOTIFICATION_BODY_LIMIT, PUSH_NOTIFICATION_MAX_SCHEDULE_MS,
   PUSH_NOTIFICATION_START_WINDOW_MS, PUSH_NOTIFICATION_ENDING_LEAD_MS,
   type PushNotificationEventType, type PushNotificationRecent, type PushNotificationRule,
@@ -162,9 +162,10 @@ export function gameNotificationJob(event: NotificationEvent, rule: PushNotifica
 }
 
 export function publicNotificationJob(job: NotificationJob): PushNotificationRecent {
+  const failureCodes = sanitizePushNotificationFailureCodes(job.failureCodes)
   return {
     id: job.externalId, type: job.type, status: job.status, occurredAt: job.occurredAt,
     title: job.title, body: job.body, delivered: job.delivered, failed: job.failed,
-    ...(job.failureCodes ? { failureCodes: job.failureCodes } : {}),
+    ...(failureCodes.length ? { failureCodes } : {}),
   }
 }

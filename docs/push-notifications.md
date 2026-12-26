@@ -82,12 +82,30 @@ provider acceptance, not whether the person saw the notification. Expired
 events are not replayed as stale reminders; an unavailable provider is visible in
 Admin and must not be reported as successful delivery.
 
+The worker's business deadline and FCM message lifetime are independent. FCM
+accepts a maximum lifetime of 28 days (2,419,200 seconds) on Android and Web.
+Clamp the remaining message lifetime at that boundary; do not shorten the
+30-day friend-request or 90-day challenge inbox deadline, or the job's Cosmos
+history retention. This prevents fresh social notifications from submitting an
+invalid TTL.
+
 Recent push jobs retain a bounded list of allowlisted provider failure codes
 (for example `UNREGISTERED` or `INVALID_ARGUMENT`) and show them in the Admin
 notification history. This explains per-device delivery failures that do not
 raise an API exception and therefore do not appear in the general incident or
 health views. Raw provider response bodies, registration tokens and account IDs
-must not be stored or displayed.
+must not be stored or displayed. Prefer the provider-specific error code over
+the generic status when both are known. Exhausted retries retain the last
+allowlisted cause alongside `RETRY_EXHAUSTED`; recovered retries do not report
+a terminal failure. A private job that completes without an eligible device
+shows `NO_ELIGIBLE_DEVICES`, and a job expired by the worker shows `JOB_EXPIRED`.
+For recipient-scoped social jobs, a sender mismatch or platform-specific push
+credential rejection is recorded for that device, without deleting its
+registration or preventing another eligible installation from receiving the
+challenge. Generic request/authorization rejections still stop the job, as do
+all permanent rejections on public broadcasts. Older documents without the
+diagnostic field remain readable. Unknown diagnostic values are omitted at the API
+and Admin boundaries rather than breaking notification management.
 
 No raw token, service credential or target player ID belongs in operator
 responses or routine logs. Android requests system notification permission once on the first authenticated, foreground home-screen visit after game entry. Already permitted Android installations register automatically. A persistent installation marker prevents repeated prompts after denial or explicit opt-out. Browser permission still requires an explicit gesture. Never request permission during a race. Send only to registered installations.

@@ -65,6 +65,23 @@ it('requires a recipient for both social events and omits it from admin history'
   }
 })
 
+it('projects safe diagnostic codes without exposing recipient data or legacy empty fields', () => {
+  const social = { ...event, type: 'challenge.received' as const, recipientId: '123' }
+  const job = { ...gameNotificationJob(social, defaultPushRule(social.type), now), cursor: 'private-device' }
+  expect(publicNotificationJob(job)).not.toHaveProperty('failureCodes')
+  expect(publicNotificationJob({ ...job, failureCodes: [] })).not.toHaveProperty('failureCodes')
+  // Stored Cosmos rows are runtime data despite their static NotificationJob type.
+  Reflect.set(job, 'failureCodes', [
+    'INVALID_ARGUMENT', 'private-token', 'INVALID_ARGUMENT', 'UNREGISTERED', 'PERMISSION_DENIED',
+    'UNAVAILABLE', 'INTERNAL', 'NOT_FOUND',
+  ])
+  const projected = publicNotificationJob(job)
+  expect(projected.failureCodes).toEqual(['INVALID_ARGUMENT', 'UNREGISTERED', 'PERMISSION_DENIED', 'UNAVAILABLE', 'INTERNAL'])
+  expect(projected).not.toHaveProperty('recipientId')
+  expect(projected).not.toHaveProperty('cursor')
+  expect(JSON.stringify(projected)).not.toContain('private-token')
+})
+
 it('keeps social notifications eligible through their corresponding inbox lifetimes', () => {
   const types = [
     ['challenge.received', INBOX_RETENTION_MS],
