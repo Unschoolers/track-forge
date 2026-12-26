@@ -126,5 +126,10 @@ export function hardRivalProfiles(): Readonly<Record<CarId, CarDrivingProfile>> 
       ...CAR_DRIVING_PROFILES.red,
       hardIceApexPaceScale: 0.8,
     },
+    yellow: {
+      ...CAR_DRIVING_PROFILES.yellow,
+      // Carry momentum on paved bends while the pickup is settled.
+      hardStreetCornerTargetBonus: 0.59,
+    },
   }
 }

@@ -9,7 +9,7 @@ import {
   scorePassingLane,
 } from '@/domain/race/ai/lanePlanner'
 import { stepAiVehicle } from '@/domain/race/ai/aiDriver'
-import { CAR_DRIVING_PROFILES } from '@/domain/race/ai/aiCarDrivingProfiles'
+import { CAR_DRIVING_PROFILES, hardRivalProfiles, type CarDrivingProfile } from '@/domain/race/ai/aiCarDrivingProfiles'
 import { CAR_PASSING_POLICIES } from '@/domain/race/ai/aiCarPassingPolicies'
 import { advanceVehicle } from '@/domain/race/raceVehicleStepper'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
@@ -77,6 +77,34 @@ function driveWithTraffic(
   } },
   )
 }
+
+function yellowCornerTarget(vehicle: RaceVehicle, road: RoadPath, profile: CarDrivingProfile): number {
+  let target: number | undefined
+  stepAiVehicle(vehicle, road, { ahead: null, nearby: [] }, 'hard', {
+    deltaSeconds: 1 / 60, hardProfileOverride: profile,
+    observeDecision: (_, decision) => { target = decision.targetSpeed },
+  })
+  if (target === undefined) throw new Error('Missing Yellow speed plan')
+  return target
+}
+
+it('lets Hard Yellow carry more speed only on a controlled paved line', () => {
+  const rival = cars()[1]
+  if (!rival) throw new Error('Missing AI fixture')
+  const tuned = hardRivalProfiles().yellow
+  const stock = CAR_DRIVING_PROFILES.yellow
+  for (const surface of ['street', 'dirt', 'ice'] as const) {
+    const road = buildRoadPath(track.points.map(point => ({ ...point, surface })), EMPTY_TERRAIN)
+    const driver = onPath({ ...rival, car: 'yellow' }, road, 30, 0, 170)
+    const baseline = yellowCornerTarget(driver, road, stock)
+    const target = yellowCornerTarget(driver, road, tuned)
+    if (surface === 'street') expect(target).toBeGreaterThan(baseline)
+    else expect(target).toBe(baseline)
+
+    const sliding = { ...driver, angle: driver.angle + 0.25 }
+    expect(yellowCornerTarget(sliding, road, tuned)).toBe(yellowCornerTarget(sliding, road, stock))
+  }
+})
 
 describe('rival tendencies', () => {
   it('selects race-local driving and passing overrides only for their chassis', () => {

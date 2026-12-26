@@ -42,7 +42,9 @@ globally to compensate for a single hairpin regression.
 
 `hardRivalProfiles()` in `aiCarDrivingProfiles.ts` supplies race-local Hard settings to both RaceSession and the lane simulator. The verifier bundles the engine defaults in this module, so keep new calibration inside the factory and compare the built verifier bytes. Normal, Easy and player physics retain their original settings. The optimizer also loads the profiles of the revision under test when the current QA harness runs against an older checkout.
 
-Green and Blue ease off in sharp turns based on local curvature. Red and Blue use separate ice entry targets from their engine defaults. Run the [recorded-input diagnostic](race-diagnostics.md#reproduce-a-race-against-the-recorded-player) before comparing seeded solo and traffic runs.
+Green and Blue ease off in sharp turns based on local curvature. Red and Blue use separate ice entry targets from their engine defaults. Yellow targets more speed on paved bends while it holds a clean line. The existing slip and road-edge checks taper that allowance. Dirt and ice keep their previous targets.
+
+Run the [recorded-input diagnostic](race-diagnostics.md#reproduce-a-race-against-the-recorded-player) before comparing seeded solo and traffic runs.
 
 ### Recovery-first technical-corner tuning (#315)
 
