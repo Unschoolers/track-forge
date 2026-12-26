@@ -1,4 +1,4 @@
-import { crc32 } from '@/domain/contentStudio/raster'
+import { crc32 } from '../../domain/contentStudio/raster.js'
 
 /** Already-compressed artwork is stored without a second compression pass. */
 export interface ZipEntry { readonly name: string; readonly bytes: Uint8Array }

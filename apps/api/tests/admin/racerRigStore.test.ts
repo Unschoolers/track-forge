@@ -1,0 +1,157 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { encodeWheelRig, type LayeredRigLayer, type LayeredRigManifest } from '../../../../src/presentation/racerMotion/layeredRigFormat.js'
+import { createStoredZip } from '../../../../src/infrastructure/export/storedZip.js'
+import { readStudio } from '../../src/admin/contentStudioStore.js'
+import { hashRigBytes, MAX_RIG_BODY_CHARS, rigIdentity } from '../../src/admin/racerRigArchive.js'
+import { readRigRevision, writeRigRevision } from '../../src/admin/racerRigBlobStore.js'
+import { publishRacerRig, readRacerRig, saveRacerRig } from '../../src/admin/racerRigStore.js'
+
+type Row = { id: string; userId: string; kind: string; _etag?: string; record?: { revision: string; state: string; publishedRevision?: string } }
+const db = vi.hoisted(() => ({
+  rows: new Map<string, Row>(), etag: 0,
+  failKind: undefined as string | undefined,
+  onReplace: undefined as ((row: Row) => Row) | undefined,
+}))
+const address = (partition: string, id: string) => `${partition}/${id}`
+vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
+vi.mock('../../src/admin/contentStudioStore.js', () => ({ readStudio: vi.fn() }))
+vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
+  cosmosContainer: (_config: unknown, name: string) => {
+    expect(name).toBe('inbox')
+    return {
+      item: (id: string, partition: string) => ({
+        read: async () => {
+          const row = db.rows.get(address(partition, id))
+          if (!row) throw { code: 404 }
+          return { resource: structuredClone(row) }
+        },
+        replace: async (row: Row, options: { accessCondition: { condition: string } }) => {
+          const key = address(partition, id)
+          let current = db.rows.get(key)
+          if (!current) throw { code: 404 }
+          if (db.onReplace) {
+            current = db.onReplace(current)
+            db.onReplace = undefined
+            db.rows.set(key, current)
+          }
+          if (current._etag !== options.accessCondition.condition) throw { code: 412 }
+          db.rows.set(key, { ...structuredClone(row), _etag: String(++db.etag) })
+        },
+      }),
+      items: {
+        create: async (row: Row) => {
+          const key = address(row.userId, row.id)
+          if (db.failKind === row.kind) { db.failKind = undefined; throw new Error('Interrupted upload.') }
+          if (db.rows.has(key)) throw { code: 409 }
+          db.rows.set(key, { ...structuredClone(row), _etag: String(++db.etag) })
+        },
+      },
+    }
+  },
+}))
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII=', 'base64')
+const identity = { key: 'src/assets/avatars/s1-blue-legendary.webp', sourceSha256: hashRigBytes(PNG) }
+const baseLayer: LayeredRigLayer = {
+  id: 'base', image: 'layers/base.png', parent: null, width: 2, height: 1, x: 0, y: 0, pivot: { x: 1, y: 0.5 }, joints: [],
+  mesh: { vertices: [[0, 0], [1, 0], [0, 1]], triangles: [[0, 1, 2]] }, animation: { idleDegrees: 1, tapDegrees: 2 },
+}
+function packageBytes(degrees = 1, source = identity) {
+  const manifest: LayeredRigManifest = {
+    format: 'wheeligans-wheelrig', version: 1, source: { key: source.key, sha256: source.sourceSha256, image: 'original.png', width: 2, height: 1 },
+    layers: [{ ...baseLayer, animation: { idleDegrees: degrees, tapDegrees: 2 } }, { ...baseLayer, id: 'head', parent: 'base', image: 'layers/head.png' }],
+  }
+  return Buffer.from(encodeWheelRig({ manifest, files: ['original.png', 'layers/base.png', 'layers/head.png'].map(name => ({ name, bytes: PNG })) }))
+}
+const archive = (degrees = 1, source = identity) => packageBytes(degrees, source).toString('base64')
+const rowCount = (kind: string) => [...db.rows.values()].filter(row => row.kind === kind).length
+const currentHead = () => [...db.rows.values()].find(row => row.kind === 'racer-rig-head')
+beforeEach(() => {
+  db.rows.clear(); db.etag = 0; db.failKind = undefined; db.onReplace = undefined; vi.clearAllMocks()
+})
+
+it('saves draft, restores exact canonical archive, publishes idempotently and preserves old publication on later edits', async () => {
+  expect(await readRacerRig(identity)).toBeUndefined()
+  const saved = await saveRacerRig(identity, archive(), null)
+  expect(saved).toMatchObject({ ...identity, revision: hashRigBytes(packageBytes()), state: 'draft' })
+  expect(await readRacerRig(identity)).toEqual({ ...saved, archive: archive() })
+  expect(await saveRacerRig(identity, archive(), null)).toEqual(saved)
+  // All three fixture image entries contain identical bytes: one image blob plus manifest.
+  expect(rowCount('racer-rig-blob')).toBe(2)
+  const published = await publishRacerRig(identity, saved.revision)
+  expect(published).toMatchObject({ state: 'published', publishedRevision: saved.revision })
+  expect(await publishRacerRig(identity, saved.revision)).toEqual(published)
+  const newer = await saveRacerRig(identity, archive(2), saved.revision)
+  expect(newer).toMatchObject({ state: 'draft', publishedRevision: saved.revision })
+  expect(rowCount('racer-rig-blob')).toBe(3)
+  expect(rowCount('racer-rig-revision')).toBe(2)
+  expect(await readRigRevision(currentHead()?.userId ?? '', saved.revision)).toBe(archive())
+  await expect(publishRacerRig(identity, saved.revision)).rejects.toMatchObject({ status: 409 })
+  expect(await readRacerRig(identity)).toEqual({ ...newer, archive: archive(2) })
+})
+
+it('rejects mismatched source keys and hashes, invalid archive bytes, and stale saves before writing', async () => {
+  const saved = await saveRacerRig(identity, archive(), null)
+  const count = db.rows.size
+  await expect(saveRacerRig(identity, archive(2), null)).rejects.toMatchObject({ status: 409 })
+  await expect(saveRacerRig({ ...identity, key: 'src/assets/avatars/s1-red-legendary.webp' }, archive(), null)).rejects.toMatchObject({ status: 400 })
+  await expect(saveRacerRig({ ...identity, sourceSha256: 'a'.repeat(64) }, archive(), null)).rejects.toMatchObject({ status: 400 })
+  await expect(saveRacerRig(identity, 'eA==!', saved.revision)).rejects.toMatchObject({ status: 400 })
+  await expect(saveRacerRig(identity, 'a'.repeat(MAX_RIG_BODY_CHARS), saved.revision)).rejects.toMatchObject({ status: 413 })
+  expect(db.rows.size).toBe(count)
+  expect(await readRacerRig(identity)).toEqual({ ...saved, archive: archive() })
+})
+
+it('isolates different artwork hashes and accepts only gallery or uploaded source identities', async () => {
+  await saveRacerRig(identity, archive(), null)
+  expect(await readRacerRig({ ...identity, sourceSha256: 'b'.repeat(64) })).toBeUndefined()
+  expect(await readRacerRig({ ...identity, key: 'src/assets/avatars/s1-red-legendary.webp' })).toBeUndefined()
+  expect(() => rigIdentity('src/assets/not-a-racer.png', identity.sourceSha256)).toThrow(/identity/)
+  expect(rigIdentity(identity.key, identity.sourceSha256)).toEqual(identity)
+})
+
+it('checks exact uploaded racer-card revision bytes before writing', async () => {
+  const revision = 'a'.repeat(64)
+  const source = { ...identity, key: `upload:custom@${revision}` }
+  vi.mocked(readStudio).mockResolvedValue({
+    revision, state: 'draft', updatedAt: 1,
+    content: { id: 'custom', kind: 'racer-card', label: 'Custom', rarity: 'Legendary', car: 'blue', artwork: { type: 'upload', width: 2, height: 1, dataUrl: 'data:image/png;base64,eA==' } },
+  })
+  await expect(saveRacerRig(source, archive(1, source), null)).rejects.toMatchObject({ status: 400 })
+  expect(readStudio).toHaveBeenCalledWith('custom', revision)
+  expect(db.rows.size).toBe(0)
+  vi.mocked(readStudio).mockResolvedValue({
+    revision, state: 'draft', updatedAt: 1,
+    content: { id: 'custom', kind: 'racer-card', label: 'Custom', rarity: 'Legendary', car: 'blue', artwork: { type: 'upload', width: 2, height: 1, dataUrl: `data:image/png;base64,${PNG.toString('base64')}` } },
+  })
+  expect((await saveRacerRig(source, archive(1, source), null)).state).toBe('draft')
+})
+
+it('does not expose interrupted revisions and safely retries immutable orphan chunks', async () => {
+  db.failKind = 'racer-rig-blob'
+  await expect(saveRacerRig(identity, archive(), null)).rejects.toThrow(/Interrupted/)
+  expect(rowCount('racer-rig-chunk')).toBe(1)
+  expect(await readRacerRig(identity)).toBeUndefined()
+  const recovered = await saveRacerRig(identity, archive(), null)
+  expect(await readRacerRig(identity)).toEqual({ ...recovered, archive: archive() })
+  expect(rowCount('racer-rig-chunk')).toBe(2)
+})
+
+it('keeps a concurrent publication intact when a stale tab tries to save', async () => {
+  const saved = await saveRacerRig(identity, archive(), null)
+  db.onReplace = current => ({ ...current, _etag: 'published-elsewhere', record: { ...current.record, revision: saved.revision, state: 'published', publishedRevision: saved.revision } })
+  await expect(saveRacerRig(identity, archive(3), saved.revision)).rejects.toMatchObject({ status: 409 })
+  expect(await readRacerRig(identity)).toMatchObject({ state: 'published', publishedRevision: saved.revision, archive: archive() })
+  const retried = await saveRacerRig(identity, archive(3), saved.revision)
+  expect(retried).toMatchObject({ state: 'draft', publishedRevision: saved.revision })
+})
+
+it('splits large immutable blobs into bounded documents and restores the exact archive', async () => {
+  const entries = [{ name: 'layers/base.png', bytes: Buffer.alloc(1_100_000, 7) }]
+  const bytes = createStoredZip(entries)
+  const revision = hashRigBytes(bytes)
+  await writeRigRevision('admin-racer-rigs-v1-test', revision, entries)
+  expect(rowCount('racer-rig-chunk')).toBe(2)
+  expect([...db.rows.values()].every(row => Buffer.byteLength(JSON.stringify(row)) < 1_800_000)).toBe(true)
+  expect(await readRigRevision('admin-racer-rigs-v1-test', revision)).toBe(Buffer.from(bytes).toString('base64'))
+})

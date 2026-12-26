@@ -1,5 +1,5 @@
-import { crc32 } from '@/domain/contentStudio/raster'
-import type { ZipEntry } from './storedZip'
+import { crc32 } from '../../domain/contentStudio/raster.js'
+import type { ZipEntry } from './storedZip.js'
 
 const DEFAULT_BYTE_LIMIT = 33_554_432 // 32 MiB
 const DEFAULT_ENTRY_LIMIT = 32

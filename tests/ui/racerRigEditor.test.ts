@@ -6,6 +6,11 @@ import { defaultRigProfile, loadRigProfile, rigLandmarks } from '@/presentation/
 
 const animation = vi.hoisted(() => ({ play: vi.fn(), stop: vi.fn(), tap: vi.fn(), intensity: vi.fn() }))
 vi.mock('@/ui/admin/contentStudio/racerRigPreview', () => ({ createRigPreview: () => animation }))
+vi.mock('@/ui/admin/contentStudio/racerLayeredRigAssets', async importOriginal => ({
+  ...await importOriginal<typeof import('@/ui/admin/contentStudio/racerLayeredRigAssets')>(),
+  rigArtworkSha256: vi.fn(async () => 'a'.repeat(64)),
+}))
+const emptyRequest = async (_body?: Record<string, unknown>, route?: string) => route === 'racer-rigs' ? { record: null } : { items: [] }
 const key = 'src/assets/avatars/s1-red.webp'
 const yellowKey = 'src/assets/avatars/s1-yellow-legendary.webp'
 let editor: ReturnType<typeof createRacerRigEditor>
@@ -47,7 +52,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   localStorage.clear()
   Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: vi.fn(async () => {}) })
-  editor = createRacerRigEditor(createRacerClient(vi.fn(async () => ({ items: [] }))))
+  editor = createRacerRigEditor(createRacerClient(vi.fn(emptyRequest)))
   document.body.append(editor)
   await editor.refresh()
   await vi.waitFor(() => expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false))
@@ -64,7 +69,7 @@ it('adjusts a selected landmark, saves intensity and coordinates, then reloads t
   expect(editor.dirty()).toBe(false)
   expect(loadRigProfile(localStorage, key)).toMatchObject({ intensity: .55, rig: { head: [180, 43] } })
   editor.dispose(); editor.remove()
-  editor = createRacerRigEditor(createRacerClient(vi.fn(async () => ({ items: [] }))))
+  editor = createRacerRigEditor(createRacerClient(vi.fn(emptyRequest)))
   document.body.append(editor)
   await editor.refresh()
   await chooseRedCommon()
@@ -294,7 +299,7 @@ it('saves and reloads independent chest radii and movement percentages', async (
   expect(editor.dirty()).toBe(false)
 
   editor.dispose(); editor.remove()
-  editor = createRacerRigEditor(createRacerClient(vi.fn(async () => ({ items: [] }))))
+  editor = createRacerRigEditor(createRacerClient(vi.fn(emptyRequest)))
   document.body.append(editor)
   await editor.refresh()
   await chooseRedCommon()
@@ -371,7 +376,7 @@ it('uses a saved thumbnail in the gallery without fetching the full artwork unti
   const readAsset = vi.fn(async () => ({ record: {
     ...metadata, thumbnail, content: { ...identity, artwork: { type: 'upload', ...thumbnail } },
   } }))
-  const request = vi.fn(async (body?: Record<string, unknown>) => body ? readAsset() : { items: [summary] })
+  const request = vi.fn(async (body?: Record<string, unknown>, route?: string) => route === 'racer-rigs' ? { record: null } : body ? readAsset() : { items: [summary] })
 
   editor.dispose(); editor.remove()
   editor = createRacerRigEditor(createRacerClient(request))
@@ -395,7 +400,7 @@ it('uses a saved thumbnail in the gallery without fetching the full artwork unti
 
 it('defaults to a fitted Legendary and only shows Legendary artwork until the filter is disabled', async () => {
   editor.dispose(); editor.remove()
-  editor = createRacerRigEditor(createRacerClient(vi.fn(async () => ({ items: [] }))))
+  editor = createRacerRigEditor(createRacerClient(vi.fn(emptyRequest)))
   document.body.append(editor)
   await editor.refresh()
   await vi.waitFor(() => expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false))
@@ -421,3 +426,4 @@ it('offers custom Legendary artwork export without changing the active rig', () 
   expect(action('artwork-browser').textContent).toContain('Red · Cup · Common')
   expect(editor.dirty()).toBe(false)
 })
+

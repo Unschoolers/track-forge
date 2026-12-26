@@ -14,7 +14,7 @@ class RacerRigEditorController {
   private readonly sourceStatus = element('p', 'admin-status')
   private readonly loadStatus = element('p', 'admin-status racer-rig-status')
   private readonly retry = button('Reload artwork list', 'racer-rig-retry', () => { void this.refresh() }, 'tf-menu-action')
-  private readonly workspace = new RacerRigWorkspaceHost()
+  private readonly workspace: RacerRigWorkspaceHost
   private readonly workArea = element('div', 'racer-rig-work-area')
   private readonly picker = createRigArtworkPicker(option => this.selectArtwork(option), open => {
     this.workArea.hidden = open
@@ -31,6 +31,7 @@ class RacerRigEditorController {
   private readonly visibilityChanged = () => { if (document.hidden) this.workspace.stop() }
 
   constructor(private readonly client: RacerClient) {
+    this.workspace = new RacerRigWorkspaceHost(client.rigs)
     this.artworkExport = createLegendaryArtworkExporter(client)
     this.loadStatus.setAttribute('role', 'status')
     this.retry.hidden = true
@@ -38,7 +39,10 @@ class RacerRigEditorController {
     this.root.append(this.picker.root, this.importer.root, this.artworkExport.root, this.sourceStatus, this.retry, this.workArea)
     document.addEventListener('visibilitychange', this.visibilityChanged)
   }
-  private canSwitch() { return !this.workspace.dirty() || window.confirm('Discard unsaved rig changes?') }
+  private canSwitch() {
+    if (this.workspace.busy()) return false
+    return !this.workspace.dirty() || window.confirm('Discard unsaved rig changes?')
+  }
   private selectArtwork(option: RigArtworkOption) {
     if (option.key === this.selected && this.workspace.current === this.selected) { this.picker.setOpen(false); return }
     if (!this.canSwitch()) return
@@ -120,3 +124,4 @@ export function createRacerRigEditor(client: RacerClient) {
   const editor = new RacerRigEditorController(client)
   return Object.assign(editor.root, { refresh: () => editor.refresh(), dirty: () => editor.dirty(), suspend: () => editor.suspend(), dispose: () => editor.dispose() })
 }
+

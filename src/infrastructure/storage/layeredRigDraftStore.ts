@@ -7,6 +7,7 @@ export interface LayeredRigDraftStore {
   load(key: string): Promise<Uint8Array<ArrayBuffer> | undefined>
   save(key: string, bytes: Uint8Array<ArrayBuffer>): Promise<void>
   remove(key: string): Promise<void>
+  removeMatching(key: string, expected: Uint8Array<ArrayBuffer>, isCurrent?: () => boolean): Promise<boolean>
 }
 
 function assertKey(key: string): void {
@@ -85,6 +86,12 @@ function runTransaction<T>(
   })
 }
 
+function matchesDraft(value: unknown, expected: Uint8Array<ArrayBuffer>): boolean {
+  if (!(value instanceof ArrayBuffer)) return false
+  const bytes = new Uint8Array(value)
+  return bytes.length === expected.length && bytes.every((byte, index) => byte === expected[index])
+}
+
 export function createLayeredRigDraftStore(factory?: IDBFactory): LayeredRigDraftStore {
   async function withStore<T>(
     mode: IDBTransactionMode,
@@ -117,5 +124,25 @@ export function createLayeredRigDraftStore(factory?: IDBFactory): LayeredRigDraf
       assertKey(key)
       await withStore('readwrite', (store) => store.delete(key))
     },
+    async removeMatching(key, expected, isCurrent = () => true) {
+      assertKey(key)
+      assertSize(expected.byteLength)
+      const copy = expected.slice()
+      let matched = false
+      await withStore('readwrite', (store) => {
+        const read = store.get(key)
+        read.onsuccess = () => {
+          if (!isCurrent()) return
+          const value: unknown = read.result
+          if (value === undefined) { matched = true; return }
+          if (!matchesDraft(value, copy)) return
+          store.delete(key)
+          matched = true
+        }
+        return read
+      })
+      return matched
+    },
   }
 }
+

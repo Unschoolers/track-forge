@@ -7,16 +7,31 @@ import { createLayeredRigPreview } from './racerLayeredRigPreview'
 import { createLayeredRigStage } from './racerLayeredRigStage'
 import { downloadRigArchive } from './racerArtworkExport'
 import { rigError } from './racerRigWorkspace'
+import type { RacerRigCloudClient, RacerRigCloudMetadata } from './racerRigCloudClient'
+import { createStudioPublishConfirmation } from './studioEditorControls'
+
+export interface LayeredRigWorkspaceContext {
+  readonly remote?: RacerRigCloudMetadata | undefined
+  readonly localBackup?: Uint8Array<ArrayBuffer> | undefined
+  readonly fromCloud: boolean
+}
+
+function cloudStatus(record: RacerRigCloudMetadata): string {
+  if (record.state === 'published') return 'Published rig · database only.'
+  return record.publishedRevision ? 'Database draft saved · previous publication retained.' : 'Database draft saved.'
+}
 
 export class RacerLayeredRigWorkspace {
   readonly root = element('div', 'racer-rig-workspace layered-rig-workspace')
   private readonly status = element('p', 'admin-status racer-rig-status')
   private readonly play = button('Play idle', 'layered-rig-play', () => this.toggle(), 'tf-menu-action')
   private readonly tap = button('Tap reaction', 'layered-rig-tap', () => this.onTap(), 'tf-menu-action')
-  private readonly save = button('Save rig', 'layered-rig-save', () => { void this.persist() }, 'tf-menu-action tf-menu-action--primary')
+  private readonly save = button('Save draft', 'layered-rig-save', () => { void this.persist() }, 'tf-menu-action tf-menu-action--primary')
+  private readonly publishButton = button('Publish', 'layered-rig-publish', () => this.confirmPublish(), 'tf-menu-action')
+  private readonly confirmation = createStudioPublishConfirmation({ prefix: 'layered-rig', onConfirm: () => { this.confirmation.hide(); void this.publish() } })
   private readonly reset = button('Reset layer', 'layered-rig-reset', () => this.resetLayer(), 'tf-menu-action')
   private readonly export = button('Export rig', 'layered-rig-export', () => this.download(), 'tf-menu-action')
-  private readonly remove = button('Remove layered rig', 'layered-rig-remove', () => { void this.removeRig() }, 'tf-menu-action')
+  private readonly remove = button('Remove device copy', 'layered-rig-remove', () => { void this.removeRig() }, 'tf-menu-action')
   private readonly stage = createLayeredRigStage({ select: id => this.selectPoint(id), move: point => this.move(point), tap: () => this.onTap() })
   private readonly preview = createLayeredRigPreview(this.stage.canvas, error => this.failed(error))
   private readonly controls = createLayeredRigControls({
@@ -27,20 +42,24 @@ export class RacerLayeredRigWorkspace {
   private pkg: LayeredRigPackage | undefined
   private manifest: LayeredRigManifest | undefined
   private saved: LayeredRigManifest | undefined
+  private remote: RacerRigCloudMetadata | undefined
+  private localBackup: Uint8Array<ArrayBuffer> | undefined
   private selection: LayerEditSelection = { layerId: '', mode: 'joints', pointId: 'pivot' }
   private playing = false
   private solo = false
   private saving = false
 
-  constructor(private readonly store: LayeredRigDraftStore, private readonly onRemove: () => Promise<void>) {
+  constructor(private readonly cloud: RacerRigCloudClient, private readonly store: LayeredRigDraftStore, private readonly onRemove: (deviceCopy?: Uint8Array<ArrayBuffer>) => Promise<void>) {
     const artwork = element('div', 'racer-rig-art')
     const panels = element('div', 'racer-rig-controls')
     const toolbar = createUiSurface('div', 'racer-rig-row')
     const actions = createUiSurface('div', 'racer-rig-row')
-    toolbar.append(this.play, this.tap, this.save)
+    toolbar.append(this.play, this.tap)
+    const publication = createUiSurface('div', 'racer-rig-row')
+    publication.append(this.save, this.publishButton)
     actions.append(this.reset, this.export, this.remove)
     this.status.setAttribute('role', 'status')
-    artwork.append(this.stage.root, this.stage.controls, toolbar, this.status, this.controls.selection)
+    artwork.append(this.stage.root, this.stage.controls, toolbar, publication, this.confirmation.root, this.status, this.controls.selection)
     panels.append(this.controls.edit, this.controls.motion, actions)
     this.root.append(artwork, panels)
     this.root.hidden = true
@@ -50,6 +69,8 @@ export class RacerLayeredRigWorkspace {
     return this.manifest ? { manifest: this.manifest, selection: this.selection, playing: this.playing, solo: this.solo } : undefined
   }
   dirty() { return this.manifest !== undefined && this.manifest !== this.saved }
+  busy() { return this.saving }
+  private canPublish() { return this.remote?.state === 'draft' && !this.dirty() && !this.saving }
   private render() {
     const state = this.state()
     if (!state) return
@@ -59,18 +80,27 @@ export class RacerLayeredRigWorkspace {
     this.play.setAttribute('aria-pressed', String(this.playing))
     this.tap.hidden = !this.playing
     this.save.disabled = !this.dirty() || this.saving
+    this.publishButton.disabled = !this.canPublish()
+    this.publishButton.textContent = this.remote?.state === 'published' && !this.dirty() ? 'Published' : 'Publish'
+    if (this.publishButton.disabled) this.confirmation.hide()
     this.remove.disabled = this.saving
+    this.remove.hidden = !!this.remote && !this.localBackup
+    this.remove.textContent = this.localBackup ? 'Remove device copy' : 'Discard imported rig'
   }
 
-  load(pkg: LayeredRigPackage, images: ReadonlyMap<string, HTMLImageElement>, saved: boolean) {
+  load(pkg: LayeredRigPackage, images: ReadonlyMap<string, HTMLImageElement>, context: LayeredRigWorkspaceContext) {
     this.clear()
     this.preview.load(pkg.manifest, images)
     this.pkg = pkg
     this.manifest = pkg.manifest
-    this.saved = saved ? pkg.manifest : undefined
+    this.saved = context.fromCloud ? pkg.manifest : undefined
+    this.remote = context.remote
+    this.localBackup = context.localBackup
     this.selection = { layerId: pkg.manifest.layers[0]?.id ?? '', mode: 'joints', pointId: 'pivot' }
     this.root.hidden = false
-    this.status.textContent = saved ? '' : 'Imported layered rig. Save to keep it on this device.'
+    this.status.textContent = context.fromCloud && this.remote ? cloudStatus(this.remote)
+      : context.localBackup ? 'Device copy available. Save draft to store this rig in the database.'
+      : 'Imported layered rig. Save draft to store it in the database.'
     this.stage.reset()
     this.render()
   }
@@ -142,18 +172,60 @@ export class RacerLayeredRigWorkspace {
     this.render()
   }
 
+  private async clearSavedBackup(key: string, backup: Uint8Array<ArrayBuffer> | undefined): Promise<string> {
+    if (!backup) return ''
+    try {
+      return await this.store.removeMatching(key, backup) ? '' : ' A different device copy was kept.'
+    } catch (error) {
+      return ` Device copy cleanup failed: ${rigError(error, 'Remove it manually.')}`
+    }
+  }
+  private confirmSave() {
+    return this.saved || (!this.remote && !this.localBackup) || window.confirm('Save this imported or recovered rig as the latest database draft? The old device copy, if any, will be retired. Previous publication will be retained.')
+  }
+  private completeSave(manifest: LayeredRigManifest, record: RacerRigCloudMetadata, warning: string) {
+    this.remote = record
+    this.saved = manifest
+    if (!warning) this.localBackup = undefined
+    this.status.textContent = (this.dirty() ? 'Draft saved. New changes are unsaved.' : cloudStatus(record)) + warning
+  }
   private async persist() {
     const pkg = this.pkg, manifest = this.manifest
-    if (!pkg || !manifest || this.saving) return
+    if (!pkg || !manifest || this.saving || !this.dirty()) return
+    if (!this.confirmSave()) return
+    const backup = this.localBackup
+    const { key, sha256 } = manifest.source
     this.saving = true
+    this.status.textContent = 'Saving draft to database…'
     this.render()
     try {
-      await this.store.save(manifest.source.key, encodeWheelRig(pkg, manifest))
+      const record = await this.cloud.save(key, sha256, encodeWheelRig(pkg, manifest), this.remote?.revision ?? null)
+      const warning = await this.clearSavedBackup(key, backup)
       if (this.pkg !== pkg) return
-      this.saved = manifest
-      this.status.textContent = this.dirty() ? 'Unsaved changes' : 'Layered rig saved on this device.'
+      this.completeSave(manifest, record, warning)
     } catch (error) {
-      if (this.pkg === pkg) this.status.textContent = rigError(error, 'Could not save layered rig.')
+      if (this.pkg === pkg) this.status.textContent = rigError(error, 'Could not save database draft. Export the rig to keep a copy.')
+    } finally {
+      if (this.pkg === pkg) { this.saving = false; this.render() }
+    }
+  }
+  private confirmPublish() {
+    if (!this.canPublish()) return
+    this.confirmation.show('this layered rig', 'This marks the saved revision as published in the database only. The game will not use it yet.')
+  }
+  private async publish() {
+    const pkg = this.pkg, record = this.remote
+    if (!pkg || !record || !this.canPublish()) return
+    this.saving = true
+    this.status.textContent = 'Publishing rig to database…'
+    this.render()
+    try {
+      const published = await this.cloud.publish(record.key, record.sourceSha256, record.revision)
+      if (this.pkg !== pkg) return
+      this.remote = published
+      this.status.textContent = this.dirty() ? 'Saved revision published. New changes are unsaved.' : cloudStatus(published)
+    } catch (error) {
+      if (this.pkg === pkg) this.status.textContent = rigError(error, 'Could not publish layered rig.')
     } finally {
       if (this.pkg === pkg) { this.saving = false; this.render() }
     }
@@ -166,14 +238,21 @@ export class RacerLayeredRigWorkspace {
     } catch (error) { this.status.textContent = rigError(error, 'Could not export rig.') }
   }
   private async removeRig() {
-    if (!this.pkg || !window.confirm('Remove the layered draft from this device and use the original artwork?')) return
-    try { await this.onRemove() }
-    catch (error) { this.status.textContent = rigError(error, 'Could not remove the layered rig.') }
+    if (!this.pkg || this.saving || !window.confirm('Discard this device copy? Any saved database rig will remain available.')) return
+    const pkg = this.pkg
+    this.saving = true
+    this.render()
+    try { await this.onRemove(this.localBackup) }
+    catch (error) { if (this.pkg === pkg) this.status.textContent = rigError(error, 'Could not remove the layered rig.') }
+    finally { if (this.pkg === pkg) { this.saving = false; this.render() } }
   }
   clear() {
     this.preview.dispose()
     this.pkg = this.manifest = this.saved = undefined
+    this.remote = this.localBackup = undefined
+    this.confirmation.hide()
     this.playing = this.solo = this.saving = false
     this.root.hidden = true
   }
 }
+
