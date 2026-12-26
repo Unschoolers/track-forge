@@ -108,6 +108,15 @@ describe('Wheeligans push service worker', () => {
     expect(await worker.command({ action: 'state' })).toEqual({ ok: true, owner: 'player-1', token: 'token-1' })
   })
 
+  it('does not show a recipient-scoped private notification for another account', async () => {
+    const worker = workerFixture()
+    await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })
+    await worker.deliver({ ...payload, recipientId: 'player-2' })
+    expect(worker.showNotification).not.toHaveBeenCalled()
+    await worker.deliver({ ...payload, recipientId: 'player-1' })
+    expect(worker.showNotification).toHaveBeenCalledOnce()
+  })
+
   it('revokes display locally, returns the previous registration for server cleanup and closes only owned alerts', async () => {
     const worker = workerFixture()
     await worker.command({ action: 'activate', registration: { owner: 'player-1', token: 'token-1' } })

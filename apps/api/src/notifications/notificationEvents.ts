@@ -4,7 +4,7 @@ import { createNotificationJob, readNotificationJob, readPushRule } from './noti
 
 /** Producers observe authoritative domain transitions; delivery remains isolated from the game operation. */
 export async function publishNotificationEvent(config: ApiConfig, event: NotificationEvent): Promise<void> {
-  if (await readNotificationJob(config, notificationJobId(event.type, event.id))) return
+  if (await readNotificationJob(config, notificationJobId(event.type, event.id, event.recipientId))) return
   const rule = await readPushRule(config, event.type)
   await createNotificationJob(config, gameNotificationJob(event, rule, Date.now()))
 }

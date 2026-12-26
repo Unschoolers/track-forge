@@ -59,6 +59,8 @@ it('requires a recipient for both social events and omits it from admin history'
     expect(() => gameNotificationJob(social, rule, now)).toThrow('recipient')
     const job = gameNotificationJob({ ...social, recipientId: '123' }, rule, now)
     expect(job.recipientId).toBe('123')
+    expect(job.id).toBe(notificationJobId(type, social.id, '123'))
+    expect(job.id).not.toBe(notificationJobId(type, social.id, '456'))
     expect(publicNotificationJob(job)).not.toHaveProperty('recipientId')
   }
 })
