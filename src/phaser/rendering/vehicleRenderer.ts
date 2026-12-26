@@ -12,7 +12,6 @@ import { getVehicleArtwork, resolveVehicleLightAnchors, vehiclePaintColor, VEHIC
 
 import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
-import type { VehicleShadowRenderer } from './vehicleShadowRenderer'
 import type { VehicleBodyPainter } from './vehicleSpriteRenderer'
 
 export type VehicleGeometry = VehicleArtwork
@@ -31,6 +30,10 @@ export interface VehicleShadow {
   readonly width: number
   readonly length: number
   readonly alpha: number
+}
+
+interface VehicleShadowPainter {
+  draw(shadow: VehicleShadow, raised: boolean): void
 }
 
 type VehicleShadowPose = Pick<RaceVehicle, 'car' | 'x' | 'y' | 'z' | 'angle'>
@@ -287,7 +290,7 @@ export function renderNearbyVehicle(
   graphics: Phaser.GameObjects.Graphics,
   pose: NearbyVehiclePose,
   painter?: VehicleBodyPainter,
-  shadows?: Pick<VehicleShadowRenderer, 'draw'>,
+  shadows?: VehicleShadowPainter,
   raised = false,
 ): void {
   const scale = elevationVisualScale(pose.z)
@@ -353,7 +356,7 @@ function nearbyShadow(pose: NearbyVehiclePose): VehicleShadow {
 }
 
 export function renderVehicleShadows(
-  shadows: Pick<VehicleShadowRenderer, 'draw'>,
+  shadows: VehicleShadowPainter,
   vehicles: readonly RaceVehicle[],
   path: RoadPath,
   night: boolean,
