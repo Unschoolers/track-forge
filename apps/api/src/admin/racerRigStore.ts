@@ -23,14 +23,16 @@ function validState(record: RigRecord): boolean {
   return record.state === 'draft' && (record.publishedRevision === undefined ||
     (validRigRevision(record.publishedRevision) && record.publishedRevision !== record.revision))
 }
+function validRecord(record: RigRecord, source: RigIdentity): boolean {
+  return record.key === source.key && record.sourceSha256 === source.sourceSha256 && validRigRevision(record.revision) &&
+    Number.isSafeInteger(record.updatedAt) && record.updatedAt >= 0 && validState(record)
+}
 async function readHead(source: RigIdentity): Promise<Head | undefined> {
   const partition = sourcePartition(source)
   const row = await rigDocument<Head>(partition, HEAD_ID)
   if (!row) return undefined
-  const { record } = row
   if (row.id !== HEAD_ID || row.userId !== partition || row.kind !== 'racer-rig-head' || row.ttl !== -1 || !row._etag ||
-      record.key !== source.key || record.sourceSha256 !== source.sourceSha256 || !validRigRevision(record.revision) ||
-      !Number.isSafeInteger(record.updatedAt) || record.updatedAt < 0 || !validState(record)) throw new Error('Invalid rig head.')
+      !validRecord(row.record, source)) throw new Error('Invalid rig head.')
   return row
 }
 async function writeHead(source: RigIdentity, previous: Head | undefined, record: RigRecord, publishing = false): Promise<RigRecord> {

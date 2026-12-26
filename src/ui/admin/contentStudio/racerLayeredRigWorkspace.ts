@@ -180,10 +180,19 @@ export class RacerLayeredRigWorkspace {
       return ` Device copy cleanup failed: ${rigError(error, 'Remove it manually.')}`
     }
   }
+  private confirmSave() {
+    return this.saved || (!this.remote && !this.localBackup) || window.confirm('Save this imported or recovered rig as the latest database draft? The old device copy, if any, will be retired. Previous publication will be retained.')
+  }
+  private completeSave(manifest: LayeredRigManifest, record: RacerRigCloudMetadata, warning: string) {
+    this.remote = record
+    this.saved = manifest
+    if (!warning) this.localBackup = undefined
+    this.status.textContent = (this.dirty() ? 'Draft saved. New changes are unsaved.' : cloudStatus(record)) + warning
+  }
   private async persist() {
     const pkg = this.pkg, manifest = this.manifest
     if (!pkg || !manifest || this.saving || !this.dirty()) return
-    if (!this.saved && (this.remote || this.localBackup) && !window.confirm('Save this imported or recovered rig as the latest database draft? The old device copy, if any, will be retired. Previous publication will be retained.')) return
+    if (!this.confirmSave()) return
     const backup = this.localBackup
     const { key, sha256 } = manifest.source
     this.saving = true
@@ -193,10 +202,7 @@ export class RacerLayeredRigWorkspace {
       const record = await this.cloud.save(key, sha256, encodeWheelRig(pkg, manifest), this.remote?.revision ?? null)
       const warning = await this.clearSavedBackup(key, backup)
       if (this.pkg !== pkg) return
-      this.remote = record
-      this.saved = manifest
-      if (!warning) this.localBackup = undefined
-      this.status.textContent = (this.dirty() ? 'Draft saved. New changes are unsaved.' : cloudStatus(record)) + warning
+      this.completeSave(manifest, record, warning)
     } catch (error) {
       if (this.pkg === pkg) this.status.textContent = rigError(error, 'Could not save database draft. Export the rig to keep a copy.')
     } finally {

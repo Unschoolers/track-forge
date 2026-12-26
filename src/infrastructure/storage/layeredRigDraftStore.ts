@@ -86,6 +86,12 @@ function runTransaction<T>(
   })
 }
 
+function matchesDraft(value: unknown, expected: Uint8Array<ArrayBuffer>): boolean {
+  if (!(value instanceof ArrayBuffer)) return false
+  const bytes = new Uint8Array(value)
+  return bytes.length === expected.length && bytes.every((byte, index) => byte === expected[index])
+}
+
 export function createLayeredRigDraftStore(factory?: IDBFactory): LayeredRigDraftStore {
   async function withStore<T>(
     mode: IDBTransactionMode,
@@ -129,9 +135,7 @@ export function createLayeredRigDraftStore(factory?: IDBFactory): LayeredRigDraf
           if (!isCurrent()) return
           const value: unknown = read.result
           if (value === undefined) { matched = true; return }
-          if (!(value instanceof ArrayBuffer)) return
-          const bytes = new Uint8Array(value)
-          if (bytes.length !== copy.length || !bytes.every((byte, index) => byte === copy[index])) return
+          if (!matchesDraft(value, copy)) return
           store.delete(key)
           matched = true
         }
