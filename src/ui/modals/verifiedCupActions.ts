@@ -3,6 +3,7 @@ import { DEFAULT_VERIFIED_CUP_RIVAL, type VerifiedCupRival } from '@/domain/race
 import { createVerifiedCupRivalPicker, cupRivalLabels } from './verifiedCupRivalPicker'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 import { MAX_VERIFIED_CUP_RESTARTS, MAX_VERIFIED_CUP_STARTS } from '@/domain/race/weeklyCupConfiguration'
+import { createRaceIcon } from '@/ui/components/raceIcon'
 import { button, element } from '@/ui/dom'
 
 interface Actions {
@@ -31,13 +32,24 @@ function appendContinuation(frame: Frame, status: HTMLElement, actions: Actions,
   const control = button(restart ? `Retry round · ${attempt.remainingRestarts} left` : label, 'prepare-weekly-cup',
     () => actions.continue(undefined), 'button button-primary')
   control.disabled = restart && attempt.remainingRestarts === 0
-  frame.footer.append(control)
+  if (racing && !restart) {
+    const next = Math.min(attempt.roundTimesMs.length + 1, actions.rounds)
+    appendRaceControl(frame, status, control, `Round ${next} of ${actions.rounds}`)
+  } else frame.footer.append(control)
 }
 
-function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, entry: { label: string; action: string }, start: (rival: VerifiedCupRival) => void): void {
-  const picker = createVerifiedCupRivalPicker(entry.label, entry.action, start, actions.listFriends)
+function appendRaceControl(frame: Frame, status: HTMLElement, control: HTMLButtonElement, captionText: string): void {
+  const caption = element('p', 'cup-race-caption', captionText)
+  caption.id = 'cup-race-caption'
+  control.setAttribute('aria-describedby', `${caption.id} ${status.id}`)
+  frame.footer.append(control, caption)
+}
+
+function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, entry: { action: string; remaining: number }, start: (rival: VerifiedCupRival) => void): void {
+  const picker = createVerifiedCupRivalPicker('Race', entry.action, start, actions.listFriends)
+  status.classList.add('visually-hidden')
   status.before(picker.panel)
-  frame.footer.append(picker.submit)
+  appendRaceControl(frame, status, picker.submit, `${entry.remaining} of ${MAX_VERIFIED_CUP_STARTS} runs remaining`)
 }
 
 function rivalResumeNote(pin: Actions['pinnedRival'], attemptId: string): string {
@@ -50,33 +62,26 @@ function appendReplay(frame: Frame, status: HTMLElement, actions: Actions, attem
   const result = attempt.status === 'complete' ? 'complete' : 'abandoned'
   status.textContent = `Run ${run} of ${MAX_VERIFIED_CUP_STARTS} ${result}.`
   if (attempt.remainingStarts === 0) {
-    status.textContent += ' No Cup starts left.'
+    const control = button('Race', 'cup-race-locked', () => undefined, 'button cup-race-locked')
+    control.disabled = true
+    control.prepend(createRaceIcon('lock', 'cup-race-lock-icon'))
+    status.classList.add('visually-hidden')
+    frame.footer.dataset.exhausted = 'true'
+    appendRaceControl(frame, status, control, `You’ve used all ${MAX_VERIFIED_CUP_STARTS} Cup runs.`)
     return
   }
-  status.textContent += ` ${MAX_VERIFIED_CUP_RESTARTS} retries per run.`
-  const label = `Race again · Run ${run + 1} of ${MAX_VERIFIED_CUP_STARTS}`
-  appendRivalStart(frame, status, actions, { label, action: 'restart-verified-cup' }, rival => actions.restart(attempt.attemptId, rival))
-}
-
-function updateStarts(status: HTMLElement, attempt: OfficialAttempt | null): void {
-  if (attempt && attempt.status !== 'complete' && attempt.status !== 'abandoning') return
-  const remaining = attempt?.remainingStarts ?? MAX_VERIFIED_CUP_STARTS
-  if (remaining === 0) return
-  status.classList.add('visually-hidden')
-  const meter = element('span', 'cup-starts', `${remaining} ${remaining === 1 ? 'start' : 'starts'} left`)
-  for (let index = 0; index < MAX_VERIFIED_CUP_STARTS; index++) {
-    meter.append(element('span', index < remaining ? 'start-available' : 'start-used'))
-  }
-  status.parentElement?.append(meter)
+  status.textContent += ` Run ${run + 1} of ${MAX_VERIFIED_CUP_STARTS} is next. ${MAX_VERIFIED_CUP_RESTARTS} retries per run.`
+  appendRivalStart(frame, status, actions, { action: 'restart-verified-cup', remaining: attempt.remainingStarts },
+    rival => actions.restart(attempt.attemptId, rival))
 }
 
 function renderActions(frame: Frame, status: HTMLElement, actions: Actions, attempt: OfficialAttempt | null): void {
   frame.footer.replaceChildren()
-  updateStarts(status, attempt)
+  delete frame.footer.dataset.exhausted
+  status.classList.remove('visually-hidden')
   if (!attempt) {
-    status.textContent = `${MAX_VERIFIED_CUP_STARTS} Cup starts · ${MAX_VERIFIED_CUP_RESTARTS} retries per run, shared across all rounds.`
-    const label = 'Start Cup'
-    appendRivalStart(frame, status, actions, { label, action: 'prepare-weekly-cup' }, actions.continue)
+    status.textContent = `${MAX_VERIFIED_CUP_RESTARTS} retries per run, shared across all rounds.`
+    appendRivalStart(frame, status, actions, { action: 'prepare-weekly-cup', remaining: MAX_VERIFIED_CUP_STARTS }, actions.continue)
     return
   }
   if (attempt.status === 'complete' || attempt.status === 'abandoning') {
@@ -84,7 +89,8 @@ function renderActions(frame: Frame, status: HTMLElement, actions: Actions, atte
     return
   }
   const run = MAX_VERIFIED_CUP_STARTS - attempt.remainingStarts
-  status.textContent = `Run ${run} of ${MAX_VERIFIED_CUP_STARTS} · ${attempt.roundTimesMs.length}/${actions.rounds} rounds verified · ${attempt.remainingRestarts}/${MAX_VERIFIED_CUP_RESTARTS} retries left this run`
+  const verified = attempt.status === 'ready' && !attempt.roundRestartRequired ? '' : ` · ${attempt.roundTimesMs.length}/${actions.rounds} rounds verified`
+  status.textContent = `Run ${run} of ${MAX_VERIFIED_CUP_STARTS}${verified} · ${attempt.remainingRestarts}/${MAX_VERIFIED_CUP_RESTARTS} retries left this run`
   appendContinuation(frame, status, actions, attempt)
   if (canAbandon(attempt)) {
     frame.footer.append(button('Abandon attempt', 'abandon-verified-cup', () => confirmAbandon(frame, status, actions, attempt), 'tf-menu-action'))
@@ -104,6 +110,7 @@ function confirmAbandon(frame: Frame, status: HTMLElement, actions: Actions, att
 
 export function appendVerifiedCupActions(frame: Frame, actions: Actions): void {
   const status = element('p', 'cup-format-note', 'Loading attempt…')
+  status.id = 'cup-attempt-status'
   if (!actions.enabled) status.textContent = 'Connect your account or wait for the current Cup operation.'
   else if (!actions.read) status.textContent = 'Verified Cup unavailable on this client.'
   status.setAttribute('role', 'status')

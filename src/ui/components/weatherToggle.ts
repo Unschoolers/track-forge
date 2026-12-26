@@ -14,7 +14,7 @@ function path(svg: SVGSVGElement, d: string, stroke: string, fill = 'none', widt
   svg.append(shape)
 }
 
-function weatherIcon(weather: WeatherId): SVGSVGElement {
+export function weatherIcon(weather: WeatherId): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg')
   svg.setAttribute('viewBox', '0 0 40 40')
   svg.setAttribute('class', 'weather-toggle-icon')

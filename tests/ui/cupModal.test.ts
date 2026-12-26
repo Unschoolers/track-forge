@@ -563,10 +563,10 @@ it.each([true, false])('offers the compact rival picker only on the active verif
     overlay.querySelector<HTMLButtonElement>('[data-action="toggle-show-ghost"]')?.click()
     expect(callbacks.showGhost).toHaveBeenCalledExactlyOnceWith(false)
     expect(callbacks.startWeekly).not.toHaveBeenCalled()
-    expect(overlay.querySelectorAll('.start-available')).toHaveLength(verified ? 7 : 0)
+    expect(overlay.querySelector('.cup-race-caption')?.textContent).toBe(verified ? '7 of 7 runs remaining' : undefined)
     if (verified) {
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('3 retries per run')
-      expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')?.textContent).toBe('Start Cup')
+      expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')?.textContent).toBe('Race')
       overlay.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.click()
       expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, { kind: 'leader' })
     }
@@ -716,3 +716,33 @@ function checkPreparationLayout(overlay: HTMLElement) {
   expect(rules.hidden).toBe(false)
   expect(overlay.dataset.featuredCar).toBe('blue')
 }
+
+it.each([1, 2, 3, 4])('pairs each of %i Cup routes with its own conditions and training action', count => {
+  const week = Date.UTC(2026, 11, 14) / 86400000
+  const tracks = OFFICIAL_CIRCUITS.slice(0, count).map(course => course.track)
+  const roundSettings = tracks.map((_, index) => index % 2 === 0
+    ? { laps: 1, lighting: 'day', weather: 'clear' } as const
+    : { laps: 3, lighting: 'night', weather: 'thunderstorm' } as const)
+  const snapshot = { ...weeklyCup(week), trackIds: tracks.map(course => course.id), roundSettings, scoring: VERIFIED_CUP_SCORING }
+  const revision = 'b'.repeat(64)
+  const callbacks = { ...actions(), trainRound: vi.fn() }
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(snapshot.startsAt)
+    const overlay = createCupModal({
+      ...state([]), overlay: { type: 'cup', view: 'weekly' },
+      weeklyCupMenu: { status: 'ready', week, courses: [], configuration: { schemaVersion: 1, source: 'published', revision, snapshot } },
+    }, callbacks)
+    const rows = overlay.querySelectorAll('.cup-weekly-lineup > li')
+    expect(rows).toHaveLength(count)
+    rows.forEach((row, index) => {
+      expect(row.querySelector('.cup-track-name')?.textContent).toBe(tracks[index]?.name)
+      const conditions = row.querySelector('.cup-round-conditions')
+      expect(conditions?.textContent).toBe(index % 2 === 0 ? '1 lap · day · Clear' : '3 laps · night · Thunderstorm')
+      expect(conditions?.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(index % 2 === 0 ? 1 : 2)
+      row.querySelector<HTMLButtonElement>('.cup-train-round')?.click()
+      expect(callbacks.trainRound).toHaveBeenNthCalledWith(index + 1, week, revision, index)
+    })
+    expect(callbacks.startWeekly).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+})

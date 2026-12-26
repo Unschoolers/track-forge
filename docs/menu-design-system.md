@@ -296,7 +296,9 @@ The showroom groups the banner, vehicle artwork and car picker. The controls gro
 
 ## Cup and ghost race preparation
 
-Championship owns the event spotlight and standings. Weekly preparation opens on the ordered course strip. Each Train action uses the exact Cup revision and round. Rules, deadlines, reward previews and standings are available from the information button. The optional Garage opens on the event car and returns to preparation without starting a run. Verified Cups keep stock performance. Legacy Cups retain their tuning step.
+Championship owns the event spotlight and standings. Weekly preparation shows a single large route or an ordered vertical list with lighting, weather and laps. In landscape and on desktop, the list sits beside the equipped car and ghost controls. The modal body scrolls independently of the Race dock. Each Train action uses the exact Cup revision and round. Rules, deadlines, reward previews and standings are available from the information button. The optional Garage opens on the event car and returns to preparation without starting a run. Verified Cups keep stock performance. Legacy Cups retain their tuning step.
+
+The verified Race button reports remaining runs below it. A completed or abandoned final run leaves a disabled Race button with the reason underneath and highlights available Train buttons. An active last run keeps its continuation, retry and verification actions. A run covers the whole lineup, irrespective of the number of tracks.
 
 Cup, personal, creator and friend preparation use the equipped car artwork and the same Show ghost preference as Options → Display. The preference defaults to on and persists on this device. Hiding a ghost affects the preview and replay car drawing only. It leaves the selected opponent, target time, timing comparisons, replay evidence and official attempts intact. Nearby human opponents remain visible.
 
