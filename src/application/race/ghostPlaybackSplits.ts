@@ -44,7 +44,7 @@ function* playbackFrames(ghost: GhostRun): Iterable<GhostFrame> {
 }
 
 /**
- * HUD only. A Cup replay without splits can still be timed against the same
+ * HUD only. A ghost replay without complete splits can be timed against the same
  * linear motion as ghostPoseAt. Never interpolate through a recovery or use
  * a partial sequence that could align a checkpoint with the wrong lap.
  */
