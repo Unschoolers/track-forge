@@ -1,6 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
-import { CUP_RANKING, cupPerformanceScore, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupBoard, type SoloFixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, cupPerformanceScore, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type SoloFixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort, CupBoardContext } from '@/application/progression/cloudProgress'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -539,8 +539,8 @@ function createLeaderboardRequester(state: LeaderboardState, cloud: CloudProgres
   currentAccount: () => boolean; controls: (busy: boolean) => void; status: HTMLElement; render: (result: CupLeaderboard) => void
 }) {
   const { currentAccount, controls, status, render } = callbacks
-  async function refreshCurrentWeek(selectedBoard: CupBoard, controller: AbortController) {
-    if (!isWeeklyCupBoard(selectedBoard) || !cloud?.currentWeeklyCupConfiguration) return
+  async function refreshCurrentWeek(controller: AbortController) {
+    if (!cloud?.currentWeeklyCupConfiguration) return
     const configuration = await cloud.currentWeeklyCupConfiguration(controller.signal)
     if (controller.signal.aborted || !currentAccount()) return
     const followCurrent = state.week === state.currentWeek
@@ -564,8 +564,8 @@ function createLeaderboardRequester(state: LeaderboardState, cloud: CloudProgres
     controls(true)
     status.textContent = 'Loading…'
     try {
-      if (isWeeklyCupBoard(selectedBoard) && cloud.currentWeeklyCupConfiguration) {
-        await refreshCurrentWeek(selectedBoard, controller)
+      if (isWeeklyCupBoard(selectedBoard)) {
+        await refreshCurrentWeek(controller)
         if (!stillActive(controller)) return
       }
       const selectedWeek = isWeeklyCupBoard(selectedBoard) ? state.week : undefined

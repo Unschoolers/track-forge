@@ -11,7 +11,7 @@ import type { TimeMedal } from '@/application/race/raceRecords'
 import { completedCupSubmission, cupRoundCount, cupStandings, cupTrackIds, type CircuitCup } from '@/application/race/circuitCup'
 import type { RaceResult } from '@/application/race/raceSession'
 import { cupBoardFor, cupPerformanceScore, cupScore } from '@/domain/race/cupLeaderboard'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createHighScores, createStandings } from '@/ui/components/scoreboard'
 import { createModalFrame, type ModalFrame } from '@/ui/modals/modalFrame'
@@ -528,7 +528,7 @@ function championshipName(cup: CircuitCup): string {
 
 function appendTimeTrialSummary(frame: ModalFrame, cup: CircuitCup): void {
   const run = completedCupSubmission(cup)
-  const hero = element('section', 'cup-final-placement')
+  const hero = createUiSurface('section', 'cup-final-placement')
   hero.append(element('strong', '', `ALL ${cupRoundCount(cup)} ROUNDS COMPLETE`), element('span', '', 'Worldwide placement is determined online'))
   frame.body.append(hero)
   if (run) {
@@ -551,10 +551,7 @@ function appendTimeTrialSummary(frame: ModalFrame, cup: CircuitCup): void {
   frame.body.append(list)
 }
 
-function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerName?: string): void {
-  if (cup.solo) return appendTimeTrialSummary(frame, cup)
-  const standings = cupStandings(cup)
-  const place = standings.findIndex(driver => driver.id === 'player') + 1
+function appendCupPlacement(frame: ModalFrame, place: number): void {
   const medal = medalForFinish('finished', place)
   if (medal) {
     const celebration = createFinishCelebration(medal, false, true)
@@ -562,10 +559,32 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
     if (kicker) kicker.textContent = place === 1 ? 'CUP CHAMPION' : 'CHAMPIONSHIP PODIUM'
     frame.body.append(celebration)
   } else if (place > 0) {
-    const hero = element('section', 'cup-final-placement')
+    const hero = createUiSurface('section', 'cup-final-placement')
     hero.append(element('strong', '', `${place + ordinalSuffix(place).toUpperCase()} PLACE`), element('span', '', 'Championship complete'))
     frame.body.append(hero)
   }
+}
+
+function appendFinalStandings(frame: ModalFrame, standings: ReturnType<typeof cupStandings>, playerName?: string): void {
+  const list = element('ol', 'cup-final-standings')
+  list.setAttribute('aria-label', 'Championship standings')
+  for (const [index, driver] of standings.entries()) {
+    const row = element('li', driver.id === 'player' ? 'player' : '')
+    row.append(element('strong', '', `${index + 1}. ${driver.id === 'player' ? playerName ?? driver.label : driver.label}`),
+      element('span', '', `${driver.points} points`))
+    list.append(row)
+  }
+  frame.body.append(list)
+}
+
+function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerName?: string): void {
+  if (cup.solo) {
+    appendTimeTrialSummary(frame, cup)
+    return
+  }
+  const standings = cupStandings(cup)
+  const place = standings.findIndex(driver => driver.id === 'player') + 1
+  appendCupPlacement(frame, place)
   const player = standings.find(driver => driver.id === 'player')
   const stats = element('div', 'cup-final-stats')
   const points = element('div')
@@ -588,16 +607,8 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
     stats.append(points, time)
     frame.body.append(stats)
   }
-  const list = element('ol', 'cup-final-standings')
-  list.setAttribute('aria-label', 'Championship standings')
-  for (const [index, driver] of standings.entries()) {
-    const row = element('li', driver.id === 'player' ? 'player' : '')
-    row.append(element('strong', '', `${index + 1}. ${driver.id === 'player' ? playerName ?? driver.label : driver.label}`),
-      element('span', '', `${driver.points} points`))
-    list.append(row)
-  }
-  frame.body.append(list)
-  if (!completedCupSubmission(cup)) frame.body.append(element('p', 'cup-final-note', 'Local championship · No online result available.'))
+  appendFinalStandings(frame, standings, playerName)
+  if (!run) frame.body.append(element('p', 'cup-final-note', 'Local championship · No online result available.'))
 }
 
 export function createCupFinalModal(cup: CircuitCup, finish: () => void, playerName?: string, archive?: { close: () => void; retryable: boolean }): HTMLElement {
