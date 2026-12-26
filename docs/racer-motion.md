@@ -13,7 +13,7 @@ Draw the indexed triangles using player.indices and player.uv with the original 
 ## Fit another pose
 
 1. Map the full artwork to 420 × 560 coordinates by scaling each axis independently. Keep transparent margins.
-2. Add the asset path in rig.ts. Mark hip, neck, head, visible eyes (center, horizontal radius and slope), hair, reaching arm and prop or opposite arm.
+2. Add the asset path in rig.ts. Mark hip, neck, head, visible eyes (center, horizontal radius and slope), hair, reaching arm and prop or opposite arm. Add up to two chest anchors with local influence radius and movement strength for the secondary garment/torso motion.
 3. Choose lean direction, gesture displacement and lift. Keep painted objects close to their original positions. New silhouettes or hidden fingers require separate artwork.
 4. Run `npx vitest run tests/presentation/racerMotion.test.ts`. Inspect blinks, overlapping limbs, prop edges and the transition to idle at card size.
 
@@ -26,6 +26,7 @@ Open Content Studio, select **Racer rigs**, and choose a Cup, Winter Legends or 
 
 - Select a joint by its short code or full name above the original artwork. LE and RE refer to the eyes on the left and right as viewed in the image; E is the single visible eye. Dots have 50% translucent fills; the selected dot has a distinct outline. Drag a joint or use the coordinate sliders.
 - Zoom from 100–400% around the selected joint with the +/− controls. Pan moves only the view, Fit restores the full artwork, and selecting a named joint at zoom centers the view on it. Zoom and pan never change the saved rig. Set the visible eye count to omit an occluded eye; eye width and angle tune the blink.
+- LB and RB are independent chest anchors, on the left and right of the image. Move them over the visible chest region between neck and hip, then tune **Chest radius** (local mesh influence, confined to the torso) and **Chest movement** (secondary motion strength) separately. Choose zero, one or two chest joints depending on the artwork. A rig saved before chest controls were introduced retains its existing joint placements and receives estimated chest anchors; fit them to your artwork before saving.
 - Choose the lean direction, arm movement and prop lift. **Play idle** starts a continuous preview. Tap the artwork or **Tap reaction** to interrupt idle and return to it. Movement intensity can be changed while the preview is running.
 - **Save rig** stores a validated, versioned profile in the current browser on this device, keyed by the bundled artwork path or exact uploaded asset revision. Reset returns to the fitted preset or template. A different device or browser does not automatically receive these drafts. Saving never publishes artwork or changes player state.
 

@@ -7,18 +7,24 @@ const labels = {
   hip: ['HP', 'Hip'], neck: ['NK', 'Neck'], head: ['HD', 'Head'], hair: ['HR', 'Hair'],
   reach: ['RA', 'Reaching arm'], prop: ['OA', 'Other arm / prop'],
   eye0: ['LE', 'Left eye'], eye1: ['RE', 'Right eye'],
+  chest0: ['LB', 'Left chest'], chest1: ['RB', 'Right chest'],
 } as const satisfies Record<RigLandmark, readonly [string, string]>
 
-export function jointName(id: RigLandmark, eyes = 2) {
-  return id === 'eye0' && eyes === 1 ? 'Visible eye' : labels[id][1]
+export function jointName(id: RigLandmark, eyes = 2, chest = 2) {
+  if (id === 'eye0' && eyes === 1) return 'Visible eye'
+  if (id === 'chest0' && chest === 1) return 'Chest'
+  return labels[id][1]
 }
-export function jointCode(id: RigLandmark, eyes = 2) {
-  return id === 'eye0' && eyes === 1 ? 'E' : labels[id][0]
+export function jointCode(id: RigLandmark, eyes = 2, chest = 2) {
+  if (id === 'eye0' && eyes === 1) return 'E'
+  if (id === 'chest0' && chest === 1) return 'B'
+  return labels[id][0]
 }
 
 const links: readonly (readonly [RigLandmark, RigLandmark])[] = [
   ['hip', 'neck'], ['neck', 'head'], ['head', 'hair'], ['neck', 'reach'],
   ['neck', 'prop'], ['head', 'eye0'], ['head', 'eye1'],
+  ['neck', 'chest0'], ['neck', 'chest1'],
 ]
 const svgNamespace = 'http://www.w3.org/2000/svg'
 
@@ -50,6 +56,7 @@ export function createRigMarkers(overlay: HTMLElement, onJoint: (id: RigLandmark
   return {
     render(profile: RigProfile, active: RigLandmark, view: RigView) {
       const eyeCount = profile.rig.eyes.length
+      const chestCount = profile.rig.chest?.length ?? 0
       const points = new Map(rigLandmarks(profile).map(point => [point.id, projectRigPoint(view, point)]))
       for (const [id, { handle, dot }] of handles) {
         const point = points.get(id)
@@ -57,10 +64,10 @@ export function createRigMarkers(overlay: HTMLElement, onJoint: (id: RigLandmark
         if (!point) continue
         handle.style.left = `${point.x / width * 100}%`
         handle.style.top = `${point.y / height * 100}%`
-        const name = jointName(id, eyeCount)
+        const name = jointName(id, eyeCount, chestCount)
         handle.setAttribute('aria-label', name)
         handle.setAttribute('aria-pressed', String(id === active))
-        dot.textContent = jointCode(id, eyeCount)
+        dot.textContent = jointCode(id, eyeCount, chestCount)
       }
       for (const { from, to, line } of lines) {
         const a = points.get(from), b = points.get(to)
