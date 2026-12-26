@@ -1,5 +1,5 @@
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
-import { HTTP_STATUS } from '../http/httpStatus.js'
+import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 import type { Container } from '@azure/cosmos'
 import { randomUUID } from 'node:crypto'
 import { FRIEND_REQUEST_MS, MAX_FRIENDS, relationshipId, type FriendState } from '../../../../src/domain/progression/friends.js'
@@ -96,12 +96,11 @@ function requireValidPair(owner: string, peer: string): void {
 
 async function writeFriendship(container: Container, beforeLeft: State | undefined, left: State,
   beforeRight: State | undefined, right: State): Promise<boolean> {
-  const result = await withCosmosRetry(() => container.items.batch([
-    write(beforeLeft, left), write(beforeRight, right),
-  ], FRIEND_PARTITION))
+  const operations = [write(beforeLeft, left), write(beforeRight, right)]
+  const result = await withCosmosRetry(() => container.items.batch(operations, FRIEND_PARTITION))
   const statuses = result.result?.map(item => item.statusCode) ?? []
-  if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return true
-  if (!statuses.some(code => code === 409 || code === 412 || code === 404))
+  if (statuses.length === operations.length && statuses.every(isHttpSuccess)) return true
+  if (!statuses.some(code => code === HTTP_STATUS.conflict || code === HTTP_STATUS.preconditionFailed || code === HTTP_STATUS.notFound))
     throw new Error('Friendship transaction failed.')
   return false
 }

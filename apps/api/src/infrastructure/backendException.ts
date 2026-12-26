@@ -7,6 +7,7 @@ import { serviceErrorDetails } from './serviceErrorDetails.js'
 export const BACKEND_EXCEPTION_MARKER = 'TF_BACKEND_EXCEPTION_V1 '
 const MAX_STACK_CHARS = 24_000
 const MAX_FRAMES = 12
+const COMPACT_FRAMES = 3
 const MAX_CAUSES = 3
 const MAX_MESSAGE_CHARS = 500
 export const MAX_DIAGNOSTIC_CHARS = 3000
@@ -151,7 +152,7 @@ export function backendExceptionRecord<T extends ReturnType<typeof backendExcept
   if (payload.length <= MAX_DIAGNOSTIC_CHARS) return BACKEND_EXCEPTION_MARKER + payload
   // Retain the top frames and nested causes rather than discard large incidents.
   // The decoder derives source from the first frame. Avoid duplicating long paths.
-  const compact = { ...evidence, source: undefined, stack: evidence.stack.slice(0, 3),
+  const compact = { ...evidence, source: undefined, stack: evidence.stack.slice(0, COMPACT_FRAMES),
     causes: evidence.causes?.map(cause => ({ ...cause, source: undefined, stack: cause.stack.slice(0, 1) })) }
   const reduced = JSON.stringify(compact)
   if (reduced.length <= MAX_DIAGNOSTIC_CHARS) return BACKEND_EXCEPTION_MARKER + reduced
