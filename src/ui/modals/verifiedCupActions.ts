@@ -36,7 +36,7 @@ function appendContinuation(frame: Frame, status: HTMLElement, actions: Actions,
 
 function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, entry: { label: string; action: string }, start: (rival: VerifiedCupRival) => void): void {
   const picker = createVerifiedCupRivalPicker(entry.label, entry.action, start, actions.listFriends)
-  status.after(picker.panel)
+  status.before(picker.panel)
   frame.footer.append(picker.submit)
 }
 
@@ -58,11 +58,24 @@ function appendReplay(frame: Frame, status: HTMLElement, actions: Actions, attem
   appendRivalStart(frame, status, actions, { label, action: 'restart-verified-cup' }, rival => actions.restart(attempt.attemptId, rival))
 }
 
+function updateStarts(status: HTMLElement, attempt: OfficialAttempt | null): void {
+  if (attempt && attempt.status !== 'complete' && attempt.status !== 'abandoning') return
+  const remaining = attempt?.remainingStarts ?? MAX_VERIFIED_CUP_STARTS
+  if (remaining === 0) return
+  status.classList.add('visually-hidden')
+  const meter = element('span', 'cup-starts', `${remaining} ${remaining === 1 ? 'start' : 'starts'} left`)
+  for (let index = 0; index < MAX_VERIFIED_CUP_STARTS; index++) {
+    meter.append(element('span', index < remaining ? 'start-available' : 'start-used'))
+  }
+  status.parentElement?.append(meter)
+}
+
 function renderActions(frame: Frame, status: HTMLElement, actions: Actions, attempt: OfficialAttempt | null): void {
   frame.footer.replaceChildren()
+  updateStarts(status, attempt)
   if (!attempt) {
     status.textContent = `${MAX_VERIFIED_CUP_STARTS} Cup starts · ${MAX_VERIFIED_CUP_RESTARTS} retries per run, shared across all rounds.`
-    const label = `Start run 1 of ${MAX_VERIFIED_CUP_STARTS}`
+    const label = 'Start Cup'
     appendRivalStart(frame, status, actions, { label, action: 'prepare-weekly-cup' }, actions.continue)
     return
   }
@@ -94,7 +107,9 @@ export function appendVerifiedCupActions(frame: Frame, actions: Actions): void {
   if (!actions.enabled) status.textContent = 'Connect your account or wait for the current Cup operation.'
   else if (!actions.read) status.textContent = 'Verified Cup unavailable on this client.'
   status.setAttribute('role', 'status')
-  frame.body.prepend(status)
+  const toggle = frame.body.querySelector('.prep-ghost')
+  if (toggle) toggle.before(status)
+  else frame.body.append(status)
   if (!actions.enabled || !actions.read) return
   const read = actions.read
   async function load(): Promise<void> {

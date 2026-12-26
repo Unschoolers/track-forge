@@ -113,13 +113,23 @@ export class AppNavigation {
                 notice: null,
               })
               break
+      default:
+        return this.dispatchPreferences(command)
+    }
+    return true
+  }
+
+  private dispatchPreferences(command: AppCommand): boolean {
+    switch (command.type) {
       case 'set-preferences':
-              this.setPreferences(command.preferences, command.ghostOpponent, command.raceDifficulty)
-              break
+        this.setPreferences(command.preferences, command.ghostOpponent, command.raceDifficulty)
+        return true
+      case 'set-ghost-visibility':
+        this.setGhostVisibility(command.showGhost)
+        return true
       default:
         return false
     }
-    return true
   }
 
   private dispatchCosmetics(command: AppCommand): boolean {
@@ -329,10 +339,7 @@ export class AppNavigation {
       this.dependencies.update({ ...this.state, raceAgainSelection: updateRaceAgainSelection(selection, choices, ghostOpponent), notice: null })
       return true
     }
-    if (!this.dependencies.preferencesStore.save(preferences)) {
-      this.dependencies.update({ ...this.state, notice: 'Preferences could not be saved on this device.' })
-      return false
-    }
+    if (!this.persistPreferences(preferences)) return false
     this.dependencies.nearby?.setIdentity(preferences.playerIdentity)
     this.dependencies.nearby?.setDisplayName(preferences.displayName)
     const rematch = selection && selection.trackId === this.state.currentTrack?.id &&
@@ -340,6 +347,19 @@ export class AppNavigation {
       ? updateRaceAgainSelection(selection, { ...selection.choices, difficulty: preferences.difficulty }) : selection
     this.dependencies.update({ ...this.state, preferences, raceAgainSelection: rematch })
     return true
+  }
+
+  private setGhostVisibility(showGhost: boolean): void {
+    const state = this.state
+    if ((state.preferences.showGhost !== false) === showGhost) return
+    const preferences = { ...state.preferences, showGhost }
+    if (this.persistPreferences(preferences)) this.dependencies.update({ ...state, preferences })
+  }
+
+  private persistPreferences(preferences: Preferences): boolean {
+    if (this.dependencies.preferencesStore.save(preferences)) return true
+    this.dependencies.update({ ...this.state, notice: 'Preferences could not be saved on this device.' })
+    return false
   }
 }
 

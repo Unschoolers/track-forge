@@ -10,6 +10,7 @@ import { asTrackId } from '@/domain/model'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { SOLO_CUP_DIFFICULTY, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import type { RaceState } from '@/domain/race/raceState'
 import { VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { RALLY_FINALE } from '@/domain/track/officialCircuits'
@@ -101,8 +102,30 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
     cloud.issueRankedRace, cloud.submitRankedRace, cloud.publishCupResult, cloud.claimWeeklyCupReward,
     cupStore.save, scores.record, ghost.load, ghost.record, trackStore.save, storageWrite, lastRaceStore.save,
     preferencesStore.save, proof, drivingTicks, flushDrivingTime]
-  return { app, race, start, restart, progress, writes, changeEpoch: () => { epoch += 1 } }
+  return { app, race, start, restart, progress, writes, cupStore, preferencesStore, officialAttempt: cloud.officialCupAttempt,
+    changeEpoch: () => { epoch += 1 } }
 }
+
+describe('weekly Cup Garage', () => {
+  it.each([false, true])('pins the featured car and returns without affecting the attempt (legacy=%s)', async legacy => {
+    const { app, start, cupStore, preferencesStore, officialAttempt } = await fixture({ legacy })
+    app.dispatch({ type: 'cup-navigate', view: 'weekly' })
+    const before = app.snapshot()
+    const car = configuration.snapshot.car
+    app.dispatch({ type: 'open-garage', returnTo: 'cup' })
+    expect(app.snapshot().overlay).toEqual({ type: 'garage', returnTo: 'cup', car, ...(legacy ? {} : { stockCup: true }) })
+    const otherCar = car === 'red' ? 'blue' : 'red'
+    app.dispatch({ type: 'save-player-builds', car: legacy ? otherCar : car, builds: DEFAULT_PLAYER_BUILDS })
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay).toEqual(before.overlay)
+    expect(app.snapshot().cupProgress).toBe(before.cupProgress)
+    expect(app.snapshot().preferences).toEqual(before.preferences)
+    expect(cupStore.save).not.toHaveBeenCalled()
+    expect(officialAttempt).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+  })
+})
 
 describe('published Cup round training', () => {
   it('runs the exact downloaded round, isolates attempts and persistence, and restores the Cup screen', async () => {

@@ -14,6 +14,28 @@ import * as bitmapArt from '@/presentation/vehicleBitmapArt'
 import * as paintArt from '@/presentation/vehiclePaintArt'
 
 describe('garage modal', () => {
+  it('opens the fixed stock Cup car in Appearance and closes without tuning', () => {
+    const close = vi.fn()
+    const save = vi.fn()
+    const modal = createGarageModal(undefined, 'yellow', { close, save }, { rematch: 'weekly-cup-stock' })
+    expect(modal.dataset.garageView).toBe('paint')
+    expect(modal.querySelector('.modal-subtitle')?.textContent).toContain('stock performance')
+    expect(modal.querySelector('[data-action="garage-car-red"]')).toBeNull()
+    expect(modal.querySelector<HTMLElement>('[data-action="garage-previous"]')?.hidden).toBe(true)
+    expect(modal.querySelector<HTMLElement>('[data-action="garage-next"]')?.hidden).toBe(true)
+    expect(modal.querySelector('[data-action="garage-minus-braking"]')).toBeNull()
+    expect(modal.querySelector<HTMLElement>('[data-action="garage-save"]')?.hidden).toBe(true)
+    requireFixture(modal.querySelector<HTMLButtonElement>('.modal-back')).click()
+    expect(close).toHaveBeenCalledOnce()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('keeps Cup launch out of an optional tuning visit', () => {
+    const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save: vi.fn() }, { rematch: 'weekly-cup' })
+    expect(modal.dataset.garageView).toBe('performance')
+    expect(modal.querySelector<HTMLElement>('[data-action="start-weekly-cup"]')?.hidden).toBe(true)
+  })
+
   it('explains the stock-performance rule in multiplayer Garage', () => {
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn() }, {
       multiplayer: true, initialPaint: { ledger: newQuestLedger(0), error: null },

@@ -69,7 +69,7 @@ export type OptionsOverlay = {
   readonly raceSetupReturn?: RaceSetupReturn
 }
 
-type GarageOverlay = { readonly type: 'garage'; readonly shop?: 'home' | 'paint' | 'collection'; readonly restoreTab?: 'paint' | 'collection'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly restoreShop?: ShopAppearance; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
+type GarageOverlay = { readonly type: 'garage'; readonly shop?: 'home' | 'paint' | 'collection'; readonly restoreTab?: 'paint' | 'collection'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly restoreShop?: ShopAppearance; readonly car?: CarId; readonly stockCup?: true; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
 
 export type AppOverlay =
   | GarageOverlay
@@ -203,7 +203,7 @@ export interface EditorUiState {
 export type AppCommand =
   | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly exchange?: boolean }
   | { readonly type: 'test-drive-shop'; readonly appearance: ShopAppearance; readonly draft?: PlayerBuilds; readonly accountEpoch?: number | undefined }
-  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' | 'pause' | 'nearby' }
+  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
   | { readonly type: 'garage-race-again' }
   | { readonly type: 'swap-car-and-retry'; readonly car: CarId }
@@ -355,6 +355,7 @@ export type AppCommand =
       readonly type: 'report-editor-rejection'
       readonly rejection: EditorCommandRejection
     }
+  | { readonly type: 'set-ghost-visibility'; readonly showGhost: boolean }
   | {
       readonly type: 'set-preferences'
       readonly preferences: Preferences

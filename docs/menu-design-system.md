@@ -285,3 +285,17 @@ Profile → Topper opens a dedicated editor with a car artwork preview, eleven s
 Use the shared racer reveal for both Cup and season awards. The back uses the Wheeligans app icon. The charge, sparks, flip, foil and portrait follow the awarded rarity. Skip cancels the charge and brings up the final artwork immediately. Collection browsing and locked pass previews keep their inspection controls. Earned Season Pass cards open the shared celebration on a deliberate tap in the pass and remain face down until the player chooses to reveal them. Weekly Cup awards keep their existing presentation flow.
 
 Paint rewards use a transparent artwork layer over the originating screen with a tap-anywhere dismissal. Keep the underlying controls inert until dismissal. The stack puts the rarest can in front and lists every color and quantity beneath it. Present only confirmed draws and claims. All cues use the existing game sound setting. Reduced motion keeps the result readable without waiting through a spin or flip.
+
+## Shop opening
+
+Show the selected car while the first catalog loads. Use the last published public catalog for immediate previews on later visits. Keep transactions and test drives disabled until receipt recovery, account refresh and current offers are confirmed. Only show an empty category after a successful check.
+
+### Shop layout
+
+The showroom groups the banner, vehicle artwork and car picker. The controls group owns the catalog, earned paint swatches and checkout in normal flow. Stack these groups in portrait and place them side by side in landscape. Keep the modal body as the single scroll container for small viewports and enlarged text. Preserve paint names for assistive technology and show the selected color above the palette.
+
+## Cup and ghost race preparation
+
+Championship owns the event spotlight and standings. Weekly preparation opens on the ordered course strip. Each Train action uses the exact Cup revision and round. Rules, deadlines, reward previews and standings are available from the information button. The optional Garage opens on the event car and returns to preparation without starting a run. Verified Cups keep stock performance. Legacy Cups retain their tuning step.
+
+Cup, personal, creator and friend preparation use the equipped car artwork and the same Show ghost preference as Options → Display. The preference defaults to on and persists on this device. Hiding a ghost affects the preview and replay car drawing only. It leaves the selected opponent, target time, timing comparisons, replay evidence and official attempts intact. Nearby human opponents remain visible.

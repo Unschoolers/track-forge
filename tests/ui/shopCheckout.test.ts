@@ -327,3 +327,38 @@ describe('player Shop checkout', () => {
     expect(control('shop-drive').disabled).toBe(true)
   })
 })
+
+it('previews the chosen car while loading and only reports a confirmed empty catalog', () => {
+  const empty = { ...model, config: { ...model.config, listings: [] } }
+  const { modal, control } = mount({ ...empty, unavailable: 'Loading Shop…' })
+  expect(modal.textContent).not.toContain('No offers')
+  control('shop-car-green').click()
+  expect(modal.querySelector('.shop-vehicle-art img')?.getAttribute('alt')).toBe('Green')
+  expect(control('shop-exchange').disabled).toBe(true)
+  refreshShopModal(modal, empty)
+  expect(modal.textContent).toContain('No offers')
+  expect(control('shop-car-green').getAttribute('aria-pressed')).toBe('true')
+})
+
+it('keeps cached products browsable with transactions and test drives locked until refreshed', () => {
+  const { modal, control } = mount({ ...model, unavailable: 'Checking prices and inventory…' })
+  expect(control('shop-buy').disabled).toBe(true)
+  expect(control('shop-drive').disabled).toBe(true)
+  refreshShopModal(modal, model)
+  expect(control('shop-buy').disabled).toBe(false)
+})
+
+it('groups the car and picker separately from effect colors and checkout', () => {
+  const { modal, control } = mount()
+  control('shop-category-effects').click()
+  control('shop-item-neon').click()
+  const showroom = requireFixture(modal.querySelector('.shop-showroom'))
+  expect(showroom.contains(control('shop-car-blue'))).toBe(true)
+  expect(control('shop-car-blue').getAttribute('aria-label')).toBe('Blue')
+  expect(showroom.querySelector('.garage-shop-colors')).toBeNull()
+  control('shop-color-gold').click()
+  expect(modal.querySelector('.shop-color-caption')?.textContent).toContain('Gold')
+  const dock = requireFixture(modal.querySelector('.shop-controls .shop-purchase-dock'))
+  expect(dock.contains(control('shop-drive'))).toBe(true)
+  expect(dock.contains(control('shop-buy'))).toBe(true)
+})

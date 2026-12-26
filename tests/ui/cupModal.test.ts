@@ -260,10 +260,7 @@ describe('Championship event presentation', () => {
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).not.toContain('Stock Red')
       expect(overlay.querySelector<HTMLTimeElement>('.cup-event-date')?.dateTime).toBe('2026-12-07T00:00:00.000Z')
       expect(overlay.querySelector('.cup-event-date')?.textContent).toBe('Closes 7 Dec 2026, 00:00 UTC')
-      const bodyChildren = [...overlay.querySelectorAll('.modal-body > *')]
-      expect(bodyChildren[0]?.classList.contains('cup-event-overview')).toBe(true)
-      expect(bodyChildren.findIndex(node => node.classList.contains('cup-weekly-lineup-surface'))).toBeLessThan(bodyChildren.findIndex(node => node.classList.contains('cup-collectible-reward')))
-      expect(overlay.dataset.featuredCar).toBe('blue')
+      checkPreparationLayout(overlay)
       expect([...overlay.querySelectorAll('.cup-weekly-lineup .cup-track-name')].map(node => node.textContent))
         .toEqual(['Harbor Grid', 'Canyon Run', 'Playroom Clover'])
       expect([...overlay.querySelectorAll('.cup-round-label')].map(node => node.textContent))
@@ -555,15 +552,21 @@ it.each([true, false])('offers the compact rival picker only on the active verif
       weeklyCupMenu: { week, status: 'ready', courses: [], configuration: {
         schemaVersion: 1, source: 'published', revision: 'a'.repeat(64), snapshot,
       } } }
-    const callbacks = { ...actions(), readVerified: vi.fn(async () => null) }
+    const callbacks = { ...actions(), readVerified: vi.fn(async () => null), garage: vi.fn(), showGhost: vi.fn() }
     const overlay = createCupModal(initial, callbacks, undefined, { account: { userId: '123', progress: null } })
     await vi.waitFor(() => expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')).not.toBeNull())
     expect(Boolean(overlay.querySelector('[data-action="change-cup-rival"]'))).toBe(verified)
     expect(overlay.querySelector('.cup-rival-current')?.textContent).toBe(verified ? 'World leader' : undefined)
     expect(callbacks.readVerified).toHaveBeenCalledTimes(verified ? 1 : 0)
+    overlay.querySelector<HTMLButtonElement>('[data-action="setup-garage"]')?.click()
+    expect(callbacks.garage).toHaveBeenCalledOnce()
+    overlay.querySelector<HTMLButtonElement>('[data-action="toggle-show-ghost"]')?.click()
+    expect(callbacks.showGhost).toHaveBeenCalledExactlyOnceWith(false)
+    expect(callbacks.startWeekly).not.toHaveBeenCalled()
+    expect(overlay.querySelectorAll('.start-available')).toHaveLength(verified ? 7 : 0)
     if (verified) {
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('3 retries per run')
-      expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')?.textContent).toBe('Start run 1 of 7')
+      expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')?.textContent).toBe('Start Cup')
       overlay.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.click()
       expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, { kind: 'leader' })
     }
@@ -693,3 +696,15 @@ it('cannot train an unavailable remote course from an arbitrary local track or a
     expect(createCupModal(initial, callbacks).querySelector('.cup-train-round')).toBeNull()
   } finally { vi.useRealTimers() }
 })
+
+function checkPreparationLayout(overlay: HTMLElement) {
+  const bodyChildren = [...overlay.querySelectorAll('.modal-body > *')]
+  const rules = overlay.querySelector<HTMLElement>('.cup-prep-rules')
+  expect(rules?.hidden).toBe(true)
+  expect(rules?.querySelector('.cup-collectible-reward')).toBeTruthy()
+  expect(bodyChildren[1]?.classList.contains('cup-weekly-lineup-surface')).toBe(true)
+  expect(overlay.querySelector('.cup-event-overview, .cup-rank-lockup')).toBeNull()
+  overlay.querySelector<HTMLButtonElement>('[data-action=cup-rules]')?.click()
+  expect(rules?.hidden).toBe(false)
+  expect(overlay.dataset.featuredCar).toBe('blue')
+}

@@ -54,6 +54,7 @@ export interface Preferences {
   readonly comfortCameraEnabled?: boolean
   readonly graphicsQuality?: GraphicsQuality
   readonly showFps?: boolean
+  readonly showGhost?: boolean
   /** Device-local preferred neon color; absent follows the equipped paint. */
   readonly neonColor?: PaintColor
   /** Device-local decorative artwork, independent of owned/equipped cards. */
