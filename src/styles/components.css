@@ -142,6 +142,12 @@
 .race-training-stat { display: flex; justify-content: space-between; align-items: baseline; min-width: 0; gap: 6px; }
 .race-training .race-clock { font-size: clamp(20px, 5.8vw, 32px); }
 .race-hud[data-cup-training] .race-pause { grid-column: 3; justify-self: end; }
+@media (max-width: 360px) {
+  .race-training { column-gap: 5px; }
+  .race-training .race-clock { font-size: 18px; }
+  .race-training-stats { padding-left: 4px; }
+  .race-training-stat { gap: 4px; }
+}
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .race-hud { --race-hud-surface: #10151c; }
 }
