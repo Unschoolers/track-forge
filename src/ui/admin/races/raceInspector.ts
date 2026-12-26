@@ -1,4 +1,4 @@
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { decodeRaceDetail, decodeRaceList, type RaceList, type RaceLookup, type RaceRequest } from './raceEvidence'
 import { raceDate, raceDetail } from './raceDetail'
 import { raceSearch } from './raceSearch'
@@ -6,7 +6,7 @@ import { receiptRow } from './racePresentation'
 import './raceInspector.css'
 
 function receiptList(data: RaceList, inspect: (id: string) => void, next: () => void) {
-  const root = element('div', 'admin-list')
+  const root = createUiSurface('div', 'admin-list admin-receipts', 'dense')
   root.append(element('h2', '', data.displayName),
     element('p', 'admin-muted', `${data.matchingCount} matching · ${data.retainedCount} retained · last ${data.retentionLimit} receipts only. Older history may be unavailable.`))
   if (data.authorization) root.append(element('p', 'admin-muted',
@@ -23,12 +23,24 @@ export function createRaceInspector(request: RaceRequest, isCurrent: () => boole
   status.setAttribute('role', 'status')
   const content = element('div', 'admin-list')
   const search = raceSearch(initial, () => { void load() })
-  root.append(search.root, status, content)
+  const change = button('Change search', 'admin-race-change', () => {
+    showResults(!search.root.hidden)
+    status.textContent = ''
+  }, 'tf-menu-action')
+  change.hidden = true
+  root.append(change, search.root, status, content)
+  function showResults(results: boolean) {
+    search.root.hidden = results
+    content.hidden = !results
+    change.hidden = !content.childElementCount
+    change.textContent = results ? 'Change search' : 'Back to results'
+  }
   let busy = false
   const current = () => isCurrent() && root.isConnected
   async function perform<T>(operation: () => Promise<T>, render: (result: T) => void): Promise<void> {
     if (busy || !current()) return
     busy = true
+    change.disabled = true
     search.disable(true)
     status.textContent = 'Loading race evidence…'
     const previousControls = Array.from(content.querySelectorAll('button')).filter(control => !control.disabled)
@@ -37,12 +49,14 @@ export function createRaceInspector(request: RaceRequest, isCurrent: () => boole
       const result = await operation()
       if (!current()) return
       render(result)
+      showResults(true)
       status.textContent = ''
     } catch (error) {
       if (current()) status.textContent = error instanceof Error ? error.message : 'Race evidence unavailable.'
     } finally {
       if (!current()) status.textContent = ''
       busy = false
+      change.disabled = false
       search.disable(false)
       for (const control of previousControls) control.disabled = false
     }
@@ -72,7 +86,6 @@ export function createRaceInspector(request: RaceRequest, isCurrent: () => boole
   async function load(): Promise<void> {
     if (busy || !current()) return
     const { lookup, id, filters } = search.query()
-    content.replaceChildren()
     if (!lookup.value) { status.textContent = 'Enter a player name or account ID.'; return }
     if (id) await showDetail(lookup, id)
     else await showList({ ...lookup, ...filters }, lookup)

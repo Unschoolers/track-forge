@@ -1,5 +1,5 @@
-import { lookupFields } from '../playerLookup'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { lookupFields, lookupPanel } from '../playerLookup'
+import { button, element } from '@/ui/dom'
 import type { RaceLookup } from './raceEvidence'
 
 function input(label: string, placeholder: string, max: number) {
@@ -22,11 +22,9 @@ function select(label: string, options: readonly (readonly [string, string])[]) 
   return field
 }
 export function raceSearch(initial: RaceLookup | undefined, load: () => void) {
-  const root = createUiSurface('section', 'admin-case', 'dense')
-  root.append(element('h2', '', 'Find a race'),
-    element('p', 'admin-muted', 'Check XP and stars for a player’s last 32 races.'))
+  const root = lookupPanel('race', 'Find a race', 'Check XP and stars for a player’s last 32 races.')
   const form = element('form', 'admin-race-search')
-  const { field: value, mode } = lookupFields('Player lookup by', initial)
+  const fields = lookupFields('Player lookup by', initial)
   const course = input('Canonical course key', 'Course key (optional)', 64)
   const raceMode = select('Race mode', [['', 'All modes'], ['normal', 'Normal'], ['ghost', 'Ghost'], ['time-trial', 'Time trial']])
   const raceId = input('Exact race ID', 'Race ID (optional)', 36)
@@ -37,16 +35,17 @@ export function raceSearch(initial: RaceLookup | undefined, load: () => void) {
   const filters = element('div', 'admin-race-filter-grid')
   filters.append(course, raceMode, raceId)
   advanced.append(filters, element('p', 'admin-muted', 'Use the course key to filter by track. Track names won’t match.'))
-  form.append(mode, value, search, advanced)
+  form.append(fields.modes, fields.field, search, advanced)
   root.append(form)
   function query() {
-    const lookup = { mode: mode.value, value: value.value.trim() }
+    const lookup = { mode: fields.mode, value: fields.field.value.trim() }
     const id = raceId.value.trim()
     return { lookup, id, filters: { ...(course.value.trim() ? { course: course.value.trim() } : {}),
       ...(raceMode.value ? { raceMode: raceMode.value } : {}) } }
   }
   function disable(disabled: boolean) {
-    for (const field of [mode, value, course, raceMode, raceId, search]) field.disabled = disabled
+    fields.disable(disabled)
+    for (const field of [course, raceMode, raceId, search]) field.disabled = disabled
   }
   return { root, query, disable }
 }

@@ -12,10 +12,28 @@ const views = [['economy', 'Economy'], ['activity', 'Gameplay'], ['players', 'Pl
 const periods = [1, 7, 30]
 const today = () => new Date().toISOString().slice(0, 10)
 
+function reportPicker(choose: (view: View) => void) {
+  const select = element('select', 'data-report-select')
+  select.setAttribute('aria-label', 'Analytics report')
+  for (const [id, title] of views) {
+    const option = element('option', '', title)
+    option.value = id
+    select.append(option)
+  }
+  select.addEventListener('change', () => {
+    const selected = views[select.selectedIndex]
+    if (selected) choose(selected[0])
+  })
+  return select
+}
+
 export function createDataAnalytics(read: (path: string) => Promise<unknown>, current: () => boolean, metrics?: () => Promise<unknown>, initial: View = 'economy') {
   const root = createUiSurface('section', 'data-analytics', 'dense')
   const controls = createUiSurface('div', 'data-controls')
+  const reports = element('div', 'data-report-controls')
   const tabs = createUiSurface('div', 'data-tabs data-report-tabs', 'dense')
+  tabs.setAttribute('role', 'group')
+  tabs.setAttribute('aria-label', 'Analytics report')
   const filters = createUiSurface('div', 'data-filters', 'dense')
   const range = createUiSurface('div', 'data-tabs', 'dense')
   const end = element('input', 'admin-announcement-input')
@@ -29,6 +47,7 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
   let view: View = initial
   let days = 7
   const choose = (next: View) => { view = next; void load() }
+  const picker = reportPicker(choose)
   const actions = views.map(([id, title]) => button(title, `analytics-${id}`, () => choose(id), 'tf-menu-action'))
   const windows = periods.map(size => button(size === 1 ? '1 day' : `${size} days`, `analytics-${size}`, () => {
     days = size
@@ -37,16 +56,18 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
   const refresh = button('Refresh', 'analytics-refresh', () => void load(), 'tf-menu-action')
   const label = element('label', 'data-end', 'Ending · UTC')
   label.append(end)
-  tabs.append(...actions, refresh)
+  tabs.append(...actions)
+  reports.append(tabs, picker, refresh)
   range.append(...windows)
   filters.append(range, label)
-  controls.append(tabs, filters)
+  controls.append(reports, filters)
   root.append(controls, output)
   end.addEventListener('change', () => void load())
 
   async function load() {
     const id = ++serial
     const active = () => current() && id === serial
+    picker.value = view
     actions.forEach((action, index) => { action.setAttribute('aria-pressed', String(views[index]?.[0] === view)) })
     windows.forEach((action, index) => { action.setAttribute('aria-pressed', String(periods[index] === days)) })
     const snapshot = view === 'cup' || view === 'season'

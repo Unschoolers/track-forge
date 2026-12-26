@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { createDataAnalytics } from '@/ui/admin/dataAnalytics'
 import { createPaintInventory } from '@/domain/progression/carPaint'
+import { requireFixture } from '../fixtures/requireFixture'
 
 const economy = { report: 'economy', caughtUpAt: Date.now(), spent: 8, convertedIn: 1, convertedOut: 10,
   sources: { 'quest-reward': 9, 'driver-level-reward': 0, 'live-event-reward': 0, 'inbox-gift': 1 },
@@ -30,6 +31,31 @@ it('renders weighted color shares and an inspectable trend, then requests the se
   expect(panel.querySelector('output')?.textContent).toContain('2026-12-12 · 10')
   panel.querySelector<HTMLButtonElement>('[data-action=analytics-30]')?.click()
   expect(read).toHaveBeenLastCalledWith(expect.stringContaining('report=economy&days=30'))
+})
+
+it('keeps the report picker and tabs in sync and refreshes only the selected report', async () => {
+  const cup = { report: 'cup', caughtUpAt: null, current: null, previous: null, returningPlayers: null, limited: false }
+  const season = { report: 'season', seasonId: 'winter-legends-2026', caughtUpAt: null,
+    cupDrivers: 0, dailyLevels: 0, cupLevels: 0, levels: Array(21).fill(0) }
+  const read = vi.fn().mockResolvedValueOnce(economy).mockResolvedValueOnce(cup).mockResolvedValue(season)
+  const panel = createDataAnalytics(read, () => true)
+  const select = requireFixture(panel.querySelector<HTMLSelectElement>('select[aria-label="Analytics report"]'))
+  const action = (name: string) => requireFixture(panel.querySelector<HTMLButtonElement>(`[data-action="analytics-${name}"]`))
+
+  expect(select.value).toBe('economy')
+  expect(read).toHaveBeenCalledOnce()
+  select.value = 'cup'
+  select.dispatchEvent(new Event('change'))
+  expect(action('cup').getAttribute('aria-pressed')).toBe('true')
+  expect(action('economy').getAttribute('aria-pressed')).toBe('false')
+  expect(read).toHaveBeenLastCalledWith('analytics?report=cup')
+  expect(panel.querySelector('.data-filters')?.hasAttribute('hidden')).toBe(true)
+
+  action('season').click()
+  expect(select.value).toBe('season')
+  action('refresh').click()
+  await vi.waitFor(() => expect(panel.textContent).toContain('Waiting for the first season sync'))
+  expect(read.mock.calls.slice(1)).toEqual([['analytics?report=cup'], ['analytics?report=season'], ['analytics?report=season']])
 })
 
 it('ignores a late economy response and exposes gameplay coverage', async () => {

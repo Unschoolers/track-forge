@@ -1,3 +1,4 @@
+import { adminIcon } from '../adminIcons'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { adminStatus } from '../adminComponents'
@@ -15,8 +16,9 @@ export function modeLabel(mode: string | undefined): string {
   return 'Mode not recorded'
 }
 
-export function vehicleArt(car: CarId): HTMLElement {
-  const art = createUiSurface('div', 'admin-race-art', 'artwork')
+function vehicleArt(car: CarId | undefined) {
+  const art = element('span', 'admin-race-art')
+  if (!car) return art
   const image = element('img')
   image.src = vehicleBitmapUrl(car)
   image.alt = ''
@@ -36,17 +38,21 @@ export function receiptHeader(race: ConfirmedRace): HTMLElement {
 }
 
 export function receiptRow(item: RaceList['receipts'][number], date: string, inspect: (id: string) => void): HTMLElement {
-  const row = createUiSurface('article', 'admin-case admin-race-row', 'dense')
-  const identity = element('div', 'admin-race-identity')
+  const row = button('', 'admin-race-inspect', () => inspect(item.raceId), 'tf-menu-action admin-race-row')
+  const identity = element('span', 'admin-race-identity')
+  const time = element('time', 'admin-muted', date)
+  if (item.at !== undefined && date !== 'Not recorded') {
+    time.dateTime = date
+    time.title = date
+    time.textContent = new Date(item.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  }
   identity.append(element('strong', '', item.car ? carLabel(item.car) : 'Legacy receipt'),
-    element('p', 'admin-muted', `${modeLabel(item.mode)} · ${item.difficulty ?? 'Difficulty not recorded'}`),
-    element('time', 'admin-muted', date))
-  const result = element('div', 'admin-race-row-result')
-  result.append(element('strong', '', `+${item.xp} XP`), element('span', 'admin-muted', `${item.newStars} new stars`))
-  if (item.car) row.append(vehicleArt(item.car))
-  row.append(identity, result)
-  const open = button('Inspect receipt', 'admin-race-inspect', () => inspect(item.raceId), 'tf-menu-action')
-  open.setAttribute('aria-label', `Inspect receipt · ${carLabel(item.car)} · ${date}`)
-  row.append(open)
+    element('span', 'admin-muted', `${modeLabel(item.mode)} · ${item.difficulty ?? 'Difficulty not recorded'}`),
+    time)
+  const result = element('span', 'admin-race-row-result')
+  result.append(element('strong', '', `+${item.xp} XP`), element('span', 'admin-muted', `${item.newStars} new ${item.newStars === 1 ? 'star' : 'stars'}`))
+  row.append(vehicleArt(item.car), identity, result, adminIcon('next'))
+  const label = [carLabel(item.car), modeLabel(item.mode), time.textContent, result.firstElementChild?.textContent].join(' · ')
+  row.setAttribute('aria-label', `Inspect receipt · ${label}`)
   return row
 }

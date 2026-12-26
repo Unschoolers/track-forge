@@ -104,7 +104,9 @@ function carCard(car: CarId, paint: PlayerPaint, inventory: Record<string, unkno
     ownedPaints.append(row)
   }
   if (!ownedPaints.childElementCount) ownedPaints.append(element('li', 'admin-player-garage__empty', 'No owned paints'))
-  content.append(ownedPaints)
+  const inventoryDetails = element('details', 'admin-car-paints')
+  inventoryDetails.append(element('summary', '', `Owned paints · ${paint.owned.length}`), ownedPaints)
+  content.append(inventoryDetails)
   card.append(art, content)
   card.dataset.car = car
   return card
