@@ -17,6 +17,12 @@ function field(root: HTMLElement, label: string): HTMLInputElement {
   return input
 }
 
+function allPrice(root: HTMLElement, item: string): HTMLInputElement {
+  const input = root.querySelector<HTMLInputElement>(`[aria-label="${item} for all colors"]`)
+  if (!input) throw new Error(`Missing all-colors field ${item}`)
+  return input
+}
+
 function action(root: HTMLElement, name: string): HTMLButtonElement {
   const button = root.querySelector<HTMLButtonElement>(`[data-action="shop-studio-${name}"]`)
   if (!button) throw new Error(`Missing action ${name}`)
@@ -36,12 +42,19 @@ function listing(root: HTMLElement, name: string): HTMLElement {
   return card
 }
 
-function chooseListing(root: HTMLElement, name: string) {
-  const select = root.querySelector<HTMLSelectElement>('select')
-  if (!select) throw new Error('Missing listing selector')
-  select.value = name
-  select.dispatchEvent(new Event('input', { bubbles: true }))
-  return select
+function openColors(root: HTMLElement, item: string): HTMLButtonElement {
+  const toggle = root.querySelector<HTMLButtonElement>(`button[aria-label="${item} by color"]`)
+  if (!toggle) throw new Error(`Missing color editor ${item}`)
+  toggle.click()
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  return toggle
+}
+
+function chooseColor(root: HTMLElement, color: string, item: string): HTMLButtonElement {
+  const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${color} · ${item}"]`)
+  if (!button) throw new Error(`Missing listing choice ${color} · ${item}`)
+  button.click()
+  return button
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -57,8 +70,8 @@ it('confirms live publication and displays the actor and exchange-rate change', 
   action(workspace.element, 'publish').click()
   expect(request).toHaveBeenCalledOnce()
   action(workspace.element, 'publish').click()
-  expect(request).toHaveBeenLastCalledWith({ expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: 6, listings: DEFAULT_SHOP_CONFIG.listings })
   await vi.waitFor(() => expect(workspace.element.textContent).toContain('Owner Google ID 1234'))
+  expect(request).toHaveBeenLastCalledWith({ expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: 6, listings: DEFAULT_SHOP_CONFIG.listings })
   expect(workspace.element.textContent).toContain('Exchange rate changed from 5 to 6 coins per SR can.')
   expect(confirm).toHaveBeenCalledTimes(2)
 })
@@ -85,81 +98,158 @@ it('does not load owner shop data after session invalidation', async () => {
   expect(request).not.toHaveBeenCalled()
 })
 
-it('lists and previews the 200-coin Light trails effect for each car', async () => {
+it('opens with all seven prices and previews Light trails for each car without editing the draft', async () => {
   const request = vi.fn().mockResolvedValue(live)
   const workspace = createShopWorkspace(request, () => true)
   await workspace.refresh()
+  const root = workspace.element
+  expect(root.querySelectorAll('input[aria-label$="for all colors"]')).toHaveLength(7)
+  expect(allPrice(root, 'Light trails').value).toBe('200')
+  expect(root.querySelector('[aria-expanded="true"]')).toBeNull()
+  openColors(root, 'Light trails')
   for (const name of ['Blue', 'Red', 'Green', 'Yellow']) {
-    const card = listing(workspace.element, `${name} · Light trails`)
-    expect(field(card, 'Base price (coins)').valueAsNumber).toBe(200)
+    chooseColor(root, name, 'Light trails')
+    expect(field(listing(root, `${name} · Light trails`), 'Base price (coins)').valueAsNumber).toBe(200)
+    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ car: name.toLowerCase(), item: 'lightTrails' }))
+    expect(root.querySelector('.shop-studio-preview-terms')?.textContent).toBe('Available · 200 coins')
   }
-  chooseListing(workspace.element, 'Blue · Light trails')
-  expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ car: 'blue', item: 'lightTrails' }))
-  expect(workspace.element.querySelector('.shop-studio-preview-terms')?.textContent).toBe('Available · 200 coins')
+  expect(action(root, 'publish').disabled).toBe(true)
   expect(request).toHaveBeenCalledExactlyOnceWith()
 })
 
-it('shows one selected editor, previews it, and keeps independent listing edits for publish', async () => {
+it('shows mixed all-color prices without changing them until a deliberate group edit', async () => {
+  const listings = DEFAULT_SHOP_CONFIG.listings.map(item => item.item === 'metallic' && item.car === 'red' ? { ...item, price: 225 } : item)
+  const request = vi.fn().mockResolvedValue({ config: { ...DEFAULT_SHOP_CONFIG, listings }, history: [] })
+  const workspace = createShopWorkspace(request, () => true)
+  await workspace.refresh()
+  const group = allPrice(workspace.element, 'Metallic')
+  expect(group.value).toBe('')
+  expect(group.placeholder).toBe('Mixed')
+  expect(workspace.element.querySelectorAll('select')).toHaveLength(0)
+  const prices = workspace.element.querySelectorAll('.shop-studio-colors:not([hidden]) strong')
+  expect([...prices].map(price => price.textContent)).toEqual(['200', '225', '200', '200'])
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  editRate(workspace.element)
+  action(workspace.element, 'publish').click()
+  expect(request).toHaveBeenLastCalledWith({ expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: 6, listings })
+})
+
+it('applies an all-color price edit to matching listings and preserves flags, schedules and other prices', async () => {
+  const startsAt = Date.parse('2027-01-02T11:00:31.297Z')
+  const endsAt = startsAt + 5000
+  const listings = DEFAULT_SHOP_CONFIG.listings.map(item => item.car === 'blue' && item.item === 'metallic'
+    ? { ...item, published: false, featured: true, window: { startsAt, endsAt }, discount: { startsAt, endsAt, price: 125 } }
+    : item.car === 'red' && item.item === 'metallic' ? { ...item, price: 225 } : item)
+  const request = vi.fn().mockResolvedValueOnce({ config: { ...DEFAULT_SHOP_CONFIG, listings }, history: [] }).mockResolvedValueOnce({ config: published, history: [] })
+  const workspace = createShopWorkspace(request, () => true)
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  await workspace.refresh()
+  const group = allPrice(workspace.element, 'Metallic')
+  expect(group.value).toBe('')
+  expect(group.placeholder).toBe('Mixed')
+  group.value = '240'
+  group.dispatchEvent(new Event('input', { bubbles: true }))
+  action(workspace.element, 'publish').click()
+  const expected = listings.map(item => item.item === 'metallic' ? { ...item, price: 240 } : item)
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  expect(request).toHaveBeenLastCalledWith({ expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: DEFAULT_SHOP_CONFIG.rate, listings: expected })
+})
+
+it('opens one color editor at a time, previews its selected listing, and keeps individual overrides', async () => {
   const request = vi.fn().mockResolvedValueOnce(live).mockResolvedValueOnce({ config: published, history: [] })
   const workspace = createShopWorkspace(request, () => true)
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   await workspace.refresh()
 
-  const blue = listing(workspace.element, 'Blue · Light trails')
-  const red = listing(workspace.element, 'Red · Light trails')
-  const select = chooseListing(workspace.element, 'Blue · Light trails')
-  expect(select.value).toBe('Blue · Light trails')
+  const group = allPrice(workspace.element, 'Metallic')
+  group.value = '230'
+  group.dispatchEvent(new Event('input', { bubbles: true }))
+  const metallicToggle = openColors(workspace.element, 'Metallic')
+  const blueChoice = chooseColor(workspace.element, 'Blue', 'Metallic')
+  expect(blueChoice.getAttribute('aria-pressed')).toBe('true')
+  const blue = listing(workspace.element, 'Blue · Metallic')
+  const red = listing(workspace.element, 'Red · Metallic')
   expect(blue.hidden).toBe(false)
   expect(red.hidden).toBe(true)
-  expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ car: 'blue', item: 'lightTrails' }))
-  chooseListing(workspace.element, 'Red · Light trails')
-  expect(blue.hidden).toBe(true)
-  expect(red.hidden).toBe(false)
-  expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ car: 'red', item: 'lightTrails' }))
-  expect(action(workspace.element, 'publish').disabled).toBe(true)
-  expect(request).toHaveBeenCalledExactlyOnceWith()
+  expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ car: 'blue', item: 'metallic' }))
+  expect(workspace.element.querySelector('.shop-studio-preview-terms')?.textContent).toBe('Available · 230 coins')
 
-  chooseListing(workspace.element, 'Blue · Light trails')
   const bluePrice = field(blue, 'Base price (coins)')
-  bluePrice.value = '225'
+  bluePrice.value = '250'
   bluePrice.dispatchEvent(new Event('input', { bubbles: true }))
-  chooseListing(workspace.element, 'Red · Light trails')
-  const redPrice = field(red, 'Base price (coins)')
-  redPrice.value = '250'
-  redPrice.dispatchEvent(new Event('input', { bubbles: true }))
-  chooseListing(workspace.element, 'Blue · Light trails')
-  expect(bluePrice.value).toBe('225')
-  chooseListing(workspace.element, 'Red · Light trails')
-  expect(redPrice.value).toBe('250')
+  chooseColor(workspace.element, 'Red', 'Metallic')
+  expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ car: 'red', item: 'metallic' }))
   expect(blue.hidden).toBe(true)
   expect(red.hidden).toBe(false)
+  const redPrice = field(red, 'Base price (coins)')
+  redPrice.value = '225'
+  redPrice.dispatchEvent(new Event('input', { bubbles: true }))
+  const lightToggle = openColors(workspace.element, 'Light trails')
+  expect(metallicToggle.getAttribute('aria-expanded')).toBe('false')
+  expect(lightToggle.getAttribute('aria-expanded')).toBe('true')
+  expect(blue.hidden).toBe(true)
+  expect(red.hidden).toBe(true)
 
+  openColors(workspace.element, 'Metallic')
+  chooseColor(workspace.element, 'Red', 'Metallic')
+  expect(bluePrice.value).toBe('250')
+  expect(redPrice.value).toBe('225')
+  expect(group.placeholder).toBe('Mixed')
+  expect(action(workspace.element, 'publish').disabled).toBe(false)
   action(workspace.element, 'publish').click()
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
-  const expectedListings = DEFAULT_SHOP_CONFIG.listings.map(item =>
-    item.car === 'blue' && item.item === 'lightTrails' ? { ...item, price: 225 }
-      : item.car === 'red' && item.item === 'lightTrails' ? { ...item, price: 250 } : item)
-  expect(request).toHaveBeenLastCalledWith({
-    expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: DEFAULT_SHOP_CONFIG.rate, listings: expectedListings,
-  })
+  const prices = { red: 225, blue: 250, green: 230, yellow: 230 }
+  const expectedListings = DEFAULT_SHOP_CONFIG.listings.map(item => item.item === 'metallic' ? { ...item, price: prices[item.car] } : item)
+  expect(request).toHaveBeenLastCalledWith({ expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: DEFAULT_SHOP_CONFIG.rate, listings: expectedListings })
 })
 
 it('brings a hidden invalid listing into view and blocks its publication', async () => {
   const request = vi.fn().mockResolvedValue(live)
   const workspace = createShopWorkspace(request, () => true)
   await workspace.refresh()
-  const blue = listing(workspace.element, 'Blue · Light trails')
-  chooseListing(workspace.element, 'Blue · Light trails')
+  openColors(workspace.element, 'Metallic')
+  const blue = listing(workspace.element, 'Blue · Metallic')
+  chooseColor(workspace.element, 'Blue', 'Metallic')
   const price = field(blue, 'Base price (coins)')
   price.value = '0'
   price.dispatchEvent(new Event('input', { bubbles: true }))
-  const select = chooseListing(workspace.element, 'Red · Light trails')
+  chooseColor(workspace.element, 'Red', 'Metallic')
   expect(blue.hidden).toBe(true)
 
   action(workspace.element, 'publish').click()
-  expect(select.value).toBe('Blue · Light trails')
   expect(blue.hidden).toBe(false)
   expect(workspace.element.textContent).toContain('Enter a whole base price')
+  expect(request).toHaveBeenCalledExactlyOnceWith()
+})
+
+it('keeps an invalid shared price in the all-colors row for correction', async () => {
+  const request = vi.fn().mockResolvedValue(live)
+  const workspace = createShopWorkspace(request, () => true)
+  await workspace.refresh()
+  const price = allPrice(workspace.element, 'Chrome')
+  price.value = ''
+  price.dispatchEvent(new Event('input', { bubbles: true }))
+  action(workspace.element, 'publish').click()
+  expect(workspace.element.querySelector('[role="alert"]')?.textContent).toContain('Chrome · All colors')
+  expect(workspace.element.querySelector('[aria-expanded="true"]')).toBeNull()
+  expect(request).toHaveBeenCalledExactlyOnceWith()
+})
+
+it('reveals a sale conflict when a group price makes an existing sale invalid', async () => {
+  const listings = DEFAULT_SHOP_CONFIG.listings.map(item => item.car === 'blue' && item.item === 'metallic'
+    ? { ...item, discount: { price: 150, startsAt: Date.parse('2027-01-02T10:00Z'), endsAt: Date.parse('2027-01-02T12:00Z') } }
+    : item)
+  const request = vi.fn().mockResolvedValue({ config: { ...DEFAULT_SHOP_CONFIG, listings }, history: [] })
+  const workspace = createShopWorkspace(request, () => true)
+  await workspace.refresh()
+  const group = allPrice(workspace.element, 'Metallic')
+  group.value = '100'
+  group.dispatchEvent(new Event('input', { bubbles: true }))
+  action(workspace.element, 'publish').click()
+  const blue = listing(workspace.element, 'Blue · Metallic')
+  expect(blue.hidden).toBe(false)
+  expect(blue.querySelector('details')?.open).toBe(true)
+  expect(blue.querySelector('[role="alert"]')?.textContent).toContain('A sale needs a price below the base price')
   expect(request).toHaveBeenCalledExactlyOnceWith()
 })
 
@@ -167,16 +257,17 @@ it('opens an incomplete schedule on another listing without sending a partial dr
   const request = vi.fn().mockResolvedValue(live)
   const workspace = createShopWorkspace(request, () => true)
   await workspace.refresh()
-  chooseListing(workspace.element, 'Blue · Light trails')
+  openColors(workspace.element, 'Light trails')
+  chooseColor(workspace.element, 'Blue', 'Light trails')
   const blue = listing(workspace.element, 'Blue · Light trails')
   const starts = field(blue, 'Listing starts (UTC)')
   starts.value = '2027-01-02T11:00'
   starts.dispatchEvent(new Event('input', { bubbles: true }))
-  const picker = chooseListing(workspace.element, 'Red · Light trails')
+  chooseColor(workspace.element, 'Red', 'Light trails')
   expect(workspace.element.querySelector('.shop-studio-preview-terms')?.textContent).toBe('Available · 200 coins')
 
   action(workspace.element, 'publish').click()
-  expect(picker.value).toBe('Blue · Light trails')
+  expect(blue.hidden).toBe(false)
   expect(blue.querySelector('details')?.open).toBe(true)
   expect(starts.value).toBe('2027-01-02T11:00')
   expect(blue.querySelector('details [role="alert"]')?.textContent).toContain('Enter both UTC dates')

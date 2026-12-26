@@ -17,7 +17,9 @@ Creator suspension reversal remains available using the existing terminal operat
 
 ## Shop Studio (owner-only)
 
-Open **Shop Studio** from Home or the **Studio** group under More. Choose a **Listing** to preview and edit the same car and cosmetic. Change its base price, publication and featured placement. Switch listings to edit more items in the same draft. **Coins per eligible SR can** applies to the whole shop.
+Open **Shop Studio** from Home or the **Studio** group under More. **Base prices** shows one row per upgrade. Enter a price to set it for all car colors in the draft, including unpublished listings. **Mixed** shows the individual prices. They stay separate until you enter a shared price for that upgrade.
+
+Tap an upgrade and choose a color to preview the car, adjust its individual price or change its published and featured status. You can set a shared price first and then adjust one color. A shared edit leaves each car’s schedule, sale and visibility intact. **Coins per eligible SR can** applies to the whole shop.
 
 Use **Schedule and sale** for optional listing and sale windows. Supply both UTC dates for each window. The opening time is inclusive and the closing time is exclusive. A sale price must be a whole number of coins below the base price. Set **Preview time (UTC)** to check the draft at a specific time or leave it blank to preview now. Neon uses a sample Gold swatch.
 

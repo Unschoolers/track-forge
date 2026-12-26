@@ -1,0 +1,30 @@
+[data-cosmetic='metallic'] {
+  --finish-sample: linear-gradient(117deg, #597aab, #b0d9fd 32%, #fff, #69a2eb 60%, #4a699f);
+}
+
+[data-cosmetic='chrome'] {
+  --finish-sample: linear-gradient(158deg, #7191ac 12%, white 35%, #435268 42%, #abc4db 62%, white 80%);
+}
+
+[data-cosmetic='pearlescent'] {
+  --finish-sample: linear-gradient(105deg, #64eacc, #9ca7ff, #fcb6fd 65%, #ffdc85);
+}
+
+[data-cosmetic='neon'] {
+  --finish-sample: radial-gradient(ellipse 50% 12%, #e0ffff, #23eadb 60%, transparent 100%),
+    radial-gradient(ellipse closest-side, #24f1e086, transparent);
+}
+
+[data-cosmetic='streaks'] {
+  --finish-sample: linear-gradient(122deg, transparent 32%, #ffb358 32% 40%, transparent 40% 55%, #ff9448 55% 63%, transparent 63%);
+}
+
+[data-cosmetic='smoke'] {
+  --finish-sample: radial-gradient(ellipse 30% 45% at 35% 58%, #e8d4ff, transparent),
+    radial-gradient(ellipse 36% 50% at 60% 50%, #ab73ef, transparent);
+}
+
+[data-cosmetic='lightTrails'] {
+  --finish-sample: linear-gradient(90deg, transparent, #9dd5ff 65%, #f5fcff) left 30% / 100% 12% no-repeat,
+    linear-gradient(90deg, transparent, #9dd5ff 65%, #f5fcff) left 70% / 100% 12% no-repeat;
+}

@@ -19,6 +19,7 @@ it('previews scheduled, discounted, expired and closed terms without a productio
   const request = vi.fn().mockResolvedValue({ config: { ...DEFAULT_SHOP_CONFIG, listings }, history: [] })
   const workspace = createShopWorkspace(request, () => true)
   await workspace.refresh()
+  workspace.element.querySelector<HTMLButtonElement>('button[aria-label="Metallic by color"]')?.click()
   const time = [...workspace.element.querySelectorAll('label')]
     .find(label => label.querySelector('span')?.textContent === 'Preview time (UTC)')?.querySelector('input')
   if (!time) throw new Error('Missing preview clock.')
