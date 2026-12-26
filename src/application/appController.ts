@@ -8,6 +8,7 @@ import type { CloudSyncInfo, CloudSyncProgress } from '@/application/progression
 import type { NearbyGameCoordinator } from '@/application/multiplayer/nearbyGameCoordinator'
 import type { OfficialCupFlow } from '@/application/race/officialCupFlow'
 import type { CupPracticeFlow } from '@/application/race/cupPracticeFlow'
+import type { CupTrainingFlow } from '@/application/race/cupTrainingFlow'
 import type { CupFlow } from '@/application/race/cupFlow'
 import type { RaceGameCoordinator } from '@/application/race/raceGameCoordinator'
 import type { AppNavigation } from '@/application/appNavigation'
@@ -44,6 +45,7 @@ export class AppController {
   private readonly editor: EditorGameCoordinator
   private readonly cupFlow: CupFlow
   private readonly cupPractice: CupPracticeFlow
+  private readonly cupTraining: CupTrainingFlow
   private readonly officialCup: OfficialCupFlow
   private readonly transactions: TrackLibraryTransactions
   private destroyed = false
@@ -93,6 +95,7 @@ export class AppController {
     const session = createSessionCoordinators(dependencies, wiring, library, player)
     this.cupFlow = session.cupFlow
     this.cupPractice = session.cupPractice
+    this.cupTraining = session.cupTraining
     this.officialCup = session.officialCup
     this.nearbyFlow = session.nearbyFlow
     this.navigation = session.navigation
@@ -102,7 +105,7 @@ export class AppController {
       queueMicrotask(() => this.refreshRehearsalPresentation())
     })
     this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => {
-      if (this.race.observeShopTrial(snapshot)) return
+      if (this.cupTraining.observe(snapshot) || this.race.observeShopTrial(snapshot)) return
       this.driver.observe(snapshot)
       if (!this.officialCup.observe(snapshot) && !this.cupPractice.observe(snapshot)) this.race.handleRaceSnapshot(snapshot)
     })
@@ -144,6 +147,7 @@ export class AppController {
     command => this.cloud.dispatchQuests(command),
     command => this.cloud.dispatchCareer(command),
     command => this.dispatchMasteryRace(command),
+    command => this.cupTraining.dispatchEntry(command),
     command => this.dispatchCup(command),
     command => this.nearbyFlow.dispatchLobby(command),
     command => this.trackFlow.dispatchTrackSharing(command),
@@ -167,7 +171,7 @@ export class AppController {
     // Do not let a second edit or navigation race an active commit.
     const mayCloseMarket = command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
     if (this.transactions.pending && !mayCloseMarket) return
-    if (this.race.dispatchShopTrial(command)) return
+    if (this.cupTraining.intercept(command) || this.race.dispatchShopTrial(command)) return
     if (!this.officialCup.dispatch(command) && !this.cupPractice.dispatch(command)) this.commandHandlers.some(handle => handle(command))
   }
 
@@ -320,15 +324,16 @@ export class AppController {
   }
 
   private update(next: AppSnapshot): void {
-    const state = this.race.interruptShopTrial(next)
+    const training = this.dependencies.raceSession.snapshot()?.setup?.cupTraining === true
+    const state = this.cupTraining.interrupt(this.race.interruptShopTrial(next))
     const track = state.currentTrack
     const canonical = track?.inboxChallengeOrigin && (state.mode === 'editor' || (state.mode === 'home' && state.overlay.type === 'none'))
       ? this.dependencies.trackStore.find(track.id) : undefined
     const normalizedEditor = normalizeEditorPresentation(this.state, canonical ? { ...state, currentTrack: canonical } : state)
-    const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home' && !this.state.shopTrial
+    const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home' && !this.state.shopTrial && !training
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
-    const closingNearby = leavingLobby || (leavingRace && !this.state.shopTrial)
+    const closingNearby = leavingLobby || (leavingRace && !this.state.shopTrial && !training)
     const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
     const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation({ ...restoredTrack,
       careerRun: this.driver.status() }))

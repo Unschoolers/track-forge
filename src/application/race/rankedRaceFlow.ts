@@ -179,7 +179,7 @@ export class RankedRaceFlow {
   }
 
   private matches(active: ActiveRun, race: RaceSessionSnapshot): boolean {
-    return !isVehicleTestDrive(race.setup) && race.runId === active.runId && race.track === active.track &&
+    return !race.setup?.cupTraining && !isVehicleTestDrive(race.setup) && race.runId === active.runId && race.track === active.track &&
       this.cloud.snapshot()?.userId === active.ticket.owner && this.cloud.accountEpoch?.() === active.ticket.accountEpoch
   }
 

@@ -254,6 +254,7 @@ export type AppCommand =
   | { readonly type: 'set-race-lighting'; readonly lighting: LightingMode }
   | { readonly type: 'set-race-weather'; readonly weather: WeatherId }
   | { readonly type: 'race-again' }
+  | { readonly type: 'train-cup-round'; readonly week: number; readonly revision: string; readonly roundIndex: number }
   | { readonly type: 'start-cup-practice'; readonly draftId: string; readonly certify?: true }
   | { readonly type: 'next-cup-practice' }
   | { readonly type: 'restart-verified-cup'; readonly week: number; readonly attemptId: string; readonly rival?: VerifiedCupRival }

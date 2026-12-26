@@ -919,24 +919,27 @@ export class DomUiHost implements UiHost {
         nearby ? () => this.downloadNearbyDiagnostics(nearby, true) : undefined,
       )
     }
+    const actions = this.pauseActions()
+    if (race.setup?.cupTraining) {
+      return createPauseModal({ ...actions, cupTraining: true, abandon: () => this.controller.dispatch({ type: 'go-home' }) })
+    }
     return createPauseModal({
+      ...actions,
       shopTrial: Boolean(race.setup?.shopTrial),
       cupRestart: state.cupPractice?.competitive ? { remaining: state.cupPractice.remainingRestarts ?? 0,
         busy: state.cupPractice.status === 'loading' } : undefined,
       garage: !state.cupPractice?.competitive && state.paused && !state.cup && !state.rankedRun && garagePauseAvailable(race)
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'pause' }) : undefined,
-      resume: () =>
-        this.controller.dispatch({ type: 'resume-race' }),
-      restart: () =>
-        this.controller.dispatch({ type: 'restart-race' }),
-      options: () =>
-        this.controller.dispatch({
-          type: 'open-options',
-          returnTo: 'race',
-        }),
       abandon: () => this.controller.dispatch({ type: 'abandon-race' }),
       exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.exportRaceDiagnostics() } : undefined,
     })
+  }
+  private pauseActions() {
+    return {
+      resume: () => this.controller.dispatch({ type: 'resume-race' }),
+      restart: () => this.controller.dispatch({ type: 'restart-race' }),
+      options: () => this.controller.dispatch({ type: 'open-options', returnTo: 'race' }),
+    }
   }
   private renderEditorExitOverlay(state: AppSnapshot): HTMLElement | undefined {
     return createEditorExitModal({

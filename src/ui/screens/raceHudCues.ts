@@ -43,7 +43,7 @@ export function createRaceHudCountdown(state: AppSnapshot) {
     if (countdownValue.textContent !== countdownText) countdownValue.textContent = countdownText
     setAttributeIfChanged(countdown, 'data-signal', countdownText === 'GO' ? 'green' : countdownText === '3' ? 'red' : countdownText ? 'yellow' : '')
     countdown.classList.toggle('visible', countdownText !== '')
-    if (roundIntro) setHiddenIfChanged(roundIntro, telemetry.phase !== 'countdown')
+    if (roundIntro) setHiddenIfChanged(roundIntro, telemetry.phase !== 'countdown' || snapshot.setup?.cupTraining === true)
   }
   return { element: countdown, update: renderCountdown }
 }

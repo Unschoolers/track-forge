@@ -643,3 +643,53 @@ it('previews the featured car’s four card tiers without an account or collecti
     expect(callbacks.close).toHaveBeenCalledOnce()
   } finally { vi.useRealTimers() }
 })
+
+it('trains an exact ready Weekly Cup round independently of eligibility or attempts', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 14))
+    const week = Date.now() / 86400000
+    const remote = freezeCupCourse({ ...track, name: 'Training harbor' }, `official-event-${'a'.repeat(64)}`)
+    const revision = 'b'.repeat(64)
+    const snapshot = { ...weeklyCup(week), trackIds: [track.id, remote.id], scoring: VERIFIED_CUP_SCORING }
+    const configuration = { schemaVersion: 1 as const, source: 'published' as const, revision, snapshot }
+    const initial: AppSnapshot = {
+      ...state([]), overlay: { type: 'cup', view: 'weekly' },
+      weeklyCupMenu: { status: 'ready', week, configuration, courses: [remote] },
+      weeklyCupLoading: true,
+    }
+    const callbacks = { ...actions(), trainRound: vi.fn() }
+    const overlay = createCupModal(initial, callbacks, undefined, { account: null })
+    const train = overlay.querySelector<HTMLButtonElement>('[data-action="train-cup-round-1"]')
+    expect(train?.disabled).toBe(false)
+    expect(train?.getAttribute('aria-label')).toBe('Train round 2: Training harbor')
+    train?.click()
+    expect(callbacks.trainRound).toHaveBeenCalledExactlyOnceWith(week, revision, 1)
+    expect(callbacks.startWeekly).not.toHaveBeenCalled()
+    expect(overlay.textContent).toContain('without using a Cup attempt')
+  } finally { vi.useRealTimers() }
+})
+
+it('cannot train an unavailable remote course from an arbitrary local track or a stale manifest', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 14))
+    const week = Date.now() / 86400000
+    const remote = freezeCupCourse({ ...track, name: 'Training harbor' }, `official-event-${'a'.repeat(64)}`)
+    const snapshot = { ...weeklyCup(week), trackIds: [remote.id], scoring: VERIFIED_CUP_SCORING }
+    const configuration = { schemaVersion: 1 as const, source: 'published' as const, revision: 'b'.repeat(64), snapshot }
+    const initial: AppSnapshot = {
+      ...state([]), overlay: { type: 'cup', view: 'weekly' }, tracks: [remote],
+      weeklyCupMenu: { status: 'ready', week, configuration, courses: [], courseStatus: 'loading' },
+    }
+    const callbacks = { ...actions(), trainRound: vi.fn() }
+    const train = createCupModal(initial, callbacks).querySelector<HTMLButtonElement>('[data-action="train-cup-round-0"]')
+    expect(train?.disabled).toBe(true)
+    train?.click()
+    expect(callbacks.trainRound).not.toHaveBeenCalled()
+    expect(createCupModal({ ...initial, weeklyCupMenu: { status: 'unavailable', week } }, callbacks)
+      .querySelector('[data-action="train-cup-round-0"]')).toBeNull()
+    vi.setSystemTime(snapshot.endsAt)
+    expect(createCupModal(initial, callbacks).querySelector('.cup-train-round')).toBeNull()
+  } finally { vi.useRealTimers() }
+})

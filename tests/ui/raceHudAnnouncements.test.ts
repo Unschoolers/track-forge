@@ -57,3 +57,14 @@ it('does not announce a finish or a point-to-point route as a lap crossing', () 
   announcements.update(snapshot(1, 2), 200)
   expect(announcements.update(snapshot(1, 3), 300)).toBeNull()
 })
+
+it('suppresses competitive race announcements in unlimited Cup training', () => {
+  const announcements = new RaceHudAnnouncements()
+  const training = (lap: number): RaceSessionSnapshot => ({
+    ...snapshot(1, lap),
+    setup: { car: 'blue', difficulty: 'normal', laps: 3, mode: 'time-trial', cupTraining: true },
+  })
+  expect(announcements.update(training(1), 0)).toBeNull()
+  expect(announcements.update(training(2), 100)).toBeNull()
+  expect(announcements.update(training(3), 200)).toBeNull()
+})
