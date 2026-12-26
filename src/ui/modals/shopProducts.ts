@@ -111,6 +111,7 @@ function productChoice({ key: { item }, owned, offer }: Product, selected: ShopI
   const promoted = Boolean(offer?.featured && !owned)
   const price = owned ? 'Owned' : `${offer?.price} coins`
   control.classList.add('shop-item-card')
+  if (isShopEffect(item)) control.classList.add('shop-effect')
   control.dataset.cosmetic = item
   control.setAttribute('aria-label', `${label}, ${price}${promoted ? ', Featured' : ''}`)
   const sample = element('span', 'shop-item-sample')
