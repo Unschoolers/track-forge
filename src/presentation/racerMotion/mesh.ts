@@ -1,4 +1,4 @@
-import type { RacerRig } from './rig.js'
+import type { ChestJoint, RacerRig } from './rig.js'
 
 export const width = 420
 export const height = 560
@@ -23,13 +23,28 @@ function eyelid(rig: RacerRig, x: number, y: number) {
   return 0
 }
 
+// Compact, smooth influence. Near the neck or hips the effective radius is
+// shortened so movement cannot leak into the face or legs.
+const fullMotionRadius = 25
+
+function chestWeight(rig: RacerRig, joint: ChestJoint | undefined, x: number, y: number) {
+  if (!joint) return 0
+  const [cx, cy, requestedRadius, strength] = joint
+  const radius = Math.min(requestedRadius, cy - rig.neck[1], rig.hip[1] - cy)
+  if (radius <= 0 || strength === 0) return 0
+  const falloff = 1 - ((x - cx) ** 2 + (y - cy) ** 2) / radius ** 2
+  return falloff > 0 ? strength * falloff ** 2 * Math.min(1, radius / fullMotionRadius) : 0
+}
+
 function skin(rig: RacerRig, x: number, y: number) {
   const spine = smooth((rig.hip[1] - y) / (rig.hip[1] - rig.neck[1]))
   const head = falloff(x, y, rig.head, (rig.neck[1] - rig.head[1]) * 1.6)
   const hair = falloff(x, y, rig.hair, 45)
   const reach = falloff(x, y, rig.reach, 54)
   const prop = falloff(x, y, rig.prop, 67)
-  return { x, y, spine, head, hair, reach, prop, lid: eyelid(rig, x, y) }
+  const chestLeft = chestWeight(rig, rig.chest?.[0], x, y)
+  const chestRight = chestWeight(rig, rig.chest?.[1], x, y)
+  return { x, y, spine, head, hair, reach, prop, lid: eyelid(rig, x, y), chestLeft, chestRight }
 }
 
 const step = 7

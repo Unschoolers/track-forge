@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createRacerRigEditor } from '@/ui/admin/contentStudio/racerRigEditor'
 import { createRacerClient } from '@/ui/admin/contentStudio/racerClient'
-import { loadRigProfile } from '@/presentation/racerMotion/rigEditing'
+import { defaultRigProfile, loadRigProfile, rigLandmarks } from '@/presentation/racerMotion/rigEditing'
 
 const animation = vi.hoisted(() => ({ play: vi.fn(), stop: vi.fn(), tap: vi.fn(), intensity: vi.fn() }))
 vi.mock('@/ui/admin/contentStudio/racerRigPreview', () => ({ createRigPreview: () => animation }))
@@ -91,6 +91,7 @@ it('shows short codes and full joint names, without relying on colors', () => {
   expect(action('eye1').getAttribute('aria-label')).toBe('Right eye')
   const picker = control<HTMLSelectElement>('select[aria-label="Selected joint"]')
   expect([...picker.options].map(option => option.text)).toContain('LE – Left eye')
+  expect(picker.options).toHaveLength(10)
   picker.value = 'eye1'
   picker.dispatchEvent(new Event('change'))
   expect(action('eye1').getAttribute('aria-pressed')).toBe('true')
@@ -167,4 +168,126 @@ it('hides zoom and the named joint selector while playing and keeps zoom when re
   action('play').click()
   expect(action('zoom-in').closest('[hidden]')).toBeNull()
   expect(control('.racer-rig-zoom-value').textContent).toBe('150%')
+})
+
+function countJoints(label: string, value: string) {
+  const count = control<HTMLSelectElement>(`select[aria-label="${label}"]`)
+  count.value = value
+  count.dispatchEvent(new Event('change'))
+}
+
+function jointOptions() {
+  return [...control<HTMLSelectElement>('select[aria-label="Selected joint"]').options]
+}
+
+function chestLandmark(profile: ReturnType<typeof loadRigProfile>, id: string) {
+  const point = rigLandmarks(profile).find(item => item.id === id)
+  if (!point) throw new Error(`Missing chest landmark: ${id}`)
+  return point
+}
+
+it('identifies both named chest joints and drags one independently on the artwork', () => {
+  const before = defaultRigProfile(key)
+  const left = chestLandmark(before, 'chest0')
+  expect(action('chest0').textContent).toBe('LB')
+  expect(action('chest1').textContent).toBe('RB')
+  expect(action('chest0').getAttribute('aria-label')).toBe('Left chest')
+  expect(action('chest1').getAttribute('aria-label')).toBe('Right chest')
+  expect(jointOptions().map(option => option.text)).toEqual(expect.arrayContaining(['LB – Left chest', 'RB – Right chest']))
+
+  const overlay = scaledOverlay()
+  pointer(action('chest0'), 'pointerdown', 120, 120)
+  pointer(overlay, 'pointermove', 130, 125)
+  pointer(overlay, 'pointerup', 130, 125)
+  expect(action('chest0').getAttribute('aria-pressed')).toBe('true')
+  expect(action('chest1').getAttribute('aria-pressed')).toBe('false')
+  expect(control<HTMLSelectElement>('select[aria-label="Selected joint"]').value).toBe('chest0')
+  action('save').click()
+  const saved = loadRigProfile(localStorage, key)
+  expect(chestLandmark(saved, 'chest0')).toEqual({ ...left, x: left.x + 20, y: left.y + 10 })
+  expect(chestLandmark(saved, 'chest1')).toEqual(chestLandmark(before, 'chest1'))
+  expect(saved.rig.head).toEqual(before.rig.head)
+})
+
+it('saves and reloads independent chest radii and movement percentages', async () => {
+  action('chest0').click()
+  slide('Chest radius', '28')
+  slide('Chest movement', '20')
+  selectJoint('chest1')
+  slide('Chest radius', '45')
+  slide('Chest movement', '80')
+  action('chest0').click()
+  expect(control<HTMLInputElement>('input[aria-label="Chest radius"]').value).toBe('28')
+  expect(control<HTMLInputElement>('input[aria-label="Chest movement"]').value).toBe('20')
+  expect(editor.dirty()).toBe(true)
+  action('save').click()
+  expect(editor.dirty()).toBe(false)
+
+  editor.dispose(); editor.remove()
+  editor = createRacerRigEditor(createRacerClient(vi.fn(async () => ({ items: [] }))))
+  document.body.append(editor)
+  await editor.refresh()
+  await vi.waitFor(() => expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false))
+  selectJoint('chest0')
+  expect(control<HTMLInputElement>('input[aria-label="Chest radius"]').value).toBe('28')
+  expect(control<HTMLInputElement>('input[aria-label="Chest movement"]').value).toBe('20')
+  selectJoint('chest1')
+  expect(control<HTMLInputElement>('input[aria-label="Chest radius"]').value).toBe('45')
+  expect(control<HTMLInputElement>('input[aria-label="Chest movement"]').value).toBe('80')
+  selectJoint('head')
+  expect(control('input[aria-label="Chest radius"]').closest('[hidden]')).not.toBeNull()
+  expect(control('input[aria-label="Chest movement"]').closest('[hidden]')).not.toBeNull()
+  expect(editor.dirty()).toBe(false)
+})
+
+it('can omit either the second chest joint or both and clears an absent selection', () => {
+  selectJoint('chest1')
+  countJoints('Chest joints', '1')
+  expect(action('chest0').hidden).toBe(false)
+  expect(action('chest1').hidden).toBe(true)
+  expect(action('head').getAttribute('aria-pressed')).toBe('true')
+  expect(jointOptions().map(option => option.value)).not.toContain('chest1')
+
+  countJoints('Chest joints', '2')
+  expect(action('chest1').hidden).toBe(false)
+  selectJoint('chest0')
+  countJoints('Chest joints', '0')
+  expect(action('chest0').hidden).toBe(true)
+  expect(action('chest1').hidden).toBe(true)
+  expect(action('head').getAttribute('aria-pressed')).toBe('true')
+  expect(jointOptions().map(option => option.value)).not.toContain('chest0')
+  expect(jointOptions().map(option => option.value)).not.toContain('chest1')
+  action('save').click()
+  expect(rigLandmarks(loadRigProfile(localStorage, key)).some(point => point.id.startsWith('chest'))).toBe(false)
+})
+
+const yellowKey = 'src/assets/avatars/s1-yellow-legendary.webp'
+async function chooseArtwork(value: string, eyes: string, chest: string) {
+  const picker = control<HTMLSelectElement>('select[aria-label="Racer artwork"]')
+  picker.value = value
+  picker.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => {
+    expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false)
+    expect(control<HTMLSelectElement>('select[aria-label="Visible eyes"]').value).toBe(eyes)
+    expect(control<HTMLSelectElement>('select[aria-label="Chest joints"]').value).toBe(chest)
+  })
+}
+
+it('refreshes joint options when different saved profiles have the same joint count', async () => {
+  await chooseArtwork(yellowKey, '1', '2')
+  countJoints('Visible eyes', '2')
+  countJoints('Chest joints', '1')
+  action('save').click()
+
+  await chooseArtwork(key, '2', '2')
+  countJoints('Visible eyes', '1')
+  action('save').click()
+  expect(jointOptions()).toHaveLength(9)
+  expect(jointOptions().map(option => option.value)).toContain('chest1')
+  expect(jointOptions().map(option => option.value)).not.toContain('eye1')
+
+  await chooseArtwork(yellowKey, '2', '1')
+  expect(jointOptions()).toHaveLength(9)
+  expect(jointOptions().map(option => option.value)).toContain('eye1')
+  expect(jointOptions().map(option => option.value)).not.toContain('chest1')
 })

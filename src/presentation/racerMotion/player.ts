@@ -6,6 +6,18 @@ const cycle = 2 * Math.PI
 const bump = (x: number) => Math.abs(x) < 1 ? (1 + Math.cos(Math.PI * x)) / 2 : 0
 const spring = (t: number) => t > 0 ? Math.sin(t * 23) * Math.exp(-5 * t) : 0
 
+const chestBreath = 1.8
+const chestFollow = 5.4
+const chestFollowSeconds = 1.35
+const chestLeftDelay = 0.08
+const chestRightDelay = 0.13
+const chestExpansion = 0.16
+
+function chestMotion(a: number, t: number, delay: number) {
+  return -chestBreath * Math.sin(2 * a - delay * cycle) +
+    chestFollow * spring(t - delay) * bump(t / chestFollowSeconds)
+}
+
 function sample(now: number, elapsed: number, rig: RacerRig) {
   const a = cycle * (now % 6000) / 6000
   const t = elapsed / 1000
@@ -24,6 +36,8 @@ function sample(now: number, elapsed: number, rig: RacerRig) {
     flutter: 3.6 * Math.sin(a * 2 - 1.2) + 9 * follow + 1.8 * laugh,
     gesture: surprise + 0.38 * lean + 0.28 * Math.sin(a * 2),
     prop: rig.lift * (0.19 * Math.sin(a * 2 - 0.9) - lean + 0.34 * follow),
+    chestLeft: rig.chest?.[0] ? chestMotion(a, t, chestLeftDelay) : 0,
+    chestRight: rig.chest?.[1] ? chestMotion(a, t, chestRightDelay) : 0,
   }
 }
 
@@ -33,8 +47,12 @@ function deform(v: Vertex, motion: ReturnType<typeof sample>, rig: RacerRig, out
   const dy = v.y - rig.neck[1]
   const roll = v.head * motion.tilt
   const arm = motion.gesture * v.reach
-  const x = motion.shift * v.spine - dy * roll + v.hair * motion.flutter + rig.gesture[0] * arm
-  const y = motion.rise * v.spine + dx * roll + v.lid * motion.blink + rig.gesture[1] * arm + v.prop * motion.prop
+  const chestLeft = v.chestLeft * motion.chestLeft
+  const chestRight = v.chestRight * motion.chestRight
+  const x = motion.shift * v.spine - dy * roll + v.hair * motion.flutter + rig.gesture[0] * arm +
+    chestExpansion * (chestLeft - chestRight)
+  const y = motion.rise * v.spine + dx * roll + v.lid * motion.blink + rig.gesture[1] * arm + v.prop * motion.prop +
+    chestLeft + chestRight
   out[i] = (v.x + x) / width
   out[i + 1] = (v.y + y) / height
 }

@@ -1,5 +1,5 @@
 import { height, width } from './mesh.js'
-import { type RacerRig, racerRigs } from './rig.js'
+import { type ChestJoint, type RacerRig, racerRigs } from './rig.js'
 
 export interface RigProfile {
   readonly rig: RacerRig
@@ -8,7 +8,7 @@ export interface RigProfile {
 
 const bodyLandmarks = ['hip', 'neck', 'head', 'hair', 'reach', 'prop'] as const
 type BodyLandmark = typeof bodyLandmarks[number]
-export type RigLandmark = BodyLandmark | 'eye0' | 'eye1'
+export type RigLandmark = BodyLandmark | 'eye0' | 'eye1' | 'chest0' | 'chest1'
 type Point = RacerRig['head']
 type Eye = RacerRig['eyes'][number]
 
@@ -16,6 +16,14 @@ const gap = 12
 const minEyeRadius = 3
 const maxEyeRadius = 14
 const maxEyeSlope = 0.9
+export const minChestRadius = 15
+export const maxChestRadius = 50
+export const defaultChestStrength = 0.45
+const chestOffsetFraction = 0.16
+const chestDepthFraction = 0.33
+const chestRadiusFraction = 0.15
+const minChestOffset = 18
+const maxChestOffset = 36
 const maxGesture = 16
 const maxLift = 14
 const eyeOffset = 12
@@ -33,20 +41,34 @@ const genericRig: RacerRig = {
 const defaults = new Map<string, RacerRig>(Object.entries(racerRigs))
 
 export function defaultRigProfile(assetKey: string): RigProfile {
-  return { rig: defaults.get(assetKey) ?? genericRig, intensity: 1 }
+  const rig = defaults.get(assetKey) ?? genericRig
+  return { rig: { ...rig, chest: rig.chest ?? defaultChest(rig) }, intensity: 1 }
 }
 
 export function rigLandmarks(profile: RigProfile): readonly { id: RigLandmark; x: number; y: number }[] {
   const { rig } = profile
   const points = bodyLandmarks.map(id => ({ id, x: rig[id][0], y: rig[id][1] }))
   const eyes = rig.eyes.map(([x, y], index) => ({ id: index === 0 ? 'eye0' as const : 'eye1' as const, x, y }))
-  return [...points, ...eyes]
+  const chest = (rig.chest ?? []).map(([x, y], index) => ({ id: index === 0 ? 'chest0' as const : 'chest1' as const, x, y }))
+  return [...points, ...eyes, ...chest]
 }
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
 
 function boundedPoint(x: number, y: number): Point {
   return [clamp(x, 0, width), clamp(y, 0, height)]
+}
+
+function defaultChest(rig: Pick<RacerRig, 'hip' | 'neck'>): readonly [ChestJoint, ChestJoint] {
+  const torsoHeight = rig.hip[1] - rig.neck[1]
+  const x = rig.neck[0] + (rig.hip[0] - rig.neck[0]) * chestDepthFraction
+  const y = rig.neck[1] + torsoHeight * chestDepthFraction
+  const offset = clamp(torsoHeight * chestOffsetFraction, minChestOffset, maxChestOffset)
+  const radius = clamp(torsoHeight * chestRadiusFraction, minChestRadius, maxChestRadius)
+  return [
+    [...boundedPoint(x - offset, y), radius, defaultChestStrength],
+    [...boundedPoint(x + offset, y), radius, defaultChestStrength],
+  ]
 }
 
 function boundBodyPoint(rig: RacerRig, id: BodyLandmark, point: Point): Point {
@@ -64,11 +86,19 @@ function replaceEye(profile: RigProfile, index: 0 | 1, update: (eye: Eye) => Eye
   return { ...profile, rig: { ...profile.rig, eyes } }
 }
 
+function replaceChest(profile: RigProfile, index: 0 | 1, update: (joint: ChestJoint) => ChestJoint): RigProfile {
+  const chest = (profile.rig.chest ?? []).map((joint, i) => i === index ? update(joint) : joint)
+  return { ...profile, rig: { ...profile.rig, chest } }
+}
+
 export function moveRigLandmark(profile: RigProfile, id: RigLandmark, x: number, y: number): RigProfile {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return profile
   const point = boundedPoint(x, y)
   if (id === 'eye0' || id === 'eye1') {
     return replaceEye(profile, id === 'eye0' ? 0 : 1, ([, , radius, slope]) => [...point, radius, slope])
+  }
+  if (id === 'chest0' || id === 'chest1') {
+    return replaceChest(profile, id === 'chest0' ? 0 : 1, ([, , radius, strength]) => [...point, radius, strength])
   }
   return { ...profile, rig: { ...profile.rig, [id]: boundBodyPoint(profile.rig, id, point) } }
 }
@@ -90,6 +120,17 @@ export function setRigEyeCount(profile: RigProfile, count: 0 | 1 | 2): RigProfil
 export function setRigEye(profile: RigProfile, index: 0 | 1, radius: number, slope: number): RigProfile {
   if (!Number.isFinite(radius) || !Number.isFinite(slope)) return profile
   return replaceEye(profile, index, ([x, y]) => [x, y, clamp(radius, minEyeRadius, maxEyeRadius), clamp(slope, -maxEyeSlope, maxEyeSlope)])
+}
+
+export function setRigChestCount(profile: RigProfile, count: 0 | 1 | 2): RigProfile {
+  const current = profile.rig.chest ?? []
+  const chest = defaultChest(profile.rig).slice(0, count).map((joint, i) => current[i] ?? joint)
+  return { ...profile, rig: { ...profile.rig, chest } }
+}
+
+export function setRigChest(profile: RigProfile, index: 0 | 1, radius: number, strength: number): RigProfile {
+  if (!Number.isFinite(radius) || !Number.isFinite(strength)) return profile
+  return replaceChest(profile, index, ([x, y]) => [x, y, clamp(radius, minChestRadius, maxChestRadius), clamp(strength, 0, 1)])
 }
 
 export function setRigGesture(profile: RigProfile, x: number, y: number): RigProfile {
@@ -140,6 +181,25 @@ function readEyes(raw: unknown): Eye[] | undefined {
   return eyes
 }
 
+function readChestJoint(raw: unknown): ChestJoint | undefined {
+  if (!Array.isArray(raw) || raw.length !== 4) return undefined
+  const [x, y, radius, strength] = raw
+  if (!inRange(x, 0, width) || !inRange(y, 0, height)) return undefined
+  if (!inRange(radius, minChestRadius, maxChestRadius) || !inRange(strength, 0, 1)) return undefined
+  return [x, y, radius, strength]
+}
+
+function readChest(raw: unknown): ChestJoint[] | undefined {
+  if (!Array.isArray(raw) || raw.length > 2) return undefined
+  const chest: ChestJoint[] = []
+  for (const value of raw) {
+    const joint = readChestJoint(value)
+    if (!joint) return undefined
+    chest.push(joint)
+  }
+  return chest
+}
+
 function readBody(value: Record<string, unknown>) {
   const hip = readPair(value.hip, width, height)
   const neck = readPair(value.neck, width, height)
@@ -160,7 +220,9 @@ function readRig(raw: unknown): RacerRig | undefined {
   const { lift, direction } = value
   if (!body || !eyes || !gesture || !inRange(lift, 0, maxLift)) return undefined
   if (direction !== 1 && direction !== -1) return undefined
-  return { ...body, eyes, gesture, lift, direction }
+  const chest = value.chest === undefined ? defaultChest(body) : readChest(value.chest)
+  if (!chest) return undefined
+  return { ...body, eyes, chest, gesture, lift, direction }
 }
 
 export function encodeRigProfile(profile: RigProfile): string {

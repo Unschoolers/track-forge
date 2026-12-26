@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { racerRigs } from '@/presentation/racerMotion/rig'
 import {
   decodeRigProfile, defaultRigProfile, encodeRigProfile, loadRigProfile, moveRigLandmark, rigLandmarks,
-  saveRigProfile, setRigDirection, setRigEye, setRigEyeCount, setRigGesture, setRigIntensity, setRigLift,
+  saveRigProfile, setRigChest, setRigChestCount, setRigDirection, setRigEye, setRigEyeCount, setRigGesture, setRigIntensity, setRigLift,
 } from '@/presentation/racerMotion/rigEditing'
 
 const redKey = 'src/assets/avatars/s1-red.webp'
@@ -13,6 +13,7 @@ describe('racer rig editing', () => {
       expect(defaultRigProfile(key)).toEqual({ rig, intensity: 1 })
     }
     expect(defaultRigProfile('new-art@revision').rig.eyes).toHaveLength(2)
+    expect(defaultRigProfile('new-art@revision').rig.chest).toHaveLength(2)
   })
 
   test('moves landmarks without mutating presets or letting torso points cross', () => {
@@ -28,7 +29,7 @@ describe('racer rig editing', () => {
 
   test('moves a visible eye and lets the user adjust eye count and shape', () => {
     let profile = setRigEyeCount(defaultRigProfile(redKey), 0)
-    expect(rigLandmarks(profile).map(point => point.id)).toEqual(['hip', 'neck', 'head', 'hair', 'reach', 'prop'])
+    expect(rigLandmarks(profile).map(point => point.id)).toEqual(['hip', 'neck', 'head', 'hair', 'reach', 'prop', 'chest0', 'chest1'])
     profile = setRigEyeCount(profile, 2)
     profile = moveRigLandmark(profile, 'eye1', 75, 100)
     profile = setRigEye(profile, 1, 40, -3)
@@ -45,6 +46,53 @@ describe('racer rig editing', () => {
     expect(setRigGesture(profile, -100, 100).rig.gesture).toEqual([-16, 16])
     expect(setRigLift(profile, 100).rig.lift).toEqual(14)
     expect(setRigDirection(profile, -1).rig.direction).toEqual(-1)
+  })
+
+  test('edits each chest anchor independently and disables them explicitly', () => {
+    const initial = defaultRigProfile(redKey)
+    let profile = moveRigLandmark(initial, 'chest0', 110, 150)
+    profile = setRigChest(profile, 0, 80, -0.5)
+    expect(profile.rig.chest?.[0]).toEqual([110, 150, 50, 0])
+    expect(profile.rig.chest?.[1]).toEqual(initial.rig.chest?.[1])
+    profile = setRigChest(profile, 1, 1, 2)
+    expect(profile.rig.chest?.[1]?.slice(2)).toEqual([15, 1])
+    expect(setRigChest(profile, 1, NaN, 1)).toBe(profile)
+    const one = setRigChestCount(profile, 1)
+    expect(one.rig.chest).toEqual([profile.rig.chest?.[0]])
+    expect(setRigChestCount(one, 2).rig.chest?.[0]).toEqual(profile.rig.chest?.[0])
+    const disabled = setRigChestCount(profile, 0)
+    expect(disabled.rig.chest).toEqual([])
+    expect(rigLandmarks(disabled).some(point => point.id.startsWith('chest'))).toBe(false)
+    expect(decodeRigProfile(encodeRigProfile(disabled))).toEqual(disabled)
+  })
+
+  test('migrates existing v1 rig profiles from their edited torso while preserving every setting', () => {
+    const current = setRigIntensity(moveRigLandmark(defaultRigProfile(redKey), 'hip', 260, 330), 0.3)
+    const { chest: _chest, ...legacyRig } = current.rig
+    const migrated = decodeRigProfile(JSON.stringify({ version: 1, intensity: current.intensity, rig: legacyRig }))
+    const expected = setRigChestCount({ ...current, rig: { ...legacyRig, chest: [] } }, 2)
+    expect(migrated).toEqual(expected)
+    expect(migrated?.rig.chest).toHaveLength(2)
+    for (const [x, y, radius, strength] of migrated?.rig.chest ?? []) {
+      expect(x).toBeGreaterThan(0)
+      expect(x).toBeLessThan(420)
+      expect(y).toBeGreaterThan(legacyRig.neck[1])
+      expect(y).toBeLessThan(legacyRig.hip[1])
+      expect(radius).toBeGreaterThanOrEqual(15)
+      expect(radius).toBeLessThanOrEqual(50)
+      expect(strength).toBe(0.45)
+    }
+    expect(decodeRigProfile(encodeRigProfile(expected))).toEqual(expected)
+  })
+
+  test('rejects malformed or oversized chest anchors, including corrupt persisted data', () => {
+    const profile = defaultRigProfile(redKey)
+    const anchor = [100, 150, 30, 0.5]
+    for (const chest of [null, 'invalid', [anchor, anchor, anchor], [[100, 150, 14, 0.3]], [[100, 150, 30, 1.01]], [[421, 150, 30, 0.3]], [[100, 561, 30, 0.3]], [[100, 150, 30]], [[100, 150, '30', 0.5]]]) {
+      const json = JSON.stringify({ version: 1, intensity: profile.intensity, rig: { ...profile.rig, chest } })
+      expect(decodeRigProfile(json)).toBeUndefined()
+      expect(() => loadRigProfile({ getItem: () => json }, redKey)).toThrow('invalid')
+    }
   })
 
   test('round-trips edited and fitted profiles', () => {
