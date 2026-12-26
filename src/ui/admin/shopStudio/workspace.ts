@@ -16,24 +16,55 @@ export class ShopConfigConflict extends Error {
 function createEditor(initial: ShopConfig, onEdit: () => void) {
   const fields = createUiSurface('fieldset', 'shop-studio-editor', 'dense')
   const rate = amountInput(initial.rate, MAX_SHOP_RATE)
-  const cards = element('div', 'shop-studio-listings')
   const listings = initial.listings.map(createListingEditor)
-  cards.append(...listings.map(item => item.element))
-  fields.append(element('legend', '', 'Draft terms'), labeledInput('Coins per eligible SR can', rate), cards)
-  fields.addEventListener('input', onEdit)
+  const issue = element('p', 'shop-studio-issue')
+  issue.setAttribute('role', 'alert')
+  let selected = -1
+  fields.setAttribute('aria-label', 'Draft terms')
+  fields.append(...listings.map(item => item.element), labeledInput('Coins per eligible SR can', rate))
+  fields.addEventListener('input', () => {
+    issue.remove()
+    onEdit()
+  })
 
-  function read() {
-    return decodeShopConfig({ revision: initial.revision, rate: rate.valueAsNumber, listings: listings.map(item => item.read()) })
+  function read(items = listings) {
+    return decodeShopConfig({ revision: initial.revision, rate: rate.valueAsNumber, listings: items.map(item => item.read()) })
   }
-  return { fields, read }
+
+  function select(index: number) {
+    const active = listings[index]
+    if (index !== selected) {
+      const previous = listings[selected]
+      if (previous) previous.element.hidden = true
+      if (active) active.element.hidden = false
+      selected = index
+    }
+    return read(active ? [active] : [])
+  }
+
+  function revealInvalid(picker: HTMLSelectElement) {
+    if (!read([])) {
+      rate.focus()
+      return `Check the exchange rate. Use a whole number from 1 to ${MAX_SHOP_RATE}.`
+    }
+    const index = listings.findIndex(item => !read([item]))
+    const invalid = listings[index]
+    if (!invalid) return 'Check the draft terms.'
+    picker.selectedIndex = index
+    select(index)
+    invalid.reveal(issue)
+    issue.scrollIntoView?.({ block: 'center' })
+    return 'Unpublished changes'
+  }
+  return { fields, read, select, revealInvalid }
 }
 
-function previewTerms(config: ShopConfig, index: number, at: number): string {
-  const listing = config.listings[index]
+function previewTerms(config: ShopConfig, at: number): string {
+  const listing = config.listings[0]
   if (!listing) return 'Choose a listing to preview.'
   if (!listing.published) return 'Unpublished'
   const offer = resolveOffer(config, listing, at)
-  if (!offer && listing.window && at < listing.window.startsAt) return `Scheduled for ${utcLabel(listing.window.startsAt)}`
+  if (!offer && listing.window && at < listing.window.startsAt) return `Scheduled for\n${utcLabel(listing.window.startsAt)}`
   if (!offer) return 'Listing ended'
   const placement = offer.featured ? ' · Featured' : ''
   if (offer.salePrice !== undefined) return `On sale · ${offer.price} coins (base ${listing.price})${placement}`
@@ -47,30 +78,35 @@ function createPreview() {
   const terms = element('p', 'shop-studio-preview-terms')
   terms.setAttribute('role', 'status')
   const art = createShopStudioArtwork()
-  preview.append(element('h2', '', 'Storefront preview'), labeledInput('Listing', listing),
-    labeledInput('Preview time (UTC)', at), element('p', 'admin-muted', 'Leave the time blank to use the current time.'), art.element, terms)
+  preview.setAttribute('aria-label', 'Storefront preview')
+  const sample = element('div', 'shop-studio-sample')
+  sample.append(art.element, terms)
+  const time = labeledInput('Preview time (UTC)', at)
+  time.classList.add('shop-studio-clock')
+  time.append(element('small', 'admin-muted', 'Blank = now'))
+  preview.append(labeledInput('Listing', listing), sample, time)
   preview.hidden = true
 
-  function update(config: ShopConfig | undefined) {
+  function update(editor: ReturnType<typeof createEditor>, base: ShopConfig) {
+    const config = editor.select(listing.selectedIndex)
+    const key = base.listings[listing.selectedIndex]
+    if (key) void art.show(key)
     if (!config) {
-      terms.textContent = 'Check the draft prices and UTC windows.'
+      terms.textContent = 'Check the price, exchange rate and UTC dates.'
       return
     }
-    const index = Math.max(0, listing.selectedIndex)
-    const key = config.listings[index]
-    if (key) void art.show(key)
     const now = previewInstant(at)
-    terms.textContent = now === undefined ? 'Enter a valid UTC preview time.' : previewTerms(config, index, now)
+    terms.textContent = now === undefined ? 'Enter a valid UTC preview time.' : previewTerms(config, now)
   }
 
   function setListings(config: ShopConfig) {
-    const index = listing.selectedIndex
+    const previous = listing.value
     listing.replaceChildren(...config.listings.map(key => element('option', '', listingName(key))))
-    listing.selectedIndex = Math.max(0, index)
-    preview.hidden = false
-    update(config)
+    if (previous) listing.value = previous
+    if (listing.selectedIndex < 0) listing.selectedIndex = 0
+    preview.hidden = !config.listings.length
   }
-  return { element: preview, update, setListings, dispose: art.dispose }
+  return { element: preview, listing, update, setListings, dispose: art.dispose }
 }
 
 function errorMessage(error: unknown): string {
@@ -88,15 +124,17 @@ function createWorkspaceView(publish: () => Promise<void>, discard: () => Promis
   const status = element('p', 'admin-status', 'Loading live terms…')
   status.setAttribute('role', 'status')
   const actions = element('div', 'shop-studio-actions')
-  const form = element('div')
+  const form = element('div', 'shop-studio-form')
+  const workbench = element('div', 'shop-studio-workbench')
   const history = element('div')
   const preview = createPreview()
   const save = button('Publish changes', 'shop-studio-publish', () => { void publish() }, 'tf-menu-action tf-menu-action--primary')
-  const reload = button('Discard draft and reload', 'shop-studio-discard', () => {
+  const reload = button('Discard draft', 'shop-studio-discard', () => {
     if (window.confirm('Discard your unsaved changes and reload live shop terms?')) void discard()
   }, 'tf-menu-action')
-  actions.append(save, reload)
-  root.append(status, actions, preview.element, form, history)
+  actions.append(reload, save)
+  workbench.append(preview.element, form)
+  root.append(workbench, status, actions, history)
   return { root, status, actions, form, history, preview, save, reload }
 }
 
@@ -118,7 +156,7 @@ export function createShopWorkspace(request: Request, validSession: () => boolea
   syncControls()
 
   function active() { return validSession() && !disposed }
-  function showPreview() { preview.update(editor?.read()) }
+  function showPreview() { if (editor && base) preview.update(editor, base) }
   function syncControls() {
     actions.hidden = !base
     save.disabled = busy || stale || !dirty
@@ -142,6 +180,7 @@ export function createShopWorkspace(request: Request, validSession: () => boolea
     form.replaceChildren(editor.fields)
     history.replaceChildren(createHistory(workspace.history))
     preview.setListings(base)
+    showPreview()
     status.textContent = `Live revision ${base.revision}`
   }
 
@@ -176,10 +215,11 @@ export function createShopWorkspace(request: Request, validSession: () => boolea
   }
 
   async function publish(): Promise<void> {
-    if (!active() || busy || stale || !dirty || !base) return
-    const draft = editor?.read()
+    if (!active() || busy || stale || !dirty || !base || !editor) return
+    const draft = editor.read()
     if (!draft) {
-      status.textContent = 'Use whole positive prices and rates, enter both UTC dates for each window, and set the sale price below the base price.'
+      status.textContent = editor.revealInvalid(preview.listing)
+      showPreview()
       return
     }
     if (!confirmPublication(base, draft)) return
