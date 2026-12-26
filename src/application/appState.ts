@@ -355,6 +355,7 @@ export type AppCommand =
       readonly type: 'report-editor-rejection'
       readonly rejection: EditorCommandRejection
     }
+  | { readonly type: 'set-ghost-visibility'; readonly showGhost: boolean }
   | {
       readonly type: 'set-preferences'
       readonly preferences: Preferences

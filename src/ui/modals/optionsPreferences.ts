@@ -10,6 +10,7 @@ import { createVolumeRow } from '@/ui/components/volumeRow'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { DEFAULT_PLAYER_IDENTITY, TOPPER_ICONS } from '@/application/multiplayer/playerIdentity'
 import { createTopperMarker } from '@/ui/components/playerTopperPicker'
+import { createGhostToggle } from './ghostVisibilityToggle'
 import type { ModalFrame } from './modalFrame'
 import type { OptionsActions } from './optionsContracts'
 import { optionsTabIcon } from './optionsTabs'
@@ -161,6 +162,9 @@ export function appendDisplayOptions(frame: ModalFrame, state: AppSnapshot, acti
         ...state.preferences,
         showFps: !state.preferences.showFps,
       }),
+    ),
+    createGhostToggle(state.preferences.showGhost, () =>
+      actions.preferences({ ...state.preferences, showGhost: state.preferences.showGhost === false }),
     ),
   )
   if (!state.preferences.comfortCameraEnabled) frame.body.append(
