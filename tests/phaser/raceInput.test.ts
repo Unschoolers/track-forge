@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RaceInputController, STEERING_RETURN_MS, inputForPedals } from '@/phaser/input/raceInput'
+import { RaceInputController, inputForPedals } from '@/phaser/input/raceInput'
 import { steeringFromDrag } from '@/phaser/input/racePointer'
 
 describe('RaceInputController', () => {
@@ -139,87 +139,31 @@ describe('RaceInputController', () => {
     expect(input.snapshot().steering).toBe(0)
   })
 
-  it.each([-1, 1])('holds a drag until release and returns progressively to center from %s', angle => {
-    let now = 1000
-    const input = new RaceInputController(() => now)
+  it.each([-1, -0.4, 0.4, 1])('holds steering %s until release, then immediately centers without releasing pedals', angle => {
+    const input = new RaceInputController()
     input.beginSteering(1, angle)
+    expect(input.snapshot()).toEqual({ steering: angle, braking: false, throttle: 0 })
     input.beginBrake(2)
-    now += STEERING_RETURN_MS * 4
-    expect(input.snapshot()).toMatchObject({ steering: angle, braking: true })
-    input.endPointer(1, true)
-    expect(input.snapshot().steering).toBe(angle)
-    now += STEERING_RETURN_MS / 2
-    expect(input.snapshot().steering).toBeCloseTo(angle * (Math.SQRT2 - 1))
-    expect(input.snapshot().braking).toBe(true)
-    now += STEERING_RETURN_MS / 2
-    expect(input.snapshot()).toMatchObject({ steering: 0, braking: true })
+    input.beginThrottle(3)
+    expect(input.snapshot()).toEqual({ steering: angle, braking: true, throttle: 1 })
+    input.endPointer(1)
+    expect(input.snapshot()).toEqual({ steering: 0, braking: true, throttle: 1 })
   })
 
-  it.each([[0, 540], [150, 360], [300, 270], [450, 270]])('returns from full lock at speed %s in %s ms', (speed, duration) => {
-    let now = 1000
-    const input = new RaceInputController(() => now, () => speed)
-    input.beginSteering(1, 1)
-    now += 500
-    expect(input.snapshot().steering).toBe(1)
-    input.endPointer(1, true)
-    now += duration / 2
-    expect(input.snapshot().steering).toBeCloseTo(Math.SQRT2 - 1)
-    now += duration / 2
-    expect(input.snapshot().steering).toBe(0)
-  })
-
-  it('slows toward center without depending on snapshot frequency', () => {
-    let now = 0
-    const frequent = new RaceInputController(() => now)
-    const sparse = new RaceInputController(() => now)
-    for (const input of [frequent, sparse]) {
-      input.beginSteering(1, 1)
-      input.endPointer(1, true)
-    }
-    now = 135
-    const first = frequent.snapshot().steering
-    now = 270
-    const second = frequent.snapshot().steering
-    expect(1 - first).toBeGreaterThan(first - second)
-    expect(second).toBeCloseTo(sparse.snapshot().steering, 10)
-    now = 540
-    expect(frequent.snapshot().steering).toBe(0)
-    expect(sparse.snapshot().steering).toBe(0)
-  })
-
-  it('changes the spring rate continuously without jumping when vehicle speed changes', () => {
-    let now = 1000
-    let speed = 0
-    const input = new RaceInputController(() => now, () => speed)
+  it('starts every new drag at neutral and never restores previous steering on release or reset', () => {
+    const input = new RaceInputController()
     input.beginSteering(1, -1)
-    input.endPointer(1, true)
-    now += 135
-    speed = 300
-    expect(input.snapshot().steering).toBeCloseTo(1 - 2 ** 0.75)
-    now += 135
-    expect(input.snapshot().steering).toBeCloseTo(1 - 2 ** 0.25)
-    speed = 0
-    expect(input.snapshot().steering).toBeCloseTo(1 - 2 ** 0.25)
-    now += 135
+    input.endPointer(1)
     expect(input.snapshot().steering).toBe(0)
-  })
-
-  it('catches the returning angle and never restores a stale spring after reset or keyboard input', () => {
-    let now = 1000
-    const input = new RaceInputController(() => now)
-    input.beginSteering(1, -1)
-    input.endPointer(1, true)
-    now += STEERING_RETURN_MS / 2
-    expect(input.beginSteering(2, 0)).toBeCloseTo(1 - Math.SQRT2)
-    now += STEERING_RETURN_MS
-    expect(input.snapshot().steering).toBeCloseTo(1 - Math.SQRT2)
-    input.endPointer(2, true)
+    input.beginSteering(2, 0)
+    expect(input.snapshot().steering).toBe(0)
+    input.updateSteering(2, 0.4)
+    input.endPointer(2)
     input.setKeyboard('d', true)
     expect(input.snapshot().steering).toBe(1)
     input.setKeyboard('d', false)
     expect(input.snapshot().steering).toBe(0)
     input.beginSteering(3, 1)
-    input.endPointer(3, true)
     input.reset()
     expect(input.snapshot().steering).toBe(0)
   })

@@ -8,15 +8,14 @@ export interface RaceControlsPort {
   consumeBoostRequest(): boolean
   beginSteeringButton(pointerId: number, direction: -1 | 1): void
   setSteeringButtonKeyboard(direction: -1 | 1, key: string, pressed: boolean): void
-  /** The returned angle, when provided, is the position caught by the new drag. */
-  beginSteering(pointerId: number, normalizedSteering: number): number | undefined
+  beginSteering(pointerId: number, normalizedSteering: number): void
   updateSteering(pointerId: number, normalizedSteering: number): void
   beginBrake(pointerId: number): void
   beginThrottle(pointerId: number): void
   beginBoost(pointerId: number): void
   setBoostKeyboard(key: string, pressed: boolean): void
-  /** Normal drag release may return progressively; cancellation clears immediately. */
-  endPointer(pointerId: number, springReturn?: boolean): void
+  /** Release only this pointer; steering returns to neutral if no input remains. */
+  endPointer(pointerId: number): void
   /** Release any captured pointers when the shared input is reset. */
   onReset(listener: () => void): () => void
   reset(): void

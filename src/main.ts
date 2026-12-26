@@ -181,10 +181,7 @@ const raceSession = new RaceSession({
   feedback,
   geometry,
 })
-const raceControls = new RaceInputController(
-  () => performance.now(),
-  () => raceSession.snapshot().state?.vehicles.find(vehicle => vehicle.player)?.speed ?? 0,
-)
+const raceControls = new RaceInputController()
 await initializeAndroidRelease()
 const cloudProgress = createNativeCloudProgress(storage) ?? createBrowserCloudProgress(storage)
 const updateProvider = createInstalledUpdateProvider(TRACKFORGE_API_BASE)
