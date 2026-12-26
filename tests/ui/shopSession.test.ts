@@ -11,7 +11,7 @@ import { ShopSession } from '@/ui/shopSession'
 const purchase = { kind: 'purchase', expectedRevision: 3, price: 200, lines: [], rate: 5, offerRevision: 1,
   key: { car: 'blue', item: 'metallic' } } as const
 
-function fixture() {
+function fixture(cached?: typeof DEFAULT_SHOP_CONFIG) {
   let epoch = 1
   let revision = 3
   let serverRevision = 3
@@ -27,7 +27,7 @@ function fixture() {
   const getConfig = vi.fn(async () => DEFAULT_SHOP_CONFIG)
   const recover = vi.fn(async () => null)
   const refresh = vi.fn(async () => { revision = serverRevision; return current() })
-  const client = { shop: { submit, getConfig, recover }, accountEpoch: () => epoch, snapshot: current, refresh }
+  const client = { shop: { submit, getConfig, recover, lastPublishedConfig: () => cached }, accountEpoch: () => epoch, snapshot: current, refresh }
   const session = new ShopSession(client as unknown as CloudProgressPort, update)
   return { session, submit, refresh, recover, getConfig, update, switchProfile: () => { epoch++ } }
 }
@@ -96,6 +96,18 @@ it('refreshes the account even when the last committed receipt was already ackno
   expect(session.model('blue').unavailable).toContain('Saved')
   await session.load()
   expect(session.model('blue')).toMatchObject({ revision: 4, wallet: { coins: 0 } })
+  expect(session.model('blue').unavailable).toBeUndefined()
+  session.dispose()
+})
+
+it('previews published offers immediately but requires fresh terms before spending', async () => {
+  const { session, submit, getConfig } = fixture(DEFAULT_SHOP_CONFIG)
+  expect(session.model('blue').config).toBe(DEFAULT_SHOP_CONFIG)
+  expect((await session.submit(purchase, new AbortController().signal)).ok).toBe(false)
+  expect(submit).not.toHaveBeenCalled()
+  getConfig.mockResolvedValueOnce({ ...DEFAULT_SHOP_CONFIG, revision: 42 })
+  await session.load()
+  expect(session.model('blue').config.revision).toBe(42)
   expect(session.model('blue').unavailable).toBeUndefined()
   session.dispose()
 })
