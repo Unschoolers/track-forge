@@ -66,8 +66,16 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
   const featured = products.filter(product => product.offer?.featured && !product.owned)
   const remaining = products.filter(product => !featured.includes(product))
   if (products.length) content.append(productGroup([...featured, ...remaining], selection, actions.selectItem))
-  if (!products.length) content.append(element('p', 'shop-note', 'No offers in this category for this car.'))
+  if (!products.length && !model.unavailable) content.append(element('p', 'shop-note', 'No offers in this category for this car.'))
   return { carPicker, catalog: content }
+}
+
+export function shopCarPreview(car: CarId): HTMLElement {
+  const panel = createUiSurface('section', 'shop-selected-product', 'dense')
+  const art = createUiSurface('div', 'shop-vehicle-art', 'artwork')
+  art.append(previewArtwork(car, undefined, undefined))
+  panel.append(art)
+  return panel
 }
 
 function carProducts(model: ShopStorefrontModel, { car, category }: ShopCatalogSelection): Product[] {
@@ -189,7 +197,7 @@ function productHeading(model: ShopStorefrontModel, product: SelectedShopProduct
   if (offer) {
     const drive = createMenuAction('Test drive', 'shop-drive', onDrive)
     drive.classList.add('shop-test-drive')
-    drive.disabled = busy || !appearance || Boolean(model.trialUnavailable)
+    drive.disabled = busy || Boolean(model.unavailable) || !appearance || Boolean(model.trialUnavailable)
     heading.append(drive)
   }
   return heading

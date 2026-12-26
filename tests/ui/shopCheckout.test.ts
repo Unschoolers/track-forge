@@ -327,3 +327,23 @@ describe('player Shop checkout', () => {
     expect(control('shop-drive').disabled).toBe(true)
   })
 })
+
+it('previews the chosen car while loading and only reports a confirmed empty catalog', () => {
+  const empty = { ...model, config: { ...model.config, listings: [] } }
+  const { modal, control } = mount({ ...empty, unavailable: 'Loading Shop…' })
+  expect(modal.textContent).not.toContain('No offers')
+  control('shop-car-green').click()
+  expect(modal.querySelector('.shop-vehicle-art img')?.getAttribute('alt')).toBe('Green')
+  expect(control('shop-exchange').disabled).toBe(true)
+  refreshShopModal(modal, empty)
+  expect(modal.textContent).toContain('No offers')
+  expect(control('shop-car-green').getAttribute('aria-pressed')).toBe('true')
+})
+
+it('keeps cached products browsable with transactions and test drives locked until refreshed', () => {
+  const { modal, control } = mount({ ...model, unavailable: 'Checking prices and inventory…' })
+  expect(control('shop-buy').disabled).toBe(true)
+  expect(control('shop-drive').disabled).toBe(true)
+  refreshShopModal(modal, model)
+  expect(control('shop-buy').disabled).toBe(false)
+})
