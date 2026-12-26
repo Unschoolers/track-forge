@@ -29,6 +29,7 @@ import { isUntouchedLegacyStarter } from '@/migrations/legacyStarterIdentity'
 import { migrateInboxChallengeTracksV1, reconcileRestoredInboxTracks } from '@/migrations/migration_inbox_challenge_tracks_v1'
 import { localInboxConsolidation } from '@/migrations/inboxChallengeLocalConsolidation'
 import { migrateTrackCreatorCredits } from '@/migrations/migration_track_creator_v1'
+import { browserHomeDialogue } from '@/infrastructure/homeDialogue'
 import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
 import { configurePromotionHistory } from '@/infrastructure/storage/promotionHistory'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
@@ -239,7 +240,9 @@ const captureRacePerformance = (sampleLimit?: number) => ({
 })
 nearby?.setPerformanceCapture(() => captureRacePerformance(2400))
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
+const homeDialogue = browserHomeDialogue(cloudProgress, storage, () => controller.snapshot(), () => controller.cloudSyncInfo())
 const uiHost = new DomUiHost(uiRoot, controller, {
+  homeDialogue,
   ...(playOnline ? { playOnline } : {}),
   readCardFraming: createFramingReader(),
   readPoster: async (id: string) => {
@@ -316,7 +319,7 @@ const onAndroidBack = (event: Event): void => {
   }
   const state = controller.snapshot()
   if (state.mode === 'home' && state.overlay.type === 'none') {
-    const close = uiRoot.querySelector<HTMLButtonElement>('.home-destinations:not([hidden]) [data-action="home-back"]')
+    const close = uiRoot.querySelector<HTMLButtonElement>('.home-conversation:not([data-step="greet"]) .driver-close, .home-destinations:not([hidden]) [data-action="home-back"]')
     if (close) {
       event.preventDefault()
       close.click()
@@ -567,6 +570,7 @@ function syncForeground(): void {
   toneSink.setForeground(active)
   seasonSoundtrack.setForeground(active)
   music.setForeground(active)
+  if (active && controller.snapshot().mode === 'home') void homeDialogue.flush()
   if (active) requestStartupFollowupWhenOnline()
   if (active) promptForHomeNotifications()
   if (active && navigator.onLine) void cloudProgress?.pushNotifications?.refresh().catch(() => { console.warn('Could not refresh push device registration.') })
@@ -588,6 +592,7 @@ window.addEventListener('pageshow', syncForeground)
 const onConnectivityChanged = () => {
   if (navigator.onLine) void initializeAndroidRelease()
   controller.connectivityChanged(gameEntered)
+  if (gameEntered && controller.snapshot().mode === 'home') void homeDialogue.flush()
   promptForHomeNotifications()
   if (gameEntered && navigator.onLine && !document.hidden && !nativePaused) controller.preloadWeeklyCup()
 }

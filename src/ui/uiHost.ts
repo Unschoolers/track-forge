@@ -163,6 +163,7 @@ export class DomUiHost implements UiHost {
     )
   }
   destroy(): void {
+    this.runtime.homeDialogue?.leave()
     this.inboxIndicator.destroy()
     this.unsubscribe?.()
     this.unsubscribe = undefined

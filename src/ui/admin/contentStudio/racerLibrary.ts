@@ -1,4 +1,5 @@
 import './racerLibrary.css'
+import { BUNDLED_RACERS, starterDrivers } from '@/domain/dialogue/identity'
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { STARTER_AVATARS } from '@/domain/progression/starterAvatars'
 import { STUDIO_RARITIES, type StudioSummary } from '@/domain/contentStudio/catalog'
@@ -38,6 +39,11 @@ function availableAvatars(assets: readonly StudioSummary[]): Entry[] {
 }
 
 async function stableId(avatar: RacerAvatar): Promise<string> {
+  if ('car' in avatar) return BUNDLED_RACERS[avatar.car]
+  if ('starterId' in avatar) {
+    const driver = starterDrivers.find(item => item.starter === avatar.starterId)
+    if (driver) return driver.id
+  }
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(avatarKey(avatar)))
   return Array.from(new Uint8Array(digest, 0, MAX_DIGEST_BYTES), byte => byte.toString(16).padStart(2, '0')).join('')
 }

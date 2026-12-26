@@ -1,4 +1,5 @@
 import { GAME_NAME } from '@/domain/gameBrand'
+import { syncDialogue } from './cloudDialogue'
 import { EventBus } from '@/application/eventBus'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeAccountChoiceComparison, type AccountChoice, type AccountChoiceComparison } from '@/domain/progression/accountChoice'
@@ -39,6 +40,7 @@ import { createCloudPushPreferences, type CloudPushPreferences } from './cloudPu
 import type { PushNotificationDevice } from './pushNotificationPreferences'
 import { decodePaintHistory, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { announcementId } from '@/domain/progression/inbox'
+import type { DialogueMemory } from '@/domain/dialogue/memory.js'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { isPaintConversionBatchCount, PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
@@ -565,6 +567,9 @@ export class CloudProgressClient implements CloudProgressPort {
       body: JSON.stringify({ minutes }) }, async response => {
       if (response.status !== 204) throw new Error('Invalid driving time acknowledgement.')
     })
+  }
+  syncRacerDialogue(racer: string, entries: readonly DialogueMemory[]) {
+    return syncDialogue(this.accountAccess.request, this.snapshot(), racer, entries)
   }
   liveEvents(signal?: AbortSignal): Promise<readonly LiveEventProgress[]> {
     return this.accountRequest('events', { method: 'GET' }, async response => {

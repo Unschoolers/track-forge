@@ -1,0 +1,151 @@
+.home-conversation {
+  --ink: #11131f;
+  --paper: #fff9e9;
+  --edge: max(1rem, env(safe-area-inset-left));
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.home-conversation button { pointer-events: auto; }
+.home-screen.avatar-placement-active .home-conversation { display: none; }
+.driver-speech {
+  position: absolute;
+  width: min(49%, 18rem);
+  left: var(--edge);
+  top: 34%;
+  transform: rotate(-3deg);
+}
+#app .home-screen .driver-balloon.tf-menu-action[data-menu-action-intent] {
+  --menu-neutral-tint: var(--paper);
+  --menu-static-action-fill: var(--paper);
+  --menu-control-rounding: 3rem;
+  border-radius: 3rem;
+  outline: 3px solid var(--ink);
+  overflow: hidden;
+  outline-offset: -1px;
+  text-transform: uppercase;
+  --menu-optical-rim: var(--ink);
+  display: grid;
+  width: 100%;
+  gap: .3rem;
+  margin: 0;
+  padding: 1.1rem 1rem;
+  border: 3px solid var(--ink);
+  color: var(--ink);
+  text-shadow: none;
+  text-align: center;
+  white-space: normal;
+  font: italic 800 clamp(1.15rem, 5.3vw, 1.65rem)/1.05 'Barlow Condensed', system-ui, sans-serif;
+  text-wrap: balance;
+}
+.driver-speech::after {
+  content: '';
+  position: absolute;
+  right: -1.5rem;
+  top: var(--tail-y,43%);
+  width: 2.6rem;
+  height: 1.75rem;
+  background: url('../assets/ui/speech-tail.svg') center / contain no-repeat;
+  pointer-events: none;
+}
+.home-conversation:where([data-side=left][data-step=greet]) .driver-speech::after { left: -1.5rem; transform: scaleX(-1); }
+.driver-line { display: grid; gap: .3rem; }
+.driver-next { font: italic 800 .95rem/1 'Barlow Condensed', sans-serif; color: #a3340a; text-transform: uppercase; letter-spacing: .06em; }
+#app .home-screen .driver-close.tf-menu-action {
+  position: absolute;
+  top: max(.75rem, env(safe-area-inset-top));
+  right: max(.75rem, env(safe-area-inset-right));
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font: 600 1.7rem/1 system-ui;
+  --menu-neutral-tint: rgb(9 16 28 / 75%);
+}
+.home-conversation[data-step=greet] .driver-close { display: none; }
+.home-screen:has(.home-conversation:not([data-step=greet])) > :is(.tf-menu-header, .tf-menu-content, .tf-menu-actions) { display: none; }
+.home-screen:has(.home-conversation:not([data-step=greet])) .home-racer-avatar {
+  width: 91%; height: 82%; top: 10%; left: 16%; transform: none; object-position: center top;
+}
+.home-conversation:not([data-step=greet]) .driver-speech { top: max(4.5%, env(safe-area-inset-top)); width: min(63%, 20rem); }
+.home-conversation:not([data-step=greet]) .driver-speech::after {
+  right: 16%;
+  top: calc(100% - .55rem);
+  transform: rotate(36deg);
+}
+.driver-answers {
+  position: absolute;
+  display: grid;
+  gap: .5rem;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  left: 50%;
+  width: min(91%, 26rem);
+  transform: translateX(-50%);
+}
+.driver-answers [data-tone=optimistic] { --mood: #82f5a6; }
+.driver-answers [data-tone=angry] { --mood: #ff7464; }
+.driver-answers [data-tone=pessimistic] { --mood: #87c7ff; }
+.driver-answers [data-tone=sarcastic] { --mood: #ffcd57; }
+#app .home-screen .driver-answers .tf-menu-action {
+  --menu-neutral-tint: rgb(9 15 29 / 88%);
+  --menu-optical-rim: var(--mood);
+  --menu-control-rounding: 2rem 2rem 2rem .6rem;
+  border-radius: var(--menu-control-rounding);
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+  gap: .8rem;
+  padding: .55rem .8rem;
+  min-height: clamp(3.05rem, 7.2svh, 4rem);
+  white-space: normal;
+  font: 720 clamp(.94rem, 3.9vw, 1.15rem)/1.16 var(--menu-control-font);
+  letter-spacing: -.018em;
+  border-color: var(--mood);
+}
+.driver-answers svg { flex: none; color: var(--mood); width: 2rem; height: 2rem; transform: rotate(-7deg); }
+@media (orientation: landscape) {
+  .home-screen:has(.home-conversation:not([data-step=greet])) .home-racer-avatar {
+    width: 51%; height: 120%; left: 49%; top: 4%; object-position: center top;
+  }
+  .driver-answers { left: 4%; bottom: 9%; width: min(46%, 28rem); transform: none; }
+  .home-conversation:not([data-step=greet]) .driver-speech { left: 9%; top: 12%; width: min(39%, 22rem); }
+  .home-conversation:not([data-step=greet]) .driver-speech::after { right: -1.5rem; top: 59%; transform: none; }
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  .driver-answers { bottom: max(.65rem, env(safe-area-inset-bottom)); gap: .36rem; left: max(3%, env(safe-area-inset-left)); }
+  #app .home-screen .driver-answers .tf-menu-action { min-height: 44px; font-size: .88rem; padding: .3rem .6rem; }
+  .driver-answers svg { width: 1.65rem; height: 1.65rem; }
+  .home-conversation:not([data-step=greet]) .driver-speech { top: max(3%, env(safe-area-inset-top)); left: 5%; width: 45%; }
+  #app .home-screen .driver-balloon.tf-menu-action[data-menu-action-intent] { padding: .65rem 1rem; font-size: 1.14rem; }
+}
+@media (orientation: portrait) {
+  .home-screen:has(.home-conversation:not([data-step=greet])) .home-racer-avatar {
+    top: max(9.7rem, 20%); width: 119%; left: -5%; height: 103%;
+  }
+  .home-conversation:not([data-step=greet]) .driver-speech { top: max(3%,env(safe-area-inset-top)); left: 7%; width: min(71%, 23rem); }
+  .home-conversation:not([data-step=greet]) .driver-speech::after { right: 29%; top: calc(100% - .2rem); transform: rotate(49deg); }
+}
+
+#app .home-screen .driver-balloon.tf-menu-action:disabled { opacity: 1; cursor: default; filter: none; }
+#app .home-screen .driver-balloon.tf-menu-action:focus-visible { outline: 3px solid var(--tf-accent); }
+#app .home-screen .driver-compact[data-step=greet] .driver-balloon.tf-menu-action {
+  padding: .7rem .95rem; font-size: 1rem; border-radius: 1.8rem;
+}
+@media (max-height: 650px) and (orientation: portrait) {
+  #app .home-screen .driver-balloon.tf-menu-action[data-menu-action-intent] { font-size: 1rem; padding: .75rem 1rem; }
+  .home-screen:has(.home-conversation:not([data-step=greet])) .home-racer-avatar { top: 7rem; }
+  .driver-answers { gap: .3rem; bottom: max(.7rem, env(safe-area-inset-bottom)); }
+  #app .home-screen .driver-answers .tf-menu-action { font-size: .87rem; padding-block: .35rem; min-height: 44px; }
+}
+
+.home-conversation[data-step=writing] .driver-speech { width: 7rem; left: clamp(var(--edge), 27%, 12rem); top: max(10%, env(safe-area-inset-top)); }
+.driver-dot { display: inline-block; font-size: 2rem; line-height: .75; margin-inline: .09em; }
+@media (prefers-reduced-motion: no-preference) {
+  .driver-dot { animation: driver-thinking 450ms ease-in-out both; }
+  .driver-dot:nth-child(2) { animation-delay: .1s; }
+  .driver-dot:nth-child(3) { animation-delay: .2s; }
+}
+@keyframes driver-thinking {
+  0%, 100% { transform: translateY(0); opacity: .55; }
+  50% { transform: translateY(-.2em); opacity: 1; }
+}

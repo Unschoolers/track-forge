@@ -1,0 +1,508 @@
+[
+  {
+    "id": "blue-neutral-banter-optimistic-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "optimistic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:blue-counts-in-fours",
+      "topic:wheel-rhythm"
+    ],
+    "text": "Save beat four for unwinding the wheel as you leave the bend!"
+  },
+  {
+    "id": "blue-neutral-banter-angry-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "angry",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:blue-counts-in-fours",
+      "topic:breath"
+    ],
+    "text": "Drop the count and breathe out as you ease off the brake."
+  },
+  {
+    "id": "blue-neutral-banter-pessimistic-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "pessimistic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:blue-counts-in-fours",
+      "topic:exit-kerb"
+    ],
+    "text": "Use the exit kerb as your reset button for the next count."
+  },
+  {
+    "id": "blue-neutral-banter-sarcastic-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "sarcastic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:blue-counts-in-fours",
+      "topic:fractions"
+    ],
+    "text": "I'll grade your fractions when all four tires show their work."
+  },
+  {
+    "id": "blue-weekly-cup-win-optimistic-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "optimistic",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-cup-first",
+      "topic:pit-board"
+    ],
+    "text": "Put your crew's names on the pit board for our next rematch!"
+  },
+  {
+    "id": "blue-weekly-cup-win-angry-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "angry",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-cup-first",
+      "topic:brake-marker"
+    ],
+    "text": "Keep our rematch clean by braking at the same marker on lap one."
+  },
+  {
+    "id": "blue-weekly-cup-win-pessimistic-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "pessimistic",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [
+      "rank",
+      "entrants"
+    ],
+    "tags": [
+      "story:player-cup-first",
+      "topic:cup-rank"
+    ],
+    "text": "Luck didn't work the pedals for you to earn P{rank} of {entrants}."
+  },
+  {
+    "id": "blue-ghost-loss-optimistic-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "optimistic",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [
+      "time",
+      "course"
+    ],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:throttle"
+    ],
+    "text": "Try beating {time} at {course} by easing off the brake sooner."
+  },
+  {
+    "id": "blue-ghost-loss-pessimistic-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "pessimistic",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [
+      "course"
+    ],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:brake-marker"
+    ],
+    "text": "At {course}, move one braking marker a little earlier next run."
+  },
+  {
+    "id": "blue-ghost-loss-sarcastic-001",
+    "racerId": "9a1b852de11ff7f2901de16609d7c005",
+    "intention": "sarcastic",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:corner-counter"
+    ],
+    "text": "I'll audit the ghost's imaginary jump start with my corner counter."
+  },
+  {
+    "id": "red-neutral-banter-optimistic-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "optimistic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:red-inside-line",
+      "topic:coin"
+    ],
+    "text": "Heads takes the inside, tails buys the loser another warmup!"
+  },
+  {
+    "id": "red-neutral-banter-angry-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "angry",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:red-inside-line",
+      "topic:grid"
+    ],
+    "text": "Swap grid sides every run and settle it at the brake marker."
+  },
+  {
+    "id": "red-neutral-banter-pessimistic-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "pessimistic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:red-inside-line",
+      "topic:outside-line"
+    ],
+    "text": "Take the inside this once and make me earn the outside line."
+  },
+  {
+    "id": "red-neutral-banter-sarcastic-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "sarcastic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:red-inside-line",
+      "topic:cones"
+    ],
+    "text": "I call the left cone as referee and the right one as its lawyer."
+  },
+  {
+    "id": "red-weekly-cup-win-optimistic-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "optimistic",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-cup-first",
+      "topic:pit-wall"
+    ],
+    "text": "Bring the crew to the pit wall to witness my rematch coin toss!"
+  },
+  {
+    "id": "red-weekly-cup-win-angry-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "angry",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-cup-first",
+      "topic:brake-marker"
+    ],
+    "text": "Keep one clean braking marker for our rematch and leave luck at the grid."
+  },
+  {
+    "id": "red-weekly-cup-win-sarcastic-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "sarcastic",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [
+      "rank"
+    ],
+    "tags": [
+      "story:player-cup-first",
+      "topic:trophy"
+    ],
+    "text": "Put P{rank} on the trophy shelf and my coin on the rematch grid."
+  },
+  {
+    "id": "red-ghost-loss-angry-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "angry",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [
+      "course"
+    ],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:turn-in"
+    ],
+    "text": "At {course}, brake before turn-in and I'll bring the coin."
+  },
+  {
+    "id": "red-ghost-loss-pessimistic-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "pessimistic",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [
+      "course"
+    ],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:apex"
+    ],
+    "text": "One clean apex at {course} is enough to start closing that gap."
+  },
+  {
+    "id": "red-ghost-loss-sarcastic-001",
+    "racerId": "62a96c5aeed83409e30a3f3ba4aac4df",
+    "intention": "sarcastic",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:coin"
+    ],
+    "text": "The ghost can keep its head start if my coin gets a vote."
+  },
+  {
+    "id": "green-neutral-banter-optimistic-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "optimistic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:sideways",
+      "topic:tire-marks"
+    ],
+    "text": "Nail that hairpin and I'll name the tire marks after you!"
+  },
+  {
+    "id": "green-neutral-banter-angry-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "angry",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:sideways",
+      "topic:turn-in"
+    ],
+    "text": "Tap the brake before turn-in and save the wall for my camera."
+  },
+  {
+    "id": "green-neutral-banter-pessimistic-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "pessimistic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:sideways",
+      "topic:steering"
+    ],
+    "text": "Aim the nose at the exit before you ask the rear tires to dance."
+  },
+  {
+    "id": "green-neutral-banter-sarcastic-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "sarcastic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:sideways",
+      "topic:camera"
+    ],
+    "text": "Doors are optional until the camera catches the sparks!"
+  },
+  {
+    "id": "green-weekly-cup-win-optimistic-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "optimistic",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-cup-first",
+      "topic:tire-marks"
+    ],
+    "text": "Let the crew autograph the tire marks before we book a rematch!"
+  },
+  {
+    "id": "green-weekly-cup-win-pessimistic-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "pessimistic",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-cup-first",
+      "topic:skid-mark"
+    ],
+    "text": "Luck didn't steer through the apex for you, so name that skid mark!"
+  },
+  {
+    "id": "green-weekly-cup-win-sarcastic-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "sarcastic",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-cup-first",
+      "topic:trophy"
+    ],
+    "text": "I'll frame the trophy next to the tire mark that wants your autograph."
+  },
+  {
+    "id": "green-ghost-loss-optimistic-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "optimistic",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [
+      "course"
+    ],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:camera"
+    ],
+    "text": "At {course}, send that ghost a photo of your next clean apex!"
+  },
+  {
+    "id": "green-ghost-loss-angry-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "angry",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [
+      "course"
+    ],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:brake-marker"
+    ],
+    "text": "Pick one brake marker at {course} before chasing the ghost again."
+  },
+  {
+    "id": "green-ghost-loss-sarcastic-001",
+    "racerId": "9dabe36e0e468ed0c7f69f0efe6e59f3",
+    "intention": "sarcastic",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:tow-rope"
+    ],
+    "text": "I'll check the camera for the ghost's invisible tow rope."
+  },
+  {
+    "id": "yellow-neutral-banter-optimistic-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "optimistic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:yellow-welcome-bag",
+      "topic:marshals"
+    ],
+    "text": "Put a marshal's name on the note and tuck it beside the spare gloves!"
+  },
+  {
+    "id": "yellow-neutral-banter-angry-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "angry",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:yellow-welcome-bag",
+      "topic:badges"
+    ],
+    "text": "Write each name on a bright pit badge and pin it beside the tool kit."
+  },
+  {
+    "id": "yellow-neutral-banter-pessimistic-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "pessimistic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:yellow-welcome-bag",
+      "topic:pit-map"
+    ],
+    "text": "Mark the pit entrance on your map and we'll walk it before the first lap."
+  },
+  {
+    "id": "yellow-neutral-banter-sarcastic-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "sarcastic",
+    "stateBucket": "neutral_banter",
+    "slotsRequired": [],
+    "tags": [
+      "story:yellow-welcome-bag",
+      "topic:stickers"
+    ],
+    "text": "Gold medal for the door, bonus stickers for finding the pit lane!"
+  },
+  {
+    "id": "yellow-weekly-cup-win-angry-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "angry",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-cup-first",
+      "topic:braking-zone"
+    ],
+    "text": "Before the rematch, ask the crew to mark one tricky braking zone."
+  },
+  {
+    "id": "yellow-weekly-cup-win-pessimistic-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "pessimistic",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [],
+    "tags": [
+      "story:player-cup-first",
+      "topic:pit-crew"
+    ],
+    "text": "Give your pit crew a high five and note the brake marker that worked."
+  },
+  {
+    "id": "yellow-weekly-cup-win-sarcastic-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "sarcastic",
+    "stateBucket": "weekly_cup_win",
+    "slotsRequired": [
+      "rank"
+    ],
+    "tags": [
+      "story:player-cup-first",
+      "topic:trophy"
+    ],
+    "text": "I'll print P{rank} on a tiny badge so your trophy doesn't get lonely."
+  },
+  {
+    "id": "yellow-ghost-loss-optimistic-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "optimistic",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [
+      "course"
+    ],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:replay"
+    ],
+    "text": "Bring your replay of {course} and we'll pick one corner to tidy up!"
+  },
+  {
+    "id": "yellow-ghost-loss-angry-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "angry",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [
+      "course"
+    ],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:entry-speed"
+    ],
+    "text": "Start with one slower entry at {course} and save the rematch for after."
+  },
+  {
+    "id": "yellow-ghost-loss-pessimistic-001",
+    "racerId": "efce7f2990f02bd3deec1bdee669a43f",
+    "intention": "pessimistic",
+    "stateBucket": "ghost_loss",
+    "slotsRequired": [
+      "course"
+    ],
+    "tags": [
+      "story:player-race-lost-ghost",
+      "topic:brake-marker"
+    ],
+    "text": "Put a sticker by one braking point at {course} and practice just that."
+  }
+]
