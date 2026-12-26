@@ -42,10 +42,32 @@ APK builds and their signing flow are unchanged.
    the base manifest's package, version and lack of APK-installer permission.
    The protected signing job verifies the upload certificate and signs/verifies
    the AAB separately. Download `trackforge-play.aab` from the signed run
-   artifact. **Nothing uploads to Play or creates a GitHub Release.** GitHub
-   Actions artifacts on a public repo can be downloaded by signed-in GitHub
-   users with repository read access. For a private artifact, download the
-   unsigned bundle and sign it locally instead of enabling the signing job.
+   artifact. Manual dispatch does not upload to Play or create a GitHub
+   Release. GitHub Actions artifacts on a public repo can be downloaded by
+   signed-in GitHub users with repository read access. For a private artifact,
+   download the unsigned bundle and sign it locally instead of enabling the
+   signing job.
+
+## Automatic internal testing uploads
+
+Game or Android build changes on `main` trigger a signed AAB upload to
+**internal testing**. Uploads run one at a time and skip builds that no
+longer match `main`. Only a successful manual build can be used to promote
+the Play minimum. Production releases remain manual.
+
+1. Give a dedicated service account testing-track release access for
+   `io.trackforge.app` only. Keep production access disabled.
+2. Restrict both automatic environments to the exact `main` branch without
+   required reviewers. Copy the **play-signing** upload key secrets and
+   certificate variables to **play-internal-signing**. Store the service
+   account JSON only in **play-internal** as the environment secret
+   `TRACKFORGE_PLAY_SERVICE_ACCOUNT_JSON`.
+3. Set repository variable `TRACKFORGE_PLAY_VERSION_CODE_BASE` to the highest
+   code uploaded to any Play track. Update it after an outside upload.
+   The automatic code is `base + run × 100 + attempt`. Attempts above 99
+   or codes above 2,100,000,000 fail before packaging.
+
+## Local packaging
 
 For local packaging, use the same SDK, Node and Java versions as CI:
 

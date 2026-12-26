@@ -56,6 +56,27 @@ describe('Android build identity', () => {
 		},
 	)
 
+	it.each([
+		['116', '1', '1262201'],
+		['116', '2', '1262202'],
+		['117', '1', '1262301'],
+	])('emits only the Play code and name for run %s, attempt %s', (run, attempt, code) => {
+		expect(policy('play-version', '1250600', run, attempt)).toBe(
+			`TRACKFORGE_VERSION_CODE=${code}\nTRACKFORGE_VERSION_NAME=2.0.${run}.${attempt}\n`,
+		)
+	})
+
+	it.each([
+		['', '1', '1'],
+		['0', '1', '1'],
+		['1.2506e6', '1', '1'],
+		['1250600', '0', '1'],
+		['1250600', '1', '100'],
+		['2100000000', '1', '1'],
+	])('rejects invalid Play version inputs %s/%s/%s', (base, run, attempt) => {
+		expect(() => policy('play-version', base, run, attempt)).toThrow()
+	})
+
 	it('rejects a real legacy APK certificate instead of distributing another incompatible update', () => {
 		const directory = mkdtempSync(join(tmpdir(), 'trackforge-apk-policy-'))
 		temporary.push(directory)
