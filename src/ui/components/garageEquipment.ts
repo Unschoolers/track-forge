@@ -9,7 +9,6 @@ import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createEffectSwatch, openEffectPalette } from './garageColorPicker'
 import { SHOP_ITEM_DETAILS } from './shopPreview'
-import { createToggleRow } from './toggleRow'
 
 export type EquipGarageItem = (car: CarId, change: GarageEquipmentChange) => Promise<ShopWallet>
 
@@ -60,17 +59,8 @@ function effectRow(view: EquipmentView, effect: ShopEffect, colors: readonly Pai
   const options = { effect, current, colors, select }
   const swatch = createEffectSwatch(options, trigger => view.open(trigger, options))
   swatch.disabled = view.busy || !colors.length
-  const row = createToggleRow(title, '', Boolean(current), `garage-toggle-${effect}`, () => {
-    if (current) select(undefined)
-    else swatch.click()
-  })
-  row.classList.add('garage-effect-row')
-  const toggle = row.querySelector('button')
-  if (toggle) {
-    toggle.disabled = swatch.disabled
-    toggle.setAttribute('aria-label', title)
-    toggle.before(swatch)
-  }
+  const row = element('div', 'garage-effect-row')
+  row.append(element('strong', '', title), swatch)
   return row
 }
 
@@ -85,7 +75,7 @@ function createGarageEquipment(view: EquipmentView) {
       group.append(effectRow(view, effect, colors))
     } else if (!save) {
       const color = appearance[effect]
-      group.append(readout(SHOP_ITEM_DETAILS[effect].label, effect, color ? PAINT_COLORS[color].label : 'Off'))
+      group.append(readout(SHOP_ITEM_DETAILS[effect].label, effect, color ? PAINT_COLORS[color].label : 'None'))
     }
   }
   return group
