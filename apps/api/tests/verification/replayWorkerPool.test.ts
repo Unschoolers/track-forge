@@ -121,3 +121,32 @@ it('recycles a warm worker before accepting its 33rd replay', async () => {
   replacement.reply({ kind: 'verified', result: otherProof })
   await expect(next).resolves.toEqual(otherProof)
 })
+
+it.each(['broken', 'exhausted'] as const)('reuses the second idle worker when the first is %s', async condition => {
+  const pool = new ReplayWorkerPool()
+  const firstWorkerJobs = condition === 'exhausted' ? 32 : 1
+  for (let job = 1; job < firstWorkerJobs; job++) {
+    const pending = pool.verify(request)
+    workerAt(0).reply({ kind: 'verified', result: proof })
+    await pending
+  }
+
+  const first = pool.verify(request)
+  const second = pool.verify(otherRequest)
+  const firstWorker = workerAt(0)
+  const warmWorker = workerAt(1)
+  firstWorker.reply({ kind: 'verified', result: proof })
+  warmWorker.reply({ kind: 'verified', result: otherProof })
+  await Promise.all([first, second])
+  if (condition === 'broken') firstWorker.emit('exit', 1)
+
+  const next = pool.verify(request)
+  // A replacement waits for termination. Drain whichever worker receives the proof.
+  await new Promise<void>(resolve => setImmediate(resolve))
+  workerAt(workers.length - 1).reply({ kind: 'verified', result: proof })
+
+  await expect(next).resolves.toEqual(proof)
+  expect(warmWorker.postMessage).toHaveBeenLastCalledWith({ id: 2, request })
+  expect(workers).toHaveLength(2)
+  expect(firstWorker.terminate).not.toHaveBeenCalled()
+})
