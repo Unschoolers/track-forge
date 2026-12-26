@@ -48,7 +48,8 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
   const carPicker = createUiSurface('nav', 'shop-car-picker')
   carPicker.setAttribute('aria-label', 'Shop car')
   for (const car of CAR_IDS) {
-    const control = pressedAction(CAR_SPECS[car].name, `shop-car-${car}`, selection.car === car, () => actions.selectCar(car))
+    const control = pressedAction('', `shop-car-${car}`, selection.car === car, () => actions.selectCar(car))
+    control.setAttribute('aria-label', CAR_SPECS[car].name)
     const picture = element('img', 'shop-car-thumbnail')
     picture.src = vehicleBitmapUrl(car)
     picture.alt = ''
@@ -110,6 +111,7 @@ function productChoice({ key: { item }, owned, offer }: Product, selected: ShopI
   const promoted = Boolean(offer?.featured && !owned)
   const price = owned ? 'Owned' : `${offer?.price} coins`
   control.classList.add('shop-item-card')
+  if (isShopEffect(item)) control.classList.add('shop-effect')
   control.dataset.cosmetic = item
   control.setAttribute('aria-label', `${label}, ${price}${promoted ? ', Featured' : ''}`)
   const sample = element('span', 'shop-item-sample')
@@ -182,25 +184,19 @@ export function createShopProduct(model: ShopStorefrontModel, product: SelectedS
   const { key, colors, color, offer } = product
   const preview = createUiSurface('section', 'shop-selected-product', 'dense')
   preview.setAttribute('aria-label', 'Selected cosmetic')
-  preview.append(productHeading(model, product, busy, actions.drive), shopVehiclePreview(product))
-  if (isShopEffect(key.item)) preview.append(createShopColorChoices({ item: key.item, colors, color, driving: busy }, actions.selectColor))
-  if (model.trialUnavailable && offer) preview.append(element('p', 'shop-note', model.trialUnavailable))
-  return { preview, dock: purchaseDock(model, product, busy, actions) }
-}
-
-function productHeading(model: ShopStorefrontModel, product: SelectedShopProduct, busy: boolean, onDrive: () => void): HTMLElement {
-  const { key, offer, appearance } = product
-  const heading = element('div', 'shop-product-heading')
-  const details = element('div')
-  details.append(element('h3', 'shop-title', SHOP_ITEM_DETAILS[key.item].label), element('p', 'shop-note', SHOP_ITEM_DETAILS[key.item].description))
-  heading.append(details)
-  if (offer) {
-    const drive = createMenuAction('Test drive', 'shop-drive', onDrive)
-    drive.classList.add('shop-test-drive')
-    drive.disabled = busy || Boolean(model.unavailable) || !appearance || Boolean(model.trialUnavailable)
-    heading.append(drive)
+  preview.setAttribute('aria-description', SHOP_ITEM_DETAILS[key.item].description)
+  preview.append(shopVehiclePreview(product))
+  const options = document.createDocumentFragment()
+  if (isShopEffect(key.item)) {
+    if (color) {
+      const caption = element('div', 'shop-color-caption')
+      caption.append(element('strong', '', SHOP_ITEM_DETAILS[key.item].label), element('span', '', PAINT_COLORS[color].label))
+      options.append(caption)
+    }
+    options.append(createShopColorChoices({ item: key.item, colors, color, driving: busy }, actions.selectColor))
   }
-  return heading
+  if (model.trialUnavailable && offer) options.append(element('p', 'shop-note', model.trialUnavailable))
+  return { preview, options, dock: purchaseDock(model, product, busy, actions) }
 }
 
 function purchaseDock(model: ShopStorefrontModel, product: SelectedShopProduct, busy: boolean, actions: ProductActions): HTMLElement {
@@ -209,11 +205,18 @@ function purchaseDock(model: ShopStorefrontModel, product: SelectedShopProduct, 
   dock.setAttribute('aria-label', 'Purchase and equipment')
   const status = element('div', 'shop-product-status')
   const disabled = busy || Boolean(model.unavailable)
+  dock.append(status)
+  if (offer) {
+    const drive = createMenuAction('Test drive', 'shop-drive', actions.drive)
+    drive.classList.add('shop-test-drive')
+    drive.disabled = disabled || !appearance || Boolean(model.trialUnavailable)
+    dock.append(drive)
+  }
   if (owned) {
     status.append(element('strong', 'shop-dock-price', alreadyEquipped(product) ? 'Equipped' : 'Owned'))
     const equip = equipmentAction(product, disabled, actions.equip)
     equip.classList.add('shop-primary-action')
-    dock.append(status, equip)
+    dock.append(equip)
   } else if (offer) {
     const shortfall = Math.max(0, offer.price - model.wallet.coins)
     status.append(offerPrice(offer))
@@ -221,7 +224,7 @@ function purchaseDock(model: ShopStorefrontModel, product: SelectedShopProduct, 
     const checkout = createMenuAction(shortfall ? 'Get coins' : 'Buy', 'shop-buy', actions.checkout, 'primary')
     checkout.classList.add('shop-primary-action')
     checkout.disabled = disabled || !appearance
-    dock.append(status, checkout)
+    dock.append(checkout)
   }
   return dock
 }

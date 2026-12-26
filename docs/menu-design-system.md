@@ -290,6 +290,10 @@ Paint rewards use a transparent artwork layer over the originating screen with a
 
 Show the selected car while the first catalog loads. Use the last published public catalog for immediate previews on later visits. Keep transactions and test drives disabled until receipt recovery, account refresh and current offers are confirmed. Only show an empty category after a successful check.
 
+### Shop layout
+
+The showroom groups the banner, vehicle artwork and car picker. The controls group owns the catalog, earned paint swatches and checkout in normal flow. Stack these groups in portrait and place them side by side in landscape. Keep the modal body as the single scroll container for small viewports and enlarged text. Preserve paint names for assistive technology and show the selected color above the palette.
+
 ## Cup and ghost race preparation
 
 Championship owns the event spotlight and standings. Weekly preparation opens on the ordered course strip. Each Train action uses the exact Cup revision and round. Rules, deadlines, reward previews and standings are available from the information button. The optional Garage opens on the event car and returns to preparation without starting a run. Verified Cups keep stock performance. Legacy Cups retain their tuning step.

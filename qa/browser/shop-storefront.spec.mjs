@@ -4,7 +4,7 @@ const VIEWPORT = { width: 390, height: 844 }
 const FIXTURE = '/shop-storefront-qa'
 const action = (page, name) => page.locator(`[data-action="${name}"]`)
 
-async function mountStorefront(page, baseURL) {
+async function mountStorefront(page, baseURL, allColors = false) {
   const unexpected = []
   const { origin } = new URL(baseURL)
   await page.route('**/*', route => {
@@ -20,11 +20,11 @@ async function mountStorefront(page, baseURL) {
     return route.continue()
   })
   await page.goto(FIXTURE)
-  await page.evaluate(async () => {
+  await page.evaluate(async fullPalette => {
     const [
       { createShopModal },
       { newQuestLedger },
-      { createPaintInventory, paintTotal },
+      { createPaintInventory, paintTotal, PAINT_COLORS },
       { DEFAULT_SHOP_CONFIG },
       { loadVehicleBitmapArt },
       { attachMenuGlass },
@@ -46,7 +46,7 @@ async function mountStorefront(page, baseURL) {
       car: 'blue', now, revision: 4, config,
       accountScope: 'fictional-shop-fixture',
       ledger: { ...newQuestLedger(now), inventory, balance: paintTotal(inventory), paintGarage: {
-        blue: { owned: ['silver'], equipped: 'factory' },
+        blue: { owned: fullPalette ? Object.keys(PAINT_COLORS) : ['silver'], equipped: 'factory' },
         red: { owned: ['gold'], equipped: 'gold' },
       } },
       wallet: { coins: 153, owned: [], equipped: {} },
@@ -57,7 +57,7 @@ async function mountStorefront(page, baseURL) {
     })
     document.querySelector('#ui-root').append(shop)
     attachMenuGlass(document.querySelector('#app'), shop)
-  })
+  }, allColors)
   return unexpected
 }
 
@@ -189,3 +189,24 @@ test('shows a confirmed Metallic unlock with previously earned equipment and no 
   expect(unexpected).toEqual([])
 })
 
+
+test('keeps every earned color clear of checkout in both orientations', async ({ page, baseURL }, testInfo) => {
+  await page.setViewportSize(VIEWPORT)
+  await mountStorefront(page, baseURL, true)
+  await action(page, 'shop-category-effects').tap()
+  await action(page, 'shop-item-neon').tap()
+  const colors = page.locator('.garage-shop-colors button')
+  expect(await colors.count()).toBeGreaterThanOrEqual(16)
+  for (const viewport of [VIEWPORT, { width: 780, height: 360 }, { width: 320, height: 680 }]) {
+    await page.setViewportSize(viewport)
+    await page.locator('.shop-modal .modal-body').evaluate(body => { body.scrollTop = 0 })
+    const dock = await page.locator('.shop-purchase-dock').boundingBox()
+    expect(await colors.evaluateAll((buttons, top) => buttons.every(button => {
+      const rect = button.getBoundingClientRect()
+      return rect.width >= 44 && rect.height >= 44 && rect.bottom <= top
+    }), dock.y)).toBe(true)
+    await capture(page, testInfo, `shop-palette-${viewport.width}x${viewport.height}`)
+    await colors.last().tap()
+    await expect(colors.last()).toHaveAttribute('aria-pressed', 'true')
+  }
+})
