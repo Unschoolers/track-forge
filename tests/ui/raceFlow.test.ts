@@ -178,9 +178,10 @@ function setup(providedControls?: RaceControlsPort, providedSession?: RaceSessio
 }
 
 // HUD-only tests drive the real component directly through its narrow session port.
-function setupHud(controls?: RaceControlsPort, manual = false) {
+function setupHud(controls?: RaceControlsPort, manual = false, showGhost = true) {
   const fixture = raceFixture(controls, undefined, manual)
-  const hud = createRaceHud(fixture.controller.snapshot(), fixture.raceSession, fixture.controls, { pause: vi.fn() })
+  const snapshot = fixture.controller.snapshot()
+  const hud = createRaceHud({ ...snapshot, preferences: { ...snapshot.preferences, showGhost } }, fixture.raceSession, fixture.controls, { pause: vi.fn() })
   fixture.root.append(hud.element)
   mounts.push(hud)
   return { ...fixture, hud }
@@ -493,6 +494,63 @@ describe('race UI flow', () => {
     expect(split.dataset.splitTone).toBe('behind')
     updateRace(ghost(.3, 11))
     expect(split.dataset.splitTone).toBe('')
+  })
+
+  function ghostCheckpoint(elapsed: number, ghostGap: number | null, time = 10): RaceSessionSnapshot {
+    const latestSplit = { lap: 1, gate: 2, time }
+    return {
+      ...raceSnapshot({ elapsed, latestSplit, ghostGap }),
+      setup: { car: 'blue', difficulty: 'normal', laps: 3, mode: 'ghost' },
+      ghostTime: 90,
+    }
+  }
+
+  it('holds a gap for one second before the fade and refreshes even identical gaps with the car hidden', () => {
+    const { root, updateRace } = setupHud(undefined, false, false)
+    const cue = requiredElement(root, '[data-race-gap-cue]')
+    expect(cue.hidden).toBe(true)
+    updateRace(ghostCheckpoint(10.999, -.542))
+    expect(cue.hidden).toBe(false)
+    expect(cue.dataset.fading).toBe('false')
+    updateRace(ghostCheckpoint(11, -.542))
+    expect(cue.dataset.fading).toBe('true')
+    updateRace(ghostCheckpoint(11, -.542, 11))
+    expect(cue.dataset.fading).toBe('false')
+    updateRace(ghostCheckpoint(12.2, -.542, 11))
+    expect(cue.hidden).toBe(true)
+    expect(requiredElement(root, '[data-race-ghost-gap]').textContent).toBe('GAP −542 ms')
+  })
+
+  it.each([
+    [-.542, '−542 ms', 'ahead'], [.765, '+765 ms', 'behind'], [0, '0 ms', ''],
+    [-.0004, '0 ms', ''], [.9999, '+1.000 s', 'behind'], [-1.234, '−1.234 s', 'ahead'],
+  ] as const)('formats a checkpoint gap of %s seconds', (delta, label, tone) => {
+    const { root, updateRace } = setupHud()
+    const cue = requiredElement(root, '[data-race-gap-cue]')
+    updateRace(ghostCheckpoint(10, delta))
+    expect(cue.textContent).toBe(label)
+    expect(cue.dataset.gapTone).toBe(tone)
+  })
+
+  it('clears invalid gaps and gives pause and missed checkpoints priority', () => {
+    const { root, updateRace } = setupHud()
+    const cue = requiredElement(root, '[data-race-gap-cue]')
+    const ghost = ghostCheckpoint(10, .765)
+    const { session } = recoverySession()
+    const state = session.snapshot().state
+    session.destroy()
+    if (!state) throw new Error('Missing race state')
+    const missedCheckpoint = { gate: 1, remainingSeconds: 1, position: { x: 25, y: 20 } }
+    for (const blocked of [
+      ghostCheckpoint(10, null), ghostCheckpoint(10, Number.NaN), raceSnapshot(ghost.telemetry),
+      { ...ghost, telemetry: raceSnapshot({ ghostGap: .765, elapsed: 10 }).telemetry },
+      { ...ghost, state: { ...state, paused: true } }, { ...ghost, state: { ...state, missedCheckpoint } },
+    ]) {
+      updateRace(ghost)
+      expect(cue.hidden).toBe(false)
+      updateRace(blocked)
+      expect(cue.hidden).toBe(true)
+    }
   })
 
   it('keeps the hidden boost action disabled outside boost practice', () => {
