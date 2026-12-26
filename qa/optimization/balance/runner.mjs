@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { sourceRevision } from '../sourceRevision.mjs'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
@@ -12,19 +12,6 @@ import { tunePlayerPilots } from './playerPilot.mjs'
 
 const FIXED_STEP_HZ = 60
 const digest = value => createHash('sha256').update(value).digest('hex')
-
-async function sourceRevision() {
-  const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-  const delta = execFileSync('git', ['diff', '--binary', 'HEAD', '--', 'src'], { maxBuffer: 32 * 1024 * 1024 })
-  const untracked = execFileSync('git', ['ls-files', '-z', '--others', '--exclude-standard', '--', 'src'], { encoding: 'utf8' })
-    .split('\0').filter(Boolean)
-  if (!delta.length && !untracked.length) return head
-  const hash = createHash('sha256').update(delta)
-  for (const path of untracked.sort()) {
-    hash.update(JSON.stringify([path, digest(await readFile(path))]))
-  }
-  return `${head}+src-diff:${hash.digest('hex')}`
-}
 
 async function externalHoldouts(files) {
   return Promise.all(files.map(async (file, index) => {
@@ -116,11 +103,14 @@ async function measurePlayerLapStudy({ pool, seeds, holdoutScenarios, tunePlayer
   }
 }
 
+async function selectHoldouts(tune, playerLaps, files) {
+  if (!tune && !playerLaps) return []
+  return files.length ? externalHoldouts(files) : STUDY_SCENARIOS.filter(scenario => scenario.group === 'validation')
+}
+
 export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePlayerPilot, trials, holdoutFiles }) {
   const physicsRevision = await sourceRevision()
-  const holdoutScenarios = !tune && !playerLaps ? [] : holdoutFiles.length
-    ? await externalHoldouts(holdoutFiles)
-    : STUDY_SCENARIOS.filter(scenario => scenario.group === 'validation')
+  const holdoutScenarios = await selectHoldouts(tune, playerLaps, holdoutFiles)
   const pool = new SimulationPool({
     workers, scenarios: [...BALANCE_SCENARIOS, ...holdoutScenarios], physicsRevision,
     playerProbes: true,

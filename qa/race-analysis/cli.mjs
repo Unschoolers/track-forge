@@ -10,6 +10,7 @@ function usage() {
     '  npm run qa:race -- track <track.json> [--json]\n' +
     '  npm run qa:race -- stats <race.json> [--full] [--json]\n' +
     '  npm run qa:race -- compare <old-race.json> <new-race.json> [--json]\n' +
+    '  npm run qa:race -- balance <race.json> [more-races.json ...] [--seed 1] [--json]\n' +
     '  npm run qa:race -- difficulty <scenario> [--car red] [--mode solo|traffic] [--seed 1] [--normal-bonus 0.1] [--normal-reserve 0.2] [--json] [--trace]\n' +
     '  npm run qa:race -- rivals <race.json> [--seed 1]\n' +
     '  npm run qa:race -- simulate <track.json> [--car red|green|blue|yellow|all]' +
@@ -18,12 +19,27 @@ function usage() {
     'stats defaults to the player finish time; AI rivals may not finish within the export.')
   process.exitCode = 2
 }
+const JSON_INDENT = 2
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
 const [command, ...args] = process.argv.slice(2)
 const flags = new Set(args.filter((v) => v.startsWith('--')))
 function flagValue(name) {
   const index = args.indexOf(`--${name}`)
   return index < 0 ? undefined : args[index + 1]
+}
+
+function simulationOptions() {
+  return {
+    level: Number(flagValue('level') ?? 1),
+    cars: flagValue('car'),
+    mode: flagValue('mode'),
+    difficulty: flagValue('difficulty'),
+    seed: Number(flagValue('seed') ?? 1),
+    laps: flagValue('laps') ? Number(flagValue('laps')) : undefined,
+    seconds: Number(flagValue('seconds') ?? 110),
+    ...(flagValue('start') !== undefined ? { startRatio: Number(flagValue('start')) } : {}),
+    ...(flagValue('grid') ? { gridPositions: flagValue('grid').split(',').map(Number) } : {}),
+  }
 }
 
 function simulateRace() {
@@ -51,20 +67,9 @@ function simulateRace() {
     console.error(inputError)
     process.exit(1)
   }
-  const config = {
-    level: Number(flagValue('level') ?? 1),
-    cars: flagValue('car'),
-    mode: flagValue('mode'),
-    difficulty: flagValue('difficulty'),
-    seed: Number(flagValue('seed') ?? 1),
-    laps: flagValue('laps') ? Number(flagValue('laps')) : undefined,
-    seconds: Number(flagValue('seconds') ?? 110),
-    ...(flagValue('start') !== undefined ? { startRatio: Number(flagValue('start')) } : {}),
-    ...(flagValue('grid') ? { gridPositions: flagValue('grid').split(',').map(Number) } : {}),
-  }
   runDiagnostic('raceAnalysisSimulation', {
     TRACKFORGE_ANALYSIS_TRACK: resolve(file),
-    TRACKFORGE_ANALYSIS_OPTIONS: JSON.stringify(config),
+    TRACKFORGE_ANALYSIS_OPTIONS: JSON.stringify(simulationOptions()),
   })
 }
 
@@ -100,7 +105,7 @@ function printReport(command, files) {
     command === 'stats' ? summarizeRace(readJson(files[0]), { full: flags.has('--full'), level: Number(flagValue('level') ?? 1) }) :
       compareRaces(readJson(files[0]), readJson(files[1]))
   if (flags.has('--json') || command === 'track') {
-    console.log(JSON.stringify(data, null, 2))
+    console.log(JSON.stringify(data, null, JSON_INDENT))
   } else if (command === 'stats') {
     console.log(data.track.name + ' · ' + data.setup.difficulty + ' · ' +
       data.ruleset + ' · ' + data.observationType + ' ' +
@@ -130,11 +135,25 @@ function printReport(command, files) {
   }
 }
 
-if (command === 'difficulty') {
+if (command === 'balance') {
+  try {
+    const { balanceArgs, runRaceBalance } = await import('./balance-runner.mjs')
+    const { files, seed } = balanceArgs(args)
+    const report = await runRaceBalance(files.map(readJson), seed)
+    if (flags.has('--json')) console.log(JSON.stringify(report, null, JSON_INDENT))
+    else {
+      const { printBalance } = await import('./balance-print.mjs')
+      printBalance(report)
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exitCode = 1
+  }
+} else if (command === 'difficulty') {
   try {
     const { runDifficultyComparison } = await import('./difficulty-runner.mjs')
     const result = await runDifficultyComparison(args)
-    if (flags.has('--json')) console.log(JSON.stringify(result, null, 2))
+    if (flags.has('--json')) console.log(JSON.stringify(result, null, JSON_INDENT))
     else {
       console.log(`DIFFICULTY_COMPARISON ${JSON.stringify({ ...result, sections: undefined })}`)
       console.table(result.sections.slice(0, 12).map(section => ({
