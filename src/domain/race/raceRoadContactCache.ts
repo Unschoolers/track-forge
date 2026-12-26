@@ -24,7 +24,7 @@ const MAX_CONTACTS = 8
 const roadContacts = new WeakMap<RoadPath, ContactRing>()
 
 function sameContact(entry: ContactEntry, vehicle: RaceVehicle, radius: number | undefined): boolean {
-  return entry.radius === radius && Object.is(entry.x, vehicle.x) && Object.is(entry.y, vehicle.y) &&
+  return Object.is(entry.radius, radius) && Object.is(entry.x, vehicle.x) && Object.is(entry.y, vehicle.y) &&
     Object.is(entry.z, vehicle.z) && Object.is(entry.index, vehicle.pathIndex) &&
     entry.grounded === vehicle.grounded && entry.player === vehicle.player
 }
@@ -54,8 +54,14 @@ export function cachedRaceRoadContact(race: RaceState, vehicle: RaceVehicle, rad
     cache = { entries: [], cursor: 0 }
     roadContacts.set(race.path, cache)
   }
-  for (const entry of cache.entries) {
-    if (sameContact(entry, vehicle, radius)) return entry.context
+  const lastIndex = cache.cursor === 0 ? cache.entries.length - 1 : cache.cursor - 1
+  const recent = cache.entries[lastIndex]
+  if (recent && sameContact(recent, vehicle, radius)) return recent.context
+  let index = lastIndex === 0 ? cache.entries.length - 1 : lastIndex - 1
+  for (let offset = 1; offset < cache.entries.length; offset++) {
+    const entry = cache.entries[index]
+    if (entry && sameContact(entry, vehicle, radius)) return entry.context
+    index = index === 0 ? cache.entries.length - 1 : index - 1
   }
   const context = getVehicleStepContext(race.path, vehicle, undefined, radius)
   rememberContact(cache, vehicle, radius, context)

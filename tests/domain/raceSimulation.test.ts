@@ -1,6 +1,7 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
+import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { createRace } from '@/domain/race/raceFactory'
@@ -10,7 +11,7 @@ import { stepPlayer } from '@/domain/race/vehiclePhysics'
 import { stepRace, stepRaceTick, stepSoloReplayTick } from '@/domain/race/raceEngine'
 import { replayRandom } from '@/domain/race/replayContract'
 import { raceProgress, rankVehicles } from '@/domain/race/ranking'
-import type { RaceState } from '@/domain/race/raceState'
+import { MANUAL_RECOVERY_TICKS, type RaceState } from '@/domain/race/raceState'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
 const path = buildRoadPath(track.points, track.terrain)
@@ -51,6 +52,33 @@ describe('race simulation', () => {
     }
     expect(full.tick).toBeGreaterThan(0)
     expect(headless.effects).toBe(initial.effects)
+  })
+
+  it('keeps prior solo snapshots and gate fractions intact through recovery and finish', () => {
+    const points = Array.from({ length: 13 }, (_, i) => ({ x: i * 100, y: 0, surface: 'street' as const, curve: 'corner' as const }))
+    const straight = buildRoadPath(points, EMPTY_TERRAIN, undefined, 'point-to-point')
+    const created = createRace({ path: straight, routeKind: 'point-to-point', recoveryCheckpoints: [0.25, 0.5, 0.75],
+      playerCar: 'blue', difficulty: 'normal', laps: 1 })
+    let state: RaceState = { ...created, phase: 'running', countdown: 0, vehicles: [requireFixture(created.vehicles[0])] }
+    const controls = Object.freeze({ player: Object.freeze({ steering: 0, throttle: 1, braking: false }) })
+    const random = replayRandom(123)
+    const resetTick = 60
+    const gates: number[] = []
+    const fractions: (readonly number[])[] = []
+    for (let i = 0; i < 600 && state.phase === 'running'; i++) {
+      Object.freeze(state.vehicles[0])
+      Object.freeze(state.vehicles)
+      Object.freeze(state)
+      const next = stepSoloReplayTick(state, { tick: state.tick + 1, controls, recoverPlayer: i === resetTick }, random)
+      if (i === resetTick) expect(next.state.vehicles[0]?.manualRecoveryUntilTick).toBe(resetTick + MANUAL_RECOVERY_TICKS)
+      for (const event of next.events) if (event.type === 'gate-crossed') gates.push(event.gate)
+      if (next.playerGateFractions) fractions.push(Object.freeze(next.playerGateFractions))
+      state = next.state
+    }
+    expect(state.phase).toBe('finished')
+    expect(gates).toEqual([1, 2, 3, 4])
+    expect(fractions.map(batch => batch.length)).toEqual([1, 1, 1, 1])
+    expect(new Set(fractions).size).toBe(fractions.length)
   })
 
   it('refuses to omit presentation RNG when rivals or uncontrolled vehicles are present', () => {

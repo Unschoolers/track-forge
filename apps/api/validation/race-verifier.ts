@@ -1,14 +1,15 @@
 import { CompiledReplayTracks } from './compiledReplayTracks'
+import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { createRace } from '@/domain/race/raceFactory'
-import { recoverRacePlayer, stepSoloReplayTick } from '@/domain/race/raceEngine'
+import { recoverRacePlayer, stepSoloReplayTick, type RaceTickInput } from '@/domain/race/raceEngine'
 import { GhostRecording } from '@/application/race/ghostRecording'
 import { decodeControls, replayRandom, validSetup, type ReplayOutcome, type ReplaySetup } from '../src/verification/replayContract'
 
 const compiledTracks = new CompiledReplayTracks()
 
 /** Final proof validation is independent of the control replay loop. */
-function finishReplay(state: ReturnType<typeof createRace>, events: ReturnType<typeof stepSoloReplayTick>['events'],
-  player: ReturnType<typeof createRace>['vehicles'][number], ghost: GhostRecording,
+function finishReplay(state: RaceState, events: ReturnType<typeof stepSoloReplayTick>['events'],
+  player: RaceVehicle, ghost: GhostRecording,
   route: { readonly routeKind: Extract<ReplayOutcome, { finished: true }>['routeKind']; readonly reversed: boolean }): ReplayOutcome {
   if (player.finishedAt === null || !Number.isFinite(player.finishedAt) || player.lap < state.totalLaps ||
       !events.some(event => event.type === 'race-finished' && event.reason === 'finished')) {
@@ -20,7 +21,7 @@ function finishReplay(state: ReturnType<typeof createRace>, events: ReturnType<t
   return { finished: true, ticks: state.tick, timeMicros, frames, routeKind: route.routeKind, direction: route.reversed ? 'reverse' : 'forward' }
 }
 
-function applyReplayRecovery(state: ReturnType<typeof createRace>, ghost: GhostRecording): ReturnType<typeof createRace> {
+function applyReplayRecovery(state: RaceState, ghost: GhostRecording): RaceState {
   const recovered = recoverRacePlayer(state)
   if (recovered === state) return state
   const beforeReset = state.vehicles[0]
@@ -30,11 +31,16 @@ function applyReplayRecovery(state: ReturnType<typeof createRace>, ghost: GhostR
   return recovered
 }
 
+function validTick(state: RaceState, tick: number, player: RaceVehicle): boolean {
+  return state.tick === tick && Number.isFinite(state.elapsed) && Number.isFinite(player.x) &&
+    Number.isFinite(player.y) && Number.isFinite(player.z) && Number.isFinite(player.angle)
+}
+
 /** Headless stock solo time trial, fixed normal difficulty/default grid.
  * Bounded work; only authoritative inputs influence the simulation. */
 export async function simulateReplay(content: string, setup: ReplaySetup, rawControls: unknown): Promise<ReplayOutcome> {
   if (!validSetup(setup)) throw new Error('Invalid replay setup.')
-  const { controls } = decodeControls(rawControls)
+  const { controls: segments } = decodeControls(rawControls)
   const compiled = await compiledTracks.get(content, setup.laps, setup.cup ? 'cup' : 'ranked')
   if (!compiled.ok) return { finished: false, reason: compiled.reason }
   const { path, routeKind, reversed, startRatio, recoveryCheckpoints } = compiled.geometry
@@ -42,24 +48,22 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
   // contract; they are bound to the proof hash, not a separate simulation.
   const created = createRace({ path, routeKind, playerCar: setup.car, difficulty: 'normal', laps: setup.laps,
     startRatio, reversed, recoveryCheckpoints })
-  let state = { ...created, phase: 'running' as const, countdown: 0, vehicles: created.vehicles.filter(vehicle => vehicle.player) } as typeof created
+  let state: RaceState = { ...created, phase: 'running', countdown: 0, vehicles: created.vehicles.filter(vehicle => vehicle.player) }
   const initial = state.vehicles[0]
   if (!initial) throw new Error('Missing replay player.')
   const ghost = new GhostRecording(initial)
   const random = replayRandom(setup.seed)
-  function advanceTick(steering: number, throttle: number, braking: number, recover: number): ReplayOutcome | undefined {
+  function advanceTick(controls: RaceTickInput['controls'], recover: number): ReplayOutcome | undefined {
     // Match RaceSession.resetPlayer: an accepted manual reset occurs before
     // advancing the running tick. Ignored requests return the same state.
     if (recover === 1) state = applyReplayRecovery(state, ghost)
     const before = state.vehicles[0]
     const tick = state.tick + 1
-    const next = stepSoloReplayTick(state, { tick, controls: { player: { steering, throttle, braking: braking === 1 } } }, random)
+    const next = stepSoloReplayTick(state, { tick, controls }, random)
     state = next.state
     const player = state.vehicles[0]
     if (!player || !before) throw new Error('Missing replay player.')
-    if (state.tick !== tick || ![player.x, player.y, player.z, player.angle, state.elapsed].every(Number.isFinite)) {
-      throw new Error('Non-finite replay state.')
-    }
+    if (!validTick(state, tick, player)) throw new Error('Non-finite replay state.')
     if (next.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) {
       ghost.recover(before, player, state.elapsed)
     }
@@ -67,14 +71,14 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
     ghost.sample(player, state.elapsed)
     return undefined
   }
-  const runTicks = (): ReplayOutcome => {
-    for (const [count, steering, throttle, braking, recover] of controls) {
-      for (let i = 0; i < count; i++) {
-        const outcome = advanceTick(steering, throttle, braking, recover)
-        if (outcome) return outcome
-      }
+  // A control segment is immutable. Reuse it while still advancing, validating
+  // and recording every individual tick.
+  for (const [count, steering, throttle, braking, recover] of segments) {
+    const inputs = { player: { steering, throttle, braking: braking === 1 } }
+    for (let i = 0; i < count; i++) {
+      const outcome = advanceTick(inputs, recover)
+      if (outcome) return outcome
     }
-    return { finished: false, reason: 'Replay ended before finish.' }
   }
-  return runTicks()
+  return { finished: false, reason: 'Replay ended before finish.' }
 }

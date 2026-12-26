@@ -95,7 +95,6 @@ interface RoadProgressFrame {
   readonly context: ReturnType<typeof raceVehicleContext>
   readonly previous: RaceVehicle | undefined
   readonly prepared: RaceVehicle
-  readonly progressIndex: number
   readonly unrelatedArm: boolean
   readonly recoveryAnchorIndex: number | undefined
   readonly recoveryReacquiredIndex: number | undefined
@@ -181,7 +180,9 @@ function advanceFixedTick(state: RaceState, input: RaceTickInput, random: Random
     throw new RangeError(`Expected race tick ${expectedTick}, received ${input.tick}`)
   }
   let beforeStep = input.recoverPlayer ? recoverRacePlayer(state) : state
-  for (const id of input.recoverVehicleIds ?? []) beforeStep = recoverRaceVehicle(beforeStep, id)
+  if (input.recoverVehicleIds) {
+    for (const id of input.recoverVehicleIds) beforeStep = recoverRaceVehicle(beforeStep, id)
+  }
   return advanceRace(beforeStep, NEUTRAL_INPUT, RACE_TICK_SECONDS, random, { controls: input.controls, presentation })
 }
 
@@ -240,29 +241,32 @@ function recoveryArmTransition(state: RaceState, vehicle: RaceVehicle, context: 
   }
 }
 
-function prepareRoadProgressFrame(
-  state: RaceState, vehicle: RaceVehicle,
-  { elapsed, controls, playerInput, dt }: TickControls & TickClock,
-): RoadProgressFrame {
-  const context = raceVehicleContext(state, vehicle)
-  const previous = state.vehicles.find(candidate => candidate.id === vehicle.id)
+function nextStuckDuration(vehicle: RaceVehicle, { elapsed, controls, playerInput, dt }: TickControls & TickClock): number {
   const stuckInput = vehicle.player && elapsed > 1.1 && vehicle.speed < 13
     ? (controls && controlsForVehicle(controls, vehicle.id)) ?? playerInput : undefined
-  const stuckDuration = stuckInput && stuckInput.throttle > 0 && !stuckInput.braking
+  return stuckInput && stuckInput.throttle > 0 && !stuckInput.braking
     ? vehicle.stuckDuration + dt : Math.max(0, vehicle.stuckDuration - dt * 2.5)
+}
+
+function prepareRoadProgressFrame(state: RaceState, vehicle: RaceVehicle, tick: TickControls & TickClock): RoadProgressFrame {
+  const context = raceVehicleContext(state, vehicle)
+  const previous = state.vehicles.find(candidate => candidate.id === vehicle.id)
+  const { progressIndex, unrelatedArm, recoveryAnchorIndex, recoveryReacquiredIndex } = recoveryArmTransition(state, vehicle, context)
   const prepared = {
     ...vehicle,
+    pathIndex: progressIndex,
+    pathDistance: state.path.points[progressIndex]?.distance ?? vehicle.pathDistance,
     lane: (vehicle.x - context.nearest.point.x) * context.normal.x + (vehicle.y - context.nearest.point.y) * context.normal.y,
     currentSurface: context.surface,
     onCurb: context.onCurb,
     structureRunId: context.structureRunId,
-    stuckDuration,
+    stuckDuration: nextStuckDuration(vehicle, tick),
   }
   let previousOnRoad: boolean | undefined
   const wasOnRoad = () => previousOnRoad ??= previous ? raceVehicleContext(state, previous).onRoad : false
   return {
     context, previous, prepared,
-    ...recoveryArmTransition(state, vehicle, context),
+    unrelatedArm, recoveryAnchorIndex, recoveryReacquiredIndex,
     usesCheckpoints: prepared.player && Boolean(state.recoveryCheckpoints?.length), wasOnRoad,
   }
 }
@@ -272,12 +276,7 @@ function advanceRoadProgress(
   { elapsed, dt }: TickClock, onGateCrossing: (vehicleId: string, fraction: number) => void,
 ): { vehicle: RaceVehicle; missedCheckpoint: RaceState['missedCheckpoint'] } {
   const { context, previous } = frame
-  const pathDistance = state.path.points[frame.progressIndex]?.distance ?? frame.prepared.pathDistance
-  const roadPrepared = { ...frame.prepared, pathDistance }
-  const withPath = previous
-    ? trackBridgeFall(previous, roadPrepared, { onRoad: context.onRoad, structureRunId: context.structureRunId, surfaceHeight: context.surfaceHeight }, dt)
-    : roadPrepared
-  let updated: RaceVehicle = { ...withPath, pathIndex: frame.progressIndex }
+  let updated = previous ? trackBridgeFall(previous, frame.prepared, context, dt) : frame.prepared
   let missedCheckpoint = state.missedCheckpoint
   if (previous) {
     const progress = advanceArcadeTimingGate(
@@ -291,18 +290,21 @@ function advanceRoadProgress(
     if (vehicle.player) missedCheckpoint = progress.missedCheckpoint
     else if (progress.missedCheckpoint || previous.missedCheckpoint) updated = { ...updated, missedCheckpoint: progress.missedCheckpoint }
   }
-  if (vehicle.player) {
-    updated = { ...updated, pathIndex: context.nearest.index, pathDistance: context.nearest.point.distance,
-      recoveryAnchorIndex: frame.recoveryAnchorIndex, recoveryReacquiredIndex: frame.recoveryReacquiredIndex }
+  return { vehicle: vehicle.player ? playerRoadProgress(state, updated, frame) : updated, missedCheckpoint }
+}
+
+// Timing gates can follow the previous arm through a crossing. Only after they
+// have run do we publish the physical road position and recovery checkpoint.
+function playerRoadProgress(state: RaceState, vehicle: RaceVehicle, frame: RoadProgressFrame): RaceVehicle {
+  const { context, previous } = frame
+  const updated = {
+    ...vehicle, pathIndex: context.nearest.index, pathDistance: context.nearest.point.distance,
+    recoveryAnchorIndex: frame.recoveryAnchorIndex, recoveryReacquiredIndex: frame.recoveryReacquiredIndex,
   }
-  if (isSafeRoadRecoverySampleForVehicle(state, updated, frame)) {
-    updated = { ...updated, lastRoadContactIndex: context.nearest.index }
-  }
-  if (frame.usesCheckpoints && previous) {
-    const checkpoint = reachedRecoveryCheckpoint(state, previous, updated, frame.wasOnRoad() && context.onRoad)
-    updated = { ...updated, recoveryCheckpoint: checkpoint }
-  }
-  return { vehicle: updated, missedCheckpoint }
+  if (isSafeRoadRecoverySampleForVehicle(state, updated, frame)) updated.lastRoadContactIndex = context.nearest.index
+  if (frame.usesCheckpoints && previous)
+    updated.recoveryCheckpoint = reachedRecoveryCheckpoint(state, previous, updated, frame.wasOnRoad() && context.onRoad)
+  return updated
 }
 
 function isSafeRoadRecoverySampleForVehicle(state: RaceState, vehicle: RaceVehicle, frame: RoadProgressFrame): boolean {
@@ -495,6 +497,21 @@ function advanceRaceTickProgressAndRecovery(
   return { vehicles, missedCheckpoint }
 }
 
+const NO_HELD_VEHICLES: ReadonlySet<string> = new Set()
+const NO_GATE_FRACTIONS: ReadonlyMap<string, readonly number[]> = new Map()
+const NO_CROSSINGS: readonly number[] = []
+
+function heldVehicles(state: RaceState): ReadonlySet<string> {
+  let held: Set<string> | undefined
+  for (const vehicle of state.vehicles) {
+    if (manualRecoveryTicksRemaining(vehicle, state.tick) > 0) {
+      held ??= new Set()
+      held.add(vehicle.id)
+    }
+  }
+  return held ?? NO_HELD_VEHICLES
+}
+
 function advanceRace(
   state: RaceState,
   playerInput: DriverInput,
@@ -508,7 +525,7 @@ function advanceRace(
   const dt = Math.min(0.05, deltaSeconds)
   const elapsed = state.elapsed + dt
   const events: RaceEvent[] = []
-  const held = new Set(state.vehicles.filter(vehicle => manualRecoveryTicksRemaining(vehicle, state.tick) > 0).map(vehicle => vehicle.id))
+  const held = heldVehicles(state)
   const tick: TickProgressContext = { playerInput, controls, held, dt, elapsed, events }
   const moved = moveRaceVehicles(state, tick, random, observeAiDecision)
   const progress = advanceRaceProgress(state, moved, tick)
@@ -533,17 +550,17 @@ function advanceRaceProgress(
   state: RaceState, moved: readonly RaceVehicle[], tick: TickProgressContext,
 ): { vehicles: RaceVehicle[]; missedCheckpoint: RaceState['missedCheckpoint']; playerGateFractions: number[] | undefined; gateFractions: ReadonlyMap<string, readonly number[]> } {
   let playerGateFractions: number[] | undefined
-  const gateFractions = new Map<string, number[]>()
+  let gateFractions: Map<string, number[]> | undefined
   const progress = advanceRaceTickProgressAndRecovery(state, moved, tick, (vehicleId, fraction) => {
+    gateFractions ??= new Map()
     const fractions = gateFractions.get(vehicleId) ?? []
     fractions.push(fraction)
     gateFractions.set(vehicleId, fractions)
     if (state.vehicles.find(vehicle => vehicle.id === vehicleId)?.player) {
-      playerGateFractions ??= []
-      playerGateFractions.push(fraction)
+      playerGateFractions = fractions
     }
   })
-  return { ...progress, playerGateFractions, gateFractions }
+  return { ...progress, playerGateFractions, gateFractions: gateFractions ?? NO_GATE_FRACTIONS }
 }
 
 function reconcilePlayerWater(state: RaceState, vehicles: RaceVehicle[]): { vehicles: RaceVehicle[]; contact: boolean } {
@@ -560,17 +577,19 @@ function reconcilePlayerWater(state: RaceState, vehicles: RaceVehicle[]): { vehi
 }
 
 function recordTickVehicleEvents(
-  state: RaceState, inputVehicles: RaceVehicle[], events: RaceEvent[],
+  state: RaceState, vehicles: RaceVehicle[], events: RaceEvent[],
   { elapsed, dt, gateFractions }: { elapsed: number; dt: number; gateFractions: ReadonlyMap<string, readonly number[]> },
 ): RaceVehicle[] {
-  const vehicles = [...inputVehicles]
-  for (const [index, vehicle] of vehicles.entries()) {
+  // The tick owns this array, created by the support/recovery projection.
+  for (let index = 0; index < vehicles.length; index++) {
+    const vehicle = vehicles[index]
+    if (!vehicle) continue
     const previous = state.vehicles[index]
     if (!previous) continue
     const recovered = events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === vehicle.id)
     if (restoreVehicleProgressAfterRecovery(vehicles, index, vehicle, previous, recovered)) continue
     if (!recovered) recordJumpAndGateEvents(state, previous, vehicle, events,
-      { elapsed, dt, gateFractions: gateFractions.get(vehicle.id) ?? [] })
+      { elapsed, dt, gateFractions: gateFractions.get(vehicle.id) ?? NO_CROSSINGS })
     if (previous.finishedAt === null && vehicle.finishedAt !== null) {
       events.push({ type: 'vehicle-finished', vehicleId: vehicle.id, time: vehicle.finishedAt })
     }
