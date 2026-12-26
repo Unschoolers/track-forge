@@ -35,7 +35,8 @@ function replyChoices(chat: HomeConversation) {
 
 function balloonContent(chat: HomeConversation) {
   const step = chat.step
-  const words = element('span', 'driver-words', step.kind === 'end' ? step.line : chat.exchange.opening)
+  const text = step.kind === 'end' ? step.line : chat.exchange.opening
+  const words = element('span', 'driver-words', chat.saveError ? 'Could not save your answer. Tap a choice to retry.' : text)
   if (step.kind === 'writing') {
     words.setAttribute('role', 'img')
     words.setAttribute('aria-label', 'Racer is thinking')

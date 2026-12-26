@@ -22,7 +22,7 @@ The game keeps up to 50 completed exchanges per registered account and racer. Al
 
 The authenticated GET and POST endpoint at `trackforge/racer-dialogue-memory/{id}` uses the session owner. The server validates each entry, checks eligibility before creating a new history and merges by UUID, then orders by timestamp and ID. It stores one document per racer in the owner's players partition. Conditional writes retry conflicts and participate in the account deletion fence and partition sweep. No history is written to progression, inventory, race logs or replays.
 
-The player can start an exchange after at most 850 ms of waiting for cloud history. Pending choices remain isolated by owner in device storage and retry on Home, foreground and connectivity changes. A stale response cannot overwrite a newer pending choice or cross an account boundary.
+The player can start an exchange after at most 850 ms of waiting for cloud history. The completed choice is committed to device storage before its reply appears; failed local saves return to the answer choices so the player can retry. Pending choices remain isolated by owner in device storage and retry on Home, foreground and connectivity changes. Cloud reconciliation retains up to 50 local and server conversations per racer, retrying locally saved records absent from the server rather than deleting them.
 
 ## Publishing and rollout
 

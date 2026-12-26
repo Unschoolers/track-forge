@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 function mount() {
-  const finish = vi.fn()
+  const finish = vi.fn(() => true)
   const exchange = composeExchange({ voice: 'bold', topic: 'racing' }, [], () => 0)
   const chat = new HomeConversation(exchange, finish, () => true)
   const screen = document.createElement('section')
@@ -124,4 +124,20 @@ it('stops updating the view when its screen lifecycle ends', () => {
   chat.expand()
   expect(stage.dataset.step).toBe('greet')
   expect(stage.querySelector('[data-tone]')).toBeNull()
+})
+
+it('keeps all choices available when the local save fails and reveals only after a successful retry', () => {
+  const { stage, chat, click, finish } = mount()
+  finish.mockReturnValueOnce(false)
+  click('racer-speech')
+  click('racer-say-optimistic')
+  vi.advanceTimersByTime(RACER_REPLY_DELAY_MS)
+  expect(stage.dataset.step).toBe('reply')
+  expect(stage.querySelector('.driver-words')?.textContent).toContain('Tap a choice to retry')
+  expect(stage.querySelectorAll('[data-tone]')).toHaveLength(4)
+  expect(chat.ending).toBeUndefined()
+  click('racer-say-optimistic')
+  vi.advanceTimersByTime(RACER_REPLY_DELAY_MS)
+  expect(stage.dataset.step).toBe('end')
+  expect(chat.ending).toBeTruthy()
 })

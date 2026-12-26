@@ -43,13 +43,21 @@
   content: '';
   position: absolute;
   right: -1.5rem;
-  top: var(--tail-y,43%);
+  top: var(--tail-position,43%);
   width: 2.6rem;
   height: 1.75rem;
   background: url('../assets/ui/speech-tail.svg') center / contain no-repeat;
   pointer-events: none;
 }
-.home-conversation:where([data-side=left][data-step=greet]) .driver-speech::after { left: -1.5rem; transform: scaleX(-1); }
+.home-conversation:where([data-side=left][data-step=greet]) .driver-speech::after { left: -1.5rem; right: auto; transform: scaleX(-1); }
+.home-conversation:where([data-side=down][data-step=greet]) .driver-speech::after {
+  left: calc(var(--tail-position, 50%) - 1.3rem); right: auto; top: calc(100% - .55rem); transform: rotate(90deg);
+}
+.home-conversation:where([data-side=up][data-step=greet]) .driver-speech::after {
+  left: calc(var(--tail-position, 50%) - 1.3rem); right: auto; top: -1.25rem; transform: rotate(-90deg);
+}
+.home-conversation:where([data-side=none][data-step=greet]) .driver-speech::after { display: none; }
+
 .driver-line { display: grid; gap: .3rem; }
 .driver-next { font: italic 800 .95rem/1 'Barlow Condensed', sans-serif; color: #a3340a; text-transform: uppercase; letter-spacing: .06em; }
 #app .home-screen .driver-close.tf-menu-action {

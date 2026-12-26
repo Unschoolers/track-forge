@@ -40,7 +40,7 @@ function deferred<T>() {
 	return { promise, resolve }
 }
 
-function setup() {
+function setup(storage = memoryStore()) {
 	let owner: string | undefined = 'owner-a'
 	let online = true
 	let summary: PlayerDialogueMemory | undefined
@@ -50,7 +50,7 @@ function setup() {
 		_id: string,
 		_entries: readonly DialogueMemory[],
 	) => Promise<readonly DialogueMemory[]> = async (_id, entries) => entries
-	const store = new BrowserDialogueRepository(memoryStore())
+	const store = new BrowserDialogueRepository(storage)
 	const readProfile = vi.fn(async () => profile)
 	const sync = vi.fn((id: string, entries: readonly DialogueMemory[]) =>
 		respond(id, entries),
@@ -131,6 +131,38 @@ describe('home dialogue', () => {
     expect(chat?.ending).toBe(selected?.reaction)
     expect(app.store.load('owner-a', racer)).toMatchObject([{ tone: 'sarcastic' }])
     await expect(app.dialogue.open('red-racer')).resolves.toBeUndefined()
+  })
+
+  it('lets the player retry a failed save and persists the choice before revealing the reaction', async () => {
+    const storage = memoryStore()
+    vi.spyOn(storage, 'set').mockReturnValueOnce(false)
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const app = setup(storage)
+    app.setOnline(false)
+    const chat = await app.dialogue.open(racer)
+    if (!chat) throw new Error('Expected a dialogue exchange.')
+    const savedAtReveal = vi.fn(() => new BrowserDialogueRepository(storage).load('owner-a', racer))
+    chat.observe(() => { if (chat.ending) savedAtReveal() }, new AbortController().signal)
+
+    chat.expand()
+    chat.answer('angry')
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    expect(chat.step.kind).toBe('reply')
+    expect(chat.saveError).toBe(true)
+    expect(chat.ending).toBeUndefined()
+    expect(app.store.load('owner-a', racer)).toEqual([])
+    expect(app.store.pending('owner-a', racer)).toEqual([])
+    expect(savedAtReveal).not.toHaveBeenCalled()
+
+    chat.answer('sarcastic')
+    expect(chat.saveError).toBe(false)
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    const saved = { ...memory(1, chat.exchange.story), at: 100, tone: 'sarcastic' }
+    expect(savedAtReveal.mock.results[0]?.value).toEqual([saved])
+    expect(app.store.pending('owner-a', racer)).toEqual([saved])
+    expect(app.uuid).toHaveBeenCalledOnce()
+    await expect(app.dialogue.open('red-racer')).resolves.toBeUndefined()
+    warning.mockRestore()
   })
 
   it('rejects a new answer for an exchange whose account has changed', async () => {
@@ -287,6 +319,46 @@ describe('home dialogue', () => {
 		expect(app.uuid).toHaveBeenCalledOnce()
 		expect(app.store.pending('owner-a', racer)).toEqual([])
 	})
+
+  it.each([
+    { method: 'GET', previouslySynced: true },
+    { method: 'POST', previouslySynced: false },
+  ])('preserves a completed abandoned-race answer after restart and stale $method history', async ({ previouslySynced }) => {
+    const storage = memoryStore()
+    const initial = setup(storage)
+    const race: PlayerDialogueMemory = {
+      markdown: '## Past\n- Left the race at Overlook.',
+      fact: { kind: 'race', track: 'Overlook', outcome: 'abandoned', at: 90 },
+    }
+    initial.setMemory(race)
+    initial.setOnline(previouslySynced)
+    const prior = await initial.dialogue.open(racer)
+    expect(prior?.exchange.story).toBe('player-race-abandoned')
+    prior?.expand()
+    prior?.answer('optimistic')
+    await vi.advanceTimersByTimeAsync(RACER_REPLY_DELAY_MS)
+    expect(prior?.step.kind).toBe('end')
+    initial.dialogue.leave()
+    const saved = { ...memory(1, 'player-race-abandoned'), at: 100 }
+
+    const restarted = setup(storage)
+    restarted.respondWith(async () => [])
+    restarted.setMemory(race)
+    const sameRace = await restarted.dialogue.open(racer)
+    expect(restarted.sync).toHaveBeenCalledExactlyOnceWith(racer, previouslySynced ? [] : [saved])
+    expect(sameRace?.exchange.story).not.toBe('player-race-abandoned')
+    expect(new BrowserDialogueRepository(storage).pending('owner-a', racer)).toEqual([saved])
+
+    restarted.respondWith(async (_id, entries) => entries)
+    await restarted.dialogue.flush()
+    expect(restarted.sync).toHaveBeenLastCalledWith(racer, [saved])
+    expect(restarted.store.pending('owner-a', racer)).toEqual([])
+
+    restarted.dialogue.leave()
+    restarted.setMemory({ ...race, fact: { kind: 'race', track: 'Overlook', outcome: 'abandoned', at: 110 } })
+    const nextRace = await restarted.dialogue.open(racer)
+    expect(nextRace?.exchange.story).toBe('player-race-abandoned')
+  })
 })
 
 it('rejects a stale answer and dismissal after leaving Home and reopening the same racer', async () => {

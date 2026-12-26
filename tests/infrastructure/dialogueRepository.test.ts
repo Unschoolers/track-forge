@@ -55,19 +55,24 @@ describe('BrowserDialogueRepository', () => {
     const serverVersion = { ...sent, recalled: 'sarcastic' as const }
     repository.append('owner-a', 'blue', concurrent)
 
-    repository.reconcile('owner-a', 'blue', [sent], [serverVersion])
+    repository.reconcile('owner-a', 'blue', [serverVersion])
 
     expect(repository.load('owner-a', 'blue')).toEqual([serverVersion, concurrent])
     expect(repository.pending('owner-a', 'blue')).toEqual([concurrent])
   })
 
-  it('drops synced local history that is absent from the server snapshot', () => {
-    const repository = new BrowserDialogueRepository(memoryStore())
-    repository.append('owner-a', 'blue', memory(1))
-    repository.reconcile('owner-a', 'blue', [memory(1)], [])
+  it('retains the newest combined history and requeues previously synced entries absent from the server', () => {
+    const storage = memoryStore()
+    const repository = new BrowserDialogueRepository(storage)
+    const synced = [memory(1), memory(51, 'paint-name')]
+    repository.reconcile('owner-a', 'blue', synced)
+    const server = Array.from({ length: 49 }, (_, index) => memory(index + 2))
 
-    expect(repository.load('owner-a', 'blue')).toEqual([])
-    expect(repository.pendingRacers('owner-a')).toEqual([])
+    repository.reconcile('owner-a', 'blue', server)
+
+    const restarted = new BrowserDialogueRepository(storage)
+    expect(restarted.load('owner-a', 'blue')).toEqual([...server, synced[1]])
+    expect(restarted.pending('owner-a', 'blue')).toEqual([synced[1]])
   })
 
   it('keeps only the latest 50 memories and their matching pending markers', () => {
@@ -85,7 +90,7 @@ describe('BrowserDialogueRepository', () => {
       const racer = `racer-${index}`
       const entry = memory(index + 1)
       repository.append('owner-a', racer, entry)
-      repository.reconcile('owner-a', racer, [entry], [entry])
+      repository.reconcile('owner-a', racer, [entry])
     }
     repository.append('owner-a', 'new-racer', memory(65, 'paint-name'))
 
@@ -107,19 +112,21 @@ describe('BrowserDialogueRepository', () => {
     warning.mockRestore()
   })
 
-  it('retains pending data in memory when a storage write fails', () => {
-    const storage: KeyValueStore = {
-      get: () => null,
-      set: () => false,
-      remove: () => false,
-    }
+  it('keeps the last durable history when an append fails and permits retry', () => {
+    const storage = memoryStore()
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const repository = new BrowserDialogueRepository(storage)
-    repository.append('owner-a', 'blue', memory(1))
-
+    expect(repository.append('owner-a', 'blue', memory(1))).toBe(true)
+    vi.spyOn(storage, 'set').mockReturnValueOnce(false)
+    expect(repository.append('owner-a', 'blue', memory(2))).toBe(false)
     expect(repository.load('owner-a', 'blue')).toEqual([memory(1)])
     expect(repository.pending('owner-a', 'blue')).toEqual([memory(1)])
     expect(warning).toHaveBeenCalledWith('Could not write dialogue cache.')
+
+    expect(repository.append('owner-a', 'blue', memory(2))).toBe(true)
+    const restarted = new BrowserDialogueRepository(storage)
+    expect(restarted.load('owner-a', 'blue')).toEqual([memory(1), memory(2)])
+    expect(restarted.pending('owner-a', 'blue')).toEqual([memory(1), memory(2)])
     warning.mockRestore()
   })
 

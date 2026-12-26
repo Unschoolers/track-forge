@@ -50,12 +50,6 @@ function encodeAccount(racers: AccountCache): string {
   return JSON.stringify({ version: STORE_VERSION, racers: Object.fromEntries(racers) })
 }
 
-function copyWith(racers: AccountCache, racer: string, value: RacerCache): AccountCache {
-  const result = new Map(racers)
-  result.set(racer, value)
-  return result
-}
-
 export class BrowserDialogueRepository {
   private readonly accounts = new Map<string, AccountCache>()
 
@@ -65,14 +59,15 @@ export class BrowserDialogueRepository {
     return this.readRacer(owner, racer).memories
   }
 
-  append(owner: string, racer: string, entry: DialogueMemory): void {
+  append(owner: string, racer: string, entry: DialogueMemory): boolean {
     const [validated] = decodeMemories([entry])
     if (!validated) throw new Error('Invalid dialogue memory.')
     const current = this.readRacer(owner, racer)
     const memories = mergeMemories(current.memories, [validated])
     const retainedIds = new Set(memories.map(memory => memory.id))
+    if (!retainedIds.has(validated.id)) return false
     const pending = [...new Set([...current.pending, validated.id])].filter(id => retainedIds.has(id))
-    this.writeRacer(owner, racer, { memories, pending })
+    return this.writeRacer(owner, racer, { memories, pending })
   }
 
   pending(owner: string, racer: string): readonly DialogueMemory[] {
@@ -88,18 +83,12 @@ export class BrowserDialogueRepository {
       .sort()
   }
 
-  reconcile(owner: string, racer: string, sent: readonly DialogueMemory[], server: readonly DialogueMemory[]): void {
-    const sentIds = new Set(decodeMemories([...sent]).map(entry => entry.id))
-    const authoritative = decodeMemories([...server])
+  reconcile(owner: string, racer: string, server: readonly DialogueMemory[]): void {
+    const authoritative = decodeMemories(server)
     const serverIds = new Set(authoritative.map(entry => entry.id))
     const current = this.readRacer(owner, racer)
-    const concurrent = current.pending
-      .filter(id => !sentIds.has(id) && !serverIds.has(id))
-      .map(id => current.memories.find(entry => entry.id === id))
-      .filter((entry): entry is DialogueMemory => entry !== undefined)
-    const memories = mergeMemories(authoritative, concurrent)
-    const retainedIds = new Set(memories.map(entry => entry.id))
-    const pending = concurrent.map(entry => entry.id).filter(id => retainedIds.has(id))
+    const memories = mergeMemories(authoritative, current.memories)
+    const pending = memories.filter(entry => !serverIds.has(entry.id)).map(entry => entry.id)
     this.writeRacer(owner, racer, { memories, pending })
   }
 
@@ -132,27 +121,29 @@ export class BrowserDialogueRepository {
     }
   }
 
-  private writeRacer(owner: string, racer: string, value: RacerCache): void {
-    if (!validOwner(owner) || !isRacerPersonalityId(racer)) return
+  private writeRacer(owner: string, racer: string, value: RacerCache): boolean {
+    if (!validOwner(owner) || !isRacerPersonalityId(racer)) return false
     const current = this.readAccount(owner)
     const bounded = new Map(current)
     if (!bounded.has(racer) && bounded.size >= MAX_RACERS) {
       const oldestSynced = [...bounded].find(([id, cached]) => id !== racer && cached.pending.length === 0)
       if (!oldestSynced) {
         console.warn('Dialogue cache reached its pending racer limit.')
-        return
+        return false
       }
       bounded.delete(oldestSynced[0])
     }
-    const next = copyWith(bounded, racer, value)
-    this.accounts.set(owner, next)
+    bounded.set(racer, value)
     try {
-      const encoded = encodeAccount(next)
+      const encoded = encodeAccount(bounded)
       if (encoded.length > MAX_STORE_LENGTH || !this.storage.set(this.key(owner), encoded)) {
-        console.warn('Could not write dialogue cache.')
+        throw new Error('Dialogue cache write failed.')
       }
+      this.accounts.set(owner, bounded)
+      return true
     } catch {
       console.warn('Could not write dialogue cache.')
+      return false
     }
   }
 
