@@ -19,8 +19,8 @@ function select(overrides: Partial<SelectBankReplyInput> = {}) {
 }
 
 describe('curated dialogue bank', () => {
-	it('loads the pilot with known racer IDs, stories, topics and stable row IDs', () => {
-		expect(dialogueBankEntries.length).toBeGreaterThanOrEqual(40)
+	it('loads the bank with known racer IDs, stories, topics and stable row IDs', () => {
+		expect(dialogueBankEntries).toHaveLength(1000)
 		expect(new Set(dialogueBankEntries.map((entry) => entry.id)).size).toBe(dialogueBankEntries.length)
 		for (const entry of dialogueBankEntries) {
 			const storyTags = entry.tags.filter((tag) => tag.startsWith('story:'))
@@ -60,13 +60,18 @@ describe('curated dialogue bank', () => {
 			track: fact.track,
 			outcome: fact.outcome,
 		}
-		expect(select({ storyId: 'player-race-lost-ghost', intention: 'optimistic', fact: withoutTime })).toBeUndefined()
+		const alternate = select({ storyId: 'player-race-lost-ghost', intention: 'optimistic', fact: withoutTime })
+		expect(alternate?.id).not.toBe(reply?.id)
+		if (alternate) {
+			const entry = dialogueBankEntries.find(({ id }) => id === alternate.id)
+			expect(entry?.slotsRequired).not.toContain('time')
+		}
 		expect(select({ storyId: 'player-race-lost-ghost', intention: 'optimistic', fact: { ...fact, track: 'Moon\nLoop' } })).toBeUndefined()
 	})
 
 	it('uses only real state mappings and rejects invalid cup facts', () => {
 		const loss: PlayerDialogueFact = { kind: 'cup', rank: 4, entrants: 8, week: 2 }
-		expect(select({ storyId: 'player-cup-place', fact: loss })).toBeUndefined()
+		expect(select({ storyId: 'player-cup-place', fact: loss })).toBeDefined()
 		expect(select({ storyId: 'player-cup-place', fact: { ...loss, rank: 0 } })).toBeUndefined()
 		expect(select({ storyId: 'player-cup-place', fact: { ...loss, entrants: 3 } })).toBeUndefined()
 		expect(select({ storyId: 'player-cup-first' })).toBeUndefined()
@@ -89,9 +94,9 @@ describe('curated dialogue bank', () => {
 			text: 'We can save beat four for unwinding before the bend.',
 			topics: ['topic:unrelated'],
 		}
-		expect(select({ recent: [repeatedId] })).toBeUndefined()
-		expect(select({ recent: [repeatedTopic] })).toBeUndefined()
-		expect(select({ recent: [repeatedPhrase] })).toBeUndefined()
+		expect(select({ recent: [repeatedId] })?.id).not.toBe(selected.id)
+		expect(select({ recent: [repeatedTopic] })?.topics.some((topic) => selected.topics.includes(topic))).not.toBe(true)
+		expect(select({ recent: [repeatedPhrase] })?.id).not.toBe(selected.id)
 	})
 
 	it('rejects invalid random draws and never substitutes another story', () => {

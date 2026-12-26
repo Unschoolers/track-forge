@@ -14,7 +14,7 @@ The most relevant available result has a fact-specific, voice-specific greeting 
 
 ## Quality and evaluation
 
-Compare dialogue scenarios over all four tones, recent Cup and ghost outcomes, and callback history. Authored reactions preserve the topic and avoid fabricated results. The pilot bank is bundled; there is no model inference.
+Compare dialogue scenarios over all four tones, recent Cup and ghost outcomes, and callback history. Authored reactions preserve the topic and avoid fabricated results. The curated bank contains 50 personality-specific lines per racer (1,000 total); there is no model inference.
 
 ## What syncs
 
