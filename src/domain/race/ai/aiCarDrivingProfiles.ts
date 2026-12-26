@@ -102,3 +102,29 @@ export const CAR_DRIVING_PROFILES = {
     lowerDifficultyReserveScale: 0.9,
   },
 } as const satisfies Record<CarId, CarDrivingProfile>
+
+/**
+ * Live Hard opponents and the simulator share these race-local decisions.
+ * The solo verifier also bundles the engine defaults above. Keeping race
+ * calibration out of that dependency path preserves replay compatibility.
+ */
+export function hardRivalProfiles(): Readonly<Record<CarId, CarDrivingProfile>> {
+  return {
+    ...CAR_DRIVING_PROFILES,
+    green: {
+      ...CAR_DRIVING_PROFILES.green,
+      technicalCornerActivation: 0.95,
+      technicalCornerPaceByDifficulty: { hard: 0.6 },
+    },
+    blue: {
+      ...CAR_DRIVING_PROFILES.blue,
+      technicalCornerActivation: 0.8,
+      technicalCornerPaceByDifficulty: { hard: 0.8 },
+      hardIceApexPaceScale: 0.8,
+    },
+    red: {
+      ...CAR_DRIVING_PROFILES.red,
+      hardIceApexPaceScale: 0.8,
+    },
+  }
+}

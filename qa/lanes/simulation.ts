@@ -15,6 +15,7 @@ import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 import { raceVehicleContext } from '@/domain/race/raceVehicleStepper'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { authoredCheckpointsForPath } from './scenarios'
+import * as drivingProfiles from '@/domain/race/ai/aiCarDrivingProfiles'
 import type { CarDrivingProfile } from '@/domain/race/ai/aiCarDrivingProfiles'
 import { validatePassingPolicy, type CarPassingPolicy } from '@/domain/race/ai/aiCarPassingPolicies'
 import {
@@ -24,6 +25,10 @@ import {
 	type LaneSample,
 	type VehicleMetrics,
 } from './monitor'
+
+// Matched CI copies this harness onto the base revision, including revisions
+// that only export engine defaults. Always measure the checked-out profiles.
+export const labHardProfiles = drivingProfiles.hardRivalProfiles?.() ?? drivingProfiles.CAR_DRIVING_PROFILES
 
 export interface LaneRunOptions {
 	/** Solo experimental player physics, with automated steering/pedal input. */
@@ -136,6 +141,12 @@ function validateModeOptions(options: LaneRunOptions): void {
 		throw new Error('Invalid lane simulation options')
 }
 
+function laneDrivingProfiles(options: LaneRunOptions) {
+	const defaults = options.difficulty === 'hard' ? labHardProfiles : undefined
+	const profiles = options.aiProfileOverrides ? { ...defaults, ...options.aiProfileOverrides } : defaults
+	return profiles ? { aiProfileOverrides: profiles } : {}
+}
+
 function createLaneRace(options: LaneRunOptions): RaceState {
 	const created = createRace({
 		path: options.path,
@@ -152,7 +163,7 @@ function createLaneRace(options: LaneRunOptions): RaceState {
 	return {
 		...created,
 		...(duelSpeedLimits ? { aiVehicleSpeedLimits: duelSpeedLimits } : {}),
-		...(options.aiProfileOverrides ? { aiProfileOverrides: options.aiProfileOverrides } : {}),
+		...laneDrivingProfiles(options),
 		...(options.aiPassingPolicyOverrides ? { aiPassingPolicyOverrides: options.aiPassingPolicyOverrides } : {}),
 		...(options.aiAiTrafficMode ? { aiAiTrafficMode: options.aiAiTrafficMode } : {}),
 		phase: 'running', countdown: 0,

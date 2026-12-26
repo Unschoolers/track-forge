@@ -23,7 +23,7 @@ try {
   // runs unchanged inside the worker; no separate approximate physics model.
   const { createLaneScenarios, decodeTrackInput, prepareLanePath } =
     await server.ssrLoadModule('/qa/lanes/scenarios.ts')
-  const { runLaneCheck } =
+  const { runLaneCheck, labHardProfiles } =
     await server.ssrLoadModule('/qa/lanes/simulation.ts')
   const { OFFICIAL_CIRCUITS } =
     await server.ssrLoadModule('/src/domain/track/officialCircuits.ts')
@@ -64,7 +64,7 @@ try {
   const playerSensitivity = workerData.playerProbes
     ? (await server.ssrLoadModule('/qa/lanes/playerStatSensitivity.ts')).runPlayerSensitivityMatrix()
     : null
-  port.postMessage({ type: 'ready', baselineProfiles: CAR_DRIVING_PROFILES,
+  port.postMessage({ type: 'ready', baselineProfiles: labHardProfiles,
     passingProfiles: CAR_PASSING_POLICIES, playerProbes, playerSensitivity })
 
   function exportTrial(run, task, scenario, entry, trialGrid) {
@@ -85,17 +85,18 @@ try {
   }
 
   function trialPolicy(task) {
-  const passingStudy = task.policyKind === 'passing'
-  if (task.policyKind !== undefined && task.policyKind !== 'passing' &&
-      task.policyKind !== 'driving') throw new Error('Unknown policy kind')
-  const baseline = (passingStudy ? CAR_PASSING_POLICIES : CAR_DRIVING_PROFILES)[task.car]
-  if (!baseline) throw new Error(`Unknown car ${task.car}`)
-  const policy = { ...baseline, ...task.changes }
-  const drivingOverrides = task.profileOverrides ? Object.fromEntries(Object.entries(task.profileOverrides).map(([car, changes]) => {
-    if (!CAR_DRIVING_PROFILES[car]) throw new Error(`Unknown override car ${car}`)
-    return [car, { ...CAR_DRIVING_PROFILES[car], ...changes }]
-  })) : { [task.car]: policy }
-  if (passingStudy && task.profileOverrides) throw new Error('Combined overrides are driving-only')
+    const drivingProfiles = task.difficulty === 'hard' ? labHardProfiles : CAR_DRIVING_PROFILES
+    const passingStudy = task.policyKind === 'passing'
+    if (task.policyKind !== undefined && task.policyKind !== 'passing' &&
+        task.policyKind !== 'driving') throw new Error('Unknown policy kind')
+    const baseline = (passingStudy ? CAR_PASSING_POLICIES : drivingProfiles)[task.car]
+    if (!baseline) throw new Error(`Unknown car ${task.car}`)
+    const policy = { ...baseline, ...task.changes }
+    const drivingOverrides = task.profileOverrides ? Object.fromEntries(Object.entries(task.profileOverrides).map(([car, changes]) => {
+      if (!drivingProfiles[car]) throw new Error(`Unknown override car ${car}`)
+      return [car, { ...drivingProfiles[car], ...changes }]
+    })) : { [task.car]: policy }
+    if (passingStudy && task.profileOverrides) throw new Error('Combined overrides are driving-only')
     return { passingStudy, policy, drivingOverrides }
   }
 

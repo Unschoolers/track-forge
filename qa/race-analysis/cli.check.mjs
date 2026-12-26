@@ -19,3 +19,9 @@ test('simulation preserves authored checkpoints and emits detailed telemetry', {
   assert.ok(diagnostics.sectors.length > 1, 'authored timing gates must be present')
   assert.ok(diagnostics.turns.length > 0, 'sampled yaw should expose turns')
 })
+
+test('recorded-input races reject grid or car overrides instead of ignoring them', () => {
+  assert.throws(() => execFileSync(process.execPath, [
+    resolve('qa/race-analysis/cli.mjs'), 'rivals', 'race.json', '--car', 'blue',
+  ], { stdio: 'pipe' }), { status: 2 })
+})

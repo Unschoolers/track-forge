@@ -38,6 +38,12 @@ the seeded Émile race, and `qa:lanes`. Keep physical braking/grip and the
 AI planner's predicted stopping ability consistent; do not tune all levels
 globally to compensate for a single hairpin regression.
 
+### Hard rival calibration
+
+`hardRivalProfiles()` in `aiCarDrivingProfiles.ts` supplies race-local Hard settings to both RaceSession and the lane simulator. The verifier bundles the engine defaults in this module, so keep new calibration inside the factory and compare the built verifier bytes. Normal, Easy and player physics retain their original settings. The optimizer also loads the profiles of the revision under test when the current QA harness runs against an older checkout.
+
+Green and Blue ease off in sharp turns based on local curvature. Red and Blue use separate ice entry targets from their engine defaults. Run the [recorded-input diagnostic](race-diagnostics.md#reproduce-a-race-against-the-recorded-player) before comparing seeded solo and traffic runs.
+
 ### Recovery-first technical-corner tuning (#315)
 
 `technicalCornerPaceScale` and `technicalCornerPursuitScale` are optional per-car driver-policy reserves for all difficulties. They smoothly fade in on local curvature, default to 1 (unchanged), and do not modify the chassis or gates. Use `node qa/optimization/reliability.mjs` to screen the expanded 48-case Hairpin matrix against its frozen starting profiles, then validate the combined candidate across all six study courses. The report preserves each failure, and candidate selection cannot introduce new recovery, timeout, or unrelated engine error debt in any compared case. No track-specific production rules are allowed. Do not copy a proposed profile into production until combined validation is clean.
