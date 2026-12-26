@@ -34,7 +34,7 @@ By default, time-weighted stats **stop at the player's recorded finish**. Rivals
 
 `npm run qa:race -- rivals path/to/race.json --seed 1` runs live AI against the recorded steering, throttle and brake inputs at 60 Hz. It uses the current race session, including the recorded garage build and starting grid. Compare `TRACKFORGE_RIVAL_DIAGNOSTIC` on the base and candidate revisions with the same seed. Check the player time and original rival times first. Input rounding, driver mistakes or a different engine revision can cause a replay to diverge.
 
-Use a completed normal Arcade race with a continuous input trace and complete events. The tool rejects manual resets and compacted controls. Recovery events cover the player’s race. Rival finish times include the regular post-finish window. The diagnostic runs offline and writes no scores, progress or ghosts.
+Use a completed normal Arcade race with a continuous input trace and complete events. The tool applies each accepted manual player reset after its logged tick and before the next control. It rejects malformed resets, requests within the recovery cooldown, and compacted controls. Reported automatic recovery events cover the player’s race. Rival finish times include the regular post-finish window. The diagnostic runs offline and writes no scores, progress or ghosts.
 
 ## Simulate a supplied track, with exactly the authored geometry
 

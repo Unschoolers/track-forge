@@ -1,8 +1,9 @@
+import { MANUAL_RECOVERY_COOLDOWN_SECONDS } from '@/application/race/manualRecoveryAvailability'
 import { MAX_CONTROL_SAMPLES, type DiagnosticControlSample } from '@/application/race/raceDiagnostics'
 import { RaceSession, RIVAL_FINISH_SECONDS, type RaceSetup } from '@/application/race/raceSession'
 import { isCarId, isDifficultyId, type Track } from '@/domain/model'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
-import { isRivalRacing, RACE_TICK_SECONDS, type RaceEvent, stepFinishingRivals, stepRace } from '@/domain/race/raceEngine'
+import { isRivalRacing, RACE_TICK_SECONDS, type RaceEvent, recoverRacePlayer, stepFinishingRivals, stepRace } from '@/domain/race/raceEngine'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import type { DriverInput, RaceState } from '@/domain/race/raceState'
 import { replayRandom } from '@/domain/race/replayContract'
@@ -13,6 +14,7 @@ import { prepareLanePath } from '../lanes/scenarios'
 const CONTROL_ROW_LENGTH: DiagnosticControlSample['length'] = 4
 // Match the results screen's rival finish window.
 const RIVAL_FINISH_TICKS = RIVAL_FINISH_SECONDS / RACE_TICK_SECONDS
+const MANUAL_RECOVERY_COOLDOWN_TICKS = Math.ceil(MANUAL_RECOVERY_COOLDOWN_SECONDS / RACE_TICK_SECONDS)
 const SPECIAL_SETUP_FIELDS = ['cupPractice', 'cupTraining', 'skinTrial', 'shopTrial', 'driftBoostRules']
 
 type Recovery = Extract<RaceEvent, { type: 'vehicle-recovered' }> & { tick: number; time: number }
@@ -55,19 +57,39 @@ function readControl(value: unknown, index: number): DriverInput {
   return { steering, throttle, braking: braking === 1 }
 }
 
-function checkEvents(events: unknown, dropped: unknown, finishTick: number): void {
+function readResetTick(tick: unknown, vehicleId: unknown, finishTick: number, priorTick: number | undefined): number {
+  if (vehicleId !== 'player' || !within(tick, 0, finishTick - 1) || !Number.isInteger(tick)) {
+    throw new Error('Invalid manual reset: expected the player and an integer tick before the finish')
+  }
+  if (priorTick !== undefined && tick < priorTick + MANUAL_RECOVERY_COOLDOWN_TICKS) {
+    throw new Error('Invalid manual reset: duplicated, out of order, or during the recovery cooldown')
+  }
+  return tick
+}
+
+function readEvent(row: unknown) {
+  if (!isRecord(row) || !isRecord(row.event)) throw new Error('Invalid recorded race event')
+  return { tick: row.tick, event: row.event }
+}
+
+function readResetTicks(events: unknown, dropped: unknown, finishTick: number): number[] {
   if (!Array.isArray(events) || dropped !== 0) throw new Error('Expected a complete race event history')
+  const resetTicks: number[] = []
   let foundFinish = false
   for (const row of events) {
-    if (!isRecord(row) || !isRecord(row.event)) throw new Error('Invalid recorded race event')
-    if (row.event.type === 'manual-reset') throw new Error('Manual resets are unsupported in rival replay')
-    if (row.event.type !== 'race-finished') continue
-    if (foundFinish || row.event.reason !== 'finished' || row.tick !== finishTick) {
+    const { tick, event } = readEvent(row)
+    if (event.type === 'manual-reset') {
+      if (foundFinish) throw new Error('Invalid manual reset after the finish event')
+      resetTicks.push(readResetTick(tick, event.vehicleId, finishTick, resetTicks.at(-1)))
+    }
+    if (event.type !== 'race-finished') continue
+    if (foundFinish || event.reason !== 'finished' || tick !== finishTick) {
       throw new Error('Expected one player control per tick through the recorded finish')
     }
     foundFinish = true
   }
   if (!foundFinish) throw new Error('Missing recorded race finish event')
+  return resetTicks
 }
 
 function isRecordedTime(value: unknown): value is number | null {
@@ -107,10 +129,22 @@ function startRace(track: Track, setup: RaceSetup, random: ReturnType<typeof rep
   }
 }
 
-function replayRace(initial: RaceState, controls: readonly DriverInput[], random: ReturnType<typeof replayRandom>) {
+function applyManualReset(state: RaceState): RaceState {
+  const recovered = recoverRacePlayer(state)
+  if (recovered === state) throw new Error(`Recorded manual reset was rejected at tick ${state.tick} in the current simulation`)
+  return recovered
+}
+
+function replayRace(initial: RaceState, controls: readonly DriverInput[], resetTicks: readonly number[], random: ReturnType<typeof replayRandom>) {
   let state = initial
+  let resetIndex = 0
   const recoveries: Recovery[] = []
   for (const control of controls) {
+    // A manual reset is logged after the last completed tick.
+    if (state.tick === resetTicks[resetIndex]) {
+      state = applyManualReset(state)
+      resetIndex++
+    }
     const step = stepRace(state, control, RACE_TICK_SECONDS, random)
     state = step.state
     for (const event of step.events) {
@@ -118,6 +152,7 @@ function replayRace(initial: RaceState, controls: readonly DriverInput[], random
     }
     if (state.phase === 'finished') break
   }
+  if (resetIndex !== resetTicks.length) throw new Error('Current simulation stopped before a recorded manual reset')
   if (!state.vehicles.some(vehicle => vehicle.player && vehicle.finishedAt !== null)) {
     throw new Error('Player did not finish with the recorded controls in the current simulation')
   }
@@ -139,22 +174,22 @@ function readReplay(exported: unknown) {
   }
   const setup = readSetup(exported.setup)
   const recordedTimes = readRecordedTimes(exported.result)
-  checkEvents(exported.events, exported.droppedEvents, playerControls.length)
+  const resetTicks = readResetTicks(exported.events, exported.droppedEvents, playerControls.length)
   const controls = Array.from(playerControls, readControl)
   const track = decodeTrack(exported.track, 1)
   if (!track) throw new Error('Invalid recorded track layout')
   prepareLanePath(track)
-  return { setup, track, recordedTimes, controls }
+  return { setup, track, recordedTimes, controls, resetTicks }
 }
 
 export function runReplayRivals(exported: unknown, seed: number) {
-  const { setup, track, recordedTimes, controls } = readReplay(exported)
+  const { setup, track, recordedTimes, controls, resetTicks } = readReplay(exported)
   const random = replayRandom(seed)
   const initial = startRace(track, setup, random)
   if (recordedTimes.size !== initial.vehicles.length || initial.vehicles.some(vehicle => !recordedTimes.has(vehicle.id))) {
     throw new Error('Recorded standings do not match the race grid')
   }
-  const { state, recoveries } = replayRace(initial, controls, random)
+  const { state, recoveries } = replayRace(initial, controls, resetTicks, random)
   return {
     track: track.name,
     seed,
