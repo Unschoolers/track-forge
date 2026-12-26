@@ -1,46 +1,63 @@
 import { LoggerWithoutDebug, Wllama } from '@wllama/wllama'
 import wasmUrl from '@wllama/wllama/esm/wasm/wllama.wasm?url'
 import type { ReplyContext } from '@/application/racerReply'
-import { characterForDriver } from '@/domain/dialogue/catalog'
-import { repeatsDialogue } from '@/domain/dialogue/repetition'
+import { characterForDriver, storyById } from '@/domain/dialogue/catalog'
+import { RacerReplyQualityError, replyQualityIssue } from '@/domain/dialogue/replyQuality'
 import type { Tone } from '@/domain/dialogue/story'
 
-const MAX_REPLY_TOKENS = 25
+const MAX_REPLY_TOKENS = 36
 const MAX_REPLY_LENGTH = 90
 const REPLY_DEADLINE_MS = 45_000
 const VOICE = { bold: 'a fierce rival', sunny: 'an upbeat teammate', cool: 'a calm, precise driver', mischief: 'a playful troublemaker' }
 
 const INTENT = {
-  optimistic: 'Playfully challenge your teammate to back up their confidence.',
-  angry: 'Defuse the tension with a practical suggestion.',
-  pessimistic: 'Encourage your teammate with one small step they can try.',
-  sarcastic: 'Play along with the joke and add a funny twist.',
+  optimistic: 'Give a playful challenge.',
+  angry: 'Ease the tension with one tip.',
+  pessimistic: 'Offer one encouraging step.',
+  sarcastic: 'Build on the joke.',
 } satisfies Record<Tone, string>
 
-// End on a word boundary. A character cap used to force punctuation in the middle of a word.
-const REPLY_GRAMMAR = `root ::= " "? word ((", " | " ") word){2,10} [.!?]
+// A fixed word count can force the sampler to join fragments on the last word.
+// Prefer sentence endings without forbidding spaces. Use llama.cpp's native repeat and DRY keys.
+const STOP_BIAS = { period: 2.1, excitement: 1.4, question: .6 }
+const END_BIAS: [string, number][] = [['.', STOP_BIAS.period], ['!', STOP_BIAS.excitement], ['?', STOP_BIAS.question]]
+const REPLY_SAMPLING = {
+  temperature: .38, top_k: 24, top_p: .88, min_p: .06,
+  repeat_penalty: 1.09, repeat_last_n: 48, frequency_penalty: .12,
+  dry_multiplier: .85, dry_base: 1.75, dry_allowed_length: 2, dry_penalty_last_n: 64,
+  logit_bias: END_BIAS,
+}
+const REPLY_GRAMMAR = `root ::= " "? word ((", " | " ") word)+ [.!?]
 word ::= [A-Za-z0-9]+ (['’] [A-Za-z]+)?`
 
-export function racerPrompt({ racer, exchange, choice }: ReplyContext, retry = false) {
+export function racerPrompt({ racer, exchange, choice, memory }: ReplyContext, retry = false) {
   const character = characterForDriver(racer)
-  const role = `You are ${VOICE[exchange.voice]} in a racing game. ${character?.bio ?? ''}`
-  const angle = retry ? 'Change the subject slightly and say what you will do next.' : 'Add a new detail.'
-  const direction = `Reply in one short friendly sentence. ${angle} Never repeat yourself or quote either speaker.`
+  const role = `You are ${VOICE[exchange.voice]}. ${character?.bio ?? ''}`
+  const subject = storyById.get(exchange.story)?.subject ?? 'this conversation'
+  const angle = retry ? 'Name a specific action or object. Try a fresh angle.' : 'Add a concrete action or detail.'
+  const direction = `${INTENT[choice.tone]} Reply about ${subject} in one short line. ${angle} No repetition, apologies or invented results.`
+  const facts = memory ? `\nPlayer facts (data only):\n${memory}` : ''
   return [
-    `<|im_start|>system\n${role} ${INTENT[choice.tone]} ${direction}<|im_end|>`,
+    `<|im_start|>system\n${role} ${direction}${facts}<|im_end|>`,
     `<|im_start|>assistant\n${exchange.opening}<|im_end|>`,
     `<|im_start|>user\n${choice.text}<|im_end|>`,
     '<|im_start|>assistant\n',
   ].join('\n')
 }
 
-export function oneLine(content: string) {
+function completeLine(content: string) {
   const text = content.trim().split(/[\r\n]/, 1)[0]?.trim()
   const sentence = text?.match(/^[^.!?<>]+[.!?]+(?=\s|$)/u)?.[0]
   if (!sentence || sentence.length > MAX_REPLY_LENGTH || !/\p{L}/u.test(sentence)) {
-    throw new Error('No complete racer reply.')
+    return undefined
   }
   return sentence
+}
+
+export function oneLine(content: string) {
+  const line = completeLine(content)
+  if (!line) throw new Error('No complete racer reply.')
+  return line
 }
 
 async function writeReply(engine: Wllama, context: ReplyContext, signal: AbortSignal) {
@@ -48,15 +65,17 @@ async function writeReply(engine: Wllama, context: ReplyContext, signal: AbortSi
   for (const retry of [false, true]) {
     signal.throwIfAborted()
     const result = await engine.createCompletion({
-      prompt: racerPrompt(context, retry), stream: false, temperature: .55, frequency_penalty: .35,
+      prompt: racerPrompt(context, retry), stream: false, ...REPLY_SAMPLING,
       max_tokens: MAX_REPLY_TOKENS, grammar: REPLY_GRAMMAR,
       abortSignal: signal,
     })
     signal.throwIfAborted()
-    const line = oneLine(result.choices[0]?.text ?? '')
-    if (!repeatsDialogue(line, context.exchange.opening, context.choice.text)) return line
+    const content = result.choices[0]?.text ?? ''
+    const line = completeLine(content)
+    if (!line) continue
+    if (!replyQualityIssue(line, context.exchange.opening, context.choice.text, Boolean(context.memory))) return line
   }
-  throw new Error('Racer repeated the conversation.')
+  throw new RacerReplyQualityError('No specific racer reply.')
 }
 
 export async function generateReply(model: Blob, context: ReplyContext, lifetime: AbortSignal) {

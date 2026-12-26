@@ -4,6 +4,7 @@ import { cupCharacters } from './cupCharacters.js'
 import { garageStories } from './garageStories.js'
 import { BUNDLED_RACERS, driverId, starterDrivers } from './identity.js'
 import { paddockCharacters } from './paddockCharacters.js'
+import { playerStories } from './playerStories.js'
 import { racingStories } from './racingStories.js'
 import { starterStories } from './starterStories.js'
 import type { DialogueCharacter, Story } from './story.js'
@@ -16,7 +17,12 @@ export const storyById: ReadonlyMap<string, Story> = new Map(
 		...garageStories,
 		...Object.values(starterStories),
 		...cupStories,
+		...playerStories,
 	].map((story) => [story.id, story]),
+)
+
+export const playerStoryIds: ReadonlySet<string> = new Set(
+	playerStories.map((story) => story.id),
 )
 
 export const charactersById: Readonly<Record<string, DialogueCharacter>> = {

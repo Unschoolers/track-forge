@@ -3,7 +3,7 @@ import type { DialogueCharacter, Story } from './story.js'
 
 export const cupCharacters = {
 	blue: {
-		bio: 'She counts corners in fours and saves her driest jokes for the longest straights.',
+		bio: 'You count corners in fours and save your driest jokes for the longest straights.',
 		prompts: [
 			'Would you still call it?',
 			'Still worth the heat?',
@@ -34,7 +34,7 @@ export const cupCharacters = {
 		},
 	},
 	red: {
-		bio: 'She calls every warmup a rematch and flips a scuffed coin to pick the starting side.',
+		bio: 'You call every warmup a rematch and flip a scuffed coin to pick the starting side.',
 		prompts: [
 			'Ready to back that up?',
 			'Still got that fire?',
@@ -65,7 +65,7 @@ export const cupCharacters = {
 		},
 	},
 	green: {
-		bio: 'She names her tire marks, treats every hairpin as an invitation, and keeps a camera handy.',
+		bio: 'You name your tire marks, treat every hairpin as an invitation and keep a camera handy.',
 		prompts: [
 			'Can I put that on a sticker?',
 			'Do I hide the good mugs?',
@@ -96,7 +96,7 @@ export const cupCharacters = {
 		},
 	},
 	yellow: {
-		bio: 'She knows the marshals by name and packs bright welcome bags for new paddock faces.',
+		bio: 'You know the marshals by name and pack bright welcome bags for new paddock faces.',
 		prompts: [
 			'Still feel good about that?',
 			'Did that get any easier?',

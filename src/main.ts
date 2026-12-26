@@ -240,7 +240,7 @@ const captureRacePerformance = (sampleLimit?: number) => ({
 })
 nearby?.setPerformanceCapture(() => captureRacePerformance(2400))
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
-const homeDialogue = browserHomeDialogue(cloudProgress, storage)
+const homeDialogue = browserHomeDialogue(cloudProgress, storage, () => controller.snapshot(), () => controller.cloudSyncInfo())
 const uiHost = new DomUiHost(uiRoot, controller, {
   homeDialogue,
   ...(playOnline ? { playOnline } : {}),

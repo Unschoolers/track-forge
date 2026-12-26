@@ -1,4 +1,5 @@
 import { composeExchange } from '@/domain/dialogue/conversation'
+import type { PlayerDialogueMemory } from '@/domain/dialogue/playerMemory'
 import type { DialogueMemory } from '@/domain/dialogue/memory'
 import type { Exchange, Tone } from '@/domain/dialogue/story'
 import type { RacerPersonality } from '@/domain/contentStudio/racerPersonality'
@@ -18,6 +19,7 @@ interface Dependencies {
   owner(): string | undefined
   online(): boolean
   readProfile(id: string): Promise<RacerPersonality>
+  readMemory(owner: string): PlayerDialogueMemory | undefined
   sync(id: string, memories: readonly DialogueMemory[]): Promise<readonly DialogueMemory[]>
   readonly store: DialogueStore
   readonly model: RacerModel
@@ -77,8 +79,11 @@ export function createHomeDialogue(deps: Dependencies) {
 
   async function prepare(owner: string, racer: string) {
     const [profile] = await Promise.all([deps.readProfile(racer), allowBriefRestore(sync(owner, racer, true))])
-    const exchange = composeExchange(profile, deps.store.load(owner, racer), deps.draw, racer)
-    return new HomeConversation(exchange, racer, deps.model, tone => finish(owner, racer, exchange, tone))
+    const isCurrent = () => owner === deps.owner()
+    const memory = () => isCurrent() ? deps.readMemory(owner) : undefined
+    const exchange = composeExchange(profile, deps.store.load(owner, racer), deps.draw, racer, memory()?.fact)
+    return new HomeConversation(exchange, racer, deps.model, tone => finish(owner, racer, exchange, tone),
+      { memory: () => memory()?.markdown ?? '', current: isCurrent })
   }
 
   async function flush(except?: string) {

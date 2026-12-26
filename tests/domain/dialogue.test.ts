@@ -4,6 +4,7 @@ import {
 	characterForDriver,
 	charactersById,
 	onTrack,
+  playerStoryIds,
 	signatureStory,
 	storyById,
 } from '@/domain/dialogue/catalog'
@@ -67,8 +68,8 @@ describe('dialogue domain', () => {
 		}
 	})
 
-	it('produces four callback choices for every registered story and voice', () => {
-		for (const story of allStories) {
+	it('produces four callback choices for every recallable story and voice', () => {
+		for (const story of allStories.filter(item => !playerStoryIds.has(item.id))) {
 			for (const voice of ['cool', 'bold', 'mischief', 'sunny'] as const) {
 				const history = Array.from({ length: 5 }, (_, index) =>
 					memory(index, story.id),

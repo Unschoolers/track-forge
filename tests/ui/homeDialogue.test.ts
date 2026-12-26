@@ -13,7 +13,7 @@ afterEach(() => {
 function mount(model: RacerModel) {
   const finish = vi.fn()
   const exchange = composeExchange({ voice: 'bold', topic: 'racing' }, [], () => 0)
-  const chat = new HomeConversation(exchange, 'red', model, finish)
+  const chat = new HomeConversation(exchange, 'red', model, finish, { memory: () => '', current: () => true })
   const screen = document.createElement('section')
   const image = document.createElement('img')
   document.body.append(screen)
@@ -44,7 +44,8 @@ it('requests a one-time download only after consent and shows dots only during a
   expect(finish).not.toHaveBeenCalled()
   expect(write.mock.calls[0]?.[0]).toEqual({
     racer: 'red',
-    exchange: { voice: chat.exchange.voice, opening: chat.exchange.opening },
+    exchange: { voice: chat.exchange.voice, opening: chat.exchange.opening, story: chat.exchange.story },
+    memory: '',
     choice: { text: chat.exchange.choices.find(item => item.tone === 'sarcastic')?.text, tone: 'sarcastic' },
   })
   release('Who needs doors anyway?')

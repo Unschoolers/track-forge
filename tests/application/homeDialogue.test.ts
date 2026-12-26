@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHomeDialogue } from '@/application/homeDialogue'
+import type { PlayerDialogueMemory } from '@/domain/dialogue/playerMemory'
+import { RacerReplyQualityError } from '@/domain/dialogue/replyQuality'
 import type { ReplyWriter } from '@/application/racerReply'
 import type { KeyValueStore } from '@/application/ports/storage'
 import type { DialogueMemory } from '@/domain/dialogue/memory'
@@ -42,6 +44,7 @@ const writer: ReplyWriter = async () => 'I’ll meet you at the next corner!'
 function setup(write: ReplyWriter = writer) {
 	let owner: string | undefined = 'owner-a'
 	let online = true
+	let summary: PlayerDialogueMemory | undefined
 	let generatedId = 0
 	let now = 100
 	let respond: (
@@ -61,6 +64,7 @@ function setup(write: ReplyWriter = writer) {
 		owner: () => owner,
 		online: () => online,
 		readProfile,
+		readMemory: () => summary,
 		sync,
 		store,
 		draw: () => 0,
@@ -73,6 +77,7 @@ function setup(write: ReplyWriter = writer) {
 		readProfile,
 		sync,
 		uuid,
+    setMemory: (next: PlayerDialogueMemory) => { summary = next },
 		setOwner: (next: string | undefined) => {
 			owner = next
 		},
@@ -91,6 +96,46 @@ function setup(write: ReplyWriter = writer) {
 afterEach(() => vi.useRealTimers())
 
 describe('home dialogue', () => {
+  it('shares the live account summary across racers and refreshes before generation', async () => {
+    const write = vi.fn(writer)
+    const app = setup(write)
+    app.setMemory({ markdown: '## Past\n- Weekly Cup rank 1 of 18.', fact: { kind: 'cup', rank: 1, entrants: 18, week: 1 } })
+    const first = await app.dialogue.open(racer)
+    expect(first?.exchange.opening).toContain('P1 of 18')
+    const other = await app.dialogue.open('red-racer')
+    expect(other?.exchange.opening).toContain('P1 of 18')
+    app.setMemory({ markdown: '## Now\n- Career level 4.' })
+    other?.expand()
+    other?.answer('optimistic')
+    await vi.waitFor(() => expect(other?.ending).toBeDefined())
+    expect(write.mock.calls[0]?.[0].memory).toBe('## Now\n- Career level 4.')
+  })
+
+  it('uses the chosen story reaction after the generator rejects two unsuitable replies', async () => {
+    const write = vi.fn<ReplyWriter>().mockRejectedValue(new RacerReplyQualityError('No specific racer reply.'))
+    const app = setup(write)
+    app.respondWith(async (_id, entries) => entries)
+    const chat = await app.dialogue.open(racer)
+    const selected = chat?.exchange.choices.find(item => item.tone === 'sarcastic')
+    chat?.expand()
+    chat?.answer('sarcastic')
+    await vi.waitFor(() => expect(chat?.ending).toBe(selected?.reaction))
+    expect(write.mock.calls[0]?.[0].choice).toEqual({ text: selected?.text, tone: 'sarcastic' })
+    expect(app.store.load('owner-a', racer)).toHaveLength(1)
+  })
+
+  it('does not start inference for an exchange whose account has changed', async () => {
+    const write = vi.fn(writer)
+    const app = setup(write)
+    const chat = await app.dialogue.open(racer)
+    app.setOwner('owner-b')
+    chat?.expand()
+    chat?.answer('optimistic')
+    await vi.waitFor(() => expect(chat?.step.kind).toBe('writing'))
+    expect(write).not.toHaveBeenCalled()
+    expect(app.store.load('owner-a', racer)).toEqual([])
+  })
+
 	it('reuses one exchange across Home re-renders for the boot', async () => {
 		const app = setup()
 		const first = await app.dialogue.open(racer)
@@ -122,7 +167,8 @@ describe('home dialogue', () => {
 		expect(chat.ending).toBe('I’ll meet you at the next corner!')
 		expect(write.mock.calls[0]?.[0]).toEqual({
 			racer,
-			exchange: { voice: chat.exchange.voice, opening: chat.exchange.opening },
+			exchange: { voice: chat.exchange.voice, opening: chat.exchange.opening, story: chat.exchange.story },
+      memory: '',
 			choice: { tone: 'optimistic', text: firstText },
 		})
 		expect(app.uuid).toHaveBeenCalledOnce()

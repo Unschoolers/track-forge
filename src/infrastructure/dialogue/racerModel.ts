@@ -5,7 +5,7 @@ function writer(model: Blob): ReplyWriter {
   return async (context, signal) => {
     const { generateReply } = await import('./racerInference')
     signal.throwIfAborted()
-    return generateReply(model, context, signal)
+    return navigator.locks.request('wheeligans-dialogue-inference', { signal }, () => generateReply(model, context, signal))
   }
 }
 

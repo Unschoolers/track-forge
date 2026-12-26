@@ -1,8 +1,10 @@
+import { RacerReplyQualityError } from '@/domain/dialogue/replyQuality'
 import type { Exchange, Tone } from '@/domain/dialogue/story'
 
 export interface ReplyContext {
   readonly racer: string
-  readonly exchange: Pick<Exchange, 'voice' | 'opening'>
+  readonly memory: string
+  readonly exchange: Pick<Exchange, 'voice' | 'opening' | 'story'>
   readonly choice: Pick<Exchange['choices'][number], 'text' | 'tone'>
 }
 
@@ -29,6 +31,7 @@ export class HomeConversation {
     private readonly racer: string,
     private readonly model: RacerModel,
     private readonly finish: (tone?: Tone) => void,
+    private readonly session: { memory(): string; current(): boolean },
   ) {}
 
   get step() { return this.state }
@@ -75,18 +78,32 @@ export class HomeConversation {
       if (!write) return this.show({ kind: 'offer' })
       signal.throwIfAborted()
       this.show({ kind: 'writing' })
-      const { voice, opening } = this.exchange
+      const { voice, opening, story } = this.exchange
       const { tone, text } = choice
-      const line = await write({ racer: this.racer, exchange: { voice, opening }, choice: { tone, text } }, signal)
+      if (!this.session.current()) return this.stop()
+      const line = await write({ racer: this.racer, exchange: { voice, opening, story }, choice: { tone, text }, memory: this.session.memory() }, signal)
       signal.throwIfAborted()
-      this.finish(choice.tone)
-      this.show({ kind: 'end', line })
+      if (!this.session.current()) return this.stop()
+      this.complete(choice.tone, line)
     } catch (error) {
-      if (signal.aborted) return
-      const message = replyError(error, this.state.kind)
-      console.warn(message)
-      this.show({ kind: 'error', message })
+      this.recover(choice.tone, error)
     }
+  }
+
+  private recover(tone: Tone, error: unknown) {
+    if (this.lifetime.signal.aborted || !this.session.current()) return this.stop()
+    if (error instanceof RacerReplyQualityError) {
+      const reaction = this.exchange.choices.find(item => item.tone === tone)?.reaction
+      if (reaction) return this.complete(tone, reaction)
+    }
+    const message = replyError(error, this.state.kind)
+    console.warn(message)
+    this.show({ kind: 'error', message })
+  }
+
+  private complete(tone: Tone, line: string) {
+    this.finish(tone)
+    this.show({ kind: 'end', line })
   }
 
   stop() {

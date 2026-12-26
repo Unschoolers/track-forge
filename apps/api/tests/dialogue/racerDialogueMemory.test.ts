@@ -106,6 +106,13 @@ it('authenticates registered owners before storage and scopes history by account
   expect(readProgress).not.toHaveBeenCalled()
 })
 
+it('accepts a fixed personalized story ID, but never persists a player summary', async () => {
+  const memory = { ...entry(1), story: 'player-cup-first' }
+  expect((await post([memory])).jsonBody).toEqual({ entries: [memory] })
+  expect((await post([{ ...memory, memory: '## Past\n- Private summary.' }])).status).toBe(400)
+  expect((await read()).jsonBody).toEqual({ entries: [memory] })
+})
+
 it('checks a non-bundled racer against the owner’s revealed rewards on first write only', async () => {
   expect((await read(customRacer)).jsonBody).toEqual({ entries: [] })
   expect(readProgress).not.toHaveBeenCalled()

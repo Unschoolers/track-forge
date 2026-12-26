@@ -20,11 +20,11 @@ vi.mock('@wllama/wllama', () => ({
 const racer = BUNDLED_RACERS.green
 const exchange = composeExchange(defaultPersonality(racer), [], () => 0, racer)
 const choice = requireFixture(exchange.choices.find(reply => reply.tone === 'sarcastic'))
-const context = { racer, exchange, choice }
+const context = { racer, exchange, choice, memory: '## Past\n- Weekly Cup rank 1 of 18.' }
 
 beforeEach(() => { vi.clearAllMocks() })
 
-it('uses the selected line and personality without sending account identifiers or serialized history', () => {
+it('uses the selected line and personality with bounded player facts but without identifiers or scripted reactions', () => {
   const prompt = racerPrompt(context)
   expect(prompt).toContain(exchange.opening)
   expect(prompt).toContain(choice.text)
@@ -33,33 +33,38 @@ it('uses the selected line and personality without sending account identifiers o
   expect(prompt).not.toContain(requireFixture(exchange.choices[0]).text)
   expect(prompt).not.toContain(choice.reaction)
   expect(prompt).toMatch(/<\|im_start\|>assistant\n$/)
-  expect(prompt).toContain('Never repeat yourself or quote either speaker.')
+  expect(prompt).toContain('No repetition, apologies or invented results.')
+  expect(prompt).toContain(context.memory)
 })
 
 it.each([
-  ['optimistic', 'Playfully challenge'],
-  ['angry', 'Defuse the tension'],
-  ['pessimistic', 'Encourage your teammate'],
-  ['sarcastic', 'Play along with the joke'],
+  ['optimistic', 'Give a playful challenge'],
+  ['angry', 'Ease the tension'],
+  ['pessimistic', 'Offer one encouraging step'],
+  ['sarcastic', 'Build on the joke'],
 ] as const)('gives the racer an intention for a %s choice without suggesting an answer', (tone, intent) => {
   const selected = requireFixture(exchange.choices.find(item => item.tone === tone))
-  const prompt = racerPrompt({ racer, exchange, choice: selected })
+  const prompt = racerPrompt({ ...context, choice: selected })
   expect(prompt).toContain(intent)
   expect(prompt).toContain(selected.text)
   expect(prompt).not.toContain(selected.reaction)
   const edited = { ...selected, reaction: 'An unrelated Studio preview.' }
-  expect(racerPrompt({ racer, exchange, choice: edited })).toBe(prompt)
+  expect(racerPrompt({ ...context, choice: edited })).toBe(prompt)
 })
 
 it('uses only the installed GGUF, caps generation and releases the worker', async () => {
   const model = new Blob(['model'])
-  engine.createCompletion.mockResolvedValueOnce({ choices: [{ text: ' I prefer a sunroof. More chatter.' }] })
+  engine.createCompletion.mockResolvedValueOnce({ choices: [{ text: ' We can drift without doors. More chatter.' }] })
   const reply = await generateReply(model, context, new AbortController().signal)
-  expect(reply).toBe('I prefer a sunroof.')
+  expect(reply).toBe('We can drift without doors.')
   expect(engine.setCompat).toHaveBeenCalledWith(null)
   expect(engine.loadModel).toHaveBeenCalledWith([model], expect.objectContaining({ n_gpu_layers: 0, n_threads: 1 }))
   expect(engine.createCompletion).toHaveBeenCalledWith(expect.objectContaining({
-    prompt: racerPrompt(context), max_tokens: 25, frequency_penalty: .35,
+    prompt: racerPrompt(context), max_tokens: 36,
+    temperature: .38, top_k: 24, top_p: .88, min_p: .06,
+    repeat_penalty: 1.09, repeat_last_n: 48, frequency_penalty: .12,
+    dry_multiplier: .85, dry_base: 1.75, dry_allowed_length: 2, dry_penalty_last_n: 64,
+    logit_bias: [['.', 2.1], ['!', 1.4], ['?', .6]],
     grammar: expect.stringContaining('word'),
   }))
   expect(engine.exit).toHaveBeenCalledOnce()
@@ -79,9 +84,9 @@ it.each(['', 'One unfinished thought', 'One\nTwo.', '<|im_end|>.', '!', 'way too
 
 it('retries an echo once on the same worker and deadline, without copying it into the next prompt', async () => {
   engine.createCompletion.mockResolvedValueOnce({ choices: [{ text: 'Who needs doors!' }] })
-    .mockResolvedValueOnce({ choices: [{ text: 'Time for a convertible!' }] })
+    .mockResolvedValueOnce({ choices: [{ text: 'Keep the doors for the pit stop!' }] })
   const line = await generateReply(new Blob(['model']), context, new AbortController().signal)
-  expect(line).toBe('Time for a convertible!')
+  expect(line).toBe('Keep the doors for the pit stop!')
   expect(engine.loadModel).toHaveBeenCalledOnce()
   expect(engine.createCompletion).toHaveBeenCalledTimes(2)
   expect(engine.createCompletion).toHaveBeenNthCalledWith(2, expect.objectContaining({
@@ -97,7 +102,23 @@ it('stops after a second looping reply without using the scripted reaction', asy
   engine.createCompletion.mockResolvedValueOnce({ choices: [{ text: 'No, no, no.' }] })
     .mockResolvedValueOnce({ choices: [{ text: 'Try it, try it!' }] })
   await expect(generateReply(new Blob(['model']), context, new AbortController().signal))
-    .rejects.toThrow('Racer repeated')
+    .rejects.toThrow('No specific racer reply')
+  expect(engine.createCompletion).toHaveBeenCalledTimes(2)
+  expect(engine.exit).toHaveBeenCalledOnce()
+})
+
+it('uses the same single retry budget for incomplete sentences and loops', async () => {
+  engine.createCompletion.mockResolvedValueOnce({ choices: [{ text: 'Too many words and no ending' }] })
+    .mockResolvedValueOnce({ choices: [{ text: 'Keep the hairpin for a proper drift!' }] })
+  await expect(generateReply(new Blob(['model']), context, new AbortController().signal)).resolves.toBe('Keep the hairpin for a proper drift!')
+  expect(engine.createCompletion).toHaveBeenCalledTimes(2)
+  expect(engine.loadModel).toHaveBeenCalledOnce()
+})
+
+it('fails after an echo and a truncated retry', async () => {
+  engine.createCompletion.mockResolvedValueOnce({ choices: [{ text: 'Who needs doors?' }] })
+    .mockResolvedValueOnce({ choices: [{ text: 'See you at' }] })
+  await expect(generateReply(new Blob(['model']), context, new AbortController().signal)).rejects.toThrow('No specific racer reply')
   expect(engine.createCompletion).toHaveBeenCalledTimes(2)
   expect(engine.exit).toHaveBeenCalledOnce()
 })

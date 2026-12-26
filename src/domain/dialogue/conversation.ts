@@ -3,9 +3,11 @@ import {
 	type RacerVoice,
 	VOICES,
 } from '../contentStudio/racerPersonality.js'
-import { onTrack, signatureStory, storyById } from './catalog.js'
+import { onTrack, playerStoryIds, signatureStory, storyById } from './catalog.js'
 import { garageStories } from './garageStories.js'
 import type { DialogueMemory } from './memory.js'
+import type { PlayerDialogueFact } from './playerMemory.js'
+import { personalizedStory } from './playerStories.js'
 import {
 	type Exchange,
 	type Lines,
@@ -160,7 +162,12 @@ function recall(
 	)
 	const candidates = history
 		.slice(0, RECALL.skipRecent)
-		.filter((entry) => !used.has(entry.story) && storyById.has(entry.story))
+		.filter(
+			(entry) =>
+				!used.has(entry.story) &&
+				storyById.has(entry.story) &&
+				!playerStoryIds.has(entry.story),
+		)
 	return candidates.length ? pick(candidates, draw) : undefined
 }
 
@@ -200,17 +207,30 @@ function nextStory(
 	return pick(useTrack ? track : garage, draw)
 }
 
+function unseenPersonalStory(
+	fact: PlayerDialogueFact | undefined,
+	history: readonly DialogueMemory[],
+): Story | undefined {
+	if (!fact) return undefined
+	const story = personalizedStory(fact)
+	return story && !history.some((entry) => entry.story === story.id && (fact.at === undefined || entry.at >= fact.at))
+		? story
+		: undefined
+}
+
 export function composeExchange(
 	personality: RacerPersonality,
 	history: readonly DialogueMemory[],
 	draw: Draw,
 	driver = '',
+	fact?: PlayerDialogueFact,
 ): Exchange {
 	const { voice } = personality
-	const past = recall(history, draw)
+	const personal = unseenPersonalStory(fact, history)
+	const past = personal ? undefined : recall(history, draw)
 	const remembered = past && storyById.get(past.story)
 	if (past && remembered) return callback(remembered, past.tone, voice)
-	const story = nextStory(personality, history, draw, driver)
+	const story = personal ?? nextStory(personality, history, draw, driver)
 	const index = VOICES.indexOf(voice)
 	const mood = streak(history)
 	const comment = mood && draw() < MOOD_CHANCE ? line(forecast[mood], index) : ''

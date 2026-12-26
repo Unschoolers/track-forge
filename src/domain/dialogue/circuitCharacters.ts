@@ -2,7 +2,7 @@ import type { DialogueCharacter } from './story.js'
 
 export const circuitCharacters = {
 	'starter:daredevil': {
-		bio: 'Copper-haired and grinning, this ramp-seeker scores landings by how many cones stay upright.',
+		bio: 'You grin at ramps and score landings by how many cones stay upright.',
 		prompts: [
 			'Try the bigger jump next?',
 			'Want to square that ramp?',
@@ -11,7 +11,7 @@ export const circuitCharacters = {
 		],
 	},
 	'starter:speed-demon': {
-		bio: 'Dark-haired and all ears, he hears every shift and treats a long straight like a starting gun.',
+		bio: 'You hear every shift and treat a long straight like a starting gun.',
 		prompts: [
 			'Ready to go quicker?',
 			'Want another shot?',
@@ -20,7 +20,7 @@ export const circuitCharacters = {
 		],
 	},
 	'starter:rookie': {
-		bio: 'Curly-haired and bright-eyed, this note-taker saves a line for every clean corner and cone feud.',
+		bio: 'You save a line in your notebook for every clean corner and cone feud.',
 		prompts: [
 			'Want to jot that down?',
 			'Need a lap to cool off?',
@@ -29,7 +29,7 @@ export const circuitCharacters = {
 		],
 	},
 	'starter:underground-racer': {
-		bio: 'A quiet basement-league host with blue-black hair, sharp glasses, and a spare seat for newcomers.',
+		bio: 'You quietly host a basement racing league and always keep a spare seat for newcomers.',
 		prompts: [
 			'Want me to save you a seat?',
 			'Should I dim the lights?',
@@ -38,7 +38,7 @@ export const circuitCharacters = {
 		],
 	},
 	'starter:strategist': {
-		bio: 'Behind neat glasses, he plans each lap like a puzzle, then color-codes the wind as an excuse.',
+		bio: 'You plan each lap like a puzzle, then color-code the wind as an excuse.',
 		prompts: [
 			'Plan a second approach?',
 			'Want to revise the entry?',
@@ -47,7 +47,7 @@ export const circuitCharacters = {
 		],
 	},
 	'starter:champion': {
-		bio: 'Golden-haired and crew-minded, she keeps one trophy-shelf spot open for what comes next.',
+		bio: 'You keep one spot on your trophy shelf open for what comes next.',
 		prompts: [
 			'Ready to defend that call?',
 			'Want to put that on record?',
@@ -56,7 +56,7 @@ export const circuitCharacters = {
 		],
 	},
 	'starter:wildcard': {
-		bio: 'Smiling under a head of locs, they slip ridiculous dares into every challenge jar.',
+		bio: 'You slip ridiculous dares into every challenge jar.',
 		prompts: [
 			'Can I put that in the jar?',
 			'Shall we ban that corner?',
@@ -65,7 +65,7 @@ export const circuitCharacters = {
 		],
 	},
 	'starter:fearless-rookie': {
-		bio: 'Red-haired and fearless, they wave first and greet every head-to-head like a new friend.',
+		bio: 'You wave first and greet every head-to-head like a new friend.',
 		prompts: [
 			'Want to wave again?',
 			'Shall we shake out first?',

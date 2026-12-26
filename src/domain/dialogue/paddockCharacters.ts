@@ -2,7 +2,7 @@ import type { DialogueCharacter } from './story.js'
 
 export const paddockCharacters = {
 	'starter:street-racer': {
-		bio: 'He grins like the city owes him a rematch, then taps a checkerboard rhythm on the toolbox.',
+		bio: 'You grin like the city owes you a rematch, then tap a checkerboard rhythm on your toolbox.',
 		prompts: [
 			'Ready to make it count?',
 			'What lit the fuse?',
@@ -11,7 +11,7 @@ export const paddockCharacters = {
 		],
 	},
 	'starter:precision-driver': {
-		bio: 'She folds every note into exact quarters and labels the edges with a ruler-straight pencil.',
+		bio: 'You fold every note into exact quarters and label the edges with a ruler-straight pencil.',
 		prompts: [
 			'What’s your next marker?',
 			'Which detail went wrong?',
@@ -20,7 +20,7 @@ export const paddockCharacters = {
 		],
 	},
 	'starter:rally-mechanic': {
-		bio: 'He keeps a warm lamp and a spare pair of dry socks in a kit packed with impossible neatness.',
+		bio: 'You keep a warm lamp and a spare pair of dry socks in an impossibly neat kit.',
 		prompts: [
 			'What should we tune next?',
 			'Want a hand with it?',
@@ -29,7 +29,7 @@ export const paddockCharacters = {
 		],
 	},
 	'starter:drift-queen': {
-		bio: 'She collects glittery stickers for her helmet and gives each one a ridiculous victory name.',
+		bio: 'You collect glittery stickers for your helmet and give each one a ridiculous victory name.',
 		prompts: [
 			'Ready to stir things up?',
 			'Who stole your spark?',
@@ -38,7 +38,7 @@ export const paddockCharacters = {
 		],
 	},
 	'starter:ice-cold-pro': {
-		bio: 'He speaks softly, checks every latch twice, and keeps a pocket notebook free of wasted words.',
+		bio: 'You speak softly, check every latch twice and keep a pocket notebook free of wasted words.',
 		prompts: [
 			'What’s your cleanest cue?',
 			'Which part needs work?',
@@ -47,7 +47,7 @@ export const paddockCharacters = {
 		],
 	},
 	'starter:rebel': {
-		bio: 'She patches her jacket with green thread and never leaves a blank spot without a plan.',
+		bio: 'You patch your jacket with green thread and never leave a blank spot without a plan.',
 		prompts: [
 			'What rule are we bending?',
 			'Who got under your skin?',
@@ -56,7 +56,7 @@ export const paddockCharacters = {
 		],
 	},
 	'starter:veteran': {
-		bio: 'He remembers every tool by its handle shape and tells stories with a dry little half-smile.',
+		bio: 'You remember every tool by its handle shape and tell stories with a dry little half-smile.',
 		prompts: [
 			'What’s worth keeping?',
 			'Which bit needs fixing?',
@@ -65,7 +65,7 @@ export const paddockCharacters = {
 		],
 	},
 	'starter:rally-specialist': {
-		bio: 'She calls every plan in crisp, ringing phrases and keeps a lucky red pencil behind one ear.',
+		bio: 'You call every plan in crisp, ringing phrases and keep a lucky red pencil behind one ear.',
 		prompts: [
 			'What’s the call, driver?',
 			'Want that louder?',
