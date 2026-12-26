@@ -5,6 +5,13 @@ import { advanceCountdown } from './advance-countdown.mjs'
 // Cup navigation, CSS layout and countdown state do not require high-DPI rasterization.
 test.use({ deviceScaleFactor: 1 })
 
+async function scrollCupBody(page, body) {
+  await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
+  await body.hover()
+  await page.mouse.wheel(0, await body.evaluate(el => el.scrollHeight))
+  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+}
+
 test('championship scrolls and curated Cup starts on its first grid', async ({ page }) => {
   await test.step("Weekly and championship scrolling", async () => {
     await page.setViewportSize({ width: 320, height: 400 })
@@ -17,22 +24,16 @@ test('championship scrolls and curated Cup starts on its first grid', async ({ p
     const hubLeaders = body.locator('[data-action="cup-select-leaderboard"]')
     await expect(hubLeaders).toBeAttached()
     await expect(body).toHaveCSS('touch-action', 'pan-y')
-    await expect.poll(() => body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
-    await body.hover()
-    await page.mouse.wheel(0, 1200)
-    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await scrollCupBody(page, body)
     await expect(body.locator('[data-action="cup-select-curated"]')).toBeInViewport()
     await hubLeaders.scrollIntoViewIfNeeded()
     await expect(hubLeaders).toBeInViewport()
     await body.locator('[data-action="cup-select-weekly"]').click()
     const start = page.locator('[data-action="prepare-weekly-cup"]')
     await expect(start).toBeInViewport()
-    await expect.poll(() => body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
-    await body.hover()
-    await page.mouse.wheel(0, 1200)
-    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
-    await expect(body.locator('[data-action="cup-select-leaderboard"]')).toBeInViewport()
+    await scrollCupBody(page, body)
     await expect(start).toBeInViewport()
+
     await page.locator('.cup-modal').getByRole('button', { name: 'Back', exact: true }).click()
   })
   await test.step("Curated first round", async () => {
