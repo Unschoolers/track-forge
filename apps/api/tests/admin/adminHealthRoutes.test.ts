@@ -29,7 +29,8 @@ it('returns an authenticated liveness timestamp and rejects other origins, metho
 })
 
 it('keeps authenticated API reachability separate from failed storage and unavailable telemetry', async () => {
-  vi.mocked(checkPlayersConnectivity).mockRejectedValue(new Error('private storage details'))
+  const activityId = '4a23b871-b552-4bda-9b54-010604f03ef2'
+  vi.mocked(checkPlayersConnectivity).mockRejectedValue(Object.assign(new Error('private storage details'), { code: 503, activityId }))
   const result = await adminOperationsHealthHandler(request('POST'), context)
   expect(result).toMatchObject({
     status: 200,
@@ -41,6 +42,10 @@ it('keeps authenticated API reachability separate from failed storage and unavai
     },
   })
   expect(JSON.stringify(result)).not.toContain('private storage details')
+  expect(JSON.stringify(result)).not.toContain(activityId)
+  expect(context.error).toHaveBeenCalledExactlyOnceWith('Admin Cosmos metadata probe failed',
+    expect.stringContaining(`"activityId":"${activityId}"`))
+  expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain('private storage details')
 })
 
 it('reports only metadata success and never probes for unauthorized requests', async () => {

@@ -1,4 +1,4 @@
-import { publishSocialNotification } from '../notifications/notificationEvents.js'
+import type { SocialNotificationPublisher } from '../notifications/notificationEvents.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { ownsReaction, reactionEntitlement } from '../../../../src/domain/progression/reactionLoadout.js'
 import { readProgress } from '../progression/repository.js'
@@ -30,7 +30,12 @@ type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: str
 type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
 type ChallengePayload = { readonly content: string; readonly reaction?: RaceReaction | undefined }
 type ChallengeReply = ChallengePayload & { readonly id: string; readonly operationId?: string }
-type ChallengeDelivery = ChallengePayload & { readonly previousTargetTime?: number; readonly replyReceipt?: ReplyReceipt | undefined }
+type ChallengeDelivery = ChallengePayload & {
+  readonly previousTargetTime?: number
+  readonly replyReceipt?: ReplyReceipt | undefined
+  readonly notify: SocialNotificationPublisher
+}
+type ChallengeSend = { readonly type: 'send'; readonly recipient: unknown; readonly content: string }
 
 function messageId(sourceId: string, createdAt: number): string {
   return `${String(createdAt).padStart(13, '0')}:${digest(JSON.stringify(['track-challenge', sourceId]))}`
@@ -112,9 +117,10 @@ async function checkDelivery(config: ApiConfig, sender: string, recipient: strin
     throw new HttpError(HTTP_STATUS.notFound, 'Player unavailable for challenges.')
 }
 
-export async function sendTrackChallenge(config: ApiConfig, sender: string, recipientName: unknown, content: string, now: number): Promise<void> {
-  const recipient = await challengeFriend(config, sender, recipientName, now)
-  await deliverTrackChallenge(config, sender, recipient, { content }, now)
+export async function sendTrackChallenge(config: ApiConfig, sender: string, command: ChallengeSend, now: number,
+  notify: SocialNotificationPublisher): Promise<void> {
+  const recipient = await challengeFriend(config, sender, command.recipient, now)
+  await deliverTrackChallenge(config, sender, recipient, { content: command.content, notify }, now)
 }
 
 function replySourceId(sender: string, operationId: string): string {
@@ -134,7 +140,8 @@ function checkReplyReceipt(receipt: ReplyReceipt, sender: string, reply: Challen
     throw new Error('Invalid challenge reply receipt.')
 }
 
-export async function replyTrackChallenge(config: ApiConfig, sender: string, reply: ChallengeReply, now: number): Promise<void> {
+export async function replyTrackChallenge(config: ApiConfig, sender: string, reply: ChallengeReply, now: number,
+  notify: SocialNotificationPublisher): Promise<void> {
   const { id, content, reaction, operationId } = reply
   if (reaction && !ownsReaction(reaction)) {
     const progress = await readProgress(config, sender)
@@ -153,7 +160,7 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, rep
       return
     }
     await deliverTrackChallenge(config, sender, saved.recipient,
-      { content, reaction, previousTargetTime: saved.previousTargetTime, replyReceipt: saved }, now)
+      { content, reaction, previousTargetTime: saved.previousTargetTime, replyReceipt: saved, notify }, now)
     return
   }
   const original = await ownedChallenge(config, sender, id, now)
@@ -169,7 +176,7 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, rep
     recipient: original.owner, previousTargetTime: original.event.targetTime, originalExpiresAt: original.expiresAt,
   } : undefined
   await deliverTrackChallenge(config, sender, original.owner,
-    { content, reaction, previousTargetTime: original.event.targetTime, replyReceipt }, now)
+    { content, reaction, previousTargetTime: original.event.targetTime, replyReceipt, notify }, now)
 }
 
 async function acknowledgeReply(config: ApiConfig, sender: string, id: string): Promise<void> {
@@ -190,7 +197,7 @@ async function acknowledgeExpiredReply(config: ApiConfig, receipt: ReplyReceipt)
   await acknowledgeReply(config, receipt.userId, receipt.id)
 }
 
-function deliveredReply(saved: ReplyReceipt, expected: ReplyReceipt): boolean {
+function deliveredReply(saved: Partial<ReplyReceipt>, expected: ReplyReceipt): boolean {
   if (saved.originalId !== expected.originalId || saved.contentDigest !== expected.contentDigest ||
       saved.reaction !== expected.reaction || saved.recipient !== expected.recipient ||
       saved.previousTargetTime !== expected.previousTargetTime || saved.originalExpiresAt !== expected.originalExpiresAt)
@@ -199,7 +206,8 @@ function deliveredReply(saved: ReplyReceipt, expected: ReplyReceipt): boolean {
   return saved.delivered === true
 }
 
-async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, payload: ChallengeDelivery, now: number): Promise<void> {
+async function prepareChallengeDelivery(config: ApiConfig, sender: string, recipient: string | undefined | null,
+  payload: ChallengeDelivery, now: number) {
   const { content, reaction, previousTargetTime, replyReceipt } = payload
   const senderName = await registeredPlayerName(config, sender)
   if (!senderName) throw new HttpError(HTTP_STATUS.conflict, 'Choose your registered player name first.')
@@ -215,6 +223,13 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   if (!event) throw new Error('Invalid challenge delivery metadata.')
   const sourceId = replyReceipt ? replyReceipt.id.slice('challenge-sent:'.length)
     : digest(JSON.stringify([sender, recipient, prepared.event.revision, Math.floor(now / DAY)]))
+  return { recipient, prepared, event, sourceId }
+}
+
+async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, payload: ChallengeDelivery,
+  now: number): Promise<void> {
+  const { replyReceipt, notify } = payload
+  const { recipient: validRecipient, prepared, event, sourceId } = await prepareChallengeDelivery(config, sender, recipient, payload, now)
   const candidate: Receipt = replyReceipt ?? { id: `challenge-sent:${sourceId}`, userId: sender,
     kind: 'track-challenge-sent', createdAt: now, ttl: QUOTA_TTL }
   const receipt = await commitWithQuota(config, candidate, 'send', now)
@@ -222,18 +237,16 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   if (!Number.isSafeInteger(createdAt) || createdAt > now ||
       (!replyReceipt && Math.floor(createdAt / DAY) !== Math.floor(now / DAY)))
     throw new Error('Invalid challenge send receipt.')
-  if (replyReceipt && deliveredReply(receipt as ReplyReceipt, replyReceipt)) return
+  if (replyReceipt && deliveredReply(receipt, replyReceipt)) return
   const expiresAt = createdAt + INBOX_RETENTION_MS
-  const record: Challenge = { id: storageId(messageId(sourceId, createdAt)), userId: recipient,
+  const record: Challenge = { id: storageId(messageId(sourceId, createdAt)), userId: validRecipient,
     kind: 'track-challenge', owner: sender, sourceId, createdAt, expiresAt,
     ttl: Math.max(1, Math.ceil((expiresAt - now) / 1000)), ...prepared, event }
   ensureDocumentFits(record)
-  await checkDelivery(config, sender, recipient)
-  await requireAcceptedFriend(config, sender, recipient, now)
+  await checkDelivery(config, sender, validRecipient)
+  await requireAcceptedFriend(config, sender, validRecipient, now)
   await commitWithQuota(config, record, 'receive', now)
-  await publishSocialNotification(config, {
-    type: 'challenge.received', id: sourceId, recipientId: recipient, occurredAt: createdAt, variables: {},
-  })
+  await notify({ type: 'challenge.received', id: sourceId, recipientId: validRecipient, occurredAt: createdAt, variables: {} })
   if (replyReceipt) await acknowledgeReply(config, receipt.userId, receipt.id)
 }
 

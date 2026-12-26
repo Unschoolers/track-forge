@@ -36,18 +36,22 @@ async function ownerFor(config: ApiConfig, row: AvatarRow, board: string, viewer
   return owner && matchesOwner(row, board, owner) ? owner : null
 }
 
+async function readAvatar(config: ApiConfig, row: AvatarRow, board: string, viewer: string) {
+  const owner = await ownerFor(config, row, board, viewer)
+  if (!owner) return
+  const progress = await readProgress(config, owner)
+  return progress ? selectCupAvatar(progress) : undefined
+}
+
 /** The caller filters hidden rows first. Bounded point reads, deduplicated per result,
  * with no profile fetch on the rank-only or leader-ghost endpoints. */
-export async function cupLeaderboardAvatars(config: ApiConfig, rows: readonly AvatarRow[], board: string, viewer: string): Promise<Map<string, CupRacerAvatar>> {
+export async function cupLeaderboardAvatars(config: ApiConfig, rows: readonly AvatarRow[], board: string, viewer: string,
+  onUnavailable: (error: unknown) => undefined): Promise<Map<string, CupRacerAvatar>> {
   const avatars = new Map<string, CupRacerAvatar>()
   const unique = [...new Map(rows.map(row => [row.id, row])).values()]
   for (let index = 0; index < unique.length; index += 6) {
     await Promise.all(unique.slice(index, index + 6).map(async row => {
-      const owner = await ownerFor(config, row, board, viewer)
-      if (!owner) return
-      const progress = await readProgress(config, owner)
-      if (!progress) return
-      const avatar = selectCupAvatar(progress)
+      const avatar = await readAvatar(config, row, board, viewer).catch(onUnavailable)
       if (avatar) avatars.set(row.id, avatar)
     }))
   }

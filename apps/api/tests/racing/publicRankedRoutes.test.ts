@@ -7,6 +7,7 @@ import { publicRankedRace } from '../../src/racing/publicRankedRaceFactory.js'
 import { ownedTrackRace } from '../../src/racing/ownedTrackRaceFactory.js'
 import { rankedSubmissionHandler } from '../../src/racing/publicRankedRoutes.js'
 import { MAX_REPLAY_BYTES } from '../../src/verification/replayContract.js'
+import { VerifierUnavailable } from '../../src/verification/verifierFailure.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
@@ -47,6 +48,7 @@ it.each([undefined, 'false', 'TRUE'])('is disabled before authentication and sto
   expect((await rankedSubmissionHandler('submit')(request(proof), context)).status).toBe(503)
   expect(gameUser).not.toHaveBeenCalled()
   expect(publicRankedRace).not.toHaveBeenCalled()
+  expect(context.error).not.toHaveBeenCalled()
 })
 
 it('also respects the main cloud switch and validates origins before processing', async () => {
@@ -102,6 +104,19 @@ it('preserves explicit retry and rejection statuses without logging proof conten
   submit.mockRejectedValueOnce(new Error(proof))
   expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 503, jsonBody: { error: 'Ranked racing temporarily unavailable.' } })
   expect(context.error).toHaveBeenCalledExactlyOnceWith('Ranked submission unavailable', expect.stringContaining('"errorType":"Error"'))
+  expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain(sessionId)
+})
+
+it.each(['public', 'owned'] as const)('logs a verifier outage safely for the %s proof route', async scope => {
+  const { submit } = enabled()
+  vi.mocked(ownedTrackRace).mockImplementation(publicRankedRace)
+  submit.mockRejectedValueOnce(new VerifierUnavailable('workerTimeout'))
+
+  expect(await rankedSubmissionHandler('submit', scope)(request(proof), context)).toMatchObject({
+    status: 503, jsonBody: { error: 'Race verification temporarily unavailable.' },
+  })
+  expect(context.error).toHaveBeenCalledExactlyOnceWith('Ranked submission unavailable',
+    expect.stringContaining('"message":"Local replay worker timed out."'))
   expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain(sessionId)
 })
 

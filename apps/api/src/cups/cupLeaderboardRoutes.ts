@@ -1,3 +1,4 @@
+import { profileReadFailure } from '../infrastructure/httpFailureTelemetry.js'
 import { relationshipId } from '../../../../src/domain/progression/friends.js'
 import { readVerifiedLeaderGhost, type VerifiedCupRival } from './cupVerifiedLeaderGhost.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -356,7 +357,7 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
   return board === SOLO_WEEKLY_BOARD && week !== undefined ? awardWeeklyCupCompletion(config, userId, week) : undefined
 }
 
-async function listLeaderboard(store: CupReadStore, origin: string | undefined, weeklyReward?: string) {
+async function listLeaderboard(store: CupReadStore, origin: string | undefined, context: InvocationContext, weeklyReward?: string) {
   const { queryRows, standingsClause, standingsParameters, leaderboardId, read, eligible, count, hiddenForViewer, config, userId, id } = store
   const [top, mine] = await Promise.all([
     queryRows<CupStandingRecord>({
@@ -378,7 +379,8 @@ async function listLeaderboard(store: CupReadStore, origin: string | undefined, 
   }
   const visibleRows = [...top, ...nearby, ...(mine ? [mine] : [])].filter(row => row.kind === 'casual-cup-best')
   const hidden = await hiddenForViewer(visibleRows)
-  const avatars = await cupLeaderboardAvatars(config, visibleRows.filter(row => !hidden(row)), leaderboardId, userId)
+  const avatars = await cupLeaderboardAvatars(config, visibleRows.filter(row => !hidden(row)), leaderboardId, userId,
+    profileReadFailure(context, 'Cup leaderboard avatar unavailable.'))
   const publicEntry = (row: CupStandingRecord): CupBoardEntry => row.kind === WITHDRAWN_CUP_RANK
     ? { name: 'Anonymous racer', car: row.car, points: 0, timeMs: row.timeMs, mine: false }
     : entry(row, id, hidden(row), avatars.get(row.id))
@@ -412,38 +414,38 @@ async function processCupPost(store: CupStore, request: HttpRequest, origin: str
   return { action: 'publish', ...(cupXp === undefined ? {} : { cupXp }) }
 }
 
-function serveCupGet(store: CupReadStore, request: HttpRequest, origin: string | undefined) {
+function serveCupGet(store: CupReadStore, request: HttpRequest, origin: string | undefined, context: InvocationContext) {
   const mode = request.query.get('response')
   if (mode === 'rank') return readRank(store, origin)
   if (mode === 'leader-ghost') return readLeaderGhost(store, origin)
   if (mode === 'verified-leader-ghost') return readVerifiedGhostRound(store, request.query, origin)
-  return listLeaderboard(store, origin)
+  return listLeaderboard(store, origin, context)
 }
 
-async function servePartitionedRewardClaim(store: CupReadStore, request: HttpRequest, origin: string | undefined) {
+async function servePartitionedRewardClaim(store: CupReadStore, request: HttpRequest, origin: string | undefined, context: InvocationContext) {
   const weeklyReward = await claimCupReward(store)
   if (request.query.get('response') === 'ack')
     return response(HTTP_STATUS.ok, { accepted: true, action: 'claim-reward', weeklyReward }, origin)
-  return listLeaderboard(store, origin, weeklyReward)
+  return listLeaderboard(store, origin, context, weeklyReward)
 }
 
-async function servePartitionedCupRequest(store: CupReadStore, category: CupCategory, request: HttpRequest, origin: string | undefined) {
-  if (request.method === 'GET') return serveCupGet(store, request, origin)
+async function servePartitionedCupRequest(store: CupReadStore, category: CupCategory, request: HttpRequest, origin: string | undefined, context: InvocationContext) {
+  if (request.method === 'GET') return serveCupGet(store, request, origin, context)
   const body = await readBody(request, MAX_WEEKLY_GHOST_JSON + 16384)
   const moderation = await reportOrBlock(store, body, origin)
   if (moderation) return moderation
-  if (body.action === 'claim-reward') return servePartitionedRewardClaim(store, request, origin)
+  if (body.action === 'claim-reward') return servePartitionedRewardClaim(store, request, origin, context)
   if (body.action !== 'withdraw') throw new HttpError(HTTP_STATUS.upgradeRequired, 'This Cup requires server-verified race proofs.')
   const { config, userId, week, now } = store
   if (week === undefined) throw new Error('Missing partitioned Cup week.')
   const retired = await withdrawPartitionedCup(config, { userId, week })
   if (!retired && await store.read()) throw new Error('Verified Cup score has no ordered attempt.')
   if (request.query.get('response') === 'ack') return response(HTTP_STATUS.ok, { accepted: true, action: 'withdraw' }, origin)
-  return listLeaderboard(await createPartitionedCupReadStore(config, userId, now, category), origin)
+  return listLeaderboard(await createPartitionedCupReadStore(config, userId, now, category), origin, context)
 }
 
-async function serveCupRequest(store: CupStore, request: HttpRequest, origin: string | undefined) {
-  if (request.method === 'GET') return serveCupGet(store, request, origin)
+async function serveCupRequest(store: CupStore, request: HttpRequest, origin: string | undefined, context: InvocationContext) {
+  if (request.method === 'GET') return serveCupGet(store, request, origin, context)
   const mutation = await processCupPost(store, request, origin)
   if ('response' in mutation) return mutation.response
   const weeklyReward = 'weeklyReward' in mutation ? mutation.weeklyReward : undefined
@@ -452,7 +454,7 @@ async function serveCupRequest(store: CupStore, request: HttpRequest, origin: st
   if (request.query.get('response') === 'ack') {
     return response(HTTP_STATUS.ok, { accepted: true, action: mutation.action, ...(weeklyReward ? { weeklyReward } : {}), ...(cupXp === undefined ? {} : { cupXp }) }, origin)
   }
-  return listLeaderboard(store, origin, weeklyReward)
+  return listLeaderboard(store, origin, context, weeklyReward)
 }
 
 export async function cupLeaderboardHandler(request: HttpRequest, context: InvocationContext) {
@@ -467,9 +469,9 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     const now = Date.now()
     const category = await readCupCategory(config, request.query, now)
     if (category.week !== undefined && usesCupPartition(category.week))
-      return await servePartitionedCupRequest(await createPartitionedCupReadStore(config, userId, now, category), category, request, origin)
+      return await servePartitionedCupRequest(await createPartitionedCupReadStore(config, userId, now, category), category, request, origin, context)
     const store = createCupStore(config, userId, now, category)
-    return await serveCupRequest(store, request, origin)
+    return await serveCupRequest(store, request, origin, context)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     logBackendException(context, 'Cup leaderboard unavailable', error)

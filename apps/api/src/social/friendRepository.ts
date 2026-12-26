@@ -1,5 +1,5 @@
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
-import { HTTP_STATUS } from '../http/httpStatus.js'
+import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 import type { Container } from '@azure/cosmos'
 import { randomUUID } from 'node:crypto'
 import { FRIEND_REQUEST_MS, MAX_FRIENDS, relationshipId, type FriendState } from '../../../../src/domain/progression/friends.js'
@@ -90,20 +90,34 @@ function requestTransition(a: State, b: State, left: Edge | undefined, now: numb
 }
 type FriendshipCommand = { action: Mutation; expected?: string; authorize?: (() => Promise<void>) | undefined }
 
-export async function mutateFriendship(container: Container, owner: string, peer: string, now: number,
-  { action, expected, authorize }: FriendshipCommand): Promise<void> {
+function requireValidPair(owner: string, peer: string): void {
   if (!validOwner(owner) || !validOwner(peer) || owner === peer) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid friend.')
+}
+
+async function writeFriendship(container: Container, beforeLeft: State | undefined, left: State,
+  beforeRight: State | undefined, right: State): Promise<boolean> {
+  const operations = [write(beforeLeft, left), write(beforeRight, right)]
+  const result = await withCosmosRetry(() => container.items.batch(operations, FRIEND_PARTITION))
+  const statuses = result.result?.map(item => item.statusCode) ?? []
+  if (statuses.length === operations.length && statuses.every(isHttpSuccess)) return true
+  if (!statuses.some(code => code === HTTP_STATUS.conflict || code === HTTP_STATUS.preconditionFailed || code === HTTP_STATUS.notFound))
+    throw new Error('Friendship transaction failed.')
+  return false
+}
+
+export async function mutateFriendship(container: Container, owner: string, peer: string, now: number,
+  { action, expected, authorize }: FriendshipCommand): Promise<Edge | undefined> {
+  requireValidPair(owner, peer)
   for (let attempt = 0; attempt < 5; attempt++) {
     await authorize?.()
     const [a, b] = await Promise.all([read(container, owner), read(container, peer)])
     const left = next(owner, a, now), right = next(peer, b, now)
-    if (!transition(left, right, action, expected, now)) return
+    const changed = transition(left, right, action, expected, now)
+    const requestedEdge = action === 'request' ? left.edges.find(edge => edge.peer === peer) : undefined
+    if (!changed) return requestedEdge
     await authorize?.()
     try {
-      const result = await withCosmosRetry(() => container.items.batch([write(a, left), write(b, right)], FRIEND_PARTITION))
-      const statuses = result.result?.map(item => item.statusCode) ?? []
-      if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return
-      if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Friendship transaction failed.')
+      if (await writeFriendship(container, a, left, b, right)) return requestedEdge
     } catch (error) { if (!conflict(error)) throw error }
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Friendship changed. Retry.')

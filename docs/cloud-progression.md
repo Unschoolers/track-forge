@@ -233,6 +233,10 @@ Online-only cutover: activity submissions require `economyProtocol: 1`. Previous
 
 Interactive Google connection from the welcome screen or Options > Profile also enables private device synchronization when the verified account supports it. The connection UI discloses which private library data is synchronized before the user connects. Consent is persisted against the verified account before queuing the Phase 3 coordinator; library work waits until idle home, so no second Enable sync confirmation is needed. Returning users who silently restore or explicitly reconnect the same remembered subject keep their existing setting, including an explicit opt-out. Existing installations without stored consent are not silently opted in on upgrade (the old preference cannot distinguish an explicit disable from never enabling); they can use Enable sync once or disconnect and explicitly connect again. Disable automatic sync remains available in Diagnostics. No public publishing, inventory import, account merging, or backend configuration change.
 
+### First cloud save
+
+Registered accounts retry a transient Cosmos create failure with the same proposed progress document, including the starting inventory and `firstSyncedAt`. The shared policy allows up to three attempts and five seconds of total retry delay. If Cosmos already committed the create, the next attempt conflicts and the API reads the winning document. It never overwrites an existing save. Guest initialization still uses the transaction that checks guest activity.
+
 ## Reward integrity (all three phases)
 
 ### Player contract

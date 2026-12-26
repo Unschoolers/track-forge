@@ -6,10 +6,9 @@ import { requireAccountNotDeleting } from '../../src/account/accountDeletionStor
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { replyTrackChallenge } from '../../src/social/trackChallengeStore.js'
-import { publishSocialNotification } from '../../src/notifications/notificationEvents.js'
+import type { SocialNotificationPublisher } from '../../src/notifications/notificationEvents.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
-vi.mock('../../src/notifications/notificationEvents.js', () => ({ publishSocialNotification: vi.fn(async () => {}) }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
 vi.mock('../../src/auth/playerNames.js', () => ({ registeredPlayerName: vi.fn(async () => 'Racer') }))
 vi.mock('../../src/social/friendService.js', () => ({
@@ -34,6 +33,9 @@ const config = { databaseId: 'test', cosmosEndpoint: 'https://example.com/', goo
 const day = 86_400_000
 const now = 1_800_000_000_000
 const operationId = 'a319a927-daf7-4762-832c-abd5add1bc14'
+function notificationPublisher() {
+  return vi.fn<SocialNotificationPublisher>(async () => {})
+}
 type Row = { id: string; userId: string; kind: string; _etag?: string; [key: string]: unknown }
 type Write = { operationType: string; resourceBody: Row; ifMatch?: string }
 
@@ -77,26 +79,28 @@ afterEach(() => vi.resetAllMocks())
 
 it('replays an acknowledged operation across UTC days without charging or delivering twice', async () => {
   const { rows, id } = setup()
+  const notify = notificationPublisher()
   const reply = { id, content: 'reply', reaction: 'smile' as const, operationId }
-  await replyTrackChallenge(config, '111', reply, now)
-  await replyTrackChallenge(config, '111', reply, now + day)
+  await replyTrackChallenge(config, '111', reply, now, notify)
+  await replyTrackChallenge(config, '111', reply, now + day, notify)
   expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(1)
   expect(rows.get('111/challenge-quota:send')?.count).toBe(1)
   expect(rows.get('222/challenge-quota:receive')?.count).toBe(1)
-  expect(publishSocialNotification).toHaveBeenCalledExactlyOnceWith(config, expect.objectContaining({
+  expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     type: 'challenge.received', recipientId: '222', occurredAt: now,
   }))
-  await expect(replyTrackChallenge(config, '111', { ...reply, content: 'different' }, now + day)).rejects.toMatchObject({ status: 409 })
-  await expect(replyTrackChallenge(config, '111', { ...reply, reaction: 'cry' }, now + day)).rejects.toMatchObject({ status: 409 })
-  await expect(replyTrackChallenge(config, '111', { ...reply, id: `${id}x` }, now + day)).rejects.toMatchObject({ status: 409 })
+  await expect(replyTrackChallenge(config, '111', { ...reply, content: 'different' }, now + day, notify)).rejects.toMatchObject({ status: 409 })
+  await expect(replyTrackChallenge(config, '111', { ...reply, reaction: 'cry' }, now + day, notify)).rejects.toMatchObject({ status: 409 })
+  await expect(replyTrackChallenge(config, '111', { ...reply, id: `${id}x` }, now + day, notify)).rejects.toMatchObject({ status: 409 })
 })
 
 it('repairs a recipient failure across midnight without a second sender charge', async () => {
   const { rows, id, failNextDelivery } = setup()
+  const notify = notificationPublisher()
   const reply = { id, content: 'reply', reaction: 'smile' as const, operationId }
   failNextDelivery()
-  await expect(replyTrackChallenge(config, '111', reply, now)).rejects.toThrow('Delivery failed')
-  await replyTrackChallenge(config, '111', reply, now + day)
+  await expect(replyTrackChallenge(config, '111', reply, now, notify)).rejects.toThrow('Delivery failed')
+  await replyTrackChallenge(config, '111', reply, now + day, notify)
   expect(rows.get('111/challenge-quota:send')?.count).toBe(1)
   expect(rows.get('222/challenge-quota:receive')?.count).toBe(1)
   expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(1)
@@ -104,9 +108,10 @@ it('repairs a recipient failure across midnight without a second sender charge',
 
 it('retains legacy same-day deduplication without an operation ID', async () => {
   const { rows, id } = setup()
+  const notify = notificationPublisher()
   const reply = { id, content: 'reply' }
-  await replyTrackChallenge(config, '111', reply, now)
-  await replyTrackChallenge(config, '111', reply, now + 1000)
+  await replyTrackChallenge(config, '111', reply, now, notify)
+  await replyTrackChallenge(config, '111', reply, now + 1000, notify)
   expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(1)
   expect(rows.get('111/challenge-quota:send')?.count).toBe(1)
 })
@@ -114,42 +119,46 @@ it('retains legacy same-day deduplication without an operation ID', async () => 
 
 it('recognizes a committed delivery after an ambiguous acknowledgment and original expiry', async () => {
   const { rows, id, failNextPatch } = setup()
+  const notify = notificationPublisher()
   const reply = { id, content: 'reply', reaction: 'smile' as const, operationId }
   failNextPatch()
-  await expect(replyTrackChallenge(config, '111', reply, now)).rejects.toThrow('Acknowledgment failed')
-  await replyTrackChallenge(config, '111', reply, now + INBOX_RETENTION_MS)
-  await replyTrackChallenge(config, '111', reply, now + INBOX_RETENTION_MS + day)
+  await expect(replyTrackChallenge(config, '111', reply, now, notify)).rejects.toThrow('Acknowledgment failed')
+  await replyTrackChallenge(config, '111', reply, now + INBOX_RETENTION_MS, notify)
+  await replyTrackChallenge(config, '111', reply, now + INBOX_RETENTION_MS + day, notify)
   expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(1)
   expect(rows.get('222/challenge-quota:receive')?.count).toBe(1)
 })
 
 it('does not start a failed delivery after the original challenge expires', async () => {
   const { rows, id, failNextDelivery } = setup()
+  const notify = notificationPublisher()
   const reply = { id, content: 'reply', operationId }
   failNextDelivery()
-  await expect(replyTrackChallenge(config, '111', reply, now)).rejects.toThrow('Delivery failed')
-  await expect(replyTrackChallenge(config, '111', reply, now + INBOX_RETENTION_MS)).rejects.toMatchObject({ status: 410 })
+  await expect(replyTrackChallenge(config, '111', reply, now, notify)).rejects.toThrow('Delivery failed')
+  await expect(replyTrackChallenge(config, '111', reply, now + INBOX_RETENTION_MS, notify)).rejects.toMatchObject({ status: 410 })
   expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(0)
 })
 
 it('does not resume a pending operation while either account is being deleted', async () => {
   const { rows, id, failNextDelivery } = setup()
+  const notify = notificationPublisher()
   const reply = { id, content: 'reply', operationId }
   failNextDelivery()
-  await expect(replyTrackChallenge(config, '111', reply, now)).rejects.toThrow('Delivery failed')
+  await expect(replyTrackChallenge(config, '111', reply, now, notify)).rejects.toThrow('Delivery failed')
   vi.mocked(requireAccountNotDeleting).mockRejectedValue(new Error('Account deleting'))
-  await expect(replyTrackChallenge(config, '111', reply, now + day)).rejects.toThrow('Account deleting')
+  await expect(replyTrackChallenge(config, '111', reply, now + day, notify)).rejects.toThrow('Account deleting')
   expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(0)
 })
 
 it('checks the sender’s saved pass before allowing seasonal reactions on a reply', async () => {
   const { rows, id } = setup()
+  const notify = notificationPublisher()
   const reply = { id, content: 'reply', reaction: 'happy-santa' as const, operationId }
-  await expect(replyTrackChallenge(config, '111', reply, now)).rejects.toMatchObject({ status: 403 })
+  await expect(replyTrackChallenge(config, '111', reply, now, notify)).rejects.toMatchObject({ status: 403 })
   rows.set('111/progress', { ...createProgress('111', now), _etag: '1', kind: 'progress',
     forgePass: { seasonId: FORGE_PASS.id, days: [], spins: [] } })
-  await expect(replyTrackChallenge(config, '111', { ...reply, reaction: 'cheeky-snowman' }, now)).rejects.toMatchObject({ status: 403 })
+  await expect(replyTrackChallenge(config, '111', { ...reply, reaction: 'cheeky-snowman' }, now, notify)).rejects.toMatchObject({ status: 403 })
   expect(rows.get('111/challenge-quota:send')).toBeUndefined()
-  await replyTrackChallenge(config, '111', reply, now)
+  await replyTrackChallenge(config, '111', reply, now, notify)
   expect(rows.get('111/challenge-quota:send')?.count).toBe(1)
 })

@@ -9,6 +9,7 @@ import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { blockChallengeSender, downloadTrackChallenge, reportChallengeSender, replyTrackChallenge, sendTrackChallenge } from './trackChallengeStore.js'
+import { socialNotificationPublisher } from '../notifications/notificationEvents.js'
 
 function decodeReply(body: Awaited<ReturnType<typeof readBody>>, id: string) {
   if (Object.keys(body).some(key => !['action', 'content', 'policyVersion', 'reaction', 'operationId'].includes(key)) ||
@@ -58,10 +59,10 @@ export async function trackChallengeHandler(request: HttpRequest, context: Invoc
     const command = decodeChallengeCommand(body, id)
     switch (command.type) {
       case 'send':
-        await sendTrackChallenge(config, owner, command.recipient, command.content, now)
+        await sendTrackChallenge(config, owner, command, now, socialNotificationPublisher(config, context))
         break
       case 'reply':
-        await replyTrackChallenge(config, owner, command, now)
+        await replyTrackChallenge(config, owner, command, now, socialNotificationPublisher(config, context))
         break
       case 'block':
         await blockChallengeSender(config, owner, command.id, now)

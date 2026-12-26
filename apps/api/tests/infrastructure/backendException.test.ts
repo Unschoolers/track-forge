@@ -56,3 +56,58 @@ it('returns bounded diagnostic records and preserves only validated build metada
   expect(record.length).toBeLessThanOrEqual(3024)
   expect(record).not.toContain('private data')
 })
+
+it('retains bounded recovery failures, including a wrapped verifier cause and Cosmos status, through the incident decoder', () => {
+  const worker = new Error('Local replay worker timed out.')
+  worker.stack = 'Error: Local replay worker timed out.\n    at verify (/srv/apps/api/src/verification/localVerifier.js:26:12)'
+  const outer = new Error('Race verification temporarily unavailable.', { cause: worker })
+  const storage = Object.assign(new Error('private account data'), { code: 'ServiceUnavailable', status: 503, substatus: 1002 })
+  const group = new AggregateError([outer, storage], 'One or more admitted Cup proof recoveries failed.')
+  storage.cause = group
+  const record = backendExceptionRecord(backendExceptionDetails(group))
+  const decoded = decodeBackendExceptionEvidence(record.slice('TF_BACKEND_EXCEPTION_V1 '.length))
+  expect(decoded?.message).toBe('One or more admitted Cup proof recoveries failed.')
+  expect(decoded?.causes).toMatchObject([
+    { message: outer.message },
+    { status: 503, substatus: 1002 },
+    { message: worker.message, source: 'apps/api/src/verification/localVerifier.js:26:12' },
+  ])
+  expect(record).not.toContain('private account data')
+  expect(decoded?.fingerprint).toMatch(/^[a-f0-9]{64}$/)
+})
+
+it('retains the timer and useful causes when a large incident needs compaction', () => {
+  const errors = Array.from({ length: 8 }, (_, index) => {
+    const error = Object.assign(new Error('Verifier response validation failed.'), { statusCode: 503, substatus: index })
+    const frame = `    at fn (/private/apps/api/src/${'a'.repeat(176)}.js:1234567:1234567)`
+    error.stack = [`Error: ${error.message}`, ...Array(12).fill(frame)].join('\n')
+    return error
+  })
+  const aggregate = new AggregateError(errors, 'Game event observation failed.')
+  aggregate.stack = errors[0]?.stack?.replace('Error: Verifier response validation failed.', 'AggregateError: Game event observation failed.')
+  const details = backendExceptionDetails(aggregate)
+  expect(details.causes).toHaveLength(3)
+  const timer = 'trackForgeGameNotificationEvents'
+  const record = backendExceptionRecord({ ...details, timer })
+  expect(record).toContain(`"timer":"${timer}"`)
+  const decoded = decodeBackendExceptionEvidence(record.slice('TF_BACKEND_EXCEPTION_V1 '.length))
+  expect(decoded?.causes).toHaveLength(3)
+  expect(decoded?.causes?.[0]?.status).toBe(503)
+  expect(decoded?.fingerprint).toMatch(/^[a-f0-9]{64}$/)
+  expect(record).toContain(`"fingerprint":"${decoded?.fingerprint}"`)
+})
+
+it('does not replace the original failure when an exception has unreadable SDK fields', () => {
+  const failure = Object.defineProperty(new Error('secret'), 'stack', { get() { throw new Error('private getter error') } })
+  const details = backendExceptionDetails(failure)
+  expect(details.message).toBe('Exception details unavailable.')
+  expect(JSON.stringify(details)).not.toMatch(/secret|private getter/)
+})
+
+it('only emits the activity ID value that passed validation', () => {
+  const activityId = '321f946e-b981-4034-9c85-204f4ad007be'
+  const get = vi.fn().mockReturnValueOnce(activityId).mockReturnValueOnce(activityId).mockReturnValue('private value')
+  const failure = Object.defineProperty(new Error('storage'), 'activityId', { get })
+  expect(backendExceptionDetails(failure).activityId).toBe(activityId)
+  expect(get).toHaveBeenCalledOnce()
+})

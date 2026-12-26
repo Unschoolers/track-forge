@@ -1,5 +1,5 @@
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
-import { logBackendException } from '../infrastructure/backendException.js'
+import { logHttpHandlerFailure } from '../infrastructure/httpFailureTelemetry.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser, registeredGameUser } from '../auth/auth.js'
@@ -86,8 +86,8 @@ export function rankedSubmissionHandler(action: Action, scope: Scope = 'public')
         return response(HTTP_STATUS.ok, await factory(config).submit(owner, sessionId, raw), origin)
       })
     } catch (error) {
+      logHttpHandlerFailure(context, 'Ranked submission unavailable', error)
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      logBackendException(context, 'Ranked submission unavailable', error)
       return response(HTTP_STATUS.serviceUnavailable, { error: 'Ranked racing temporarily unavailable.' }, origin)
     }
   }

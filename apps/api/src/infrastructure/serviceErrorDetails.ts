@@ -5,12 +5,13 @@ function numeric(value: unknown): number | undefined {
 }
 export function serviceErrorDetails(error: unknown) {
   const value = error && typeof error === 'object' ? error as Record<string, unknown> : {}
-  const activityId = typeof value.activityId === 'string' && uuid.test(value.activityId) ? value.activityId : undefined
+  const rawActivityId = value.activityId
+  const activityId = typeof rawActivityId === 'string' && uuid.test(rawActivityId) ? rawActivityId : undefined
   const errorType = ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'ErrorResponse', 'RestError', 'TimeoutError', 'AbortError'].find(name => name === value.name) ?? 'UnknownError'
   return {
     errorType,
-    status: numeric(value.statusCode ?? value.code ?? value.status),
-    substatus: numeric(value.substatus ?? value.subStatusCode ?? value.subStatus),
+    status: numeric(value.statusCode) ?? numeric(value.code) ?? numeric(value.status),
+    substatus: numeric(value.substatus) ?? numeric(value.subStatusCode) ?? numeric(value.subStatus),
     ...(activityId ? { activityId } : {}),
   }
 }
