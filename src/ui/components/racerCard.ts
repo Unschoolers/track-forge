@@ -54,7 +54,7 @@ function createCardBack(seasonTitle: string | undefined) {
   const title = element('span', 'reward-card-back-title', GAME_NAME)
   const seal = element('span', 'reward-card-seal')
   const logo = element('img', 'reward-card-logo')
-  logo.src = `${import.meta.env.BASE_URL}icons/icon-512.png`
+  logo.src = `${import.meta.env.BASE_URL}icons/wheeligans-mark.png`
   logo.alt = ''
   logo.draggable = false
   seal.append(logo)

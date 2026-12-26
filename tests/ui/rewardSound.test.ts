@@ -119,7 +119,7 @@ it('waits for a tap on an earned seasonal card before celebrating', () => {
   const sounds = mount(root)
   const card = requireFixture(root.querySelector<HTMLElement>('.racer-reveal-card'))
   const logo = requireFixture(root.querySelector<HTMLImageElement>('.reward-card-logo'))
-  expect(logo.src).toContain('/icons/icon-512.png')
+  expect(logo.src).toContain('/icons/wheeligans-mark.png')
   expect(card.dataset.revealed).toBe('false')
   vi.advanceTimersByTime(3000)
   expect(sounds).toEqual([])
