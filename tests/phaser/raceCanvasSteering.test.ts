@@ -28,6 +28,13 @@ vi.mock('@/phaser/rendering/treeRenderer', () => ({ renderTrees: vi.fn() }))
 vi.mock('@/phaser/rendering/terrainRenderer', () => ({ buildTerrainPresentation: vi.fn(() => []), renderTerrainPrimitives: vi.fn() }))
 vi.mock('@/phaser/rendering/environmentRenderer', () => ({ GroundTextureRenderer: class { render() {} destroy() {} } }))
 vi.mock('@/phaser/rendering/sceneryRenderer', () => ({ SceneryRenderer: class { render() {} destroy() {} } }))
+vi.mock('@/phaser/rendering/vehicleShadowRenderer', () => ({
+  VehicleShadowRenderer: class {
+    draw() {}
+    endFrame() {}
+    destroy() {}
+  },
+}))
 
 import { RaceInputController } from '@/phaser/input/raceInput'
 import { RaceScene } from '@/phaser/scenes/RaceScene'

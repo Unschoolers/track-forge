@@ -12,6 +12,7 @@ import { getVehicleArtwork, resolveVehicleLightAnchors, vehiclePaintColor, VEHIC
 
 import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import type { VehicleShadowRenderer } from './vehicleShadowRenderer'
 import type { VehicleBodyPainter } from './vehicleSpriteRenderer'
 
 export type VehicleGeometry = VehicleArtwork
@@ -182,6 +183,19 @@ function drawVehicleBody(
   for (const lamp of artwork.taillights) graphics.fillCircle(lamp.x, lamp.y, braking ? 2.1 : 1.5)
 }
 
+const BRAKE_LENS = { depth: 2.2, span: 4.6, color: 0xff1629, coreDepth: 1, coreSpan: 3.4, coreColor: 0xffc5ac }
+const LENS_CENTER = .5
+
+// Vehicle-local +X points forward. Keep the bright strip across the bumper
+// and let the additive night layer supply the surrounding light.
+function paintBrakeLenses(graphics: Phaser.GameObjects.Graphics, anchors: readonly Vector2[]): void {
+  const { depth, span, coreDepth, coreSpan } = BRAKE_LENS
+  graphics.fillStyle(BRAKE_LENS.color, 1)
+  for (const { x, y } of anchors) graphics.fillRect(x - depth * LENS_CENTER, y - span * LENS_CENTER, depth, span)
+  graphics.fillStyle(BRAKE_LENS.coreColor, 1)
+  for (const { x, y } of anchors) graphics.fillRect(x - coreDepth * LENS_CENTER, y - coreSpan * LENS_CENTER, coreDepth, coreSpan)
+}
+
 export function renderVehicles(
   graphics: Phaser.GameObjects.Graphics,
   vehicles: readonly RaceVehicle[],
@@ -200,10 +214,7 @@ export function renderVehicles(
     graphics.rotateCanvas(vehicle.angle)
     graphics.scaleCanvas(scaleX, scaleY)
     if (!painted) drawVehicleBody(graphics, vehicle.car, vehicle.braking, 1)
-    else {
-      graphics.fillStyle(0xff3038, 1)
-      for (const lamp of resolveVehicleLightAnchors(vehicle.car, vehicle.player ? playerSkin : undefined).taillights) graphics.fillCircle(lamp.x, lamp.y, 2.1)
-    }
+    else paintBrakeLenses(graphics, resolveVehicleLightAnchors(vehicle.car, vehicle.player ? playerSkin : undefined).taillights)
     graphics.restore()
   }
 }
@@ -276,7 +287,8 @@ export function renderNearbyVehicle(
   graphics: Phaser.GameObjects.Graphics,
   pose: NearbyVehiclePose,
   painter?: VehicleBodyPainter,
-  shadows?: Phaser.GameObjects.Graphics,
+  shadows?: Pick<VehicleShadowRenderer, 'draw'>,
+  raised = false,
 ): void {
   const scale = elevationVisualScale(pose.z)
   const body = { angle: pose.angle, scaleX: scale, scaleY: scale, depth: graphics.depth }
@@ -285,19 +297,13 @@ export function renderNearbyVehicle(
       ...body, y: pose.y, slot: pose.slot, skinId: pose.skin, neonColor: pose.neonColor,
     })
     : painter?.draw(pose.car, pose.x, pose.y, body)
-  const shadow = painted && shadows ? shadows : graphics
-  shadow.save()
-  shadow.translateCanvas(pose.x, pose.y)
-  shadow.rotateCanvas(pose.angle)
-  shadow.scaleCanvas(VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE)
-  shadow.fillStyle(0x050b11, 0.2)
-  shadow.fillEllipse(2, 3, 34, 17)
-  shadow.restore()
+  shadows?.draw(nearbyShadow(pose), raised)
+  if (painted) return
   graphics.save()
   graphics.translateCanvas(pose.x, pose.y)
   graphics.rotateCanvas(pose.angle)
   graphics.scaleCanvas(scale, scale)
-  if (!painted) drawVehicleBody(graphics, pose.car, false)
+  drawVehicleBody(graphics, pose.car, false)
   graphics.restore()
 }
 
@@ -334,18 +340,20 @@ export function projectVehicleContactShadow(vehicle: VehicleShadowPose & { reado
   }
 }
 
-function drawVehicleShadow(graphics: Phaser.GameObjects.Graphics, shadow: VehicleShadow): void {
-  graphics.save()
-  graphics.translateCanvas(shadow.center.x, shadow.center.y)
-  graphics.rotateCanvas(shadow.angle)
-  graphics.fillStyle(0x020403, shadow.alpha)
-  graphics.fillEllipse(0, 0, shadow.length, shadow.width)
-  graphics.restore()
+const NEARBY_SHADOW = { x: 2, y: 3, length: 34, width: 17, alpha: .2 }
+
+function nearbyShadow(pose: NearbyVehiclePose): VehicleShadow {
+  const { x, y, length, width, alpha } = NEARBY_SHADOW
+  const cos = Math.cos(pose.angle) * VEHICLE_VISUAL_SCALE
+  const sin = Math.sin(pose.angle) * VEHICLE_VISUAL_SCALE
+  return {
+    center: { x: pose.x + x * cos - y * sin, y: pose.y + x * sin + y * cos },
+    angle: pose.angle, length: length * VEHICLE_VISUAL_SCALE, width: width * VEHICLE_VISUAL_SCALE, alpha,
+  }
 }
 
 export function renderVehicleShadows(
-  groundGraphics: Phaser.GameObjects.Graphics,
-  bridgeGraphics: Phaser.GameObjects.Graphics,
+  shadows: Pick<VehicleShadowRenderer, 'draw'>,
   vehicles: readonly RaceVehicle[],
   path: RoadPath,
   night: boolean,
@@ -360,10 +368,9 @@ export function renderVehicleShadows(
       : undefined
     const shadow = projectVehicleShadow(vehicle, path.terrainSurface, night, bridgeHeight)
     if (!shadow) continue
-    const graphics = bridgeHeight === undefined ? groundGraphics : bridgeGraphics
-    drawVehicleShadow(graphics, shadow)
+    shadows.draw(shadow, bridgeHeight !== undefined)
     // Night already uses a close ambient shadow; do not double its opacity.
     const contact = night ? null : projectVehicleContactShadow(vehicle)
-    if (contact) drawVehicleShadow(graphics, contact)
+    if (contact) shadows.draw(contact, bridgeHeight !== undefined)
   }
 }

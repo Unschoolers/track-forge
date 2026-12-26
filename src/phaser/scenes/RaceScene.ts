@@ -1,3 +1,5 @@
+import { VehicleShadowRenderer } from '@/phaser/rendering/vehicleShadowRenderer'
+import { VehicleLightRenderer } from '@/phaser/rendering/vehicleLightRenderer'
 import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
 import { shopAppearanceWithTrial, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { GraphicsQuality } from '@/application/ports/storage'
@@ -17,7 +19,6 @@ import {
   createNightLampGraphics,
   createNightLampSprites,
   type NightLampBatch,
-  renderNightLights,
 } from '@/phaser/rendering/nightRenderer'
 import {
   renderRaceTrackGeometryBase,
@@ -119,10 +120,9 @@ export class RaceScene extends Phaser.Scene {
   private vehicleLayers: { visible: RaceVehicle[], lower: RaceVehicle[], upper: RaceVehicle[] } | undefined
   private roadVisibilityBounds: WorldBounds | undefined
   private updateRoadRibbonVisibility: RaceTrackVisibility | undefined
-  private shadowGraphics?: Phaser.GameObjects.Graphics
+  private vehicleShadows: VehicleShadowRenderer | undefined
   private vehicleGraphics?: Phaser.GameObjects.Graphics
   private upperVehicleGraphics?: Phaser.GameObjects.Graphics
-  private upperShadowGraphics: Phaser.GameObjects.Graphics | undefined
   private vehicleSprites: VehicleSpriteRenderer | undefined
   private topperSprites: TopperSpriteRenderer | undefined
   private isCoveredByBridgeDeck: BridgeDeckOcclusion | undefined
@@ -140,7 +140,7 @@ export class RaceScene extends Phaser.Scene {
   private bridgeGraphics: { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds; primitives: number }[] = []
   private staticGraphicsVisibilityBounds: WorldBounds | undefined
   private nightBeamRenderer: NightBeamRenderer | undefined
-  private nightLightGraphics?: Phaser.GameObjects.Graphics
+  private vehicleLights: VehicleLightRenderer | undefined
   private checkpointGraphics: RaceCheckpointBatch[] = []
   private renderedNextCheckpoint: number | undefined
   private snapshot: AppSnapshot | undefined
@@ -253,11 +253,10 @@ export class RaceScene extends Phaser.Scene {
     }
     const ground = { nativeParticles: this.nativeParticles !== undefined, desert: this.desertParticles, tireColors }
     this.raceEffectLayers = [ground, { ...ground, raised: true }]
-    if (night) this.nightBeamRenderer = new NightBeamRenderer(this, Phaser.BlendModes.ADD)
-    this.nightLightGraphics = this.add
-      .graphics()
-      .setDepth(WORLD_RENDER_DEPTH.nightLight)
-      .setBlendMode(Phaser.BlendModes.ADD)
+    if (night) {
+      this.nightBeamRenderer = new NightBeamRenderer(this, Phaser.BlendModes.ADD)
+      this.vehicleLights = new VehicleLightRenderer(this, Phaser.BlendModes.ADD)
+    }
   }
 
   private recordRendererDimensions(): void {
@@ -272,24 +271,15 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private createVehicleLayers(snapshot: AppSnapshot, night: boolean, playerId: string | undefined): PlayerTireColors | undefined {
-    this.shadowGraphics = this.add
-      .graphics()
-      .setDepth(WORLD_RENDER_DEPTH.vehicleShadow)
+    this.vehicleShadows = new VehicleShadowRenderer(this)
     this.vehicleGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.lowerVehicle)
     this.upperVehicleGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
-    this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
     const quality = snapshot.preferences.graphicsQuality ?? 'medium'
-    const reducedMotion = this.reducedMotion
-    const webgl = this.game.renderer?.type === Phaser.WEBGL
-    const rarityEffects = new PaintRarityEffects(this, quality, night, reducedMotion, webgl && typeof this.add.particles === 'function')
-    const reflectionLight = this.raceSun?.reflectionLight ?? {
-      angle: night ? -.65 : Math.atan2(-WORLD_LIGHTING.sunShadowDirection.y, -WORLD_LIGHTING.sunShadowDirection.x),
-      strength: night ? .66 : .56,
-    }
+    const { rarityEffects, reflectionLight } = this.vehicleLighting(quality, night)
     const race = this.raceSession.snapshot()
     const setup = race.setup
     const garage = snapshot.quests?.ledger.paintGarage
@@ -297,13 +287,24 @@ export class RaceScene extends Phaser.Scene {
     const lineup = setup?.mode === 'nearby' ? localLineupAppearance(nearbyPaints, setup.car) : undefined
     const playerAppearance = lineup ?? this.racePlayerAppearance(snapshot, setup)
     const skin = seasonalVehicleBitmap(playerAppearance.skin)
-    this.topperSprites = new TopperSpriteRenderer(this, reducedMotion)
+    this.topperSprites = new TopperSpriteRenderer(this, this.reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, garage,
-      { ghost: race.ghost ?? undefined, nearbyPaints, loadNearbySkin: loadStudioSkin, skin, sun: this.raceSun, rarityEffects, reflectionLight: {
-        ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
-      }, playerAppearance, shopTrial: setup?.shopTrial })
+      { ghost: race.ghost ?? undefined, nearbyPaints, loadNearbySkin: loadStudioSkin, skin,
+        sun: this.raceSun, rarityEffects, reflectionLight, playerAppearance, shopTrial: setup?.shopTrial })
     this.createLightTrails(quality, playerAppearance, setup)
     return playerTireColors(playerId, playerAppearance, setup?.shopTrial)
+  }
+
+  private vehicleLighting(quality: GraphicsQuality, night: boolean) {
+    const reducedMotion = this.reducedMotion
+    const webgl = this.game.renderer?.type === Phaser.WEBGL
+    const rarityEffects = new PaintRarityEffects(this, quality, night, reducedMotion, webgl && typeof this.add.particles === 'function')
+    const reflectionLight = this.raceSun?.reflectionLight ?? {
+      angle: night ? -.65 : Math.atan2(-WORLD_LIGHTING.sunShadowDirection.y, -WORLD_LIGHTING.sunShadowDirection.x),
+      strength: night ? .66 : .56,
+    }
+    const dynamic = webgl && quality !== 'low' && !reducedMotion
+    return { rarityEffects, reflectionLight: { ...reflectionLight, night, dynamic } }
   }
 
   private createLightTrails(quality: GraphicsQuality, appearance: ShopAppearance, setup: RaceSetup | null): void {
@@ -453,22 +454,23 @@ export class RaceScene extends Phaser.Scene {
     this.lampGraphics.push(...glowBatches)
   }
 
-  override update(_time: number, _deltaMilliseconds: number): void {
-    if (
-      !this.vehicleGraphics ||
-      !this.shadowGraphics ||
-      !this.upperVehicleGraphics ||
-      !this.effectGraphics ||
-      !this.lowerRaceEffects ||
-      !this.upperRaceEffects ||
-      !this.snapshot
-    ) return
-    const benchmark = this.racePerformance?.beginUpdate()
+  private layersReady(): boolean {
+    return Boolean(this.vehicleGraphics && this.vehicleShadows && this.upperVehicleGraphics &&
+      this.effectGraphics && this.lowerRaceEffects && this.upperRaceEffects && this.snapshot)
+  }
+
+  private beginRaceUpdate(benchmark: RacePerformance | undefined): void {
     const runId = this.raceSession.snapshot().runId
     if (runId !== undefined) this.frameDiagnostics?.beginUpdate(runId)
     this.snapshot = this.controller.snapshot()
     benchmark?.beginSimulation()
     this.frameDiagnostics?.beginSimulation()
+  }
+
+  override update(_time: number, _deltaMilliseconds: number): void {
+    if (!this.layersReady()) return
+    const benchmark = this.racePerformance?.beginUpdate()
+    this.beginRaceUpdate(benchmark)
     // Use one real display-frame delta for physics accumulation and camera
     // following. Phaser's smoothed scene delta can diverge at high refresh.
     const frameSeconds = Math.max(0, this.game.loop.rawDelta / 1000)
@@ -560,12 +562,10 @@ export class RaceScene extends Phaser.Scene {
 
   private renderRaceEffects(race: RaceState, player: RaceVehicle | undefined, cameraRotation: number, frameSeconds: number,
     playerRecovery: number | undefined): void {
-    const { vehicleGraphics, shadowGraphics, upperVehicleGraphics, effectGraphics, lowerRaceEffects, upperRaceEffects } = this
-    if (!vehicleGraphics || !shadowGraphics || !upperVehicleGraphics || !effectGraphics || !lowerRaceEffects || !upperRaceEffects) return
+    const { vehicleGraphics, upperVehicleGraphics, effectGraphics, lowerRaceEffects, upperRaceEffects } = this
+    if (!vehicleGraphics || !upperVehicleGraphics || !effectGraphics || !lowerRaceEffects || !upperRaceEffects) return
     vehicleGraphics.clear()
-    shadowGraphics.clear()
     upperVehicleGraphics.clear()
-    this.upperShadowGraphics?.clear()
     this.beginVehicleFrame(race, frameSeconds)
     effectGraphics.clear()
     const [ground, bridge] = this.raceEffectLayers
@@ -636,11 +636,11 @@ export class RaceScene extends Phaser.Scene {
   ): RaceVehicle[] {
     const snapshot = this.snapshot
     if (!snapshot) return []
-    const { vehicleGraphics, shadowGraphics, upperVehicleGraphics } = this
-    if (!vehicleGraphics || !shadowGraphics || !upperVehicleGraphics) return []
+    const { vehicleGraphics, vehicleShadows, upperVehicleGraphics } = this
+    if (!vehicleGraphics || !vehicleShadows || !upperVehicleGraphics) return []
     const layers = this.partitionVehicles(race, player)
     const playerRaised = player !== undefined && layers.upper.includes(player)
-    this.drawVehicleShadows(race, layers.visible, shadowGraphics, upperVehicleGraphics)
+    renderVehicleShadows(vehicleShadows, layers.visible, race.path, this.raceSession.snapshot().setup?.lighting === 'night')
     this.renderBoostPracticeFlames(race, player, boostPractice, playerRaised)
     const skin = this.vehicleSprites?.playerSkinId
     renderVehicles(vehicleGraphics, layers.lower, race.path, this.vehicleSprites, skin)
@@ -651,14 +651,9 @@ export class RaceScene extends Phaser.Scene {
         vehicleScaleOnPath(player, race.path), cameraRotation, snapshot.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY)
     }
     this.renderGhostVehicles(race, upperVehicleGraphics, vehicleGraphics, cameraRotation)
+    vehicleShadows.endFrame()
     this.finishVehicleFrame(race, player, playerRaised, upperVehicleGraphics)
     return layers.visible
-  }
-
-  private drawVehicleShadows(race: RaceState, visibleVehicles: RaceVehicle[],
-    shadowGraphics: Phaser.GameObjects.Graphics, upperVehicleGraphics: Phaser.GameObjects.Graphics): void {
-    renderVehicleShadows(shadowGraphics, this.upperShadowGraphics ?? upperVehicleGraphics, visibleVehicles,
-      race.path, this.raceSession.snapshot().setup?.lighting === 'night')
   }
 
   private finishVehicleFrame(race: RaceState, player: RaceVehicle | undefined, playerRaised: boolean,
@@ -718,8 +713,7 @@ export class RaceScene extends Phaser.Scene {
     }
     for (const { pose: rival, raised } of this.nearbyFrames) {
       const graphics = raised ? upperGraphics : lowerGraphics
-      renderNearbyVehicle(graphics, rival, this.vehicleSprites,
-        raised ? this.upperShadowGraphics : this.shadowGraphics)
+      renderNearbyVehicle(graphics, rival, this.vehicleSprites, this.vehicleShadows, raised)
       const scale = elevationVisualScale(rival.z)
       this.topperSprites?.draw(graphics, rival, { x: scale, y: scale }, cameraRotation,
         rival.identity ?? DEFAULT_PLAYER_IDENTITY)
@@ -727,8 +721,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private renderNightVehicleLights(race: RaceState, visibleVehicles: readonly RaceVehicle[]): readonly VehicleLightTransform[] {
-    this.nightLightGraphics?.clear()
-    if (this.raceSession.snapshot().setup?.lighting !== 'night' || !this.nightLightGraphics) return []
+    if (this.raceSession.snapshot().setup?.lighting !== 'night' || !this.vehicleLights) return []
     const lights = visibleVehicles.map(vehicle =>
       transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path), vehicle.player ? this.vehicleSprites?.playerSkinId : undefined))
     const playerIndex = visibleVehicles.findIndex(vehicle => vehicle.player)
@@ -738,7 +731,7 @@ export class RaceScene extends Phaser.Scene {
       ? this.headlightBlockers(race, player, visibleVehicles) : []
     this.nightBeamRenderer?.render(lights, playerIndex, blockers)
     // Streetlamp halos are static and already present in the culled batches.
-    renderNightLights(this.nightLightGraphics, lights, [])
+    this.vehicleLights.render(lights)
     return lights
   }
 
@@ -966,7 +959,10 @@ export class RaceScene extends Phaser.Scene {
     this.topperSprites = undefined
     this.vehicleSprites?.destroy()
     this.vehicleSprites = undefined
-    this.upperShadowGraphics = undefined
+    this.vehicleShadows?.destroy()
+    this.vehicleShadows = undefined
+    this.vehicleLights?.destroy()
+    this.vehicleLights = undefined
     this.nightBeamRenderer?.destroy()
     this.nightBeamRenderer = undefined
     this.terrainChunks = []
