@@ -24,6 +24,13 @@ export interface PushNotificationRule {
 export const PUSH_NOTIFICATION_STATUSES = ['pending', 'processing', 'sent', 'failed', 'cancelled', 'skipped'] as const
 export type PushNotificationStatus = typeof PUSH_NOTIFICATION_STATUSES[number]
 
+export const PUSH_NOTIFICATION_FAILURE_CODES = [
+  'UNREGISTERED', 'INVALID_ARGUMENT', 'SENDER_ID_MISMATCH', 'UNAUTHENTICATED', 'PERMISSION_DENIED',
+  'NOT_FOUND', 'RESOURCE_EXHAUSTED', 'UNAVAILABLE', 'INTERNAL', 'THIRD_PARTY_AUTH_ERROR',
+  'FCM_REJECTED', 'RETRY_EXHAUSTED', 'MISSING_RECIPIENT',
+] as const
+export type PushNotificationFailureCode = typeof PUSH_NOTIFICATION_FAILURE_CODES[number]
+
 export interface PushNotificationRecent {
   id: string
   type: PushNotificationEventType | 'manual'
@@ -33,6 +40,7 @@ export interface PushNotificationRecent {
   body: string
   delivered?: number
   failed?: number
+  failureCodes?: PushNotificationFailureCode[]
 }
 
 export interface PushNotificationOverview {

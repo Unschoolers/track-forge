@@ -82,6 +82,13 @@ provider acceptance, not whether the person saw the notification. Expired
 events are not replayed as stale reminders; an unavailable provider is visible in
 Admin and must not be reported as successful delivery.
 
+Recent push jobs retain a bounded list of allowlisted provider failure codes
+(for example `UNREGISTERED` or `INVALID_ARGUMENT`) and show them in the Admin
+notification history. This explains per-device delivery failures that do not
+raise an API exception and therefore do not appear in the general incident or
+health views. Raw provider response bodies, registration tokens and account IDs
+must not be stored or displayed.
+
 No raw token, service credential or target player ID belongs in operator
 responses or routine logs. Android requests system notification permission once on the first authenticated, foreground home-screen visit after game entry. Already permitted Android installations register automatically. A persistent installation marker prevents repeated prompts after denial or explicit opt-out. Browser permission still requires an explicit gesture. Never request permission during a race. Send only to registered installations.
 Both Android and the browser service worker check the local opt-in state before displaying a received data message. The browser stores only installation consent (owner and messaging token), not its volatile authentication credentials. Closing a browser does not revoke consent for public broadcasts; explicit sign-out/opt-out and an account switch do.

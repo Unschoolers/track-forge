@@ -33,14 +33,16 @@ it('includes the recipient in private FCM data and keeps public data recipient-f
 })
 
 it('only removes an explicitly unregistered token, not a malformed payload or bad project', () => {
-  expect(classifyFcmResponse(200)).toBe('accepted')
-  expect(classifyFcmResponse(429)).toBe('retry')
-  expect(classifyFcmResponse(503)).toBe('retry')
-  expect(classifyFcmResponse(400)).toBe('rejected')
-  expect(classifyFcmResponse(404)).toBe('rejected')
+  expect(classifyFcmResponse(200)).toEqual({ type: 'accepted' })
+  expect(classifyFcmResponse(429)).toEqual({ type: 'retry' })
+  expect(classifyFcmResponse(503)).toEqual({ type: 'retry' })
+  expect(classifyFcmResponse(400)).toEqual({ type: 'rejected', failureCode: 'FCM_REJECTED' })
+  expect(classifyFcmResponse(400, { error: { status: 'INVALID_ARGUMENT' } }))
+    .toEqual({ type: 'rejected', failureCode: 'INVALID_ARGUMENT' })
+  expect(classifyFcmResponse(404)).toEqual({ type: 'rejected', failureCode: 'FCM_REJECTED' })
   expect(classifyFcmResponse(404, { error: { details: [
     { '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' },
-  ] } })).toBe('invalid-token')
+  ] } })).toEqual({ type: 'invalid-token', failureCode: 'UNREGISTERED' })
 })
 
 it('rejects malformed configuration and device registration without exposing either secret', () => {

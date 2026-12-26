@@ -1,5 +1,6 @@
 import { JWT } from 'google-auth-library'
 import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
+import { PUSH_NOTIFICATION_FAILURE_CODES, type PushNotificationFailureCode } from '../../../../src/domain/notifications/pushNotificationContract.js'
 import type { NotificationJob } from './notificationModel.js'
 import type { PushDevice } from './pushDeviceStore.js'
 
@@ -15,7 +16,11 @@ interface FcmCredentials {
   key: string
 }
 
-export type PushSendResult = 'accepted' | 'invalid-token' | 'retry' | 'rejected'
+export type PushSendResult =
+  | { readonly type: 'accepted' }
+  | { readonly type: 'invalid-token'; readonly failureCode: 'UNREGISTERED' }
+  | { readonly type: 'retry' }
+  | { readonly type: 'rejected'; readonly failureCode: PushNotificationFailureCode }
 export interface PushDeliveryProvider {
   send(device: PushDevice, job: NotificationJob, now: number): Promise<PushSendResult>
 }
@@ -47,11 +52,17 @@ export function buildFcmMessage(device: PushDevice, job: NotificationJob, now: n
   }
 }
 
-function fcmErrorCode(payload: unknown): string | undefined {
+function errorDetails(payload: unknown): Record<string, unknown> | undefined {
   if (typeof payload !== 'object' || payload === null) return undefined
-  const error = (payload as { error?: { details?: unknown } }).error
-  if (!Array.isArray(error?.details)) return undefined
-  for (const detail of error.details) {
+  const error = (payload as { error?: unknown }).error
+  return typeof error === 'object' && error !== null && !Array.isArray(error)
+    ? error as Record<string, unknown> : undefined
+}
+
+function fcmErrorCode(payload: unknown): string | undefined {
+  const details = errorDetails(payload)?.details
+  if (!Array.isArray(details)) return undefined
+  for (const detail of details) {
     if (typeof detail === 'object' && detail !== null &&
         detail['@type'] === 'type.googleapis.com/google.firebase.fcm.v1.FcmError' &&
         typeof detail.errorCode === 'string') return detail.errorCode
@@ -59,12 +70,19 @@ function fcmErrorCode(payload: unknown): string | undefined {
   return undefined
 }
 
+function knownFailureCode(value: unknown): PushNotificationFailureCode | undefined {
+  return typeof value === 'string' && PUSH_NOTIFICATION_FAILURE_CODES.some(code => code === value)
+    ? value as PushNotificationFailureCode : undefined
+}
+
 export function classifyFcmResponse(status: number, payload?: unknown): PushSendResult {
-  if (isHttpSuccess(status)) return 'accepted'
-  if (fcmErrorCode(payload) === 'UNREGISTERED') return 'invalid-token'
-  if (status === HTTP_STATUS.requestTimeout || status === HTTP_STATUS.tooManyRequests || status >= HTTP_STATUS.internalServerError) return 'retry'
-  // A malformed payload or permission/project mismatch must not erase valid tokens.
-  return 'rejected'
+  if (isHttpSuccess(status)) return { type: 'accepted' }
+  if (fcmErrorCode(payload) === 'UNREGISTERED') return { type: 'invalid-token', failureCode: 'UNREGISTERED' }
+  if (status === HTTP_STATUS.requestTimeout || status === HTTP_STATUS.tooManyRequests || status >= HTTP_STATUS.internalServerError)
+    return { type: 'retry' }
+  const error = errorDetails(payload)
+  const failureCode = knownFailureCode(error?.status) ?? knownFailureCode(fcmErrorCode(payload)) ?? 'FCM_REJECTED'
+  return { type: 'rejected', failureCode }
 }
 
 async function sendFcm(projectId: string, accessToken: string, device: PushDevice, job: NotificationJob, now: number): Promise<PushSendResult> {
@@ -79,7 +97,7 @@ async function sendFcm(projectId: string, accessToken: string, device: PushDevic
     return classifyFcmResponse(reply.status, payload)
   } catch {
     // Transport exceptions may contain sensitive request details. Persist retry state instead.
-    return 'retry'
+    return { type: 'retry' }
   }
 }
 

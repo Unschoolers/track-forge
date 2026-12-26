@@ -23,24 +23,25 @@ function harness(ids: string[], results: PushSendResult[] = []) {
     removeDevice: vi.fn(async () => {}),
   }
   const provider: PushDeliveryProvider = {
-    send: vi.fn(async () => results.shift() ?? 'accepted'),
+    send: vi.fn(async () => results.shift() ?? { type: 'accepted' as const }),
   }
   return { port, provider, read: () => row, advance: (ms: number) => { now += ms } }
 }
 
 it('checkpoints each accepted device, ignores revoked opt-ins and removes invalid registration revisions', async () => {
-  const h = harness(['a', 'b', 'revoked'], ['accepted', 'invalid-token'])
+  const h = harness(['a', 'b', 'revoked'], [{ type: 'accepted' }, { type: 'invalid-token', failureCode: 'UNREGISTERED' }])
   await dispatchNotificationJob(h.port, h.provider, h.read())
   expect(h.read()).toMatchObject({ status: 'sent', cursor: 'revoked', delivered: 1, failed: 1 })
   expect(h.provider.send).toHaveBeenCalledTimes(2)
   expect(h.port.removeDevice).toHaveBeenCalledWith(device('b'))
+  expect(h.read().failureCodes).toEqual(['UNREGISTERED'])
   await dispatchNotificationJob(h.port, h.provider, h.read())
   expect(h.read().status).toBe('sent')
   expect(h.provider.send).toHaveBeenCalledTimes(2)
 })
 
 it('does not replay previous checkpoints when a transient FCM failure is retried', async () => {
-  const h = harness(['a', 'b'], ['accepted', 'retry', 'accepted'])
+  const h = harness(['a', 'b'], [{ type: 'accepted' }, { type: 'retry' }, { type: 'accepted' }])
   await dispatchNotificationJob(h.port, h.provider, h.read())
   expect(h.read()).toMatchObject({ cursor: 'a', delivered: 1, attempts: 1, nextAttempt: start + 60_000 })
   await dispatchNotificationJob(h.port, h.provider, h.read())
@@ -50,6 +51,16 @@ it('does not replay previous checkpoints when a transient FCM failure is retried
   await dispatchNotificationJob(h.port, h.provider, h.read())
   expect(h.read()).toMatchObject({ status: 'sent', delivered: 2, failed: 0 })
   expect(vi.mocked(h.provider.send).mock.calls.map(call => call[0].id)).toEqual(['a', 'b', 'b'])
+})
+
+it('records a safe failure reason when provider retries are exhausted', async () => {
+  const h = harness(['a'], [{ type: 'retry' }, { type: 'retry' }, { type: 'retry' }])
+  await dispatchNotificationJob(h.port, h.provider, h.read())
+  h.advance(60_000)
+  await dispatchNotificationJob(h.port, h.provider, h.read())
+  h.advance(120_000)
+  await dispatchNotificationJob(h.port, h.provider, h.read())
+  expect(h.read()).toMatchObject({ status: 'failed', failed: 1, failureCodes: ['RETRY_EXHAUSTED'] })
 })
 
 it('never dispatches without a claim, provider, or after a deadline', async () => {
@@ -66,9 +77,9 @@ it('never dispatches without a claim, provider, or after a deadline', async () =
 })
 
 it('stops a provider rejection without deleting devices', async () => {
-  const h = harness(['a', 'b'], ['rejected'])
+  const h = harness(['a', 'b'], [{ type: 'rejected', failureCode: 'INVALID_ARGUMENT' }])
   await dispatchNotificationJob(h.port, h.provider, h.read())
-  expect(h.read()).toMatchObject({ status: 'failed', failed: 1 })
+  expect(h.read()).toMatchObject({ status: 'failed', failed: 1, failureCodes: ['INVALID_ARGUMENT'] })
   expect(h.provider.send).toHaveBeenCalledTimes(1)
   expect(h.port.removeDevice).not.toHaveBeenCalled()
 })
@@ -84,7 +95,7 @@ it('never sends a social notification to a device belonging to another account',
 it('fails closed when a social job lacks a recipient', async () => {
   const h = harness(['a'])
   await dispatchNotificationJob(h.port, h.provider, { ...h.read(), type: 'friend_request.received' })
-  expect(h.read().status).toBe('failed')
+  expect(h.read()).toMatchObject({ status: 'failed', failureCodes: ['MISSING_RECIPIENT'] })
   expect(h.port.deviceIds).not.toHaveBeenCalled()
   expect(h.provider.send).not.toHaveBeenCalled()
 })

@@ -4,7 +4,7 @@ import {
   PUSH_NOTIFICATION_TITLE_LIMIT, PUSH_NOTIFICATION_BODY_LIMIT, PUSH_NOTIFICATION_MAX_SCHEDULE_MS,
   PUSH_NOTIFICATION_START_WINDOW_MS, PUSH_NOTIFICATION_ENDING_LEAD_MS,
   type PushNotificationEventType, type PushNotificationRecent, type PushNotificationRule,
-  type PushNotificationCommand, type PushNotificationStatus,
+  type PushNotificationCommand, type PushNotificationStatus, type PushNotificationFailureCode,
 } from '../../../../src/domain/notifications/pushNotificationContract.js'
 import { FRIEND_REQUEST_MS } from '../../../../src/domain/progression/friends.js'
 import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
@@ -45,6 +45,7 @@ export interface NotificationJob {
   attempts: number
   delivered: number
   failed: number
+  failureCodes?: PushNotificationFailureCode[]
   ttl: number
   _etag?: string
 }
@@ -164,5 +165,6 @@ export function publicNotificationJob(job: NotificationJob): PushNotificationRec
   return {
     id: job.externalId, type: job.type, status: job.status, occurredAt: job.occurredAt,
     title: job.title, body: job.body, delivered: job.delivered, failed: job.failed,
+    ...(job.failureCodes ? { failureCodes: job.failureCodes } : {}),
   }
 }

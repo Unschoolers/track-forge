@@ -97,6 +97,14 @@ describe('automated notification rules', () => {
     expect(() => decodePushNotificationOverview({ ...sample, rules: sample.rules.slice(1) })).toThrow()
     expect(() => decodePushNotificationOverview({ ...sample, rules: sample.rules.map(() => sample.rules[0]) })).toThrow()
   })
+
+  it('shows safe provider failure codes in recent push history', async () => {
+    const recent = { ...pushJob('challenge-1', 'challenge.received', 'failed'), failureCodes: ['INVALID_ARGUMENT'] as const, failed: 1, delivered: 0 }
+    const panel = createPushNotificationPanel(vi.fn().mockResolvedValue({ ...overview(), recent: [recent] }), () => true)
+    await panel.refresh()
+    expect(panel.element.textContent).toContain('Delivery issue: INVALID_ARGUMENT')
+    expect(() => decodePushNotificationOverview({ ...overview(), recent: [{ ...recent, failureCodes: ['private-token'] }] })).toThrow()
+  })
 })
 
 describe('manual push broadcasts', () => {
