@@ -75,7 +75,8 @@ async function fixture(count = 1, rehearsal = false) {
   const race = { startProofCapture, stop: vi.fn(), snapshot: () => captured, proofCaptureResult: () => capture } as unknown as RaceSessionPort
   let state = { mode: 'home', overlay: { type: 'cup' }, currentTrack: original, cup: null,
     weeklyCupMenu: { week, status: 'ready', configuration, courses: tracks }, preferences: {}, notice: null } as unknown as AppSnapshot
-  const flow = new OfficialCupFlow({ cloud, race, snapshot: () => state, update: next => { state = next } })
+  const updates: AppSnapshot[] = []
+  const flow = new OfficialCupFlow({ cloud, race, snapshot: () => state, update: next => { state = next; updates.push(next) } })
   async function start(rival?: Extract<AppCommand, { type: 'prepare-weekly-cup' }>['rival']) {
     expect(flow.dispatch({ type: 'prepare-weekly-cup', week, ...(rival ? { rival } : {}) })).toBe(true)
     await vi.waitFor(() => expect(state.cupPractice?.status).toBe('racing'))
@@ -85,7 +86,7 @@ async function fixture(count = 1, rehearsal = false) {
     flow.observe({ ...race.snapshot(), result: { outcome: 'finished', playerTime: 99 } } as unknown as RaceSessionSnapshot)
     expect(state.cupPractice?.status).toBe('ready')
   }
-  return { flow, week, original, base, rivalRound, ids, sessions, courses, downloadCourse, request, startProofCapture, start, finish, state: () => state, pause: () => { state = { ...state, paused: true, overlay: { type: 'pause' } } },
+  return { flow, week, original, base, rivalRound, ids, sessions, courses, downloadCourse, request, startProofCapture, start, finish, updates, state: () => state, pause: () => { state = { ...state, paused: true, overlay: { type: 'pause' } } },
     switchAccount: () => { owner = '222' } }
 }
 
@@ -98,15 +99,25 @@ it.each([1, 2])('captures and retries the same tape for each of %s ordered round
     f.flow.dispatch({ type: 'next-cup-practice' })
     await vi.waitFor(() => expect(f.state().notice).toContain('pending'))
     f.flow.dispatch({ type: 'next-cup-practice' })
-    await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('complete'))
-    expect(f.state().cupPractice?.verifiedTimeMicros).toBe((1234 + index) * 1000)
+    if (index + 1 < count) {
+      await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ status: 'racing', round: index + 2, remainingRestarts: 3 }))
+    } else {
+      await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('complete'))
+    }
+    expect(f.updates.map(update => update.cupPractice)).toContainEqual(expect.objectContaining({
+      status: 'complete', round: index + 1, verifiedTimeMicros: (1234 + index) * 1000,
+    }))
     const tapes = f.request.mock.calls.filter(([body]) => body.action === 'submit').map(([body]) => body)
     expect(tapes).toHaveLength((index + 1) * 2)
     expect(tapes[index * 2]).toEqual(tapes[index * 2 + 1])
     expect(tapes[index * 2]).not.toHaveProperty('timeMs')
-    f.flow.dispatch({ type: 'next-cup-practice' })
-    if (index + 1 < count) await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('racing'))
   }
+  const verified = f.state()
+  const commands = f.request.mock.calls.length
+  f.flow.dispatch({ type: 'restart-race' })
+  expect(f.state()).toBe(verified)
+  expect(f.request).toHaveBeenCalledTimes(commands)
+  f.flow.dispatch({ type: 'next-cup-practice' })
   await vi.waitFor(() => expect(f.state().mode).toBe('home'))
   expect(f.state().currentTrack).toBe(f.original)
   expect(f.state().cup).toBeNull()
@@ -159,6 +170,90 @@ it('restarts a paused round only with a new server ticket and updates remaining 
   await vi.waitFor(() => expect(f.state().cupPractice?.remainingRestarts).toBe(2))
   expect(f.request).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'restart-round', sessionId: f.sessions[0]?.sessionId }), expect.anything())
   expect(f.startProofCapture).toHaveBeenCalledTimes(2)
+})
+
+it('restarts only the provisional round and keeps the earlier verified Cup round', async () => {
+  const f = await fixture(2)
+  const original = f.sessions[1]
+  if (!original) throw new Error('Missing fixture session.')
+  const previousTimes = [1234]
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'ready', roundTimesMs: previousTimes } })
+    .mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: previousTimes,
+      roundRestartRequired: true, session: original } })
+  await f.start()
+  f.finish()
+  const replacement = { ...original, sessionId: '33333333-3333-4333-8333-333333333333' }
+  let resolveRestart: (response: unknown) => void = () => { throw new Error('Restart response was not attached.') }
+  const response = new Promise<unknown>(resolve => { resolveRestart = resolve })
+  f.request.mockReturnValueOnce(response)
+
+  f.flow.dispatch({ type: 'restart-race' })
+  try {
+    await vi.waitFor(() => expect(f.request).toHaveBeenLastCalledWith({
+      protocol: 1, action: 'restart-round', week: f.week, revision: f.base.revision, sessionId: original.sessionId,
+    }, expect.anything()))
+    f.flow.dispatch({ type: 'restart-race' })
+  } finally {
+    resolveRestart({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: previousTimes,
+      remainingRestarts: 2, roundRestartRequired: true, session: replacement } })
+  }
+  await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ status: 'racing', round: 2, remainingRestarts: 2 }))
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read', 'issue', 'restart-round'])
+  expect(f.startProofCapture).toHaveBeenCalledTimes(2)
+  expect(f.startProofCapture).toHaveBeenLastCalledWith(expect.objectContaining({ id: f.ids[1] }),
+    expect.objectContaining({ cup: expect.objectContaining({ attemptId: f.base.attemptId, roundIndex: 1 }) }), undefined)
+
+  f.finish()
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'complete', roundTimesMs: [...previousTimes, 1235],
+    remainingRestarts: 2 }, submission: { sessionId: replacement.sessionId, status: 'verified', timeMs: 1235 } })
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ status: 'complete', round: 2, verifiedTimeMicros: 1_235_000 }))
+  expect(f.request).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'submit', sessionId: replacement.sessionId }), expect.anything())
+})
+
+it('still submits the provisional finish when no round retries remain', async () => {
+  const f = await fixture()
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: null })
+    .mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: [],
+      remainingRestarts: 0, roundRestartRequired: true, session: f.sessions[0] } })
+  await f.start()
+  f.finish()
+  expect(f.state().cupPractice?.remainingRestarts).toBe(0)
+
+  f.flow.dispatch({ type: 'restart-race' })
+  expect(f.state().cupPractice?.status).toBe('ready')
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read', 'issue'])
+
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().notice).toContain('pending'))
+  expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read', 'issue', 'submit'])
+  expect(f.startProofCapture).toHaveBeenCalledOnce()
+})
+
+it.each(['pending', 'unconfirmed'] as const)('keeps the same proof when a submission is %s', async proof => {
+  const f = await fixture()
+  await f.start()
+  f.finish()
+  if (proof === 'unconfirmed') {
+    f.request.mockRejectedValueOnce(new Error('Submission connection lost.'))
+      .mockRejectedValueOnce(new Error('Attempt read unavailable.'))
+  }
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  const notice = proof === 'pending' ? 'pending' : 'Attempt read unavailable.'
+  await vi.waitFor(() => expect(f.state().notice).toContain(notice))
+  const proofState = proof === 'pending' ? 'accepted' : 'unconfirmed'
+  const commands = f.request.mock.calls.length
+
+  f.flow.dispatch({ type: 'restart-race' })
+  expect(f.state().cupPractice).toMatchObject({ status: 'ready', proofState, remainingRestarts: 3 })
+  expect(f.request).toHaveBeenCalledTimes(commands)
+
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  const submissions = () => f.request.mock.calls.map(([body]) => body).filter(body => body.action === 'submit')
+  await vi.waitFor(() => expect(submissions()).toHaveLength(2))
+  expect(submissions()[1]).toEqual(submissions()[0])
+  expect(f.request).toHaveBeenCalledTimes(commands + 1)
+  expect(f.startProofCapture).toHaveBeenCalledOnce()
 })
 
 it('does not resubmit a permanently expired tape after authoritative readback', async () => {
@@ -344,11 +439,12 @@ it('does not issue the next round until its course is ready', async () => {
   f.finish()
   f.flow.dispatch({ type: 'next-cup-practice' })
   await vi.waitFor(() => expect(f.state().notice).toContain('pending'))
-  f.flow.dispatch({ type: 'next-cup-practice' })
-  await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('complete'))
   f.downloadCourse.mockRejectedValueOnce(new Error('Course download failed.'))
   f.flow.dispatch({ type: 'next-cup-practice' })
   await vi.waitFor(() => expect(f.state().notice).toContain('Course download failed'))
+  expect(f.updates.map(update => update.cupPractice)).toContainEqual(expect.objectContaining({
+    status: 'complete', round: 1, verifiedTimeMicros: 1_234_000,
+  }))
   expect(f.request.mock.calls.filter(([body]) => body.action === 'issue')).toHaveLength(1)
   expect(f.startProofCapture).toHaveBeenCalledOnce()
 })
