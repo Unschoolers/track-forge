@@ -6,6 +6,7 @@ import { createServer } from 'vite'
 import { projectTrial } from './records.mjs'
 import { createPlayerPhysicsResolver } from './playerPhysics.mjs'
 import { trackFingerprint } from '../race-analysis/summary.mjs'
+import { createTrialSectorCapture } from './trialSectors.mjs'
 
 if (!parentPort) throw new Error('AI lab worker must be started by a parent')
 const port = parentPort
@@ -106,45 +107,60 @@ try {
       ...(task.duelOpponentSpeedLimit !== undefined ? { duelOpponentSpeedLimit: task.duelOpponentSpeedLimit } : {}) }
   }
 
-  port.on('message', async message => {
-    if (message.type !== 'trial') return
+  function focusVehicle(run, task) {
+    const focus = task.focusRole === 'rival'
+      ? run.vehicles.find(vehicle => vehicle.car === task.car &&
+          vehicle.vehicleId !== run.vehicles[0]?.vehicleId)
+      : run.vehicles[0]
+    if (!focus || focus.car !== task.car)
+      throw new Error(`Tuned ${task.car} ${task.focusRole ?? 'player'} absent from simulation`)
+    return focus
+  }
+
+  function capturePlayerSectors(task) {
+    const mode = task.mode
+    if (task.captureSectors !== true || task.focusRole === 'rival' ||
+        (mode !== 'solo' && mode !== 'traffic')) return undefined
+    return createTrialSectorCapture('player')
+  }
+
+  async function evaluateTrial(task) {
+    const entry = tracks.get(task.scenarioId)
+    const scenario = workerData.scenarios.find(x => x.id === task.scenarioId)
+    if (!entry || !scenario) throw new Error(`Unknown scenario ${task.scenarioId}`)
+    const { passingStudy, policy, drivingOverrides } = trialPolicy(task)
+    const trialGrid = task.mode === 'duel' ? [2, 0, 1, 3] : scenario.gridPositions
+    const playerPhysics = await resolvePlayerPhysics(task)
+    const sectorCapture = capturePlayerSectors(task)
+    const run = runLaneCheck({
+      path: entry.path, trackName: entry.trackName,
+      seed: task.seed, car: task.playerCar ?? task.car, difficulty: task.difficulty,
+      reversed: scenario.reverse,
+      // Passing policy trials use AI-controlled rivals as reproducible
+      // stand-ins for a human obstacle. Production AI↔AI traffic remains
+      // compact; this legacy mode is confined to these offline studies.
+      ...(passingStudy ? { aiAiTrafficMode: 'legacy' } : {}),
+      captureAiDecisions: task.aiDecisionTelemetry === true,
+      ...(sectorCapture ? { observeStep: sectorCapture.observeStep } : {}),
+      mode: task.mode, startRatio: scenario.startRatio,
+      ...(trialGrid ? { gridPositions: trialGrid } : {}),
+      ...duelOptions(task),
+      laps: scenario.laps, seconds: scenario.seconds,
+      ...(playerPhysics ? { playerPhysics } : {}),
+      ...(passingStudy
+        ? { aiPassingPolicyOverrides: { [task.car]: policy } }
+        : { aiProfileOverrides: drivingOverrides }),
+    })
+    return { run, scenario, entry, trialGrid, sectorCapture }
+  }
+
+  async function handleTrial({ id, task }) {
     const started = performance.now()
-    const { task, id } = message
     try {
-      const entry = tracks.get(task.scenarioId)
-      const scenario = workerData.scenarios.find(x => x.id === task.scenarioId)
-      if (!entry || !scenario) throw new Error(`Unknown scenario ${task.scenarioId}`)
-      const { passingStudy, policy, drivingOverrides } = trialPolicy(task)
-      const trialGrid = task.mode === 'duel' ? [2, 0, 1, 3] : scenario.gridPositions
-      const playerPhysics = await resolvePlayerPhysics(task)
-      const run = runLaneCheck({
-        path: entry.path, trackName: entry.trackName,
-        seed: task.seed, car: task.playerCar ?? task.car, difficulty: task.difficulty,
-        reversed: scenario.reverse,
-        // Passing policy trials use AI-controlled rivals as reproducible
-        // stand-ins for a human obstacle. Production AI↔AI traffic remains
-        // compact; this legacy mode is confined to these offline studies.
-        ...(passingStudy ? { aiAiTrafficMode: 'legacy' } : {}),
-        captureAiDecisions: task.aiDecisionTelemetry === true,
-        mode: task.mode, startRatio: scenario.startRatio,
-        ...(trialGrid ? { gridPositions: trialGrid } : {}),
-        ...duelOptions(task),
-        laps: scenario.laps, seconds: scenario.seconds,
-        ...(playerPhysics ? { playerPhysics } : {}),
-        ...(passingStudy
-          ? { aiPassingPolicyOverrides: { [task.car]: policy } }
-          : { aiProfileOverrides: drivingOverrides }),
-      })
+      const context = await evaluateTrial(task)
+      const { run, entry, scenario, trialGrid, sectorCapture } = context
       const exported = exportTrial(run, task, scenario, entry, trialGrid)
-      // A tuned car can be a *rival*, not only the AI-driven player slot.
-      // Using the first vehicle exclusively missed the historical Kids Room
-      // recovery regression when Green was racing behind a Red player.
-      const focus = task.focusRole === 'rival'
-        ? run.vehicles.find(vehicle => vehicle.car === task.car &&
-            vehicle.vehicleId !== run.vehicles[0]?.vehicleId)
-        : run.vehicles[0]
-      if (!focus || focus.car !== task.car)
-        throw new Error(`Tuned ${task.car} ${task.focusRole ?? 'player'} absent from simulation`)
+      const focus = focusVehicle(run, task)
       port.postMessage({
         type: 'result', id,
         result: {
@@ -153,6 +169,7 @@ try {
           driverVehicleId: run.vehicles[0]?.vehicleId ?? null,
           secondsSimulated: run.simulatedSeconds,
           elapsedMs: Math.round(performance.now() - started),
+          ...(sectorCapture ? { sectors: sectorCapture.sectors } : {}),
         },
       })
     } catch (error) {
@@ -161,6 +178,10 @@ try {
         error: error instanceof Error ? error.stack ?? error.message : String(error),
       })
     }
+  }
+
+  port.on('message', message => {
+    if (message.type === 'trial') void handleTrial(message)
   })
 } catch (error) {
   port.postMessage({
