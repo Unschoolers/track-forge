@@ -79,3 +79,24 @@ This runs the existing AI lab for Normal and Hard with the same track, car, star
 5. Run `npm run qa:race:test`, the targeted AI tests, lane QA, typecheck and cross-track regression runs before claiming a gain.
 
 Sources: `qa/race-analysis/{summary.mjs,cli.mjs}` and `tests/qa/raceAnalysisSimulation.test.ts`; pure analyzer tests `qa/race-analysis/summary.check.mjs`.
+
+## Diagnose car balance from a set of races
+
+Use one or more completed ordinary Arcade races from the same circuit. The command runs on a local checkout with the usual frontend dependencies. Keep private exports and report files outside the repository.
+
+```bash
+npm run qa:race -- balance green.json yellow.json blue.json red.json
+npm run --silent qa:race -- balance green.json yellow.json blue.json red.json --seed 1 --json > balance.json
+```
+
+Use the same inputs, file order and seed on both revisions when checking a proposed change. The report records the tested source revision, including local edits under `src`. It cannot identify the original game build from a format 1 recording.
+
+### Reading the report
+
+1. **Recorded players** shows the original times, manual resets and automatic recoveries. Compare the five allocation numbers in speed, acceleration, handling, braking and offroad order. Different builds or starting grids can explain part of a gap. A missing grid is flagged. Rival finishes come from the standings, including null for an unfinished rival. Rival recovery counts cover the player race.
+2. **Solo AI** measures each stock car with its own controller. **Traffic AI** repeats with the game's normal opponents for that car. Every run uses the same seed and physical grid. A recovery or error by any vehicle disqualifies that traffic run.
+3. **Factory** uses automated player controls with stock parameters. Each unique uploaded garage build is then applied to all four cars using the game's tuning resolver. The controller can choose a different line for each car. Treat these as controlled driving tests, not predictions of a person's lap time.
+4. **Sector losses** compare each clean run with the fastest clean run in its group. A comparison requires two distinct clean cars. The table highlights the biggest loss and the difference in braking, ice and grass time over that gate interval. Positive deltas mean more time. The JSON retains every sector, positive losses in descending order and each vehicle's issues. Gate times are exact. Surface and braking times are estimates from recorded frames or simulation ticks. JSON lap numbers start at zero.
+5. **Repeated issues** groups simulation errors by type and 50-sample road range. Each trial counts at most once per range and type. Inspect the reported road indices and vehicles before changing a driving profile. **Setup gains** compare the same car with its clean factory run. Positive seconds mean the uploaded setup was faster.
+
+The lane simulator supports circuits. Inputs must agree on geometry, terrain, direction, start, recovery markers, difficulty, lap count and timing gates. Incomplete telemetry and incompatible exports fail before comparison. Every trial has the same time budget, twice the slowest recorded player time rounded up to whole seconds, capped at the simulator's 600 seconds. Timeouts, recoveries, missing splits and errors stay visible and receive no pace ranking. A single track can identify a candidate change. Validate it with the full [AI tuning suite](ai-tuning.md) before promotion.
