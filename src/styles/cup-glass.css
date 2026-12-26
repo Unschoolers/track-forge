@@ -366,7 +366,7 @@
 #app .cup-settlement-rules { color: var(--cup-muted); font-size: .74rem; }
 #app .cup-settlement-rules summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--cup-ink); }
 #app .cup-settlement-rules p { margin: 0 0 .2rem; }
-#app .cup-weekly-facts, #app .cup-weekly-lineup {
+#app .cup-weekly-facts {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem;
 }
 #app .cup-weekly-fact {
@@ -377,14 +377,6 @@
 #app .cup-weekly-fact strong { font-size: .76rem; line-height: 1.2; }
 #app .cup-weekly-fact small, #app .cup-ghost-copy small { color: var(--cup-muted); font-size: .7rem; line-height: 1.25; }
 #app .cup-weekly-rule { text-align: center; }
-#app .cup-weekly-lineup .cup-track-row {
-  display: grid; align-content: start; justify-items: center; justify-content: stretch; gap: .3rem;
-  min-height: 6rem; padding: .45rem .3rem; text-align: center;
-}
-#app .cup-weekly-lineup .track-preview { width: 100%; max-width: 5.5rem; height: 2.65rem; }
-#app .cup-weekly-lineup .cup-track-name { font-size: .76rem; }
-#app .cup-weekly-lineup .cup-train-round { width: 100%; min-width: 0; min-height: 44px; padding: .25rem; font-size: .76rem; }
-#app .cup-round-label { color: var(--cup-muted); font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .045em; }
 #app .cup-ghost-choice {
   display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: .4rem .65rem;
   border: 1px solid #dbeafe14; border-radius: .8rem; background: #17222e66; cursor: default;
@@ -394,7 +386,6 @@
 #app .cup-ghost-copy strong { font-size: .82rem; }
 @media (max-width: 320px) {
   #app .cup-mode-grid .cup-destination { padding: .4rem; }
-  #app .cup-weekly-lineup .cup-track-row { padding-inline: .2rem; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   #app .cup-modal :is(.cup-featured, .cup-weekly-reward, .cup-mode-grid .cup-destination, .cup-weekly-fact, .cup-ghost-choice) { background: #17222e; }
@@ -414,9 +405,7 @@
 }
 
 #app .cup-modal[data-menu-material="static"] :is(.cup-weekly-facts, .cup-weekly-lineup-surface)[data-liquid-glass] {
-  --lg-tint: rgb(15 28 41 / 15%);
-}
-#app .cup-modal[data-menu-material="static"] :is(.cup-weekly-facts, .cup-weekly-lineup-surface)[data-liquid-glass] {
+  --lg-tint: var(--menu-live-glass-fill);
   padding: .2rem;
 }
 #app .cup-leaderboard .cup-track-row {
@@ -432,8 +421,7 @@
 #app .cup-leaderboard .cup-board-week-nav .button { min-width: 0; min-height: 44px; padding: 0; font-size: 1.55rem; }
 #app .cup-board-week-label { margin: 0; min-width: 0; text-align: center; font-size: .76rem; line-height: 1.35; color: var(--cup-muted); }
 #app .cup-rank-identity .cup-leaderboard-avatar { width: 3rem; height: 3rem; flex: none; }
-#app .cup-modal[data-menu-material="static"] .cup-weekly-facts[data-liquid-glass] > .cup-weekly-fact,
-#app .cup-modal[data-menu-material="static"] .cup-weekly-lineup-surface[data-liquid-glass] > .cup-weekly-lineup > .cup-track-row {
+#app .cup-modal[data-menu-material="static"] .cup-weekly-facts[data-liquid-glass] > .cup-weekly-fact {
   background: rgb(15 28 41 / 24%);
   border-color: rgb(219 234 254 / 14%);
 }

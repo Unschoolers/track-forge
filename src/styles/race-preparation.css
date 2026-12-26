@@ -1,6 +1,5 @@
 /* Route art and equipped vehicle lead. The modal shell owns scrolling and safe areas. */
 #app .cup-modal[data-cup-view="weekly"] .modal-body {
-  touch-action: auto;
   gap: clamp(.35rem, 1.2svh, .8rem);
 }
 #app .cup-viewing-cards [data-action="cup-rules"],
@@ -9,46 +8,161 @@
   display: grid;
   gap: .7rem;
 }
-#app .cup-modal .cup-weekly-lineup {
-  grid-template-columns: none;
-  grid-auto-flow: column;
-  grid-auto-columns: calc(50% - .2rem);
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-}
-#app .cup-modal .cup-weekly-lineup:has(> :only-child) { grid-auto-columns: 100%; }
-#app .cup-modal .cup-weekly-lineup:has(> :nth-child(3)) { grid-auto-columns: 46%; }
-#app .cup-modal .cup-weekly-lineup .cup-track-row {
-  scroll-snap-align: start;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto 1fr;
-  border: 0;
-  background: none;
-  align-content: stretch;
-  gap: .25rem;
-}
-#app .cup-modal .cup-weekly-lineup .track-preview {
-  width: 96%;
-  max-width: 12rem;
-  height: clamp(3.3rem, 10svh, 6.5rem);
-}
-#app .cup-modal .cup-round-label { color: var(--cup-accent); font-style: italic; font-size: .88rem; }
-#app .cup-modal .cup-weekly-lineup .cup-track-name {
-  font: italic 800 1.08rem/1.1 'Track Forge Title', var(--menu-control-font);
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-#app .cup-weekly-lineup .cup-format-note { font-size: .76rem; }
-#app .cup-modal .cup-train-round { align-self: end; max-width: 10rem; }
 #app .prep-ghost { padding: .25rem 0; }
 #app .prep-ghost .setting-description { margin: .12rem 0 0; font-size: .75rem; }
 #app .prep-ghost .toggle-button { min-height: 44px; }
-#app .cup-starts { display: flex; align-items: center; gap: .3rem; font-weight: 750; font-style: italic; }
-#app .cup-starts > span { width: .48rem; height: .95rem; transform: skew(-20deg); background: var(--cup-accent); }
-#app .cup-starts > :first-child { margin-left: auto; }
-#app .cup-starts .start-used { opacity: .25; }
+
+/* One shared lens, ordered routes, and a single scrolling body above the Race dock. */
+#app .cup-modal[data-cup-view="weekly"] {
+  --destination-scrim: linear-gradient(150deg, #08111a94, #08111ac2);
+}
+#app .cup-modal .cup-weekly-lineup-surface {
+  display: grid;
+  min-width: 0;
+}
+#app .cup-modal .cup-weekly-lineup {
+  grid-auto-rows: minmax(min-content, 1fr);
+  gap: 0;
+  padding-inline: clamp(.2rem, 1.5vw, .8rem);
+}
+#app .cup-weekly-lineup .cup-track-row {
+  display: grid;
+  grid-template-columns: 27% minmax(0, 1fr) auto;
+  gap: clamp(.35rem, 2vw, .9rem);
+  padding: .45rem 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+#app .cup-weekly-lineup .cup-track-row + .cup-track-row { border-top: 1px solid var(--menu-control-border); }
+#app .cup-modal .cup-weekly-lineup .track-preview { width: 100%; height: clamp(2.7rem, 8svh, 5.5rem); margin: 0; }
+@media (min-height: 701px) {
+  #app .cup-weekly-lineup:has(> :nth-child(2):last-child) .cup-track-row { grid-template-columns: 34% minmax(0, 1fr) auto; }
+  #app .cup-weekly-lineup:has(> :nth-child(2):last-child) .track-preview { height: 14svh; }
+}
+#app .cup-round-copy {
+  grid-column: 2;
+  display: grid;
+  justify-items: start;
+  gap: .1rem;
+}
+#app .cup-round-label {
+  color: var(--menu-control-accent);
+  font: italic 800 .78rem/1.1 'Track Forge Title', var(--menu-control-font);
+  text-transform: uppercase;
+  letter-spacing: .035em;
+}
+#app .cup-weekly-lineup .cup-track-name {
+  font: italic 800 clamp(1rem, 4.6vw, 1.2rem)/1.08 'Track Forge Title', var(--menu-control-font);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#app .cup-weekly-lineup .cup-round-conditions {
+  display: flex;
+  align-items: center;
+  gap: .28rem;
+  color: var(--menu-control-ink);
+  font-size: .82rem;
+}
+#app .cup-round-conditions svg { width: 1.16rem; height: 1.16rem; }
+#app .cup-weekly-lineup .cup-train-round {
+  min-width: clamp(4.1rem, 19vw, 5.5rem);
+  min-height: 44px;
+  padding: .3rem .6rem;
+  font: italic 750 1rem/1.15 'Track Forge Title', var(--menu-control-font);
+  --menu-control-rounding: 999px;
+}
+#app .cup-modal:has(.modal-footer[data-exhausted]) .cup-train-round:enabled {
+  --menu-control-border: var(--menu-control-reward);
+  --menu-control-ink: var(--menu-control-reward);
+}
+#app .cup-weekly-lineup .cup-track-row:only-child:has(.track-preview) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto;
+  padding: .65rem;
+}
+#app .cup-weekly-lineup .cup-track-row:only-child .track-preview {
+  grid-column: 1 / -1;
+  height: clamp(5rem, 26svh, 16rem);
+}
+#app .cup-track-row:only-child:has(.track-preview) .cup-round-copy { grid-column: 1; }
+#app .cup-modal .selected-car-role, #app .cup-modal .prep-ghost .setting-description { display: none; }
+#app .cup-modal .prep-ghost { align-items: center; padding: 0 .4rem; }
+#app .cup-modal .prep-ghost .toggle-button {
+  --menu-control-rounding: 999px;
+}
+#app .cup-modal .prep-ghost .toggle-button.active[data-liquid-glass] {
+  --lg-tint: var(--menu-static-primary-fill);
+}
+#app .cup-modal .prep-ghost .toggle-button.active {
+  --menu-static-selection-fill: var(--menu-control-primary-fill);
+  --menu-control-selection-border: var(--menu-static-primary-border);
+}
+#app .cup-modal .modal-footer:has(.cup-race-caption) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .4rem;
+}
+#app .cup-modal .modal-footer:has(.cup-race-caption + .tf-menu-action) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, .8fr);
+}
+#app .cup-modal .cup-race-caption + .tf-menu-action { grid-area: 1 / 2; }
+#app .cup-modal .cup-race-caption {
+  margin: 0;
+  text-align: center;
+  font-size: .9rem;
+  font-weight: 700;
+}
+#app .cup-modal .modal-footer .cup-race-locked {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .55rem;
+  font: italic 850 1.55rem/1.1 'Track Forge Title', var(--menu-control-font);
+  text-transform: uppercase;
+  opacity: 1;
+  color: var(--cup-muted);
+}
+#app .cup-race-lock-icon { width: 1em; height: 1em; }
+@media (max-width: 639px) and (orientation: portrait) {
+  #app .cup-modal .modal-body:has(> .cup-prep-rules[hidden]:first-child) {
+    grid-template-rows: minmax(min-content, 1fr);
+  }
+}
+@media (min-width: 640px), (min-width: 550px) and (orientation: landscape) {
+  #app .cup-modal[data-cup-view="weekly"] .modal-card:has(.cup-weekly-lineup) {
+    width: min(62rem, 100%);
+    height: auto;
+  }
+  #app .cup-modal .modal-body:has(.cup-weekly-lineup) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1rem;
+  }
+  #app .cup-modal .cup-prep-rules { grid-column: 1 / -1; }
+  #app .cup-modal .cup-weekly-lineup-surface { grid-column: 1; grid-row: span 5; }
+  #app .cup-modal .modal-body:has(.cup-weekly-lineup) > :not(.cup-weekly-lineup-surface, .cup-prep-rules) { grid-column: 2; }
+  #app .cup-modal .cup-weekly-lineup { min-height: clamp(11rem, 44svh, 25rem); }
+  #app .cup-modal .selected-race-car { min-height: clamp(8rem, 28svh, 15rem); }
+  #app .cup-modal .modal-footer:has(.cup-race-caption) { width: min(32rem, 100%); justify-self: center; }
+}
+@media (max-height: 500px), (max-height: 610px) and (max-width: 549px) {
+  #app .cup-modal[data-cup-view="weekly"] :is(.modal-header, .modal-footer) { padding-block: .3rem; }
+  #app .cup-modal .cup-weekly-lineup .cup-track-row { grid-template-columns: 23% minmax(0, 1fr) auto; gap: .35rem; }
+  #app .cup-modal .cup-weekly-lineup { padding-inline: .25rem; }
+  #app .cup-modal .cup-weekly-lineup .track-preview { height: 2.65rem; }
+  #app .cup-modal .cup-weekly-lineup:not(:has(> :nth-child(3))) .track-preview { height: clamp(3.5rem, 17svh, 5rem); }
+  #app .cup-modal .cup-weekly-lineup .cup-track-row:only-child .track-preview { height: 24svh; }
+  #app .cup-modal .cup-round-copy { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: .4rem; }
+  #app .cup-modal .cup-round-label { font-size: .68rem; white-space: nowrap; }
+  #app .cup-modal .cup-track-name { grid-column: 1 / -1; grid-row: 1; font-size: 1rem; }
+  #app .cup-modal .cup-round-conditions { gap: .15rem; font-size: .72rem; white-space: nowrap; }
+  #app .cup-modal .cup-round-conditions svg { width: 1rem; height: 1rem; }
+  #app .cup-modal .cup-train-round { min-width: 3.8rem; padding-inline: .35rem; }
+  #app .cup-modal .selected-car-name { font-size: 1.5rem; }
+  #app .cup-modal .selected-car-finish { font-size: .71rem; }
+  #app .cup-modal .selected-race-car .garage-setup-link { min-height: 44px; padding-inline: .45rem; }
+  #app .cup-modal .modal-footer:has(.cup-race-caption) { gap: .15rem; }
+}
 #app :is(.cup-modal[data-cup-view="weekly"], .friend-challenge-modal) .modal-footer .button-primary {
   font: italic 850 1.35rem/1.15 'Track Forge Title', var(--menu-control-font);
   text-transform: uppercase;
@@ -57,16 +171,11 @@
 #app .friend-challenge-modal .setup-section { display: grid; gap: .25rem; }
 #app .friend-challenge-modal .modal-subtitle { margin: 0; }
 @media (min-width: 640px) {
-  #app .cup-modal[data-cup-view="weekly"] .modal-card { width: min(62rem, 100%); }
-  #app .cup-modal[data-cup-view="weekly"]:not(.cup-viewing-cards) .modal-body:has(.selected-race-car),
   #app .friend-challenge-modal .race-preparation-body:has(.race-flyover-panel) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 1rem;
   }
-  #app .cup-modal .cup-prep-rules { grid-column: 1 / -1; }
-  #app .cup-modal .cup-weekly-lineup-surface,
   #app .friend-challenge-modal .race-flyover-panel { grid-column: 1; grid-row: span 6; align-self: start; }
-  #app .cup-modal .cup-weekly-lineup .track-preview { height: clamp(4rem, 18svh, 10rem); }
 }
 
 #app .ghost-preparation .car-summary { display: none; }
@@ -93,16 +202,16 @@
   }
   #app :is(.ghost-preparation, .friend-challenge-modal, .cup-modal[data-cup-view="weekly"]) .selected-car-role,
   #app .prep-ghost .setting-description { display: none; }
-  #app .cup-modal .cup-rival-panel { padding-block: .2rem; }
-  #app .cup-modal .cup-weekly-lineup .cup-track-row { padding-block: .2rem; gap: .12rem; }
+  #app .cup-modal .cup-rival-panel { padding-block: .12rem; }
+  #app .cup-modal[data-cup-view="weekly"] :is(.modal-header, .modal-footer) { padding-block: .25rem; }
+  #app .cup-modal .selected-car-finish { font-size: .69rem; text-wrap: balance; }
+  #app .cup-modal .cup-weekly-lineup .cup-track-row { padding-block: .15rem; }
   #app .cup-modal[data-cup-view="weekly"] .modal-body { gap: .3rem; padding-block: .35rem; }
   #app .friend-challenge-modal .race-flyover-overview { height: 8rem; }
   #app .ghost-preparation .race-flyover-overview { height: 6rem; }
 }
 @media (max-height: 500px) and (min-width: 640px) {
   #app .ghost-preparation .race-preparation-body { gap: .2rem .75rem; padding-block: .2rem; }
-  #app .cup-modal[data-cup-view="weekly"] :is(.modal-header, .modal-footer) { padding-block: .3rem; }
-  #app .cup-modal .cup-weekly-lineup .track-preview { height: 17svh; }
   #app .friend-challenge-modal .race-preparation-body:has(> .race-flyover-panel) {
     grid-template-areas: "preview vehicle" "preview summary" "visibility summary";
     grid-template-rows: auto auto auto;
@@ -124,4 +233,18 @@
   #app .ghost-preparation .race-preparation-picker .car-choice { min-height: 44px; }
   #app .ghost-preparation .race-preparation-picker .car-silhouette { height: 1.7rem; }
   #app .ghost-preparation .race-flyover-overview { height: 5.5rem; }
+}
+
+@media (max-height: 360px) and (min-width: 550px) {
+  #app .cup-modal[data-cup-view="weekly"] :is(.modal-header, .modal-footer, .modal-body) { padding-block: .1rem; }
+  #app .cup-modal .cup-weekly-lineup .cup-track-row { min-height: 44px; padding-block: 0; grid-template-columns: 21% minmax(0, 1fr) auto; }
+  #app .cup-modal .cup-track-row:only-child:has(.track-preview) { padding-block: .3rem; }
+  #app .cup-modal .modal-body:has(.cup-weekly-lineup) { gap: .1rem .65rem; }
+  #app .cup-modal .cup-rival-panel { padding-block: 0; }
+  #app .cup-modal .selected-race-car { padding: .1rem .5rem; }
+}
+
+@media (max-width: 480px) {
+  #app .cup-modal .modal-footer:has(.cup-race-caption + .tf-menu-action) button { padding-inline: .35rem; }
+  #app .cup-modal .modal-footer:has(.cup-race-caption + .tf-menu-action) .button-primary { font-size: clamp(1rem, 4.8vw, 1.25rem); }
 }

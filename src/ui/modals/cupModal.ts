@@ -2,7 +2,8 @@ import { preparationCar, preparationGhost, type PreparationActions } from './rac
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { Friend } from '@/domain/progression/friends'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
-import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
+import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
+import { createCupRoundConditions } from '@/ui/components/cupRoundConditions'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '@/domain/progression/weeklyCupXp'
 import { SEASON_CHAMPIONSHIP } from '@/domain/race/seasonChampionship'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
@@ -631,9 +632,13 @@ function createCupTrackRow(context: CupDetailContext, id: string, index: number,
   const row = element('li', 'cup-track-row')
   const route = preview(id)
   if (route) row.append(route)
-  if (weeklyLineup) row.prepend(element('span', 'cup-round-label', `Round ${index + 1}`))
-  row.append(createCupTrackName(track, weeklyLineup, index, pending))
-  appendCupRoundSettings(row, readyMenu, index)
+  const name = createCupTrackName(track, weeklyLineup, index, pending)
+  if (weeklyLineup) {
+    const copy = element('div', 'cup-round-copy')
+    copy.append(element('span', 'cup-round-label', `Round ${index + 1}`), name)
+    appendCupRoundSettings(copy, readyMenu, index, track)
+    row.append(copy)
+  } else row.append(name)
   if (editable) row.append(cupTrackActions(actions, track?.name ?? 'track', index, lineup.length))
   if (readyMenu) appendTrainingAction(row, context, readyMenu, index, id)
   return row
@@ -646,9 +651,10 @@ function createCupTrackName(track: Track | undefined, weeklyLineup: boolean, ind
   return name
 }
 
-function appendCupRoundSettings(row: HTMLElement, menu: ReadyWeeklyMenu | undefined, index: number): void {
-  const settings = menu?.configuration.snapshot.roundSettings?.[index]
-  if (settings) row.append(element('small', 'cup-format-note', `${settings.laps} ${settings.laps === 1 ? 'lap' : 'laps'} · ${settings.lighting} · ${WEATHER_DEFINITIONS[settings.weather].label}`))
+function appendCupRoundSettings(copy: HTMLElement, menu: ReadyWeeklyMenu | undefined, index: number, track: Track | undefined): void {
+  const rounds = menu?.configuration.snapshot.roundSettings
+  const settings = track ? cupRoundRaceSettings(rounds, index, track.lighting) : rounds?.[index]
+  if (settings) copy.append(createCupRoundConditions(settings))
 }
 
 function appendTrackLineup(context: CupDetailContext): void {
