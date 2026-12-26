@@ -9,6 +9,7 @@ import { raceShopAppearance, raceShopAppearances } from '@/application/race/race
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
+import { garageEquipmentActions } from './garageEquipmentActions'
 import { ShopPresenter } from './shopPresenter'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
@@ -613,6 +614,14 @@ export class DomUiHost implements UiHost {
       this.controller.dispatch({ type: 'open-shop', car, draft, exchange }) }
   }
 
+  private garageHistoryActions() {
+    const cloud = this.runtime.cloudProgress
+    const history = cloud?.paintHistory?.bind(cloud)
+    const progressionHistory = cloud?.progressionHistory?.bind(cloud)
+    return { ...(history ? { history } : {}), ...(progressionHistory ? { progressionHistory } : {}),
+      historyRevision: () => cloud?.snapshot()?.progress?.revision }
+  }
+
   private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
     const cloud = this.runtime.cloudProgress
     this.garageAccount = cloud?.snapshot()?.userId
@@ -625,8 +634,6 @@ export class DomUiHost implements UiHost {
       this.overlayCleanup = () => { shop.dispose(); this.shopPresenter = undefined }
       return shop.root
     }
-    const history = cloud?.paintHistory?.bind(cloud)
-    const progressionHistory = cloud?.progressionHistory?.bind(cloud)
     const trialController = new AbortController()
     return createGarageModal(state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
       close, save: (builds, car) => {
@@ -638,13 +645,12 @@ export class DomUiHost implements UiHost {
       reactions: reactionGarageActions(this.controller, this.runtime.cloudProgress),
       ...garageLaunchActions(state, overlay, this.controller, cloud, trialController.signal),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
-      ...(overlay.returnTo !== 'cup' && this.runtime.cloudProgress?.convertPaint ? { convert: (car, color, batches) => this.controller.dispatch({ type: 'convert-car-paint', car, color, batches }) } : {}),
+      ...(overlay.returnTo !== 'cup' && cloud?.convertPaint ? { convert: (car, color, batches) => this.controller.dispatch({ type: 'convert-car-paint', car, color, batches }) } : {}),
       ...this.storefrontEntry(overlay),
+      ...garageEquipmentActions(cloud, trialController.signal),
       outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
-      ...(history ? { history } : {}),
-      ...(progressionHistory ? { progressionHistory } : {}),
-      historyRevision: () => cloud?.snapshot()?.progress?.revision,
+      ...this.garageHistoryActions(),
       registerCleanup: cleanup => { this.overlayCleanup = () => { trialController.abort(); cleanup() } },
     }, { initialDraft: overlay.draft, restoreShop: overlay.restoreShop, restoreTab: overlay.restoreTab,
       notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, multiplayer: overlay.returnTo === 'nearby', rematch: garageRematchMode(overlay) })

@@ -123,6 +123,24 @@ describe('public Garage test drive', () => {
     expect(app.snapshot().overlay.type).toBe('none')
   })
 
+  it('opens Appearance for the selected Shop car without applying a trial or saving a draft', () => {
+    const { app, start, writes } = setup()
+    const open = () => app.dispatch({ type: 'open-garage-appearance', car: 'green' })
+    open()
+    expect(app.snapshot().overlay.type).toBe('none')
+    app.dispatch({ type: 'open-shop' })
+    open()
+    expect(app.snapshot().overlay).toEqual({ type: 'garage', car: 'green', returnTo: 'home', restoreTab: 'paint' })
+    const draft = { ...DEFAULT_PLAYER_BUILDS, blue: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS.blue, 'speed', 'braking') }
+    app.dispatch({ type: 'open-shop', car: 'blue', draft, exchange: true })
+    start(appearance, draft)
+    app.dispatch({ type: 'abandon-race' })
+    expect(app.snapshot().overlay).toMatchObject({ shop: 'collection', restoreShop: appearance })
+    open()
+    expect(app.snapshot().overlay).toEqual({ type: 'garage', draft, car: 'green', returnTo: 'home', restoreTab: 'paint' })
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
   it('rolls back a partially published trial when a race listener fails at startup', () => {
     const { app, race, start, writes } = setup()
     app.dispatch({ type: 'open-garage', returnTo: 'home' })

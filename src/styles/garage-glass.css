@@ -354,12 +354,30 @@
   content: '✓'; position: absolute; top: .22rem; right: .22rem; border-radius: 50%; background: var(--paint-swatch);
   color: #08121c; width: 1.1rem; line-height: 1.1rem; font-weight: 900;
 }
-.garage-appearance-details {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .7rem;
-  margin: 0 0 .85rem; padding: .15rem 0 .65rem; border-bottom: 1px solid #a8c9e238;
+.garage-equipment {
+  display: grid; gap: .4rem; margin-top: .7rem;
+  padding-block: .65rem; border-top: 1px solid var(--color-line);
 }
-.garage-appearance-details dt { font-weight: 700; }
-.garage-appearance-details dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.garage-equipment-readout { display: flex; justify-content: space-between; align-items: center; gap: .4rem; }
+.garage-equipment-readout span { text-align: end; }
+.garage-finishes { margin: 0; padding: 0; min-width: 0; border: 0; }
+.garage-finishes legend { padding: 0 0 .4rem; font-weight: 700; }
+.garage-finish-options { display: grid; grid-auto-flow: column; gap: .3rem; }
+#app .garage-modal .garage-finish-options .tf-menu-action { padding: .3rem; min-width: 0; min-height: 44px; font-size: .8rem; }
+@media (max-width: 380px), (max-width: 700px) and (orientation: landscape) {
+  .garage-finish-options:has(:nth-child(4)) { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+}
+.garage-effect-row.setting-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 8rem 3.75rem;
+  gap: .45rem; padding: .25rem 0; border: 0;
+}
+.garage-effect-row .setting-title { font-size: clamp(.83rem, 3.7vw, 1rem); }
+.garage-effect-row .setting-description:empty { display: none; }
+#app .garage-effect-row .toggle-button { min-width: 44px; min-height: 44px; padding: .3rem; font-size: .76rem; }
+@media (max-width: 380px), (max-width: 630px) and (orientation: landscape) {
+  .garage-effect-row.setting-row { grid-template-columns: minmax(0, 1fr) 4rem 3.4rem; }
+  .garage-color-trigger .garage-color-name { display: none; }
+}
 .garage-paint-panel .garage-skin-section { display: grid; gap: .4rem; min-width: 0; border-bottom: 1px solid #a8c9e238; padding-bottom: .65rem; margin-bottom: .65rem; }
 .garage-skin-section .garage-paint-heading { flex-wrap: wrap; }
 .garage-skin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.5rem), 1fr)); gap: .4rem; min-width: 0; }

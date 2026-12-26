@@ -4,7 +4,7 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { effectPalette, resolveShopAppearance, shopAppearanceWithTrial, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import { isShopFinish, isShopEffect, SHOP_PREVIEW_ITEMS, type ShopItemId, type ShopKey } from '@/domain/progression/shopCatalog'
 import { resolveOffer, type ShopOffer } from '@/domain/progression/shopOffers'
-import { ownsShopItem, type ShopEquipment } from '@/domain/progression/shopWallet'
+import { ownsShopItem } from '@/domain/progression/shopWallet'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import { SLEIGH_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { getVehicleBodyBitmap, vehicleBitmapUrl, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
@@ -152,32 +152,11 @@ export function alreadyEquipped({ key: { item }, equipment, color }: SelectedSho
   return isShopFinish(item) ? equipment.finish === item : Boolean(color && equipment[item] === color)
 }
 
-export function equipmentForProduct(product: SelectedShopProduct): ShopEquipment {
-  const { key: { item }, color } = product
-  const equipment = { ...product.equipment }
-  const remove = alreadyEquipped(product)
-  if (isShopFinish(item)) {
-    if (remove) delete equipment.finish
-    else equipment.finish = item
-  } else if (remove) delete equipment[item]
-  else if (color) equipment[item] = color
-  return equipment
-}
-
 interface ProductActions {
   selectColor(color: PaintColor): void
   checkout(): void
-  equip(): void
+  openGarage(): void
   drive(): void
-}
-
-function equipmentAction(product: SelectedShopProduct, busy: boolean, onEquip: () => void) {
-  const { key, equipment, color } = product
-  const recolor = isShopEffect(key.item) && equipment[key.item]
-  const label = alreadyEquipped(product) ? 'Remove' : recolor ? 'Change color' : 'Equip'
-  const equip = createMenuAction(label, 'shop-equip', onEquip, 'primary')
-  equip.disabled = busy || (isShopEffect(key.item) && !color)
-  return equip
 }
 
 export function createShopProduct(model: ShopStorefrontModel, product: SelectedShopProduct, busy: boolean, actions: ProductActions) {
@@ -202,7 +181,7 @@ export function createShopProduct(model: ShopStorefrontModel, product: SelectedS
 function purchaseDock(model: ShopStorefrontModel, product: SelectedShopProduct, busy: boolean, actions: ProductActions): HTMLElement {
   const { owned, offer, appearance } = product
   const dock = createUiSurface('section', 'shop-purchase-dock')
-  dock.setAttribute('aria-label', 'Purchase and equipment')
+  dock.setAttribute('aria-label', 'Shop product actions')
   const status = element('div', 'shop-product-status')
   const disabled = busy || Boolean(model.unavailable)
   dock.append(status)
@@ -214,9 +193,10 @@ function purchaseDock(model: ShopStorefrontModel, product: SelectedShopProduct, 
   }
   if (owned) {
     status.append(element('strong', 'shop-dock-price', alreadyEquipped(product) ? 'Equipped' : 'Owned'))
-    const equip = equipmentAction(product, disabled, actions.equip)
-    equip.classList.add('shop-primary-action')
-    dock.append(equip)
+    const garage = createMenuAction('Open Garage', 'shop-open-garage', actions.openGarage, 'primary')
+    garage.classList.add('shop-primary-action')
+    garage.disabled = busy
+    dock.append(garage)
   } else if (offer) {
     const shortfall = Math.max(0, offer.price - model.wallet.coins)
     status.append(offerPrice(offer))
