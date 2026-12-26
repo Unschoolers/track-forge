@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { compareRaces, replayRuleset, summarizeRace, summarizeTrack } from './summary.mjs'
 
@@ -8,6 +11,7 @@ function usage() {
     '  npm run qa:race -- stats <race.json> [--full] [--json]\n' +
     '  npm run qa:race -- compare <old-race.json> <new-race.json> [--json]\n' +
     '  npm run qa:race -- difficulty <scenario> [--car red] [--mode solo|traffic] [--seed 1] [--normal-bonus 0.1] [--normal-reserve 0.2] [--json] [--trace]\n' +
+    '  npm run qa:race -- rivals <race.json> [--seed 1]\n' +
     '  npm run qa:race -- simulate <track.json> [--car red|green|blue|yellow|all]' +
     ' [--mode solo|traffic] [--difficulty hard|normal|easy]' +
     ' [--level 1|2|3] [--seed 1] [--laps 2] [--start 0.5] [--grid 2,1,0,3] [--seconds 110]\n' +
@@ -22,7 +26,7 @@ function flagValue(name) {
   return index < 0 ? undefined : args[index + 1]
 }
 
-async function simulateRace() {
+function simulateRace() {
   const file = args[0]
   if (!file || file.startsWith('--')) {
     usage()
@@ -47,10 +51,6 @@ async function simulateRace() {
     console.error(inputError)
     process.exit(1)
   }
-  const { spawnSync } = await import('node:child_process')
-  const { resolve } = await import('node:path')
-  const { fileURLToPath } = await import('node:url')
-  const root = fileURLToPath(new URL('../../', import.meta.url))
   const config = {
     level: Number(flagValue('level') ?? 1),
     cars: flagValue('car'),
@@ -62,15 +62,30 @@ async function simulateRace() {
     ...(flagValue('start') !== undefined ? { startRatio: Number(flagValue('start')) } : {}),
     ...(flagValue('grid') ? { gridPositions: flagValue('grid').split(',').map(Number) } : {}),
   }
+  runDiagnostic('raceAnalysisSimulation', {
+    TRACKFORGE_ANALYSIS_TRACK: resolve(file),
+    TRACKFORGE_ANALYSIS_OPTIONS: JSON.stringify(config),
+  })
+}
+
+function replayRivals() {
+  const [file, flag, seed = '1'] = args
+  const hasSeed = args.length === 3 && flag === '--seed' && /^\d+$/.test(seed)
+  if (!file || file.startsWith('--') || (args.length !== 1 && !hasSeed)) return usage()
+  runDiagnostic('replayRivals', {
+    TRACKFORGE_RIVAL_REPLAY: resolve(file),
+    TRACKFORGE_RIVAL_SEED: seed,
+  })
+}
+
+function runDiagnostic(suite, environment) {
+  const root = fileURLToPath(new URL('../../', import.meta.url))
   const result = spawnSync(process.execPath, [
     resolve(root, 'node_modules/vitest/vitest.mjs'), 'run',
-    'tests/qa/raceAnalysisSimulation.test.ts', '--reporter=verbose',
+    `tests/qa/${suite}.test.ts`, '--reporter=verbose',
   ], {
     cwd: root, stdio: 'inherit',
-    env: {
-      ...process.env, TRACKFORGE_ANALYSIS_TRACK: resolve(file),
-      TRACKFORGE_ANALYSIS_OPTIONS: JSON.stringify(config),
-    },
+    env: { ...process.env, ...environment },
   })
   if (result.error) {
     console.error(result.error)
@@ -143,7 +158,9 @@ if (command === 'difficulty') {
     process.exitCode = 1
   }
 } else if (command === 'simulate') {
-  await simulateRace()
+  simulateRace()
+} else if (command === 'rivals') {
+  replayRivals()
 } else {
   const files = args.filter((value, index) => !value.startsWith('--') && args[index - 1] !== '--level')
   if (!['track', 'stats', 'compare'].includes(command) ||

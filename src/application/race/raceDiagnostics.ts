@@ -10,7 +10,7 @@ const BASE_SAMPLE_TICKS = 3 // 20 Hz positions, on the fixed 60 Hz simulation cl
 const MAX_FRAMES = 6000
 const MAX_EVENTS = 10000
 // Preserve precise pedal/steering transitions for several minutes of racing.
-const MAX_CONTROL_SAMPLES = 18000
+export const MAX_CONTROL_SAMPLES = 18000
 
 const round = (value: number): number => Math.round(value * 1000) / 1000
 

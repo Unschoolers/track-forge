@@ -22,6 +22,7 @@ import {
   stepRaceTick,
   type RaceStep,
 } from '@/domain/race/raceEngine'
+import { hardRivalProfiles } from '@/domain/race/ai/aiCarDrivingProfiles'
 import { createRace } from '@/domain/race/raceFactory'
 import { rankVehicles, raceProgress } from '@/domain/race/ranking'
 import { countdownCue, RACE_COUNTDOWN_SECONDS } from '@/domain/race/raceState'
@@ -140,10 +141,11 @@ const EMPTY_TELEMETRY: RaceTelemetry = {
 // Limit running catch-up to 250 ms per frame after background stalls.
 const MAX_CATCH_UP = 0.25
 const TRAINING_LAP_LOOKAHEAD = 2
+const HARD_RIVAL_PROFILES = hardRivalProfiles()
 // After the player finishes, continue real rival physics long enough for a
 // competitive field to finish; otherwise even valid times 10-35 seconds back
 // become misleading UNFINISHED rows. Stops early once all rivals finish.
-const RIVAL_FINISH_SECONDS = 40
+export const RIVAL_FINISH_SECONDS = 40
 const EMPTY_RACE: RaceSessionSnapshot = {
   track: null, setup: null, state: null, telemetry: EMPTY_TELEMETRY, standings: [], result: null,
 }
@@ -298,7 +300,9 @@ export class RaceSession implements RaceSessionPort {
   ): RaceState {
     const created = this.createBaseRace(track, setup, routeKind)
     this.timing = this.createRunLapTiming(created, setup, trainingBestLap)
-    if (!nearby && resolvedMode !== 'ghost' && resolvedMode !== 'time-trial' && !boostPractice) return created
+    if (!nearby && resolvedMode !== 'ghost' && resolvedMode !== 'time-trial' && !boostPractice) {
+      return setup.difficulty === 'hard' ? { ...created, aiProfileOverrides: HARD_RIVAL_PROFILES } : created
+    }
     return {
       ...created,
       countdown: this.startsAt === undefined ? created.countdown : Math.max(0, (this.startsAt - this.monotonicNow()) / 1000),
