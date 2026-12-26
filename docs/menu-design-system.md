@@ -299,3 +299,9 @@ The showroom groups the banner, vehicle artwork and car picker. The controls gro
 Championship owns the event spotlight and standings. Weekly preparation opens on the ordered course strip. Each Train action uses the exact Cup revision and round. Rules, deadlines, reward previews and standings are available from the information button. The optional Garage opens on the event car and returns to preparation without starting a run. Verified Cups keep stock performance. Legacy Cups retain their tuning step.
 
 Cup, personal, creator and friend preparation use the equipped car artwork and the same Show ghost preference as Options → Display. The preference defaults to on and persists on this device. Hiding a ghost affects the preview and replay car drawing only. It leaves the selected opponent, target time, timing comparisons, replay evidence and official attempts intact. Nearby human opponents remain visible.
+
+## Wheeligans icon and card seal
+
+The orange W and sweeping tracks sit 4% of the visible icon width left of center. Android adaptive icons put the tread background and transparent foreground in separate layers. Keep both launcher XML files and all five legacy density sets in sync. The PWA has regular 192 and 512 px icons plus a padded maskable 512 px icon.
+
+Use `public/icons/wheeligans-mark.png` for the shared collectible card seal. Its transparent background lets each card's artwork show through the tracks. Keep the square launcher artwork out of the seal.
