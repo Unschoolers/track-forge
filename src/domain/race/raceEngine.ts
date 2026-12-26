@@ -1,7 +1,7 @@
 import type { RandomSource } from '@/domain/race/randomSource'
 import type { AiDecisionObserver } from '@/domain/race/ai/aiDriver'
 import { rivalCatchUp } from '@/domain/race/ai/catchUp'
-import { lastRoadRecoveryTarget, reachedRecoveryCheckpoint, safeFallbackRecoveryTarget } from '@/domain/race/recoveryCheckpoints'
+import { lastRoadRecoveryTarget, nextRoadContactIndex, reachedRecoveryCheckpoint, safeFallbackRecoveryTarget } from '@/domain/race/recoveryCheckpoints'
 import { lastSampleBeforeCheckpoint } from '@/domain/race/progress'
 import {
   manualRecoveryTicksRemaining,
@@ -19,7 +19,7 @@ import {
 } from '@/domain/race/trackContext'
 import { advanceRaceEffects } from '@/domain/race/effects'
 import { ROAD_GEOMETRY } from '@/domain/config'
-import { hasVehicleWaterContact, isSafeRoadRecoverySample } from '@/domain/track/waterExposure'
+import { hasVehicleWaterContact } from '@/domain/track/waterExposure'
 import { resetRaceVehicle, recoverRacePlayer, recoverRaceVehicle, resetMissedCheckpoint, restoreFrameProgress, RECOVERY_TUNING, advanceRivalOffRoadRecovery } from '@/domain/race/raceRecovery'
 import { advanceArcadeTimingGate, finishGateNumber } from '@/domain/race/arcadeTimingGate'
 import { hasBridgeFallExpired, trackBridgeFall } from '@/domain/race/bridgeFallRecovery'
@@ -301,15 +301,15 @@ function playerRoadProgress(state: RaceState, vehicle: RaceVehicle, frame: RoadP
     ...vehicle, pathIndex: context.nearest.index, pathDistance: context.nearest.point.distance,
     recoveryAnchorIndex: frame.recoveryAnchorIndex, recoveryReacquiredIndex: frame.recoveryReacquiredIndex,
   }
-  if (isSafeRoadRecoverySampleForVehicle(state, updated, frame)) updated.lastRoadContactIndex = context.nearest.index
+  if (hasRoadContact(updated, frame)) updated.lastRoadContactIndex = nextRoadContactIndex(state, updated)
   if (frame.usesCheckpoints && previous)
     updated.recoveryCheckpoint = reachedRecoveryCheckpoint(state, previous, updated, frame.wasOnRoad() && context.onRoad)
   return updated
 }
 
-function isSafeRoadRecoverySampleForVehicle(state: RaceState, vehicle: RaceVehicle, frame: RoadProgressFrame): boolean {
+function hasRoadContact(vehicle: RaceVehicle, frame: RoadProgressFrame): boolean {
   return vehicle.player && vehicle.bridgeFallSeconds === undefined && frame.context.onRoad &&
-    vehicle.grounded && !frame.unrelatedArm && isSafeRoadRecoverySample(state.path, frame.context.nearest.index)
+    vehicle.grounded && !frame.unrelatedArm
 }
 
 function recoverRoadVehicle(

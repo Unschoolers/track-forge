@@ -93,6 +93,11 @@ function safePreGateSample(course: RecoveryCourse, vehicle: RaceVehicle, index: 
   return progress < nextGate && isSafeRoadRecoverySample(path, index)
 }
 
+/** A shortcut past an uncleared gate must not erase the last legal reset point. */
+export function nextRoadContactIndex(course: RecoveryCourse, vehicle: RaceVehicle): number | undefined {
+  return safePreGateSample(course, vehicle, vehicle.pathIndex) ? vehicle.pathIndex : vehicle.lastRoadContactIndex
+}
+
 /** The latest physical road support is independent of the checkpoint markers. */
 export function lastRoadRecoveryTarget(course: RecoveryCourse, vehicle: RaceVehicle): number | undefined {
   if (!vehicle.player) return undefined
