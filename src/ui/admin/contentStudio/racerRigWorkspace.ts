@@ -5,7 +5,7 @@ import { createRigControls } from './racerRigControls'
 import { createRigPreview } from './racerRigPreview'
 import type { RigArtwork } from './racerRigSources'
 
-export const firstRigKey = 'src/assets/avatars/s1-red.webp'
+export const firstRigKey = 'src/assets/avatars/s1-yellow-legendary.webp'
 export function rigError(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
 }
@@ -30,11 +30,11 @@ export class RacerRigWorkspace {
     const art = element('div', 'racer-rig-art')
     const panels = element('div', 'racer-rig-controls')
     const toolbar = createUiSurface('div', 'racer-rig-row')
-    toolbar.append(this.playButton, this.tapButton)
+    toolbar.append(this.playButton, this.tapButton, this.save)
     const actions = createUiSurface('div', 'racer-rig-row')
-    actions.append(this.save, this.reset)
-    art.append(this.controls.selection, this.stage.controls, this.stage.root, toolbar, this.hint)
-    panels.append(this.controls.movement, this.controls.edit, this.controls.gesture, actions)
+    actions.append(this.reset)
+    art.append(this.stage.root, this.stage.controls, this.controls.selection, toolbar, this.status)
+    panels.append(this.controls.movement, this.controls.edit, this.controls.gesture, actions, this.hint)
     this.root.append(art, panels)
     this.root.hidden = true
   }
@@ -47,10 +47,10 @@ export class RacerRigWorkspace {
     this.controls.render(this.profile, this.selected, this.playing)
     this.playButton.textContent = this.playing ? 'Edit joints' : 'Play idle'
     this.playButton.setAttribute('aria-pressed', String(this.playing))
-    this.tapButton.disabled = !this.playing
+    this.tapButton.disabled = this.tapButton.hidden = !this.playing
     this.reset.disabled = !this.key
     this.save.disabled = !this.dirty()
-    this.hint.textContent = this.playing ? 'Tap the racer or Tap reaction. Idle resumes automatically.' : 'Select a joint by name or its short code. Drag to place it. Zoom in for detail, or use Pan to move the view.'
+    this.hint.textContent = this.playing ? 'Tap the racer or Tap reaction. Idle resumes automatically.' : 'Drag joints to place them. Drafts are saved on this device.'
   }
 
   private setJoint(id: RigLandmark) { this.selected = id; this.render() }
@@ -59,7 +59,7 @@ export class RacerRigWorkspace {
     this.profile = value
     if (!rigLandmarks(this.profile).some(item => item.id === this.selected)) this.selected = 'head'
     this.preview.intensity(value.intensity)
-    this.status.textContent = this.dirty() ? 'Unsaved rig changes.' : 'Rig unchanged.'
+    this.status.textContent = this.dirty() ? 'Unsaved changes' : ''
     this.render()
   }
 
@@ -108,7 +108,7 @@ export class RacerRigWorkspace {
     try {
       this.profile = loadRigProfile(window.localStorage, key)
       this.saved = encodeRigProfile(this.profile)
-      this.status.textContent = 'Rig drafts are stored on this device.'
+      this.status.textContent = ''
     } catch (error) { this.status.textContent = rigError(error, 'Could not restore saved rig.') }
   }
 

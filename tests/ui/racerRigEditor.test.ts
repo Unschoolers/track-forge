@@ -7,6 +7,7 @@ import { defaultRigProfile, loadRigProfile, rigLandmarks } from '@/presentation/
 const animation = vi.hoisted(() => ({ play: vi.fn(), stop: vi.fn(), tap: vi.fn(), intensity: vi.fn() }))
 vi.mock('@/ui/admin/contentStudio/racerRigPreview', () => ({ createRigPreview: () => animation }))
 const key = 'src/assets/avatars/s1-red.webp'
+const yellowKey = 'src/assets/avatars/s1-yellow-legendary.webp'
 let editor: ReturnType<typeof createRacerRigEditor>
 
 function control<T extends HTMLElement>(selector: string): T {
@@ -15,6 +16,28 @@ function control<T extends HTMLElement>(selector: string): T {
   return node
 }
 function action(name: string) { return control<HTMLButtonElement>(`[data-action="racer-rig-${name}"]`) }
+function artworkOption(artworkKey: string) {
+  return control<HTMLButtonElement>(`[data-action="racer-rig-artwork-option"][data-artwork-key="${artworkKey}"]`)
+}
+function visibleArtworkOptions() {
+  return [...editor.querySelectorAll<HTMLButtonElement>('[data-action="racer-rig-artwork-option"]')]
+    .filter(option => !option.closest('[hidden]'))
+}
+function openGallery() {
+  if (action('artwork-browser').getAttribute('aria-expanded') !== 'true') action('artwork-browser').click()
+}
+function showAllArtwork() {
+  openGallery()
+  if (action('legendary-only').getAttribute('aria-pressed') === 'true') action('legendary-only').click()
+}
+async function chooseRedCommon() {
+  showAllArtwork()
+  artworkOption(key).click()
+  await vi.waitFor(() => {
+    expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false)
+    expect(action('artwork-browser').textContent).toContain('Red · Cup · Common')
+  })
+}
 function slide(name: string, value: string) {
   const input = control<HTMLInputElement>(`input[aria-label="${name}"]`)
   input.value = value
@@ -28,6 +51,7 @@ beforeEach(async () => {
   document.body.append(editor)
   await editor.refresh()
   await vi.waitFor(() => expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false))
+  await chooseRedCommon()
 })
 afterEach(() => { editor.dispose(); editor.remove(); vi.restoreAllMocks() })
 
@@ -43,6 +67,7 @@ it('adjusts a selected landmark, saves intensity and coordinates, then reloads t
   editor = createRacerRigEditor(createRacerClient(vi.fn(async () => ({ items: [] }))))
   document.body.append(editor)
   await editor.refresh()
+  await chooseRedCommon()
   await vi.waitFor(() => expect(control<HTMLInputElement>('input[aria-label="Movement intensity"]').value).toBe('55'))
 })
 
@@ -60,15 +85,60 @@ it('plays idle, accepts a tap from the artwork or button, updates intensity and 
   expect(editor.dirty()).toBe(true)
 })
 
+it('opens a searchable artwork gallery and returns to the workspace after choosing a pose', async () => {
+  const browser = action('artwork-browser')
+  expect(browser.getAttribute('aria-label')).toBe('Change artwork')
+  expect(browser.getAttribute('aria-expanded')).toBe('false')
+  expect(browser.textContent).toContain('Red · Cup · Common')
+  const workArea = control<HTMLElement>('.racer-rig-work-area')
+
+  showAllArtwork()
+  expect(browser.getAttribute('aria-expanded')).toBe('true')
+  expect(workArea.hidden).toBe(true)
+  expect(action('legendary-only').getAttribute('aria-pressed')).toBe('false')
+  expect(visibleArtworkOptions()).toHaveLength(16)
+  expect(artworkOption(key).getAttribute('aria-pressed')).toBe('true')
+  expect(artworkOption(yellowKey).getAttribute('aria-pressed')).toBe('false')
+  expect(artworkOption(yellowKey).querySelector('img')?.getAttribute('src')).toBeTruthy()
+
+  const search = control<HTMLInputElement>('input[aria-label="Search artwork"]')
+  search.value = 'yellow'
+  search.dispatchEvent(new Event('input'))
+  expect(visibleArtworkOptions()).toHaveLength(4)
+  expect(visibleArtworkOptions().every(option => option.dataset.artworkKey?.includes('yellow'))).toBe(true)
+  action('legendary-only').click()
+  expect(visibleArtworkOptions()).toHaveLength(2)
+  expect(visibleArtworkOptions().every(option => option.dataset.artworkKey?.includes('legendary'))).toBe(true)
+
+  artworkOption(yellowKey).click()
+  await vi.waitFor(() => {
+    expect(browser.getAttribute('aria-expanded')).toBe('false')
+    expect(workArea.hidden).toBe(false)
+    expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false)
+    expect(browser.textContent).toContain('Yellow · Cup · Legendary')
+  })
+  openGallery()
+  expect(artworkOption(yellowKey).getAttribute('aria-pressed')).toBe('true')
+  browser.click()
+  expect(browser.getAttribute('aria-expanded')).toBe('false')
+  expect(workArea.hidden).toBe(false)
+  expect(editor.dirty()).toBe(false)
+})
+
 it('keeps an unsaved rig when the artwork switch is cancelled', () => {
   slide('Movement intensity', '30')
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-  const picker = control<HTMLSelectElement>('[aria-label="Racer artwork"]')
-  picker.value = 'src/assets/avatars/s1-yellow-legendary.webp'
-  picker.dispatchEvent(new Event('change'))
+  openGallery()
+  artworkOption(yellowKey).click()
   expect(confirm).toHaveBeenCalled()
-  expect(picker.value).toBe(key)
+  expect(action('artwork-browser').textContent).toContain('Red · Cup · Common')
   expect(editor.dirty()).toBe(true)
+  expect(control<HTMLInputElement>('input[aria-label="Movement intensity"]').value).toBe('30')
+  showAllArtwork()
+  expect(artworkOption(key).getAttribute('aria-pressed')).toBe('true')
+  expect(artworkOption(yellowKey).getAttribute('aria-pressed')).toBe('false')
+  action('artwork-browser').click()
+  expect(control<HTMLElement>('.racer-rig-work-area').hidden).toBe(false)
 })
 
 it('moves a joint with touch-style pointer coordinates at a scaled portrait size', () => {
@@ -227,7 +297,7 @@ it('saves and reloads independent chest radii and movement percentages', async (
   editor = createRacerRigEditor(createRacerClient(vi.fn(async () => ({ items: [] }))))
   document.body.append(editor)
   await editor.refresh()
-  await vi.waitFor(() => expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false))
+  await chooseRedCommon()
   selectJoint('chest0')
   expect(control<HTMLInputElement>('input[aria-label="Chest radius"]').value).toBe('28')
   expect(control<HTMLInputElement>('input[aria-label="Chest movement"]').value).toBe('20')
@@ -261,12 +331,11 @@ it('can omit either the second chest joint or both and clears an absent selectio
   expect(rigLandmarks(loadRigProfile(localStorage, key)).some(point => point.id.startsWith('chest'))).toBe(false)
 })
 
-const yellowKey = 'src/assets/avatars/s1-yellow-legendary.webp'
 async function chooseArtwork(value: string, eyes: string, chest: string) {
-  const picker = control<HTMLSelectElement>('select[aria-label="Racer artwork"]')
-  picker.value = value
-  picker.dispatchEvent(new Event('change'))
+  showAllArtwork()
+  artworkOption(value).click()
   await vi.waitFor(() => {
+    expect(control<HTMLElement>('.racer-rig-work-area').hidden).toBe(false)
     expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false)
     expect(control<HTMLSelectElement>('select[aria-label="Visible eyes"]').value).toBe(eyes)
     expect(control<HTMLSelectElement>('select[aria-label="Chest joints"]').value).toBe(chest)
@@ -290,4 +359,58 @@ it('refreshes joint options when different saved profiles have the same joint co
   expect(jointOptions()).toHaveLength(9)
   expect(jointOptions().map(option => option.value)).toContain('eye1')
   expect(jointOptions().map(option => option.value)).not.toContain('chest1')
+})
+
+it('uses a saved thumbnail in the gallery without fetching the full artwork until selected', async () => {
+  const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII='
+  const thumbnail = { dataUrl, width: 2, height: 1 }
+  const revision = 'a'.repeat(64)
+  const identity = { id: 'racer-card:precision', label: 'Precision Racer', rarity: 'Legendary', car: 'blue', kind: 'racer-card' } as const
+  const metadata = { revision, state: 'draft', updatedAt: 1 }
+  const summary = { ...identity, ...metadata, thumbnail }
+  const readAsset = vi.fn(async () => ({ record: {
+    ...metadata, thumbnail, content: { ...identity, artwork: { type: 'upload', ...thumbnail } },
+  } }))
+  const request = vi.fn(async (body?: Record<string, unknown>) => body ? readAsset() : { items: [summary] })
+
+  editor.dispose(); editor.remove()
+  editor = createRacerRigEditor(createRacerClient(request))
+  document.body.append(editor)
+  await editor.refresh()
+  await vi.waitFor(() => expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false))
+  openGallery()
+  const uploadedKey = `upload:${identity.id}@${revision}`
+  expect(artworkOption(uploadedKey).querySelector('img')?.getAttribute('src')).toBe(dataUrl)
+  expect(readAsset).not.toHaveBeenCalled()
+
+  artworkOption(uploadedKey).click()
+  await vi.waitFor(() => {
+    expect(action('artwork-browser').textContent).toContain(identity.label)
+    expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false)
+    expect(control<HTMLImageElement>('.racer-rig-image').getAttribute('src')).toBe(dataUrl)
+  })
+  expect(readAsset).toHaveBeenCalledTimes(1)
+  expect(request).toHaveBeenCalledWith({ action: 'read', id: identity.id, revision }, 'content-studio')
+})
+
+it('defaults to a fitted Legendary and only shows Legendary artwork until the filter is disabled', async () => {
+  editor.dispose(); editor.remove()
+  editor = createRacerRigEditor(createRacerClient(vi.fn(async () => ({ items: [] }))))
+  document.body.append(editor)
+  await editor.refresh()
+  await vi.waitFor(() => expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false))
+  expect(action('artwork-browser').textContent).toContain('Yellow · Cup · Legendary')
+
+  openGallery()
+  expect(action('legendary-only').getAttribute('aria-pressed')).toBe('true')
+  expect(visibleArtworkOptions()).toHaveLength(8)
+  expect(visibleArtworkOptions().every(option => option.dataset.artworkKey?.includes('legendary'))).toBe(true)
+  expect(artworkOption(yellowKey).getAttribute('aria-pressed')).toBe('true')
+
+  action('legendary-only').click()
+  expect(action('legendary-only').getAttribute('aria-pressed')).toBe('false')
+  expect(visibleArtworkOptions()).toHaveLength(16)
+  expect(visibleArtworkOptions()).toContain(artworkOption(key))
+  expect(artworkOption(yellowKey).getAttribute('aria-pressed')).toBe('true')
+  expect(editor.dirty()).toBe(false)
 })

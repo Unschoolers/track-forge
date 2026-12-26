@@ -2,50 +2,59 @@ import './racerRigEditor.css'
 import { button, createUiSurface, element } from '@/ui/dom'
 import type { RacerClient } from './racerClient'
 import { bundledRigArtwork, savedRigArtwork, type RigArtworkOption } from './racerRigSources'
+import { createRigArtworkPicker } from './racerRigArtworkPicker'
 import { firstRigKey, RacerRigWorkspace, rigError } from './racerRigWorkspace'
 
 export function createRacerRigEditor(client: RacerClient) {
   const root = createUiSurface('section', 'racer-rig-editor', 'dense')
-  const sourceGroup = createUiSurface('section', 'racer-rig-group')
-  const picker = element('select', 'admin-announcement-input')
-  picker.setAttribute('aria-label', 'Racer artwork')
-  const sourceLabel = element('label', 'racer-rig-field', 'Artwork')
-  sourceLabel.append(picker)
   const sourceStatus = element('p', 'admin-status')
-  const status = element('p', 'admin-status')
+  const loadStatus = element('p', 'admin-status racer-rig-status')
+  loadStatus.setAttribute('role', 'status')
+  const status = element('p', 'admin-status racer-rig-status')
   status.setAttribute('role', 'status')
   const retry = button('Reload artwork list', 'racer-rig-retry', () => { void refresh() }, 'tf-menu-action')
   retry.hidden = true
-  sourceGroup.append(sourceLabel, sourceStatus, retry)
   const workspace = new RacerRigWorkspace(status)
-  root.append(sourceGroup, status, workspace.root)
+  const workArea = element('div', 'racer-rig-work-area')
+  workArea.append(loadStatus, workspace.root)
+  const picker = createRigArtworkPicker(selectArtwork, open => {
+    workArea.hidden = open
+    if (open) workspace.stop()
+  })
+  root.append(picker.root, sourceStatus, retry, workArea)
   const builtIn = bundledRigArtwork()
   let options = builtIn
+  let selected = firstRigKey
   let active = false, generation = 0, listGeneration = 0
+
+  function selectArtwork(option: RigArtworkOption) {
+    if (option.key === selected && workspace.current === selected) { picker.setOpen(false); return }
+    if (workspace.dirty() && !window.confirm('Discard unsaved rig changes?')) return
+    selected = option.key
+    picker.populate(options, selected)
+    picker.setOpen(false)
+    void choose(option)
+  }
 
   async function choose(option: RigArtworkOption) {
     workspace.clear()
     const token = ++generation
     const isCurrent = () => active && token === generation
-    status.textContent = 'Loading artwork…'
+    loadStatus.textContent = 'Loading artwork…'
     try {
       const artwork = await option.load()
       if (!isCurrent()) return
       await workspace.load(artwork, isCurrent)
+      if (isCurrent()) loadStatus.textContent = ''
     } catch (error) {
-      if (isCurrent()) status.textContent = rigError(error, 'Could not load artwork.')
+      if (isCurrent()) loadStatus.textContent = rigError(error, 'Could not load artwork.')
     }
-  }
-  function populate() {
-    const value = workspace.current ?? picker.value
-    picker.replaceChildren(...options.map(item => new Option(item.label, item.key)))
-    picker.value = options.some(item => item.key === value) ? value : firstRigKey
   }
   async function refresh() {
     active = true
     const listToken = ++listGeneration
-    if (!picker.options.length) populate()
-    const option = options.find(item => item.key === picker.value)
+    picker.populate(options, selected)
+    const option = options.find(item => item.key === selected)
     if (!workspace.current && option) void choose(option)
     sourceStatus.textContent = 'Loading saved artwork…'
     retry.hidden = true
@@ -53,9 +62,9 @@ export function createRacerRigEditor(client: RacerClient) {
       const uploaded = await savedRigArtwork(client)
       if (!active || listToken !== listGeneration) return
       const keys = new Set([...builtIn, ...uploaded].map(item => item.key))
-      const retained = options.filter(item => item.key === picker.value && !keys.has(item.key))
+      const retained = options.filter(item => item.key === selected && !keys.has(item.key))
       options = [...builtIn, ...uploaded, ...retained]
-      populate()
+      picker.populate(options, selected)
       sourceStatus.textContent = ''
     } catch (error) {
       if (!active || listToken !== listGeneration) return
@@ -63,14 +72,10 @@ export function createRacerRigEditor(client: RacerClient) {
       retry.hidden = false
     }
   }
-  picker.addEventListener('change', () => {
-    if (workspace.dirty() && !window.confirm('Discard unsaved rig changes?')) { picker.value = workspace.current ?? firstRigKey; return }
-    const option = options.find(item => item.key === picker.value)
-    if (option) void choose(option)
-  })
   function suspend() {
     active = false
     generation++; listGeneration++
+    picker.setOpen(false)
     workspace.stop()
   }
   function visibilityChanged() { if (document.hidden) workspace.stop() }

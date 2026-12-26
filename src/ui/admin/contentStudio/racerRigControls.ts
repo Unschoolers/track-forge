@@ -69,6 +69,7 @@ export function createRigControls(get: () => RigProfile, joint: () => RigLandmar
   eyeControls.append(radius.root, slope.root)
   const chest = createChestControls(get, joint, update)
   points.root.classList.add('racer-rig-selection')
+  points.root.firstChild?.remove()
   edit.append(x.root, y.root, count.root, eyeControls, chest.count, chest.details)
   const gesture = createUiSurface('section', 'racer-rig-group')
   const direction = choice('Lean direction', [['1', 'Right'], ['-1', 'Left']], value => update(setRigDirection(get(), value === '-1' ? -1 : 1)))
