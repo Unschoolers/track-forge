@@ -1,10 +1,10 @@
 import { isPlayerId } from '../../domain/progression/playerIdentity'
 import { decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
-import { decodeWeeklyLeaderGhost, decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
+import { decodeFixedLeaderGhost, decodeFixedRoundGhost, decodeWeeklyLeaderGhost, decodeWeeklyRoundGhost, MAX_WEEKLY_GHOST_JSON } from '@/domain/race/weeklyCupGhost'
 import type { CupStore, KeyValueStore } from '@/application/ports/storage'
 import { cupRoundCount, cupTrackIds, cupWeeklyResolver, completedCupSubmission, cupPublicationKey, DEFAULT_CUP_TRACK_IDS, validCupLineup, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 import { isCarId, isDifficultyId } from '@/domain/model'
-import { matchesWeeklyCup, SOLO_CUP_DIFFICULTY } from '@/domain/race/cupLeaderboard'
+import { CUP_POINTS, isSoloFixedCupBoard, matchesWeeklyCup, SOLO_CUP_DIFFICULTY, soloFixedCupBoardFor, type SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
 
 const KEY = 'trackforge-cup-v1'
 const RETIRED_OFFICIAL_TRACKS = new Set([
@@ -22,15 +22,38 @@ function migratedLineup(value: unknown): readonly string[] {
     ? [...DEFAULT_CUP_TRACK_IDS]
     : retained
 }
+
+function validStoredFixedCupGhosts(cup: CircuitCup, board: SoloFixedCupBoard): boolean {
+  if (cup.leaderGhost !== null && !decodeFixedLeaderGhost(cup.leaderGhost, board)) return false
+  const ghosts = cup.roundGhosts
+  if (ghosts === undefined) return true
+  return Array.isArray(ghosts) && ghosts.length === cup.rounds.length &&
+    ghosts.every((ghost, index) => ghost === null || Boolean(decodeFixedRoundGhost(ghost, board, index, cup.car, cup.rounds[index]?.[0]?.finishTimeMs))) &&
+    JSON.stringify(ghosts).length <= MAX_WEEKLY_GHOST_JSON
+}
+
+function validStoredFixedCup(cup: CircuitCup, board: SoloFixedCupBoard): boolean {
+  return cup.solo === true && cup.weeklyId === undefined && cup.showBestGhost === undefined && cup.difficulty === SOLO_CUP_DIFFICULTY &&
+    cup.trackIds !== undefined && soloFixedCupBoardFor(cup.trackIds) === board &&
+    cup.rounds.every(round => round.length === 1 && round[0]?.points === CUP_POINTS[0] && round[0].finishTimeMs !== undefined) &&
+    validStoredFixedCupGhosts(cup, board)
+}
+
 function validStoredSoloCup(cup: CircuitCup): boolean {
+  if (cup.fixedBoard !== undefined) return isSoloFixedCupBoard(cup.fixedBoard) && validStoredFixedCup(cup, cup.fixedBoard)
+  return cup.solo === true ? validStoredWeeklySoloCup(cup) : cup.solo === undefined && cup.showBestGhost === undefined &&
+    cup.leaderGhost === undefined && cup.roundGhosts === undefined
+}
+
+function validStoredWeeklySoloCup(cup: CircuitCup): boolean {
   const week = cup.weeklyId
-  if (cup.solo !== true) {
-    return cup.solo === undefined && cup.showBestGhost === undefined &&
-      cup.leaderGhost === undefined && cup.roundGhosts === undefined
-  }
   if (week === undefined || cup.car !== cupWeeklyResolver(cup)(week).car || cup.difficulty !== SOLO_CUP_DIFFICULTY ||
-      !Array.isArray(cup.rounds) || !cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player')) return false
+      !cup.rounds.every(round => round.length === 1)) return false
   if (cup.showBestGhost !== undefined && cup.showBestGhost !== true) return false
+  return validStoredWeeklyGhosts(cup, week)
+}
+
+function validStoredWeeklyGhosts(cup: CircuitCup, week: number): boolean {
   if (cup.leaderGhost !== undefined && cup.leaderGhost !== null && !decodeWeeklyLeaderGhost(cup.leaderGhost, week, cupWeeklyResolver(cup))) return false
   if (cup.roundGhosts === undefined) return true
   return Array.isArray(cup.roundGhosts) && cup.roundGhosts.length === cup.rounds.length &&
@@ -75,8 +98,11 @@ function validCup(value: unknown): value is CircuitCup {
   if (!value || typeof value !== 'object') return false
   const cup = value as CircuitCup
   return isCarId(cup.car) && isDifficultyId(cup.difficulty) &&
-    validCupSchedule(cup) && validStoredSoloCup(cup) && validOptionalOwner(cup.publicationOwner) &&
-    Number.isInteger(cup.index) && cup.index >= 0 && cup.index < cupRoundCount(cup) &&
+    validCupSchedule(cup) && validOptionalOwner(cup.publicationOwner) && validStoredCupRounds(cup) && validStoredSoloCup(cup)
+}
+
+function validStoredCupRounds(cup: CircuitCup): boolean {
+  return Number.isInteger(cup.index) && cup.index >= 0 && cup.index < cupRoundCount(cup) &&
     Array.isArray(cup.rounds) &&
     (cup.rounds.length === cup.index || cup.rounds.length === cup.index + 1) &&
     cup.rounds.every(validStoredRound)

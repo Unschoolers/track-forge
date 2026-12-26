@@ -195,9 +195,9 @@ function appendResultCupFinal(frame: ModalFrame, actions: ResultsActions, action
   frame.overlay.classList.add('cup-final-results')
   frame.overlay.dataset.modal = 'cup-final'
   const title = frame.header.querySelector('.modal-title')
-  if (title) title.textContent = action.cup.solo ? 'World Cup complete' : 'Cup standings'
+  if (title) title.textContent = cupFinalTitle(action.cup)
   const dialog = frame.overlay.querySelector('[role="dialog"]')
-  dialog?.setAttribute('aria-label', action.cup.solo ? 'WORLD CUP COMPLETE' : 'CUP STANDINGS')
+  dialog?.setAttribute('aria-label', cupFinalTitle(action.cup).toUpperCase())
   const subtitle = frame.header.querySelector('.modal-subtitle')
   if (subtitle) subtitle.textContent = championshipName(action.cup)
   appendChampionshipSummary(frame, action.cup, playerName)
@@ -208,7 +208,7 @@ function appendResultCupFinal(frame: ModalFrame, actions: ResultsActions, action
 function appendResultCupRound(frame: ModalFrame, actions: ResultsActions, action: { readonly cup: CircuitCup; readonly next: () => void }, playerName: string | undefined): void {
   const cup = action.cup
   if (cup.solo) {
-    frame.body.append(element('h3', 'results-heading', `WORLD CUP · ROUND ${cup.index + 1}/${cupRoundCount(cup)}`))
+    frame.body.append(element('h3', 'results-heading', `${cup.fixedBoard ? championshipName(cup).toUpperCase() : 'WORLD CUP'} · ROUND ${cup.index + 1}/${cupRoundCount(cup)}`))
     const total = cup.rounds.reduce((sum, round) => sum + (round[0]?.finishTimeMs ?? 0), 0)
     frame.body.append(element('p', 'modal-subtitle', `Combined time · ${formatRaceTime(total / 1000)}`))
     if (cup.rounds.length <= cup.index) frame.body.append(element('p', 'modal-subtitle', 'Complete this round before continuing.'))
@@ -516,37 +516,43 @@ function bindDiagnosticsHold(target: HTMLElement, open: () => void): void {
   })
 }
 
+function cupFinalTitle(cup: CircuitCup): string {
+  if (!cup.solo) return 'Cup standings'
+  return cup.fixedBoard ? 'Cup complete' : 'World Cup complete'
+}
+
 function championshipName(cup: CircuitCup): string {
   const board = cupBoardFor(cupTrackIds(cup))
   return cup.weeklyId !== undefined ? 'Weekly World Cup' : board === 'classic-v1' ? 'Classic Cup' : board === 'curated-v1' ? 'Curated Cup' : 'Custom Cup'
 }
 
-function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerName?: string): void {
-  if (cup.solo) {
-    const run = completedCupSubmission(cup)
-    const hero = element('section', 'cup-final-placement')
-    hero.append(element('strong', '', 'ALL 3 ROUNDS COMPLETE'), element('span', '', 'Worldwide placement is determined online'))
-    frame.body.append(hero)
-    if (run) {
-      const stats = element('div', 'cup-final-stats')
-      const time = element('div')
-      time.append(element('small', '', 'Total time'), element('strong', '', formatRaceTime(cupScore(run).timeMs / 1000)))
-      const score = element('div', 'cup-performance-score')
-      score.append(element('small', '', 'Cup Score'), element('strong', '', cupPerformanceScore(cupScore(run).timeMs).toLocaleString('en-US')))
-      stats.append(score, time)
-      frame.body.append(stats)
-    }
-    const list = element('ol', 'cup-final-standings')
-    list.setAttribute('aria-label', 'Round times')
-    cup.rounds.forEach((round, index) => {
-      const row = element('li')
-      const time = round[0]?.finishTimeMs
-      row.append(element('strong', '', `Round ${index + 1}`), element('span', '', time === undefined ? '—' : formatRaceTime(time / 1000)))
-      list.append(row)
-    })
-    frame.body.append(list)
-    return
+function appendTimeTrialSummary(frame: ModalFrame, cup: CircuitCup): void {
+  const run = completedCupSubmission(cup)
+  const hero = element('section', 'cup-final-placement')
+  hero.append(element('strong', '', `ALL ${cupRoundCount(cup)} ROUNDS COMPLETE`), element('span', '', 'Worldwide placement is determined online'))
+  frame.body.append(hero)
+  if (run) {
+    const stats = element('div', 'cup-final-stats')
+    const time = element('div')
+    time.append(element('small', '', 'Total time'), element('strong', '', formatRaceTime(cupScore(run).timeMs / 1000)))
+    const score = element('div', 'cup-performance-score')
+    score.append(element('small', '', 'Cup Score'), element('strong', '', cupPerformanceScore(cupScore(run).timeMs).toLocaleString('en-US')))
+    stats.append(score, time)
+    frame.body.append(stats)
   }
+  const list = element('ol', 'cup-final-standings')
+  list.setAttribute('aria-label', 'Round times')
+  cup.rounds.forEach((round, index) => {
+    const row = element('li')
+    const time = round[0]?.finishTimeMs
+    row.append(element('strong', '', `Round ${index + 1}`), element('span', '', time === undefined ? '—' : formatRaceTime(time / 1000)))
+    list.append(row)
+  })
+  frame.body.append(list)
+}
+
+function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerName?: string): void {
+  if (cup.solo) return appendTimeTrialSummary(frame, cup)
   const standings = cupStandings(cup)
   const place = standings.findIndex(driver => driver.id === 'player') + 1
   const medal = medalForFinish('finished', place)
@@ -595,7 +601,7 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
 }
 
 export function createCupFinalModal(cup: CircuitCup, finish: () => void, playerName?: string, archive?: { close: () => void; retryable: boolean }): HTMLElement {
-  const frame = createModalFrame(cup.solo ? 'WORLD CUP COMPLETE' : 'CUP STANDINGS', championshipName(cup), archive?.close, 'results-modal cup-final-results')
+  const frame = createModalFrame(cupFinalTitle(cup).toUpperCase(), championshipName(cup), archive?.close, 'results-modal cup-final-results')
   frame.overlay.dataset.modal = 'cup-final'
   appendChampionshipSummary(frame, cup, playerName)
   if (!archive || archive.retryable) frame.footer.append(button(archive ? 'Retry publication' : 'Finish Cup', 'next-cup-race', finish, 'button button-primary'))

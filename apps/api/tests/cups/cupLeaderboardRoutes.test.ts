@@ -24,7 +24,9 @@ import { readProgress } from '../../src/progression/repository.js'
 import { resolveChallengeRecipient } from '../../src/auth/playerNames.js'
 import { createProgress, grantRacerCard } from '../../src/progression/progress.js'
 import { awardOutfit } from '../../../../src/domain/progression/racerCards.js'
-import { CUP_RANKING, SOLO_WEEKLY_BOARD, weeklyCup, weeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
+import { CUP_BOARDS, CUP_RANKING, SOLO_CUP_DIFFICULTY, SOLO_WEEKLY_BOARD, weeklyCup, weeklyCupId, type CupSubmission, type SoloFixedCupBoard } from '../../../../src/domain/race/cupLeaderboard.js'
+import { LEGACY_GHOST_CONDITIONS } from '../../../../src/domain/race/ghostRaceConditions.js'
+import { MAX_WEEKLY_GHOST_JSON } from '../../../../src/domain/race/weeklyCupGhost.js'
 
 vi.mock('../../src/auth/guestLink.js', () => ({ admitGoogleCupParticipation: vi.fn() }))
 vi.mock('../../src/cups/cupOrderedAttemptRetirement.js', () => ({ retireOfficialCupAttempt: vi.fn() }))
@@ -139,6 +141,90 @@ it('keeps the fastest per account regardless of placement points, isolates diffi
   expect((await f.publish('Invalid', 99, 10000)).status).toBe(400)
   expect((await cupLeaderboardHandler(request('POST', { action: 'withdraw', userId: '111' }), context)).status).toBe(200)
   expect((await f.read()).jsonBody).toMatchObject({ entries: [{ name: 'First', mine: false }], personalBest: null })
+})
+
+function fixedCupFixture(board: SoloFixedCupBoard, car: CupSubmission['car'] = 'red', time = 20) {
+  const run = { board, difficulty: SOLO_CUP_DIFFICULTY, car,
+    rounds: CUP_BOARDS[board].map(() => ({ points: 10, timeMs: time * 1000 })) }
+  const frames = Array.from({ length: 51 }, (_, index) => ({ t: time * index / 50, x: index, y: 0, angle: 0, z: 0,
+    structureRunId: 'bridge-fixture'.repeat(6) }))
+  const ghosts = CUP_BOARDS[board].map(trackId => ({ trackId, revision: 0,
+    replay: { car, laps: 1, time, conditions: LEGACY_GHOST_CONDITIONS, frames } }))
+  const send = (query: Record<string, string>, body?: Record<string, unknown>) => cupLeaderboardHandler({
+    method: body ? 'POST' : 'GET', headers: new Headers(),
+    query: new URLSearchParams({ board, difficulty: SOLO_CUP_DIFFICULTY, ...query }),
+    text: async () => JSON.stringify(body),
+  } as unknown as HttpRequest, context)
+  const publish = (patch: Record<string, unknown> = {}) => send({ response: 'ack' }, {
+    action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Fixed Cup Racer', run, ghosts, ...patch,
+  })
+  const leader = () => send({ response: 'leader-ghost' })
+  return { run, ghosts, send, publish, leader, timeMs: time * 1000 * run.rounds.length }
+}
+
+it.each(['classic-v2', 'curated-v2'] as const)('publishes %s times and optional bounded replays on their own board', async board => {
+  const f = setup()
+  const fixed = fixedCupFixture(board)
+  expect(JSON.stringify(fixed.ghosts).length).toBeGreaterThan(16_384)
+  expect((await f.publish('Legacy AI Racer', 6, 10_000, 'normal')).status).toBe(200)
+  expect((await fixed.leader()).jsonBody).toEqual({ leader: null })
+  expect((await fixed.publish({ ghosts: undefined })).jsonBody).toEqual({ accepted: true, action: 'publish' })
+  expect((await fixed.send({ response: 'rank' })).jsonBody).toEqual({ ranking: CUP_RANKING, rank: 1 })
+  expect((await fixed.leader()).jsonBody).toEqual({ leader: null })
+  const withPrivateFields = fixed.ghosts.map(ghost => ({ ...ghost, replay: { ...ghost.replay, userId: '111' } }))
+  expect((await fixed.publish({ ghosts: withPrivateFields })).jsonBody).toEqual({ accepted: true, action: 'publish' })
+  expect((await fixed.leader()).jsonBody).toEqual({ leader: { name: 'Fixed Cup Racer', timeMs: fixed.timeMs, rounds: fixed.ghosts } })
+  vi.mocked(gameUser).mockResolvedValue('222')
+  const faster = fixedCupFixture(board, 'blue', 19)
+  expect((await faster.publish({ name: 'Faster' })).status).toBe(200)
+  expect((await fixed.leader()).jsonBody).toEqual({ leader: { name: 'Faster', timeMs: faster.timeMs, rounds: faster.ghosts } })
+  expect((await fixed.send({}, { action: 'claim-reward' })).status).toBe(409)
+  expect(admitGoogleCupParticipation).not.toHaveBeenCalled()
+  expect(registerPodiumCandidate).not.toHaveBeenCalled()
+  expect(awardWeeklyCupCompletion).not.toHaveBeenCalled()
+  expect(settlePodium).not.toHaveBeenCalled()
+})
+
+it('rejects incompatible fixed Cup categories, invalid ghosts, and ghost writes to legacy AI boards', async () => {
+  const f = setup()
+  const fixed = fixedCupFixture('curated-v2')
+  expect((await fixed.send({ difficulty: 'hard', response: 'leader-ghost' })).status).toBe(400)
+  expect((await fixed.send({ week: '20700', response: 'leader-ghost' })).status).toBe(400)
+  expect((await fixed.send({ board: 'curated-v1', response: 'leader-ghost' })).status).toBe(400)
+  expect((await fixed.publish({ run: { ...fixed.run, difficulty: 'hard' } })).status).toBe(400)
+  expect((await fixed.publish({ ghosts: fixed.ghosts.slice(1) })).status).toBe(400)
+  expect((await fixed.publish({ ghosts: fixed.ghosts.map(ghost => ({ ...ghost, revision: 1 })) })).status).toBe(400)
+  const legacyRun = { ...fixed.run, board: 'curated-v1' }
+  const legacyGhosts = fixed.ghosts.map(ghost => ({ ...ghost, replay: { ...ghost.replay,
+    frames: ghost.replay.frames.filter(frame => frame.t === 0 || frame.t === ghost.replay.time) } }))
+  expect((await fixed.send({ board: 'curated-v1' }, { action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION,
+    name: 'Legacy Racer', run: legacyRun, ghosts: legacyGhosts })).status).toBe(400)
+  expect((await fixed.publish({ padding: 'a'.repeat(MAX_WEEKLY_GHOST_JSON) })).status).toBe(413)
+  expect(f.rows.size).toBe(0)
+})
+
+it('withholds blocked, suspended, reviewed, and withdrawn fixed Cup leader replays', async () => {
+  const f = setup()
+  const fixed = fixedCupFixture('classic-v2')
+  expect((await fixed.publish()).status).toBe(200)
+  const row = requireFixture([...f.rows.values()][0])
+  const target = { entryId: row.id, revision: cupRevision(row) }
+  const records = requireFixture(vi.mocked(cosmosContainer).mock.results[0]).value
+  vi.mocked(gameUser).mockResolvedValue('222')
+  expect((await fixed.leader()).jsonBody).toMatchObject({ leader: { name: 'Fixed Cup Racer' } })
+  expect((await fixed.send({}, { action: 'block', ...target })).status).toBe(204)
+  expect((await fixed.leader()).jsonBody).toEqual({ leader: null })
+  f.blocks.clear()
+  f.suspended.add(creatorSafetyKey('111'))
+  expect((await fixed.leader()).jsonBody).toEqual({ leader: null })
+  f.suspended.clear()
+  await hideCupContent(records, row.leaderboardId, row.id, target.revision)
+  expect((await fixed.leader()).jsonBody).toEqual({ leader: null })
+  expect((await fixed.send({})).jsonBody).toMatchObject({ entries: [{ name: 'Hidden racer', timeMs: fixed.timeMs }], totalPlayers: 1 })
+  vi.mocked(gameUser).mockResolvedValue('111')
+  expect((await fixed.send({ response: 'ack' }, { action: 'withdraw' })).jsonBody).toEqual({ accepted: true, action: 'withdraw' })
+  expect(f.rows.size).toBe(0)
+  expect((await fixed.leader()).jsonBody).toEqual({ leader: null })
 })
 
 it('returns rank only with exact tie handling and no public preview queries', async () => {

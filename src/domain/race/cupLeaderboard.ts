@@ -7,11 +7,17 @@ import { podiumOutfit } from '../progression/outfits.js'
 import { decodeProfileAvatar, type ProfileAvatar } from '../progression/profileAvatarIdentity.js'
 
 /** Fixed, versioned public categories. Bump the version when the courses or race rules change. */
-export const CUP_BOARDS = {
+const LEGACY_FIXED_CUP_BOARDS = {
   'classic-v1': ['official-harbor-grid', 'official-canyon-run', 'official-playroom-clover', 'official-greenway'],
   'curated-v1': ['official-playroom-clover', 'official-harbor-grid', 'official-rally-finale'],
 } as const
+const SOLO_FIXED_CUP_BOARDS = {
+  'classic-v2': LEGACY_FIXED_CUP_BOARDS['classic-v1'],
+  'curated-v2': LEGACY_FIXED_CUP_BOARDS['curated-v1'],
+} as const
+export const CUP_BOARDS = { ...LEGACY_FIXED_CUP_BOARDS, ...SOLO_FIXED_CUP_BOARDS }
 export type FixedCupBoard = keyof typeof CUP_BOARDS
+export type SoloFixedCupBoard = keyof typeof SOLO_FIXED_CUP_BOARDS
 export type CupBoard = FixedCupBoard | 'weekly-v1' | 'weekly-v2'
 export const SOLO_WEEKLY_BOARD = 'weekly-v2' as const
 /** Compatibility transport slot; solo competition never exposes difficulty as a choice. */
@@ -55,16 +61,25 @@ export const CUP_DIFFICULTIES = ['easy', 'normal', 'hard'] as const
 type CupDifficulty = typeof CUP_DIFFICULTIES[number]
 export const CUP_POINTS = [10, 6, 4, 2] as const
 export const CUP_RANKING = 'time-v1' as const
-const MAX_ROUND_MS = 3_600_000
+export const MAX_ROUND_MS = 3_600_000
 export function isCupBoard(value: unknown): value is CupBoard {
   return value === 'weekly-v1' || value === SOLO_WEEKLY_BOARD || (typeof value === 'string' && Object.hasOwn(CUP_BOARDS, value))
+}
+export function isSoloFixedCupBoard(value: unknown): value is SoloFixedCupBoard {
+  return typeof value === 'string' && Object.hasOwn(SOLO_FIXED_CUP_BOARDS, value)
 }
 export function isCupDifficulty(value: unknown): value is CupDifficulty {
   return CUP_DIFFICULTIES.some(difficulty => difficulty === value)
 }
-export function cupBoardFor(trackIds: readonly string[]): FixedCupBoard | undefined {
-  return (Object.keys(CUP_BOARDS) as FixedCupBoard[]).find(board =>
-    CUP_BOARDS[board].length === trackIds.length && CUP_BOARDS[board].every((id, i) => trackIds[i] === id))
+function matchesFixedCupLineup(board: FixedCupBoard, trackIds: readonly string[]): boolean {
+  const lineup = CUP_BOARDS[board]
+  return lineup.length === trackIds.length && lineup.every((id, index) => trackIds[index] === id)
+}
+export function cupBoardFor(trackIds: readonly string[]): keyof typeof LEGACY_FIXED_CUP_BOARDS | undefined {
+  return (['classic-v1', 'curated-v1'] as const).find(board => matchesFixedCupLineup(board, trackIds))
+}
+export function soloFixedCupBoardFor(trackIds: readonly string[]): SoloFixedCupBoard | undefined {
+  return (['classic-v2', 'curated-v2'] as const).find(board => matchesFixedCupLineup(board, trackIds))
 }
 export interface CupRoundScore { readonly points: number; readonly timeMs: number }
 export interface CupSubmission {
@@ -116,7 +131,7 @@ function boundedInteger(value: unknown, minimum: number, maximum: number): value
 
 function decodeCupRound(value: unknown, solo: boolean): CupRoundScore | undefined {
   if (!object(value) || typeof value.points !== 'number' || !CUP_POINTS.some(p => p === value.points) ||
-      !boundedInteger(value.timeMs, 1, MAX_ROUND_MS) || (solo && value.points !== 10)) return undefined
+      !boundedInteger(value.timeMs, 1, MAX_ROUND_MS) || (solo && value.points !== CUP_POINTS[0])) return undefined
   return { points: value.points, timeMs: value.timeMs }
 }
 
@@ -130,20 +145,27 @@ function decodeSubmissionRounds(values: readonly unknown[], solo: boolean): CupR
   return rounds
 }
 
+function validSubmissionLineup(board: CupBoard, week: unknown, count: number, car: CarId, resolve: ResolveWeeklyCup): boolean {
+  if (!isWeeklyCupBoard(board)) return week === undefined && count === CUP_BOARDS[board].length
+  if (!isWeeklyCupId(week)) return false
+  const event = resolve(week)
+  return count === event.trackIds.length && (board !== SOLO_WEEKLY_BOARD || car === event.car)
+}
+
+function usesSoloRules(board: CupBoard): boolean {
+  return board === SOLO_WEEKLY_BOARD || isSoloFixedCupBoard(board)
+}
+
 export function decodeCupSubmission(value: unknown, resolve: ResolveWeeklyCup = weeklyCup): CupSubmission | undefined {
   if (!object(value) || !isCupBoard(value.board) || !isCupDifficulty(value.difficulty) || !isCarId(value.car) ||
     !Array.isArray(value.rounds)) return undefined
-  const week = value.week
-  if (isWeeklyCupBoard(value.board)) {
-    if (value.board === SOLO_WEEKLY_BOARD && value.difficulty !== SOLO_CUP_DIFFICULTY) return undefined
-    if (!isWeeklyCupId(week)) return undefined
-    const event = resolve(week)
-    if (value.rounds.length !== event.trackIds.length) return undefined
-    if (value.board === SOLO_WEEKLY_BOARD && value.car !== event.car) return undefined
-  } else if (week !== undefined || value.rounds.length !== CUP_BOARDS[value.board].length) return undefined
-  const rounds = decodeSubmissionRounds(value.rounds, value.board === SOLO_WEEKLY_BOARD)
+  const { board, week, car, difficulty } = value
+  const solo = usesSoloRules(board)
+  if (solo && difficulty !== SOLO_CUP_DIFFICULTY) return undefined
+  if (!validSubmissionLineup(board, week, value.rounds.length, car, resolve)) return undefined
+  const rounds = decodeSubmissionRounds(value.rounds, solo)
   if (!rounds) return undefined
-  return { board: value.board, difficulty: value.difficulty, car: value.car, rounds, ...(isWeeklyCupId(week) ? { week } : {}) }
+  return { board, difficulty, car, rounds, ...(isWeeklyCupId(week) ? { week } : {}) }
 }
 /** Display score only: rank and personal-best replacement use exact elapsed milliseconds. */
 export function cupPerformanceScore(timeMs: number): number {

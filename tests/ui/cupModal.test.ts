@@ -4,6 +4,7 @@ import { registerStudioSkin, studioSkinId } from '@/domain/progression/vehicleSk
 import * as skinLoader from '@/presentation/loadStudioSkin'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { createCup, createWeeklyCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
 import { createCupPracticePicker } from '@/ui/modals/cupPracticeModal'
@@ -54,6 +55,32 @@ describe('Championship menu', () => {
       overlay.querySelector<HTMLButtonElement>(`[data-action="cup-select-${view}"]`)?.click()
       expect(callbacks.navigate).toHaveBeenLastCalledWith(view)
     }
+  })
+
+  it('fits each route in a menu icon and keeps the full previews in the lineup', () => {
+    const geometry = new TrackGeometryService()
+    const hub = createCupModal(state([]), actions(), geometry)
+    const routes = ['classic', 'curated'].map(view => {
+      const art = hub.querySelector(`[data-action="cup-select-${view}"] .cup-destination-art`)
+      expect(art?.querySelector('.track-preview')).toBeNull()
+      const line = art?.querySelector('svg.cup-icon path')
+      expect(line?.getAttribute('stroke')).toBe('currentColor')
+      return line?.getAttribute('d')
+    })
+    expect(routes[0]).not.toBe(routes[1])
+    const detail = createCupModal({ ...state([]), overlay: { type: 'cup', view: 'classic' } }, actions(), geometry)
+    expect(detail.querySelectorAll('.cup-track-row .track-preview')).toHaveLength(4)
+  })
+
+  it.each(['classic', 'curated'] as const)('starts %s as a time trial without an AI selector', view => {
+    const callbacks = actions()
+    const overlay = createCupModal({ ...state([]), overlay: { type: 'cup', view } }, callbacks)
+    expect(overlay.querySelector('[aria-label="Cup race difficulty"]')).toBeNull()
+    expect(overlay.textContent).toContain('Fastest combined time wins')
+    expect(overlay.textContent).toContain('world leader’s ghost')
+    expect(overlay.textContent).toContain('personal best')
+    overlay.querySelector<HTMLButtonElement>('[data-action="start-cup"]')?.click()
+    expect(callbacks.start).toHaveBeenCalledOnce()
   })
 
   it('shows ordered custom tracks and dispatches deliberate editing, difficulty and start actions', () => {

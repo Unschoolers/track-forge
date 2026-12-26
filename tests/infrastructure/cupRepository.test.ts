@@ -1,6 +1,6 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CUP_TRACK_IDS, cupTrackIds, createCup, createSoloWeeklyCup, cupPublicationKey, recordCupResult, advanceCup } from '@/application/race/circuitCup'
+import { DEFAULT_CUP_TRACK_IDS, cupTrackIds, createCup, createSoloFixedCup, createSoloWeeklyCup, cupPublicationKey, recordCupResult, advanceCup } from '@/application/race/circuitCup'
 import { WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import type { KeyValueStore } from '@/application/ports/storage'
@@ -101,4 +101,18 @@ it('preserves an observed weekly revision across checkpoint reloads and rejects 
   expect(repo.load().checkpoint).toBeNull()
   expect(repo.save({ checkpoint: legacy, bestPlacement: null })).toBe(true)
   expect(repo.load().checkpoint).toEqual(legacy)
+})
+
+it('keeps a fixed ghost Cup checkpoint separate from an existing AI Cup result', () => {
+  const storage = memoryStore()
+  const repo = new BrowserCupRepository(storage)
+  const checkpoint = createSoloFixedCup('classic-v2', 'green', '111')
+  const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+  let legacy = createCup('blue', 'hard', DEFAULT_CUP_TRACK_IDS, '111')
+  for (let index = 0; index < DEFAULT_CUP_TRACK_IDS.length; index++) legacy = recordCupResult(index ? advanceCup(legacy) : legacy, standings)
+  const progress = { checkpoint, bestPlacement: 2, pendingPublications: [legacy] }
+  expect(repo.save(progress)).toBe(true)
+  expect(repo.load()).toMatchObject(progress)
+  expect(repo.save({ ...progress, checkpoint: { ...checkpoint, fixedBoard: 'curated-v2' } })).toBe(true)
+  expect(repo.load()).toMatchObject({ ...progress, checkpoint: null })
 })

@@ -2,11 +2,11 @@ import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
-import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
+import { decodeFixedLeaderGhost, decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { decodeChampionshipStandings, SEASON_CHAMPIONSHIP, type ChampionshipRoster, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import type { SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import type { DifficultyId } from '@/domain/model'
-import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, SOLO_CUP_DIFFICULTY, SOLO_WEEKLY_BOARD, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission, type SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
 import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult } from './cloudProgressWire'
 import { decodeCupMutationAcknowledgement, object, isDigest } from './cloudProgressWire'
 import { sendCommunityAction, type CloudAccountRequest } from './cloudAccountAccess'
@@ -22,7 +22,7 @@ export function championshipSeasonForAccount(account: CloudAccount | null | unde
     !latest || season.startsAt > latest.startsAt ? season : latest, undefined)
 }
 
-/** Weekly Cup protocol, compatibility decoders and moderation use the shared authenticated request. */
+/** Cup protocols, compatibility decoders and moderation use the shared authenticated request. */
 export class CloudCupClient {
   constructor(private readonly request: CloudAccountRequest) {}
 
@@ -80,16 +80,26 @@ export class CloudCupClient {
       return config
     }, signal)
   }
-
-
   weeklyLeaderGhost(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null> {
+    return this.readLeaderGhost(SOLO_WEEKLY_BOARD, week,
+      value => decodeWeeklyLeaderGhost(value, week, configuration ? () => configuration.snapshot : undefined), signal)
+  }
 
-    const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week), response: 'leader-ghost' })
+  fixedCupLeaderGhost(board: SoloFixedCupBoard, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null> {
+    return this.readLeaderGhost(board, undefined, value => decodeFixedLeaderGhost(value, board), signal)
+  }
+
+  private readLeaderGhost(board: SoloFixedCupBoard | typeof SOLO_WEEKLY_BOARD, week: number | undefined,
+    decode: (value: unknown) => WeeklyLeaderGhost | undefined, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null> {
+    const query = new URLSearchParams({ board, difficulty: SOLO_CUP_DIFFICULTY,
+      ...(week === undefined ? {} : { week: String(week) }), response: 'leader-ghost' })
     return this.request(`cup-leaderboard?${query}`, { method: 'GET' }, async response => {
       const body: unknown = await response.json()
-      if (!object(body) || !('leader' in body)) throw new Error('Weekly ghost response is invalid. Update the API.')
+      if (!object(body) || !('leader' in body)) {
+        throw new Error(board === SOLO_WEEKLY_BOARD ? 'Weekly ghost response is invalid. Update the API.' : 'Cup ghost response is invalid. Update the API.')
+      }
       if (body.leader === null) return null
-      const leader = decodeWeeklyLeaderGhost(body.leader, week, configuration ? () => configuration.snapshot : undefined)
+      const leader = decode(body.leader)
       if (!leader) throw new Error('The leaderboard ghost is invalid.')
       return leader
     }, signal)

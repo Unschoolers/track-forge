@@ -1,7 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
-import type { DifficultyId } from '@/domain/model'
-import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupBoard, type FixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, cupPerformanceScore, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupBoard, type SoloFixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort, CupBoardContext } from '@/application/progression/cloudProgress'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -223,8 +222,7 @@ function racerCar(entry: CupBoardEntry): HTMLElement {
 
 /** Browse public boards. CupFlow owns result publication. */
 interface LeaderboardState {
-  board: FixedCupBoard | typeof SOLO_WEEKLY_BOARD
-  level: DifficultyId
+  board: SoloFixedCupBoard | typeof SOLO_WEEKLY_BOARD
   week: number
   currentWeek: number
   active: AbortController | undefined
@@ -242,18 +240,18 @@ interface LeaderboardSafetyCallbacks {
   clearStandings: () => void
 }
 
-export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, difficulty: DifficultyId,
-  initialBoard: FixedCupBoard | typeof SOLO_WEEKLY_BOARD = SOLO_WEEKLY_BOARD) {
+export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined,
+  initialBoard: SoloFixedCupBoard | typeof SOLO_WEEKLY_BOARD = SOLO_WEEKLY_BOARD) {
   const root = createUiSurface('section', 'cup-leaderboard', 'dense')
   root.append(element('p', 'modal-subtitle', 'Fastest total time wins · Higher Cup Score is better.'))
   const currentWeek = weeklyCupId(Date.now())
   const state: LeaderboardState = {
-    board: initialBoard, level: difficulty, week: currentWeek, currentWeek,
+    board: initialBoard, week: currentWeek, currentWeek,
     active: undefined, current: undefined, safetyBusy: false, disposed: false, owner: cloud?.snapshot()?.userId,
   }
   const connected = Boolean(cloud?.snapshot() && !cloud.requiresReconnect?.())
   function currentBoard(): CupBoardContext {
-    return { board: state.board, difficulty: state.board === SOLO_WEEKLY_BOARD ? SOLO_CUP_DIFFICULTY : state.level,
+    return { board: state.board, difficulty: SOLO_CUP_DIFFICULTY,
       ...(isWeeklyCupBoard(state.board) ? { week: state.week } : {}) }
   }
   const currentAccount = () => !state.disposed && state.owner !== undefined && cloud?.snapshot()?.userId === state.owner && !cloud.requiresReconnect?.()
@@ -276,7 +274,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     controls(false)
     void request()
   }
-  root.append(selection.boards, selection.levels, selection.weekNav, standings.status,
+  root.append(selection.boards, selection.weekNav, standings.status,
     safety.safetyStatus, safety.safetyPanel, standings.personal, standings.topHeading, standings.rows,
     standings.nearbyHeading, standings.nearby, standings.more, selection.load, safety.communitySafety)
   reset()
@@ -289,7 +287,7 @@ function createLeaderboardSelection(state: LeaderboardState, cloud: CloudProgres
   boards.setAttribute('role', 'group')
   boards.setAttribute('aria-label', 'Cup championship')
   const boardChoices = ([
-    [SOLO_WEEKLY_BOARD, 'Weekly'], ['curated-v1', 'Curated'], ['classic-v1', 'Classic'],
+    [SOLO_WEEKLY_BOARD, 'Weekly'], ['curated-v2', 'Curated'], ['classic-v2', 'Classic'],
   ] as const).map(([value, label]) => {
     const choice = button(label, `cup-board-${value}`, () => { state.board = value; reset() }, 'setup-choice')
     boards.append(choice)
@@ -302,14 +300,6 @@ function createLeaderboardSelection(state: LeaderboardState, cloud: CloudProgres
   previousWeek.setAttribute('aria-label', 'Previous week')
   nextWeek.setAttribute('aria-label', 'Next week')
   weekNav.append(previousWeek, weeklyLabel, nextWeek)
-  const levels = element('div', 'cup-board-choices')
-  levels.setAttribute('role', 'group')
-  levels.setAttribute('aria-label', 'Cup difficulty')
-  const levelChoices = CUP_DIFFICULTIES.map(value => {
-    const choice = button(value.charAt(0).toUpperCase() + value.slice(1), `cup-board-difficulty-${value}`, () => { state.level = value; reset() }, 'setup-choice')
-    levels.append(choice)
-    return { value, choice }
-  })
   const load = button('Retry leaderboard', 'cup-board-load', () => { void request() }, 'button cup-secondary-action')
   function controls(busy: boolean): void {
     load.disabled = busy || !connected || !cloud?.cupLeaderboard
@@ -319,13 +309,10 @@ function createLeaderboardSelection(state: LeaderboardState, cloud: CloudProgres
       choice.classList.toggle('active', state.board === value)
       choice.setAttribute('aria-pressed', String(state.board === value))
     }
-    for (const { value, choice } of levelChoices) {
-      choice.disabled = busy
-      choice.classList.toggle('active', state.level === value)
-      choice.setAttribute('aria-pressed', String(state.level === value))
-    }
+    weekControls(busy)
+  }
+  function weekControls(busy: boolean): void {
     const weekly = isWeeklyCupBoard(state.board)
-    levels.hidden = state.board === SOLO_WEEKLY_BOARD
     if (weekly && !isWeeklyCupId(state.week)) load.disabled = true
     weeklyLabel.hidden = !weekly
     weekNav.hidden = !weekly
@@ -336,7 +323,7 @@ function createLeaderboardSelection(state: LeaderboardState, cloud: CloudProgres
       weeklyLabel.textContent = `Cup week · ${boardWeekFormat.format(info.startsAt)} UTC · ${state.week === state.currentWeek ? 'Active' : 'Ended'}`
     }
   }
-  return { boards, levels, weekNav, load, controls }
+  return { boards, weekNav, load, controls }
 }
 
 function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgressPort | undefined, showEntrySafety: (entry: CupBoardEntry, trigger: HTMLButtonElement) => void) {
@@ -565,10 +552,13 @@ function createLeaderboardRequester(state: LeaderboardState, cloud: CloudProgres
     return !state.disposed && !state.active && connected && (!isWeeklyCupBoard(state.board) || isWeeklyCupId(state.week))
   }
 
+  function stillActive(controller: AbortController): boolean {
+    return !controller.signal.aborted && currentAccount()
+  }
+
   async function request() {
     if (!canRequest() || !cloud?.cupLeaderboard) return
     const selectedBoard = state.board
-    const selectedDifficulty = selectedBoard === SOLO_WEEKLY_BOARD ? SOLO_CUP_DIFFICULTY : state.level
     const controller = new AbortController()
     state.active = controller
     controls(true)
@@ -576,11 +566,11 @@ function createLeaderboardRequester(state: LeaderboardState, cloud: CloudProgres
     try {
       if (isWeeklyCupBoard(selectedBoard) && cloud.currentWeeklyCupConfiguration) {
         await refreshCurrentWeek(selectedBoard, controller)
-        if (controller.signal.aborted || !currentAccount()) return
+        if (!stillActive(controller)) return
       }
       const selectedWeek = isWeeklyCupBoard(selectedBoard) ? state.week : undefined
-      const result = await cloud.cupLeaderboard(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
-      if (!controller.signal.aborted && currentAccount() && result) render(result)
+      const result = await cloud.cupLeaderboard(selectedBoard, SOLO_CUP_DIFFICULTY, controller.signal, selectedWeek)
+      if (result && stillActive(controller)) render(result)
     } catch (error) {
       if (!controller.signal.aborted) status.textContent = leaderboardFailure(error)
     } finally {

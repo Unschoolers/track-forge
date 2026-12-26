@@ -2,7 +2,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import type { RaceResult } from '@/application/race/raceSession'
-import { createCup, recordCupResult, advanceCup, cupRoundCount } from '@/application/race/circuitCup'
+import { createCup, createSoloFixedCup, recordCupResult, advanceCup, cupRoundCount } from '@/application/race/circuitCup'
 import { asTrackId } from '@/domain/model'
 import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
 import { createStandings, updateStandings } from '@/ui/components/scoreboard'
@@ -61,6 +61,21 @@ describe('player names on finish screens', () => {
     expect(final.querySelector('.cup-final-standings .player strong')?.textContent).toBe('1. JulienQC')
     expect(final.querySelector('.cup-final-standings .player span')?.textContent).toBe('10 points')
     expect(final.textContent).not.toContain('You · 10 points')
+  })
+  it.each([
+    ['classic-v2', 'Classic Cup', 4],
+    ['curated-v2', 'Curated Cup', 3],
+  ] as const)('shows the actual %s round count and combined time', (board, name, count) => {
+    const solo = { ...result, mode: 'time-trial' as const, standings: result.standings.slice(0, 1) }
+    let cup = recordCupResult(createSoloFixedCup(board, 'blue'), solo.standings)
+    const round = createResultsModal(solo, actions, { cup, next: vi.fn() })
+    expect(round.textContent).toContain(`${name.toUpperCase()} · ROUND 1/${count}`)
+    for (let index = 1; index < count; index++) cup = recordCupResult(advanceCup(cup), solo.standings)
+    const final = createCupFinalModal(cup, vi.fn())
+    expect(final.textContent).toContain(`ALL ${count} ROUNDS COMPLETE`)
+    expect(final.textContent).not.toMatch(/world cup/i)
+    expect(final.querySelector('.cup-final-stats')?.textContent).toContain(count === 4 ? '02:48.000' : '02:06.000')
+    expect(final.querySelectorAll('.cup-final-standings li')).toHaveLength(count)
   })
   it('prioritizes the championship victory and keeps last-race diagnostics collapsed with one finish action', () => {
     let cup = recordCupResult(createCup(), result.standings)

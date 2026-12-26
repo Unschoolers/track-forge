@@ -1,4 +1,12 @@
-# Weekly Cup rivals
+# Cup rivals
+
+## Classic and Curated
+
+At the start of a connected Cup, the client requests the current overall leader using the Cup leaderboard endpoint with `response=leader-ghost`, `board=classic-v2` or `board=curated-v2`, and `difficulty=normal`. The request has no week. A usable leader replay stays with the attempt across rounds and reloads. If the leader lacks a usable replay or the request fails, each round uses the compatible local personal best when available. Otherwise the driver races solo. The ghost visibility preference still applies.
+
+Finish Cup publishes a complete set of bounded round replays when available. The recordings must match the order, stock car, settings, revisions and submitted times and fit the existing 900,000-character budget. A run without recordings can still post a time. Only the leading eligible result supplies a ghost, so a faster time without a replay leaves no world ghost. These recordings are visual guides for casual competition. They confer no verification or rewards.
+
+## Weekly World Cup
 
 The current verified Weekly Cup supports four replay targets and defaults to World leader. The compact rival row shows the current target and offers Change for selecting another target. Nearest chooses the closest eligible Cup finish strictly faster than the player’s published verified best. Personal best replays the player’s own published best for that Cup. Friend looks up an accepted friend’s published verified best. World leader uses the existing first-place replay selection. Equal elapsed times share placement. If an explicitly selected target has no available replay before a rival is pinned, the game tries the World leader once. The selected replay or fallback is pinned for the attempt. If no replay is available, or loading fails, the round can be raced solo. A pinned rival is never replaced mid-attempt.
 

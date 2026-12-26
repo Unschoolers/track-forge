@@ -1,13 +1,30 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { featuredPaintCar } from '@/domain/progression/carPaint'
-import { CUP_BOARDS, CUP_RANKING, weeklyCupBonusCans, cupPerformanceScore, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
+import { CUP_BOARDS, CUP_RANKING, weeklyCupBonusCans, cupPerformanceScore, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, soloFixedCupBoardFor, isSoloFixedCupBoard, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
 import { createCup, createWeeklyCup, createSoloWeeklyCup, recordCupResult, retryCupRace, advanceCup, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS } from '@/application/race/circuitCup'
 
 it('matches the actual official lineups and excludes custom or reordered cups', () => {
   expect(CUP_BOARDS['classic-v1']).toEqual(DEFAULT_CUP_TRACK_IDS)
   expect(CUP_BOARDS['curated-v1']).toEqual(CURATED_CUP_TRACK_IDS)
+  expect(cupBoardFor(DEFAULT_CUP_TRACK_IDS)).toBe('classic-v1')
+  expect(cupBoardFor(CURATED_CUP_TRACK_IDS)).toBe('curated-v1')
   expect(cupBoardFor([...CURATED_CUP_TRACK_IDS].reverse())).toBeUndefined()
+  expect(soloFixedCupBoardFor(DEFAULT_CUP_TRACK_IDS)).toBe('classic-v2')
+  expect(soloFixedCupBoardFor(CURATED_CUP_TRACK_IDS)).toBe('curated-v2')
+  expect(soloFixedCupBoardFor([...CURATED_CUP_TRACK_IDS].reverse())).toBeUndefined()
+  expect(isSoloFixedCupBoard('classic-v1')).toBe(false)
+  expect(isSoloFixedCupBoard('weekly-v2')).toBe(false)
+})
+
+it.each(['classic-v2', 'curated-v2'] as const)('accepts only completed solo scores on %s', board => {
+  const rounds = CUP_BOARDS[board].map(() => ({ points: 10, timeMs: 20_000 }))
+  const run = { board, difficulty: 'normal', car: 'green', rounds }
+  expect(decodeCupSubmission(run)).toEqual(run)
+  expect(decodeCupSubmission({ ...run, difficulty: 'hard' })).toBeUndefined()
+  expect(decodeCupSubmission({ ...run, week: WEEKLY_CUP_START })).toBeUndefined()
+  expect(decodeCupSubmission({ ...run, rounds: rounds.slice(1) })).toBeUndefined()
+  expect(decodeCupSubmission({ ...run, rounds: [{ points: 6, timeMs: 20_000 }, ...rounds.slice(1)] })).toBeUndefined()
 })
 
 it('publishes only a completed cup with measured times and replaces a retried round', () => {

@@ -27,7 +27,7 @@ import { CUP_DIFFICULTIES, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, isWeekl
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame, setModalTitle } from './modalFrame'
 import { createCupRacerCards } from './cupRacerCards'
-import { createTrackPreview } from './trackPreview'
+import { createTrackOutline, createTrackPreview } from '@/ui/components/trackSummary'
 import { appendVerifiedCupActions } from './verifiedCupActions'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 
@@ -222,7 +222,7 @@ type CupModalContext = ReturnType<typeof cupMenuContent> & {
   customLineup: readonly string[]
   checkpoint: CircuitCup | null | undefined
   findTrack: (id: string) => Track | undefined
-  preview: (id: string | undefined) => SVGSVGElement | undefined
+  preview: (id: string | undefined, variant?: 'icon' | 'preview') => SVGSVGElement | undefined
   racerPreview: (car: CarId, week: number, racer?: RacerRef) => void
   destination: (target: CupMenuView, description: string, ids?: readonly string[]) => HTMLButtonElement
 }
@@ -247,9 +247,14 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const customLineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
   const findTrack = (id: string): Track | undefined => tracks.find(track => track.id === id)
   const checkpoint = state.cupProgress?.checkpoint
-  const preview = (id: string | undefined): SVGSVGElement | undefined => {
+  const preview: CupModalContext['preview'] = (id, variant = 'preview') => {
     const track = id ? findTrack(id) : undefined
-    return track && geometry ? createTrackPreview(geometry.get(track).path, track.points[0], track.environmentId) : undefined
+    if (!track || !geometry) return undefined
+    const path = geometry.get(track).path
+    if (variant === 'preview') return createTrackPreview(path, track.points[0], track.environmentId)
+    const icon = createTrackOutline(path)
+    icon.classList.add('cup-icon')
+    return icon
   }
   const destination = createCupDestination(actions, preview)
   const context: CupModalContext = { ...content, frame, state, actions, rewardContext, customLineup, checkpoint, findTrack, preview, destination, racerPreview: navigation.open }
@@ -319,7 +324,7 @@ function createCupDestination(actions: CupMenuActions, preview: CupModalContext[
     const control = button('', `cup-select-${target}`, () => actions.navigate(target), 'cup-destination')
     const art = element('span', 'cup-destination-art')
     art.setAttribute('aria-hidden', 'true')
-    const route = preview(ids?.[0])
+    const route = preview(ids?.[0], 'icon')
     art.append(route ?? cupIcon(target === 'practice' ? 'classic' : target === 'championship' ? 'weekly' : target))
     const copy = element('span', 'cup-destination-copy')
     copy.append(element('strong', '', titles[target]), element('small', '', description))
@@ -431,29 +436,39 @@ function createHeroPodium(navigate: CupMenuActions['navigate']): HTMLElement {
   return section
 }
 
-function appendCupDestinations(context: CupModalContext): HTMLElement {
-  const { frame, checkpoint, actions, state, destination, customLineup } = context
-  if (checkpoint) frame.body.append(createCupProgress(checkpoint, actions.resume))
+function createCupModes({ actions, destination, customLineup }: CupModalContext) {
+  const secondary = createUiSurface('section', 'cup-secondary-modes', 'dense')
+  secondary.append(element('h3', 'cup-lineup-heading', 'Championship modes'))
+  const choices = element('div', 'cup-destination-list cup-mode-grid')
+  choices.append(destination('classic', `${DEFAULT_CUP_TRACK_IDS.length} time trials`, DEFAULT_CUP_TRACK_IDS),
+    destination('curated', `${CURATED_CUP_TRACK_IDS.length} time trials`, CURATED_CUP_TRACK_IDS),
+    destination('custom', `${customLineup.length} tracks · Build your own`))
+  if (actions.hostNearby) choices.append(destination('nearby', 'Race with friends'))
+  secondary.append(choices)
+  return { secondary, choices }
+}
+
+function appendCupLinks({ frame, destination, state, now }: CupModalContext, secondary: HTMLElement, pending: number) {
   const completed = state.cupProgress?.lastCompleted
+  const links = element('div', 'cup-destination-list cup-utility-list')
+  const spotlight = frame.body.querySelector('.cup-hub-featured')
+  if (!spotlight) links.append(destination('leaderboard', 'Global standings'))
+  if (now >= SEASON_CHAMPIONSHIP.startsAt) links.append(destination('championship', 'Season standings'))
+  if (completed && !pending) links.append(destination('completed', state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally'))
+  if (links.childElementCount) secondary.append(links)
+  if (state.cupProgress?.bestPlacement) secondary.append(element('p', 'cup-format-note', `Best local placement: ${state.cupProgress.bestPlacement}`))
+  return spotlight
+}
+
+function appendCupDestinations(context: CupModalContext): HTMLElement {
+  const { frame, checkpoint, actions, state, destination } = context
+  if (checkpoint) frame.body.append(createCupProgress(checkpoint, actions.resume))
   const pending = pendingCupPublications(state.cupProgress).length
   appendFeaturedCup(context)
   appendRecentSettlement(context)
   if (pending) frame.body.append(destination('completed', `${pending} pending publication${pending === 1 ? '' : 's'}`))
-  const secondary = createUiSurface('section', 'cup-secondary-modes', 'dense')
-  secondary.append(element('h3', 'cup-lineup-heading', 'Championship modes'))
-  const choices = element('div', 'cup-destination-list cup-mode-grid')
-  choices.append(destination('classic', `${DEFAULT_CUP_TRACK_IDS.length} races · Mixed circuits`, DEFAULT_CUP_TRACK_IDS),
-    destination('curated', `${CURATED_CUP_TRACK_IDS.length} races · Technical challenge`, CURATED_CUP_TRACK_IDS),
-    destination('custom', `${customLineup.length} tracks · Build your own`))
-  if (actions.hostNearby) choices.append(destination('nearby', 'Race with friends'))
-  secondary.append(choices)
-  const links = element('div', 'cup-destination-list cup-utility-list')
-  const spotlight = frame.body.querySelector('.cup-hub-featured')
-  if (!spotlight) links.append(destination('leaderboard', 'Global standings'))
-  if (context.now >= SEASON_CHAMPIONSHIP.startsAt) links.append(destination('championship', 'Season standings'))
-  if (completed && !pending) links.append(destination('completed', state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally'))
-  if (links.childElementCount) secondary.append(links)
-  if (state.cupProgress?.bestPlacement) secondary.append(element('p', 'cup-format-note', `Best local placement: ${state.cupProgress.bestPlacement}`))
+  const { secondary, choices } = createCupModes(context)
+  const spotlight = appendCupLinks(context, secondary, pending)
   frame.body.append(secondary)
   if (spotlight) {
     const more = button('More cups', 'cup-show-modes', () => {
@@ -571,6 +586,11 @@ function appendCupRules(context: CupDetailContext): void {
   const { frame, view, hosting, state, actions } = context
   if (view === 'weekly') {
     appendWeeklyFacts(context)
+  } else if (view === 'classic' || view === 'curated') {
+    const heading = element('h3', 'cup-lineup-heading', 'Time trial')
+    heading.append(element('span', 'cup-lineup-count', `Stock ${capitalize(state.preferences.car)} car`))
+    frame.body.append(heading, element('p', 'cup-format-note',
+      'Fastest combined time wins. Race the world leader’s ghost or your personal best. If neither is available, race solo.'))
   } else if (!hosting) {
     const heading = element('h3', 'cup-lineup-heading', 'Difficulty')
     heading.append(element('span', 'cup-lineup-count', `Stock ${capitalize(state.preferences.car)} car`))
