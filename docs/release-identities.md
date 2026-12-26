@@ -21,3 +21,7 @@ Future web bundle delivery must authenticate the actual bytes (a separate signed
 Release and rollback continue using the existing GitHub and Play release workflows and their current server version-promotion policies. See [Google Play builds](google-play-build.md).
 
 For GitHub releases, the verified web artifact owns the shared run/attempt identity. Android packaging derives its native version from the web-build job outputs, not the current retry attempt. Retrying a failed native job therefore preserves the browser/Windows compatibility floor; a full web rebuild creates a new identity. Artifact names may still use the current job attempt for uniqueness. Browser compatibility verification remains mandatory before promotion.
+
+## Manual recovery at pending gates
+
+Only safe road contacts before the pending timing gate replace the player's saved contact. Keeping the prior contact avoids a long rewind without granting progress for a missed gate. Check eligibility again at reset because lap and gate state can change. The new verifier gets its own build digest. Keep previous verifier artifacts for pinned sessions. No replay fields or saved data change. To roll back, restore the previous verifier for new sessions and retain both versions for outstanding tickets.
