@@ -1,5 +1,5 @@
 import { CAR_IDS, type CarId } from '@/domain/carId'
-import type { StudioSummary } from '@/domain/contentStudio/catalog'
+import type { StudioRarity, StudioSummary } from '@/domain/contentStudio/catalog'
 import { WINTER_DRIVER_LABEL } from '@/domain/progression/winterCards'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
@@ -14,24 +14,29 @@ export interface RigArtwork {
 export interface RigArtworkOption {
   readonly key: string
   readonly label: string
+  readonly group: string
+  readonly detail: string
+  readonly rarity: StudioRarity
+  readonly thumbnail?: string | undefined
   load(): Promise<RigArtwork>
 }
 
 const rarities = ['Common', 'Legendary'] as const
 type Rarity = (typeof rarities)[number]
 
-function builtIn(key: string, label: string, url: string): RigArtworkOption {
-  return { key, label, load: async () => ({ key, label, url }) }
+function builtIn(key: string, group: string, detail: string, rarity: Rarity, url: string): RigArtworkOption {
+  const label = `${group} · ${detail}`
+  return { key, label, group, detail, rarity, thumbnail: url, load: async () => ({ key, label, url }) }
 }
 
 function cup(car: CarId, rarity: Rarity): RigArtworkOption {
   const suffix = rarity === 'Legendary' ? '-legendary' : ''
-  return builtIn(`src/assets/avatars/s1-${car}${suffix}.webp`, `${WINTER_DRIVER_LABEL[car]} · Cup · ${rarity}`, racerArtwork(car, rarity))
+  return builtIn(`src/assets/avatars/s1-${car}${suffix}.webp`, WINTER_DRIVER_LABEL[car], `Cup · ${rarity}`, rarity, racerArtwork(car, rarity))
 }
 
 function winter(car: CarId, rarity: Rarity): RigArtworkOption {
   return builtIn(`src/assets/seasonal/winter-legends-2026/cards/${rarity.toLowerCase()}/${car}.webp`,
-    `${WINTER_DRIVER_LABEL[car]} · Winter Legends · ${rarity}`, winterCardArtwork(car, rarity))
+    WINTER_DRIVER_LABEL[car], `Winter Legends · ${rarity}`, rarity, winterCardArtwork(car, rarity))
 }
 
 export function bundledRigArtwork(): readonly RigArtworkOption[] {
@@ -43,7 +48,7 @@ function uploaded(client: ArtClient, item: StudioSummary): RigArtworkOption {
   const key = `upload:${item.id}@${item.revision}`
   const label = `${item.label} · ${item.rarity} · ${item.revision.slice(0, 8)}`
   return {
-    key, label,
+    key, label, group: 'Saved artwork', detail: label, rarity: item.rarity, thumbnail: item.thumbnail?.dataUrl,
     async load() {
       const { content, revision } = await client.readAsset({ id: item.id, revision: item.revision })
       if (revision !== item.revision || content.id !== item.id || content.kind !== 'racer-card' || content.artwork.type !== 'upload') {

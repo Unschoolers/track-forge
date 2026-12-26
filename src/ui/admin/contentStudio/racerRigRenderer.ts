@@ -1,3 +1,5 @@
+import type { LayeredRigMeshFrame } from '@/presentation/racerMotion/layeredRigMotion'
+
 const VERTEX_SOURCE = `
 attribute vec2 a_position;
 attribute vec2 a_uv;
@@ -54,22 +56,21 @@ function link(gl: WebGLRenderingContext): WebGLProgram {
   }
 }
 
-type Resources = {
-  program: WebGLProgram
+type MeshResources = {
   positions: WebGLBuffer
   uv: WebGLBuffer
   indices: WebGLBuffer
   texture: WebGLTexture
 }
 
-function allocate(gl: WebGLRenderingContext): Resources {
-  const program = link(gl)
+type Resources = MeshResources & { program: WebGLProgram }
+
+function allocateMesh(gl: WebGLRenderingContext): MeshResources {
   const positions = gl.createBuffer()
   const uv = gl.createBuffer()
   const indices = gl.createBuffer()
   const texture = gl.createTexture()
-  if (positions && uv && indices && texture) return { program, positions, uv, indices, texture }
-  gl.deleteProgram(program)
+  if (positions && uv && indices && texture) return { positions, uv, indices, texture }
   gl.deleteBuffer(positions)
   gl.deleteBuffer(uv)
   gl.deleteBuffer(indices)
@@ -77,18 +78,36 @@ function allocate(gl: WebGLRenderingContext): Resources {
   throw new Error('Could not allocate the racer preview mesh.')
 }
 
-function release(gl: WebGLRenderingContext, resources: Resources) {
-  gl.useProgram(null)
-  gl.deleteProgram(resources.program)
+function allocate(gl: WebGLRenderingContext): Resources {
+  const program = link(gl)
+  try {
+    return { program, ...allocateMesh(gl) }
+  } catch (error) {
+    gl.deleteProgram(program)
+    throw error
+  }
+}
+
+function releaseMesh(gl: WebGLRenderingContext, resources: MeshResources) {
   gl.deleteBuffer(resources.positions)
   gl.deleteBuffer(resources.uv)
   gl.deleteBuffer(resources.indices)
   gl.deleteTexture(resources.texture)
 }
 
+function release(gl: WebGLRenderingContext, resources: Resources) {
+  gl.useProgram(null)
+  gl.deleteProgram(resources.program)
+  releaseMesh(gl, resources)
+}
+
 function bindAttribute(gl: WebGLRenderingContext, program: WebGLProgram, name: string, buffer: WebGLBuffer) {
   const location = gl.getAttribLocation(program, name)
   if (location < 0) throw new Error('Racer preview shader attribute unavailable.')
+  bindAttributeLocation(gl, location, buffer)
+}
+
+function bindAttributeLocation(gl: WebGLRenderingContext, location: number, buffer: WebGLBuffer) {
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
   gl.enableVertexAttribArray(location)
   gl.vertexAttribPointer(location, COORDS_PER_VERTEX, gl.FLOAT, false, 0, 0)
@@ -98,8 +117,14 @@ function initialize(gl: WebGLRenderingContext, resources: Resources, image: HTML
   gl.useProgram(resources.program)
   bindAttribute(gl, resources.program, 'a_position', resources.positions)
   bindAttribute(gl, resources.program, 'a_uv', resources.uv)
+  uploadTexture(gl, resources.texture, image)
+  gl.uniform1i(gl.getUniformLocation(resources.program, 'u_artwork'), 0)
+  gl.clearColor(0, 0, 0, 0)
+}
+
+function uploadTexture(gl: WebGLRenderingContext, texture: WebGLTexture, image: HTMLImageElement) {
   gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_2D, resources.texture)
+  gl.bindTexture(gl.TEXTURE_2D, texture)
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
@@ -107,8 +132,6 @@ function initialize(gl: WebGLRenderingContext, resources: Resources, image: HTML
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
-  gl.uniform1i(gl.getUniformLocation(resources.program, 'u_artwork'), 0)
-  gl.clearColor(0, 0, 0, 0)
   if (gl.getError() !== gl.NO_ERROR) throw new Error('Could not upload the racer preview artwork.')
 }
 
@@ -123,15 +146,31 @@ function toIndexBuffer(uv: Float32Array, indices: Uint32Array): Uint16Array {
   return new Uint16Array(indices)
 }
 
-/** Draw normalized XY/UV pairs with Y measured down from the original artwork's top.
- * One texture and three buffers live for the preview's lifetime. Only XY changes per frame.
- */
-export function createRacerRigRenderer(canvas: HTMLCanvasElement, image: HTMLImageElement) {
+function uploadMesh(gl: WebGLRenderingContext, resources: MeshResources, uv: Float32Array, indices: Uint32Array) {
+  const indexBuffer = toIndexBuffer(uv, indices)
+  gl.bindBuffer(gl.ARRAY_BUFFER, resources.uv)
+  gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW)
+  gl.bindBuffer(gl.ARRAY_BUFFER, resources.positions)
+  gl.bufferData(gl.ARRAY_BUFFER, uv.byteLength, gl.DYNAMIC_DRAW)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, resources.indices)
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexBuffer, gl.STATIC_DRAW)
+  if (gl.getError() !== gl.NO_ERROR) throw new Error('Could not upload the racer preview mesh.')
+  return indexBuffer.length
+}
+
+function contextFor(canvas: HTMLCanvasElement) {
   const context = canvas.getContext('webgl', {
     alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false,
   })
   if (!context) throw new Error('WebGL is unavailable for the racer preview.')
-  const gl = context
+  return context
+}
+
+/** Draw normalized XY/UV pairs with Y measured down from the original artwork's top.
+ * One texture and three buffers live for the preview's lifetime. Only XY changes per frame.
+ */
+export function createRacerRigRenderer(canvas: HTMLCanvasElement, image: HTMLImageElement) {
+  const gl = contextFor(canvas)
   const resources = allocate(gl)
   try {
     initialize(gl, resources, image)
@@ -146,16 +185,8 @@ export function createRacerRigRenderer(canvas: HTMLCanvasElement, image: HTMLIma
   return {
     setMesh(uv: Float32Array, indices: Uint32Array) {
       checkContext()
-      const indexBuffer = toIndexBuffer(uv, indices)
-      gl.bindBuffer(gl.ARRAY_BUFFER, resources.uv)
-      gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW)
-      gl.bindBuffer(gl.ARRAY_BUFFER, resources.positions)
-      gl.bufferData(gl.ARRAY_BUFFER, uv.byteLength, gl.DYNAMIC_DRAW)
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, resources.indices)
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexBuffer, gl.STATIC_DRAW)
-      if (gl.getError() !== gl.NO_ERROR) throw new Error('Could not upload the racer preview mesh.')
+      indexCount = uploadMesh(gl, resources, uv, indices)
       positionLength = uv.length
-      indexCount = indexBuffer.length
     },
     draw(positions: Float32Array) {
       checkContext()
@@ -173,3 +204,116 @@ export function createRacerRigRenderer(canvas: HTMLCanvasElement, image: HTMLIma
     },
   }
 }
+
+type LayerResources = {
+  resources: MeshResources
+  frame: LayeredRigMeshFrame
+  indexCount: number
+}
+
+function allocateLayer(gl: WebGLRenderingContext, frame: LayeredRigMeshFrame, image: HTMLImageElement): LayerResources {
+  const resources = allocateMesh(gl)
+  try {
+    uploadTexture(gl, resources.texture, image)
+    return { resources, frame, indexCount: uploadMesh(gl, resources, frame.uv, frame.indices) }
+  } catch (error) {
+    releaseMesh(gl, resources)
+    throw error
+  }
+}
+
+function sameValues(left: Float32Array | Uint32Array, right: Float32Array | Uint32Array) {
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
+function updateLayer(gl: WebGLRenderingContext, layer: LayerResources, frame: LayeredRigMeshFrame) {
+  if (!sameValues(layer.frame.uv, frame.uv) || !sameValues(layer.frame.indices, frame.indices)) {
+    layer.indexCount = uploadMesh(gl, layer.resources, frame.uv, frame.indices)
+  }
+  layer.frame = frame
+}
+
+type AttributeLocations = { position: number; uv: number }
+
+function drawLayer(gl: WebGLRenderingContext, layer: LayerResources, locations: AttributeLocations) {
+  const { resources, frame, indexCount } = layer
+  bindAttributeLocation(gl, locations.position, resources.positions)
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, frame.positions)
+  bindAttributeLocation(gl, locations.uv, resources.uv)
+  gl.bindTexture(gl.TEXTURE_2D, resources.texture)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, resources.indices)
+  gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0)
+}
+
+function createLayerResources(gl: WebGLRenderingContext, frames: readonly LayeredRigMeshFrame[], images: ReadonlyMap<string, HTMLImageElement>) {
+  const layers: LayerResources[] = []
+  try {
+    for (const frame of frames) {
+      const image = images.get(frame.id)
+      if (!image) throw new Error('Layered rig artwork is missing.')
+      layers.push(allocateLayer(gl, frame, image))
+    }
+    return layers
+  } catch (error) {
+    for (const layer of layers) releaseMesh(gl, layer.resources)
+    throw error
+  }
+}
+
+/** One shared WebGL program with independent layer textures. Composite in manifest order. */
+export function createLayeredRacerRigRenderer(
+  canvas: HTMLCanvasElement,
+  frames: readonly LayeredRigMeshFrame[],
+  images: ReadonlyMap<string, HTMLImageElement>,
+) {
+  const gl = contextFor(canvas)
+  const program = link(gl)
+  const locations = { position: gl.getAttribLocation(program, 'a_position'), uv: gl.getAttribLocation(program, 'a_uv') }
+  let layers: LayerResources[]
+  try {
+    if (locations.position < 0 || locations.uv < 0) throw new Error('Racer preview shader attribute unavailable.')
+    gl.useProgram(program)
+    gl.uniform1i(gl.getUniformLocation(program, 'u_artwork'), 0)
+    gl.clearColor(0, 0, 0, 0)
+    layers = createLayerResources(gl, frames, images)
+  } catch (error) {
+    gl.useProgram(null)
+    gl.deleteProgram(program)
+    throw error
+  }
+  let disposed = false
+  function checkContext() {
+    if (disposed || gl.isContextLost()) throw new Error('Racer preview closed or its graphics context was lost.')
+  }
+  return {
+    setMeshes(updated: readonly LayeredRigMeshFrame[]) {
+      checkContext()
+      if (updated.length !== layers.length) throw new Error('Layered rig topology changed; reload its artwork.')
+      for (const [index, layer] of layers.entries()) {
+        const frame = updated[index]
+        if (!frame || frame.id !== layer.frame.id) throw new Error('Layered rig draw order changed; reload its artwork.')
+        updateLayer(gl, layer, frame)
+      }
+    },
+    draw(isolate?: string) {
+      checkContext()
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      gl.enable(gl.BLEND)
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+      for (const layer of layers) {
+        if (isolate === undefined || layer.frame.id === isolate) drawLayer(gl, layer, locations)
+      }
+      gl.disable(gl.BLEND)
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      gl.useProgram(null)
+      gl.deleteProgram(program)
+      for (const layer of layers) releaseMesh(gl, layer.resources)
+      layers = []
+    },
+  }
+}
+
