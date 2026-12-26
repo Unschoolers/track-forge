@@ -113,7 +113,7 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
   const fence = await guestActivityFence(config, userId);
   if (fence.length) return initializeGuestProgress(config, proposed, fence);
   try {
-    const result = await container(config).items.create(proposed);
+    const result = await withCosmosRetry(() => container(config).items.create(proposed));
     if (!result.resource) throw new Error("Progress initialization returned no resource.");
     return proposed;
   } catch (error) {

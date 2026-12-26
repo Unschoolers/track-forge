@@ -173,6 +173,43 @@ it('atomically initializes once and isolates account partitions', async () => {
   expect((await readProgress(config, '111'))?.ledger.balance).toBe(1600)
 })
 
+it('retries a transient progress create with the same proposed document', async () => {
+  const spy = vi.spyOn(fake, 'create').mockRejectedValueOnce({ statusCode: 503, retryAfterInMs: 0 })
+  try {
+    const progress = await initializeProgress(config, '333', now)
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(spy.mock.calls[1]?.[0]).toBe(spy.mock.calls[0]?.[0])
+    expect((await readProgress(config, '333'))?.id).toBe(progress.id)
+  } finally { spy.mockRestore() }
+})
+
+it('reads the winning progress after an already-committed create times out', async () => {
+  const originalCreate = fake.create
+  const spy = vi.spyOn(fake, 'create').mockImplementationOnce(async proposed => {
+    await originalCreate(proposed)
+    throw Object.assign(new Error('Injected timeout'), { statusCode: 408, retryAfterInMs: 0 })
+  })
+  try {
+    const progress = await initializeProgress(config, '444', now)
+    const stored = await readProgress(config, '444')
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(spy.mock.calls[1]?.[0]).toBe(spy.mock.calls[0]?.[0])
+    expect(fake.documents.size).toBe(1)
+    expect(stored?._etag).toBeTruthy()
+    expect(progress).toMatchObject({ _etag: stored?._etag, userId: '444', firstSyncedAt: now })
+    expect(stored).toMatchObject(progress)
+  } finally { spy.mockRestore() }
+})
+
+it('does not retry a non-transient progress create failure', async () => {
+  const spy = vi.spyOn(fake, 'create').mockRejectedValueOnce({ statusCode: 400 })
+  try {
+    await expect(initializeProgress(config, '555', now)).rejects.toMatchObject({ statusCode: 400 })
+    expect(spy).toHaveBeenCalledOnce()
+    expect(fake.documents.has('555')).toBe(false)
+  } finally { spy.mockRestore() }
+})
+
 it('records first sync once and keeps it private through retries, ledger opening and updates', async () => {
   await initializeProgress(config, '111', now)
   await initializeProgress(config, '111', now + 100)
