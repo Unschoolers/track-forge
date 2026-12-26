@@ -63,17 +63,16 @@ export function advanceRaceEffects(
   },
 ): RaceEffectsState {
   const dt = Math.max(0, deltaSeconds)
-  const particles: RaceParticle[] = state.particles
-    .map((item) => ({
-      ...item,
-      x: item.x + item.vx * dt,
-      y: item.y + item.vy * dt,
-      life: item.life - dt,
-    }))
-    .filter(({ life }) => life > 0)
-  const skids: SkidMark[] = state.skids
-    .map((item) => ({ ...item, life: item.life - dt }))
-    .filter(({ life }) => life > 0)
+  const particles: RaceParticle[] = []
+  for (const item of state.particles) {
+    const life = item.life - dt
+    if (life > 0) particles.push({ ...item, x: item.x + item.vx * dt, y: item.y + item.vy * dt, life })
+  }
+  const skids: SkidMark[] = []
+  for (const item of state.skids) {
+    const life = item.life - dt
+    if (life > 0) skids.push({ ...item, life })
+  }
   const previousTires: Record<string, readonly [Vector2, Vector2]> = {}
 
   const frame: EffectFrame = { events, dt, tick, random, isRaised }
@@ -82,11 +81,20 @@ export function advanceRaceEffects(
 
   emitEventEffects(events, vehicles, particles, isRaised)
 
-  let nextEmissionId = state.nextEmissionId ?? 0
+  return finalizeEffects(output, state.nextEmissionId ?? 0)
+}
+
+function finalizeEffects({ particles, skids, previousTires }: EffectOutput, nextEmissionId: number): RaceEffectsState {
+  // Only surviving births consume IDs, in their original emission order.
+  if (particles.length > MAX_PARTICLES) particles.splice(0, particles.length - MAX_PARTICLES)
+  if (skids.length > MAX_SKIDS) skids.splice(0, skids.length - MAX_SKIDS)
+  for (let index = 0; index < particles.length; index++) {
+    const item = particles[index]
+    if (item && item.emissionId === undefined) particles[index] = { ...item, emissionId: nextEmissionId++ }
+  }
   return {
-    particles: particles.slice(-MAX_PARTICLES).map(item => item.emissionId === undefined
-      ? { ...item, emissionId: nextEmissionId++ } : item),
-    skids: skids.slice(-MAX_SKIDS),
+    particles,
+    skids,
     previousTires,
     nextEmissionId,
   }
