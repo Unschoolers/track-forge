@@ -2,8 +2,8 @@ import type { Exchange, Tone } from '@/domain/dialogue/story'
 
 export interface ReplyContext {
   readonly racer: string
-  readonly exchange: Exchange
-  readonly choice: Exchange['choices'][number]
+  readonly exchange: Pick<Exchange, 'voice' | 'opening'>
+  readonly choice: Pick<Exchange['choices'][number], 'text' | 'tone'>
 }
 
 export type ReplyWriter = (context: ReplyContext, signal: AbortSignal) => Promise<string>
@@ -75,7 +75,9 @@ export class HomeConversation {
       if (!write) return this.show({ kind: 'offer' })
       signal.throwIfAborted()
       this.show({ kind: 'writing' })
-      const line = await write({ racer: this.racer, exchange: this.exchange, choice }, signal)
+      const { voice, opening } = this.exchange
+      const { tone, text } = choice
+      const line = await write({ racer: this.racer, exchange: { voice, opening }, choice: { tone, text } }, signal)
       signal.throwIfAborted()
       this.finish(choice.tone)
       this.show({ kind: 'end', line })

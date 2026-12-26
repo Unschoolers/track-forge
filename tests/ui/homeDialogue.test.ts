@@ -30,7 +30,7 @@ it('requests a one-time download only after consent and shows dots only during a
   let release: (text: string) => void = () => { throw new Error('Not writing yet') }
   const write = vi.fn<ReplyWriter>(() => new Promise(resolve => { release = resolve }))
   const install = vi.fn<RacerModel['install']>(async report => { report(.42); return write })
-  const { screen, click, finish } = mount({ cached: async () => undefined, install })
+  const { screen, chat, click, finish } = mount({ cached: async () => undefined, install })
   await vi.waitFor(() => expect(screen.textContent).toContain('105 MB'))
   expect(install).not.toHaveBeenCalled()
   const glass = document.createElement('lg-panel')
@@ -42,7 +42,11 @@ it('requests a one-time download only after consent and shows dots only during a
   await vi.waitFor(() => expect(screen.querySelectorAll('.driver-dot')).toHaveLength(3))
   expect(screen.querySelector('[aria-label="Racer is typing"]')?.textContent).toBe('...')
   expect(finish).not.toHaveBeenCalled()
-  expect(write.mock.calls[0]?.[0].choice.tone).toBe('sarcastic')
+  expect(write.mock.calls[0]?.[0]).toEqual({
+    racer: 'red',
+    exchange: { voice: chat.exchange.voice, opening: chat.exchange.opening },
+    choice: { text: chat.exchange.choices.find(item => item.tone === 'sarcastic')?.text, tone: 'sarcastic' },
+  })
   release('Who needs doors anyway?')
   await vi.waitFor(() => expect(screen.textContent).toContain('Who needs doors anyway?'))
   expect(screen.querySelector('.driver-dot')).toBeNull()

@@ -38,7 +38,7 @@ function deferred<T>() {
 	return { promise, resolve }
 }
 
-const writer: ReplyWriter = async ({ choice }) => choice.reaction
+const writer: ReplyWriter = async () => 'I’ll meet you at the next corner!'
 function setup(write: ReplyWriter = writer) {
 	let owner: string | undefined = 'owner-a'
 	let online = true
@@ -103,22 +103,28 @@ describe('home dialogue', () => {
 	})
 
 	it('records only the first answer when a response is submitted twice', async () => {
-		const app = setup()
+		const write = vi.fn(writer)
+		const app = setup(write)
 		const upload = deferred<readonly DialogueMemory[]>()
 		app.respondWith(() => upload.promise)
 		const chat = await app.dialogue.open(racer)
 		if (!chat) throw new Error('Expected a dialogue exchange.')
 		const expected = { ...memory(1, chat.exchange.story), at: 100 }
-		const firstReaction = chat.exchange.choices.find(
+		const firstText = chat.exchange.choices.find(
 			(choice) => choice.tone === 'optimistic',
-		)?.reaction
+		)?.text
 
 		chat.expand()
 		chat.answer('optimistic')
 		chat.answer('angry')
 		await vi.waitFor(() => expect(chat.step.kind).toBe('end'))
 
-		expect(chat.ending).toBe(firstReaction)
+		expect(chat.ending).toBe('I’ll meet you at the next corner!')
+		expect(write.mock.calls[0]?.[0]).toEqual({
+			racer,
+			exchange: { voice: chat.exchange.voice, opening: chat.exchange.opening },
+			choice: { tone: 'optimistic', text: firstText },
+		})
 		expect(app.uuid).toHaveBeenCalledOnce()
 		expect(app.store.load('owner-a', racer)).toEqual([expected])
 		upload.resolve([expected])

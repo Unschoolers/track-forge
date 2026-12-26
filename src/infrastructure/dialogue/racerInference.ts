@@ -2,24 +2,36 @@ import { LoggerWithoutDebug, Wllama } from '@wllama/wllama'
 import wasmUrl from '@wllama/wllama/esm/wasm/wllama.wasm?url'
 import type { ReplyContext } from '@/application/racerReply'
 import { characterForDriver } from '@/domain/dialogue/catalog'
+import { repeatsDialogue } from '@/domain/dialogue/repetition'
+import type { Tone } from '@/domain/dialogue/story'
 
 const MAX_REPLY_TOKENS = 25
 const MAX_REPLY_LENGTH = 90
 const REPLY_DEADLINE_MS = 45_000
 const VOICE = { bold: 'a fierce rival', sunny: 'an upbeat teammate', cool: 'a calm, precise driver', mischief: 'a playful troublemaker' }
 
-// Give the tiny model the first few words of this specific reaction to keep the punchline on topic.
-export function racerPrompt({ racer, exchange, choice }: ReplyContext) {
+const INTENT = {
+  optimistic: 'Playfully challenge your teammate to back up their confidence.',
+  angry: 'Defuse the tension with a practical suggestion.',
+  pessimistic: 'Encourage your teammate with one small step they can try.',
+  sarcastic: 'Play along with the joke and add a funny twist.',
+} satisfies Record<Tone, string>
+
+// End on a word boundary. A character cap used to force punctuation in the middle of a word.
+const REPLY_GRAMMAR = `root ::= " "? word ((", " | " ") word){2,10} [.!?]
+word ::= [A-Za-z0-9]+ (['’] [A-Za-z]+)?`
+
+export function racerPrompt({ racer, exchange, choice }: ReplyContext, retry = false) {
   const character = characterForDriver(racer)
   const role = `You are ${VOICE[exchange.voice]} in a racing game. ${character?.bio ?? ''}`
-  const lead = choice.reaction.match(/^[^.!?\s]+(?: [^.!?\s]+){0,3}/u)?.[0] ?? ''
-  const prompt = [
-    `<|im_start|>system\n${role} Reply in one friendly sentence under 12 words. Use this idea: ${choice.reaction}<|im_end|>`,
+  const angle = retry ? 'Change the subject slightly and say what you will do next.' : 'Add a new detail.'
+  const direction = `Reply in one short friendly sentence. ${angle} Never repeat yourself or quote either speaker.`
+  return [
+    `<|im_start|>system\n${role} ${INTENT[choice.tone]} ${direction}<|im_end|>`,
     `<|im_start|>assistant\n${exchange.opening}<|im_end|>`,
     `<|im_start|>user\n${choice.text}<|im_end|>`,
-    `<|im_start|>assistant\n${lead}`,
+    '<|im_start|>assistant\n',
   ].join('\n')
-  return { lead, prompt }
 }
 
 export function oneLine(content: string) {
@@ -29,6 +41,22 @@ export function oneLine(content: string) {
     throw new Error('No complete racer reply.')
   }
   return sentence
+}
+
+async function writeReply(engine: Wllama, context: ReplyContext, signal: AbortSignal) {
+  // Both attempts share one worker, one deadline and the same selected line.
+  for (const retry of [false, true]) {
+    signal.throwIfAborted()
+    const result = await engine.createCompletion({
+      prompt: racerPrompt(context, retry), stream: false, temperature: .55, frequency_penalty: .35,
+      max_tokens: MAX_REPLY_TOKENS, grammar: REPLY_GRAMMAR,
+      abortSignal: signal,
+    })
+    signal.throwIfAborted()
+    const line = oneLine(result.choices[0]?.text ?? '')
+    if (!repeatsDialogue(line, context.exchange.opening, context.choice.text)) return line
+  }
+  throw new Error('Racer repeated the conversation.')
 }
 
 export async function generateReply(model: Blob, context: ReplyContext, lifetime: AbortSignal) {
@@ -41,15 +69,7 @@ export async function generateReply(model: Blob, context: ReplyContext, lifetime
   signal.addEventListener('abort', stop, { once: true })
   try {
     await engine.loadModel([model], { n_threads: 1, n_ctx: 512, n_batch: 128, n_gpu_layers: 0, warmup: false })
-    signal.throwIfAborted()
-    const { lead, prompt } = racerPrompt(context)
-    const result = await engine.createCompletion({
-      prompt, stream: false, temperature: .55, penalty_repeat: 1.1, max_tokens: MAX_REPLY_TOKENS,
-      grammar: "root ::= (\" \" | \", \") [A-Za-z0-9] [A-Za-z0-9 ,'’–-]{0,47} [.!?]",
-      abortSignal: signal,
-    })
-    signal.throwIfAborted()
-    return oneLine(`${lead}${result.choices[0]?.text ?? ''}`)
+    return await writeReply(engine, context, signal)
   } finally {
     signal.removeEventListener('abort', stop)
     await engine.exit()
