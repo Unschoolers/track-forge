@@ -199,3 +199,23 @@ it.each(['dirt', 'grass', 'ice'] as const)('preserves the RNG draw budget withou
   expect(next.particles.some(item => item.kind === 'tire-smoke')).toBe(false)
   expect(draws).toBe(3)
 })
+
+it('keeps the newest effects without mutating prior snapshots or assigning IDs to discarded births', () => {
+  const particles = Array.from({ length: 181 }, (_, x) => ({
+    kind: 'dirt' as const, x, y: 0, vx: 2, vy: 0, size: 1, life: 1, maxLife: 1,
+    ...(x === 1 ? { emissionId: 9 } : {}),
+  }))
+  const skids = Array.from({ length: 241 }, (_, x) => ({
+    start: { x, y: 0 }, end: { x, y: 1 }, width: 2, life: 1, maxLife: 1,
+  }))
+  const before = { particles, skids, nextEmissionId: 10, previousTires: {} }
+  const next = advanceRaceEffects(before, [], [], .5, { random: { next: () => 0 } })
+  expect(next.particles).toHaveLength(180)
+  expect(next.particles[0]).toMatchObject({ x: 2, life: .5, emissionId: 9 })
+  expect(next.particles[1]?.emissionId).toBe(10)
+  expect(next.nextEmissionId).toBe(189)
+  expect(next.skids).toHaveLength(240)
+  expect(next.skids[0]).toMatchObject({ start: { x: 1 }, life: .5 })
+  expect(before.particles[1]).toMatchObject({ x: 1, life: 1 })
+  expect(before.skids[1]?.life).toBe(1)
+})

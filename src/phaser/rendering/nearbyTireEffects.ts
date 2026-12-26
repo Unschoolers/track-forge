@@ -1,3 +1,4 @@
+import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type Phaser from 'phaser'
 import { MAX_PLAYERS } from '@/application/multiplayer/controlProtocol'
 import { NEARBY_TIRE_ACTIVITY } from '@/application/multiplayer/raceWire'
@@ -36,6 +37,7 @@ interface Anchor extends NearbyEffectPose {
 }
 
 interface DrawBudget {
+  readonly viewport?: WorldBounds | undefined
   readonly raised: boolean
   readonly marks: number
   readonly smoke: number
@@ -160,12 +162,12 @@ export class NearbyTireEffects {
     return true
   }
 
-  private drawMarks(graphics: Phaser.GameObjects.Graphics, { raised, marks }: DrawBudget): void {
+  private drawMarks(graphics: Phaser.GameObjects.Graphics, { raised, marks, viewport }: DrawBudget): void {
     for (let i = visibleTail(this.marks, marks); i < this.marks.length; i++) {
       const entry = this.marks[i]
       if (!entry || Boolean(entry.skid.raised) !== raised) continue
       const life = STREAK_LIFE - (this.tick - entry.tick) / TICK_RATE
-      drawRaceSkid(graphics, { ...entry.skid, life }, entry.colors)
+      drawRaceSkid(graphics, { ...entry.skid, life }, entry.colors, viewport)
     }
   }
 

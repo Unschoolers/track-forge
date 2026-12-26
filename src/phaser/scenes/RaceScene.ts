@@ -115,6 +115,8 @@ export class RaceScene extends Phaser.Scene {
   private bridgePrimitives = 0
   private lampBatches = 0
   private terrainVisibilityBounds: WorldBounds | undefined
+  private effectViewport: WorldBounds | undefined
+  private vehicleLayers: { visible: RaceVehicle[], lower: RaceVehicle[], upper: RaceVehicle[] } | undefined
   private roadVisibilityBounds: WorldBounds | undefined
   private updateRoadRibbonVisibility: RaceTrackVisibility | undefined
   private shadowGraphics?: Phaser.GameObjects.Graphics
@@ -550,6 +552,12 @@ export class RaceScene extends Phaser.Scene {
     return cameraRotation
   }
 
+  private beginVehicleFrame(race: RaceState, frameSeconds: number): void {
+    const elapsed = race.paused ? 0 : frameSeconds
+    this.topperSprites?.beginFrame(elapsed)
+    this.vehicleSprites?.beginFrame(elapsed, race.phase === 'running' && !race.paused)
+  }
+
   private renderRaceEffects(race: RaceState, player: RaceVehicle | undefined, cameraRotation: number, frameSeconds: number,
     playerRecovery: number | undefined): void {
     const { vehicleGraphics, shadowGraphics, upperVehicleGraphics, effectGraphics, lowerRaceEffects, upperRaceEffects } = this
@@ -558,16 +566,14 @@ export class RaceScene extends Phaser.Scene {
     shadowGraphics.clear()
     upperVehicleGraphics.clear()
     this.upperShadowGraphics?.clear()
-    const elapsed = race.paused ? 0 : frameSeconds
-    this.topperSprites?.beginFrame(elapsed)
-    this.vehicleSprites?.beginFrame(elapsed, race.phase === 'running' && !race.paused)
+    this.beginVehicleFrame(race, frameSeconds)
     effectGraphics.clear()
     const [ground, bridge] = this.raceEffectLayers
     this.nativeParticles?.render(race.effects, race.tick, ground.tireColors)
     lowerRaceEffects.clear()
     upperRaceEffects.clear()
-    renderRaceEffects(lowerRaceEffects, race.effects, ground)
-    renderRaceEffects(upperRaceEffects, race.effects, bridge)
+    renderRaceEffects(lowerRaceEffects, race.effects, ground, this.effectViewport)
+    renderRaceEffects(upperRaceEffects, race.effects, bridge, this.effectViewport)
     this.renderNearbyTireEffects(race, lowerRaceEffects, upperRaceEffects)
     this.lightTrails?.render({ race, player, nearby: this.nearbyFrames, artwork: this.vehicleSprites, playerRecovery })
     const restart = manualRecoverySignal(race)
@@ -596,8 +602,29 @@ export class RaceScene extends Phaser.Scene {
     const marks = MAX_RENDERED_SKIDS - race.effects.skids.length
     const limit = this.snapshot?.preferences.graphicsQuality === 'low' ? LOW_RENDERED_PARTICLES : MAX_RENDERED_PARTICLES
     const smoke = this.nativeParticles ? 0 : limit - race.effects.particles.length
-    this.nearbyTires.draw(lower, { raised: false, marks, smoke })
-    this.nearbyTires.draw(upper, { raised: true, marks, smoke })
+    this.nearbyTires.draw(lower, { raised: false, marks, smoke, viewport: this.effectViewport })
+    this.nearbyTires.draw(upper, { raised: true, marks, smoke, viewport: this.effectViewport })
+  }
+
+  private partitionVehicles(race: RaceState, player: RaceVehicle | undefined) {
+    this.vehicleLayers ??= { visible: [], lower: [], upper: [] }
+    const layers = this.vehicleLayers
+    layers.visible.length = 0
+    layers.lower.length = 0
+    layers.upper.length = 0
+    // Shadows and lights retain race order. Paint the player last on its own deck.
+    for (const vehicle of race.vehicles) {
+      if (!vehicle.player && vehicle.finishedAt !== null) continue
+      layers.visible.push(vehicle)
+      if (vehicle === player) continue
+      const layer = isVehicleAboveStructures(vehicle, race.path) ? layers.upper : layers.lower
+      layer.push(vehicle)
+    }
+    if (player) {
+      const layer = isVehicleAboveStructures(player, race.path) ? layers.upper : layers.lower
+      layer.push(player)
+    }
+    return layers
   }
 
   private renderVehicleLayers(
@@ -611,41 +638,49 @@ export class RaceScene extends Phaser.Scene {
     if (!snapshot) return []
     const { vehicleGraphics, shadowGraphics, upperVehicleGraphics } = this
     if (!vehicleGraphics || !shadowGraphics || !upperVehicleGraphics) return []
-    const visibleVehicles = race.vehicles.filter(vehicle => vehicle.player || vehicle.finishedAt === null)
-    renderVehicleShadows(shadowGraphics, this.upperShadowGraphics ?? upperVehicleGraphics, visibleVehicles,
-      race.path, this.raceSession.snapshot().setup?.lighting === 'night')
-    const upperVehicles = new Set(visibleVehicles.filter(vehicle => isVehicleAboveStructures(vehicle, race.path)).map(({ id }) => id))
-    const forPaint = (raised: boolean) => visibleVehicles
-      .filter(({ id }) => upperVehicles.has(id) === raised)
-      .sort((a, b) => Number(a.player) - Number(b.player))
-    this.renderBoostPracticeFlames(race, player, boostPractice, upperVehicles)
-    renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites, this.vehicleSprites?.playerSkinId)
-    renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites, this.vehicleSprites?.playerSkinId)
+    const layers = this.partitionVehicles(race, player)
+    const playerRaised = player !== undefined && layers.upper.includes(player)
+    this.drawVehicleShadows(race, layers.visible, shadowGraphics, upperVehicleGraphics)
+    this.renderBoostPracticeFlames(race, player, boostPractice, playerRaised)
+    const skin = this.vehicleSprites?.playerSkinId
+    renderVehicles(vehicleGraphics, layers.lower, race.path, this.vehicleSprites, skin)
+    renderVehicles(upperVehicleGraphics, layers.upper, race.path, this.vehicleSprites, skin)
     this.renderMissedCheckpointIndicator(race, player, time)
     if (player) {
-      this.topperSprites?.draw(upperVehicles.has(player.id) ? upperVehicleGraphics : vehicleGraphics, player,
+      this.topperSprites?.draw(playerRaised ? upperVehicleGraphics : vehicleGraphics, player,
         vehicleScaleOnPath(player, race.path), cameraRotation, snapshot.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY)
     }
     this.renderGhostVehicles(race, upperVehicleGraphics, vehicleGraphics, cameraRotation)
+    this.finishVehicleFrame(race, player, playerRaised, upperVehicleGraphics)
+    return layers.visible
+  }
+
+  private drawVehicleShadows(race: RaceState, visibleVehicles: RaceVehicle[],
+    shadowGraphics: Phaser.GameObjects.Graphics, upperVehicleGraphics: Phaser.GameObjects.Graphics): void {
+    renderVehicleShadows(shadowGraphics, this.upperShadowGraphics ?? upperVehicleGraphics, visibleVehicles,
+      race.path, this.raceSession.snapshot().setup?.lighting === 'night')
+  }
+
+  private finishVehicleFrame(race: RaceState, player: RaceVehicle | undefined, playerRaised: boolean,
+    upperVehicleGraphics: Phaser.GameObjects.Graphics): void {
     this.topperSprites?.endFrame()
     this.vehicleSprites?.endFrame()
-    if (player && !upperVehicles.has(player.id) && this.isCoveredByBridgeDeck?.(player)) {
+    if (player && !playerRaised && this.isCoveredByBridgeDeck?.(player)) {
       renderCoveredPlayerOutline(upperVehicleGraphics, player, vehicleScaleOnPath(player, race.path))
     }
     this.frameDiagnostics?.endVehicles()
-    return visibleVehicles
   }
 
   private renderBoostPracticeFlames(
     race: RaceState,
     player: RaceVehicle | undefined,
     boostPractice: boolean,
-    upperVehicles: ReadonlySet<string>,
+    playerRaised: boolean,
   ): void {
     if (!boostPractice || !player) return
     const snapshot = this.snapshot
     if (!snapshot) return
-    const graphics = upperVehicles.has(player.id) ? this.upperVehicleGraphics : this.vehicleGraphics
+    const graphics = playerRaised ? this.upperVehicleGraphics : this.vehicleGraphics
     const supportHeight = race.path.roadSurface.at(player.pathIndex, player).height
     if (graphics) renderBoostFlames(graphics, player,
       TOPPER_COLORS[snapshot.preferences.playerIdentity?.color ?? 'cyan'],
@@ -850,6 +885,7 @@ export class RaceScene extends Phaser.Scene {
     const environmentId = normalizeTrackEnvironmentId(track.environmentId)
     this.groundRenderer?.render(view, night, environmentId, this.snapshot?.preferences?.graphicsQuality === 'low')
     const viewport = groundViewportBounds(view)
+    this.effectViewport = viewport
     // Chunk visibility only needs updating when the viewport exits a padded
     // coverage window; all geometry entering the camera is already visible.
     this.updateTerrainVisibility(viewport)
@@ -922,6 +958,10 @@ export class RaceScene extends Phaser.Scene {
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('blur', this.onBlur)
     document.removeEventListener('visibilitychange', this.onVisibility)
+    this.disposeRendering()
+  }
+
+  private disposeRendering(): void {
     this.topperSprites?.destroy()
     this.topperSprites = undefined
     this.vehicleSprites?.destroy()
@@ -933,6 +973,8 @@ export class RaceScene extends Phaser.Scene {
     this.hillBatches = this.hillPrimitives = this.waterBatches = this.waterPrimitives = 0
     this.bridgeBatches = this.bridgePrimitives = this.lampBatches = 0
     this.terrainVisibilityBounds = undefined
+    this.effectViewport = undefined
+    this.vehicleLayers = undefined
     this.roadVisibilityBounds = undefined
     this.staticGraphicsVisibilityBounds = undefined
     this.lampGraphics = []

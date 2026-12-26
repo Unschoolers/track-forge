@@ -84,3 +84,15 @@ it('keeps the two existing tire colors for a finish or Neon trial and only repla
     vehicleId: 'player', streaks: color(PAINT_COLORS.gold.swatch), smoke: color(PAINT_COLORS.lime.swatch),
   })
 })
+
+it('keeps unseen nearby bridge streaks available when the camera catches up', () => {
+  const effects = new NearbyTireEffects('medium')
+  effects.advance([frame(1, 0, 100, true)], 1, true)
+  effects.advance([frame(1, 21, 220, true)], 9, true)
+  const { layer, draw } = graphics()
+  const budget = { raised: true, marks: 64, smoke: 0 }
+  effects.draw(layer, { ...budget, viewport: { left: 500, right: 600, top: -50, bottom: 50 } })
+  expect(draw.lineBetween).not.toHaveBeenCalled()
+  effects.draw(layer, { ...budget, viewport: { left: -50, right: 50, top: -50, bottom: 50 } })
+  expect(draw.lineBetween).toHaveBeenCalledTimes(2)
+})

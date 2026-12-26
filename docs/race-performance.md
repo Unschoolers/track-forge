@@ -507,3 +507,20 @@ Grass, desert, cityscape and kids-room each pack the eight padded ground variant
 WebGL prepares the existing 48 tire-mark surfaces at scene setup. Raw RGBA storage is 3 MiB at Low or Medium and 12 MiB at High, excluding driver overhead. Check cold start as well as driving time. Sample all competitors regardless of visibility. A painted patch can skip drawing only while the patch itself is outside the camera, with normal fading, expiry and eviction continuing. The separate rear-wheel skid segments keep their original bridge layer and limits.
 
 For a device comparison, replay the same course and settings and collect fresh frame diagnostics on the same phone. Compare the fraction of frames over 12 ms, p95 interval, render submission, and lighting/weather spikes, especially over water and after drifting. On a 120 Hz display the frame budget is 8.33 ms. Software WebGL draw counts help isolate rendering work but cannot establish device FPS.
+
+### Measuring 120 Hz consistency
+
+At Medium on a Galaxy S25, capture uninterrupted driving on the same build
+settings and route before and after a change. Include a cold start and rematch,
+a four-car drift, and the City Harbor bridge in daylight and at night. Use
+the exported frameInterval series to report sample count, p95, p99, maximum
+and count above 12 ms. That last threshold flags likely missed refreshes with
+room for timestamp jitter around 8.33 ms. Verify actual missed presentations
+with an Android frame timeline. An average FPS value cannot establish zero misses.
+
+RaceScene reuses the rotated ground viewport for local and Nearby rear-wheel
+segments. Only segments wholly beyond an edge, including stroke padding,
+skip drawing. Storage, ageing, ownership and deck selection stay independent
+of the camera. The renderer regression puts 240 segments at x = 10i through
+10i + 4 and checks a window from -300 to 300. This reduces line submissions
+from 240 to 31 for that layout. It measures submitted geometry only.

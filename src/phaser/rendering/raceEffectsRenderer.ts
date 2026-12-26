@@ -1,3 +1,4 @@
+import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type Phaser from 'phaser'
 import type { RaceEffectsState, RaceParticle, SkidMark } from '@/domain/race/effects'
 import { raceParticleStyle } from '@/phaser/rendering/raceParticleStyle'
@@ -14,19 +15,30 @@ export function renderRaceEffects(
   graphics: Phaser.GameObjects.Graphics,
   effects: RaceEffectsState,
   { nativeParticles = false, desert = false, raised = false, tireColors }: RaceEffectLayer = {},
+  viewport?: WorldBounds,
 ): void {
-  for (const skid of effects.skids) if (Boolean(skid.raised) === raised) drawRaceSkid(graphics, skid, tireColors)
+  for (const skid of effects.skids) if (Boolean(skid.raised) === raised) drawRaceSkid(graphics, skid, tireColors, viewport)
   if (nativeParticles) return
   for (const particle of effects.particles)
     if (Boolean(particle.raised) === raised) drawRaceParticle(graphics, particle, desert, tireColors)
 }
 
+const DIAMETER_TO_RADIUS = 0.5
 const SKID_STYLE = {
   standard: { opacity: .52, widthScale: 1 },
   colored: { opacity: .92, widthScale: 1.25 },
 } as const
 
-export function drawRaceSkid(graphics: Phaser.GameObjects.Graphics, skid: SkidMark, tireColors?: PlayerTireColors): void {
+// Reject only segments wholly beyond one edge. Both endpoints can be
+// offscreen while the line crosses the camera, including on a bridge.
+function outsideViewport({ start, end, width }: SkidMark, view: WorldBounds): boolean {
+  const radius = width * SKID_STYLE.colored.widthScale * DIAMETER_TO_RADIUS
+  return Math.max(start.x, end.x) < view.left - radius || Math.min(start.x, end.x) > view.right + radius ||
+    Math.max(start.y, end.y) < view.top - radius || Math.min(start.y, end.y) > view.bottom + radius
+}
+
+export function drawRaceSkid(graphics: Phaser.GameObjects.Graphics, skid: SkidMark, tireColors?: PlayerTireColors, viewport?: WorldBounds): void {
+  if (viewport && outsideViewport(skid, viewport)) return
   const tint = tireStreakTint(skid, tireColors)
   const style = tint === undefined ? SKID_STYLE.standard : SKID_STYLE.colored
   graphics.lineStyle(skid.width * style.widthScale, tint ?? 0x15191e, style.opacity * (skid.life / skid.maxLife))

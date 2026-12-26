@@ -42,12 +42,34 @@ describe('race speed-line rendering', () => {
   })
 })
 
-it('renders only effects belonging to each bridge layer', () => {
+function recordingSurface() {
   const graphics = { lineStyle: vi.fn(), lineBetween: vi.fn(), fillStyle: vi.fn(), fillCircle: vi.fn() }
+  return { graphics, g: graphics as unknown as Phaser.GameObjects.Graphics }
+}
+
+it('culls distant streaks but retains crossings, thick edges and competitors on camera return', () => {
+  const { graphics, g } = recordingSurface()
+  const skids = Array.from({ length: 240 }, (_, i) => ({
+    start: { x: i * 10, y: 0 }, end: { x: i * 10 + 4, y: 1 },
+    width: 2, life: 1, maxLife: 2, vehicleId: 'opponent',
+  }))
+  const effects = { skids, particles: [], previousTires: {} }
+  const view = { left: -300, right: 300, top: -200, bottom: 200 }
+  renderRaceEffects(g, effects, {}, view)
+  expect(graphics.lineBetween).toHaveBeenCalledTimes(31)
+  graphics.lineBetween.mockClear()
+  renderRaceEffects(g, effects, {}, { ...view, left: 501, right: 503 })
+  expect(graphics.lineBetween.mock.calls).toEqual([[500, 0, 504, 1]])
+  graphics.lineBetween.mockClear()
+  renderRaceEffects(g, effects, {}, { ...view, top: 2, left: 2380, right: 2400 })
+  expect(graphics.lineBetween).toHaveBeenCalledTimes(2)
+})
+
+it('renders only effects belonging to each bridge layer', () => {
+  const { graphics, g } = recordingSurface()
   const mark = { start: { x: 0, y: 0 }, end: { x: 1, y: 1 }, width: 1, life: 1, maxLife: 1 }
   const effects = { particles: [speedLine, { ...speedLine, x: 30, raised: true as const }],
     skids: [mark, { ...mark, start: { x: 20, y: 20 }, raised: true as const }], previousTires: {} }
-  const g = graphics as unknown as Phaser.GameObjects.Graphics
   renderRaceEffects(g, effects)
   expect(graphics.lineBetween.mock.calls.map(args => args[0])).toEqual([0, 10])
   graphics.lineBetween.mockClear()
