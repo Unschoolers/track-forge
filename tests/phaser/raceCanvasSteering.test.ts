@@ -29,7 +29,7 @@ vi.mock('@/phaser/rendering/terrainRenderer', () => ({ buildTerrainPresentation:
 vi.mock('@/phaser/rendering/environmentRenderer', () => ({ GroundTextureRenderer: class { render() {} destroy() {} } }))
 vi.mock('@/phaser/rendering/sceneryRenderer', () => ({ SceneryRenderer: class { render() {} destroy() {} } }))
 
-import { RaceInputController, STEERING_RETURN_MS } from '@/phaser/input/raceInput'
+import { RaceInputController } from '@/phaser/input/raceInput'
 import { RaceScene } from '@/phaser/scenes/RaceScene'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
@@ -204,49 +204,41 @@ describe('race canvas steering', () => {
     } finally { shutdown() }
   })
 
-  it.each([0.75, 1, 1.5] as const)('reaches both locks from either side with edge clearance at sensitivity %s', sensitivity => {
+  it.each([0.75, 1, 1.5] as const)('uses identical drag sensitivity across the screen at %s', sensitivity => {
     const controls = new RaceInputController()
     const canvas = document.createElement('canvas')
     const binding = bindRacePointer(canvas, 'steering', controls, { getSensitivity: () => sensitivity })
     document.body.append(canvas)
     try {
-      for (const side of [-1, 1]) {
-        const start = side === -1 ? 82 : window.innerWidth - 82
-        const edge = side === -1 ? 12 : window.innerWidth - 12
+      for (const start of [48, window.innerWidth / 2, window.innerWidth - 48]) {
         touchSteering(canvas, 'pointerdown', start)
-        touchSteering(canvas, 'pointermove', start - side * 48)
-        expect(controls.snapshot().steering).toBeCloseTo(-side * steeringFromDrag(48 * sensitivity))
-        touchSteering(canvas, 'pointermove', start)
-        expect(controls.snapshot().steering).toBe(0)
-        touchSteering(canvas, 'pointermove', edge)
-        expect(controls.snapshot().steering).toBe(side)
-        touchSteering(canvas, 'pointermove', edge + side * 8)
-        touchSteering(canvas, 'pointermove', edge)
-        expect(Math.abs(controls.snapshot().steering)).toBeLessThan(1)
-        touchSteering(canvas, 'pointermove', start - side * 120)
-        expect(controls.snapshot().steering).toBe(-side)
-        touchSteering(canvas, 'pointercancel', start)
+        for (const direction of [-1, 1]) {
+          touchSteering(canvas, 'pointermove', start + direction * 36)
+          expect(controls.snapshot().steering).toBeCloseTo(steeringFromDrag(direction * 36 * sensitivity))
+          touchSteering(canvas, 'pointermove', start)
+          expect(controls.snapshot().steering).toBe(0)
+        }
+        touchSteering(canvas, 'pointerup', start)
       }
     } finally { binding.destroy() }
   })
 
-  it('catches a returning wheel near the edge and reaches opposite lock without lifting again', () => {
-    let now = 1000
-    const controls = new RaceInputController(() => now)
+  it('does not amplify near-edge drags and regrabs at neutral immediately', () => {
+    const controls = new RaceInputController()
     const canvas = document.createElement('canvas')
     const binding = bindRacePointer(canvas, 'steering', controls, { getSensitivity: () => .75 })
     document.body.append(canvas)
     try {
       touchSteering(canvas, 'pointerdown', 200)
       touchSteering(canvas, 'pointermove', 320)
+      expect(controls.snapshot().steering).toBe(1)
       touchSteering(canvas, 'pointerup', 320)
-      now += STEERING_RETURN_MS / 2
-      touchSteering(canvas, 'pointerdown', 100)
-      touchSteering(canvas, 'pointermove', 100)
-      expect(controls.snapshot().steering).toBeCloseTo(Math.SQRT2 - 1)
+      expect(controls.snapshot().steering).toBe(0)
+      touchSteering(canvas, 'pointerdown', 48)
+      expect(controls.snapshot().steering).toBe(0)
       touchSteering(canvas, 'pointermove', 12)
-      expect(controls.snapshot().steering).toBe(-1)
-      touchSteering(canvas, 'pointermove', 220)
+      expect(controls.snapshot().steering).toBeCloseTo(steeringFromDrag(-36 * .75))
+      touchSteering(canvas, 'pointermove', 168)
       expect(controls.snapshot().steering).toBe(1)
     } finally { binding.destroy() }
   })
@@ -284,8 +276,7 @@ describe('race canvas steering', () => {
   })
 
   it.each(['canvas', 'pad'] as const)('backs off immediately after overtravel on the %s while braking', (surface) => {
-    let now = 1000
-    const controls = new RaceInputController(() => now)
+    const controls = new RaceInputController()
     const { session } = recoverySession()
     const { canvas, shutdown } = createScene(controls, session, 1.5)
     const hud = createRaceHud({ preferences: { steeringSensitivity: 1.5 } } as never, session, controls, { pause() {} })
@@ -309,8 +300,7 @@ describe('race canvas steering', () => {
       expect(controls.snapshot().steering).toBeLessThan(0)
       expect(controls.snapshot().steering).toBeGreaterThan(-1)
       target.dispatchEvent(pointer('pointerup', 1))
-      expect(controls.snapshot().steering).toBeLessThan(0)
-      now += STEERING_RETURN_MS
+      expect(controls.snapshot()).toMatchObject({ steering: 0, braking: true })
       target.dispatchEvent(pointer('pointerdown', 3, 200))
       expect(controls.snapshot()).toMatchObject({ steering: 0, braking: true })
       target.dispatchEvent(pointer('pointermove', 3, 264))
@@ -384,8 +374,7 @@ describe('race canvas steering', () => {
     [340, 'steer-first'], [340, 'brake-first'],
   ] as const)(
     'keeps steering responsive from x=%s while braking (%s)', (x, order) => {
-      let now = 1000
-      const controls = new RaceInputController(() => now)
+      const controls = new RaceInputController()
       const canvas = document.createElement('canvas')
       const brake = document.createElement('button')
       document.body.append(canvas, brake)
@@ -420,8 +409,6 @@ describe('race canvas steering', () => {
         touch(brake, 'pointerdown', 2, 480)
         expect(snapshot().braking).toBe(true)
         touch(canvas, 'pointerup', 1, x + 80)
-        expect(snapshot().steering).toBeGreaterThan(.5)
-        now += STEERING_RETURN_MS
         expect(snapshot()).toMatchObject({ steering: 0, braking: true })
         touch(canvas, 'pointerdown', 3, x + 10)
         touch(canvas, 'pointermove', 3, x + 90)
@@ -430,7 +417,6 @@ describe('race canvas steering', () => {
         touch(canvas, 'pointerup', 3, x + 90)
         touch(brake, 'pointerup', 2, 480)
         expect(snapshot().braking).toBe(false)
-        now += STEERING_RETURN_MS
         expect(snapshot()).toMatchObject({ steering: 0, braking: false })
       } finally { pedal.destroy(); steering.destroy() }
     },
@@ -457,8 +443,7 @@ describe('race canvas steering', () => {
   })
 
   it('keeps brake-button touches separate from canvas steering', () => {
-    let now = 1000
-    const controls = new RaceInputController(() => now)
+    const controls = new RaceInputController()
     const session = { snapshot: () => ({ state: { vehicles: [] } }) } as never
     const { canvas, shutdown } = createScene(controls, session)
     const brake = document.createElement('button')
@@ -480,8 +465,6 @@ describe('race canvas steering', () => {
       canvas.dispatchEvent(touch('pointermove', 91, 196))
       expect(controls.snapshot().steering).toBe(1)
       canvas.dispatchEvent(touch('pointerup', 91, 196))
-      expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
-      now += STEERING_RETURN_MS
       expect(controls.snapshot()).toMatchObject({ steering: 0, braking: true })
     } finally {
       brakeBinding.destroy()
@@ -489,9 +472,8 @@ describe('race canvas steering', () => {
     }
   })
 
-  it.each(['canvas', 'pad'] as const)('shows the held and returning wheel angle from %s and catches it on regrab', surface => {
-    let now = 1000
-    const controls = new RaceInputController(() => now)
+  it.each(['canvas', 'pad'] as const)('shows the held wheel angle from %s and centers instantly on release and regrab', surface => {
+    const controls = new RaceInputController()
     const { session } = recoverySession()
     const { canvas, shutdown } = createScene(controls, session)
     const hud = createRaceHud({ preferences: {} } as never, session, controls, { pause() {} })
@@ -513,19 +495,16 @@ describe('race canvas steering', () => {
       expect(indicator.style.transform).toBe('rotate(100deg)')
       expect(wheel.style.transform).toBe('')
       target.dispatchEvent(pointer('pointerup', 1, 248))
-      now += STEERING_RETURN_MS / 2
       frame()
-      expect(pad.getAttribute('aria-valuenow')).toBe('0.41')
-      expect(indicator.style.transform).toBe('rotate(41.42deg)')
+      expect(pad.getAttribute('aria-valuenow')).toBe('0.00')
+      expect(indicator.style.transform).toBe('rotate(0deg)')
       expect(wheel.style.transform).toBe('')
       target.dispatchEvent(pointer('pointerdown', 2, 300))
       target.dispatchEvent(pointer('pointermove', 2, 300))
-      expect(controls.snapshot().steering).toBeCloseTo(Math.SQRT2 - 1)
-      now += STEERING_RETURN_MS
+      expect(controls.snapshot().steering).toBe(0)
       frame()
-      expect(pad.getAttribute('aria-valuenow')).toBe('0.41')
+      expect(pad.getAttribute('aria-valuenow')).toBe('0.00')
       target.dispatchEvent(pointer('pointerup', 2, 300))
-      now += STEERING_RETURN_MS
       frame()
       expect(pad.getAttribute('aria-valuenow')).toBe('0.00')
       expect(indicator.style.transform).toBe('rotate(0deg)')
@@ -580,8 +559,7 @@ describe('race canvas steering', () => {
   })
 
   it('recovers once on R and cancels a held canvas pointer', () => {
-    let now = 1000
-    const controls = new RaceInputController(() => now)
+    const controls = new RaceInputController()
     const { session } = recoverySession()
     session.advance(3.7, controls.snapshot())
     session.advance(1 / 60, controls.snapshot())
@@ -611,9 +589,9 @@ describe('race canvas steering', () => {
       pad.dispatchEvent(pointer('pointermove', 22, 196))
       expect(controls.snapshot().steering).toBe(1)
       pad.dispatchEvent(pointer('pointerup', 22))
-      now += STEERING_RETURN_MS / 2
+      expect(controls.snapshot().steering).toBe(0)
       canvas.dispatchEvent(pointer('pointerdown', 21, 100))
-      expect(controls.snapshot().steering).toBeCloseTo(Math.SQRT2 - 1)
+      expect(controls.snapshot().steering).toBe(0)
       canvas.dispatchEvent(pointer('pointermove', 21, -92))
       expect(controls.snapshot().steering).toBe(-1)
       const recovered = session.snapshot()

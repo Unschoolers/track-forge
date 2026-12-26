@@ -15,7 +15,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { DomUiHost } from '@/ui/uiHost'
 import { createRaceHud } from '@/ui/screens/raceHud'
-import { RaceInputController, STEERING_RETURN_MS } from '@/phaser/input/raceInput'
+import { RaceInputController } from '@/phaser/input/raceInput'
 import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePointer'
 
 const track = createStarterTrack(asTrackId('race-flow'), 1)
@@ -771,16 +771,15 @@ describe('race UI flow', () => {
 
     expect(controls.beginSteering).toHaveBeenCalledWith(7, 0)
     expect(controls.updateSteering).toHaveBeenCalledWith(7, -1)
-    expect(controls.endPointer).toHaveBeenCalledWith(7, false)
+    expect(controls.endPointer).toHaveBeenCalledWith(7)
     expect(controls.beginBrake).toHaveBeenCalledWith(8)
-    expect(controls.endPointer).toHaveBeenCalledWith(8, false)
+    expect(controls.endPointer).toHaveBeenCalledWith(8)
     expect(controller.dispatch).toHaveBeenCalledWith({ type: 'pause-race' })
   })
 
   it('steers relative to touchdown with a dead zone and visible marker feedback', () => {
-    let now = 1000
-    const controls = new RaceInputController(() => now)
-    const { root, updateRace } = setupHud(controls)
+    const controls = new RaceInputController()
+    const { root } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     const indicator = requiredElement(pad, '.steering-wheel-indicator')
 
@@ -801,13 +800,6 @@ describe('race UI flow', () => {
     expect(controls.snapshot().steering).toBe(-1)
     expect(indicator.style.transform).toBe('rotate(-100deg)')
     pad.dispatchEvent(pointer('pointerup', 1))
-    expect(controls.snapshot().steering).toBe(-1)
-    now += STEERING_RETURN_MS / 2
-    updateRace(raceSnapshot())
-    expect(controls.snapshot().steering).toBeCloseTo(1 - Math.SQRT2)
-    expect(indicator.style.transform).toBe('rotate(-41.42deg)')
-    now += STEERING_RETURN_MS / 2
-    updateRace(raceSnapshot())
     expect(controls.snapshot().steering).toBe(0)
     expect(indicator.style.transform).toBe('rotate(0deg)')
     expect(root.querySelector('.race-controls')?.hasAttribute('data-steering-learned')).toBe(true)
@@ -863,8 +855,7 @@ describe('race UI flow', () => {
   })
 
   it('uses window events if capture fails and releases outside the pad', () => {
-    let now = 1000
-    const controls = new RaceInputController(() => now)
+    const controls = new RaceInputController()
     const { root } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     Object.defineProperty(pad, 'setPointerCapture', { value: () => { throw new Error('capture unavailable') } })
@@ -872,8 +863,6 @@ describe('race UI flow', () => {
     window.dispatchEvent(pointer('pointermove', 11, 396))
     expect(controls.snapshot().steering).toBe(1)
     window.dispatchEvent(pointer('pointerup', 11))
-    expect(controls.snapshot().steering).toBe(1)
-    now += STEERING_RETURN_MS
     expect(controls.snapshot().steering).toBe(0)
   })
 
@@ -892,8 +881,7 @@ describe('race UI flow', () => {
   })
 
   it('keeps a captured steering pointer active when it leaves the viewport', () => {
-    let now = 1000
-    const controls = new RaceInputController(() => now)
+    const controls = new RaceInputController()
     const { root } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     Object.defineProperties(pad, {
@@ -908,15 +896,12 @@ describe('race UI flow', () => {
     window.dispatchEvent(leave)
     expect(controls.snapshot().steering).toBe(1)
     window.dispatchEvent(pointer('pointerup', 11))
-    expect(controls.snapshot().steering).toBe(1)
-    now += STEERING_RETURN_MS
     expect(controls.snapshot().steering).toBe(0)
   })
 
   it('clears feedback even when capture release races pointer removal', () => {
-    let now = 1000
-    const controls = new RaceInputController(() => now)
-    const { root, updateRace } = setupHud(controls)
+    const controls = new RaceInputController()
+    const { root } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     const indicator = requiredElement(pad, '.steering-wheel-indicator')
     Object.defineProperties(pad, {
@@ -926,11 +911,9 @@ describe('race UI flow', () => {
     })
     pad.dispatchEvent(pointer('pointerdown', 11, 300))
     pad.dispatchEvent(pointer('pointermove', 11, 396))
-    pad.dispatchEvent(pointer('pointerup', 11))
     expect(controls.snapshot().steering).toBe(1)
     expect(indicator.style.transform).toBe('rotate(100deg)')
-    now += STEERING_RETURN_MS
-    updateRace(raceSnapshot())
+    pad.dispatchEvent(pointer('pointerup', 11))
     expect(controls.snapshot().steering).toBe(0)
     expect(indicator.style.transform).toBe('rotate(0deg)')
   })

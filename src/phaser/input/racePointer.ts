@@ -5,7 +5,6 @@ import type { SteeringSensitivity } from '@/application/ports/storage'
 export const STEERING_RANGE_PX = 88
 const STEERING_DEAD_ZONE = 0.08
 const STEERING_EXPONENT = 1.6
-const TOUCH_EDGE_MARGIN_PX = 12
 
 /** More travel near center gives thumbs precise small corrections without losing full lock. */
 export function steeringFromDrag(deltaPx: number): number {
@@ -16,57 +15,31 @@ export function steeringFromDrag(deltaPx: number): number {
   return Math.sign(deltaPx) * normalized ** STEERING_EXPONENT
 }
 
-/** Inverse of the response curve: regrabbing a moving wheel must not jump. */
-function dragFractionFromSteering(steering: number): number {
-  if (!Number.isFinite(steering) || steering === 0) return 0
-  const magnitude = STEERING_DEAD_ZONE + (1 - STEERING_DEAD_ZONE) * Math.min(1, Math.abs(steering)) ** (1 / STEERING_EXPONENT)
-  return Math.sign(steering) * magnitude
-}
-
 interface SteeringDrag {
   anchor: number
-  readonly start: number
-  readonly left: number
-  readonly right: number
-}
-
-/** Fit only the constrained direction. Leave half the room usable even for starts inside the margin. */
-function touchRange(requested: number, room: number): number {
-  const usable = Math.max(1, room - TOUCH_EDGE_MARGIN_PX, room / 2)
-  return Math.min(requested, usable)
-}
-
-function beginDrag(event: PointerEvent, sensitivity: SteeringSensitivity, caught: number): SteeringDrag {
-  const anchor = event.clientX
-  const start = dragFractionFromSteering(caught)
-  const range = STEERING_RANGE_PX / sensitivity
-  // Catching a returning wheel can require more than one full stroke to reach the opposite lock.
-  const left = range * (1 + start)
-  const right = range * (1 - start)
-  if (event.pointerType !== 'touch') return { anchor, start, left, right }
-  return { anchor, start, left: touchRange(left, anchor), right: touchRange(right, window.innerWidth - anchor) }
+  readonly sensitivity: SteeringSensitivity
+  steering: number
 }
 
 function sampleDrag(drag: SteeringDrag, x: number): number {
   const delta = x - drag.anchor
-  if (delta === 0) return drag.start
-  const direction = Math.sign(delta)
-  const distance = delta < 0 ? drag.left : drag.right
-  if (Math.abs(delta) >= distance) {
-    drag.anchor = x - direction * distance
+  const range = STEERING_RANGE_PX / drag.sensitivity
+  if (Math.abs(delta) >= range) {
+    // Move the origin only on overtravel. Reversals respond immediately.
+    const direction = Math.sign(delta)
+    drag.anchor = x - direction * range
     return direction
   }
-  return drag.start + (direction - drag.start) * (Math.abs(delta) / distance)
+  return steeringFromDrag(delta * drag.sensitivity)
 }
 
 function moveDrag(drag: SteeringDrag, event: PointerEvent): number {
   // Keep the first reversal even when the browser batches it with an overshoot.
   const samples = event.getCoalescedEvents?.()
-  let fraction = drag.start
   for (const sample of samples?.length ? samples : [event]) {
-    if (Number.isFinite(sample.clientX)) fraction = sampleDrag(drag, sample.clientX)
+    if (Number.isFinite(sample.clientX)) drag.steering = sampleDrag(drag, sample.clientX)
   }
-  return steeringFromDrag(fraction * STEERING_RANGE_PX)
+  return drag.steering
 }
 
 export interface RacePointerBinding {
@@ -87,9 +60,9 @@ export function bindRacePointer(
 ): RacePointerBinding {
   const pointers = new Map<number, SteeringDrag | null>()
 
-  const end = (id: number, springReturn = false): void => {
+  const end = (id: number): void => {
     if (!pointers.delete(id)) return
-    controls.endPointer(id, springReturn && role === 'steering')
+    controls.endPointer(id)
     try {
       if (target.hasPointerCapture?.(id)) target.releasePointerCapture(id)
     } catch {
@@ -115,8 +88,10 @@ export function bindRacePointer(
       // Keep tracking through the window until release or focus loss.
     }
     if (role === 'steering') {
-      const caught = controls.beginSteering(event.pointerId, 0) ?? 0
-      pointers.set(event.pointerId, beginDrag(event, getSensitivity() ?? 1, caught))
+      controls.beginSteering(event.pointerId, 0)
+      pointers.set(event.pointerId, {
+        anchor: event.clientX, sensitivity: getSensitivity() ?? 1, steering: 0,
+      })
     }
     else if (role === 'left' || role === 'right') controls.beginSteeringButton(event.pointerId, role === 'left' ? -1 : 1)
     else if (role === 'brake') controls.beginBrake(event.pointerId)
@@ -131,7 +106,7 @@ export function bindRacePointer(
     controls.updateSteering(event.pointerId, moveDrag(drag, event))
     onChange()
   }
-  const onUp = (event: PointerEvent): void => end(event.pointerId, true)
+  const onUp = (event: PointerEvent): void => end(event.pointerId)
   const onCancel = (event: PointerEvent): void => end(event.pointerId)
   const onOut = (event: PointerEvent): void => {
     if (event.relatedTarget === null && !target.hasPointerCapture?.(event.pointerId)) {
