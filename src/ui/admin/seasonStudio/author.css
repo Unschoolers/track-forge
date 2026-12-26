@@ -1,6 +1,7 @@
 .season-author, .season-author fieldset, .season-author-body, .season-simulation { min-width: 0; }
 .season-author fieldset, .season-author-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; padding: 0; margin: 0; border: 0; }
 .season-create, .season-fields, .season-publish { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.season-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
 .season-fields label { display: grid; min-width: 0; gap: .25rem; font-size: .8rem; font-weight: 600; color: var(--tf-muted); }
 .season-fields label:first-child, .season-fields > p, .season-checks, .season-publish [data-action="season-cancel"] { grid-column: 1 / -1; }
 .season-fields label:has(input[type="checkbox"]) { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
@@ -22,7 +23,6 @@
 .admin-season-banner h2 { overflow-wrap: anywhere; }
 .season-picker .modal-footer:empty { display: none; }
 @media (min-width: 760px) {
-  .season-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .season-author { max-width: 54rem; width: 100%; margin-inline: auto; }
 }
 .season-fields.season-music { grid-template-columns: minmax(0, 1fr); align-items: center; }

@@ -1,5 +1,8 @@
-.admin-announcements { gap: 1rem; }
-.admin-announcement-compose { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(15rem, .9fr); gap: .5rem 1rem; align-items: start; }
+.admin-announcements { container-type: inline-size; gap: 1rem; }
+.admin-announcement-compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; align-items: start; }
+@container (min-width: 38rem) {
+  .admin-announcement-compose { grid-template-columns: minmax(0, 1.1fr) minmax(15rem, .9fr); gap: .5rem 1rem; }
+}
 .admin-announcement-compose > h2, .admin-announcement-compose > .admin-actions,
 .admin-announcement-compose > .admin-status { grid-column: 1 / -1; }
 .admin-announcement-fields { min-width: 0; }
@@ -29,9 +32,6 @@
 @media (max-width: 600px) {
   .admin-announcement-fields .admin-announcement-field { margin-block: .45rem; }
   .admin-announcement-fields textarea { height: 5.8rem; }
-  .admin-announcement-compose { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
-  .admin-announcement-compose > h2, .admin-announcement-compose > .admin-actions,
-  .admin-announcement-compose > .admin-status { grid-column: 1; }
   .admin-announcement-preview { padding: .75rem; }
   .admin .admin-case.admin-announcement-row { padding: .75rem; }
   .admin-announcement-row-summary { display: block; }

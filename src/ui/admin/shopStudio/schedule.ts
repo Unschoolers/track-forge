@@ -7,7 +7,7 @@ export { listingName }
 export function datetime(value?: number): HTMLInputElement {
   const input = element('input', 'tf-menu-input')
   input.type = 'datetime-local'
-  input.step = '0.001'
+  input.step = 'any'
   if (value !== undefined) input.value = new Date(value).toISOString().slice(0, -1)
   return input
 }
@@ -25,6 +25,7 @@ export function labeledInput(label: string, input: HTMLElement): HTMLLabelElemen
 export function amountInput(value: number | undefined, max: number): HTMLInputElement {
   const input = element('input', 'tf-menu-input')
   input.type = 'number'
+  input.inputMode = 'numeric'
   input.min = '1'
   input.max = String(max)
   input.step = '1'
@@ -63,18 +64,23 @@ function discountEditor(current?: ShopDiscount) {
 
 export function createListingEditor(initial: ShopListing) {
   const elementGroup = createUiSurface('section', 'shop-studio-listing', 'dense')
-  const title = listingName(initial)
-  elementGroup.setAttribute('aria-label', title)
+  elementGroup.hidden = true
+  const name = listingName(initial)
+  elementGroup.setAttribute('aria-label', name)
   const price = amountInput(initial.price, MAX_SHOP_PRICE)
   const published = checkbox(initial.published)
   const featured = checkbox(initial.featured === true)
   const optional = element('details', 'shop-studio-dates')
   const window = dateInputs('Listing', initial.window)
   const discount = discountEditor(initial.discount)
-  optional.append(element('summary', '', 'Schedule and sale'), ...window.labels, ...discount.labels)
+  const dates = element('div', 'shop-studio-windows')
+  dates.append(...window.labels, ...discount.labels)
+  const summary = element('summary', '', 'Schedule and sale')
+  optional.append(summary, dates)
   optional.open = Boolean(initial.window || initial.discount)
-  elementGroup.append(element('h3', '', title), labeledInput('Base price (coins)', price),
-    labeledInput('Published', published), labeledInput('Featured', featured), optional)
+  const flags = element('div', 'shop-studio-flags')
+  flags.append(labeledInput('Published', published), labeledInput('Featured', featured))
+  elementGroup.append(labeledInput('Base price (coins)', price), flags, optional)
 
   function read(): ShopListing {
     const listingWindow = window.read()
@@ -86,7 +92,19 @@ export function createListingEditor(initial: ShopListing) {
       ...(sale ? { discount: sale } : {}),
     }
   }
-  return { element: elementGroup, read }
+  function reveal(issue: HTMLElement) {
+    if (!price.value || !price.validity.valid) {
+      issue.textContent = `${name} · Enter a whole base price from 1 to ${MAX_SHOP_PRICE.toLocaleString('en-US')} coins.`
+      elementGroup.prepend(issue)
+      price.focus()
+      return
+    }
+    optional.open = true
+    issue.textContent = `${name} · Enter both UTC dates in order for each window. A sale needs a price below the base price.`
+    dates.before(issue)
+    summary.focus()
+  }
+  return { element: elementGroup, read, reveal }
 }
 
 export function previewInstant(input: HTMLInputElement): number | undefined {
