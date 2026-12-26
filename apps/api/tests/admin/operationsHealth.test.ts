@@ -26,3 +26,16 @@ it('allows a later probe after a rejected metadata read', async () => {
   expect(await probe()).toMatchObject({ status: 'unavailable', reason: 'probe-failed' })
   expect(await probe()).toMatchObject({ status: 'healthy' })
 })
+
+it('does not write to a completed invocation when a timed-out probe later rejects', async () => {
+  vi.useFakeTimers()
+  const deferred = Promise.withResolvers<void>()
+  const report = vi.fn()
+  const probe = createMetadataProbe(() => deferred.promise, 100)
+  const result = probe(report)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(await result).toMatchObject({ reason: 'deadline' })
+  deferred.reject(new Error('late provider response'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(report).not.toHaveBeenCalled()
+})

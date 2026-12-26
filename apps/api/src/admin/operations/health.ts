@@ -7,7 +7,7 @@ const PROBE_TIMEOUT_MS = 5_000
 /** Bound response latency and concurrent reads even if the SDK is still retrying. */
 export function createMetadataProbe(read: () => Promise<void>, timeoutMs = PROBE_TIMEOUT_MS) {
   let pending = false
-  return async (): Promise<ProbeResult> => {
+  return async (reportFailure?: (error: unknown) => void): Promise<ProbeResult> => {
     if (pending) return { status: 'unavailable', checkedAt: Date.now(), reason: 'probe-busy' }
     pending = true
     let timeout: ReturnType<typeof setTimeout> | undefined
@@ -15,8 +15,6 @@ export function createMetadataProbe(read: () => Promise<void>, timeoutMs = PROBE
       try {
         await read()
         return { status: 'healthy', checkedAt: Date.now() }
-      } catch {
-        return { status: 'unavailable', checkedAt: Date.now(), reason: 'probe-failed' }
       } finally {
         pending = false
       }
@@ -26,6 +24,10 @@ export function createMetadataProbe(read: () => Promise<void>, timeoutMs = PROBE
     })
     try {
       return await Promise.race([readResult(), deadline])
+    } catch (error) {
+      // Report only a failure that wins the race, while its invocation is still active.
+      reportFailure?.(error)
+      return { status: 'unavailable', checkedAt: Date.now(), reason: 'probe-failed' }
     } finally {
       clearTimeout(timeout)
     }

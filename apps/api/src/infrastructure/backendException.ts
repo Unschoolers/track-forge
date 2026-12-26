@@ -18,6 +18,16 @@ const safeMessages = new Set([
   'Verifier request exceeds size limit.', 'Verifier transport timed out.', 'Verifier transport failed.',
   'Verifier upstream HTTP failure.', 'Verifier response malformed.', 'Verifier response validation failed.',
   'Verifier circuit open.', 'Local replay worker failed.', 'Local replay worker timed out.',
+  'One or more admitted Cup proof recoveries failed.', 'Game event observation failed.',
+  'Cup recovery reservation identity changed.', 'Pending Cup proof requires its original verifier build.',
+  'Admitted Cup course unavailable or changed.', 'Admitted Cup round identity changed.',
+  'Cup leaderboard avatar unavailable.', 'Friend profile details unavailable.', 'Invalid friend presence.',
+  'Invalid season background ownership.', 'Invalid profile avatar selection.', 'Invalid gifted avatar collection.',
+  'Invalid Forge Pass progress.', 'Invalid season progress.', 'Duplicate season Cup credit.',
+  'Invalid paint ledger sequence.', 'Invalid live event progress.', 'Invalid shop wallet.',
+  'Challenge notification enqueue failed.', 'Friend notification enqueue failed.', 'FCM authorization unavailable.',
+  'Invalid stored notification rule.', 'Invalid notification job.', 'Notification checkpoint unavailable.',
+  'Unexpected Track Forge players container configuration.', 'Exception details unavailable.',
   'Invalid Cup result.', 'Invalid Cup standings counts.', 'Invalid podium candidate.',
   'Invalid Cup placement.', 'Invalid collectible outfit ID.', 'Invalid racer card collection.',
   'Invalid vehicle skin state.', 'Invalid reward entitlement.', 'Invalid Track Forge progress document.',
@@ -76,16 +86,36 @@ function oneException(error: unknown) {
   return { ...details, message: safeMessage(error.message), stack, source: stack[0] }
 }
 
+// Never traverse an unbounded provider error collection. Inspect siblings
+// before deeper causes so a single wrapped failure cannot hide the next one.
+function inspectException(error: unknown) {
+  try {
+    const details = oneException(error)
+    const children: unknown[] = []
+    if (error instanceof Error && error.cause !== undefined) children.push(error.cause)
+    if (error instanceof AggregateError && Array.isArray(error.errors))
+      children.push(...error.errors.slice(0, MAX_CAUSES))
+    return { details, children }
+  } catch {
+    // A malformed error or throwing SDK accessor must not replace the original failure.
+    const stack: string[] = []
+    const details = { ...serviceErrorDetails(undefined), message: 'Exception details unavailable.', stack }
+    return { details, children: [] }
+  }
+}
+
 /** Bounded, allowlisted telemetry only; never serialize the exception or request. */
 export function backendExceptionDetails(error: unknown) {
-  const details = oneException(error)
+  const { details, children } = inspectException(error)
   const causes: ReturnType<typeof oneException>[] = []
   const seen = new Set<unknown>([error])
-  let cause = error instanceof Error ? error.cause : undefined
-  while (cause !== undefined && !seen.has(cause) && causes.length < MAX_CAUSES) {
-    seen.add(cause)
-    causes.push(oneException(cause))
-    cause = cause instanceof Error ? cause.cause : undefined
+  for (const child of children) {
+    if (causes.length >= MAX_CAUSES) break
+    if (seen.has(child)) continue
+    seen.add(child)
+    const nested = inspectException(child)
+    causes.push(nested.details)
+    children.push(...nested.children)
   }
   return { ...details, ...(causes.length ? { causes } : {}) }
 }
@@ -120,8 +150,9 @@ export function backendExceptionRecord<T extends ReturnType<typeof backendExcept
   const payload = JSON.stringify(evidence)
   if (payload.length <= MAX_DIAGNOSTIC_CHARS) return BACKEND_EXCEPTION_MARKER + payload
   // Retain the top frames and nested causes rather than discard large incidents.
-  const compact = { ...evidence, stack: evidence.stack.slice(0, 3),
-    causes: evidence.causes?.map(cause => ({ ...cause, stack: cause.stack.slice(0, 1) })) }
+  // The decoder derives source from the first frame. Avoid duplicating long paths.
+  const compact = { ...evidence, source: undefined, stack: evidence.stack.slice(0, 3),
+    causes: evidence.causes?.map(cause => ({ ...cause, source: undefined, stack: cause.stack.slice(0, 1) })) }
   const reduced = JSON.stringify(compact)
   if (reduced.length <= MAX_DIAGNOSTIC_CHARS) return BACKEND_EXCEPTION_MARKER + reduced
   const minimal = { errorType: evidence.errorType, message: evidence.message, stack: evidence.stack.slice(0, 1) }

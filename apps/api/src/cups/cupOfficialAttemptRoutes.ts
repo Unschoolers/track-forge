@@ -1,6 +1,6 @@
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
-import { logBackendException } from '../infrastructure/backendException.js'
+import { logHttpHandlerFailure } from '../infrastructure/httpFailureTelemetry.js'
 import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError, allowedOrigin, readBody, response } from '../http/http.js'
@@ -96,8 +96,8 @@ export async function cupOfficialAttemptHandler(request: HttpRequest, context: I
       result.attempt?.status === 'pending' || result.attempt?.status === 'finalizing'
     return response(pending ? HTTP_STATUS.accepted : HTTP_STATUS.ok, result, origin)
   } catch (error) {
+    logHttpHandlerFailure(context, 'Verified Cup attempt unavailable', error)
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    logBackendException(context, 'Verified Cup attempt unavailable', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Verified Cup attempt unavailable. Retry the same session.' }, origin)
   }
 }

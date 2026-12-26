@@ -16,6 +16,7 @@ import { issuePartitionedCupRound, restartPartitionedCup } from '../../src/cups/
 import { abandonPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
 import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
 import { cupOfficialAttemptHandler } from '../../src/cups/cupOfficialAttemptRoutes.js'
+import { VerifierUnavailable } from '../../src/verification/verifierFailure.js'
 
 vi.mock('../../src/auth/guestLink.js', () => ({ admitGoogleCupParticipation: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -61,6 +62,7 @@ it('checks authentication and protocol before inspecting Cup storage', async () 
   expect((await cupOfficialAttemptHandler(request({ ...base, action: 'read' }), context)).status).toBe(401)
   expect((await cupOfficialAttemptHandler(request({ ...base, protocol: 0, action: 'issue' }), context)).status).toBe(426)
   expect(readCupManifest).not.toHaveBeenCalled()
+  expect(context.error).not.toHaveBeenCalled()
 })
 
 it('rejects client supplied owner, time, setup, and arbitrary session descriptors', async () => {
@@ -114,6 +116,19 @@ function partitionedCommand() {
   vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(next), snapshot, revision, _etag: 'new', admission: 'locked' })
   return { protocol: 1, week: next, revision }
 }
+
+it.each(['legacy', 'partitioned'] as const)('logs a verifier outage safely for the %s Cup proof route', async storage => {
+  const command = storage === 'partitioned' ? partitionedCommand() : base
+  const submit = storage === 'partitioned' ? submitPartitionedCupRound : submitOfficialCupRound
+  vi.mocked(submit).mockRejectedValueOnce(new VerifierUnavailable('worker'))
+
+  expect(await cupOfficialAttemptHandler(request({ ...command, action: 'submit', sessionId, raw: '{}' }), context)).toMatchObject({
+    status: 503, jsonBody: { error: 'Race verification temporarily unavailable.' },
+  })
+  expect(context.error).toHaveBeenCalledExactlyOnceWith('Verified Cup attempt unavailable',
+    expect.stringContaining('"message":"Local replay worker failed."'))
+  expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain(sessionId)
+})
 
 it('dispatches every new-epoch command exclusively to the dedicated storage adapter', async () => {
   const command = partitionedCommand()

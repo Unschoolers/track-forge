@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { checkPlayersConnectivity } from '../progression/repository.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -16,8 +17,8 @@ export const adminOperationsHealthHandler = createAdminRouteHandler({
   methods: ['POST'],
   errorMessage: 'Dependency health check unavailable.',
   handle: async (_request, context, origin) => {
-    const cosmos = await readCosmosHealth()
-    if (cosmos.status === 'unavailable') context.warn('Admin Cosmos metadata probe unavailable', cosmos.reason)
+    const cosmos = await readCosmosHealth(error => logBackendException(context, 'Admin Cosmos metadata probe failed', error))
+    if (cosmos.status === 'unavailable' && cosmos.reason !== 'probe-failed') context.warn('Admin Cosmos metadata probe unavailable', cosmos.reason)
     return response(HTTP_STATUS.ok, operationsHealth(cosmos), origin)
   },
 })
