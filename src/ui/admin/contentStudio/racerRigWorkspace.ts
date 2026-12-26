@@ -19,7 +19,7 @@ export class RacerRigWorkspace {
   private readonly reset = button('Reset rig', 'racer-rig-reset', () => this.resetProfile(), 'tf-menu-action')
   private readonly stage = createRacerRigStage(id => this.setJoint(id), (id, x, y) => this.moveJoint(id, x, y), () => this.onTap())
   private readonly preview = createRigPreview(this.stage.canvas, this.stage.image, error => this.previewFailed(error))
-  private readonly controls = createRigControls(() => this.profile, () => this.selected, id => this.setJoint(id), value => this.update(value))
+  private readonly controls = createRigControls(() => this.profile, () => this.selected, id => { this.setJoint(id); this.stage.focus() }, value => this.update(value))
   private profile = defaultRigProfile(firstRigKey)
   private selected: RigLandmark = 'head'
   private saved = ''
@@ -33,7 +33,7 @@ export class RacerRigWorkspace {
     toolbar.append(this.playButton, this.tapButton)
     const actions = createUiSurface('div', 'racer-rig-row')
     actions.append(this.save, this.reset)
-    art.append(this.stage.root, toolbar, this.hint)
+    art.append(this.controls.selection, this.stage.controls, this.stage.root, toolbar, this.hint)
     panels.append(this.controls.movement, this.controls.edit, this.controls.gesture, actions)
     this.root.append(art, panels)
     this.root.hidden = true
@@ -50,7 +50,7 @@ export class RacerRigWorkspace {
     this.tapButton.disabled = !this.playing
     this.reset.disabled = !this.key
     this.save.disabled = !this.dirty()
-    this.hint.textContent = this.playing ? 'Tap the racer or Tap reaction. Idle resumes automatically.' : 'Drag a joint or tap the artwork to place the selected joint. Use sliders for fine adjustment.'
+    this.hint.textContent = this.playing ? 'Tap the racer or Tap reaction. Idle resumes automatically.' : 'Select a joint by name or its short code. Drag to place it. Zoom in for detail, or use Pan to move the view.'
   }
 
   private setJoint(id: RigLandmark) { this.selected = id; this.render() }
@@ -126,6 +126,7 @@ export class RacerRigWorkspace {
     this.stage.root.style.setProperty('--rig-aspect', String(aspect))
     this.key = artwork.key
     this.selected = 'head'
+    this.stage.resetView()
     this.restore(artwork.key)
     this.root.hidden = false
     this.render()

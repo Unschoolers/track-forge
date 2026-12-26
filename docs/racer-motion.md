@@ -24,7 +24,8 @@ This phase provides geometry and timing only. No game renderer is connected. Pro
 
 Open Content Studio, select **Racer rigs**, and choose a Cup, Winter Legends or saved racer-card illustration. Existing fitted profiles are preselected for the three Phase 1 examples. All other artwork starts with an adjustable template.
 
-- Drag the highlighted joints on the original artwork, or use the joint selector and coordinate sliders. Set the visible eye count to omit an occluded eye. Eye width and angle tune the blink.
+- Select a joint by its short code or full name above the original artwork. LE and RE refer to the eyes on the left and right as viewed in the image; E is the single visible eye. Dots have 50% translucent fills; the selected dot has a distinct outline. Drag a joint or use the coordinate sliders.
+- Zoom from 100–400% around the selected joint with the +/− controls. Pan moves only the view, Fit restores the full artwork, and selecting a named joint at zoom centers the view on it. Zoom and pan never change the saved rig. Set the visible eye count to omit an occluded eye; eye width and angle tune the blink.
 - Choose the lean direction, arm movement and prop lift. **Play idle** starts a continuous preview. Tap the artwork or **Tap reaction** to interrupt idle and return to it. Movement intensity can be changed while the preview is running.
 - **Save rig** stores a validated, versioned profile in the current browser on this device, keyed by the bundled artwork path or exact uploaded asset revision. Reset returns to the fitted preset or template. A different device or browser does not automatically receive these drafts. Saving never publishes artwork or changes player state.
 
