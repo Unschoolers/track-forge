@@ -88,6 +88,9 @@ test('captures Shop Studio rehearsal and draft terms on mobile Chromium', async 
   await page.locator('.admin-nav-mobile-panel').getByRole('button', { name: 'Shop Studio', exact: true }).tap()
 
   await expect(page.getByRole('heading', { name: 'Shop Studio', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Metallic for all colors')).toHaveValue('200')
+  await capture(page, testInfo, 'shop-studio-prices-390x844')
+  await page.getByRole('button', { name: 'Metallic by color', exact: true }).tap()
   await expect(page.getByRole('img', { name: 'Blue · Metallic finish' })).toBeVisible()
   const previewTime = page.getByLabel('Preview time (UTC)')
   await previewTime.fill('2027-01-02T10:15')

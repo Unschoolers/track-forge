@@ -62,12 +62,32 @@ function discountEditor(current?: ShopDiscount) {
   return { labels: [labeledInput('Sale price (coins)', price), ...window.labels], read }
 }
 
+export function priceIssue(name: string): string {
+  return `${name} · Enter a whole base price from 1 to ${MAX_SHOP_PRICE.toLocaleString('en-US')} coins.`
+}
+
 export function createListingEditor(initial: ShopListing) {
-  const elementGroup = createUiSurface('section', 'shop-studio-listing', 'dense')
-  elementGroup.hidden = true
-  const name = listingName(initial)
-  elementGroup.setAttribute('aria-label', name)
+  const section = createUiSurface('section', 'shop-studio-listing', 'dense')
+  section.hidden = true
+  section.setAttribute('aria-label', listingName(initial))
   const price = amountInput(initial.price, MAX_SHOP_PRICE)
+  let controls: ReturnType<typeof listingControls> | undefined
+
+  function show() {
+    controls ??= listingControls(initial, section, price)
+    section.hidden = false
+    return controls
+  }
+
+  function read(): ShopListing {
+    return controls ? controls.read() : { ...initial, price: price.valueAsNumber }
+  }
+
+  return { key: initial, element: section, price, read, show }
+}
+
+function listingControls(initial: ShopListing, elementGroup: HTMLElement, price: HTMLInputElement) {
+  const name = listingName(initial)
   const published = checkbox(initial.published)
   const featured = checkbox(initial.featured === true)
   const optional = element('details', 'shop-studio-dates')
@@ -94,17 +114,20 @@ export function createListingEditor(initial: ShopListing) {
   }
   function reveal(issue: HTMLElement) {
     if (!price.value || !price.validity.valid) {
-      issue.textContent = `${name} · Enter a whole base price from 1 to ${MAX_SHOP_PRICE.toLocaleString('en-US')} coins.`
+      issue.textContent = priceIssue(name)
       elementGroup.prepend(issue)
       price.focus()
       return
     }
     optional.open = true
-    issue.textContent = `${name} · Enter both UTC dates in order for each window. A sale needs a price below the base price.`
+    const sale = discount.read()
+    issue.textContent = sale && (!sale.price || sale.price >= price.valueAsNumber)
+      ? `${name} · A sale needs a price below the base price of ${price.value} coins.`
+      : `${name} · Enter both UTC dates in order for each window. A sale needs a price below the base price.`
     dates.before(issue)
     summary.focus()
   }
-  return { element: elementGroup, read, reveal }
+  return { read, reveal }
 }
 
 export function previewInstant(input: HTMLInputElement): number | undefined {
