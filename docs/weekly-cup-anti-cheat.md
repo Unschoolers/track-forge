@@ -210,6 +210,10 @@ Each player has **seven starts per Cup**, including the first run. A new run sta
 - The official start count includes the current attempt and all completed and abandoned attempt IDs. This reuses existing data. A run already underway keeps its recorded retry balance until the next start. Private rehearsals persist their own count. Older private rehearsal records can identify only the current and immediately previous run.
 - A Cup with N rounds permits at most 7 × (N + 3) tickets, or 42 for three rounds. Storage validation and proof cleanup use the maximum supported lineup of 12 rounds, giving an upper bound of 105 tickets. The old 48-ticket limit no longer controls play.
 
+On the official finish screen, **Restart this track** asks before replacing the unsubmitted session. Orange marks show available restarts and outlined marks show spent restarts. A replacement keeps earlier verified times and the current Cup start. With no restarts left, the player can still keep a finished time. Back asks before discarding an unsent finish.
+
+**Keep time & continue** submits the original recording and starts the next track only after verification. **Keep time & finish** shows the final verified time before returning to the Cup. Pending or uncertain submissions allow a free **Check time again** with the same recording. An expired or rejected session requires a fresh ticket. Private certification and training use their own flows.
+
 Deploy the API first. Protocol 1 now returns `remainingStarts` for **future** runs and `remainingRestarts` for the **current** run. The legacy `remainingSessions` field stays within the range accepted by older builds. Update the client for the new controls and counts. Older builds still hide Race again when the previous run used its last retry. Keep the expanded storage reader when rolling back clients so longer Cups remain readable.
 
 Regression coverage includes `cupPartitionSchedule`, `cupProofGate`, `rehearsalCupService`, `officialCupTransport`, `officialCupFlow`, `verifiedCupActions` and `cupModal`.

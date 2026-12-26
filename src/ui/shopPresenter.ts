@@ -1,12 +1,14 @@
 import type { AppSnapshot } from '@/application/appState'
-import { isShopEffect } from '@/domain/progression/shopCatalog'
+import type { CarId } from '@/domain/model'
+import type { PaintColor } from '@/domain/progression/carPaint'
+import { isShopEffect, type ShopKey } from '@/domain/progression/shopCatalog'
 import { shopEffectColor, shopTrialItem, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { ShopReceipt } from '@/domain/progression/shopCommand'
-import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
+import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { showShopReveal } from './components/shopReveal'
 import { garageShopTrialActions } from './garageShopTrialActions'
 import { createShopModal, refreshShopModal, type ShopStorefrontModel } from './modals/shopModal'
-import { selectedShopProduct, alreadyEquipped, equipmentForProduct } from './modals/shopProducts'
+import { alreadyEquipped, selectedShopProduct } from './modals/shopProducts'
 import { ShopSession } from './shopSession'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
@@ -35,9 +37,10 @@ export class ShopPresenter {
     this.session = new ShopSession(runtime.cloudProgress, () => { this.refresh() })
     this.trial = garageShopTrialActions(state, controller, runtime.cloudProgress, this.lifetime.signal)
     const drive = this.trial.shopTestDrive
-    const builds = createPlayerBuilds(overlay.draft ?? state.preferences.playerBuilds)
+    const builds = createPlayerBuilds(overlay.draft ?? state.preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS)
     this.root = createShopModal(this.model(), {
       close, secureAccount,
+      openGarage: car => this.openGarage(car),
       registerCleanup: cleanup => { this.cleanup = cleanup },
       refreshOffers: () => { void this.session.load() },
       ...(drive ? { testDrive: (look: ShopAppearance, signal: AbortSignal) => drive(look, builds, signal) } : {}),
@@ -76,20 +79,29 @@ export class ShopPresenter {
       receipt, appearance, feedback: runtime.feedback, playVictoryFireworks: runtime.playVictoryFireworks,
       quality: controller.snapshot().preferences.graphicsQuality ?? 'medium',
       onDone: () => { this.reveal = undefined; this.refresh() },
-      onEquip: async () => {
-        const model = this.model()
-        const color = shopEffectColor(appearance, key.item)
-        const selected = selectedShopProduct(model, key, color)
-        if (!selected.owned) throw new Error('Refresh your balance before equipping this item.')
-        if (isShopEffect(key.item) && (!color || selected.color !== color)) throw new Error('Choose an earned effect color first.')
-        if (alreadyEquipped(selected)) return
-        const equipment = equipmentForProduct(selected)
-        const result = await this.session.submit({
-          kind: 'equip', expectedRevision: model.revision, car: key.car, equipment,
-        }, this.lifetime.signal)
-        if (!result.ok) throw new Error(result.message)
-      },
+      onEquip: signal => this.equipPurchase(key, shopEffectColor(appearance, key.item), signal),
     })
+  }
+
+  private openGarage(car: CarId): void {
+    if (this.session.active() && this.root.isConnected) this.context.controller.dispatch({ type: 'open-garage-appearance', car })
+  }
+
+  private async equipPurchase(key: ShopKey, color: PaintColor | undefined, signal: AbortSignal): Promise<void> {
+    const model = this.model()
+    const selected = selectedShopProduct(model, key, color)
+    if (!selected.owned) throw new Error('Refresh your balance before equipping this item.')
+    const { car, item } = key
+    const equipment = { ...selected.equipment }
+    if (isShopEffect(item)) {
+      if (!color || selected.color !== color) throw new Error('Choose an earned effect color first.')
+      equipment[item] = color
+    } else equipment.finish = item
+    if (!alreadyEquipped(selected)) {
+      const result = await this.session.submit({ kind: 'equip', expectedRevision: model.revision, car, equipment }, signal)
+      if (!result.ok) throw new Error(result.message)
+    }
+    if (!signal.aborted) this.openGarage(car)
   }
 
   refresh(): boolean {

@@ -44,6 +44,7 @@ interface RivalPin {
 type Presentation = NonNullable<AppSnapshot['cupPractice']>
 type Begin = 'continue' | 'restart' | 'abandon'
 type EntryCommand = Extract<AppCommand, { type: 'prepare-weekly-cup' | 'start-weekly-cup' | 'restart-verified-cup' | 'abandon-verified-cup' }>
+const microsPerMillisecond = 1000
 const pending = (attempt: OfficialAttempt) => ['pending', 'staged', 'finalizing'].includes(attempt.status)
 
 export class OfficialCupFlow {
@@ -265,16 +266,17 @@ export class OfficialCupFlow {
     if (!run || !snapshot.setup?.cupPractice) return false
     if (!this.current(run)) { this.leave(); return true }
     if (!snapshot.result || this.state.cupPractice?.status !== 'racing') return true
-    const capture = this.dependencies.race.proofCaptureResult?.()
-    if (run.ticket && snapshot.runId === run.runId && snapshot.track === run.track &&
-        snapshot.result.outcome === 'finished' && capture?.status === 'complete') {
-      try { run.raw = encodeRankedProof(run.ticket, capture.controls) }
-      catch (error) { this.failed(run, error); return true }
-    }
+    try { this.captureFinish(run, snapshot) }
+    catch (error) { this.failed(run, error); return true }
     this.dependencies.update({ ...this.state, paused: true, overlay: { type: 'results' },
       cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry'),
-      notice: run.raw ? 'Submit captured controls for server verification.' : 'Round not completed.' })
+      notice: run.raw ? null : 'Track not completed.' })
     return true
+  }
+  private captureFinish(run: Run, snapshot: RaceSessionSnapshot): void {
+    if (!run.ticket || snapshot.runId !== run.runId || snapshot.track !== run.track || snapshot.result?.outcome !== 'finished') return
+    const capture = this.dependencies.race.proofCaptureResult?.()
+    if (capture?.status === 'complete') run.raw = encodeRankedProof(run.ticket, capture.controls)
   }
   private async restartPaused(run: Run): Promise<void> {
     if (!this.current(run) || run.busy || !run.attempt?.remainingRestarts) return
@@ -298,44 +300,56 @@ export class OfficialCupFlow {
     }
     if (fresh.status !== 'ready') return
     delete run.raw
-    return fresh.remainingRestarts ? 'Round session ended. Restart the round.' : 'Round session ended. No retries left this run.'
+    return fresh.remainingRestarts ? 'Track session ended. Restart this track.' : 'Track session ended. No restarts left in this Cup run.'
   }
-  private async recoverSubmissionFailure(run: Run, error: unknown): Promise<void> {
-    if (!this.current(run)) return
-    const message = error instanceof Error ? error.message : 'Verification unavailable. Retry.'
-    const ticket = run.ticket
-    const round = (ticket?.setup.cup?.roundIndex ?? 0) + 1
-    let notice = message
-    if (run.raw && ticket) {
-      try {
-        const fresh = await this.request(run, 'read')
-        notice = this.reconcileFailedTape(run, fresh, ticket) ?? notice
-      } catch (readError) {
-        notice = `${message} · Could not confirm server state: ${readError instanceof Error ? readError.message : 'Unavailable'}`
-      }
+  private async checkFailedRequest(run: Run, ticket: RankedRaceSession, error: unknown): Promise<string> {
+    const message = error instanceof Error ? error.message : 'Time check unavailable. Try again.'
+    try {
+      const fresh = await this.request(run, 'read')
+      return this.reconcileFailedTape(run, fresh, ticket) ?? message
+    } catch (readError) {
+      return `${message} · Could not confirm server state: ${readError instanceof Error ? readError.message : 'Unavailable'}`
     }
-    if (this.current(run)) this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry', round), notice })
+  }
+  private async recoverCapturedTime(run: Run, ticket: RankedRaceSession, error: unknown, restarting: boolean): Promise<void> {
+    const round = (ticket.setup.cup?.roundIndex ?? 0) + 1
+    const notice = await this.checkFailedRequest(run, ticket, error)
+    if (!this.current(run)) return
+    const presentation = this.presentation(run, run.raw ? 'ready' : 'retry', round)
+    // A lost response may hide an accepted submission. Only resending the same input is safe.
+    const uncertain = run.raw && (!restarting || run.attempt?.status !== 'issued')
+    const cupPractice = uncertain ? { ...presentation, proofState: 'unconfirmed' as const } : presentation
+    this.dependencies.update({ ...this.state, cupPractice, notice })
+  }
+  private canRestartTrack(run: Run): boolean {
+    const result = this.state.cupPractice
+    if (!result || result.proofState || !run.attempt?.remainingRestarts) return false
+    if (result.status === 'ready') return run.attempt.status === 'issued' && Boolean(run.raw)
+    return result.status === 'retry' && (run.attempt.status === 'issued' || run.attempt.status === 'ready')
   }
   private async advance(run: Run, retry: boolean): Promise<void> {
     if (this.run !== run) return
     if (!this.current(run)) { this.leave('Verified Cup account changed.'); return }
-    if (run.busy || this.state.overlay.type !== 'results') return
+    if (run.busy || this.state.overlay.type !== 'results' || (retry && !this.canRestartTrack(run))) return
     run.busy = true
     try { await this.advanceRound(run, retry) }
-    catch (error) { await this.handleAdvanceFailure(run, error) }
+    catch (error) { await this.handleAdvanceFailure(run, error, retry) }
     finally { run.busy = false }
   }
   private async advanceRound(run: Run, retry: boolean): Promise<void> {
-    if (retry && !run.raw) {
-      if (run.attempt?.remainingRestarts) await this.nextRound(run)
+    const result = this.state.cupPractice
+    if (!result) return
+    if (retry) {
+      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'loading'), notice: null })
+      await this.nextRound(run)
       return
     }
-    if (this.state.cupPractice?.status === 'complete') { await this.nextRound(run); return }
-    if (run.raw && run.ticket) await this.submitRound(run, run.ticket, run.raw)
+    if (result.status === 'complete') { await this.nextRound(run); return }
+    if (result.status === 'ready' && run.raw && run.ticket) await this.submitRound(run, run.ticket, run.raw)
   }
-  private async handleAdvanceFailure(run: Run, error: unknown): Promise<void> {
+  private async handleAdvanceFailure(run: Run, error: unknown, restarting: boolean): Promise<void> {
     if (this.current(run)) {
-      if (run.raw) await this.recoverSubmissionFailure(run, error)
+      if (run.raw && run.ticket) await this.recoverCapturedTime(run, run.ticket, error, restarting)
       else this.failed(run, error)
     }
     if (!this.current(run) && this.run === run) this.leave('Verified Cup account changed.')
@@ -346,15 +360,25 @@ export class OfficialCupFlow {
     const response = await this.requestPayload(run, 'submit', { sessionId: ticket.sessionId, raw })
     const result = decodeOfficialSubmission(response, run.configuration, ticket)
     run.attempt = result.attempt
-    if (result.status === 'pending') { this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'ready', round), notice: 'Verification pending. Retry the same proof or reopen the Cup.' }); return }
+    if (result.status === 'pending') {
+      this.dependencies.update({ ...this.state, cupPractice: { ...this.presentation(run, 'ready', round), proofState: 'accepted' },
+        notice: 'Time check pending. Checking again costs no restarts.' })
+      return
+    }
     if (result.status !== 'verified') {
       delete run.raw
-      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: 'Round not accepted.' })
+      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: 'This time couldn’t be verified.' })
       return
     }
     delete run.raw
+    const moreTracks = round < run.configuration.snapshot.trackIds.length
+    if (moreTracks && (result.attempt.status !== 'ready' || result.attempt.roundTimesMs.length !== round)) {
+      this.leave('Cup attempt changed. Reopen the Cup to continue.')
+      return
+    }
     this.dependencies.update({ ...this.state, cupPractice: { ...this.presentation(run, 'complete', round),
-      verifiedTimeMicros: result.timeMs * 1000 }, notice: 'Server verified.' })
+      verifiedTimeMicros: result.timeMs * microsPerMillisecond }, notice: null })
+    if (moreTracks) await this.nextRound(run)
   }
   private failed(run: Run, error: unknown): void {
     if (this.current(run)) this.leave(error instanceof Error ? error.message : 'Verified Cup unavailable.')

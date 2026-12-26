@@ -2,15 +2,15 @@ import { CAR_SPECS } from '@/domain/config'
 import type { CarId } from '@/domain/model'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
-import { isShopEffect, type ShopItemId } from '@/domain/progression/shopCatalog'
+import type { ShopItemId } from '@/domain/progression/shopCatalog'
 import { nextShopTransition } from '@/domain/progression/shopOffers'
 import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame, type ModalFrame } from './modalFrame'
 import { createShopCheckout, quoteCheckout, sameShopReview, shopNow, type ShopCheckoutDraft, type ShopReview } from './shopCheckout'
-import { catalogSelection, createShopCatalog, createShopProduct, equipmentForProduct, selectedShopProduct, shopCarPreview, shopCategoryFor, shopProductAppearance, shopVehiclePreview, type ShopCategory } from './shopProducts'
-import type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest } from './shopStorefrontModel'
+import { catalogSelection, createShopCatalog, createShopProduct, selectedShopProduct, shopCarPreview, shopCategoryFor, shopProductAppearance, shopVehiclePreview, type ShopCategory } from './shopProducts'
+import type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontResult } from './shopStorefrontModel'
 
 export type { ShopStorefrontActions, ShopStorefrontModel, ShopStorefrontRequest, ShopStorefrontResult } from './shopStorefrontModel'
 
@@ -227,7 +227,7 @@ function browse(screen: ShopScreen): HTMLElement {
     const { preview, options, dock } = createShopProduct(model, product, Boolean(screen.busy || screen.waiting), {
       selectColor: color => select(screen, { color }),
       checkout: () => beginCheckout(screen, { key: product.key }),
-      equip: () => { void equip(screen) },
+      openGarage: () => { if (!screen.disposed) screen.actions.openGarage(product.key.car) },
       drive: () => { void tryDrive(screen) },
     })
     showroom.append(preview)
@@ -309,13 +309,18 @@ async function confirm(screen: ShopScreen, stage: Extract<Stage, { kind: 'review
   await submit(screen, request, appearance)
 }
 
-async function equip(screen: ShopScreen): Promise<void> {
-  const product = currentProduct(screen)
-  if (!product?.owned || (isShopEffect(product.key.item) && !product.color)) return
-  await submit(screen, { kind: 'equip', car: product.key.car, equipment: equipmentForProduct(product), expectedRevision: screen.model.revision })
+function handleCheckoutResult(screen: ShopScreen, result: ShopStorefrontResult, submittedRevision: number, appearance?: ShopAppearance): void {
+  if (!result.ok) {
+    if (screen.stage.kind === 'review') screen.stage = { kind: 'draft', draft: screen.stage.draft }
+    screen.alert = result.message
+    return
+  }
+  screen.waiting = !result.model && screen.model.revision === submittedRevision
+  screen.stage = { kind: 'browse' }
+  if (result.receipt.command.kind === 'purchase' && appearance) screen.actions.purchaseConfirmed?.(result.receipt, appearance)
 }
 
-async function submit(screen: ShopScreen, request: ShopStorefrontRequest, appearance?: ShopAppearance): Promise<void> {
+async function submit(screen: ShopScreen, request: ShopReview['request'], appearance?: ShopAppearance): Promise<void> {
   if (screen.busy || screen.waiting || screen.disposed || screen.model.unavailable) return
   const controller = startOperation(screen)
   const submittedRevision = screen.model.revision
@@ -324,14 +329,7 @@ async function submit(screen: ShopScreen, request: ShopStorefrontRequest, appear
     if (controller.signal.aborted) return
     if (result.model) updateModel(screen, result.model)
     if (controller.signal.aborted) return
-    if (!result.ok) {
-      if (screen.stage.kind === 'review') screen.stage = { kind: 'draft', draft: screen.stage.draft }
-      screen.alert = result.message
-      return
-    }
-    screen.waiting = !result.model && screen.model.revision === submittedRevision
-    screen.stage = { kind: 'browse' }
-    if (result.receipt.command.kind === 'purchase' && appearance) screen.actions.purchaseConfirmed?.(result.receipt, appearance)
+    handleCheckoutResult(screen, result, submittedRevision, appearance)
   } catch {
     if (!controller.signal.aborted) screen.alert = 'The Shop could not confirm this action. Try again when connected.'
   } finally {

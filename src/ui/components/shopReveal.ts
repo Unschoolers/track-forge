@@ -20,7 +20,7 @@ interface ShopRevealOptions {
   readonly feedback: FeedbackPort
   readonly quality: GraphicsQuality
   readonly playVictoryFireworks?: PlayVictoryFireworks | undefined
-  readonly onEquip: () => Promise<void>
+  readonly onEquip: (signal: AbortSignal) => Promise<void>
   readonly onDone: () => void
 }
 
@@ -167,6 +167,7 @@ function createReveal(host: HTMLElement, options: ShopRevealOptions, item: strin
     skip: revealResult, equip: () => { void equipItem() }, done: finish,
   })
   const restore = hideShopContents(card, title)
+  const lifetime = new AbortController()
   const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   let stopEffects: (() => void) | undefined
   let disposed = false
@@ -194,6 +195,7 @@ function createReveal(host: HTMLElement, options: ShopRevealOptions, item: strin
   function cleanup() {
     if (disposed) return
     disposed = true
+    lifetime.abort()
     active.delete(host)
     motion?.removeEventListener?.('change', onMotionChange)
     stopEffects?.()
@@ -214,7 +216,7 @@ function createReveal(host: HTMLElement, options: ShopRevealOptions, item: strin
     equip.disabled = true
     status.hidden = true
     try {
-      await options.onEquip()
+      await options.onEquip(lifetime.signal)
       finish()
     } catch (error) {
       if (disposed) return

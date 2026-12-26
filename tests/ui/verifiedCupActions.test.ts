@@ -60,17 +60,83 @@ it('disables pause restart at zero without preventing resume', () => {
   expect(modal.querySelector<HTMLButtonElement>('[data-action="resume-race"]')?.disabled).toBe(false)
 })
 
-it('labels the competitive local time as provisional until an official receipt is available', () => {
-  const state = { cupPractice: { title: 'Cup', round: 1, totalRounds: 2, certifying: true, competitive: true,
-    remainingRestarts: 2, status: 'ready' }, notice: null } as unknown as AppSnapshot
-  const result = { trackName: 'Track', playerTime: 11 } as unknown as RaceResult
+function finishScreen(overrides: Partial<NonNullable<AppSnapshot['cupPractice']>> = {}) {
+  const cupPractice = { title: 'Winter Cup', round: 2, totalRounds: 3, certifying: true, competitive: true,
+    remainingRestarts: 2, status: 'ready', ...overrides } as const
   const actions = { retry: vi.fn(), next: vi.fn(), exit: vi.fn() }
-  expect(createCupPracticeResults(state, result, actions).textContent).toContain('Provisional')
-  if (!state.cupPractice) throw new Error('Missing fixture presentation.')
-  const verified = { ...state, cupPractice: { ...state.cupPractice, status: 'complete' as const, verifiedTimeMicros: 10_000_000 } }
-  const modal = createCupPracticeResults(verified, result, actions)
+  const modal = createCupPracticeResults({ cupPractice, notice: null }, { trackName: 'Winding Sands', playerTime: 11 }, actions)
+  const find = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  return { modal, actions, find }
+}
+
+it.each([3, 2, 1, 0])('shows %s available track restarts without spending a Cup start', left => {
+  const { modal, actions, find } = finishScreen({ remainingRestarts: left })
+  expect(modal.textContent).toContain('Provisional')
+  expect(modal.textContent).toContain('Track 2 of 3')
+  const restart = find('retry-cup-practice')
+  expect(restart?.textContent).toContain('Restart this track')
+  expect(restart?.textContent).toContain(`${left || 'No'} restart${left === 1 ? '' : 's'} left in this Cup run`)
+  expect(restart?.querySelectorAll('.cup-restart-meter i')).toHaveLength(3)
+  expect(restart?.querySelectorAll('.cup-restart-meter .available')).toHaveLength(left)
+  expect(restart?.disabled).toBe(left === 0)
+  expect(find('restart-verified-cup')).toBeNull()
+  expect(find('next-cup-practice')?.textContent).toBe('Keep time & continue')
+  find('next-cup-practice')?.click()
+  expect(actions.next).toHaveBeenCalledOnce()
+  expect(actions.retry).not.toHaveBeenCalled()
+})
+
+it('requires confirmation to discard a track time and lets the player cancel or go back', () => {
+  const { modal, actions, find } = finishScreen()
+  find('retry-cup-practice')?.click()
+  expect(modal.textContent).toContain('Discard this time and use 1 restart?')
+  expect(modal.textContent).toContain('Earlier times stay saved.')
+  expect(modal.textContent).toContain('1 restart left')
+  expect(find('next-cup-practice')).toBeNull()
+  find('cancel-cup-finish')?.click()
+  expect(find('next-cup-practice')).not.toBeNull()
+  find('retry-cup-practice')?.click()
+  find('close-dialog')?.click()
+  expect(actions.retry).not.toHaveBeenCalled()
+  find('retry-cup-practice')?.click()
+  find('confirm-restart-track')?.click()
+  expect(actions.retry).toHaveBeenCalledOnce()
+  expect(actions.next).not.toHaveBeenCalled()
+  expect(actions.exit).not.toHaveBeenCalled()
+})
+
+it('warns before leaving the final track with no restarts left', () => {
+  const { modal, actions, find } = finishScreen({ round: 3, remainingRestarts: 0 })
+  expect(find('next-cup-practice')?.textContent).toBe('Keep time & finish')
+  find('close-dialog')?.click()
+  expect(actions.exit).not.toHaveBeenCalled()
+  expect(modal.textContent).toContain('no restarts left')
+  find('confirm-leave-track')?.click()
+  expect(actions.exit).toHaveBeenCalledOnce()
+  expect(actions.retry).not.toHaveBeenCalled()
+})
+
+it.each(['accepted', 'unconfirmed'] as const)('offers a free check for an %s submission, never a restart', proofState => {
+  const { actions, find } = finishScreen({ proofState })
+  expect(find('retry-cup-practice')).toBeNull()
+  expect(find('next-cup-practice')?.textContent).toBe('Check time again')
+  find('next-cup-practice')?.click()
+  expect(actions.next).toHaveBeenCalledOnce()
+  expect(actions.retry).not.toHaveBeenCalled()
+})
+
+it('shows the verified time and remaining balance while loading the next track, with Done only at the end', () => {
+  const verified = { status: 'complete', verifiedTimeMicros: 10_000_000 } as const
+  const { modal, find } = finishScreen(verified)
   expect(modal.textContent).not.toContain('Provisional')
-  expect(modal.textContent).toContain('2 retries left this run')
+  expect(modal.textContent).toContain('00:10.000')
+  expect(modal.textContent).toContain('2 restarts left in this Cup run')
+  expect(find('retry-cup-practice')).toBeNull()
+  expect(find('next-cup-practice')).toBeNull()
+  const final = finishScreen({ ...verified, round: 3 })
+  expect(final.find('exit-cup-practice')?.textContent).toBe('Done')
+  final.find('exit-cup-practice')?.click()
+  expect(final.actions.next).toHaveBeenCalledOnce()
 })
 
 it('distinguishes private verification retry from a new race and never claims uncertain acceptance', () => {

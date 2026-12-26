@@ -1,0 +1,159 @@
+/* Static session artwork and shared Results glass. Only foreground type and layout are specific to the Cup. */
+#app .cup-finish {
+  --finish-edge: clamp(16px, 5vw, 26px);
+  --finish-orange: #ff985d;
+  --finish-font: 'Track Forge Title', system-ui, sans-serif;
+  padding: 0;
+  background-image: linear-gradient(#080d162b, #080d1640 54%, #060b12ba 90%), var(--session-artwork-image, none);
+}
+#app .cup-finish .modal-card { grid-template-columns: minmax(0, 1fr); width: 100%; height: 100%; max-width: none; border: 0; }
+#app .cup-finish .modal-header,
+#app .cup-finish .modal-body,
+#app .cup-finish .modal-footer {
+  padding-inline: max(var(--finish-edge), env(safe-area-inset-left)) max(var(--finish-edge), env(safe-area-inset-right));
+}
+#app .cup-finish .modal-header {
+  padding-block: max(16px, env(safe-area-inset-top)) 12px;
+  gap: 12px;
+  border: 0;
+}
+#app .cup-finish .modal-title {
+  font: italic 800 clamp(17px, 5.4vw, 22px)/1.15 var(--finish-font);
+  letter-spacing: -.04em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cup-finish .modal-subtitle:empty { display: none; }
+.cup-finish-step { flex: none; font: 650 14px/1.25 var(--menu-control-font); letter-spacing: -.02em; }
+.cup-finish-icon { width: 24px; height: 24px; flex: none; stroke-width: 2.2; }
+#app .cup-finish .modal-body {
+  padding-block: clamp(20px, 8.8vh, 94px) 10px;
+  justify-items: center;
+  text-align: center;
+  text-shadow: 0 3px 10px #000a;
+  gap: 16px;
+}
+.cup-finish-timing { min-width: 0; max-width: 100%; }
+.cup-finish-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  gap: 12px;
+  color: var(--finish-orange);
+  font: italic 800 clamp(15px, 4.65vw, 21px)/1.2 var(--finish-font);
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+.cup-finish-heading::before,
+.cup-finish-heading::after {
+  content: '';
+  width: 40px;
+  height: 15px;
+  background: repeating-conic-gradient(#fff 0 25%, transparent 0 50%) center / 10px 10px;
+  transform: skew(-19deg);
+  mask-image: linear-gradient(90deg, transparent, #000 87%);
+}
+.cup-finish-heading::after { mask-image: linear-gradient(270deg, transparent, #000 87%); }
+.cup-finish-time {
+  display: block;
+  margin: 5px auto 8px;
+  font: italic 800 clamp(44px, 16.1vw, 78px)/1.15 var(--finish-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.058em;
+  color: #fff;
+}
+.cup-finish-time span { color: var(--finish-orange); }
+.cup-finish-track { font: 660 clamp(16px, 4.8vw, 22px)/1.25 var(--menu-control-font); overflow-wrap: anywhere; }
+.cup-finish-track span { font-weight: 500; font-size: .82em; }
+.cup-finish-warning, .cup-finish-note {
+  display: grid;
+  gap: 5px;
+  max-width: 36ch;
+  font: 550 15px/1.4 var(--menu-control-font);
+  text-wrap: balance;
+  margin: 0;
+}
+.cup-finish-warning strong { font-size: 18px; }
+#app .cup-finish:has(.cup-finish-warning) {
+  background-image: linear-gradient(#080d1640, #060911c9 52%, #06091185), var(--session-artwork-image, none);
+}
+#app .cup-finish .modal-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-self: center;
+  width: 100%;
+  max-width: 480px;
+  gap: 12px;
+  padding-block: 10px max(env(safe-area-inset-bottom), 26px);
+  border: 0;
+}
+#app .cup-finish .modal-footer button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 58px;
+  width: 100%;
+  padding: 6px 20px;
+  text-transform: none;
+  font: 700 17px/1.2 var(--menu-control-font);
+  letter-spacing: -.02em;
+}
+#app .cup-finish .modal-footer .cup-finish-restart { min-height: 72px; text-align: left; }
+.cup-restart-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.cup-restart-copy strong { font-size: 16px; font-weight: 680; }
+.cup-restart-copy small { font-weight: 500; font-size: 13px; letter-spacing: -.01em; }
+.cup-restart-copy b { font-weight: 750; color: #ffac74; }
+.cup-restart-meter { display: flex; gap: 5px; transform: skew(-15deg); margin-inline-end: 4px; }
+.cup-restart-meter i { width: 10px; height: 24px; border-radius: 2px; border: 1.5px solid rgb(219 231 243 / 55%); }
+.cup-restart-meter .available { background: var(--finish-orange); border-color: transparent; }
+#app .cup-finish .cup-finish-restart:disabled { color: #c3ccd6; opacity: .85; }
+
+@media (max-width: 370px), (orientation: landscape) and (max-width: 760px) {
+  #app .cup-finish .modal-footer button { padding-inline: 10px; gap: 8px; font-size: 16px; }
+  .cup-restart-copy small { font-size: 12px; }
+  .cup-restart-meter { gap: 4px; }
+  .cup-restart-meter i { width: 8px; height: 20px; }
+  .cup-finish-step { font-size: 13px; }
+}
+@media (max-height: 675px) {
+  #app .cup-finish .modal-body { padding-block-start: 3vh; }
+  #app .cup-finish .modal-footer { gap: 9px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+@media (orientation: landscape) and (min-width: 520px) {
+  #app .cup-finish {
+    --finish-edge: clamp(15px, 4.2vw, 66px);
+    background-image: linear-gradient(90deg, #06101bd9, #07101775 43%, #09101c05 80%), var(--session-artwork-image, none);
+  }
+  #app .cup-finish .modal-header { padding-block: max(3vh, env(safe-area-inset-top)) 6px; }
+  #app .cup-finish .modal-header > div { flex: 0 1 auto; }
+  .cup-finish-step { border-inline-start: 1px solid #fff6; padding-inline-start: 14px; }
+  #app .cup-finish .modal-body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-content: safe center;
+    align-items: center;
+    padding-block: 0 3vh;
+  }
+  .cup-finish-heading { font-size: clamp(14px, 4.3vh, 22px); }
+  .cup-finish-time { font-size: clamp(40px, min(13.5vh, 8.4vw), 76px); margin: 3px auto 4px; }
+  .cup-finish-track { font-size: clamp(14px, 4.6vh, 20px); }
+  #app .cup-finish .modal-footer {
+    display: flex;
+    flex-wrap: nowrap;
+    max-width: none;
+    gap: 12px;
+    justify-content: space-between;
+    align-items: center;
+    padding-block: 0 max(5.8vh, env(safe-area-inset-bottom));
+  }
+  #app .cup-finish .modal-footer button { max-width: 380px; min-height: 62px; width: calc(50% - 6px); min-width: 0; font-size: 16px; }
+  #app .cup-finish .modal-footer button:only-child { margin-inline-start: auto; }
+  #app .cup-finish .modal-footer .cup-finish-restart { min-height: 64px; }
+  .cup-restart-copy small { font-size: 12px; }
+}
+
+@media (orientation: landscape) and (min-width: 520px) and (max-width: 619px) {
+  .cup-finish-restart .cup-finish-icon { display: none; }
+}

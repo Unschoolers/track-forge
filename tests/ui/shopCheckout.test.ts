@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { AppSnapshot } from '@/application/appState'
+import { createEditorState } from '@/domain/editor/editorState'
 import { createPaintInventory, paintTotal } from '@/domain/progression/carPaint'
 import { newQuestLedger } from '@/domain/progression/quests'
 import type { ShopCommand, ShopReceipt } from '@/domain/progression/shopCommand'
 import { SHOP_EFFECTS, SHOP_FINISHES } from '@/domain/progression/shopCatalog'
 import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
-import { createShopModal, refreshShopModal, type ShopStorefrontActions, type ShopStorefrontModel, type ShopStorefrontRequest } from '@/ui/modals/shopModal'
+import { createShopModal, refreshShopModal, type ShopStorefrontActions, type ShopStorefrontModel, type ShopStorefrontRequest, type ShopStorefrontResult } from '@/ui/modals/shopModal'
+import { ShopPresenter } from '@/ui/shopPresenter'
+import { ShopSession } from '@/ui/shopSession'
 import { requireFixture } from '../fixtures/requireFixture'
+import { createUiRuntime } from './uiRuntime'
 
 const now = 1_000
 const inventory = { ...createPaintInventory(), gold: 6, silver: 8, yellow: 30 }
@@ -25,7 +30,7 @@ const model: ShopStorefrontModel = {
 }
 
 function receipt(request: ShopStorefrontRequest, credited: number, spent: number, balance: number): ShopReceipt {
-  const operationId = 'qa-operation-1'
+  const operationId = crypto.randomUUID()
   const command: ShopCommand = { ...request, operationId }
   return { command, operationId, timestamp: now, credited, spent, balance }
 }
@@ -33,6 +38,7 @@ function receipt(request: ShopStorefrontRequest, credited: number, spent: number
 function mount(initial: ShopStorefrontModel = model, extra: Partial<ShopStorefrontActions> = {}) {
   const actions = {
     close: vi.fn(),
+    openGarage: vi.fn(),
     submit: vi.fn<ShopStorefrontActions['submit']>(),
     purchaseConfirmed: vi.fn(),
     testDrive: vi.fn(),
@@ -45,7 +51,10 @@ function mount(initial: ShopStorefrontModel = model, extra: Partial<ShopStorefro
   return { actions, modal, find, control }
 }
 
-afterEach(() => document.body.replaceChildren())
+afterEach(() => {
+  document.body.replaceChildren()
+  vi.restoreAllMocks()
+})
 
 it('shows an effect purchase on the equipped finish and preserves the other two effects', async () => {
   const submit = vi.fn<ShopStorefrontActions['submit']>(async request => ({ ok: true, receipt: receipt(request, 0, 100, 53) }))
@@ -183,7 +192,7 @@ describe('player Shop checkout', () => {
     const config = { ...model.config, listings: model.config.listings.map(listing =>
       listing.car === 'blue' && listing.item === 'metallic'
         ? { ...listing, featured: true, discount: { price: 150, startsAt: 0, endsAt: 2_000 } } : listing) }
-    const { control, find, modal } = mount({ ...model, config, wallet: {
+    const { actions, control, find, modal } = mount({ ...model, config, wallet: {
       ...model.wallet, owned: [{ car: 'red', item: 'metallic' }],
     } })
     expect(control('shop-item-metallic').getAttribute('aria-label')).toContain('Featured')
@@ -194,11 +203,14 @@ describe('player Shop checkout', () => {
     control('shop-category-finishes').click()
     control('shop-car-red').click()
     control('shop-item-metallic').click()
-    expect(control('shop-equip').textContent).toBe('Equip')
+    expect(control('shop-open-garage').textContent).toBe('Open Garage')
     expect(find('shop-buy')).toBeNull()
+    control('shop-open-garage').click()
+    expect(actions.openGarage).toHaveBeenCalledExactlyOnceWith('red')
+    expect(actions.submit).not.toHaveBeenCalled()
   })
 
-  it('keeps each earned effect color independent while switching finishes on the same car', () => {
+  it('keeps each earned effect preview independent while switching finishes on the same car', () => {
     const owned = (['chrome', 'pearlescent', 'neon', 'streaks', 'smoke', 'lightTrails'] as const).map(item => ({ car: 'blue' as const, item }))
     const equipped = { blue: { finish: 'chrome', neon: 'gold', smoke: 'silver', streaks: 'gold', lightTrails: 'silver' } } as const
     const { actions, control } = mount({ ...model, wallet: { coins: 0, owned, equipped } })
@@ -210,10 +222,9 @@ describe('player Shop checkout', () => {
     expect(control('shop-color-gold').getAttribute('aria-pressed')).toBe('true')
     control('shop-category-finishes').click()
     control('shop-item-pearlescent').click()
-    control('shop-equip').click()
-    expect(actions.submit).toHaveBeenCalledWith({
-      kind: 'equip', car: 'blue', expectedRevision: 4, equipment: { ...equipped.blue, finish: 'pearlescent' },
-    }, expect.any(AbortSignal))
+    control('shop-open-garage').click()
+    expect(actions.openGarage).toHaveBeenCalledExactlyOnceWith('blue')
+    expect(actions.submit).not.toHaveBeenCalled()
   })
 
   it('tries only the chosen Light trails color before purchase without mutating equipment', () => {
@@ -226,18 +237,18 @@ describe('player Shop checkout', () => {
     expect(actions.submit).not.toHaveBeenCalled()
   })
 
-  it.each(['equip', 'recolor', 'remove'] as const)('%ss Light trails independently of other cosmetics', mode => {
-    const others = { finish: 'chrome', neon: 'gold', smoke: 'silver', streaks: 'gold' } as const
-    const owned = (['chrome', 'neon', 'streaks', 'smoke', 'lightTrails'] as const).map(item => ({ car: 'blue' as const, item }))
-    const equipped = { ...others, ...(mode !== 'equip' ? { lightTrails: 'silver' as const } : {}) }
-    const { control, actions } = mount({ ...model, item: 'lightTrails', wallet: { coins: 0, owned, equipped: { blue: equipped } } })
-    if (mode !== 'remove') control('shop-color-gold').click()
-    expect(control('shop-equip').textContent).toBe({ equip: 'Equip', recolor: 'Change color', remove: 'Remove' }[mode])
-    control('shop-equip').click()
-    expect(actions.submit).toHaveBeenCalledWith({
-      kind: 'equip', car: 'blue', expectedRevision: 4,
-      equipment: { ...others, ...(mode !== 'remove' ? { lightTrails: 'gold' } : {}) },
-    }, expect.any(AbortSignal))
+  it.each(SHOP_EFFECTS)('opens Garage for owned %s independently of its preview color', item => {
+    const { control, actions, find } = mount({ ...model, item, wallet: {
+      coins: 0, owned: [{ car: 'blue', item }], equipped: { blue: { [item]: 'silver' } },
+    } })
+    expect(control('shop-color-silver').getAttribute('aria-pressed')).toBe('true')
+    control('shop-color-gold').click()
+    expect(control('shop-color-gold').getAttribute('aria-pressed')).toBe('true')
+    expect(control('shop-open-garage').textContent).toBe('Open Garage')
+    expect(find('shop-buy')).toBeNull()
+    control('shop-open-garage').click()
+    expect(actions.openGarage).toHaveBeenCalledExactlyOnceWith('blue')
+    expect(actions.submit).not.toHaveBeenCalled()
   })
 
   it('uses Max for a standalone exchange and keeps ownership separate from equipment', () => {
@@ -260,15 +271,14 @@ describe('player Shop checkout', () => {
     await Promise.resolve()
   })
 
-  it('keeps equipped ownership separate from removing the finish', () => {
-    const { control, actions } = mount({ ...model, wallet: {
+  it('shows the equipped finish and opens Garage without changing it', () => {
+    const { control, actions, modal } = mount({ ...model, wallet: {
       coins: 0, owned: [{ car: 'blue', item: 'metallic' }], equipped: { blue: { finish: 'metallic', neon: 'gold' } },
     } })
-    expect(control('shop-equip').textContent).toBe('Remove')
-    control('shop-equip').click()
-    expect(actions.submit).toHaveBeenCalledWith({
-      kind: 'equip', car: 'blue', expectedRevision: 4, equipment: { neon: 'gold' },
-    }, expect.any(AbortSignal))
+    expect(modal.querySelector('.shop-dock-price')?.textContent).toBe('Equipped')
+    control('shop-open-garage').click()
+    expect(actions.openGarage).toHaveBeenCalledExactlyOnceWith('blue')
+    expect(actions.submit).not.toHaveBeenCalled()
   })
 
   it('exposes the account action for guests without changing the checkout', () => {
@@ -279,14 +289,14 @@ describe('player Shop checkout', () => {
     expect(control('shop-buy').textContent).toBe('Get coins')
   })
 
-  it('equips existing ownership when its offer is unpublished, preserving the other equipped effect', () => {
-    const { control, actions } = mount({ ...model, wallet: {
+  it('opens Garage for an owned finish when its offer is unpublished', () => {
+    const { control, actions, find } = mount({ ...model, wallet: {
       coins: 0, owned: [{ car: 'blue', item: 'metallic' }, { car: 'blue', item: 'neon' }], equipped: { blue: { neon: 'gold' } },
     }, config: { ...model.config, listings: [] } })
-    control('shop-equip').click()
-    expect(actions.submit).toHaveBeenCalledWith({
-      kind: 'equip', car: 'blue', expectedRevision: 4, equipment: { finish: 'metallic', neon: 'gold' },
-    }, expect.any(AbortSignal))
+    expect(find('shop-drive')).toBeNull()
+    control('shop-open-garage').click()
+    expect(actions.openGarage).toHaveBeenCalledExactlyOnceWith('blue')
+    expect(actions.submit).not.toHaveBeenCalled()
   })
 
   it('abandons an old account’s review and aborts an in-flight action without showing its receipt', async () => {
@@ -326,6 +336,16 @@ describe('player Shop checkout', () => {
     expect(control('shop-buy').disabled).toBe(true)
     expect(control('shop-drive').disabled).toBe(true)
   })
+
+  it('opens Garage for an owned effect even when a trial color is unavailable', () => {
+    const { control, actions } = mount({ ...model, item: 'neon', ledger: newQuestLedger(now),
+      unavailable: 'Checking your inventory…', wallet: { ...model.wallet, owned: [{ car: 'blue', item: 'neon' }] },
+    })
+    expect(control('shop-drive').disabled).toBe(true)
+    control('shop-open-garage').click()
+    expect(actions.openGarage).toHaveBeenCalledExactlyOnceWith('blue')
+    expect(actions.submit).not.toHaveBeenCalled()
+  })
 })
 
 it('previews the chosen car while loading and only reports a confirmed empty catalog', () => {
@@ -361,4 +381,61 @@ it('groups the car and picker separately from effect colors and checkout', () =>
   const dock = requireFixture(modal.querySelector('.shop-controls .shop-purchase-dock'))
   expect(dock.contains(control('shop-drive'))).toBe(true)
   expect(dock.contains(control('shop-buy'))).toBe(true)
+})
+
+async function purchaseEffect() {
+  const overlay = { type: 'garage', returnTo: 'home', shop: 'home' } as const
+  const state: AppSnapshot = {
+    mode: 'home', paused: false, overlay, tracks: [], currentTrack: null, editor: createEditorState(),
+    editorUi: { tool: 'draw', surface: 'street', structure: 'overpass', terrainBrush: { mode: 'raise', radius: 48 },
+      grid: false, cameraRequest: null, selectedCrossing: null, selectedPoint: null },
+    preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true,
+      dynamicZoomEnabled: true, graphicsQuality: 'low' },
+    scoresByTrack: {}, notice: null,
+  }
+  let current: ShopStorefrontModel = { ...model, wallet: { coins: 153, owned: [{ car: 'red', item: 'smoke' }],
+    equipped: { red: { smoke: 'gold' } } } }
+  vi.spyOn(ShopSession.prototype, 'load').mockResolvedValue(undefined)
+  vi.spyOn(ShopSession.prototype, 'model').mockImplementation(car => ({ ...current, car }))
+  const submit = vi.spyOn(ShopSession.prototype, 'submit').mockImplementationOnce(async request => {
+    if (request.kind !== 'purchase') throw new Error('Expected a purchase.')
+    const balance = current.wallet.coins - request.price
+    current = { ...current, revision: current.revision + 1,
+      wallet: { ...current.wallet, coins: balance, owned: [...current.wallet.owned, request.key] } }
+    return { ok: true, receipt: receipt(request, 0, request.price, balance) }
+  })
+  const dispatch = vi.fn()
+  const presenter = new ShopPresenter({ overlay, runtime: createUiRuntime(), close: vi.fn(), secureAccount: vi.fn(),
+    controller: { snapshot: () => state, dispatch, subscribe: () => () => undefined } })
+  onTestFinished(() => presenter.dispose())
+  document.body.append(presenter.root)
+  const control = (name: string) => requireFixture(presenter.root.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
+  for (const action of ['shop-car-red', 'shop-category-effects', 'shop-item-neon', 'shop-color-silver',
+    'shop-buy', 'shop-review', 'shop-confirm']) control(action).click()
+  await vi.waitFor(() => expect(control('shop-reveal-equip').textContent).toBe('Equip now'))
+  return { control, dispatch, submit }
+}
+
+it('equips the purchased effect with its preview color and opens Garage for the purchased car', async () => {
+  const { control, dispatch, submit } = await purchaseEffect()
+  const equip = { kind: 'equip', car: 'red', expectedRevision: 5, equipment: { neon: 'silver', smoke: 'gold' } } as const
+  submit.mockResolvedValueOnce({ ok: true, receipt: receipt(equip, 0, 0, 53) })
+  control('shop-reveal-equip').click()
+  expect(submit).toHaveBeenNthCalledWith(2, equip, expect.any(AbortSignal))
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'open-garage-appearance', car: 'red' }))
+})
+
+it('stays in Shop when the reveal is dismissed during equip', async () => {
+  const { control, dispatch, submit } = await purchaseEffect()
+  let complete: ((result: ShopStorefrontResult) => void) | undefined
+  const pending = new Promise<ShopStorefrontResult>(resolve => { complete = resolve })
+  submit.mockReturnValueOnce(pending)
+  control('shop-reveal-equip').click()
+  const [request, signal] = requireFixture(submit.mock.lastCall)
+  control('shop-reveal-done').click()
+  expect(signal.aborted).toBe(true)
+  requireFixture(complete)({ ok: true, receipt: receipt(request, 0, 0, 53) })
+  await pending
+  expect(dispatch).not.toHaveBeenCalled()
+  expect(control('shop-open-garage').textContent).toBe('Open Garage')
 })
