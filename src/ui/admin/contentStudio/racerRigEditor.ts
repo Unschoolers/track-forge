@@ -2,6 +2,7 @@ import './racerRigEditor.css'
 import { button, createUiSurface, element } from '@/ui/dom'
 import type { RacerClient } from './racerClient'
 import { bundledRigArtwork, savedRigArtwork, type RigArtworkOption } from './racerRigSources'
+import { createLegendaryArtworkExporter } from './racerArtworkExport'
 import { createRigArtworkPicker } from './racerRigArtworkPicker'
 import { firstRigKey, RacerRigWorkspace, rigError } from './racerRigWorkspace'
 
@@ -21,7 +22,8 @@ export function createRacerRigEditor(client: RacerClient) {
     workArea.hidden = open
     if (open) workspace.stop()
   })
-  root.append(picker.root, sourceStatus, retry, workArea)
+  const artworkExport = createLegendaryArtworkExporter(client)
+  root.append(picker.root, artworkExport.root, sourceStatus, retry, workArea)
   const builtIn = bundledRigArtwork()
   let options = builtIn
   let selected = firstRigKey
@@ -77,6 +79,7 @@ export function createRacerRigEditor(client: RacerClient) {
     generation++; listGeneration++
     picker.setOpen(false)
     workspace.stop()
+    artworkExport.stop()
   }
   function visibilityChanged() { if (document.hidden) workspace.stop() }
   document.addEventListener('visibilitychange', visibilityChanged)

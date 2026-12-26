@@ -414,3 +414,10 @@ it('defaults to a fitted Legendary and only shows Legendary artwork until the fi
   expect(artworkOption(yellowKey).getAttribute('aria-pressed')).toBe('true')
   expect(editor.dirty()).toBe(false)
 })
+
+it('offers custom Legendary artwork export without changing the active rig', () => {
+  expect(action('export-legendary').textContent).toBe('Export Legendary artwork')
+  expect(action('export-legendary').disabled).toBe(false)
+  expect(action('artwork-browser').textContent).toContain('Red · Cup · Common')
+  expect(editor.dirty()).toBe(false)
+})

@@ -4,7 +4,7 @@ const CRC_POLYNOMIAL = 0xedb88320
 function tag(bytes: Uint8Array, offset: number): string {
   return String.fromCharCode(...bytes.slice(offset, offset + 4))
 }
-function crc32(bytes: Uint8Array, start: number, end: number): number {
+export function crc32(bytes: Uint8Array, start: number, end: number): number {
   let crc = 0xffffffff
   for (let i = start; i < end; i++) {
     crc ^= bytes[i] ?? 0
