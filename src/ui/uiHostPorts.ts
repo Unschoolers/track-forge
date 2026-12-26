@@ -28,6 +28,7 @@ export interface UiControllerPort {
 }
 
 export interface UiRuntime {
+  readonly homeDialogue?: ReturnType<typeof import('@/application/homeDialogue').createHomeDialogue>
   readonly readPoster?: ReadPoster
   readonly readCardFraming?: ReadFraming
   readonly secureAccount?: () => Promise<void>

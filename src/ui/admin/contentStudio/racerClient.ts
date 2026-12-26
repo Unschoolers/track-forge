@@ -1,3 +1,4 @@
+import { decodeRacerPersonalityRecord, type RacerPersonality } from '@/domain/contentStudio/racerPersonality'
 import { decodeStudioContent, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary } from '@/domain/contentStudio/catalog'
 import { decodeRacerDefinition, decodeRacerRecord, type AssetRef, type RacerDefinition, type RacerRecord } from '@/domain/contentStudio/racers'
 import { createFramingClient } from '../seasonStudio/cardFraming'
@@ -54,6 +55,15 @@ export function createRacerClient(request: Request) {
   }
   return {
     listAssets,
+    async personality(id: string, update?: { personality: RacerPersonality; expectedRevision: number }) {
+      const record = decodeRacerPersonalityRecord(await request(update, `racer-personality/${encodeURIComponent(id)}`))
+      if (record.id !== id) throw new Error('Unexpected racer identity.')
+      if (update && (record.revision !== update.expectedRevision + 1 ||
+        record.personality?.voice !== update.personality.voice || record.personality.topic !== update.personality.topic)) {
+        throw new Error('Could not confirm personality publication. Reload to check the live version.')
+      }
+      return record
+    },
     framing: createFramingClient(body => request(body, 'season-card-framing?scenes=1'), () => listAssets('card-background')),
     listRacers: (): Promise<readonly RacerRecord[]> => allPages(request, RACERS, decodeRacerRecord),
     async readAsset({ id, revision }: AssetRef): Promise<StudioRecord> {

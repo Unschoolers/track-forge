@@ -1,5 +1,6 @@
 import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
+import { bindHomeDialogue } from './screens/homeDialogue'
 import { bindHomeCupClock } from './screens/homePlay'
 import type { HomeMode } from './screens/homeActions'
 import type { AppSnapshot } from '@/application/appState'
@@ -14,7 +15,7 @@ import type { InboxIndicator } from '@/ui/components/inboxIndicator'
 
 interface ScreenContext {
   controller: Pick<UiControllerPort, 'snapshot' | 'dispatch' | 'selectSeasonBackground'>
-  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls' | 'readPoster'>
+  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls' | 'readPoster' | 'homeDialogue'>
   lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
   availableUpdate: boolean
@@ -44,20 +45,23 @@ function connectedSyncStatus(account: CloudAccount | undefined, info: CloudSyncI
   return info?.lastSuccess != null ? 'synced' : 'connected'
 }
 
-function bindHomeIndicators(screen: HTMLElement, context: ScreenContext): void {
+function bindHomeIndicators(screen: HTMLElement, context: ScreenContext, state: AppSnapshot): void {
   const refresh = () => updateOptionsSyncBadge(screen, homeSyncStatus(context.runtime))
   refresh()
   const unsubscribe = context.runtime.subscribeCloudSync?.(refresh)
   const stopClock = bindHomeCupClock(screen)
+  const stopDialogue = bindHomeDialogue(screen, state, context.runtime.homeDialogue)
   context.setCleanup(() => {
     unsubscribe?.()
     stopClock?.()
+    stopDialogue?.()
   })
 }
 
 export function createHostScreen(state: AppSnapshot, context: ScreenContext): HTMLElement {
   const home = () => context.controller.dispatch({ type: 'go-home' })
   const openLibrary = (purpose: 'edit' | 'race') => context.controller.dispatch({ type: 'open-track-library', purpose })
+  if (state.mode !== 'home' || state.overlay.type !== 'none') context.runtime.homeDialogue?.leave()
   if (state.mode === 'home') {
     return createHostHomeScreen(state, context, openLibrary)
   } else if (state.mode === 'editor') {
@@ -130,7 +134,7 @@ function createHostHomeScreen(
             tab: 'updates',
           }) : undefined,
       })
-  bindHomeIndicators(screen, context)
+  bindHomeIndicators(screen, context, state)
   return screen
 }
 

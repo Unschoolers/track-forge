@@ -1,3 +1,4 @@
+import { BUNDLED_RACERS, driverId } from '@/domain/dialogue/identity'
 import { winterCard } from '@/domain/progression/winterCards'
 import { winterOutfitArtwork } from './winterArtwork'
 import { avatarAsset, type RacerRef } from '@/domain/contentStudio/racers'
@@ -87,6 +88,12 @@ export function menuRacer(progress: Parameters<typeof menuRacerAvatar>[0]): { ca
   if (winter) return { car: avatar.car, artwork: winter }
   const award = selectedRacerAward(progress?.racerCards, selected?.outfitId)
   return { car: avatar.car, artwork: award?.racerReward ? racerRewardArtwork(award.racerReward, avatar.rarity) : racerArtwork(avatar.car, avatar.rarity) }
+}
+
+export function homeRacerId(progress: Parameters<typeof menuRacer>[0], car: CarId): string {
+  const selected = equippedAvatar(progress?.equippedOutfits, progress?.ownedOutfits ?? [])
+  const award = selectedRacerAward(progress?.racerCards, selected?.outfitId)
+  return driverId(award?.racerReward?.id ?? BUNDLED_RACERS[car])
 }
 
 export function equippedRacerRank(car: CarId, progress: {

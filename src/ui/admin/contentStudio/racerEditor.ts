@@ -1,4 +1,5 @@
 import './racerEditor.css'
+import { createPersonalityEditor } from './racerPersonality'
 import { STUDIO_RARITIES, type StudioRarity, type StudioSummary } from '@/domain/contentStudio/catalog'
 import { cardAsset, type RacerDefinition, type RacerRecord, type AssetRef, type RacerAvatar, type RacerCardSource } from '@/domain/contentStudio/racers'
 import type { CardScene } from '@/domain/contentStudio/cardScenes'
@@ -204,10 +205,11 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   const previewController = racerPreviewController(preview, options.client)
   const draft = createRacerDraft(options, name, status, renderControls)
   const sceneEditor = createRacerSceneEditor(options.client, draft, preview, render, status)
+  const personality = createPersonalityEditor(options.client, options.definition.id)
   const { isDirty } = draft; const avatarEditor = createRacerAvatarEditor(options.client, draft, portrait, render)
   const rarities = rarityOptions(rarity => { draft.selected = rarity; render() })
   const back = button(options.backLabel ?? '‹ Racers', 'racer-back', () => {
-    if (!isDirty() || window.confirm('Discard unsaved changes?')) options.onBack()
+    if ((!isDirty() && !personality.dirty()) || window.confirm('Discard unsaved changes?')) options.onBack()
   }, 'tf-menu-action')
   const remove = button('Remove artwork', 'racer-remove', () => setCard(), 'tf-menu-action')
   const dismiss = button('Keep previous artwork', 'racer-dismiss', draft.dismiss, 'tf-menu-action')
@@ -266,9 +268,9 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   })
   bindCardPicker(picker, options.client, status, draft, setCard)
   bindUpload(upload, draft, importCard)
-  actions.classList.add('racer-editor__actions'); header.append(back)
+  actions.classList.add('racer-editor__actions'); header.append(back, personality.trigger)
   showcase.append(preview, rarities.tabs)
   artwork.append(sceneEditor.button, sceneEditor.reset, remove, dismiss)
-  root.append(header, identity, showcase, avatarEditor.root, artwork, confirmation.root, actions); render()
-  return Object.assign(root, { dirty: isDirty, leave: () => back.click(), dispose: () => { sceneEditor.dispose(); draft.dispose(); previewController.dispose() } })
+  root.append(header, identity, personality.root, showcase, avatarEditor.root, artwork, confirmation.root, actions); render()
+  return Object.assign(root, { dirty: () => isDirty() || personality.dirty(), leave: () => back.click(), dispose: () => { sceneEditor.dispose(); draft.dispose(); previewController.dispose() } })
 }
