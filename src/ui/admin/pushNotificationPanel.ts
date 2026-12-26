@@ -28,6 +28,8 @@ function pushRow(item: PushNotificationRecent, submit: SubmitPushCommand, report
   row.append(head, element('p', 'admin-muted', label), adminTime(item.occurredAt), element('p', 'admin-announcement-body', item.body))
   if (item.delivered !== undefined || item.failed !== undefined)
     row.append(element('p', 'admin-muted', `Accepted by provider: ${item.delivered ?? '—'} · Failed: ${item.failed ?? '—'}`))
+  if (item.failureCodes?.length)
+    row.append(element('p', 'admin-muted', `Delivery issue: ${item.failureCodes.join(', ')}`))
   if (item.type === 'manual' && item.status === 'pending') {
     row.append(button('Cancel broadcast', 'admin-push-cancel', () => {
       if (window.confirm('Cancel this queued push? Notifications already handed to the delivery provider cannot be recalled.'))

@@ -1,5 +1,5 @@
 import {
-  isPushNotificationEventType, isPushNotificationStatus, PUSH_NOTIFICATION_EVENT_TYPES,
+  isPushNotificationEventType, isPushNotificationStatus, PUSH_NOTIFICATION_EVENT_TYPES, sanitizePushNotificationFailureCodes,
   type PushNotificationOverview, type PushNotificationRecent, type PushNotificationRule,
 } from '@/domain/notifications/pushNotificationContract'
 
@@ -20,12 +20,14 @@ function decodeRule(value: unknown): PushNotificationRule {
 }
 
 function decodeRecent(value: unknown): PushNotificationRecent {
-  const { id, type, status, occurredAt, title, body, delivered, failed } = record(value)
+  const { id, type, status, occurredAt, title, body, delivered, failed, failureCodes: reasons } = record(value)
   if (typeof id !== 'string' || !id || (type !== 'manual' && !isPushNotificationEventType(type)) ||
       !isPushNotificationStatus(status) || !count(occurredAt) || typeof title !== 'string' || typeof body !== 'string' ||
       (delivered !== undefined && !count(delivered)) || (failed !== undefined && !count(failed)))
     throw new Error('Invalid push delivery record.')
-  return { id, type, status, occurredAt, title, body, ...(delivered === undefined ? {} : { delivered }), ...(failed === undefined ? {} : { failed }) }
+  const failureCodes = sanitizePushNotificationFailureCodes(reasons)
+  return { id, type, status, occurredAt, title, body, ...(delivered === undefined ? {} : { delivered }),
+    ...(failed === undefined ? {} : { failed }), ...(failureCodes.length ? { failureCodes } : {}) }
 }
 
 export function decodePushNotificationOverview(value: unknown): PushNotificationOverview {

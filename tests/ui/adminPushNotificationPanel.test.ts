@@ -97,6 +97,25 @@ describe('automated notification rules', () => {
     expect(() => decodePushNotificationOverview({ ...sample, rules: sample.rules.slice(1) })).toThrow()
     expect(() => decodePushNotificationOverview({ ...sample, rules: sample.rules.map(() => sample.rules[0]) })).toThrow()
   })
+
+  it('shows safe provider failure codes in recent push history', async () => {
+    const recent = { ...pushJob('challenge-1', 'challenge.received', 'failed'),
+      failureCodes: ['INVALID_ARGUMENT', 'private-token', 'INVALID_ARGUMENT', 'UNREGISTERED'], failed: 1, delivered: 0 }
+    const panel = createPushNotificationPanel(vi.fn().mockResolvedValue({ ...overview(), recent: [recent] }), () => true)
+    await panel.refresh()
+    expect(panel.element.textContent).toContain('Delivery issue: INVALID_ARGUMENT, UNREGISTERED')
+    expect(panel.element.textContent).not.toContain('private-token')
+    expect(control<HTMLInputElement>(panel.element, '.admin-push-toggle input').disabled).toBe(false)
+  })
+
+  it('keeps legacy and malformed optional diagnostics from blocking the push overview', () => {
+    const legacy = pushJob('challenge-1', 'challenge.received', 'failed')
+    const malformed = { ...pushJob('challenge-2', 'challenge.received', 'failed'), failureCodes: { message: 'private-token' } }
+    const unknown = { ...pushJob('challenge-3', 'challenge.received', 'failed'), failureCodes: ['unknown-future-code'] }
+    const data = decodePushNotificationOverview({ ...overview(), recent: [legacy, malformed, unknown] })
+    expect(data.recent).toEqual([legacy, pushJob('challenge-2', 'challenge.received', 'failed'),
+      pushJob('challenge-3', 'challenge.received', 'failed')])
+  })
 })
 
 describe('manual push broadcasts', () => {

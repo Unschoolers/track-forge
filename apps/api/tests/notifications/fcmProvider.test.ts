@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { buildFcmMessage, classifyFcmResponse, isFcmConfigured } from '../../src/notifications/fcmProvider.js'
+import { buildFcmMessage, classifyFcmResponse, configuredFcmProvider, isFcmConfigured } from '../../src/notifications/fcmProvider.js'
 import { defaultPushRule, gameNotificationJob, manualNotificationJob, type NotificationEvent } from '../../src/notifications/notificationModel.js'
 import { decodePushDevice, type PushDevice } from '../../src/notifications/pushDeviceStore.js'
 import { pushDeviceId } from '../../src/notifications/pushDeviceIdentity.js'
@@ -11,7 +11,20 @@ const device: PushDevice = {
   token: 'sample-token', registeredAt: now, expiresAt: now + 1000, ttl: 1,
 }
 
-afterEach(() => vi.unstubAllEnvs())
+vi.mock('google-auth-library', () => ({
+  JWT: class { async getAccessToken() { return { token: 'mock-access-token' } } },
+}))
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+function fcmError(status: string, errorCode: string) {
+  return { error: { status, details: [
+    { '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode },
+  ] } }
+}
 
 it('sends data-only notifications on both platforms so the local opt-in gate runs', () => {
   const data = { title: job.title, body: job.body, eventId: job.id, type: 'manual' }
@@ -33,14 +46,73 @@ it('includes the recipient in private FCM data and keeps public data recipient-f
 })
 
 it('only removes an explicitly unregistered token, not a malformed payload or bad project', () => {
-  expect(classifyFcmResponse(200)).toBe('accepted')
-  expect(classifyFcmResponse(429)).toBe('retry')
-  expect(classifyFcmResponse(503)).toBe('retry')
-  expect(classifyFcmResponse(400)).toBe('rejected')
-  expect(classifyFcmResponse(404)).toBe('rejected')
-  expect(classifyFcmResponse(404, { error: { details: [
-    { '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' },
-  ] } })).toBe('invalid-token')
+  expect(classifyFcmResponse(200)).toEqual({ type: 'accepted' })
+  expect(classifyFcmResponse(400)).toEqual({ type: 'rejected', failureCode: 'FCM_REJECTED' })
+  expect(classifyFcmResponse(400, { error: { status: 'INVALID_ARGUMENT' } }))
+    .toEqual({ type: 'rejected', failureCode: 'INVALID_ARGUMENT' })
+  expect(classifyFcmResponse(404)).toEqual({ type: 'rejected', failureCode: 'FCM_REJECTED' })
+  expect(classifyFcmResponse(404, fcmError('NOT_FOUND', 'UNREGISTERED')))
+    .toEqual({ type: 'invalid-token', failureCode: 'UNREGISTERED' })
+})
+
+it.each(['challenge.received', 'friend_request.received'] as const)('caps FCM TTL for %s on Android and Web without shortening the job deadline', type => {
+  const event: NotificationEvent = { id: 'social-1', type, occurredAt: now, recipientId: '1234', variables: {} }
+  const privateJob = gameNotificationJob(event, defaultPushRule(type), now)
+  const deadline = privateJob.deadline
+  expect(deadline - now).toBeGreaterThan(2_419_200_000)
+  expect(buildFcmMessage(device, privateJob, now).android?.ttl).toBe('2419200s')
+  expect(buildFcmMessage({ ...device, platform: 'web' }, privateJob, now).webpush?.headers.TTL).toBe('2419200')
+  expect(privateJob.deadline).toBe(deadline)
+})
+
+it.each([
+  { http: 403, status: 'PERMISSION_DENIED', code: 'SENDER_ID_MISMATCH' },
+  { http: 401, status: 'UNAUTHENTICATED', code: 'THIRD_PARTY_AUTH_ERROR' },
+  { http: 403, status: 'PERMISSION_DENIED', code: 'THIRD_PARTY_PERMISSION_DENIED' },
+])('prefers specific FCM $code over generic $status', ({ http, status, code }) => {
+  expect(classifyFcmResponse(http, fcmError(status, code))).toEqual({ type: 'rejected', failureCode: code })
+})
+
+it.each([
+  { http: 408, code: 'REQUEST_TIMEOUT' },
+  { http: 429, code: 'QUOTA_EXCEEDED' },
+  { http: 500, code: 'INTERNAL' },
+  { http: 502, code: 'HTTP_SERVER_ERROR' },
+  { http: 503, code: 'UNAVAILABLE' },
+])('preserves a safe retry code for HTTP $http without a response body', ({ http, code }) => {
+  expect(classifyFcmResponse(http)).toEqual({ type: 'retry', failureCode: code })
+})
+
+it('preserves an allowlisted provider retry reason instead of the generic HTTP fallback', () => {
+  expect(classifyFcmResponse(429, fcmError('RESOURCE_EXHAUSTED', 'QUOTA_EXCEEDED')))
+    .toEqual({ type: 'retry', failureCode: 'QUOTA_EXCEEDED' })
+  expect(classifyFcmResponse(503, { error: { status: 'UNAVAILABLE' } }))
+    .toEqual({ type: 'retry', failureCode: 'UNAVAILABLE' })
+})
+
+it('never includes raw unknown status, details or provider message in diagnostics', () => {
+  const secret = 'private-device-token'
+  expect(classifyFcmResponse(400, { error: { ...fcmError(secret, secret).error, message: secret } }))
+    .toEqual({ type: 'rejected', failureCode: 'FCM_REJECTED' })
+  expect(classifyFcmResponse(403, fcmError('PERMISSION_DENIED', secret)))
+    .toEqual({ type: 'rejected', failureCode: 'PERMISSION_DENIED' })
+  expect(classifyFcmResponse(503, fcmError(secret, secret)))
+    .toEqual({ type: 'retry', failureCode: 'UNAVAILABLE' })
+  expect(classifyFcmResponse(404, { error: { details: [null, { errorCode: 'UNREGISTERED' }] } }))
+    .toEqual({ type: 'rejected', failureCode: 'FCM_REJECTED' })
+})
+
+it.each([
+  { error: new Error('private-token'), code: 'TRANSPORT_ERROR' },
+  { error: new DOMException('private-token', 'TimeoutError'), code: 'REQUEST_TIMEOUT' },
+])('records $code without leaking transport exception details', async ({ error, code }) => {
+  vi.stubEnv('TRACKFORGE_FCM_SERVICE_ACCOUNT_JSON', JSON.stringify({
+    project_id: 'sample-project', client_email: 'sample@project.iam.gserviceaccount.com',
+    private_key: '-----BEGIN PRIVATE KEY-----\nmock\n-----END PRIVATE KEY-----',
+  }))
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(error))
+  const provider = await configuredFcmProvider()
+  await expect(provider?.send(device, job, now)).resolves.toEqual({ type: 'retry', failureCode: code })
 })
 
 it('rejects malformed configuration and device registration without exposing either secret', () => {

@@ -24,6 +24,31 @@ export interface PushNotificationRule {
 export const PUSH_NOTIFICATION_STATUSES = ['pending', 'processing', 'sent', 'failed', 'cancelled', 'skipped'] as const
 export type PushNotificationStatus = typeof PUSH_NOTIFICATION_STATUSES[number]
 
+export const PUSH_NOTIFICATION_FAILURE_CODES = [
+  'UNREGISTERED', 'INVALID_ARGUMENT', 'SENDER_ID_MISMATCH', 'UNAUTHENTICATED', 'PERMISSION_DENIED',
+  'NOT_FOUND', 'RESOURCE_EXHAUSTED', 'UNAVAILABLE', 'INTERNAL', 'THIRD_PARTY_AUTH_ERROR',
+  'QUOTA_EXCEEDED', 'THIRD_PARTY_PERMISSION_DENIED', 'TRANSPORT_ERROR', 'REQUEST_TIMEOUT', 'HTTP_SERVER_ERROR',
+  'FCM_REJECTED', 'RETRY_EXHAUSTED', 'MISSING_RECIPIENT', 'NO_ELIGIBLE_DEVICES', 'JOB_EXPIRED',
+] as const
+export type PushNotificationFailureCode = typeof PUSH_NOTIFICATION_FAILURE_CODES[number]
+
+export const MAX_PUSH_NOTIFICATION_FAILURE_CODES = 5
+
+export function isPushNotificationFailureCode(value: unknown): value is PushNotificationFailureCode {
+  return PUSH_NOTIFICATION_FAILURE_CODES.some(code => code === value)
+}
+
+/** Diagnostics are optional: accept only bounded, distinct, known codes. */
+export function sanitizePushNotificationFailureCodes(value: unknown): PushNotificationFailureCode[] {
+  if (!Array.isArray(value)) return []
+  const codes = new Set<PushNotificationFailureCode>()
+  for (const code of value) {
+    if (isPushNotificationFailureCode(code)) codes.add(code)
+    if (codes.size >= MAX_PUSH_NOTIFICATION_FAILURE_CODES) break
+  }
+  return [...codes]
+}
+
 export interface PushNotificationRecent {
   id: string
   type: PushNotificationEventType | 'manual'
@@ -33,6 +58,7 @@ export interface PushNotificationRecent {
   body: string
   delivered?: number
   failed?: number
+  failureCodes?: PushNotificationFailureCode[]
 }
 
 export interface PushNotificationOverview {
