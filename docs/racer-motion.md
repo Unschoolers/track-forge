@@ -18,3 +18,18 @@ Draw the indexed triangles using player.indices and player.uv with the original 
 4. Run `npx vitest run tests/presentation/racerMotion.test.ts`. Inspect blinks, overlapping limbs, prop edges and the transition to idle at card size.
 
 This phase provides geometry and timing only. No game renderer is connected. Profile on target devices before enabling in the UI.
+
+
+## Content Studio rig editor
+
+Open Content Studio, select **Racer rigs**, and choose a Cup, Winter Legends or saved racer-card illustration. Existing fitted profiles are preselected for the three Phase 1 examples. All other artwork starts with an adjustable template.
+
+- Drag the highlighted joints on the original artwork, or use the joint selector and coordinate sliders. Set the visible eye count to omit an occluded eye. Eye width and angle tune the blink.
+- Choose the lean direction, arm movement and prop lift. **Play idle** starts a continuous preview. Tap the artwork or **Tap reaction** to interrupt idle and return to it. Movement intensity can be changed while the preview is running.
+- **Save rig** stores a validated, versioned profile in the current browser on this device, keyed by the bundled artwork path or exact uploaded asset revision. Reset returns to the fitted preset or template. A different device or browser does not automatically receive these drafts. Saving never publishes artwork or changes player state.
+
+The preview uses a single WebGL texture and indexed mesh, updates only position data at up to 30 fps, caps the canvas's longest dimension at 720 pixels, and stops when leaving the editor or hiding the document. The stage and skeleton are artwork surfaces with no optical filters. Controls use the shared UI primitives. Neither the main game nor the race renderer starts this preview.
+
+Extreme landmark edits can distort a flat illustration. Play the idle and tap animations before saving. The editor does not create new facial or hand layers or auto-detect joints. In-game animation and cross-device rig publishing remain separate work.
+
+Focused tests: `tests/presentation/racerMotion.test.ts`, `tests/presentation/rigEditing.test.ts`, `tests/ui/racerRigSources.test.ts`, `tests/ui/racerRigNavigation.test.ts`, `tests/ui/racerRigEditor.test.ts`. Existing Studio navigation and racer editor tests also cover the affected category integration.

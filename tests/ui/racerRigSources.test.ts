@@ -1,0 +1,51 @@
+import { expect, it, vi } from 'vitest'
+import type { StudioRecord, StudioSummary } from '@/domain/contentStudio/catalog'
+import { racerArtwork } from '@/presentation/racerArtwork'
+import { winterCardArtwork } from '@/presentation/winterArtwork'
+import { racerRigs } from '@/presentation/racerMotion/rig'
+import { bundledRigArtwork, savedRigArtwork } from '@/ui/admin/contentStudio/racerRigSources'
+
+const art = { type: 'upload', dataUrl: 'data:image/png;base64,example', width: 2, height: 1 } as const
+const summary = {
+  id: 'racer-card:precision', revision: 'a'.repeat(64), label: 'Precision Racer',
+  rarity: 'Legendary', car: 'blue', kind: 'racer-card', state: 'draft', updatedAt: 1,
+} satisfies StudioSummary
+const makeRecord = (item: StudioSummary): StudioRecord => ({
+  revision: item.revision, state: item.state, updatedAt: item.updatedAt,
+  content: { id: item.id, label: item.label, rarity: item.rarity, car: item.car, kind: item.kind, artwork: art },
+})
+
+it('lists the original sixteen full-size bundled poses with matching fitted profile keys', async () => {
+  const options = bundledRigArtwork()
+  expect(options).toHaveLength(16)
+  expect(new Set(options.map(item => item.key)).size).toBe(16)
+  const resolved = await Promise.all(options.map(item => item.load()))
+  for (const key of Object.keys(racerRigs)) expect(resolved.some(item => item.key === key)).toBe(true)
+  expect(resolved.find(item => item.key === 'src/assets/avatars/s1-yellow-legendary.webp')?.url).toBe(racerArtwork('yellow', 'Legendary'))
+  expect(resolved.find(item => item.key === 'src/assets/seasonal/winter-legends-2026/cards/legendary/blue.webp')?.url).toBe(winterCardArtwork('blue', 'Legendary'))
+})
+
+it('retains independent saved revisions, lazily loading only the selected exact artwork', async () => {
+  const older = { ...summary, revision: 'b'.repeat(64), state: 'published', publishedAt: 1 } satisfies StudioSummary
+  const client = {
+    listAssets: vi.fn(async () => [summary, older, summary]),
+    readAsset: vi.fn(async () => makeRecord(older)),
+  }
+  const options = await savedRigArtwork(client)
+  expect(client.listAssets).toHaveBeenCalledWith('racer-card')
+  expect(options).toHaveLength(2)
+  expect(client.readAsset).not.toHaveBeenCalled()
+  const choice = options.find(item => item.key.endsWith(older.revision))
+  expect(await choice?.load()).toMatchObject({ key: `upload:${older.id}@${older.revision}`, url: art.dataUrl })
+  expect(client.readAsset).toHaveBeenCalledExactlyOnceWith({ id: older.id, revision: older.revision })
+})
+
+it('rejects substituted or mismatched artwork', async () => {
+  const client = {
+    listAssets: vi.fn(async () => [summary]),
+    readAsset: vi.fn(async () => makeRecord({ ...summary, revision: 'b'.repeat(64) })),
+  }
+  const [choice] = await savedRigArtwork(client)
+  if (!choice) throw new Error('Missing artwork choice')
+  await expect(choice.load()).rejects.toThrow('Selected racer artwork is unavailable.')
+})

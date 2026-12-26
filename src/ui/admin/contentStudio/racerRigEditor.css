@@ -1,0 +1,53 @@
+.racer-rig-editor { display: grid; gap: .65rem; min-width: 0; }
+.racer-rig-editor [hidden] { display: none; }
+.racer-rig-workspace { display: grid; gap: .75rem; min-width: 0; }
+.racer-rig-art { display: grid; gap: .5rem; min-width: 0; justify-items: center; }
+.racer-rig-stage {
+  position: relative;
+  width: min(100%, 420px, calc(56dvh * var(--rig-aspect, .75)));
+  aspect-ratio: var(--rig-aspect, .75);
+  background: #111c28;
+  border-radius: var(--radius-md);
+  isolation: isolate;
+}
+.racer-rig-image, .racer-rig-canvas, .racer-rig-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.racer-rig-image, .racer-rig-canvas { border-radius: inherit; }
+.racer-rig-overlay { touch-action: none; }
+.racer-rig-overlay svg { width: 100%; height: 100%; pointer-events: none; }
+.racer-rig-overlay line { stroke: #7ae9ff; stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: .9; }
+.racer-rig-joint {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 44px;
+  height: 44px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  touch-action: none;
+  cursor: grab;
+}
+.racer-rig-joint::before {
+  content: '';
+  display: block;
+  width: 13px;
+  height: 13px;
+  margin: auto;
+  background: #7ae9ff;
+  border: 2px solid #0a1824;
+  border-radius: 100%;
+}
+.racer-rig-joint[aria-pressed="true"] { z-index: 1; }
+.racer-rig-joint[aria-pressed="true"]::before { background: #ffc35b; width: 18px; height: 18px; }
+.racer-rig-controls { display: grid; gap: .65rem; align-content: start; min-width: 0; }
+.racer-rig-group { display: grid; gap: .4rem; padding: .65rem; min-width: 0; }
+.racer-rig-row { display: flex; flex-wrap: wrap; gap: .35rem; width: 100%; }
+.racer-rig-row > button { flex: 1 1 100px; min-width: 0; min-height: 44px; }
+.racer-rig-field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .15rem .5rem; min-width: 0; }
+.racer-rig-field output { font-variant-numeric: tabular-nums; }
+.racer-rig-field input, .racer-rig-field select { grid-column: 1 / -1; min-height: 44px; width: 100%; min-width: 0; box-sizing: border-box; font: inherit; }
+.racer-rig-field input[type="range"] { accent-color: var(--color-accent); margin: 0; }
+.racer-rig-hint { font-size: .85rem; color: var(--color-muted); }
+@media (orientation: landscape) and (min-width: 560px), (min-width: 820px) {
+  .racer-rig-stage { width: min(100%, 420px, calc(74dvh * var(--rig-aspect, .75))); }
+  .racer-rig-workspace { grid-template-columns: minmax(0, 1fr) minmax(250px, 1fr); align-items: start; }
+}
