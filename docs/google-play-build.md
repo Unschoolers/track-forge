@@ -50,31 +50,24 @@ APK builds and their signing flow are unchanged.
 
 ## Automatic internal testing uploads
 
-Successful pushes to `main` that change game or Android build files build,
-sign, and upload an AAB to the **internal testing** track. Pull requests only
-build and validate an unsigned bundle. Production releases and Play-version
-policy promotion remain separate, operator-controlled steps.
+Game or Android build changes on `main` trigger a signed AAB upload to
+**internal testing**. Uploads run one at a time and skip builds that no
+longer match `main`. Only a successful manual build can be used to promote
+the Play minimum. Production releases remain manual.
 
-Before enabling automatic uploads:
-
-1. In Play Console, grant a dedicated service account permission to release
-   to testing tracks for `io.trackforge.app`. Do not grant production-release
-   access.
-2. Create **play-internal-signing** and **play-internal** GitHub environments,
-   each restricted to the exact `main` branch with no required reviewers.
-   Add the upload-keystore secrets and key-certificate variables from
-   **play-signing** to **play-internal-signing**. Add
-   `TRACKFORGE_PLAY_SERVICE_ACCOUNT_JSON` as an environment secret only in
-   **play-internal**, containing the service-account JSON.
+1. Give a dedicated service account testing-track release access for
+   `io.trackforge.app` only. Keep production access disabled.
+2. Restrict both automatic environments to the exact `main` branch without
+   required reviewers. Copy the **play-signing** upload key secrets and
+   certificate variables to **play-internal-signing**. Store the service
+   account JSON only in **play-internal** as the environment secret
+   `TRACKFORGE_PLAY_SERVICE_ACCOUNT_JSON`.
 3. Set repository variable `TRACKFORGE_PLAY_VERSION_CODE_BASE` to the highest
-   version code already uploaded to any Play track. Automatic builds add the
-   workflow run number and attempt to this baseline; after any upload outside
-   this workflow, update the baseline before the next push. The workflow fails
-   rather than producing a version above Android's supported limit.
+   code uploaded to any Play track. Update it after an outside upload.
+   The automatic code is `base + run × 100 + attempt`. Attempts above 99
+   or codes above 2,100,000,000 fail before packaging.
 
-The upload job serializes internal-track releases and skips a queued build if
-`main` has moved on. It never uploads from a pull request, changes the
-production track, or advances the server's Play minimum.
+## Local packaging
 
 For local packaging, use the same SDK, Node and Java versions as CI:
 
