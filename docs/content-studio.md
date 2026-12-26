@@ -75,3 +75,9 @@ Deploy the API before the game and admin. Older clients keep their original back
 Season Studio has three top-level tabs for Cup schedule, Editor and Simulator. The season editor uses existing registered rewards and the shared Winter card placement controls. Placement publication changes the shared presentation for players, independently of a season draft. Content Studio artwork publication alone does not assign a reward to a season.
 
 Use **New season** or **Duplicate**, choose a theme and consecutive Cup windows, and fill the welcome reward and the 20 enabled levels. Save privately before publishing. The server checks the current Cup calendar, overlapping seasons and level reachability. The Simulator rehearses the selected definition locally without publishing or granting rewards. See [Season definitions and Forge Pass releases](season-championship.md#season-definitions-and-forge-pass-releases).
+
+
+## Layered racer rigs
+
+In **Content Studio → Racer rigs**, import a .wheelrig for an existing bundled or uploaded racer-card illustration, edit its independent layers and preview idle/tap movement. **Save draft** stores the exact edited rig in the owner database, and **Publish** explicitly marks the saved revision as published. Both remain owner-only content records; publication does not enable the game renderer, change reward ownership, or assign new artwork. Existing single-image profiles stay local. See [Racer motion previews](racer-motion.md#layered-rig-workflow-wheelrig) for the full import, validation, revision and recovery contract. Deploy the compatible API before the admin site. Rolling back the UI must not delete rig records or change player data.
+

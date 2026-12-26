@@ -9,6 +9,7 @@ interface FakeRequest<T> {
   result: T
   error: DOMException | null
   onerror?: Callback
+  onsuccess?: Callback
 }
 
 function fakeTransaction(records: Map<string, unknown>) {
@@ -36,6 +37,7 @@ function fakeTransaction(records: Map<string, unknown>) {
       },
     }),
     finish() {
+      request.onsuccess?.()
       commit?.()
       transaction.oncomplete?.()
     },
@@ -108,6 +110,20 @@ describe('layered rig draft storage', () => {
     expect(open).toHaveBeenCalledWith('wheeligans-layered-rig-drafts-v1', 1)
     expect(database.transaction).toHaveBeenCalledWith('drafts', 'readwrite')
     expect(database.close).toHaveBeenCalledTimes(open.mock.calls.length)
+  })
+
+  it('atomically deletes only a matching device archive in a readwrite transaction', async () => {
+    const { factory, records, database } = memoryFactory()
+    const store = createLayeredRigDraftStore(factory)
+    records.set('a', new Uint8Array([3, 4]).buffer)
+    expect(await store.removeMatching('a', new Uint8Array([1, 2]))).toBe(false)
+    expect(records.get('a')).toEqual(new Uint8Array([3, 4]).buffer)
+    expect(await store.removeMatching('a', new Uint8Array([3, 4]), () => false)).toBe(false)
+    expect(records.get('a')).toEqual(new Uint8Array([3, 4]).buffer)
+    expect(await store.removeMatching('a', new Uint8Array([3, 4]))).toBe(true)
+    expect(records.has('a')).toBe(false)
+    expect(database.transaction).toHaveBeenCalledTimes(3)
+    expect(database.transaction).toHaveBeenLastCalledWith('drafts', 'readwrite')
   })
 
   it('waits for the transaction to commit before resolving a write', async () => {
@@ -185,3 +201,4 @@ describe('layered rig draft storage', () => {
     await expect(store.load('a')).rejects.toThrow('Invalid saved layered rig draft')
   })
 })
+

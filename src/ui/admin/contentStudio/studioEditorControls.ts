@@ -13,7 +13,7 @@ export function createStudioEditorControls(options: Controls) {
   return { root, save, publish, deleteDraft }
 }
 
-export function createStudioPublishConfirmation(options: { prefix?: 'studio' | 'racer'; onConfirm(): void; onCancel?(): void }) {
+export function createStudioPublishConfirmation(options: { prefix?: 'studio' | 'racer' | 'layered-rig'; onConfirm(): void; onCancel?(): void }) {
   const prefix = options.prefix ?? 'studio'
   const root = createUiSurface('section', 'studio-confirm', 'dense'); root.hidden = true
   const description = element('p')
@@ -23,3 +23,4 @@ export function createStudioPublishConfirmation(options: { prefix?: 'studio' | '
   root.append(description, confirm, cancel)
   return { root, confirm, hide, show: (label: string, detail: string) => { description.textContent = `Publish ${label}? ${detail}`; root.hidden = false } }
 }
+

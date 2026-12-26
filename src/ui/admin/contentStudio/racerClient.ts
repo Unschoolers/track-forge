@@ -3,6 +3,7 @@ import { decodeStudioContent, decodeStudioRecord, decodeStudioSummary, type Stud
 import { decodeRacerDefinition, decodeRacerRecord, type AssetRef, type RacerDefinition, type RacerRecord } from '@/domain/contentStudio/racers'
 import { createFramingClient } from '../seasonStudio/cardFraming'
 import { createStudioThumbnail } from './studioLibrary'
+import { createRacerRigCloudClient } from './racerRigCloudClient'
 
 type Request = (body?: Record<string, unknown>, route?: string) => Promise<unknown>
 const CONTENT = 'content-studio'
@@ -55,6 +56,7 @@ export function createRacerClient(request: Request) {
   }
   return {
     listAssets,
+    rigs: createRacerRigCloudClient(request),
     async personality(id: string, update?: { personality: RacerPersonality; expectedRevision: number }) {
       const record = decodeRacerPersonalityRecord(await request(update, `racer-personality/${encodeURIComponent(id)}`))
       if (record.id !== id) throw new Error('Unexpected racer identity.')
@@ -91,3 +93,4 @@ export function createRacerClient(request: Request) {
 }
 
 export type RacerClient = ReturnType<typeof createRacerClient>
+

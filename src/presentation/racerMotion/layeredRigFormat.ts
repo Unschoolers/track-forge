@@ -1,6 +1,6 @@
-import { pngDimensions, webpDimensions } from '@/domain/contentStudio/raster'
-import { readStoredZip } from '@/infrastructure/export/readStoredZip'
-import { createStoredZip, type ZipEntry } from '@/infrastructure/export/storedZip'
+import { pngDimensions, webpDimensions } from '../../domain/contentStudio/raster.js'
+import { readStoredZip } from '../../infrastructure/export/readStoredZip.js'
+import { createStoredZip, type ZipEntry } from '../../infrastructure/export/storedZip.js'
 
 export interface LayeredRigPoint { readonly x: number; readonly y: number }
 export interface LayeredRigJoint extends LayeredRigPoint { readonly id: string }
@@ -104,9 +104,13 @@ function dimensions(raw: Record<string, unknown>) {
   return { width: integer(raw.width, 1, MAX_DIMENSION, 'image width'), height: integer(raw.height, 1, MAX_DIMENSION, 'image height') }
 }
 
+export function validLayeredRigSourceKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_SOURCE_KEY && (BUNDLED_SOURCE.test(value) || UPLOADED_SOURCE.test(value))
+}
+
 function source(raw: unknown): LayeredRigManifest['source'] {
   const value = object(raw, ['key', 'sha256', 'image', 'width', 'height'], 'source')
-  if (typeof value.key !== 'string' || value.key.length > MAX_SOURCE_KEY || !(BUNDLED_SOURCE.test(value.key) || UPLOADED_SOURCE.test(value.key))) invalid('source key')
+  if (!validLayeredRigSourceKey(value.key)) invalid('source key')
   if (value.image !== 'original.webp' && value.image !== 'original.png') invalid('source image')
   return { key: value.key, sha256: string(value.sha256, SHA256_PATTERN, SHA_HEX_DIGITS * 32, 'source checksum'), image: value.image, ...dimensions(value) }
 }
