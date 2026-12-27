@@ -41,7 +41,7 @@
 @container (min-width: 42rem) {
   .data-grid { grid-template-columns: 1.15fr 1fr; }
   .data-player-grid > :only-child { grid-column: 1 / -1; }
-  .data-report-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .data-report-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .data-report-controls > .data-report-select { display: none; }
   .data-filters { grid-template-columns: minmax(0, 1fr) auto; }
   .data-filters .data-tabs { grid-column: auto; }

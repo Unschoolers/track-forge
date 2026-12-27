@@ -4,6 +4,7 @@ import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { ShopItemId } from '@/domain/progression/shopCatalog'
 import { nextShopTransition } from '@/domain/progression/shopOffers'
+import { createBillingOffers } from '@/ui/components/billingOffers'
 import { setLoadingOverlay } from '@/ui/components/loadingOverlay'
 import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
 import { createUiSurface, element } from '@/ui/dom'
@@ -32,6 +33,7 @@ interface ShopScreen {
   busy: AbortController | undefined
   waiting: boolean
   disposed: boolean
+  offers?: HTMLElement
   alert: string | undefined
   transition: ReturnType<typeof setTimeout> | undefined
 }
@@ -91,6 +93,7 @@ function updateModel(screen: ShopScreen, model: ShopStorefrontModel): void {
     screen.item = model.item
     screen.color = model.color
     screen.category = undefined
+    delete screen.offers
     screen.stage = initialStage(model)
     return
   }
@@ -125,6 +128,7 @@ function back(screen: ShopScreen): void {
     screen.stage = { kind: 'draft', draft: screen.stage.draft }
     render(screen, 'shop-review')
   } else {
+    delete screen.offers
     const wasPurchase = Boolean(screen.stage.draft.key)
     screen.stage = { kind: 'browse' }
     render(screen, wasPurchase ? 'shop-buy' : 'shop-exchange')
@@ -165,12 +169,20 @@ function appendShopNotices(screen: ShopScreen, body: HTMLElement): void {
 function renderStage(screen: ShopScreen, body: HTMLElement): void {
   const { frame, stage } = screen
   if (stage.kind !== 'browse') frame.body.before(frame.header)
+  if (stage.kind === 'draft') appendCoinOffers(screen, body, stage.draft)
   if (stage.kind === 'browse') body.append(browse(screen))
   else if (stage.kind === 'draft') body.append(createShopCheckout(screenModel(screen), stage.draft, review => {
     screen.stage = { kind: 'review', draft: stage.draft, review }
     render(screen, 'shop-review-back')
   }))
   else body.append(confirmation(screen, stage))
+}
+
+function appendCoinOffers(screen: ShopScreen, body: HTMLElement, draft: ShopCheckoutDraft) {
+  const { billing } = screen.actions
+  if (!billing || draft.key || screen.model.guest || screen.model.unavailable) return
+  screen.offers ??= createBillingOffers(billing)
+  body.append(screen.offers)
 }
 
 function shopWalletStrip(screen: ShopScreen): HTMLElement {
@@ -182,6 +194,7 @@ function shopWalletStrip(screen: ShopScreen): HTMLElement {
     const exchange = createMenuAction('', 'shop-exchange', () => beginCheckout(screen, {}))
     exchange.classList.add('shop-wallet-exchange')
     exchange.setAttribute('aria-label', `Sell spare Super Rare cans (${balance})`)
+    if (screen.actions.billing && !model.guest) exchange.setAttribute('aria-label', `Buy coins or sell spare cans (${balance})`)
     exchange.title = `${model.config.rate} coins per spare Super Rare can`
     const plus = element('span', 'shop-wallet-plus', '+')
     plus.setAttribute('aria-hidden', 'true')

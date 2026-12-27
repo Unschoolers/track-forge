@@ -15,6 +15,7 @@ import { CloudCupClient } from './cloudCupClient'
 import { CloudStorageClient } from './cloudStorageClient'
 import { CloudSocialClient } from './cloudSocialClient'
 import type { KeyValueStore } from '@/application/ports/storage'
+import { createBillingClient, type BillingClient, type PaymentPlatform } from './cloudBilling'
 import { CloudShopClient, type ShopClient } from './shopClient'
 import { SHOP_PROTOCOL_HEADER, SHOP_PROTOCOL_VERSION } from '@/domain/progression/shopProtocol'
 import type { CloudAccountAccess } from './cloudAccountAccess'
@@ -70,6 +71,7 @@ function requireCloudHttps(baseUrl: string): void {
 
 /** The token is memory-only. A sign-out/account switch invalidates all in-flight responses. */
 export class CloudProgressClient implements CloudProgressPort {
+  readonly billing: BillingClient | undefined
   readonly shop?: ShopClient
 
   get emailOnly(): boolean { return this.identity.emailOnly === true }
@@ -111,7 +113,8 @@ export class CloudProgressClient implements CloudProgressPort {
   readonly pushNotifications?: CloudPushPreferences
 
   constructor(baseUrl: string, private readonly identity: PlayerAuthenticationPort,
-    fetcher: typeof fetch = fetch, { mode = false, remembered, httpOptions, shopStorage, pushDevice }: {
+    fetcher: typeof fetch = fetch, { mode = false, remembered, httpOptions, shopStorage, pushDevice, payments }: {
+      payments?: PaymentPlatform
       mode?: (boolean | 'discover') | undefined
       remembered?: RememberedCloudAccount | undefined
       httpOptions?: CloudHttpOptions | undefined
@@ -167,6 +170,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (pushDevice) this.pushNotifications = createCloudPushPreferences(pushDevice, { transport: this.transport,
       current: () => this.account ? { owner: this.account.userId, epoch: this.generation } : undefined,
       accessToken: () => this.token, signal: () => this.accountAbort.signal })
+    this.billing = createBillingClient(this, this.accountAccess, payments)
     if (shopStorage) this.shop = new CloudShopClient(this.accountAccess.request, shopStorage,
       () => this.shopAccount(), receipt => {
         if ((this.account?.progress?.revision ?? 0) <= receipt.command.expectedRevision) this.lastInventoryReadAt = null

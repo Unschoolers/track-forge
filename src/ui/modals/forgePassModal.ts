@@ -13,6 +13,7 @@ import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins
 import { winterCardReveal } from '@/domain/progression/winterCards'
 import { vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { seasonThumbnail, showPublishedFraming, type ReadFraming } from '@/ui/components/seasonCardScene'
+import { createBillingOffers, type BillingPanel } from '@/ui/components/billingOffers'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { createRaceReaction } from '@/ui/components/raceReaction'
@@ -32,6 +33,7 @@ export interface SeasonPassOption {
 }
 
 export interface ForgePassProps {
+  readonly billing?: BillingPanel | undefined
   readonly season?: SeasonDefinition | undefined
   readonly seasons?: readonly SeasonPassOption[] | undefined
   readonly readPoster?: ReadPoster | undefined
@@ -260,13 +262,13 @@ function levelControl(body: HTMLElement, level: number, levels: number) {
   return jump
 }
 
-function roadLabels(advanced: boolean, season: SeasonDefinition) {
+function roadLabels(advanced: boolean, season: SeasonDefinition, premium: boolean) {
   const labels = element('div', 'forge-row forge-labels')
   if (!season.advanced) {
     labels.append(element('span', '', 'Level'), element('span', '', 'Rewards'))
     return labels
   }
-  const lane = element('span', '', 'Advanced')
+  const lane = element('span', '', premium ? 'Premium' : 'Advanced')
   if (!advanced) lane.prepend(createRaceIcon('lock', 'forge-status-icon'))
   labels.append(element('span', '', 'Level'), element('span', '', 'Free'), lane)
   return labels
@@ -345,13 +347,21 @@ function passNavigation(frame: ModalFrame, close: () => void, road: () => void) 
   return { view, detail, restore, back }
 }
 
+function passAccess(props: ForgePassProps) {
+  const pinned = props.season ?? winterSeason
+  const locked = !pinned.advanced && Boolean(props.billing) && isForgeActive(props.now, pinned)
+  const season = locked ? { ...pinned, advanced: true } : pinned
+  const advanced = !locked && season.advanced && (props.advanced ?? true)
+  const offers = locked && props.billing ? createBillingOffers(props.billing, season.id) : undefined
+  return { season, advanced, locked, offers }
+}
+
 export function createForgePassModal(props: ForgePassProps, existing?: HTMLElement): HTMLElement {
-  const season = props.season ?? winterSeason
+  const { season, advanced, locked, offers } = passAccess(props)
   const progress = props.progress?.seasonId === season.id ? props.progress : undefined
   let updatedProgress = progress
   const receipts = new Map(progress?.spins.map(spin => [forgeSpinSourceId(spin), spin.color]))
   const available: ForgeSpin[] = []
-  const advanced = season.advanced && (props.advanced ?? true)
   const frame = passFrame(season, () => navigation.back(), existing)
   frame.overlay.dataset.theme = season.theme
   frame.overlay.dataset.singleLane = String(!season.advanced)
@@ -408,16 +418,16 @@ export function createForgePassModal(props: ForgePassProps, existing?: HTMLEleme
       ? { ...option, progress: updatedProgress } : option)
     const selector = seasonSelector({ ...props, ...(seasons ? { seasons } : {}) }, season, frame.overlay)
     const heading = createUiSurface('div', 'forge-road-heading', 'dense')
-    heading.append(overview(props, progress, season), roadLabels(advanced, season))
+    heading.append(overview(props, progress, season), roadLabels(advanced, season, locked))
     const rewards = rewardRoad(progress, actions)
     keepFocusedRewardVisible(rewards, frame.body, heading)
-    frame.body.replaceChildren(...(selector ? [selector] : []), ...(rehearsal ? [rehearsal] : []), heading, rewards)
+    frame.body.replaceChildren(...(selector ? [selector] : []), ...(rehearsal ? [rehearsal] : []), ...(offers ? [offers] : []), heading, rewards)
     showPublishedFraming(frame.body, props.readCardFraming)
     controls(frame, props, actions)
     navigation.restore()
   }
   road()
   if (props.initialView === 'wheel') wheel()
-  if (progress) queueMicrotask(() => { if (jump.isConnected) centerLevel(frame.body) })
+  if (progress && !offers) queueMicrotask(() => { if (jump.isConnected) centerLevel(frame.body) })
   return frame.overlay
 }

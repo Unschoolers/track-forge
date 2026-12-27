@@ -4,7 +4,7 @@ import { HttpError } from '../http/http.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
 import { sessionStore, sessionPrincipal } from './deviceSessions.js'
-import { authenticateGuestIdentity, type AccountKind } from './identityStore.js'
+import { authenticateGuestIdentity, type PlayerPrincipal } from './identityStore.js'
 import { admitLegacyGoogleSession } from './guestLink.js'
 import { verifyGoogleIdentity } from './googleIdentity.js'
 import { googleAccountCreationAdmission } from './accountCreationPolicy.js'
@@ -12,7 +12,7 @@ import { resolveRegisteredIdentity } from './registeredIdentity.js'
 export { verifyGoogleUser } from './googleIdentity.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 
-export interface PlayerPrincipal { userId: string; kind: AccountKind }
+export type { PlayerPrincipal } from './identityStore.js'
 
 /** Resolve durable identity once and admit authenticated guest activity before handler work. */
 export async function gamePrincipal(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<PlayerPrincipal> {

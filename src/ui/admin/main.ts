@@ -144,7 +144,8 @@ const tools = { migrations: (send: (body?: Record<string, unknown>) => Promise<u
   return createMigrationsPanel((route, body) => route === 'migrations' ? send() : request(body, route), valid)
 }, players: createPlayersPanel, health: createHealthTool, analytics: createAnalyticsTool, market: createMarketPanel }
 function createAnalyticsTool(_send: () => Promise<unknown>, valid: () => boolean) {
-  return createDataAnalytics(route => request(undefined, route), valid, () => request({}, 'operations/metrics'), 'players')
+  return createDataAnalytics(route => request(undefined, route), valid, () => request({}, 'operations/metrics'), 'players',
+    body => request(body, 'billing'))
 }
 function createHealthTool(send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) {
   const session = epoch

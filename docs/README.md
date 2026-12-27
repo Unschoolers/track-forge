@@ -13,6 +13,7 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [LAN multiplayer](lan-multiplayer.md) | Direct cross-platform discovery and peer transport; Windows/Android verification |
 | [Windows desktop packaging](windows-desktop.md) | Portable EXE contract, release pipeline, runtime dependencies and smoke checks |
 | [Google Play Android bundle](google-play-build.md) | Closed-test AAB build, Play upload signing, and update separation |
+| [Purchases](billing.md) | Stripe and Play coin packs, season Premium, receipts and release checks |
 | [Release identities](release-identities.md) | Installed Android release, game provenance and verifier compatibility |
 | [Event-driven push notifications](push-notifications.md) | Authoritative game events, FCM delivery, owner rules and rollout |
 | [Admin gifting](admin-gifting.md) | Mandatory gifting policies, shared catalog and phased owner-to-player delivery |

@@ -1,3 +1,4 @@
+import { paymentPlatform } from '../billing/paymentPlatform'
 import type { AccountChoice, AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { KeyValueStore } from '@/application/ports/storage'
@@ -207,7 +208,7 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
     clear: () => plugin.clearSession(),
   }, createCloudSessionFetch(storage, build), undefined, android)
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
-  return new CloudProgressClient(api, createNativeIdentity(storage, createGoogleProvider(plugin, sessions), sessions), sessions.fetch, { mode: 'discover', shopStorage: storage, pushDevice: createNativePushDevice(), remembered: {
+  return new CloudProgressClient(api, createNativeIdentity(storage, createGoogleProvider(plugin, sessions), sessions), sessions.fetch, { mode: 'discover', payments: paymentPlatform(), shopStorage: storage, pushDevice: createNativePushDevice(), remembered: {
     read: remembered,
     write: userId => storage.set(STORAGE_KEYS.rememberedCloudAccount, userId),
     clear: () => storage.remove(STORAGE_KEYS.rememberedCloudAccount),

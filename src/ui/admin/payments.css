@@ -1,0 +1,8 @@
+.payments-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.payments-card > :is(input, .data-side, details) { width: 100%; min-width: 0; }
+.payments-card > details > summary { min-height: 44px; padding-block: .7rem; cursor: pointer; }
+.payments-card > .data-metrics > .tf-menu-action { min-width: 0; padding-inline: .4rem; white-space: normal; }

@@ -291,12 +291,30 @@ export function storeSeasonProgress(current: PlayerProgress, season: SeasonDefin
 function grantForgeLevel(current: PlayerProgress, pass: ForgeProgress | undefined, season = winterSeason, acquiredAt = Date.now()): PlayerProgress {
   const previous = playerSeasonPass(current, season.id)?.progress
   if (!pass || pass === previous) return current
+  const saved = playerSeasonPass(current, season.id)?.season
+  return applySeasonSlots(current, saved ?? season, pass, acquiredAt, { previousLevel: previous ? forgeLevel(previous) : -1 })
+}
+
+/** Upgrade the pinned lane without fabricating days, spins, or Cup participation. */
+export function unlockPremium(current: PlayerProgress, season: SeasonDefinition, now: number): PlayerProgress {
+  const previous = playerSeasonPass(current, season.id)
+  if (!season.advanced || season.id === winterSeason.id || (previous && previous.season.revision !== season.revision))
+    throw new Error('Invalid premium season.')
+  if (previous?.season.advanced) return current
+  const pass = previous?.progress ?? { seasonId: season.id, days: [], spins: [] }
+  return applySeasonSlots(current, season, pass, now, { previousLevel: previous ? forgeLevel(pass) : -1, upgrade: true })
+}
+
+function applySeasonSlots(current: PlayerProgress, season: SeasonDefinition, pass: ForgeProgress, acquiredAt: number,
+  { previousLevel, upgrade = false }: { previousLevel: number; upgrade?: boolean }): PlayerProgress {
   let next = storeSeasonProgress(current, season, pass)
-  for (const { day, reward } of seasonSlots(season)) {
-    if (day <= (previous ? forgeLevel(previous) : -1) || day > forgeLevel(pass)) continue
-    if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
-    if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
-    if (reward?.kind === 'background') next = awardSeasonBackground(next, backgroundDefinitionForReward(season.id, reward), acquiredAt)
+  for (const { day, lane, reward } of seasonSlots(season)) {
+    const catchUp = upgrade && day > 0 && lane === 'founder'
+    if ((!catchUp && day <= previousLevel) || day > forgeLevel(pass)) continue
+    if (!reward) continue
+    if (reward.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
+    if (reward.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
+    if (reward.kind === 'background') next = awardSeasonBackground(next, backgroundDefinitionForReward(season.id, reward), acquiredAt)
   }
   return next
 }

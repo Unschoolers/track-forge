@@ -10,6 +10,7 @@ import { readEmailBinding, isEmailSubject } from './emailBinding.js'
 
 export const guestIdentityId = 'guest-identity'
 export type AccountKind = 'guest' | 'registered'
+export interface PlayerPrincipal { userId: string; kind: AccountKind }
 export type GuestIdentityState = 'active' | 'linking' | 'purging' | 'archived'
 export interface GuestIdentity {
   id: typeof guestIdentityId

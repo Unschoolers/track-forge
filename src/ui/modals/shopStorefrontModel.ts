@@ -1,3 +1,4 @@
+import type { BillingPanel } from '../components/billingOffers'
 import type { CarId } from '@/domain/model'
 import type { PaintColor } from '@/domain/progression/carPaint'
 import type { QuestLedger } from '@/domain/progression/quests'
@@ -36,6 +37,7 @@ export type ShopStorefrontResult =
   | { readonly ok: false; readonly message: string; readonly model?: ShopStorefrontModel }
 
 export interface ShopStorefrontActions {
+  readonly billing?: BillingPanel | undefined
   close(): void
   openGarage(car: CarId): void
   submit(request: ShopStorefrontRequest, signal: AbortSignal): Promise<ShopStorefrontResult>

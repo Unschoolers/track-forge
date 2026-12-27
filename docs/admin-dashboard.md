@@ -15,6 +15,10 @@ Distinct reporting accounts per exact content revision, or explicitly reported c
 
 Creator suspension reversal remains available using the existing terminal operator route; the dashboard does not yet include a suspension registry browser. Track review displays a route preview and lets you save the exact signed track for in-game inspection. Cup review displays the name, time and replay traces. These are inspection aids, not proof of a violation.
 
+## Payments (owner-only)
+
+Open **Analytics → Payments** for gross sales by currency, purchased coins, Premium conversion and outstanding deliveries. Search by player ID or #reference. Only retry failed verification, delivery or Play finalization. Refunds and disputes require manual review. See the [billing runbook](billing.md) for status definitions, reporting delays and sandbox setup.
+
 ## Shop Studio (owner-only)
 
 Open **Shop Studio** from Home or the **Studio** group under More. **Base prices** shows one row per upgrade. Enter a price to set it for all car colors in the draft, including unpublished listings. **Mixed** shows the individual prices. They stay separate until you enter a shared price for that upgrade.

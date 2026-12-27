@@ -95,6 +95,7 @@ dependencies {
     implementation project(':capacitor-android')
     implementation "com.google.android.gms:play-services-nearby:19.5.1"
     implementation "com.google.firebase:firebase-messaging:25.0.1"
+    releaseImplementation "com.android.billingclient:billing:9.2.1"
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.robolectric:robolectric:4.17"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

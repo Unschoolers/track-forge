@@ -5,6 +5,7 @@ import { winterSeason, type SeasonDefinition } from '@/domain/progression/season
 import { FORGE_PASS, forgeLevel, isForgeActive, type ForgeSpin } from '@/domain/progression/forgePass'
 import { periodIds } from '@/domain/progression/quests'
 import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
+import { billingPanel } from './components/billingOffers'
 import { createForgePassModal, type ForgePassProps } from '@/ui/modals/forgePassModal'
 import { createPromotionModal, shouldShowPromotion, seasonPromotion } from '@/ui/modals/promotion'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
@@ -129,7 +130,12 @@ export function renderCampaign(overlay: CampaignOverlay, controller: UiControlle
   }
   return createForgePassModal({
     now, close, readPoster: runtime.readPoster, readCardFraming: runtime.readCardFraming, daily: ledger.daily, progress: selected.progress,
-    season: selected.season, seasons: options, featured: featuredPaintCar ?? null,
+    season: selected.season, seasons: options,
+    billing: billingPanel(cloud, () => {
+      if (controller.snapshot().overlay !== overlay || cloud.snapshot()?.userId !== overlay.owner) return
+      controller.dispatch({ type: 'close-overlay' })
+      controller.dispatch({ type: 'open-forge-pass' })
+    }, true), featured: featuredPaintCar ?? null,
     rehearsal: rehearsalControls(cloud, controller, overlay, now),
     spin: async spin => {
       const result = await request(spin)

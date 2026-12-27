@@ -5,6 +5,7 @@ import { isShopEffect, type ShopKey } from '@/domain/progression/shopCatalog'
 import { shopEffectColor, shopTrialItem, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { ShopReceipt } from '@/domain/progression/shopCommand'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { billingPanel } from './components/billingOffers'
 import { showShopReveal } from './components/shopReveal'
 import { garageShopTrialActions } from './garageShopTrialActions'
 import { createShopModal, refreshShopModal, type ShopStorefrontModel } from './modals/shopModal'
@@ -40,6 +41,7 @@ export class ShopPresenter {
     const builds = createPlayerBuilds(overlay.draft ?? state.preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS)
     this.root = createShopModal(this.model(), {
       close, secureAccount,
+      billing: billingPanel(runtime.cloudProgress, () => { this.refresh() }),
       openGarage: car => this.openGarage(car),
       registerCleanup: cleanup => { this.cleanup = cleanup },
       refreshOffers: () => { void this.session.load() },

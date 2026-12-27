@@ -33,3 +33,11 @@ describe('production Cosmos configuration', () => {
     expect(() => getConfig()).toThrow(HttpError)
   })
 })
+
+it('opens the dedicated billing test database only in explicit test mode', () => {
+  configured()
+  vi.stubEnv('TRACKFORGE_COSMOS_DATABASE_ID', 'trackforge-billing-test')
+  expect(() => getConfig()).toThrow(HttpError)
+  vi.stubEnv('TRACKFORGE_BILLING_MODE', 'test')
+  expect(getConfig().databaseId).toBe('trackforge-billing-test')
+})
