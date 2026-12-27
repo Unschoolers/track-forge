@@ -211,3 +211,30 @@
   height: 44px;
   pointer-events: auto;
 }
+
+.editor-screen .status-pill.editor-issue {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  left: calc(50% + 1.8rem);
+  width: min(24rem, calc(100% - 21rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-width: none;
+  padding: .35rem .5rem .35rem .75rem;
+  white-space: normal;
+  overflow: visible;
+  pointer-events: auto;
+  font-size: .82rem;
+  line-height: 1.25;
+}
+.editor-issue-copy { display: grid; gap: .15rem; flex: 1; overflow-wrap: anywhere; }
+.editor-issue-copy strong { color: #ffb49d; font-size: .76rem; }
+.editor-screen .editor-issue .diagnostic-repair { min-width: 44px; min-height: 44px; padding: .3rem; }
+.editor-screen:has(.editor-issue) { --editor-diagnostic-top: calc(12rem + env(safe-area-inset-top)); }
+@media (max-width: 520px), (max-width: 600px) and (orientation: portrait) {
+  .editor-screen .status-pill.editor-issue {
+    top: calc(12rem + env(safe-area-inset-top));
+    left: 50%;
+    width: calc(100% - 2rem);
+  }
+  .editor-screen:has(.editor-issue) { --editor-diagnostic-top: calc(19rem + env(safe-area-inset-top)); }
+}

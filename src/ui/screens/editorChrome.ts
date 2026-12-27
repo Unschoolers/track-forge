@@ -54,7 +54,7 @@ export function createEditorChrome(
   if (!readOnly) screen.append(createEditorToolPalette(state, actions))
   screen.append(
     createEditorHistoryActions(state, actions, readOnly),
-    createEditorStatus(state, geometry),
+    createEditorStatus(state, geometry, actions.camera),
   )
   const drawers = [...screen.querySelectorAll<HTMLDetailsElement>('.editor-toolbox-drawer, .editor-view-drawer')]
   for (const drawer of drawers) {

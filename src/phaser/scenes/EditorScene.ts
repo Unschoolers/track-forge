@@ -1,3 +1,5 @@
+import { editorIssues } from '@/application/editor/editorIssues'
+import { renderEditorIssues } from '@/phaser/rendering/editorIssues'
 import type { SceneControllerPort } from '@/phaser/sceneControllerPort'
 import { renderSplitPreview, renderSplitDrag, renderJunctions, syncSplitStatus } from '@/phaser/rendering/splitPreview'
 import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotationPreview'
@@ -423,7 +425,7 @@ export class EditorScene extends Phaser.Scene {
     const trackChanged = trackId !== this.cameraTrackId
     const request = snapshot.editorUi.cameraRequest
     const requestedAction = request && request.sequence !== this.lastCameraRequest ? request.action : undefined
-    const cameraAction = trackChanged ? 'fit' : requestedAction
+    const cameraAction = trackChanged ? this.initialFrame(snapshot) : requestedAction
     this.cameraTrackId = trackId
     this.lastCameraRequest = request?.sequence ?? -1
     if (cameraAction) {
@@ -433,6 +435,12 @@ export class EditorScene extends Phaser.Scene {
     // Phaser creates a new camera each time the scene starts.
     if (cameraChanged || !previousRenderState) this.applyCamera()
     return cameraChanged
+  }
+
+  private initialFrame(snapshot: AppSnapshot): Parameters<typeof applyEditorCameraAction>[1] {
+    if (!snapshot.editor.points.length) return 'fit'
+    const position = editorIssues(snapshot, this.trackGeometry().path)[0]?.position
+    return position ? { issueIndex: 0, position } : 'fit'
   }
 
   private frameCourse(cameraAction: Parameters<typeof applyEditorCameraAction>[1], snapshot: AppSnapshot): void {
@@ -778,6 +786,7 @@ export class EditorScene extends Phaser.Scene {
       const preview = this.editorInput.splitPreview()
       if (preview) renderSplitDrag(this.overlayGraphics, preview, this.editorCamera.zoom)
     }
+    renderEditorIssues(this.overlayGraphics, geometry.path, editorIssues(snapshot, geometry.path), this.editorCamera.zoom)
     this.renderSelectedScenery(snapshot)
     this.lastOverlayZoom = this.editorCamera.zoom
     renderRecoveryCheckpoints(

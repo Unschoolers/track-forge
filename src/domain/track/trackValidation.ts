@@ -9,14 +9,14 @@ import {
   type Track,
   type Vector2,
 } from '@/domain/model'
-import { jumpValidationMessage } from '@/domain/track/jumpValidation'
-import type { RoadPath } from '@/domain/track/pathBuilder'
+import { jumpValidationIssues, jumpValidationMessage } from '@/domain/track/jumpValidation'
+import { trackPointSectionId, type RoadPath } from '@/domain/track/pathBuilder'
 import { EDITOR_LIMITS } from '@/domain/editor/editorGeometry'
 import { MAX_ROAD_CONTROL_LENGTH, roadControlLength } from '@/domain/track/roadLength'
 import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { createRace } from '@/domain/race/raceFactory'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { roadSplitValidationMessage } from './roadSplits'
+import { roadSplitValidationIssues, roadSplitValidationMessage } from './roadSplits'
 
 const geometry = new TrackGeometryService()
 
@@ -37,6 +37,15 @@ export interface TrackValidationResult {
   readonly message: string
 }
 
+export interface TrackIssue {
+  readonly message: string
+  readonly position?: Vector2
+  readonly sectionId?: string
+}
+
+const TOO_SHORT = 'Track is too short'
+const MISSING_CHECKPOINTS = 'Incomplete track · Add a checkpoint in the editor'
+
 function isFiniteVector(value: Vector2): boolean {
   return Number.isFinite(value.x) && Number.isFinite(value.y)
 }
@@ -45,23 +54,38 @@ function validSceneryPlacement(value: Vector2 & SceneryTransform): boolean {
   return isFiniteVector(value) && normalizeSceneryTransform(value) !== undefined
 }
 
-function validTrackData(track: Track): boolean {
-  return track.name.trim().length > 0 && isLightingMode(track.lighting) &&
-    track.points.every(point => isFiniteVector(point) && isSurfaceId(point.surface)) &&
-    track.trees.every(tree => validSceneryPlacement(tree) && (tree.season === undefined || isTreeSeason(tree.season))) &&
-    (track.scenery ?? []).every(validSceneryPlacement)
+function invalidSceneryIssue(track: Track): TrackIssue | undefined {
+  const invalidTree = track.trees.find(tree =>
+    !validSceneryPlacement(tree) || (tree.season !== undefined && !isTreeSeason(tree.season)))
+  const invalid = invalidTree ?? track.scenery?.find(item => !validSceneryPlacement(item))
+  if (!invalid) return undefined
+  const position = isFiniteVector(invalid) ? { x: invalid.x, y: invalid.y } : undefined
+  return {
+    message: invalidTree ? 'Remove or replace the invalid tree' : 'Remove or replace the invalid scenery item',
+    ...(position ? { position } : {}),
+  }
+}
+
+function trackDataIssue(track: Track): TrackIssue | undefined {
+  if (!track.name.trim().length) return { message: 'Name the track in the editor menu' }
+  if (!isLightingMode(track.lighting)) return { message: 'Reopen or re-import the track to restore its lighting' }
+  const index = track.points.findIndex(point => !isFiniteVector(point) || !isSurfaceId(point.surface))
+  const point = track.points[index]
+  if (!point) return invalidSceneryIssue(track)
+  return {
+    sectionId: trackPointSectionId(point, index),
+    ...(isFiniteVector(point)
+      ? { message: 'Paint the marked road with a valid surface', position: { x: point.x, y: point.y } }
+      : { message: 'Remove or redraw the road point with an invalid position' }),
+  }
+}
+
+function circuitIsOpen(first: Vector2 | undefined, last: Vector2 | undefined): boolean {
+  return !first || !last || Math.hypot(first.x - last.x, first.y - last.y) >= TRACK_CLOSE_DISTANCE
 }
 
 /** Validate authored controls before expanding them into sampled road geometry. */
 function validateTrackLayout(track: Track): TrackValidationResult | undefined {
-  if (!validTrackData(track)) {
-    return {
-      ready: false,
-      code: 'invalid-data',
-      message: 'Track data is invalid',
-    }
-  }
-
   const pointToPoint = normalizeRouteKind(track.routeKind) === 'point-to-point'
   if (track.points.length < (pointToPoint ? 2 : 9)) {
     return {
@@ -77,11 +101,7 @@ function validateTrackLayout(track: Track): TrackValidationResult | undefined {
 
   const first = track.points[0]
   const last = track.points.at(-1)
-  if (
-    !pointToPoint && (first === undefined ||
-    last === undefined ||
-    Math.hypot(first.x - last.x, first.y - last.y) >= TRACK_CLOSE_DISTANCE)
-  ) {
+  if (!pointToPoint && circuitIsOpen(first, last)) {
     return {
       ready: false,
       code: 'open-loop',
@@ -115,14 +135,15 @@ function hasUsableCheckpoint(track: Track, path: RoadPath, routeKind: RouteKind)
 }
 
 export function validateTrack(track: Track, totalLength: number, path?: RoadPath): TrackValidationResult {
+  if (trackDataIssue(track)) return { ready: false, code: 'invalid-data', message: 'Track data is invalid' }
   const layoutError = validateTrackLayout(track)
   if (layoutError) return layoutError
 
-  if (totalLength < EDITOR_LIMITS.minimumTrackLength) {
+  if (trackIsTooShort(totalLength)) {
     return {
       ready: false,
       code: 'too-short',
-      message: 'Track is too short',
+      message: TOO_SHORT,
     }
   }
 
@@ -134,8 +155,48 @@ export function validateTrack(track: Track, totalLength: number, path?: RoadPath
   if (splitError) return { ready: false, code: 'invalid-split', message: splitError }
 
   if (!hasUsableCheckpoint(track, compiledPath, routeKind)) {
-    return { ready: false, code: 'missing-checkpoints', message: 'Incomplete track · Add a checkpoint in the editor' }
+    return { ready: false, code: 'missing-checkpoints', message: MISSING_CHECKPOINTS }
   }
 
   return { ready: true, code: 'ready', message: 'Track ready' }
+}
+
+function trackIsTooShort(totalLength: number): boolean {
+  return totalLength < EDITOR_LIMITS.minimumTrackLength
+}
+
+function trackLayoutIssue(track: Track, layout: TrackValidationResult): TrackIssue {
+  const last = track.points.at(-1)
+  const message = layout.code === 'invalid-data' ? 'Move the finish away from the start' : layout.message
+  if (!last || (layout.code !== 'open-loop' && layout.code !== 'invalid-data')) return { message }
+  return {
+    message,
+    position: { x: last.x, y: last.y },
+    sectionId: trackPointSectionId(last, track.points.length - 1),
+  }
+}
+
+function uniqueTrackIssues(issues: readonly TrackIssue[]): readonly TrackIssue[] {
+  const seen = new Set<string>()
+  return issues.filter(issue => {
+    const key = JSON.stringify([issue.message, issue.sectionId, issue.position?.x, issue.position?.y])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/** Collect current, actionable blockers from the compiled editor route. */
+export function trackIssues(track: Track, path: RoadPath): readonly TrackIssue[] {
+  const dataIssue = trackDataIssue(track)
+  if (dataIssue) return [dataIssue]
+  const layout = validateTrackLayout(track)
+  const issues: TrackIssue[] = layout ? [trackLayoutIssue(track, layout)] : []
+  if (layout && layout.code !== 'open-loop') return issues
+  if (trackIsTooShort(path.totalLength)) issues.push({ message: 'Extend the road to make it race ready' })
+  issues.push(...jumpValidationIssues(track, path), ...roadSplitValidationIssues(track, path))
+  if (!hasUsableCheckpoint(track, path, normalizeRouteKind(track.routeKind))) {
+    issues.push({ message: MISSING_CHECKPOINTS })
+  }
+  return uniqueTrackIssues(issues)
 }

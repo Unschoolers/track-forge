@@ -31,6 +31,7 @@ export const EDITOR_TOOLS = [
 export type EditorSurface = (typeof EDITOR_SURFACES)[number]
 export type EditorTool = (typeof EDITOR_TOOLS)[number]
 export type EditorCameraAction = 'zoom-in' | 'zoom-out' | 'fit'
+  | { readonly issueIndex: number; readonly position?: Vector2 }
 
 export const EDITOR_LIMITS = {
   closeDistance: 74,

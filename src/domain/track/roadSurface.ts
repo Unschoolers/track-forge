@@ -21,6 +21,7 @@ export interface RoadSurfaceSample {
 
 /** Vertex indices follow travel order. Segment ownership stays in authored order. */
 export interface JumpLip {
+  readonly crestHeight?: number
   readonly direction: 1 | -1
   readonly runId: string
   readonly startIndex: number
@@ -112,6 +113,40 @@ function buildJumpLips(path: RoadStructurePath, terrainSurface: TerrainSurface, 
       segmentLength: length, height, grade,
     }]
   })
+}
+
+interface RampBase {
+  readonly start: number
+  readonly end: number
+  readonly grade: number
+}
+
+// Only formerly invalid lips need a raised deck. Walk in driving order so the
+// ramp keeps climbing when smoothed ground falls away beyond the hilltop.
+// Key by incoming segment, never the ordinary road on the far side of the lip.
+function supportCrest(path: RoadStructurePath, terrain: TerrainSurface, lip: JumpLip, bases: Map<number, RampBase>): JumpLip {
+  if (lip.grade > 0) return lip
+  let index = lip.startIndex
+  let crest = terrain.heightAt(path.points[index] ?? lip.center)
+  const rise = WORLD_ELEVATION.levelHeight / lip.length
+  for (let count = 0; count < path.points.length && index !== lip.afterIndex; count++) {
+    const next = sampleIndex(path, index + lip.direction)
+    const from = path.points[index]
+    const to = path.points[next]
+    if (!from || !to) break
+    const height = Math.max(crest, terrain.heightAt(to))
+    const length = Math.hypot(to.x - from.x, to.y - from.y)
+    const grade = lip.direction * Math.atan2(height - crest + length * rise, length)
+    if (lip.direction === 1) bases.set(index, { start: crest, end: height, grade })
+    else bases.set(next, { start: height, end: crest, grade })
+    crest = height
+    index = next
+  }
+  return { ...lip, crestHeight: crest, height: crest + WORLD_ELEVATION.levelHeight, grade: Math.atan(rise) }
+}
+
+function deckLift(base: RampBase | undefined, ratio: number, terrainHeight: number): number {
+  return base ? Math.max(0, base.start + (base.end - base.start) * ratio - terrainHeight) : 0
 }
 
 /** Signed distance along and across the lip's launch direction. */
@@ -234,6 +269,24 @@ function createTerrainSampler(terrain: TerrainSurface) {
   }
 }
 
+function composeRoadSamples(
+  path: RoadStructurePath, terrainSurface: TerrainSurface, structure: StructureProfile,
+  bases: ReadonlyMap<number, RampBase>,
+): ComposedSurfaceSample[] {
+  return path.points.map((point, index) => {
+    const terrainHeight = terrainSurface.heightAt(point)
+    const relative = structure.at(index)
+    const structureHeight = relative.height + deckLift(bases.get(index), 0, terrainHeight)
+    return {
+      terrainHeight,
+      structureHeight,
+      height: terrainHeight + structureHeight,
+      material: terrainSurface.materialAt(point),
+      structureRunId: relative.runId,
+    }
+  })
+}
+
 export function buildRoadSurfaceProfile(
   path: RoadStructurePath,
   terrainSurface: TerrainSurface,
@@ -241,23 +294,15 @@ export function buildRoadSurfaceProfile(
 ): RoadSurfaceProfile {
   const jumpDirection = path.closed && reversed ? -1 : 1
   const structure = buildRoadStructureProfile(path, jumpDirection)
-  const composed = path.points.map((point, index) => {
-    const terrainHeight = terrainSurface.heightAt(point)
-    const relative = structure.at(index)
-    return {
-      terrainHeight,
-      structureHeight: relative.height,
-      height: terrainHeight + relative.height,
-      material: terrainSurface.materialAt(point),
-      structureRunId: relative.runId,
-    }
-  })
-  const jumpRuns = new Map(structure.runs.filter(run => run.kind === 'jump').map(run => [run.id, run]))
+  const bases = new Map<number, RampBase>()
   const jumpLips = buildJumpLips(path, terrainSurface, structure, jumpDirection)
+    .map(lip => supportCrest(path, terrainSurface, lip, bases))
+  const composed = composeRoadSamples(path, terrainSurface, structure, bases)
+  const jumpRuns = new Map(structure.runs.filter(run => run.kind === 'jump').map(run => [run.id, run]))
   const jumpLipIndex = createJumpLipIndex(path, jumpLips)
   const calculateGrade = createGradeSampler(path, composed, jumpRuns, jumpDirection)
   const samples: readonly RoadSurfaceSample[] = composed.map(
-    (sample, index) => ({ ...sample, grade: calculateGrade(index) }),
+    (sample, index) => ({ ...sample, grade: bases.get(index)?.grade ?? calculateGrade(index) }),
   )
   const gradeAt = (pathIndex: number): number => samples[sampleIndex(path, pathIndex)]?.grade ?? 0
   const sampleTerrain = createTerrainSampler(terrainSurface)
@@ -279,10 +324,12 @@ export function buildRoadSurfaceProfile(
       const index = direction === 1 ? sampleIndex(path, pathIndex) : nextIndex
       const point = position ?? path.points[nextIndex]
       if (!point) return { terrainHeight: 0, structureHeight: 0, height: 0, grade: 0, material: 'grass', structureRunId: null }
-      const relative = structure.at(index, direction === 1 ? 1 : 0)
+      const ratio = direction === 1 ? 1 : 0
+      const relative = structure.at(index, ratio)
       const terrainHeight = terrainSurface.heightAt(point)
+      const structureHeight = relative.height + deckLift(bases.get(index), ratio, terrainHeight)
       return {
-        terrainHeight, structureHeight: relative.height, height: terrainHeight + relative.height,
+        terrainHeight, structureHeight, height: terrainHeight + structureHeight,
         grade: gradeAt(index), material: terrainSurface.materialAt(point), structureRunId: relative.runId,
       }
     },
@@ -304,10 +351,13 @@ export function buildRoadSurfaceProfile(
       const segment = resolveJumpBoundary(path, structure, nearest, position, jumpLipIndex.get(nearest.index))
       const relative = structure.at(segment.index, segment.ratio)
       const { terrainHeight, material } = sampleTerrain(position)
+      const structureHeight = bases.size
+        ? relative.height + deckLift(bases.get(segment.index), segment.ratio, terrainHeight)
+        : relative.height
       return {
         terrainHeight,
-        structureHeight: relative.height,
-        height: terrainHeight + relative.height,
+        structureHeight,
+        height: terrainHeight + structureHeight,
         grade: segmentGrade(segment.index, segment.ratio, relative.runId),
         material,
         structureRunId: relative.runId,

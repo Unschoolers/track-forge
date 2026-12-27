@@ -117,3 +117,20 @@ side when driving in reverse. Check both daylight and night at driving zoom.
 
 Run the focused checks with
 `npx vitest run tests/domain/terrainLevelIntegration.test.ts tests/phaser/roadGradeTreatment.test.ts tests/phaser/hillMaterialField.test.ts tests/phaser/roadShoulder.test.ts`.
+
+## Hilltop jumps and editor validation
+
+A jump whose final slope would be flat or downhill keeps the highest terrain
+base reached so far in travel order, plus the existing one-level ramp rise.
+This supports a jump off a two-level hill without lowering the hill, moving
+the takeoff, or raising the landing. Previously valid upward ramps retain
+their lane-specific slope. Bridges still add their own height above local
+terrain. The course format is unchanged. Use the new physics digest for
+new races and keep active Cups on their pinned verifier. Rollback restores
+the previous validation rule, so affected courses may be unplayable there.
+
+The editor checks the current draft after edits, including undo and redo.
+Red markers locate problems. Show centers the selected issue and Next cycles
+through blockers. Global issues such as missing checkpoints have no invented
+map location. The editor reuses the compiled path and caches results for
+the current draft. Camera movement does not update the track or history.
