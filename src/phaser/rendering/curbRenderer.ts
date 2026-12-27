@@ -26,29 +26,30 @@ const CURB_COLORS = {
 } as const
 
 export function buildCurbSegments(path: RoadPath): readonly CurbSegment[] {
+  if (path.points.length < 5) return []
+  const segments = sectionCurbs(path)
+  for (const arm of path.splits ?? []) segments.push(...sectionCurbs(arm.path, true))
+  return segments
+}
+
+const CLEAR_SAMPLES = 18
+function sectionCurbs(path: RoadPath, branch = false): CurbSegment[] {
   const points = path.points
-  if (points.length < 5) return []
+
   const segments: CurbSegment[] = []
   const from = path.closed ? 0 : 2
-  const to = path.closed ? points.length : points.length - 2
+  const to = points.length - from
 
   for (let index = from; index < to; index += 2) {
+    if (inMouth(path, index, branch)) continue
     const previous = points[(index - 2 + points.length) % points.length]
     const current = points[index]
     const next = points[(index + 2) % points.length]
-    if (!previous || !current || !next || current.surface !== 'street') {
+    if (!previous || !next || current?.surface !== 'street') {
       continue
     }
-    const incoming = Math.atan2(
-      current.y - previous.y,
-      current.x - previous.x,
-    )
-    const outgoing = Math.atan2(next.y - current.y, next.x - current.x)
-    const turn = Math.atan2(
-      Math.sin(outgoing - incoming),
-      Math.cos(outgoing - incoming),
-    )
-    if (Math.abs(turn) < 0.015) continue
+    const turn = curbTurn(previous, current, next)
+    if (!turn) continue
 
     const dx = next.x - previous.x
     const dy = next.y - previous.y
@@ -76,7 +77,7 @@ export function buildCurbSegments(path: RoadPath): readonly CurbSegment[] {
         y: center.y + tangent.y * halfLength,
       },
       width: ROAD_GEOMETRY.curbOuter - ROAD_GEOMETRY.curbInner,
-      color: segments.length % 2 === 0 ? 'red' : 'white',
+      color: curbColor(segments.length),
     })
   }
   const blocked = junctionMarkingMask(path)
@@ -206,4 +207,26 @@ export function renderStartGridPreview(
     graphics.strokeRoundedRect(-16, -8, 32, 16, 4)
     graphics.restore()
   }
+}
+
+function inMouth(path: RoadPath, index: number, branch: boolean): boolean {
+  if (branch) return Math.min(index, path.points.length - index) < CLEAR_SAMPLES
+  return !!path.splits?.some(arm => Math.min(Math.abs(index - arm.entryIndex), Math.abs(index - arm.exitIndex)) < CLEAR_SAMPLES)
+}
+
+function curbTurn(previous: Vector2, current: Vector2, next: Vector2): number {
+  const incoming = Math.atan2(
+    current.y - previous.y,
+    current.x - previous.x,
+  )
+  const outgoing = Math.atan2(next.y - current.y, next.x - current.x)
+  const turn = Math.atan2(
+    Math.sin(outgoing - incoming),
+    Math.cos(outgoing - incoming),
+  )
+  return Math.abs(turn) < 0.015 ? 0 : turn
+}
+
+function curbColor(index: number): CurbSegment['color'] {
+  return index % 2 === 0 ? 'red' : 'white'
 }

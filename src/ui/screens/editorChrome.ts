@@ -30,7 +30,8 @@ export interface EditorChromeActions extends EditorFrameActions {
   readonly previewSceneryRotation?: (target: ScenerySelection, rotation: number | null) => void
   readonly tool: (tool: EditorTool) => void
   readonly surface: (surface: EditorSurface) => void
-  readonly decoration: (decoration: RoadDecorationBrush) => void
+  readonly splitAction?: (action: 'cancel' | 'remove') => void
+ readonly decoration: (decoration: RoadDecorationBrush) => void
   readonly structure: (structure: RoadStructure) => void
   readonly terrainMode: (mode: TerrainBrushMode) => void
   readonly terrainRadius: (radius: TerrainBrushRadius) => void

@@ -2,7 +2,7 @@ import { ROAD_GEOMETRY } from '@/domain/config'
 import type { TrackPoint } from '@/domain/model'
 import type { RoadPathPoint } from '@/domain/track/pathBuilder'
 import type { RoadDecoration } from '@/domain/track/roadDecoration'
-import type { RoadRibbonSample, TrackGeometry } from '@/domain/track/trackGeometry'
+import { buildRoadRibbon, type RoadRibbonSample, type TrackGeometry } from '@/domain/track/trackGeometry'
 import { junctionMarkingMask } from './crossingPresentation'
 import type { WorldBounds } from './environments/groundTexture'
 import { type DecorationPolygon, RoadStamp, STAMPS } from './roadDecorationArt'
@@ -87,13 +87,45 @@ function drawSection(layout: Layout, first: number, end: number, kind: RoadDecor
   }
 }
 
+const ARROW = { offset: 16, portion: 0.25, width: 12, rise: 8, depth: 5, gap: 11, alpha: 0.93 }
+
+function directionMark(sample: RoadRibbonSample, direction: number, night: boolean): DecorationMark {
+  const stamp = new RoadStamp(sample, direction, night)
+  const { width, rise, depth, gap, alpha } = ARROW
+  for (const y of [0, gap]) {
+    stamp.polygons.push({ color: y ? stamp.yellow : stamp.white, alpha, points: [
+      stamp.point([-width, y - rise]), stamp.point([0, y]), stamp.point([width, y - rise]),
+      stamp.point([width, y - rise - depth]), stamp.point([0, y - depth]), stamp.point([-width, y - rise - depth]),
+    ] })
+  }
+  return mark(stamp)
+}
+
+function junctionMarks(geometry: TrackGeometry, night: boolean): DecorationMark[] {
+  const marks: DecorationMark[] = []
+  const direction = geometry.start.reversed ? -1 : 1
+  for (const arm of geometry.path.splits ?? []) {
+    for (const [road, start, end] of [
+      [geometry.ribbon, arm.entryIndex, arm.exitIndex],
+      [buildRoadRibbon(arm.path), 0, arm.path.points.length - 1],
+    ] as const) {
+      const inset = Math.min(ARROW.offset, Math.round((end - start) * ARROW.portion))
+      const first = road[start + inset]
+      const last = road[end - inset]
+      if (first && last) marks.push(directionMark(first, direction, night), directionMark(last, direction, night))
+    }
+  }
+  return marks
+}
+
 /** Resolve only during a road rebuild. The geometry cache intentionally ignores cosmetics. */
 export function buildRoadDecorations(
   geometry: TrackGeometry, points: readonly TrackPoint[], night: boolean,
 ): readonly DecorationMark[] {
   const { path, ribbon } = geometry
-  if (!points.some(point => point.decoration) || ribbon.length < MINIMUM_SAMPLES) return []
-  const layout: Layout = { geometry, night, blocked: junctionMarkingMask(path), marks: [] }
+  const marks = junctionMarks(geometry, night)
+  if (!points.some(point => point.decoration) || ribbon.length < MINIMUM_SAMPLES) return marks
+  const layout: Layout = { geometry, night, blocked: junctionMarkingMask(path), marks }
   const limit = path.closed ? ribbon.length : ribbon.length - 1
   for (let first = 0; first < limit;) {
     const point = ribbon[first]?.center

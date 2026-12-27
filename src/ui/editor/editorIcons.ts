@@ -17,6 +17,7 @@ const paths = {
   clear: 'M3 6h18 M8 6V4h8v2 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
   load: 'M3 7h6l2 3h10v10H3z M3 10V5h7',
   race: 'M8 4v16l13-8z',
+  split: 'M12 21v-4C12 11 5 12 5 6V3M2 6l3-3 3 3 M12 17c0-6 7-5 7-11V3M16 6l3-3 3 3',
   draw: 'm4 20 4-1 12-12-3-3L5 16z M14 7l3 3',
   select: 'M5 3v16l5-5 3 7 3-2-3-6h7z',
   insert: 'M3 19 9 13 15 7 M16 3v10 M11 8h10',

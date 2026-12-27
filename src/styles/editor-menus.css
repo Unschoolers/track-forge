@@ -65,7 +65,17 @@
   padding: .45rem;
   max-width: calc(100vw - 1rem);
 }
-.editor-screen .editor-toolbox-items { top: calc(100% + .25rem); left: 0; width: min(17rem, calc(100vw - 1rem)); }
+.editor-screen .editor-split-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  width: min(100%, 34rem);
+  justify-self: center;
+  padding-inline: .5rem;
+}
+.editor-screen .editor-split-row .label { white-space: normal; line-height: 1.25; }
+.editor-screen .editor-split-row button { min-height: 44px; padding-inline: .75rem; }
+.editor-screen .editor-toolbox-items { max-height: calc(100dvh - 9rem); overflow-y: auto; top: calc(100% + .25rem); left: 0; width: min(17rem, calc(100vw - 1rem)); }
 .editor-screen .editor-toolbox-items .tool-button {
   display: flex;
   align-items: center;

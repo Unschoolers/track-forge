@@ -62,6 +62,7 @@ export function createEditorContextDock(
   state: Pick<AppSnapshot, 'editorUi' | 'editor'>,
   actions: {
     readonly surface: (surface: EditorSurface) => void
+    readonly splitAction?: (action: 'cancel' | 'remove') => void
     readonly decoration: (decoration: RoadDecorationBrush) => void
     readonly structure: (structure: RoadStructure) => void
     readonly terrainMode: (mode: TerrainBrushMode) => void
@@ -72,6 +73,11 @@ export function createEditorContextDock(
   const dock = element('footer', 'editor-context-dock')
   dock.dataset.editorContextDock = ''
   dock.dataset.layout = state.editorUi.tool === 'terrain' ? 'two-row' : 'one-row'
+
+  if (state.editorUi.tool === 'split') {
+    dock.append(splitControls(state.editorUi, actions.splitAction))
+    return dock
+  }
 
   if (state.editorUi.tool === 'decorate') {
     appendDecorationControls(dock, state.editorUi.decoration ?? 'crosswalk', actions.decoration)
@@ -84,25 +90,7 @@ export function createEditorContextDock(
   }
 
   if (state.editorUi.tool === 'tree') {
-    const environmentId = state.editor.environmentId
-    const environment = getTrackEnvironment(environmentId)
-    const kinds = SCENERY_KINDS_BY_ENVIRONMENT[environmentId]
-    const selected = normalizeEditorSceneryChoice(state.editorUi.sceneryChoice, environmentId)
-    const choices = [
-      ...(environmentId === 'kids-room' ? [] : [sceneryChoice('tree', 'Tree', selected, actions.scenery)]),
-      ...kinds.flatMap((kind) => {
-        const prop = environment.scenery[kind]
-        return prop ? [sceneryChoice(kind, prop.label, selected, actions.scenery)] : []
-      }),
-      sceneryChoice('erase-scenery', 'Erase', selected, actions.scenery),
-    ]
-    const group = createSegmentedButtons('Scenery', choices)
-    if (choices.length > 3) {
-      group.classList.add('editor-scenery-choices')
-      if (environmentId === 'kids-room') group.classList.add('editor-scenery-choices-kids-room')
-      dock.dataset.layout = 'two-row'
-    }
-    dock.append(createContextRow(group))
+    appendSceneryChoices(dock, state, actions)
     return dock
   }
 
@@ -312,4 +300,41 @@ function appendTerrainControls(
       ),
     ),
   )
+}
+
+function splitControls(editorUi: AppSnapshot['editorUi'], actionHandler: Parameters<typeof createEditorContextDock>[1]['splitAction']) {
+  const status = editorUi.splitStatus
+  const hint = status?.hint || 'Draw from the road and snap back farther along.'
+  const row = createContextRow(element('span', 'label', hint))
+  row.classList.add('editor-split-row')
+  row.setAttribute('aria-live', 'polite')
+  if (status?.draft || status?.selected) {
+    const action = status.selected ? 'remove' : 'cancel'
+    row.append(button(status.selected ? 'Remove split' : 'Cancel', `split-${action}`,
+      () => actionHandler?.(action), 'editor-segmented-button'))
+  }
+  return row
+}
+
+function appendSceneryChoices(dock: HTMLElement, state: Pick<AppSnapshot, 'editorUi' | 'editor'>,
+  actions: Parameters<typeof createEditorContextDock>[1]) {
+  const environmentId = state.editor.environmentId
+  const environment = getTrackEnvironment(environmentId)
+  const kinds = SCENERY_KINDS_BY_ENVIRONMENT[environmentId]
+  const selected = normalizeEditorSceneryChoice(state.editorUi.sceneryChoice, environmentId)
+  const choices = [
+    ...(environmentId === 'kids-room' ? [] : [sceneryChoice('tree', 'Tree', selected, actions.scenery)]),
+    ...kinds.flatMap((kind) => {
+      const prop = environment.scenery[kind]
+      return prop ? [sceneryChoice(kind, prop.label, selected, actions.scenery)] : []
+    }),
+    sceneryChoice('erase-scenery', 'Erase', selected, actions.scenery),
+  ]
+  const group = createSegmentedButtons('Scenery', choices)
+  if (choices.length > 3) {
+    group.classList.add('editor-scenery-choices')
+    if (environmentId === 'kids-room') group.classList.add('editor-scenery-choices-kids-room')
+    dock.dataset.layout = 'two-row'
+  }
+  dock.append(createContextRow(group))
 }

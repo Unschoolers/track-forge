@@ -145,6 +145,7 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
   const geometry = context.runtime.geometry.get({
     routeKind: state.editor.routeKind,
     points: state.editor.points,
+    splits: state.editor.splits,
     terrain: state.editor.terrain,
     ...(state.editor.start ? { start: state.editor.start } : {}),
   })
@@ -168,6 +169,7 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
               type: 'set-editor-surface',
               surface,
             }),
+          splitAction: (action) => context.controller.dispatch({ type: 'request-split-action', action }),
           decoration: (decoration) =>
             context.controller.dispatch({ type: 'set-editor-decoration', decoration }),
           structure: (structure) =>

@@ -10,6 +10,7 @@ const tools: readonly {
   readonly shortLabel: string
 }[] = [
   { id: 'draw', icon: 'draw', label: 'Draw road', shortLabel: 'Road' },
+  { id: 'split', icon: 'split', label: 'Split road', shortLabel: 'Split' },
   { id: 'select', icon: 'select', label: 'Move points', shortLabel: 'Select' },
   { id: 'insert', icon: 'insert', label: 'Add point on road', shortLabel: 'Add point' },
   { id: 'start', icon: 'start', label: 'Place start line', shortLabel: 'Start' },

@@ -6,11 +6,35 @@ import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { createEditorState, type EditorCommand } from '@/domain/editor/editorState'
+import { splitStage } from '../fixtures/splitStage'
 
 const editor = new EditorSession({ save: () => true }, () => 500)
 const stored = createStarterTrack(asTrackId('draft-persistence'), 100)
 
 describe('editor draft dirty state', () => {
+  it('treats a splitter as a race edit and becomes clean again on undo', () => {
+    const { splits, ...track } = splitStage()
+    const split = splits?.[0]
+    if (!split) throw new Error('Missing fixture split')
+    const saved: Track = {
+      ...track,
+      creatorChallenge: { car: 'red', laps: 1, time: 1, frames: [
+        { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+        { t: 1, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+      ] },
+      raceRevision: 42,
+    }
+    const draft = revisionFixture().open(saved)
+    const edited = draft.apply({ type: 'add-split', split })
+    expect(edited.splits).toEqual([split])
+    expect(edited.raceRevision).toBeGreaterThan(42)
+    expect(edited.creatorChallenge).toBeUndefined()
+    expect(editor.isDirty(edited, saved)).toBe(true)
+    const undone = draft.apply({ type: 'undo' })
+    expect(undone.splits).toBeUndefined()
+    expect(editor.isDirty(undone, saved)).toBe(false)
+  })
+
   it('clears an imported creator replay when its race geometry changes', () => {
     const challenged: Track = { ...stored, creatorChallenge: { car: 'red', laps: 1, time: 1, frames: [
       { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },

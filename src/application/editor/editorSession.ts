@@ -10,7 +10,7 @@ type EditorEdit =
 
 type EditableContent = Pick<EditorState,
   'points' | 'trees' | 'start' | 'terrain' | 'routeKind' | 'recoveryCheckpoints' |
-  'autoCheckpoints' | 'environmentId' | 'scenery'>
+  'autoCheckpoints' | 'environmentId' | 'scenery' | 'splits'>
 
 // Undo and redo restore full snapshots. Ignore only cosmetic paint, including
 // on those paths, without relying on which editor command produced the points.
@@ -26,15 +26,41 @@ function roadChanged(before: Track['points'], after: Track['points']): boolean {
   })
 }
 
-function editorContentChanges(previous: EditableContent, editor: EditableContent) {
-  const sceneryChanged = editor.environmentId !== previous.environmentId || editor.scenery !== previous.scenery
-  const raceChanged = roadChanged(previous.points, editor.points) ||
+function raceGeometryChanged(previous: EditableContent, editor: EditableContent): boolean {
+  return editor.splits !== previous.splits || roadChanged(previous.points, editor.points) ||
     editor.trees !== previous.trees || editor.start !== previous.start ||
     editor.terrain !== previous.terrain || editor.routeKind !== previous.routeKind ||
     editor.recoveryCheckpoints !== previous.recoveryCheckpoints ||
-    editor.autoCheckpoints !== previous.autoCheckpoints ||
-    (editor.recoveryCheckpoints.length > 0 && sceneryChanged)
+    editor.autoCheckpoints !== previous.autoCheckpoints
+}
+
+function editorContentChanges(previous: EditableContent, editor: EditableContent) {
+  const sceneryChanged = editor.environmentId !== previous.environmentId || editor.scenery !== previous.scenery
+  const raceChanged = raceGeometryChanged(previous, editor) || (editor.recoveryCheckpoints.length > 0 && sceneryChanged)
   return { contentChanged: raceChanged || sceneryChanged || editor.points !== previous.points, raceChanged }
+}
+
+function projectEditableTrack(
+  track: Track, editor: EditorState, update: { readonly raceChanged: boolean; readonly raceRevision: number; readonly updatedAt: number },
+): Track {
+  const base = { ...track }
+  if (update.raceChanged) delete base.creatorChallenge
+  if (editor.splits.length === 0) delete base.splits
+  return {
+    ...base,
+    ...(editor.splits.length > 0 ? { splits: editor.splits } : {}),
+    points: editor.points,
+    trees: editor.trees,
+    start: editor.start ?? { ratio: 0, reversed: false },
+    terrain: editor.terrain,
+    routeKind: editor.routeKind,
+    recoveryCheckpoints: editor.recoveryCheckpoints,
+    autoCheckpoints: editor.autoCheckpoints,
+    environmentId: editor.environmentId,
+    scenery: editor.scenery,
+    raceRevision: update.raceRevision,
+    updatedAt: update.updatedAt,
+  }
 }
 
 export class EditorSession {
@@ -63,23 +89,8 @@ export class EditorSession {
       return { editor }
     }
     const now = this.now()
-    const updatedTrackBase = { ...currentTrack }
-    if (raceChanged) delete updatedTrackBase.creatorChallenge
-    const updatedTrack = {
-      ...updatedTrackBase,
-      points: editor.points,
-      trees: editor.trees,
-      start: editor.start ?? { ratio: 0, reversed: false },
-      terrain: editor.terrain,
-      routeKind: editor.routeKind,
-      recoveryCheckpoints: editor.recoveryCheckpoints,
-      autoCheckpoints: editor.autoCheckpoints,
-      environmentId: editor.environmentId,
-      scenery: editor.scenery,
-      raceRevision: restoredRevision ?? (raceChanged ? Math.max(now, previousRevision + 1) : previousRevision),
-      updatedAt: now,
-    }
-    return { editor, track: updatedTrack }
+    const raceRevision = restoredRevision ?? (raceChanged ? Math.max(now, previousRevision + 1) : previousRevision)
+    return { editor, track: projectEditableTrack(currentTrack, editor, { raceChanged, raceRevision, updatedAt: now }) }
   }
 
   private updateGestureRevision(previous: EditorState, editor: EditorState, trackId: TrackId,
@@ -118,6 +129,7 @@ export class EditorSession {
       return JSON.stringify({
         name: normalized.name,
         points: normalized.points,
+        splits: normalized.splits ?? [],
         trees: normalized.trees,
         start: normalized.start,
         terrain: normalized.terrain,

@@ -151,7 +151,7 @@ export function createEditorHistoryActions(
 }
 
 export function createEditorStatus(
-  state: Pick<AppSnapshot, 'currentTrack' | 'editor' | 'notice'>,
+  state: Pick<AppSnapshot, 'currentTrack' | 'editor' | 'notice'> & Partial<Pick<AppSnapshot, 'editorUi'>>,
   geometry: TrackGeometry,
 ): HTMLElement {
   const validation = state.currentTrack
@@ -168,7 +168,7 @@ export function createEditorStatus(
   const status = element(
     'div',
     'status-pill',
-    state.notice ?? (isSharedTrack(state.currentTrack) ? 'Shared original · read-only' : undefined) ??
+    state.notice ?? (state.editorUi?.splitStatus?.draft ? 'Drawing split' : undefined) ?? (isSharedTrack(state.currentTrack) ? 'Shared original · read-only' : undefined) ??
       validation?.message ??
       `${state.editor.points.length} points · ${state.editor.trees.length} trees`,
   )

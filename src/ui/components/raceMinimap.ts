@@ -164,7 +164,8 @@ function createMinimapLayers(
 	reversed: boolean,
 ) {
 	const points = samplePoints(path.points)
-	const projection = points.length > 0 ? mapProjection(points) : undefined
+	const branches = path.splits?.map(arm => samplePoints(arm.path.points))
+	const projection = points.length > 0 ? mapProjection(branches ? points.concat(...branches) : points) : undefined
 	const nextSvg = svgElement('svg')
 	nextSvg.setAttribute('viewBox', `0 0 ${VIEW_SIZE} ${VIEW_SIZE}`)
 	nextSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
@@ -173,16 +174,7 @@ function createMinimapLayers(
 	const nextRoute = svgElement('path')
 	nextRoute.setAttribute('data-kind', 'route')
 	nextRoute.setAttribute('aria-hidden', 'true')
-	if (points.length > 0 && projection) {
-		const commands = points.map((point, index) => {
-			const mapped = projection(point)
-			return `${index === 0 ? 'M' : 'L'}${mapped.x.toFixed(2)},${mapped.y.toFixed(2)}`
-		})
-		if (path.closed && points.length > 2) commands.push('Z')
-		nextRoute.setAttribute('d', commands.join(' '))
-	} else {
-		nextRoute.setAttribute('d', '')
-	}
+	drawMinimapRoute(nextRoute, path, points, branches, projection)
 	const nextMarkerLayer = svgElement('g')
 	nextMarkerLayer.setAttribute('aria-hidden', 'true')
 	const nextPlayerLayer = svgElement('g')
@@ -192,13 +184,7 @@ function createMinimapLayers(
 	outline.setAttribute('aria-hidden', 'true')
 	outline.setAttribute('d', nextRoute.getAttribute('d') ?? '')
 	nextSvg.append(outline, nextRoute)
-	const finish = path.closed
-		? Number.isInteger(startIndex)
-			? path.points[startIndex]
-			: undefined
-		: reversed
-			? points[0]
-			: points.at(-1)
+	const finish = path.closed ? path.points[startIndex] : stageFinish(points, reversed)
 	if (finish && projection && finitePoint(finish))
 		nextSvg.append(createFinishMarker(projection(finish)))
 	nextSvg.append(nextMarkerLayer, nextPlayerLayer)
@@ -335,5 +321,25 @@ function updateMinimapMarkers(
 		marker.node.remove()
 		marker.heading?.remove()
 		markers.delete(key)
+	}
+}
+
+function stageFinish(points: ReturnType<typeof samplePoints>, reversed: boolean) {
+	return reversed ? points[0] : points.at(-1)
+}
+
+function drawMinimapRoute(nextRoute: SVGPathElement, path: RoadPath, points: readonly MapPoint[],
+	branches: readonly (readonly MapPoint[])[] | undefined, projection: ReturnType<typeof mapProjection> | undefined) {
+	if (points.length > 0 && projection) {
+		const commandsFor = (route: typeof points) => route.map((point, index) => {
+			const mapped = projection(point)
+			return `${index === 0 ? 'M' : 'L'}${mapped.x.toFixed(2)},${mapped.y.toFixed(2)}`
+		})
+		const commands = commandsFor(points)
+		if (path.closed && points.length > 2) commands.push('Z')
+		for (const branch of branches ?? []) commands.push(...commandsFor(branch))
+		nextRoute.setAttribute('d', commands.join(' '))
+	} else {
+		nextRoute.setAttribute('d', '')
 	}
 }

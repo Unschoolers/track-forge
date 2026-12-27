@@ -4,7 +4,8 @@ import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/t
 import { element } from '@/ui/dom'
 
 type PreviewPoint = Vector2 & { readonly surface?: SurfaceId }
-type PreviewPath = { readonly points: readonly PreviewPoint[]; readonly closed: boolean }
+type PreviewArm = { readonly points: readonly PreviewPoint[]; readonly closed: boolean }
+type PreviewPath = PreviewArm & { readonly splits?: readonly { readonly path: PreviewArm }[] }
 
 const PREVIEW_SURFACES: Readonly<Record<SurfaceId, string>> = {
   street: '#17191b',
@@ -54,7 +55,7 @@ export function createTrackSummary(options: TrackSummaryOptions): TrackSummaryPa
 
 /** Render the same sampled centerline used by the race and editor. */
 export function createTrackPreview(path: PreviewPath, firstPoint?: Vector2, environmentId?: TrackEnvironmentId): SVGSVGElement {
-  const { points, closed } = path
+  const { points } = path
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.classList.add('track-preview')
   svg.dataset.environment = normalizeTrackEnvironmentId(environmentId)
@@ -72,9 +73,24 @@ export function createTrackPreview(path: PreviewPath, firstPoint?: Vector2, envi
     }
     return svg
   }
-  svg.setAttribute('viewBox', previewViewBox(points))
-  const routeData = previewRouteData(points, closed)
-  const halo = createPreviewPath(routeData)
+  const arms = previewArms(path)
+  svg.setAttribute('viewBox', previewViewBox(arms.flatMap(arm => arm.points)))
+  const routes = arms.map(arm => previewRouteData(arm.points, arm.closed))
+  svg.append(previewHalo(routes.join(' ')))
+  for (const [index, arm] of arms.entries()) {
+    for (const run of previewSurfaceRuns(arm.points, arm.closed, routes[index] ?? '')) {
+      svg.append(surfacePreviewPath(run))
+    }
+  }
+  return svg
+}
+
+function previewArms(path: PreviewPath): readonly PreviewArm[] {
+  return [path, ...(path.splits?.map(split => split.path) ?? [])]
+}
+
+function previewHalo(data: string): SVGPathElement {
+  const halo = createPreviewPath(data)
   halo.classList.add('track-preview-halo')
   halo.setAttribute('stroke-width', '5.5')
   // A light shoulder keeps dark street segments visible on dark screens.
@@ -83,18 +99,18 @@ export function createTrackPreview(path: PreviewPath, firstPoint?: Vector2, envi
   halo.style.setProperty('opacity', '.9')
   halo.style.setProperty('display', 'inline')
   halo.style.setProperty('filter', 'none')
-  svg.append(halo)
-  for (const run of previewSurfaceRuns(points, closed, routeData)) {
-    const route = createPreviewPath(run.data)
-    route.classList.add('track-preview-route')
-    route.setAttribute('stroke', PREVIEW_SURFACES[run.surface])
-    // Screen styles also color the route; keep the surface palette authoritative.
-    route.style.setProperty('stroke', PREVIEW_SURFACES[run.surface])
-    route.dataset.surface = run.surface
-    route.setAttribute('stroke-width', '2.5')
-    svg.append(route)
-  }
-  return svg
+  return halo
+}
+
+function surfacePreviewPath(run: { readonly surface: SurfaceId; readonly data: string }): SVGPathElement {
+  const route = createPreviewPath(run.data)
+  route.classList.add('track-preview-route')
+  route.setAttribute('stroke', PREVIEW_SURFACES[run.surface])
+  // Screen styles also color the route; keep the surface palette authoritative.
+  route.style.setProperty('stroke', PREVIEW_SURFACES[run.surface])
+  route.dataset.surface = run.surface
+  route.setAttribute('stroke-width', '2.5')
+  return route
 }
 
 /** Render a single decorative centerline using the same projection as track previews. */
@@ -102,8 +118,9 @@ export function createTrackOutline(path: PreviewPath): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('aria-hidden', 'true')
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-  svg.setAttribute('viewBox', previewViewBox(path.points))
-  const outline = createPreviewPath(previewRouteData(path.points, path.closed))
+  const arms = previewArms(path)
+  svg.setAttribute('viewBox', previewViewBox(arms.flatMap(arm => arm.points)))
+  const outline = createPreviewPath(arms.map(arm => previewRouteData(arm.points, arm.closed)).join(' '))
   outline.setAttribute('stroke', 'currentColor')
   outline.setAttribute('stroke-width', '2.5')
   svg.append(outline)
