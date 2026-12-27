@@ -80,6 +80,10 @@ function trackDataIssue(track: Track): TrackIssue | undefined {
   }
 }
 
+function circuitIsOpen(first: Vector2 | undefined, last: Vector2 | undefined): boolean {
+  return !first || !last || Math.hypot(first.x - last.x, first.y - last.y) >= TRACK_CLOSE_DISTANCE
+}
+
 /** Validate authored controls before expanding them into sampled road geometry. */
 function validateTrackLayout(track: Track): TrackValidationResult | undefined {
   const pointToPoint = normalizeRouteKind(track.routeKind) === 'point-to-point'
@@ -97,11 +101,7 @@ function validateTrackLayout(track: Track): TrackValidationResult | undefined {
 
   const first = track.points[0]
   const last = track.points.at(-1)
-  if (
-    !pointToPoint && (first === undefined ||
-    last === undefined ||
-    Math.hypot(first.x - last.x, first.y - last.y) >= TRACK_CLOSE_DISTANCE)
-  ) {
+  if (!pointToPoint && circuitIsOpen(first, last)) {
     return {
       ready: false,
       code: 'open-loop',

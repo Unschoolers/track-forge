@@ -1,6 +1,6 @@
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Track, TrackPoint, Vector2 } from '@/domain/model'
-import { buildRoadPath, trackPointSectionId, type RoadPath } from '@/domain/track/pathBuilder'
+import { buildRoadPath, trackPointSectionId, type RoadPath, type RoadPathPoint } from '@/domain/track/pathBuilder'
 import type { JumpLip } from '@/domain/track/roadSurface'
 import { findRoadWaterExposure } from '@/domain/track/waterExposure'
 import { EXTRA_NEARBY_GRID } from '@/domain/race/startGrid'
@@ -61,8 +61,8 @@ function* missingJumpSections(track: Track, path: RoadPath): Generator<JumpIssue
   }
 }
 
-function jumpRuns(path: RoadPath): ReadonlyMap<string, RoadPath['points'][number]> {
-  const runs = new Map<string, RoadPath['points'][number]>()
+function jumpRuns(path: RoadPath): ReadonlyMap<string, RoadPathPoint> {
+  const runs = new Map<string, RoadPathPoint>()
   for (const [index, point] of path.points.entries()) {
     if (point.structure !== 'jump') continue
     const runId = path.roadSurface.at(index).structureRunId
@@ -71,11 +71,11 @@ function jumpRuns(path: RoadPath): ReadonlyMap<string, RoadPath['points'][number
   return runs
 }
 
-function locatedJumpIssue(message: string, point: RoadPath['points'][number], position: Vector2 = point): JumpIssue {
+function locatedJumpIssue(message: string, point: RoadPathPoint, position: Vector2 = point): JumpIssue {
   return { message, position: { x: position.x, y: position.y }, sectionId: point.sectionId }
 }
 
-function* lipIssues(path: RoadPath, runs: ReturnType<typeof jumpRuns>, lipRuns: ReadonlySet<string>): Generator<JumpIssue, void> {
+function* lipIssues(path: RoadPath, runs: ReadonlyMap<string, RoadPathPoint>, lipRuns: ReadonlySet<string>): Generator<JumpIssue, void> {
   for (const [id, point] of runs) {
     if (!lipRuns.has(id)) yield locatedJumpIssue('Each jump must end on ordinary surface road.', point)
   }
@@ -87,12 +87,16 @@ function* lipIssues(path: RoadPath, runs: ReturnType<typeof jumpRuns>, lipRuns: 
 }
 
 function* rampPlacementIssues(path: RoadPath, startDistance: number, lipRuns: ReadonlySet<string>, reversed: boolean): Generator<JumpIssue, void> {
+  const missingRuns = new Set<string>()
   const wetRuns = new Set<string>()
   const gridRuns = new Set<string>()
   for (const [index, point] of path.points.entries()) {
     if (point.structure !== 'jump') continue
     const runId = path.roadSurface.at(index).structureRunId
-    if (!runId) yield locatedJumpIssue('Each jump needs a valid takeoff lip.', point)
+    if (!runId && !missingRuns.has(point.sectionId)) {
+      missingRuns.add(point.sectionId)
+      yield locatedJumpIssue('Each jump needs a valid takeoff lip.', point)
+    }
     if (!runId || !lipRuns.has(runId)) continue
     if (!wetRuns.has(runId) && findRoadWaterExposure(path, index)) {
       wetRuns.add(runId)
