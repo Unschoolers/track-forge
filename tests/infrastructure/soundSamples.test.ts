@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { CAR_IDS } from '@/domain/model'
 import { SoundSamples } from '@/infrastructure/feedback/soundSamples'
 import { WebAudioAdapter, type ToneSink } from '@/infrastructure/feedback/webAudioAdapter'
 
@@ -47,10 +48,27 @@ it('loads the two banks once and never plays a missed action on late decode', as
   expect(played.mock.calls).toEqual([['card-turn'], ['legendary-foil']])
   expect(samples.play('record')).toBe(false)
   await samples.preload('race')
-  expect(request).toHaveBeenCalledTimes(22)
+  expect(request).toHaveBeenCalledTimes(26)
   expect(samples.play('record')).toBe(true)
   samples.silence()
   for (const source of sources) expect(source.stop).toHaveBeenCalledOnce()
+})
+
+it('loads one engine sample per car in the race bank and exposes each buffer by car', async () => {
+  const { samples, request, context } = sampleFixture()
+  expect(samples.engineBuffer('blue')).toBeUndefined()
+  const first = samples.preload('race')
+  expect(samples.preload('race')).toBe(first)
+  await first
+  const buffers = CAR_IDS.map(car => samples.engineBuffer(car))
+  expect(buffers.every(buffer => buffer !== undefined)).toBe(true)
+  expect(new Set(buffers).size).toBe(4)
+  expect(context.decodeAudioData).toHaveBeenCalledTimes(13)
+  await samples.preload('race')
+  expect(request).toHaveBeenCalledTimes(13)
+  expect(context.decodeAudioData).toHaveBeenCalledTimes(13)
+  samples.destroy()
+  expect(samples.engineBuffer('blue')).toBeUndefined()
 })
 
 it('loads the six reward cues with the menu and plays each exactly once without a layered click', async () => {

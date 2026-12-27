@@ -236,3 +236,67 @@ it('brings the slip voice to exact silence after grip returns', () => {
   sink.setSlip(0, 1, 'street')
   expect(gain.setValueAtTime).toHaveBeenCalledWith(0, expect.any(Number))
 })
+
+function engineFixture() {
+  const connect = (node: unknown) => node
+  const parameter = () => ({ value: 0, setTargetAtTime: vi.fn() })
+  const createSource = () => ({
+    connect, disconnect: vi.fn(), start: vi.fn(), stop: vi.fn(), playbackRate: parameter(),
+    buffer: undefined, loop: false, onended: undefined as (() => void) | undefined,
+  })
+  const sources: ReturnType<typeof createSource>[] = []
+  const context = {
+    currentTime: 0,
+    createBufferSource() {
+      const source = createSource()
+      sources.push(source)
+      return source
+    },
+    createBiquadFilter: () => ({ frequency: parameter(), Q: parameter(), connect, disconnect: vi.fn() }),
+    createGain: () => ({ gain: parameter(), connect, disconnect: vi.fn() }),
+  }
+  const samples = {
+    engineBuffer: vi.fn((car: string) => ({ car })),
+    play: vi.fn(() => true), preload: vi.fn(), silence: vi.fn(), destroy: vi.fn(),
+  }
+  const sink = new BrowserToneSink()
+  Object.assign(sink, { context, output: { disconnect: vi.fn() }, samples })
+  return { sink, context, samples, sources }
+}
+
+it('reuses independent player and rival loops and starts a fresh gearbox after a pause', () => {
+  const { sink, context, samples, sources } = engineFixture()
+  sink.setEngine('blue', .1, 1, 0)
+  sink.setRival(.9, -.5, .75, 'yellow')
+  context.currentTime = .2
+  sink.setEngine('blue', .18, 1, 0)
+  sink.setRival(.8, 0, .82, 'yellow')
+  expect(sources.map(source => source.buffer)).toEqual([{ car: 'blue' }, { car: 'yellow' }])
+  expect(sources.every(source => source.loop)).toBe(true)
+  expect(samples.play).toHaveBeenCalledExactlyOnceWith('upshift', { rate: 1 })
+  sink.silenceContinuous()
+  for (const source of sources) {
+    expect(source.stop).toHaveBeenCalledOnce()
+    source.onended?.()
+    expect(source.disconnect).toHaveBeenCalledOnce()
+  }
+  context.currentTime = 2
+  sink.setEngine('blue', .94, 1, 0)
+  expect(samples.play).toHaveBeenCalledOnce()
+  sink.destroy()
+  expect(sources[2]?.stop).toHaveBeenCalledOnce()
+})
+
+it('releases the previous rival on a pass and silences it when alone', () => {
+  const { sink, context, sources } = engineFixture()
+  sink.setRival(.6, 0, .5, 'green')
+  context.currentTime = .01
+  sink.setRival(.7, 0, .6, 'red')
+  expect(sources).toHaveLength(1)
+  context.currentTime = .3
+  sink.setRival(.8, 0, .7, 'red')
+  expect(sources[0]?.stop).toHaveBeenCalledOnce()
+  expect(sources[1]?.buffer).toEqual({ car: 'red' })
+  sink.setRival(0, 0, 0, undefined)
+  expect(sources[1]?.stop).toHaveBeenCalledOnce()
+})
