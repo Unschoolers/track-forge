@@ -1,4 +1,3 @@
-import { FORGE_SPIN_BATCH_SIZE } from '@/domain/progression/forgePass'
 import { isPaintColor } from '@/domain/progression/paintColors'
 import type { CarId } from '@/domain/carId'
 import { PAINT_COLORS, paintOwner, type PaintColor } from '@/domain/progression/carPaint'
@@ -21,7 +20,7 @@ const codes = { Common: 'C', Uncommon: 'U', Rare: 'R', 'Super rare': 'SR' } as c
 
 type SpinActions = {
   readonly turn: number
-  readonly request: () => Promise<PaintColor>
+  readonly request: (index: number) => Promise<PaintColor>
   readonly feedback?: ((emphasis: 'normal' | 'confirm') => void) | undefined
 } & (Practice | PassDraw)
 
@@ -32,8 +31,8 @@ interface Practice {
 
 interface PassDraw {
   readonly count: number
-  readonly requestTen?: (() => Promise<readonly PaintColor[]>) | undefined
-  readonly complete: (colors: readonly PaintColor[]) => void
+  readonly error: string | undefined
+  readonly complete: (colors: readonly PaintColor[], error?: string) => void
 }
 
 function badgeAngles({ start, end }: PaintWheelSector) {
@@ -77,24 +76,25 @@ function odds(sectors: readonly PaintWheelSector[]) {
   return list
 }
 
-function roll(disc: HTMLElement, sector: PaintWheelSector, turn: number, feedback: SpinActions['feedback']) {
+function roll(disc: HTMLElement, sector: PaintWheelSector, turn: number, feedback: SpinActions['feedback'], fast: boolean) {
+  const duration = fast ? 650 : SPIN_MS
   const from = disc.style.transform
   // Vary the stop within the confirmed tier, always centering a badge at the pointer.
   const badges = badgeAngles(sector)
   const slot = turn % badges.length
-  const angle = TURNS * FULL_TURN - (badges[slot] ?? sector.start)
+  const angle = (fast ? 2 : TURNS) * FULL_TURN - (badges[slot] ?? sector.start)
   const transform = `rotate(${angle}deg)`
-  disc.style.transform = transform
+  disc.style.transform = `rotate(${angle % FULL_TURN}deg)`
   if (!disc.isConnected || !disc.animate || disc.closest('[data-graphics-quality="low"]')
     || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined
   const animation = disc.animate([{ transform: from }, { transform }], {
-    duration: SPIN_MS, easing: 'cubic-bezier(.14,.55,.15,1)',
+    duration, easing: 'cubic-bezier(.14,.55,.15,1)',
   })
   disc.dataset.rolling = 'true'
   // Space the final clicks farther apart as the disc slows down.
   const timers = Array.from({ length: TICK_COUNT }, (_, index) => window.setTimeout(() => {
     if (disc.isConnected && !document.hidden) feedback?.('normal')
-  }, SPIN_MS * ((index + 1) / (TICK_COUNT + 1)) ** TICK_ACCELERATION))
+  }, duration * ((index + 1) / (TICK_COUNT + 1)) ** TICK_ACCELERATION))
   const finish = () => {
     for (const timer of timers) window.clearTimeout(timer)
     delete disc.dataset.rolling
@@ -109,24 +109,16 @@ function reveal(status: HTMLElement, color: PaintColor, { rarity }: PaintWheelSe
   status.replaceChildren(element('strong', '', rarity), detail)
 }
 
-function confirmedPaint(colors: readonly PaintColor[], count: number) {
-  const first = colors[0]
-  if (!first || colors.length !== count || !colors.every(isPaintColor)) {
-    throw new Error('Incomplete wheel result. Reopen the pass to refresh.')
-  }
-  return first
-}
-
-function spinChoice(batch: boolean, play: () => void) {
-  const action = createMenuAction('', batch ? 'forge-spin-ten' : 'forge-spin', play, batch ? 'primary' : 'secondary')
-  const title = element('strong', '', batch ? `Spin ×${FORGE_SPIN_BATCH_SIZE}` : 'Spin ×1')
-  if (batch) title.prepend(element('span', 'forge-bolt'))
-  action.append(title, element('small', '', batch ? 'Instant results' : 'Watch the wheel'))
+function spinChoice(auto: boolean, play: () => void) {
+  const action = createMenuAction('', auto ? 'forge-auto' : 'forge-spin', play, auto ? 'primary' : 'secondary')
+  const title = element('strong', '', auto ? 'Auto' : 'Spin ×1')
+  if (auto) title.prepend(element('span', 'forge-bolt'))
+  action.append(title, element('small', '', auto ? 'Use all spins' : 'Watch the wheel'))
   action.classList.add('forge-choice')
   return action
 }
 
-export function showForgeWheel(frame: ModalFrame, featured: CarId, actions: SpinActions): void {
+function wheelView(featured: CarId, actions: SpinActions) {
   const content = createUiSurface('section', 'forge-wheel-view', 'dense')
   const sectors = paintWheelSectors(featured)
   const { shell, disc } = wheelArt(sectors)
@@ -137,56 +129,101 @@ export function showForgeWheel(frame: ModalFrame, featured: CarId, actions: Spin
   const chances = odds(sectors)
   info.append(status, chances)
   content.append(shell, info)
-  const back = frame.header.querySelector<HTMLButtonElement>('[data-action=close-dialog]')
-  const single = spinChoice(false, () => { void submit(single) })
-  const batch = spinChoice(true, () => { void submit(batch) })
-  const requestTen = 'complete' in actions ? actions.requestTen : undefined
-  const canBatch = requestTen && 'count' in actions && actions.count >= FORGE_SPIN_BATCH_SIZE
-  function pending(active?: HTMLButtonElement) {
-    if (back) back.disabled = Boolean(active)
-    single.disabled = Boolean(active)
-    batch.disabled = Boolean(active) || !canBatch
-    if (active) active.setAttribute('aria-busy', 'true')
-  }
-  async function submit(action: HTMLButtonElement) {
-    if (action.disabled || !frame.footer.contains(action)) return
-    pending(action)
-    const instant = action === batch && requestTen
-    status.textContent = instant ? 'Checking your spins…' : 'Checking your spin…'
-    let colors: readonly PaintColor[]
-    let color: PaintColor
-    try {
-      colors = instant ? await instant() : [await actions.request()]
-      color = confirmedPaint(colors, instant ? FORGE_SPIN_BATCH_SIZE : 1)
-    } catch (error) {
-      status.textContent = error instanceof Error ? error.message : 'Could not confirm your spin. Try again.'
-      action.removeAttribute('aria-busy')
-      pending()
-      return
-    }
+  function land(color: PaintColor, index: number, fast: boolean) {
     const sector = sectors.find(slice => slice.rarity === wheelRarity(color))
     if (!sector) throw new Error('Unknown paint rarity')
-    if (!instant) {
-      status.textContent = 'Rolling for rarity…'
-      const rolling = roll(disc, sector, actions.turn, actions.feedback)
-      if (rolling) await rolling
+    status.textContent = 'Rolling for rarity…'
+    const rolling = roll(disc, sector, actions.turn + index, actions.feedback, fast)
+    const finish = () => {
       disc.dataset.landed = sector.rarity
+      reveal(status, color, sector)
+      chances.querySelector('[data-winner]')?.removeAttribute('data-winner')
+      chances.querySelector(`[data-tier="${codes[sector.rarity]}"]`)?.setAttribute('data-winner', '')
     }
+    if (rolling) return rolling.then(finish)
+    finish()
+    return undefined
+  }
+  return { content, status, disc, land }
+}
+
+export function showForgeWheel(frame: ModalFrame, featured: CarId, actions: SpinActions): void {
+  const { content, status, disc, land } = wheelView(featured, actions)
+  const back = frame.header.querySelector<HTMLButtonElement>('[data-action=close-dialog]')
+  if ('complete' in actions && actions.error) status.textContent = actions.error
+  let running = false
+  let stopped = false
+  const single = spinChoice(false, () => { void submit(false) })
+  const auto = spinChoice(true, () => {
+    if (!running) void submit(true)
+    else {
+      stopped = true
+      auto.disabled = true
+      auto.textContent = 'Stopping…'
+    }
+  })
+  function pending(fast: boolean) {
+    running = fast
+    if (back) back.disabled = true
+    single.disabled = true
+    auto.disabled = !fast
+    single.setAttribute('aria-busy', 'true')
+    if (fast) auto.replaceChildren(element('strong', '', 'Stop'), element('small', '', 'After this spin'))
+  }
+  function reset(message: string) {
+    running = false
     if (back) back.disabled = false
+    single.disabled = false
+    single.removeAttribute('aria-busy')
+    auto.disabled = false
+    if (message) {
+      status.textContent = message
+      auto.replaceChildren(element('strong', '', 'Auto'), element('small', '', 'Use all spins'))
+    }
+  }
+  function finishDraw(colors: PaintColor[], message: string) {
+    reset(message)
+    const first = colors[0]
+    if (!first) return
     if ('complete' in actions) {
-      actions.complete(colors)
+      actions.complete(colors, message)
       return
     }
-    reveal(status, color, sector)
-    chances.querySelector(`[data-tier="${codes[sector.rarity]}"]`)?.setAttribute('data-winner', '')
-    const next = createMenuAction(actions.record(color), 'forge-next', actions.next, 'primary')
+    const next = createMenuAction(actions.record(first), 'forge-next', actions.next, 'primary')
     single.replaceWith(next)
     next.focus({ preventScroll: true })
     if (disc.isConnected) actions.feedback?.('confirm')
   }
+  async function submit(fast: boolean) {
+    if (single.disabled || !frame.footer.contains(single)) return
+    stopped = false
+    pending(fast)
+    const count = fast && 'count' in actions ? actions.count : 1
+    const colors: PaintColor[] = []
+    let message = ''
+    try {
+      while (colors.length < count && !stopped) {
+        status.textContent = 'Checking your spin…'
+        const color = await actions.request(colors.length)
+        if (!isPaintColor(color)) throw new Error('Incomplete wheel result. Reopen the pass to refresh.')
+        colors.push(color)
+        const rolling = land(color, colors.length - 1, fast)
+        if (rolling) await rolling
+        if (fast) await pause(count - colors.length)
+      }
+    } catch (error) {
+      message = error instanceof Error ? error.message : 'Could not confirm your spin. Try again.'
+    }
+    finishDraw(colors, message)
+  }
+  async function pause(left: number) {
+    const subtitle = frame.header.querySelector('.modal-subtitle')
+    if (subtitle) subtitle.textContent = left === 1 ? '1 spin available' : `${left} spins available`
+    await new Promise(resolve => window.setTimeout(resolve, 300))
+    if (!disc.isConnected || document.hidden) stopped = true
+  }
   frame.body.replaceChildren(content)
   frame.footer.replaceChildren(single)
-  if (requestTen) frame.footer.append(batch)
-  pending()
+  if ('complete' in actions && actions.count > 1) frame.footer.append(auto)
   single.focus({ preventScroll: true })
 }

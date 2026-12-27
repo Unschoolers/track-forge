@@ -114,35 +114,42 @@ it('keeps earned spins after expiry and rejects a mismatched receipt before chan
   expect(cloud.snapshot()?.progress?.revision).toBe(1)
 })
 
-it('spends ten slots once, returns directly to their receipt and keeps the history on the road', async () => {
-  const pass = { ...progress.forgePassV2, days: Array.from({ length: 9 }, (_, i) => ledger.daily.id + i) }
-  const { root, tap, transport, controller } = await fixture(FORGE_PASS.startsAt, { ...progress, forgePassV2: pass })
-  const slots = FORGE_REWARD_SLOTS.filter(slot => slot.reward?.kind === 'spin').slice(0, 10)
+it('keeps manual play on the wheel while spins remain and Auto returns to the pass at zero', async () => {
+  const pass = { ...progress.forgePassV2, days: [ledger.daily.id] }
+  const slots = FORGE_REWARD_SLOTS.filter(slot => slot.reward?.kind === 'spin').slice(0, 3)
     .map(({ day, lane }) => ({ seasonId: FORGE_PASS.id, day, lane }))
-  const transactions = slots.map((slot, i) => {
-    const sourceId = forgeSpinSourceId(slot)
-    return { ...transaction, sourceId, id: `paint:${sourceId}`, sequence: i + 1 }
+  const { root, tap, transport, controller } = await fixture(FORGE_PASS.startsAt, { ...progress, forgePassV2: pass })
+  transport.mockClear()
+  slots.forEach((slot, index) => {
+    const source = forgeSpinSourceId(slot)
+    const sequence = index + 1
+    const updated = { ...progress, revision: sequence + 1,
+      ledger: { ...ledger, balance: sequence, inventory: { ...ledger.inventory, gold: sequence } },
+      forgePassV2: { ...pass, spins: slots.slice(0, sequence).map(item => ({ ...item, color: 'gold' })) } }
+    const receipt = { ...transaction, sourceId: source, id: `paint:${source}`, sequence }
+    transport.mockResolvedValueOnce(Response.json({ userId: '1001', progress: updated, transaction: receipt }))
   })
-  const updated = { ...progress, revision: 2,
-    ledger: { ...ledger, balance: 10, inventory: { ...ledger.inventory, gold: 10 } },
-    forgePassV2: { ...pass, spins: slots.map(slot => ({ ...slot, color: 'gold' })) } }
-  transport.mockResolvedValueOnce(Response.json({ userId: '1001', progress: updated, transactions }))
   tap('open-promotion')
   tap('forge-wheel')
-  tap('forge-spin-ten')
-  expect(rewardBackControl(root)?.disabled).toBe(true)
-  rewardBackControl(root)?.click()
-  expect(controller.snapshot().overlay.type).toBe('forge-pass')
+  tap('forge-spin')
+  await vi.waitFor(() => expect(root.querySelector('.paint-reward-card[data-paint-color=gold]')).not.toBeNull())
+  tap('dismiss-paint-reward')
+  expect(root.querySelector('.forge-wheel-view')).toBeTruthy()
+  expect(root.querySelector('[data-action="forge-auto"]')?.textContent).toContain('Auto')
+  document.body.append(root)
+  onTestFinished(() => root.remove())
+  tap('forge-auto')
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(3), { timeout: 3000 })
   await vi.waitFor(() => expect(root.querySelector('.paint-reward-reveal[data-instant=true]')).not.toBeNull())
-  expect(root.querySelector('.paint-reward-quantity')?.textContent).toBe('×10')
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin-batch?backgrounds=1',
-    expect.objectContaining({ method: 'POST' }))
-  expect(JSON.parse(String(transport.mock.calls.at(-1)?.[1]?.body))).toEqual({ spins: slots })
-  rewardBackControl(root)?.click()
-  expect(root.querySelector('.paint-reward-reveal')).toBeNull()
-  expect(root.querySelectorAll('[data-reward-state=won] [data-paint-color=gold]')).toHaveLength(10)
+  expect(root.querySelector('.paint-reward-quantity')?.textContent).toBe('×2')
+  expect(transport.mock.calls.map(call => JSON.parse(String(call[1]?.body)))).toEqual(slots)
+  tap('dismiss-paint-reward')
+  expect(root.querySelector('.forge-road')).toBeTruthy()
+  expect(root.querySelector('.forge-wheel-view')).toBeNull()
+  expect(root.querySelectorAll('[data-reward-state=won] [data-paint-color]')).toHaveLength(3)
   tap('close-dialog')
-  expect(controller.snapshot().quests?.ledger.inventory.gold).toBe(10)
+  expect(controller.snapshot().overlay.type).toBe('none')
+  expect(controller.snapshot().quests?.ledger.inventory.gold).toBe(3)
 })
 
 it('keeps newly earned season cards in the pass until the player opens one', async () => {
