@@ -1,10 +1,10 @@
-import { registerSceneryAtlas, shadeSceneryPixels, snowSceneryFrame, snowSceneryTransform } from '@/phaser/rendering/sceneryAtlasTexture'
+import { registerAtlasFrames, registerSceneryAtlas, shadeSceneryPixels, snowSceneryFrame, snowSceneryTransform } from '@/phaser/rendering/sceneryAtlasTexture'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { buildSceneryRenderPlan } from '@/presentation/environments/sceneryPresentation'
-import { SCENERY_ATLASES, SCENERY_SPRITE_SIZE, treeSpriteKind, type ScenerySpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { SCENERY_ATLASES, SCENERY_SPRITE_SIZE, raceTreeSpriteKind, treeSpriteKind, type ScenerySpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 
 const bitmap = { width: 512, height: 512 } as HTMLCanvasElement
@@ -36,12 +36,24 @@ describe('generated scenery artwork', () => {
     const frames = SCENERY_ATLASES.flatMap(atlas => [...atlas.kinds])
     expect(SCENERY_SPRITE_SIZE).toBe(256)
     expect(SCENERY_ATLASES).toHaveLength(5)
-    expect(frames).toHaveLength(22)
-    expect(new Set(frames).size).toBe(22)
-    expect(frames).toEqual(expect.arrayContaining([...kinds, 'tree', 'tree-spring', 'tree-autumn', 'tree-winter']))
+    expect(frames).toHaveLength(24)
+    expect(new Set(frames).size).toBe(24)
+    expect(frames).toEqual(expect.arrayContaining([...kinds, 'tree', 'tree-spring', 'tree-autumn', 'tree-winter', 'tree-summer-2', 'tree-summer-3']))
     expect(treeSpriteKind(undefined)).toBe('tree')
     expect(treeSpriteKind('summer')).toBe('tree')
     expect(treeSpriteKind('winter')).toBe('tree-winter')
+  })
+
+  it('chooses all three summer shapes consistently by position, leaving authored seasons and preview defaults unchanged', () => {
+    const points = Array.from({ length: 64 }, (_, i) => ({ x: -1182.75 + i * 113.25, y: 314.14 + i * 29.8 }))
+    const raceFrames = points.map(raceTreeSpriteKind)
+    expect(new Set(raceFrames)).toEqual(new Set(['tree', 'tree-summer-2', 'tree-summer-3']))
+    expect(points.map(tree => raceTreeSpriteKind({ ...tree, season: 'summer' }))).toEqual(raceFrames)
+    expect([...points].reverse().map(raceTreeSpriteKind)).toEqual([...raceFrames].reverse())
+    expect(points.slice(14, 24).map(raceTreeSpriteKind)).toEqual(raceFrames.slice(14, 24))
+    for (const season of ['spring', 'autumn', 'winter'] as const) {
+      expect(new Set(points.map(tree => raceTreeSpriteKind({ ...tree, season })))).toEqual(new Set([treeSpriteKind(season)]))
+    }
   })
 
   it('registers named Phaser frames once per atlas and lighting', () => {
@@ -58,16 +70,36 @@ describe('generated scenery artwork', () => {
     const add = vi.fn(() => ({}))
     const addCanvas = vi.fn((key: string) => { registered.add(key); return { add } })
     const scene = { textures: { exists: (key: string) => registered.has(key), addCanvas } } as unknown as Phaser.Scene
-    const atlas = { id: 'shared', columns: 2, source: bitmap, kinds: ['tree-spring', 'tree', 'tree-autumn', 'tree-winter'] as const }
+    const definition = SCENERY_ATLASES.find(atlas => atlas.id === 'shared')
+    if (!definition) throw new Error('Missing shared tree atlas')
+    const atlas = { ...definition, source: { width: 512, height: 768 } as HTMLCanvasElement }
     const key = registerSceneryAtlas(scene, atlas, false)
     expect(key).toBe('trackforge-scenery-atlas-shared-day')
+    expect(add).toHaveBeenCalledWith('tree-spring', 0, 0, 0, 256, 256)
     expect(add).toHaveBeenCalledWith('tree', 0, 256, 0, 256, 256)
+    expect(add).toHaveBeenCalledWith('tree-autumn', 0, 0, 256, 256, 256)
     expect(add).toHaveBeenCalledWith('tree-winter', 0, 256, 256, 256, 256)
+    expect(add).toHaveBeenCalledWith('tree-summer-2', 0, 0, 512, 256, 256)
+    expect(add).toHaveBeenCalledWith('tree-summer-3', 0, 256, 512, 256, 256)
     expect(registerSceneryAtlas(scene, atlas, false)).toBe(key)
     expect(addCanvas).toHaveBeenCalledTimes(1)
-    expect(add).toHaveBeenCalledTimes(4)
+    expect(add).toHaveBeenCalledTimes(6)
     expect(registerSceneryAtlas(scene, atlas, true)).not.toBe(key)
     expect(addCanvas).toHaveBeenCalledTimes(2)
+  })
+
+  it('registers every snow slot using the enlarged shared atlas stride without extra textures', () => {
+    const definition = SCENERY_ATLASES.find(atlas => atlas.id === 'shared')
+    if (!definition) throw new Error('Missing shared tree atlas')
+    const add = vi.fn(() => ({}))
+    const addCanvas = vi.fn(() => ({ add }))
+    const scene = { textures: { addCanvas } } as unknown as Phaser.Scene
+    registerAtlasFrames(scene, { ...definition, source: { width: 512, height: 3072 } as HTMLCanvasElement }, 'snow', 256, 4)
+    expect(addCanvas).toHaveBeenCalledOnce()
+    expect(add).toHaveBeenCalledTimes(24)
+    expect(add).toHaveBeenCalledWith('tree:snow-1', 0, 256, 768, 256, 256)
+    expect(add).toHaveBeenCalledWith('tree-summer-2:snow-2', 0, 0, 2048, 256, 256)
+    expect(add).toHaveBeenCalledWith('tree-summer-3:snow-3', 0, 256, 2816, 256, 256)
   })
 
   it('preserves every prop radius, position, lighting and environment filter', () => {

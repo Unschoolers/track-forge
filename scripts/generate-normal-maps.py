@@ -41,10 +41,10 @@ def source_sheets() -> tuple[Sheet, ...]:
                   (0.3, 1.4, 0.3 if environment == "kids-room" else 0.7, 0.9),
                   (True, True, False, True)),
         ))
-    for name, columns in (("grass", 2), ("desert", 2), ("cityscape", 2),
-                          ("kids-room", 3), ("shared", 2)):
-        count = columns * 2
-        sheets.append(Sheet(f"environments/scenery/{name}.webp", columns, 2,
+    for name, columns, rows in (("grass", 2, 2), ("desert", 2, 2), ("cityscape", 2, 2),
+                                ("kids-room", 3, 2), ("shared", 2, 3)):
+        count = columns * rows
+        sheets.append(Sheet(f"environments/scenery/{name}.webp", columns, rows,
                             128, (0.7,) * count, (False,) * count))
     for name in ("blue", "red", "green", "yellow", "yellow-vintage"):
         sheets.append(Sheet(f"vehicles/{name}.webp", 1, 1, 384,

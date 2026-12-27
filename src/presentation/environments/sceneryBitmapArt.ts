@@ -1,14 +1,20 @@
 import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
 import type { TreeSeason } from '@/domain/track/treeSeason'
+import type { Tree, Vector2 } from '@/domain/model'
 import grassUrl from '@/assets/environments/scenery/grass.webp?url&no-inline'
 import desertUrl from '@/assets/environments/scenery/desert.webp?url&no-inline'
 import cityUrl from '@/assets/environments/scenery/cityscape.webp?url&no-inline'
 import kidsUrl from '@/assets/environments/scenery/kids-room.webp?url&no-inline'
 import sharedUrl from '@/assets/environments/scenery/shared.webp?url&no-inline'
 import { createArtCanvas } from './meadowBitmapArt'
+import { createGroundTileRandom } from './groundTexture'
 import { NIGHT_LIGHTING } from '../nightLighting'
 
-export type TreeSpriteKind = 'tree' | 'tree-spring' | 'tree-autumn' | 'tree-winter'
+const SUMMER_CANOPIES = ['tree', 'tree-summer-2', 'tree-summer-3'] as const
+const TREE_POSITION_HASH = { scale: 8, x: 73_856_093, y: 19_349_663 } as const
+const CANOPY_VARIANT_SALT = 0xb8c7
+
+export type TreeSpriteKind = (typeof SUMMER_CANOPIES)[number] | 'tree-spring' | 'tree-autumn' | 'tree-winter'
 export type ScenerySpriteKind = SceneryPropKind | TreeSpriteKind
 export type SceneryBitmapResolver = (kind: ScenerySpriteKind, night: boolean) => HTMLCanvasElement | HTMLImageElement | undefined
 export const SCENERY_SPRITE_SIZE = 256
@@ -27,7 +33,7 @@ export const SCENERY_ATLASES = [
   { id: 'desert', url: desertUrl, columns: 2, kinds: ['desert-cactus', 'desert-boulder', 'desert-rock-cluster', 'desert-rock-spire'] },
   { id: 'cityscape', url: cityUrl, columns: 2, kinds: ['city-trash-bin', 'city-bus-stop', 'city-house', 'city-building'] },
   { id: 'kids-room', url: kidsUrl, columns: 3, kinds: ['kids-blocks', 'kids-teddy', 'kids-crayons', 'kids-book', 'kids-dinosaur', 'kids-top'] },
-  { id: 'shared', url: sharedUrl, columns: 2, kinds: ['tree-spring', 'tree', 'tree-autumn', 'tree-winter'] },
+  { id: 'shared', url: sharedUrl, columns: 2, kinds: ['tree-spring', 'tree', 'tree-autumn', 'tree-winter', 'tree-summer-2', 'tree-summer-3'] },
 ] as const satisfies readonly AtlasDefinition[]
 
 interface AtlasCell {
@@ -45,6 +51,20 @@ for (const atlas of SCENERY_ATLASES) {
 
 export function treeSpriteKind(season: TreeSeason | undefined): TreeSpriteKind {
   return season === 'spring' ? 'tree-spring' : season === 'autumn' ? 'tree-autumn' : season === 'winter' ? 'tree-winter' : 'tree'
+}
+
+/** World-anchored choices shared by the race canopy, its shadow and reflection. */
+export function treeAppearanceRandom(position: Vector2, salt: number): number {
+  const { scale, x, y } = TREE_POSITION_HASH
+  const seed = Math.imul(Math.round(position.x * scale), x) ^ Math.imul(Math.round(position.y * scale), y)
+  return createGroundTileRandom(seed, salt)()
+}
+
+export function raceTreeSpriteKind(tree: Pick<Tree, 'x' | 'y' | 'season'>): TreeSpriteKind {
+  const kind = treeSpriteKind(tree.season)
+  if (kind !== 'tree') return kind
+  const index = Math.floor(treeAppearanceRandom(tree, CANOPY_VARIANT_SALT) * SUMMER_CANOPIES.length)
+  return SUMMER_CANOPIES[index] ?? kind
 }
 
 let artwork: ReadonlyMap<string, HTMLImageElement> | undefined

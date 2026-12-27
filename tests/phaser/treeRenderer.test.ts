@@ -63,7 +63,7 @@ it('keeps every canopy on its higher layer than preview and committed shadows', 
 })
 
 it('builds full-size rotated seasonal daytime canopy shadows', () => {
-  const primitives = buildTreePresentation([{ x: 40, y: 70, rotation: 60, season: 'autumn' }], false, undefined, undefined, true)
+  const primitives = buildTreePresentation([{ x: 40, y: 70, rotation: 60, season: 'autumn' }], false, undefined, undefined, { bitmapShadow: true })
   const shadow = primitives.find(item => item.layer === 'shadow')
 
   const canopy = primitives.find(item => item.layer === 'canopy')

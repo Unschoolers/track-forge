@@ -112,6 +112,12 @@ class NormalMapTests(unittest.TestCase):
             self.assertEqual(len(sheet.wrap), sheet.columns * sheet.rows)
             self.assertLessEqual(sheet.max_cell, 512)
 
+    def test_shared_tree_atlas_has_three_complete_rows(self):
+        sheet = next(s for s in maps.source_sheets() if s.source == "environments/scenery/shared.webp")
+        self.assertEqual((sheet.columns, sheet.rows), (2, 3))
+        self.assertEqual(len(sheet.strengths), 6)
+        self.assertEqual(len(sheet.wrap), 6)
+
 
 if __name__ == "__main__":
     unittest.main()

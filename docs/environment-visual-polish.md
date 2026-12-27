@@ -30,7 +30,11 @@ ground, road, daylight and shoulder assets are unchanged.
 Water and hill sources are shared between day and night. Night color is
 applied during the tile bake. A slope mask reveals cliff detail along
 steep edges while the plateau stays clear. The water mask preserves land
-holes. Light streaks use the existing pool below the road.
+holes. Meadow uses a supplementary 1024 × 1024 periodic swatch composed
+offline from the original water cell and an irregular emerald depth field.
+Its repeat spans 512 world units at the existing texel density. The other
+water cells and masks are unchanged. Light streaks use the existing pool
+below the road.
 
 Bridge rims extend 12 world units outward from the lane on the raised
 deck. The road keeps its original surface and markings. Approach textures
@@ -42,7 +46,8 @@ The launch face follows the direction of the jump.
 The five compressed sheets total 1,235,396 bytes, up from 269,002 bytes.
 The RGBA source canvases for twelve large cells occupy 12 MiB across
 the four settings. The small bridge and patch cells use 4 MiB including
-night copies. These estimates exclude transient decode buffers and the
+night copies. Meadow adds 3 MiB over its previous extracted water cell, shared between
+day and night. These estimates exclude transient decode buffers and the
 other environment assets. The 128 MiB race atlas cap is unchanged.
 
 Compare both resolutions on the same camera pose. Check a water island,

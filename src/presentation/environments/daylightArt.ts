@@ -1,5 +1,6 @@
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
+import { createCityPavingWear, drawCityPavingWear } from './cityPavingWear'
 
 const ROWS = 2
 const COLUMNS = 4
@@ -22,6 +23,7 @@ export interface DaylightArt {
   readonly row: number
   readonly strength: number
   readonly shoulder: HTMLCanvasElement
+  readonly pavingWear?: HTMLCanvasElement
 }
 
 export function daylightArt(environment: TrackEnvironmentId, light: HTMLImageElement, strips: HTMLImageElement): DaylightArt {
@@ -37,7 +39,9 @@ export function daylightArt(environment: TrackEnvironmentId, light: HTMLImageEle
   const context = shoulder.getContext('2d')
   if (!context) throw new Error('Could not prepare road shoulders')
   context.drawImage(strips, row * STRIP_WIDTH, 0, STRIP_WIDTH, STRIP_HEIGHT, 0, 0, STRIP_WIDTH, STRIP_HEIGHT)
-  return { light, row, strength: FIELD_STRENGTH[environment], shoulder }
+  return { light, row, strength: FIELD_STRENGTH[environment], shoulder,
+    ...(environment === 'cityscape' ? { pavingWear: createCityPavingWear() } : {}),
+  }
 }
 
 // Reuse the eight cached ground overlays as a continuous 4 × 2 light field.
@@ -56,6 +60,10 @@ function drawLight(context: CanvasRenderingContext2D, art: DaylightArt, frame: n
 }
 
 export function lightGround(context: CanvasRenderingContext2D, art: DaylightArt, frame: number, padding: number): void {
+  if (art.pavingWear) {
+    drawCityPavingWear(context, art.pavingWear, frame, padding)
+    return
+  }
   if (!art.strength) return
   context.save()
   context.globalAlpha *= art.strength

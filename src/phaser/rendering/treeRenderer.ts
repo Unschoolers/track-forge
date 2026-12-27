@@ -4,8 +4,7 @@ import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Tree } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getMeadowBitmapArt, type MeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
-import { createGroundTileRandom } from '@/presentation/environments/groundTexture'
-import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
+import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind, raceTreeSpriteKind, treeAppearanceRandom, type TreeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
 import { registerSceneryAtlas, snowSceneryFrame } from './sceneryAtlasTexture'
 import { registerShadowAtlas, SHADOW_FRAME_SIZE } from './sceneryShadowAtlas'
 import type { TreeSeason } from '@/domain/track/treeSeason'
@@ -28,6 +27,7 @@ export interface TreePrimitive {
   readonly baseHeight: number
   readonly rotation?: number
   readonly season?: TreeSeason
+  readonly artwork?: TreeSpriteKind
 }
 
 export interface TreeViewBounds {
@@ -58,8 +58,19 @@ const MASK_RADIUS = .48
 const SHADOW_OPACITY = { day: .38, night: .13, ellipse: .30 }
 const TREE_REFERENCE_SIZE = 34
 
-function treeOrientation(tree: Tree, rotation: number) {
-  return tree.season ? { rotation, season: tree.season } : { rotation }
+type TreeArtworkSelector = (tree: Tree) => TreeSpriteKind
+
+interface TreePresentationOptions {
+  readonly bitmapShadow?: boolean
+  readonly artworkFor?: TreeArtworkSelector
+}
+
+function treeOrientation(tree: Tree, rotation: number, artworkFor?: TreeArtworkSelector) {
+  return {
+    rotation,
+    ...(tree.season ? { season: tree.season } : {}),
+    ...(artworkFor ? { artwork: artworkFor(tree) } : {}),
+  }
 }
 
 function treeShade(size: number, bitmap: boolean, night: boolean) {
@@ -79,7 +90,7 @@ export function buildTreePresentation(
   night: boolean,
   terrainSurface?: TerrainSurface,
   viewBounds?: TreeViewBounds,
-  bitmapShadow = false,
+  { bitmapShadow = false, artworkFor }: TreePresentationOptions = {},
 ): readonly TreePrimitive[] {
   const colors = night ? TREE_COLORS.night : TREE_COLORS.day
   const shadowScale = night ? NIGHT_PROJECTION : 1
@@ -91,7 +102,7 @@ export function buildTreePresentation(
     const size = TREE_SIZE * sceneryScale(tree)
     const factor = size / TREE_REFERENCE_SIZE
     const rotation = sceneryRotation(tree)
-    const orientation = treeOrientation(tree, rotation)
+    const orientation = treeOrientation(tree, rotation, artworkFor)
     const baseHeight = terrainSurface?.heightAt(tree) ?? 0
     const shadow = terrainSurface
       ? projectSunShadowOntoTerrain(
@@ -168,7 +179,7 @@ function intersectsEllipse(
 const MAX_GPU_TREE_BATCH = 512
 
 const ORIGINAL_CANOPY_TINT = 0xffffff
-const TREE_TINT_SEED = { scale: 8, x: 73_856_093, y: 19_349_663, salt: 0x7aee }
+const TREE_TINT_SALT = 0x7aee
 const LEAF_TINTS = {
   spring: Object.values({ original: ORIGINAL_CANOPY_TINT, fresh: 0xf5fff0, pale: 0xe6f0e9, cool: 0xeef6ff, warm: 0xfff6e8 }),
   summer: Object.values({ original: ORIGINAL_CANOPY_TINT, fresh: 0xefffed, olive: 0xe1ead8, cool: 0xd9f2f8, warm: 0xfff1dc, shade: 0xdce8d8 }),
@@ -185,11 +196,8 @@ export function raceTreeCanopyTint(
   night: boolean,
   material: SurfaceWeathering,
 ): number {
-  const { scale, x, y, salt } = TREE_TINT_SEED
-  const seed = Math.imul(Math.round(tree.x * scale), x) ^ Math.imul(Math.round(tree.y * scale), y)
-  const random = createGroundTileRandom(seed, salt)
   const palette = night || material === 'snow' ? MUTED_TINTS : LEAF_TINTS[tree.season ?? 'summer']
-  return palette[Math.floor(random() * palette.length)] ?? ORIGINAL_CANOPY_TINT
+  return palette[Math.floor(treeAppearanceRandom(tree, TREE_TINT_SALT) * palette.length)] ?? ORIGINAL_CANOPY_TINT
 }
 
 /** SpriteGPULayer already packs these four tint values alongside each member. */
@@ -224,7 +232,7 @@ export function renderStaticTreeCanopies(
   }
 }
 
-const shadowFrameFor = (item: TreePrimitive) => treeSpriteKind(item.season)
+const treeArtworkFor = (item: TreePrimitive) => item.artwork ?? treeSpriteKind(item.season)
 const treeSprites = new WeakMap<Phaser.GameObjects.Graphics, Phaser.GameObjects.Image[]>()
 
 function renderStaticTreePresentation(
@@ -243,7 +251,7 @@ function renderStaticTreePresentation(
   const shadows = primitives.filter(item => item.layer === 'shadow')
   if (shadowTexture) {
     renderStaticTreeCanopies(graphics.scene, shadowTexture, SHADOW_FRAME_SIZE, {
-      height: SHADOW_FRAME_SIZE, depth: graphics.depth, canopies: shadows, frameFor: shadowFrameFor,
+      height: SHADOW_FRAME_SIZE, depth: graphics.depth, canopies: shadows, frameFor: treeArtworkFor,
     })
   } else {
     for (const shadow of shadows) {
@@ -280,7 +288,7 @@ function renderDynamicTreePresentation(
       target.fillEllipse(primitive.x, primitive.y, primitive.radiusX * 2, primitive.radiusY * 2)
       continue
     }
-    const frame = shadow ? shadowFrameFor(primitive) : frameFor(primitive)
+    const frame = shadow ? treeArtworkFor(primitive) : frameFor(primitive)
     const depth = target.depth + Number(!shadow) * CANOPY_DEPTH_OFFSET
     shown = renderTreeImage(graphics, sprites, shown, primitive, { texture: imageTexture, frame, depth })
   }
@@ -360,14 +368,17 @@ export function renderTrees(
   const atlas = trees.length ? getSceneryAtlas('tree', night) : undefined
   const bitmap = atlas ? undefined : legacyTreeBitmap(environment, night)
   const bitmapShadow = !night && !!atlas
-  const primitives = buildTreePresentation(trees, night, terrainSurface, viewBounds, bitmapShadow)
+  const primitives = buildTreePresentation(trees, night, terrainSurface, viewBounds, {
+    bitmapShadow,
+    ...(atlas && staticGpuBatch ? { artworkFor: raceTreeSpriteKind } : {}),
+  })
   const hasCanopies = primitives.some(item => item.layer === 'canopy')
   const { texture, shadowTexture } = registerTreeTextures(graphics.scene, {
     hasCanopies, atlas, bitmap, night, material,
   })
   const frameFor = (item: TreePrimitive) => {
     if (!atlas) return '__BASE'
-    const kind = treeSpriteKind(item.season)
+    const kind = treeArtworkFor(item)
     return material === 'snow' ? snowSceneryFrame(kind, item) : kind
   }
   if (texture && staticGpuBatch) {
