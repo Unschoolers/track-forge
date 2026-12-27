@@ -80,7 +80,7 @@ function loadRecipients(access: ChallengeSenderAccess, view: ReturnType<typeof c
   })
 }
 
-/** Retain signed bytes for retries within this dialog. */
+/** Reuse one signed ghost across recipients and retries within this dialog. */
 export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChallenge, access: ChallengeSenderAccess) {
   const abort = new AbortController()
   const view = createRecipientView(access)
@@ -91,19 +91,26 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
   status.setAttribute('role', 'status')
   const send = button('Send challenge', 'challenge-send', () => { void submit() }, 'button button-primary')
   let busy = false
-  let delivered = false
+  const delivered = new Set<string>()
   let recipient: Friend | undefined
   let content: string | undefined
   const current = () => !abort.signal.aborted && access.current()
 
+  function eligibleRecipient(): Friend | undefined {
+    if (busy || !recipient || delivered.has(recipient.id) || !consent.allowsSubmit() || !current()) return
+    return recipient
+  }
+
   function refresh(): void {
-    input.disabled = busy || delivered
-    consent.refresh(busy || delivered)
-    send.disabled = busy || delivered || !consent.allowsSubmit() || !recipient || !current()
+    input.disabled = busy
+    consent.refresh(busy)
+    send.disabled = !eligibleRecipient()
+    if (recipient && delivered.has(recipient.id)) status.textContent = `Challenge sent to ${recipient.name}.`
   }
 
   function selectFriend(friends: readonly Friend[], id: string): boolean {
-    if (busy || delivered || !current()) return false
+    if (busy || !current()) return false
+    status.textContent = ''
     recipient = friends.find(friend => friend.id === id)
     matchup.replaceChildren()
     matchup.hidden = !recipient
@@ -116,8 +123,8 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
   }
 
   async function submit(): Promise<void> {
-    if (busy || delivered || !recipient || !consent.allowsSubmit() || !current()) return
-    const friend = recipient
+    const friend = eligibleRecipient()
+    if (!friend) return
     busy = true
     refresh()
     status.textContent = 'Sending track and ghost…'
@@ -127,10 +134,7 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
       content ??= await serializeSharedTrack(track, ghost)
       if (!current()) return
       await access.send(friend.id, content, COMMUNITY_POLICY_VERSION, abort.signal)
-      if (current()) {
-        delivered = true
-        status.textContent = `Challenge sent to ${friend.name}.`
-      }
+      if (current()) delivered.add(friend.id)
     } catch (error) {
       if (current()) {
         console.error('Track challenge delivery failed', error)
