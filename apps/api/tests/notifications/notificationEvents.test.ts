@@ -18,7 +18,7 @@ it.each(['challenge.received', 'friend_request.received'] as const)('keeps a com
   vi.mocked(readNotificationJob).mockResolvedValueOnce(undefined)
   vi.mocked(readPushRule).mockResolvedValueOnce(defaultPushRule(type))
   vi.mocked(createNotificationJob).mockRejectedValueOnce(Object.assign(new Error('secret connection details'), { code: 429 }))
-  const event = { id: 'private-id', recipientId: 'private-recipient', occurredAt: Date.now(), variables: {}, type }
+  const event = { id: 'private-id', recipientId: 'private-recipient', occurredAt: Date.now(), variables: type === 'challenge.received' ? { playerName: 'Racer', trackName: 'Track' } : {}, type }
   await expect(notify(event)).resolves.toBeUndefined()
   expect(log).toHaveBeenCalledOnce()
   const record = log.mock.calls[0]?.join(' ') ?? ''

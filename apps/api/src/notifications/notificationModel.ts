@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
-  isPushNotificationEventType, isPushNotificationTemplate, renderPushNotificationTemplate, sanitizePushNotificationFailureCodes,
+  isPushNotificationEventType, isPushNotificationTemplate, renderPushNotificationCopy, sanitizePushNotificationFailureCodes,
   PUSH_NOTIFICATION_TITLE_LIMIT, PUSH_NOTIFICATION_BODY_LIMIT, PUSH_NOTIFICATION_MAX_SCHEDULE_MS,
   PUSH_NOTIFICATION_START_WINDOW_MS, PUSH_NOTIFICATION_ENDING_LEAD_MS,
   type PushNotificationEventType, type PushNotificationRecent, type PushNotificationRule,
@@ -150,11 +150,10 @@ function gameEventDeadline(event: NotificationEvent): number {
 export function gameNotificationJob(event: NotificationEvent, rule: PushNotificationRule, now: number): NotificationJob {
   if (event.type !== rule.type || !Number.isSafeInteger(event.occurredAt) || event.occurredAt < 0)
     throw new Error('Invalid notification event.')
-  const title = renderPushNotificationTemplate(rule.title, event.variables).trim().slice(0, PUSH_NOTIFICATION_TITLE_LIMIT)
-  const body = renderPushNotificationTemplate(rule.body, event.variables).trim().slice(0, PUSH_NOTIFICATION_BODY_LIMIT)
-  if (rule.enabled && (!title || !body)) throw new Error('Notification template rendered empty.')
   const social = event.type === 'challenge.received' || event.type === 'friend_request.received'
   if (social && !event.recipientId) throw new Error('Social notification requires a recipient.')
+  const { title, body } = renderPushNotificationCopy(event.type, rule, event.variables)
+  if (rule.enabled && (!title || !body)) throw new Error('Notification template rendered empty.')
   const job = newJob({ type: event.type, uid: event.id, occurredAt: event.occurredAt, deadline: gameEventDeadline(event),
     ...(event.recipientId ? { recipientId: event.recipientId } : {}) },
     { title, body }, now, rule.enabled)

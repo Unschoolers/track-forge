@@ -5,7 +5,9 @@ import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 import { requireAccountNotDeleting } from '../../src/account/accountDeletionStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import { digest } from '../../src/tracks/trackBackup.js'
-import { replyTrackChallenge } from '../../src/social/trackChallengeStore.js'
+import { replyTrackChallenge, sendTrackChallenge } from '../../src/social/trackChallengeStore.js'
+import { challengeFriend } from '../../src/social/friendService.js'
+import { registeredPlayerName } from '../../src/auth/playerNames.js'
 import type { SocialNotificationPublisher } from '../../src/notifications/notificationEvents.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -23,8 +25,8 @@ vi.mock('../../src/infrastructure/compressedContent.js', () => ({
 }))
 vi.mock('../../src/social/trackChallengeContent.js', () => ({
   assertWinningChallengeReply: vi.fn(),
-  prepareTrackChallenge: async (_sender: string, _name: string, content: string) => ({
-    payload: content, event: { kind: 'track-challenge', sender: 'Racer', senderKey: 'a'.repeat(64),
+  prepareTrackChallenge: async (_sender: string, name: string, content: string) => ({
+    payload: content, event: { kind: 'track-challenge', sender: name, senderKey: 'a'.repeat(64),
       trackName: 'Track', revision: digest(content), targetTime: 10 },
   }),
 }))
@@ -77,6 +79,20 @@ function setup() {
 }
 afterEach(() => vi.resetAllMocks())
 
+it('publishes the committed sender and track for an original challenge, including a retry after a rename', async () => {
+  setup()
+  const notify = notificationPublisher()
+  vi.mocked(challengeFriend).mockResolvedValue('222')
+  const command = { type: 'send' as const, recipient: 'friend', content: 'course' }
+  await sendTrackChallenge(config, '111', command, now, notify)
+  vi.mocked(registeredPlayerName).mockResolvedValue('Renamed')
+  await sendTrackChallenge(config, '111', command, now + 1000, notify)
+  for (const [event] of notify.mock.calls) expect(event).toMatchObject({
+    type: 'challenge.received', recipientId: '222', variables: { playerName: 'Racer', trackName: 'Track' },
+  })
+  expect(notify).toHaveBeenCalledTimes(2)
+})
+
 it('replays an acknowledged operation across UTC days without charging or delivering twice', async () => {
   const { rows, id } = setup()
   const notify = notificationPublisher()
@@ -87,7 +103,7 @@ it('replays an acknowledged operation across UTC days without charging or delive
   expect(rows.get('111/challenge-quota:send')?.count).toBe(1)
   expect(rows.get('222/challenge-quota:receive')?.count).toBe(1)
   expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    type: 'challenge.received', recipientId: '222', occurredAt: now,
+    type: 'challenge.received', recipientId: '222', occurredAt: now, variables: { playerName: 'Racer', trackName: 'Track' },
   }))
   await expect(replyTrackChallenge(config, '111', { ...reply, content: 'different' }, now + day, notify)).rejects.toMatchObject({ status: 409 })
   await expect(replyTrackChallenge(config, '111', { ...reply, reaction: 'cry' }, now + day, notify)).rejects.toMatchObject({ status: 409 })

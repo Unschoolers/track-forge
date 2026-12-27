@@ -11,6 +11,7 @@ const event: NotificationEvent = {
   id: 'cup:42:started', type: 'cup.started', occurredAt: now,
   variables: { name: 'Red Fury', startsAt: new Date(now).toISOString(), endsAt: '2026-12-29T12:00:00Z' },
 }
+const challengeVariables = { playerName: 'Racer', trackName: 'Harbor District' }
 const enabled = { ...defaultPushRule('cup.started'), enabled: true }
 
 describe('notification event model', () => {
@@ -53,7 +54,7 @@ describe('notification event model', () => {
 
 it('requires a recipient for both social events and omits it from admin history', () => {
   for (const type of ['challenge.received', 'friend_request.received'] as const) {
-    const social = { ...event, type }
+    const social = { ...event, type, variables: type === 'challenge.received' ? challengeVariables : {} }
     const rule = defaultPushRule(type)
     expect(rule.enabled).toBe(true)
     expect(() => gameNotificationJob(social, rule, now)).toThrow('recipient')
@@ -66,7 +67,7 @@ it('requires a recipient for both social events and omits it from admin history'
 })
 
 it('projects safe diagnostic codes without exposing recipient data or legacy empty fields', () => {
-  const social = { ...event, type: 'challenge.received' as const, recipientId: '123' }
+  const social = { ...event, type: 'challenge.received' as const, recipientId: '123', variables: challengeVariables }
   const job = { ...gameNotificationJob(social, defaultPushRule(social.type), now), cursor: 'private-device' }
   expect(publicNotificationJob(job)).not.toHaveProperty('failureCodes')
   expect(publicNotificationJob({ ...job, failureCodes: [] })).not.toHaveProperty('failureCodes')
@@ -88,11 +89,29 @@ it('keeps social notifications eligible through their corresponding inbox lifeti
     ['friend_request.received', FRIEND_REQUEST_MS],
   ] as const
   for (const [type, lifetime] of types) {
-    const social = { ...event, type, recipientId: '123' }
+    const social = { ...event, type, recipientId: '123', variables: type === 'challenge.received' ? challengeVariables : {} }
     const rule = defaultPushRule(type)
     const job = gameNotificationJob(social, rule, now)
     expect(job.deadline).toBe(now + lifetime)
     expect(gameNotificationJob(social, rule, job.deadline - 1).status).toBe('pending')
     expect(gameNotificationJob(social, rule, job.deadline).status).toBe('skipped')
   }
+})
+
+
+it('puts the player and track first for both default and saved custom challenge rules', () => {
+  const social = { ...event, type: 'challenge.received' as const, recipientId: '123', variables: challengeVariables }
+  const rule = defaultPushRule(social.type)
+  expect(gameNotificationJob(social, rule, now)).toMatchObject({
+    title: 'Racer: New challenge!', body: 'Track: Harbor District\nOpen Wheeligans to race.',
+  })
+  const custom = { ...rule, title: 'x'.repeat(100), body: 'y'.repeat(1000) }
+  const longTrack = 'Z'.repeat(128)
+  const job = gameNotificationJob({ ...social, variables: { ...challengeVariables, trackName: longTrack } }, custom, now)
+  expect(job.title).toBe(`Racer: ${'x'.repeat(93)}`)
+  expect(job.body).toBe(`Track: ${longTrack}\n${'y'.repeat(864)}`)
+  expect(gameNotificationJob({ ...social, variables: { ...challengeVariables, trackName: 'Circuit {{name}}\nNight' } }, rule, now).body)
+    .toBe('Track: Circuit {{name}} Night\nOpen Wheeligans to race.')
+  expect(gameNotificationJob(social, { ...rule, enabled: false }, now).status).toBe('skipped')
+  expect(() => gameNotificationJob({ ...social, variables: {} }, rule, now)).toThrow('player and track names')
 })

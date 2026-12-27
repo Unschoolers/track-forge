@@ -1,6 +1,6 @@
 import {
   isPushNotificationTemplate, PUSH_NOTIFICATION_BODY_LIMIT, PUSH_NOTIFICATION_TITLE_LIMIT,
-  renderPushNotificationTemplate, type PushNotificationCommand, type PushNotificationEventType,
+  renderPushNotificationCopy, type PushNotificationCommand, type PushNotificationEventType,
 } from '@/domain/notifications/pushNotificationContract'
 import { createUiSurface, element } from '@/ui/dom'
 import { confirmStatus } from './adminFeedback'
@@ -64,15 +64,16 @@ function messageError(field: HTMLInputElement | HTMLTextAreaElement, label: stri
   return error
 }
 
-export function createPushPreview(fields: MessageFields, variables?: Record<string, string>) {
+export function createPushPreview(fields: MessageFields, example?: { type: PushNotificationEventType; variables: Record<string, string> }) {
   const preview = createUiSurface('div', 'admin-message-preview', 'dense')
   const title = element('strong')
   const body = element('p', 'admin-announcement-body')
-  preview.append(element('p', 'admin-muted', variables ? 'Example notification' : 'Notification preview'), title, body)
+  preview.append(element('p', 'admin-muted', example ? 'Example notification' : 'Notification preview'), title, body)
   function update() {
-    const render = (value: string) => variables ? renderPushNotificationTemplate(value, variables) : value
-    title.textContent = render(fields.title.value).trim().slice(0, PUSH_NOTIFICATION_TITLE_LIMIT) || 'Notification title'
-    body.textContent = render(fields.body.value).trim().slice(0, PUSH_NOTIFICATION_BODY_LIMIT) || 'Notification message'
+    const copy = renderPushNotificationCopy(example?.type ?? 'manual',
+      { title: fields.title.value, body: fields.body.value }, example?.variables ?? {})
+    title.textContent = copy.title || 'Notification title'
+    body.textContent = copy.body || 'Notification message'
   }
   for (const field of [fields.title, fields.body]) field.addEventListener('input', update)
   update()

@@ -6,6 +6,7 @@ import { defaultPushRule, gameNotificationJob, manualNotificationJob, type Notif
 import { decodePushDevice, type PushDevice } from '../../src/notifications/pushDeviceStore.js'
 import { pushDeviceId } from '../../src/notifications/pushDeviceIdentity.js'
 
+const challengeVariables = { playerName: 'Racer', trackName: 'Harbor District' }
 const now = Date.parse('2026-12-22T12:00:00Z')
 const job = manualNotificationJob({ action: 'schedule', id: 'test-123', title: 'Race!', body: 'A Cup is ready', scheduledAt: now }, now)
 const device: PushDevice = {
@@ -40,10 +41,13 @@ it('sends data-only notifications on both platforms so the local opt-in gate run
 
 it('includes the recipient in private FCM data and keeps public data recipient-free', () => {
   const event: NotificationEvent = {
-    id: 'friendship-1', type: 'challenge.received', occurredAt: now, recipientId: '1234', variables: {},
+    id: 'friendship-1', type: 'challenge.received', occurredAt: now, recipientId: '1234', variables: challengeVariables,
   }
   const privateJob = gameNotificationJob(event, defaultPushRule(event.type), now)
-  expect(buildFcmMessage(device, privateJob, now).data).toMatchObject({ recipientId: '1234', type: 'challenge.received' })
+  const expected = { recipientId: '1234', type: 'challenge.received',
+    title: 'Racer: New challenge!', body: 'Track: Harbor District\nOpen Wheeligans to race.' }
+  expect(buildFcmMessage(device, privateJob, now).data).toMatchObject(expected)
+  expect(buildFcmMessage({ ...device, platform: 'web' }, privateJob, now).data).toMatchObject(expected)
   expect(buildFcmMessage(device, privateJob, now).data).not.toHaveProperty('targetId')
   expect(buildFcmMessage(device, job, now).data).not.toHaveProperty('recipientId')
 })
@@ -58,7 +62,7 @@ it.each([
     targetId: '1797940800000:b8563f671eef439fabac6a5a40fecfcb748ff6a6e3b1042672128d8297ff4d6e',
   },
 ] as const)('sends the exact inbox message ID for $type on both platforms', ({ type, id, targetId }) => {
-  const event: NotificationEvent = { id, type, occurredAt: now, recipientId: device.userId, variables: {} }
+  const event: NotificationEvent = { id, type, occurredAt: now, recipientId: device.userId, variables: type === 'challenge.received' ? challengeVariables : {} }
   const privateJob = gameNotificationJob(event, defaultPushRule(type), now)
   const data = { title: privateJob.title, body: privateJob.body, eventId: privateJob.id, type, recipientId: device.userId, targetId }
   expect(buildFcmMessage(device, privateJob, now).data).toEqual(data)
@@ -106,7 +110,7 @@ it('only removes an explicitly unregistered token, not a malformed payload or ba
 })
 
 it.each(['challenge.received', 'friend_request.received'] as const)('caps FCM TTL for %s on Android and Web without shortening the job deadline', type => {
-  const event: NotificationEvent = { id: 'social-1', type, occurredAt: now, recipientId: '1234', variables: {} }
+  const event: NotificationEvent = { id: 'social-1', type, occurredAt: now, recipientId: '1234', variables: type === 'challenge.received' ? challengeVariables : {} }
   const privateJob = gameNotificationJob(event, defaultPushRule(type), now)
   const deadline = privateJob.deadline
   expect(deadline - now).toBeGreaterThan(2_419_200_000)

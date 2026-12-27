@@ -243,8 +243,9 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   ensureDocumentFits(record)
   await checkDelivery(config, sender, validRecipient)
   await requireAcceptedFriend(config, sender, validRecipient, now)
-  await commitWithQuota(config, record, 'receive', now)
-  await notify({ type: 'challenge.received', id: sourceId, recipientId: validRecipient, occurredAt: createdAt, variables: {} })
+  const delivered = validatedProjection(await commitWithQuota(config, record, 'receive', now))
+  await notify({ type: 'challenge.received', id: sourceId, recipientId: validRecipient, occurredAt: createdAt,
+    variables: { playerName: delivered.sender, trackName: delivered.trackName } })
   if (replyReceipt) await acknowledgeReply(config, receipt.userId, receipt.id)
 }
 
