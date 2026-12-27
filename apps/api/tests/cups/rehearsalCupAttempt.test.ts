@@ -60,6 +60,6 @@ it('bounds round replacements and refuses an expired attempt', () => {
   const next = issueRehearsalCupRound(issued, replacement, 3000, sessionId)
   expect(next.restartsUsed).toBe(1)
   expect(issueRehearsalCupRound(next, replacement, 3001, sessionId)).toBe(next)
-  expect(() => issueRehearsalCupRound({ ...issued, restartsUsed: 3 }, replacement, 3000, sessionId)).toThrow()
+  expect(() => issueRehearsalCupRound({ ...issued, restartsUsed: 5, issuedCount: 6 }, replacement, 3000, sessionId)).toThrow()
   expect(() => issueRehearsalCupRound(row, session, attempt.endsAt)).toThrow()
 })

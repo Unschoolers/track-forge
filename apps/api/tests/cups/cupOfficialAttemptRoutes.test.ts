@@ -42,7 +42,7 @@ const sessionId = '11111111-1111-4111-8111-111111111111'
 const base = { protocol: 1, week, revision }
 const suspended = vi.fn(async () => false)
 function request(body: Record<string, unknown>, method = 'POST') {
-  return { method, headers: new Headers(), text: async () => JSON.stringify(body) } as unknown as HttpRequest
+  return { method, query: new URLSearchParams(), headers: new Headers(), text: async () => JSON.stringify(body) } as unknown as HttpRequest
 }
 beforeEach(() => {
   vi.resetAllMocks()
@@ -56,6 +56,18 @@ beforeEach(() => {
   vi.mocked(cosmosPublicContentSafety).mockReturnValue({ suspended } as unknown as ReturnType<typeof cosmosPublicContentSafety>)
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers() })
+
+it('keeps installed clients readable and returns full counts to updated clients for the same run', async () => {
+  const attempt = { status: 'ready' as const, week, revision, attemptId: sessionId, physicsVersion: 'b'.repeat(64),
+    endsAt: snapshot.endsAt, roundCount: 3, roundTimesMs: [], remainingSessions: 48,
+    remainingStarts: 9, remainingRestarts: 5, roundRestartRequired: false }
+  vi.mocked(readOfficialAttemptView).mockResolvedValue(attempt)
+  const read = request({ ...base, action: 'read' })
+  const legacy = await cupOfficialAttemptHandler(read, context)
+  expect(legacy.jsonBody).toEqual({ protocol: 1, attempt: { ...attempt, remainingStarts: 6, remainingRestarts: 3 } })
+  read.query.set('contract', '2')
+  expect((await cupOfficialAttemptHandler(read, context)).jsonBody).toEqual({ protocol: 1, attempt })
+})
 
 it('checks authentication and protocol before inspecting Cup storage', async () => {
   vi.mocked(registeredGameUser).mockRejectedValueOnce(new HttpError(401, 'Sign in'))

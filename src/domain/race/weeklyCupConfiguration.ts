@@ -8,8 +8,8 @@ import { validCupReward, type CupReward } from './weeklyEvents.js'
 export const CUP_VERIFIED_CLIENT_CONTRACT = 2
 /** Protocol 1 clients reject a larger remainingSessions hint. */
 export const LEGACY_CUP_SESSION_LIMIT = 48
-export const MAX_VERIFIED_CUP_STARTS = 7
-export const MAX_VERIFIED_CUP_RESTARTS = 3
+export const MAX_VERIFIED_CUP_STARTS = 10
+export const MAX_VERIFIED_CUP_RESTARTS = 5
 export const VERIFIED_CUP_SCORING = 'verified-v1' as const
 /** Absence is the historical client-submitted scoring contract. */
 export type CupSnapshot = ReturnType<typeof weeklyCup> & { readonly scoring?: typeof VERIFIED_CUP_SCORING }

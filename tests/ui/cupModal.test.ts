@@ -615,9 +615,9 @@ it.each([true, false])('offers the compact rival picker only on the active verif
     overlay.querySelector<HTMLButtonElement>('[data-action="toggle-show-ghost"]')?.click()
     expect(callbacks.showGhost).toHaveBeenCalledExactlyOnceWith(false)
     expect(callbacks.startWeekly).not.toHaveBeenCalled()
-    expect(overlay.querySelector('.cup-race-caption')?.textContent).toBe(verified ? '7 of 7 runs remaining' : undefined)
+    expect(overlay.querySelector('.cup-race-caption')?.textContent).toBe(verified ? '10 of 10 runs remaining' : undefined)
     if (verified) {
-      expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('3 retries per run')
+      expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('5 retries per run')
       expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')?.textContent).toBe('Race')
       overlay.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.click()
       expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, { kind: 'leader' })
