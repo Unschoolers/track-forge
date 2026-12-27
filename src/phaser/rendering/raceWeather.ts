@@ -56,7 +56,9 @@ const NIGHT_SKY = {
   cityscape: { rain: 0x001336, snow: 0x0b285a, bounce: 0x276dd5 },
   'kids-room': { rain: 0x180941, snow: 0x301765, bounce: 0xd03aa2 },
 } as const
-const NIGHT_EXPOSURE = { leading: .47, side: .16, trailing: .11, ambient: .15 }
+// Leave enough of the baked terrain contrast for nearby lamp pools to read
+// through the haze. The gradient stays on the existing weather quad.
+const NIGHT_EXPOSURE = { leading: .37, side: .12, trailing: .08, ambient: .13 }
 
 // Use the existing single exposure quad. The colder leading edge frames the
 // track while the trailing edge picks up light from the local material.

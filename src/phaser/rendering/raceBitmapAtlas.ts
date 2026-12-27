@@ -178,7 +178,7 @@ interface AtlasJob {
   readonly geometry: TrackGeometry
   readonly night: boolean
   readonly environment: TrackEnvironmentId
-  readonly snow: boolean
+  readonly surface: SurfaceWeathering
   readonly textures: RaceAtlasTextureManager
   readonly keys: string[]
   readonly frames: PreparedFrame[]
@@ -202,7 +202,7 @@ function releaseAtlas(job: AtlasJob): void {
 }
 
 function* bakeAtlas(job: AtlasJob): Generator<number, boolean, void> {
-  const sources = createRaceBitmapLayers(job.geometry, job.night, job.environment, job.snow)
+  const sources = createRaceBitmapLayers(job.geometry, job.night, job.environment, job.surface)
   if (!sources) return false
   const entries: AtlasEntry[] = []
   const ordered = [sources.road, sources.terrain, sources.bridgeApproach, sources.bridgeDeck, sources.bridgeWalls]
@@ -242,15 +242,15 @@ function* bakeAtlas(job: AtlasJob): Generator<number, boolean, void> {
   return true
 }
 
-function atlasJob(textures: RaceAtlasTextureManager, geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, snow: boolean): AtlasJob {
+function atlasJob(textures: RaceAtlasTextureManager, geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, surface: SurfaceWeathering): AtlasJob {
   const current = atlasJobs.get(textures)
-  if (current && current.geometry === geometry && current.night === night && current.environment === environment && current.snow === snow) return current
+  if (current && current.geometry === geometry && current.night === night && current.environment === environment && current.surface === surface) return current
   if (current) {
     current.retired = true
     releaseAtlas(current)
   }
   const job: AtlasJob = {
-    textures, geometry, night, environment, snow, keys: [], frames: [],
+    textures, geometry, night, environment, surface, keys: [], frames: [],
     ready: false, available: false, users: 0, retired: false,
     work: undefined,
   }
@@ -262,8 +262,8 @@ function atlasJob(textures: RaceAtlasTextureManager, geometry: TrackGeometry, ni
 /** Advance the same resumable bake from startup, flyover or synchronous race
  * creation. Cancelling the scheduler does not discard completed pages. */
 export function* prepareRaceAtlas(textures: RaceAtlasTextureManager, geometry: TrackGeometry, night: boolean,
-  environment: TrackEnvironmentId, snow = false): Generator<number, void, void> {
-  const job = atlasJob(textures, geometry, night, environment, snow)
+  environment: TrackEnvironmentId, surface: SurfaceWeathering = 'none'): Generator<number, void, void> {
+  const job = atlasJob(textures, geometry, night, environment, surface)
   try {
     while (!job.ready && !job.retired) {
       const work = job.work
@@ -289,9 +289,8 @@ export function* prepareRaceAtlas(textures: RaceAtlasTextureManager, geometry: T
  * the bounded preparation slot owns registered texture pages. */
 export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeometry, night: boolean,
   environment: TrackEnvironmentId, surface: SurfaceWeathering = 'none'): MeadowBitmapRenderer | undefined {
-  const snow = surface === 'snow'
-  const job = atlasJob(scene.textures, geometry, night, environment, snow)
-  for (const _progress of prepareRaceAtlas(scene.textures, geometry, night, environment, snow)) { /* finish pending work */ }
+  const job = atlasJob(scene.textures, geometry, night, environment, surface)
+  for (const _progress of prepareRaceAtlas(scene.textures, geometry, night, environment, surface)) { /* finish pending work */ }
   if (!job.available) return undefined
   const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth, surface === 'wet'))
   const bridgeLayer = layers[4]

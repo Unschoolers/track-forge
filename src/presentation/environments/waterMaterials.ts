@@ -1,10 +1,11 @@
 import { winterShoreWriter } from './winterShore'
 import { clamp } from '@/domain/geometry/math'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { BitmapTerrainPalette } from './bitmapTerrainPalette'
 import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
 import { paintHarborOilSlicks } from './harborOilSlicks'
 import { createArtCanvas, type EnvironmentBitmapArt } from './meadowBitmapArt'
-import { paintShorelineDetails } from './shorelineDetails'
+import { builtRimWriter, paintShorelineDetails, type ShorelineDetailColors } from './shorelineDetails'
 import { shorelineVariation } from './shorelineMaterials'
 import { type BankSegment, type TerrainBitmapItem, WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS, appendTriangle, repeatPattern, terrainPattern } from './terrainBitmapPrimitives'
 
@@ -19,13 +20,30 @@ const GLINT_CELL = 48
 type WaterArt = Pick<EnvironmentBitmapArt, 'terrainPalette' | 'sand' | 'water'>
 type Color = readonly [number, number, number]
 type FieldOrigin = { readonly x: number; readonly y: number }
+interface ShoreWeather {
+  readonly snow: boolean
+  readonly night: boolean
+}
+interface ShoreFinish extends ShoreWeather {
+  readonly environment: TrackEnvironmentId
+}
+const FROST_STONE = {
+  grass: {
+    day: ['#53616a91', '#a1aaae', '#c7d3d5'],
+    night: ['#2537449e', '#647583', '#899ba8'],
+  },
+  desert: {
+    day: ['#67585391', '#b09b90', '#d3c4b9'],
+    night: ['#45383b9e', '#787075', '#a1969c'],
+  },
+} as const satisfies Record<'grass' | 'desert', Record<'day' | 'night', ShorelineDetailColors['stone']>>
 
 const fieldOrigin = (tile: Pick<GroundTile, 'x' | 'y'>): FieldOrigin => ({
   x: tile.x * GROUND_TILE_SIZE - FIELD_INSET,
   y: tile.y * GROUND_TILE_SIZE - FIELD_INSET,
 })
 
-function updateShoreDistance(field: Float32Array, { start, end }: BankSegment, origin: FieldOrigin): void {
+function updateShoreDistance(field: Float32Array, { start, end }: BankSegment, origin: FieldOrigin, along?: Float32Array): void {
   const x0 = (start.x - origin.x) / FIELD_STEP - 0.5
   const y0 = (start.y - origin.y) / FIELD_STEP - 0.5
   const x1 = (end.x - origin.x) / FIELD_STEP - 0.5
@@ -38,24 +56,30 @@ function updateShoreDistance(field: Float32Array, { start, end }: BankSegment, o
   const dx = x1 - x0, dy = y1 - y0
   const lengthSquared = dx * dx + dy * dy
   if (lengthSquared === 0) return
+  const length = Math.sqrt(lengthSquared)
+  const axisOrigin = (start.x * dx + start.y * dy) / length
+  const axisScale = FIELD_STEP / length
 
   for (let row = top; row <= bottom; row++) {
     for (let column = left; column <= right; column++) {
       const offset = row * FIELD_SIZE + column
       const x = column - x0, y = row - y0
-      const t = clamp((x * dx + y * dy) / lengthSquared, 0, 1)
+      const dot = x * dx + y * dy
+      const t = clamp(dot / lengthSquared, 0, 1)
       const distanceSquared = ((x - t * dx) ** 2 + (y - t * dy) ** 2) * FIELD_STEP ** 2
-      field[offset] = Math.min(field[offset] ?? FIELD_RADIUS_SQUARED, distanceSquared)
+      if (distanceSquared >= (field[offset] ?? FIELD_RADIUS_SQUARED)) continue
+      field[offset] = distanceSquared
+      if (along) along[offset] = axisOrigin + dot * axisScale
     }
   }
 }
 
 /** Distance to the closest indexed shore, sampled on a fixed world grid.
  * Both shores of a channel and the shores of land holes participate equally. */
-export function waterShoreDistanceField(segments: readonly BankSegment[], tile: Pick<GroundTile, 'x' | 'y'>): Float32Array {
+export function waterShoreDistanceField(segments: readonly BankSegment[], tile: Pick<GroundTile, 'x' | 'y'>, along?: Float32Array): Float32Array {
   const field = new Float32Array(FIELD_SIZE ** 2).fill(FIELD_RADIUS_SQUARED)
   const origin = fieldOrigin(tile)
-  for (const segment of segments) updateShoreDistance(field, segment, origin)
+  for (const segment of segments) updateShoreDistance(field, segment, origin, along)
   return field
 }
 
@@ -169,6 +193,16 @@ function paintShallows(target: CanvasRenderingContext2D, field: Float32Array, or
   drawShoreMask(target, shallow.canvas, origin)
 }
 
+function paintBuiltRim(context: CanvasRenderingContext2D, field: Float32Array, tile: GroundTile, { environment, night, snow, along }: ShoreFinish & { along: Float32Array }): void {
+  const rim = getShoreCanvas()
+  const write = builtRimWriter(rim.image.data, environment, { night, snow }, along)
+  if (!write) return
+  const origin = fieldOrigin(tile)
+  paintFieldPixels(field, origin, rim.image, write)
+  rim.context.putImageData(rim.image, 0, 0)
+  drawShoreMask(context, rim.canvas, origin)
+}
+
 function paintGlint(context: CanvasRenderingContext2D, point: FieldOrigin, length: number, opacity: number, color: string): void {
   const gradient = context.createLinearGradient(point.x - length, point.y, point.x + length, point.y)
   gradient.addColorStop(0, `${color}00`)
@@ -207,31 +241,39 @@ function paintWaterGlints(context: CanvasRenderingContext2D, tile: GroundTile, p
   context.globalAlpha = 1
 }
 
-/** Compose banks on land, then clip all lake depth colors, reflections and
- * oil to the authoritative water triangles. All detail is baked in world space. */
-export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: WaterArt, tile: GroundTile, { snow: frozen, night }: { snow: boolean; night: boolean }): void {
-  const banks: BankSegment[] = []
-  for (const item of items) {
-    if (item.kind === 'bank') banks.push(item.segment)
-  }
+/** Bake the shore over the existing water mask. Water colors, ice and
+ * reflections remain clipped to the original hazard triangles. */
+export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: WaterArt, tile: GroundTile, weather: ShoreFinish): void {
+  const banks = items.flatMap(item => item.kind === 'bank' ? [item.segment] : [])
   const water = items.filter(item => item.kind === 'water')
-  const origin = fieldOrigin(tile)
-  const field = banks.length ? waterShoreDistanceField(banks, tile) : undefined
-  if (field) paintTexturedBank(context, field, origin, art)
-  const palette = art.terrainPalette
-  if (palette.shoreDetails) paintShorelineDetails(context, banks, tile, palette.shoreDetails)
-  if (!water.length) return
+  const { shoreDetails } = art.terrainPalette
+  const along = !shoreDetails && banks.length ? new Float32Array(FIELD_SIZE ** 2) : undefined
+  const field = banks.length ? waterShoreDistanceField(banks, tile, along) : undefined
+  if (field && shoreDetails) paintTexturedBank(context, field, fieldOrigin(tile), art)
+  if (water.length) paintWater(context, water, art, tile, { ...weather, field })
 
+  if (shoreDetails) paintShorelineDetails(context, banks, tile, naturalShoreColors(shoreDetails, weather))
+  else if (field && along) paintBuiltRim(context, field, tile, { ...weather, along })
+}
+
+function naturalShoreColors(colors: ShorelineDetailColors, { environment, snow, night }: ShoreFinish): ShorelineDetailColors {
+  if (!snow) return colors
+  const terrain = environment === 'desert' ? 'desert' : 'grass'
+  return { stone: FROST_STONE[terrain][night ? 'night' : 'day'], frost: true }
+}
+
+function paintWater(context: CanvasRenderingContext2D, water: readonly Extract<TerrainBitmapItem, { kind: 'water' }>[], art: WaterArt, tile: GroundTile,
+  { snow, night, field }: ShoreWeather & { field: Float32Array | undefined }): void {
   context.save()
   context.beginPath()
   for (const item of water) appendTriangle(context, item.triangle)
   context.fillStyle = terrainPattern(context, art.water)
   context.fill()
   context.clip()
-  context.fillStyle = palette.deepGlaze
+  context.fillStyle = art.terrainPalette.deepGlaze
   context.fill()
-  paintWaterFinish(context, tile, palette, field, frozen)
-  if (frozen && night) {
+  paintWaterFinish(context, tile, art.terrainPalette, field, snow)
+  if (snow && night) {
     context.fillStyle = 'rgba(3, 31, 74, .42)'
     context.fill()
   }

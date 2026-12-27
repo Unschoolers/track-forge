@@ -114,3 +114,13 @@ Keep the doubled snowfall profiles and appearance. Snow enters at the incoming t
 - Night snow bakes the existing snow artwork into the road mask. The paths expose darker asphalt. Grooves stop over water and ice. Terrain baking retains hill texture, frosted cliff silhouettes and a cold fractured shelf clipped inside the water. The existing three wisps cross the camera above Low on WebGL with motion enabled.
 - Clear night and daytime use their previous palettes. Both storm types share the existing lamp atlas and directional pool geometry. Headlight exposure changes with the storm and preserves the existing occlusion geometry.
 - Compare all four environments on the same Ridge Run descent at Medium. Check the car silhouettes, dashed line, shoreline, lit tire paths and lamp overlap. Browser captures are for visual inspection. Measure 8.33 ms frame pacing separately on a physical Galaxy S25.
+
+### Shorelines, wet ground and lamps
+
+Rain selects a prewarmed wet sheet in the existing ground cache. Each environment
+has its own puddle shape and reflection palette. Wet hilltops and exposed slopes
+are baked into the race atlas. The lamp pool lights the road and verge below cars
+with a separate bulb above the post. Check the bridge deck and lower road separately.
+Grass and desert banks use scattered stone, while Cityscape uses a jointed quay
+and Kids’ Room uses a molded rim. These details follow the visual water boundary
+and leave the hazard triangles intact.

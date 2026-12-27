@@ -4,7 +4,7 @@ import { GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
 import { waterShoreDistanceField } from '@/presentation/environments/waterMaterials'
 import { WATER_SHALLOW_RADIUS } from '@/presentation/environments/terrainBitmapPrimitives'
 import { shorelineVariation } from '@/presentation/environments/shorelineMaterials'
-import { shorelineDetails } from '@/presentation/environments/shorelineDetails'
+import { builtRimWriter, shorelineDetails } from '@/presentation/environments/shorelineDetails'
 import { CITY_TERRAIN_ART, DESERT_TERRAIN_ART, KIDS_ROOM_TERRAIN_ART, MEADOW_TERRAIN_ART } from '@/presentation/environments/bitmapTerrainPalette'
 
 describe('bitmap water material field', () => {
@@ -40,6 +40,17 @@ describe('bitmap water material field', () => {
     expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(0.6)
     expect(values.every(value => value >= 0 && value <= 1)).toBe(true)
     expect(values.every((value, index) => Math.abs(value - (values[index + 1] ?? value)) < 0.05)).toBe(true)
+  })
+
+  it('advances the joint phase along a falling diagonal', () => {
+    const tile = { x: 0, y: 0 }
+    const segment = { start: { x: 1, y: 29 }, end: { x: 29, y: 1 } }
+    const along = waterShoreDistanceField([], tile)
+    waterShoreDistanceField([segment], tile, along)
+    const size = Math.sqrt(along.length)
+    const first = along[15 * size + 1] ?? 0
+    const next = along[11 * size + 5] ?? 0
+    expect(next - first).toBeCloseTo(8 * Math.SQRT2)
   })
 })
 
@@ -85,5 +96,34 @@ describe('winter waterline', () => {
     }
     expect(edge.has(0)).toBe(true)
     expect(edge.size).toBeGreaterThan(10)
+  })
+})
+
+describe('built shoreline coping', () => {
+  it.each(['cityscape', 'kids-room'] as const)('keeps the %s rim local and gives it recessed joints', environment => {
+    const data = new Uint8ClampedArray(4)
+    const along = new Float32Array(1)
+    const write = builtRimWriter(data, environment, { night: true, snow: false }, along)
+    if (!write) throw new Error('Missing built shoreline finish')
+    write(0, WATER_SHALLOW_RADIUS, .5)
+    expect(data[3]).toBe(0)
+    write(0, 0, .5)
+    const jointRed = data[0] ?? 0
+    along[0] = 8
+    write(0, 0, .5)
+    expect(data[0]).toBeGreaterThan(jointRed)
+    expect(data[3]).toBe(255)
+  })
+
+  it('mounts colored coping only to the built themes', () => {
+    const data = new Uint8ClampedArray(4)
+    const weather = { night: false, snow: false }
+    const along = new Float32Array([8])
+    expect(builtRimWriter(data, 'grass', weather, along)).toBeUndefined()
+    expect(builtRimWriter(data, 'desert', weather, along)).toBeUndefined()
+    builtRimWriter(data, 'cityscape', weather, along)?.(0, 3, .5)
+    const cityRed = data[0] ?? 0
+    builtRimWriter(data, 'kids-room', weather, along)?.(0, 3, .5)
+    expect(data[0]).toBeLessThan(cityRed)
   })
 })

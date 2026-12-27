@@ -1,3 +1,4 @@
+import type { SurfaceWeathering } from '@/domain/race/weather'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -23,10 +24,11 @@ function* prepareRacePresentation(
   environmentId: TrackEnvironmentId,
   night: boolean,
   ground: GroundPreparation | undefined,
-  snow: boolean,
+  surface: SurfaceWeathering,
 ): Generator<void, void, void> {
+  const snow = surface === 'snow'
   if (ground?.atlasTextures && !snow) {
-    yield* prepareGroundAtlas(ground.atlasTextures, environmentId, night, ground.lowQuality)
+    yield* prepareGroundAtlas(ground.atlasTextures, environmentId, night, ground.lowQuality, surface === 'wet')
   } else if (ground && !snow) {
     const { textures, width, height } = ground
     // RaceScene starts with the camera at its default scroll and zoom.
@@ -49,7 +51,7 @@ function* prepareRacePresentation(
   const lamps = yield* prepareLampPosts(geometry)
   if (night) buildLampLights(lamps)
   if (ground?.atlasTextures) {
-    for (const progress of prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId, snow)) {
+    for (const progress of prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId, surface)) {
       void progress
       yield
     }
@@ -85,10 +87,10 @@ export class RacePresentationPreparation {
     environmentId: TrackEnvironmentId,
     night: boolean,
     ground?: GroundPreparation,
-    snow = false,
+    surface: SurfaceWeathering = 'none',
   ): () => void {
     this.cancel()
-    const work = prepareRacePresentation(geometry, environmentId, night, ground, snow)
+    const work = prepareRacePresentation(geometry, environmentId, night, ground, surface)
     this.work = work
     this.scheduleSlice()
     return () => {

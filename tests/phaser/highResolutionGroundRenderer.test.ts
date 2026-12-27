@@ -105,7 +105,7 @@ describe('race ground texture sheet', () => {
       setTexture(texture: string, frame: string) { if (texture === key) frames.push(frame) },
     })
     const scene = { textures, add: { image } } as unknown as Phaser.Scene
-    const renderer = new GroundTextureRenderer(scene, false, undefined, false, textures)
+    const renderer = new GroundTextureRenderer(scene, false, undefined, 'none', textures)
     const view = { centerX: 128, centerY: -128, width: 411, height: 891, zoom: 1.1, rotation: .5 }
     renderer.render(view, false)
     expect(frames).toEqual(visibleGroundTilesForViewport(view).map(tile => String((tile.y & 1) * 4 + (tile.x & 3))))

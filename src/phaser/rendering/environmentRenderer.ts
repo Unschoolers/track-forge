@@ -1,3 +1,5 @@
+import type { SurfaceWeathering } from '@/domain/race/weather'
+import { paintWetGround } from '@/presentation/environments/wetGroundArt'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type Phaser from 'phaser'
 import type { RaceSun } from './raceSun'
@@ -50,23 +52,31 @@ const STRIDE = VARIANT_SIZE + 2 * ATLAS_GUTTER
 /** Keep the overlapping decorations in painter order. Mobile WebGL can
  * draw them in one batch when every variant uses the same backing texture. */
 export function* prepareGroundAtlas(textures: GroundAtlasTextures, environment: TrackEnvironmentId, night: boolean,
-  lowQuality = false): Generator<void, string, void> {
+  lowQuality = false, wet = false): Generator<void, string, void> {
   const overlay = ensureBase(textures, environment, night, lowQuality)
-  const key = `trackforge-${environment}-ground-sheet-${night ? 'night' : 'day'}${overlay ? '-overlay' : ''}`
+  const key = `trackforge-${environment}-ground-sheet-${night ? 'night' : 'day'}${overlay ? '-overlay' : ''}${wet ? '-wet' : ''}`
   if (textures.exists(key)) return key
   const canvas = document.createElement('canvas')
   canvas.width = STRIDE * GROUND_COLUMNS
   canvas.height = STRIDE * Math.ceil(GROUND_TILE_VARIANTS / GROUND_COLUMNS)
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Cannot prepare ground texture sheet')
+  const wetTile = wet ? createWetGroundTile() : undefined
   for (let variant = 0; variant < GROUND_TILE_VARIANTS; variant++) {
     const x = variant % GROUND_COLUMNS * STRIDE + ATLAS_GUTTER
     const y = Math.floor(variant / GROUND_COLUMNS) * STRIDE + ATLAS_GUTTER
-    drawAtlasTile(context, getEnvironmentTileImage(environment, variant, night, overlay), x, y, VARIANT_SIZE)
+    const art = getEnvironmentTileImage(environment, variant, night, overlay)
+    const source = wetTile ? paintWetGroundTile(wetTile, art, { environment, variant, night }) : art
+    drawAtlasTile(context, source, x, y, VARIANT_SIZE)
     yield
   }
+  registerGroundSheet(textures, key, canvas)
+  return key
+}
+
+function registerGroundSheet(textures: GroundAtlasTextures, key: string, canvas: HTMLCanvasElement): void {
   // Race creation can complete a sheet while a flyover is still preparing it.
-  if (textures.exists(key)) return key
+  if (textures.exists(key)) return
   const texture = textures.addCanvas(key, canvas)
   if (!texture) throw new Error('Cannot register ground texture sheet')
   try {
@@ -78,11 +88,26 @@ export function* prepareGroundAtlas(textures: GroundAtlasTextures, environment: 
   const previous = idleSheets.get(textures)
   if (previous && previous !== key) textures.remove(previous)
   idleSheets.set(textures, key)
-  return key
 }
 
-function groundAtlasKey(textures: GroundAtlasTextures, environment: TrackEnvironmentId, night: boolean, lowQuality: boolean) {
-  const work = prepareGroundAtlas(textures, environment, night, lowQuality)
+function createWetGroundTile(): CanvasRenderingContext2D {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = VARIANT_SIZE
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Cannot prepare wet ground tile')
+  return context
+}
+
+function paintWetGroundTile(context: CanvasRenderingContext2D, art: HTMLCanvasElement,
+  tile: { environment: TrackEnvironmentId; variant: number; night: boolean }): HTMLCanvasElement {
+  context.clearRect(0, 0, VARIANT_SIZE, VARIANT_SIZE)
+  context.drawImage(art, 0, 0)
+  paintWetGround(context, { ...tile, left: GRASS_TILE_PADDING, top: GRASS_TILE_PADDING })
+  return context.canvas
+}
+
+function groundAtlasKey(textures: GroundAtlasTextures, environment: TrackEnvironmentId, night: boolean, lowQuality: boolean, wet: boolean) {
+  const work = prepareGroundAtlas(textures, environment, night, lowQuality, wet)
   let step = work.next()
   while (!step.done) step = work.next()
   return step.value
@@ -97,9 +122,9 @@ export class GroundTextureRenderer {
 
   private readonly overview: EditorGroundOverview | undefined
 
-  constructor(private readonly scene: Phaser.Scene, preserveEditorOverview = false, private readonly sun?: RaceSun, private readonly snow = false,
+  constructor(private readonly scene: Phaser.Scene, preserveEditorOverview = false, private readonly sun?: RaceSun, private readonly surface: SurfaceWeathering = 'none',
     private readonly atlasTextures?: GroundAtlasTextures) {
-    if (preserveEditorOverview || snow) this.overview = new EditorGroundOverview(scene)
+    if (preserveEditorOverview || surface === 'snow') this.overview = new EditorGroundOverview(scene)
   }
 
   destroy(): void {
@@ -113,7 +138,7 @@ export class GroundTextureRenderer {
   private bindGroundSheet(environment: TrackEnvironmentId, night: boolean, lowQuality: boolean) {
     const textures = this.atlasTextures
     if (!textures) return undefined
-    const key = groundAtlasKey(textures, environment, night, lowQuality)
+    const key = groundAtlasKey(textures, environment, night, lowQuality, this.surface === 'wet')
     if (key !== this.activeSheet) {
       if (this.activeSheet) textures.remove(this.activeSheet)
       if (idleSheets.get(textures) === key) idleSheets.delete(textures)
@@ -123,7 +148,7 @@ export class GroundTextureRenderer {
   }
 
   render(view: GroundViewport, night: boolean, environmentId: TrackEnvironmentId = 'grass', lowQuality = false): void {
-    if (this.snow) {
+    if (this.surface === 'snow') {
       this.overview?.render(view, environmentId, night, undefined, { canvas: getSnowGroundArt(night), worldSize: SNOW_REPEAT_WORLD_SIZE })
       return
     }

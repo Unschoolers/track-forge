@@ -76,21 +76,21 @@ describe('race atlas preparation', () => {
     renderer?.destroy()
   })
 
-  it('reuses the dry atlas when starting and leaving the rain', () => {
+  it('bakes the wet atlas once per weather selection and reuses it on a wet rematch', () => {
     const { scene, geometry, textures } = fixture()
-    for (const surface of ['none', 'wet', 'none'] as const) {
+    for (const surface of ['none', 'wet', 'wet', 'none'] as const) {
       const renderer = createRaceBitmapAtlas(scene, geometry, false, 'grass', surface)
       expect(renderer).toBeDefined()
       renderer?.destroy()
     }
-    expect(bake).toHaveBeenCalledTimes(2)
-    expect(textures.addCanvas).toHaveBeenCalledTimes(1)
+    expect(bake).toHaveBeenCalledTimes(6)
+    expect(textures.addCanvas).toHaveBeenCalledTimes(3)
   })
 
   it('retires summer terrain when snow starts and reuses snowy terrain on restart', () => {
     const { scene, textures, geometry } = fixture()
     Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass'))
-    Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass', true))
+    Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass', 'snow'))
     expect(textures.remove).toHaveBeenCalledTimes(1)
     expect(bake).toHaveBeenCalledTimes(4)
     const renderer = createRaceBitmapAtlas(scene, geometry, false, 'grass', 'snow')

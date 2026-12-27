@@ -1,6 +1,6 @@
 import { friendChallengeSetup } from '@/application/race/friendChallengeSetup'
 import type { AppSnapshot } from '@/application/appState'
-import type { RaceSessionPort, RaceSetup } from '@/application/race/raceSession'
+import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { GhostAvailability } from '@/application/race/ghostReplay'
 
 type Overlay = AppSnapshot['overlay']
@@ -38,8 +38,14 @@ export function returnsToTrackLibrary(overlay: Overlay, previous: Overlay['type'
 }
 
 /** Older race-session ports expose ghostTime only; preserve the same fallback. */
-export function resolveSetupGhost(session: RaceSessionPort, track: AppSnapshot['currentTrack'], setup: RaceSetup): GhostAvailability {
+export function resolveSetupGhost(session: RaceSessionPort, { currentTrack: track, preferences }:
+  Pick<AppSnapshot, 'currentTrack' | 'preferences'>): GhostAvailability {
   if (!track) return { kind: 'none' }
+  const setup = {
+    car: preferences.car,
+    difficulty: preferences.difficulty,
+    laps: track.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2,
+  }
   const availability = session.ghostAvailability?.(track, setup)
   if (availability) return availability
   const time = session.ghostTime?.(track, setup)

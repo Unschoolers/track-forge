@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
-import type { LampPost } from '@/phaser/rendering/lampPostRenderer'
+import { type LampPost, renderLampPosts } from '@/phaser/rendering/lampPostRenderer'
 import { createNightLampSprites, nightRainLampTint } from '@/phaser/rendering/nightRenderer'
 import { terrainChunkVisible } from '@/phaser/rendering/raceTerrainChunks'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
@@ -52,16 +52,25 @@ it('bakes shared additive artwork once, submits two sprites per lamp and culls b
   const batches = createNightLampSprites(scene, [post(false, 0), post(true, 150)], 1)
   expect(textures.addCanvas).toHaveBeenCalledTimes(1)
   expect(context.createRadialGradient).toHaveBeenCalledTimes(4)
+  expect(context.createRadialGradient).toHaveBeenNthCalledWith(1, 48 - 46 * 0.36, 48, 0, 48, 48, 46)
   expect(gradient.addColorStop).toHaveBeenCalledWith(1, 'rgba(255, 255, 255, 0)')
   expect(context.fillRect).toHaveBeenCalledTimes(4)
   expect(texture.add).toHaveBeenCalledTimes(4)
   expect(addImage.mock.calls.map(call => call[3])).toEqual(['road', 'fixture', 'bridge-road', 'bridge-fixture'])
-  expect(images.map(image => image.setDisplaySize.mock.calls[0])).toEqual([[96 * 1.7, 96 * 0.9], [36, 36], [112 * 1.7, 112 * 0.9], [36, 36]])
+  expect(images.map(image => image.setDisplaySize.mock.calls[0])).toEqual([
+    [96 * 1.7 * 1.16, 96 * 0.9 * 1.19],
+    [36, 36],
+    [112 * 1.7 * 1.08, 112 * 0.9 * 1.19],
+    [36, 36],
+  ])
   expect(images[0]?.setRotation).toHaveBeenCalledWith(Math.PI)
-  for (const image of images) {
-    expect(image.setDepth).toHaveBeenCalledWith(WORLD_RENDER_DEPTH.nightLight - 0.01)
-    expect(image.setBlendMode).toHaveBeenCalledWith(1)
-  }
+  expect(images.map(image => image.setDepth.mock.calls[0]?.[0])).toEqual([
+    WORLD_RENDER_DEPTH.vehicleShadow - 0.01,
+    WORLD_RENDER_DEPTH.nightLight - 0.01,
+    WORLD_RENDER_DEPTH.upperVehicle - 0.01,
+    WORLD_RENDER_DEPTH.nightLight - 0.01,
+  ])
+  for (const image of images) expect(image.setBlendMode).toHaveBeenCalledWith(1)
   const view = { left: 204, right: 205, top: 40, bottom: 41 }
   for (const batch of batches) batch.graphics.setVisible(terrainChunkVisible(batch.bounds, view))
   expect(images.map(image => image.visible)).toEqual([false, false, true, true])
@@ -79,7 +88,9 @@ it('bakes shared additive artwork once, submits two sprites per lamp and culls b
   expect(images.at(-2)?.setRotation).toHaveBeenCalledWith(-Math.PI / 2)
   if (!rotated) throw new Error('Missing rotated lamp pool')
   expect(terrainChunkVisible(rotated.bounds, { left: 300, right: 301, top: 118, bottom: 119 })).toBe(true)
-  expect(terrainChunkVisible(rotated.bounds, { left: 350, right: 351, top: 40, bottom: 41 })).toBe(false)
+  expect(terrainChunkVisible(rotated.bounds, { left: 335, right: 336, top: 40, bottom: 41 })).toBe(true)
+  expect(terrainChunkVisible(rotated.bounds, { left: 265, right: 266, top: 40, bottom: 41 })).toBe(true)
+  expect(terrainChunkVisible(rotated.bounds, { left: 355, right: 356, top: 40, bottom: 41 })).toBe(false)
 
   createNightLampSprites(scene, [post(false, 0)], 1, 'cityscape', { webgl: false, stormDay: true })
   createNightLampSprites(scene, [post(true, 100)], 1, 'desert', { webgl: false, stormDay: true })
@@ -110,8 +121,21 @@ it('uses one neutral atlas for all storm colors in WebGL', () => {
   expect(textures.addCanvas).toHaveBeenCalledTimes(1)
   expect(images[8]?.setTint).toHaveBeenCalledWith(0xffa232)
   expect(images[8]?.setAlpha).toHaveBeenCalledWith(0.96)
-  expect(images[8]?.setDisplaySize).toHaveBeenCalledWith(96 * 1.7, 96 * 0.9 * 1.17)
+  expect(images[8]?.setDisplaySize).toHaveBeenCalledWith(96 * 1.7 * 1.23, 96 * 0.9 * 1.42)
   expect(images[9]?.setTint).toHaveBeenCalledWith(0xff9827)
+})
+
+it('aligns the halo with the bulb painted above the footing and stem', () => {
+  const { scene, addImage } = lampScene()
+  const lamp = post(false, 0)
+  const graphics = { fillStyle: vi.fn(), fillCircle: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn() }
+  createNightLampSprites(scene, [lamp], 1, 'desert', { stormNight: 'snow' })
+  renderLampPosts(graphics as unknown as Phaser.GameObjects.Graphics, [lamp], true, 0xff9827)
+
+  const bulb = graphics.fillCircle.mock.calls.at(-1)
+  expect(graphics.fillCircle).toHaveBeenNthCalledWith(1, lamp.position.x, lamp.position.y, 1.45)
+  expect(addImage.mock.calls[1]?.slice(0, 2)).toEqual(bulb?.slice(0, 2))
+  expect(graphics.fillStyle).toHaveBeenLastCalledWith(0xff9827, 1)
 })
 
 it('bakes tinted Canvas rain by environment and shares warm Canvas snow between environments', () => {

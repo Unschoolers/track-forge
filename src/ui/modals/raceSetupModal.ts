@@ -9,7 +9,7 @@ import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weathe
 import type { LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
-import type { AppSnapshot } from '@/application/appState'
+import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
 import { preparationCar, preparationGhost, syncPreparationGhost, type PreparationActions } from './racePreparation'
 import { createHomeHeroIcon, createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
@@ -30,6 +30,23 @@ type Actions = PreparationActions & {
   readonly startRanked?: (() => void) | undefined
   readonly options: () => void
   readonly masteryEligible?: boolean
+}
+
+export function createRaceSetupActions(dispatch: (command: AppCommand) => void, close: () => void, masteryEligible: boolean): Actions {
+  return {
+    close,
+    masteryEligible,
+    showGhost: showGhost => dispatch({ type: 'set-ghost-visibility', showGhost }),
+    lighting: lighting => dispatch({ type: 'set-race-lighting', lighting }),
+    weather: weather => dispatch({ type: 'set-race-weather', weather }),
+    options: () => dispatch({ type: 'open-options', returnTo: 'race-setup' }),
+    garage: () => dispatch({ type: 'open-garage', returnTo: 'race-setup' }),
+    preferences: (preferences, ghostOpponent) =>
+      dispatch({ type: 'set-preferences', preferences, ...(ghostOpponent ? { ghostOpponent } : {}) }),
+    start: (ghostOpponent, setupMode) =>
+      dispatch({ type: 'start-race', ...(ghostOpponent ? { ghostOpponent } : {}), ...(setupMode ? { setupMode } : {}) }),
+    startRanked: () => dispatch({ type: 'start-ranked-race' }),
+  }
 }
 
 type Update = (state: AppSnapshot, availability: GhostAvailability | number | null, flyover?: HTMLElement, setups?: readonly GhostSetup[]) => void

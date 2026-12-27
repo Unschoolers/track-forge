@@ -103,12 +103,14 @@ export function lampIntersectsViewport(
     lamp.center.y - lamp.radius <= bounds.bottom
 }
 
-const ROAD_GLOW = { radius: 1, focus: 0.23, stops: [
-  { offset: 0, exposure: 3.75 }, { offset: 0.24, exposure: 3.10 }, { offset: 0.49, exposure: 2.05 },
-  { offset: 0.72, exposure: 0.83 }, { offset: 0.90, exposure: 0.15 }, { offset: 1, exposure: 0 },
+// The brightest part of the gradient is toward the fixture. The long shoulder
+// of the falloff reaches beyond the asphalt while leaving the texture legible.
+const ROAD_GLOW = { radius: 1, focus: 0.36, stops: [
+  { offset: 0, exposure: 3.6 }, { offset: 0.23, exposure: 3.25 }, { offset: 0.48, exposure: 2.35 },
+  { offset: 0.70, exposure: 1.12 }, { offset: 0.90, exposure: 0.24 }, { offset: 1, exposure: 0 },
 ] } as const
 const FIXTURE_GLOW = { radius: 8, focus: 0, stops: [
-  { offset: 0, exposure: 5.2 }, { offset: 0.14, exposure: 3.85 }, { offset: 0.32, exposure: 1.6 },
+  { offset: 0, exposure: 4.3 }, { offset: 0.14, exposure: 3.35 }, { offset: 0.32, exposure: 1.6 },
   { offset: 0.65, exposure: 0.38 }, { offset: 1, exposure: 0 },
 ] } as const
 
@@ -126,11 +128,11 @@ function renderLampGlow(graphics: Phaser.GameObjects.Graphics, lamp: LampLight, 
   }
 }
 
-const LAMP_ATLAS_KEY = 'trackforge-night-lamp-glow-v3'
+const LAMP_ATLAS_KEY = 'trackforge-night-lamp-glow-v4'
 const WEBGL_HALO_DENSITY = 2
 const FRAME_SIZE = { road: 96, bridge: 112, fixture: 16 } as const
 const FIXTURE_SIZE = 36
-const LAMP_VEHICLE_DEPTH_GAP = 0.01
+const LIGHT_DEPTH_INSET = 0.01
 const WHITE_LIGHT = 0xffffff
 const RGB_CHANNEL = { redShift: 16, greenShift: 8, mask: 255 } as const
 const DAY_STORM_ALPHA = 0.74
@@ -151,9 +153,10 @@ const NIGHT_RAIN_LAMPS = {
   'kids-room': { lampPool: 0xbd65ff, lampFixture: 0xf8a6ff, lampExposure: 0.93 },
 } as const satisfies Record<TrackEnvironmentId, NightRainLamp>
 const NIGHT_SNOW_LAMP = { lampPool: 0xffa232, lampFixture: 0xff9827, lampExposure: 0.96 } as const
-const SNOW_BLOOM = { poolLength: 1.17, fixture: 1.22 } as const
-const RAIN_BLOOM = { poolLength: 1.06, fixture: 1 } as const
-const CLEAR_BLOOM = { poolLength: 1, fixture: 1 } as const
+const SNOW_BLOOM = { across: 1.23, along: 1.42, fixture: 1.22 } as const
+const RAIN_BLOOM = { across: 1.24, along: 1.30, fixture: 1 } as const
+const CLEAR_BLOOM = { across: 1.16, along: 1.19, fixture: 1 } as const
+const BRIDGE_BLOOM_LIMIT = 1.08
 
 export function nightRainLampTint(environment: TrackEnvironmentId): number {
   return NIGHT_RAIN_LAMPS[environment].lampFixture
@@ -240,7 +243,8 @@ function lampAtmosphere(environment: TrackEnvironmentId, { stormDay, stormNight 
   return { colors, exposure: colors.lampExposure, atlas: environment, bloom: CLEAR_BLOOM }
 }
 
-/** One shaped pool aimed across the lane and one fixture bloom per lamp. */
+/** Light the ground and deck beneath their respective cars. A separate small
+ * fixture bloom stays at the lamp so the light originates at the visible bulb. */
 export function createNightLampSprites(
   scene: Phaser.Scene,
   lamps: readonly LampPost[],
@@ -258,16 +262,17 @@ export function createNightLampSprites(
   return buildLampLights(lamps).map(lamp => {
     const prefix = lamp.bridge ? 'bridge-' : ''
     const roadSize = lamp.bridge ? FRAME_SIZE.bridge : FRAME_SIZE.road
-    const width = roadSize * profile.lampSpread.acrossRoad
-    const height = roadSize * profile.lampSpread.alongRoad * bloom.poolLength
-    const image = (position: LampLight['center'], frame: string, tint: number) => {
+    const width = roadSize * profile.lampSpread.acrossRoad * (lamp.bridge ? Math.min(BRIDGE_BLOOM_LIMIT, bloom.across) : bloom.across)
+    const height = roadSize * profile.lampSpread.alongRoad * bloom.along
+    const image = (position: LampLight['center'], frame: string, tint: number, depth: number) => {
       const sprite = scene.add.image(position.x, position.y, texture, prefix + frame).setOrigin(MIDPOINT)
-        .setDepth(WORLD_RENDER_DEPTH.nightLight - LAMP_VEHICLE_DEPTH_GAP).setBlendMode(blendMode).setAlpha(exposure)
+        .setDepth(depth - LIGHT_DEPTH_INSET).setBlendMode(blendMode).setAlpha(exposure)
       if (webgl) sprite.setTint(tint)
       return sprite
     }
-    const road = image(lamp.center, 'road', colors.lampPool).setDisplaySize(width, height).setRotation(lamp.angle)
-    const fixture = image(lamp.fixture, 'fixture', colors.lampFixture).setDisplaySize(fixtureSize, fixtureSize)
+    const surfaceDepth = lamp.bridge ? WORLD_RENDER_DEPTH.upperVehicle : WORLD_RENDER_DEPTH.vehicleShadow
+    const road = image(lamp.center, 'road', colors.lampPool, surfaceDepth).setDisplaySize(width, height).setRotation(lamp.angle)
+    const fixture = image(lamp.fixture, 'fixture', colors.lampFixture, WORLD_RENDER_DEPTH.nightLight).setDisplaySize(fixtureSize, fixtureSize)
     return {
       graphics: {
         get visible() { return road.visible },
@@ -300,13 +305,15 @@ export function createLampLayers(scene: Phaser.Scene, geometry: TrackGeometry, e
   { night, blend, webgl, stormDay = false, stormNight }: LampSpriteOptions & { night: boolean; blend: number; webgl: boolean }): NightLampBatch[] {
   const lamps = buildLampPosts(geometry)
   const batches: NightLampBatch[] = []
+  const options = { webgl, stormDay, stormNight: night ? stormNight : undefined }
+  const tint = lampAtmosphere(environment, options).colors.lampFixture
   for (const batch of chunkRaceLampPosts(lamps)) {
     const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
-    renderLampPosts(graphics, batch.items, night || stormDay)
+    renderLampPosts(graphics, batch.items, night || stormDay, tint)
     batches.push({ graphics, bounds: batch.bounds })
   }
   if (night || stormDay) {
-    batches.push(...createNightLampSprites(scene, lamps, blend, environment, { webgl, stormDay, stormNight: night ? stormNight : undefined }))
+    batches.push(...createNightLampSprites(scene, lamps, blend, environment, options))
   }
   return batches
 }

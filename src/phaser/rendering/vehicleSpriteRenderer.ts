@@ -1,3 +1,4 @@
+import { registerRaceBody } from './vehicleFiltering'
 import { getCarPaint, type PaintGarage, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { shopAppearanceWithTrial, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import { finishStyle } from '@/presentation/metallicVehicleFinish'
@@ -49,6 +50,7 @@ function bodyKey(car: CarId, paint: PaintChoice, skin?: SeasonalVehicleBitmap, f
 }
 
 interface VehicleRenderOptions {
+  renderPixelRatio?: number
   ghost?: GhostPose | undefined
   nearbyPaints?: readonly RaceVehicleFinish[] | undefined
   loadNearbySkin?: (id: VehicleSkinId) => Promise<void>
@@ -87,6 +89,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private used = 0
   private readonly playerPaints = new Map<CarId, VehicleBodyPaint>()
   private readonly remotePaints = new Map<number, RemoteVehicleArtwork>()
+  private readonly renderPixelRatio: number | undefined
   private readonly loadNearbySkin: VehicleRenderOptions['loadNearbySkin']
   private readonly paintKeys = new Set<string>()
   private readonly litBodyKeys = new Map<string, string>()
@@ -103,6 +106,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage, options: VehicleRenderOptions = {}) {
     const { skin, sun, rarityEffects, reflectionLight, playerAppearance, shopTrial } = options
     this.loadNearbySkin = options.loadNearbySkin
+    this.renderPixelRatio = options.renderPixelRatio
     this.shopTrial = shopTrial
     this.skin = shopTrial ? this.shopTrialSkin(shopTrial) : skin
     this.sun = sun
@@ -161,7 +165,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       const bitmap = resolve(car)
       if (!bitmap) continue
       const key = textureKey(car)
-      if (!scene.textures.exists(key) && !scene.textures.addImage(key, bitmap)) {
+      if (!registerRaceBody(scene.textures, key, bitmap, this.renderPixelRatio)) {
         throw new Error(`Could not register vehicle artwork for ${car}`)
       }
       this.stageBodyLighting(key, car)
@@ -229,7 +233,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const bitmap = skin?.bitmap ?? resolve(ghost.car)
     if (!bitmap) return
     const key = `trackforge-ghost-${skin?.id ?? ghost.car}`
-    if (!this.scene.textures.addCanvas(key, createGhostVehicleArtwork(bitmap))) {
+    if (!registerRaceBody(this.scene.textures, key, createGhostVehicleArtwork(bitmap), this.renderPixelRatio)) {
       throw new Error(`Could not register ghost artwork for ${ghost.car}`)
     }
     this.ghostKey = key
@@ -242,7 +246,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private stageSkin(skin: SeasonalVehicleBitmap): void {
     const key = skinTextureKey(skin)
     const textures = this.scene.textures
-    if (!textures.exists(key) && !textures.addImage(key, skin.bitmap)) throw new Error(`Could not register seasonal vehicle artwork: ${skin.id}`)
+    if (!registerRaceBody(textures, key, skin.bitmap, this.renderPixelRatio)) throw new Error(`Could not register seasonal vehicle artwork: ${skin.id}`)
     this.stageBodyLighting(key, skin.car, skin)
   }
 
@@ -269,7 +273,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       const artwork = createPaintedVehicleBitmap(skin?.bitmap ?? bitmap, { car, paint, skin: skin?.id, finish: finish ?? 'matte' }, {
         night, onMetallicMask: reflections && style ? mask => reflections.stage(key, mask, style) : undefined,
       })
-      if (!scene.textures.addCanvas(key, artwork)) throw new Error(`Could not register vehicle paint for ${car}`)
+      if (!registerRaceBody(scene.textures, key, artwork, this.renderPixelRatio)) throw new Error(`Could not register vehicle paint for ${car}`)
       this.paintKeys.add(key)
     }
     this.stageBodyLighting(key, car, skin)

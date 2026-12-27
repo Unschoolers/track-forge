@@ -232,7 +232,7 @@ export class RaceScene extends Phaser.Scene {
     this.cameras.main.setZoom(this.renderPixelRatio())
     this.raceSun?.start(geometry.path.points)
     const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
-    this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, surface === 'snow', this.textures)
+    this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, surface, this.textures)
     this.renderGroundPresentation(night)
     this.environmentSceneryRenderer = new SceneryRenderer(
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
@@ -287,7 +287,7 @@ export class RaceScene extends Phaser.Scene {
     this.topperSprites = new TopperSpriteRenderer(this, this.reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, garage,
       { ghost: race.ghost ?? undefined, nearbyPaints, loadNearbySkin: loadStudioSkin, skin,
-        sun: this.raceSun, rarityEffects, reflectionLight, playerAppearance, shopTrial: setup?.shopTrial })
+        renderPixelRatio: this.renderPixelRatio(), sun: this.raceSun, rarityEffects, reflectionLight, playerAppearance, shopTrial: setup?.shopTrial })
     this.createLightTrails(quality, playerAppearance, setup)
     return playerTireColors(playerId, playerAppearance, setup?.shopTrial)
   }

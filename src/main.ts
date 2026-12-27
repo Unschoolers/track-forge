@@ -1,3 +1,4 @@
+import { weatherDefinition } from '@/domain/race/weather'
 import { PushTapNavigation } from '@/application/progression/pushTapNavigation'
 import { consumeNativePushTap } from '@/infrastructure/auth/nativePushDevice'
 import { consumeBrowserPushTap, watchBrowserPushTap } from '@/infrastructure/notifications/webPushWorkerClient'
@@ -267,7 +268,7 @@ const uiHost = new DomUiHost(uiRoot, controller, {
   feedback,
   frameDiagnostics: captureRacePerformance,
   geometry,
-  prepareRace: (track, trackGeometry, lighting, snow) => sceneHost.prepareRace(track, trackGeometry, lighting, snow),
+  prepareRace: (track, trackGeometry, lighting, surface) => sceneHost.prepareRace(track, trackGeometry, lighting, surface),
   previewAudioVolume: setAudioVolume,
   ...(updateProvider ? { updateProvider } : {}),
 })
@@ -408,19 +409,27 @@ export function startupAvatarPlacement() {
 }
 export const startupGraphicsQuality = controller.snapshot().preferences.graphicsQuality ?? 'medium'
 
+function lastStartupCircuit() {
+  const lastRace = lastRaceStore.load()
+  if (!lastRace) return undefined
+  const track = trackStore.find(lastRace.trackId) ??
+    OFFICIAL_COURSES.find(course => course.track.id === lastRace.trackId)?.track
+  if (!track) return undefined
+  const { lighting, weather } = lastRace.setup
+  return { track, lighting: lighting ?? track.lighting, surface: weatherDefinition(weather).surfaceWeathering }
+}
+
 /** Warm the most likely next circuit, not an unbounded library of atlases. */
 export async function prepareStartupRace(
   report: (progress: number) => void,
   showLastCircuit?: (name: string, path: RoadPath) => void,
 ): Promise<void> {
   await gameReady
-  const lastRace = lastRaceStore.load()
-  const lastTrack = lastRace && (trackStore.find(lastRace.trackId) ??
-    OFFICIAL_COURSES.find(({ track }) => track.id === lastRace.trackId)?.track)
-  if (lastTrack && showLastCircuit) showLastCircuit(lastTrack.name, geometry.get(lastTrack).path)
-  const track = lastTrack ?? OFFICIAL_COURSES[0]?.track
+  const last = lastStartupCircuit()
+  if (last && showLastCircuit) showLastCircuit(last.track.name, geometry.get(last.track).path)
+  const track = last?.track ?? OFFICIAL_COURSES[0]?.track
   if (!track) { report(1); return }
-  await sceneHost.prepareStartupRace(track, (lastTrack && lastRace ? lastRace.setup.lighting : track.lighting) ?? track.lighting, report, Boolean(lastTrack && lastRace?.setup.weather === 'snowstorm'))
+  await sceneHost.prepareStartupRace(track, last?.lighting ?? track.lighting, report, last?.surface)
 }
 
 // Render the controls before a scene uses their bounds to fit the camera.

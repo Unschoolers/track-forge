@@ -823,28 +823,35 @@ describe('DomUiHost', () => {
   it('reuses setup preparation across car changes and cancels it when rendering inputs change', () => {
     const cancelDay = vi.fn()
     const cancelNight = vi.fn()
+    const cancelRain = vi.fn()
     const cancelNextTrack = vi.fn()
     const prepareRace = vi.fn<NonNullable<UiRuntime['prepareRace']>>()
       .mockReturnValueOnce(cancelDay)
       .mockReturnValueOnce(cancelNight)
+      .mockReturnValueOnce(cancelRain)
       .mockReturnValueOnce(cancelNextTrack)
     const { update, host, geometry } = setup('home', prepareRace)
     const raceSetup: AppSnapshot = { ...snapshot('home'), overlay: { type: 'race-setup' } }
 
     update(raceSetup)
-    expect(prepareRace).toHaveBeenLastCalledWith(track, geometry.mock.results[0]?.value, 'day')
+    expect(prepareRace).toHaveBeenLastCalledWith(track, geometry.mock.results[0]?.value, 'day', 'none')
     update({ ...raceSetup, preferences: { ...preferences, car: 'red' } })
     expect(prepareRace).toHaveBeenCalledOnce()
     expect(cancelDay).not.toHaveBeenCalled()
 
     update({ ...raceSetup, raceLighting: 'night' })
     expect(cancelDay).toHaveBeenCalledOnce()
-    expect(prepareRace).toHaveBeenLastCalledWith(track, geometry.mock.results[0]?.value, 'night')
+    expect(prepareRace).toHaveBeenLastCalledWith(track, geometry.mock.results[0]?.value, 'night', 'none')
+
+    const rainSetup = { ...raceSetup, raceLighting: 'night', raceWeather: 'thunderstorm' } as const
+    update(rainSetup)
+    expect(cancelNight).toHaveBeenCalledOnce()
+    expect(prepareRace).toHaveBeenLastCalledWith(track, geometry.mock.results[0]?.value, 'night', 'wet')
 
     const nextTrack = createStarterTrack(asTrackId('next'), 2)
-    update({ ...raceSetup, currentTrack: nextTrack, raceLighting: 'night' })
-    expect(cancelNight).toHaveBeenCalledOnce()
-    expect(prepareRace).toHaveBeenCalledTimes(3)
+    update({ ...rainSetup, currentTrack: nextTrack })
+    expect(cancelRain).toHaveBeenCalledOnce()
+    expect(prepareRace).toHaveBeenCalledTimes(4)
 
     update({ ...raceSetup, overlay: { type: 'options', returnTo: 'race-setup' } })
     expect(cancelNextTrack).toHaveBeenCalledOnce()
