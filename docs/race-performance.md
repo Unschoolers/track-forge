@@ -607,9 +607,14 @@ off-road/elevation samples gave 149.390 → 112.563 ms (24.7% lower). These
 measure contact queries only and do not establish a whole-race improvement.
 
 The verifier artifact digest changes automatically as required; existing
-Cup versions remain pinned under the usual retention policy. A local artifact
-comparison produced baseline `7c541684…` and candidate `29a83aad…`. Keep
-the original and candidate verification builds separate and use the existing
+Cup versions remain pinned under the usual retention policy. With the official
+builder working directory (`apps/api`), baseline artifact SHA-256 was
+`27264f38b2e329e58eafc9b682a2297348e239ff764076703d40bfdc316b5e44`;
+the road-query-only checkpoint and final renderer-integrated artifact were
+both `345ae682b0f8332535fa4b935ed4c0ae8bef53cb38cb1a4f9b8a685f038fcdde`
+and compared byte-for-byte equal. Renderer-only changes do not alter the
+packaged verifier. Keep the original and candidate verification builds
+separate and use the existing
 behavior-preserving acceptance gate:
 
 ```sh
