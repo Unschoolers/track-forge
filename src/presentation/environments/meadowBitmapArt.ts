@@ -1,3 +1,6 @@
+import daylightUrl from '@/assets/environments/daylight.webp?url&no-inline'
+import shouldersUrl from '@/assets/environments/shoulders.webp?url&no-inline'
+import { daylightArt, lightGround, type DaylightArt } from './daylightArt'
 import type { SurfaceId } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { CITY_TERRAIN_ART, DESERT_TERRAIN_ART, KIDS_ROOM_TERRAIN_ART, MEADOW_TERRAIN_ART, type BitmapTerrainPalette } from './bitmapTerrainPalette'
@@ -27,6 +30,7 @@ import { createElevationMaterials, elevationMaterialForLevel, type ElevationMate
 export const GROUND_ART_SIZE = 1024
 
 export interface EnvironmentBitmapArt {
+  readonly daylight?: DaylightArt | undefined
   readonly highResolutionGround?: HTMLCanvasElement
   readonly road: Readonly<Record<SurfaceId, HTMLCanvasElement>>
   readonly patches: readonly HTMLCanvasElement[]
@@ -220,11 +224,11 @@ function loadSnowArt(snow: HTMLImageElement, snowGround: HTMLImageElement): void
 
 export function loadEnvironmentBitmapArt(): Promise<void> {
   loading ??= Promise.all([
-    loadImage(materialsUrl), loadImage(patchesUrl),
+    loadImage(materialsUrl), loadImage(patchesUrl), loadImage(daylightUrl), loadImage(shouldersUrl),
     loadImage(meadowGroundUrl), loadImage(desertGroundUrl), loadImage(cityGroundUrl), loadImage(kidsGroundUrl),
     loadImage(meadowRoadUrl), loadImage(desertRoadUrl), loadImage(cityRoadUrl), loadImage(kidsRoadUrl),
     loadImage(meadowPolishUrl), loadImage(desertPolishUrl), loadImage(cityPolishUrl), loadImage(kidsPolishUrl), loadImage(snowUrl), loadImage(snowGroundUrl),
-  ]).then(([materials, patches, meadowGround, desertGround, cityGround, kidsGround,
+  ]).then(([materials, patches, light, shoulders, meadowGround, desertGround, cityGround, kidsGround,
     meadowRoad, desertRoad, cityRoad, kidsRoad, meadowPolish, desertPolish, cityPolish, kidsPolish, snow, snowGround]) => {
     loadSnowArt(snow, snowGround)
     for (const [name, image] of [['Meadow', meadowGround], ['Desert', desertGround], ['Cityscape', cityGround], ['Kids’ Room', kidsGround]] as const) {
@@ -263,10 +267,22 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
         sand: tint(extract(materials, 96, 0, 1, night), night ? 'rgba(107, 108, 79, 0.45)' : 'rgba(222, 198, 143, 0.48)'),
       }
     }
-    kidsArtwork = { day: buildKids(false, kidsGround, kidsPolish, kidsRoads), night: buildKids(true, kidsGround, kidsPolish, kidsRoads) }
-    cityArtwork = { day: buildCity(false, cityGround, cityPolish, cityRoads), night: buildCity(true, cityGround, cityPolish, cityRoads) }
-    artwork = { day: build(false), night: build(true) }
-    desertArtwork = { day: buildDesert(false, desertGround, desertPolish, desertRoads), night: buildDesert(true, desertGround, desertPolish, desertRoads) }
+    kidsArtwork = {
+      day: { ...buildKids(false, kidsGround, kidsPolish, kidsRoads), daylight: daylightArt('kids-room', light, shoulders) },
+      night: buildKids(true, kidsGround, kidsPolish, kidsRoads),
+    }
+    cityArtwork = {
+      day: { ...buildCity(false, cityGround, cityPolish, cityRoads), daylight: daylightArt('cityscape', light, shoulders) },
+      night: buildCity(true, cityGround, cityPolish, cityRoads),
+    }
+    artwork = {
+      day: { ...build(false), daylight: daylightArt('grass', light, shoulders) },
+      night: build(true),
+    }
+    desertArtwork = {
+      day: { ...buildDesert(false, desertGround, desertPolish, desertRoads), daylight: daylightArt('desert', light, shoulders) },
+      night: buildDesert(true, desertGround, desertPolish, desertRoads),
+    }
   })
   return loading
 }
@@ -307,4 +323,5 @@ export function paintBitmapGround(context: CanvasRenderingContext2D, art: Enviro
     context.drawImage(patch, -size / 2, -size / 2, size, size)
     context.restore()
   }
+  if (art.daylight) lightGround(context, art.daylight, variant, padding)
 }

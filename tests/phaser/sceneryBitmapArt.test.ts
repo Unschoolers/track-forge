@@ -1,5 +1,5 @@
-import { registerSceneryAtlas, snowSceneryFrame, snowSceneryTransform } from '@/phaser/rendering/sceneryAtlasTexture'
-import { describe, expect, it, vi } from 'vitest'
+import { registerSceneryAtlas, shadeSceneryPixels, snowSceneryFrame, snowSceneryTransform } from '@/phaser/rendering/sceneryAtlasTexture'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
@@ -7,10 +7,29 @@ import { buildSceneryRenderPlan } from '@/presentation/environments/sceneryPrese
 import { SCENERY_ATLASES, SCENERY_SPRITE_SIZE, treeSpriteKind, type ScenerySpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 
-const bitmap = {} as HTMLCanvasElement
+const bitmap = { width: 512, height: 512 } as HTMLCanvasElement
 const bounds = { left: -100, top: -100, right: 100, bottom: 100 }
 
 describe('generated scenery artwork', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('bakes an upper-left warm rim and opposing cool crevice while preserving alpha', () => {
+    const pixels = new Uint8ClampedArray(12 * 12 * 4)
+    for (let y = 3; y < 9; y++) {
+      for (let x = 3; x < 9; x++) {
+        const index = (y * 12 + x) * 4
+        pixels.set([100, 100, 100, 210], index)
+      }
+    }
+    const upperLeft = (4 * 12 + 4) * 4
+    const lowerRight = (7 * 12 + 7) * 4
+    shadeSceneryPixels(pixels, 12, 12, 12)
+    expect(pixels[upperLeft]).toBeGreaterThan(pixels[upperLeft + 2] ?? 0)
+    expect(pixels[lowerRight]).toBeLessThan(pixels[lowerRight + 2] ?? 0)
+    expect(pixels[upperLeft + 3]).toBe(210)
+    expect(pixels[lowerRight + 3]).toBe(210)
+  })
+
   it('maps every existing prop and tree to a unique atlas cell', () => {
     const kinds = Object.values(SCENERY_KINDS_BY_ENVIRONMENT).flat()
     expect(kinds).toHaveLength(18)
@@ -26,6 +45,15 @@ describe('generated scenery artwork', () => {
   })
 
   it('registers named Phaser frames once per atlas and lighting', () => {
+    vi.stubGlobal('document', { createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        drawImage: vi.fn(),
+        getImageData: (_x: number, _y: number, width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+        putImageData: vi.fn(),
+      }),
+    }) })
     const registered = new Set<string>()
     const add = vi.fn(() => ({}))
     const addCanvas = vi.fn((key: string) => { registered.add(key); return { add } })

@@ -1,0 +1,97 @@
+import { ROAD_GEOMETRY } from '@/domain/config'
+import type { Vector2 } from '@/domain/model'
+import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import type { RoadRibbonQuad } from './roadRibbonQuads'
+
+const SIDE_PIXELS = 64
+const WIDTH = 14
+const GUTTER_PIXELS = 8
+const OUTER = WIDTH * (SIDE_PIXELS - GUTTER_PIXELS) / SIDE_PIXELS
+const PAVEMENT_INSET = -.5
+const MIN_SEGMENT = .001
+const RIGHT_END = 2
+const RIGHT_START = 3
+const SIDES = [[0, 1, 1, 0], [RIGHT_START, RIGHT_END, -1, SIDE_PIXELS]] as const
+const NOMINAL_REPEAT = 256
+const BASE_EDGE = (ROAD_GEOMETRY.edgeWidth - ROAD_GEOMETRY.surfaceWidth) / SIDES.length
+
+/** Build the inverse shoreline once per track, preserving islands and holes. */
+export function shoulderLandClip(geometry: TrackGeometry): Path2D | undefined {
+  const water = geometry.path.terrainSurface.contours.filter(contour => contour.kind === 'water')
+  if (!water.length || !geometry.ribbon.length) return undefined
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
+  for (const { center } of geometry.ribbon) {
+    left = Math.min(left, center.x)
+    right = Math.max(right, center.x)
+    top = Math.min(top, center.y)
+    bottom = Math.max(bottom, center.y)
+  }
+  const margin = ROAD_GEOMETRY.surfaceWidth / SIDES.length + WIDTH
+  const clip = new Path2D()
+  clip.rect(left - margin, top - margin, right - left + margin * SIDES.length, bottom - top + margin * SIDES.length)
+  for (const { points } of water) {
+    const first = points[0]
+    if (!first) continue
+    clip.moveTo(first.x, first.y)
+    for (const point of points) clip.lineTo(point.x, point.y)
+    clip.closePath()
+  }
+  return clip
+}
+
+// The ribbon already provides the shared normal at every join.
+function offset(quad: RoadRibbonQuad, i: 0 | 1 | typeof RIGHT_END | typeof RIGHT_START, amount: number): Vector2 {
+  const point = quad.road[i]
+  const outer = quad.edge[i]
+  const ratio = amount / BASE_EDGE
+  return { x: point.x + (outer.x - point.x) * ratio, y: point.y + (outer.y - point.y) * ratio }
+}
+
+export function fillRoadPolygon(context: CanvasRenderingContext2D, [a, b, c, d]: RoadRibbonQuad['road']): void {
+  context.beginPath()
+  context.moveTo(a.x, a.y)
+  context.lineTo(b.x, b.y)
+  context.lineTo(c.x, c.y)
+  context.lineTo(d.x, d.y)
+  context.closePath()
+  context.fill()
+}
+
+function paintPair(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, pattern: CanvasPattern, repeat: number, scale: number): void {
+  const dx = quad.to.x - quad.from.x, dy = quad.to.y - quad.from.y
+  const length = Math.hypot(dx, dy)
+  if (length <= MIN_SEGMENT) return
+  const tx = dx / length, ty = dy / length
+  const phase = quad.from.distance % repeat
+  const ax = -ty * WIDTH / SIDE_PIXELS, ay = tx * WIDTH / SIDE_PIXELS
+  for (const [start, end, sign, origin] of SIDES) {
+    const point = quad.road[start]
+    pattern.setTransform({
+      a: ax * sign, b: ay * sign, c: tx * scale, d: ty * scale,
+      e: point.x + origin * ax - tx * phase, f: point.y + origin * ay - ty * phase,
+    })
+    context.fillStyle = pattern
+    fillRoadPolygon(context, [
+      offset(quad, start, PAVEMENT_INSET), offset(quad, end, PAVEMENT_INSET),
+      offset(quad, end, OUTER), offset(quad, start, OUTER),
+    ])
+  }
+}
+
+/** Both shoulders go below all lanes, so crossing arms retain their pavement. */
+export function paintRoadShoulders(context: CanvasRenderingContext2D, items: readonly RoadRibbonQuad[],
+  strip: HTMLCanvasElement, loopLength?: number, land?: Path2D): void {
+  if (strip.width !== SIDE_PIXELS * SIDES.length || strip.height <= 0) throw new Error('Unexpected road shoulder strip dimensions')
+  const pattern = context.createPattern(strip, 'repeat')
+  if (!pattern) throw new Error('Could not create a road shoulder pattern')
+  const repeat = loopLength && loopLength > 0 ? loopLength / Math.max(1, Math.round(loopLength / NOMINAL_REPEAT)) : NOMINAL_REPEAT
+  if (land) {
+    context.save()
+    context.clip(land, 'evenodd')
+  }
+  for (const quad of items) {
+    if (quad.from.structure !== 'surface' || quad.to.structure !== 'surface') continue
+    paintPair(context, quad, pattern, repeat, repeat / strip.height)
+  }
+  if (land) context.restore()
+}

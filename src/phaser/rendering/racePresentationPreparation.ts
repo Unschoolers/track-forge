@@ -1,3 +1,4 @@
+import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { prepareRaceAtlas } from '@/phaser/rendering/raceBitmapAtlas'
@@ -38,7 +39,7 @@ function* prepareRacePresentation(
       rotation: 0,
       minimumZoom: RACE_CAMERA_TUNING.minimumZoom,
     })
-    const variants = new Set(tiles.map(({ variant }) => variant))
+    const variants = new Set(tiles.map(tile => groundFrame(tile, night)))
     for (const variant of variants) {
       ensureGroundTexture(textures, environmentId, variant, night, ground.lowQuality)
       yield
