@@ -3,6 +3,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { PODIUM_SETTLEMENT_GRACE_MS, isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
+import { eligibleSeason } from '../billing/season.js'
 import { acceptedCupSeason, cupHasSeason } from './cupSeasonEntitlement.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { createCupRepository } from './cupPartitionRepository.js'
@@ -29,7 +30,7 @@ async function rewardEvidence(config: ApiConfig, ref: OrderedAttemptRef) {
   if (intent && (intent.id !== id || intent.kind !== 'cup-completion-intent' || intent.ttl !== -1 ||
       intent.userId !== ref.userId || intent.week !== ref.week || intent.revision !== selection.revision ||
       !isDigest(intent.projectionId))) throw new Error('Invalid Cup completion entitlement.')
-  const forgeSeason = intent ? await acceptedCupSeason(config, intent) : undefined
+  const forgeSeason = intent ? await eligibleSeason(config, ref.userId, await acceptedCupSeason(config, intent)) : undefined
   return { repository, gate, selection, intent, racerReward, forgeSeason }
 }
 

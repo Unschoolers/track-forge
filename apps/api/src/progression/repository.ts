@@ -1,3 +1,4 @@
+import { eligibleSeason } from '../billing/season.js'
 import { observeShopPurchaseTiming } from './shopPurchaseTiming.js'
 import { shopOperationRecordId } from './shopReceiptRecord.js'
 import type { ShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
@@ -279,6 +280,14 @@ function preparePaintOpening(current: StoredProgress, now: number): StoredPaintT
   return entry(current, current, now, { type: 'opening-balance', sourceId: 'opening' });
 }
 
+export async function commitBillingProgress<T extends { id: string; userId: string; grantedAt: number }>(config: ApiConfig, current: StoredProgress, next: PlayerProgress,
+  receipt: T): Promise<boolean> {
+  if (!current._etag || current.accountDeletionRequestedAt !== undefined || current.userId !== receipt.userId ||
+      current.userId !== next.userId) throw new Error('Invalid billing progress fence.')
+  const grants = progressionRewardGrants(current, next, receipt.grantedAt)
+  return commitReceipts(config, current, [receipt, ...grants], nextDocument(current, next))
+}
+
 function shopPaintEntries(current: StoredProgress, document: StoredProgress, receipt: ShopReceipt): StoredPaintTransaction[] {
   if (!receipt.credited) return [];
   if (receipt.command.kind === 'equip') throw new Error('Equipment cannot sell paint.');
@@ -556,7 +565,8 @@ async function progressFromActivity(config: ApiConfig, current: StoredProgress, 
   const { userId } = current
   const quest = recordVerifiedActivity(current, now, activity.id, activity.event)
   const registered = (catalog.length > 0 || season !== undefined) && await resolveAccountKind(config, userId) === 'registered'
-  const earned = registered && season ? advanceForgePass(quest, now, season) : quest
+  const eligible = registered ? await eligibleSeason(config, userId, season) : undefined
+  const earned = eligible ? advanceForgePass(quest, now, eligible) : quest
   const seasonal = registered ? advanceSeasonal(earned, catalog, activity.occurredAt, activity.event) : quest
   const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : []
   return advanceLiveEventProgress(seasonal, liveEvents, activity, now)

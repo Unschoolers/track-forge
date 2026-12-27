@@ -35,7 +35,12 @@ export function playAccountId(userId: string): string {
 function playPublisher(config: PlayConfig): JWT {
   const key = config.privateKey.replace(/\\n/g, '\n')
   if (publisher?.email === config.clientEmail && publisher.key === key) return publisher
-  publisher = new JWT({ email: config.clientEmail, key, scopes: [ANDROID_PUBLISHER_SCOPE] })
+  publisher = new JWT({
+    email: config.clientEmail,
+    key,
+    scopes: [ANDROID_PUBLISHER_SCOPE],
+    transporterOptions: { timeout: REQUEST_TIMEOUT_MS },
+  })
   return publisher
 }
 
@@ -65,6 +70,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function wasConsumed(state: unknown): boolean {
+  if (state === 'CONSUMPTION_STATE_CONSUMED') return true
+  if (state === 'CONSUMPTION_STATE_YET_TO_BE_CONSUMED') return false
+  throw new InvalidPlayPurchase()
+}
+
 function readPurchasedItem(items: unknown): Pick<VerifiedPlayPurchase, 'productId' | 'consumed'> {
   if (!Array.isArray(items) || items.length !== 1) throw new InvalidPlayPurchase()
   const item: unknown = items[0]
@@ -77,10 +88,7 @@ function readPurchasedItem(items: unknown): Pick<VerifiedPlayPurchase, 'productI
   if (quantity !== 1 || (refundableQuantity !== undefined && refundableQuantity !== 1)) {
     throw new InvalidPlayPurchase()
   }
-  if (consumptionState !== 'CONSUMPTION_STATE_CONSUMED' && consumptionState !== 'CONSUMPTION_STATE_YET_TO_BE_CONSUMED') {
-    throw new InvalidPlayPurchase()
-  }
-  return { productId, consumed: consumptionState === 'CONSUMPTION_STATE_CONSUMED' }
+  return { productId, consumed: wasConsumed(consumptionState) }
 }
 
 function readPurchase(purchase: unknown, userId: string): VerifiedPlayPurchase | null {

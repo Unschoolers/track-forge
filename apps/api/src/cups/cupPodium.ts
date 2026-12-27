@@ -12,6 +12,7 @@ import { UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKin
 import { rewardStep } from '../progression/rewardFailure.js'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '../../../../src/domain/progression/weeklyCupXp.js'
 import { grantWeeklyCupRewards } from './weeklyCupXp.js'
+import { eligibleSeason } from '../billing/season.js'
 import { acceptedCupSeason, cupSeasonAcceptance } from './cupSeasonEntitlement.js'
 import type { SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import { placementRewardForCup } from '../../../../src/domain/progression/weeklyPlacementReward.js'
@@ -66,7 +67,7 @@ export async function awardWeeklyCupCompletion(config: ApiConfig, userId: string
   await requireRegisteredReward(config, userId)
   if (!weeklyCupXpEligible(week)) return undefined
   const acceptance = await cupSeasonAcceptance(config, forgeAcceptedAt)
-  const forgeSeason = await acceptedCupSeason(config, acceptance)
+  const forgeSeason = await eligibleSeason(config, userId, await acceptedCupSeason(config, acceptance))
   const update = (current: PlayerProgress) => grantWeeklyCupRewards(current, week, acceptance.forgeAcceptedAt, undefined, forgeSeason)
   if (proof) {
     if (proof.userId !== userId) throw new Error('Cup XP owner differs from proof.')

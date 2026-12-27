@@ -2,8 +2,11 @@ import { PAINT_IDS } from '../../../../src/domain/progression/carPaint.js'
 import { isGiftKey } from '../../../../src/domain/progression/gifting.js'
 import { decodePaintTransaction, type PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { sameShopCommand, type ShopReceipt } from '../../../../src/domain/progression/shopCommand.js'
+import { isShopAmount, isShopUtcInstant } from '../../../../src/domain/progression/shopOffers.js'
 import { validateShopGift, type StoredShopGift } from './shopGiftStore.js'
 import { decodeShopOperationRecord } from './shopReceiptRecord.js'
+
+const BILLING_RECEIPT_ID = /^billing:(stripe|play):[0-9a-f]{64}$/
 
 export interface ShopReconciliationInput {
   readonly owner: string
@@ -55,18 +58,56 @@ function indexCoinGift(gifts: Map<string, StoredCoinGift>, row: Record<string, u
   gifts.set(gift.id, gift)
 }
 
+interface CoinPurchase {
+  readonly id: string
+  readonly productId: string
+  readonly grantedAt: number
+  readonly walletRevision: number
+  readonly coins: number
+}
+
+function isBillingReceiptId(id: unknown, provider: unknown): id is string {
+  if (typeof id !== 'string') return false
+  const match = BILLING_RECEIPT_ID.exec(id)
+  return match !== null && match[1] === provider
+}
+
+function decodeCoinPurchase(row: Record<string, unknown>): CoinPurchase | undefined {
+  const { id, provider, schemaVersion, productId, grantedAt, walletRevision, coins } = row
+  if (coins === undefined && walletRevision === undefined) return undefined
+  if (schemaVersion !== 1 || !isBillingReceiptId(id, provider) || typeof productId !== 'string' || !productId.trim()
+      || !isShopUtcInstant(grantedAt)
+      || !isShopAmount(walletRevision) || walletRevision === 1 || !isShopAmount(coins)) {
+    throw new Error('Invalid Shop coin purchase receipt.')
+  }
+  return { id, productId, grantedAt, walletRevision, coins }
+}
+
+function indexCoinPurchase(purchases: Map<string, CoinPurchase>, row: Record<string, unknown>): void {
+  const receipt = decodeCoinPurchase(row)
+  if (!receipt) return
+  const prior = purchases.get(receipt.id)
+  if (prior && (prior.coins !== receipt.coins || prior.walletRevision !== receipt.walletRevision
+      || prior.productId !== receipt.productId || prior.grantedAt !== receipt.grantedAt)) {
+    throw new Error('Conflicting Shop coin purchase receipt.')
+  }
+  purchases.set(receipt.id, receipt)
+}
+
 function indexRows({ owner, revision, rows, paintSequence }: ShopReconciliationInput) {
   const operations = new Map<string, ShopReceipt>()
   const debits = new Map<string, PaintTransaction>()
   const gifts = new Map<string, StoredCoinGift>()
+  const purchases = new Map<string, CoinPurchase>()
   for (const row of rows) {
     if (!ownerRecord(row, owner)) throw new Error('Unexpected Shop wallet owner.')
     if (row.isTest === true) continue
     if (row.kind === 'shop-operation') indexOperation(operations, row, revision)
     else if (row.kind === 'shop-gift') indexCoinGift(gifts, row, revision)
+    else if (row.kind === 'billing-receipt') indexCoinPurchase(purchases, row)
     else indexDebit(debits, row, paintSequence)
   }
-  return { operations, debits, gifts }
+  return { operations, debits, gifts, purchases: [...purchases.values()].filter(row => row.walletRevision <= revision) }
 }
 
 function receiptMatchesDebit(receipt: ShopReceipt, debit: PaintTransaction): boolean {
@@ -95,15 +136,16 @@ function checkDebits(operations: ReadonlyMap<string, ShopReceipt>, debits: Reado
 
 type WalletMovement =
   | { readonly kind: 'operation'; readonly revision: number; readonly receipt: ShopReceipt }
-  | { readonly kind: 'coin-gift'; readonly revision: number; readonly quantity: number }
+  | { readonly kind: 'credit'; readonly revision: number; readonly quantity: number }
 
-function orderedMovements(receipts: Iterable<ShopReceipt>, gifts: Iterable<StoredCoinGift>): WalletMovement[] {
+function orderedMovements(receipts: Iterable<ShopReceipt>, gifts: Iterable<StoredCoinGift>, purchases: Iterable<CoinPurchase>): WalletMovement[] {
   const movements: WalletMovement[] = []
   for (const receipt of receipts) movements.push({ kind: 'operation', revision: receipt.command.expectedRevision, receipt })
   for (const gift of gifts) {
     if (gift.walletRevision !== undefined)
-      movements.push({ kind: 'coin-gift', revision: gift.walletRevision - 1, quantity: gift.quantity })
+      movements.push({ kind: 'credit', revision: gift.walletRevision - 1, quantity: gift.quantity })
   }
+  for (const purchase of purchases) movements.push({ kind: 'credit', revision: purchase.walletRevision - 1, quantity: purchase.coins })
   return movements.sort((left, right) => left.revision - right.revision)
 }
 
@@ -116,8 +158,9 @@ function summarizeReceipts(movements: readonly WalletMovement[]) {
   for (const movement of movements) {
     if (movement.revision === previousRevision) throw new Error('Multiple Shop mutations share a wallet revision.')
     previousRevision = movement.revision
-    if (movement.kind === 'coin-gift') {
+    if (movement.kind === 'credit') {
       balance += movement.quantity
+      if (!Number.isSafeInteger(balance)) throw new Error('Shop wallet reconciliation exceeds the safe coin range.')
       continue
     }
     const { receipt } = movement
@@ -133,22 +176,24 @@ function summarizeReceipts(movements: readonly WalletMovement[]) {
 }
 
 /**
- * Reconcile recorded operations, linked paint debits and committed coin gifts.
+ * Reconcile recorded operations, linked paint debits and committed coin credits.
  * Older gifts record the credit without the wallet revision needed to order it.
  */
 export function reconcileShopWallet(input: ShopReconciliationInput) {
-  const { operations, debits, gifts } = indexRows(input)
+  const { operations, debits, gifts, purchases } = indexRows(input)
   const coinGifts = [...gifts.values()]
   const coinsGifted = coinGifts.reduce((total, gift) => total + gift.quantity, 0)
-  const summary = summarizeReceipts(orderedMovements(operations.values(), coinGifts))
+  const coinsPurchased = purchases.reduce((total, receipt) => total + receipt.coins, 0)
+  const summary = summarizeReceipts(orderedMovements(operations.values(), coinGifts, purchases))
   const links = checkDebits(operations, debits)
-  const reconstructed = summary.coinsEarned - summary.grossSpend + coinsGifted
-  if (!Number.isSafeInteger(reconstructed)) throw new Error('Shop wallet reconciliation exceeds the safe coin range.')
+  const reconstructed = summary.coinsEarned - summary.grossSpend + coinsGifted + coinsPurchased
+  if (![coinsGifted, coinsPurchased, reconstructed].every(Number.isSafeInteger))
+    throw new Error('Shop wallet reconciliation exceeds the safe coin range.')
   const orderKnown = coinGifts.every(gift => gift.walletRevision !== undefined)
   const difference = input.balance - reconstructed
   return {
     complete: input.complete, observedBalance: input.balance, openingCoins: 0, operations: operations.size,
-    ...summary, ...links, coinsGifted, coinGiftReceipts: gifts.size,
+    ...summary, ...links, coinsGifted, coinGiftReceipts: gifts.size, coinsPurchased, coinPurchaseReceipts: purchases.length,
     recordedPaidBalance: input.complete ? reconstructed : null,
     balanceDiscontinuities: input.complete && orderKnown ? summary.balanceDiscontinuities : null,
     missingDebits: input.complete ? links.missingDebits : null,

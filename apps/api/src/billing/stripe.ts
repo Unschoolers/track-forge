@@ -117,14 +117,13 @@ function requireLiveCheckout(secretKey: string, livemode: unknown): void {
 
 function priceFromLineItems(value: unknown): string {
   const items = stripeRecord(value)
-  const data: unknown = items?.data
-  if (!Array.isArray(data) || typeof items?.has_more !== 'boolean') {
+  if (!items || !Array.isArray(items.data) || typeof items.has_more !== 'boolean') {
     throw new Error('Stripe did not return checkout line items.')
   }
-  if (data.length !== 1 || items.has_more) {
+  if (items.data.length !== 1 || items.has_more) {
     throw new InvalidStripeEvent('Stripe checkout must contain one line item.')
   }
-  const item = stripeRecord(data[0])
+  const item = stripeRecord(items.data[0])
   const priceId = stripeRecord(item?.price)?.id
   if (item?.quantity !== 1 || typeof priceId !== 'string' || !STRIPE_PRICE_ID.test(priceId)) {
     throw new InvalidStripeEvent('Stripe checkout line item has an invalid price or quantity.')

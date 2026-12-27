@@ -15,14 +15,15 @@ function slotItem(reward: Exclude<ForgeReward, { kind: 'background' }>, sourceId
 }
 
 function grantsForSeason(previous: ForgeProgress | undefined, pass: ForgeProgress, season: SeasonDefinition,
-  context: { userId: string; grantedAt: number; testRunId?: string }): RewardGrant[] {
+  context: { userId: string; grantedAt: number; testRunId?: string; upgraded?: boolean }): RewardGrant[] {
   if (pass.seasonId !== season.id || (previous && previous.seasonId !== pass.seasonId)) return []
   const previousLevel = previous ? forgeLevel(previous) : -1
   const level = forgeLevel(pass)
   if (level < previousLevel) return []
   return seasonSlots(season).flatMap(({ day, lane, reward }) => {
     // Backgrounds use ownership-deduplicated receipts, including automatic welcomes.
-    if (!reward || reward.kind === 'background' || day <= previousLevel || day > level) return []
+    const catchUp = context.upgraded && day > 0 && lane === 'founder'
+    if (!reward || reward.kind === 'background' || (!catchUp && day <= previousLevel) || day > level) return []
     const sourceId = `forge-slot:${pass.seasonId}:${day}:${lane}`
     return [createRewardGrant({
       userId: context.userId, sourceType: 'season-pass', sourceId, seasonId: pass.seasonId,
@@ -39,7 +40,7 @@ export function seasonRewardGrants(before: PlayerProgress, after: PlayerProgress
   const seasons = (after.seasonPasses ?? []).flatMap(({ season, progress }) => {
     const previous = before.seasonPasses?.find(pass => pass.season.id === season.id)
     if (previous && previous.season.revision !== season.revision) throw new Error('Season revision changed.')
-    return grantsForSeason(previous?.progress, progress, season, context)
+    return grantsForSeason(previous?.progress, progress, season, { ...context, upgraded: Boolean(previous && !previous.season.advanced && season.advanced) })
   })
   return [...winter, ...seasons]
 }

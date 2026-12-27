@@ -173,12 +173,13 @@ export async function readShopWalletReconciliation(config: ApiConfig, userId: st
   const { resources } = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<unknown>({
     query: `SELECT TOP ${SHOP_AUDIT_ROW_LIMIT + 1} * FROM c WHERE c.userId = @user AND (
       c.kind = @operation OR (c.kind = @paint AND c.type = @shopSale)
-      OR (c.kind = @shopGift AND c.rewardKind = @shopCoins AND c.status = @claimed))`,
+      OR (c.kind = @shopGift AND c.rewardKind = @shopCoins AND c.status = @claimed)
+      OR (c.kind = @billingReceipt AND (IS_DEFINED(c.coins) OR IS_DEFINED(c.walletRevision))))`,
     parameters: [
       { name: '@user', value: userId }, { name: '@operation', value: 'shop-operation' },
       { name: '@paint', value: 'paint-transaction' }, { name: '@shopSale', value: 'shop-sale' },
       { name: '@shopGift', value: 'shop-gift' }, { name: '@shopCoins', value: 'shop-coins' },
-      { name: '@claimed', value: 'claimed' },
+      { name: '@claimed', value: 'claimed' }, { name: '@billingReceipt', value: 'billing-receipt' },
     ],
   }, { partitionKey: userId, maxItemCount: SHOP_AUDIT_ROW_LIMIT + 1 }).fetchAll())
   const latest = await readProgress(config, userId)

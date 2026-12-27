@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 
 const TIMESTAMP_PATTERN = /^\d+$/
 const SIGNATURE_PATTERN = /^[0-9a-f]{64}$/i
-const WEBHOOK_TOLERANCE_SECONDS = 5 * 60
+const WEBHOOK_TOLERANCE_SECONDS = 300
 const MILLISECONDS_PER_SECOND = 1000
 
 export class InvalidStripeEvent extends Error {

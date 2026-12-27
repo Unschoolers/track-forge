@@ -47,6 +47,7 @@ import './social/inboxRoutes.js'
 import './progression/giftRoutes.js'
 import './admin/shopConfigRoutes.js'
 import './progression/shopRoutes.js'
+import './billing/routes.js'
 import './social/trackChallengeRoutes.js'
 import './social/friendRoutes.js'
 import './tracks/personalSync.js'
@@ -204,7 +205,7 @@ export function handler(action: Action) {
       const result = action === 'inventory' || action === 'initialize'
         ? { ...resolved, progress: await syncSeasonBackground(config, resolved.progress, now) } : resolved
       const supportsBackgrounds = request.query.get('backgrounds') === '1'
-      const access = await seasonAccess(config, principal, now, supportsBackgrounds)
+      const access = await seasonAccess(config, principal, now, supportsBackgrounds, result.progress)
       return response(HTTP_STATUS.ok, { ...progressionResponse(principal, result, now, featured, { supportsBackgrounds, expandedShop: supportsLightTrails(request) }), ...access }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)

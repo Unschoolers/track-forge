@@ -35,6 +35,7 @@ const base: ShopReconciliationInput = {
 it('reconstructs a 3-coin wallet from both conversions and a purchase while deduplicating operation IDs', () => {
   expect(reconcileShopWallet(base)).toMatchObject({
     complete: true, observedBalance: 3, openingCoins: 0, operations: 2, coinsEarned: 203, grossSpend: 200,
+    coinsPurchased: 0, coinPurchaseReceipts: 0,
     recordedPaidBalance: 3, unattributedCoins: 0, balanceDiscontinuities: 0, matchedDebits: 2,
     missingDebits: 0, mismatchedDebits: 0, orphanDebits: 0,
   })
@@ -106,5 +107,55 @@ it('excludes uncommitted gifts and cosmetics, while rejecting conflicting credit
   expect(() => reconcileShopWallet({ ...base, rows: [coinGift(4), coinGift(4, 76)] }))
     .toThrow('Conflicting Shop coin gift')
   expect(() => reconcileShopWallet({ ...base, rows: [sold, coinGift(2)] }))
+    .toThrow('Multiple Shop mutations share a wallet revision')
+})
+
+function coinPurchase(provider: 'stripe' | 'play', walletRevision: number, coins: number) {
+  const digest = 'a'.repeat(64)
+  return { id: `billing:${provider}:${digest}`, userId: owner, kind: 'billing-receipt', schemaVersion: 1,
+    provider, productId: 'coins-small', grantedAt: 3, walletRevision, coins }
+}
+
+it('orders paid coins independently of gifts and conversion credits and counts identical receipts once', () => {
+  const stripe = coinPurchase('stripe', 3, 40)
+  const play = coinPurchase('play', 5, 20)
+  const purchaseWithCredits = operation(purchase, 2, 50, 200, 138)
+  expect(reconcileShopWallet({
+    ...base, balance: 138, rows: [stripe, play, purchaseWithCredits, purchaseDebit, sold, saleDebit, coinGift(4), stripe],
+  })).toMatchObject({
+    coinsEarned: 203, grossSpend: 200, coinsGifted: 75, coinGiftReceipts: 1, coinsPurchased: 60, coinPurchaseReceipts: 2,
+    observedBalance: 138, recordedPaidBalance: 138, unattributedCoins: 0, balanceDiscontinuities: 0,
+  })
+})
+
+it('excludes premium receipts and coin purchases beyond the observed wallet revision', () => {
+  const { coins: _coins, walletRevision: _revision, ...premium } = coinPurchase('stripe', 4, 75)
+  expect(reconcileShopWallet({ ...base, rows: [...base.rows, premium, coinPurchase('play', 7, 20)] }))
+    .toMatchObject({ coinsPurchased: 0, coinPurchaseReceipts: 0, recordedPaidBalance: 3 })
+})
+
+it('keeps paid evidence visible if audit coverage is incomplete', () => {
+  expect(reconcileShopWallet({ ...base, complete: false, rows: [coinPurchase('stripe', 3, 40)] }))
+    .toMatchObject({ coinsPurchased: 40, coinPurchaseReceipts: 1, recordedPaidBalance: null, unattributedCoins: null })
+})
+
+it.each([
+  { coins: 0 }, { coins: Number.MAX_SAFE_INTEGER + 1 }, { coins: undefined }, { walletRevision: 1 },
+  { walletRevision: undefined }, { grantedAt: -1 }, { provider: 'play' }, { id: `billing:stripe:${'F'.repeat(64)}` },
+])('rejects malformed coin purchase receipt %j', change => {
+  expect(() => reconcileShopWallet({ ...base, rows: [{ ...coinPurchase('stripe', 3, 40), ...change }] }))
+    .toThrow('Invalid Shop coin purchase receipt')
+})
+
+it('rejects conflicting purchases, foreign owners, and concurrent credits at one wallet revision', () => {
+  const paid = coinPurchase('stripe', 4, 75)
+  expect(() => reconcileShopWallet({ ...base, rows: [paid, { ...paid, coins: 76 }] }))
+    .toThrow('Conflicting Shop coin purchase receipt')
+  expect(() => reconcileShopWallet({ ...base, rows: [paid, { ...paid, walletRevision: 7 }] }))
+    .toThrow('Conflicting Shop coin purchase receipt')
+  expect(() => reconcileShopWallet({ ...base, rows: [{ ...paid, userId: '222' }] })).toThrow('Unexpected Shop wallet owner')
+  expect(() => reconcileShopWallet({ ...base, rows: [paid, coinGift(4)] }))
+    .toThrow('Multiple Shop mutations share a wallet revision')
+  expect(() => reconcileShopWallet({ ...base, rows: [paid, coinPurchase('play', 4, 20)] }))
     .toThrow('Multiple Shop mutations share a wallet revision')
 })
