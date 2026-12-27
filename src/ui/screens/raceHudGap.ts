@@ -16,7 +16,7 @@ export function ghostGapTone(delta: number | null | undefined, fallback = ''): s
   return delta < 0 ? 'ahead' : 'behind'
 }
 
-function formatGap(delta: number): string {
+export function formatGap(delta: number): string {
   const ms = roundedGap(delta)
   const sign = ms < 0 ? '−' : ms > 0 ? '+' : ''
   const magnitude = Math.abs(ms)

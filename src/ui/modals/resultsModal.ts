@@ -1,3 +1,6 @@
+import { addResultSheet } from './resultSheet'
+import { createRaceIcon } from '@/ui/components/raceIcon'
+import { formatGap } from '@/ui/screens/raceHudGap'
 import { createCarPicker } from '@/ui/components/carPicker'
 import type { CarId } from '@/domain/model'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
@@ -40,11 +43,30 @@ function resultHeadline(result: RaceResult, timeTrial: boolean, boostPractice: b
   if (result.outcome === 'abandoned') return 'RACE ABANDONED'
   if (result.outcome === 'water') return 'SUNK'
   const ghostOutcome = ghostRaceOutcome(result)
-  if (ghostOutcome) return ghostOutcome === 'won' ? 'GHOST BEATEN' : ghostOutcome === 'tied' ? 'GHOST TIED' : 'GHOST WINS'
+  if (ghostOutcome) return { won: 'GHOST BEATEN', tied: 'GHOST TIED', lost: 'GHOST WINS' }[ghostOutcome]
   if (boostPractice && result.outcome === 'finished') return 'BOOST PRACTICE COMPLETE'
   if (!timeTrial && result.playerPlace === 1 && result.outcome === 'finished' && result.ghostTime === undefined) return 'VICTORY!'
   if (result.newRecord) return 'NEW RECORD'
   return timeTrial ? 'TIME TRIAL COMPLETE' : `FINISHED ${result.playerPlace}${ordinalSuffix(result.playerPlace)}`
+}
+
+function resultContent(frame: ModalFrame, result: RaceResult, playerName?: string): HTMLElement {
+  const timeTrial = result.mode === 'time-trial'
+  const boostPractice = result.mode === 'boost-practice'
+  const hasStandings = result.ghostTime === undefined && !timeTrial && !boostPractice && result.standings.length > 0
+  if (result.outcome === 'abandoned') frame.body.append(element('p', 'modal-subtitle', 'Did not finish · No time, ghost or reward saved.'))
+  if (result.practiceOnly) frame.body.append(element('p', 'modal-subtitle', 'Practice only. No record, ghost or reward saved.'))
+  frame.overlay.dataset.modal = 'results'
+  frame.overlay.dataset.outcome = result.outcome
+  const details = element('div', 'race-breakdown')
+  if (result.playerTime !== null) frame.body.append(createFinishTime(result.playerTime))
+  if (boostPractice) frame.body.append(element('p', 'modal-subtitle', 'UNRANKED · BOOST ENABLED'))
+  if (playerName && !hasStandings) details.append(element('p', 'modal-subtitle', `DRIVER · ${playerName}`))
+  return details
+}
+
+function isFinalCup(cup: CircuitCup): boolean {
+  return cup.index === cupRoundCount(cup) - 1 && (!cup.solo || cup.rounds.length === cupRoundCount(cup))
 }
 
 export function createResultsModal(
@@ -57,47 +79,41 @@ export function createResultsModal(
   const timeTrial = result.mode === 'time-trial'
   const boostPractice = result.mode === 'boost-practice'
   const headline = resultHeadline(result, timeTrial, boostPractice)
-  const hasStandings = result.ghostTime === undefined && !timeTrial && !boostPractice && result.standings.length > 0
   const title = actions.skinTrial ? 'TEST DRIVE · COMPLETE' : result.practiceOnly ? 'CUP PRACTICE · COMPLETE' : headline
-  const frame = createModalFrame(title, result.trackName, undefined, 'results-modal')
-  if (result.outcome === 'abandoned') frame.body.append(element('p', 'modal-subtitle', 'Did not finish · No time, ghost or reward saved.'))
-  if (result.practiceOnly) frame.body.append(element('p', 'modal-subtitle', 'Practice only. No record, ghost or reward saved.'))
-  frame.overlay.dataset.modal = 'results'
-  frame.overlay.dataset.outcome = result.outcome
-  appendResultFinishTime(frame, result, { hasStandings, boostPractice, playerName })
+  const frame = createModalFrame(title, result.trackName, undefined, 'results-modal race-summary')
+  const details = resultContent(frame, result, playerName)
   if (!cupAction) appendRankedStatus(frame, actions)
-  const finalCup = result.outcome !== 'abandoned' && cupAction && cupAction.cup.index === cupRoundCount(cupAction.cup) - 1 && (!cupAction.cup.solo || cupAction.cup.rounds.length === cupRoundCount(cupAction.cup))
-  appendResultRaceSummary(frame, result, actions, { finalCup: Boolean(finalCup), timeTrial, boostPractice, newTimeMedal, playerName })
+  const finalCup = result.outcome !== 'abandoned' && cupAction && isFinalCup(cupAction.cup)
+  appendResultRaceSummary(frame, details, result, actions, { finalCup: Boolean(finalCup), timeTrial, boostPractice, newTimeMedal, playerName })
+  if (finalCup && cupAction) {
+    frame.body.append(details)
+    appendResultCupFinal(frame, actions, cupAction, playerName)
+    return frame.overlay
+  }
   if (cupAction) {
     if (result.outcome === 'abandoned') {
       frame.footer.append(button('RETRY', 'retry-race', actions.retry, 'button button-primary'),
         button('LEAVE CUP', 'results-home', actions.home, 'button'))
-    } else if (finalCup) appendResultCupFinal(frame, actions, cupAction, playerName)
-    else appendResultCupRound(frame, actions, cupAction, playerName)
+    } else appendResultCupRound(frame, details, actions, cupAction, playerName)
+    addBreakdown(frame, details)
     return frame.overlay
   }
   appendRaceActions(frame, result, actions)
+  if (!frame.overlay.classList.contains('ghost-reply-results')) addBreakdown(frame, details)
   return frame.overlay
 }
 
 
-function appendResultFinishTime(frame: ModalFrame, result: RaceResult, { hasStandings, boostPractice, playerName }: { hasStandings: boolean; boostPractice: boolean; playerName: string | undefined }): void {
-  if (result.playerTime !== null) {
-    const finishTime = createFinishTime(result.playerTime)
-    if (hasStandings) {
-      finishTime.classList.add('results-finish-time-compact')
-      finishTime.setAttribute('aria-hidden', 'true')
-      frame.header.append(finishTime)
-    } else {
-      frame.body.append(finishTime)
-    }
-  }
-  if (boostPractice) frame.body.append(element('p', 'modal-subtitle', 'UNRANKED · BOOST ENABLED'))
-  // The player's name and finish time are already visible in the standings.
-  if (playerName && !hasStandings) frame.body.append(element('p', 'modal-subtitle', `DRIVER · ${playerName}`))
+function addBreakdown(frame: ModalFrame, details: HTMLElement): void {
+  if (!details.childElementCount) return
+  const open = addResultSheet(frame, 'Race details', details, 'race-details')
+  open.classList.add('race-details-action')
+  open.prepend(createRaceIcon('leaderboard', 'result-icon'))
+  open.append(createRaceIcon('back', 'result-chevron'))
+  frame.footer.prepend(open)
 }
 
-function appendResultCarBuilds(frame: ModalFrame, result: RaceResult): void {
+function appendResultCarBuilds(details: HTMLElement, result: RaceResult): void {
   if (result.standings.length || result.ghostPlayerTuning) {
     const builds = element('details', 'results-builds')
     builds.append(element('summary', 'results-history-toggle', 'CAR BUILDS'))
@@ -109,11 +125,11 @@ function appendResultCarBuilds(frame: ModalFrame, result: RaceResult): void {
     }
     if (result.ghostPlayerTuning) builds.append(element('p', 'modal-subtitle',
       `Ghost · ${result.ghostPlayerTuning.revision} · ${playerTuningLabel(result.ghostPlayerTuning)}`))
-    frame.body.append(builds)
+    details.append(builds)
   }
 }
 
-function appendResultRaceDetails(frame: ModalFrame, result: RaceResult, actions: ResultsActions, boostPractice: boolean): void {
+function appendResultRaceDetails(frame: ModalFrame, details: HTMLElement, result: RaceResult, actions: ResultsActions, boostPractice: boolean): void {
   const detailsBar = element('div', 'results-details-bar')
   addSplitsDetails(frame, result, detailsBar)
   if (result.scoreSaveFailed) {
@@ -151,31 +167,39 @@ function appendResultRaceDetails(frame: ModalFrame, result: RaceResult, actions:
     }
     bindDiagnosticsHold(target, open)
     detailsBar.append(target, panel)
-  } else {
+  } else if (result.ghostSaved || result.savedGhostTime !== undefined) {
     detailsBar.append(replayStatus)
   }
-  frame.body.append(detailsBar)
+  if (detailsBar.childElementCount) details.append(detailsBar)
 }
 
-function appendResultRaceSummary(frame: ModalFrame, result: RaceResult, actions: ResultsActions, { finalCup, timeTrial, boostPractice, newTimeMedal, playerName }: { finalCup: boolean; timeTrial: boolean; boostPractice: boolean; newTimeMedal: TimeMedal | null | undefined; playerName: string | undefined }): void {
-  const medal = !finalCup && result.ghostTime === undefined && !timeTrial && !boostPractice
-    ? medalForFinish(result.outcome, result.playerPlace) : null
-  if (medal) frame.body.append(createFinishCelebration(medal, result.newRecord, true))
+function appendPersonalBest(destination: HTMLElement, result: RaceResult): void {
   if (result.playerTime !== null && result.previousBestTime !== undefined) {
     const delta = result.playerTime - result.previousBestTime
     const copy = delta < 0
       ? `${result.newRecord ? 'Personal best by' : 'Faster by'} ${formatRaceTime(-delta)}`
       : delta === 0 ? 'Personal best matched' : `Gap to best: ${formatRaceTime(delta)}`
-    frame.body.append(element('p', 'modal-subtitle', copy))
+    destination.append(element('p', 'modal-subtitle result-personal-best', copy))
   }
+}
+
+function appendResultRaceSummary(frame: ModalFrame, details: HTMLElement, result: RaceResult, actions: ResultsActions, { finalCup, timeTrial, boostPractice, newTimeMedal, playerName }: { finalCup: boolean; timeTrial: boolean; boostPractice: boolean; newTimeMedal: TimeMedal | null | undefined; playerName: string | undefined }): void {
+  const medal = !finalCup && result.ghostTime === undefined && !timeTrial && !boostPractice
+    ? medalForFinish(result.outcome, result.playerPlace) : null
+  if (medal) frame.body.append(createFinishCelebration(medal, result.newRecord, true))
+  appendPersonalBest(result.ghostTime === undefined ? frame.body : details, result)
   if (newTimeMedal) frame.body.append(element('p', 'race-finish-medal', `NEW ${newTimeMedal.toUpperCase()} TIME MEDAL`))
   if (result.ghostTime !== undefined) {
     appendGhostComparison(frame, result, actions)
-  } else if (!timeTrial) {
-    frame.body.append(element('h3', 'results-heading', 'STANDINGS'), createStandings(result.standings, result.rivalsFinishing, playerName))
+  } else if (!timeTrial && result.standings.length) {
+    details.append(element('h3', 'results-heading', 'STANDINGS'), createStandings(result.standings, result.rivalsFinishing, playerName))
   }
-  appendResultCarBuilds(frame, result)
-  appendResultRaceDetails(frame, result, actions, boostPractice)
+  appendResultCarBuilds(details, result)
+  appendResultRaceDetails(frame, details, result, actions, boostPractice)
+  appendTimeHistory(details, result)
+}
+
+function appendTimeHistory(details: HTMLElement, result: RaceResult): void {
   // A single freshly recorded time repeats the finish/standings. Keep history
   // available only when there is another run worth comparing.
   if (result.highScores.some(score => result.playerTime === null || Math.abs(score.time - result.playerTime) > 0.0005)) {
@@ -184,7 +208,7 @@ function appendResultRaceSummary(frame: ModalFrame, result: RaceResult, actions:
       element('summary', 'results-history-toggle', `TOP TIMES · ${result.highScores.length}`),
       createHighScores(result.highScores, false),
     )
-    frame.body.append(history)
+    details.append(history)
   }
 }
 
@@ -202,10 +226,11 @@ function appendResultCupFinal(frame: ModalFrame, actions: ResultsActions, action
   if (subtitle) subtitle.textContent = championshipName(action.cup)
   appendChampionshipSummary(frame, action.cup, playerName)
   frame.body.append(details)
+  groupCupDetails(frame)
   frame.footer.append(button('Finish Cup', 'next-cup-race', action.next, 'button button-primary'))
 }
 
-function appendResultCupRound(frame: ModalFrame, actions: ResultsActions, action: { readonly cup: CircuitCup; readonly next: () => void }, playerName: string | undefined): void {
+function appendResultCupRound(frame: ModalFrame, details: HTMLElement, actions: ResultsActions, action: { readonly cup: CircuitCup; readonly next: () => void }, playerName: string | undefined): void {
   const cup = action.cup
   if (cup.solo) {
     frame.body.append(element('h3', 'results-heading', `${cup.fixedBoard ? championshipName(cup).toUpperCase() : 'WORLD CUP'} · ROUND ${cup.index + 1}/${cupRoundCount(cup)}`))
@@ -215,13 +240,13 @@ function appendResultCupRound(frame: ModalFrame, actions: ResultsActions, action
   } else {
     frame.body.append(element('h3', 'results-heading', `CUP STANDINGS · RACE ${cup.index + 1}/${cupRoundCount(cup)}`))
     for (const [index, driver] of cupStandings(cup).entries()) {
-      frame.body.append(element('p', 'modal-subtitle', `${index + 1}. ${driver.id === 'player' ? playerName ?? driver.label : driver.label} · ${driver.points} points`))
+      details.append(element('p', 'modal-subtitle', `${index + 1}. ${driver.id === 'player' ? playerName ?? driver.label : driver.label} · ${driver.points} points`))
     }
   }
   const next = button('NEXT RACE', 'next-cup-race', action.next, 'button button-primary')
   next.disabled = Boolean(cup.solo && cup.rounds.length <= cup.index)
+  frame.header.prepend(button('Leave Cup', 'results-home', actions.home))
   frame.footer.append(
-    button('LEAVE CUP', 'results-home', actions.home, 'button'),
     button('RETRY', 'retry-race', actions.retry, 'button'),
     next,
   )
@@ -230,15 +255,24 @@ function appendResultCupRound(frame: ModalFrame, actions: ResultsActions, action
 /** Present the target and completed-run margin independently of other race details. */
 function appendGhostComparison(frame: ModalFrame, result: RaceResult, actions: ResultsActions): void {
   if (result.ghostTime === undefined) return
-  frame.body.append(element('p', 'modal-subtitle results-ghost-target', `Ghost target: ${formatRaceTime(result.ghostTime)}`))
+  const target = element('p', 'modal-subtitle results-ghost-target', `Ghost  ${formatRaceTime(result.ghostTime)}`)
+  target.prepend(createRaceIcon('ghost', 'result-icon'))
+  frame.body.append(target)
   if (result.playerTime === null || result.outcome !== 'finished') return
   const delta = result.playerTime - result.ghostTime
-  if (isWinningGhostResult(result)) {
+  if (!actions.friendChallenge && !actions.replyChallengeResult) {
+    const tone = delta > 0 ? 'results-ghost-gap-behind' : ''
+    target.append(element('strong', `results-ghost-gap ${tone}`, ghostRaceOutcome(result) === 'tied' ? 'Tied' : formatGap(delta)))
+  } else if (isWinningGhostResult(result)) {
     frame.body.append(element('p', 'results-ghost-gap', `${formatRaceTime(-delta)} faster`))
-  } else if (actions.friendChallenge || actions.replyChallengeResult) {
+  } else {
     frame.body.append(element('p', 'results-ghost-gap results-ghost-gap-behind',
       ghostRaceOutcome(result) === 'tied' ? 'Target time matched' : `${formatRaceTime(delta)} behind`))
   }
+}
+
+function canSubmitRanked(status: RankedRunStatus): boolean {
+  return status.kind === 'ready' || (status.kind === 'failed' && status.retryable)
 }
 
 function appendRankedStatus(frame: ModalFrame, actions: ResultsActions): void {
@@ -252,21 +286,15 @@ function appendRankedStatus(frame: ModalFrame, actions: ResultsActions): void {
   const message = element('p', 'modal-subtitle', text)
   message.setAttribute('role', 'status')
   region.append(element('h3', 'results-heading', 'Ranked time trial'), message)
-  if (actions.submitRanked && (status.kind === 'ready' || (status.kind === 'failed' && status.retryable))) {
+  if (actions.submitRanked && canSubmitRanked(status)) {
     region.append(button(status.kind === 'ready' ? 'Submit ranked time' : 'Retry verification', 'results-submit-ranked', actions.submitRanked, 'button'))
   }
-  if (status.kind !== 'verified') region.append(element('p', 'modal-subtitle', 'Leaving or restarting this race discards the local proof.'))
-  region.append(element('p', 'modal-subtitle', 'Other race actions are casual.'))
+  if (status.kind !== 'verified') region.append(element('p', 'modal-subtitle', 'Leaving or restarting discards this proof.'))
+  region.append(element('p', 'modal-subtitle', 'Other actions are casual.'))
   frame.body.append(region)
 }
 
 function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: ResultsActions): void {
-  if (actions.changeTrack && !actions.friendChallenge && !actions.replyChallengeResult) {
-    const back = button('‹', 'change-track', actions.changeTrack, 'modal-close')
-    back.setAttribute('aria-label', 'Back to tracks')
-    frame.header.classList.add('results-header-with-back')
-    frame.header.prepend(back)
-  }
   frame.footer.classList.add('results-footer')
   if (isWinningGhostResult(result) && actions.replyChallengeResult) {
     appendDirectGhostReply(frame, actions, actions.replyChallengeResult)
@@ -276,54 +304,66 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
     appendFriendChallengeOutcome(frame, result, actions)
     return
   }
-  const primary = element('div', 'results-primary-actions')
-  const completed = isCompletedRace(result)
-  const won = isWinningGhostResult(result)
-  const shareChallengeResult = won ? actions.shareChallengeResult : undefined
-  const nextAction = nextRaceAction(result, Boolean(shareChallengeResult), Boolean(actions.raceBestGhost), Boolean(actions.swap))
-  const emphasis = (action: NextRaceAction): string => action === nextAction ? 'button button-primary' : 'button'
-  const retry = button('RETRY', 'retry-race', actions.retry, emphasis('retry'))
-  const share = (shareChallengeResult
-    ? button('SEND BACK MY TIME', 'share-challenge-result', shareChallengeResult, emphasis('share')) : undefined)
-  const ghost = actions.raceBestGhost
-    ? button('RACE GHOST', 'race-best-ghost', actions.raceBestGhost, emphasis('ghost')) : undefined
-  const secondary = element('div', 'results-secondary')
-  const home = button('HOME', 'results-home', actions.home, 'button')
-  const tune = actions.garage ? button('TUNE CAR', 'results-garage', actions.garage, 'button') : undefined
-  if (actions.swap) {
-    appendSwapActions(frame, primary, secondary, { swap: actions.swap, controls: { retry, ghost, home, tune }, nextAction, className: emphasis('swap') })
-  } else {
-    arrangeRaceActions({ primary, secondary }, nextAction, { share, ghost, retry })
-    primary.append(home)
-    if (tune) secondary.append(tune)
-  }
-  if (actions.challengeFriend && completed && result.mode !== 'boost-practice' && !share) {
-    frame.body.append(button('CHALLENGE A FRIEND', 'challenge-friend', actions.challengeFriend, 'button'))
-  }
-  // All navigation stays fixed even when the results body needs to scroll.
-  frame.footer.append(primary)
-  if (secondary.childElementCount) frame.footer.append(secondary)
+  appendSoloActions(frame, result, actions)
 }
 
-function appendSwapActions(
-  frame: ModalFrame, primary: HTMLElement, secondary: HTMLElement, { swap, controls, nextAction, className }: { swap: NonNullable<ResultsActions['swap']>; controls: { retry: HTMLElement; ghost: HTMLElement | undefined; home: HTMLElement; tune: HTMLElement | undefined }; nextAction: NextRaceAction; className: string },
-): void {
-  frame.footer.classList.add('results-swap-footer')
-  const open = button('SWAP CAR & RETRY', 'swap-car-and-retry', () => {
+function appendSoloActions(frame: ModalFrame, result: RaceResult, actions: ResultsActions): void {
+  const home = button('', 'results-home', actions.home, 'modal-close')
+  home.setAttribute('aria-label', 'Home')
+  home.append(createRaceIcon('home', 'result-icon'))
+  frame.header.prepend(home)
+  const more = element('div', 'result-options')
+  const primary = element('div', 'results-primary-actions')
+  const share = isWinningGhostResult(result) ? actions.shareChallengeResult : undefined
+  const next = nextRaceAction(result, Boolean(share), Boolean(actions.raceBestGhost), Boolean(actions.swap))
+  const place = (control: HTMLButtonElement, key: NextRaceAction): void => {
+    if (key === next) {
+      control.classList.add('button-primary')
+      control.dataset.menuActionIntent = 'primary'
+      primary.prepend(control)
+    } else if (key === 'retry') primary.append(control)
+    else more.append(control)
+  }
+  const retry = button('RETRY', 'retry-race', actions.retry)
+  retry.prepend(createRaceIcon('restart', 'result-icon'))
+  place(retry, 'retry')
+  if (share) place(button('SEND BACK MY TIME', 'share-challenge-result', share), 'share')
+  if (actions.raceBestGhost) place(button('RACE GHOST', 'race-best-ghost', actions.raceBestGhost), 'ghost')
+  if (actions.swap) place(swapAction(frame, actions.swap), 'swap')
+  if (actions.garage) {
+    const tune = button('TUNE CAR', 'results-garage', actions.garage)
+    if (next === 'retry') primary.append(tune)
+    else more.append(tune)
+  }
+  appendMoreActions(frame, more, actions, !share && isCompletedRace(result) && result.mode !== 'boost-practice')
+  frame.footer.append(primary)
+}
+
+function appendMoreActions(frame: ModalFrame, more: HTMLElement, actions: ResultsActions, canChallenge: boolean): void {
+  if (actions.challengeFriend && canChallenge) {
+    more.append(button('Challenge a friend', 'challenge-friend', actions.challengeFriend))
+  }
+  if (actions.changeTrack) more.append(button('Change track', 'change-track', actions.changeTrack))
+  if (more.childElementCount) {
+    const menu = addResultSheet(frame, 'More actions', more, 'result-options')
+    menu.className = 'modal-close'
+    menu.setAttribute('aria-label', 'More actions')
+    menu.textContent = '•••'
+    frame.header.append(menu)
+  }
+
+}
+
+function swapAction(frame: ModalFrame, swap: NonNullable<ResultsActions['swap']>): HTMLButtonElement {
+  const content = element('div')
+  const open = addResultSheet(frame, 'Swap car & retry', content, 'swap-car-and-retry', 'cancel-car-swap')
+  open.addEventListener('click', () => {
     const picker = createCarPicker(swap.car, swap.select, { masteredCars: swap.masteredCars, appearances: swap.appearances })
     picker.querySelector('.car-summary')?.remove()
-    const cancel = button('CANCEL', 'cancel-car-swap', () => {
-      frame.footer.replaceChildren(primary, secondary)
-      open.focus()
-    }, 'button')
-    frame.footer.replaceChildren(picker, cancel)
+    content.replaceChildren(picker)
     picker.querySelector<HTMLButtonElement>('.car-choice:not(.active)')?.focus()
-  }, className)
-  const ordered = nextAction === 'swap' ? [open, controls.retry, controls.ghost]
-    : nextAction === 'ghost' ? [controls.ghost, controls.retry, open] : [controls.retry, open, controls.ghost]
-  for (const control of ordered) if (control) primary.append(control)
-  if (controls.tune) secondary.append(controls.tune)
-  secondary.append(controls.home)
+  })
+  return open
 }
 
 function showFriendChallengeHero(frame: ModalFrame): void {
@@ -368,21 +408,11 @@ function appendDirectGhostReply(frame: ModalFrame, actions: ResultsActions, acti
     const finish = actions.onChallengeSent ?? actions.home
     finish()
   })
-  frame.body.append(element('h3', 'ghost-reply-heading', 'Choose your reaction'),
+  const reply = createUiSurface('section', 'result-reply', 'dense')
+  reply.append(element('h3', 'ghost-reply-heading', 'Choose your reaction'),
     controls.reactions, controls.status, controls.save, controls.rules)
+  frame.body.append(reply)
   frame.footer.replaceChildren(controls.send)
-}
-
-function arrangeRaceActions(
-  { primary, secondary }: { primary: HTMLElement; secondary: HTMLElement },
-  nextAction: NextRaceAction,
-  { share, ghost, retry }: { share: HTMLElement | undefined; ghost: HTMLElement | undefined; retry: HTMLElement },
-): void {
-  if (nextAction === 'share' && share) primary.append(share, retry)
-  else if (nextAction === 'ghost' && ghost) primary.append(ghost, retry)
-  else primary.append(retry)
-  if (share && nextAction !== 'share') primary.append(share)
-  if (ghost && nextAction !== 'ghost') (share ? secondary : primary).append(ghost)
 }
 
 function isWinningGhostResult(result: RaceResult): boolean {
@@ -397,7 +427,7 @@ type NextRaceAction = 'retry' | 'share' | 'ghost' | 'swap'
 
 /** Only recommend actions that this completed run can actually support. */
 function nextRaceAction(result: RaceResult, canShare: boolean, canRaceGhost: boolean, canSwap: boolean): NextRaceAction {
-  if (result.outcome !== 'finished' || result.playerTime === null || result.practiceOnly || result.mode === 'boost-practice') return 'retry'
+  if (!isCompletedRace(result) || result.mode === 'boost-practice') return 'retry'
   if (result.ghostTime !== undefined) {
     return canShare && isWinningGhostResult(result) ? 'share' : 'retry'
   }
@@ -409,7 +439,7 @@ function createFinishTime(time: number): HTMLElement {
   const finishTime = element('p', 'results-finish-time')
   finishTime.append(
     element('span', undefined, 'FINISH TIME'),
-    element('strong', undefined, formatRaceTime(time)),
+    element('strong', 'race-finish-time', formatRaceTime(time)),
   )
   return finishTime
 }
@@ -463,7 +493,7 @@ function addSplitsDetails(frame: ModalFrame, result: RaceResult, container: HTML
     scroller.stop()
     frame.overlay.replaceChildren(summaryCard)
     frame.overlay.classList.remove('results-splits-open')
-    frame.overlay.dataset.modal = 'results'
+    frame.overlay.dataset.modal = frame.overlay.classList.contains('cup-final-results') ? 'cup-final' : 'results'
     openButton.focus()
   }
   const closeButton = button('BACK TO RESULTS', 'close-race-splits', close, 'button button-primary')
@@ -528,7 +558,7 @@ function championshipName(cup: CircuitCup): string {
 
 function appendTimeTrialSummary(frame: ModalFrame, cup: CircuitCup): void {
   const run = completedCupSubmission(cup)
-  const hero = createUiSurface('section', 'cup-final-placement')
+  const hero = createUiSurface('section', 'cup-final-placement', 'artwork')
   hero.append(element('strong', '', `ALL ${cupRoundCount(cup)} ROUNDS COMPLETE`), element('span', '', 'Worldwide placement is determined online'))
   frame.body.append(hero)
   if (run) {
@@ -559,7 +589,7 @@ function appendCupPlacement(frame: ModalFrame, place: number): void {
     if (kicker) kicker.textContent = place === 1 ? 'CUP CHAMPION' : 'CHAMPIONSHIP PODIUM'
     frame.body.append(celebration)
   } else if (place > 0) {
-    const hero = createUiSurface('section', 'cup-final-placement')
+    const hero = createUiSurface('section', 'cup-final-placement', 'artwork')
     hero.append(element('strong', '', `${place + ordinalSuffix(place).toUpperCase()} PLACE`), element('span', '', 'Championship complete'))
     frame.body.append(hero)
   }
@@ -612,11 +642,18 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
 }
 
 export function createCupFinalModal(cup: CircuitCup, finish: () => void, playerName?: string, archive?: { close: () => void; retryable: boolean }): HTMLElement {
-  const frame = createModalFrame(cupFinalTitle(cup).toUpperCase(), championshipName(cup), archive?.close, 'results-modal cup-final-results')
+  const frame = createModalFrame(cupFinalTitle(cup).toUpperCase(), championshipName(cup), archive?.close, 'results-modal race-summary cup-final-results')
   frame.overlay.dataset.modal = 'cup-final'
   appendChampionshipSummary(frame, cup, playerName)
+  groupCupDetails(frame)
   if (!archive || archive.retryable) frame.footer.append(button(archive ? 'Retry publication' : 'Finish Cup', 'next-cup-race', finish, 'button button-primary'))
   return frame.overlay
+}
+
+function groupCupDetails(frame: ModalFrame): void {
+  const details = element('div', 'race-breakdown')
+  details.append(...frame.body.querySelectorAll('.cup-final-standings, .cup-final-details'))
+  frame.header.append(addResultSheet(frame, 'Standings', details, 'cup-standings'))
 }
 
 function createSplitsScroller(list: HTMLElement, hint: HTMLElement, overlay: HTMLElement, detailsCard: HTMLElement, count: number) {

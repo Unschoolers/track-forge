@@ -13,6 +13,7 @@ import { populateNearbyLobby } from '@/ui/components/nearbyLobbyPanel'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
+import { addResultSheet } from './resultSheet'
 import { createNearbyStandings, nearbyRacerLabel } from '@/ui/components/nearbyStandings'
 
 type NearbyModalActions = {
@@ -280,64 +281,81 @@ export function restoreNearbyLobbyScroll(modal: HTMLElement, state: NearbyLobbyV
   if (body) body.scrollTop = state.scrollTop
 }
 
-export function createNearbyRaceResults(
-  nearby: NearbyRace,
-  result: RaceResult,
-  actions: {
-    leave: () => void
-    race: () => void
-    selectTrack: () => void
-    downloadDiagnostics: () => Promise<boolean>
-    equippedReactions?: () => readonly RaceReaction[]
-  },
-) {
+interface NearbyResultsActions {
+  leave: () => void
+  race: () => void
+  selectTrack: () => void
+  downloadDiagnostics: () => Promise<boolean>
+  equippedReactions?: () => readonly RaceReaction[]
+}
+
+export function createNearbyRaceResults(nearby: NearbyRace, result: RaceResult, actions: NearbyResultsActions) {
   const firstSnapshot = nearby.snapshot()
-  const frame = createModalFrame(firstSnapshot.cup ? 'NEARBY CUP RESULTS' : 'NEARBY RACE RESULTS',
-    result.trackName, undefined, 'results-modal nearby-race-results')
+  const frame = createModalFrame(result.trackName, '', undefined, 'results-modal nearby-race-results')
   frame.overlay.dataset.modal = 'results'
-  const title = frame.overlay.querySelector<HTMLElement>('.modal-title')
+  frame.overlay.dataset.outcome = result.outcome
+  frame.header.replaceChildren(element('p', 'nearby-results-track', result.trackName))
+  frame.body.classList.add('nearby-results-hero')
+  frame.footer.classList.add('nearby-results-footer')
   const dialog = frame.overlay.querySelector<HTMLElement>('[role="dialog"]')
-  const celebration = element('div', 'nearby-celebration')
-  let celebrationKey = ''
+  const title = element('h2', 'modal-title race-finish-outcome')
+  title.setAttribute('aria-live', 'polite')
+  frame.body.append(title)
   if (result.playerTime !== null) {
-    frame.body.append(element('p', 'modal-subtitle', `Your time · ${formatRaceTime(result.playerTime)}`))
+    const time = element('p', 'race-finish-time')
+    time.append(element('span', 'visually-hidden', 'Your time '), formatRaceTime(result.playerTime))
+    frame.body.append(time)
   }
+  const celebration = element('div', 'nearby-celebration')
+  frame.body.append(celebration)
+  let celebrationKey = ''
+
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
-  const nextTrack = element('p', 'modal-subtitle')
-  const cupScores = element('div', 'nearby-cup-scores')
-  const race = nearby.snapshot().role === 'host'
-    ? button(firstSnapshot.cup ? 'NEXT CUP RACE' : 'NEXT RACE', 'nearby-race-again', actions.race, 'button button-primary')
-    : null
-  const selectTrack = race
-    && !firstSnapshot.cup ? button('SELECT TRACK', 'nearby-next-track', actions.selectTrack, 'button')
-    : null
   const reactions = createNearbyReactionView(nearby.reactions, slot => {
     const racer = nearby.standings().find(entry => entry.slot === slot)
     return nearbyRacerLabel(racer ?? { slot, local: false })
   }, actions.equippedReactions)
   const list = createNearbyStandings(reactions.stageFor)
+  const cupScores = element('div', 'nearby-cup-scores')
+  const details = createUiSurface('div', 'nearby-results-details', 'dense')
+  details.append(list.element, cupScores, diagnosticsDisclosure(actions.downloadDiagnostics))
+  const standingsAction = addResultSheet(frame, 'STANDINGS', details, 'nearby-open-standings', 'nearby-close-standings')
+  const { dock, race, selectTrack } = createNearbyResultsDock(firstSnapshot, actions, standingsAction)
+  const notice = element('div', 'nearby-results-notice')
+  notice.append(status, reactions.activity)
+  frame.footer.append(notice, reactions.element, dock)
+
   function update() {
     const snapshot = nearby.snapshot()
     if (snapshot.phase !== 'racing') reactions.clear()
     reactions.refresh()
     const standings = nearby.standings()
     const finish = nearbyFinishState(standings, result.outcome)
-    updateResultHeadline(title, dialog, finish, snapshot)
+    updateResultHeadline(title, dialog, finish)
     celebrationKey = updateResultCelebration(celebration, finish, celebrationKey)
     if (snapshot.cup) updateCupScores(cupScores, snapshot, standings, nearby.localSlot())
-    updateNextRaceStatus(nextTrack, status, race, { selectTrack, snapshot, trackName: result.trackName })
+    const message = snapshot.error ?? (snapshot.role === 'host' ? hostRaceStatus(snapshot, result.trackName) : guestRaceStatus(snapshot))
+    if (status.textContent !== message) status.textContent = message
+    if (race) race.disabled = !snapshot.canRematch
+    if (selectTrack) selectTrack.disabled = !snapshot.canRematch
     list.update(standings)
   }
   update()
-  const diagnostics = diagnosticsDisclosure(actions.downloadDiagnostics)
-  frame.body.append(celebration, list.element, cupScores, status, nextTrack, diagnostics)
-  frame.footer.append(reactions.element)
-  if (race) frame.footer.append(race)
-  if (selectTrack) frame.footer.append(selectTrack)
-  frame.footer.append(button('LEAVE', 'nearby-leave-room', actions.leave, 'button button-danger'))
   const unsubscribe = nearby.subscribe(update)
   return { element: frame.overlay, cleanup: () => { unsubscribe(); reactions.cleanup() } }
+}
+
+function createNearbyResultsDock(snapshot: NearbyModalSnapshot, actions: NearbyResultsActions, standings: HTMLElement) {
+  const dock = element('div', 'nearby-results-actions')
+  const race = snapshot.role === 'host'
+    ? button(snapshot.cup ? 'NEXT CUP RACE' : 'NEXT RACE', 'nearby-race-again', actions.race, 'button button-primary')
+    : null
+  const selectTrack = race && !snapshot.cup ? button('SELECT TRACK', 'nearby-next-track', actions.selectTrack) : null
+  if (race) dock.append(race)
+  if (selectTrack) dock.append(selectTrack)
+  dock.append(standings, button('LEAVE', 'nearby-leave-room', actions.leave, 'button button-danger'))
+  return { dock, race, selectTrack }
 }
 
 type NearbyFinishState = {
@@ -366,18 +384,17 @@ function nearbyFinishState(
 }
 
 function updateResultHeadline(
-  title: HTMLElement | null,
+  title: HTMLElement,
   dialog: HTMLElement | null,
   finish: NearbyFinishState,
-  snapshot: NearbyModalSnapshot,
 ): void {
   const { complete, localTime, place, outcome } = finish
-  const headline = complete
-    ? typeof localTime !== 'number'
-      ? outcome === 'water' ? 'SUNK' : 'DID NOT FINISH'
-      : place === 1 ? 'VICTORY!' : `FINISHED ${place}${ordinalSuffix(place)}`
-    : snapshot.cup ? 'NEARBY CUP RESULTS' : 'NEARBY RACE RESULTS'
-  if (title && title.textContent !== headline) {
+  let headline = outcome === 'water' ? 'SUNK' : 'DID NOT FINISH'
+  if (outcome === 'finished' && !complete) headline = 'FINISHED'
+  if (outcome === 'finished' && complete && typeof localTime === 'number') {
+    headline = place === 1 ? 'VICTORY!' : `FINISHED ${place}${ordinalSuffix(place)}`
+  }
+  if (title.textContent !== headline) {
     title.textContent = headline
     dialog?.setAttribute('aria-label', headline)
   }
@@ -388,9 +405,9 @@ function updateResultCelebration(celebration: HTMLElement, finish: NearbyFinishS
   const key = complete ? `${place}:${medal ?? 'none'}:${localTime}` : 'waiting'
   if (key === currentKey) return currentKey
   const nodes: HTMLElement[] = []
-  if (medal) nodes.push(createFinishCelebration(medal), element('p', 'race-finish-medal', `${medal} MEDAL`))
+  if (medal) nodes.push(createFinishCelebration(medal, false, true))
   if (complete && typeof localTime === 'number' && place > 1 && typeof winnerTime === 'number') {
-    nodes.push(element('p', 'modal-subtitle', `Behind winner · +${formatRaceTime(Math.max(0, localTime - winnerTime))}`))
+    nodes.push(element('p', 'nearby-results-margin', `+${formatRaceTime(Math.max(0, localTime - winnerTime))} to winner`))
   }
   celebration.replaceChildren(...nodes)
   return key
@@ -413,33 +430,17 @@ function updateCupScores(
   )
 }
 
-function updateNextRaceStatus(
-  nextTrack: HTMLElement,
-  status: HTMLElement,
-  race: HTMLButtonElement | null,
-  { selectTrack, snapshot, trackName }: { selectTrack: HTMLButtonElement | null; snapshot: NearbyModalSnapshot; trackName: string },
-): void {
-  if (snapshot.role === 'host') {
-    nextTrack.textContent = snapshot.cup
-      ? snapshot.cup.nextTrack ? `Next Cup race · ${snapshot.cup.nextTrack}` : 'Cup complete!'
-      : `Next race · ${snapshot.track ?? trackName}`
-    if (race) race.disabled = !snapshot.canRematch
-    if (selectTrack) selectTrack.disabled = !snapshot.canRematch
-    status.textContent = snapshot.error ?? hostRaceStatus(snapshot)
-  } else {
-    status.textContent = snapshot.error ?? guestRaceStatus(snapshot)
-  }
-}
-
-function hostRaceStatus(snapshot: NearbyModalSnapshot): string {
+function hostRaceStatus(snapshot: NearbyModalSnapshot, trackName: string): string {
   if (snapshot.phase === 'preparing' || snapshot.phase === 'staging') return 'Preparing the next race…'
   if (snapshot.cup?.finished && snapshot.cup.index === snapshot.cup.total - 1) return 'Cup complete! Final scores are ready.'
-  return snapshot.canRematch ? 'Everyone finished. Ready for the next race.' : 'Waiting for the other racers to finish…'
+  if (!snapshot.canRematch) return 'Waiting for other racers to finish…'
+  const nextTrack = snapshot.cup?.nextTrack ?? snapshot.track
+  return nextTrack && nextTrack !== trackName ? `Next race · ${nextTrack}` : 'Ready for the next race.'
 }
 
 function guestRaceStatus(snapshot: NearbyModalSnapshot): string {
   return snapshot.cup?.finished && snapshot.cup.index === snapshot.cup.total - 1
-    ? 'Cup complete! Final scores are ready.' : 'Waiting for the host to choose the next race…'
+    ? 'Cup complete! Final scores are ready.' : 'Waiting for the host…'
 }
 
 function diagnosticsDisclosure(save: () => Promise<boolean>): HTMLElement {

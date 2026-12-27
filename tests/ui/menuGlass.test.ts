@@ -48,10 +48,12 @@ describe('LiquidGlass.dev menu adapter', () => {
     const summary = screen.firstElementChild
     if (!summary) throw new Error('Missing results card')
     const details = document.createElement('section')
+    details.className = 'result-sheet'
     details.innerHTML = '<button class="button button-primary">Back to results</button>'
     screen.replaceChildren(details)
     await waitForUpdate(() => expect(details.querySelector('lg-panel')).not.toBeNull())
     expect(summary.querySelectorAll('lg-panel')).toHaveLength(0)
+    expect(details.querySelector('lg-panel')?.getAttribute('backdrop')).toBe('.result-sheet:not([hidden])')
     screen.replaceChildren(summary)
     await waitForUpdate(() => expect(original.querySelector('lg-panel')).not.toBeNull())
     cleanup()

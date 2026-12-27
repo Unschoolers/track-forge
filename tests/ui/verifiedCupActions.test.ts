@@ -63,6 +63,10 @@ it('disables pause restart at zero without preventing resume', () => {
 function finishScreen(overrides: Partial<NonNullable<AppSnapshot['cupPractice']>> = {}) {
   const cupPractice = { title: 'Winter Cup', round: 2, totalRounds: 3, certifying: true, competitive: true,
     remainingRestarts: 2, status: 'ready', ...overrides } as const
+  return renderFinishScreen(cupPractice)
+}
+
+function renderFinishScreen(cupPractice: NonNullable<AppSnapshot['cupPractice']>) {
   const actions = { retry: vi.fn(), next: vi.fn(), exit: vi.fn() }
   const modal = createCupPracticeResults({ cupPractice, notice: null }, { trackName: 'Winding Sands', playerTime: 11 }, actions)
   const find = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
@@ -71,6 +75,8 @@ function finishScreen(overrides: Partial<NonNullable<AppSnapshot['cupPractice']>
 
 it.each([3, 2, 1, 0])('shows %s available track restarts without spending a Cup start', left => {
   const { modal, actions, find } = finishScreen({ remainingRestarts: left })
+  expect(modal.querySelector('.modal-header h2')?.textContent).toBe('Winding Sands')
+  expect(modal.querySelector('.race-finish-hero strong')?.textContent).toBe('00:11.000')
   expect(modal.textContent).toContain('Provisional')
   expect(modal.textContent).toContain('Track 2 of 3')
   const restart = find('retry-cup-practice')
@@ -81,6 +87,7 @@ it.each([3, 2, 1, 0])('shows %s available track restarts without spending a Cup 
   expect(restart?.disabled).toBe(left === 0)
   expect(find('restart-verified-cup')).toBeNull()
   expect(find('next-cup-practice')?.textContent).toBe('Keep time & continue')
+  expect(modal.querySelector('.modal-footer .tf-menu-action--primary')?.getAttribute('data-action')).toBe('next-cup-practice')
   find('next-cup-practice')?.click()
   expect(actions.next).toHaveBeenCalledOnce()
   expect(actions.retry).not.toHaveBeenCalled()
@@ -154,6 +161,21 @@ it('distinguishes private verification retry from a new race and never claims un
   expect(accepted.textContent).toContain('Retry verification')
   expect(accepted.textContent).toContain('Save and exit')
   expect(accepted.querySelector('[data-action="retry-cup-practice"]')).toBeNull()
+})
+
+it.each([
+  [true, 2, 'next-cup-practice', 'Next round', 'next'],
+  [true, 3, 'exit-cup-practice', 'Done', 'next'],
+  [false, 3, 'exit-cup-practice', 'Done', 'exit'],
+] as const)('keeps the completion action for private certification %s on round %s', (certifying, round, action, label, callback) => {
+  const { actions, modal, find } = renderFinishScreen({
+    title: 'Winter Cup', totalRounds: 3, round, status: 'complete', ...(certifying ? { certifying: true } : {}),
+  })
+  const primary = modal.querySelector('.modal-footer .tf-menu-action--primary')
+  expect(primary).toBe(find(action))
+  expect(primary?.textContent).toBe(label)
+  find(action)?.click()
+  expect(actions[callback]).toHaveBeenCalledOnce()
 })
 
 it('defaults to the world leader and does not load friends until selected', async () => {

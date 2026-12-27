@@ -480,7 +480,7 @@ describe('Ghost Race setup', () => {
     expect(reply.querySelector('[data-action="challenge-friend"]')).toBeNull()
     expect(reply.querySelector('[data-action="share-challenge-result"]')).not.toBeNull()
   })
-  it('keeps Home separate from the header back action and optional Garage', () => {
+  it('keeps Home separate from change track and optional Garage', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
     const garage = vi.fn()
@@ -488,23 +488,26 @@ describe('Ghost Race setup', () => {
     const changeTrack = vi.fn()
     const actions = { retry() {}, home, garage, changeTrack }
     const modal = createResultsModal(result, actions)
-    const back = modal.querySelector<HTMLButtonElement>('.modal-header [data-action="change-track"]')
-    expect(back).toBe(modal.querySelector('.modal-header')?.firstElementChild)
-    expect(back?.getAttribute('aria-label')).toBe('Back to tracks')
+    const back = modal.querySelector<HTMLButtonElement>('.result-options [data-action="change-track"]')
+    expect(back?.closest('.result-sheet')?.hasAttribute('hidden')).toBe(true)
+    modal.querySelector<HTMLButtonElement>('[data-action="result-options"]')?.click()
+    expect(back?.closest('.result-sheet')?.hasAttribute('hidden')).toBe(false)
+    expect(back?.textContent).toBe('Change track')
     back?.click()
+    modal.querySelector<HTMLButtonElement>('[data-action="close-result-options"]')?.click()
     expect(changeTrack).toHaveBeenCalledOnce()
     modal.querySelector<HTMLButtonElement>('[data-action="results-garage"]')?.click()
     expect(garage).toHaveBeenCalledOnce()
     expect(home).not.toHaveBeenCalled()
-    const homeButton = modal.querySelector<HTMLButtonElement>('.results-primary-actions [data-action="results-home"]')
-    expect(homeButton?.textContent).toBe('HOME')
+    const homeButton = modal.querySelector<HTMLButtonElement>('.modal-header [data-action="results-home"]')
+    expect(homeButton?.getAttribute('aria-label')).toBe('Home')
     homeButton?.click()
     expect(home).toHaveBeenCalledOnce()
     expect(changeTrack).toHaveBeenCalledOnce()
     const withoutGarage = createResultsModal(result, { retry() {}, home, changeTrack })
     expect(withoutGarage.querySelector('[data-action="results-garage"]')).toBeNull()
     expect(withoutGarage.querySelectorAll('[data-action="results-home"]')).toHaveLength(1)
-    expect(withoutGarage.querySelector('.modal-header [data-action="change-track"]')).not.toBeNull()
+    expect(withoutGarage.querySelector('.result-options [data-action="change-track"]')).not.toBeNull()
   })
   it('promotes exactly one available next action without hiding retry', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,

@@ -121,16 +121,29 @@ describe('garage modal', () => {
     expect(control('garage-performance-tab').getAttribute('aria-pressed')).toBe('true')
     expect(modal.querySelector('[data-action="garage-car-blue"]')).toBeNull()
     expect(modal.querySelector<HTMLElement>('.garage-mode-tabs')?.hidden).toBe(true)
-    expect(control('garage-save').textContent).toBe('Save')
+    expect(control('garage-save').textContent).toBe('Saved')
+    expect(control('garage-race-again').dataset.menuActionIntent).toBe('primary')
+    expect(modal.querySelector('.garage-rematch-art img')?.getAttribute('src')).toBe(bitmapArt.vehicleSkinUrl('red'))
+    expect(modal.querySelector('.modal-subtitle')?.textContent).toBe('Red · Pavement specialist')
+    expect(modal.querySelectorAll('.garage-stat-stepper[data-ui-surface="glass"]')).toHaveLength(5)
+    const details = requireFixture(modal.querySelector<HTMLDetailsElement>('.garage-tune-details'))
+    expect(details.open).toBe(false)
+    expect(details.textContent).toContain('u = simulation unit')
+    expect(details.textContent).toContain('removed factory points')
     expect(control('garage-race-again').disabled).toBe(false)
     control('garage-minus-braking').click()
     expect(control('garage-save').disabled).toBe(false)
+    expect(control('garage-save').textContent).toBe('Save')
+    expect(control('garage-save').dataset.menuActionIntent).toBe('primary')
+    expect(control('garage-race-again').disabled).toBe(true)
     control('garage-plus-speed').click()
     control('garage-save').click()
     expect(save).toHaveBeenCalledWith({ ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 6, braking: 4 } }, 'red')
     expect(close).not.toHaveBeenCalled()
     expect(raceAgain).not.toHaveBeenCalled()
     expect(control('garage-save').disabled).toBe(true)
+    expect(control('garage-save').textContent).toBe('Saved')
+    expect(control('garage-race-again').dataset.menuActionIntent).toBe('primary')
     control('garage-race-again').click()
     expect(raceAgain).toHaveBeenCalledOnce()
   })
@@ -153,6 +166,28 @@ describe('garage modal', () => {
     expect(save).toHaveBeenLastCalledWith({ ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 6, braking: 4 } }, 'blue')
     expect(raceAgain).toHaveBeenCalledOnce()
     expect(retry.textContent).toBe('Retry')
+  })
+
+  it('renders the raced car’s equipped finish once and keeps that preview while tuning', () => {
+    const bitmap = document.createElement('img')
+    const painted = document.createElement('canvas')
+    const loadBody = vi.spyOn(bitmapArt, 'getVehicleBodyBitmap').mockReturnValue(bitmap)
+    const renderPaint = vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockReturnValue(painted)
+    const ledger = { ...newQuestLedger(0), paintGarage: { red: { owned: ['magenta'], equipped: 'magenta' } } } as const
+    const shop = { coins: 25, owned: [{ car: 'red', item: 'metallic' }], equipped: { red: { finish: 'metallic' } } } as const
+    try {
+      const modal = createGarageModal(undefined, 'red', { close: vi.fn(), save: vi.fn() }, {
+        rematch: true, initialPaint: { ledger, shop, error: null },
+      })
+      expect(renderPaint).toHaveBeenCalledWith(bitmap, { car: 'red', paint: 'magenta', skin: undefined, finish: 'metallic' })
+      expect(modal.querySelector('.garage-rematch-art canvas')).toBe(painted)
+      requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="garage-minus-braking"]')).click()
+      expect(modal.querySelector('.garage-rematch-art canvas')).toBe(painted)
+      expect(renderPaint).toHaveBeenCalledOnce()
+    } finally {
+      loadBody.mockRestore()
+      renderPaint.mockRestore()
+    }
   })
 
   it('prepares only the featured car and starts the Cup only after a successful save', () => {
