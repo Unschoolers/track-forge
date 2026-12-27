@@ -1,3 +1,4 @@
+import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import { VINTAGE_SKIN_ID, matchesVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
@@ -44,7 +45,7 @@ function drawGroundTexture(ctx: CanvasRenderingContext2D, viewport: GroundViewpo
   // Use the shared base-resolution ground tile cache, never HD ground.
   for (const tile of visibleGroundTilesForViewport(viewport)) {
     ctx.drawImage(
-      getEnvironmentTileImage(environmentId, tile.variant, night),
+      getEnvironmentTileImage(environmentId, groundFrame(tile, night), night),
       tile.x * GROUND_TILE_SIZE - GRASS_TILE_PADDING,
       tile.y * GROUND_TILE_SIZE - GRASS_TILE_PADDING,
     )

@@ -1,3 +1,5 @@
+import { lightSurface } from './daylightArt'
+import { fillRoadPolygon, paintRoadShoulders, shoulderLandClip } from './roadShoulder'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import type { SurfaceId, Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -21,6 +23,9 @@ import { HILL_FIELD_PADDING, HILL_FIELD_STEP, hillMaterialWeights, smoothHillFie
 
 export const BITMAP_TILE_LIMIT = 48
 const TILE = GROUND_TILE_SIZE
+const RACE_ROAD_PADDING = 32
+const VERGE_PADDING = 16
+const MIN_ROAD_ZOOM = .18
 const keyFor = (tile: Pick<GroundTile, 'x' | 'y'>) => `${tile.x}:${tile.y}`
 
 export interface BitmapTiles {
@@ -203,11 +208,13 @@ class CachedBitmapTiles<T> implements BakeableBitmapTiles {
     private readonly paint: (context: CanvasRenderingContext2D, items: readonly T[], tile: GroundTile) => void,
     private readonly limit: number = BITMAP_TILE_LIMIT,
     private readonly minimumZoom = 0.18,
-    private readonly painterKey = '') {}
+    private readonly painterKey: string | ((key: string) => string) = '') {}
 
   tileContentKey(key: string): string | undefined {
     const items = this.index.get(key)
-    return items ? `${this.painterKey}:${JSON.stringify(items)}` : undefined
+    if (!items) return undefined
+    const painter = typeof this.painterKey === 'string' ? this.painterKey : this.painterKey(key)
+    return `${painter}:${JSON.stringify(items)}`
   }
 
   all(): readonly GroundTile[] {
@@ -288,14 +295,6 @@ function repeatPattern(context: CanvasRenderingContext2D, source: HTMLCanvasElem
 
 /** Ordinary and elevated roads deliberately use the identical bitmap
  * swatches, width, variation count and canonical longitudinal phase. */
-function fillRoadPolygon(context: CanvasRenderingContext2D, [a, b, c, d]: RoadRibbonQuad['road']): void {
-  context.beginPath()
-  context.moveTo(a.x, a.y); context.lineTo(b.x, b.y)
-  context.lineTo(c.x, c.y); context.lineTo(d.x, d.y)
-  context.closePath()
-  context.fill()
-}
-
 function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentBitmapArt, repeat: number, night: boolean): (quad: RoadRibbonQuad) => void {
   const patterns: Record<SurfaceId, CanvasPattern> = {
     street: repeatPattern(context, art.road.street),
@@ -350,13 +349,24 @@ function paintThemedRoadBase(context: CanvasRenderingContext2D, items: readonly 
  * between antialiased texture quads. Editor tiles remain overlays. */
 function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, night: boolean, theme?: RacePaintTheme, painterKey = ''): BakeableBitmapTiles {
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
-  const index = indexBitmapItems(quads, quad => theme ? quad.edge : quad.road, theme ? 32 : 0)
+  const { daylight } = art
+  const land = daylight ? shoulderLandClip(geometry) : undefined
+  const shoreline = land && painterKey ? editorWaterIndex(geometry) : undefined
+  const index = indexBitmapItems(quads, quad => theme ? quad.edge : quad.road, theme ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
-  return new CachedBitmapTiles(index, (context, items) => {
+  const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
+  const identity = `road:${painterKey}:${night}:${repeat}`
+  const tileIdentity = (key: string) => {
+    const shore = shoreline?.get(key)
+    return shore ? `${identity}:${JSON.stringify(shore)}` : identity
+  }
+  return new CachedBitmapTiles(index, (context, items, tile) => {
     if (theme) paintThemedRoadBase(context, items, geometry, theme)
+    if (daylight) paintRoadShoulders(context, items, daylight.shoulder, loopLength, land)
     const paint = roadPatternPainter(context, art, repeat, night)
     for (const quad of items) paint(quad)
-  }, BITMAP_TILE_LIMIT, 0.18, `road:${painterKey}:${night}:${repeat}`)
+    if (daylight) lightSurface(context, daylight, tile)
+  }, BITMAP_TILE_LIMIT, MIN_ROAD_ZOOM, tileIdentity)
 }
 
 /** Only the deck surface, markings and rails need a bitmap overlay.
@@ -419,7 +429,7 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
   if (items.length === 0) return undefined
   const index = indexBitmapItems(items, p => p.kind === 'surface' && p.roadQuad ? p.roadQuad.edge : 'polygon' in p ? p.polygon : [p.start, p.end], complete ? 12 : 5)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
-  return new CachedBitmapTiles(index, (context, visible) => {
+  return new CachedBitmapTiles(index, (context, visible, tile) => {
     const paintRoad = roadPatternPainter(context, art, repeat, night)
     const source = art.bridge
     const structure = source ? repeatPattern(context, source) : undefined
@@ -431,6 +441,7 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
     for (const p of visible) {
       paintBridgeItem({ context, primitive: p, complete, paintRoad, source, structure, repeat, environment, night })
     }
+    if (art.daylight) lightSurface(context, art.daylight, tile)
   }, BITMAP_TILE_LIMIT, 0.18, `bridge:${environment}:${night}:${approach}:${complete}:${repeat}`)
 }
 
@@ -771,6 +782,17 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   night?: boolean | undefined
   snow?: boolean | undefined
 }): void {
+  paintTerrainShadows(context, items, night)
+  paintWaterAndBanks(context, items, art, tile)
+  const faces = items.filter((item): item is ElevationFace => item.kind === 'slope' || item.kind === 'hill-mask')
+  // A subtle contact shadow uses the same rounded bank as water; the
+  // continuous field owns all interior rock and lighting transitions.
+  bankStroke(context, items, 12, { style: '#15202a', alpha: 0.055, kind: 'hill-bank' })
+  if (faces.length > 0) paintHillBitmap(context, faces, items, { art, tile, night, snow })
+  if (!snow && art.daylight) lightSurface(context, art.daylight, tile)
+}
+
+function paintTerrainShadows(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], night: boolean): void {
   // Projected shadows were beneath the existing textured terrain overlay.
   // One combined path avoids double darkening on internal triangle edges.
   if (items.some(item => item.kind === 'hill-shadow' || item.kind === 'hill-upper-shadow' || item.kind === 'hill-upper-ground-shadow')) {
@@ -783,6 +805,9 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
     context.fillStyle = night ? 'rgba(8,18,13,0.10)' : 'rgba(8,18,13,0.22)'
     context.fill()
   }
+}
+
+function paintWaterAndBanks(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: EnvironmentBitmapArt, tile: GroundTile): void {
   const palette = art.terrainPalette
   const bankScale = palette.bankScale ?? 1
   const shallowScale = palette.shallowScale ?? 1
@@ -816,12 +841,20 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   bankStroke(context, items, 3 * shallowScale, { style: palette.contact, alpha: 0.55 })
   if (palette.waterDetail === 'oil-slicks') paintHarborOilSlicks(context, tile)
   context.restore()
+}
 
-  const faces = items.filter((item): item is ElevationFace => item.kind === 'slope' || item.kind === 'hill-mask')
-  // A subtle contact shadow uses the same rounded bank as water; the
-  // continuous field owns all interior rock and lighting transitions.
-  bankStroke(context, items, 12, { style: '#15202a', alpha: 0.055, kind: 'hill-bank' })
-  if (faces.length > 0) paintHillBitmap(context, faces, items, { art, tile, night, snow })
+// The editable road and the water renderer share an immutable tile index.
+// Only road tiles near a changed shoreline need their verges repainted.
+const waterByContours = new WeakMap<TrackGeometry['path']['terrainSurface']['contours'], Map<string, TerrainBitmapItem[]>>()
+
+function editorWaterIndex(geometry: TrackGeometry): Map<string, TerrainBitmapItem[]> {
+  const { contours } = geometry.path.terrainSurface
+  let index = waterByContours.get(contours)
+  if (!index) {
+    index = terrainBitmapIndex(geometry, false, 'water')
+    waterByContours.set(contours, index)
+  }
+  return index
 }
 
 function terrainTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?: RacePaintTheme, { part = 'all', limit = BITMAP_TILE_LIMIT, regionalCache, minimumZoom = 0.18, night = theme?.night ?? false }: {
@@ -831,7 +864,10 @@ function terrainTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?
   minimumZoom?: number | undefined
   night?: boolean | undefined
 } = {}): BakeableBitmapTiles {
-  return new CachedBitmapTiles(terrainBitmapIndex(geometry, Boolean(theme), part, regionalCache), (context, items, tile) => paintTerrainBitmap(context, items, art, { tile, night, snow: theme?.snow ?? false }), limit, minimumZoom, `terrain:${night}:${theme?.snow ?? false}`)
+  const index = part === 'water' ? editorWaterIndex(geometry) : terrainBitmapIndex(geometry, Boolean(theme), part, regionalCache)
+  return new CachedBitmapTiles(index, (context, items, tile) => {
+    paintTerrainBitmap(context, items, art, { tile, night, snow: theme?.snow ?? false })
+  }, limit, minimumZoom, `terrain:${night}:${theme?.snow ?? false}`)
 }
 
 // Water does not depend on road grade. Editor road changes only rebuild the
@@ -883,8 +919,9 @@ export interface RaceBitmapLayers extends EnvironmentBitmapLayers {
 }
 
 export function createRaceBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, snow = false): RaceBitmapLayers | undefined {
-  const art = getEnvironmentBitmapArt(environment, night)
-  if (!art) return undefined
+  const loaded = getEnvironmentBitmapArt(environment, night)
+  if (!loaded) return undefined
+  const art = snow ? { ...loaded, daylight: undefined } : loaded
   const theme = { environment, night, snow }
   const passes = bridgeRenderPasses(buildBridgePresentation(geometry))
   return {

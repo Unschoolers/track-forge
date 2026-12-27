@@ -1,3 +1,4 @@
+import { groundFrame } from '@/presentation/environments/daylightArt'
 import type Phaser from 'phaser'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
@@ -17,7 +18,7 @@ function createCanvas(size: number) {
   return { canvas, context }
 }
 
-/** The ground variant hash repeats every eight tiles in both axes.
+/** The daytime light field and night patch hash both repeat within eight tiles.
  * Include neighboring padded tiles so the repeating pattern has no cut marks.
  * The HD base is filtered into the same pass: overview texels already cover
  * multiple source texels, so a second full-screen sampling pass is unnecessary. */
@@ -36,7 +37,7 @@ export function bakeGroundRepeat(environment: TrackEnvironmentId, night: boolean
     right: GROUND_REPEAT_SIZE, bottom: GROUND_REPEAT_SIZE,
   }, (GROUND_TILE_VARIANTS + 2) ** 2)
   for (const tile of tiles) {
-    context.drawImage(getEnvironmentTileImage(environment, tile.variant, night, Boolean(base)),
+    context.drawImage(getEnvironmentTileImage(environment, groundFrame(tile, night), night, Boolean(base)),
       tile.x * GROUND_TILE_SIZE - GRASS_TILE_PADDING,
       tile.y * GROUND_TILE_SIZE - GRASS_TILE_PADDING)
   }

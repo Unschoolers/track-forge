@@ -108,7 +108,7 @@ describe('race ground texture sheet', () => {
     const renderer = new GroundTextureRenderer(scene, false, undefined, false, textures)
     const view = { centerX: 128, centerY: -128, width: 411, height: 891, zoom: 1.1, rotation: .5 }
     renderer.render(view, false)
-    expect(frames).toEqual(visibleGroundTilesForViewport(view).map(tile => String(tile.variant)))
+    expect(frames).toEqual(visibleGroundTilesForViewport(view).map(tile => String((tile.y & 1) * 4 + (tile.x & 3))))
     expect(frames.length).toBeGreaterThan(1)
     expect(addCanvas).toHaveBeenCalledTimes(2)
     expect(addSpriteSheet).toHaveBeenCalledOnce()

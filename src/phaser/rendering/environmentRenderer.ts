@@ -1,8 +1,9 @@
+import { groundFrame } from '@/presentation/environments/daylightArt'
 import type Phaser from 'phaser'
 import type { RaceSun } from './raceSun'
 import { EditorGroundOverview } from './editorGroundOverview'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
-import { GROUND_TILE_SIZE, GROUND_TILE_VARIANTS, type GroundViewport, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
+import { GROUND_TILE_SIZE, GROUND_TILE_VARIANTS, type GroundTile, type GroundViewport, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
 import { getEnvironmentBitmapArt, getSnowGroundArt } from '@/presentation/environments/meadowBitmapArt'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -133,13 +134,18 @@ export class GroundTextureRenderer {
     } else {
       this.overview?.hide()
     }
+    this.renderGroundTiles(tiles, environmentId, night, lowQuality, Boolean(base))
+  }
+
+  private renderGroundTiles(tiles: readonly GroundTile[], environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean, base: boolean): void {
     const first = tiles[0]
     const last = tiles.at(-1)
-    const key = first && last ? `${environmentId}:${night}:${Boolean(base)}:${first.x},${first.y}:${last.x},${last.y}` : `${environmentId}:${night}:fallback`
+    const key = first && last ? `${environmentId}:${night}:${base}:${first.x},${first.y}:${last.x},${last.y}` : `${environmentId}:${night}:fallback`
     if (this.key === key) return
     const sheet = first && this.bindGroundSheet(environmentId, night, lowQuality)
     tiles.forEach((tile, index) => {
-      const textureKey = sheet ?? ensureGroundTexture(this.scene.textures, environmentId, tile.variant, night, lowQuality)
+      const frame = groundFrame(tile, night)
+      const textureKey = sheet ?? ensureGroundTexture(this.scene.textures, environmentId, frame, night, lowQuality)
       if (base) {
         const baseKey = baseTextureKey(environmentId, night)
         const renderedKey = this.sun?.texture(baseKey, 'ground') ?? baseKey
@@ -158,7 +164,7 @@ export class GroundTextureRenderer {
         image = this.scene.add.image(0, 0, textureKey).setOrigin(0).setDepth(WORLD_RENDER_DEPTH.ground)
         this.images.push(image)
       }
-      image.setTexture(textureKey, sheet ? String(tile.variant) : undefined)
+      image.setTexture(textureKey, sheet ? String(frame) : undefined)
       image.setPosition(tile.x * GROUND_TILE_SIZE - GRASS_TILE_PADDING, tile.y * GROUND_TILE_SIZE - GRASS_TILE_PADDING)
       image.setVisible(true)
     })

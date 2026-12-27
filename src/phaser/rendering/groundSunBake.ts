@@ -6,7 +6,7 @@ export interface GroundSunConfig {
   readonly ambient: number
 }
 
-const GROUND_SUN_COLOR_SEPARATION = 0.12
+const GROUND_SUN_COLOR_SEPARATION = 0.36
 
 export function shadeGroundPixels(diffuse: Uint8ClampedArray, normals: Uint8ClampedArray, config: GroundSunConfig): void {
   if (diffuse.length !== normals.length || diffuse.length % 4 !== 0) throw new RangeError('Ground normal and diffuse pixels must align')
