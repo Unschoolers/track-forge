@@ -31,6 +31,25 @@ function artworkTile(option: RigArtworkOption, selected: string, status: RigGall
   return tile
 }
 
+function renderArtworkGroups(groups: HTMLElement, matches: readonly RigArtworkOption[], selected: string,
+  statusFor: (key: string) => RigGalleryStatus, choose: (option: RigArtworkOption) => void) {
+  const sections = new Map<string, HTMLElement>()
+  for (const option of matches) {
+    let grid = sections.get(option.group)
+    if (!grid) {
+      grid = element('div', 'racer-rig-gallery-grid')
+      sections.set(option.group, grid)
+    }
+    grid.append(artworkTile(option, selected, statusFor(option.key), choose))
+  }
+  groups.replaceChildren(...[...sections].map(([label, grid]) => {
+    const section = createUiSurface('section', 'racer-rig-gallery-section', 'artwork')
+    section.append(element('h3', '', label), grid)
+    return section
+  }))
+  if (!matches.length) groups.append(element('p', 'admin-status', 'No matching artwork.'))
+}
+
 export function createRigArtworkPicker(choose: (option: RigArtworkOption) => void, onBrowse: (open: boolean) => void) {
   const root = element('div', 'racer-rig-artwork-picker')
   const gallery = createUiSurface('section', 'racer-rig-gallery')
@@ -62,21 +81,7 @@ export function createRigArtworkPicker(choose: (option: RigArtworkOption) => voi
   function renderGallery() {
     const query = search.value.trim().toLowerCase()
     const matches = options.filter(item => (!legendaryOnly || item.rarity === 'Legendary') && item.label.toLowerCase().includes(query))
-    const sections = new Map<string, HTMLElement>()
-    for (const option of matches) {
-      let grid = sections.get(option.group)
-      if (!grid) {
-        grid = element('div', 'racer-rig-gallery-grid')
-        sections.set(option.group, grid)
-      }
-      grid.append(artworkTile(option, selected, statusFor(option.key), choose))
-    }
-    groups.replaceChildren(...[...sections].map(([label, grid]) => {
-      const section = createUiSurface('section', 'racer-rig-gallery-section', 'artwork')
-      section.append(element('h3', '', label), grid)
-      return section
-    }))
-    if (!matches.length) groups.append(element('p', 'admin-status', 'No matching artwork.'))
+    renderArtworkGroups(groups, matches, selected, statusFor, choose)
   }
   function renderSummary() {
     const active = options.find(item => item.key === selected)
