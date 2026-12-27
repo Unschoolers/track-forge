@@ -225,7 +225,9 @@ export class CupResultsPresenter {
       startWeekly: (week, rival) => {
         if (current()) this.controller.dispatch({ type: 'prepare-weekly-cup', week, ...(rival ? { rival } : {}) })
       },
-      trainRound: (week, revision, roundIndex) => this.controller.dispatch({ type: 'train-cup-round', week, revision, roundIndex }),
+      trainRound: (week, revision, roundIndex, rival) => {
+        if (current()) this.controller.dispatch({ type: 'train-cup-round', week, revision, roundIndex, rival: rival ?? { kind: 'leader' } })
+      },
       pinnedRival: state.verifiedCupRival?.epoch === epoch ? state.verifiedCupRival : undefined,
       readVerified: configuration => cloud?.snapshot()?.accountKind === 'guest'
         ? Promise.resolve(null) : this.readVerifiedAttempt(configuration),
