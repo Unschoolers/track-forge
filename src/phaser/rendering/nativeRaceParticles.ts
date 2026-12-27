@@ -35,6 +35,7 @@ interface Appearance {
 
 const BUDGETS = { puff: 116, debris: 20, wind: 20, droplet: 12, ripple: 4, spark: 8 } as const
 const REMOTE_FILL_LIMIT = .75
+const MILLISECONDS_PER_SECOND = 1000
 const SHAPES = ['puff', 'debris', 'wind', 'droplet', 'ripple', 'spark'] as const
 
 function paintSurfaceParticle(ctx: CanvasRenderingContext2D, shape: 'droplet' | 'ripple' | 'spark'): void {
@@ -106,7 +107,8 @@ export class NativeRaceParticles {
   private readonly cursor = new ParticleEmissionCursor()
   private readonly appearance = new WeakMap<Phaser.GameObjects.Particles.Particle, Appearance>()
   private pending: Appearance = { scale: 1, alpha: 1, age: 0, growth: 0, angle: 0, cloud: false, spin: 0 }
-  private tick: number | undefined
+  private elapsed: number | undefined
+  private lastEffects: RaceEffectsState | undefined
 
   constructor(private readonly scene: Phaser.Scene, depth: number, private readonly desert = false, private readonly low = false, private readonly upperDepth = depth) {
     for (const shape of SHAPES) this.emitters.set(shape, this.createEmitter(shape, depth))
@@ -161,14 +163,24 @@ export class NativeRaceParticles {
     return item.alpha * (item.cloud ? cloudOpacity(this.ageAt(item, t)) : 1 - t)
   }
 
-  render(effects: RaceEffectsState, tick: number, colors?: PlayerTireColors): void {
-    // Advance from the fixed-step clock rather than wall time.
-    if (this.tick !== undefined && tick > this.tick) {
-      for (const pool of [this.emitters, this.upperEmitters]) {
-        for (const emitter of pool.values()) emitter.preUpdate(0, (tick - this.tick) * 1000 / 60)
-      }
+  private advancePool(pool: ReadonlyMap<ParticleShape, Phaser.GameObjects.Particles.ParticleEmitter>, deltaMilliseconds: number): void {
+    for (const emitter of pool.values()) {
+      if (emitter.getAliveParticleCount() > 0) emitter.preUpdate(0, deltaMilliseconds)
     }
-    this.tick = tick
+  }
+
+  render(effects: RaceEffectsState, elapsed: number, colors?: PlayerTireColors): void {
+    // Follow the fractional race clock: motion is continuous at high refresh
+    // while emissions remain authoritative and pauses never use wall time.
+    if (this.elapsed !== undefined && elapsed > this.elapsed) {
+      const deltaMilliseconds = (elapsed - this.elapsed) * MILLISECONDS_PER_SECOND
+      this.advancePool(this.emitters, deltaMilliseconds)
+      this.advancePool(this.upperEmitters, deltaMilliseconds)
+    }
+    this.elapsed = elapsed
+    // Interpolated display frames share the same immutable effects descriptor.
+    if (effects === this.lastEffects) return
+    this.lastEffects = effects
     for (const item of this.cursor.update(effects)) this.emitBirth(item, colors)
   }
 
@@ -208,7 +220,7 @@ export class NativeRaceParticles {
       cloud,
       spin: motion.spin,
     }
-    emitter.setParticleLifespan(lifetime * (1 - age) * 1000)
+    emitter.setParticleLifespan(lifetime * (1 - age) * MILLISECONDS_PER_SECOND)
     emitter.setParticleTint(style.color)
     const particle = emitter.emitParticleAt(item.x, item.y, 1)
     if (particle) {

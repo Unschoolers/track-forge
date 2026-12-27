@@ -12,10 +12,15 @@ const STRIP_HEIGHT = 1024
 const STRIP_WIDTH = 128
 
 const INDEX = { grass: 0, desert: 1, cityscape: 2, 'kids-room': 3 } satisfies Record<TrackEnvironmentId, number>
+// Keep diffuse meadow and indoor window light secondary to actual scenery
+// shadows. The city mask represents imaginary buildings, so there is no
+// justification for painting it onto empty pavement.
+const FIELD_STRENGTH = { grass: .42, desert: 1, cityscape: 0, 'kids-room': .55 } satisfies Record<TrackEnvironmentId, number>
 
 export interface DaylightArt {
   readonly light: HTMLImageElement
   readonly row: number
+  readonly strength: number
   readonly shoulder: HTMLCanvasElement
 }
 
@@ -32,7 +37,7 @@ export function daylightArt(environment: TrackEnvironmentId, light: HTMLImageEle
   const context = shoulder.getContext('2d')
   if (!context) throw new Error('Could not prepare road shoulders')
   context.drawImage(strips, row * STRIP_WIDTH, 0, STRIP_WIDTH, STRIP_HEIGHT, 0, 0, STRIP_WIDTH, STRIP_HEIGHT)
-  return { light, row, shoulder }
+  return { light, row, strength: FIELD_STRENGTH[environment], shoulder }
 }
 
 // Reuse the eight cached ground overlays as a continuous 4 × 2 light field.
@@ -51,14 +56,19 @@ function drawLight(context: CanvasRenderingContext2D, art: DaylightArt, frame: n
 }
 
 export function lightGround(context: CanvasRenderingContext2D, art: DaylightArt, frame: number, padding: number): void {
+  if (!art.strength) return
+  context.save()
+  context.globalAlpha *= art.strength
   drawLight(context, art, frame, padding, padding)
+  context.restore()
 }
 
 /** Match the ground phase but only tint pixels that the material already covers. */
 export function lightSurface(context: CanvasRenderingContext2D, art: DaylightArt, tile: GroundTile): void {
+  if (!art.strength) return
   context.save()
   context.globalCompositeOperation = 'source-atop'
-  context.globalAlpha = .78
+  context.globalAlpha = .78 * art.strength
   drawLight(context, art, groundFrame(tile, false), tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE)
   context.restore()
 }

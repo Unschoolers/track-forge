@@ -40,6 +40,28 @@ function fixture(quality: 'high' | 'medium', snow = false) {
 }
 
 describe('native puddle spray', () => {
+  it('bakes one fully feathered oval gradient instead of clipping a radial highlight into a petal', () => {
+    const gradient = { addColorStop: vi.fn() }
+    const context = { save: vi.fn(), restore: vi.fn(), translate: vi.fn(), scale: vi.fn(),
+      createRadialGradient: vi.fn(() => gradient), fillRect: vi.fn() }
+    const texture = { context, refresh: vi.fn() }
+    const createCanvas = vi.fn(() => texture)
+    const emitter = { setDepth: () => emitter, setActive: () => emitter, destroy: vi.fn() }
+    const scene = {
+      textures: { exists: () => false, createCanvas },
+      add: { particles: () => emitter },
+    } as unknown as Phaser.Scene
+    const spray = new PuddleSpray(scene, geometry, 'medium', true)
+    expect(createCanvas).toHaveBeenCalledWith(expect.any(String), 24, 16)
+    expect(context.scale).toHaveBeenCalledWith(1, .6)
+    expect(context.createRadialGradient).toHaveBeenCalledWith(0, 0, 0, 0, 0, 11)
+    expect(gradient.addColorStop).toHaveBeenCalledWith(0, 'rgba(229,246,255,.81)')
+    expect(gradient.addColorStop).toHaveBeenCalledWith(1, 'rgba(174,212,232,0)')
+    expect(context.fillRect).toHaveBeenCalledWith(-11, -11, 22, 22)
+    expect(texture.refresh).toHaveBeenCalledOnce()
+    spray.destroy()
+  })
+
   it('uses one bounded native emitter with a fixed frame, speed-scaled sideways jets and a pause-aware clock', () => {
     const { spray, births, configs, step, destroy } = fixture('high')
     expect(configs).toHaveLength(1)

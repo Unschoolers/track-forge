@@ -201,6 +201,36 @@ describe('race camera', () => {
     expect(Math.abs(next.angle)).toBeLessThanOrEqual(2.3 / 60 + 0.00001)
   })
 
+  it.each([
+    { gate: 'heading', before: [0.1399, 0, 0], after: [0.1401, 0, 0] },
+    { gate: 'steering', before: [0.1, 0.0799, 0], after: [0.1, 0.0801, 0] },
+    { gate: 'curvature', before: [0.1, 0, 0.1999], after: [0.1, 0, 0.2001] },
+  ] as const)('keeps angular velocity continuous across the old $gate activation threshold at 120 Hz', ({ before, after }) => {
+    const camera = createRaceCamera({ x: 0, y: 0, angle: 0 })
+    const dt = 1 / 120
+    const velocity = ([roadAngle, steering, upcomingCurve]: readonly [number, number, number]) => advanceRaceCamera(camera, {
+      target: { x: 120, y: 0 }, roadAngle, upcomingCurve, speed: 260, shake: 0,
+    }, { dynamicZoom: true, steering }, dt).angle / dt
+    expect(velocity(before)).toBeGreaterThan(0)
+    expect(Math.abs(velocity(after) - velocity(before))).toBeLessThan(0.003)
+  })
+
+  it('settles toward the road without chasing tiny straight-line heading changes', () => {
+    const initial = createRaceCamera({ x: 0, y: 0, angle: 0.13 })
+    const hints = { target: { x: 120, y: 0 }, roadAngle: 0, upcomingCurve: 0, speed: 300, shake: 0 }
+    const options = { dynamicZoom: true, steering: 0 }
+    let camera = initial
+    for (let frame = 0; frame < 240; frame++) {
+      camera = advanceRaceCamera(camera, hints, options, 1 / 120)
+    }
+    expect(camera.angle).toBeGreaterThanOrEqual(0)
+    expect(camera.angle).toBeLessThan(0.04)
+    const aligned = { ...camera, angle: 0 }
+    for (const roadAngle of [-0.01, 0.01]) {
+      expect(advanceRaceCamera(aligned, { ...hints, roadAngle }, options, 1 / 120).angle).toBe(0)
+    }
+  })
+
   it('does not kick camera zoom on the physics tick where a preview point is added', () => {
     const path = buildRoadPath([
       { x: 0, y: 0, surface: 'street', curve: 'corner' },

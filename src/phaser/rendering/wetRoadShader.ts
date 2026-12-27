@@ -70,7 +70,9 @@ vec3 nightReflection(vec4 source, vec2 world, vec2 tangent, vec2 grain, float br
   float core = 1.0 - smoothstep(.014, width * .56, side);
   float tailContact = mix(max(.55, breakup), breakup, smoothstep(.22, .79, along));
   float film = source.w < 0.0 ? tailContact : breakup;
-  float energy = edge * spread * (.21 + core * .79) * film * abs(source.w);
+  // A wet film has broad, lower-energy highlights rather than solid white cores.
+  float exposure = source.w < 0.0 ? .82 : .67;
+  float energy = edge * spread * (.36 + core * .64) * film * abs(source.w) * exposure;
   vec3 tint = source.w < 0.0 ? vec3(1.0,.09,.16) : vec3(.69,.86,1.0);
   return tint * energy;
 }

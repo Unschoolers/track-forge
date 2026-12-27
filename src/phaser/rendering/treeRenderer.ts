@@ -4,6 +4,7 @@ import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Tree } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getMeadowBitmapArt, type MeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
+import { createGroundTileRandom } from '@/presentation/environments/groundTexture'
 import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
 import { registerSceneryAtlas, snowSceneryFrame } from './sceneryAtlasTexture'
 import { registerShadowAtlas, SHADOW_FRAME_SIZE } from './sceneryShadowAtlas'
@@ -166,16 +167,47 @@ function intersectsEllipse(
 
 const MAX_GPU_TREE_BATCH = 512
 
+const ORIGINAL_CANOPY_TINT = 0xffffff
+const TREE_TINT_SEED = { scale: 8, x: 73_856_093, y: 19_349_663, salt: 0x7aee }
+const LEAF_TINTS = {
+  spring: Object.values({ original: ORIGINAL_CANOPY_TINT, fresh: 0xf5fff0, pale: 0xe6f0e9, cool: 0xeef6ff, warm: 0xfff6e8 }),
+  summer: Object.values({ original: ORIGINAL_CANOPY_TINT, fresh: 0xefffed, olive: 0xe1ead8, cool: 0xd9f2f8, warm: 0xfff1dc, shade: 0xdce8d8 }),
+  autumn: Object.values({ original: ORIGINAL_CANOPY_TINT, gold: 0xffffe8, ember: 0xf1ded7, cool: 0xe6e6f5, warm: 0xffebdc }),
+  winter: Object.values({ original: ORIGINAL_CANOPY_TINT, cool: 0xf5f7fa, warm: 0xf3f1ee, shade: 0xeceff3 }),
+}
+const MUTED_TINTS = Object.values({ original: ORIGINAL_CANOPY_TINT, cool: 0xf7f9fb, warm: 0xf8f5f1, shade: 0xeff2f4 })
+
+/** World-anchored foliage grading, computed only while building race GPU
+ * members. Restrained multiplication keeps the authored seasonal artwork,
+ * light direction, wet/snow deposits and alpha silhouette intact. */
+export function raceTreeCanopyTint(
+  tree: Pick<TreePrimitive, 'x' | 'y' | 'season'>,
+  night: boolean,
+  material: SurfaceWeathering,
+): number {
+  const { scale, x, y, salt } = TREE_TINT_SEED
+  const seed = Math.imul(Math.round(tree.x * scale), x) ^ Math.imul(Math.round(tree.y * scale), y)
+  const random = createGroundTileRandom(seed, salt)
+  const palette = night || material === 'snow' ? MUTED_TINTS : LEAF_TINTS[tree.season ?? 'summer']
+  return palette[Math.floor(random() * palette.length)] ?? ORIGINAL_CANOPY_TINT
+}
+
+/** SpriteGPULayer already packs these four tint values alongside each member. */
+function uniformCanopyTint(tint: number) {
+  return { tintTopLeft: tint, tintTopRight: tint, tintBottomLeft: tint, tintBottomRight: tint }
+}
+
 /** Immutable race canopies: one native GPU batch per bounded chunk. */
 export function renderStaticTreeCanopies(
   scene: Phaser.Scene,
   texture: string,
   width: number,
-  { height, depth, canopies, frameFor = () => '__BASE' }: {
+  { height, depth, canopies, frameFor = () => '__BASE', tintFor }: {
     height: number
     depth: number
     canopies: readonly TreePrimitive[]
     frameFor?: ((tree: TreePrimitive) => string) | undefined
+    tintFor?: ((tree: TreePrimitive) => number) | undefined
   },
 ): void {
   for (let start = 0; start < canopies.length; start += MAX_GPU_TREE_BATCH) {
@@ -186,6 +218,7 @@ export function renderStaticTreeCanopies(
         x: tree.x, y: tree.y, frame: frameFor(tree),
         originX: 0.5, originY: 0.5, scaleX: tree.radiusX * 2 / width, scaleY: tree.radiusY * 2 / height,
         rotation: tree.rotation ?? 0, ...(tree.alpha === 1 ? {} : { alpha: tree.alpha }),
+        ...(tintFor ? uniformCanopyTint(tintFor(tree)) : {}),
       })
     }
   }
@@ -198,11 +231,12 @@ function renderStaticTreePresentation(
   graphics: Phaser.GameObjects.Graphics,
   canopyGraphics: Phaser.GameObjects.Graphics,
   texture: string,
-  { atlas, bitmap, primitives, frameFor, shadowTexture }: {
+  { atlas, bitmap, primitives, frameFor, shadowTexture, tintFor }: {
     atlas: SceneryAtlasSource | undefined
     bitmap: MeadowBitmapArt['tree'] | undefined
     primitives: readonly TreePrimitive[]
     frameFor: (item: TreePrimitive) => string
+    tintFor: (item: TreePrimitive) => number
     shadowTexture?: string | undefined
   },
 ): void {
@@ -220,7 +254,7 @@ function renderStaticTreePresentation(
   renderStaticTreeCanopies(graphics.scene, texture,
     atlas ? SCENERY_SPRITE_SIZE : bitmap?.width ?? SCENERY_SPRITE_SIZE,
     { height: atlas ? SCENERY_SPRITE_SIZE : bitmap?.height ?? SCENERY_SPRITE_SIZE,
-    depth: canopyGraphics.depth + CANOPY_DEPTH_OFFSET, canopies: primitives.filter(item => item.layer === 'canopy'), frameFor })
+    depth: canopyGraphics.depth + CANOPY_DEPTH_OFFSET, canopies: primitives.filter(item => item.layer === 'canopy'), frameFor, tintFor })
 }
 
 function renderDynamicTreePresentation(
@@ -337,7 +371,10 @@ export function renderTrees(
     return material === 'snow' ? snowSceneryFrame(kind, item) : kind
   }
   if (texture && staticGpuBatch) {
-    renderStaticTreePresentation(graphics, canopyGraphics, texture, { atlas, bitmap, primitives, frameFor, shadowTexture })
+    renderStaticTreePresentation(graphics, canopyGraphics, texture, {
+      atlas, bitmap, primitives, frameFor, shadowTexture,
+      tintFor: item => raceTreeCanopyTint(item, night, material),
+    })
     return
   }
   renderDynamicTreePresentation(graphics, canopyGraphics, texture, primitives, { frameFor, shadowTexture })

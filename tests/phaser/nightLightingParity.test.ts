@@ -104,7 +104,7 @@ describe('night preview / gameplay lighting parity', () => {
   })
 
   it.each([
-    ['wet', 0.61],
+    ['wet', 0.52],
     ['snow', 0.54],
   ] as const)('applies %s storm exposure to both beam paths', (weather, alpha) => {
     const image = graphicsImage()

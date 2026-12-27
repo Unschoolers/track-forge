@@ -32,6 +32,7 @@ import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import {
   ghostPoseAt,
   type GhostAvailability,
+  type GhostPose,
   type GhostRun,
   type GhostSetup,
   type GhostStore,
@@ -73,6 +74,7 @@ export interface RaceSessionPort {
   snapshot(): RaceSessionSnapshot
   /** Optional render-only interpolation for display refresh rates above or below 60 Hz. */
   presentationState?(): RaceState | null
+  presentationGhost?(elapsed: number): GhostPose | null | undefined
   nearbyGhosts?(): readonly NearbyVehiclePose[]
   nearbyPaints?(): readonly RaceVehicleFinish[]
   subscribe(listener: (snapshot: RaceSessionSnapshot) => void): Unsubscribe
@@ -859,6 +861,14 @@ export class RaceSession implements RaceSessionPort {
       this.remainder / RACE_TICK_SECONDS,
       this.presentationDiscontinuities,
     )
+  }
+
+  /** Sample the replay against the same visual clock as the interpolated local car. */
+  presentationGhost(elapsed: number): GhostPose | null | undefined {
+    const { state, setup, ghost, ghostTime } = this.current
+    if (state?.phase !== 'running' || state.paused || setup?.mode === 'nearby' ||
+      elapsed === state.elapsed || !this.bestGhost || ghostTime === undefined) return ghost
+    return ghostPoseAt(this.bestGhost, elapsed)
   }
 
   diagnosticsReport(): RaceDiagnosticsReport | null {

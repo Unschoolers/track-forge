@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { sceneryShadowCenter, SHADOW_FRAME_SIZE } from '@/phaser/rendering/sceneryShadowAtlas'
 import { SCENERY_ATLASES } from '@/presentation/environments/sceneryBitmapArt'
+import { finishRoadMaterial, gradeDayGround } from '@/presentation/environments/daylightMaterials'
 
 describe('daytime prop shadows', () => {
   it.each(Object.values(SCENERY_KINDS_BY_ENVIRONMENT).flat())('projects %s with the world sun at the authored scale', kind => {
@@ -29,5 +30,36 @@ describe('daytime prop shadows', () => {
     const cells = SCENERY_ATLASES.reduce((count, atlas) =>
       count + atlas.columns * Math.ceil(atlas.kinds.length / atlas.columns), 0)
     expect(cells * SHADOW_FRAME_SIZE ** 2 * 4).toBeLessThan(1024 ** 2)
+  })
+})
+
+describe('baked daytime material balance', () => {
+  it.each([
+    ['grass', 'rgba(129,119,96,.30)'],
+    ['desert', 'rgba(255,184,100,.10)'],
+    ['cityscape', 'rgba(147,164,183,.24)'],
+    ['kids-room', 'rgba(22,29,75,.28)'],
+  ] as const)('grades %s ground without replacing texture detail', (environment, tint) => {
+    const context = { canvas: { width: 1024, height: 1024 }, fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(),
+      fillStyle: '', globalCompositeOperation: 'source-over' }
+    gradeDayGround(context as unknown as CanvasRenderingContext2D, environment)
+    expect(context.globalCompositeOperation).toBe('source-atop')
+    expect(context.fillStyle).toBe(tint)
+    expect(context.fillRect).toHaveBeenCalledExactlyOnceWith(0, 0, 1024, 1024)
+    expect(context.restore).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['street', 'rgba(32,36,55,.28)'],
+    ['dirt', 'rgba(203,127,64,.17)'],
+    ['ice', 'rgba(153,221,249,.23)'],
+  ] as const)('retains the separate %s finish for Meadow roads', (surface, tint) => {
+    const gradient = { addColorStop: vi.fn() }
+    const layers: unknown[] = []
+    const context = { canvas: { width: 256, height: 768 }, fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(),
+      fillStyle: '', globalCompositeOperation: 'source-over', createLinearGradient: () => gradient }
+    context.fillRect.mockImplementation(() => { layers.push(context.fillStyle) })
+    finishRoadMaterial(context as unknown as CanvasRenderingContext2D, 'grass', surface)
+    expect(layers).toEqual([tint, gradient])
   })
 })

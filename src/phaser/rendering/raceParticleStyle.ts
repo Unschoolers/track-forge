@@ -3,6 +3,8 @@ import { tireSmokeTint, type PlayerTireColors } from './playerTireColors'
 
 export type ParticleShape = 'puff' | 'debris' | 'wind' | 'droplet' | 'ripple' | 'spark'
 
+const NEUTRAL_SMOKE = { color: 0xb9c0c8, opacity: .52, growth: 1 } as const
+
 function dirtStyle(item: RaceParticle, angle: number, desert: boolean, id: number) {
   return !desert && id % 5 === 0
     ? { shape: 'debris' as const, color: 0x96714c, opacity: 0.72, size: item.size * 0.62, angle, growth: 0 }
@@ -12,7 +14,8 @@ function dirtStyle(item: RaceParticle, angle: number, desert: boolean, id: numbe
 function smokeStyle(item: RaceParticle, angle: number, colors?: PlayerTireColors) {
   const color = tireSmokeTint(item, colors)
   const puff = { shape: 'puff' as const, angle }
-  if (color === undefined) return { ...puff, color: 0xb9c0c8, opacity: .62, size: item.size, growth: .8 }
+  // Let adjacent clouds blend into a dissipating plume instead of opaque stamps.
+  if (color === undefined) return { ...puff, ...NEUTRAL_SMOKE, size: item.size }
   // A wider, softer plume makes consecutive colored puffs overlap at race zoom.
   return { ...puff, color, opacity: .84, size: item.size * 1.6, growth: 1.05 }
 }

@@ -59,6 +59,8 @@ describe('wet road shader variants', () => {
     expect(night).toContain('const float night = 1.0')
     expect(night).toContain('nightReflection(light0, world, tangent, micro, breakup)')
     expect(night).toContain('dot(delta, tangent)')
+    expect(night).toContain('float exposure = source.w < 0.0 ? .82 : .67;')
+    expect(night).toContain('(.36 + core * .64) * film * abs(source.w) * exposure')
     expect(night).toContain('ring * mix(.62, .20 + lightEnergy * .75, night)')
     expect(night.match(/uniform vec4 light\d+;/g)).toHaveLength(4)
     expect(day).not.toContain('uniform sampler2D lampReflection')

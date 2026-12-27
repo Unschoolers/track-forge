@@ -95,6 +95,7 @@ import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePoi
 const MAX_RENDERED_SKIDS = 240
 const MAX_RENDERED_PARTICLES = 180
 const LOW_RENDERED_PARTICLES = 90
+const BOOST_FLAME_PULSE_RADIANS_PER_SECOND = 102
 const EMPTY_SCENERY = [] as const
 const DEFAULT_EFFECT_LAYERS: readonly [RaceEffectLayer, RaceEffectLayer] = [{}, { raised: true }]
 const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
@@ -574,7 +575,7 @@ export class RaceScene extends Phaser.Scene {
     this.beginVehicleFrame(race, frameSeconds)
     effectGraphics.clear()
     const [ground, bridge] = this.raceEffectLayers
-    this.nativeParticles?.render(race.effects, race.tick, ground.tireColors)
+    this.nativeParticles?.render(race.effects, race.elapsed, ground.tireColors)
     lowerRaceEffects.clear()
     upperRaceEffects.clear()
     renderRaceEffects(lowerRaceEffects, race.effects, ground, this.effectViewport)
@@ -684,7 +685,7 @@ export class RaceScene extends Phaser.Scene {
     const supportHeight = race.path.roadSurface.at(player.pathIndex, player).height
     if (graphics) renderBoostFlames(graphics, player,
       TOPPER_COLORS[snapshot.preferences.playerIdentity?.color ?? 'cyan'],
-      0.5 + 0.5 * Math.sin(race.tick * 1.7), Math.max(0, player.z - supportHeight))
+      0.5 + 0.5 * Math.sin(race.elapsed * BOOST_FLAME_PULSE_RADIANS_PER_SECOND), Math.max(0, player.z - supportHeight))
   }
 
   private renderMissedCheckpointIndicator(race: RaceState, player: RaceVehicle | undefined, time: number): void {
@@ -711,7 +712,7 @@ export class RaceScene extends Phaser.Scene {
     lowerGraphics: Phaser.GameObjects.Graphics,
     cameraRotation: number,
   ): void {
-    const replayGhost = this.snapshot?.preferences.showGhost === false ? null : this.raceSession.snapshot().ghost
+    const replayGhost = this.snapshot?.preferences.showGhost === false ? null : this.raceSession.presentationGhost?.(race.elapsed) ?? this.raceSession.snapshot().ghost
     if (replayGhost) {
       const raised = replayGhost.structureRunId !== null || replayGhost.z - race.path.terrainSurface.heightAt(replayGhost) > 10
       renderGhostVehicle(raised ? upperGraphics : lowerGraphics, replayGhost, this.vehicleSprites)

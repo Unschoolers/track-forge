@@ -39,6 +39,14 @@ export const RACE_CAMERA_TUNING = {
   zoomOutResponse: 4.2,
 } as const
 
+const NORMAL_ROTATION = {
+  steering: { quiet: 0.025, full: 0.08 },
+  heading: { quiet: 0.02, full: 0.14 },
+  curve: { quiet: 0.055, full: 0.2 },
+  baseResponse: 5.2,
+  steeringBonus: 1.2,
+} as const
+
 export const COMFORT_CAMERA_TUNING = {
   maxRotationRadiansPerSecond: Math.PI / 4,
   angularAcceleration: Math.PI,
@@ -73,12 +81,16 @@ interface RaceCameraViewOptions extends Pick<RaceCameraOptions, 'dynamicZoom' | 
   readonly reducedMotion?: boolean
 }
 
+function smoothstep(fraction: number): number {
+  return fraction * fraction * (3 - 2 * fraction)
+}
+
 function presentationZoom(zoom: number, options: RaceCameraViewOptions): number {
   if (!options.dynamicZoom) return RACE_CAMERA_TUNING.fixedZoom
   if (options.reducedMotion || options.countdown <= 0) return zoom
   // Smoothstep keeps the lens still at both ends, including a longer Nearby wait.
   const remaining = clamp(options.countdown / RACE_COUNTDOWN_SECONDS, 0, 1)
-  const eased = remaining * remaining * (3 - 2 * remaining)
+  const eased = smoothstep(remaining)
   return zoom * (1 + (RACE_CAMERA_TUNING.countdownZoomMultiplier - 1) * eased)
 }
 
@@ -101,6 +113,19 @@ export function raceCameraView(
 
 function wrapAngle(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle))
+}
+
+function smoothActivation(value: number, { quiet, full }: { readonly quiet: number; readonly full: number }): number {
+  return smoothstep(clamp((value - quiet) / (full - quiet), 0, 1))
+}
+
+function normalRotationResponse(headingError: number, steering: number, upcomingCurve: number): number {
+  // Ease from a small quiet band instead of abruptly engaging the rotation.
+  // The normal response is still reached at the original activation thresholds.
+  const steeringAmount = smoothActivation(Math.abs(steering), NORMAL_ROTATION.steering)
+  const headingAmount = smoothActivation(Math.abs(headingError), NORMAL_ROTATION.heading)
+  const curveAmount = smoothActivation(upcomingCurve, NORMAL_ROTATION.curve)
+  return (NORMAL_ROTATION.baseResponse + NORMAL_ROTATION.steeringBonus * steeringAmount) * Math.max(steeringAmount, headingAmount, curveAmount)
 }
 
 function framePreview(
@@ -176,6 +201,12 @@ function followPosition(
   return { x, y }
 }
 
+function followZoom(zoom: number, target: number, dynamicZoom: boolean, dt: number): number {
+  const response = target > zoom ? RACE_CAMERA_TUNING.zoomInResponse : RACE_CAMERA_TUNING.zoomOutResponse
+  const follow = dynamicZoom ? 1 - Math.exp(-dt * response) : 1
+  return clamp(zoom + (target - zoom) * follow, RACE_CAMERA_TUNING.minimumZoom, RACE_CAMERA_TUNING.maximumZoom)
+}
+
 function advanceComfortCamera(
   camera: RaceCameraState,
   hints: RaceCameraHints,
@@ -211,13 +242,8 @@ export function advanceRaceCamera(
   if (options.comfortMode) return advanceComfortCamera(camera, hints, options, dt)
   const positionFollow = 1 - Math.exp(-dt * 9.2)
   const headingError = wrapAngle(hints.roadAngle - camera.angle)
-  const rotationActive =
-    Math.abs(options.steering) > 0.08 ||
-    Math.abs(headingError) > 0.14 ||
-    hints.upcomingCurve > 0.2
-  const rotationFollow = rotationActive
-    ? 1 - Math.exp(-dt * (Math.abs(options.steering) > 0.08 ? 6.4 : 5.2))
-    : 0
+  const rotationResponse = normalRotationResponse(headingError, options.steering, hints.upcomingCurve)
+  const rotationFollow = 1 - Math.exp(-dt * rotationResponse)
   // Never spin the world instantly when path sampling changes branches.
   const angle = camera.angle + clamp(
     headingError * rotationFollow,
@@ -242,20 +268,7 @@ export function advanceRaceCamera(
   const targetZoom = options.dynamicZoom
     ? (framing?.zoom ?? dynamicTarget)
     : RACE_CAMERA_TUNING.fixedZoom
-  const zoomFollow = options.dynamicZoom
-    ? 1 -
-      Math.exp(
-        -dt *
-          (targetZoom > camera.zoom
-            ? RACE_CAMERA_TUNING.zoomInResponse
-            : RACE_CAMERA_TUNING.zoomOutResponse),
-      )
-    : 1
-  const zoom = clamp(
-    camera.zoom + (targetZoom - camera.zoom) * zoomFollow,
-    RACE_CAMERA_TUNING.minimumZoom,
-    RACE_CAMERA_TUNING.maximumZoom,
-  )
+  const zoom = followZoom(camera.zoom, targetZoom, options.dynamicZoom, dt)
   const { x, y } = followPosition(camera, target, hints.preview?.[0], { viewport: options.viewport, angle, zoom, positionFollow })
   return {
     x,

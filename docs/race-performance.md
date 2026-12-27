@@ -156,6 +156,15 @@ loop may draw at 30/60/90/120+ FPS; it is **not capped at 60 FPS**. Drawing
 never advances simulation or publishes extra race snapshots. Interpolation
 resets on restart, pause, manual recovery and automatic recovery/teleport.
 
+The render-only view also supplies fractional race elapsed time, speed and
+slip. Local replay ghosts sample that same elapsed time; the authoritative
+ghost snapshot, standings and timing remain on the fixed step. Water, storm
+lightning, exhaust pulses and live particle motion use the presentation clock
+while their underlying effect emissions stay fixed-step. The normal camera
+eases into steering, road heading and curve response through quiet bands
+instead of switching angular velocity on at a threshold. Comfort mode,
+maximum rotation, framing and physics are unchanged.
+
 Do not enable pixel rounding on the rotating, fractionally zoomed race camera
 or force `setTimeout` as a pacing workaround. Do not request Android 120 Hz or
 pick a default FPS cap based on desktop benchmarks: Android may impose a

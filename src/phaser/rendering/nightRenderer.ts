@@ -15,7 +15,7 @@ import { buildHeadlightMesh, RACE_BEAM_SCALE, type HeadlightBlocker, type Headli
 // alpha compositing without changing the shared headlight texture.
 type NightStorm = Exclude<SurfaceWeathering, 'none'>
 
-const RACE_BEAM_ALPHA = { clear: 0.67, wet: 0.61, snow: 0.54 } as const
+const RACE_BEAM_ALPHA = { clear: 0.67, wet: 0.52, snow: 0.54 } as const
 const MIDPOINT = 0.5
 
 const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v4'
