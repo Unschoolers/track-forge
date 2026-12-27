@@ -12,15 +12,29 @@ type EditableContent = Pick<EditorState,
   'points' | 'trees' | 'start' | 'terrain' | 'routeKind' | 'recoveryCheckpoints' |
   'autoCheckpoints' | 'environmentId' | 'scenery'>
 
+// Undo and redo restore full snapshots. Ignore only cosmetic paint, including
+// on those paths, without relying on which editor command produced the points.
+function roadChanged(before: Track['points'], after: Track['points']): boolean {
+  if (before === after) return false
+  if (before.length !== after.length) return true
+  return after.some((point, index) => {
+    const prior = before[index]
+    if (point === prior) return false
+    return !prior || point.x !== prior.x || point.y !== prior.y ||
+      point.surface !== prior.surface || point.structure !== prior.structure ||
+      point.curve !== prior.curve || point.tension !== prior.tension || point.id !== prior.id
+  })
+}
+
 function editorContentChanges(previous: EditableContent, editor: EditableContent) {
   const sceneryChanged = editor.environmentId !== previous.environmentId || editor.scenery !== previous.scenery
-  const raceChanged = editor.points !== previous.points ||
+  const raceChanged = roadChanged(previous.points, editor.points) ||
     editor.trees !== previous.trees || editor.start !== previous.start ||
     editor.terrain !== previous.terrain || editor.routeKind !== previous.routeKind ||
     editor.recoveryCheckpoints !== previous.recoveryCheckpoints ||
     editor.autoCheckpoints !== previous.autoCheckpoints ||
     (editor.recoveryCheckpoints.length > 0 && sceneryChanged)
-  return { sceneryChanged, raceChanged }
+  return { contentChanged: raceChanged || sceneryChanged || editor.points !== previous.points, raceChanged }
 }
 
 export class EditorSession {
@@ -44,8 +58,7 @@ export class EditorSession {
     if (editor === previous) return { editor }
     const previousRevision = currentTrack.raceRevision ?? currentTrack.updatedAt
     const restoredRevision = this.updateGestureRevision(previous, editor, currentTrack.id, previousRevision, command)
-    const { sceneryChanged, raceChanged } = editorContentChanges(previous, editor)
-    const contentChanged = raceChanged || sceneryChanged
+    const { contentChanged, raceChanged } = editorContentChanges(previous, editor)
     if (!contentChanged && (restoredRevision === undefined || previousRevision === restoredRevision)) {
       return { editor }
     }

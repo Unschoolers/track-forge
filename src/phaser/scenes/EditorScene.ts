@@ -85,6 +85,19 @@ function collectTerrainPreviewCells(regions: ReturnType<typeof buildTerrainPrevi
   return cells
 }
 
+const RASTER_THRESHOLD = { cells: 1_600, samples: 2_200 }
+
+function needsRoadRaster({ path }: TrackGeometry): boolean {
+  return (path.terrainSurface.authoredCellCount ?? 0) >= RASTER_THRESHOLD.cells ||
+    path.points.length >= RASTER_THRESHOLD.samples
+}
+
+function gestureChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
+  return previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
+    previous.editorUi.decoration !== next.editorUi.decoration || previous.editorUi.sceneryChoice !== next.editorUi.sceneryChoice ||
+    previous.editor.environmentId !== next.editor.environmentId
+}
+
 export class EditorScene extends Phaser.Scene {
   private groundRenderer: GroundTextureRenderer | undefined
   private environmentSceneryRenderer: SceneryRenderer | undefined
@@ -191,6 +204,7 @@ export class EditorScene extends Phaser.Scene {
       tool: () => this.currentSnapshot?.editorUi.tool ?? 'draw',
       sceneryChoice: () => normalizeEditorSceneryChoice(this.currentSnapshot?.editorUi.sceneryChoice, this.currentSnapshot?.editor.environmentId ?? 'grass'),
       surface: () => this.currentSnapshot?.editorUi.surface ?? 'street',
+      decoration: () => this.currentSnapshot?.editorUi.decoration ?? 'crosswalk',
       structure: () =>
         this.currentSnapshot?.editorUi.structure ?? 'overpass',
       terrainBrush: () =>
@@ -255,6 +269,7 @@ export class EditorScene extends Phaser.Scene {
     canvas.addEventListener('lostpointercapture', this.onPointerEvent, { signal })
     window.addEventListener('blur', this.cancelPointerGesture, { signal })
     this.input.on('wheel', this.onWheel, this)
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.onEditorResize, this)
     this.game.renderer?.on(Phaser.Renderer.Events.RESTORE_WEBGL, this.invalidateRasters)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.dispose, this)
   }
@@ -360,7 +375,7 @@ export class EditorScene extends Phaser.Scene {
     // invalidate the committed geometry or camera.
     this.updateSceneryRotationPreview(oldSnapshot, snapshot)
     if (isSceneryRotationPreviewOnly(oldSnapshot, snapshot)) return
-    const gestureContextChanged = oldSnapshot && (oldSnapshot.currentTrack?.id !== snapshot.currentTrack?.id || oldSnapshot.editorUi.tool !== snapshot.editorUi.tool || oldSnapshot.editorUi.sceneryChoice !== snapshot.editorUi.sceneryChoice || oldSnapshot.editor.environmentId !== snapshot.editor.environmentId)
+    const gestureContextChanged = oldSnapshot && gestureChanged(oldSnapshot, snapshot)
     if (gestureContextChanged) {
       this.editorInput?.cancelActiveGesture()
     }
@@ -462,69 +477,44 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private renderWorldPresentation(geometry: TrackGeometry): void {
-    if (
-      !this.terrainGraphics ||
-      !this.sceneryGraphics ||
-      !this.trackGraphics ||
-      !this.roadMarkingGraphics ||
-      !this.structureUnderlayGraphics ||
-      !this.structureDeckGraphics ||
-      !this.structureWallGraphics ||
-      !this.lampGraphics ||
-      !this.currentSnapshot
-    ) {
-      return
-    }
+    if (!this.currentSnapshot || !this.trackGraphics || !this.roadMarkingGraphics ||
+        !this.terrainGraphics || !this.sceneryGraphics) return
     const snapshot = this.currentSnapshot
     const night = snapshot.currentTrack?.lighting === 'night'
-    this.rasterizeWorld = (geometry.path.terrainSurface.authoredCellCount ?? 0) >= 1_600 ||
-      geometry.path.points.length >= 2_200
+    this.rasterizeWorld = needsRoadRaster(geometry)
     this.trackGraphics.clear()
     this.roadMarkingGraphics.clear()
     // Terrain and bitmap lifetime stay separate from scene camera and input policy.
     this.terrainPresentation?.renderWorld(geometry, snapshot, this.currentRenderState ?? this.editorRenderState(snapshot), this.editorCamera.zoom)
-    this.structureUnderlayGraphics.clear()
-    this.structureDeckGraphics.clear()
-    this.structureWallGraphics.clear()
-    this.lampGraphics.clear()
     renderTrackGeometryBase(
       this.trackGraphics,
       geometry,
       night,
       snapshot.editor.environmentId,
-      this.roadMarkingGraphics,
+      { markings: this.roadMarkingGraphics, points: snapshot.editor.points },
     )
     renderTrackStartGridPreview(this.roadMarkingGraphics, geometry)
-    renderBridgeUnderlay(
-      this.structureUnderlayGraphics,
-      geometry,
-      night,
-      { shadowMode: 'local-ground',
-      environment: snapshot.editor.environmentId },
-    )
-    renderBridgeDeck(
-      this.structureDeckGraphics,
-      geometry,
-      night,
-      { shadowMode: 'local-ground',
-      rampApproachGraphics: this.structureUnderlayGraphics,
-      environment: snapshot.editor.environmentId },
-    )
-    renderBridgeSideWalls(
-      this.structureWallGraphics,
-      geometry,
-      night,
-      { shadowMode: 'local-ground',
-      environment: snapshot.editor.environmentId },
-    )
+    this.renderRoadStructures(geometry, night, snapshot.editor.environmentId)
+    this.roadRaster?.invalidate()
+    this.bitmapRoadRaster?.invalidate()
+    this.bitmapMarkingRaster?.invalidate()
+  }
+
+  private renderRoadStructures(geometry: TrackGeometry, night: boolean, environment: AppSnapshot['editor']['environmentId']): void {
+    if (!this.structureUnderlayGraphics || !this.structureDeckGraphics || !this.structureWallGraphics || !this.lampGraphics) return
+    this.structureUnderlayGraphics.clear()
+    this.structureDeckGraphics.clear()
+    this.structureWallGraphics.clear()
+    this.lampGraphics.clear()
+    const style = { shadowMode: 'local-ground' as const, environment }
+    renderBridgeUnderlay(this.structureUnderlayGraphics, geometry, night, style)
+    renderBridgeDeck(this.structureDeckGraphics, geometry, night, { ...style, rampApproachGraphics: this.structureUnderlayGraphics })
+    renderBridgeSideWalls(this.structureWallGraphics, geometry, night, style)
     renderLampPosts(
       this.lampGraphics,
       buildLampPosts(geometry, 'local-ground'),
       night,
     )
-    this.roadRaster?.invalidate()
-    this.bitmapRoadRaster?.invalidate()
-    this.bitmapMarkingRaster?.invalidate()
   }
 
   private refreshTreePreview(previous: ReturnType<EditorInputController['sceneryPreview']>): void {
@@ -844,6 +834,13 @@ export class EditorScene extends Phaser.Scene {
     return { ...viewport, coveredAreas }
   }
 
+  private onEditorResize(): void {
+    // Phaser resizes the viewport around its old origin. Re-center it on
+    // the same road section used by editorScreenToWorld after rotation.
+    this.applyCamera()
+    this.renderGridPresentation()
+  }
+
   private applyCamera(): void {
     this.cameras.main.setZoom(this.editorCamera.zoom * this.pixelRatio())
     this.cameras.main.centerOn(this.editorCamera.x, this.editorCamera.y)
@@ -868,6 +865,7 @@ export class EditorScene extends Phaser.Scene {
     this.unsubscribe?.()
     this.unsubscribe = undefined
     this.input.off('wheel', this.onWheel, this)
+    this.scale.off(Phaser.Scale.Events.RESIZE, this.onEditorResize, this)
     this.game.renderer?.off(Phaser.Renderer.Events.RESTORE_WEBGL, this.invalidateRasters)
     this.groundRenderer?.destroy()
     this.groundRenderer = undefined

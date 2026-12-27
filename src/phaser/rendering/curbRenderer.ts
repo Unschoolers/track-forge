@@ -5,7 +5,7 @@ import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
 import { samplePathBehindStart } from '@/domain/race/raceFactory'
-import { junctionMarkingMask } from '@/phaser/rendering/crossingRenderer'
+import { junctionMarkingMask } from '@/presentation/crossingPresentation'
 import { renderToyCurb } from '@/presentation/environments/toyRoadBricks'
 
 export interface CurbSegment {

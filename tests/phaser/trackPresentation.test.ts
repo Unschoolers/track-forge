@@ -11,7 +11,7 @@ import {
   buildStartLineTiles,
 } from '@/phaser/rendering/curbRenderer'
 import { buildEditorGrid } from '@/phaser/rendering/editorRenderer'
-import { buildCrossingPresentation, junctionMarkingMask } from '@/phaser/rendering/crossingRenderer'
+import { buildCrossingPresentation, junctionMarkingMask } from '@/presentation/crossingPresentation'
 import type { TrackPoint } from '@/domain/model'
 import { buildRoadRibbon } from '@/domain/track/trackGeometry'
 import { buildRoadRibbonQuads } from '@/phaser/rendering/roadRibbonRenderer'

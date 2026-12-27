@@ -103,6 +103,23 @@ describe('editor gesture race revision', () => {
     })
   })
 
+  it('preserves the race revision and creator replay through decoration edits, undo and redo', () => {
+    const original: Track = { ...stored, raceRevision: 42, creatorChallenge: { car: 'red', laps: 1, time: 1, frames: [
+      { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+      { t: 1, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+    ] } }
+    const draft = revisionFixture().open(original)
+    const painted = draft.apply({ type: 'paint-section-decoration', indices: [1], decoration: 'cones-left' })
+    expect(painted.points[1]?.decoration).toBe('cones-left')
+    expect(painted.raceRevision).toBe(42)
+    expect(painted.creatorChallenge).toBe(original.creatorChallenge)
+    expect(draft.apply({ type: 'undo' })).toMatchObject({ points: stored.points, raceRevision: 42 })
+    expect(draft.apply({ type: 'redo' })).toMatchObject({ points: painted.points, raceRevision: 42 })
+    const dirt = draft.apply({ type: 'paint-point', index: 1, surface: 'dirt' })
+    expect(dirt.raceRevision).toBeGreaterThan(42)
+    expect(dirt.creatorChallenge).toBeUndefined()
+  })
+
   it('keeps committed revisions independent across tracks', () => {
     const first = createStarterTrack(asTrackId('gesture-first'), 1)
     const second = createStarterTrack(asTrackId('gesture-second'), 7)

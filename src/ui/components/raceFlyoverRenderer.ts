@@ -7,7 +7,9 @@ import { ROAD_GEOMETRY } from '@/domain/config'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { shorelineBands } from '@/presentation/environments/shorelineMaterials'
 import { buildBridgePresentation } from '@/phaser/rendering/bridgeRenderer'
+import { boundsVisible } from '@/phaser/rendering/roadRibbonRenderer'
 import { bridgePaintCommands, paintBridgeCanvas } from '@/presentation/environments/bridgeMaterials'
+import { buildRoadDecorations, roadDecorationReplacesStripe, type DecorationMark } from '@/presentation/roadDecorations'
 import { getMeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getNightHeadlightBeam, NIGHT_HEADLIGHT } from '@/presentation/nightLighting'
 import { getVehicleBodyBitmap, vehicleSkinBounds } from '@/presentation/vehicleBitmapArt'
@@ -25,6 +27,7 @@ import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
 import {
   GROUND_TILE_SIZE,
+  groundViewportBounds,
   visibleGroundTilesForViewport,
   type GroundViewport,
 } from '@/presentation/environments/groundTexture'
@@ -90,7 +93,7 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
   const { pointAt, position } = createFlyoverRoute(geometry)
   const drawCar = createFlyoverCarPainter(night)
   const drawTerrain = createFlyoverTerrainPainter(path, track, lighting, environmentId)
-  const drawRoad = createFlyoverRoadPainter(path, environmentId, night)
+  const drawRoad = createFlyoverRoadPainter(geometry, track.points, environmentId, night)
   const drawScenery = createFlyoverSceneryPainter(track, environmentId, lighting)
   const drawLandmarks = createFlyoverLandmarkPainter(geometry, environmentId, night, pointAt)
   function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, frame: FlyoverFrame): void {
@@ -137,7 +140,7 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
     drawGroundTexture(ctx, worldView, night, environmentId)
 
     drawTerrain(ctx, player, radius)
-    drawRoad(ctx, visible)
+    drawRoad(ctx, visible, worldView)
     drawScenery(ctx, player, radius, visible)
     drawLandmarks(ctx, visible)
     if (!ghost) {
@@ -386,21 +389,74 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
   return drawScenery
 }
 
-function createFlyoverRoadPainter(path: TrackGeometry['path'], environmentId: TrackEnvironmentId, night: boolean) {
+type FlyoverRoadSection = { a: RoadPathPoint; b: RoadPathPoint }
+type RoadSectionHidden = (point: RoadPathPoint) => boolean
+const FLYOVER_ROAD_SECTION_TARGET = 1_200
+
+function flyoverSectionEnd(points: readonly RoadPathPoint[], start: number, end: number, hidden?: RoadSectionHidden): number {
+  const first = points[start]
+  if (!first || !hidden) return end
+  const initiallyHidden = hidden(first)
+  for (let i = start + 1; i < end; i++) {
+    const point = points[i]
+    if (point && hidden(point) !== initiallyHidden) return i
+  }
+  return end
+}
+
+function buildFlyoverRoadSections(path: TrackGeometry['path'], hidden?: RoadSectionHidden): FlyoverRoadSection[] {
   const points = path.points
-  const stride = Math.max(1, Math.ceil(points.length / 1200))
-  const sections: { a: RoadPathPoint; b: RoadPathPoint }[] = []
-  for (let i = 0; i < points.length - 1; i += stride) {
-    const a = points[i]
-    const b = points[Math.min(i + stride, points.length - 1)]
-    if (a && b) sections.push({ a, b })
+  const stride = Math.max(1, Math.ceil(points.length / FLYOVER_ROAD_SECTION_TARGET))
+  const sections: FlyoverRoadSection[] = []
+  const last = points.length - 1
+  for (let start = 0; start < last;) {
+    const end = flyoverSectionEnd(points, start, Math.min(start + stride, last), hidden)
+    const a = points[start]
+    const b = points[end]
+    if (a && b && !hidden?.(a)) sections.push({ a, b })
+    start = end
   }
-  if (path.closed && points.length > 1) {
-    const a = points[points.length - 1]
+  if (path.closed && last > 0) {
+    const a = points[last]
     const b = points[0]
-    if (a && b) sections.push({ a, b: { ...b, distance: path.totalLength } })
+    if (a && b && !hidden?.(a)) sections.push({ a, b: { ...b, distance: path.totalLength } })
   }
-  function drawRoad(ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean): void {
+  return sections
+}
+
+const RGB = { redShift: 16, greenShift: 8, mask: 0xff }
+
+function createFlyoverDecorationPainter(marks: readonly DecorationMark[]) {
+  const prepared = marks.map(({ bounds, polygons }) => ({
+    bounds,
+    polygons: polygons.map(({ color, alpha, points }) => ({
+      points,
+      fill: `rgba(${color >> RGB.redShift},${(color >> RGB.greenShift) & RGB.mask},${color & RGB.mask},${alpha})`,
+    })),
+  }))
+  return (ctx: CanvasRenderingContext2D, view: GroundViewport): void => {
+    if (!prepared.length) return
+    const viewport = groundViewportBounds(view)
+    for (const { bounds, polygons } of prepared) {
+      if (!boundsVisible(bounds, viewport)) continue
+      for (const { points, fill } of polygons) {
+        ctx.fillStyle = fill
+        ctx.beginPath()
+        traceClosedPolygon(ctx, points)
+        ctx.fill()
+      }
+    }
+  }
+}
+
+function createFlyoverRoadPainter(geometry: TrackGeometry, points: Track['points'], environmentId: TrackEnvironmentId, night: boolean) {
+  const path = geometry.path
+  const sections = buildFlyoverRoadSections(path)
+  const stripes = points.some(point => point.decoration !== undefined)
+    ? buildFlyoverRoadSections(path, point => roadDecorationReplacesStripe(point, points))
+    : sections
+  const drawDecorations = createFlyoverDecorationPainter(buildRoadDecorations(geometry, points, night))
+  function drawRoad(ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean, view: GroundViewport): void {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     for (const edge of [true, false]) {
@@ -409,11 +465,12 @@ function createFlyoverRoadPainter(path: TrackGeometry['path'], environmentId: Tr
     // Road markings and warm pools make the direction and night scene readable at small sizes.
     ctx.setLineDash([20, 26])
     ctx.lineWidth = 2
-    for (const section of sections) drawRoadStripe(ctx, section, visible)
+    for (const section of stripes) drawRoadStripe(ctx, section, visible)
     ctx.setLineDash([])
+    drawDecorations(ctx, view)
   }
 
-  function drawRoadSection(ctx: CanvasRenderingContext2D, section: { a: RoadPathPoint; b: RoadPathPoint }, visible: (x: number, y: number) => boolean, edge: boolean): void {
+  function drawRoadSection(ctx: CanvasRenderingContext2D, section: FlyoverRoadSection, visible: (x: number, y: number) => boolean, edge: boolean): void {
     if (!isRoadSectionVisible(section, visible)) return
     const spec = roadColorsForEnvironment(section.a.surface, environmentId)
     ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y)
@@ -422,7 +479,7 @@ function createFlyoverRoadPainter(path: TrackGeometry['path'], environmentId: Tr
     ctx.stroke()
   }
 
-  function drawRoadStripe(ctx: CanvasRenderingContext2D, section: { a: RoadPathPoint; b: RoadPathPoint }, visible: (x: number, y: number) => boolean): void {
+  function drawRoadStripe(ctx: CanvasRenderingContext2D, section: FlyoverRoadSection, visible: (x: number, y: number) => boolean): void {
     if (!isRoadSectionVisible(section, visible)) return
     const spec = roadColorsForEnvironment(section.a.surface, environmentId)
     ctx.strokeStyle = night ? spec.nightStripe : spec.stripe
@@ -430,7 +487,7 @@ function createFlyoverRoadPainter(path: TrackGeometry['path'], environmentId: Tr
     ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y); ctx.stroke()
   }
 
-  function isRoadSectionVisible(section: { a: RoadPathPoint; b: RoadPathPoint }, visible: (x: number, y: number) => boolean): boolean {
+  function isRoadSectionVisible(section: FlyoverRoadSection, visible: (x: number, y: number) => boolean): boolean {
     return visible(section.a.x, section.a.y) || visible(section.b.x, section.b.y)
   }
 

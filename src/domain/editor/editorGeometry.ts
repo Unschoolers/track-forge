@@ -19,6 +19,7 @@ export const EDITOR_TOOLS = [
   'start',
   'checkpoint',
   'paint',
+  'decorate',
   'structure',
   'terrain',
   'pan',
@@ -298,6 +299,7 @@ export function planPointInsertion(
       curve: 'smooth',
       tension: 0.5,
       ...(start.structure ? { structure: start.structure } : {}),
+      ...(start.decoration ? { decoration: start.decoration } : {}),
     },
   }
 }

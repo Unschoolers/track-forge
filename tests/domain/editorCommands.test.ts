@@ -82,6 +82,33 @@ describe('buildRoadPath', () => {
 })
 
 describe('reduceEditor', () => {
+  it('applies and erases only outgoing section decorations while preserving other point properties', () => {
+    const source = { id: 'section', x: 0, y: 0, surface: 'dirt', structure: 'surface', curve: 'corner', tension: 0.8 } as const
+    const endpoint = { id: 'finish', x: 100, y: 0, surface: 'street' } as const
+    const initial = createEditorState([source, endpoint], [], undefined, undefined, { routeKind: 'point-to-point' })
+    const paint = { type: 'paint-section-decoration', indices: [0, 0, -1, 1], decoration: 'curbs' } as const
+    const painted = reduceEditor(initial, paint)
+    expect(painted.points).toEqual([{ ...source, decoration: 'curbs' }, endpoint])
+    expect(painted.points[1]).toBe(endpoint)
+    expect(reduceEditor(painted, paint)).toBe(painted)
+
+    const erased = reduceEditor(painted, { ...paint, decoration: 'erase' })
+    expect(erased.points).toEqual(initial.points)
+    expect(erased.points[0]).not.toHaveProperty('decoration')
+  })
+
+  it('blocks decorations on structures but can erase a mark after structure conversion', () => {
+    const base = { x: 0, y: 0, surface: 'street' } as const
+    const initial = createEditorState([
+      { ...base, structure: 'overpass', decoration: 'arrows' },
+      { ...base, x: 100, structure: 'jump' },
+      { ...base, x: 200 },
+    ])
+    expect(reduceEditor(initial, { type: 'paint-section-decoration', indices: [0, 1], decoration: 'crosswalk' })).toBe(initial)
+    const erased = reduceEditor(initial, { type: 'paint-section-decoration', indices: [0], decoration: 'erase' })
+    expect(erased.points[0]).toEqual({ ...base, structure: 'overpass' })
+  })
+
   it('merges partial editor patches through one history path', () => {
     const initial = createEditorState(
       square,

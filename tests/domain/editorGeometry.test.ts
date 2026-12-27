@@ -141,12 +141,12 @@ describe('editor geometry', () => {
 
   it('projects a new handle onto a segment and inherits its road properties without reusing IDs', () => {
     const points: readonly TrackPoint[] = [
-      { id: 'a', x: 0, y: 0, surface: 'dirt', structure: 'overpass', curve: 'corner' },
+      { id: 'a', x: 0, y: 0, surface: 'dirt', structure: 'overpass', decoration: 'crosswalk', curve: 'corner' },
       { id: 'b', x: 200, y: 0, surface: 'street' },
     ]
     expect(planPointInsertion(points, 0, { x: 65, y: 18 })).toEqual({
       index: 1,
-      point: { x: 65, y: 0, surface: 'dirt', structure: 'overpass', curve: 'smooth', tension: 0.5 },
+      point: { x: 65, y: 0, surface: 'dirt', structure: 'overpass', decoration: 'crosswalk', curve: 'smooth', tension: 0.5 },
     })
     expect(planPointInsertion(points, 0, { x: 0, y: 0 })?.point.x).toBe(20)
     expect(planPointInsertion(points, 0, { x: 200, y: 0 })?.point.x).toBe(180)

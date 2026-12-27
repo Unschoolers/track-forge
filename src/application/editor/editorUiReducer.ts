@@ -5,20 +5,17 @@ import {
 } from '@/application/appState'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 
-type EditorUiAction =
-  | 'set-editor-scenery'
-  | 'select-editor-scenery'
-  | 'set-editor-tool'
-  | 'select-editor-crossing'
-  | 'select-editor-point'
-  | 'set-editor-surface'
-  | 'set-editor-structure'
-  | 'set-editor-terrain-mode'
-  | 'set-editor-terrain-radius'
-  | 'toggle-editor-grid'
-  | 'request-editor-camera'
+const editorActions = [
+  'set-editor-scenery', 'select-editor-scenery', 'set-editor-tool', 'select-editor-crossing',
+  'select-editor-point', 'set-editor-surface', 'set-editor-decoration', 'set-editor-structure',
+  'set-editor-terrain-mode', 'set-editor-terrain-radius', 'toggle-editor-grid', 'request-editor-camera',
+] as const satisfies readonly AppCommand['type'][]
 
-export type EditorUiCommand = Extract<AppCommand, { readonly type: EditorUiAction }>
+export type EditorUiCommand = Extract<AppCommand, { readonly type: typeof editorActions[number] }>
+
+export function isEditorUiCommand(command: AppCommand): command is EditorUiCommand {
+  return editorActions.some(type => type === command.type)
+}
 
 /** Preserve the optional field when no scenery was selected. */
 function clearScenerySelection(state: EditorUiState, keep = false): Pick<EditorUiState, 'selectedScenery'> {
@@ -54,8 +51,21 @@ export function reduceEditorUi(
         selectedPoint: command.index,
         selectedCrossing: command.index === null ? state.selectedCrossing : null,
       }
+    default:
+      return reduceEditorControls(state, command)
+  }
+}
+
+type ControlCommand = Exclude<EditorUiCommand, {
+  type: 'set-editor-tool' | 'set-editor-scenery' | 'select-editor-scenery' | 'select-editor-crossing' | 'select-editor-point'
+}>
+
+function reduceEditorControls(state: EditorUiState, command: ControlCommand): EditorUiState {
+  switch (command.type) {
     case 'set-editor-surface':
       return { ...state, surface: command.surface }
+    case 'set-editor-decoration':
+      return { ...state, decoration: command.decoration }
     case 'set-editor-structure':
       return { ...state, structure: command.structure }
     case 'set-editor-terrain-mode':

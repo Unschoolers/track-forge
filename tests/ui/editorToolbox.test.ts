@@ -24,7 +24,9 @@ describe('editor mobile toolbox', () => {
     expect(palette.querySelector('details')?.open).toBe(false)
     expect(palette.querySelector('summary')?.textContent).toContain('Road')
     const controls = palette.querySelectorAll<HTMLButtonElement>('.tool-button')
-    expect(controls).toHaveLength(11)
+    expect(controls).toHaveLength(12)
+    palette.querySelector<HTMLButtonElement>('[data-tool="decorate"]')?.click()
+    expect(onTool).toHaveBeenCalledWith('decorate')
     for (const control of controls) {
       expect(control.querySelector('.editor-control-label')?.textContent?.length).toBeGreaterThan(0)
       expect(control.getAttribute('aria-label')).toBeTruthy()

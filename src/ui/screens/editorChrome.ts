@@ -1,3 +1,4 @@
+import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import type { ScenerySelection } from '@/domain/track/sceneryTransform'
 import type { AppSnapshot, EditorSceneryChoice } from '@/application/appState'
 import type { TerrainBrushRadius } from '@/domain/config'
@@ -29,6 +30,7 @@ export interface EditorChromeActions extends EditorFrameActions {
   readonly previewSceneryRotation?: (target: ScenerySelection, rotation: number | null) => void
   readonly tool: (tool: EditorTool) => void
   readonly surface: (surface: EditorSurface) => void
+  readonly decoration: (decoration: RoadDecorationBrush) => void
   readonly structure: (structure: RoadStructure) => void
   readonly terrainMode: (mode: TerrainBrushMode) => void
   readonly terrainRadius: (radius: TerrainBrushRadius) => void
