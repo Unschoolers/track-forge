@@ -1,3 +1,4 @@
+import { isRoadDecoration } from './roadDecoration'
 import { isTreeSeason } from '@/domain/track/treeSeason'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import { normalizeSceneryProps, normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -225,7 +226,7 @@ function buildTrack(
   }
 }
 
-export function decodeTrack(value: unknown, now: number): Track | undefined {
+function decodeTrack(value: unknown, now: number): Track | undefined {
   const item = object(value)
   if (!item || typeof item.id !== 'string' || !item.id.trim() || !Array.isArray(item.points)) {
     return undefined
@@ -286,3 +287,27 @@ export function decodeTrack(value: unknown, now: number): Track | undefined {
     },
   )
 }
+
+/** Apply only whitelisted cosmetics after the core decoder has validated every
+ * point. It preserves source order, including during legacy elevation migration. */
+export function withTrackAppearance(track: Track, source: unknown): Track {
+  const raw = object(source)?.points
+  if (!Array.isArray(raw)) return track
+  let points: TrackPoint[] | undefined
+  for (const [index, point] of track.points.entries()) {
+    const decoration = object(raw[index])?.decoration
+    if (decoration === undefined || !isRoadDecoration(decoration)) continue
+    points ??= [...track.points]
+    points[index] = { ...point, decoration }
+  }
+  return points ? { ...track, points } : track
+}
+
+function decodeAuthoredTrack(value: unknown, now: number): Track | undefined {
+  const track = decodeTrack(value, now)
+  return track && withTrackAppearance(track, value)
+}
+
+// The replay compiler imports the core decoder only. Visual extensions stay
+// outside the executable that determines physics compatibility.
+export { decodeTrack as decodeRaceTrack, decodeAuthoredTrack as decodeTrack }

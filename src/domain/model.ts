@@ -1,4 +1,5 @@
 export { CAR_IDS, isCarId, type CarId } from './carId.js'
+import type { RoadDecoration } from './track/roadDecoration.js'
 import type { TreeSeason } from './track/treeSeason.js'
 import type { SceneryTransform } from './track/sceneryTransform.js'
 import type { SceneryProp, TrackEnvironmentId } from './track/trackEnvironment.js'
@@ -37,6 +38,8 @@ export interface TrackPoint extends Vector2 {
   readonly tension?: number
   /** Structure of the authored road section leading to the next point. */
   readonly structure?: RoadStructure
+  /** Cosmetic only, independent of the road material and racing line. */
+  readonly decoration?: RoadDecoration
 }
 
 export interface Tree extends Vector2, SceneryTransform {

@@ -7,7 +7,7 @@ import { CrossingWorkLimitError } from '@/domain/track/crossings'
 import { roadPointsForPreview } from '@/domain/track/roadLength'
 import { isRecoveryCheckpointRatio, MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 import { MAX_SCENERY_PROPS, normalizeSceneryProps } from '@/domain/track/trackEnvironment'
-import { decodeTrack, MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
+import { decodeRaceTrack, withTrackAppearance, MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import {
   SIGNED_TRACK_FORMAT_VERSION,
@@ -86,7 +86,7 @@ function validLegacyElevations(value: unknown, segmentCount: number): boolean {
 /** Shared-file imports are treated as untrusted; the library supplies a fresh ID. */
 export function parseTrackImport(content: string): TrackImportResult {
   const parsed = parseTrackFile(content)
-  return parsed.ok ? decodeTrackExport(parsed.envelope) : parsed
+  return parsed.ok ? decodeAuthoredExport(parsed.envelope) : parsed
 }
 
 function parseTrackFile(content: string):
@@ -103,7 +103,7 @@ function parseTrackFile(content: string):
     : { ok: false, message: `Not a supported ${GAME_NAME} export.` }
 }
 
-export async function parseSharedTrackImport(content: string): Promise<TrackImportResult> {
+async function parseSharedTrackImport(content: string): Promise<TrackImportResult> {
   const parsed = parseTrackFile(content)
   if (!parsed.ok) return parsed
   const { envelope } = parsed
@@ -144,7 +144,7 @@ async function parseSignedReply(envelope: Record<string, unknown>, content: stri
   }
 }
 
-export function decodeTrackExport(parsed: unknown): TrackImportResult {
+function decodeTrackExport(parsed: unknown): TrackImportResult {
   const envelope = object(parsed)
   if (envelope?.format !== TRACK_EXPORT_FORMAT || envelope.formatVersion !== trackExportFormatVersion(envelope.track) ||
       Object.hasOwn(envelope, 'signature')) {
@@ -204,7 +204,7 @@ function decodeTrackPayload(payload: unknown): TrackImportResult {
   delete localSource.signedChallengeSource
   delete localSource.inboxCourse
   delete localSource.inboxChallengeOrigin
-  const track = decodeTrack({
+  const track = decodeRaceTrack({
     ...localSource,
     ...(creatorChallenge ? { creatorChallenge } : {}),
     id: 'untrusted-shared-track',
@@ -232,4 +232,29 @@ function preflightSharedTrack(track: Track): TrackImportResult {
     return { ok: false, message: 'The shared track has too many overlapping road segments.' }
   }
   return { ok: true, track }
+}
+
+function withAppearance(result: TrackImportResult, envelope: unknown): TrackImportResult {
+  if (!result.ok) return result
+  const track = withTrackAppearance(result.track, object(envelope)?.track)
+  return track === result.track ? result : { ...result, track }
+}
+
+function decodeAuthoredExport(envelope: unknown): TrackImportResult {
+  return withAppearance(decodeTrackExport(envelope), envelope)
+}
+
+async function parseAuthoredImport(content: string): Promise<TrackImportResult> {
+  const result = await parseSharedTrackImport(content)
+  if (!result.ok) return result
+  // This is the exact bounded JSON already validated above. Replies inherit
+  // artwork exclusively from the verified original, never from the reply.
+  return withAppearance(result, JSON.parse(result.signedSource ?? content) as unknown)
+}
+
+export {
+  decodeAuthoredExport as decodeTrackExport,
+  parseAuthoredImport as parseSharedTrackImport,
+  decodeTrackExport as decodeReplayTrackExport,
+  parseSharedTrackImport as parseReplayTrackImport,
 }
