@@ -20,9 +20,8 @@ and their existing textures. The upper-slope boundary adds a relief edge and
 world-aligned shadows in bitmap views. The terrace shadow is clipped to the
 lower hill; the ground projection extends farther and is covered by hill and
 water artwork. These are stylized projections at the nominal level heights,
-not ray-traced shadows of every intermediate slope. The existing rounded union
-hill outline, legacy level-one rendering, and physical height field are
-unchanged. Vector and flyover fallbacks retain their level-specific coloring.
+not ray-traced shadows of every intermediate slope. Both terraces use distinct materials inside the existing rounded
+hill outline. The physical height field is unchanged. Vector and flyover fallbacks retain their level-specific coloring.
 
 Roads and terrain use geometry-derived directional diffuse lighting. The
 terrain gradient and the road's longitudinal grade (projected onto the world

@@ -19,34 +19,16 @@ star placement; the transparent star cell is retained for a future texture
 brush. No editor tool or serialized decoration changes in this PR.
 Natural patch placement remains stable across lighting. No new collision objects.
 
-Graded shoreline bands and contact shadows soften the visible terrain
-edges. The opaque water and hill footprints remain aligned with canonical
-physics geometry; the authored staircase contours can still be visible.
-Island holes and harbor oil slicks remain. True geometric rounding is
-outside this pass.
+The [environment material painter](environment-materials.md) varies wet
+banks and shallow water along the shared shoreline. The same water mask
+preserves island holes and confines reflections and harbor slicks. Hill
+materials distinguish both elevations and share the existing sun direction.
 
-Bridge materials use the canonical road quad: textured timber (Meadow and Desert),
-steel (City Port), or toy timber (Kids’ Room) shoulders, with a subtle material glaze on standard
-elevated decks only. Mud and ice retain their original road material.
-Existing fascia relief, rail highlights, markings, ramps, shadows and
-occlusion remain. The shared bitmap tiles render in editor, race and
-flyover. Extreme overview retains existing vector fallback.
+The selected road texture continues across bridge decks. The structure
+swatch covers the shoulders. Highlights, joints and pier details identify
+timber, sandstone, steel and toy blocks. The launch face follows the
+direction of the jump. Editor, race and flyover share bridge geometry.
 
-Cache counts and GPU layers are unchanged. The larger decoded source
-canvases use extra CPU memory; physical Android startup and frame pacing
-require measurement. Tests cover atlas dimensions, deterministic patch
-placement, actual bitmap draws and bounded fascia bands. No physics,
-AI, save data, terrain height or hazard footprint changes. Rollback is
-presentation-only.
-
-The supplied Kids’ Room reference replaces berry-colored liquid and quilt
-with blue toy-pool water and colorful interlocking foam-mat material.
-The final cleaner Kids’ Room sheet has no floating toys in the water;
-its woven yellow star is extracted with transparent alpha and the wooden
-bridge cell excludes the surrounding background. Bitmap and vector
-fallback palettes follow that art direction; the latest unprinted blue carpet replaces the earlier shag swatch, while
-road materials, LEGO-style shoulders and authored toys stay intact. The
-new 256px carpet is cropped from the clean source sheet and edge-blended.
-Crops avoid large baked objects where practical; the artwork is decorative,
-not collision geometry. The source composition of cliffs and puzzle mats is
-not reconstructed as new terrain geometry in this pass.
+The race atlas retains its 128 MiB limit. Moving highlights reuse pooled
+sprites below roads. Measure cold baking time and driving performance on
+physical Android. Reverting the artwork requires no player data migration.
