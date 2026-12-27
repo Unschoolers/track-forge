@@ -206,11 +206,9 @@
     grid-template-rows: auto auto auto;
   }
   #app .friend-challenge-modal .setup-section { grid-area: summary; }
-  #app .ghost-preparation .setup-lap-hint { display: none; }
 }
 
 @media (max-width: 639px) and (max-height: 700px) {
-  #app .ghost-preparation .setup-lap-hint { display: none; }
   #app .ghost-preparation .race-preparation-picker .car-choice { min-height: 44px; }
   #app .ghost-preparation .race-preparation-picker .car-silhouette { height: 1.7rem; }
 }

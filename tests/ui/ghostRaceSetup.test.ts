@@ -7,6 +7,7 @@ import { createResultsModal } from '@/ui/modals/resultsModal'
 import { createEditorState } from '@/domain/editor/editorState'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
+import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { raceShopAppearances } from '@/application/race/raceShopAppearance'
@@ -127,7 +128,7 @@ describe('Shared race preparation', () => {
     const callbacks = actions()
     const modal = createRaceSetupModal(state, callbacks)
     const blue = modal.querySelector<HTMLButtonElement>('[data-car="blue"]')
-    expect(blue?.hasAttribute('title')).toBe(false)
+    expect(blue?.title).toContain('Top speed: 5 of 10 points')
     const career: NonNullable<AppSnapshot['career']> = {
       owner: 'player', readOnly: false, error: null,
       progress: { totalXp: 300, mastery: { [courseIdentity(track)]: {
@@ -144,8 +145,10 @@ describe('Shared race preparation', () => {
     expect(modal.querySelector('[data-car="blue"]')).toBe(blue)
     expect(blue?.querySelector('.setup-ghost-indicator')).toBeNull()
     expect(blue?.querySelector('.setup-mastery-indicator')).toBeNull()
-    expect(blue?.hasAttribute('title')).toBe(false)
-    expect(blue?.hasAttribute('aria-description')).toBe(false)
+    expect(blue?.title).toContain('Top speed: 5 of 10 points')
+    expect(blue?.title).not.toContain('Ghost available')
+    expect(blue?.title).not.toContain('Won a race')
+    expect(blue?.getAttribute('aria-description')).toBe(blue?.title)
   })
 
   it('refreshes map mastery without replacing the preview or leaving another account’s stars', () => {
@@ -205,7 +208,15 @@ describe('Shared race preparation', () => {
       expect(modal.querySelector('.race-preparation-body > .race-flyover-panel')).not.toBeNull()
       expect(modal.querySelectorAll('.race-preparation-picker .car-choice')).toHaveLength(4)
     }
-    expect(solo.querySelector('.race-preparation-picker .car-picker')?.outerHTML).toEqual(multi.querySelector('.race-preparation-picker .car-picker')?.outerHTML)
+    const soloChoices = [...solo.querySelectorAll<HTMLButtonElement>('.car-picker .car-choice')]
+    const multiChoices = [...multi.querySelectorAll<HTMLButtonElement>('.car-picker .car-choice')]
+    const sharedChoice = (choice: HTMLButtonElement) => ({
+      car: choice.dataset.car, action: choice.dataset.action, active: choice.getAttribute('aria-pressed'),
+      image: choice.querySelector('.car-silhouette')?.outerHTML,
+    })
+    expect(soloChoices.map(sharedChoice)).toEqual(multiChoices.map(sharedChoice))
+    expect(solo.querySelectorAll('.car-choice-tuning')).toHaveLength(4)
+    expect(multi.querySelectorAll('.car-choice-tuning')).toHaveLength(0)
     expect(solo.querySelector('.selected-race-car, .car-summary, .car-stat-meter')).toBeNull()
     expect(multi.querySelectorAll('.car-stat-meter .car-stat-segment')).toHaveLength(20)
     expect(solo.querySelector('[data-action="setup-start"]')).not.toBeNull()
@@ -255,7 +266,9 @@ describe('Ghost Race setup', () => {
     const minus = modal.querySelector<HTMLButtonElement>('[data-action="laps-decrease"]')
     expect(modal.querySelector('[data-action="difficulty-hard"]')).toBeNull()
     expect(value?.dataset.raceLaps).toBe('2')
-    expect(modal.textContent).toContain('Ghost available: 3 laps')
+    expect(modal.textContent).not.toContain('Ghost available:')
+    expect(modal.querySelector('[data-car="blue"] .setup-ghost-indicator')).not.toBeNull()
+    expect(value?.querySelector('.setup-ghost-indicator')).toBeNull()
     expect(modal.querySelector('[data-car="red"] .setup-ghost-indicator')).not.toBeNull()
     expect(modal.querySelector('[data-car="yellow"] .setup-ghost-indicator')).toBeNull()
     plus?.click()
@@ -306,6 +319,34 @@ describe('Ghost Race setup', () => {
     expect(callbacks.start).not.toHaveBeenCalled()
   })
 
+  it('shows the saved tuning points for each car, updates them in place, and uses factory points if unset', () => {
+    const callbacks = actions()
+    const playerBuilds = createPlayerBuilds({
+      ...DEFAULT_PLAYER_BUILDS,
+      blue: { speed: 8, acceleration: 5, handling: 4, braking: 3, offroad: 5 },
+      red: { speed: 6, acceleration: 7, handling: 5, braking: 4, offroad: 3 },
+    })
+    const tuned = { ...state, preferences: { ...state.preferences, playerBuilds } }
+    const modal = createRaceSetupModal(tuned, callbacks)
+    const blue = requireFixture(modal.querySelector<HTMLButtonElement>('[data-car="blue"]'))
+    const meters = (car: string) => [...modal.querySelectorAll<HTMLElement>(`[data-car="${car}"] .car-tuning-stat`)]
+    for (const [car, points] of Object.entries({ blue: [8, 5, 4, 3, 5], red: [6, 7, 5, 4, 3], green: [5, 5, 5, 5, 5], yellow: [5, 5, 5, 5, 5] })) {
+      expect(meters(car).map(meter => meter.dataset.attribute)).toEqual(['speed', 'acceleration', 'handling', 'braking', 'offroad'])
+      expect(meters(car).map(meter => Number(meter.dataset.points))).toEqual(points)
+      expect(meters(car).map(meter => meter.querySelector('.car-tuning-letter')?.textContent)).toEqual(['T', 'A', 'H', 'B', 'O'])
+    }
+    expect(blue.querySelector('.car-choice-tuning')?.getAttribute('aria-hidden')).toBe('true')
+    expect(blue.getAttribute('aria-description')).toContain('Top speed: 8 of 10 points')
+    expect(blue.getAttribute('aria-description')).toContain('Braking: 3 of 10 points')
+
+    createRaceSetupModal(state, callbacks, null, { existing: modal })
+    expect(modal.querySelector('[data-car="blue"]')).toBe(blue)
+    expect(meters('blue').map(meter => Number(meter.dataset.points))).toEqual([5, 5, 5, 5, 5])
+    expect(blue.getAttribute('aria-description')).toContain('Top speed: 5 of 10 points')
+    expect(blue.getAttribute('aria-description')).not.toContain('Top speed: 8 of 10 points')
+    expect(callbacks.preferences).not.toHaveBeenCalled()
+  })
+
   it('uses independent Tune and Appearance actions with one standard start action', () => {
     const callbacks = { ...actions(), garage: vi.fn(), appearance: vi.fn() }
     const modal = createRaceSetupModal(state, callbacks)
@@ -338,7 +379,8 @@ describe('Ghost Race setup', () => {
     preview.className = 'race-flyover-panel'
     createRaceSetupModal(state, callbacks, null, { flyover: preview, existing: circuit })
     expect(circuit.querySelector('.race-preparation-body')?.firstElementChild).toBe(preview)
-    expect(circuit.querySelector('.race-preparation-body > .setup-race-context')).toBe(context)
+    expect(circuit.querySelector('.race-flyover-panel > .setup-race-context')).toBe(context)
+    expect(circuit.querySelector('.race-preparation-body > .setup-race-context')).toBeNull()
 
     const pointToPoint = createRaceSetupModal({ ...state,
       currentTrack: { ...track, routeKind: 'point-to-point' },
@@ -347,20 +389,22 @@ describe('Ghost Race setup', () => {
     expect(pointToPoint.querySelector('.setup-context-difficulty')?.textContent).toBe('Difficulty · Medium')
   })
 
-  it('skips unavailable Ghost Race without hiding the replay explanation', () => {
+  it('skips unavailable Ghost Race without redundant explanatory copy', () => {
     const callbacks = actions()
     const modal = createRaceSetupModal(state, callbacks, null)
     const mode = modal.querySelector<HTMLButtonElement>('[data-action="mode-cycle"]')
     expect(mode?.dataset.availableModes).toBe('normal boost-practice')
     expect(mode?.dataset.raceMode).toBe('normal')
-    expect(modal.textContent).toContain('Finish a race on this layout to save a ghost.')
+    expect(modal.textContent).not.toContain('Finish a race on this layout to save a ghost.')
     mode?.click()
     expect(callbacks.preferences).toHaveBeenCalledWith({ ...state.preferences, raceMode: 'boost-practice' })
   })
 
-  it('describes a saved ghost with a different setup', () => {
+  it('indicates the saved ghost car without redundant explanatory copy', () => {
     const modal = createRaceSetupModal(state, actions(), { kind: 'different-setup', setup: { car: 'green', laps: 1 } })
-    expect(modal.textContent).toContain('Saved ghost: Green · 1 lap')
+    expect(modal.textContent).not.toContain('Saved ghost: Green · 1 lap')
+    expect(modal.querySelector('[data-car="green"] .setup-ghost-indicator')).not.toBeNull()
+    expect(modal.querySelector('[data-race-laps] .setup-ghost-indicator')).toBeNull()
     expect(modal.querySelector<HTMLButtonElement>('[data-action="mode-cycle"]')?.dataset.availableModes).not.toContain('ghost')
   })
   it('offers the saved target and dispatches the selected race mode', () => {
@@ -368,7 +412,9 @@ describe('Ghost Race setup', () => {
     const modal = createRaceSetupModal(state, callbacks, 62.345)
     const ghost = modal.querySelector<HTMLButtonElement>('[data-action="mode-cycle"]')
     expect(ghost?.disabled).toBe(false)
-    expect(modal.textContent).toContain('01:02.345')
+    expect(modal.textContent).not.toContain('01:02.345')
+    expect(modal.textContent).not.toContain('Ghost Race is you against your replay')
+    expect(modal.querySelector('[data-race-laps] .setup-ghost-indicator')).not.toBeNull()
     ghost?.click()
     expect(callbacks.preferences).toHaveBeenCalledWith({ ...state.preferences, raceMode: 'ghost' })
     const selected = createRaceSetupModal({ ...state, preferences: {
@@ -755,7 +801,9 @@ it('updates Show ghost in place without changing car, opponent or race mode', ()
   createRaceSetupModal(hidden, callbacks, 61.25, { existing: modal })
   expect(toggle.textContent).toBe('OFF')
   expect(toggle.querySelector('lg-panel')).toBeTruthy()
-  expect(modal.querySelector('#ghost-availability')?.textContent).toContain('01:01.250')
+  expect(toggle.closest('.prep-ghost')?.hasAttribute('hidden')).toBe(false)
+  expect(modal.querySelector<HTMLButtonElement>('[data-action="mode-cycle"]')?.dataset.raceMode).toBe('ghost')
+  expect(modal.textContent).not.toContain('Personal best · 01:01.250')
   toggle.click()
   expect(callbacks.showGhost).toHaveBeenLastCalledWith(true)
   expect(callbacks.preferences).not.toHaveBeenCalled()

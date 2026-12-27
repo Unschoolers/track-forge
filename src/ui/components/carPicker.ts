@@ -8,6 +8,8 @@ import { SLEIGH_SKIN_ID, vehicleSkinDefinition } from '@/domain/progression/vehi
 import { getVehicleBodyBitmap, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { canApplyVehicleFinish, createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type { GhostSetup } from '@/application/race/ghostReplay'
+import type { PlayerBuilds, PlayerStatAllocation } from '@/domain/race/playerStatAllocation'
+import { createCompactTuningMeter } from '@/ui/components/tuningStatPresentation'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
 import { button, element } from '@/ui/dom'
@@ -101,6 +103,7 @@ export function updateCarChoiceAppearance(choice: HTMLButtonElement, appearance:
 
 export interface CarPickerOptions {
   readonly showSummary?: boolean
+  readonly tuning?: PlayerBuilds | undefined
   readonly masteredCars?: readonly CarId[] | undefined
   readonly disabled?: boolean
   readonly ghostSetups?: readonly GhostSetup[] | undefined
@@ -179,11 +182,33 @@ export function updateCarPicker(picker: HTMLElement, selected: CarId, options: C
     choice.setAttribute('aria-pressed', String(car === selected))
     updateCarChoiceAppearance(choice, options.appearances?.[car] ?? { car, paint: 'factory', finish: 'matte' })
     updateIndicators(choice, car, options)
+    updateTuningMeter(choice, options.tuning?.[car])
   }
   const previous = picker.querySelector('.car-summary')
   if (options.showSummary === false) previous?.remove()
   else if (previous) previous.replaceWith(carSummary(selected))
   else picker.append(carSummary(selected))
+}
+
+type TuningMeter = ReturnType<typeof createCompactTuningMeter> & { allocation: PlayerStatAllocation }
+const currentTuning = new WeakMap<HTMLButtonElement, TuningMeter>()
+
+function updateTuningMeter(choice: HTMLButtonElement, allocation?: PlayerStatAllocation): void {
+  const previous = currentTuning.get(choice)
+  if (!allocation) {
+    previous?.meter.remove()
+    currentTuning.delete(choice)
+    return
+  }
+  const current = previous && previous.allocation === allocation ? previous : { ...createCompactTuningMeter(allocation), allocation }
+  if (current !== previous) {
+    previous?.meter.remove()
+    choice.append(current.meter)
+    currentTuning.set(choice, current)
+  }
+  const description = [choice.getAttribute('aria-description'), current.description].filter(Boolean).join('. ')
+  choice.setAttribute('aria-description', description)
+  choice.title = description
 }
 
 function appendAvailableGhost(choice: HTMLButtonElement, laps: readonly number[]): void {
