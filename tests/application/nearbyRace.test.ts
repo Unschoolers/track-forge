@@ -1482,3 +1482,35 @@ it('keeps broadcasting guest poses after the host finishes and stops when all ra
     expect(network.packets.filter(p => p.from === 'host' && p.bytes[0] === Packet.PoseBatch)).toHaveLength(count)
   } finally { host.destroy(); first.destroy(); second.destroy() }
 })
+
+it('ranks fractional split progress at wire precision on either device', async () => {
+  const { splitStage } = await import('../fixtures/splitStage')
+  const { buildTrackGeometry } = await import('@/domain/track/trackGeometry')
+  const network = new NearbyNetwork()
+  let time = 1000
+  const host = new NearbyRace(network.endpoint('host'), () => true, () => time)
+  const guest = new NearbyRace(network.endpoint('guest'), () => true, () => time)
+  try {
+    await startPairInRace(host, guest)
+    const state = createRace({ path: buildTrackGeometry(splitStage()).path, playerCar: 'blue',
+      routeKind: 'point-to-point', difficulty: 'hard', laps: 1 })
+    const tied = 128.00001
+    for (const [hostIndex, guestIndex, position] of [[tied, tied, 1], [tied, tied + 0.001, 2], [tied + 0.001, tied, 1]] as const) {
+      const local = { ...makeCar('blue', 0), splitProgressIndex: hostIndex }
+      const remote = { ...makeCar('red', 0), splitProgressIndex: guestIndex }
+      time += 600
+      guest.update(remote, state)
+      await Promise.resolve()
+      time += 150
+      host.update(local, state)
+      await Promise.resolve()
+      await vi.waitFor(() => {
+        expect(host.livePosition(local, state)?.position).toBe(position)
+        expect(guest.livePosition(remote, state)?.position).toBe(3 - position)
+      }, { interval: 5 })
+    }
+  } finally {
+    host.destroy()
+    guest.destroy()
+  }
+})

@@ -323,24 +323,25 @@ function lowerCrossingRoad(
 
 type RoadContactVehicle = Pick<RaceVehicle, 'x' | 'y' | 'pathIndex' | 'z'> & Partial<Pick<RaceVehicle, 'grounded' | 'player'>>
 
-function resolveRoadContact(path: RoadPath, vehicle: RoadContactVehicle, previousSupport: VehicleStepContext | undefined, playerSearchRadius: number) {
+function resolveRoadContact(path: RoadPath, vehicle: RoadContactVehicle, previousSupport: VehicleStepContext | undefined, playerSearchRadius: number, localOnly: boolean) {
   const local = nearestContinuousPathPoint(path, vehicle, playerSearchRadius)
   if (!local) return undefined
   let nearest = local
-  let roadSurface = path.roadSurface.at(local.index, vehicle)
+  const position = { x: vehicle.x, y: vehicle.y }
+  let roadSurface = path.roadSurface.at(local.index, position)
   if (vehicle.player !== false) {
-    if (local.distance > ROAD_GEOMETRY.onRoadRadius) {
+    if (!localOnly && local.distance > ROAD_GEOMETRY.onRoadRadius) {
       const reacquired = reacquireRoad(path, vehicle, roadSurface.terrainHeight)
       if (reacquired && (reacquired.distance <= ROAD_GEOMETRY.onRoadRadius || (path.closed && local.distance > 72))) {
         nearest = reacquired
-        roadSurface = path.roadSurface.at(nearest.index, vehicle)
+        roadSurface = path.roadSurface.at(nearest.index, position)
       }
     }
     if (roadAboveVehicle(roadSurface, vehicle, previousSupport)) {
       const lower = lowerCrossingRoad(path, vehicle, nearest, roadSurface.terrainHeight)
       if (lower) {
         nearest = lower
-        roadSurface = path.roadSurface.at(lower.index, vehicle)
+        roadSurface = path.roadSurface.at(lower.index, position)
       }
     }
   }
@@ -353,37 +354,46 @@ export function getVehicleStepContext(
     Partial<Pick<RaceVehicle, 'grounded' | 'player'>>,
   previousSupport?: VehicleStepContext,
   playerSearchRadius = 80,
+  localOnly = false,
 ): VehicleStepContext {
-  const contact = resolveRoadContact(path, vehicle, previousSupport, playerSearchRadius)
-  if (!contact) {
-    const terrainMaterial = path.terrainSurface.materialAt(vehicle)
-    const fallback = {
-      index: 0,
-      point: {
-        x: vehicle.x,
-        y: vehicle.y,
-        surface: 'street' as const,
-        distance: 0,
-        segment: 0,
-        sectionId: 'fallback',
-        structure: 'surface' as const,
-      },
-      distance: Number.POSITIVE_INFINITY,
-    }
-    return {
-      nearest: fallback,
-      onRoad: false,
-      onCurb: false,
-      surface: 'grass',
-      tangent: { x: 1, y: 0 },
-      normal: { x: 0, y: 1 },
-      surfaceHeight: path.terrainSurface.heightAt(vehicle),
-      grade: 0,
-      structureRunId: null,
-      terrainMaterial,
-      safeAboveWater: false,
-    }
+  const contact = resolveRoadContact(path, vehicle, previousSupport, playerSearchRadius, localOnly)
+  return contact ? roadSupportContext(path, vehicle, previousSupport, contact) : offRoadFallback(path, vehicle)
+}
+
+function offRoadFallback(path: RoadPath, vehicle: RoadContactVehicle): VehicleStepContext {
+  const terrainMaterial = path.terrainSurface.materialAt(vehicle)
+  const fallback = {
+    index: 0,
+    point: {
+      x: vehicle.x,
+      y: vehicle.y,
+      surface: 'street' as const,
+      distance: 0,
+      segment: 0,
+      sectionId: 'fallback',
+      structure: 'surface' as const,
+    },
+    distance: Number.POSITIVE_INFINITY,
   }
+  return {
+    nearest: fallback,
+    onRoad: false,
+    onCurb: false,
+    surface: 'grass',
+    tangent: { x: 1, y: 0 },
+    normal: { x: 0, y: 1 },
+    surfaceHeight: path.terrainSurface.heightAt(vehicle),
+    grade: 0,
+    structureRunId: null,
+    terrainMaterial,
+    safeAboveWater: false,
+  }
+}
+
+function roadSupportContext(
+  path: RoadPath, vehicle: RoadContactVehicle, previousSupport: VehicleStepContext | undefined,
+  contact: { nearest: NearestPathPoint; roadSurface: RoadSurfaceSample },
+): VehicleStepContext {
   const { nearest, roadSurface } = contact
   const { tangent, normal } = staticRoadFrame(path, nearest)
   // A vehicle below a raised deck is supported by terrain (or by a lower

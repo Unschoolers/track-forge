@@ -1,5 +1,7 @@
+import { unpackStoredCourse } from '@/domain/track/splitStorage'
+import { attachRoadSplits, roadSplitValidationMessage } from '@/domain/track/roadSplits'
 import { decodeReplayTrackExport, MAX_CROSSING_PAIR_CHECKS, parseReplayTrackImport } from '@/application/library/trackImport'
-import { roadControlLength } from '@/domain/track/roadLength'
+import { roadControlLength, totalRoadPathLength } from '@/domain/track/roadLength'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
 import { jumpValidationMessage } from '@/domain/track/jumpValidation'
 import { EDITOR_LIMITS } from '@/domain/editor/editorGeometry'
@@ -72,7 +74,7 @@ function parseFrozenCup(content: string): ReturnType<typeof decodeReplayTrackExp
   const invalid = { ok: false as const, message: 'Invalid frozen Cup course.' }
   if (content.length > MAX_TRACK_EXPORT_CHARS) return invalid
   let input: unknown
-  try { input = JSON.parse(content) } catch { return invalid }
+  try { input = unpackStoredCourse(JSON.parse(content)) } catch { return invalid }
   if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid
   const track = input as Record<string, unknown>
   if (!isRemoteCupCourseId(track.id) || track.origin !== 'seeded') return invalid
@@ -93,9 +95,12 @@ async function compileTrack(content: string, laps: number, profile: ReplayTrackP
 }
 
 function compileRoute(track: Track, routeKind: RouteKind, reversed: boolean, maximumLength: number): CompiledResult {
-  const path = buildRoadPath(track.points, track.terrain, MAX_CROSSING_PAIR_CHECKS, routeKind, reversed)
+  const path = attachRoadSplits(buildRoadPath(track.points, track.terrain, MAX_CROSSING_PAIR_CHECKS, routeKind, reversed), track.splits)
+  const splitError = roadSplitValidationMessage(track, path)
+  if (splitError) return { ok: false, reason: splitError }
+  const workLength = totalRoadPathLength(path)
   if (!Number.isFinite(path.totalLength) || path.totalLength < EDITOR_LIMITS.minimumTrackLength ||
-      path.totalLength > maximumLength || (routeKind === 'circuit' && !path.closed)) {
+      workLength > maximumLength || (routeKind === 'circuit' && !path.closed)) {
     return { ok: false, reason: 'Unsupported race route.' }
   }
   const jumpError = reversed ? jumpValidationMessage(track, path) : undefined

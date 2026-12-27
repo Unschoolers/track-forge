@@ -7,6 +7,7 @@ import { RACE_COUNTDOWN_SECONDS, type RaceState, type RaceVehicle } from '@/doma
 import type { DriftBoostRules } from '@/domain/race/driftBoost'
 import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
+import { splitRoutes } from '@/domain/race/splitRouteGeometry'
 import { createRaceEffectsState } from '@/domain/race/effects'
 import { EXTRA_NEARBY_GRID, validNearbyGridPositions } from '@/domain/race/startGrid'
 import type { Vector2 } from '@/domain/model'
@@ -228,6 +229,8 @@ export function createRace(options: CreateRaceOptions): RaceState {
   const sampleCount = options.path.points.length
   const timingGates = orderedTimingGates(recoveryCheckpoints, resolvedStartIndex, sampleCount, open, reversed)
   const vehicles = createStartGrid(options, aiCars, open, resolvedStartIndex)
+  // Prepare static mouth and guidance geometry before the first running tick.
+  splitRoutes(options.path)
 
   const lead = vehicles[0]
   const cameraOrigin = lead ? { x: lead.x, y: lead.y, roadAngle: lead.angle } : { x: 0, y: 0, roadAngle: 0 }

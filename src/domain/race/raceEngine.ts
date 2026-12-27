@@ -11,7 +11,6 @@ import {
   type RaceVehicle,
 } from '@/domain/race/raceState'
 import {
-  buildRaceCameraHints,
   findNearestSafeTrackIndex,
   isVehicleAboveStructures,
   reconcileSupportAfterCollision,
@@ -24,6 +23,9 @@ import { resetRaceVehicle, recoverRacePlayer, recoverRaceVehicle, resetMissedChe
 import { advanceArcadeTimingGate, finishGateNumber } from '@/domain/race/arcadeTimingGate'
 import { hasBridgeFallExpired, trackBridgeFall } from '@/domain/race/bridgeFallRecovery'
 import { advanceVehicle, raceVehicleContext, PLAYER_ROUTE_WINDOW } from '@/domain/race/raceVehicleStepper'
+import { buildSplitCameraHints } from '@/domain/race/splitRouteGuidance'
+import { projectSplitProgress } from '@/domain/race/splitRouteMotion'
+import { restoreSplitFrame } from '@/domain/race/splitRouteRecovery'
 
 // Preserve existing engine imports after moving recovery rules to their owner.
 export { resetRaceVehicle, recoverRacePlayer } from '@/domain/race/raceRecovery'
@@ -251,22 +253,30 @@ function nextStuckDuration(vehicle: RaceVehicle, { elapsed, controls, playerInpu
 function prepareRoadProgressFrame(state: RaceState, vehicle: RaceVehicle, tick: TickControls & TickClock): RoadProgressFrame {
   const context = raceVehicleContext(state, vehicle)
   const previous = state.vehicles.find(candidate => candidate.id === vehicle.id)
-  const { progressIndex, unrelatedArm, recoveryAnchorIndex, recoveryReacquiredIndex } = recoveryArmTransition(state, vehicle, context)
+  const splitProgress = vehicle.splitArm && projectSplitProgress(state.path, vehicle, context)
+  const transition = splitProgress ? undefined : recoveryArmTransition(state, vehicle, context)
+  const progressIndex = transition?.progressIndex ?? vehicle.pathIndex
   const prepared = {
     ...vehicle,
-    pathIndex: progressIndex,
-    pathDistance: state.path.points[progressIndex]?.distance ?? vehicle.pathDistance,
+    pathIndex: splitProgress?.pathIndex ?? progressIndex,
+    pathDistance: splitProgress?.pathDistance ?? state.path.points[progressIndex]?.distance ?? vehicle.pathDistance,
     lane: (vehicle.x - context.nearest.point.x) * context.normal.x + (vehicle.y - context.nearest.point.y) * context.normal.y,
     currentSurface: context.surface,
     onCurb: context.onCurb,
     structureRunId: context.structureRunId,
     stuckDuration: nextStuckDuration(vehicle, tick),
   }
+  if (splitProgress) {
+    prepared.splitProgressIndex = splitProgress.splitProgressIndex
+    prepared.splitArm = splitProgress.splitArm
+  }
   let previousOnRoad: boolean | undefined
   const wasOnRoad = () => previousOnRoad ??= previous ? raceVehicleContext(state, previous).onRoad : false
   return {
     context, previous, prepared,
-    unrelatedArm, recoveryAnchorIndex, recoveryReacquiredIndex,
+    unrelatedArm: transition?.unrelatedArm ?? false,
+    recoveryAnchorIndex: transition?.recoveryAnchorIndex,
+    recoveryReacquiredIndex: transition?.recoveryReacquiredIndex,
     usesCheckpoints: prepared.player && Boolean(state.recoveryCheckpoints?.length), wasOnRoad,
   }
 }
@@ -278,7 +288,7 @@ function advanceRoadProgress(
   const { context, previous } = frame
   let updated = previous ? trackBridgeFall(previous, frame.prepared, context, dt) : frame.prepared
   let missedCheckpoint = state.missedCheckpoint
-  if (previous) {
+  if (previous && !updated.splitArm) {
     const progress = advanceArcadeTimingGate(
       state,
       previous,
@@ -296,6 +306,7 @@ function advanceRoadProgress(
 // Timing gates can follow the previous arm through a crossing. Only after they
 // have run do we publish the physical road position and recovery checkpoint.
 function playerRoadProgress(state: RaceState, vehicle: RaceVehicle, frame: RoadProgressFrame): RaceVehicle {
+  if (vehicle.splitArm) return vehicle
   const { context, previous } = frame
   const updated = {
     ...vehicle, pathIndex: context.nearest.index, pathDistance: context.nearest.point.distance,
@@ -338,11 +349,11 @@ function recoverRoadVehicle(
 
 function rollbackRoadRecovery(vehicle: RaceVehicle, previous: RaceVehicle | undefined, rivalBelowDeck: boolean, state: RaceState): RaceVehicle {
   if (!previous) return vehicle
-  return restoreFrameProgress({
+  return restoreFrameProgress(restoreSplitFrame({
     ...vehicle,
     pathIndex: rivalBelowDeck || vehicle.player || state.routeKind === 'point-to-point' ? previous.pathIndex : vehicle.pathIndex,
     ...(vehicle.player ? {} : { missedCheckpoint: vehicle.missedCheckpoint ?? previous.missedCheckpoint }),
-  }, previous)
+  }, previous), previous)
 }
 
 /** Reconciles post-motion support and applies water recovery after gate progress. */
@@ -371,7 +382,21 @@ function reconcileVehicleSupport(
     grounded: vehicle.grounded, terrainMaterial: context.terrainMaterial, safeAboveWater: context.safeAboveWater,
   })
   if (isProtectedBridgePlunge(vehicle)) return vehicle
-  if (shouldResetPlayerAtWater(state, vehicle, waterContact)) {
+  if (!waterContact) {
+    return vehicle.waterRecoveryProtected && vehicle.grounded ? { ...vehicle, waterRecoveryProtected: false } : vehicle
+  }
+  return recoverVehicleInWater(state, vehicle, previous, missedCheckpoint, events)
+}
+
+function recoverVehicleInWater(
+  state: RaceState, vehicle: RaceVehicle, previous: RaceVehicle | undefined,
+  missedCheckpoint: RaceState['missedCheckpoint'], events: RaceEvent[],
+): RaceVehicle {
+  if (vehicle.waterRecoveryProtected) return vehicle
+  if (previous && (previous.splitArm || vehicle.splitArm)) {
+    return recoverSplitWaterContact(state, vehicle, previous, events)
+  }
+  if (vehicle.player && state.recoveryCheckpoints?.length) {
     const candidate = previous ? restoreFrameProgress({ ...vehicle, pathIndex: previous.pathIndex }, previous) : vehicle
     const reset = resetRaceVehicle(candidate, { ...state, missedCheckpoint })
     if (reset !== candidate) {
@@ -379,11 +404,16 @@ function reconcileVehicleSupport(
       return reset
     }
   }
-  if (vehicle.waterRecoveryProtected) {
-    return vehicle.grounded && !waterContact ? { ...vehicle, waterRecoveryProtected: false } : vehicle
-  }
-  if (!waterContact) return vehicle
   return recoverWaterContact(state, vehicle, previous, missedCheckpoint, events)
+}
+
+function recoverSplitWaterContact(state: RaceState, vehicle: RaceVehicle, previous: RaceVehicle, events: RaceEvent[]): RaceVehicle {
+  // A legal merge and water contact can occur on the same swept tick. Recover
+  // from the arm and gate state at the start of that tick.
+  const recovering = restoreFrameProgress(restoreSplitFrame(vehicle, previous), previous)
+  const water = resetRaceVehicle(recovering, state)
+  recordWaterRecovery(events, vehicle)
+  return water
 }
 
 function recoverWaterContact(
@@ -401,10 +431,6 @@ function recoverWaterContact(
 
 function isProtectedBridgePlunge(vehicle: RaceVehicle): boolean {
   return vehicle.player && vehicle.bridgeFallSeconds !== undefined && !hasBridgeFallExpired(vehicle.bridgeFallSeconds)
-}
-
-function shouldResetPlayerAtWater(state: RaceState, vehicle: RaceVehicle, waterContact: boolean): boolean {
-  return vehicle.player && Boolean(state.recoveryCheckpoints?.length) && waterContact && !vehicle.waterRecoveryProtected
 }
 
 function recoverMissedCheckpointAtWater(
@@ -665,5 +691,5 @@ function createAdvancedRaceState(
 function updateRaceCameraHints(state: RaceState, player: RaceVehicle | undefined, events: RaceEvent[], shake: number, dt: number): RaceState['cameraHints'] {
   if (!player) return state.cameraHints
   const recovered = events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)
-  return { ...buildRaceCameraHints(state.path, player, state.reversed, recovered ? undefined : state.cameraHints, dt), shake }
+  return { ...buildSplitCameraHints(state.path, player, state.reversed, recovered ? undefined : state.cameraHints, dt), shake }
 }

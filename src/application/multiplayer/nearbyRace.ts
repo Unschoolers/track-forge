@@ -494,6 +494,7 @@ export class NearbyRace {
       this.raceClock.recordSimulationElapsed(state.elapsed)
       this.localProgress = raceProgress(vehicle, state.path.points.length, state.startPathIndex,
         state.reversed, normalizeRouteKind(state.routeKind))
+      if (state.path.splits?.length) this.localProgress = Math.fround(this.localProgress)
       this.progressSync.update(this.slot, this.localProgress, recipients)
       if (this.role === 'host') this.publishRanking()
     }

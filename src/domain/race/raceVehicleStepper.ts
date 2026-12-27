@@ -8,6 +8,9 @@ import { stepVehicle, type SpeedAssist } from '@/domain/race/vehiclePhysics'
 import { stepVehicleVerticalDynamics } from '@/domain/race/vehicleVerticalDynamics'
 import { findJumpTakeoff } from '@/domain/race/jumpTakeoff'
 import { advanceDriftBoost } from '@/domain/race/driftBoost'
+import { activeSplitContact, transitionSplitArm } from '@/domain/race/splitRouteMotion'
+import { alternativeForkSupport, splitRoadContact } from '@/domain/race/splitRouteContact'
+import { planRivalSplit, rivalRouteGuidance } from '@/domain/race/splitRouteGuidance'
 
 export const PLAYER_ROUTE_WINDOW = 12
 
@@ -16,9 +19,13 @@ export function raceVehicleContext(race: RaceState, vehicle: RaceVehicle, previo
   // road when a nearby return arm is closer; physical road reacquisition
   // beyond this window does not by itself advance timing gates.
   const radius = race.routeKind === 'point-to-point' || vehicle.player ? PLAYER_ROUTE_WINDOW : undefined
-  return hasContinuousRoadSupport(previous)
-    ? getVehicleStepContext(race.path, vehicle, previous, radius)
-    : cachedRaceRoadContact(race, vehicle, radius)
+  const active = activeSplitContact(race.path, vehicle)
+  if (active) return splitRoadContact(active, vehicle, active.cursor.sampleIndex)
+  const localOnly = Boolean(race.path.splits?.length)
+  const context = hasContinuousRoadSupport(previous)
+    ? getVehicleStepContext(race.path, vehicle, previous, radius, localOnly)
+    : cachedRaceRoadContact(race, vehicle, radius, localOnly)
+  return localOnly ? alternativeForkSupport(race, vehicle, context) : context
 }
 
 function boostSpeedCeiling(rules: NonNullable<RaceState['driftBoostRules']>, snapshot: ReturnType<typeof advanceDriftBoost>['snapshot']): number {
@@ -76,15 +83,24 @@ export function advanceVehicle(
   if (input) {
     moved = moveControlledVehicle(vehicle, race, input, deltaSeconds, previousContext)
   } else {
+    const rival = planRivalSplit(race, vehicle, random)
+    const guidance = rivalRouteGuidance(race, rival, previousContext)
     moved = stepAiVehicle(
-      vehicle,
-      race.path,
-      getTrafficState(vehicle, race.vehicles, race.path, race.reversed),
+      guidance.vehicle,
+      guidance.path,
+      getTrafficState(guidance.vehicle, guidance.others, guidance.path, race.reversed),
       race.difficulty,
-      { deltaSeconds, random, reversed: race.reversed, speedLimit: race.aiVehicleSpeedLimits?.[vehicle.id] ?? Number.POSITIVE_INFINITY, catchUp, hardProfileOverride: race.aiProfileOverrides?.[vehicle.car], passingPolicyOverride: race.aiPassingPolicyOverrides?.[vehicle.car], aiAiTrafficMode: race.aiAiTrafficMode, resolvedContext: previousContext, observeDecision: observeAiDecision },
+      { deltaSeconds, random, reversed: race.reversed, speedLimit: race.aiVehicleSpeedLimits?.[vehicle.id] ?? Number.POSITIVE_INFINITY, catchUp, hardProfileOverride: race.aiProfileOverrides?.[vehicle.car], passingPolicyOverride: race.aiPassingPolicyOverrides?.[vehicle.car], aiAiTrafficMode: race.aiAiTrafficMode, resolvedContext: guidance.context, observeDecision: observeAiDecision },
     )
+    if (guidance.vehicle !== rival) moved = { ...moved, pathIndex: rival.pathIndex }
   }
-  return resolveVerticalMotion(vehicle, moved, race, previousContext, deltaSeconds)
+  const transitioned = transitionSplitArm(race, vehicle, moved, previousContext.onRoad)
+  return resolveVerticalMotion(vehicle, transitioned, race, previousContext, deltaSeconds)
+}
+
+function preparedJumpTakeoff(race: RaceState, vehicle: RaceVehicle, moved: RaceVehicle, context: VehicleStepContext) {
+  if (!context.onRoad || vehicle.splitArm || moved.splitArm) return undefined
+  return findJumpTakeoff(race.path, vehicle, moved, context.structureRunId)
 }
 
 function resolveVerticalMotion(
@@ -97,9 +113,7 @@ function resolveVerticalMotion(
       moved.vy * nextContext.tangent.y,
   )
   // The swept crossing owns takeoff, even if the endpoint has left the road.
-  const jumpTakeoff = previousContext.onRoad
-    ? findJumpTakeoff(race.path, vehicle, moved, previousContext.structureRunId)
-    : undefined
+  const jumpTakeoff = preparedJumpTakeoff(race, vehicle, moved, previousContext)
   const vertical = stepVehicleVerticalDynamics(
     vehicle,
     {
