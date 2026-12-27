@@ -14,9 +14,8 @@ const MAX_ROUTE_POINTS = 512
 interface MapPoint extends Vector2 {}
 interface Marker {
 	readonly node: SVGCircleElement
+	readonly positionTarget: SVGCircleElement | SVGGElement
 	readonly heading?: SVGPathElement
-	x: number
-	y: number
 }
 
 function svgElement<K extends keyof SVGElementTagNameMap>(
@@ -248,9 +247,16 @@ function createMinimapMarker(
 		kind === 'player' ? '4' : kind === 'ghost' ? '2.7' : '2.4',
 	)
 	const layer = kind === 'player' ? playerLayer : markerLayer
-	if (heading) layer.append(heading)
+	// Move the player circle and its heading as one rigid marker, while rivals
+	// need only one translation rather than independent cx and cy mutations.
+	if (heading) {
+		const group = svgElement('g')
+		group.append(heading, node)
+		layer.append(group)
+		return { node, positionTarget: group, heading }
+	}
 	layer.append(node)
-	return { node, ...(heading ? { heading } : {}), x: NaN, y: NaN }
+	return { node, positionTarget: node }
 }
 
 function positionMinimapMarker(
@@ -258,26 +264,17 @@ function positionMinimapMarker(
 	mapped: MapPoint,
 	angle?: number,
 ): void {
-	if (mapped.x !== marker.x) {
-		setAttributeIfChanged(marker.node, 'cx', mapped.x.toFixed(2))
-		marker.x = mapped.x
+	const translation = `translate(${mapped.x.toFixed(2)} ${mapped.y.toFixed(2)})`
+	let transform = translation
+	if (marker.heading) {
+		const visible = angle !== undefined && Number.isFinite(angle)
+		if (visible) {
+			const degrees = (angle * 180) / Math.PI
+			transform = `${translation} rotate(${degrees.toFixed(2)})`
+		}
+		setAttributeIfChanged(marker.heading, 'visibility', visible ? 'visible' : 'hidden')
 	}
-	if (mapped.y !== marker.y) {
-		setAttributeIfChanged(marker.node, 'cy', mapped.y.toFixed(2))
-		marker.y = mapped.y
-	}
-	if (!marker.heading) return
-	if (angle === undefined || !Number.isFinite(angle)) {
-		setAttributeIfChanged(marker.heading, 'visibility', 'hidden')
-		return
-	}
-	const degrees = (angle * 180) / Math.PI
-	setAttributeIfChanged(
-		marker.heading,
-		'transform',
-		`translate(${mapped.x.toFixed(2)} ${mapped.y.toFixed(2)}) rotate(${degrees.toFixed(2)})`,
-	)
-	setAttributeIfChanged(marker.heading, 'visibility', 'visible')
+	setAttributeIfChanged(marker.positionTarget, 'transform', transform)
 }
 
 function updateMinimapMarkers(
@@ -318,8 +315,7 @@ function updateMinimapMarkers(
 	}
 	for (const [key, marker] of markers) {
 		if (present.has(key)) continue
-		marker.node.remove()
-		marker.heading?.remove()
+		marker.positionTarget.remove()
 		markers.delete(key)
 	}
 }

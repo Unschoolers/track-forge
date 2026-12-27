@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { GhostPose } from '@/application/race/ghostReplay'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
@@ -48,6 +48,17 @@ function requiredElement<T extends Element>(value: T | null, label: string): T {
 	return value
 }
 
+function markerTransform(marker: Element): string {
+	const target = marker.hasAttribute('data-map-player') ? marker.parentElement : marker
+	return target?.getAttribute('transform') ?? ''
+}
+
+function markerPosition(marker: Element): [number, number] {
+	const position = markerTransform(marker).match(/^translate\(([-\d.]+) ([-\d.]+)\)/)
+	if (!position) throw new Error('Expected a minimap marker translation')
+	return [Number(position[1]), Number(position[2])]
+}
+
 describe('race minimap', () => {
 	it('shows a static route and distinct player and active AI markers at world positions', () => {
 		const minimap = createRaceMinimap()
@@ -63,9 +74,8 @@ describe('race minimap', () => {
 		expect(
 			minimap.element.querySelectorAll('[data-kind="vehicle"]'),
 		).toHaveLength(2)
-		expect(
-			minimap.element.querySelector('[data-kind="player"]')?.getAttribute('cx'),
-		).not.toBe('20')
+		const player = requiredElement(minimap.element.querySelector('[data-map-player]'), 'player')
+		expect(markerPosition(player)[0]).not.toBe(20)
 	})
 
 	it('includes nearby poses and a saved ghost, then hides stale markers when absent', () => {
@@ -94,9 +104,7 @@ describe('race minimap', () => {
 		minimap.update({ ...initial, state: nextState as never }, [])
 		expect(minimap.element.querySelector('[data-kind="player"]')).toBe(player)
 		expect(minimap.element.querySelector('[data-kind="route"]')).toBe(route)
-		const marker = player as SVGCircleElement
-		expect(Number(marker.getAttribute('cx'))).toBeGreaterThanOrEqual(0)
-		expect(Number(marker.getAttribute('cx'))).toBeLessThanOrEqual(100)
+		expect(markerPosition(requiredElement(player, 'player'))).toEqual([100, 0])
 
 		minimap.update({ ...initial, runId: 2 }, [])
 		expect(minimap.element.querySelector('[data-kind="player"]')).not.toBe(
@@ -138,14 +146,13 @@ describe('race minimap', () => {
 			svg.querySelector('[data-kind="vehicle"]'),
 			'rival marker',
 		)
-		expect(Number(player.getAttribute('cy'))).toBeGreaterThan(
-			Number(rival.getAttribute('cy')),
-		)
-		expect(player.parentElement).toBe(svg.lastElementChild)
+		expect(markerPosition(player)).toEqual([50, 94])
+		expect(markerPosition(rival)).toEqual([50, 6])
+		expect(player.parentElement?.parentElement).toBe(svg.lastElementChild)
 		expect(player.parentElement?.lastElementChild).toBe(player)
 
 		minimap.update({ ...base, state: state as never }, [pose(8, 4)])
-		expect(player.parentElement).toBe(svg.lastElementChild)
+		expect(player.parentElement?.parentElement).toBe(svg.lastElementChild)
 		expect(player.parentElement?.lastElementChild).toBe(player)
 
 		minimap.update(
@@ -201,19 +208,25 @@ describe('race minimap', () => {
 			minimap.element.querySelector('[data-map-heading]'),
 			'heading indicator',
 		)
-		const translation = `translate(${Number(marker.getAttribute('cx')).toFixed(2)} ${Number(marker.getAttribute('cy')).toFixed(2)})`
+		const translation = 'translate(50.00 50.00)'
 		expect(heading.getAttribute('d')).toBe('M 1,-4 L 13,0 L 1,4 Z')
-		expect(heading.getAttribute('transform')).toBe(
+		expect(markerTransform(marker)).toBe(
 			`${translation} rotate(0.00)`,
 		)
 
 		updatePlayer(Math.PI / 2)
 		expect(minimap.element.querySelector('[data-map-heading]')).toBe(heading)
-		expect(heading.getAttribute('transform')).toBe(
+		expect(markerTransform(marker)).toBe(
 			`${translation} rotate(90.00)`,
 		)
 
+		const target = requiredElement(marker.parentElement, 'player marker group')
+		const writes = vi.spyOn(target, 'setAttribute')
+		updatePlayer(Math.PI / 2)
+		expect(writes).not.toHaveBeenCalled()
 		updatePlayer(Number.NaN)
+		expect(markerTransform(marker)).toBe(translation)
+		expect(writes).toHaveBeenCalledExactlyOnceWith('transform', translation)
 		expect(heading.getAttribute('visibility')).toBe('hidden')
 		expect(minimap.element.querySelector('[data-map-player]')).toBe(marker)
 		updatePlayer(undefined)
