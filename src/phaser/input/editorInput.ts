@@ -10,7 +10,7 @@ import {
   TERRAIN_LIMITS,
   type TerrainBrushRadius,
 } from '@/domain/config'
-import { clamp } from '@/domain/geometry/math'
+import { clamp, distance } from '@/domain/geometry/math'
 import { EDITOR_ZOOM_LIMITS, minimumEditorZoomOut, type EditorCamera } from '@/phaser/camera/editorCamera'
 import type {
   RoadStructure,
@@ -34,6 +34,8 @@ import {
   type RoadPath,
 } from '@/domain/track/pathBuilder'
 import { isSafeRoadRecoverySample } from '@/domain/track/waterExposure'
+import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
+import { roadDecorationSectionPicker } from '@/domain/editor/roadDecorationPicker'
 import {
   planTerrainCellsInBrush,
   terrainCellKey,
@@ -53,6 +55,8 @@ import {
 export type { EditorTool } from '@/domain/editor/editorGeometry'
 
 const SELECTION_DRAG_SCREEN_PIXELS = 8
+const ROAD_DECORATION_SAMPLES_PER_WIDTH = 4
+const ROAD_DECORATION_STROKE_STEP = ROAD_GEOMETRY.surfaceWidth / ROAD_DECORATION_SAMPLES_PER_WIDTH
 
 function terrainCellMatchesBrush(
   cell: TerrainCell | undefined,
@@ -135,10 +139,18 @@ interface SceneryHit {
   readonly distance: number
 }
 
+interface DecorationStroke {
+  readonly brush: RoadDecorationBrush
+  readonly pickSection: (world: Vector2) => number
+  readonly visited: Set<number>
+  lastWorld?: Vector2
+}
+
 export interface EditorInputDependencies {
   readonly camera: EditorCamera
   readonly tool: () => EditorTool
   readonly surface: () => EditorSurface
+  readonly decoration?: () => RoadDecorationBrush
   readonly structure?: () => RoadStructure
   readonly terrainBrush?: () => TerrainBrush
   readonly sceneryChoice?: () => EditorSceneryChoice
@@ -198,6 +210,7 @@ export class EditorInputController {
   private sceneryGesture: SceneryGesture | undefined
   private terrainPreviewRevision = 0
   private terrainStroke: TerrainStroke | undefined
+  private decorationStroke: DecorationStroke | undefined
 
   private indexTerrainCells(cells: readonly TerrainCell[]): ReadonlyMap<string, readonly TerrainCell[]> {
     const buckets = new Map<string, TerrainCell[]>()
@@ -298,26 +311,30 @@ export class EditorInputController {
   }
 
   pointerUp(pointer: PointerSample): void {
-    if (pointer.id === this.activePointer && this.sceneryGesture) {
-      this.updateSceneryGesture(pointer)
-    }
-    if (pointer.id === this.activePointer && this.gestureTool === 'checkpoint' && !this.navigating) {
-      this.finishCheckpointGesture(pointer)
-    }
-    if (pointer.id === this.activePointer && this.gestureTool === 'select' && !this.navigating) {
-      const preview = this.roadPointPreview()
-      this.roadPreview = undefined
-      if (preview && this.dependencies.tool() === 'select') {
-        const position = this.worldPosition(pointer)
-        const original = this.selectionPoints?.[preview.index]
-        if (original && (position.x !== original.x || position.y !== original.y)) {
-          this.dependencies.dispatch({ type: 'move-point', index: preview.index, point: position })
-        }
-        // Clear the context panel after a drag so it cannot cover the next touch.
-        this.dependencies.onPointSelected?.(null)
-      }
-    }
+    if (pointer.id === this.activePointer && !this.navigating) this.finishActiveTool(pointer)
     this.releasePointer(pointer.id, true)
+  }
+
+  private finishActiveTool(pointer: PointerSample): void {
+    if (this.sceneryGesture) this.updateSceneryGesture(pointer)
+    if (this.gestureTool === 'checkpoint') this.finishCheckpointGesture(pointer)
+    if (this.gestureTool === 'select') this.finishRoadPointGesture(pointer)
+    if (this.gestureTool !== 'decorate') return
+    if (this.dependencies.tool() === 'decorate') this.paintDecorationAt(this.worldPosition(pointer))
+    else this.abortGesture()
+  }
+
+  private finishRoadPointGesture(pointer: PointerSample): void {
+    const preview = this.roadPointPreview()
+    this.roadPreview = undefined
+    if (!preview || this.dependencies.tool() !== 'select') return
+    const position = this.worldPosition(pointer)
+    const original = this.selectionPoints?.[preview.index]
+    if (original && (position.x !== original.x || position.y !== original.y)) {
+      this.dependencies.dispatch({ type: 'move-point', index: preview.index, point: position })
+    }
+    // Clear the context panel after a drag so it cannot cover the next touch.
+    this.dependencies.onPointSelected?.(null)
   }
 
   pointerCancel(id: number): void {
@@ -350,6 +367,7 @@ export class EditorInputController {
   private abortGesture(): void {
     if (this.activePointer === undefined) return
     this.terrainStroke = undefined
+    this.decorationStroke = undefined
     this.sceneryGesture = undefined
     this.checkpointGesture = undefined
     this.pendingDrawStart = undefined
@@ -419,6 +437,7 @@ export class EditorInputController {
     this.drawStartIndex = 0
     this.pendingDrawStart = undefined
     this.checkpointGesture = undefined
+    this.decorationStroke = undefined
   }
 
   zoomBy(delta: number): void {
@@ -788,17 +807,54 @@ export class EditorInputController {
       case 'insert': this.insertPointAt(world, phase); break
       case 'tree': this.applyTreeTool(pointer, world, phase); break
       case 'start': this.applyStartTool(world, phase); break
-      case 'checkpoint':
-        if (phase === 'down') this.beginCheckpointGesture(pointer, world)
-        else this.updateCheckpointGesture(pointer)
-        break
+      case 'checkpoint': this.applyCheckpointTool(pointer, world, phase); break
       case 'select': this.applySelectTool(world, phase); break
       case 'paint': this.applyPaintTool(world); break
+      case 'decorate': this.applyDecorationTool(world, phase); break
       case 'structure': this.applyStructureTool(world); break
       case 'terrain': this.paintTerrainAt(world); break
       case 'erase': this.eraseAt(world, phase); break
-      case 'pan': break
     }
+  }
+
+  private applyCheckpointTool(pointer: PointerSample, world: Vector2, phase: 'down' | 'move'): void {
+    if (phase === 'down') this.beginCheckpointGesture(pointer, world)
+    else this.updateCheckpointGesture(pointer)
+  }
+
+  private applyDecorationTool(world: Vector2, phase: 'down' | 'move'): void {
+    if (phase === 'down') {
+      const path = this.dependencies.path?.()
+      if (!path) return
+      this.decorationStroke = {
+        brush: this.dependencies.decoration?.() ?? 'crosswalk',
+        pickSection: roadDecorationSectionPicker(path),
+        visited: new Set(),
+      }
+    }
+    this.paintDecorationAt(world)
+  }
+
+  private paintDecorationAt(world: Vector2): void {
+    const stroke = this.decorationStroke
+    if (!stroke) return
+    const previous = stroke.lastWorld ?? world
+    const travel = distance(previous, world)
+    if (!Number.isFinite(travel) || (stroke.lastWorld && travel === 0)) return
+    const divisions = Math.max(1, Math.ceil(travel / ROAD_DECORATION_STROKE_STEP))
+    const indices: number[] = []
+    for (let step = 1; step <= divisions; step += 1) {
+      const ratio = step / divisions
+      const index = stroke.pickSection({
+        x: previous.x + (world.x - previous.x) * ratio,
+        y: previous.y + (world.y - previous.y) * ratio,
+      })
+      if (index < 0 || stroke.visited.has(index)) continue
+      stroke.visited.add(index)
+      indices.push(index)
+    }
+    stroke.lastWorld = world
+    if (indices.length) this.dependencies.dispatch({ type: 'paint-section-decoration', indices, decoration: stroke.brush })
   }
 
   private insertPointAt(world: Vector2, phase: 'down' | 'move'): void {

@@ -69,3 +69,7 @@ Report request counts and actual elapsed time, not the sum of concurrent request
 durations. The first sync after process restart still validates local state.
 The changes do not alter the wire format or persisted schema; rollback is a
 normal client code revert.
+
+## Road decorations
+
+See [Road decorations](road-decorations.md) for the optional per-section style, signed import behavior and rollback considerations.

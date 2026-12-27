@@ -895,6 +895,21 @@ describe('DomUiHost', () => {
     })
   })
 
+  it('selects decoration groups, cone sides and the dedicated eraser', () => {
+    const { root, port, update, host } = setup('editor')
+    const base = snapshot('editor')
+    update({ ...base, editorUi: { ...base.editorUi, tool: 'decorate' } })
+    expect(root.querySelector('[data-decoration="crosswalk"]')?.getAttribute('aria-pressed')).toBe('true')
+    root.querySelector<HTMLButtonElement>('[data-action="decorations-edges"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-editor-decoration', decoration: 'cones' })
+    update({ ...base, editorUi: { ...base.editorUi, tool: 'decorate', decoration: 'cones' } })
+    root.querySelector<HTMLButtonElement>('[data-decoration="cones-left"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-editor-decoration', decoration: 'cones-left' })
+    root.querySelector<HTMLButtonElement>('[data-action="decoration-erase"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-editor-decoration', decoration: 'erase' })
+    host.destroy()
+  })
+
   it('shows SURFACE, OVERPASS and JUMP brushes for the structure tool', () => {
     const { root, port, update } = setup('editor')
     update({

@@ -1,3 +1,4 @@
+import type { RoadDecoration, RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import {
   type AppSnapshot,
   type EditorSceneryChoice,
@@ -61,6 +62,7 @@ export function createEditorContextDock(
   state: Pick<AppSnapshot, 'editorUi' | 'editor'>,
   actions: {
     readonly surface: (surface: EditorSurface) => void
+    readonly decoration: (decoration: RoadDecorationBrush) => void
     readonly structure: (structure: RoadStructure) => void
     readonly terrainMode: (mode: TerrainBrushMode) => void
     readonly terrainRadius: (radius: TerrainBrushRadius) => void
@@ -70,6 +72,11 @@ export function createEditorContextDock(
   const dock = element('footer', 'editor-context-dock')
   dock.dataset.editorContextDock = ''
   dock.dataset.layout = state.editorUi.tool === 'terrain' ? 'two-row' : 'one-row'
+
+  if (state.editorUi.tool === 'decorate') {
+    appendDecorationControls(dock, state.editorUi.decoration ?? 'crosswalk', actions.decoration)
+    return dock
+  }
 
   if (state.editorUi.tool === 'checkpoint') {
     dock.append(createContextRow(element('span', 'label', 'Auto: 1 checkpoint per 10 road points on new tracks. Tap to add/remove; drag a marker to move.')))
@@ -126,6 +133,44 @@ export function createEditorContextDock(
     ),
   )
   return dock
+}
+
+const decorationGroups: readonly {
+  label: string
+  choices: readonly [RoadDecoration, ...RoadDecoration[]]
+}[] = [
+  { label: 'Lines', choices: ['crosswalk', 'arrows', 'highway', 'chevrons'] },
+  { label: 'Edges', choices: ['cones', 'cones-left', 'cones-right', 'curbs'] },
+  { label: 'City', choices: ['bus-stop', 'parking', 'patches', 'intersection'] },
+]
+
+const decorationLabels: Record<RoadDecoration, string> = {
+  crosswalk: 'Crosswalk', arrows: 'Arrows', highway: 'Highway', chevrons: 'Chevrons',
+  cones: 'Cones · both', 'cones-left': 'Cones · left', 'cones-right': 'Cones · right', curbs: 'Curbs',
+  'bus-stop': 'Bus stop', parking: 'Parking', patches: 'Patches', intersection: 'Signals',
+}
+
+function appendDecorationControls(
+  dock: HTMLElement, selected: RoadDecorationBrush, select: (choice: RoadDecorationBrush) => void,
+): void {
+  const active = selected === 'erase' ? undefined : decorationGroups.find(group => group.choices.includes(selected))
+  const groups = decorationGroups.map(group => ({
+    value: group.label, label: group.label, action: `decorations-${group.label.toLowerCase()}`,
+    pressed: group === active, select: () => select(group.choices[0]),
+  }))
+  groups.push({ value: 'erase', label: 'Erase', action: 'decoration-erase', pressed: selected === 'erase', select: () => select('erase') })
+  dock.dataset.layout = 'two-row'
+  dock.append(createContextRow(createSegmentedButtons('Decoration category', groups)))
+  if (!active) {
+    dock.append(createContextRow(element('span', 'label', 'Drag to remove road decorations only.')))
+    return
+  }
+  const controls = createSegmentedButtons('Road decorations', active.choices.map(value => ({
+    value, label: decorationLabels[value], action: `decoration-${value}`,
+    pressed: value === selected, data: { decoration: value }, select: () => select(value),
+  })))
+  controls.classList.add('editor-decoration-choices')
+  dock.append(createContextRow(controls))
 }
 
 function createContextRow(content: HTMLElement): HTMLElement {

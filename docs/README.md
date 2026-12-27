@@ -36,6 +36,7 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [Weekly Cup authoring](weekly-cup-authoring.md) | Import three race-ready courses and schedule standard or special weekly events |
 | [Winter Legends Championship](season-championship.md) | Season eligibility, standings and settlement authority |
 | [Vehicle artwork](vehicle-artwork.md) | Shared car silhouettes for race, flyover and selector; visual-only scope |
+| [Road decorations](road-decorations.md) | Editor gestures, visual styles, saved tracks and replay isolation |
 | [Recovery and checkpoint authoring](recovery-and-checkpoints.md) | Last road-contact recovery, automatic editor markers, safety and rollback |
 | [Race replay exports](race-replays.md) | Hidden diagnostics trigger, all-car capture and export file contract |
 | [Inbox challenge migration](inbox-challenge-deduplication-plan.md) | Canonical courses, bounded ghosts, completed rollout and compatibility |

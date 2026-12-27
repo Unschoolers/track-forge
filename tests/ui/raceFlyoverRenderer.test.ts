@@ -7,6 +7,8 @@ import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { getTrackEnvironment } from '@/presentation/environments'
+import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { buildRoadDecorations } from '@/presentation/roadDecorations'
 import { createRaceFlyoverRenderer } from '@/ui/components/raceFlyoverRenderer'
 import { createRaceFlyover, type RaceFlyoverPlayback } from '@/ui/components/raceFlyover'
 import * as vehicleBitmaps from '@/presentation/vehicleBitmapArt'
@@ -15,6 +17,7 @@ import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 
 function canvas() {
   const colors: string[] = []
+  const strokeColors: string[] = []
   const gradient = { addColorStop: vi.fn() }
   const methods = new Map<string, ReturnType<typeof vi.fn>>()
   const ctx = new Proxy({}, {
@@ -26,10 +29,11 @@ function canvas() {
     },
     set(_target, property, value) {
       if (property === 'fillStyle' && typeof value === 'string') colors.push(value)
+      if (property === 'strokeStyle' && typeof value === 'string') strokeColors.push(value)
       return true
     },
   }) as CanvasRenderingContext2D
-  return { ctx, colors, methods }
+  return { ctx, colors, strokeColors, methods }
 }
 
 describe('race flyover renderer', () => {
@@ -175,6 +179,32 @@ describe('race flyover renderer', () => {
     expect(geometry.path.terrainSurface.contours).toHaveLength(2)
     expect(frame.methods.get('fill')).toHaveBeenCalledWith('evenodd')
     expect(frame.colors).toContain(getTrackEnvironment(environmentId).day.flyoverWater ?? '#287c9c')
+  })
+
+  it('uses current track decoration paint and keeps the dash on sections with cones', () => {
+    const base = createStarterTrack(asTrackId('flyover-decoration'), 1)
+    const track = {
+      ...base,
+      routeKind: 'point-to-point',
+      points: [0, 300].map(x => ({ x, y: 0, surface: 'street' as const })),
+    } as const
+    const geometry = new TrackGeometryService().get(track)
+    const options = { elapsedSeconds: 0, car: 'blue', ghost: true } as const
+    const stripe = roadColorsForEnvironment('street').stripe
+    const crosswalk = { ...track, points: track.points.map(point => ({ ...point, decoration: 'crosswalk' as const })) }
+    const crossingFrame = canvas()
+    createRaceFlyoverRenderer(geometry, crosswalk, 'day')(crossingFrame.ctx, 320, 150, options)
+    const polygon = buildRoadDecorations(geometry, crosswalk.points, false)[0]?.polygons[0]
+    if (!polygon) throw new Error('Expected crosswalk paint')
+    expect(crossingFrame.colors).toContain(
+      `rgba(${polygon.color >> 16},${(polygon.color >> 8) & 255},${polygon.color & 255},${polygon.alpha})`,
+    )
+    expect(crossingFrame.strokeColors).not.toContain(stripe)
+
+    const cones = { ...track, points: track.points.map(point => ({ ...point, decoration: 'cones' as const })) }
+    const coneFrame = canvas()
+    createRaceFlyoverRenderer(geometry, cones, 'day')(coneFrame.ctx, 320, 150, options)
+    expect(coneFrame.strokeColors).toContain(stripe)
   })
 
   it('keeps adjacent level-one and level-two hill runs visually distinct', () => {

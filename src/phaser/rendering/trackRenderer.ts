@@ -1,8 +1,9 @@
 import Phaser from 'phaser'
+import { junctionMarkingMask } from '@/presentation/crossingPresentation'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { buildRoadDecorations, type DecorationMark, roadDecorationReplacesStripe } from '@/presentation/roadDecorations'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { RoadPath } from '@/domain/track/pathBuilder'
-import { junctionMarkingMask } from '@/phaser/rendering/crossingRenderer'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import {
   boundsVisible,
@@ -11,7 +12,7 @@ import {
   type UpdateRoadRibbonVisibility,
 } from '@/phaser/rendering/roadRibbonRenderer'
 import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
-import type { Vector2 } from '@/domain/model'
+import type { TrackPoint, Vector2 } from '@/domain/model'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { ROAD_MARKINGS_DEPTH, type MeadowBitmapRenderer } from '@/phaser/rendering/meadowBitmapRenderer'
 import { createRaceBitmapAtlas } from '@/phaser/rendering/raceBitmapAtlas'
@@ -73,10 +74,13 @@ export function renderTrackGeometryBase(
   geometry: TrackGeometry,
   night: boolean,
   environmentId: TrackEnvironmentId = 'grass',
-  markings: Phaser.GameObjects.Graphics = graphics,
+  { markings = graphics, points = [] }: {
+    readonly markings?: Phaser.GameObjects.Graphics
+    readonly points?: readonly TrackPoint[]
+  } = {},
 ): void {
   renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, environmentId)
-  renderTrackGeometryMarkings(markings, geometry, night, environmentId)
+  renderTrackGeometryMarkings(markings, geometry, night, environmentId, points)
 }
 
 export type RaceTrackVisibility = UpdateRoadRibbonVisibility & { readonly bitmap?: MeadowBitmapRenderer }
@@ -175,7 +179,7 @@ export function renderRaceTrackGeometryBase(
   geometry: TrackGeometry,
   night: boolean,
   environmentId: TrackEnvironmentId = 'grass',
-  snow = false,
+  { snow = false, points = [] }: { readonly snow?: boolean; readonly points?: readonly TrackPoint[] } = {},
 ): RaceTrackVisibility | undefined {
   const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, snow)
   const withBitmap = (update: UpdateRoadRibbonVisibility): RaceTrackVisibility =>
@@ -187,17 +191,33 @@ export function renderRaceTrackGeometryBase(
   if (!bitmap && !updateVisibility) {
     const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
     renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, environmentId)
-    renderTrackGeometryMarkings(graphics, geometry, night, environmentId)
+    renderTrackGeometryMarkings(graphics, geometry, night, environmentId, points)
     renderRoadTransitions(graphics, geometry.path, night)
     return undefined
   }
 
-  // Keep the original paint order (all curbs, then stripes, then markers),
-  // while allowing Phaser to skip off-screen marking commands each frame.
+  // Preserve paint order while keeping off-screen markings out of the draw list.
   const markings = createMarkingBatches(scene, markingsDepth)
-  const { batches, addBatch } = markings
   addCurbBatches(markings, geometry, night, environmentId, bitmap !== undefined && environmentId === 'kids-room')
-  const stripes = buildRoadStripes(geometry.path)
+  addRoadPaintBatches(markings, geometry, points, night, environmentId)
+  const graphics = scene.add.graphics().setDepth(markingsDepth)
+  renderTrackMarkers(graphics, geometry, night)
+  addRoadTransitionBatches(markings, geometry.path, night)
+  return withBitmap((view, paddedViewport) => {
+    updateVisibility?.(view, paddedViewport)
+    bitmap?.render(view, paddedViewport)
+    const viewport = paddedViewport ?? groundViewportBounds(view)
+    for (const { drawable, bounds } of markings.batches) {
+      const visible = boundsVisible(bounds, viewport)
+      if (drawable.visible !== visible) drawable.setVisible(visible)
+    }
+  })
+}
+
+function addRoadPaintBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
+  points: readonly TrackPoint[], night: boolean, environmentId: TrackEnvironmentId): void {
+  const { addBatch } = markings
+  const stripes = buildRoadStripes(geometry.path, points)
   const stripeBatchSize = batchSize(stripes.length)
   for (let i = 0; i < stripes.length; i += stripeBatchSize) {
     const batch = stripes.slice(i, i + stripeBatchSize)
@@ -205,9 +225,19 @@ export function renderRaceTrackGeometryBase(
       for (const { previous, current } of batch) renderStripe(graphics, previous, current, night, environmentId)
     })
   }
-  const graphics = scene.add.graphics().setDepth(markingsDepth)
-  renderTrackMarkers(graphics, geometry, night)
-  const transitionCues = buildRoadTransitionCues(geometry.path, night)
+  const decorations = buildRoadDecorations(geometry, points, night)
+  const decorationBatchSize = batchSize(decorations.length)
+  for (let i = 0; i < decorations.length; i += decorationBatchSize) {
+    const batch = decorations.slice(i, i + decorationBatchSize)
+    addBatch(batch, ({ bounds }) => [
+      { x: bounds.left, y: bounds.top },
+      { x: bounds.right, y: bounds.bottom },
+    ], target => paintRoadDecorations(target, batch))
+  }
+}
+
+function addRoadTransitionBatches(markings: ReturnType<typeof createMarkingBatches>, path: RoadPath, night: boolean): void {
+  const transitionCues = buildRoadTransitionCues(path, night)
   const transitionBatchSize = batchSize(transitionCues.length)
   const cueBoundsPoints = ({ center, span }: typeof transitionCues[number]): readonly [Vector2, Vector2] => {
     // Gates can widen on bends. Include the longest arrow or slash offset
@@ -217,19 +247,10 @@ export function renderRaceTrackGeometryBase(
   }
   for (let index = 0; index < transitionCues.length; index += transitionBatchSize) {
     const batch = transitionCues.slice(index, index + transitionBatchSize)
-    addBatch(batch, cueBoundsPoints, target => {
+    markings.addBatch(batch, cueBoundsPoints, target => {
       for (const cue of batch) paintRoadTransitionCue(target, cue)
     })
   }
-  return withBitmap((view, paddedViewport) => {
-    updateVisibility?.(view, paddedViewport)
-    bitmap?.render(view, paddedViewport)
-    const viewport = paddedViewport ?? groundViewportBounds(view)
-    for (const { drawable, bounds } of batches) {
-      const visible = boundsVisible(bounds, viewport)
-      if (drawable.visible !== visible) drawable.setVisible(visible)
-    }
-  })
 }
 
 export function renderTrackGeometryStructureUnderlay(
@@ -245,24 +266,53 @@ function renderTrackGeometryMarkings(
   graphics: Phaser.GameObjects.Graphics,
   geometry: TrackGeometry,
   night: boolean,
-  environmentId: TrackEnvironmentId = 'grass',
+  environmentId: TrackEnvironmentId,
+  points: readonly TrackPoint[],
 ): void {
   const { path } = geometry
   renderCurbs(graphics, path, night, environmentId)
-  for (const { previous, current } of buildRoadStripes(path)) {
+  for (const { previous, current } of buildRoadStripes(path, points)) {
     renderStripe(graphics, previous, current, night, environmentId)
   }
+  paintRoadDecorations(graphics, buildRoadDecorations(geometry, points, night))
   renderTrackMarkers(graphics, geometry, night)
 }
 
-function buildRoadStripes(path: RoadPath) {
+function paintRoadDecorations(graphics: Phaser.GameObjects.Graphics, decorations: readonly DecorationMark[]): void {
+  for (const { polygons } of decorations) {
+    for (const polygon of polygons) paintDecorationPolygon(graphics, polygon)
+  }
+}
+
+const QUAD_VERTICES = 4
+
+function paintDecorationPolygon(graphics: Phaser.GameObjects.Graphics, { points, color, alpha }: DecorationMark['polygons'][number]): void {
+  const [a, b, c, d] = points
+  if (!a || !b || !c) return
+  graphics.fillStyle(color, alpha)
+  // Decoration quads are convex. Submit triangles directly so recurring strips
+  // and bars skip Phaser's WebGL path tessellation during frame rendering.
+  if (points.length <= QUAD_VERTICES) {
+    graphics.fillTriangle(a.x, a.y, b.x, b.y, c.x, c.y)
+    if (d) graphics.fillTriangle(a.x, a.y, c.x, c.y, d.x, d.y)
+    return
+  }
+  graphics.beginPath()
+  graphics.moveTo(a.x, a.y)
+  for (const point of points.slice(1)) graphics.lineTo(point.x, point.y)
+  graphics.closePath()
+  graphics.fillPath()
+}
+
+function buildRoadStripes(path: RoadPath, points: readonly TrackPoint[]) {
   const count = path.closed ? path.points.length : path.points.length - 1
   const blocked = junctionMarkingMask(path)
   const stripes = []
   for (let index = 0; index < count; index += 3) {
     const previous = path.points[index]
     const current = path.points[(index + 1) % path.points.length]
-    if (previous && current && !blocked(previous, current, stripeWidth(previous))) {
+    if (previous && current && !roadDecorationReplacesStripe(previous, points) &&
+        !blocked(previous, current, stripeWidth(previous))) {
       stripes.push({ previous, current })
     }
   }

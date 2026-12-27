@@ -1,4 +1,4 @@
-import { decodeTrackExport, MAX_CROSSING_PAIR_CHECKS, parseSharedTrackImport } from '@/application/library/trackImport'
+import { decodeReplayTrackExport, MAX_CROSSING_PAIR_CHECKS, parseReplayTrackImport } from '@/application/library/trackImport'
 import { roadControlLength } from '@/domain/track/roadLength'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
 import { jumpValidationMessage } from '@/domain/track/jumpValidation'
@@ -68,7 +68,7 @@ export class CompiledReplayTracks {
 /** Published Cup storage contains the frozen Track payload, not a signed
  * export envelope. Reuse the strict shared payload decoder; the caller has
  * already bound the exact frozen bytes to the trusted session digest. */
-function parseFrozenCup(content: string): ReturnType<typeof decodeTrackExport> {
+function parseFrozenCup(content: string): ReturnType<typeof decodeReplayTrackExport> {
   const invalid = { ok: false as const, message: 'Invalid frozen Cup course.' }
   if (content.length > MAX_TRACK_EXPORT_CHARS) return invalid
   let input: unknown
@@ -76,12 +76,12 @@ function parseFrozenCup(content: string): ReturnType<typeof decodeTrackExport> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid
   const track = input as Record<string, unknown>
   if (!isRemoteCupCourseId(track.id) || track.origin !== 'seeded') return invalid
-  return decodeTrackExport({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(track), track })
+  return decodeReplayTrackExport({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(track), track })
 }
 
 async function compileTrack(content: string, laps: number, profile: ReplayTrackProfile): Promise<CompiledResult> {
   const limits = TRACK_LIMITS[profile]
-  const parsed = profile === 'cup' ? parseFrozenCup(content) : await parseSharedTrackImport(content)
+  const parsed = profile === 'cup' ? parseFrozenCup(content) : await parseReplayTrackImport(content)
   if (!parsed.ok) return { ok: false, reason: parsed.message }
   const track = parsed.track
   if (track.points.length < EDITOR_LIMITS.minimumPoints || roadControlLength(track) > limits.length ||

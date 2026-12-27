@@ -46,6 +46,13 @@ describe('editor chrome transitions', () => {
     expect(edit(paintTool, { type: 'set-editor-surface', surface: 'mixed' })).toMatchObject({ tool: 'paint', surface: 'mixed' })
   })
 
+  it('keeps the decoration independent from the construction and surface brushes', () => {
+    const state = edit(initial, { type: 'set-editor-tool', tool: 'decorate' })
+    const selected = edit(state, { type: 'set-editor-decoration', decoration: 'cones-right' })
+    expect(selected).toEqual({ ...state, decoration: 'cones-right' })
+    expect(edit(selected, { type: 'set-editor-tool', tool: 'paint' }).decoration).toBe('cones-right')
+  })
+
   it('preserves terrain and road selection when changing surface, structure or scenery', () => {
     const surface = edit(initial, { type: 'set-editor-surface', surface: 'dirt' })
     const bridge = edit(surface, { type: 'set-editor-structure', structure: 'overpass' })

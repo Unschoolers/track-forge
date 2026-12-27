@@ -168,6 +168,8 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
               type: 'set-editor-surface',
               surface,
             }),
+          decoration: (decoration) =>
+            context.controller.dispatch({ type: 'set-editor-decoration', decoration }),
           structure: (structure) =>
             context.controller.dispatch({
               type: 'set-editor-structure',

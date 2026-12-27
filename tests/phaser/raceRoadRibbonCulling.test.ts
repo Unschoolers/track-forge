@@ -7,6 +7,7 @@ import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { createRaceBitmapAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import { renderRoadTransitions } from '@/phaser/rendering/trackCues'
+import { buildRoadDecorations } from '@/presentation/roadDecorations'
 import {
   renderRaceTrackGeometryBase,
   renderTrackGeometryBase,
@@ -150,7 +151,7 @@ describe('race road ribbon culling', () => {
     const junction = geometry.path.crossings.find(crossing => crossing.upperSegment === null)
     if (!junction) throw new Error('Expected at-grade crossing')
     const { scene, graphics } = createRecordingScene()
-    expect(renderRaceTrackGeometryBase(scene, geometry, night, 'grass', true)?.bitmap).toBeDefined()
+    expect(renderRaceTrackGeometryBase(scene, geometry, night, 'grass', { snow: true })?.bitmap).toBeDefined()
     const fills = graphics.flatMap(object => object.paints).filter(([kind]) => kind === 'fill')
     const [first, ...rest] = junction.polygon
     const footprint = ['move', first.x, first.y, ...rest.flatMap(point => ['line', point.x, point.y]), 'close']
@@ -396,6 +397,56 @@ describe('race road ribbon culling', () => {
     expect(cues.every(({ visible }) => !visible)).toBe(true)
     update(firstView)
     expect(cues.filter(({ visible }) => visible)).toEqual(firstVisible)
+  })
+
+  it('paints updated section decorations against the same geometry and culls the race batches', () => {
+    const road = {
+      routeKind: 'point-to-point',
+      points: [-4500, -1500, 1500, 4500].map(x => ({ x, y: 0, surface: 'street' as const })),
+      terrain: EMPTY_TERRAIN,
+    } as const
+    const geometry = buildTrackGeometry(road)
+    const paintedPoints = road.points.map((point, index) =>
+      index === 0 ? { ...point, decoration: 'crosswalk' as const } :
+        index === 2 ? { ...point, decoration: 'cones-left' as const } : point,
+    )
+    const editor = createRecordingScene()
+    renderTrackGeometryBase(editor.scene.add.graphics(), geometry, false, 'grass', { points: paintedPoints })
+    const direct = editor.graphics[0]
+    if (!direct) throw new Error('Expected a road layer')
+    const findDash = (x: number) => direct.paints.some(([kind, width, , , command, start]) =>
+      kind === 'stroke' && width === 2.2 && command === 'move' && typeof start === 'number' && Math.abs(start - x) < 100,
+    )
+    expect(findDash(-3000)).toBe(false)
+    expect(findDash(0)).toBe(true)
+    expect(findDash(3000)).toBe(true)
+
+    const firstMark = buildRoadDecorations(geometry, paintedPoints, false)[0]?.polygons[0]
+    if (!firstMark) throw new Error('Expected a road decoration')
+    const [first, second, third, fourth] = firstMark.points
+    if (!first || !second || !third || !fourth) throw new Error('Expected a decoration quad')
+    const paint = [
+      'triangle', firstMark.color, firstMark.alpha,
+      first.x, first.y, second.x, second.y, third.x, third.y,
+    ]
+    expect(direct.paints).toContainEqual(paint)
+    expect(direct.paints).toContainEqual([
+      'triangle', firstMark.color, firstMark.alpha,
+      first.x, first.y, third.x, third.y, fourth.x, fourth.y,
+    ])
+
+    const { scene, graphics } = createRecordingScene()
+    const update = renderRaceTrackGeometryBase(scene, geometry, false, 'grass', { points: paintedPoints })
+    if (!update) throw new Error('Expected batched decorations')
+    const decorationBatch = graphics.find(object => object.paints.some(command =>
+      command.length === paint.length && command.every((value, index) => value === paint[index]),
+    ))
+    if (!decorationBatch) throw new Error('Expected the same decoration paint in the race')
+    const view = { centerX: first.x, centerY: first.y, width: 640, height: 480, zoom: 1, rotation: 0 }
+    update(view)
+    expect(decorationBatch.visible).toBe(true)
+    update({ ...view, centerY: 5000 })
+    expect(decorationBatch.visible).toBe(false)
   })
 
   it('uses the rotated, resized camera bounds', () => {

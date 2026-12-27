@@ -21,6 +21,7 @@ import {
   planTerrainExpansionAroundBoundsCenter,
 } from '@/domain/editor/editorGeometry'
 import type { TrackRepair } from '@/domain/track/trackDiagnostics'
+import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLength } from '@/domain/track/roadLength'
 import { trackPointSectionId } from '@/domain/track/pathBuilder'
 import { extendAutoRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
@@ -82,6 +83,11 @@ export type EditorCommand =
       readonly type: 'paint-section-structure'
       readonly index: number
       readonly structure: RoadStructure
+    }
+  | {
+      readonly type: 'paint-section-decoration'
+      readonly indices: readonly number[]
+      readonly decoration: RoadDecorationBrush
     }
   | {
       readonly type: 'paint-terrain'
@@ -348,15 +354,18 @@ export function applyEditorCommand(
     if (rejected) return rejected
   }
   const next = reduceEditorUnchecked(state, command)
-  // History must be able to restore the original legacy geometry after repair.
-  if ((next.points !== state.points || next.routeKind !== state.routeKind) &&
-    command.type !== 'undo' && command.type !== 'redo' && command.type !== 'cancel-gesture') {
-    const length = roadControlLength(next)
-    if (!Number.isFinite(length) || (length > MAX_ROAD_CONTROL_LENGTH && length > roadControlLength(state))) {
-      return { state, rejection: ROAD_LENGTH_REJECTION }
-    }
+  if (invalidRoadLength(state, next, command.type)) {
+    return { state, rejection: ROAD_LENGTH_REJECTION }
   }
   return { state: next, rejection: null }
+}
+
+function invalidRoadLength(previous: EditorState, next: EditorState, kind: EditorCommand['type']): boolean {
+  if (next.points === previous.points && next.routeKind === previous.routeKind) return false
+  // Cosmetic paint preserves geometry. History may restore legacy geometry after repair.
+  if (kind === 'paint-section-decoration' || kind === 'undo' || kind === 'redo' || kind === 'cancel-gesture') return false
+  const length = roadControlLength(next)
+  return !Number.isFinite(length) || (length > MAX_ROAD_CONTROL_LENGTH && length > roadControlLength(previous))
 }
 
 export function reduceEditor(
@@ -426,6 +435,21 @@ const editorCommandHandlers: EditorCommandHandlers = {
     return points === state.points
       ? state
       : patchEditorState(state, { points })
+  },
+  'paint-section-decoration'(state, command) {
+    const decoration = command.decoration === 'erase' ? undefined : command.decoration
+    let points: TrackPoint[] | undefined
+    for (const index of command.indices) {
+      const point = state.points[index]
+      if (!point || !state.points[index + 1] || point.decoration === decoration) continue
+      if (decoration !== undefined && (point.structure ?? 'surface') !== 'surface') continue
+      const updated = { ...point }
+      if (decoration === undefined) delete updated.decoration
+      else updated.decoration = decoration
+      points ??= [...state.points]
+      points[index] = updated
+    }
+    return points ? patchEditorState(state, { points }) : state
   },
   'paint-terrain'(state, command) {
     const terrain = paintTerrain(state.terrain, command.cells, command.kind)

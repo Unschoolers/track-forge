@@ -10,7 +10,7 @@ import { isSharedTrack } from '@/domain/track/trackAccess'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { EditorSession } from './editorSession'
 import { EditorExitFlow } from './editorExitFlow'
-import { reduceEditorUi } from './editorUiReducer'
+import { isEditorUiCommand, reduceEditorUi } from './editorUiReducer'
 import { projectEditorCommand, projectSceneryRotation } from './editorCommandProjection'
 
 interface EditorGameDependencies {
@@ -85,26 +85,11 @@ export class EditorGameCoordinator {
   }
 
   dispatchEditorUi(command: AppCommand): boolean {
-    switch (command.type) {
-      case 'select-editor-scenery':
-      case 'set-editor-scenery':
-      case 'set-editor-tool':
-      case 'select-editor-crossing':
-      case 'select-editor-point':
-      case 'set-editor-surface':
-      case 'set-editor-structure':
-      case 'set-editor-terrain-mode':
-      case 'set-editor-terrain-radius':
-      case 'toggle-editor-grid':
-      case 'request-editor-camera':
-        this.dependencies.update({
-          ...this.state,
-          editorUi: reduceEditorUi(this.state.editorUi, command, this.state.editor.environmentId),
-        })
-        break
-      default:
-        return false
-    }
+    if (!isEditorUiCommand(command)) return false
+    this.dependencies.update({
+      ...this.state,
+      editorUi: reduceEditorUi(this.state.editorUi, command, this.state.editor.environmentId),
+    })
     return true
   }
 

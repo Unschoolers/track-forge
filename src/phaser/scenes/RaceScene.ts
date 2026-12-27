@@ -213,33 +213,36 @@ export class RaceScene extends Phaser.Scene {
     const palette = night ? environment.night : environment.day
     this.cameras.main.setBackgroundColor(palette.raceGround)
     this.cameras.main.setZoom(this.renderPixelRatio())
-    this.raceSun?.start(this.geometry.get(track).path.points)
-    const snow = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering === 'snow'
+    const geometry = this.geometry.get(track)
+    this.raceSun?.start(geometry.path.points)
+    const { surfaceWeathering } = weatherDefinition(this.raceSession.snapshot().setup?.weather)
+    const snow = surfaceWeathering === 'snow'
     this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, snow, this.textures)
     this.renderGroundPresentation(night)
     this.environmentSceneryRenderer = new SceneryRenderer(
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
       undefined,
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
-      weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
+      surfaceWeathering,
     )
     const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
     this.createEffectLayers(night, this.snapshot, tireColors)
-    const geometry = this.geometry.get(track)
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
-    const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
+    const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette, snow)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
     this.createLampLayers(geometry, night)
     this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
     this.createWeather(geometry, night)
-    this.renderedNextCheckpoint = initialPlayer ? initialRace.timingGates?.[initialPlayer.nextSector - 1] : undefined
-    this.checkpointGraphics = createRaceCheckpointBatches(
-      this, geometry.path, initialRace.recoveryCheckpoints ?? [], this.renderedNextCheckpoint,
-    )
+    this.createCheckpointLayers(geometry, initialRace, initialPlayer)
     // The initial ground pass happens before lamp batches exist; force their
     // first visibility update to use the race camera's actual viewport.
     this.staticGraphicsVisibilityBounds = undefined
     this.bindRaceSceneLifecycle()
+  }
+
+  private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
+    this.renderedNextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
+    this.checkpointGraphics = createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
   }
 
   private createEffectLayers(night: boolean, snapshot: AppSnapshot, tireColors: PlayerTireColors | undefined): void {
@@ -272,12 +275,8 @@ export class RaceScene extends Phaser.Scene {
 
   private createVehicleLayers(snapshot: AppSnapshot, night: boolean, playerId: string | undefined): PlayerTireColors | undefined {
     this.vehicleShadows = new VehicleShadowRenderer(this)
-    this.vehicleGraphics = this.add
-      .graphics()
-      .setDepth(WORLD_RENDER_DEPTH.lowerVehicle)
-    this.upperVehicleGraphics = this.add
-      .graphics()
-      .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
+    this.vehicleGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lowerVehicle)
+    this.upperVehicleGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle)
     const quality = snapshot.preferences.graphicsQuality ?? 'medium'
     const { rarityEffects, reflectionLight } = this.vehicleLighting(quality, night)
     const race = this.raceSession.snapshot()
@@ -354,10 +353,10 @@ export class RaceScene extends Phaser.Scene {
     geometry: TrackGeometry,
     night: boolean,
     palette: ReturnType<typeof getTrackEnvironment>['day'],
+    snow: boolean,
   ): boolean {
     this.updateRoadRibbonVisibility = renderRaceTrackGeometryBase(
-      this, geometry, night, normalizeTrackEnvironmentId(track.environmentId),
-      weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering === 'snow',
+      this, geometry, night, normalizeTrackEnvironmentId(track.environmentId), { snow, points: track.points },
     )
     const bitmap = this.updateRoadRibbonVisibility?.bitmap
     this.createTerrainChunks(geometry.path.terrainSurface, bitmap !== undefined, night, palette)

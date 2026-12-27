@@ -13,6 +13,93 @@ import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { normalizeTerrain } from '@/domain/terrain/terrainField'
 import { TERRAIN_LIMITS } from '@/domain/config'
 import { buildTerrainPreviewRegions } from '@/phaser/rendering/terrainPreview'
+import type { RouteKind, TrackPoint } from '@/domain/model'
+import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
+import { requireFixture } from '../fixtures/requireFixture'
+
+function decorationEditor(points: readonly TrackPoint[], routeKind: RouteKind = 'point-to-point') {
+  let editor = createEditorState(points, [], undefined, undefined, { routeKind })
+  let brush: RoadDecorationBrush | undefined
+  const geometry = new TrackGeometryService()
+  const path = () => geometry.get(editor).path
+  const dispatch = (command: Parameters<typeof reduceEditor>[1]) => { editor = reduceEditor(editor, command) }
+  const input = new EditorInputController({
+    camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'decorate', surface: () => 'street',
+    decoration: () => brush ?? 'crosswalk', editor: () => editor, path, dispatch,
+  })
+  return { input, editor: () => editor, path, dispatch, setBrush: (choice: RoadDecorationBrush) => { brush = choice } }
+}
+
+const straightDecorationRoad = [0, 100, 200, 300, 400].map(x => ({ x, y: 0, surface: 'ice' as const }))
+
+describe('road decoration brush', () => {
+  it('paints every road section touched by a sparse drag and supports one undo and redo', () => {
+    const { input, editor, dispatch, setBrush } = decorationEditor(straightDecorationRoad)
+    setBrush('arrows')
+    input.pointerDown({ id: 1, x: 40, y: 0 })
+    input.pointerMove({ id: 1, x: 255, y: 0 })
+    input.pointerUp({ id: 1, x: 385, y: 0 })
+
+    expect(editor().points.map(point => point.decoration)).toEqual(['arrows', 'arrows', 'arrows', 'arrows', undefined])
+    expect(editor().history).toHaveLength(1)
+    dispatch({ type: 'undo' })
+    expect(editor().points).toEqual(straightDecorationRoad)
+    dispatch({ type: 'redo' })
+    expect(editor().points.map(point => point.decoration)).toEqual(['arrows', 'arrows', 'arrows', 'arrows', undefined])
+
+    setBrush('erase')
+    const tap = { id: 1, x: 150, y: 10 }
+    input.pointerDown(tap)
+    input.pointerUp(tap)
+    expect(editor().points.map(point => point.decoration)).toEqual(['arrows', undefined, 'arrows', 'arrows', undefined])
+  })
+
+  it('ignores off-road taps, including past the flat ends of a point-to-point road', () => {
+    const { input, editor } = decorationEditor(straightDecorationRoad)
+    for (const tap of [{ id: 1, x: 200, y: 45 }, { id: 2, x: 401, y: 0 }, { id: 3, x: -1, y: 0 }]) {
+      input.pointerDown(tap)
+      input.pointerUp(tap)
+    }
+    expect(editor().history).toHaveLength(0)
+
+    const finish = { id: 4, x: 400, y: 0 }
+    input.pointerDown(finish)
+    input.pointerUp(finish)
+    expect(editor().points.map(point => point.decoration)).toEqual([undefined, undefined, undefined, 'crosswalk', undefined])
+  })
+
+  it('hits the curved road and maps the closing span to its outgoing control', () => {
+    const controls = [[0, 0], [1000, 0], [1000, 1000], [0, 1000], [0, 0]].map(([x = 0, y = 0]) => ({ x, y, surface: 'street' as const }))
+    const { input, editor, path } = decorationEditor(controls, 'circuit')
+    const curve = requireFixture(path().points.find(point => point.segment === 0 && point.y < -45))
+    const closing = requireFixture(path().points.find(point => point.segment === 3 && point.x < -45))
+    for (const tap of [{ id: 1, x: curve.x, y: curve.y }, { id: 2, x: closing.x, y: closing.y }]) {
+      input.pointerDown(tap)
+      input.pointerUp(tap)
+    }
+    expect(editor().points.map(point => point.decoration)).toEqual(['crosswalk', undefined, undefined, 'crosswalk', undefined])
+  })
+
+  it('rolls back a pinch or pointer cancellation and preserves the redo stack', () => {
+    const { input, editor, dispatch } = decorationEditor(straightDecorationRoad)
+    dispatch({ type: 'paint-section-decoration', indices: [3], decoration: 'curbs' })
+    dispatch({ type: 'undo' })
+
+    input.pointerDown({ id: 1, x: 30, y: 0 })
+    input.pointerMove({ id: 1, x: 180, y: 0 })
+    input.pointerDown({ id: 2, x: 30, y: 20 })
+    input.pointerUp({ id: 2, x: 30, y: 20 })
+    input.pointerMove({ id: 1, x: 270, y: 0 })
+    input.pointerUp({ id: 1, x: 270, y: 0 })
+    input.pointerDown({ id: 3, x: 130, y: 0 })
+    input.pointerCancel(3)
+
+    expect(editor().points).toEqual(straightDecorationRoad)
+    expect(editor().history).toHaveLength(0)
+    dispatch({ type: 'redo' })
+    expect(editor().points[3]?.decoration).toBe('curbs')
+  })
+})
 
 describe('EditorInputController', () => {
   it('previews and commits a level-two terrain stroke as one gesture', () => {
