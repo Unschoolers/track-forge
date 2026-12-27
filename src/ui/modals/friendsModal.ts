@@ -3,6 +3,7 @@ import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
 import { openAddFriendDialog } from './addFriendDialog'
 import { createFriendProfileActions } from '@/ui/components/friendProfileActions'
+import { setLoadingOverlay } from '@/ui/components/loadingOverlay'
 import { createSocialIcon, createSocialMoreIcon } from '@/ui/components/socialIcon'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
@@ -119,14 +120,17 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     } finally { busy = false; if (alive()) controls() }
   }
   async function load(): Promise<void> {
-    const items = await access.list(abort.signal)
-    if (!alive()) return
-    view.update(items)
-    status.textContent = ''
+    setLoadingOverlay(frame.overlay, 'Loading friends…')
+    try {
+      const items = await access.list(abort.signal)
+      if (!alive()) return
+      view.update(items)
+      status.textContent = ''
+    } finally { setLoadingOverlay(frame.overlay, undefined) }
   }
   watchFriendActivity(abort.signal, () => { if (!dialog || dialog.aborted) void run(load) })
   void run(load)
-  return { element: frame.overlay, dispose: () => abort.abort() }
+  return { element: frame.overlay, dispose: () => { abort.abort(); setLoadingOverlay(frame.overlay, undefined) } }
 }
 
 function watchFriendActivity(signal: AbortSignal, refresh: () => void): void {
@@ -162,7 +166,7 @@ function createFriendsControls(frame: ReturnType<typeof createModalFrame>, actio
   const list = createUiSurface('section', 'friends-list', 'dense')
   list.setAttribute('aria-label', 'Friends and requests')
   listView.append(group, list)
-  const status = element('p', 'inbox-status', 'Loading friends…')
+  const status = element('p', 'inbox-status')
   status.setAttribute('role', 'status')
   frame.body.append(listView, status)
   return { status, list, refresh, add, tabs: { friends, requests } }

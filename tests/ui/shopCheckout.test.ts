@@ -339,7 +339,7 @@ describe('player Shop checkout', () => {
 
   it('opens Garage for an owned effect even when a trial color is unavailable', () => {
     const { control, actions } = mount({ ...model, item: 'neon', ledger: newQuestLedger(now),
-      unavailable: 'Checking your inventory…', wallet: { ...model.wallet, owned: [{ car: 'blue', item: 'neon' }] },
+      loading: 'Checking your inventory…', unavailable: 'Checking your inventory…', wallet: { ...model.wallet, owned: [{ car: 'blue', item: 'neon' }] },
     })
     expect(control('shop-drive').disabled).toBe(true)
     control('shop-open-garage').click()
@@ -350,7 +350,7 @@ describe('player Shop checkout', () => {
 
 it('previews the chosen car while loading and only reports a confirmed empty catalog', () => {
   const empty = { ...model, config: { ...model.config, listings: [] } }
-  const { modal, control } = mount({ ...empty, unavailable: 'Loading Shop…' })
+  const { modal, control } = mount({ ...empty, loading: 'Loading Shop…', unavailable: 'Loading Shop…' })
   expect(modal.textContent).not.toContain('No offers')
   control('shop-car-green').click()
   expect(modal.querySelector('.shop-vehicle-art img')?.getAttribute('alt')).toBe('Green')
@@ -361,10 +361,19 @@ it('previews the chosen car while loading and only reports a confirmed empty cat
 })
 
 it('keeps cached products browsable with transactions and test drives locked until refreshed', () => {
-  const { modal, control } = mount({ ...model, unavailable: 'Checking prices and inventory…' })
+  const loading = 'Checking prices and inventory…'
+  const { modal, control } = mount({ ...model, loading, unavailable: loading })
+  const overlay = requireFixture(modal.querySelector('.loading-overlay'))
+  expect(overlay.parentElement).toBe(modal)
+  expect(overlay.querySelector('.visually-hidden')?.textContent).toBe(loading)
+  expect(modal.querySelector('.shop-notice')).toBeNull()
   expect(control('shop-buy').disabled).toBe(true)
   expect(control('shop-drive').disabled).toBe(true)
+  control('shop-item-chrome').click()
+  expect(modal.querySelector('.loading-overlay')).toBe(overlay)
   refreshShopModal(modal, model)
+  expect(modal.querySelector('.loading-overlay')).toBeNull()
+  expect(control('shop-item-chrome').getAttribute('aria-pressed')).toBe('true')
   expect(control('shop-buy').disabled).toBe(false)
 })
 
@@ -438,4 +447,27 @@ it('stays in Shop when the reveal is dismissed during equip', async () => {
   await pending
   expect(dispatch).not.toHaveBeenCalled()
   expect(control('shop-open-garage').textContent).toBe('Open Garage')
+})
+
+it('keeps a pending checkout review visible and locked until the fresh quote is checked', () => {
+  const { modal, control } = mount()
+  control('shop-buy').click()
+  control('shop-review').click()
+  expect(control('shop-confirm').disabled).toBe(false)
+  const loading = 'Checking prices and inventory…'
+  refreshShopModal(modal, { ...model, loading, unavailable: loading })
+  expect(control('shop-confirm').disabled).toBe(true)
+  expect(modal.querySelector('.shop-notice')).toBeNull()
+  expect(modal.querySelector('.loading-overlay .visually-hidden')?.textContent).toBe(loading)
+  refreshShopModal(modal, model)
+  expect(control('shop-confirm').disabled).toBe(false)
+  expect(modal.querySelector('.loading-overlay')).toBeNull()
+})
+
+it('retains inline reconnect errors instead of showing a perpetual loader', () => {
+  const unavailable = 'Reconnect and reopen the Shop to check your latest balance.'
+  const { modal, control } = mount({ ...model, unavailable })
+  expect(modal.querySelector('.loading-overlay')).toBeNull()
+  expect(modal.querySelector('.shop-notice')?.textContent).toBe(unavailable)
+  expect(control('shop-buy').disabled).toBe(true)
 })

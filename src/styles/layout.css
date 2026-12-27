@@ -78,15 +78,47 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   display: flex; flex-direction: column; align-items: center; gap: .4rem;
   pointer-events: none;
 }
-.toast {
+:is(.toast, .loading-overlay) {
   display: flex; align-items: center; gap: .65rem; box-sizing: border-box;
-  width: max-content; max-width: min(100%, 28rem);
   border: 1px solid var(--menu-control-border);
   border-radius: var(--menu-control-rounding); background: var(--menu-control-panel);
   box-shadow: var(--menu-control-rim), 0 4px 16px #0005;
   color: var(--menu-control-ink); font: 500 .82rem/1.4 var(--menu-control-font);
-  overflow-wrap: anywhere; pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+.toast {
+  width: max-content; max-width: min(100%, 28rem);
+  pointer-events: auto;
   animation: toast-enter 180ms ease-out both;
+}
+.loading-overlay {
+  position: fixed; z-index: 31;
+  top: calc(env(safe-area-inset-top) + .65rem);
+  right: max(.65rem, env(safe-area-inset-right));
+  width: max-content;
+  max-width: calc(100vw - max(.65rem, env(safe-area-inset-left)) - max(.65rem, env(safe-area-inset-right)));
+  padding: .4rem .6rem;
+  gap: .4rem;
+  pointer-events: none;
+}
+.loading-overlay::before {
+  content: '';
+  flex: 0 0 .9rem;
+  height: .9rem;
+  box-sizing: border-box;
+  border: 2px solid var(--menu-control-border);
+  border-top-color: var(--menu-control-accent);
+  border-radius: 50%;
+  animation: loading-overlay-spin 900ms linear infinite;
+}
+@keyframes loading-overlay-spin { to { transform: rotate(360deg); } }
+/* Short landscape keeps the status in the same corner without covering tab labels. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .loading-overlay { padding: .45rem; }
+  .loading-overlay > [aria-hidden='true'] { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-overlay::before { animation: none; }
 }
 .toast-dismiss {
   display: flex; align-items: center; gap: .65rem; min-height: 44px;

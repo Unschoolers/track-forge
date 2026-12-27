@@ -57,6 +57,26 @@ describe('Championship menu', () => {
     }
   })
 
+  it('keeps initial weekly loading outside the hub and detail layout while retaining navigation', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 14))
+      const week = Date.now() / 86400000
+      const initial: AppSnapshot = { ...state([]), weeklyCupMenu: { status: 'loading', week } }
+      const callbacks = actions()
+      const hub = createCupModal(initial, callbacks)
+      expect(hub.querySelector(':scope > [role="status"] .visually-hidden')?.textContent).toBe('Loading Weekly Cup…')
+      expect(hub.querySelector('.modal-body')?.textContent).not.toContain('Loading Weekly Cup…')
+      expect(hub.querySelector('[data-action="cup-select-weekly"]')).toBeNull()
+      hub.querySelector<HTMLButtonElement>('[data-action="cup-select-classic"]')?.click()
+      expect(callbacks.navigate).toHaveBeenCalledWith('classic')
+      const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, callbacks)
+      expect(weekly.querySelector(':scope > [role="status"] .visually-hidden')?.textContent).toBe('Loading official Cup courses…')
+      expect(weekly.querySelector('.modal-body')?.textContent).not.toContain('Loading official Cup courses…')
+      expect(weekly.querySelector<HTMLButtonElement>('.modal-footer .button-primary')?.disabled).toBe(true)
+    } finally { vi.useRealTimers() }
+  })
+
   it('fits each route in a menu icon and keeps the full previews in the lineup', () => {
     const geometry = new TrackGeometryService()
     const hub = createCupModal(state([]), actions(), geometry)
@@ -421,6 +441,8 @@ it('renders the published car, event title and downloaded course rather than the
     const loadingHub = createCupModal(loading, actions())
     expect(loadingHub.querySelector('.cup-featured-title')?.textContent).toBe('Green Harbor Cup')
     const loadingWeekly = createCupModal({ ...loading, overlay: { type: 'cup', view: 'weekly' } }, actions())
+    expect(loadingWeekly.querySelector(':scope > [role="status"] .visually-hidden')?.textContent).toBe('Loading official Cup courses…')
+    expect(loadingWeekly.querySelector('.modal-body')?.textContent).not.toContain('Loading official Cup courses…')
     expect(loadingWeekly.querySelector('.cup-track-name')?.textContent).toBe('Loading course…')
     expect(loadingWeekly.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.disabled).toBe(true)
     const hub = createCupModal(initial, actions())
@@ -428,6 +450,7 @@ it('renders the published car, event title and downloaded course rather than the
     expect(hub.querySelector('.cup-featured-title')?.textContent).toBe('Green Harbor Cup')
     expect(hub.querySelector('.cup-featured-racer')?.getAttribute('alt')).toBe('Green racer card')
     const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, actions())
+    expect(weekly.querySelector(':scope > [role="status"]')).toBeNull()
     expect(weekly.querySelector('.cup-track-name')?.textContent).toBe('Remote Harbor')
     expect(weekly.querySelector('.cup-weekly-reward')?.getAttribute('data-featured-car')).toBe('green')
   } finally { vi.useRealTimers() }
@@ -441,10 +464,12 @@ it('does not misrepresent a failed authoritative lookup as a bundled event', () 
     const initial: AppSnapshot = { ...state([]), weeklyCupMenu: { week, status: 'unavailable' } }
     const hub = createCupModal(initial, actions())
     expect(hub.querySelector('.cup-featured')).toBeNull()
-    expect(hub.textContent).toContain('Weekly Cup unavailable')
+    expect(hub.querySelector(':scope > [role="status"]')).toBeNull()
+    expect(hub.querySelector('.modal-body')?.textContent).toContain('Weekly Cup unavailable')
     const callbacks = actions()
     const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, callbacks)
     expect(weekly.querySelector<HTMLButtonElement>('.modal-footer .button-primary')?.disabled).toBe(true)
+    expect(weekly.querySelector(':scope > [role="status"]')).toBeNull()
     weekly.querySelector<HTMLButtonElement>('[data-action="retry-weekly-cup"]')?.click()
     expect(callbacks.navigate).toHaveBeenCalledWith('weekly')
   } finally { vi.useRealTimers() }

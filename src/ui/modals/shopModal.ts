@@ -4,6 +4,7 @@ import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { ShopItemId } from '@/domain/progression/shopCatalog'
 import { nextShopTransition } from '@/domain/progression/shopOffers'
+import { setLoadingOverlay } from '@/ui/components/loadingOverlay'
 import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -59,6 +60,7 @@ function dispose(screen: ShopScreen): void {
   screen.disposed = true
   screen.busy?.abort()
   clearTimeout(screen.transition)
+  setLoadingOverlay(screen.frame.overlay, undefined)
   screens.delete(screen.frame.overlay)
 }
 
@@ -92,7 +94,7 @@ function updateModel(screen: ShopScreen, model: ShopStorefrontModel): void {
     screen.stage = initialStage(model)
     return
   }
-  if (screen.stage.kind === 'review' && !screen.busy) validateReview(screen, screen.stage)
+  if (screen.stage.kind === 'review' && !screen.busy && !model.loading) validateReview(screen, screen.stage)
 }
 
 function scheduleTransition(screen: ShopScreen): void {
@@ -140,6 +142,7 @@ function render(screen: ShopScreen, focusAction?: string): void {
   if (previousWallet) previousWallet.replaceWith(wallet)
   else frame.header.append(wallet)
   appendShopNotices(screen, body)
+  setLoadingOverlay(frame.overlay, shopLoadingMessage(screen))
   renderStage(screen, body)
   frame.body.replaceChildren(body)
   const action = focusAction ?? restore
@@ -151,8 +154,9 @@ function render(screen: ShopScreen, focusAction?: string): void {
 function appendShopNotices(screen: ShopScreen, body: HTMLElement): void {
   const { model, alert } = screen
   if (model.guest) body.append(guestReminder(screen.actions))
-  if (alert || model.unavailable || screen.waiting) {
-    const notice = element('p', 'shop-notice', alert ?? model.unavailable ?? 'Refreshing your Shop balance…')
+  const message = alert ?? (model.loading ? undefined : model.unavailable)
+  if (message) {
+    const notice = element('p', 'shop-notice', message)
     notice.setAttribute('role', alert ? 'alert' : 'status')
     body.append(notice)
   }
@@ -201,11 +205,16 @@ function guestReminder(actions: ShopStorefrontActions): HTMLElement {
   return panel
 }
 
+function shopLoadingMessage({ model, waiting }: ShopScreen): string | undefined {
+  return model.loading ?? (waiting && !model.unavailable ? 'Refreshing your Shop balance…' : undefined)
+}
+
 function screenModel(screen: ShopScreen): ShopStorefrontModel {
-  const { model, actions, waiting, busy } = screen
-  const unavailable = model.unavailable ?? (waiting ? 'Refreshing your Shop balance…' : busy ? 'Please wait…' : undefined)
+  const { model, actions, busy } = screen
+  const loading = shopLoadingMessage(screen)
+  const unavailable = model.unavailable ?? loading ?? (busy ? 'Please wait…' : undefined)
   const trialUnavailable = model.trialUnavailable ?? (actions.testDrive ? undefined : 'Test drive unavailable.')
-  return { ...model, unavailable, trialUnavailable }
+  return { ...model, loading, unavailable, trialUnavailable }
 }
 
 function browse(screen: ShopScreen): HTMLElement {
@@ -302,7 +311,7 @@ function validateReview(screen: ShopScreen, stage: Extract<Stage, { kind: 'revie
 }
 
 async function confirm(screen: ShopScreen, stage: Extract<Stage, { kind: 'review' }>): Promise<void> {
-  if (screen.stage !== stage || screen.busy || screen.waiting || screen.disposed) return
+  if (screen.stage !== stage || screen.busy || screen.waiting || screen.disposed || screen.model.loading) return
   if (!validateReview(screen, stage)) { render(screen, 'shop-review'); return }
   const request = stage.review.request
   const appearance = request.kind === 'purchase' ? shopProductAppearance(selectedShopProduct(screen.model, request.key, screen.color)) : undefined
