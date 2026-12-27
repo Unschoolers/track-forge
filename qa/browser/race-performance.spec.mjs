@@ -77,6 +77,8 @@ for (const scenario of scenarios) {
       for (let attempt = 0; attempt < 3 && await weather.getAttribute('data-weather') !== scenario.weather; attempt++) await weather.click()
       await expect(weather).toHaveAttribute('data-weather', scenario.weather)
       if (scenario.filename) {
+        const preview = setup.getByRole('button', { name: 'Show live track preview' })
+        if (await preview.isVisible()) await preview.click()
         await expect(setup.getByRole('button', { name: /^(Double flyover speed|Pause flyover)$/ })).toBeVisible()
         await page.waitForTimeout(5_000)
       }
@@ -95,7 +97,7 @@ for (const scenario of scenarios) {
       expect(metrics.race.setup.weather ?? 'clear').toBe(scenario.weather)
       expect(metrics.startToCountdownMs).toBeGreaterThanOrEqual(0)
       expect(metrics.sampleCount).toBeGreaterThan(0)
-      for (const sample of [metrics.frameIntervalMs, metrics.raceUpdateMs, metrics.simulationMs, metrics.renderSubmissionMs]) {
+      for (const sample of [metrics.frameIntervalMs, metrics.raceUpdateMs, metrics.simulationMs, metrics.renderSubmissionMs, metrics.cpuFrameMs]) {
         expect(sample.p50).toBeGreaterThanOrEqual(0)
         expect(sample.p95).toBeGreaterThanOrEqual(sample.p50)
         expect(sample.p99).toBeGreaterThanOrEqual(sample.p95)

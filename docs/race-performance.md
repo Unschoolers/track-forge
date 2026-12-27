@@ -241,8 +241,11 @@ runs to compare against the performance targets.
 | `raceUpdateMs` | Time in the race scene update, including simulation and drawing command preparation |
 | `simulationMs` | Time around input preparation and the race session advance, including fixed steps and synchronous subscriber work |
 | `renderSubmissionMs` | Time from Phaser pre-render to post-render, including scene drawing and renderer submission |
+| `cpuFrameMs` | Sum of race update and render submission for each recorded frame; excludes asynchronous GPU execution and work outside these stages |
 
-The four sampled fields give nearest-rank p50, p95 and p99 in milliseconds. The
+The sampled fields give nearest-rank p50, p95 and p99 in milliseconds.
+`cpuFrameMs` also gives the mean. Rank the paired sums, rather than adding
+independent percentiles; simulation is already included in race update. The
 sample starts after the first running frame and spans five seconds or 2,048
 samples, whichever comes first. Rendering timings are on the WebView thread.
 On physical Android, aim for warm Start → countdown under 500 ms. On a 60 Hz

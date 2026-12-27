@@ -5,7 +5,7 @@ import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { VehicleLightTransform } from '@/phaser/rendering/vehicleRenderer'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import { buildLampPosts, renderLampPosts, buildLampLights, LAMP_LIGHT_PROFILE, type LampLight, type LampPost } from '@/phaser/rendering/lampPostRenderer'
+import { buildLampPosts, renderLampPosts, prepareRaceLampBody, createRaceLampPostBatch, buildLampLights, LAMP_LIGHT_PROFILE, type LampLight, type LampPost } from '@/phaser/rendering/lampPostRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { chunkRaceLampPosts } from '@/phaser/rendering/raceTerrainChunks'
 import { getNightHeadlightBeam, NIGHT_HEADLIGHT, NIGHT_LIGHTING } from '@/presentation/nightLighting'
@@ -307,10 +307,16 @@ export function createLampLayers(scene: Phaser.Scene, geometry: TrackGeometry, e
   const batches: NightLampBatch[] = []
   const options = { webgl, stormDay, stormNight: night ? stormNight : undefined }
   const tint = lampAtmosphere(environment, options).colors.lampFixture
+  const lit = night || stormDay
+  const body = webgl && lamps.length ? prepareRaceLampBody(scene, lit, tint) : undefined
   for (const batch of chunkRaceLampPosts(lamps)) {
-    const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
-    renderLampPosts(graphics, batch.items, night || stormDay, tint)
-    batches.push({ graphics, bounds: batch.bounds })
+    if (body) {
+      batches.push({ graphics: createRaceLampPostBatch(scene, batch.items, lit, body), bounds: batch.bounds })
+    } else {
+      const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
+      renderLampPosts(graphics, batch.items, lit, tint)
+      batches.push({ graphics, bounds: batch.bounds })
+    }
   }
   if (night || stormDay) {
     batches.push(...createNightLampSprites(scene, lamps, blend, environment, options))

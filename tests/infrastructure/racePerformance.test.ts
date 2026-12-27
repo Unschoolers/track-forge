@@ -11,7 +11,7 @@ function createBenchmark() {
   return {
     benchmark,
     showCountdown(visible: boolean) { countdownVisible = visible },
-    frame(time: number, phase: RacePhase, { paused = false, simulationMs = 1 } = {}) {
+    frame(time: number, phase: RacePhase, { paused = false, simulationMs = 1, renderMs = 3 } = {}) {
       now = time
       const active = benchmark.beginUpdate()
       active?.beginSimulation()
@@ -20,7 +20,7 @@ function createBenchmark() {
       now += 2
       active?.endUpdate()
       benchmark.beginRender()
-      now += 3
+      now += renderMs
       benchmark.afterRender(time, {
         track: { name: 'Starter Circuit' },
         setup,
@@ -66,6 +66,24 @@ describe('race performance baseline', () => {
     })
   })
 
+  it('ranks paired update and submission samples rather than adding their percentiles', () => {
+    const { benchmark, frame } = createBenchmark()
+    benchmark.markStart()
+    frame(200, 'countdown')
+    frame(3_700, 'running')
+    expect(benchmark.report().cpuFrameMs).toBeNull()
+    for (let i = 1; i <= 100; i++) {
+      const simulationMs = i % 2 ? 1 : 9
+      frame(3_700 + i * 50, 'running', { simulationMs, renderMs: 11 - simulationMs })
+    }
+    expect(benchmark.report()).toMatchObject({
+      status: 'complete',
+      cpuFrameMs: { p50: 13, p95: 13, p99: 13, mean: 13 },
+      raceUpdateMs: { p95: 11 },
+      renderSubmissionMs: { p95: 10 },
+    })
+  })
+
   it('caps the sample window and retains the completed result', () => {
     const { benchmark, frame } = createBenchmark()
     benchmark.markStart()
@@ -98,6 +116,7 @@ describe('race performance baseline', () => {
       sampleCount: 0,
       sampleDurationMs: 0,
       frameIntervalMs: null,
+      cpuFrameMs: null,
     })
   })
 })

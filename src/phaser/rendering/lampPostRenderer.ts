@@ -4,6 +4,7 @@ export { LampSpacingIndex }
 import type { Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
+import { WORLD_RENDER_DEPTH } from './renderLayers'
 import {
   projectSunShadowOntoLocalGround,
   projectSunShadowOntoTerrain,
@@ -177,36 +178,79 @@ export function buildLampLights(
 const LIT_POST = { base: 0x68757a, opacity: .62, radius: 1.45, width: 2.2, steel: 0x7b8790 }
 const DAY_POST = { base: 0x242d30, opacity: 1, radius: 2.2, width: 3.4, steel: 0x4a5558 }
 
+const POST_SHADOW = { color: 0x17201c, alpha: .24, width: 3.2 } as const
+const BODY_TEXTURE = 'trackforge-race-lamp-body'
+const BODY_SIZE = 16
+// A tiny body can use substantially more texels per world unit than the road
+// atlas. This preserves the original outlines even when the countdown zooms.
+const BODY_DENSITY = 16
+
+function renderLampBody(graphics: Phaser.GameObjects.Graphics, position: Vector2, night: boolean, fixtureTint?: number): void {
+  const style = night ? LIT_POST : DAY_POST
+  const top = lampFixturePosition(position)
+  // Keep the grade-level footing underneath the stem and bulb.
+  graphics.fillStyle(style.base, style.opacity)
+  graphics.fillCircle(position.x, position.y, style.radius)
+  graphics.lineStyle(style.width, style.steel, 1)
+  graphics.lineBetween(position.x, position.y, top.x, top.y)
+  graphics.fillStyle(night ? fixtureTint ?? 0xffe4a3 : 0xd8dde0, 1)
+  graphics.fillCircle(top.x, top.y, night && fixtureTint === undefined ? 3.2 : 2.6)
+}
+
 export function renderLampPosts(
   graphics: Phaser.GameObjects.Graphics,
   posts: readonly LampPost[],
   night: boolean,
   fixtureTint?: number,
 ): void {
-  const style = night ? LIT_POST : DAY_POST
   for (const post of posts) {
-    const top = lampFixturePosition(post.position)
     if (!night) {
-      graphics.lineStyle(3.2, 0x17201c, 0.24)
-      graphics.lineBetween(
-        post.position.x,
-        post.position.y,
-        post.shadowEnd.x,
-        post.shadowEnd.y,
-      )
+      graphics.lineStyle(POST_SHADOW.width, POST_SHADOW.color, POST_SHADOW.alpha)
+      graphics.lineBetween(post.position.x, post.position.y, post.shadowEnd.x, post.shadowEnd.y)
     }
-    // The grade-level footing is subtler under a lit post. Paint it before
-    // the stem and bulb so it reads as support rather than a second fixture.
-    graphics.fillStyle(style.base, style.opacity)
-    graphics.fillCircle(post.position.x, post.position.y, style.radius)
-    graphics.lineStyle(style.width, style.steel, 1)
-    graphics.lineBetween(
-      post.position.x,
-      post.position.y,
-      top.x,
-      top.y,
-    )
-    graphics.fillStyle(night ? fixtureTint ?? 0xffe4a3 : 0xd8dde0, 1)
-    graphics.fillCircle(top.x, top.y, night && fixtureTint === undefined ? 3.2 : 2.6)
+    renderLampBody(graphics, post.position, night, fixtureTint)
+  }
+}
+
+/** Bake the identical shared vector body once per race/lighting selection. */
+export function prepareRaceLampBody(scene: Phaser.Scene, night: boolean, fixtureTint: number): string {
+  const key = `${BODY_TEXTURE}-${night ? fixtureTint : 'day'}`
+  const size = BODY_SIZE * BODY_DENSITY
+  const graphics = scene.add.graphics()
+  try {
+    graphics.scaleCanvas(BODY_DENSITY, BODY_DENSITY)
+    renderLampBody(graphics, { x: BODY_SIZE / 2, y: BODY_SIZE / 2 }, night, fixtureTint)
+    graphics.generateTexture(key, size, size)
+  } finally {
+    graphics.destroy()
+  }
+  if (!scene.textures.exists(key)) throw new Error('Could not create race lamp body texture')
+  scene.events.once('shutdown', () => scene.textures.remove(key))
+  return key
+}
+
+/** Same butt-ended line as Phaser's single-segment stroke, using a white quad. */
+function createRaceLampShadow(scene: Phaser.Scene, { position, shadowEnd }: LampPost): Phaser.GameObjects.Image | undefined {
+  const dx = shadowEnd.x - position.x, dy = shadowEnd.y - position.y
+  const length = Math.hypot(dx, dy)
+  if (!length) return undefined
+  return scene.add.image(position.x + dx / 2, position.y + dy / 2, '__WHITE')
+    .setDepth(WORLD_RENDER_DEPTH.lamp).setDisplaySize(length, POST_SHADOW.width)
+    .setRotation(Math.atan2(dy, dx)).setTint(POST_SHADOW.color).setAlpha(POST_SHADOW.alpha)
+}
+
+/** Create only static images; retain shadow/body order and the existing batch
+ * visibility bounds. Ordinary Images batch alongside other world sprites. */
+export function createRaceLampPostBatch(scene: Phaser.Scene, posts: readonly LampPost[], night: boolean, key: string) {
+  const images: Phaser.GameObjects.Image[] = []
+  for (const post of posts) {
+    const shadow = night ? undefined : createRaceLampShadow(scene, post)
+    if (shadow) images.push(shadow)
+    images.push(scene.add.image(post.position.x, post.position.y, key)
+      .setDepth(WORLD_RENDER_DEPTH.lamp).setDisplaySize(BODY_SIZE, BODY_SIZE))
+  }
+  return {
+    get visible() { return images[0]?.visible ?? false },
+    setVisible(visible: boolean) { for (const image of images) image.setVisible(visible) },
   }
 }
