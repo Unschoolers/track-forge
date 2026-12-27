@@ -13,6 +13,7 @@ const raceIconPaths = {
   car: 'M3 15v-3l2-2 2-5h10l2 5 2 2v3 M3 15h18v4h-3v-2H6v2H3z M5 10h14',
   timer: 'M9 2h6 M12 2v3 M19 6l2 2 M12 9v5l3 2 M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',
   ghost: 'M4 20V10a8 8 0 0 1 16 0v10l-4-3-4 3-4-3z M9 10h.01 M15 10h.01',
+  home: 'M3 10 12 3l9 7v11h-6v-7H9v7H3z',
   back: 'M15 5l-7 7 7 7',
   forward: 'M3 12h17M13 5l7 7-7 7',
   restart: 'M3.5 10A8.65 8.65 0 1 1 5 17 M3.5 3.5V10H10',

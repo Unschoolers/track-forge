@@ -1,23 +1,25 @@
 import type { RaceResult, RaceSessionSnapshot } from '@/application/race/raceSession'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, element } from '@/ui/dom'
 import { formatTrainingGap, formatTrainingTime } from '@/ui/format'
-import { createModalFrame } from './modalFrame'
+import { createCupFinishFrame, createCupFinishHero } from './cupFinishFrame'
 
 export function createCupTrainingResults(snapshot: RaceSessionSnapshot, result: RaceResult,
   actions: { readonly retry: () => void; readonly exit: () => void }): HTMLElement {
-  const frame = createModalFrame('Training', result.trackName, undefined, 'results-modal')
+  const frame = createCupFinishFrame(result.trackName, 'Cup training')
   const { telemetry } = snapshot
-  const summary = createUiSurface('section', 'setup-section')
-  summary.append(
-    element('span', 'setup-label', 'Run time'),
-    element('h3', undefined, formatTrainingTime(result.playerTime)),
-    element('p', 'cup-format-note', `Session best · ${formatTrainingTime(telemetry.bestLapTime)}`),
-    element('p', 'cup-format-note', `Last gap · ${formatTrainingGap(telemetry.trainingLapGap)}`),
+  const time = result.playerTime === null ? null : formatTrainingTime(result.playerTime)
+  const outcome = result.outcome === 'finished' ? 'Training complete' : 'Did not finish'
+  const detail = element('div', 'cup-finish-details')
+  const stats = element('dl', 'cup-finish-stats')
+  stats.append(
+    element('dt', '', 'Session best'), element('dd', '', formatTrainingTime(telemetry.bestLapTime)),
+    element('dt', '', 'Last gap'), element('dd', '', formatTrainingGap(telemetry.trainingLapGap)),
   )
-  frame.body.append(summary, element('p', 'cup-format-note', 'No Cup attempts, records or rewards are affected.'))
+  detail.append(stats, element('p', '', 'No Cup attempts, records or rewards are affected.'))
+  frame.body.append(createCupFinishHero(outcome, time), detail)
   frame.footer.append(
-    button('Back to Cup', 'exit-cup-training', actions.exit, 'button'),
-    button('Try again', 'retry-cup-training', actions.retry, 'button button-primary'),
+    button('Back to Cup', 'exit-cup-training', actions.exit, 'tf-menu-action'),
+    button('Try again', 'retry-cup-training', actions.retry, 'tf-menu-action tf-menu-action--primary'),
   )
   return frame.overlay
 }

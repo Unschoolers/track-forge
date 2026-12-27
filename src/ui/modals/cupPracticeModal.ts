@@ -3,6 +3,7 @@ import { createRaceIcon } from '@/ui/components/raceIcon'
 import type { AppSnapshot } from '@/application/appState'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
+import { createCupFinishFrame, createCupFinishHero } from './cupFinishFrame'
 import { createOfficialCupResults, cupTimeSeconds, type CupResultActions, type TrackFinish } from './officialCupResults'
 import { createModalFrame } from './modalFrame'
 
@@ -87,18 +88,18 @@ export function createCupPracticePicker(state: AppSnapshot, actions: PickerActio
 }
 
 const defaultPracticeRounds = 3
+const action = 'tf-menu-action'
+const primaryAction = `${action} tf-menu-action--primary`
 type PracticePresentation = NonNullable<AppSnapshot['cupPractice']>
-function practiceTime(practice: PracticePresentation, result: TrackFinish): string {
-  const seconds = cupTimeSeconds(practice, result)
-  if (seconds === null) return 'Round not completed'
-  const time = formatRaceTime(seconds)
-  return practice.certifying && practice.verifiedTimeMicros === undefined ? `Provisional · ${time}` : time
+function practiceOutcome(practice: PracticePresentation, time: string | null): string {
+  if (practice.status === 'loading') return 'Restarting round…'
+  if (practice.status === 'saving') return practice.certifying ? 'Verifying race…' : 'Saving practice receipt…'
+  return time === null ? 'Round not completed' : 'Round complete'
 }
 
 function practiceStatus(practice: PracticePresentation, notice: AppSnapshot['notice']): string {
   if (notice !== null && notice !== undefined) return notice
   if (practice.status === 'complete') return practice.certifying ? 'Server verified.' : 'Practice receipt saved.'
-  if (practice.status === 'saving') return practice.certifying ? 'Verifying race…' : 'Saving practice receipt…'
   return ''
 }
 
@@ -108,46 +109,53 @@ function practiceNextLabel(practice: PracticePresentation): string {
 }
 
 function practiceSubtitle(practice: PracticePresentation): string {
-  const label = practice.certifying ? 'PRIVATE CERTIFICATION' : 'PRIVATE PRACTICE'
+  const label = practice.certifying ? 'Private certification' : 'Private practice'
   return `${label} · Round ${practice.round} of ${practice.totalRounds ?? defaultPracticeRounds}`
 }
 
 function appendProofNotice(body: HTMLElement, practice: PracticePresentation): void {
   if (practice.certifying && practice.proofState === 'unconfirmed')
-    body.append(element('p', 'cup-format-note', 'Proof acceptance not confirmed. Keep this screen open and retry before exiting.'))
-}
-
-function practiceExitLabel(practice: PracticePresentation, done: boolean): string {
-  if (done) return 'Done'
-  return practice.proofState === 'accepted' && practice.status === 'ready' ? 'Save and exit' : 'Exit practice'
+    body.append(element('p', '', 'Proof acceptance not confirmed. Keep this screen open and retry.'))
 }
 
 export function createCupPracticeResults(state: Pick<AppSnapshot, 'cupPractice' | 'notice'>, result: TrackFinish, actions: CupResultActions): HTMLElement {
   const practice = state.cupPractice
   if (!practice) throw new Error('Missing practice presentation.')
   if (practice.competitive) return createOfficialCupResults(practice, result, actions)
-  const frame = createModalFrame(practice.title, practiceSubtitle(practice), undefined, 'results-modal')
-  frame.body.append(element('p', 'cup-format-note', result.trackName),
-    element('h3', '', practiceTime(practice, result)),
-    element('p', 'cup-format-note', 'No ranked result, XP, record or reward saved.'))
-  appendProofNotice(frame.body, practice)
-  const status = element('p', '', practiceStatus(practice, state.notice))
-  status.setAttribute('role', 'status')
-  frame.body.append(status)
+  const frame = createCupFinishFrame(result.trackName, `${practice.title} · ${practiceSubtitle(practice)}`)
+  const seconds = cupTimeSeconds(practice, result)
+  const time = seconds === null ? null : formatRaceTime(seconds)
+  const provisional = time && practice.certifying && practice.verifiedTimeMicros === undefined
+  const details = element('div', 'cup-finish-details')
+  details.setAttribute('role', 'status')
+  appendProofNotice(details, practice)
+  const status = practiceStatus(practice, state.notice)
+  if (status) details.append(element('p', '', status))
+  details.append(element('p', '', 'Unranked. No records, XP or rewards.'))
+  frame.body.append(createCupFinishHero(practiceOutcome(practice, time), time, provisional ? 'Provisional' : undefined), details)
   appendPracticeActions(frame.footer, practice, actions)
   return frame.overlay
 }
 
 function appendPracticeActions(footer: HTMLElement, practice: PracticePresentation, actions: CupResultActions): void {
-  const nextCertifiedRound = practice.certifying && practice.status === 'complete' && practice.round < (practice.totalRounds ?? 1)
-  const done = practice.status === 'complete' && !nextCertifiedRound
-  const finish = done && practice.certifying ? actions.next : actions.exit
-  footer.append(button(practiceExitLabel(practice, done), 'exit-cup-practice', finish, 'tf-menu-action'))
-  if (practice.status === 'retry' || (!practice.certifying && practice.status === 'ready')) {
-    const retry = button('Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action')
-    footer.append(retry)
+  if (practice.status === 'complete') {
+    appendCompletedPracticeActions(footer, practice, actions)
+    return
   }
-  if (practice.status === 'ready') footer.append(button(practiceNextLabel(practice),
-    'next-cup-practice', actions.next, 'tf-menu-action tf-menu-action--primary'))
-  if (nextCertifiedRound) footer.append(button('Next round', 'next-cup-practice', actions.next, 'tf-menu-action tf-menu-action--primary'))
+  const exit = practice.proofState === 'accepted' && practice.status === 'ready' ? 'Save and exit' : 'Exit practice'
+  footer.append(button(exit, 'exit-cup-practice', actions.exit, action))
+  if (practice.status === 'retry') footer.append(button('Retry round', 'retry-cup-practice', actions.retry, primaryAction))
+  if (practice.status !== 'ready') return
+  if (!practice.certifying) footer.append(button('Retry round', 'retry-cup-practice', actions.retry, action))
+  footer.append(button(practiceNextLabel(practice), 'next-cup-practice', actions.next, primaryAction))
+}
+
+function appendCompletedPracticeActions(footer: HTMLElement, practice: PracticePresentation, actions: CupResultActions): void {
+  const nextCertifiedRound = practice.certifying && practice.round < (practice.totalRounds ?? 1)
+  if (nextCertifiedRound) {
+    footer.append(button('Exit practice', 'exit-cup-practice', actions.exit, action),
+      button('Next round', 'next-cup-practice', actions.next, primaryAction))
+    return
+  }
+  footer.append(button('Done', 'exit-cup-practice', practice.certifying ? actions.next : actions.exit, primaryAction))
 }

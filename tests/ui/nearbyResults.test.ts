@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
-import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
+import { NearbyReactions, REACTION_VISIBLE_MS } from '@/application/multiplayer/nearbyReactions'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { RaceResult } from '@/application/race/raceSession'
 import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
@@ -42,13 +42,14 @@ function setup(outcome: RaceResult['outcome'] = 'finished', playerCount = 2) {
 describe('nearby race result celebration', () => {
   it('waits for the final placing before awarding the same champion celebration as solo', () => {
     const { view, rival, update, cleanup } = setup()
-    expect(view.querySelector('.modal-title')?.textContent).toBe('NEARBY RACE RESULTS')
+    expect(view.querySelector('.modal-title')?.textContent).toBe('FINISHED')
+    expect(view.querySelector('.nearby-results-track')?.textContent).toBe('Test Rally')
+    expect(view.querySelector('.race-finish-time')?.textContent).toContain('00:42.000')
     expect(view.querySelector('[data-result-celebration]')).toBeNull()
     rival.time = 44
     update()
     expect(view.querySelector('.modal-title')?.textContent).toBe('VICTORY!')
-    expect(view.querySelector('[data-result-celebration="victory"]')?.textContent).toContain('CHAMPION')
-    expect(view.querySelector('.race-finish-medal')?.textContent).toContain('GOLD')
+    expect(view.querySelector('[data-result-celebration="victory"]')?.textContent).toContain('GOLD MEDAL')
     cleanup()
   })
 
@@ -57,9 +58,9 @@ describe('nearby race result celebration', () => {
     rival.time = 38
     update()
     expect(view.querySelector('.modal-title')?.textContent).toBe('FINISHED 2ND')
-    expect(view.querySelector('[data-medal="SILVER"]')?.textContent).toContain('2ND PLACE')
+    expect(view.querySelector('[data-medal="SILVER"]')?.textContent).toContain('SILVER MEDAL')
     expect(view.querySelector('[data-result-celebration="victory"]')).toBeNull()
-    expect(view.textContent).toContain('Behind winner · +00:04.000')
+    expect(view.textContent).toContain('+00:04.000 to winner')
     cleanup()
   })
 
@@ -69,6 +70,7 @@ describe('nearby race result celebration', () => {
     update()
     expect(view.querySelector('.modal-title')?.textContent).toBe('SUNK')
     expect(view.querySelector('[data-medal]')).toBeNull()
+    expect(view.querySelector('.race-finish-time')).toBeNull()
     cleanup()
   })
 
@@ -87,6 +89,32 @@ describe('nearby race result celebration', () => {
   })
 })
 
+it('keeps the live standings behind a touch action and restores the summary and focus on Back', () => {
+  const { view, rival, update, cleanup } = setup()
+  document.body.append(view)
+  try {
+    const open = view.querySelector<HTMLButtonElement>('[data-action="nearby-open-standings"]')
+    const list = view.querySelector('.nearby-player-tiles')
+    expect(list?.closest('[hidden]')).not.toBeNull()
+    open?.click()
+    expect(list?.closest('[hidden]')).toBeNull()
+    expect(open?.closest('[hidden]')).not.toBeNull()
+    expect(view.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    const close = view.querySelector<HTMLButtonElement>('[data-action="nearby-close-standings"]')
+    expect(document.activeElement).toBe(close)
+    rival.time = 38
+    update()
+    expect(list?.firstElementChild?.getAttribute('data-slot')).toBe('1')
+    close?.click()
+    expect(list?.closest('[hidden]')).not.toBeNull()
+    expect(document.activeElement).toBe(open)
+    expect(view.querySelector('.modal-title')?.textContent).toBe('FINISHED 2ND')
+  } finally {
+    cleanup()
+    view.remove()
+  }
+})
+
 it('keeps all eight reaction stages attached to their racer across standings updates', () => {
   const { view, rival, nearby, update, cleanup } = setup('finished', 8)
   expect(view.querySelectorAll('.nearby-player-tile')).toHaveLength(8)
@@ -101,6 +129,26 @@ it('keeps all eight reaction stages attached to their racer across standings upd
   expect(stage?.querySelector('.nearby-reaction-pop')).toBe(active)
   expect(view.querySelector('.modal-footer .nearby-reaction-dock')).toBeTruthy()
   cleanup()
+})
+
+it('shows the latest reaction on the summary and clears it when its racer animation expires', () => {
+  vi.useFakeTimers()
+  const { view, nearby, cleanup } = setup('finished', 3)
+  try {
+    const activity = view.querySelector('.nearby-reaction-activity')
+    expect(activity?.textContent).toBe('')
+    nearby.reactions.receive({ type: 'reaction', slot: 1, round: 0, sequence: 1, reaction: 'angry' }, false, 1)
+    expect(activity?.textContent).toBe('Player 2 reacted: angry')
+    vi.advanceTimersByTime(500)
+    nearby.reactions.receive({ type: 'reaction', slot: 2, round: 0, sequence: 1, reaction: 'smile' }, false, 2)
+    vi.advanceTimersByTime(REACTION_VISIBLE_MS - 500)
+    expect(activity?.textContent).toBe('Racer 2 reacted: smile')
+    vi.advanceTimersByTime(500)
+    expect(activity?.textContent).toBe('')
+  } finally {
+    cleanup()
+    vi.useRealTimers()
+  }
 })
 
 it('reuses a reaction stage without duplicating its idle topper when a slot returns', () => {

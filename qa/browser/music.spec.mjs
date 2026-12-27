@@ -160,6 +160,7 @@ test('onboarding persists identity and bundled music survives race, pause and fo
   })
   await pause.getByRole('button', { name: 'ABANDON RACE', exact: true }).tap()
   await expect(page.getByRole('dialog', { name: 'RACE ABANDONED' })).toBeVisible()
+  await page.locator('[data-action="result-options"]').tap()
   await page.locator('[data-action="change-track"]').tap()
   await page.locator('.track-library-modal .modal-close').tap()
   await expect.poll(async () => (await music())?.playing).toEqual([expect.stringMatching(menuTrack)])

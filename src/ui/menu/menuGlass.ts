@@ -124,7 +124,8 @@ function opticalSurfaces(screen: HTMLElement, visibility: ReturnType<typeof obse
 function createLens(surface: HTMLElement, group: boolean, card: boolean, backdrop: string, high: boolean): HTMLElement {
   const panel = document.createElement('lg-panel')
   panel.setAttribute('aria-hidden', 'true')
-  panel.setAttribute('backdrop', backdrop)
+  // A results sheet is opaque. Its controls must sample the visible sheet, not the car behind it.
+  panel.setAttribute('backdrop', surface.closest('.result-sheet') ? '.result-sheet:not([hidden])' : backdrop)
   panel.setAttribute('radius', surface.matches('.modal-close, .options-release-notes-button, .track-icon-action, .tf-menu-icon-action, .quest-reward, .title-screen__start') ? 'capsule' : '18')
   const kind = surface.matches('.title-screen__start') ? 'artwork' : group ? 'group' : 'action'
   const optics = glassOptics(kind, high)

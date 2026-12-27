@@ -154,6 +154,7 @@ export class DialogController {
 export function rewardBackControl(root: ParentNode): HTMLButtonElement | null {
   return root.querySelector<HTMLButtonElement>('.paint-reward-reveal [data-action="dismiss-paint-reward"]') ??
     root.querySelector<HTMLButtonElement>('.racer-reward-modal [data-action="racer-reveal-skip"]:not([hidden]), .racer-reward-modal [data-action="racer-reveal-flip"]:not([hidden])') ??
+    root.querySelector<HTMLButtonElement>('.results-splits-open [data-action="close-race-splits"], .result-sheet:not([hidden]) .result-sheet-back') ??
     root.querySelector<HTMLButtonElement>('.forge-pass .modal-back, [data-navigation-screen] .modal-back')
 }
 

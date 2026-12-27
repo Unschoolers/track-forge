@@ -1,3 +1,4 @@
+import { titleArtworkByCar } from '@/presentation/titleArtwork'
 import type { CupBoard } from '@/domain/race/cupLeaderboard'
 import { decodeOfficialAttempt } from '@/application/race/officialCupTransport'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
@@ -306,6 +307,13 @@ export class CupResultsPresenter {
     const snapshot = this.runtime.raceSession.snapshot()
     const { result, setup } = snapshot
     if (!result) return undefined
+    const screen = this.buildResults(state, snapshot, result)
+    if (setup) screen.style.setProperty('--session-artwork-image', `url("${titleArtworkByCar[setup.car]}")`)
+    return screen
+  }
+
+  private buildResults(state: AppSnapshot, snapshot: RaceSessionSnapshot, result: RaceResult): HTMLElement {
+    const { setup } = snapshot
     if (setup?.cupTraining) return createCupTrainingResults(snapshot, result, {
       retry: () => this.controller.dispatch({ type: 'restart-race' }),
       exit: () => this.controller.dispatch({ type: 'go-home' }),

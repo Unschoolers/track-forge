@@ -1058,9 +1058,11 @@ describe('race UI flow', () => {
     expect(root.querySelector('[data-results-standings]')?.textContent).toContain(
       '01:02.500',
     )
-    root.querySelector<HTMLButtonElement>('.modal-header [data-action="change-track"]')?.click()
+    requiredElement(root, '[data-action="result-options"]').click()
+    requiredElement(root, '.result-options [data-action="change-track"]').click()
+    requiredElement(root, '[data-action="close-result-options"]').click()
     expect(controller.dispatch).toHaveBeenCalledWith({ type: 'open-track-library', purpose: 'race' })
-    root.querySelector<HTMLButtonElement>('.modal-footer [data-action="results-home"]')?.click()
+    root.querySelector<HTMLButtonElement>('.modal-header [data-action="results-home"]')?.click()
     expect(controller.dispatch).toHaveBeenCalledWith({ type: 'go-home' })
     root.querySelector<HTMLButtonElement>('[data-action="retry-race"]')?.click()
     expect(root.querySelector('[data-action="edit-race-track"]')).toBeNull()

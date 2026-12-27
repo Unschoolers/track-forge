@@ -63,6 +63,7 @@ for (const scenario of scenarios) {
         await page.getByRole('dialog', { name: 'Race paused' })
           .getByRole('button', { name: 'ABANDON RACE', exact: true }).click()
         await expect(page.getByRole('dialog', { name: 'RACE ABANDONED' })).toBeVisible()
+        await page.locator('[data-action="result-options"]').click()
         await page.locator('[data-action="change-track"]').click()
         await page.locator('.track-library-modal .modal-close').click()
       }

@@ -60,6 +60,7 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   const race = () => page.evaluate(() => window.__trackForgeQa?.snapshot().race)
   const expectSplits = async () => {
     await page.evaluate(() => window.__trackForgeQa.advanceRace(16))
+    await results.locator('[data-action="race-details"]').click()
     const openSplits = results.locator('[data-action="open-race-splits"]')
     await expect(openSplits).toBeVisible({ timeout: 18_000 })
     await openSplits.click()
@@ -88,6 +89,7 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   await expectSplits()
   await expect(results.getByText('BEST GHOST SAVED')).toBeVisible()
 
+  await results.locator('[data-action="close-race-details"]').click()
   // Session-level tests cover ghost/normal mode completion; this browser smoke
   // protects the editor -> saved route -> race HUD/results boundary only.
   await expect(results.getByRole('button', { name: 'RACE GHOST', exact: true })).toBeEnabled()

@@ -4,7 +4,8 @@ import { MAX_VERIFIED_CUP_RESTARTS } from '@/domain/race/weeklyCupConfiguration'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
-import { createModalFrame, type ModalFrame } from './modalFrame'
+import { createCupFinishFrame, createCupFinishHero } from './cupFinishFrame'
+import type { ModalFrame } from './modalFrame'
 
 export type TrackFinish = Pick<RaceResult, 'playerTime' | 'trackName'>
 type Finish = NonNullable<AppSnapshot['cupPractice']>
@@ -50,23 +51,6 @@ function finishHeading(finish: Finish): string {
   if (finish.status === 'saving') return 'Checking time…'
   if (finish.proofState) return 'Time pending'
   return 'Track complete'
-}
-
-function timing(finish: Finish, result: TrackFinish): HTMLElement {
-  const hero = element('div', 'cup-finish-timing')
-  const seconds = cupTimeSeconds(finish, result)
-  hero.append(element('h3', 'cup-finish-heading', finishHeading(finish)))
-  if (seconds !== null) {
-    const time = formatRaceTime(seconds)
-    const dot = time.indexOf('.')
-    const value = element('strong', 'cup-finish-time', time.slice(0, dot))
-    value.append(element('span', '', time.slice(dot)))
-    hero.append(value)
-  }
-  const track = element('div', 'cup-finish-track', result.trackName)
-  if (finish.status === 'ready') track.append(element('span', '', ' · Provisional'))
-  hero.append(track)
-  return hero
 }
 
 function confirmationCopy(finish: Finish, restart: boolean): string {
@@ -116,16 +100,17 @@ function trackChoices(frame: ModalFrame, finish: Finish, actions: CupResultActio
 }
 
 export function createOfficialCupResults(finish: Finish, result: TrackFinish, actions: CupResultActions): HTMLElement {
-  const frame = createModalFrame(finish.title, '', undefined, 'results-modal cup-finish', 'screen')
+  const step = finish.totalRounds ? `Track ${finish.round} of ${finish.totalRounds}` : `Track ${finish.round}`
+  const frame = createCupFinishFrame(result.trackName, `${finish.title} · ${step}`, 'screen')
   let onBack = actions.exit
   const back = button('', 'close-dialog', () => onBack(), 'modal-close modal-back')
   back.setAttribute('aria-label', 'Back to Cup')
   back.append(createRaceIcon('back', 'cup-finish-icon'))
   frame.header.prepend(back)
-  const step = finish.totalRounds ? `Track ${finish.round} of ${finish.totalRounds}` : `Track ${finish.round}`
-  frame.header.append(element('span', 'cup-finish-step', step))
   frame.body.setAttribute('role', 'status')
-  frame.body.append(timing(finish, result))
+  const seconds = cupTimeSeconds(finish, result)
+  const time = seconds === null ? null : formatRaceTime(seconds)
+  frame.body.append(createCupFinishHero(finishHeading(finish), time, finish.status === 'ready' && time ? 'Provisional' : undefined))
   if (finish.status === 'retry' || (finish.status === 'ready' && !finish.proofState)) {
     onBack = trackChoices(frame, finish, actions, back)
     return frame.overlay

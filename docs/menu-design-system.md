@@ -309,3 +309,11 @@ Cup, personal, creator and friend preparation use the equipped car artwork and t
 The orange W and sweeping tracks sit 4% of the visible icon width left of center. Android adaptive icons put the tread background and transparent foreground in separate layers. Keep both launcher XML files and all five legacy density sets in sync. The PWA has regular 192 and 512 px icons plus a padded maskable 512 px icon.
 
 Use `public/icons/wheeligans-mark.png` for the shared collectible card seal. Its transparent background lets each card's artwork show through the tracks. Keep the square launcher artwork out of the seal.
+
+## Race finishes and rematch tuning
+
+Use the finished car’s static harbor artwork as the Results backdrop. The track, outcome, elapsed time and comparison take priority. Keep the central car clear on phones and put normal results beside it in landscape. Official Cup verification, remaining restarts, ranked proof warnings and challenge replies stay visible when applicable. Only confirmed receipts supply mastery and XP.
+
+Race details, standings and extra actions use one dialog with a dense sheet. Hide inactive sections from keyboard navigation and optical mounting. Returning from splits restores the initiating sheet and its focus. Sheet controls sample the visible sheet. Standings and times remain plain content. Nearby reactions stay available on the summary.
+
+Tune Car after a race uses the Shop floor and equipped Garage artwork. Keep the budget and five stat controls visible before numeric details. Each stepper uses one shared glass group. A changed build requires Save before Race again. Other Garage entry points keep their own save and restart behavior.

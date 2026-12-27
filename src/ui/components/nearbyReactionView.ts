@@ -19,6 +19,35 @@ function createReactionSlot(slot: number): ReactionSlot {
   return { stage, pending: undefined, timer: undefined, active: undefined }
 }
 
+function createReactionActivity() {
+  const notice = element('p', 'nearby-reaction-activity')
+  notice.setAttribute('role', 'status')
+  let latest: HTMLElement | undefined
+  return {
+    notice,
+    show(node: HTMLElement, label: string, reaction: RaceReaction) {
+      latest = node
+      notice.replaceChildren(createRaceReaction(reaction, true), element('span', 'nearby-reaction-label', label),
+        element('span', 'visually-hidden', ` reacted: ${reaction}`))
+    },
+    clear(node?: HTMLElement) {
+      if (node && node !== latest) return
+      latest = undefined
+      notice.replaceChildren()
+    },
+  }
+}
+
+function createReactionPop(event: ReceivedReaction, label: string): HTMLElement {
+  const pop = element('div', 'nearby-reaction-pop')
+  pop.dataset.slot = String(event.slot)
+  pop.setAttribute('aria-label', `${label}: ${event.reaction}`)
+  const icon = createRaceReaction(event.reaction)
+  icon.classList.add('nearby-reaction-emoji')
+  pop.append(icon)
+  return pop
+}
+
 /** One independent, bounded playback queue per racer, for hosts and guests alike. */
 export function createNearbyReactionView(
   reactions: NearbyReactions,
@@ -31,6 +60,7 @@ export function createNearbyReactionView(
   dock.setAttribute('aria-label', 'Send a race reaction')
   const controls: HTMLButtonElement[] = []
   const slots = new Map<number, ReactionSlot>()
+  const activity = createReactionActivity()
   let cooldown: ReturnType<typeof setTimeout> | undefined
 
   function refresh(): void {
@@ -66,18 +96,16 @@ export function createNearbyReactionView(
     const event = slot.pending
     if (slot.active || !event) return
     slot.pending = undefined
-    const node = element('div', 'nearby-reaction-pop')
-    node.dataset.slot = String(event.slot)
-    const icon = createRaceReaction(event.reaction)
-    icon.classList.add('nearby-reaction-emoji')
-    node.setAttribute('aria-label', `${label(event.slot)}: ${event.reaction}`)
-    node.append(icon)
+    const racerName = label(event.slot)
+    const node = createReactionPop(event, racerName)
     slot.stage.append(node)
     slot.active = node
+    activity.show(node, racerName, event.reaction)
     slot.timer = setTimeout(() => {
       node.remove()
       slot.active = undefined
       slot.timer = undefined
+      activity.clear(node)
       advance(slot)
     }, REACTION_VISIBLE_MS)
   }
@@ -90,6 +118,7 @@ export function createNearbyReactionView(
 
   function clear(): void {
     clearTimeout(cooldown)
+    activity.clear()
     for (const slot of slots.values()) {
       clearTimeout(slot.timer)
       slot.active?.remove()
@@ -103,6 +132,6 @@ export function createNearbyReactionView(
   for (const event of reactions.recent()) receive(event)
   root.append(dock)
   refresh()
-  return { element: root, stageFor: (slot: number) => slotFor(slot).stage, refresh, clear,
+  return { element: root, activity: activity.notice, stageFor: (slot: number) => slotFor(slot).stage, refresh, clear,
     cleanup: () => { unsubscribe(); clear(); slots.clear() } }
 }
