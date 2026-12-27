@@ -35,7 +35,8 @@ import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
 import { createModalFrame, setModalTitle } from '@/ui/modals/modalFrame'
 import { createGarageCardViewer, type GarageCardViewer } from './garageCardViewer'
 import { renderGarageRacerCollection } from './garageRacerCollection'
-import { createGarageTuningPanel, updateGarageRematchActions } from './garageTuningPanel'
+import { createGaragePrompt, createGarageReset } from './garagePrompt'
+import { createGarageTuningPanel, setRematchLabel } from './garageTuningPanel'
 import { GarageShopAvailability } from './garageShopAvailability'
 import type { ReadShopTrialConfig } from '@/application/race/shopTrialConfig'
 
@@ -63,7 +64,7 @@ function garageModePresentation(mode: GarageMode, car: CarId) {
   const resultRematch = mode === true
   const tuneOnly = resultRematch || weeklyPreparation
   const pauseRetry = mode === 'pause'
-  const saveOnStart = pauseRetry || weeklyPreparation
+  const saveOnStart = pauseRetry || tuneOnly
   return {
     weeklyPreparation, tuneOnly, stockCup, resultRematch, lockCar: tuneOnly || stockCup, saveOnStart,
     title: weeklyPreparation ? `Tune ${CAR_SPECS[car].name} Car` : tuneOnly ? 'Tune car' : 'Garage',
@@ -173,7 +174,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     tune: (attribute, delta) => {
       const { draft, selected } = state
       const next = draft[selected][attribute] + delta
-      if (next < PLAYER_STAT_MIN || next > PLAYER_STAT_MAX || (delta > 0 && remaining(selected) === 0)) return
+      if (next < PLAYER_STAT_MIN || next > PLAYER_STAT_MAX || (delta > remaining(selected))) return
       draft[selected] = { ...draft[selected], [attribute]: next }
       update()
     },
@@ -182,6 +183,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const footer = createGarageFooter(frame, state, mode, actions, {
     update, changed, saveDraft: () => saveGarageDraft(context), cancelBack: () => cancelGarageBack(context),
   })
+  if (mode.resultRematch) view.tuning.heading.append(footer.reset)
   const context: GarageContext = { state, frame, mode, rematch, actions, view, footer, changed, remaining, update, clearHistory, setTab }
   refreshers.set(frame.overlay, (snapshot, nextNotice) => refreshGarage(context, snapshot, nextNotice))
   if (restoreShop?.car === initialCar && shopAvailable(actions, mode)) {
@@ -296,35 +298,33 @@ function createGarageFooter(frame: GarageFrame, state: GarageState, mode: Garage
   update: () => void; saveDraft: () => boolean; changed: (car: CarId) => boolean; cancelBack: () => void
 }) {
   const { startLabel, startAction, saveStyle, startStyle, saveOnStart } = mode
-  const { update, saveDraft, changed, cancelBack } = callbacks
-  const reset = createMenuAction('Reset build', 'garage-reset', () => { clearPreview(state); state.draft[state.selected] = DEFAULT_PLAYER_BUILDS[state.selected]; update() })
-  reset.setAttribute('aria-label', 'Reset selected car')
-  const status = element('p', mode.resultRematch ? 'visually-hidden' : 'garage-save-status')
+  const { update, saveDraft, changed } = callbacks
+  const applyReset = () => {
+    clearPreview(state)
+    state.draft[state.selected] = DEFAULT_PLAYER_BUILDS[state.selected]
+    update()
+    reset.focus()
+  }
+  const reset = createGarageReset(mode.resultRematch, () => prompt.show('reset'), applyReset)
+  const status = element('p', 'garage-save-status')
   status.setAttribute('role', 'status')
-  const save = createMenuAction('Save', 'garage-save', () => {
-    if (saveDraft() && mode.resultRematch && !raceAgain.hidden) raceAgain.focus({ preventScroll: true })
-  }, saveStyle)
+  const save = createMenuAction('Save', 'garage-save', saveDraft, saveStyle)
   skipMenuClick(save)
   const raceAgain = createMenuAction(startLabel, startAction, () => {
     const needsSave = CAR_IDS.some(changed) || state.retrySaveRequired
     if (needsSave && saveOnStart) skipMenuClick(raceAgain)
     else delete raceAgain.dataset.skipMenuClick
-    if (needsSave && (!saveOnStart || !saveDraft())) return
+    if (needsSave && mode.resultRematch) {
+      setRematchLabel(raceAgain, 'Saving…')
+      raceAgain.disabled = true
+    }
+    if (needsSave && (!saveOnStart || !saveDraft())) { update(); return }
     actions.raceAgain?.()
   }, startStyle)
-  const confirmation = createUiSurface('section', 'garage-leave-confirmation')
-  confirmation.hidden = true
-  const keep = createMenuAction('Keep editing', 'garage-keep-editing', cancelBack)
-  const saveAndLeave = createMenuAction('Save and leave', 'garage-save-leave', () => { if (saveDraft()) actions.close() }, 'primary')
-  skipMenuClick(saveAndLeave)
-  confirmation.append(element('h3', undefined, 'Unsaved tuning changes'),
-    element('p', 'modal-subtitle', 'Save your changes or discard them before leaving.'),
-    keep,
-    createMenuAction('Discard changes', 'garage-discard', actions.close),
-    saveAndLeave)
-  frame.body.prepend(confirmation)
-  frame.footer.append(status, reset, save, raceAgain)
-  return { reset, status, save, raceAgain, confirmation, keep }
+  const prompt = createGaragePrompt(frame.body, callbacks, actions.close, applyReset)
+  if (!mode.resultRematch) frame.footer.append(status, reset, save)
+  frame.footer.append(raceAgain)
+  return { reset, status, save, raceAgain, ...prompt }
 }
 
 function saveGarageDraft(context: GarageContext): boolean {
@@ -345,10 +345,11 @@ function cancelGarageBack(context: GarageContext): void {
   const { frame, update, footer: { confirmation } } = context
   confirmation.hidden = true
   update()
-  frame.header.querySelector<HTMLButtonElement>('.modal-back')?.focus()
+  if (confirmation.dataset.prompt === 'reset') context.footer.reset.focus()
+  else frame.header.querySelector<HTMLButtonElement>('.modal-back')?.focus()
 }
 function requestGarageBack(context: GarageContext): void {
-  const { state, actions, changed, update, setTab, footer: { confirmation, keep } } = context
+  const { state, actions, changed, setTab, footer: { confirmation, show } } = context
   if (state.equipment.dismiss()) return
   if (state.cardViewer) { state.cardViewer.dismiss(); return }
   if (!confirmation.hidden) { cancelGarageBack(context); return }
@@ -357,9 +358,7 @@ function requestGarageBack(context: GarageContext): void {
   if (state.activeTab === 'shop') { closeGarageShop(context); return }
   clearPreview(state)
   if (!CAR_IDS.some(changed)) { disposeSkinPreview(state); actions.close(); return }
-  confirmation.hidden = false
-  update()
-  keep.focus()
+  show('leave')
 }
 
 function setGarageTab(context: GarageContext, tab: GarageTab): void {
@@ -783,8 +782,9 @@ function updateGarageFooter(context: GarageContext, edits: number): void {
   save.disabled = edits === 0
   raceAgain.hidden = !actions.raceAgain || !rematch || isPaintSubpage(state.activeTab) || state.activeTab === 'reactions'
   raceAgain.disabled = !saveOnStart && edits > 0
-  if (resultRematch) updateGarageRematchActions(save, raceAgain, edits > 0)
-  if (saveOnStart) raceAgain.textContent = edits || state.retrySaveRequired
+  const dirty = edits > 0 || state.retrySaveRequired
+  if (resultRematch) setRematchLabel(raceAgain, dirty ? 'Save & race' : startLabel)
+  else if (saveOnStart) raceAgain.textContent = dirty
     ? weeklyPreparation ? 'Save & start Weekly Cup' : 'Save & retry'
     : startLabel
   status.textContent = footerStatus(edits, state.activeTab, state.paintSnapshot)

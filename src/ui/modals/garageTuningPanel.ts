@@ -24,18 +24,10 @@ export function performanceReadouts(car: CarId, build: PlayerStatAllocation): Re
   }
 }
 
-export function updateGarageRematchActions(save: HTMLButtonElement, raceAgain: HTMLButtonElement, edited: boolean): void {
-  const label = [...save.childNodes].find(node => node.nodeType === Node.TEXT_NODE)
-  if (label) label.textContent = edited ? 'Save' : 'Saved'
-  if (!raceAgain.querySelector('.home-hero-icon')) raceAgain.prepend(createHomeHeroIcon('race'))
-  setActionEmphasis(save, edited)
-  setActionEmphasis(raceAgain, !edited)
-}
-
-function setActionEmphasis(control: HTMLButtonElement, primary: boolean): void {
-  control.classList.toggle('tf-menu-action--primary', primary)
-  control.classList.toggle('tf-menu-action--secondary', !primary)
-  control.dataset.menuActionIntent = primary ? 'primary' : 'secondary'
+export function setRematchLabel(control: HTMLButtonElement, text: string): void {
+  const label = [...control.childNodes].find(node => node.nodeType === Node.TEXT_NODE)
+  if (label) label.textContent = text
+  if (!control.querySelector('.home-hero-icon')) control.prepend(createHomeHeroIcon('race'))
 }
 
 function createTuningRow(attribute: PlayerAttribute, onChange: (attribute: PlayerAttribute, delta: number) => void,
@@ -45,6 +37,20 @@ function createTuningRow(attribute: PlayerAttribute, onChange: (attribute: Playe
   const value = element('strong', 'garage-stat-value')
   const meter = element('span', 'garage-stat-meter')
   meter.setAttribute('aria-hidden', 'true')
+  const slider = rematch ? element('input', 'garage-stat-slider') : undefined
+  if (slider) {
+    slider.type = 'range'
+    slider.min = String(PLAYER_STAT_MIN)
+    slider.max = String(PLAYER_STAT_MAX)
+    slider.setAttribute('aria-label', labels[attribute])
+    slider.addEventListener('input', () => {
+      const current = Number(value.textContent)
+      const target = Math.min(slider.valueAsNumber, Number(slider.dataset.limit))
+      slider.valueAsNumber = target
+      if (target !== current) onChange(attribute, target - current)
+    })
+    row.append(slider)
+  }
   const segments = Array.from({ length: PLAYER_STAT_MAX }, () => element('span'))
   meter.append(...segments)
   const minus = createMenuAction('−', `garage-minus-${attribute}`, () => onChange(attribute, -1))
@@ -57,7 +63,7 @@ function createTuningRow(attribute: PlayerAttribute, onChange: (attribute: Playe
     stepper.append(minus, value, plus)
     row.append(stepper)
   } else row.append(minus, value, plus)
-  return { row, attribute, minus, plus, value, segments }
+  return { row, attribute, minus, plus, value, segments, slider }
 }
 
 export function createGarageTuningPanel(onChange: (attribute: PlayerAttribute, delta: number) => void, rematch = false) {
@@ -112,11 +118,15 @@ export function createGarageTuningPanel(onChange: (attribute: PlayerAttribute, d
     const readouts = performanceReadouts(selected, build)
     const factoryReadouts = performanceReadouts(selected, DEFAULT_PLAYER_BUILDS[selected])
     tuneContext.textContent = `${CAR_SPECS[selected].name} · ${CAR_SPECS[selected].role}`
-    for (const { attribute, minus, plus, value, segments } of rows) {
+    for (const { attribute, minus, plus, value, segments, slider } of rows) {
       const detail = detailRows.get(attribute)
       if (detail) detail.textContent = `${labels[attribute]} · Factory ${factoryReadouts[attribute]} · Current ${readouts[attribute]}`
       const points = build[attribute]
       const factory = DEFAULT_PLAYER_BUILDS[selected][attribute]
+      if (slider) {
+        slider.valueAsNumber = points
+        slider.dataset.limit = String(points + available)
+      }
       value.textContent = String(points)
       value.setAttribute('aria-label', `${labels[attribute]}: ${points} of ${PLAYER_STAT_MAX}, factory ${factory}`)
       minus.disabled = points <= PLAYER_STAT_MIN
@@ -129,5 +139,5 @@ export function createGarageTuningPanel(onChange: (attribute: PlayerAttribute, d
     }
   }
 
-  return { element: panel, update }
+  return { element: panel, heading, update }
 }
