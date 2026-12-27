@@ -1,11 +1,11 @@
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import { distance } from '@/domain/geometry/math'
-import { isSurfaceId, type Anchor, type RoadSplit, type Track, type TrackPoint } from '@/domain/model'
+import { isSurfaceId, type Anchor, type RoadSplit, type Track, type TrackPoint, type Vector2 } from '@/domain/model'
 import { buildRoadArmPath, tangentAt } from './pathBuilder'
 import { isRecoveryCheckpointRatio, recoveryCheckpointIndex } from './recoveryCheckpoints'
 import { MAX_ROAD_CONTROL_LENGTH } from './roadLength'
 import type { CompiledSplit, RoadPath, RoadPathPoint } from './roadPathTypes'
-import { roadSplitCrossingMessage } from './roadSplitCrossings'
+import { roadSplitCrossingIssues } from './roadSplitCrossings'
 import { MAX_ROAD_CONTROLS, MAX_ROAD_SPLITS } from './roadSplitLimits'
 
 const MAX_COORDINATE = 10_000_000
@@ -18,6 +18,27 @@ const elevatedSamples = new WeakMap<RoadPath['roadSurface'], Uint32Array>()
 
 type SplitGateInput = Pick<Track, 'start' | 'recoveryCheckpoints' | 'routeKind'>
 type SplitValidationInput = SplitGateInput & Pick<Track, 'points' | 'splits'>
+
+const REDRAW_SPLIT = 'Remove and redraw the alternate route'
+const INVALID_SPLIT_CONTROLS = 'Invalid alternate road controls'
+const INVALID_SECTION_IDS = 'Split endpoints need unique road section IDs'
+const INVALID_SPLIT_IDS = 'Split IDs must be unique'
+const INVALID_SPLIT_ENDPOINT = 'A split endpoint must be on a retained road section'
+const editorActions: Readonly<Partial<Record<string, string>>> = {
+  [INVALID_SPLIT_CONTROLS]: REDRAW_SPLIT,
+  [INVALID_SECTION_IDS]: 'Reattach the split endpoints to the main road',
+  [INVALID_SPLIT_IDS]: REDRAW_SPLIT,
+  [INVALID_SPLIT_ENDPOINT]: 'Reattach the split endpoints to the main road',
+  'Too many road controls': 'Remove some road points or an alternate route',
+  'Too many alternate roads': 'Remove an alternate route',
+  'Road split intervals cannot overlap': 'Move the split so the alternate routes do not overlap',
+}
+
+interface SplitIssue {
+  readonly message: string
+  readonly position?: Vector2
+  readonly sectionId?: string
+}
 
 interface Section {
   readonly first: number
@@ -83,13 +104,22 @@ export function splitAnchorAtSample(path: RoadPath, index: number): Anchor | und
   return { sectionId: point.sectionId, fraction: (point.distance - section.startDistance) / length }
 }
 
-export function splitSectionReferencesValid(points: readonly TrackPoint[], splits: readonly RoadSplit[]): boolean {
+function uniqueSectionIds(points: readonly TrackPoint[]): ReadonlySet<string> | undefined {
   const ids = new Set<string>()
   for (const point of points) {
-    if (!point.id || ids.has(point.id)) return false
+    if (!point.id || ids.has(point.id)) return undefined
     ids.add(point.id)
   }
-  return splits.every(split => ids.has(split.entry.sectionId) && ids.has(split.exit.sectionId))
+  return ids
+}
+
+function splitReferencesValid(ids: ReadonlySet<string>, split: RoadSplit): boolean {
+  return ids.has(split.entry.sectionId) && ids.has(split.exit.sectionId)
+}
+
+export function splitSectionReferencesValid(points: readonly TrackPoint[], splits: readonly RoadSplit[]): boolean {
+  const ids = uniqueSectionIds(points)
+  return !!ids && splits.every(split => splitReferencesValid(ids, split))
 }
 
 function validBranchControl(point: TrackPoint): boolean {
@@ -137,7 +167,7 @@ function branchAt(main: RoadPath, split: RoadSplit, remainingLength: number): Co
   const exitIndex = resolveSplitAnchor(main, split.exit)
   const first = main.points[entryIndex]
   const last = main.points[exitIndex]
-  if (!first || !last) return 'A split endpoint must be on a retained road section'
+  if (!first || !last) return INVALID_SPLIT_ENDPOINT
   if (entryIndex >= exitIndex) return 'Rejoin after the split'
   if (!groundThrough(main, entryIndex, exitIndex)) return 'Keep both routes on ground-level road'
   const interior = split.interior.map((point, index) => ({ ...point, id: point.id ?? `point-${index}` }))
@@ -151,46 +181,82 @@ function branchAt(main: RoadPath, split: RoadSplit, remainingLength: number): Co
   return { id: split.id, entryIndex, exitIndex, path }
 }
 
-function pairedBranches(path: RoadPath, splits: readonly RoadSplit[]): readonly CompiledSplit[] | string {
-  if (splits.length > MAX_ROAD_SPLITS) return 'Too many alternate roads'
+function locatedSplitIssue(message: string, sample?: RoadPathPoint, position: Vector2 | undefined = sample): SplitIssue {
+  return { message, ...(position ? { position: { x: position.x, y: position.y } } : {}), ...(sample ? { sectionId: sample.sectionId } : {}) }
+}
+
+function authoredSplitIssue(path: RoadPath, split: RoadSplit, message: string): SplitIssue {
+  const sample = path.points[resolveSplitAnchor(path, split.entry)] ?? path.points[resolveSplitAnchor(path, split.exit)]
+  const position = sample ?? split.interior.find(point => Number.isFinite(point.x) && Number.isFinite(point.y))
+  return locatedSplitIssue(message, sample, position)
+}
+
+function branchControlMessage(split: RoadSplit, ids: ReadonlySet<string>): string | undefined {
+  if (!split.id || ids.has(split.id)) return INVALID_SPLIT_IDS
+  if (!split.interior.length || !split.interior.every(validBranchControl)) return INVALID_SPLIT_CONTROLS
+  return undefined
+}
+
+function* pairedBranches(path: RoadPath, splits: readonly RoadSplit[]): Generator<SplitIssue, readonly CompiledSplit[]> {
+  if (splits.length > MAX_ROAD_SPLITS) {
+    yield { message: 'Too many alternate roads' }
+    return []
+  }
   const output: CompiledSplit[] = []
   const ids = new Set<string>()
   let controls = 0
   let remainingLength = MAX_ROAD_CONTROL_LENGTH - path.totalLength
   for (const split of splits) {
     controls += split.interior.length
-    if (!split.id || ids.has(split.id)) return 'Split IDs must be unique'
-    if (controls > MAX_ROAD_CONTROLS || !split.interior.length || !split.interior.every(validBranchControl)) {
-      return 'Invalid alternate road controls'
+    const invalid = branchControlMessage(split, ids)
+    if (invalid) {
+      yield authoredSplitIssue(path, split, invalid)
+      continue
+    }
+    if (controls > MAX_ROAD_CONTROLS) {
+      yield authoredSplitIssue(path, split, INVALID_SPLIT_CONTROLS)
+      return output
     }
     const compiled = branchAt(path, split, remainingLength)
-    if (typeof compiled === 'string') return compiled
+    if (typeof compiled === 'string') {
+      yield authoredSplitIssue(path, split, compiled)
+      continue
+    }
+    if (compiled.path.totalLength > remainingLength) {
+      yield authoredSplitIssue(path, split, 'The alternate roads are too long')
+      continue
+    }
     ids.add(split.id)
     remainingLength -= compiled.path.totalLength
-    if (remainingLength < 0) return 'The alternate roads are too long'
     output.push(compiled)
   }
   return output.sort((left, right) => left.entryIndex - right.entryIndex)
 }
 
-function compileBranches(path: RoadPath, splits: readonly RoadSplit[]): readonly CompiledSplit[] | string {
+function* branchIssues(path: RoadPath, splits: readonly RoadSplit[]): Generator<SplitIssue, readonly CompiledSplit[]> {
   if (splits.length === 0) return []
-  const branches = pairedBranches(path, splits)
-  if (typeof branches === 'string') return branches
+  const branches = yield* pairedBranches(path, splits)
   let previousExit = -1
   for (const branch of branches) {
-    if (branch.entryIndex <= previousExit) return 'Road split intervals cannot overlap'
-    previousExit = branch.exitIndex
+    if (branch.entryIndex <= previousExit) {
+      yield locatedSplitIssue('Road split intervals cannot overlap', path.points[branch.entryIndex])
+    }
+    previousExit = Math.max(previousExit, branch.exitIndex)
   }
-  return roadSplitCrossingMessage(path, branches) ?? branches
+  if (branches.length) {
+    for (const { split, message, position } of roadSplitCrossingIssues(path, branches)) {
+      yield locatedSplitIssue(message, path.points[split.entryIndex], position)
+    }
+  }
+  return branches
 }
 
 /** Every route in a pair set compiles atomically and in main-road authored order. */
 export function compileRoadSplits(path: RoadPath, splits: readonly RoadSplit[]): readonly CompiledSplit[] {
-  const compiled = compileBranches(path, splits)
-  if (typeof compiled === 'string') return []
-  splitSources.set(compiled, splits)
-  return compiled
+  const result = branchIssues(path, splits).next()
+  if (!result.done) return []
+  splitSources.set(result.value, splits)
+  return result.value
 }
 
 export function attachRoadSplits(path: RoadPath, splits: Track['splits']): RoadPath {
@@ -228,17 +294,44 @@ function hasCrossingMouth(path: RoadPath, index: number): boolean {
   return !!mouth && path.crossings.some(crossing => distance(crossing.position, mouth) < ROAD_GEOMETRY.onRoadRadius)
 }
 
-export function roadSplitValidationMessage(track: SplitValidationInput, path: RoadPath): string | undefined {
+function* splitReferenceIssues(track: SplitValidationInput, path: RoadPath, splits: readonly RoadSplit[]): Generator<SplitIssue, readonly RoadSplit[]> {
+  const ids = uniqueSectionIds(track.points)
+  const message = INVALID_SECTION_IDS
+  if (!ids) {
+    yield { message }
+    return []
+  }
+  const valid: RoadSplit[] = []
+  for (const split of splits) {
+    if (splitReferencesValid(ids, split)) valid.push(split)
+    else yield authoredSplitIssue(path, split, message)
+  }
+  return valid.length === splits.length ? splits : valid
+}
+
+function* splitIssues(track: SplitValidationInput, path: RoadPath): Generator<SplitIssue, void> {
   const splits = track.splits
-  if (!splits?.length) return undefined
-  if (!splitSectionReferencesValid(track.points, splits)) return 'Split endpoints need unique road section IDs'
+  if (!splits?.length) return
+  const valid = yield* splitReferenceIssues(track, path, splits)
   const count = splits.reduce((total, split) => total + split.interior.length, track.points.length)
-  if (count > MAX_ROAD_CONTROLS) return 'Too many road controls'
-  const compiled = path.splits && splitSources.get(path.splits) === splits ? path.splits : compileBranches(path, splits)
-  if (typeof compiled === 'string') return compiled
+  if (count > MAX_ROAD_CONTROLS) {
+    yield { message: 'Too many road controls' }
+    return
+  }
+  const compiled = path.splits && splitSources.get(path.splits) === valid ? path.splits : yield* branchIssues(path, valid)
   for (const { entryIndex, exitIndex } of compiled) {
     const message = roadSplitIntervalMessage(track, path, entryIndex, exitIndex)
-    if (message) return message
+    if (message) yield locatedSplitIssue(message, path.points[entryIndex])
   }
-  return undefined
+}
+
+export function* roadSplitValidationIssues(track: SplitValidationInput, path: RoadPath): Generator<SplitIssue, void> {
+  for (const issue of splitIssues(track, path)) {
+    yield { ...issue, message: editorActions[issue.message] ?? issue.message }
+  }
+}
+
+export function roadSplitValidationMessage(track: SplitValidationInput, path: RoadPath): string | undefined {
+  const first = splitIssues(track, path).next()
+  return first.done ? undefined : first.value.message
 }

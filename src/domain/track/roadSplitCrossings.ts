@@ -4,6 +4,7 @@ import type { CompiledSplit, RoadPath } from './roadPathTypes'
 
 const CELL_SIZE = 24
 const CROSSING_WORK_LIMIT = 100_000
+const CROSSING_WORK_LIMIT_MESSAGE = 'Too many overlapping road segments to check the split'
 const EPSILON = 0.000_001
 
 interface Segment {
@@ -84,19 +85,18 @@ class CrossingIndex {
   private pairChecks = 0
 
   add(segment: Segment, split?: CompiledSplit, main?: RoadPath): string | undefined {
+    let message: string | undefined
     for (const key of segmentCells(segment)) {
       const neighbors = this.cells.get(key)
       if (!neighbors) {
         this.cells.set(key, [segment])
         continue
       }
-      if (split && main) {
-        const message = this.compare(neighbors, segment, split, main)
-        if (message) return message
-      }
+      if (split && main && !message) message = this.compare(neighbors, segment, split, main)
+      if (message === CROSSING_WORK_LIMIT_MESSAGE) return message
       neighbors.push(segment)
     }
-    return undefined
+    return message
   }
 
   roomToSteer(arm: RoadPath, main: RoadPath): boolean {
@@ -118,7 +118,7 @@ class CrossingIndex {
   private compare(neighbors: readonly Segment[], segment: Segment, split: CompiledSplit, main: RoadPath): string | undefined {
     for (const neighbor of neighbors) {
       this.pairChecks += 1
-      if (this.pairChecks > CROSSING_WORK_LIMIT) return 'Too many overlapping road segments to check the split'
+      if (this.pairChecks > CROSSING_WORK_LIMIT) return CROSSING_WORK_LIMIT_MESSAGE
       if (isCrossing(segment, neighbor, sharesEndpoint(main, split, segment, neighbor))) {
         return 'The alternate road crosses another road'
       }
@@ -127,16 +127,31 @@ class CrossingIndex {
   }
 }
 
+interface SplitCrossingIssue {
+  readonly split: CompiledSplit
+  readonly message: string
+  readonly position?: Vector2
+}
+
 /** Check only pairs involving an alternate. Legacy main-road crossings stay legal. */
-export function roadSplitCrossingMessage(main: RoadPath, splits: readonly CompiledSplit[]): string | undefined {
+export function* roadSplitCrossingIssues(main: RoadPath, splits: readonly CompiledSplit[]): Generator<SplitCrossingIssue, void> {
   const index = new CrossingIndex()
   for (const segment of segments(main)) index.add(segment)
   for (const split of splits) {
-    if (!index.roomToSteer(split.path, main)) return 'Draw the alternate road farther from the original'
-    for (const segment of segments(split.path)) {
-      const message = index.add(segment, split, main)
-      if (message) return message
+    if (yield* checkSplit(index, main, split)) return
+  }
+}
+
+function* checkSplit(index: CrossingIndex, main: RoadPath, split: CompiledSplit): Generator<SplitCrossingIssue, boolean> {
+  let reported = !index.roomToSteer(split.path, main)
+  if (reported) yield { split, message: 'Draw the alternate road farther from the original' }
+  for (const segment of segments(split.path)) {
+    const message = reported ? index.add(segment) : index.add(segment, split, main)
+    if (message) {
+      yield { split, message, position: segment.start }
+      if (message === CROSSING_WORK_LIMIT_MESSAGE) return true
+      reported = true
     }
   }
-  return undefined
+  return false
 }
