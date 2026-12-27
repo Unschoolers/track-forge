@@ -29,6 +29,12 @@ test('High storm renders in a real night race and saves the selected conditions'
     // The day reflection must show authored green scenery at its actual world location.
     expect(pixels.scenery[1] - pixels.scenery[0]).toBeGreaterThan(40)
     expect(pixels.scenery[1] - pixels.sceneryMirror[1]).toBeGreaterThan(40)
+    for (const [index, color] of pixels.lampLit.lights.entries()) {
+      expect(color[0] - pixels.lampUnlit.lights[index][0]).toBeGreaterThan(5)
+    }
+    expect(pixels.lampLit.mirror).toEqual(pixels.lampUnlit.mirror)
+    expect(pixels.lampLit.gap.slice(0, 3)).toEqual([0, 0, 0])
+    expect(pixels.lampMoved).toEqual(pixels.lampLit)
     expect(pixels.maskGap.slice(0, 3)).toEqual([0, 0, 0])
     expect(Math.max(...pixels.maskRoad.slice(0, 3))).toBeGreaterThan(0)
     expect(pixels.randomCalls, pixels.randomStack ?? 'Precipitation and wheel spray must not consume the global RNG').toBe(0)

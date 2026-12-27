@@ -56,8 +56,7 @@ float wetCloud(vec2 point) {
 
 `
 
-function nightReflection(environment: TrackEnvironmentId): string {
-  return `
+const nightReflection = `
 vec3 nightReflection(vec4 source, vec2 world, vec2 tangent, vec2 grain, float breakup) {
   vec2 delta = source.xy - world;
   float radius = source.z;
@@ -72,12 +71,10 @@ vec3 nightReflection(vec4 source, vec2 world, vec2 tangent, vec2 grain, float br
   float tailContact = mix(max(.55, breakup), breakup, smoothstep(.22, .79, along));
   float film = source.w < 0.0 ? tailContact : breakup;
   float energy = edge * spread * (.21 + core * .79) * film * abs(source.w);
-  vec3 tint = source.w < 0.0 ? vec3(1.0,.09,.16)
-    : radius > 75.0 ? ${lampReflectionTint(environment)} : vec3(.69,.86,1.0);
+  vec3 tint = source.w < 0.0 ? vec3(1.0,.09,.16) : vec3(.69,.86,1.0);
   return tint * energy;
 }
 `
-}
 
 function nightAsphalt(environment: TrackEnvironmentId): string {
   const { base, sky } = NIGHT_WET_ROAD[environment]
@@ -118,7 +115,7 @@ const mediumRainImpacts = `
 
 /** Single Phaser shader pass. Light uniforms are deliberately fixed and
  * expanded at compile time: no WebGL uniform-array indexing restrictions. */
-function wetRoadUniforms(lightCount: number, scenery: boolean, night: boolean): string {
+function wetRoadUniforms(lightCount: number, scenery: boolean, night: boolean, lampReflection: boolean): string {
   const lights = Array.from({ length: lightCount }, (_, i) => `uniform vec4 light${i};`).join('\n')
   return `
 precision highp float;
@@ -126,6 +123,7 @@ varying vec2 outTexCoord;
 uniform sampler2D roadMask;
 uniform sampler2D roadNormals;
 ${scenery ? 'uniform sampler2D sceneryReflection;' : ''}
+${lampReflection ? 'uniform sampler2D lampReflection;' : ''}
 uniform vec2 worldOrigin;
 uniform vec2 worldExtent;
 uniform vec2 viewAxis;
@@ -139,12 +137,14 @@ ${lights}
 `
 }
 
-export function wetRoadFragment(high: boolean, lightCount: number, scenery = false, environment: TrackEnvironmentId = 'grass', night = false): string {
+export function wetRoadFragment(high: boolean, lightCount: number, scenery = false, environment: TrackEnvironmentId = 'grass',
+  { night = false, lampReflection = false }: { night?: boolean; lampReflection?: boolean } = {}): string {
   const day = DAY_WET_ROAD[environment]
+  const bakedLamps = night && lampReflection
   const contributions = Array.from({ length: lightCount }, (_, i) => `
   reflections += night > .5 ? nightReflection(light${i}, world, tangent, micro, breakup)
     : reflection(light${i}, world, n);`).join('')
-  return `${wetRoadUniforms(lightCount, scenery, night)}${reflectionFunctions}${nightReflection(environment)}void main() {
+  return `${wetRoadUniforms(lightCount, scenery, night, bakedLamps)}${reflectionFunctions}${nightReflection}void main() {
   vec4 mask = texture2D(roadMask, outTexCoord);
   if (mask.a < .01) { gl_FragColor = vec4(0.0); return; }
   float finish = mask.b / mask.a;
@@ -185,6 +185,14 @@ export function wetRoadFragment(high: boolean, lightCount: number, scenery = fal
   n = normalize(n + vec3(normalize(rel + vec2(.0001)) * ring * .15, 0.0));
   ` : mediumRainImpacts}
   vec3 reflections = vec3(0.0);
+  ${bakedLamps ? `
+  // Static lamp streaks are world-aligned. Road grain shifts the lookup across
+  // the road as before, while puddle breakup still comes from this fragment.
+  vec2 lampOffset = crossRoad * dot(micro, crossRoad) * 8.0;
+  vec2 lampUV = outTexCoord + vec2(-lampOffset.x, lampOffset.y) / worldExtent;
+  float lampEnergy = texture2D(lampReflection, lampUV).a;
+  reflections += ${lampReflectionTint(environment)} * lampEnergy * breakup;
+  ` : ''}
   ${contributions}
   // Preserve dry-road detail away from lights, but let illuminated wet patches
   // carry stronger contrast rather than dimming all highlights equally.
