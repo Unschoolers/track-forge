@@ -402,44 +402,41 @@ export function nearestPathPoint(
   start = 0,
   range = Number.POSITIVE_INFINITY,
 ): NearestPathPoint | undefined {
-  let nearest: NearestPathPoint | undefined
-  let upperBound = Number.POSITIVE_INFINITY
-  const inspect = (index: number): void => {
-    const point = path.points[index]
-    if (!point) return
-    const dx = target.x - point.x
-    const dy = target.y - point.y
-    // Either axis alone is a lower bound. Keep exact hypot and first-wins
-    // traversal for the actual winner; never approximate the returned distance.
-    if (nearest && (Math.abs(dx) > upperBound || Math.abs(dy) > upperBound)) return
-    const candidateDistance = Math.hypot(dx, dy)
-    if (!nearest || candidateDistance < nearest.distance) {
-      nearest = { index, point, distance: candidateDistance }
-      upperBound = Math.min(upperBound, candidateDistance)
-    }
-  }
-  const seed = (index: number): void => {
-    const point = path.points[index]
-    if (point) upperBound = distance(point, target)
-  }
-  if (!Number.isFinite(range)) {
-    path.points.forEach((_, index) => {
-      inspect(index)
-    })
-  } else if (path.closed) {
-    const count = path.points.length
+  const count = path.points.length
+  if (!count) return undefined
+  if (!Number.isFinite(range)) return nearestInWindow(path, target, 0, count, 0)
+  if (path.closed) {
     const center = ((Math.round(start) % count) + count) % count
     const radius = Math.min(count - 1, Math.max(0, Math.ceil(range)))
-    seed(center)
-    for (let offset = -radius; offset <= radius; offset += 1) {
-      inspect((center + offset + count) % count)
-    }
-  } else {
-    const from = Math.max(0, Math.floor(start - range))
-    const to = Math.min(path.points.length - 1, Math.ceil(start + range))
-    const center = Math.round(start)
-    if (center >= from && center <= to) seed(center)
-    for (let index = from; index <= to; index += 1) inspect(index)
+    return nearestInWindow(path, target, (center - radius + count) % count, 2 * radius + 1, center)
   }
-  return nearest
+  const from = Math.max(0, Math.floor(start - range))
+  const to = Math.min(count - 1, Math.ceil(start + range))
+  return nearestInWindow(path, target, from, to - from + 1, Math.round(start))
+}
+
+function nearestInWindow(path: RoadPath, { x, y }: Vector2, first: number, length: number, center: number): NearestPathPoint | undefined {
+  const points = path.points
+  const seed = points[center]
+  const bound = seed ? Math.hypot(x - seed.x, y - seed.y) : Infinity
+  let best = bound
+  let winner: NearestPathPoint | undefined
+  // Start with the centre distance as a bound, but award ties in traversal order.
+  let index = first
+  for (let offset = 0; offset < length; offset++) {
+    const current = index
+    if (++index === points.length) index = 0
+    const point = points[current]
+    if (!point) continue
+    const dx = x - point.x
+    if (Math.abs(dx) > best) continue
+    const dy = y - point.y
+    if (Math.abs(dy) > best) continue
+    const d = current === center ? bound : Math.hypot(dx, dy)
+    if (!winner || d < winner.distance) {
+      best = Math.min(best, d)
+      winner = { index: current, point, distance: d }
+    }
+  }
+  return winner
 }

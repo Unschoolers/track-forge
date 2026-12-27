@@ -23,3 +23,9 @@ Split exports use version 7, or 8 for a signed original. Stored split layouts us
 ## Regression checks
 
 Run the splitter input, geometry, race, timing gate, minimap and ribbon suites. Build the API before running its packaged publication and verifier suites. The straight stage fixture includes a recorded steering sequence for the detour. Compare its finish and ghost against the straight run. Use the lane checker on a saved split circuit in both directions and in solo and traffic modes. Confirm recovery counts as well as completion. A headless simulation benchmark cannot establish device frame rates.
+
+## CPU regression checks
+
+Ordinary courses skip the route index, split contact, branch planning and split recovery. The grid allocates route fields only for split courses. Each split path compiles directional tables once. Entries near a junction retain the original candidate order, including ties on a wrapped circuit. The movement step owns a fresh vehicle draft through vertical motion and road progress. Published snapshots remain immutable.
+
+Run `tests/domain/raceOrdinaryPath.test.ts` and `tests/domain/splitSampleIndex.test.ts` alongside the race and replay suites. For timing comparisons, build each revision's verifier with `node apps/api/scripts/build-track-validator.mjs` and retain its `apps/api/dist/apps/api/src/race-verifier.mjs` separately. Compare the same solo inputs on the original course and with one or eight independent pairs. Include the alternate steering sequence in the packaged verification test. Warm each case, rotate execution order and compare complete replay results, including ghost frames, outside the timed section. Report medians across fresh processes. Keep AI lane tests and device frame pacing separate from verifier timings.

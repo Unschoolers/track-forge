@@ -5,9 +5,9 @@ import { nearestPathPoint } from '@/domain/track/pathBuilder'
 import type { CompiledSplit, RoadPath, RoadPathPoint } from '@/domain/track/roadPathTypes'
 import { roadGateGeometry } from '@/domain/track/trackGeometry'
 
-export const SPLIT_APPROACH_SAMPLES = 40
+const SPLIT_APPROACH_SAMPLES = 40
 export const SPLIT_CONTACT_WINDOW = 4
-export const SPLIT_JUNCTION_WINDOW = 10
+const SPLIT_JUNCTION_WINDOW = 10
 const MOUTH_SEPARATION = ROAD_GEOMETRY.onRoadRadius * 1.45
 
 export type SplitArm = 'original' | 'alternate'
@@ -136,8 +136,32 @@ function alternateGuidance(trunk: RoadPath, split: CompiledSplit): SplitGuidance
   }
 }
 
-const layouts = new WeakMap<RoadPath, ReadonlyMap<string, SplitRoute>>()
-const noSplits: ReadonlyMap<string, SplitRoute> = new Map()
+interface ForkApproach {
+  readonly split: CompiledSplit
+  readonly index: number
+}
+
+interface NextFork {
+  readonly route: SplitRoute
+  readonly gap: number
+}
+
+interface SplitSample {
+  approaches?: ForkApproach[]
+  junctions?: SplitRoute[]
+  nextFork?: NextFork
+}
+
+type SplitSamples = (SplitSample | undefined)[]
+
+interface SplitLayout {
+  readonly routes: ReadonlyMap<string, SplitRoute>
+  readonly forward: SplitSamples
+  readonly reverse: SplitSamples
+}
+
+const layouts = new WeakMap<RoadPath, SplitLayout>()
+const noSplits: SplitLayout = { routes: new Map(), forward: [], reverse: [] }
 
 function compileRoute(trunk: RoadPath, split: CompiledSplit): SplitRoute | undefined {
   const original = originalArm(trunk, split)
@@ -148,17 +172,92 @@ function compileRoute(trunk: RoadPath, split: CompiledSplit): SplitRoute | undef
   return { split, original, alternate, forward, reverse, guidance: alternateGuidance(trunk, split) }
 }
 
-export function splitRoutes(path: RoadPath): ReadonlyMap<string, SplitRoute> {
-  if (!path.splits?.length) return noSplits
+function forNearbySamples(
+  path: RoadPath, anchor: number, firstOffset: number, lastOffset: number,
+  visit: (index: number, offset: number) => void,
+): void {
+  const count = path.points.length
+  const half = Math.floor(count / 2)
+  const first = Math.max(firstOffset, path.closed ? -half : -anchor)
+  const last = Math.min(lastOffset, path.closed ? half : count - 1 - anchor)
+  for (let offset = first; offset <= last; offset++) {
+    const index = trunkSample(path, anchor + offset)
+    // An even closed path has one opposite sample. Keep the authored delta's sign.
+    if (signedTrunkSampleDelta(path, anchor, index) === offset) visit(index, offset)
+  }
+}
+
+function sampleAt(samples: SplitSamples, index: number): SplitSample {
+  samples[index] ??= {}
+  return samples[index]
+}
+
+function indexApproaches(path: RoadPath, route: SplitRoute, reversed: boolean, samples: SplitSamples): void {
+  const { split, alternate } = route
+  const mouth = reversed ? route.reverse : route.forward
+  const entry = reversed ? split.exitIndex : split.entryIndex
+  const alternateEntry = reversed ? alternate.points.length - 1 : 0
+  const mouthDistance = Math.abs(entry - split.entryIndex - mouth.originalIndex)
+  const reach = mouthDistance + SPLIT_CONTACT_WINDOW
+  const first = reversed ? -reach : -SPLIT_CONTACT_WINDOW
+  const last = reversed ? SPLIT_CONTACT_WINDOW : reach
+  forNearbySamples(path, entry, first, last, (pathIndex, offset) => {
+    const fromEntry = reversed ? -offset : offset
+    const ratio = clamp(fromEntry / Math.max(1, mouthDistance), 0, 1)
+    const index = Math.round(alternateEntry + ratio * (mouth.alternateIndex - alternateEntry))
+    const sample = sampleAt(samples, pathIndex)
+    sample.approaches ??= []
+    sample.approaches.push({ split, index })
+  })
+}
+
+function indexNextForks(path: RoadPath, route: SplitRoute, reversed: boolean, samples: SplitSamples): void {
+  const entry = reversed ? route.split.exitIndex : route.split.entryIndex
+  const first = reversed ? 0 : -SPLIT_APPROACH_SAMPLES
+  const last = reversed ? SPLIT_APPROACH_SAMPLES : 0
+  forNearbySamples(path, entry, first, last, (index, offset) => {
+    const gap = Math.abs(offset)
+    const sample = sampleAt(samples, index)
+    if (gap <= (sample.nextFork?.gap ?? SPLIT_APPROACH_SAMPLES)) sample.nextFork = { route, gap }
+  })
+}
+
+function buildSampleIndex(path: RoadPath, routes: ReadonlyMap<string, SplitRoute>, reversed: boolean): SplitSamples {
+  const samples = new Array<SplitSample | undefined>(path.points.length)
+  for (const route of routes.values()) {
+    const mouthIndex = route.split.entryIndex + (reversed ? route.reverse : route.forward).originalIndex
+    forNearbySamples(path, mouthIndex, -SPLIT_JUNCTION_WINDOW, SPLIT_JUNCTION_WINDOW, index => {
+      const sample = sampleAt(samples, index)
+      sample.junctions ??= []
+      sample.junctions.push(route)
+    })
+    indexApproaches(path, route, reversed, samples)
+    indexNextForks(path, route, reversed, samples)
+  }
+  return samples
+}
+
+function splitLayout(path: RoadPath): SplitLayout {
   const cached = layouts.get(path)
   if (cached) return cached
+  if (!path.splits?.length) return noSplits
   const routes = new Map<string, SplitRoute>()
   for (const split of path.splits) {
     const route = compileRoute(path, split)
     if (route) routes.set(split.id, route)
   }
-  layouts.set(path, routes)
-  return routes
+  const layout = { routes, forward: buildSampleIndex(path, routes, false), reverse: buildSampleIndex(path, routes, true) }
+  layouts.set(path, layout)
+  return layout
+}
+
+export function splitRoutes(path: RoadPath): ReadonlyMap<string, SplitRoute> {
+  return splitLayout(path).routes
+}
+
+export function splitSample(path: RoadPath, reversed: boolean, index: number): Readonly<SplitSample> | undefined {
+  const layout = splitLayout(path)
+  return (reversed ? layout.reverse : layout.forward)[index]
 }
 
 /** Signed short sample delta across a closed trunk's authored seam. */

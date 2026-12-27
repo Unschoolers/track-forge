@@ -323,15 +323,25 @@ function lowerCrossingRoad(
 
 type RoadContactVehicle = Pick<RaceVehicle, 'x' | 'y' | 'pathIndex' | 'z'> & Partial<Pick<RaceVehicle, 'grounded' | 'player'>>
 
-function resolveRoadContact(path: RoadPath, vehicle: RoadContactVehicle, previousSupport: VehicleStepContext | undefined, playerSearchRadius: number, localOnly: boolean) {
+function canReacquire(path: RoadPath, local: NearestPathPoint, candidate: NearestPathPoint): boolean {
+  return candidate.distance <= ROAD_GEOMETRY.onRoadRadius || (path.closed && local.distance > 72)
+}
+
+export function getVehicleStepContext(
+  path: RoadPath,
+  vehicle: RoadContactVehicle,
+  previousSupport?: VehicleStepContext,
+  playerSearchRadius = 80,
+  localOnly = false,
+): VehicleStepContext {
   const local = nearestContinuousPathPoint(path, vehicle, playerSearchRadius)
-  if (!local) return undefined
+  if (!local) return offRoadFallback(path, vehicle)
   let nearest = local
   let roadSurface = path.roadSurface.at(local.index, vehicle)
   if (vehicle.player !== false) {
     if (!localOnly && local.distance > ROAD_GEOMETRY.onRoadRadius) {
       const reacquired = reacquireRoad(path, vehicle, roadSurface.terrainHeight)
-      if (reacquired && (reacquired.distance <= ROAD_GEOMETRY.onRoadRadius || (path.closed && local.distance > 72))) {
+      if (reacquired && canReacquire(path, local, reacquired)) {
         nearest = reacquired
         roadSurface = path.roadSurface.at(nearest.index, vehicle)
       }
@@ -344,19 +354,7 @@ function resolveRoadContact(path: RoadPath, vehicle: RoadContactVehicle, previou
       }
     }
   }
-  return { nearest, roadSurface }
-}
-
-export function getVehicleStepContext(
-  path: RoadPath,
-  vehicle: Pick<RaceVehicle, 'x' | 'y' | 'pathIndex' | 'z'> &
-    Partial<Pick<RaceVehicle, 'grounded' | 'player'>>,
-  previousSupport?: VehicleStepContext,
-  playerSearchRadius = 80,
-  localOnly = false,
-): VehicleStepContext {
-  const contact = resolveRoadContact(path, vehicle, previousSupport, playerSearchRadius, localOnly)
-  return contact ? roadSupportContext(path, vehicle, previousSupport, contact) : offRoadFallback(path, vehicle)
+  return roadSupportContext(path, vehicle, previousSupport, nearest, roadSurface)
 }
 
 function offRoadFallback(path: RoadPath, vehicle: RoadContactVehicle): VehicleStepContext {
@@ -391,9 +389,8 @@ function offRoadFallback(path: RoadPath, vehicle: RoadContactVehicle): VehicleSt
 
 function roadSupportContext(
   path: RoadPath, vehicle: RoadContactVehicle, previousSupport: VehicleStepContext | undefined,
-  contact: { nearest: NearestPathPoint; roadSurface: RoadSurfaceSample },
+  nearest: NearestPathPoint, roadSurface: RoadSurfaceSample,
 ): VehicleStepContext {
-  const { nearest, roadSurface } = contact
   const { tangent, normal } = staticRoadFrame(path, nearest)
   // A vehicle below a raised deck is supported by terrain (or by a lower
   // crossing arm found above), never by the overhead road.

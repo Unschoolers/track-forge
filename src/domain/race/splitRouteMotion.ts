@@ -2,7 +2,7 @@ import { ROAD_GEOMETRY } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
-import { mappedSplitIndex, signedTrunkSampleDelta, SPLIT_CONTACT_WINDOW, SPLIT_JUNCTION_WINDOW, splitRoutes, type SplitRoute } from '@/domain/race/splitRouteGeometry'
+import { mappedSplitIndex, SPLIT_CONTACT_WINDOW, splitRoutes, splitSample, type SplitRoute } from '@/domain/race/splitRouteGeometry'
 import type { VehicleStepContext } from '@/domain/race/trackContext'
 import { nearestPathPoint } from '@/domain/track/pathBuilder'
 import { roadGateGeometry, tangentAt } from '@/domain/track/trackGeometry'
@@ -77,11 +77,8 @@ function armChoice(route: SplitRoute, crossing: Vector2, direction: number, moti
   }
 }
 
-function forkCrossing(course: SplitCourse, route: SplitRoute, previous: RaceVehicle, moved: RaceVehicle): MouthChoice | undefined {
-  const mouth = course.reversed ? route.reverse : route.forward
-  const trunkIndex = route.split.entryIndex + mouth.originalIndex
-  if (Math.abs(signedTrunkSampleDelta(course.path, previous.pathIndex, trunkIndex)) > SPLIT_JUNCTION_WINDOW) return undefined
-  const direction = course.reversed ? -1 : 1
+function forkCrossing(route: SplitRoute, previous: RaceVehicle, moved: RaceVehicle, direction: number): MouthChoice | undefined {
+  const mouth = direction < 0 ? route.reverse : route.forward
   const time = crossingTime(previous, moved, mouth, direction)
   if (time === undefined) return undefined
   const motion = { x: moved.x - previous.x, y: moved.y - previous.y }
@@ -96,9 +93,12 @@ function earlierChoice(candidate: MouthChoice, current: MouthChoice): boolean {
 }
 
 function enterSplit(course: SplitCourse, previous: RaceVehicle, moved: RaceVehicle): RaceVehicle {
+  const junctions = splitSample(course.path, course.reversed, previous.pathIndex)?.junctions
+  if (!junctions) return moved
+  const direction = course.reversed ? -1 : 1
   let best: MouthChoice | undefined
-  for (const route of splitRoutes(course.path).values()) {
-    const candidate = forkCrossing(course, route, previous, moved)
+  for (const route of junctions) {
+    const candidate = forkCrossing(route, previous, moved, direction)
     if (candidate && (!best || earlierChoice(candidate, best))) best = candidate
   }
   return best ? { ...moved, splitArm: best.cursor } : moved

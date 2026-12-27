@@ -71,6 +71,8 @@ interface DriftTapState {
   readonly slip: number
 }
 
+const NO_DRIFT: DriftTapState = { heldSeconds: 0, assistSeconds: 0, steeringDirection: 0, assisting: false, slip: 0 }
+
 function getSurfaceSpec(surface: SurfaceId | 'grass') {
   return surface === 'grass' ? OFFROAD_SURFACE : SURFACE_SPECS[surface]
 }
@@ -102,12 +104,12 @@ export function stepVehicle(
   if (playerPhysics && !vehicle.player) throw new Error('Player physics cannot be applied to an AI vehicle')
   if (vehicle.finishedAt !== null) return stopFinishedVehicle(vehicle)
   const motion = resolveVehicleMotion(vehicle, input, context, deltaSeconds, { speedLimit, speedAssist, boost, playerPhysics })
-  const drift = resolveDriftTap(vehicle, input, context, motion, boost)
+  const drift = boost && vehicle.player ? resolveDriftTap(vehicle, input, context, motion, boost) : NO_DRIFT
   const surfaceGrip = resolveSurfaceGrip(vehicle, context, motion)
   const prepared: PreparedVehicleMotion = { motion, drift, surfaceGrip, speedAssist, boost }
   const dynamics = stepVehicleDynamics(
     { angle: motion.physicsVehicle.angle, vx: motion.physicsVehicle.vx, vy: motion.physicsVehicle.vy, yawRate: motion.physicsVehicle.yawRate },
-    { ...input, throttle: motion.braking ? 0 : input.throttle * (1 - motion.driverPressure), braking: motion.braking,
+    { steering: input.steering, throttle: motion.braking ? 0 : input.throttle * (1 - motion.driverPressure), braking: motion.braking,
       brakePressure: motion.brakePressure },
     buildDynamicsParameters(vehicle, input, context, prepared),
     { grade: context.grade, roadTangent: context.tangent, contactLoad: vehicle.contactLoad },
@@ -219,6 +221,7 @@ function resolveSurfaceGrip(vehicle: RaceVehicle, context: VehicleStepContext, m
   const targetGrip = motion.surface.grip * terrain.grip * extraGrip
   const previousGrip = vehicle.speed === 0 ? targetGrip : vehicle.surfaceGrip ??
     getSurfaceSpec(vehicle.currentSurface).grip * motion.terrainSpecs[vehicle.currentSurface].grip
+  if (previousGrip === targetGrip) return targetGrip
   return context.surface !== vehicle.currentSurface && targetGrip > previousGrip ? targetGrip :
     targetGrip + (previousGrip - targetGrip) * Math.exp(-motion.dt / SURFACE_GRIP_TIME_CONSTANT)
 }
@@ -288,26 +291,26 @@ function applyVehicleDynamics(
   vehicle: RaceVehicle, input: DriverInput, context: VehicleStepContext,
   { motion, drift, surfaceGrip, boost }: PreparedVehicleMotion, dynamics: ReturnType<typeof stepVehicleDynamics>,
 ): RaceVehicle {
-  return {
-    ...vehicle,
-    x: vehicle.x + dynamics.vx * motion.dt,
-    y: vehicle.y + dynamics.vy * motion.dt,
-    angle: dynamics.angle,
-    vx: dynamics.vx,
-    vy: dynamics.vy,
-    yawRate: dynamics.yawRate,
-    speed: dynamics.speed,
-    slip: Math.abs(dynamics.lateralSpeed),
-    braking: motion.braking || motion.brakePressure > 0,
-    ...(motion.humanDriver ? { brakePressure: motion.driverPressure } : {}),
-    ...(boost && motion.humanDriver ? {
-      driftTap: { heldSeconds: drift.heldSeconds, assistSeconds: drift.assistSeconds,
-        direction: drift.assisting || (input.braking && canDriftPress(vehicle, input, context, motion, boost)) ? drift.steeringDirection : 0 },
-    } : vehicle.driftTap ? { driftTap: undefined } : {}),
-    currentSurface: context.surface,
-    surfaceGrip,
-    onCurb: context.onCurb,
-  }
+  // Separate first contact from steady motion so successive copies retain their field layout.
+  const next = vehicle.surfaceGrip === undefined ? { ...vehicle, surfaceGrip } : { ...vehicle }
+  next.x += dynamics.vx * motion.dt
+  next.y += dynamics.vy * motion.dt
+  next.angle = dynamics.angle
+  next.vx = dynamics.vx
+  next.vy = dynamics.vy
+  next.yawRate = dynamics.yawRate
+  next.speed = dynamics.speed
+  next.slip = Math.abs(dynamics.lateralSpeed)
+  next.braking = motion.braking || motion.brakePressure > 0
+  if (motion.humanDriver) next.brakePressure = motion.driverPressure
+  if (boost && motion.humanDriver) {
+    next.driftTap = { heldSeconds: drift.heldSeconds, assistSeconds: drift.assistSeconds,
+      direction: drift.assisting || (input.braking && canDriftPress(vehicle, input, context, motion, boost)) ? drift.steeringDirection : 0 }
+  } else if (vehicle.driftTap) next.driftTap = undefined
+  next.currentSurface = context.surface
+  next.surfaceGrip = surfaceGrip
+  next.onCurb = context.onCurb
+  return next
 }
 
 function canDriftPress(vehicle: RaceVehicle, input: DriverInput, context: VehicleStepContext, motion: VehicleMotionSetup, boost: BoostInput): boolean {

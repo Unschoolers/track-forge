@@ -1,26 +1,13 @@
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { RaceCameraHints, RaceState, RaceVehicle } from '@/domain/race/raceState'
 import type { RandomSource } from '@/domain/race/randomSource'
-import { signedTrunkSampleDelta, SPLIT_APPROACH_SAMPLES, SPLIT_CONTACT_WINDOW, splitRoutes, type SplitRoute } from '@/domain/race/splitRouteGeometry'
+import { signedTrunkSampleDelta, SPLIT_CONTACT_WINDOW, splitRoutes, splitSample, type SplitRoute } from '@/domain/race/splitRouteGeometry'
 import { buildRaceCameraHints, type VehicleStepContext } from '@/domain/race/trackContext'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
 import { nearestPathPoint } from '@/domain/track/pathBuilder'
 
 const BRANCH_CHANCE = 0.5
 const GUIDANCE_JOIN_SAMPLES = 10
-
-function nextFork(race: RaceState, vehicle: RaceVehicle): SplitRoute | undefined {
-  let nearest: SplitRoute | undefined
-  let distance = SPLIT_APPROACH_SAMPLES
-  for (const route of splitRoutes(race.path).values()) {
-    const entry = race.reversed ? route.split.exitIndex : route.split.entryIndex
-    const gap = signedTrunkSampleDelta(race.path, vehicle.pathIndex, entry) * (race.reversed ? -1 : 1)
-    if (gap < 0 || gap > distance) continue
-    nearest = route
-    distance = gap
-  }
-  return nearest
-}
 
 function missedMouth(race: RaceState, vehicle: RaceVehicle): boolean {
   const plan = vehicle.splitPlan
@@ -34,10 +21,10 @@ function missedMouth(race: RaceState, vehicle: RaceVehicle): boolean {
 export function planRivalSplit(race: RaceState, vehicle: RaceVehicle, random: RandomSource): RaceVehicle {
   if (!race.path.splits?.length || vehicle.splitArm) return vehicle
   if (vehicle.splitPlan && !missedMouth(race, vehicle)) return vehicle
-  const route = nextFork(race, vehicle)
-  if (!route) return vehicle.splitPlan ? { ...vehicle, splitPlan: undefined } : vehicle
+  const next = splitSample(race.path, race.reversed, vehicle.pathIndex)?.nextFork
+  if (!next) return vehicle.splitPlan ? { ...vehicle, splitPlan: undefined } : vehicle
   const arm = random.next() < BRANCH_CHANCE ? 'alternate' : 'original'
-  return { ...vehicle, splitPlan: { splitId: route.split.id, arm } }
+  return { ...vehicle, splitPlan: { splitId: next.route.split.id, arm } }
 }
 
 function guidanceIndex(trunk: RoadPath, route: SplitRoute, vehicle: RaceVehicle): number | undefined {
