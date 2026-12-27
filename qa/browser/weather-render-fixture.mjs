@@ -204,7 +204,7 @@ export async function verifyStormRendering() {
                   set('roadMask', 0); set('roadNormals', 1); set('sceneryReflection', 2)
                   set('worldOrigin', [0, 0]); set('worldExtent', [200, 200])
                   set('viewAxis', [0, 1]); set('time', 0)
-                  set('wetness', 1); set('night', 0); set('flash', 0)
+                  set('wetness', 1); set('flash', 0)
                   set('light0', [100, 40, 39, -.95])
                 },
               }, 100, 100, 200, 200, ['test-road-mask', 'test-road-normals', 'test-scenery-reflection'])

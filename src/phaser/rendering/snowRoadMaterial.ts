@@ -5,7 +5,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { groundedRoadQuads, planWetRoadMask, type MaskPlan } from '@/presentation/wetRoadMask'
 import { applyMaterial, paintRoadSnowContactShadows } from '@/presentation/surfaceMaterial'
-import { paintDaySnowRoad } from '@/presentation/environments/daySnowMaterials'
+import { paintPackedSnowRoad } from '@/presentation/environments/daySnowMaterials'
 import { shoulderLandClip } from '@/presentation/environments/roadShoulder'
 import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
@@ -21,10 +21,10 @@ interface SnowRoadOptions {
   readonly captureCoverage: boolean
 }
 
-function clipRoad(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], geometry: TrackGeometry, plan: MaskPlan, night: boolean): void {
+function clipRoad(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], geometry: TrackGeometry, plan: MaskPlan): void {
   context.setTransform(plan.width / plan.extent.x, 0, 0, plan.height / plan.extent.y,
     -plan.origin.x * plan.width / plan.extent.x, -plan.origin.y * plan.height / plan.extent.y)
-  const land = night ? undefined : shoulderLandClip(geometry)
+  const land = shoulderLandClip(geometry)
   if (land) context.clip(land, 'evenodd')
   context.beginPath()
   for (const { road: [a, b, c, d] } of quads) {
@@ -40,12 +40,12 @@ function clipRoad(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQ
 function paintSnowRoad(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], plan: MaskPlan,
   geometry: TrackGeometry, { night, environment, captureCoverage }: SnowRoadOptions) {
   context.save()
-  clipRoad(context, quads, geometry, plan, night)
-  if (!night) paintDaySnowRoad(context, quads, getSnowGroundArt(false), { ...plan, environment })
+  clipRoad(context, quads, geometry, plan)
+  paintPackedSnowRoad(context, quads, getSnowGroundArt(night), { ...plan, environment, night })
   context.resetTransform()
   const area = { x: 0, y: 0, width: plan.width, height: plan.height }
   const options = { night, surface: 'road' as const, snowImage: getSnowDepositArt() }
-  context.globalAlpha = night ? 1 : .46
+  context.globalAlpha = night ? .35 : .46
   applyMaterial(context, 'snow', area, options)
   const coverage = captureCoverage
     ? createMaterialCoverage(plan, context.getImageData(0, 0, plan.width, plan.height).data)
@@ -62,7 +62,7 @@ export class SnowRoadMaterial {
   readonly coverage: (point: Vector2) => number = () => 0
 
   constructor(private readonly scene: Phaser.Scene, geometry: TrackGeometry, quality: GraphicsQuality, options: SnowRoadOptions) {
-    const quads = groundedRoadQuads(geometry).filter(quad => options.night || quad.surface !== 'ice')
+    const quads = groundedRoadQuads(geometry).filter(quad => quad.surface !== 'ice')
     const plan = planWetRoadMask(quads, SIZE[quality])
     if (!plan) return
     const key = `weather-snow-road-${++nextId}`

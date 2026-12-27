@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import type { LampPost } from '@/phaser/rendering/lampPostRenderer'
-import { createNightLampSprites } from '@/phaser/rendering/nightRenderer'
+import { createNightLampSprites, nightRainLampTint } from '@/phaser/rendering/nightRenderer'
 import { terrainChunkVisible } from '@/phaser/rendering/raceTerrainChunks'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
@@ -14,7 +14,7 @@ const post = (bridge: boolean, x: number): LampPost => ({
 
 afterEach(() => vi.restoreAllMocks())
 
-it('bakes shared additive artwork once, submits two sprites per lamp and culls both together', () => {
+function lampScene() {
   const gradient = { addColorStop: vi.fn() }
   const context = { scale: vi.fn(), createRadialGradient: vi.fn(() => gradient), fillRect: vi.fn(), fillStyle: '' }
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
@@ -42,6 +42,11 @@ it('bakes shared additive artwork once, submits two sprites per lamp and culls b
     return image
   })
   const scene = { textures, add: { image: addImage } } as unknown as Phaser.Scene
+  return { scene, textures, texture, context, gradient, images, addImage }
+}
+
+it('bakes shared additive artwork once, submits two sprites per lamp and culls both together', () => {
+  const { scene, textures, texture, context, gradient, images, addImage } = lampScene()
   expect(createNightLampSprites(scene, [], 1)).toEqual([])
   expect(textures.addCanvas).not.toHaveBeenCalled()
   const batches = createNightLampSprites(scene, [post(false, 0), post(true, 150)], 1)
@@ -87,4 +92,37 @@ it('bakes shared additive artwork once, submits two sprites per lamp and culls b
     expect(image.setTint).not.toHaveBeenCalled()
     expect(image.setAlpha).toHaveBeenCalledWith(0.74)
   }
+})
+
+it('uses one neutral atlas for all storm colors in WebGL', () => {
+  const { scene, textures, images } = lampScene()
+  for (const environment of ['grass', 'desert', 'cityscape', 'kids-room'] as const) {
+    createNightLampSprites(scene, [post(false, 0)], 1, environment, { stormNight: 'wet' })
+    expect(images.at(-1)?.setTint).toHaveBeenCalledWith(nightRainLampTint(environment))
+  }
+  expect(images[0]?.setTint).toHaveBeenCalledWith(0xffa142)
+  expect(images[2]?.setTint).toHaveBeenCalledWith(0xff802c)
+  expect(images[4]?.setTint).toHaveBeenCalledWith(0x62ceff)
+  expect(images[6]?.setTint).toHaveBeenCalledWith(0xbd65ff)
+
+  createNightLampSprites(scene, [post(false, 0)], 1, 'grass', { stormNight: 'snow' })
+  expect(images).toHaveLength(10)
+  expect(textures.addCanvas).toHaveBeenCalledTimes(1)
+  expect(images[8]?.setTint).toHaveBeenCalledWith(0xffa232)
+  expect(images[8]?.setAlpha).toHaveBeenCalledWith(0.96)
+  expect(images[8]?.setDisplaySize).toHaveBeenCalledWith(96 * 1.7, 96 * 0.9 * 1.17)
+  expect(images[9]?.setTint).toHaveBeenCalledWith(0xff9827)
+})
+
+it('bakes tinted Canvas rain by environment and shares warm Canvas snow between environments', () => {
+  const { scene, textures, gradient, images } = lampScene()
+  for (const environment of ['kids-room', 'grass'] as const) {
+    createNightLampSprites(scene, [post(false, 0)], 1, environment, { webgl: false, stormNight: 'wet' })
+    createNightLampSprites(scene, [post(true, 100)], 1, environment, { webgl: false, stormNight: 'snow' })
+  }
+  expect(textures.addCanvas).toHaveBeenCalledTimes(3)
+  expect(gradient.addColorStop).toHaveBeenCalledWith(1, 'rgba(189, 101, 255, 0)')
+  expect(gradient.addColorStop).toHaveBeenCalledWith(1, 'rgba(255, 162, 50, 0)')
+  expect(images).toHaveLength(8)
+  for (const image of images) expect(image.setTint).not.toHaveBeenCalled()
 })

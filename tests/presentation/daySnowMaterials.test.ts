@@ -2,10 +2,19 @@ import { expect, it, vi } from 'vitest'
 import { requireFixture } from '../fixtures/requireFixture'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { paintDaySnowRoad } from '@/presentation/environments/daySnowMaterials'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { paintPackedSnowRoad, NIGHT_SNOW_THEMES } from '@/presentation/environments/daySnowMaterials'
 import { buildRoadRibbonQuads } from '@/presentation/environments/roadRibbonQuads'
 
-it('covers the road with packed snow and wears two continuous lanes through it', () => {
+const conditions: { night: boolean; environment: TrackEnvironmentId }[] = [
+  { night: false, environment: 'grass' },
+  { night: true, environment: 'grass' },
+  { night: true, environment: 'desert' },
+  { night: true, environment: 'cityscape' },
+  { night: true, environment: 'kids-room' },
+]
+
+it.each(conditions)('wears two continuous lanes through packed snow on $environment with night=$night', ({ environment, night }) => {
   const geometry = buildTrackGeometry({
     routeKind: 'point-to-point',
     terrain: EMPTY_TERRAIN,
@@ -14,10 +23,11 @@ it('covers the road with packed snow and wears two continuous lanes through it',
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon).slice(0, 2)
   const paths: [number, number][][] = []
   const erased: [number, number][][][] = []
+  const berms: string[] = []
   let vertices: [number, number][] = []
   const pattern = { setTransform: vi.fn() }
   const context = {
-    globalAlpha: 1, globalCompositeOperation: 'source-over',
+    globalAlpha: 1, globalCompositeOperation: 'source-over', fillStyle: '' as CanvasFillStrokeStyles['fillStyle'],
     createPattern: vi.fn(() => pattern), fillRect: vi.fn(), save: vi.fn(),
     restore: () => { context.globalCompositeOperation = 'source-over' },
     beginPath: () => { paths.length = 0 },
@@ -26,12 +36,17 @@ it('covers the road with packed snow and wears two continuous lanes through it',
     closePath: () => { paths.push(vertices) },
     fill: () => {
       if (context.globalCompositeOperation === 'destination-out') erased.push([...paths])
+      else if (typeof context.fillStyle === 'string') berms.push(context.fillStyle)
     },
   }
   const snow = { width: 1024 } as HTMLCanvasElement
   const origin = { x: 0, y: -36 }, extent = { x: 120, y: 72 }
-  paintDaySnowRoad(context as unknown as CanvasRenderingContext2D, quads, snow, { origin, extent, environment: 'grass' })
+  paintPackedSnowRoad(context as unknown as CanvasRenderingContext2D, quads, snow, { origin, extent, environment, night })
 
+  if (night) {
+    const { toe, crown } = NIGHT_SNOW_THEMES[environment]
+    expect(berms).toEqual([toe, crown])
+  }
   expect(context.createPattern).toHaveBeenCalledWith(snow, 'repeat')
   expect(context.fillRect).toHaveBeenCalledWith(0, -36, 120, 72)
   const outer = requireFixture(erased[0]), inner = requireFixture(erased[1])

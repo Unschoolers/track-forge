@@ -25,7 +25,7 @@ import { BRIDGE_PIER_FOOT_RADIUS } from './bridgePrimitives'
 import { elevationLevelForHeight } from './elevationMaterials'
 import { HILL_FIELD_PADDING } from './hillMaterialField'
 import { hillShadowFilter, paintHillBitmap } from './hillBitmapPaint'
-import { daySnowRailCap, paintDaySnowBerms } from './daySnowMaterials'
+import { snowRailCap, paintDaySnowBerms, paintNightSnowBerms } from './daySnowMaterials'
 
 export const BITMAP_TILE_LIMIT = 48
 const TILE = GROUND_TILE_SIZE
@@ -425,7 +425,7 @@ interface BridgeBitmapPainter {
   readonly repeat: number
   readonly environment: TrackEnvironmentId
   readonly night: boolean
-  readonly daySnow: boolean
+  readonly snow: boolean
 }
 
 function hasRaisedBridgeRim(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>): boolean {
@@ -450,13 +450,19 @@ function paintBridgeSurface(primitive: Extract<BridgePrimitive, { polygon: reado
     }
   }
   paintRoad(quad)
-  if (painter.daySnow && raised && quad.surface !== 'ice') paintDaySnowBerms(context, [quad], environment)
+  if (painter.snow && raised) paintBridgeSnow(painter, quad)
+}
+
+function paintBridgeSnow({ context, night, environment }: BridgeBitmapPainter, quad: RoadRibbonQuad): void {
+  if (quad.surface === 'ice') return
+  const berms = night ? paintNightSnowBerms : paintDaySnowBerms
+  berms(context, [quad], environment)
 }
 
 function paintBridgeItem(primitive: BridgePrimitive, painter: BridgeBitmapPainter, complete: boolean): void {
   if (complete && primitive.kind !== 'surface' && !isBridgeMarking(primitive)) {
-    if (painter.daySnow && primitive.kind === 'wall') {
-      paintBridgeCanvas(painter.context, [daySnowRailCap(primitive.start, primitive.end, painter.environment)])
+    if (painter.snow && primitive.kind === 'wall') {
+      paintBridgeCanvas(painter.context, [snowRailCap(primitive.start, primitive.end, painter.environment, painter.night)])
     }
     return
   }
@@ -487,7 +493,7 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
     const paintRoad = roadPatternPainter(context, art, repeat, night)
     const source = art.bridge
     const structure = source ? { pattern: repeatPattern(context, source), size: source.width } : undefined
-    const painter: BridgeBitmapPainter = { context, paintRoad, repeat, environment, night, daySnow: snow && !night, ...(structure ? { structure } : {}) }
+    const painter: BridgeBitmapPainter = { context, paintRoad, repeat, environment, night, snow, ...(structure ? { structure } : {}) }
     // A complete race pass first paints the structural underlay, side faces,
     // edge colors and opaque surface base. The texture overlay adds the raised
     // rim artwork while leaving the canonical drivable surface intact.
@@ -610,14 +616,14 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   night?: boolean | undefined
   snow?: boolean | undefined
 }): void {
-  paintWaterAndBanks(context, items, art, tile, snow && !night)
+  paintWaterAndBanks(context, items, art, tile, { snow, night })
   paintTerrainShadows(context, items, night)
   const faces = items.filter((item): item is ElevationFace => item.kind === 'slope' || item.kind === 'hill-mask')
   // A subtle contact shadow uses the same rounded bank as water; the
   // continuous field owns all interior rock and lighting transitions.
   paintHillContact(context, items)
   if (faces.length > 0) paintHillBitmap(context, faces, items, { art, tile, night, snow, environment })
-  if (!snow || !night) paintCliffShore(context, items, art, night, snow)
+  paintCliffShore(context, items, art, night, snow)
   if (!snow && art.daylight) lightSurface(context, art.daylight, tile)
 }
 

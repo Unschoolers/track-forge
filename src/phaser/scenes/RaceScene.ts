@@ -80,7 +80,7 @@ import {
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { createRaceWeather, type RaceWeatherRenderer } from '@/phaser/rendering/raceWeather'
-import { weatherDefinition } from '@/domain/race/weather'
+import { type SurfaceWeathering, weatherDefinition } from '@/domain/race/weather'
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { WaterGlints } from '@/phaser/rendering/waterGlints'
 import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
@@ -213,11 +213,6 @@ export class RaceScene extends Phaser.Scene {
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
-    this.lampGraphics = createLampLayers(this, geometry, normalizeTrackEnvironmentId(track.environmentId), {
-      night, stormDay: !night && weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering !== 'none',
-      blend: Phaser.BlendModes.ADD,
-      webgl: this.game.renderer?.type === Phaser.WEBGL,
-    })
     this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
     this.createWeather(geometry, night)
     this.createCheckpointLayers(geometry, initialRace, initialPlayer)
@@ -259,7 +254,8 @@ export class RaceScene extends Phaser.Scene {
     const ground = { nativeParticles: this.nativeParticles !== undefined, desert: this.desertParticles, tireColors }
     this.raceEffectLayers = [ground, { ...ground, raised: true }]
     if (night) {
-      this.nightBeamRenderer = new NightBeamRenderer(this, Phaser.BlendModes.ADD)
+      const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
+      this.nightBeamRenderer = new NightBeamRenderer(this, Phaser.BlendModes.ADD, surface === 'none' ? undefined : surface)
       this.vehicleLights = new VehicleLightRenderer(this, Phaser.BlendModes.ADD)
     }
   }
@@ -323,16 +319,27 @@ export class RaceScene extends Phaser.Scene {
 
   private createWeather(geometry: TrackGeometry, night: boolean): void {
     const weather = this.raceSession.snapshot().setup?.weather
-    const terrain = geometry.path.terrainSurface
     const surface = weatherDefinition(weather).surfaceWeathering
-    if (this.raceSun && !this.reducedMotion && surface !== 'snow' &&
-      terrain.contours.some(contour => contour.kind === 'water')) this.waterGlints = new WaterGlints(this, terrain, surface === 'wet')
+    const environment = normalizeTrackEnvironmentId(this.snapshot?.currentTrack?.environmentId)
+    this.lampGraphics = createLampLayers(this, geometry, environment, {
+      night, stormDay: !night && surface !== 'none',
+      stormNight: surface === 'none' ? undefined : surface,
+      blend: Phaser.BlendModes.ADD, webgl: this.game.renderer?.type === Phaser.WEBGL,
+    })
+    this.createWaterEffects(geometry, surface, night)
     this.raceWeather = createRaceWeather(this, weather, geometry, {
       night, quality: this.snapshot?.preferences.graphicsQuality ?? 'medium',
-      environment: normalizeTrackEnvironmentId(this.snapshot?.currentTrack?.environmentId),
-      reducedMotion: this.reducedMotion,
+      environment, reducedMotion: this.reducedMotion,
       track: this.snapshot?.currentTrack ?? undefined,
     })
+  }
+
+  private createWaterEffects(geometry: TrackGeometry, surface: SurfaceWeathering, night: boolean): void {
+    const terrain = geometry.path.terrainSurface
+    const nightRain = night && surface === 'wet' && this.snapshot?.preferences.graphicsQuality !== 'low' &&
+      this.game.renderer?.type === Phaser.WEBGL
+    if ((this.raceSun || nightRain) && !this.reducedMotion && surface !== 'snow' &&
+      terrain.contours.some(contour => contour.kind === 'water')) this.waterGlints = new WaterGlints(this, terrain, surface === 'wet')
   }
 
   private bindRaceSceneLifecycle(): void {

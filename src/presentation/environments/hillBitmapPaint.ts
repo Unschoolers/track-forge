@@ -177,10 +177,10 @@ function fillHillSurface(hill: ArtCanvas, slope: ArtCanvas, material: HillMateri
   if (snow) {
     paintSnowGroundTile(context, getSnowGroundArt(night), tile)
     if (level > 1) fillTile(context, world, 'rgba(233,247,255,0.22)')
-    if (night) return false
     setHillTransform(slope.context, world)
     slope.context.clearRect(left, top, TILE, TILE)
     fillTile(slope.context, world, terrainPattern(slope.context, material.slope))
+    if (night) fillTile(slope.context, world, 'rgba(8,21,52,0.48)')
     return true
   }
   // Match the ground's world scale without upsampling a 256px overview on the lower terrace.

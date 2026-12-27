@@ -28,6 +28,8 @@ it.each([
   { kind: 'rain', lighting: 'night', quality: 'high', budget: [280, 160] },
   { kind: 'snow', lighting: 'night', quality: 'high', budget: [640, 480] },
   { kind: 'rain', lighting: 'day', quality: 'medium', budget: [160] },
+  { kind: 'rain', lighting: 'night', quality: 'medium', budget: [160] },
+  { kind: 'snow', lighting: 'night', quality: 'medium', budget: [440] },
 ] as const)('$kind at $lighting emits at incoming viewport boundaries, freezes on pause and destroys its pools', ({ kind, lighting, quality, budget }) => {
   const configs: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig[] = []
   const pools: { emit: ReturnType<typeof vi.fn>; step: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = []

@@ -40,7 +40,7 @@ interface PrecipitationProfile {
 }
 
 const PRECIPITATION: Readonly<Record<'rain' | 'day-rain' | 'snow', PrecipitationProfile>> = {
-  rain: { layers: RAIN_LAYERS, texture: rainTexture, windRatio: .19, rotation: -11, gust: 0 },
+  rain: { layers: RAIN_LAYERS, texture: rainTexture, windRatio: .36, rotation: -20, gust: 0 },
   'day-rain': { layers: RAIN_LAYERS, texture: scene => rainTexture(scene, true), windRatio: DAY_RAIN.windRatio, rotation: DAY_RAIN.rotation, gust: 0 },
   snow: { layers: SNOW_LAYERS, texture: snowTexture, windRatio: .80, rotation: 0, gust: .23 },
 }
@@ -62,7 +62,7 @@ function snowTexture(scene: Phaser.Scene): string {
 
 function rainTexture(scene: Phaser.Scene, daytime = false): string {
   const key = daytime ? DAY_RAIN_TEXTURE : RAIN_TEXTURE
-  const height = daytime ? DAY_RAIN.height : 36
+  const height = daytime ? DAY_RAIN.height : 51
   if (scene.textures.exists(key)) return key
   const texture = scene.textures.createCanvas(key, 5, height)
   if (!texture) throw new Error('Could not create weather rain texture')
@@ -73,14 +73,12 @@ function rainTexture(scene: Phaser.Scene, daytime = false): string {
   gradient.addColorStop(.88, 'rgba(225,240,255,.95)')
   gradient.addColorStop(1, 'rgba(225,240,255,0)')
   context.fillStyle = gradient
-  if (daytime) {
-    context.beginPath()
-    context.moveTo(2.5, 0)
-    context.lineTo(4, height * .83)
-    context.lineTo(2.5, height)
-    context.lineTo(1, height * .83)
-    context.fill()
-  } else context.fillRect(1, 0, 3, height)
+  context.beginPath()
+  context.moveTo(2.5, 0)
+  context.lineTo(4, height * .83)
+  context.lineTo(2.5, height)
+  context.lineTo(1, height * .83)
+  context.fill()
   texture.refresh()
   return key
 }
@@ -125,9 +123,9 @@ export class FallingPrecipitation {
   constructor(scene: Phaser.Scene, private readonly intensity: number, quality: GraphicsQuality, night: boolean, kind: 'rain' | 'snow') {
     const daytime = !night && kind === 'rain'
     this.style = PRECIPITATION[daytime ? 'day-rain' : kind]
-    this.density = daytime ? DAY_RAIN.density : 1
+    this.density = kind === 'snow' ? 1 : daytime ? DAY_RAIN.density : 1.42
     const key = this.style.texture(scene)
-    const visibility = night ? .84 : daytime ? DAY_RAIN.visibility : 1
+    const visibility = daytime ? DAY_RAIN.visibility : 1
     this.layers = this.style.layers[quality].map((profile, index) => {
       // Each visual layer owns its sequence. Phaser's min/max emitter ops
       // otherwise consume Math.random(), which is also the production race RNG.

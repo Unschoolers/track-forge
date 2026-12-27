@@ -209,7 +209,7 @@ function paintWaterGlints(context: CanvasRenderingContext2D, tile: GroundTile, p
 
 /** Compose banks on land, then clip all lake depth colors, reflections and
  * oil to the authoritative water triangles. All detail is baked in world space. */
-export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: WaterArt, tile: GroundTile, frozen = false): void {
+export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: WaterArt, tile: GroundTile, { snow: frozen, night }: { snow: boolean; night: boolean }): void {
   const banks: BankSegment[] = []
   for (const item of items) {
     if (item.kind === 'bank') banks.push(item.segment)
@@ -231,6 +231,10 @@ export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: rea
   context.fillStyle = palette.deepGlaze
   context.fill()
   paintWaterFinish(context, tile, palette, field, frozen)
+  if (frozen && night) {
+    context.fillStyle = 'rgba(3, 31, 74, .42)'
+    context.fill()
+  }
   context.restore()
 }
 
