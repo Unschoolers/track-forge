@@ -70,6 +70,7 @@ async function observeMusic(page) {
         playing: [...new Set(active.map(source => source.src))],
         htmlPlays,
         decodedSamples: samples.size,
+        decodedEngines: [...samples].filter(path => path.includes('/engine-')),
         effects: [...effects],
       }
     }
@@ -82,6 +83,8 @@ test('onboarding persists identity and bundled music survives race, pause and fo
   const music = await observeMusic(page)
   await seedOwnedTrack(page)
   await page.goto('/')
+  // Circuit textures are prepared before the start button can unlock audio.
+  await page.locator('#title-screen[data-state="ready"]').waitFor()
   const start = page.getByRole('button', { name: /^tap to start$/i })
   await expect(start).toBeVisible()
   expect(await music()).toBeUndefined()
@@ -122,7 +125,13 @@ test('onboarding persists identity and bundled music survives race, pause and fo
   await expect.poll(async () => (await music())?.time).toBeGreaterThan(0)
 
   await expect.poll(music).toMatchObject({
-    decodedSamples: 16,
+    decodedSamples: 20,
+    decodedEngines: expect.arrayContaining([
+      expect.stringMatching(/\/engine-blue(?:-[^/]+)?\.wav$/),
+      expect.stringMatching(/\/engine-red(?:-[^/]+)?\.wav$/),
+      expect.stringMatching(/\/engine-green(?:-[^/]+)?\.wav$/),
+      expect.stringMatching(/\/engine-yellow(?:-[^/]+)?\.wav$/),
+    ]),
     effects: expect.arrayContaining([expect.stringMatching(/\/switch(?:-[^/]+)?\.wav$/)]),
   })
 

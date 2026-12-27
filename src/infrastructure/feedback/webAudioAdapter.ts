@@ -7,8 +7,7 @@ import type { CarId, SurfaceId } from '@/domain/model'
 import type { DriftBoostSnapshot } from '@/domain/race/driftBoost'
 import { RaceSoundLayers } from './raceSoundLayers'
 import { SoundSamples } from './soundSamples'
-import { calculateGearboxTone, type GearboxTone } from '@/domain/audio/gearbox'
-import { calculateEngineVoice } from '@/domain/audio/engineVoice'
+import { EngineLoop } from './engineLoop'
 
 const CAR_MIX = {
   blue: { suspensionPitch: 1, suspensionWeight: 1, roadTone: 1.08, roadGain: 0.86, slipTone: 1.12, slipGain: 0.72 },
@@ -17,7 +16,8 @@ const CAR_MIX = {
   yellow: { suspensionPitch: 0.68, suspensionWeight: 1.35, roadTone: 0.72, roadGain: 1.08, slipTone: 0.82, slipGain: 0.94 },
 } as const
 
-const SHIFT = { minimumThrottle: .4, interval: .19, engineGain: .65, hold: .065 }
+const RIVAL = { gain: .30, panSeconds: .08, switchSeconds: .12 }
+const SHIFT_RATE = { blue: 1, red: 1.12, green: .96, yellow: .82 }
 
 interface MusicMix {
   duck(cue: string): void
@@ -49,7 +49,7 @@ export interface ToneSink {
   ): void
   setSurface(surface: SurfaceId | 'grass', speedRatio: number): void
   setSlip(strength: number, speedRatio?: number, surface?: SurfaceId | 'grass'): void
-  setRival?(proximity: number, pan: number, speedRatio: number): void
+  setRival?(proximity: number, pan: number, speedRatio: number, car: CarId | undefined): void
   silenceContinuous(): void
   destroy(): void
 }
@@ -64,31 +64,23 @@ export class BrowserToneSink implements ToneSink {
   ) {}
   private samples: SoundSamples | undefined
   private layers: RaceSoundLayers | undefined
-  private lastShift = -Infinity
   private boosting = false
   private foreground = true
   private output: GainNode | undefined
   private volume = 1
-  private engine: OscillatorNode | undefined
-  private enginePulse: OscillatorNode | undefined
-  private enginePulseGain: GainNode | undefined
-  private engineNoise: AudioBufferSourceNode | undefined
-  private engineNoiseGain: GainNode | undefined
-  private engineNoiseFilter: BiquadFilterNode | undefined
-  private engineFilter: BiquadFilterNode | undefined
-  private engineGain: GainNode | undefined
+  private engine: EngineLoop | undefined
   private road: AudioBufferSourceNode | undefined
   private roadFilter: BiquadFilterNode | undefined
   private roadGain: GainNode | undefined
   private sampledRoad = false
   private sampledSlip = false
-  private engineGear: number | undefined
+  private racePrepared = false
   private activeCar: CarId = 'blue'
   private slip: AudioBufferSourceNode | undefined
   private slipFilter: BiquadFilterNode | undefined
   private slipGain: GainNode | undefined
-  private rival: OscillatorNode | undefined
-  private rivalGain: GainNode | undefined
+  private rival: EngineLoop | undefined
+  private rivalSince = -Infinity
   private rivalPan: StereoPannerNode | undefined
 
   get muted(): boolean {
@@ -162,9 +154,11 @@ export class BrowserToneSink implements ToneSink {
     this.resume()
 
     const noiseBuffer = this.createNoiseBuffer(context)
-    this.startEngine(context, output, noiseBuffer)
     this.startRoadAndSlip(context, output, noiseBuffer)
-    this.startRival(context, output)
+    if (typeof context.createStereoPanner === 'function') {
+      this.rivalPan = context.createStereoPanner()
+      this.rivalPan.connect(output)
+    }
   }
 
   private createNoiseBuffer(context: AudioContext): AudioBuffer {
@@ -174,64 +168,13 @@ export class BrowserToneSink implements ToneSink {
       context.sampleRate,
     )
     const noise = noiseBuffer.getChannelData(0)
-    // Deterministic noise avoids a different timbre on every unlock while
-    // retaining the rough mechanical texture of an early-game engine synth.
+    // Shared by contact, landing and boost effects.
     let noiseSeed = 0x4d_52_41_43
     for (let index = 0; index < noise.length; index += 1) {
       noiseSeed = (Math.imul(noiseSeed, 1_664_525) + 1_013_904_223) >>> 0
       noise[index] = (noiseSeed / 0x1_00_00_00_00) * 2 - 1
     }
     return noiseBuffer
-  }
-
-  private startEngine(context: AudioContext, output: GainNode, noiseBuffer: AudioBuffer): void {
-    this.engine = context.createOscillator()
-    this.enginePulse = context.createOscillator()
-    const engineCoreGain = context.createGain()
-    this.enginePulseGain = context.createGain()
-    this.engineNoise = context.createBufferSource()
-    this.engineNoiseFilter = context.createBiquadFilter()
-    this.engineNoiseGain = context.createGain()
-    const engineDrive = context.createWaveShaper()
-    this.engineFilter = context.createBiquadFilter()
-    this.engineGain = context.createGain()
-
-    this.engine.type = 'sawtooth'
-    this.enginePulse.type = 'square'
-    engineCoreGain.gain.value = 0.62
-    this.enginePulseGain.gain.value = 0
-    this.engineNoise.buffer = noiseBuffer
-    this.engineNoise.loop = true
-    this.engineNoiseFilter.type = 'bandpass'
-    this.engineNoiseFilter.Q.value = 0.72
-    this.engineNoiseGain.gain.value = 0
-    const saturationCurve = new Float32Array(257)
-    const saturationAmount = 1.85
-    const saturationLimit = Math.tanh(saturationAmount)
-    for (let index = 0; index < saturationCurve.length; index += 1) {
-      const input = (index / (saturationCurve.length - 1)) * 2 - 1
-      saturationCurve[index] =
-        Math.tanh(input * saturationAmount) / saturationLimit
-    }
-    engineDrive.curve = saturationCurve
-    engineDrive.oversample = '2x'
-    this.engineFilter.type = 'lowpass'
-    this.engineFilter.Q.value = 0.65
-    this.engineGain.gain.value = 0
-
-    this.engine.connect(engineCoreGain).connect(engineDrive)
-    this.enginePulse.connect(this.enginePulseGain).connect(engineDrive)
-    this.engineNoise
-      .connect(this.engineNoiseFilter)
-      .connect(this.engineNoiseGain)
-      .connect(engineDrive)
-    engineDrive
-      .connect(this.engineFilter)
-      .connect(this.engineGain)
-      .connect(output)
-    this.engine.start()
-    this.enginePulse.start()
-    this.engineNoise.start()
   }
 
   private startRoadAndSlip(context: AudioContext, output: GainNode, noiseBuffer: AudioBuffer): void {
@@ -259,20 +202,6 @@ export class BrowserToneSink implements ToneSink {
     this.slipGain.gain.value = 0
     this.slip.connect(this.slipFilter).connect(this.slipGain).connect(output)
     this.slip.start()
-  }
-
-  private startRival(context: AudioContext, output: GainNode): void {
-    this.rival = context.createOscillator()
-    this.rival.type = 'sawtooth'
-    this.rivalGain = context.createGain()
-    this.rivalGain.gain.value = 0
-    if (typeof context.createStereoPanner === 'function') {
-      this.rivalPan = context.createStereoPanner()
-      this.rival.connect(this.rivalGain).connect(this.rivalPan).connect(output)
-    } else {
-      this.rival.connect(this.rivalGain).connect(output)
-    }
-    this.rival.start()
   }
 
   play(
@@ -382,69 +311,24 @@ export class BrowserToneSink implements ToneSink {
     throttle: number,
     cornering: number,
   ): void {
-    const context = this.context
-    if (
-      !context ||
-      !this.engine ||
-      !this.enginePulse ||
-      !this.enginePulseGain ||
-      !this.engineNoiseGain ||
-      !this.engineNoiseFilter ||
-      !this.engineFilter ||
-      !this.engineGain
-    ) return
-    if (this.engineGear === undefined) this.prepareRace()
+    if (!this.racePrepared) {
+      this.prepareRace()
+      this.racePrepared = true
+    }
     this.activeCar = car
-    const tone = calculateGearboxTone(
-      car,
-      speedRatio,
-      throttle,
-      this.engineGear,
-      cornering,
-    )
-    const voice = calculateEngineVoice({ ...tone, car })
-    this.engineGear = tone.gear
-    this.engine.frequency.setTargetAtTime(
-      voice.coreFrequency,
-      context.currentTime,
-      tone.shift === 'none' ? 0.035 : 0.018,
-    )
-    this.enginePulse.frequency.setTargetAtTime(
-      voice.pulseFrequency,
-      context.currentTime,
-      tone.shift === 'none' ? 0.04 : 0.02,
-    )
-    this.enginePulseGain.gain.setTargetAtTime(
-      voice.pulseGain,
-      context.currentTime,
-      0.055,
-    )
-    this.engineNoiseGain.gain.setTargetAtTime(
-      voice.noiseGain,
-      context.currentTime,
-      0.07,
-    )
-    this.engineNoiseFilter.frequency.setTargetAtTime(
-      voice.filterFrequency * 0.72,
-      context.currentTime,
-      0.06,
-    )
-    this.engineFilter.frequency.setTargetAtTime(
-      voice.filterFrequency,
-      context.currentTime,
-      0.055,
-    )
-    this.engineGain.gain.setTargetAtTime(
-      voice.outputGain * this.shiftGain(context.currentTime, tone.shift, throttle),
-      context.currentTime,
-      0.05,
-    )
+    if (this.engine?.car !== car) {
+      this.engine?.stop()
+      this.engine = this.startEngine(car, this.output)
+    }
+    if (this.engine?.update({ speedRatio, throttle, cornering, boosting: this.boosting })) {
+      this.samples?.play('upshift', { rate: SHIFT_RATE[car] })
+    }
   }
 
-  private shiftGain(now: number, shift: GearboxTone['shift'], throttle: number): number {
-    if (shift === 'up' && !this.boosting && throttle >= SHIFT.minimumThrottle &&
-      now - this.lastShift >= SHIFT.interval && this.samples?.play('upshift')) this.lastShift = now
-    return now - this.lastShift < SHIFT.hold ? SHIFT.engineGain : 1
+  private startEngine(car: CarId, destination: AudioNode | undefined): EngineLoop | undefined {
+    const buffer = this.samples?.engineBuffer(car)
+    if (!this.context || !destination || !buffer) return undefined
+    return new EngineLoop(car, this.context, destination, buffer)
   }
 
   setSurface(surface: SurfaceId | 'grass', speedRatio: number): void {
@@ -490,13 +374,29 @@ export class BrowserToneSink implements ToneSink {
     if (amount * speed === 0) this.slipGain.gain.setValueAtTime(0, context.currentTime + 0.9)
   }
 
-  setRival(proximity: number, pan: number, speedRatio: number): void {
+  private selectRival(car: CarId, now: number): EngineLoop | undefined {
+    if (this.rival?.car === car) return this.rival
+    // Don't churn sources when two opponents trade nearest position each tick.
+    if (this.rival && now - this.rivalSince < RIVAL.switchSeconds) return undefined
+    this.rival?.stop()
+    this.rival = this.startEngine(car, this.rivalPan ?? this.output)
+    this.rivalSince = now
+    return this.rival
+  }
+
+  setRival(proximity: number, pan: number, speedRatio: number, car: CarId | undefined): void {
     const context = this.context
-    if (!context || !this.rival || !this.rivalGain) return
+    if (!context) return
     const near = Math.max(0, Math.min(1, proximity))
-    this.rival.frequency.setTargetAtTime(55 + Math.max(0, Math.min(1, speedRatio)) * 100, context.currentTime, 0.1)
-    this.rivalGain.gain.setTargetAtTime(near * near * 0.018, context.currentTime, 0.1)
-    this.rivalPan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), context.currentTime, 0.1)
+    if (!car || near === 0) {
+      this.rival?.stop()
+      this.rival = undefined
+      return
+    }
+    const rival = this.selectRival(car, context.currentTime)
+    if (!rival) return
+    rival.update({ speedRatio, throttle: 1, cornering: 0, boosting: false }, near * near * RIVAL.gain)
+    this.rivalPan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), context.currentTime, RIVAL.panSeconds)
   }
 
   silenceContinuous(): void {
@@ -505,15 +405,18 @@ export class BrowserToneSink implements ToneSink {
     this.layers?.reset()
     this.samples?.silence()
     this.music?.clearDuck()
-    this.lastShift = -Infinity
     this.boosting = false
-    this.fadeOut(this.engineGain, context.currentTime)
+    this.stopEngines()
     this.fadeOut(this.roadGain, context.currentTime)
     this.fadeOut(this.slipGain, context.currentTime)
-    this.fadeOut(this.rivalGain, context.currentTime)
-    this.fadeOut(this.enginePulseGain, context.currentTime)
-    this.fadeOut(this.engineNoiseGain, context.currentTime)
-    this.engineGear = undefined
+  }
+
+  private stopEngines(): void {
+    this.engine?.stop()
+    this.rival?.stop()
+    this.engine = undefined
+    this.rival = undefined
+    this.racePrepared = false
     this.activeCar = 'blue'
   }
 
@@ -521,33 +424,20 @@ export class BrowserToneSink implements ToneSink {
     this.samples?.destroy()
     this.samples = undefined
     this.layers = undefined
-    this.engine?.stop()
-    this.enginePulse?.stop()
-    this.engineNoise?.stop()
+    this.stopEngines()
     this.road?.stop()
     this.slip?.stop()
-    this.rival?.stop()
+    this.rivalPan?.disconnect()
     this.output?.disconnect()
     if (this.ownsContext) void this.context?.close()
     this.context = undefined
     this.output = undefined
-    this.engine = undefined
-    this.enginePulse = undefined
-    this.enginePulseGain = undefined
-    this.engineNoise = undefined
-    this.engineNoiseGain = undefined
-    this.engineNoiseFilter = undefined
-    this.engineFilter = undefined
-    this.engineGain = undefined
-    this.engineGear = undefined
     this.road = undefined
     this.roadFilter = undefined
     this.roadGain = undefined
     this.slip = undefined
     this.slipFilter = undefined
     this.slipGain = undefined
-    this.rival = undefined
-    this.rivalGain = undefined
     this.rivalPan = undefined
   }
 
@@ -602,6 +492,28 @@ function playMenu(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'ui' }>)
   sink.play(UI_TONE[event.emphasis] ?? 420, 0.06, 0.025, 'sine')
 }
 
+const TAKEOFF_TONE = { pitch: 180, seconds: .09, gain: .025, range: .035 }
+const CURB_TONE = { pitch: 120, seconds: .025, gain: .015 }
+
+function playOneShot(
+  sink: ToneSink,
+  event: Exclude<FeedbackEvent, { type: 'engine' | 'surface' | 'tire-slip' | 'rival' }>,
+): void {
+  switch (event.type) {
+    case 'countdown': playCountdown(sink, event.cue); break
+    case 'jump-takeoff':
+      if (sink.playJumpTakeoff) sink.playJumpTakeoff(event.strength)
+      else sink.play(TAKEOFF_TONE.pitch, TAKEOFF_TONE.seconds, TAKEOFF_TONE.gain + TAKEOFF_TONE.range * event.strength, 'triangle')
+      break
+    case 'landing': sink.playLanding(event.strength); break
+    case 'position-change': playPositionChange(sink, event); break
+    case 'finish': playFinish(sink, event); break
+    case 'ui': playMenu(sink, event); break
+    case 'curb': sink.play(CURB_TONE.pitch, CURB_TONE.seconds, CURB_TONE.gain, 'square'); break
+    case 'boost-ignition': playBoost(sink); break
+  }
+}
+
 export class WebAudioAdapter implements FeedbackPort {
   private sink: ToneSink | undefined
   private unlocked = false
@@ -626,24 +538,14 @@ export class WebAudioAdapter implements FeedbackPort {
   handle(event: FeedbackEvent): void {
     if (!this.enabled || !this.unlocked || !this.sink || this.sink.muted) return
     switch (event.type) {
-      case 'countdown': playCountdown(this.sink, event.cue); break
       case 'engine':
         this.sink.setBoost?.(event.boost)
         this.sink.setEngine(event.car, event.speedRatio, event.throttle, event.cornering)
         break
       case 'surface': this.sink.setSurface(event.surface, event.speedRatio); break
       case 'tire-slip': this.sink.setSlip(event.strength, event.speedRatio, event.surface); break
-      case 'rival': this.sink.setRival?.(event.proximity, event.pan, event.speedRatio); break
-      case 'jump-takeoff':
-        if (this.sink.playJumpTakeoff) this.sink.playJumpTakeoff(event.strength)
-        else this.sink.play(180, 0.09, 0.025 + 0.035 * event.strength, 'triangle')
-        break
-      case 'landing': this.sink.playLanding(event.strength); break
-      case 'position-change': playPositionChange(this.sink, event); break
-      case 'finish': playFinish(this.sink, event); break
-      case 'ui': playMenu(this.sink, event); break
-      case 'curb': this.sink.play(120, 0.025, 0.015, 'square'); break
-      case 'boost-ignition': playBoost(this.sink); break
+      case 'rival': this.sink.setRival?.(event.proximity, event.pan, event.speedRatio, event.car); break
+      default: playOneShot(this.sink, event)
     }
   }
 

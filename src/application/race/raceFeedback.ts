@@ -16,13 +16,14 @@ function routeRivalFeedback(feedback: FeedbackPort, state: RaceState, player: Ra
     }
   }
   if (!rival) {
-    feedback.handle({ type: 'rival', proximity: 0, pan: 0, speedRatio: 0 })
+    feedback.handle({ type: 'rival', car: undefined, proximity: 0, pan: 0, speedRatio: 0 })
     return
   }
   const dx = rival.x - player.x
   const dy = rival.y - player.y
   feedback.handle({
     type: 'rival',
+    car: rival.car,
     proximity: Math.max(0, 1 - nearestDistance / 250),
     pan: nearestDistance > 0 ? Math.max(-1, Math.min(1, (-Math.sin(player.angle) * dx + Math.cos(player.angle) * dy) / nearestDistance)) : 0,
     speedRatio: Math.min(1, rival.speed / CAR_SPECS[rival.car].max),

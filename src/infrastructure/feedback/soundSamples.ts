@@ -1,10 +1,15 @@
 import type { UiSound } from '@/application/ports/feedback'
+import { CAR_IDS, type CarId } from '@/domain/model'
 import asphalt from '@/assets/sfx/asphalt.wav?url&no-inline'
 import back from '@/assets/sfx/back.wav?url&no-inline'
 import charge from '@/assets/sfx/boost-charge.wav?url&no-inline'
 import ready from '@/assets/sfx/boost-ready.wav?url&no-inline'
 import release from '@/assets/sfx/boost-release.wav?url&no-inline'
 import turn from '@/assets/sfx/card-turn.wav?url&no-inline'
+import blueEngine from '@/assets/sfx/engine-blue.wav?url&no-inline'
+import greenEngine from '@/assets/sfx/engine-green.wav?url&no-inline'
+import redEngine from '@/assets/sfx/engine-red.wav?url&no-inline'
+import yellowEngine from '@/assets/sfx/engine-yellow.wav?url&no-inline'
 import lock from '@/assets/sfx/garage-lock.wav?url&no-inline'
 import grit from '@/assets/sfx/grit.wav?url&no-inline'
 import ice from '@/assets/sfx/ice.wav?url&no-inline'
@@ -39,17 +44,23 @@ const MENU = {
 } satisfies Record<Exclude<UiSound, 'shop-unlock'>, { url: string; gain: number }>
 
 const RACE = {
-  upshift: { url: upshift, gain: .064 },
+  upshift: { url: upshift, gain: .021 },
   'boost-charge': { url: charge, gain: .038 },
   'boost-ready': { url: ready, gain: .078 },
   'boost-release': { url: release, gain: .144 },
   record: { url: record, gain: .106 },
 }
 const LOOPS = { asphalt, grit, ice, slide }
+const ENGINE_SAMPLES = {
+  blue: blueEngine,
+  green: greenEngine,
+  yellow: yellowEngine,
+  red: redEngine,
+} satisfies Record<CarId, string>
 const CUES = { ...MENU, ...RACE }
 type Cue = keyof typeof CUES
 type Loop = keyof typeof LOOPS
-type Sample = Cue | Loop
+type Sample = Cue | Loop | CarId
 type Bank = 'menu' | 'race'
 
 interface Voice {
@@ -80,6 +91,7 @@ export class SoundSamples {
     const work = Object.entries(group).map(([name, spec]) => this.decode(name as Cue, spec.url))
     if (bank === 'race') {
       for (const [name, url] of Object.entries(LOOPS)) work.push(this.decode(name as Loop, url))
+      for (const car of CAR_IDS) work.push(this.decode(car, ENGINE_SAMPLES[car]))
     }
     const complete = Promise.all(work).then(results => {
       // Retry only missing clips on the next bank request. Never retry every frame.
@@ -90,6 +102,10 @@ export class SoundSamples {
     })
     this.loading.set(bank, complete)
     return complete
+  }
+
+  engineBuffer(car: CarId): AudioBuffer | undefined {
+    return this.buffers.get(car)
   }
 
   private async decode(name: Sample, url: string): Promise<boolean> {
