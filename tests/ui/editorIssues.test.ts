@@ -43,3 +43,13 @@ it('centers a marked issue and preserves the view for track-wide problems', () =
   expect(applyEditorCameraAction(camera, { issueIndex: 1, position }, [], viewport)).toMatchObject(position)
   expect(applyEditorCameraAction(camera, { issueIndex: 2 }, [], viewport)).toBe(camera)
 })
+
+it('preserves explicit notices alongside draft issues and keeps shared originals read-only', () => {
+  const state = { currentTrack, editor, notice: 'Close the circuit' }
+  const geometry = buildTrackGeometry(editor)
+  const panel = createEditorStatus(state, geometry, vi.fn())
+  expect(panel.querySelector('[role="status"]')?.textContent).toBe(state.notice)
+  expect(panel.querySelector('[data-action="next-track-issue"]')).not.toBeNull()
+  const shared = createEditorStatus({ ...state, currentTrack: { ...currentTrack, origin: 'imported' } }, geometry, vi.fn())
+  expect(shared.textContent).toContain('read-only')
+})

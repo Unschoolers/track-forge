@@ -154,13 +154,18 @@ export function createEditorHistoryActions(
 function issueStatus(
   issues: readonly TrackIssue[],
   selected: number,
+  notice: string | null,
   camera: EditorFrameActions['camera'],
 ): HTMLElement {
   const index = selected < issues.length ? selected : 0
   const issue = issues[index]
   const panel = createUiSurface('div', 'status-pill editor-issue')
   const copy = element('div', 'editor-issue-copy')
-  copy.setAttribute('role', 'status')
+  if (notice && notice !== issue?.message) {
+    const context = element('span', '', notice)
+    context.setAttribute('role', 'status')
+    copy.append(context)
+  } else copy.setAttribute('role', 'status')
   copy.append(
     element('strong', '', issues.length > 1 ? `Issue ${index + 1} of ${issues.length}` : 'Track issue'),
     element('span', '', issue?.message),
@@ -184,9 +189,10 @@ export function createEditorStatus(
   geometry: TrackGeometry,
   camera: EditorFrameActions['camera'],
 ): HTMLElement {
+  if (isSharedTrack(state.currentTrack)) return standardStatus(state)
   const issues = editorIssues(state, geometry.path)
   const action = state.editorUi?.cameraRequest?.action
-  if (issues.length) return issueStatus(issues, typeof action === 'object' ? action.issueIndex : 0, camera)
+  if (issues.length) return issueStatus(issues, typeof action === 'object' ? action.issueIndex : 0, state.notice, camera)
   return standardStatus(state)
 }
 
@@ -196,8 +202,8 @@ function standardStatus(
   const status = element(
     'div',
     'status-pill',
-    state.notice ?? (state.editorUi?.splitStatus?.draft ? 'Drawing split' : undefined) ??
-      (isSharedTrack(state.currentTrack) ? 'Shared original · read-only' : undefined) ??
+    (isSharedTrack(state.currentTrack) ? 'Shared original · read-only' : undefined) ??
+      state.notice ?? (state.editorUi?.splitStatus?.draft ? 'Drawing split' : undefined) ??
       (state.currentTrack ? 'Track ready' : `${state.editor.points.length} points · ${state.editor.trees.length} trees`),
   )
   status.setAttribute('role', 'status')
