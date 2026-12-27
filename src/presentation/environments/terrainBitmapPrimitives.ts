@@ -12,6 +12,7 @@ export type ElevationFace =
 
 export type TerrainBitmapItem =
   | { readonly kind: 'bank'; readonly segment: BankSegment }
+  | { readonly kind: 'cliff-shore'; readonly segment: BankSegment }
   | { readonly kind: 'hill-bank'; readonly segment: BankSegment }
   | { readonly kind: 'water'; readonly triangle: TerrainTriangle }
   | { readonly kind: 'hill-shadow'; readonly triangle: TerrainTriangle }

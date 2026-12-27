@@ -11,6 +11,8 @@ import { buildRoadRibbonQuads, type RoadRibbonQuad } from './roadRibbonQuads'
 import { createArtCanvas, getEnvironmentBitmapArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { buildTerrainComponents, mapTerrainComponent, tileTerrainComponent } from '@/phaser/rendering/terrainTopology'
 import { buildTerrainPresentation, type TerrainPrimitive, type RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
+import { cliffShoreSegments } from './cliffShore'
+import { paintCliffShore } from './cliffShorePaint'
 import { paintWaterAndBanks } from './waterMaterials'
 import { roadTextureRepeat } from './roadTextureVariants'
 import { buildBridgePresentation, bridgeRenderPasses, type BridgePrimitive } from '@/phaser/rendering/bridgeRenderer'
@@ -583,6 +585,7 @@ export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = fal
   if (part !== 'water') {
     appendBaseHillItems(items, contours, includeShadows)
     appendUpperHillItems(items, surface)
+    for (const segment of cliffShoreSegments(surface)) items.push({ kind: 'cliff-shore', segment })
   }
   appendHillPrimitives(items, surface, part, regionalCache)
   return indexBitmapItems(items, item => 'segment' in item
@@ -602,6 +605,7 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   // continuous field owns all interior rock and lighting transitions.
   paintHillContact(context, items)
   if (faces.length > 0) paintHillBitmap(context, faces, items, { art, tile, night, snow })
+  if (!snow) paintCliffShore(context, items, art, night)
   if (!snow && art.daylight) lightSurface(context, art.daylight, tile)
 }
 

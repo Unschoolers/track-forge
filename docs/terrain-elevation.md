@@ -17,17 +17,23 @@ only when needed; ordinary level-one tracks use the existing terrain path.
 
 All four environments use the shared geometry, bounded terrain tile caches,
 and their existing textures. The upper-slope boundary adds a relief edge and
-world-aligned shadows in bitmap views. The terrace shadow is clipped to the
-lower hill; the ground projection extends farther and is covered by hill and
-water artwork. These are stylized projections at the nominal level heights,
-not ray-traced shadows of every intermediate slope. Both terraces use distinct materials inside the existing rounded
-hill outline. The physical height field is unchanged. Vector and flyover fallbacks retain their level-specific coloring.
+world-aligned shadows in bitmap views. The upper terrace casts onto the
+lower hill. The ground shadow also reaches across the water. Both projections
+use nominal level heights. The two terraces retain distinct materials inside
+the rounded hill outline. Vector and flyover views retain their level colors.
+
+On grass and desert tracks, the bitmap painter samples adjacent water cells
+along each hill contour. It rounds the shared edge between cell midpoints
+and bakes wet rock, contact shadows and small foam flecks into the terrain
+tiles. The split editor draws these details on the hill layer. Samples use
+world coordinates to match across tile boundaries. The water hazard, elevation,
+road profile and saved terrain cells retain their original geometry.
 
 Roads and terrain use geometry-derived directional diffuse lighting. The
 terrain gradient and the road's longitudinal grade (projected onto the world
 tangent) define surface normals. The fixed light points opposite the existing
-cast shadows; illumination is relative to a flat surface, so flat roads are
-unchanged and reversing the route does not change lighting. Day uses warmer
+cast shadows. Grade lighting is relative to a flat surface. Elevation adds a
+separate lift even on a plateau. Reversing the route preserves both effects. Day uses warmer
 highlights and stronger shadows; night uses cooler, restrained ambient relief
 without replacing headlights or adding a global shade. Bitmap and vector road
 passes share the lighting policy, including bridge ramps; hills reuse their
