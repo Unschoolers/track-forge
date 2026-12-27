@@ -1,3 +1,4 @@
+import { winterShoreWriter } from '@/presentation/environments/winterShore'
 import { describe, expect, it } from 'vitest'
 import { GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
 import { waterShoreDistanceField } from '@/presentation/environments/waterMaterials'
@@ -65,5 +66,24 @@ describe('shoreline accents', () => {
       expect(CITY_TERRAIN_ART[mode]).not.toHaveProperty('shoreDetails')
       expect(KIDS_ROOM_TERRAIN_ART[mode]).not.toHaveProperty('shoreDetails')
     }
+  })
+})
+
+describe('winter waterline', () => {
+  function pixel(x: number, y: number, distance: number) {
+    const data = new Uint8ClampedArray(4)
+    winterShoreWriter(data)(0, distance, shorelineVariation(x, y), x, y)
+    return data
+  }
+
+  it('leaves deep water open with a broken zone between it and the shore', () => {
+    const edge = new Set<number>()
+    for (let x = -128; x <= 128; x += 2) {
+      expect(pixel(x, 12, 0)[3]).toBeGreaterThan(0)
+      expect(pixel(x, 12, WATER_SHALLOW_RADIUS)[3]).toBe(0)
+      edge.add(pixel(x, 12, 18)[3] ?? 0)
+    }
+    expect(edge.has(0)).toBe(true)
+    expect(edge.size).toBeGreaterThan(10)
   })
 })

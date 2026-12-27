@@ -27,6 +27,7 @@ export interface LampPost {
 export interface LampLight {
   readonly center: Vector2
   readonly fixture: Vector2
+  readonly angle: number
   readonly radius: number
   readonly intensity: number
   readonly bridge: boolean
@@ -44,6 +45,14 @@ const lampCaches: Record<TrackShadowMode, WeakMap<TrackGeometry, readonly LampPo
 }
 // Lamp geometry does not change during a race; avoid remapping it at 60 FPS.
 const lightCache = new WeakMap<readonly LampPost[], readonly LampLight[]>()
+const FIXTURE_OFFSET = 5
+
+function lampFixturePosition(position: Vector2): Vector2 {
+  return {
+    x: position.x - WORLD_LIGHTING.sunShadowDirection.x * FIXTURE_OFFSET,
+    y: position.y - WORLD_LIGHTING.sunShadowDirection.y * FIXTURE_OFFSET,
+  }
+}
 
 function pointDistance(left: Vector2, right: Vector2): number {
   return Math.hypot(right.x - left.x, right.y - left.y)
@@ -156,7 +165,8 @@ export function buildLampLights(
   if (cached) return cached
   const lights = posts.map((post) => ({
     center: post.roadAnchor,
-    fixture: post.position,
+    fixture: lampFixturePosition(post.position),
+    angle: Math.atan2(post.roadAnchor.y - post.position.y, post.roadAnchor.x - post.position.x),
     ...(post.bridge ? LAMP_LIGHT_PROFILE.bridge : LAMP_LIGHT_PROFILE.road),
     bridge: post.bridge,
   }))
@@ -170,10 +180,7 @@ export function renderLampPosts(
   night: boolean,
 ): void {
   for (const post of posts) {
-    const top = {
-      x: post.position.x - WORLD_LIGHTING.sunShadowDirection.x * 5,
-      y: post.position.y - WORLD_LIGHTING.sunShadowDirection.y * 5,
-    }
+    const top = lampFixturePosition(post.position)
     if (!night) {
       graphics.lineStyle(3.2, 0x17201c, 0.24)
       graphics.lineBetween(

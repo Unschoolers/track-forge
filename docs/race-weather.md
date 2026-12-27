@@ -101,3 +101,9 @@ Keep the doubled snowfall profiles and appearance. Snow enters at the incoming t
 - At Medium and High in daylight, up to 12 pooled water sprites draw small expanding rings in rain. The same visibility window selects clear-weather glints. Both sit below roads and freeze with race time. Low quality and reduced motion skip the effect.
 - Daytime snow uses a shared snowfield with environment-specific berms, exposed slopes, rail frost and compressed tracks. Bare ice and water stay distinct. Grass and desert cliffs retain a frosted rock edge.
 - Review clear night at the Ridge Run bridge and both daytime storms on the descent past the pond. Match vehicle poses before comparing clips. Check the 128 MiB race atlas budget and existing precipitation limits. On Galaxy S25 Medium, measure 8.33 ms frame pacing separately for web, installed PWA and native Android. Browser captures alone cannot certify phone performance.
+
+#### Storm and night review
+
+- During daytime storms the street lamps light the road. Warm pools face across the lane and share the night sprite atlas. Clear daylight keeps the unlit fixtures. Check beam overlap at the bridge with four cars.
+- Daytime snow bakes fractured ice inside the existing water clip and leaves deep water open. The shore uses the same padded distance field across tile boundaries. Ice at the waterline is decorative and water remains a hazard. Packed snow and two scuffed wheel paths share the road mask. Moving tire grooves sit under the center paint. Medium and High add three windblown wisps from one 256 × 64 texture, skipped with reduced motion.
+- Compare daylight rain at the pond and on the descent. Reflections use the existing normal samples. Check the red car during a puddle crossing and the blue car against dark asphalt. Use the same vehicle position and elevation in both captures.

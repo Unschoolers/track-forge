@@ -1,3 +1,4 @@
+import { winterShoreWriter } from './winterShore'
 import { clamp } from '@/domain/geometry/math'
 import type { BitmapTerrainPalette } from './bitmapTerrainPalette'
 import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
@@ -74,7 +75,7 @@ function mixPixel(data: Uint8ClampedArray, offset: number, from: Color, to: Colo
   data[offset + 2] = from[2] + (to[2] - from[2]) * mix
 }
 
-type ShorePixel = (offset: number, distance: number, variation: number) => void
+type ShorePixel = (offset: number, distance: number, variation: number, x: number, y: number) => void
 
 function bankPixels(data: Uint8ClampedArray, palette: BitmapTerrainPalette): ShorePixel {
   const dry = colorFromHex(palette.outerBank)
@@ -122,7 +123,7 @@ function paintFieldPixels(field: Float32Array, origin: FieldOrigin, image: Image
     if (squared >= FIELD_RADIUS_SQUARED) continue
     const x = origin.x + ((i % FIELD_SIZE) + 0.5) * FIELD_STEP
     const y = origin.y + (Math.floor(i / FIELD_SIZE) + 0.5) * FIELD_STEP
-    write(i * 4, Math.sqrt(squared), shorelineVariation(x, y))
+    write(i * 4, Math.sqrt(squared), shorelineVariation(x, y), x, y)
   }
 }
 
@@ -161,9 +162,9 @@ function paintTexturedBank(target: CanvasRenderingContext2D, field: Float32Array
   drawShoreMask(target, bank.canvas, origin)
 }
 
-function paintShallows(target: CanvasRenderingContext2D, field: Float32Array, origin: FieldOrigin, palette: BitmapTerrainPalette): void {
+function paintShallows(target: CanvasRenderingContext2D, field: Float32Array, origin: FieldOrigin, palette: BitmapTerrainPalette, frozen: boolean): void {
   const shallow = getShoreCanvas()
-  paintFieldPixels(field, origin, shallow.image, shallowPixels(shallow.image.data, palette))
+  paintFieldPixels(field, origin, shallow.image, frozen ? winterShoreWriter(shallow.image.data) : shallowPixels(shallow.image.data, palette))
   shallow.context.putImageData(shallow.image, 0, 0)
   drawShoreMask(target, shallow.canvas, origin)
 }
@@ -208,7 +209,7 @@ function paintWaterGlints(context: CanvasRenderingContext2D, tile: GroundTile, p
 
 /** Compose banks on land, then clip all lake depth colors, reflections and
  * oil to the authoritative water triangles. All detail is baked in world space. */
-export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: WaterArt, tile: GroundTile): void {
+export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: WaterArt, tile: GroundTile, frozen = false): void {
   const banks: BankSegment[] = []
   for (const item of items) {
     if (item.kind === 'bank') banks.push(item.segment)
@@ -229,8 +230,17 @@ export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: rea
   context.clip()
   context.fillStyle = palette.deepGlaze
   context.fill()
-  if (field) paintShallows(context, field, origin, palette)
-  paintWaterGlints(context, tile, palette)
-  if (palette.waterDetail === 'oil-slicks') paintHarborOilSlicks(context, tile)
+  paintWaterFinish(context, tile, palette, field, frozen)
   context.restore()
+}
+
+function paintWaterFinish(context: CanvasRenderingContext2D, tile: GroundTile, palette: BitmapTerrainPalette,
+  field: Float32Array | undefined, frozen: boolean): void {
+  if (frozen) {
+    context.fillStyle = 'rgba(17, 64, 99, .46)'
+    context.fill()
+  }
+  if (field) paintShallows(context, field, fieldOrigin(tile), palette, frozen)
+  if (!frozen) paintWaterGlints(context, tile, palette)
+  if (!frozen && palette.waterDetail === 'oil-slicks') paintHarborOilSlicks(context, tile)
 }

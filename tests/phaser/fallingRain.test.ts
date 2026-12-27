@@ -24,7 +24,11 @@ describe('weather particle quality budget', () => {
   })
 })
 
-it.each(['rain', 'snow'] as const)('%s emits at incoming viewport boundaries, freezes on pause and destroys both pools', kind => {
+it.each([
+  { kind: 'rain', lighting: 'night', quality: 'high', budget: [280, 160] },
+  { kind: 'snow', lighting: 'night', quality: 'high', budget: [640, 480] },
+  { kind: 'rain', lighting: 'day', quality: 'medium', budget: [160] },
+] as const)('$kind at $lighting emits at incoming viewport boundaries, freezes on pause and destroys its pools', ({ kind, lighting, quality, budget }) => {
   const configs: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig[] = []
   const pools: { emit: ReturnType<typeof vi.fn>; step: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = []
   const scene = {
@@ -40,8 +44,9 @@ it.each(['rain', 'snow'] as const)('%s emits at incoming viewport boundaries, fr
     } },
   } as unknown as Phaser.Scene
   const camera = { width: 800, height: 400, zoom: 2, scrollX: 10, scrollY: 20 } as Phaser.Cameras.Scene2D.Camera
-  const rain = new FallingPrecipitation(scene, 1, 'high', true, kind)
-  expect(configs.map(config => config.frame)).toEqual(['__BASE', '__BASE'])
+  const rain = new FallingPrecipitation(scene, 1, quality, lighting === 'night', kind)
+  expect(configs.map(config => config.frame)).toEqual(budget.map(() => '__BASE'))
+  expect(configs.map(config => config.maxAliveParticles)).toEqual(budget)
   rain.render(camera, 1, 0, 0)
   const seeded = pools.map(pool => pool.emit.mock.calls.length)
   expect(seeded.every(count => count > 0)).toBe(true)
@@ -63,6 +68,7 @@ it.each(['rain', 'snow'] as const)('%s emits at incoming viewport boundaries, fr
     expect(pool.emit.mock.calls.length).toBeGreaterThan(seeded[i] ?? 0)
     const births = pool.emit.mock.calls.slice(seeded[i])
     expect(births.every(call => kind === 'rain' ? call[1] === -235 : call[1] === -208 || call[0] === -408)).toBe(true)
+    if (lighting === 'day') expect(births).toHaveLength(15)
   }
   rain.destroy()
   expect(pools.every(pool => pool.destroy.mock.calls.length === 1)).toBe(true)

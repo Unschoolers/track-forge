@@ -5,6 +5,7 @@ import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { SnowTrackRenderer } from '@/phaser/rendering/snowTrackRenderer'
+import { ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 
 const surfaces = vi.hoisted(() => [] as { paint: ReturnType<typeof vi.fn>; flush: ReturnType<typeof vi.fn> }[])
 vi.mock('@/phaser/rendering/snowTrackSurface', () => ({
@@ -17,19 +18,21 @@ vi.mock('@/phaser/rendering/snowTrackSurface', () => ({
   },
 }))
 
-function fixture(environment: TrackEnvironmentId, { roadCoverage, waterAt = () => false }: {
+function fixture(environment: TrackEnvironmentId, { roadCoverage, waterAt = () => false, night = false }: {
   roadCoverage?: ((point: Vector2) => number) | undefined
   waterAt?: (point: Vector2) => boolean
+  night?: boolean
 } = {}) {
   surfaces.length = 0
   const camera = { width: 200, height: 200, scrollX: 0, scrollY: 0, rotation: 0, zoom: 1 }
-  const images: { x: number; y: number; visible: boolean }[] = []
+  const images: { x: number; y: number; visible: boolean; depth: number }[] = []
   const scene = {
     cameras: { main: camera },
     add: { image(x: number, y: number) {
       const image = {
-        x, y, visible: true,
-        setOrigin() { return this }, setDisplaySize() { return this }, setDepth() { return this },
+        x, y, visible: true, depth: 0,
+        setOrigin() { return this }, setDisplaySize() { return this },
+        setDepth(depth: number) { this.depth = depth; return this },
         setVisible(visible: boolean) { this.visible = visible; return this }, destroy() {},
       }
       images.push(image)
@@ -40,7 +43,7 @@ function fixture(environment: TrackEnvironmentId, { roadCoverage, waterAt = () =
     path: { closed: false, terrainSurface: { contours: [], materialAt: (point: Vector2) => waterAt(point) ? 'water' : 'grass' } },
     ribbon: [],
   } as unknown as TrackGeometry
-  const renderer = new SnowTrackRenderer(scene, geometry, 'medium', { night: false, roadCoverage, environment })
+  const renderer = new SnowTrackRenderer(scene, geometry, 'medium', { night, roadCoverage, environment })
   const rival = {
     id: 'rival', x: 1000, y: 1000, angle: 0, speed: 200, slip: 40, braking: true,
     grounded: true, structureRunId: null, finishedAt: null, currentSurface: 'grass', pathIndex: 0,
@@ -73,7 +76,6 @@ it.each([
   renderer.destroy()
 })
 
-
 it('breaks snow grooves at ice and open water even when neighboring road snow is dense', () => {
   const { renderer, rival } = fixture('desert', {
     roadCoverage: () => 1,
@@ -100,4 +102,19 @@ it('breaks snow grooves at ice and open water even when neighboring road snow is
   ])
   expect(segments.every(segment => segment.material === 'snow')).toBe(true)
   renderer.destroy()
+})
+
+it('strengthens the daylight grooves while keeping road markings above them', () => {
+  const sample = (night: boolean) => {
+    const { renderer, rival, images } = fixture('grass', { roadCoverage: () => 1, night })
+    renderer.render([rival], .05, 0)
+    renderer.render([{ ...rival, x: 1010 }], .05, 0)
+    const segment = surfaces[0]?.paint.mock.calls[0]?.[0]
+    renderer.destroy()
+    return { depth: images[0]?.depth ?? Infinity, segment }
+  }
+  const day = sample(false), night = sample(true)
+  expect(day.depth).toBeLessThan(ROAD_MARKINGS_DEPTH)
+  expect(day.segment.width).toBeGreaterThan(night.segment.width)
+  expect(day.segment.strength).toBeGreaterThan(night.segment.strength)
 })

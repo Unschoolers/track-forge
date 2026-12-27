@@ -610,7 +610,7 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   night?: boolean | undefined
   snow?: boolean | undefined
 }): void {
-  paintWaterAndBanks(context, items, art, tile)
+  paintWaterAndBanks(context, items, art, tile, snow && !night)
   paintTerrainShadows(context, items, night)
   const faces = items.filter((item): item is ElevationFace => item.kind === 'slope' || item.kind === 'hill-mask')
   // A subtle contact shadow uses the same rounded bank as water; the

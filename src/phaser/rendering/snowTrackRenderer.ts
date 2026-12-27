@@ -15,6 +15,7 @@ import { createSnowTrackSurface, prepareSnowTrackSurfaces, SNOW_TRACK_POOL_LIMIT
 
 const UPLOAD_INTERVAL = 1 / 15
 const UPLOAD_BUDGET = 4
+const DAY_SNOW_GROOVE = { width: 1.30, strength: 1.65, depth: WORLD_RENDER_DEPTH.road + .36 }
 let nextRenderer = 0
 
 interface Chunk {
@@ -123,8 +124,11 @@ export class SnowTrackRenderer {
     return undefined
   }
 
-  private paint(segment: SnowTrailSegment): void {
-    const material = segment.material ?? 'snow'
+  private paint(sample: SnowTrailSegment): void {
+    const material = sample.material ?? 'snow'
+    const segment = material === 'snow' && !this.night ? {
+      ...sample, width: sample.width * DAY_SNOW_GROOVE.width, strength: sample.strength * DAY_SNOW_GROOVE.strength,
+    } : sample
     const profile = material === 'snow' ? this.snowProfile : TIRE_TRAIL_PROFILES[material]
     for (const cell of snowTrailChunks(segment)) {
       const key = `${this.prefix}:${material}:${cell.x}:${cell.y}`
@@ -146,8 +150,9 @@ export class SnowTrackRenderer {
     }
     const origin = { x: cell.x * SIZE, y: cell.y * SIZE }
     const surface = createSnowTrackSurface(this.scene, key, this.pixels, { size: SIZE, origin, night: this.night, profile })
+    const depth = profile === this.snowProfile && !this.night ? DAY_SNOW_GROOVE.depth : WORLD_RENDER_DEPTH.road + .45
     const image = this.scene.add.image(origin.x, origin.y, surface.key).setOrigin(0)
-      .setDisplaySize(SIZE, SIZE).setDepth(WORLD_RENDER_DEPTH.road + .45).setVisible(false)
+      .setDisplaySize(SIZE, SIZE).setDepth(depth).setVisible(false)
     const chunk = { surface, image, profile, ready: false, touched: this.clock, faded: this.clock }
     this.chunks.set(key, chunk)
     return chunk

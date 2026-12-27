@@ -30,16 +30,43 @@ vec3 reflection(vec4 source, vec2 world, vec3 n) {
   return tint * streak * (.25 + .75 * specular) * abs(source.w);
 }
 
+float wetCloud(vec2 point) {
+  vec2 cell = floor(point);
+  vec2 blend = smoothstep(0.0, 1.0, fract(point));
+  vec4 x = fract((cell.x + vec4(0.0, 1.0, 0.0, 1.0)) * .1031);
+  vec4 y = fract((cell.y + vec4(0.0, 0.0, 1.0, 1.0)) * .11369);
+  vec4 corner = fract((x * 37.1 + y * 27.7) * (x * y + .731));
+  vec2 row = mix(corner.xz, corner.yw, blend.x);
+  return mix(row.x, row.y, blend.y);
+}
+
 `
 
-const daylightAsphalt = `
-  // Narrow the sky sheen across the lane while the shared basin breaks it along
-  // the road. Existing normals make the highlights catch on the asphalt grain.
+const daylightAsphalt = (skyTint: string) => `
+  // Skew a coarse cloud field and break up its edges with existing asphalt grain.
   float glint = dot(micro, vec2(.78, -.62));
-  float grain = smoothstep(-.12, .24, glint);
-  float runoff = dot(sin(world * vec2(.148,.129)), abs(crossRoad));
-  float streak = puddle * smoothstep(.76, 1.07, abs(runoff + glint * .54 + (basin - .52) * .60));
-  float daySheen = puddle * (.055 + grain * .15) + streak * (.54 + grain * .26);
+  float grain = smoothstep(-.21, .26, glint);
+  vec2 skyUV = vec2(dot(world, vec2(.034,.013)), dot(world, vec2(-.012,.048)));
+  float cloud = wetCloud(skyUV + micro * .78);
+  float film = smoothstep(.20, .74, basin + (cloud - .5) * .16);
+  float cloudEdge = smoothstep(.34, .76, cloud + glint * .22);
+  float skyGlint = film * cloudEdge * (.76 + grain * .24);
+  vec3 dayReflection = mix(vec3(.023,.032,.042), vec3(.55,.69,.77) * ${skyTint}, skyGlint);
+  dayReflection += film * grain * vec3(.075,.082,.089);
+`
+
+const mediumRainImpacts = `
+  // Independent subcell scatter keeps tiny brief hits off a visible grid.
+  if (night < .5 && time > 0.0 && film > .32) {
+    vec2 cell = world / 15.0;
+    vec3 seed = fract(floor(cell).xyx * vec3(.1031,.1030,.0973));
+    seed += dot(seed, seed.yzx + 33.33);
+    seed = fract((seed.xxy + seed.yzz) * seed.zyx);
+    float age = fract(time * 1.9 + seed.z);
+    vec2 point = fract(cell) - (.23 + seed.xy * .54);
+    ring = (1.0 - smoothstep(.012, .054, abs(length(point) - age * .45)))
+      * (1.0 - smoothstep(.04, .26, age)) * film;
+  }
 `
 
 /** Single Phaser shader pass. Light uniforms are deliberately fixed and
@@ -94,7 +121,7 @@ export function wetRoadFragment(high: boolean, lightCount: number, scenery = fal
   vec2 micro = crossRoad * normalSample.x + tangent * normalSample.y;
   // Shared world-space basin for the reflected scenery and wheel contact.
   ${puddleBasinGLSL}
-  ${daylightAsphalt}
+  ${daylightAsphalt(day.sky)}
   vec3 n = normalize(vec3(micro * mix(.46, .19, pool), 1.0));
   float ring = 0.0;
   ${high ? `
@@ -106,17 +133,15 @@ export function wetRoadFragment(high: boolean, lightCount: number, scenery = fal
   float distanceToDrop = length(rel);
   ring = (1.0 - smoothstep(.018, .07, abs(distanceToDrop - age * .47))) * (1.0 - age);
   n = normalize(n + vec3(normalize(rel + vec2(.0001)) * ring * .15, 0.0));
-  ` : ''}
+  ` : mediumRainImpacts}
   vec3 reflections = vec3(0.0);
   ${contributions}
   float skyBand = .5 + .5 * sin(world.x * .009 + world.y * .014 + n.x * 12.0);
-  vec3 sky = mix(vec3(.17,.24,.31), vec3(.35,.47,.61), skyBand);
-  sky *= mix(${day.sky} * 1.25, vec3(.46), night);
+  vec3 sky = mix(vec3(.17,.24,.31), vec3(.35,.47,.61), skyBand) * .46;
   // Preserve dry-road detail away from lights, but let illuminated wet patches
   // carry stronger contrast rather than dimming all highlights equally.
   float lightEnergy = clamp(max(max(reflections.r, reflections.g), reflections.b), 0.0, 1.0);
-  vec3 reflectedBase = mix(sky * mix(.12, .22, night), sky * mix(.90, 1.45, night), mix(daySheen, puddle, night));
-  reflectedBase += (1.0 - night) * streak * grain * vec3(.17,.18,.19);
+  vec3 reflectedBase = mix(dayReflection, mix(sky * .22, sky * 1.45, puddle), night);
   float sceneryWeight = 0.0;
   ${scenery ? `
   // Reflect actual surroundings in irregular pools, not over the whole road.
@@ -130,8 +155,8 @@ export function wetRoadFragment(high: boolean, lightCount: number, scenery = fal
   reflectedBase = mix(reflectedBase, objectColor, sceneryWeight);
   ` : ''}
   vec3 wetColor = reflectedBase + reflections * 1.28 + vec3(.60,.79,1.0) * flash * (.20 + pool * .40);
-  wetColor += vec3(.58,.75,.90) * ring * .10;
-  float coverage = mix(.24 + daySheen * .45, .23 + puddle * .59, night);
+  wetColor += vec3(.58,.75,.90) * ring * ${high ? '.10' : '.62'};
+  float coverage = mix(.36 + film * .13 + skyGlint * .27, .23 + puddle * .59, night);
   float alpha = mask.a * wetness * min(1.0, coverage + lightEnergy * .25 + sceneryWeight * mix(.32, .12, night));
   gl_FragColor = vec4(clamp(wetColor, 0.0, 1.0) * alpha, alpha);
 }`;

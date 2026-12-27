@@ -214,7 +214,8 @@ export class RaceScene extends Phaser.Scene {
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
     this.lampGraphics = createLampLayers(this, geometry, normalizeTrackEnvironmentId(track.environmentId), {
-      night, blend: Phaser.BlendModes.ADD,
+      night, stormDay: !night && weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering !== 'none',
+      blend: Phaser.BlendModes.ADD,
       webgl: this.game.renderer?.type === Phaser.WEBGL,
     })
     this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)

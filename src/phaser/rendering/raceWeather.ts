@@ -1,3 +1,4 @@
+import { SnowGusts } from './snowGusts'
 import Phaser from 'phaser'
 import type { RaceVehicle } from '@/domain/race/raceState'
 import { WheelMaterialSpray } from './puddleSpray'
@@ -45,20 +46,25 @@ export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | unde
   return new StormWeatherRenderer(scene, profile, geometry, options)
 }
 
+function daytimeGusts(scene: Phaser.Scene, profile: WeatherDefinition, options: WeatherRenderOptions) {
+  return !options.night && profile.surfaceWeathering === 'snow' ? new SnowGusts(scene) : undefined
+}
+
 // Use the existing single exposure quad. The colder leading edge frames the
 // track while the trailing edge picks up light from the local material.
 const STORM_SKY = {
-  grass: { rain: 0x092136, bounce: 0x264749, snow: 0xadcfeb },
-  desert: { rain: 0x242139, bounce: 0x68483e, snow: 0xd7c6bc },
-  cityscape: { rain: 0x091632, bounce: 0x224260, snow: 0x97b8dc },
-  'kids-room': { rain: 0x161849, bounce: 0x4e3774, snow: 0xbdaee7 },
+  grass: { rain: 0x092136, bounce: 0x264749, snow: 0x588fb3 },
+  desert: { rain: 0x242139, bounce: 0x68483e, snow: 0x997e85 },
+  cityscape: { rain: 0x091632, bounce: 0x224260, snow: 0x466d9b },
+  'kids-room': { rain: 0x161849, bounce: 0x4e3774, snow: 0x8573c9 },
 } satisfies Record<TrackEnvironmentId, { rain: number; bounce: number; snow: number }>
-const RAIN_EXPOSURE = { leading: .47, side: .30, trailing: .15, ambient: .20 }
-const SNOW_EXPOSURE = { leading: .16, side: .085, trailing: .025, ambient: .06 }
+const RAIN_EXPOSURE = { leading: .72, side: .46, trailing: .23, ambient: .38 }
+const SNOW_EXPOSURE = { leading: .43, side: .17, trailing: .035, ambient: .14 }
 
 class StormWeatherRenderer implements RaceWeatherRenderer {
   private readonly precipitation: FallingPrecipitation | undefined
   private readonly snow: SnowRoadMaterial | undefined
+  private readonly gusts: SnowGusts | undefined
   private readonly snowTracks: SnowTrackRenderer
   private readonly spray: WheelMaterialSpray | undefined
   private readonly flash: Phaser.GameObjects.Graphics
@@ -75,6 +81,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, { night: options.night, environment: options.environment, captureCoverage: profile.vehicleBehavior.wheelContact === 'snow' }) : undefined
     this.snowTracks = new SnowTrackRenderer(scene, geometry, options.quality, { night: options.night, roadCoverage: this.snow?.coverage, environment: options.environment, wet: profile.roadWetness > 0 })
     if (contactEffects) {
+      this.gusts = daytimeGusts(scene, profile, options)
       if (profile.vehicleBehavior.wheelContact === 'snow' && this.snow) this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'snow', coverage: this.snow.coverage })
       else if (profile.vehicleBehavior.wheelContact === 'water') this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'water' })
     }
@@ -100,6 +107,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.atmosphere.setPosition(centerX, centerY).setRotation(-rotation).setScale(ratio / zoom)
     if (!this.options.reducedMotion) this.clock += Math.max(0, Math.min(.1, deltaSeconds))
     this.precipitation?.render(camera, ratio, rotation, deltaSeconds)
+    this.gusts?.render(camera, rotation, this.clock)
     this.spray?.render(running ? vehicles : [], deltaSeconds)
     this.snowTracks.render(running ? vehicles : [], deltaSeconds, rotation)
     const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
@@ -153,6 +161,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
 
   destroy(): void {
     this.precipitation?.destroy()
+    this.gusts?.destroy()
     this.snowTracks.destroy()
     this.snow?.destroy()
     this.spray?.destroy()

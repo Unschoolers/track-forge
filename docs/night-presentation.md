@@ -15,10 +15,9 @@ shade darkened these assets **again**, including cars and checkpoints.
 - **No new per-frame gradient, mesh, canvas or texture creation.** Phaser images
   are reused across frames and hidden when a car leaves the visible set. The
   existing lamp culling and path geometry cache remain in place.
-- **Race exposure tuning only.** The flyover's shared headlight bitmap is left
-  unchanged; the race's additive sprites receive reduced alpha and scale once
-  when created, with a scaled source offset to keep the lamps aligned through
-  turns. Small car-fixture and roadside halos are subdued separately.
+- **Shared beam artwork.** Both views use the longer tapered headlight. Race
+  sprites keep the light source aligned through turns. Per-theme lamp
+  exposure controls the overlap with approaching cars.
 - **Physics and data stay unchanged.** No track schema changes or changes to
   AI, collision, controls, multiplayer wire protocol or race timing.
 
@@ -27,7 +26,7 @@ shade darkened these assets **again**, including cars and checkpoints.
 Check City Harbor at night with four cars, comparing the five-second flyover
 against a real race at the same location. Verify road and opponents are legible,
 one beam follows each car under turns, no ghost cones remain after finished cars
-disappear, and day mode is unchanged. Run the contract tests and compare the
+disappear, and clear daytime stays unlit. Run the contract tests and compare the
 first-run and warm-run race performance on the same device as described in
 [race-performance.md](race-performance.md). A reduced draw-command count is not
 a measured GPU/FPS result. Revert the single lighting PR if device performance
@@ -37,11 +36,10 @@ regresses; no track migration is needed.
 
 The race uses one cached 416 × 256 additive glow atlas with separate tightly
 fitted road and fixture frames for ordinary and bridge lamps. Two sprites per
-lamp replace five translucent vector circles; each lamp has independent padded
-visibility bounds. The Canvas renderer retains the original vector batches.
-Existing headlight/vehicle fixture rendering, night exposure, depth order and
-texture density settings are unchanged. The atlas lives for the texture
-manager's lifetime; the scene owns the sprites. Same-depth race material tiles
+lamp form an aimed pool and fixture bloom with padded visibility bounds.
+WebGL tints the shared atlas at draw time. Canvas caches tinted frames by
+theme and shares a warm variant across daytime storms. The texture manager
+owns the atlas and the scene owns the sprites. Same-depth race material tiles
 are grouped by texture page within their existing layer (no cross-depth sort).
 
 Face 2 ecaF night capture, build 2063.1, is the motivating baseline: render
