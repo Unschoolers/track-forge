@@ -2,6 +2,7 @@ import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { ReplayProofRejected } from './replayErrors.js'
+import { PLAYER_ATTRIBUTES } from '../../../../src/domain/race/playerStatAllocation.js'
 import { digest, isDigest, MAX_TRACK_CHARS, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { decodeControls, decodeReplaySetup, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayControl, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
 
@@ -47,7 +48,7 @@ interface Verifier {
  * authenticated subject and owned/published revision before returning it.
  * Never accept this descriptor back from an untrusted client as authority. */
 export async function createRaceProofSession(userId: string, trackId: string, revision: string,
-  race: Pick<ReplaySetup, 'car' | 'laps' | 'cup'> & { readonly cupPhysicsVersion?: string }, now: number): Promise<RaceProofSession> {
+  race: Pick<ReplaySetup, 'car' | 'laps' | 'cup' | 'playerTuning'> & { readonly cupPhysicsVersion?: string }, now: number): Promise<RaceProofSession> {
   const { cupPhysicsVersion, ...settings } = race
   const setup = decodeReplaySetup({ ...settings, seed: randomBytes(4).readUInt32LE(0) })
   if (!validUserId(userId) || !isDigest(trackId) || !isDigest(revision) ||
@@ -86,7 +87,7 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
   return { sessionId: session.sessionId, userId, category: { trackId: session.trackId, revision: session.revision,
     physicsVersion: session.physicsVersion, car: session.setup.car, difficulty: 'normal' as const,
     mode: 'time-trial' as const, routeKind: result.routeKind, direction: result.direction, laps: session.setup.laps,
-    build: 'stock' as const }, finishedAt: now, timeMicros: result.timeMicros, frames: result.frames,
+    build: replayBuildIdentity(session.setup) }, finishedAt: now, timeMicros: result.timeMicros, frames: result.frames,
     proofHash: raceProofHash(session, controls) }
 }
 
@@ -97,7 +98,18 @@ export function raceProofHash(session: RaceProofSession, controls: readonly Repl
   const cup = session.setup.cup
   // Preserve existing ranked hashes byte for byte; domain-separate Cup proofs.
   const binding = cup ? ['weekly-cup-v1', cup.attemptId, cup.revision, cup.roundIndex, cup.lighting, cup.weather] : []
-  return digest(JSON.stringify([...identity, ...binding, controls]))
+  const tuning = replayTuningBinding(session.setup)
+  return digest(JSON.stringify([...identity, ...binding, ...tuning, controls]))
+}
+
+/** Canonical immutable tuning binding, absent for all historical stock proofs. */
+function replayTuningBinding(setup: ReplaySetup) {
+  const tuning = setup.playerTuning
+  return tuning ? ['weekly-cup-tuning-v1', tuning.revision, ...PLAYER_ATTRIBUTES.map(attribute => tuning.allocation[attribute])] : []
+}
+
+export function replayBuildIdentity(setup: ReplaySetup): string {
+  return setup.playerTuning ? digest(JSON.stringify(replayTuningBinding(setup))) : 'stock'
 }
 
 /** Shared proof envelope parser for the coordinator and the isolated verifier. */

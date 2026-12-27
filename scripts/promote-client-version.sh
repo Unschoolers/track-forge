@@ -11,6 +11,7 @@ case "$channel" in
     round_rules_setting=TRACKFORGE_CUP_ROUND_RULES_GITHUB_BUILD
     verified_setting=TRACKFORGE_CUP_VERIFIED_GITHUB_BUILD
     shifted_setting=TRACKFORGE_CUP_SHIFTED_GITHUB_BUILD
+    tuned_setting=TRACKFORGE_CUP_TUNED_GITHUB_BUILD
     ;;
   play)
     [[ "$version" =~ ^[1-9][0-9]{0,9}$ ]]
@@ -21,6 +22,7 @@ case "$channel" in
     round_rules_setting=TRACKFORGE_CUP_ROUND_RULES_PLAY_BUILD
     verified_setting=TRACKFORGE_CUP_VERIFIED_PLAY_BUILD
     shifted_setting=TRACKFORGE_CUP_SHIFTED_PLAY_BUILD
+    tuned_setting=TRACKFORGE_CUP_TUNED_PLAY_BUILD
     ;;
   *) echo 'Invalid release channel.' >&2; exit 1 ;;
 esac
@@ -42,15 +44,18 @@ if ! grep -Eiq '^access-control-allow-headers: .*x-trackforge-client' <<< "$head
   exit 1
 fi
 current=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='$setting'].value | [0]" -o tsv --only-show-errors)
-if [[ "${3:-}" != '' && "${3:-}" != 'cup-advance-v1' && "${3:-}" != 'cup-calendar-v2' && "${3:-}" != 'cup-round-rules-v1' && "${3:-}" != 'cup-verified-v1' && "${3:-}" != 'cup-verified-v2' ]]; then
-  echo 'Invalid release compatibility contract.' >&2; exit 1
-fi
 settings=("$setting=$version")
-if [[ "${3:-}" == 'cup-advance-v1' || "${3:-}" == 'cup-calendar-v2' || "${3:-}" == 'cup-round-rules-v1' || "${3:-}" == 'cup-verified-v1' || "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$advance_setting=$version"); fi
-if [[ "${3:-}" == 'cup-calendar-v2' || "${3:-}" == 'cup-round-rules-v1' || "${3:-}" == 'cup-verified-v1' || "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$calendar_setting=$version"); fi
-if [[ "${3:-}" == 'cup-round-rules-v1' || "${3:-}" == 'cup-verified-v1' || "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$round_rules_setting=$version"); fi
-if [[ "${3:-}" == 'cup-verified-v1' || "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$verified_setting=$version"); fi
-if [[ "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$shifted_setting=$version"); fi
+# Each newer client contract includes the previous compatibility floors.
+case "${3:-}" in
+  cup-tuned-v1) settings+=("$tuned_setting=$version") ;&
+  cup-verified-v2) settings+=("$shifted_setting=$version") ;&
+  cup-verified-v1) settings+=("$verified_setting=$version") ;&
+  cup-round-rules-v1) settings+=("$round_rules_setting=$version") ;&
+  cup-calendar-v2) settings+=("$calendar_setting=$version") ;&
+  cup-advance-v1) settings+=("$advance_setting=$version") ;;
+  '') ;;
+  *) echo 'Invalid release compatibility contract.' >&2; exit 1 ;;
+esac
 if [[ "$current" == "$version" && "${3:-}" == '' ]]; then
   echo "Release policy already current."
 elif [[ -n "$current" && "$current" != null ]] && [[ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1)" != "$version" ]]; then

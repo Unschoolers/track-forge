@@ -5,14 +5,15 @@ import { OfficialCupFlow } from '@/application/race/officialCupFlow'
 import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
 import type { ProofCaptureResult } from '@/application/race/proofCapture'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
-import { VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { asTrackId, type Track } from '@/domain/model'
 import type { ReplaySetup } from '@/domain/race/replayContract'
 import { personalHash } from '@/application/progression/cloudProgressWire'
 
-async function fixture(count = 1, rehearsal = false) {
+async function fixture(count = 1, rehearsal = false, tuned = false) {
   const week = WEEKLY_CUP_START + 14
   const original = createStarterTrack(asTrackId('local'), 1)
   const ids = Array.from({ length: count }, (_, index) => `official-event-${String(index + 1).repeat(64)}`)
@@ -22,19 +23,23 @@ async function fixture(count = 1, rehearsal = false) {
     return { trackId: track.id, content, contentDigest: await personalHash(content) }
   }))
   const configuration: WeeklyCupConfiguration = { schemaVersion: 1, source: 'published', revision: 'b'.repeat(64),
-    snapshot: { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING, trackIds: ids } }
+    snapshot: { ...weeklyCup(week), scoring: tuned ? TUNED_CUP_SCORING : VERIFIED_CUP_SCORING, trackIds: ids } }
   const attemptId = '11111111-1111-4111-8111-111111111111'
   const physicsVersion = 'c'.repeat(64)
+  const car = configuration.snapshot.car
+  const allocation = { ...DEFAULT_PLAYER_BUILDS[car], speed: 7, acceleration: 3 }
+  const playerTuning = { revision: TUNED_CUP_TUNING_REVISION, allocation }
+  const build = tuned ? { playerTuning } : {}
   const sessions = await Promise.all(tracks.map(async (track, index) => {
     const course = courses[index]
     if (!course) throw new Error('Missing fixture course.')
     return { sessionId: `11111111-1111-4111-8111-11111111111${index + 1}`,
       trackId: await personalHash(JSON.stringify(['weekly-cup-course', track.id])),
       revision: course.contentDigest, physicsVersion, issuedAt: 1, expiresAt: 900001,
-      setup: { car: configuration.snapshot.car, laps: 1, seed: 1,
+      setup: { car: configuration.snapshot.car, laps: 1, seed: 1, ...build,
         cup: { attemptId, revision: configuration.revision, roundIndex: index, lighting: track.lighting, weather: 'clear' } } }
   }))
-  const base = { week, revision: configuration.revision, attemptId, roundCount: count, physicsVersion,
+  const base = { week, revision: configuration.revision, attemptId, roundCount: count, physicsVersion, ...build,
     remainingSessions: 47, remainingStarts: 9, remainingRestarts: 5, roundRestartRequired: false }
   const roundTimesMs: number[] = []
   let submissions = 0
@@ -74,7 +79,7 @@ async function fixture(count = 1, rehearsal = false) {
   })
   const race = { startProofCapture, stop: vi.fn(), snapshot: () => captured, proofCaptureResult: () => capture } as unknown as RaceSessionPort
   let state = { mode: 'home', overlay: { type: 'cup' }, currentTrack: original, cup: null,
-    weeklyCupMenu: { week, status: 'ready', configuration, courses: tracks }, preferences: {}, notice: null } as unknown as AppSnapshot
+    weeklyCupMenu: { week, status: 'ready', configuration, courses: tracks }, preferences: { playerBuilds: { ...DEFAULT_PLAYER_BUILDS, [car]: allocation } }, notice: null } as unknown as AppSnapshot
   const updates: AppSnapshot[] = []
   const flow = new OfficialCupFlow({ cloud, race, snapshot: () => state, update: next => { state = next; updates.push(next) } })
   async function start(rival?: Extract<AppCommand, { type: 'prepare-weekly-cup' }>['rival']) {
@@ -87,7 +92,9 @@ async function fixture(count = 1, rehearsal = false) {
     expect(state.cupPractice?.status).toBe('ready')
   }
   return { flow, week, original, base, rivalRound, ids, sessions, courses, downloadCourse, request, startProofCapture, start, finish, updates, state: () => state, pause: () => { state = { ...state, paused: true, overlay: { type: 'pause' } } },
-    switchAccount: () => { owner = '222' } }
+    switchAccount: () => { owner = '222' }, playerTuning, changeSavedBuild: () => {
+      state = { ...state, preferences: { ...state.preferences, playerBuilds: DEFAULT_PLAYER_BUILDS } }
+    } }
 }
 
 it.each([1, 2])('captures and retries the same tape for each of %s ordered rounds and displays only verified times', async count => {
@@ -466,4 +473,21 @@ it.each(['account', 'cancel'] as const)('does not issue after a late course resp
   await Promise.resolve()
   expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read'])
   expect(f.startProofCapture).not.toHaveBeenCalled()
+})
+
+it('sends tuning only on the first issue, then freezes the accepted tuning across tracks despite preference edits', async () => {
+  const f = await fixture(2, false, true)
+  await f.start()
+  expect(f.request).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'issue', playerTuning: f.playerTuning }), expect.anything())
+  expect(f.startProofCapture).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ playerTuning: f.playerTuning }), undefined)
+  f.changeSavedBuild()
+  f.finish()
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().notice).toContain('pending'))
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().cupPractice?.round).toBe(2))
+  const issues = f.request.mock.calls.filter(([body]) => body.action === 'issue')
+  expect(issues).toHaveLength(2)
+  expect(issues[1]?.[0]).not.toHaveProperty('playerTuning')
+  expect(f.startProofCapture).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ playerTuning: f.playerTuning }), undefined)
 })

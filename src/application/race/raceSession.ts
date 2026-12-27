@@ -161,10 +161,7 @@ function cupTrainingSetup(setup: RaceSetup): RaceSetup {
   if (setup.cupPractice || isVehicleTestDrive(setup) || !isRaceLapCount(setup.laps)) {
     throw new Error('Invalid Cup Training setup.')
   }
-  // Verified Cups run stock vehicle physics; player's saved garage tuning
-  // is unrelated to this temporary training run.
-  const { playerTuning: _playerTuning, ...training } = setup
-  return { ...training, mode: 'time-trial' }
+  return { ...setup, mode: 'time-trial' }
 }
 
 function isTrainingOrVehicleTestDrive(setup: RaceSetup): boolean {
@@ -228,6 +225,7 @@ export class RaceSession implements RaceSessionPort {
     if (!validSetup(setup) || (!setup.cup && setup.laps !== 1) ||
         (normalizeRouteKind(track.routeKind) === 'point-to-point' && setup.laps !== 1)) throw new Error('Invalid proof capture setup.')
     const race: RaceSetup = { car: setup.car, laps: setup.laps, difficulty: 'normal', mode: 'time-trial',
+      ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
       ...(setup.cup ? { cupPractice: true, lighting: setup.cup.lighting, weather: setup.cup.weather,
         ...(ghost ? { weeklyGhost: ghost.run, weeklyGhostName: ghost.name } : {}) } : {}) }
     this.startRun(track, race, undefined, { proofCapture: new ProofCapture(setup), privateProof: purpose === 'private' })

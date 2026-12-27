@@ -28,6 +28,7 @@ import { cupPlayerName } from '../auth/playerNames.js'
 import { awardWeeklyCupCompletion, registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isSoloFixedCupBoard, isWeeklyCupBoard, type CupBoard, type CupSubmission, type CupBoardEntry } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isCarId } from '../../../../src/domain/carId.js'
+import { decodeCupPlayerTuning, type PlayerTuning } from '../../../../src/domain/race/replayContract.js'
 import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
 import { activeCupWeek } from './cupEffectiveSchedule.js'
 import { usesCupPartition } from './cupStorageLocation.js'
@@ -46,17 +47,20 @@ interface CupRecord extends CupContent {
   timeMs: number
   rankKey: number
   ghosts?: readonly WeeklyRoundGhost[]
+  playerTuning?: PlayerTuning
   _etag?: string
 }
 type CupStandingRecord = CupRecord | (Pick<CupRecord, 'car' | 'timeMs'> & { kind: typeof WITHDRAWN_CUP_RANK })
 type CupRankRecord = Omit<Pick<CupRecord, 'id' | 'leaderboardId' | 'kind' | 'car' | 'timeMs' | '_etag'>, 'kind'> & { kind: string }
 const MAX_CUP_METADATA_JSON = 16_384
 const MAX_CUP_BODY_WITH_GHOSTS = MAX_WEEKLY_GHOST_JSON + MAX_CUP_METADATA_JSON
-const projection = 'c.id, c.kind, c.name, c.creatorKey, c.userId, c.moderated, c._etag, c.car, c.points, c.timeMs'
+const projection = 'c.id, c.kind, c.name, c.creatorKey, c.userId, c.moderated, c._etag, c.car, c.points, c.timeMs, c.playerTuning'
 function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEntry['avatar']): CupBoardEntry {
   const mine = row.id === id
+  const playerTuning = decodeCupPlayerTuning(row.playerTuning)
+  if (row.playerTuning !== undefined && !playerTuning) throw new Error('Invalid Cup leaderboard tuning.')
   return { name: hidden ? 'Hidden racer' : row.name, car: row.car, points: row.points, timeMs: row.timeMs, mine,
-    ...(!hidden && avatar ? { avatar } : {}),
+    ...(!hidden && avatar ? { avatar } : {}), ...(!hidden && playerTuning ? { playerTuning } : {}),
     ...(!mine && !hidden && row._etag ? { moderation: { entryId: row.id, revision: cupRevision(row) } } : {}) }
 }
 function requireCupDifficulty(board: CupBoard, difficulty: CupSubmission['difficulty']) {

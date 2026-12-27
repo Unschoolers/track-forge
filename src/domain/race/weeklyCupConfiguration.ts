@@ -6,15 +6,26 @@ import { isWeeklyCupId, type weeklyCup } from './cupLeaderboard.js'
 import { validCupReward, type CupReward } from './weeklyEvents.js'
 
 export const CUP_VERIFIED_CLIENT_CONTRACT = 2
+export const CUP_TUNED_CLIENT_CONTRACT = 1
 /** Protocol 1 clients reject a larger remainingSessions hint. */
 export const LEGACY_CUP_SESSION_LIMIT = 48
 export const MAX_VERIFIED_CUP_STARTS = 10
 export const MAX_VERIFIED_CUP_RESTARTS = 5
 export const VERIFIED_CUP_SCORING = 'verified-v1' as const
+export const TUNED_CUP_SCORING = 'verified-tuned-v1' as const
+/** Freeze the garage mapping as well as the Cup's scoring contract. */
+export const TUNED_CUP_TUNING_REVISION = 'garage-v5' as const
+export type VerifiedCupScoring = typeof VERIFIED_CUP_SCORING | typeof TUNED_CUP_SCORING
 /** Absence is the historical client-submitted scoring contract. */
-export type CupSnapshot = ReturnType<typeof weeklyCup> & { readonly scoring?: typeof VERIFIED_CUP_SCORING }
+export type CupSnapshot = ReturnType<typeof weeklyCup> & { readonly scoring?: VerifiedCupScoring }
+function validVerifiedScoring(value: unknown): value is VerifiedCupScoring {
+  return value === VERIFIED_CUP_SCORING || value === TUNED_CUP_SCORING
+}
 export function isVerifiedCup(snapshot: CupSnapshot | undefined): boolean {
-  return snapshot?.scoring === VERIFIED_CUP_SCORING
+  return validVerifiedScoring(snapshot?.scoring)
+}
+export function cupAllowsTuning(snapshot: CupSnapshot | undefined): boolean {
+  return snapshot?.scoring === TUNED_CUP_SCORING
 }
 export const CUP_SNAPSHOT_VERSION = 1
 const DAY_MS = 86_400_000
@@ -63,23 +74,31 @@ function validSpecial(value: unknown): value is string | null {
 
 /** Validate the wire format without consulting the local calendar. Never
  * silently replace remote settings with a locally generated Cup. */
-export function decodeCupSnapshot(value: unknown): CupSnapshot | undefined {
-  if (!object(value)) return undefined
-  const { week, trackIds, car, special, title, extraReward, startsAt, endsAt, scoring } = value
-  if (scoring !== undefined && scoring !== VERIFIED_CUP_SCORING) return undefined
+function decodeSnapshotIdentity(value: Record<string, unknown>) {
+  const { week, trackIds, car, special, title } = value
   if (!isWeeklyCupId(week) || !validWeeklyCupLineup(trackIds, value.roundSettings) || !isCarId(car) || !validSpecial(special) ||
-      typeof title !== 'string' || !title.trim() || title.length > 80 ||
-      startsAt !== week * DAY_MS || endsAt !== (week + 7) * DAY_MS) return undefined
-  if (extraReward !== undefined && !validCupReward(extraReward, car)) return undefined
+      typeof title !== 'string' || !title.trim() || title.length > 80) return undefined
+  const startsAt = week * DAY_MS
+  const endsAt = (week + 7) * DAY_MS
+  if (value.startsAt !== startsAt || value.endsAt !== endsAt) return undefined
   const reward = `${car}:world-cup-racer`
   const podiumReward = podiumOutfit(car)
   if (value.reward !== reward || value.podiumReward !== podiumReward) return undefined
-  const roundSettings = decodeCupRoundSettings(value.roundSettings, trackIds.length)
-  return { week, trackIds: [...trackIds], car, special, title,
+  return { week, trackIds: [...trackIds], car, special, title, startsAt, endsAt, reward, podiumReward }
+}
+
+export function decodeCupSnapshot(value: unknown): CupSnapshot | undefined {
+  if (!object(value)) return undefined
+  const identity = decodeSnapshotIdentity(value)
+  if (!identity) return undefined
+  const { scoring, extraReward } = value
+  if (scoring !== undefined && !validVerifiedScoring(scoring)) return undefined
+  if (extraReward !== undefined && !validCupReward(extraReward, identity.car)) return undefined
+  const roundSettings = decodeCupRoundSettings(value.roundSettings, identity.trackIds.length)
+  return { ...identity,
     ...(roundSettings ? { roundSettings } : {}),
-    ...(scoring === VERIFIED_CUP_SCORING ? { scoring } : {}),
-    extraReward: extraReward === undefined ? undefined : { skinId: extraReward.skinId, topRank: extraReward.topRank },
-    startsAt, endsAt, reward, podiumReward }
+    ...(scoring !== undefined ? { scoring } : {}),
+    extraReward: extraReward === undefined ? undefined : { skinId: extraReward.skinId, topRank: extraReward.topRank } }
 }
 
 function decodeEffectiveWindow(value: unknown, snapshot: CupSnapshot, adjusted: boolean): CupEffectiveWindow | undefined {
@@ -139,6 +158,6 @@ export function cupSnapshotRevisionPayload(cup: CupSnapshot): string {
     extra ? [extra.skinId, extra.topRank] : null, cup.reward, cup.podiumReward, cup.startsAt, cup.endsAt]
   const settings = cup.roundSettings?.map(round => [round.laps, round.lighting, round.weather])
   // Distinct tagged domain; absent settings and legacy array bytes stay exact.
-  if (isVerifiedCup(cup)) return JSON.stringify([...legacy, ['scoring', VERIFIED_CUP_SCORING, settings ?? null]])
+  if (isVerifiedCup(cup)) return JSON.stringify([...legacy, ['scoring', cup.scoring, settings ?? null]])
   return JSON.stringify(settings ? [...legacy, settings] : legacy)
 }

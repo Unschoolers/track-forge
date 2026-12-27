@@ -1,8 +1,9 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cupScore, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
-import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { isVerifiedCup, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { sameCupPlayerTuning, type CupReplayContext, type PlayerTuning } from '../../../../src/domain/race/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
-import { cupRoundAuthorization } from './cupAttempt.js'
+import { cupRoundAuthorization, validCupAttemptTuning } from './cupAttempt.js'
 import { readOrderedCupAttempt, readArchivedCupAttempt } from './cupOrderedAttemptStore.js'
 import { completedAttemptIncludes, type OrderedCupAttempt, type OrderedCupReceipt } from './cupOrderedAttempt.js'
 import { readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
@@ -24,6 +25,7 @@ export interface VerifiedCupScore {
   readonly projectionId: string
   readonly rounds: readonly OrderedCupReceipt[]
   readonly car: OrderedCupAttempt['attempt']['car']
+  readonly playerTuning?: PlayerTuning
   readonly points: number
   readonly timeMs: number
   readonly rankKey: number
@@ -41,11 +43,16 @@ export function assertRoundIdentity(row: OrderedCupAttempt, job: CupProofAdmissi
   const context = session.setup.cup
   const auth = cupRoundAuthorization(attempt, { userId: job.userId, roundIndex: index,
     activeWeek: job.week, activeRevision: context?.revision ?? '', physicsVersion: session.physicsVersion, now: job.receivedAt })
-  if (!context || context.attemptId !== attempt.id || context.roundIndex !== index ||
-      session.trackId !== auth.trackId || session.revision !== auth.revision ||
-      session.setup.car !== auth.race.car || session.setup.laps !== auth.race.laps ||
-      context.lighting !== auth.race.cup?.lighting || context.weather !== auth.race.cup?.weather)
+  if (!context || context.attemptId !== attempt.id || context.roundIndex !== index || !matchesRoundSetup(session, context, auth))
     throw new Error('Verified Cup receipt belongs to a different round.')
+}
+
+function matchesRoundSetup(session: CupProofAdmissionJob['session'], context: CupReplayContext,
+  auth: ReturnType<typeof cupRoundAuthorization>): boolean {
+  return session.trackId === auth.trackId && session.revision === auth.revision &&
+    session.setup.car === auth.race.car && session.setup.laps === auth.race.laps &&
+    context.lighting === auth.race.cup?.lighting && context.weather === auth.race.cup?.weather &&
+    sameCupPlayerTuning(session.setup.playerTuning, auth.race.playerTuning)
 }
 
 async function validateRound(config: ApiConfig, row: OrderedCupAttempt, entry: OrderedCupReceipt, index: number, requireGhost: boolean): Promise<void> {
@@ -71,18 +78,26 @@ async function scoreAttempt(config: ApiConfig, final: CupProofAdmissionJob): Pro
     return readArchivedCupAttempt(config, { userId: final.userId, week: final.week }, attemptId)
 }
 
+export function assertCupScoringManifest(row: OrderedCupAttempt, snapshot: CupSnapshot, revision: string): void {
+  const attempt = row.attempt
+  if (!isVerifiedCup(snapshot) || revision !== attempt.revision || snapshot.car !== attempt.car ||
+      !validCupAttemptTuning(snapshot, attempt.playerTuning) || snapshot.trackIds.length !== attempt.rounds.length ||
+      attempt.rounds.some((round, index) => round.courseId !== snapshot.trackIds[index]))
+    throw new Error('Verified Cup scoring revision differs from its manifest.')
+}
+
+function completedAttempt(row: OrderedCupAttempt | undefined): row is OrderedCupAttempt {
+  return !!row && !row.retired && !row.pendingJobId && !row.session && row.receipts.length === row.attempt.rounds.length
+}
+
 /** The admitted final job is the only authority for this completed attempt.
  * Read every durable round in order; client times, ghosts and points are never inputs. */
 export async function deriveVerifiedCupScore(config: ApiConfig, final: CupProofAdmissionJob): Promise<VerifiedCupScore> {
   const row = await scoreAttempt(config, final)
-  if (!row || row.retired || row.pendingJobId || row.session || row.receipts.length !== row.attempt.rounds.length ||
-      row.receipts.at(-1)?.jobId !== final.id) throw new Error('Verified Cup attempt is not complete.')
-  const attempt = row.attempt
+  if (!completedAttempt(row) || row.receipts.at(-1)?.jobId !== final.id) throw new Error('Verified Cup attempt is not complete.')
   const manifest = await readCupManifest(config, final.week, 'current')
-  if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== attempt.revision ||
-      manifest.snapshot.car !== attempt.car || manifest.snapshot.trackIds.length !== attempt.rounds.length ||
-      attempt.rounds.some((round, index) => round.courseId !== manifest.snapshot.trackIds[index]))
-    throw new Error('Verified Cup scoring revision differs from its manifest.')
+  if (!manifest) throw new Error('Verified Cup scoring revision differs from its manifest.')
+  assertCupScoringManifest(row, manifest.snapshot, manifest.revision)
   const alreadyProjected = final.resolution?.kind === 'projected' && final.resolution.projectionId === finalCupProjectionId(row)
   const requireGhost = !alreadyProjected || !await mayPruneVerifiedGhosts(config, manifest, Date.now())
   for (const [index, entry] of row.receipts.entries()) await validateRound(config, row, entry, index, requireGhost)
@@ -92,14 +107,15 @@ export async function deriveVerifiedCupScore(config: ApiConfig, final: CupProofA
 /** Canonical score math shared after the respective storage adapters validate every receipt. */
 export function scoreVerifiedAttempt(row: OrderedCupAttempt): VerifiedCupScore {
   const attempt = row.attempt
-  if (row.retired || row.pendingJobId || row.session || row.receipts.length !== attempt.rounds.length)
+  if (!completedAttempt(row))
     throw new Error('Verified Cup attempt is not complete.')
   const score = cupScore({ board: SOLO_WEEKLY_BOARD, week: attempt.week, difficulty: SOLO_CUP_DIFFICULTY,
     car: attempt.car, rounds: row.receipts.map(({ receipt }) => ({
       points: 10, timeMs: verifiedCupRoundTimeMs(receipt.timeMicros),
     })) })
   return { ...score, attemptId: attempt.id, revision: attempt.revision, physicsVersion: attempt.physicsVersion,
-    projectionId: finalCupProjectionId(row), rounds: row.receipts, car: attempt.car }
+    projectionId: finalCupProjectionId(row), rounds: row.receipts, car: attempt.car,
+    ...(attempt.playerTuning ? { playerTuning: attempt.playerTuning } : {}) }
 }
 
 export function finalCupProofRef(row: OrderedCupAttempt): CupProofJobRef | undefined {

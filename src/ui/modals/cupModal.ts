@@ -19,7 +19,7 @@ import type { CircuitCup } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import { championshipSeasonForAccount } from '@/application/progression/cloudCupClient'
 import { hasPendingCupFinalization, type RewardIntegrity } from '@/domain/progression/rewards'
-import { isVerifiedCup, MAX_VERIFIED_CUP_RESTARTS, cupDisplayTitle, cupExtraReward, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { cupAllowsTuning, isVerifiedCup, MAX_VERIFIED_CUP_RESTARTS, cupDisplayTitle, cupExtraReward, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AppSnapshot } from '@/application/appState'
 import type { CarId, DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -577,9 +577,11 @@ function appendWeeklyFacts(context: CupDetailContext): void {
     item.append(cupIcon(icon), element('strong', '', label), element('small', '', detail))
     return item
   }
-  const verified = context.menu?.status === 'ready' && isVerifiedCup(context.menu.configuration.snapshot)
+  const snapshot = context.menu?.status === 'ready' ? context.menu.configuration.snapshot : undefined
+  const verified = isVerifiedCup(snapshot)
   const roundRule = verified ? `${MAX_VERIFIED_CUP_RESTARTS} retries per run` : 'One run each'
-  facts.append(fact('car', weekly ? `${capitalize(weekly.car)} only` : 'Unavailable', weekly ? (verified ? 'Stock performance' : 'Garage tuning allowed') : 'No weekly event'),
+  const carRule = cupAllowsTuning(snapshot) ? 'Garage tuning locked per run' : verified ? 'Stock performance' : 'Garage tuning allowed'
+  facts.append(fact('car', weekly ? `${capitalize(weekly.car)} only` : 'Unavailable', weekly ? carRule : 'No weekly event'),
     fact('classic', `${lineup.length} rounds`, roundRule), fact('timer', 'Time trial', 'Solo'))
   frame.body.append(facts, element('p', 'cup-format-note cup-weekly-rule', 'Fastest combined time wins.'))
 }

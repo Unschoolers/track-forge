@@ -4,11 +4,16 @@ import { MAX_CUP_ROUND_LAPS } from './cupRoundSettings.js'
 import { isLightingMode, type LightingMode } from './ghostRaceConditions.js'
 import { isRaceLapCount } from './raceLaps.js'
 import { isWeatherId, type WeatherId } from './weather.js'
+import { PLAYER_ATTRIBUTES } from './playerStatAllocation.js'
+import { createPlayerTuning, type PlayerTuning } from './playerTuningContract.js'
+export type { PlayerTuning } from './playerTuningContract.js'
 
 export const MAX_REPLAY_TICKS = 18_000
 export const CUP_REPLAY_TRACK_LIMITS = { length: 40_000, cells: 8_000 } as const
 export const MAX_REPLAY_BYTES = 1_000_000
 export const REPLAY_VERSION = 1
+const TUNING_FIELD_COUNT = 2
+const REPLAY_SETUP_FIELD_COUNTS = { ranked: 3, cup: 4, tunedCup: 5 } as const
 export type ReplayControl = readonly [ticks: number, steering: number, throttle: number, braking: 0 | 1, recover: 0 | 1]
 /** Trusted official Cup identity; never supplied by the player proof envelope. */
 export interface CupReplayContext {
@@ -23,6 +28,8 @@ export interface ReplaySetup {
   readonly laps: number
   readonly seed: number
   readonly cup?: CupReplayContext
+  /** Present only on server-issued Cup sessions that permit tuning. */
+  readonly playerTuning?: PlayerTuning
 }
 export interface ReplayFrame {
   readonly t: number
@@ -53,15 +60,33 @@ export function decodeCupReplayContext(value: unknown): CupReplayContext | undef
     lighting: value.lighting, weather: value.weather }
 }
 
+/** Decode one immutable build; reject malformed input and extra fields. */
+export function decodeCupPlayerTuning(value: unknown): PlayerTuning | undefined {
+  if (!object(value) || Object.keys(value).length !== TUNING_FIELD_COUNT || !Object.hasOwn(value, 'revision') || !Object.hasOwn(value, 'allocation')) return undefined
+  try { return createPlayerTuning(value) } catch { return undefined }
+}
+
+export function sameCupPlayerTuning(left: PlayerTuning | undefined, right: PlayerTuning | undefined): boolean {
+  if (!left || !right) return left === right
+  return left.revision === right.revision && PLAYER_ATTRIBUTES.every(attribute => left.allocation[attribute] === right.allocation[attribute])
+}
+
 /** The legacy ranked setup stays limited to five laps. Cup setup uses the
  * shared authoring lap limit and the same tick and proof-size budgets. */
 export function decodeReplaySetup(value: unknown): ReplaySetup | undefined {
   if (!object(value) || !isCarId(value.car) || !isRaceLapCount(value.laps) ||
       typeof value.seed !== 'number' || !Number.isInteger(value.seed) || value.seed < 0 || value.seed > 0xffffffff) return undefined
   const setup = { car: value.car, laps: value.laps, seed: value.seed }
-  if (!Object.hasOwn(value, 'cup')) return Object.keys(value).length === 3 && value.laps <= 5 ? setup : undefined
+  if (!Object.hasOwn(value, 'cup')) return Object.keys(value).length === REPLAY_SETUP_FIELD_COUNTS.ranked && value.laps <= 5 ? setup : undefined
+  return decodeCupSetup(value, setup)
+}
+
+function decodeCupSetup(value: Record<string, unknown>, setup: ReplaySetup): ReplaySetup | undefined {
   const cup = decodeCupReplayContext(value.cup)
-  return Object.keys(value).length === 4 && cup && value.laps <= MAX_CUP_ROUND_LAPS ? { ...setup, cup } : undefined
+  if (!cup || setup.laps > MAX_CUP_ROUND_LAPS) return undefined
+  if (!Object.hasOwn(value, 'playerTuning')) return Object.keys(value).length === REPLAY_SETUP_FIELD_COUNTS.cup ? { ...setup, cup } : undefined
+  const playerTuning = decodeCupPlayerTuning(value.playerTuning)
+  return playerTuning && Object.keys(value).length === REPLAY_SETUP_FIELD_COUNTS.tunedCup ? { ...setup, cup, playerTuning } : undefined
 }
 
 export function validSetup(value: ReplaySetup): boolean {

@@ -97,3 +97,17 @@ export function requireCupShiftedAdvanceRelease(body: Record<string, unknown>): 
   if (!cupShiftedAdvanceReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release the shifted-calendar compatible clients before advancing.')
   requireCupPublicationRelease(body)
 }
+
+/** Tuned scoring is a new immutable competition contract. Only a protected
+ * release of compatible clients can make a tuned manifest available. */
+export function cupTunedReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupShiftedAdvanceReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_TUNED_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_TUNED_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+
+export function requireCupTunedRelease(body: Record<string, unknown>): void {
+  if (!cupTunedReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release the tuning-compatible clients before publishing a tuned Cup.')
+  requireCupPublicationRelease(body)
+}

@@ -13,7 +13,7 @@ import { readAdminCupCalendar } from '../../src/admin/cups/adminCupCalendarRoute
 import { decodeAdminCupCalendar } from '../../../../src/domain/race/adminCupCalendar.js'
 import { cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
 import { storeOfficialCupCourses } from '../../src/cups/weeklyCupCourseStore.js'
-import { cupVerifiedReleasePolicy } from '../../src/cups/cupPublicationRelease.js'
+import { cupTunedReleasePolicy, cupVerifiedReleasePolicy } from '../../src/cups/cupPublicationRelease.js'
 import { checkDedicatedCupStorage } from '../../src/cups/cupStorageReadiness.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
 import { reschedulePublishedCup } from '../../src/admin/cups/adminPartitionedCupReschedule.js'
@@ -25,7 +25,7 @@ import { openManifest } from '../../src/cups/cupManifestRecord.js'
 import { newSeason, winterSeason } from '../../../../src/domain/progression/seasonDefinition.js'
 import { newCupLifecycle, reserveCupProofWriter, decodeAdminEarlyAdvance, decodeEarlyAdvance } from '../../../../src/domain/race/cupLifecycle.js'
 import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
-import { VERIFIED_CUP_SCORING, decodeWeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING, decodeWeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 
 vi.mock('../../src/admin/seasons/registry.js', () => ({ publishedSeasons: vi.fn() }))
@@ -35,6 +35,7 @@ vi.mock('../../src/cups/cupPublicationRelease.js', async importOriginal => ({
   requireCupCalendarRelease: vi.fn(), requireCupShiftedAdvanceRelease: vi.fn(),
   cupShiftedAdvanceReleasePolicy: () => ({ github: '5000.1', play: null }),
   cupVerifiedReleasePolicy: vi.fn(() => ({ github: '5000.1', play: null })),
+  cupTunedReleasePolicy: vi.fn(() => ({ github: '5000.1', play: null })),
   cupPublicationReleasePolicy: () => ({ github: '5000.1', play: null }),
 }))
 vi.mock('../../src/cups/weeklyCupCourseStore.js', async importOriginal => ({
@@ -359,7 +360,7 @@ it('publishes the missing Blue successor before Red closes and exposes the next 
 
   const selected = await gate(nextWeek)
   const { configuration, racerReward } = await partitionSelectionWithReward(repository(nextWeek), selected)
-  expect(configuration.snapshot).toMatchObject({ week: nextWeek, car: 'blue', scoring: VERIFIED_CUP_SCORING })
+  expect(configuration.snapshot).toMatchObject({ week: nextWeek, car: 'blue', scoring: TUNED_CUP_SCORING })
   expect(configuration.snapshot.trackIds.every(id => /^official-event-[a-f0-9]{64}$/.test(id))).toBe(true)
   expect(configuration.snapshot.extraReward).toBeUndefined()
   expect(configuration.rewardOverride).toBeUndefined()
@@ -394,7 +395,7 @@ it('continues the default car rotation over successive weekly rollovers', async 
     await expect(maintainVerifiedCupFallback(config, () => window.startsAt - 240_000)).resolves.toBe(target)
     const selected = await gate(target)
     const configuration = await partitionSelection(repository(target), selected)
-    expect(configuration.snapshot).toMatchObject({ week: target, car, scoring: VERIFIED_CUP_SCORING })
+    expect(configuration.snapshot).toMatchObject({ week: target, car, scoring: TUNED_CUP_SCORING })
     expect(configuration.snapshot.extraReward).toBeUndefined()
     expect(selected.document.effectiveWindow).toEqual(window)
     await expect(activeCupWeek(config, window.startsAt)).resolves.toBe(target)
@@ -502,4 +503,17 @@ it('retains the scheduling lock on a lost selection acknowledgement', async () =
   const stored = await gate(nextWeek)
   await expect(maintainVerifiedCupFallback(config, tick)).rejects.toMatchObject({ status: 409 })
   expect((await gate(nextWeek)).document).toEqual(stored.document)
+})
+
+it('selects the existing stock contract when tuned clients are not yet released', async () => {
+  useOnlyCurrentCup()
+  await commitTail(week)
+  vi.mocked(cupTunedReleasePolicy).mockReturnValue(null)
+  try {
+    await expect(maintainVerifiedCupFallback(config, () => currentWindow.endsAt - 240_000)).resolves.toBe(nextWeek)
+    const selected = await partitionSelection(repository(nextWeek), await gate(nextWeek))
+    expect(selected.snapshot.scoring).toBe(VERIFIED_CUP_SCORING)
+  } finally {
+    vi.mocked(cupTunedReleasePolicy).mockReturnValue({ github: '5000.1', play: null })
+  }
 })

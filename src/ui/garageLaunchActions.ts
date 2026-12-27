@@ -7,6 +7,7 @@ import type { UiControllerPort } from './uiHostPorts'
 type Garage = Extract<AppSnapshot['overlay'], { type: 'garage' }>
 
 export function garageRematchMode(overlay: Garage) {
+  if (overlay.tunedCup) return 'weekly-cup-tuned'
   if (overlay.stockCup) return 'weekly-cup-stock'
   if (overlay.returnTo === 'cup') return 'weekly-cup'
   return overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results'

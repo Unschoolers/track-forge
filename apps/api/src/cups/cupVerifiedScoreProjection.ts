@@ -9,6 +9,7 @@ import { creatorSafetyKey } from '../moderation/publicContentSafety.js'
 import { verifiedCupScoreAddress } from './cupVerifiedScoreRetirement.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeCupPlayerTuning, sameCupPlayerTuning } from '../../../../src/domain/race/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import type { OrderedCupAttempt } from './cupOrderedAttempt.js'
 import { SOLO_CUP_DIFFICULTY, validCupName } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -45,13 +46,19 @@ function sameRounds(stored: VerifiedCupScore['rounds'], expected: VerifiedCupSco
   })
 }
 
-function sameScore(stored: VerifiedCupRecord, expected: VerifiedCupRecord): boolean {
+function sameScoreBoard(stored: VerifiedCupRecord, expected: VerifiedCupRecord): boolean {
   return stored.kind === expected.kind && stored.id === expected.id && stored.leaderboardId === expected.leaderboardId &&
-    stored.userId === expected.userId && stored.projectionId === expected.projectionId &&
-    stored.attemptId === expected.attemptId && stored.revision === expected.revision &&
-    stored.physicsVersion === expected.physicsVersion && stored.car === expected.car &&
-    stored.points === expected.points && stored.timeMs === expected.timeMs && stored.rankKey === expected.rankKey &&
-    sameRounds(stored.rounds, expected.rounds)
+    stored.userId === expected.userId && stored.revision === expected.revision &&
+    stored.physicsVersion === expected.physicsVersion && stored.car === expected.car
+}
+
+function sameScoreSource(stored: VerifiedCupRecord, expected: VerifiedCupRecord): boolean {
+  return sameScoreBoard(stored, expected) && stored.projectionId === expected.projectionId && stored.attemptId === expected.attemptId
+}
+
+function sameScore(stored: VerifiedCupRecord, expected: VerifiedCupRecord): boolean {
+  return sameScoreSource(stored, expected) && stored.points === expected.points && stored.timeMs === expected.timeMs && stored.rankKey === expected.rankKey &&
+    compatibleScoreTuning(stored, expected) && sameCupPlayerTuning(stored.playerTuning, expected.playerTuning) && sameRounds(stored.rounds, expected.rounds)
 }
 
 async function readScore(config: ApiConfig, candidate: VerifiedCupRecord): Promise<VerifiedCupRecord | undefined> {
@@ -66,11 +73,13 @@ async function readScore(config: ApiConfig, candidate: VerifiedCupRecord): Promi
   }
 }
 
+function compatibleScoreTuning(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
+  return candidate.playerTuning ? decodeCupPlayerTuning(existing.playerTuning)?.revision === candidate.playerTuning.revision
+    : existing.playerTuning === undefined
+}
+
 function comparableBest(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
-  return existing.kind === candidate.kind && existing.id === candidate.id && existing.leaderboardId === candidate.leaderboardId &&
-    existing.userId === candidate.userId && existing.revision === candidate.revision &&
-    existing.physicsVersion === candidate.physicsVersion && existing.car === candidate.car &&
-    existing.points === candidate.points && isDigest(existing.projectionId) &&
+  return sameScoreBoard(existing, candidate) && existing.points === candidate.points && compatibleScoreTuning(existing, candidate) && isDigest(existing.projectionId) &&
     Number.isSafeInteger(existing.timeMs) && existing.timeMs > 0 &&
     Array.isArray(existing.rounds) && existing.rounds.length === candidate.rounds.length &&
     existing.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt))

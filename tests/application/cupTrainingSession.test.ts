@@ -5,7 +5,7 @@ import type { RaceSetup, RaceTelemetry } from '@/application/race/raceSessionTyp
 import { asTrackId, type Track } from '@/domain/model'
 import { stepRace, type RaceStep } from '@/domain/race/raceEngine'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
-import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
+import { createPlayerTuning, PLAYER_TUNING_REVISION, resolvePlayerTuning } from '@/domain/race/playerTuning'
 import type { RaceState } from '@/domain/race/raceState'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
 import { stepAiVehicle } from '@/domain/race/ai/aiDriver'
@@ -79,8 +79,8 @@ describe('local Cup training session', () => {
     const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
       allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } })
     session.start(circuit, { ...setup, playerTuning, laps: 2 })
-    expect(session.snapshot().setup?.playerTuning).toBeUndefined()
-    expect(session.snapshot().state?.playerPhysics).toBeUndefined()
+    expect(session.snapshot().setup?.playerTuning).toEqual(playerTuning)
+    expect(session.snapshot().state?.playerPhysics).toEqual(resolvePlayerTuning(setup.car, playerTuning))
     session.setStartGate(() => true)
     expect(session.snapshot().setup).toMatchObject({ mode: 'time-trial', cupTraining: true, laps: 2 })
     expect(session.snapshot().state?.vehicles).toHaveLength(1)
@@ -103,6 +103,8 @@ describe('local Cup training session', () => {
     expect(session.proofCaptureResult()).toBeNull()
     session.setPaused(true)
     session.restart()
+    expect(session.snapshot().setup?.playerTuning).toEqual(playerTuning)
+    expect(session.snapshot().state?.playerPhysics).toEqual(resolvePlayerTuning(setup.car, playerTuning))
     expect(session.snapshot().telemetry).toMatchObject({ lap: 0, bestLapTime, lastLapTime, trainingLapGap, trainingBestRace })
     expect(session.snapshot().runId).not.toBe(runId)
     session.abandon()
@@ -110,6 +112,8 @@ describe('local Cup training session', () => {
     expect(session.snapshot().telemetry.trainingBestRace).toBe(trainingBestRace)
     session.stop()
     session.start(circuit, setup)
+    expect(session.snapshot().setup?.playerTuning).toBeUndefined()
+    expect(session.snapshot().state?.playerPhysics).toBeUndefined()
     expect(session.snapshot().telemetry).toMatchObject({ bestLapTime: null, trainingBestRace: null })
     session.destroy()
     expectNoStorage(h)

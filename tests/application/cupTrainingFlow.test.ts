@@ -12,7 +12,8 @@ import { SOLO_CUP_DIFFICULTY, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import type { RaceState } from '@/domain/race/raceState'
-import { VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { createPlayerTuning } from '@/domain/race/playerTuning'
+import { TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { RALLY_FINALE } from '@/domain/track/officialCircuits'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -42,7 +43,7 @@ function finishSecondTick(state: RaceState) {
     vehicle.player ? { ...vehicle, finishedAt: 1 } : vehicle) }, events: [] }
 }
 
-async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean } = {}) {
+async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean; tuned?: boolean } = {}) {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(now)
   onTestFinished(() => { vi.useRealTimers() })
@@ -54,6 +55,7 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
     },
   }
   const accountMutation = vi.fn(async () => account)
+  const officialAttempt = vi.fn<NonNullable<CloudProgressPort['officialCupAttempt']>>()
   const rivalRound = vi.fn<NonNullable<CloudProgressPort['verifiedCupLeaderRound']>>()
     .mockResolvedValue({ rival: 'leader', leader: null })
   const cloud: CloudProgressPort = {
@@ -61,11 +63,11 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
     signIn: accountMutation, refresh: accountMutation, initialize: accountMutation,
     equipOutfit: accountMutation, claim: accountMutation, paint: accountMutation, signOut: vi.fn(async () => undefined),
     startCareerRace: vi.fn(), finishCareerRace: vi.fn(), recordActivity: vi.fn(),
-    officialCupAttempt: vi.fn(), cupPractice: vi.fn(), verifiedCupLeaderRound: rivalRound, weeklyLeaderGhost: vi.fn(),
+    officialCupAttempt: officialAttempt, cupPractice: vi.fn(), verifiedCupLeaderRound: rivalRound, weeklyLeaderGhost: vi.fn(),
     issueRankedRace: vi.fn(), submitRankedRace: vi.fn(), publishCupResult: vi.fn(), claimWeeklyCupReward: vi.fn(),
     weeklyCupConfiguration: vi.fn(async () => options.legacy
       ? { ...configuration, snapshot: { ...weeklyCup(week), trackIds: [id], roundSettings } }
-      : configuration),
+      : options.tuned ? { ...configuration, snapshot: { ...configuration.snapshot, scoring: TUNED_CUP_SCORING } } : configuration),
     weeklyCupCourse: vi.fn(async () => {
       await options.coursesReady
       const content = JSON.stringify(stage)
@@ -104,7 +106,7 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
     cloud.issueRankedRace, cloud.submitRankedRace, cloud.publishCupResult, cloud.claimWeeklyCupReward,
     cupStore.save, scores.record, ghost.load, ghost.record, trackStore.save, storageWrite, lastRaceStore.save,
     preferencesStore.save, proof, drivingTicks, flushDrivingTime]
-  return { app, race, start, restart, rivalRound, progress, writes, cupStore, preferencesStore, officialAttempt: cloud.officialCupAttempt,
+  return { app, race, start, restart, rivalRound, progress, writes, cupStore, preferencesStore, officialAttempt,
     changeEpoch: () => { epoch += 1 } }
 }
 
@@ -130,6 +132,73 @@ describe('weekly Cup Garage', () => {
 })
 
 describe('published Cup round training', () => {
+  it.each([false, true])('uses the featured saved or frozen build without opening a run (active=%s)', async active => {
+    const { app, race, officialAttempt, preferencesStore, rivalRound } = await fixture({ tuned: true })
+    const car = configuration.snapshot.car
+    const saved = { ...DEFAULT_PLAYER_BUILDS[car], speed: 7, acceleration: 3 }
+    const pinned = { ...DEFAULT_PLAYER_BUILDS[car], speed: 3, acceleration: 7 }
+    const playerTuning = createPlayerTuning({ revision: TUNED_CUP_TUNING_REVISION, allocation: pinned })
+    app.dispatch({ type: 'cup-navigate', view: 'weekly' })
+    app.dispatch({ type: 'open-garage', returnTo: 'cup' })
+    expect(app.snapshot().overlay).toEqual({ type: 'garage', returnTo: 'cup', car, tunedCup: true })
+    app.dispatch({ type: 'save-player-builds', car: car === 'red' ? 'blue' : 'red', builds: DEFAULT_PLAYER_BUILDS })
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+    app.dispatch({ type: 'save-player-builds', car, builds: { ...DEFAULT_PLAYER_BUILDS, [car]: saved } })
+    expect(app.snapshot().preferences.playerBuilds?.[car]).toEqual(saved)
+    app.dispatch({ type: 'close-overlay' })
+    officialAttempt.mockResolvedValueOnce({ protocol: 1, attempt: active ? { week, revision, attemptId: '11111111-1111-4111-8111-111111111111',
+      physicsVersion: 'c'.repeat(64), status: 'issued', roundCount: 1, roundTimesMs: [], remainingSessions: 48,
+      remainingStarts: 9, remainingRestarts: 5, roundRestartRequired: false, playerTuning } : null })
+    const projectionId = 'd'.repeat(64)
+    const content = JSON.stringify({
+      version: 1, leaderboardId: projectionId, car, time: 2,
+      frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+        { t: 2, x: 1, y: 0, angle: 0, z: 0, structureRunId: null }],
+    })
+    rivalRound.mockResolvedValueOnce({ rival: 'leader',
+      leader: { projectionId, roundIndex: 0, trackId: id, revision, name: 'Racer', content } })
+    app.dispatch(train)
+    await vi.waitFor(() => expect(race.snapshot().setup?.cupTraining).toBe(true))
+    expect(race.snapshot()).toMatchObject({ ghostOrigin: 'weekly', ghostTime: 2, setup: { weeklyGhostName: 'Racer', laps: 1 } })
+    expect(race.snapshot().setup?.playerTuning).toEqual(active ? playerTuning : { revision: TUNED_CUP_TUNING_REVISION, allocation: saved })
+    expect(officialAttempt).toHaveBeenCalledExactlyOnceWith({ protocol: 1, action: 'read', week, revision }, expect.any(AbortSignal))
+    app.dispatch({ type: 'pause-race' })
+    app.dispatch({ type: 'restart-race' })
+    expect(race.snapshot().setup?.playerTuning).toEqual(active ? playerTuning : { revision: TUNED_CUP_TUNING_REVISION, allocation: saved })
+    expect(race.snapshot()).toMatchObject({ ghostOrigin: 'weekly', ghostTime: 2, setup: { weeklyGhostName: 'Racer', laps: 1 } })
+    expect(officialAttempt).toHaveBeenCalledOnce()
+    expect(rivalRound).toHaveBeenCalledOnce()
+  })
+
+  it('coalesces duplicate taps and aborts a stale tuning lookup on navigation', async () => {
+    const { app, race, officialAttempt, start, rivalRound } = await fixture({ tuned: true })
+    let release: (value: unknown) => void = () => { throw new Error('Missing deferred fixture') }
+    const response = new Promise<unknown>(resolve => { release = resolve })
+    officialAttempt.mockReturnValueOnce(response)
+    app.dispatch(train)
+    app.dispatch(train)
+    expect(officialAttempt).toHaveBeenCalledOnce()
+    expect(rivalRound).toHaveBeenCalledOnce()
+    const signal = officialAttempt.mock.calls[0]?.[1]
+    expect(rivalRound.mock.calls[0]?.[3]).toBe(signal)
+    app.dispatch({ type: 'close-overlay' })
+    expect(signal?.aborted).toBe(true)
+    release({ protocol: 1, attempt: null })
+    await response
+    expect(start).not.toHaveBeenCalled()
+    expect(race.snapshot().setup).toBeNull()
+  })
+
+  it('does not substitute a saved build when the authoritative run cannot be read', async () => {
+    const { app, race, officialAttempt, rivalRound } = await fixture({ tuned: true })
+    officialAttempt.mockRejectedValueOnce(new Error('Run unavailable'))
+    app.dispatch(train)
+    await vi.waitFor(() => expect(app.snapshot().notice).toBe('Run unavailable'))
+    expect(race.snapshot().setup).toBeNull()
+    expect(app.snapshot().weeklyCupLoading).toBe(false)
+    expect(rivalRound.mock.calls[0]?.[3]?.aborted).toBe(true)
+  })
+
   it('runs the exact downloaded round, isolates attempts and persistence, and restores the Cup screen', async () => {
     const { app, race, restart, rivalRound, writes, progress } = await fixture()
     const before = app.snapshot()

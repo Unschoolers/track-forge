@@ -7,7 +7,7 @@ import { HttpError, allowedOrigin, readBody, response } from '../http/http.js'
 import { admitGoogleCupParticipation } from '../auth/guestLink.js'
 import { registeredGameUser } from '../auth/auth.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
-import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { cupAllowsTuning, isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupAttemptResponse } from './cupAttemptLimits.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
@@ -28,6 +28,8 @@ async function requireVerifiedSelection(config: ApiConfig, command: CupAttemptCo
   const manifest = await readCupManifest(config, command.week, usesCupPartition(command.week) ? undefined : 'current')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== command.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup revision unavailable. Refresh the Cup.')
+  if ('playerTuning' in command && command.playerTuning && !cupAllowsTuning(manifest.snapshot))
+    throw new HttpError(HTTP_STATUS.badRequest, 'This Cup uses stock performance.')
   const selection = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',
     snapshot: manifest.snapshot, revision: manifest.revision })
   return selection.effectiveWindow ?? selection.snapshot
@@ -47,10 +49,16 @@ async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command:
   const commands = attemptCommands(ref.week)
   switch (command.action) {
     case 'read': return
-    case 'issue': await commands.issue(config, ref); return
+    case 'issue':
+      if (command.playerTuning) await commands.issue(config, ref, Date.now, undefined, command.playerTuning)
+      else await commands.issue(config, ref)
+      return
     case 'restart-round': await commands.issue(config, ref, Date.now, command.sessionId); return
     case 'resume': await commands.resume(config, ref); return
-    case 'restart': await commands.restart(config, ref, command.attemptId); return
+    case 'restart':
+      if (command.playerTuning) await commands.restart(config, ref, command.attemptId, Date.now, command.playerTuning)
+      else await commands.restart(config, ref, command.attemptId)
+      return
     case 'abandon': await commands.abandon(config, ref, command.attemptId); return
     case 'submit': return publicProofStatus(await commands.submit(config, {
       ...ref, sessionId: command.sessionId, raw: command.raw,

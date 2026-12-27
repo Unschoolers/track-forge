@@ -2,7 +2,8 @@ import { expect, it } from 'vitest'
 import { decodeOfficialAttempt, decodeOfficialSubmission, officialRoundTicket } from '@/application/race/officialCupTransport'
 import { personalHash } from '@/application/progression/cloudProgressWire'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
-import { VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
 const week = WEEKLY_CUP_START + 14
@@ -53,4 +54,25 @@ it('binds submission status and time to the exact attempt and issued session', a
   expect(() => decodeOfficialSubmission({ ...response, attempt: { ...complete, attemptId: '22222222-2222-4222-8222-222222222222' } }, configuration, ticket)).toThrow('attempt changed')
   expect(() => decodeOfficialSubmission({ ...response, submission: { ...submission, sessionId: 'wrong' } }, configuration, ticket)).toThrow('identity')
   expect(() => decodeOfficialSubmission({ ...response, submission: { ...submission, timeMs: 999 } }, configuration, ticket)).toThrow('time differs')
+})
+
+it('requires a frozen build for the tuned Cup and rejects ticket or submission build drift', async () => {
+  const tuned = { ...configuration, snapshot: { ...configuration.snapshot, scoring: TUNED_CUP_SCORING } }
+  const playerTuning = { revision: TUNED_CUP_TUNING_REVISION, allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 7, acceleration: 3 } }
+  const otherTuning = { ...playerTuning, allocation: DEFAULT_PLAYER_BUILDS.blue }
+  const contentDigest = 'd'.repeat(64)
+  const session = { sessionId: attemptId, trackId: await personalHash(JSON.stringify(['weekly-cup-course', track.id])),
+    revision: contentDigest, physicsVersion: version, issuedAt: 1, expiresAt: 900001,
+    setup: { car: configuration.snapshot.car, laps: 1, seed: 1, playerTuning,
+      cup: { attemptId, revision, roundIndex: 0, lighting: track.lighting, weather: 'clear' } } }
+  expect(() => decodeOfficialAttempt({ protocol: 1, attempt: row }, tuned)).toThrow('build')
+  expect(() => decodeOfficialAttempt({ protocol: 1, attempt: { ...row, playerTuning: { ...playerTuning, revision: 'garage-v4' } } }, tuned)).toThrow('build')
+  expect(() => decodeOfficialAttempt({ protocol: 1, attempt: { ...row, playerTuning } }, configuration)).toThrow('build')
+  const attempt = decodeOfficialAttempt({ protocol: 1, attempt: { ...row, status: 'issued', session, playerTuning } }, tuned)
+  if (!attempt) throw new Error('Missing fixture attempt.')
+  const ticket = await officialRoundTicket(attempt, tuned, track, contentDigest)
+  expect(ticket.setup.playerTuning).toEqual(playerTuning)
+  await expect(officialRoundTicket({ ...attempt, playerTuning: otherTuning }, tuned, track, contentDigest)).rejects.toThrow()
+  expect(() => decodeOfficialSubmission({ protocol: 1, attempt: { ...row, status: 'complete',
+    roundTimesMs: [1234], playerTuning: otherTuning }, submission: { sessionId: attemptId, timeMs: 1234, status: 'verified' } }, tuned, ticket)).toThrow('attempt changed')
 })

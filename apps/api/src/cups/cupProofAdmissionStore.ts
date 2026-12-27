@@ -9,7 +9,7 @@ import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../verification/replayVerification.js'
-import { MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup } from '../verification/replayContract.js'
+import { MAX_REPLAY_BYTES, REPLAY_VERSION, sameCupPlayerTuning, validSetup } from '../verification/replayContract.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { usesCupPartition } from './cupStorageLocation.js'
 import { decodeCupProofReservation, type CupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
@@ -142,18 +142,23 @@ export function canonicalProof(session: RaceProofSession, raw: string) {
   }
 }
 
+function matchesAuthorizedRound(authorization: ReturnType<typeof cupRoundAuthorization>, session: RaceProofSession,
+  context: NonNullable<RaceProofSession['setup']['cup']>): boolean {
+  const expected = authorization.race
+  return Boolean(expected.cup && session.trackId === authorization.trackId && session.revision === authorization.revision &&
+    session.setup.car === expected.car && session.setup.laps === expected.laps &&
+    sameCupPlayerTuning(session.setup.playerTuning, expected.playerTuning) &&
+    context.attemptId === expected.cup.attemptId && context.revision === expected.cup.revision &&
+    context.lighting === expected.cup.lighting && context.weather === expected.cup.weather)
+}
+
 function authorizeSession({ attempt, session, receivedAt }: StageProof): void {
   const context = session.setup.cup
   if (!context || !validSession(session, receivedAt, attempt.userId) || session.issuedAt < attempt.issuedAt)
     throw new Error('Invalid official Cup session.')
   const authorization = cupRoundAuthorization(attempt, { userId: session.userId, roundIndex: context.roundIndex,
     activeWeek: attempt.week, activeRevision: attempt.revision, physicsVersion: session.physicsVersion, now: receivedAt })
-  const expected = authorization.race
-  if (!expected.cup || session.trackId !== authorization.trackId || session.revision !== authorization.revision ||
-      session.setup.car !== expected.car || session.setup.laps !== expected.laps ||
-      context.attemptId !== expected.cup.attemptId || context.revision !== expected.cup.revision ||
-      context.lighting !== expected.cup.lighting || context.weather !== expected.cup.weather)
-    throw new Error('Session differs from the official Cup attempt.')
+  if (!matchesAuthorizedRound(authorization, session, context)) throw new Error('Session differs from the official Cup attempt.')
 }
 
 export function requireSameIntent(saved: CupProofAdmissionJob, input: StageProof, raw: string): CupProofAdmissionJob {

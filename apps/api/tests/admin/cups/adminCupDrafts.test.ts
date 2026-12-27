@@ -1,3 +1,4 @@
+import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { studioSkinId } from '../../../../../src/domain/progression/vehicleSkinId.js'
 import type { StudioRecord } from '../../../../../src/domain/contentStudio/catalog.js'
 import { readStudio } from '../../../src/admin/contentStudioStore.js'
@@ -104,4 +105,13 @@ it('pins a published upload to its exact revision and featured car', async () =>
   await expect(prepareCupDraft(body, now, validate)).rejects.toMatchObject({ status: 404 })
   vi.mocked(readStudio).mockResolvedValueOnce({ ...record, content: { ...record.content, artwork: { type: 'bundled' } } })
   await expect(prepareCupDraft(body, now, validate)).rejects.toMatchObject({ status: 404 })
+})
+
+it('freezes tuned scoring in a distinct future draft without modifying stock drafts', async () => {
+  const stock = await prepareCupDraft({ ...input, scoring: VERIFIED_CUP_SCORING }, now, validate)
+  const tuned = await prepareCupDraft({ ...input, scoring: TUNED_CUP_SCORING }, now, validate)
+  expect(tuned.definition.scoring).toBe(TUNED_CUP_SCORING)
+  expect(stock.definition.scoring).toBe(VERIFIED_CUP_SCORING)
+  expect(tuned.id).not.toBe(stock.id)
+  await expect(prepareCupDraft({ ...input, scoring: 'unsupported' }, now, validate)).rejects.toMatchObject({ status: 400 })
 })

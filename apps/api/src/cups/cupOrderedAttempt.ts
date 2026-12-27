@@ -8,7 +8,7 @@ import { isCarId } from '../../../../src/domain/carId.js'
 import { MAX_CUP_ROUNDS } from '../../../../src/domain/race/cupLineup.js'
 import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS } from '../../../../src/domain/race/cupRoundSettings.js'
 import { isRemoteCupCourseId } from '../../../../src/domain/race/remoteCupCourse.js'
-import { validSetup } from '../verification/replayContract.js'
+import { decodeCupPlayerTuning, sameCupPlayerTuning, validSetup } from '../verification/replayContract.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
 import { cupProofJobId, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { cupRoundAuthorization, type CupAttempt } from './cupAttempt.js'
@@ -57,8 +57,16 @@ export function newOrderedCupAttempt(attempt: CupAttempt): OrderedCupAttempt {
 function validAttemptIdentity(attempt: CupAttempt, ref: OrderedAttemptRef): boolean {
   return !!attempt && attempt.userId === ref.userId && isPlayerId(ref.userId) &&
     attempt.week === ref.week && uuidPattern.test(attempt.id) && isDigest(attempt.revision) &&
-    isDigest(attempt.physicsVersion) && isCarId(attempt.car) && Number.isSafeInteger(attempt.issuedAt) &&
-    Number.isSafeInteger(attempt.endsAt) && attempt.issuedAt >= 0 && attempt.issuedAt < attempt.endsAt
+    isDigest(attempt.physicsVersion) && isCarId(attempt.car) && validAttemptWindow(attempt) && validAttemptTuning(attempt)
+}
+
+function validAttemptWindow(attempt: CupAttempt): boolean {
+  return Number.isSafeInteger(attempt.issuedAt) && Number.isSafeInteger(attempt.endsAt) &&
+    attempt.issuedAt >= 0 && attempt.issuedAt < attempt.endsAt
+}
+
+function validAttemptTuning(attempt: CupAttempt): boolean {
+  return attempt.playerTuning === undefined || decodeCupPlayerTuning(attempt.playerTuning) !== undefined
 }
 function validRounds(attempt: CupAttempt): boolean {
   const rounds = attempt.rounds
@@ -91,6 +99,7 @@ function validRoundSession(row: OrderedCupAttempt, s: RaceProofSession,
   return cup.attemptId === row.attempt.id && cup.revision === row.attempt.revision &&
     cup.roundIndex === row.receipts.length && cup.lighting === round.settings.lighting &&
     cup.weather === round.settings.weather && s.setup.car === row.attempt.car &&
+    sameCupPlayerTuning(s.setup.playerTuning, row.attempt.playerTuning) &&
     s.setup.laps === round.settings.laps && s.revision === round.contentDigest &&
     s.trackId === digest(JSON.stringify(['weekly-cup-course', round.courseId])) &&
     (row.pendingJobId === undefined || row.pendingJobId === cupProofJobId(row.userId, s.sessionId))

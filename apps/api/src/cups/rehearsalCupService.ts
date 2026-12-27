@@ -8,7 +8,7 @@ import { createRaceProofSession, decodeRaceProof, physicsVersion, raceProofHash 
 import { raceVerifier } from '../verification/raceVerifier.js'
 import { validatedReplayResult } from '../verification/verifiedReplayResult.js'
 import { digest } from '../tracks/trackBackup.js'
-import { frozenCupAttemptRound, cupRoundAuthorization, type CupAttempt } from './cupAttempt.js'
+import { cupAttemptTuning, requireSameAttemptTuning, frozenCupAttemptRound, cupRoundAuthorization, type CupAttempt } from './cupAttempt.js'
 import { cupConflict, issueRehearsalCupRound, recordRehearsalCupRound, rehearsalCupView, rehearsalStartsUsed, type RehearsalCupAttempt } from './rehearsalCupAttempt.js'
 import { rehearsalCupCourses, rehearsalCupSelection } from './rehearsalCupSelection.js'
 import type { CupAttemptCommand } from './cupAttemptCommand.js'
@@ -36,14 +36,18 @@ async function newAttempt(config: ApiConfig, ref: RunRef, command: CupAttemptCom
   const [courses, version] = await Promise.all([rehearsalCupCourses(config, selection), physicsVersion()])
   const now = Date.now()
   if (now >= run.expiresAt) return cupConflict('Rehearsal has ended.')
+  const playerTuning = cupAttemptTuning(selection.snapshot, 'playerTuning' in command ? command.playerTuning : undefined)
   return { id: randomUUID(), userId: ref.userId, week: command.week, revision: selection.revision,
     physicsVersion: version, car: selection.snapshot.car, issuedAt: now, endsAt: run.expiresAt,
+    ...(playerTuning ? { playerTuning } : {}),
     rounds: courses.map((course, index) => frozenCupAttemptRound(course, selection.snapshot, index)) }
 }
 
 async function issue(config: ApiConfig, ref: RunRef, command: CupAttemptCommand, replaceId?: string) {
   const initial = await readRehearsal(config, ref.userId, ref.runId, Date.now())
   const row = rowFor(initial, command) ?? newRow(await newAttempt(config, ref, command, initial))
+  const requested = 'playerTuning' in command ? command.playerTuning : undefined
+  requireSameAttemptTuning(row.attempt, requested)
   if (row.abandoned || row.rounds.length === row.attempt.rounds.length) return initial
   const now = Date.now()
   const version = await physicsVersion()
@@ -52,6 +56,7 @@ async function issue(config: ApiConfig, ref: RunRef, command: CupAttemptCommand,
   const session = await createRaceProofSession(ref.userId, authorization.trackId, authorization.revision, authorization.race, now)
   return changeRehearsal(config, ref.userId, ref.runId, current => {
     const currentRow = rowFor(current, command) ?? row
+    requireSameAttemptTuning(currentRow.attempt, requested)
     if (currentRow.attempt.id !== row.attempt.id && currentRow.rounds.length !== row.rounds.length)
       return cupConflict('Rehearsal Cup changed.')
     if (currentRow.attempt.id !== row.attempt.id) {
@@ -108,7 +113,10 @@ async function restart(config: ApiConfig, ref: RunRef, command: Extract<CupAttem
   const run = await readRehearsal(config, ref.userId, ref.runId, now)
   const row = rowFor(run, command)
   if (!row) return cupConflict('Start a rehearsal Cup first.')
-  if (row.previousAttemptId === command.attemptId) return run
+  if (row.previousAttemptId === command.attemptId) {
+    requireSameAttemptTuning(row.attempt, command.action === 'restart' ? command.playerTuning : undefined)
+    return run
+  }
   if (row.attempt.id !== command.attemptId) return cupConflict('Rehearsal Cup changed.')
   if (command.action === 'abandon') return changeRehearsal(config, ref.userId, ref.runId, current => {
     const active = rowFor(current, command)
@@ -119,7 +127,10 @@ async function restart(config: ApiConfig, ref: RunRef, command: Extract<CupAttem
   const attempt = await newAttempt(config, ref, command, run)
   return changeRehearsal(config, ref.userId, ref.runId, current => {
     const active = rowFor(current, command)
-    if (active?.previousAttemptId === command.attemptId) return current
+    if (active?.previousAttemptId === command.attemptId) {
+      requireSameAttemptTuning(active.attempt, command.playerTuning)
+      return current
+    }
     if (!active || active.attempt.id !== command.attemptId ||
         (!active.abandoned && active.rounds.length !== active.attempt.rounds.length)) return cupConflict('Cup cannot be restarted.')
     const startsUsed = rehearsalStartsUsed(active)

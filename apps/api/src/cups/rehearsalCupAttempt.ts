@@ -2,6 +2,7 @@ import { MAX_VERIFIED_CUP_RESTARTS } from '../../../../src/domain/race/weeklyCup
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
+import { sameCupPlayerTuning } from '../verification/replayContract.js'
 import type { CupAttempt } from './cupAttempt.js'
 import { cupAllowances, MAX_OFFICIAL_CUP_SESSIONS } from './cupAttemptLimits.js'
 import { verifiedCupRoundTimeMs } from './cupVerifiedScore.js'
@@ -34,17 +35,24 @@ export function rehearsalStartsUsed(row: RehearsalCupAttempt): number {
   return row.startsUsed ?? (1 + (row.previousAttemptId ? 1 : 0))
 }
 
+function rehearsalStatus(row: RehearsalCupAttempt, now: number) {
+  if (row.abandoned) return 'abandoning'
+  if (row.rounds.length === row.attempt.rounds.length) return 'complete'
+  if (now >= row.attempt.endsAt) return 'closed'
+  return row.session && now < row.session.expiresAt ? 'issued' : 'ready'
+}
+
 export function rehearsalCupView(row: RehearsalCupAttempt | undefined, now: number) {
   if (!row) return null
   const { attempt, session } = row
-  const status = row.abandoned ? 'abandoning' : row.rounds.length === attempt.rounds.length ? 'complete' :
-    now >= attempt.endsAt ? 'closed' : session && now < session.expiresAt ? 'issued' : 'ready'
+  const status = rehearsalStatus(row, now)
   const publicSession = session && status === 'issued' ? {
     sessionId: session.sessionId, trackId: session.trackId, revision: session.revision,
     physicsVersion: session.physicsVersion, setup: session.setup, issuedAt: session.issuedAt, expiresAt: session.expiresAt,
   } : undefined
   return { status, week: attempt.week, revision: attempt.revision, attemptId: attempt.id,
     physicsVersion: attempt.physicsVersion, endsAt: attempt.endsAt, roundCount: attempt.rounds.length,
+    ...(attempt.playerTuning ? { playerTuning: attempt.playerTuning } : {}),
     roundTimesMs: row.rounds.map(round => verifiedCupRoundTimeMs(round.timeMicros)),
     ...cupAllowances(rehearsalStartsUsed(row), row.restartsUsed, attempt.rounds.length, row.issuedCount),
     roundRestartRequired: Boolean(row.roundIssued || session), ...(publicSession ? { session: publicSession } : {}) }
@@ -61,7 +69,8 @@ function reuseRehearsalSession(row: RehearsalCupAttempt, now: number, replaceId?
 function requireRehearsalSessionIdentity(row: RehearsalCupAttempt, session: RaceProofSession, now: number): void {
   const cup = session.setup.cup
   if (session.userId !== row.attempt.userId || !cup || cup.attemptId !== row.attempt.id ||
-      cup.roundIndex !== row.rounds.length || session.issuedAt !== now)
+      cup.roundIndex !== row.rounds.length || session.issuedAt !== now ||
+      !sameCupPlayerTuning(row.attempt.playerTuning, session.setup.playerTuning))
     cupConflict('Cup round changed.')
 }
 

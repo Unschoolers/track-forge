@@ -1,4 +1,4 @@
-import { CAR_IDS, type CarId } from '@/domain/model'
+import { CAR_IDS, type CarId } from '../carId.js'
 
 /** Player-only garage point budget. */
 export const PLAYER_ATTRIBUTES = ['speed', 'acceleration', 'handling', 'braking', 'offroad'] as const

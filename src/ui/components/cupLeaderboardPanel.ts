@@ -3,6 +3,7 @@ import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy
 import { CUP_RANKING, cupPerformanceScore, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type SoloFixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort, CupBoardContext } from '@/application/progression/cloudProgress'
 import { button, createUiSurface, element } from '@/ui/dom'
+import { playerTuningLabel } from '@/domain/race/playerTuning'
 import { formatRaceTime } from '@/ui/format'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
@@ -205,6 +206,7 @@ function rankBest(entry: CupBoardEntry): HTMLElement {
     rankMetric('Best total time', formatRaceTime(entry.timeMs / 1000)))
   const best = element('div', 'cup-rank-best')
   best.append(identity, metrics)
+  if (entry.playerTuning) best.append(element('p', 'cup-format-note cup-racer-tuning', playerTuningLabel(entry.playerTuning)))
   return best
 }
 
@@ -348,6 +350,7 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
     const name = `${rank.toLocaleString('en-US')}. ${entry.name}${entry.mine ? ' (You)' : ''}`
     identity.title = name
     identity.append(element('span', 'cup-racer-name', name), racerCar(entry))
+    if (entry.playerTuning) identity.append(element('small', 'cup-format-note cup-racer-tuning', playerTuningLabel(entry.playerTuning)))
     const metrics = element('span', 'cup-lineup-count')
     metrics.append(element('span', 'cup-racer-score', `${cupPerformanceScore(entry.timeMs).toLocaleString('en-US')} score`),
       element('span', 'cup-racer-time', ` · ${formatRaceTime(entry.timeMs / 1000)}`))

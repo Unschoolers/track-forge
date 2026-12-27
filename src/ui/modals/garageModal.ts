@@ -37,6 +37,7 @@ import { createGarageCardViewer, type GarageCardViewer } from './garageCardViewe
 import { renderGarageRacerCollection } from './garageRacerCollection'
 import { createGaragePrompt, createGarageReset } from './garagePrompt'
 import { createGarageTuningPanel, setRematchLabel } from './garageTuningPanel'
+import { garageModePresentation, type GarageMode } from './garageModePresentation'
 import { GarageShopAvailability } from './garageShopAvailability'
 import type { ReadShopTrialConfig } from '@/application/race/shopTrialConfig'
 
@@ -48,32 +49,6 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
   if (!refresh) return false
   refresh(snapshot, notice)
   return true
-}
-
-type GarageMode = boolean | 'pause' | 'weekly-cup' | 'weekly-cup-stock'
-
-function garageSubtitle(mode: GarageMode, car: CarId): string {
-  if (mode === true) return `${CAR_SPECS[car].name} · ${CAR_SPECS[car].role}`
-  if (mode === 'weekly-cup-stock') return 'Weekly Cup uses stock performance.'
-  return mode === 'weekly-cup' ? 'Weekly Cup preparation' : ''
-}
-
-function garageModePresentation(mode: GarageMode, car: CarId) {
-  const weeklyPreparation = mode === 'weekly-cup'
-  const stockCup = mode === 'weekly-cup-stock'
-  const resultRematch = mode === true
-  const tuneOnly = resultRematch || weeklyPreparation
-  const pauseRetry = mode === 'pause'
-  const saveOnStart = pauseRetry || tuneOnly
-  return {
-    weeklyPreparation, tuneOnly, stockCup, resultRematch, lockCar: tuneOnly || stockCup, saveOnStart,
-    title: weeklyPreparation ? `Tune ${CAR_SPECS[car].name} Car` : tuneOnly ? 'Tune car' : 'Garage',
-    subtitle: garageSubtitle(mode, car),
-    startLabel: weeklyPreparation ? 'Start Weekly Cup' : pauseRetry ? 'Retry' : 'Race again',
-    startAction: weeklyPreparation ? 'start-weekly-cup' : 'garage-race-again',
-    saveStyle: saveOnStart ? 'secondary' as const : 'primary' as const,
-    startStyle: saveOnStart ? 'primary' as const : 'secondary' as const,
-  }
 }
 
 type GarageSkin = { id: VehicleSkinId; label: string }
@@ -146,7 +121,7 @@ function initialGarageState(initial: PlayerBuilds | undefined, initialCar: CarId
   const appearanceFirst = multiplayer || mode.stockCup
   return {
     equipment: new GarageEquipmentPanel(),
-    paintSnapshot: initialPaint, activeTab: restoreTab ?? (appearanceFirst ? 'paint' : showCards && !mode.tuneOnly ? 'outfits' : 'performance'),
+    paintSnapshot: initialPaint, activeTab: restoreTab ?? (appearanceFirst ? 'paint' : showCards && !mode.tuneOnly && !mode.tunedCup ? 'outfits' : 'performance'),
     history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection', saved,
     draft: { ...(initialDraft ? createPlayerBuilds(initialDraft) : saved) }, selected: initialCar,
     lifetime: new AbortController(), shopAvailability: new GarageShopAvailability(actions.loadShopTrialConfig), artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
@@ -250,11 +225,11 @@ function createGarageView(frame: GarageFrame, state: GarageState, actions: Garag
   const collectionTab = createMenuAction('My paints', 'garage-collection-tab', () => callbacks.setTab('collection'))
   collectionTab.disabled = !state.paintSnapshot
   const outfitTab = createMenuAction('Racers', 'garage-outfit-tab', () => callbacks.setTab('outfits'))
-  outfitTab.hidden = !showRacers
+  outfitTab.hidden = !showRacers || mode.tunedCup
   const reactionTab = createMenuAction('Reactions', 'garage-reactions-tab', () => callbacks.setTab('reactions'))
-  reactionTab.hidden = !actions.reactions
+  reactionTab.hidden = !actions.reactions || mode.tunedCup
   modeTabs.append(performanceTab, paintTab, outfitTab)
-  if (actions.reactions) { modeTabs.append(reactionTab); modeTabs.classList.add('garage-mode-tabs--reactions') }
+  if (actions.reactions && !mode.tunedCup) { modeTabs.append(reactionTab); modeTabs.classList.add('garage-mode-tabs--reactions') }
   const reactionSection = element('div', 'garage-reaction-section')
   reactionSection.hidden = true
   const tools = element('nav', 'garage-appearance-tools')
@@ -361,10 +336,15 @@ function requestGarageBack(context: GarageContext): void {
   show('leave')
 }
 
+function canSetGarageTab(mode: GarageModeView, tab: GarageTab): boolean {
+  if (mode.tuneOnly) return tab === 'performance'
+  if (mode.tunedCup && tab === 'performance') return true
+  return !(mode.stockCup || mode.tunedCup) || tab === 'paint' || isPaintSubpage(tab)
+}
+
 function setGarageTab(context: GarageContext, tab: GarageTab): void {
   const { mode, state, clearHistory, update } = context
-  if (mode.tuneOnly && tab !== 'performance') return
-  if (mode.stockCup && tab !== 'paint' && !isPaintSubpage(tab)) return
+  if (!canSetGarageTab(mode, tab)) return
   if (tab !== 'paint' || state.activeTab === 'shop') clearPreview(state)
   if (tab !== 'history') clearHistory()
   state.activeTab = tab
@@ -917,12 +897,21 @@ function updateGarageOutfits(context: GarageContext): void {
 function syncGarageTabs(context: GarageContext): void {
   const { state, actions, mode, clearHistory, view: { paintTab, collectionTab } } = context
   collectionTab.hidden = !state.paintSnapshot
-  paintTab.hidden = !(mode.stockCup || state.paintSnapshot || actions.previewCatalog || shopAvailable(actions, mode))
+  paintTab.hidden = !(mode.stockCup || mode.tunedCup || state.paintSnapshot || actions.previewCatalog || shopAvailable(actions, mode))
   if ((paintTab.hidden || (!state.paintSnapshot && isPaintSubpage(state.activeTab))) && state.activeTab !== 'performance' && state.activeTab !== 'outfits' && state.activeTab !== 'reactions') { clearHistory(); state.activeTab = 'performance' }
 }
 
+function updateGarageVisibility(context: GarageContext): void {
+  const { state, frame, mode, view: { modeTabs, workspace, collectionPanel, reactionSection, tools, shopContent }, footer: { confirmation } } = context
+  modeTabs.hidden = (mode.lockCar && !mode.tunedCup) || state.activeTab === 'shop' || !confirmation.hidden
+  tools.hidden = state.activeTab !== 'paint' || !confirmation.hidden
+  if (!confirmation.hidden) { workspace.hidden = collectionPanel.hidden = reactionSection.hidden = true; frame.footer.hidden = true }
+  else frame.footer.hidden = state.activeTab === 'shop'
+  shopContent.hidden = state.activeTab !== 'shop'
+}
+
 function updateGarage(context: GarageContext): void {
-  const { state, frame, mode, changed, remaining, view: { tuning, hero, layout, panel, paintPanel, modeTabs, workspace, collectionPanel, reactionSection }, footer: { confirmation } } = context
+  const { state, frame, mode, changed, remaining, view: { tuning, hero, layout, panel, paintPanel } } = context
   state.equipment.dismiss()
   syncGarageTabs(context)
   const shop = state.shop ? garageShopAppearance(state) : undefined
@@ -940,11 +929,7 @@ function updateGarage(context: GarageContext): void {
   panel.hidden = state.activeTab !== 'performance'
   paintPanel.hidden = state.activeTab !== 'paint'
   updateGarageFooter(context, edits)
-  modeTabs.hidden = mode.lockCar || state.activeTab === 'shop' || !confirmation.hidden
-  context.view.tools.hidden = state.activeTab !== 'paint' || !confirmation.hidden
-  if (!confirmation.hidden) { workspace.hidden = collectionPanel.hidden = reactionSection.hidden = true; frame.footer.hidden = true }
-  else frame.footer.hidden = state.activeTab === 'shop'
-  context.view.shopContent.hidden = state.activeTab !== 'shop'
+  updateGarageVisibility(context)
   if (shop) updateGarageShop(context, { ...shop, stockBody: shop.stockBody || shopArt.stockBody }, shopArt.unavailable)
   if (equipped && state.activeTab === 'paint') updateGaragePaintPanel(context, equipped)
 }
