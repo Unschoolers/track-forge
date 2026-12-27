@@ -13,6 +13,9 @@ const TURNS = 5
 const MIDPOINT = .5
 const START_ANGLE = 74
 const SPIN_MS = 2650
+const AUTO_SPIN_MS = 650
+const AUTO_TURNS = 2
+const AUTO_REVEAL_MS = 300
 const BADGE_SPACING = 36
 const TICK_COUNT = 8
 const TICK_ACCELERATION = 1.5
@@ -77,12 +80,12 @@ function odds(sectors: readonly PaintWheelSector[]) {
 }
 
 function roll(disc: HTMLElement, sector: PaintWheelSector, turn: number, feedback: SpinActions['feedback'], fast: boolean) {
-  const duration = fast ? 650 : SPIN_MS
+  const duration = fast ? AUTO_SPIN_MS : SPIN_MS
   const from = disc.style.transform
   // Vary the stop within the confirmed tier, always centering a badge at the pointer.
   const badges = badgeAngles(sector)
   const slot = turn % badges.length
-  const angle = (fast ? 2 : TURNS) * FULL_TURN - (badges[slot] ?? sector.start)
+  const angle = (fast ? AUTO_TURNS : TURNS) * FULL_TURN - (badges[slot] ?? sector.start)
   const transform = `rotate(${angle}deg)`
   disc.style.transform = `rotate(${angle % FULL_TURN}deg)`
   if (!disc.isConnected || !disc.animate || disc.closest('[data-graphics-quality="low"]')
@@ -219,7 +222,7 @@ export function showForgeWheel(frame: ModalFrame, featured: CarId, actions: Spin
   async function pause(left: number) {
     const subtitle = frame.header.querySelector('.modal-subtitle')
     if (subtitle) subtitle.textContent = left === 1 ? '1 spin available' : `${left} spins available`
-    await new Promise(resolve => window.setTimeout(resolve, 300))
+    await new Promise(resolve => window.setTimeout(resolve, AUTO_REVEAL_MS))
     if (!disc.isConnected || document.hidden) stopped = true
   }
   frame.body.replaceChildren(content)
