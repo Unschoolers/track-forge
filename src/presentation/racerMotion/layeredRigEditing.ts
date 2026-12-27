@@ -1,4 +1,7 @@
 import { type LayeredRigLayer, type LayeredRigManifest, type LayeredRigPoint, validLayerMeshPositions, MAX_LAYERED_RIG_IDLE_DEGREES, MAX_LAYERED_RIG_TAP_DEGREES, MAX_LAYERED_RIG_VERTEX_OFFSET } from './layeredRigFormat.js'
+import { chestMotion, MAX_CHEST_MOTION, type LayeredRigChestMotion } from './layeredRigChest.js'
+
+export { chestMotion, MAX_CHEST_MOTION }
 
 export type LayerEditMode = 'placement' | 'joints' | 'mesh'
 export interface LayerEditSelection { readonly layerId: string; readonly mode: LayerEditMode; readonly pointId: string }
@@ -23,7 +26,8 @@ export function findRigLayer(manifest: LayeredRigManifest, id: string): LayeredR
 }
 const jointNames: Readonly<Record<string, string>> = {
   HP: 'Hip', HD: 'Head', HR: 'Hair', NK: 'Neck', LE: 'Left eye', RE: 'Right eye',
-  LB: 'Left chest', RB: 'Right chest', RA: 'Reaching arm', OA: 'Other arm / prop', LK: 'Left knee', RK: 'Right knee',
+  LB: 'Left chest', RB: 'Right chest', leftChest: 'Left chest', rightChest: 'Right chest',
+  RA: 'Reaching arm', OA: 'Other arm / prop', LK: 'Left knee', RK: 'Right knee',
 }
 export function layerLabel(id: string): string {
   return jointNames[id] ?? id.replaceAll('-', ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, letter => letter.toUpperCase())
@@ -88,6 +92,20 @@ export function setLayerAnimation(manifest: LayeredRigManifest, id: string, key:
   if (!Number.isFinite(value)) return manifest
   const layer = findRigLayer(manifest, id)
   return replaceLayer(manifest, { ...layer, animation: { ...layer.animation, [key]: clamp(value, 0, key === 'idleDegrees' ? MAX_LAYERED_RIG_IDLE_DEGREES : MAX_LAYERED_RIG_TAP_DEGREES) } })
+}
+export function setChestMotion(
+  manifest: LayeredRigManifest, layerId: string, jointId: string, key: keyof LayeredRigChestMotion, value: number,
+): LayeredRigManifest {
+  if (!Number.isFinite(value)) return manifest
+  const layer = findRigLayer(manifest, layerId)
+  const id = jointId.startsWith(JOINT) ? jointId.slice(JOINT.length) : jointId
+  const joint = layer.joints.find(item => item.id === id)
+  if (!joint) return manifest
+  const motion = chestMotion(joint)
+  const next = clamp(value, 0, MAX_CHEST_MOTION)
+  if (!motion || motion[key] === next) return manifest
+  const replacement = { ...joint, motion: { ...motion, [key]: next } }
+  return replaceLayer(manifest, { ...layer, joints: layer.joints.map(item => item === joint ? replacement : item) })
 }
 export const resetRigLayer = (manifest: LayeredRigManifest, initial: LayeredRigManifest, id: string) =>
   replaceLayer(manifest, findRigLayer(initial, id))

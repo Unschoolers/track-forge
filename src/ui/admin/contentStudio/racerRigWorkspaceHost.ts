@@ -63,7 +63,7 @@ export class RacerRigWorkspaceHost {
   }
   private async retireSyncedCopy(artwork: RigArtwork, copies: RigCopies, isCurrent: () => boolean) {
     const { local, remote } = copies
-    if (!local || !remote || !sameRigArchive(local, remote.bytes)) return local
+    if (!local || remote?.state !== 'published' || !sameRigArchive(local, remote.bytes)) return local
     try {
       if (await this.store.removeMatching(artwork.key, local, isCurrent)) return undefined
       if (isCurrent()) this.warn('A different device copy was kept. Reload artwork to recover it.')
@@ -80,7 +80,7 @@ export class RacerRigWorkspaceHost {
       if (!isCurrent()) return false
       const localBackup = fromCloud ? await this.retireSyncedCopy(artwork, copies, isCurrent) : copies.local
       if (!isCurrent()) return false
-      this.layered.load(pkg, images, { fromCloud, remote: copies.remote, localBackup })
+      this.layered.load(pkg, images, { origin: fromCloud ? 'cloud' : 'local', remote: copies.remote, localBackup })
       this.artwork = artwork
       return true
     } catch (error) {
@@ -105,10 +105,7 @@ export class RacerRigWorkspaceHost {
   private async restoreCopies(artwork: RigArtwork, copies: RigCopies, isCurrent: () => boolean) {
     const { local, remote } = copies
     if (local && (!remote || !sameRigArchive(local, remote.bytes))) {
-      if (await this.recover(artwork, local, copies, false, isCurrent)) {
-        if (remote) this.warn('Recovered a different device copy. The database revision is unchanged until you explicitly save.')
-        return true
-      }
+      if (await this.recover(artwork, local, copies, false, isCurrent)) return true
     }
     return remote ? this.recover(artwork, remote.bytes, copies, true, isCurrent) : false
   }
@@ -121,7 +118,7 @@ export class RacerRigWorkspaceHost {
     const { remote } = await this.readRemote(artwork, isCurrent, pkg.manifest.source.sha256)
     if (!isCurrent()) return false
     try {
-      const context: LayeredRigWorkspaceContext = { fromCloud: false, remote, localBackup }
+      const context: LayeredRigWorkspaceContext = { origin: 'import', remote, localBackup }
       this.layered.load(pkg, images, context)
       this.artwork = artwork
       return true

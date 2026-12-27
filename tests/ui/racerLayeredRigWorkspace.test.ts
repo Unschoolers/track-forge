@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { RacerLayeredRigWorkspace } from '@/ui/admin/contentStudio/racerLayeredRigWorkspace'
 import type { RacerRigCloudClient, RacerRigCloudMetadata } from '@/ui/admin/contentStudio/racerRigCloudClient'
-import type { LayeredRigLayer, LayeredRigPackage } from '@/presentation/racerMotion/layeredRigFormat'
+import { decodeWheelRig, type LayeredRigLayer, type LayeredRigPackage } from '@/presentation/racerMotion/layeredRigFormat'
 
 const preview = vi.hoisted(() => ({ load: vi.fn(), update: vi.fn(), dispose: vi.fn(), isolate: vi.fn(), play: vi.fn(), stop: vi.fn(), tap: vi.fn() }))
 vi.mock('@/ui/admin/contentStudio/racerLayeredRigPreview', () => ({ createLayeredRigPreview: () => preview }))
@@ -17,11 +17,10 @@ const pkg: LayeredRigPackage = { manifest: { format: 'wheeligans-wheelrig', vers
 const metadata: RacerRigCloudMetadata = { key: pkg.manifest.source.key, sourceSha256: pkg.manifest.source.sha256, revision: 'a'.repeat(64), state: 'draft', updatedAt: 1 }
 const cloud = {
   read: vi.fn<RacerRigCloudClient['read']>(async () => undefined),
-  save: vi.fn<RacerRigCloudClient['save']>(async () => metadata),
   publish: vi.fn<RacerRigCloudClient['publish']>(async () => ({ ...metadata, state: 'published', publishedRevision: metadata.revision })),
 }
 const storage = {
-  save: vi.fn(async () => {}),
+  save: vi.fn(async (_key: string, _bytes: Uint8Array<ArrayBuffer>) => {}),
   load: vi.fn<() => Promise<Uint8Array<ArrayBuffer> | undefined>>(async () => undefined),
   remove: vi.fn(async () => {}),
   removeMatching: vi.fn(async () => true),
@@ -34,39 +33,85 @@ function control<T extends HTMLElement>(selector: string): T {
   return value
 }
 function action(id: string) { return control<HTMLButtonElement>(`[data-action="layered-rig-${id}"]`) }
-function choose(label: string, value: string) {
-  const select = control<HTMLSelectElement>(`select[aria-label="${label}"]`)
-  select.value = value
-  select.dispatchEvent(new Event('change'))
-}
 beforeEach(() => {
   vi.clearAllMocks()
   workspace = new RacerLayeredRigWorkspace(cloud, storage, remove)
   document.body.append(workspace.root)
-  workspace.load(pkg, new Map(), { fromCloud: false })
+  workspace.load(pkg, new Map(), { origin: 'import' })
 })
 afterEach(() => { workspace.clear(); workspace.root.remove(); vi.restoreAllMocks() })
 
-it('imports as an unsaved draft, edits a selected layer, and saves the archive to the database', async () => {
+function slide(label: string, value: number) {
+  const input = control<HTMLInputElement>(`input[aria-label="${label}"]`)
+  input.value = String(value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+function dragEvent(target: Element, name: string, x = 0, y = 0) {
+  const event = new MouseEvent(name, { bubbles: true, clientX: x, clientY: y, button: 0 })
+  Object.defineProperty(event, 'pointerId', { value: 9 })
+  target.dispatchEvent(event)
+}
+function layer(id: string) { control<HTMLButtonElement>(`[data-action="layered-rig-layer"][data-layer="${id}"]`).click() }
+function confirmPublish() { action('publish').click(); action('confirm-publish').click() }
+
+it('saves only on this device, then publishes the exact package in one confirmed request', async () => {
   expect(workspace.dirty()).toBe(true)
-  choose('Layer', 'head')
+  layer('head')
   action('solo').click()
   expect(preview.isolate).toHaveBeenLastCalledWith('head')
   action('mode-placement').click()
-  const input = control<HTMLInputElement>('input[aria-label="Horizontal (%)"]')
-  input.value = '50'
-  input.dispatchEvent(new Event('input'))
+  slide('Horizontal (%)', 50)
   expect(preview.update).toHaveBeenLastCalledWith(expect.objectContaining({ layers: [base, expect.objectContaining({ id: 'head', x: 1 })] }))
   action('save').click()
   await vi.waitFor(() => expect(workspace.dirty()).toBe(false))
-  expect(cloud.save).toHaveBeenCalledWith(pkg.manifest.source.key, pkg.manifest.source.sha256, expect.any(Uint8Array), null)
-  expect(storage.save).not.toHaveBeenCalled()
-  expect(action('publish').disabled).toBe(false)
+  const bytes = storage.save.mock.calls[0]?.[1]
+  if (!bytes) throw new Error('No local draft.')
+  expect((await decodeWheelRig(bytes)).manifest.layers[1]?.x).toBe(1)
+  expect(storage.save).toHaveBeenCalledWith(metadata.key, bytes, null)
+  expect(cloud.read).not.toHaveBeenCalled()
   expect(cloud.publish).not.toHaveBeenCalled()
+  expect(action('publish').disabled).toBe(false)
+  action('publish').click()
+  expect(control('.studio-confirm').textContent).toContain('database')
+  action('cancel-publish').click()
+  expect(cloud.publish).not.toHaveBeenCalled()
+  confirmPublish()
+  await vi.waitFor(() => expect(action('publish').textContent).toBe('Published'))
+  expect(cloud.publish).toHaveBeenCalledExactlyOnceWith(metadata.key, metadata.sourceSha256, bytes, null)
+  expect(storage.removeMatching).toHaveBeenCalledWith(metadata.key, bytes)
 })
-it('zooms independently, switches to mesh mode, and transitions from play back to editing', () => {
+
+it('keeps the numbered list out of the UI, drags the nearest mesh crossing and undoes a whole gesture', () => {
+  const details = control<HTMLDetailsElement>('details')
+  expect(details.open).toBe(false)
+  expect(details.contains(action('mode-mesh'))).toBe(true)
+  expect(action('undo').disabled).toBe(true)
+  details.open = true
   action('mode-mesh').click()
-  expect(control<HTMLSelectElement>('select[aria-label="Selected point"]').options).toHaveLength(3)
+  expect(workspace.root.querySelector('option[value^="vertex:"]')).toBeNull()
+  const overlay = control<HTMLElement>('.racer-rig-overlay')
+  vi.spyOn(overlay, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 160))
+  dragEvent(overlay, 'pointerdown', 319, 0)
+  dragEvent(overlay, 'pointermove', 300, 8)
+  dragEvent(overlay, 'pointermove', 280, 10)
+  dragEvent(overlay, 'pointerup', 280, 10)
+  expect(control('[data-layer-point="vertex:1"]')).toBeTruthy()
+  const edited = preview.update.mock.lastCall?.[0]
+  action('undo').click()
+  expect(preview.update).toHaveBeenLastCalledWith(pkg.manifest)
+  expect(action('undo').disabled).toBe(true)
+  action('redo').click()
+  expect(preview.update).toHaveBeenLastCalledWith(edited)
+  action('undo').click()
+  action('mode-joints').click()
+  expect(control<HTMLSelectElement>('select[aria-label="Joint"]').options[1]?.text).toBe('Hip')
+  slide('Horizontal (%)', 25)
+  expect(action('redo').disabled).toBe(true)
+  workspace.load(pkg, new Map(), { origin: 'import' })
+  expect(action('undo').disabled).toBe(true)
+})
+
+it('preserves zoom through Animate and allows both tap preview gestures', () => {
   action('zoom-in').click()
   expect(control('.racer-rig-zoom-value').textContent).toBe('150%')
   action('play').click()
@@ -75,79 +120,89 @@ it('zooms independently, switches to mesh mode, and transitions from play back t
   action('tap').click()
   control<HTMLCanvasElement>('canvas').click()
   expect(preview.tap).toHaveBeenCalledTimes(2)
-  action('play').click()
+  action('mode-joints').click()
   expect(preview.stop).toHaveBeenCalled()
   expect(control<HTMLElement>('.racer-rig-overlay').hidden).toBe(false)
   expect(control('.racer-rig-zoom-value').textContent).toBe('150%')
 })
-it('requires confirmation to remove the layered rig', async () => {
+
+it('tunes either chest anchor directly from Animate and coalesces slider changes during playback', async () => {
+  const torso = { ...base, id: 'torso', joints: [{ id: 'LB', x: 0, y: 0 }, { id: 'RB', x: 1, y: 0 }] }
+  const featured = { ...pkg, manifest: { ...pkg.manifest, layers: [torso, { ...base, image: 'layers/head.png' }] } }
+  workspace.load(featured, new Map(), { origin: 'import' })
+  layer('base')
+  action('play').click()
+  const chest = (joint: string) => control<HTMLButtonElement>(`[data-action="layered-rig-chest"][data-joint="${joint}"]`)
+  expect(chest('LB').textContent).toBe('Left chest')
+  chest('LB').click()
+  const slider = control<HTMLInputElement>('input[aria-label="Idle strength"]')
+  const initial = slider.value
+  dragEvent(slider, 'pointerdown')
+  slide('Idle strength', 31)
+  slide('Idle strength', 75)
+  dragEvent(slider, 'pointerup')
+  action('undo').click()
+  expect(slider.value).toBe(initial)
+  action('redo').click()
+  expect(slider.value).toBe('75')
+  chest('RB').click()
+  expect(slider.value).toBe(initial)
+  slide('Tap strength', 42)
+  expect(preview.stop).not.toHaveBeenCalled()
+  confirmPublish()
+  await vi.waitFor(() => expect(workspace.busy()).toBe(false))
+  expect(storage.save).not.toHaveBeenCalled()
+  const bytes = cloud.publish.mock.calls[0]?.[2]
+  if (!bytes) throw new Error('Missing published rig')
+  const { manifest } = await decodeWheelRig(bytes)
+  expect(manifest.layers[0]?.joints[0]?.motion?.idle).toBe(75)
+  expect(manifest.layers[0]?.joints[1]?.motion?.tap).toBe(42)
+  expect(manifest.layers[0]?.animation).toEqual(base.animation)
+})
+
+it('confirms discard and leaves a different saved device draft intact when cancelling an import', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  workspace.load(pkg, new Map(), { origin: 'import', localBackup: new Uint8Array([42]) })
+  action('save').click()
+  expect(storage.save).not.toHaveBeenCalled()
   action('remove').click()
   expect(remove).not.toHaveBeenCalled()
   confirm.mockReturnValue(true)
   action('remove').click()
-  await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce())
+  await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(undefined))
 })
 
-
-it('publishes only after a confirmed database save and preserves later unsaved edits', async () => {
-  expect(action('publish').disabled).toBe(true)
-  action('save').click()
-  await vi.waitFor(() => expect(action('publish').disabled).toBe(false))
-  action('publish').click()
-  expect(cloud.publish).not.toHaveBeenCalled()
-  expect(control('.studio-confirm').textContent).toContain('database only')
-  action('cancel-publish').click()
-  expect(cloud.publish).not.toHaveBeenCalled()
-  action('publish').click()
-  action('confirm-publish').click()
-  await vi.waitFor(() => expect(action('publish').textContent).toBe('Published'))
-  expect(cloud.publish).toHaveBeenCalledWith(metadata.key, metadata.sourceSha256, metadata.revision)
-  choose('Layer', 'head')
-  action('mode-placement').click()
-  const input = control<HTMLInputElement>('input[aria-label="Horizontal (%)"]')
-  input.value = '50'
-  input.dispatchEvent(new Event('input'))
-  expect(action('publish').disabled).toBe(true)
-  expect(workspace.dirty()).toBe(true)
-})
-
-it('keeps recovery data and disables publication on a failed database save', async () => {
+it('retains local draft and later edits on publication conflict and storage failure', async () => {
   const backup = new Uint8Array([1, 2, 3])
-  workspace.load(pkg, new Map(), { fromCloud: false, remote: metadata, localBackup: backup })
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
-  cloud.save.mockRejectedValueOnce(new Error('Database unavailable'))
-  action('save').click()
-  await vi.waitFor(() => expect(control('.racer-rig-status').textContent).toBe('Database unavailable'))
-  expect(workspace.dirty()).toBe(true)
-  expect(action('publish').disabled).toBe(true)
+  workspace.load(pkg, new Map(), { origin: 'local', remote: metadata, localBackup: backup })
+  cloud.publish.mockRejectedValueOnce(new Error('Revision changed'))
+  confirmPublish()
+  await vi.waitFor(() => expect(control('.racer-rig-status').textContent).toBe('Revision changed'))
+  expect(cloud.publish).toHaveBeenCalledWith(metadata.key, metadata.sourceSha256, expect.any(Uint8Array), metadata.revision)
   expect(storage.removeMatching).not.toHaveBeenCalled()
-  expect(storage.save).not.toHaveBeenCalled()
-})
-
-it('cleans up only the recovered device copy after the database confirms the exact draft', async () => {
-  const backup = new Uint8Array([1, 2, 3])
-  workspace.load(pkg, new Map(), { fromCloud: false, remote: metadata, localBackup: backup })
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
-  storage.removeMatching.mockResolvedValueOnce(true)
+  expect(workspace.dirty()).toBe(false)
+  slide('Horizontal (%)', 50)
+  storage.save.mockRejectedValueOnce(new Error('Quota exceeded'))
   action('save').click()
-  await vi.waitFor(() => expect(workspace.dirty()).toBe(false))
-  expect(cloud.save).toHaveBeenCalledWith(metadata.key, metadata.sourceSha256, expect.any(Uint8Array), metadata.revision)
-  expect(storage.removeMatching).toHaveBeenCalledWith(metadata.key, backup)
-  expect(action('remove').hidden).toBe(true)
-})
-
-it('does not delete a different device copy created since the rig was opened', async () => {
-  const backup = new Uint8Array([1, 2, 3])
-  workspace.load(pkg, new Map(), { fromCloud: false, localBackup: backup })
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-  action('save').click()
-  expect(cloud.save).not.toHaveBeenCalled()
+  await vi.waitFor(() => expect(control('.racer-rig-status').textContent).toBe('Quota exceeded'))
+  expect(workspace.dirty()).toBe(true)
   expect(storage.removeMatching).not.toHaveBeenCalled()
-  confirm.mockReturnValue(true)
+})
+
+it('invalidates confirmation on edit, keeps a newer device copy and tracks changes after publication', async () => {
+  const localBackup = new Uint8Array([3])
+  workspace.load(pkg, new Map(), { origin: 'local', localBackup })
   storage.removeMatching.mockResolvedValueOnce(false)
-  action('save').click()
-  await vi.waitFor(() => expect(workspace.dirty()).toBe(false))
-  expect(storage.removeMatching).toHaveBeenCalledWith(metadata.key, backup)
-  expect(control('.racer-rig-status').textContent).toContain('different device copy was kept')
+  action('publish').click()
+  slide('Horizontal (%)', 50)
+  expect(control<HTMLElement>('.studio-confirm').hidden).toBe(true)
+  confirmPublish()
+  slide('Vertical (%)', 100)
+  await vi.waitFor(() => expect(workspace.busy()).toBe(false))
+  expect(workspace.dirty()).toBe(true)
+  expect(control('.racer-rig-status').textContent).toContain('newer local draft')
+  expect(action('publish').disabled).toBe(false)
+  action('undo').click()
+  expect(action('publish').textContent).toBe('Published')
+  expect(workspace.dirty()).toBe(false)
 })

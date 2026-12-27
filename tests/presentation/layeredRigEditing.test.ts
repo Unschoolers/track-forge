@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editPoint, moveLayerEditPoint, setLayerAnimation, resetRigLayer, type LayerEditSelection } from '@/presentation/racerMotion/layeredRigEditing'
+import { chestMotion, editPoint, moveLayerEditPoint, setChestMotion, setLayerAnimation, resetRigLayer, type LayerEditSelection } from '@/presentation/racerMotion/layeredRigEditing'
 import type { LayeredRigLayer, LayeredRigManifest } from '@/presentation/racerMotion/layeredRigFormat'
 
 const layer: LayeredRigLayer = {
@@ -41,5 +41,17 @@ describe('layered rig editing', () => {
     const reset = resetRigLayer(hair, manifest, 'head')
     expect(reset.layers[0]).toBe(layer)
     expect(reset.layers[1]?.animation.idleDegrees).toBe(5)
+  })
+  it('updates one chest anchor while preserving the other anchor and the layer motion', () => {
+    const left = { id: 'leftChest', x: 30, y: 40 }
+    const right = { id: 'RB', x: 60, y: 40 }
+    const torso = { ...layer, id: 'torso', joints: [left, right] }
+    const initial = { ...manifest, layers: [torso] }
+    const edited = setChestMotion(initial, 'torso', 'joint:leftChest', 'tap', 150)
+    expect(edited.layers[0]?.joints).toEqual([{ ...left, motion: { idle: chestMotion(left)?.idle, tap: 100 } }, right])
+    expect(edited.layers[0]?.joints[1]).toBe(right)
+    expect(edited.layers[0]?.animation).toBe(torso.animation)
+    expect(setChestMotion(edited, 'torso', 'leftChest', 'tap', 100)).toBe(edited)
+    expect(setChestMotion(edited, 'torso', 'RB', 'idle', NaN)).toBe(edited)
   })
 })

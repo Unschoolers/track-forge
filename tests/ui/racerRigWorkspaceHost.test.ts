@@ -29,7 +29,7 @@ const pkg: LayeredRigPackage = { manifest: { format: 'wheeligans-wheelrig', vers
 const localBytes = new Uint8Array([1])
 const remoteBytes = new Uint8Array([2])
 const remote: RacerRigCloudRecord = { key: artwork.key, sourceSha256, revision: 'b'.repeat(64), state: 'draft', updatedAt: 1, bytes: remoteBytes }
-const cloud: RacerRigCloudClient = { read: vi.fn(), save: vi.fn(), publish: vi.fn() }
+const cloud: RacerRigCloudClient = { read: vi.fn(), publish: vi.fn() }
 const storage = { load: vi.fn<() => Promise<Uint8Array<ArrayBuffer> | undefined>>(), save: vi.fn(async () => {}), remove: vi.fn(async () => {}), removeMatching: vi.fn(async () => true) }
 let host: RacerRigWorkspaceHost
 function action(name: string): HTMLButtonElement {
@@ -64,25 +64,27 @@ it('restores a published revision without making a new draft', async () => {
   expect(host.dirty()).toBe(false)
   expect(action('publish').textContent).toBe('Published')
   expect(action('publish').disabled).toBe(true)
-  expect(cloud.save).not.toHaveBeenCalled()
+  expect(storage.save).not.toHaveBeenCalled()
 })
 
-it('recovers a differing local copy without overwriting the database', async () => {
+it('opens a device draft as already saved and lets the owner publish directly', async () => {
   storage.load.mockResolvedValueOnce(localBytes)
   await host.load(artwork, () => true)
   expect(decode).toHaveBeenCalledWith(localBytes)
-  expect(host.dirty()).toBe(true)
-  expect(action('save').disabled).toBe(false)
-  expect(action('publish').disabled).toBe(true)
-  expect(host.root.textContent).toContain('Recovered a different device copy')
-  expect(cloud.save).not.toHaveBeenCalled()
+  expect(host.dirty()).toBe(false)
+  expect(action('save').disabled).toBe(true)
+  expect(action('publish').disabled).toBe(false)
+  expect(host.root.textContent).toContain('Draft saved on this device')
+  expect(cloud.publish).not.toHaveBeenCalled()
+  expect(storage.save).not.toHaveBeenCalled()
 })
 
 it('retires a matching legacy copy so another device can update the database revision', async () => {
+  vi.mocked(cloud.read).mockResolvedValueOnce({ ...remote, state: 'published', publishedRevision: remote.revision })
   storage.load.mockResolvedValueOnce(remoteBytes.slice())
   await host.load(artwork, () => true)
   expect(host.dirty()).toBe(false)
-  expect(action('publish').disabled).toBe(false)
+  expect(action('publish').disabled).toBe(true)
   expect(action('remove').hidden).toBe(true)
   expect(storage.removeMatching).toHaveBeenCalledWith(artwork.key, remoteBytes, expect.any(Function))
   const later = new Uint8Array([3])
@@ -93,6 +95,7 @@ it('retires a matching legacy copy so another device can update the database rev
 })
 
 it('does not remove a newer device copy during synced cleanup', async () => {
+  vi.mocked(cloud.read).mockResolvedValueOnce({ ...remote, state: 'published', publishedRevision: remote.revision })
   storage.load.mockResolvedValueOnce(remoteBytes.slice())
   storage.removeMatching.mockResolvedValueOnce(false)
   await host.load(artwork, () => true)
@@ -106,9 +109,10 @@ it('still restores a local copy if the database is unavailable', async () => {
   vi.mocked(cloud.read).mockRejectedValueOnce(new Error('Offline'))
   await host.load(artwork, () => true)
   expect(decode).toHaveBeenCalledWith(localBytes)
-  expect(host.dirty()).toBe(true)
+  expect(host.dirty()).toBe(false)
   expect(host.root.textContent).toContain('Offline')
-  expect(action('publish').disabled).toBe(true)
+  expect(host.root.textContent).toContain('Draft saved on this device')
+  expect(cloud.publish).not.toHaveBeenCalled()
 })
 
 it('restores database rig even if the device copy cannot be read', async () => {
@@ -134,10 +138,41 @@ it('discards only the device copy and reloads the existing database rig', async 
   await host.load(artwork, () => true)
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   action('remove').click()
-  await vi.waitFor(() => expect(action('publish').disabled).toBe(false))
+  await vi.waitFor(() => expect(cloud.read).toHaveBeenCalledTimes(2))
   expect(storage.removeMatching).toHaveBeenCalledWith(artwork.key, localBytes, expect.any(Function))
   expect(cloud.read).toHaveBeenCalledTimes(2)
   expect(decode).toHaveBeenLastCalledWith(remoteBytes)
-  expect(cloud.save).not.toHaveBeenCalled()
+  expect(storage.save).not.toHaveBeenCalled()
   expect(cloud.publish).not.toHaveBeenCalled()
+})
+
+it('preserves a local draft when a legacy unpublished copy matches it', async () => {
+  storage.load.mockResolvedValueOnce(remoteBytes.slice())
+  await host.load(artwork, () => true)
+  expect(storage.removeMatching).not.toHaveBeenCalled()
+  expect(action('publish').disabled).toBe(false)
+  expect(action('remove').hidden).toBe(false)
+})
+
+it('undoes edits to a single-image fallback and clears history on artwork change', async () => {
+  vi.mocked(cloud.read).mockResolvedValue(undefined)
+  await host.load(artwork, () => true)
+  const read = (name: string) => {
+    const target = host.root.querySelector<HTMLButtonElement>(`[data-action="racer-rig-${name}"]`)
+    if (!target) throw new Error('Missing history control')
+    return target
+  }
+  const intensity = host.root.querySelector<HTMLInputElement>('[aria-label="Movement intensity"]')
+  if (!intensity) throw new Error('Missing intensity slider')
+  intensity.value = '20'
+  intensity.dispatchEvent(new Event('input', { bubbles: true }))
+  expect(host.dirty()).toBe(true)
+  read('undo').click()
+  expect(host.dirty()).toBe(false)
+  expect(intensity.value).toBe('100')
+  read('redo').click()
+  expect(intensity.value).toBe('20')
+  await host.load({ ...artwork, key: 'src/assets/other.png' }, () => true)
+  expect(read('undo').disabled).toBe(true)
+  expect(read('redo').disabled).toBe(true)
 })

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { LayeredRigLayer, LayeredRigManifest } from '../../src/presentation/racerMotion/layeredRigFormat.js'
 import { createLayeredRigMotion, LAYERED_RIG_REACTION_MS } from '../../src/presentation/racerMotion/layeredRigMotion.js'
+import { setChestMotion } from '../../src/presentation/racerMotion/layeredRigEditing.js'
 
 const base: LayeredRigLayer = {
   id: 'base', image: 'layers/base.png', parent: null,
@@ -83,6 +84,39 @@ test('tap adds transient motion without restarting idle or replacing frame buffe
   expect(motion.sample(tap + LAYERED_RIG_REACTION_MS, tap)).toEqual(idle.sample(tap + LAYERED_RIG_REACTION_MS))
 })
 
+function firstPositions(frames: ReturnType<ReturnType<typeof createLayeredRigMotion>['sample']>) {
+  const frame = frames[0]
+  if (!frame) throw new Error('Mesh frame missing.')
+  return frame.positions
+}
+
+test('chest joints animate independently while the torso layer has zero motion', () => {
+  const torso: LayeredRigLayer = {
+    ...base, id: 'torso',
+    joints: [{ id: 'LB', x: 25, y: 50 }, { id: 'rightChest', x: 75, y: 50 }],
+    mesh: {
+      vertices: [[0, 0], [1, 0], [1, 1], [0, 1], [.25, .5], [.75, .5]],
+      triangles: [[0, 1, 4], [0, 4, 3], [3, 4, 2], [4, 1, 5], [5, 1, 2], [4, 5, 2]],
+    },
+    animation: { idleDegrees: 0, tapDegrees: 0 },
+  }
+  const initial = manifest([torso])
+  const motion = createLayeredRigMotion(initial)
+  const silent = setChestMotion(setChestMotion(initial, torso.id, 'LB', 'idle', 0), torso.id, 'LB', 'tap', 0)
+  const leftMuted = createLayeredRigMotion(silent)
+  const idle = firstPositions(motion.sample(1430)).slice()
+  const tap = firstPositions(motion.sample(400, 0)).slice()
+  const muted = firstPositions(leftMuted.sample(400, 0))
+  expect(idle[9]).toBeGreaterThan(.53)
+  expect(tap[9]).toBeGreaterThan(.55)
+  expect(muted[9]).toBe(.5)
+  expect(tap[11]).toBe(muted[11])
+  expect(tap[11]).toBeGreaterThan(.55)
+  expect(tap.slice(0, 8)).toEqual(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]))
+  const afterTap = firstPositions(motion.sample(LAYERED_RIG_REACTION_MS, 0)).slice()
+  expect(afterTap).toEqual(firstPositions(motion.sample(LAYERED_RIG_REACTION_MS)))
+})
+
 function triangleArea(points: Float32Array, a: number, b: number, c: number) {
   const ax = points[2 * a] ?? NaN, ay = points[2 * a + 1] ?? NaN
   return ((points[2 * b] ?? NaN) - ax) * ((points[2 * c + 1] ?? NaN) - ay)
@@ -91,7 +125,8 @@ function triangleArea(points: Float32Array, a: number, b: number, c: number) {
 
 test('high motion intensity preserves winding of thin edited mesh triangles', () => {
   const thin: LayeredRigLayer = {
-    ...base, id: 'torso', joints: [{ id: 'chest', x: 50, y: 0 }],
+    ...base, id: 'torso',
+    joints: [{ id: 'LB', x: 50, y: 0, motion: { idle: 100, tap: 100 } }, { id: 'RB', x: 75, y: 25 }],
     mesh: { ...base.mesh, positions: [[0, 0], [1, 0], [1, 1], [0, 1], [.5, .0001]] },
     animation: { idleDegrees: 15, tapDegrees: 30 },
   }

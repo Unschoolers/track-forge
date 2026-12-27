@@ -17,8 +17,7 @@ export interface RacerRigCloudRecord extends RacerRigCloudMetadata {
 
 export interface RacerRigCloudClient {
   read(key: string, sourceSha256: string): Promise<RacerRigCloudRecord | undefined>
-  save(key: string, sourceSha256: string, bytes: Uint8Array<ArrayBuffer>, expectedRevision: string | null): Promise<RacerRigCloudMetadata>
-  publish(key: string, sourceSha256: string, revision: string): Promise<RacerRigCloudMetadata>
+  publish(key: string, sourceSha256: string, bytes: Uint8Array<ArrayBuffer>, expectedRevision: string | null): Promise<RacerRigCloudMetadata>
 }
 
 const ROUTE = 'racer-rigs'
@@ -126,19 +125,13 @@ export function createRacerRigCloudClient(request: Request): RacerRigCloudClient
       expectRevision(meta, await archiveRevision(bytes))
       return { ...meta, bytes }
     },
-    async save(key, sourceSha256, bytes, expectedRevision) {
+    async publish(key, sourceSha256, bytes, expectedRevision) {
       assertRigIdentity(key, sourceSha256)
       if (expectedRevision !== null) revision(expectedRevision)
       const archive = encodeArchive(bytes)
       const digest = await archiveRevision(bytes)
-      const value = await request({ action: 'save', key, sourceSha256, archive, expectedRevision }, ROUTE)
-      return expectRevision(requiredMetadata(value, key, sourceSha256), digest)
-    },
-    async publish(key, sourceSha256, savedRevision) {
-      assertRigIdentity(key, sourceSha256)
-      revision(savedRevision)
-      const value = await request({ action: 'publish', key, sourceSha256, revision: savedRevision }, ROUTE)
-      const meta = expectRevision(requiredMetadata(value, key, sourceSha256), savedRevision)
+      const value = await request({ action: 'publish', key, sourceSha256, archive, expectedRevision }, ROUTE)
+      const meta = expectRevision(requiredMetadata(value, key, sourceSha256), digest)
       if (meta.state !== 'published') throw new Error('Could not confirm rig publication. Reload to check the published version.')
       return meta
     },

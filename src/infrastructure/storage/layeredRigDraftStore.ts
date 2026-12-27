@@ -5,7 +5,7 @@ export const MAX_LAYERED_RIG_DRAFT_BYTES = 32 * 1024 * 1024
 
 export interface LayeredRigDraftStore {
   load(key: string): Promise<Uint8Array<ArrayBuffer> | undefined>
-  save(key: string, bytes: Uint8Array<ArrayBuffer>): Promise<void>
+  save(key: string, bytes: Uint8Array<ArrayBuffer>, expected?: Uint8Array<ArrayBuffer> | null): Promise<void>
   remove(key: string): Promise<void>
   removeMatching(key: string, expected: Uint8Array<ArrayBuffer>, isCurrent?: () => boolean): Promise<boolean>
 }
@@ -114,11 +114,25 @@ export function createLayeredRigDraftStore(factory?: IDBFactory): LayeredRigDraf
       assertSize(value.byteLength)
       return new Uint8Array(value)
     },
-    async save(key, bytes) {
+    async save(key, bytes, expected) {
       assertKey(key)
       assertSize(bytes.byteLength)
       const copy = bytes.slice().buffer
-      await withStore('readwrite', (store) => store.put(copy, key))
+      if (expected === undefined) {
+        await withStore('readwrite', store => store.put(copy, key))
+        return
+      }
+      let conflict = false
+      await withStore('readwrite', store => {
+        const read = store.get(key)
+        read.onsuccess = () => {
+          const value: unknown = read.result
+          conflict = expected === null ? value !== undefined : !matchesDraft(value, expected)
+          if (!conflict) store.put(copy, key)
+        }
+        return read
+      })
+      if (conflict) throw new Error('Local draft changed in another tab. Reload before saving.')
     },
     async remove(key) {
       assertKey(key)
@@ -145,4 +159,3 @@ export function createLayeredRigDraftStore(factory?: IDBFactory): LayeredRigDraf
     },
   }
 }
-

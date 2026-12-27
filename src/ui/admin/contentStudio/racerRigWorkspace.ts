@@ -1,6 +1,7 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { defaultRigProfile, encodeRigProfile, loadRigProfile, moveRigLandmark, rigLandmarks, saveRigProfile, type RigLandmark, type RigProfile } from '@/presentation/racerMotion/rigEditing'
 import { createRacerRigStage } from './racerRigStage'
+import { createRigHistory } from './racerRigHistory'
 import { createRigControls } from './racerRigControls'
 import { createRigPreview } from './racerRigPreview'
 import type { RigArtwork } from './racerRigSources'
@@ -12,6 +13,11 @@ export function rigError(error: unknown, fallback: string) {
 
 export class RacerRigWorkspace {
   readonly root = element('div', 'racer-rig-workspace')
+  private readonly history = createRigHistory<RigProfile>(this.root, 'racer-rig', () => this.profile, profile => {
+    if (this.playing) this.stop()
+    this.applyProfile(profile)
+    return true
+  })
   private readonly hint = element('p', 'racer-rig-hint')
   private readonly playButton = button('Play idle', 'racer-rig-play', () => this.toggle(), 'tf-menu-action')
   private readonly tapButton = button('Tap reaction', 'racer-rig-tap', () => this.onTap(), 'tf-menu-action')
@@ -33,7 +39,7 @@ export class RacerRigWorkspace {
     toolbar.append(this.playButton, this.tapButton, this.save)
     const actions = createUiSurface('div', 'racer-rig-row')
     actions.append(this.reset)
-    art.append(this.stage.root, this.stage.controls, this.controls.selection, toolbar, this.status)
+    art.append(this.stage.root, this.stage.controls, this.history.tools, this.controls.selection, toolbar, this.status)
     panels.append(this.controls.movement, this.controls.edit, this.controls.gesture, actions, this.hint)
     this.root.append(art, panels)
     this.root.hidden = true
@@ -56,6 +62,11 @@ export class RacerRigWorkspace {
   private setJoint(id: RigLandmark) { this.selected = id; this.render() }
   private moveJoint(id: RigLandmark, x: number, y: number) { this.update(moveRigLandmark(this.profile, id, x, y)) }
   private update(value: RigProfile) {
+    if (value === this.profile) return
+    this.history.remember(this.profile)
+    this.applyProfile(value)
+  }
+  private applyProfile(value: RigProfile) {
     this.profile = value
     if (!rigLandmarks(this.profile).some(item => item.id === this.selected)) this.selected = 'head'
     this.preview.intensity(value.intensity)
@@ -103,6 +114,7 @@ export class RacerRigWorkspace {
   }
 
   private restore(key: string) {
+    this.history.clear()
     this.profile = defaultRigProfile(key)
     this.saved = ''
     try {
@@ -113,6 +125,7 @@ export class RacerRigWorkspace {
   }
 
   clear() {
+    this.history.clear()
     this.stop()
     this.key = undefined
     this.root.hidden = true
