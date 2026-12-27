@@ -329,7 +329,7 @@ export class RaceSession implements RaceSessionPort {
   private ghostReference(created: RaceState, expectedSplits: number): readonly number[] | undefined {
     if (!this.bestGhost) return undefined
     const recorded = this.bestGhost.splits
-    return recorded?.length === expectedSplits ? recorded : ghostPlaybackSplits(created, this.bestGhost)
+    return recorded?.length === expectedSplits ? recorded : ghostPlaybackSplits(created, this.bestGhost, expectedSplits)
   }
 
   private createRunLapTiming(created: RaceState, setup: RaceSetup, trainingBestLap: number | null | undefined): LapTiming {
@@ -375,9 +375,9 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private resolveBestGhost(track: Track, setup: RaceSetup, nearby: boolean, boostPractice: boolean): { run: GhostRun; origin: GhostOrigin } | null {
-    if (nearby || boostPractice || isTrainingOrVehicleTestDrive(setup)) return null
+    if (nearby || boostPractice || isVehicleTestDrive(setup)) return null
     if (setup.weeklyGhost !== undefined) return setup.weeklyGhost ? { run: setup.weeklyGhost, origin: 'weekly' } : null
-    if (setup.cupPractice) return null
+    if (setup.cupPractice || setup.cupTraining) return null
     if (setup.mode === 'ghost' && externalTarget(track, setup)) {
       const challenge = track.creatorChallenge
       return challenge?.laps === setup.laps
@@ -913,7 +913,7 @@ export class RaceSession implements RaceSessionPort {
 
   private snapshotGhost(setup: RaceSetup | null, elapsed: number): Pick<RaceSessionSnapshot, 'ghost'> & Partial<Pick<RaceSessionSnapshot, 'ghostTime' | 'ghostOrigin'>> {
     const showing = setup?.mode === 'ghost' || setup?.showBestGhost || setup?.weeklyGhost != null
-    const ghost = showing && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed) : null
+    const ghost = showing && this.bestGhost ? ghostPoseAt(this.bestGhost, setup?.cupTraining ? this.timing.playbackTime(elapsed) : elapsed) : null
     return { ghost, ...(showing && this.bestGhost ? { ghostTime: this.bestGhost.time } : {}),
       ...(showing && this.ghostOrigin ? { ghostOrigin: this.ghostOrigin } : {}) }
   }
