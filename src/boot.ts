@@ -167,6 +167,7 @@ try {
     fraction => report((syncCloud ? 75 : 50) + fraction * (syncCloud ? 25 : 50), 'Preparing circuit textures'),
     (name, path) => renderTitleCircuit(circuit, name, path),
   )
+  await game.prepareStartupHomeRacer()
   if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')
   enterGame = game.enterGame
   title.dataset.state = 'ready'

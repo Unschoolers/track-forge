@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { bindHomeRacerMotion } from '@/ui/screens/homeRacerMotion'
+import { bindHomeRacerMotion, finishStartupHomeRacerMotion, prepareStartupHomeRacerMotion } from '@/ui/screens/homeRacerMotion'
 import { homeRacerRigSource } from '@/presentation/homeRacerRig'
 import { loadPublishedRacerRig } from '@/infrastructure/publishedRacerRig'
 import { createRacerRigPlayback } from '@/presentation/racerMotion/layeredRigPlayback'
@@ -19,8 +19,15 @@ const pkg: LayeredRigPackage = { manifest: { format: 'wheeligans-wheelrig', vers
 const player = { tap: vi.fn(), dispose: vi.fn(), setPaused: vi.fn() }
 const stops: Array<() => void> = []
 
+function deferred<T>() {
+  let resolve: (value: T) => void = () => { throw new Error('Deferred fixture was not initialized') }
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
+
 function mount() {
   const screen = document.createElement('section')
+  screen.dataset.screen = 'home'
   const image = document.createElement('img')
   image.className = 'home-racer-avatar'
   image.src = artwork.url
@@ -47,6 +54,7 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop()
   document.body.replaceChildren()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 it('replaces the art visually only after playback is ready and routes taps without intercepting buttons', async () => {
@@ -117,4 +125,78 @@ it('hits the top-aligned contained artwork used by expanded dialogue', async () 
   screen.dispatchEvent(new MouseEvent('click', { clientX: 50, clientY: 10 }))
   screen.dispatchEvent(new MouseEvent('click', { clientX: 50, clientY: 300 }))
   expect(player.tap).toHaveBeenCalledTimes(1)
+})
+
+it('holds startup until the mounted rig draws its first frame without downloading it again', async () => {
+  const firstFrame = deferred<typeof player>()
+  vi.mocked(createRacerRigPlayback).mockReturnValue(firstFrame.promise)
+  const { image } = mount()
+  const ready = vi.fn()
+  const startup = prepareStartupHomeRacerMotion(document.body).then(ready)
+
+  await vi.waitFor(() => expect(createRacerRigPlayback).toHaveBeenCalledOnce())
+  expect(loadPublishedRacerRig).toHaveBeenCalledOnce()
+  expect(ready).not.toHaveBeenCalled()
+  expect(image.dataset.rigReady).toBeUndefined()
+
+  firstFrame.resolve(player)
+  await startup
+  finishStartupHomeRacerMotion(document.body)
+  expect(image.dataset.rigReady).toBe('')
+  expect(player.dispose).not.toHaveBeenCalled()
+})
+
+it('waits for the current Home rig if account state replaces Home while loading', async () => {
+  const oldRig = deferred<Awaited<ReturnType<typeof loadPublishedRacerRig>>>()
+  const firstFrame = deferred<typeof player>()
+  vi.mocked(loadPublishedRacerRig).mockReturnValueOnce(oldRig.promise)
+  vi.mocked(createRacerRigPlayback).mockReturnValue(firstFrame.promise)
+  const oldHome = mount()
+  const ready = vi.fn()
+  const startup = prepareStartupHomeRacerMotion(document.body).then(ready)
+  await vi.waitFor(() => expect(loadPublishedRacerRig).toHaveBeenCalledOnce())
+
+  oldHome.stop?.()
+  oldHome.screen.remove()
+  const current = mount()
+  await vi.waitFor(() => expect(createRacerRigPlayback).toHaveBeenCalledOnce())
+  expect(ready).not.toHaveBeenCalled()
+
+  firstFrame.resolve(player)
+  await startup
+  expect(current.image.dataset.rigReady).toBe('')
+  expect(oldHome.image.dataset.rigReady).toBeUndefined()
+})
+
+it('allows entry when the rig times out, keeps the first Home static and retries on a later visit', async () => {
+  const fixture = { pkg, artwork, sourceSha256: undefined }
+  const slowRig = deferred<typeof fixture>()
+  vi.mocked(loadPublishedRacerRig).mockReturnValueOnce(slowRig.promise)
+  const firstHome = mount()
+  await vi.waitFor(() => expect(loadPublishedRacerRig).toHaveBeenCalledOnce())
+  vi.useFakeTimers()
+  const startup = prepareStartupHomeRacerMotion(document.body)
+  await vi.advanceTimersByTimeAsync(1500)
+  await startup
+
+  const requestSignal = vi.mocked(loadPublishedRacerRig).mock.calls[0]?.[2]
+  expect(requestSignal?.aborted).toBe(false)
+  finishStartupHomeRacerMotion(document.body)
+  expect(requestSignal?.aborted).toBe(true)
+  slowRig.resolve(fixture)
+  await Promise.resolve()
+  expect(firstHome.image.dataset.rigReady).toBeUndefined()
+  expect(createRacerRigPlayback).not.toHaveBeenCalled()
+
+  firstHome.screen.remove()
+  const nextHome = mount()
+  await prepareStartupHomeRacerMotion(document.body)
+  expect(nextHome.image.dataset.rigReady).toBe('')
+})
+
+it('skips startup waiting when there is no eligible Home rig', async () => {
+  vi.mocked(homeRacerRigSource).mockReturnValue(undefined)
+  expect(mount().stop).toBeUndefined()
+  await expect(prepareStartupHomeRacerMotion(document.body)).resolves.toBeUndefined()
+  expect(loadPublishedRacerRig).not.toHaveBeenCalled()
 })
