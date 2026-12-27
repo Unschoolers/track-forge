@@ -56,7 +56,7 @@ Inventory responses carry the featured paint car resolved by the server for the 
 
 The active Weekly Cup lineup exposes a per-round Train action. Training uses the
 selected ready menu revision and the exact resolved course, featured stock car,
-solo difficulty, lighting and weather. It is a distinct, local-only session;
+solo difficulty, lighting and weather. Training uses a read-only rival lookup;
 owner certification and official Cup attempt flows are never invoked. Missing
 or stale course/configuration data cannot be used to launch a different round.
 
@@ -81,3 +81,13 @@ is no new storage, server endpoint, entitlement or physics compatibility version
 Verification: focused session, controller and HUD component tests, standards,
 mobile portrait/landscape layout and unchanged packaged verifier digest. Existing
 official Cup proof/attempt regression suites remain required.
+
+### Training rival timing
+
+Training reads the selected verified rival for the exact round and revision.
+A missing or invalid replay leaves training available solo. Show ghost controls
+the car while checkpoint gaps remain visible. The official laps use cumulative
+splits. Once the player finishes those laps, each crossing starts the fastest
+non-standing lap from the replay, with its own lap-relative splits. A single-lap
+recording repeats its standing start. If neither stored nor reconstructed splits
+are complete, only the original replay plays. Session-best timing stays separate.
