@@ -48,7 +48,7 @@ Keep the two-column artwork sharp. Cup racers get a muted spotlight sampled from
 
 ## Shared control defaults
 
-Disable the native WebView tap highlight on interactive controls. Press feedback uses the upstream optical spring for independent static actions and a contact reflection without a second rim; paint-only controls retain contact illumination. Keyboard focus outlines and persistent selection colors remain intact.
+Disable the native WebView tap highlight on interactive controls. Press feedback uses the upstream optical spring for independent static actions and a contact reflection without a second rim; paint-only controls retain contact illumination. Results actions retain the shared optical lens and contact reflection but do not resize the displacement map on press, so opening a results sheet does not compete with optical spring animation. Keyboard focus outlines and persistent selection colors remain intact.
 
 `button()` assigns `data-menu-action-intent` to every shared DOM button: `primary` for `.tf-menu-action--primary` / `.button-primary`, `danger` for `.button-danger`, and `secondary` otherwise. Danger takes precedence if a button has conflicting legacy classes. Click feedback and static menu glass use this intent for confirm/danger feedback and primary/danger material styling. Legacy class selectors remain as CSS fallbacks for class-only controls, and the host retains class-based feedback fallback for native or externally authored buttons.
 

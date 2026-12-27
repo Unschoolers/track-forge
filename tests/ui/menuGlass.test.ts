@@ -64,6 +64,23 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(load).not.toHaveBeenCalled()
   })
 
+  it('keeps results lenses static on press while other menu actions retain the optical spring', async () => {
+    const { root, screen } = setup()
+    const createSpring = vi.fn(fakeGlass.createSpring)
+    const load = async () => ({ createSpring })
+    const results = document.createElement('div')
+    results.className = 'results-modal'
+    results.append(uiButton('Race details', 'race-details', vi.fn()))
+    root.append(results)
+    const disposeResults = attachMenuGlass(root, results, load)
+    await waitForUpdate(() => expect(results.querySelector('button > lg-panel')).not.toBeNull())
+    expect(createSpring).not.toHaveBeenCalled()
+    const disposeHome = attachMenuGlass(root, screen, load)
+    await waitForUpdate(() => expect(createSpring).toHaveBeenCalledOnce())
+    disposeHome()
+    disposeResults()
+  })
+
   it('uses the selected title image for exactly two startup lenses and keeps the native Start action', async () => {
     const { root } = setup('high')
     const screen = document.createElement('section')

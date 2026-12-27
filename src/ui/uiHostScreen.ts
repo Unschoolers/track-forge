@@ -9,6 +9,7 @@ import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'
 import type { CloudAccount, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createRaceHud } from '@/ui/screens/raceHud'
+import { element } from '@/ui/dom'
 import { hasCloudSyncFailure, hasPendingCloudSync } from '@/ui/components/cloudSyncStatus'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import type { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControls'
@@ -70,6 +71,9 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
   } else if (state.mode === 'editor') {
     return createHostEditorScreen(state, context, home, openLibrary)
   } else {
+    // Results cover the entire race HUD. Do not subscribe another hidden HUD
+    // to the finishing-rival updates or bind its driving controls.
+    if (state.overlay.type === 'results' && context.runtime.raceSession.snapshot().result) return element('div')
     const raceHud = createRaceHud(
       state,
       context.runtime.raceSession,

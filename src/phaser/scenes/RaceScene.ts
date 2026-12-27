@@ -1,3 +1,4 @@
+import { hideCoveredRacePresentation } from '@/phaser/rendering/raceResultsPresentation'
 import { VehicleShadowRenderer } from '@/phaser/rendering/vehicleShadowRenderer'
 import { VehicleLightRenderer } from '@/phaser/rendering/vehicleLightRenderer'
 import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
@@ -476,9 +477,13 @@ export class RaceScene extends Phaser.Scene {
     const boostPractice = this.advanceRaceSimulation(frameSeconds, sessionBeforeAdvance)
     benchmark?.endSimulation()
     this.frameDiagnostics?.endSimulation()
-    // Draw interpolated poses while the simulation, HUD, and network
-    // systems continue to use the authoritative 60 Hz state.
+    // Keep the authoritative 60 Hz simulation independent of presentation.
     const sessionAfterAdvance = this.raceSession.snapshot()
+    if (hideCoveredRacePresentation(this.cameras?.main, this.snapshot, sessionAfterAdvance)) {
+      benchmark?.endUpdate()
+      this.frameDiagnostics?.endUpdate()
+      return
+    }
     const race = this.raceSession.presentationState?.() ?? sessionAfterAdvance.state
     if (!race) return
     const player = race.vehicles.find((vehicle) => vehicle.player)
