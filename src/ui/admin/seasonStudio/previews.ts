@@ -38,7 +38,7 @@ export function createSeasonPreviews(session: SeasonSession, refresh: () => void
   function pass(initialView: 'pass' | 'wheel' = 'pass') {
     show(createForgePassModal({
       advanced, readCardFraming, readPoster, season: session.season, now: session.now, progress: session.progress, daily: session.ledger.daily, featured: session.featured, initialView,
-      spin: async spin => session.spin(spin), spinTen: async spins => spins.map(spin => session.spin(spin)),
+      spin: async spin => session.spin(spin),
       close, quests: () => quests(() => pass()),
     }))
   }

@@ -6,7 +6,7 @@ import { createSeasonPoster, seasonPromotion, type ReadPoster } from './promotio
 import { PASS_NAME } from '@/domain/gameBrand'
 import type { CarId } from '@/domain/carId'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
-import { FORGE_DAILY_QUESTS, FORGE_LANES, FORGE_SPIN_BATCH_SIZE, forgeLevel, forgeReward, forgeSpinSourceId, type ForgeProgress, type ForgeReward, type ForgeSpin, isForgeActive } from '@/domain/progression/forgePass'
+import { FORGE_DAILY_QUESTS, FORGE_LANES, forgeLevel, forgeReward, forgeSpinSourceId, type ForgeProgress, type ForgeReward, type ForgeSpin, isForgeActive } from '@/domain/progression/forgePass'
 import { completedQuests, periodIds, QUEST_KINDS, type QuestProgress } from '@/domain/progression/quests'
 import { reactionLabel } from '@/domain/progression/reactionLoadout'
 import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
@@ -42,7 +42,6 @@ export interface ForgePassProps {
   readonly featured: CarId | null
   readonly initialView?: 'pass' | 'wheel'
   readonly spin: (spin: ForgeSpin) => Promise<PaintColor>
-  readonly spinTen?: ((spins: readonly ForgeSpin[]) => Promise<readonly PaintColor[]>) | undefined
   readonly rehearsal?: ForgeRehearsalControls | undefined
   readonly advanced?: boolean
   readonly feedback?: (emphasis: 'normal' | 'confirm') => void
@@ -278,7 +277,7 @@ function presentPaint(frame: ModalFrame, colors: readonly PaintColor[]) {
   const close = () => {
     reveal.remove()
     for (const pane of panes) pane.inert = false
-    const target = frame.footer.querySelector<HTMLButtonElement>('[data-action=forge-wheel]') ?? frame.header.querySelector('button')
+    const target = frame.footer.querySelector<HTMLButtonElement>('[data-action=forge-wheel], [data-action=forge-spin]') ?? frame.header.querySelector('button')
     target?.focus({ preventScroll: true })
   }
   const paints = colors.map(color => ({ color, count: 1 }))
@@ -369,32 +368,31 @@ export function createForgePassModal(props: ForgePassProps, existing?: HTMLEleme
     showPublishedFraming(reveal, props.readCardFraming)
     reveal.querySelector('button')?.focus({ preventScroll: true })
   }
-  function wheel() {
+  function wheel(error?: string) {
     const first = available[0]
     if (!props.featured || !first) return
     const count = available.length
-    const slots = available.slice(0, FORGE_SPIN_BATCH_SIZE)
-    const { spinTen } = props
     jump.remove()
     navigation.detail('Paint Wheel', `${spinCount(count)} available`)
     showForgeWheel(frame, props.featured, {
       count, turn: first.day + Number(first.lane === 'founder'),
-      request: () => props.spin(first),
-      requestTen: spinTen && (() => spinTen(slots)),
+      error,
+      request: index => {
+        const slot = available[index]
+        if (!slot) throw new Error('No spins remaining.')
+        return props.spin(slot)
+      },
       feedback: props.feedback,
-      complete: colors => {
-        slots.forEach((spin, index) => {
+      complete: (colors, failure) => {
+        const redeemed = available.splice(0, colors.length).flatMap((spin, index) => {
           const color = colors[index]
-          if (color) receipts.set(forgeSpinSourceId(spin), color)
+          if (!color) return []
+          receipts.set(forgeSpinSourceId(spin), color)
+          return [{ ...spin, color }]
         })
-        if (updatedProgress) {
-          const redeemed = slots.flatMap((spin, index) => {
-            const color = colors[index]
-            return color ? [{ ...spin, color }] : []
-          })
-          updatedProgress = { ...updatedProgress, spins: [...updatedProgress.spins, ...redeemed] }
-        }
-        road()
+        if (updatedProgress) updatedProgress = { ...updatedProgress, spins: [...updatedProgress.spins, ...redeemed] }
+        if (available.length) wheel(failure)
+        else road()
         presentPaint(frame, colors)
       },
     })
@@ -404,7 +402,7 @@ export function createForgePassModal(props: ForgePassProps, existing?: HTMLEleme
     frame.header.append(jump)
     available.length = 0
     const previewBackground = (reward: BackgroundReward, earned: boolean) => showBackgroundReward(frame, navigation, reward, earned, road)
-    const actions = { preview, previewBackground, wheel, receipts, available, advanced, season, ready: props.featured !== null }
+    const actions = { preview, previewBackground, wheel: () => wheel(), receipts, available, advanced, season, ready: props.featured !== null }
     const rehearsal = props.rehearsal && createForgeRehearsalControls(props.rehearsal, forgeLevel(progress))
     const seasons = props.seasons?.map(option => option.season.id === season.id
       ? { ...option, progress: updatedProgress } : option)

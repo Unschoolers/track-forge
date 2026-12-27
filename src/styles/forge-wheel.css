@@ -189,7 +189,7 @@
   text-shadow: none;
   text-transform: none;
 }
-#app .forge-pass:has(.forge-wheel-view) .modal-footer button.forge-choice[data-action='forge-spin-ten'] {
+#app .forge-pass:has(.forge-wheel-view) .modal-footer button.forge-choice[data-action='forge-auto'] {
   --lg-tint: linear-gradient(160deg, #ffe495, #ffbf4e);
   --menu-optical-rim: #ffefa0;
   color: #3d1d07;

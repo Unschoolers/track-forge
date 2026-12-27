@@ -2,7 +2,7 @@ import type { AppOverlay, AppSnapshot } from '@/application/appState'
 import { playerSeasonPasses, preferredSeasonPass, pendingSeasonSpins, type PlayerSeasonPass } from '@/application/progression/playerSeasonPasses'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
-import { FORGE_PASS, forgeSpinSourceId, forgeLevel, isForgeActive, type ForgeSpin } from '@/domain/progression/forgePass'
+import { FORGE_PASS, forgeLevel, isForgeActive, type ForgeSpin } from '@/domain/progression/forgePass'
 import { periodIds } from '@/domain/progression/quests'
 import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import { createForgePassModal, type ForgePassProps } from '@/ui/modals/forgePassModal'
@@ -53,10 +53,10 @@ export function reuseCampaign(previous: AppSnapshot | undefined, state: AppSnaps
     previous?.overlay === state.overlay && Boolean(root.querySelector('.forge-pass, .promotion-modal'))
 }
 
-async function spinWheel(cloud: CloudProgressPort, owner: string, request: ForgeSpin | readonly ForgeSpin[]) {
+async function spinWheel(cloud: CloudProgressPort, owner: string, request: ForgeSpin) {
   const epoch = cloud.accountEpoch?.()
   if (cloud.snapshot()?.userId !== owner) throw new Error('Sign in to spin the wheel.')
-  const account = await ('day' in request ? cloud.spinForgeWheel?.(request) : cloud.spinForgeWheelBatch?.(request))
+  const account = await cloud.spinForgeWheel?.(request)
   if (!account) throw new Error('Paint wheel unavailable.')
   if (account.userId !== owner || cloud.snapshot()?.userId !== owner || epoch !== cloud.accountEpoch?.()) {
     throw new Error('Account changed. Reopen the pass.')
@@ -112,7 +112,7 @@ export function renderCampaign(overlay: CampaignOverlay, controller: UiControlle
   const selected = preferredSeasonPass(options, now)
   if (!selected) return undefined
   const { ledger, featuredPaintCar } = account.progress
-  function request(spins: ForgeSpin | readonly ForgeSpin[]) {
+  function request(spins: ForgeSpin) {
     if (!cloud || cloud.snapshot()?.progress?.featuredPaintCar !== featuredPaintCar || periodIds(now).weekly !== periodIds(Date.now()).weekly) {
       throw new Error('Wheel odds have changed. Refresh your account and reopen the pass.')
     }
@@ -136,18 +136,6 @@ export function renderCampaign(overlay: CampaignOverlay, controller: UiControlle
       const season = requestedSeason(spin)
       return confirmWheelReceipt(spin, receiptPass(result, season), result.transaction, season)
     },
-    spinTen: cloud.spinForgeWheelBatch && (async spins => {
-      // The wire decoder validates the ten ledger receipts before accepting the snapshot.
-      const result = await request(spins)
-      const first = spins[0]
-      if (!first) throw new Error('Missing wheel request.')
-      const colors = new Map(receiptPass(result, requestedSeason(first))?.spins.map(slot => [forgeSpinSourceId(slot), slot.color]))
-      return spins.map(slot => {
-        const color = colors.get(forgeSpinSourceId(slot))
-        if (!color) throw new Error('Missing wheel result. Reopen the pass.')
-        return color
-      })
-    }),
     feedback: emphasis => runtime.feedback.handle({ type: 'ui', emphasis }),
     quests: () => controller.dispatch({ type: 'open-quests' }),
   })
