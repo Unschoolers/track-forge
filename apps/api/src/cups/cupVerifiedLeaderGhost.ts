@@ -11,6 +11,8 @@ import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publi
 import { isDigest, digest } from '../tracks/trackBackup.js'
 import { isVerifiedCup, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { validCupName } from '../../../../src/domain/race/cupLeaderboard.js'
+import { sameCupPlayerTuning } from '../../../../src/domain/race/replayContract.js'
+import { validCupAttemptTuning } from './cupAttempt.js'
 import { cupIdentityHidden, type CupContent } from './cupContentSafety.js'
 import { weeklyBoardPartition } from './cupPodium.js'
 import { verifiedCupScoreAddress } from './cupVerifiedScoreRetirement.js'
@@ -50,7 +52,7 @@ function validLeaderIdentity(row: Leader, configuration: WeeklyCupConfiguration)
 }
 
 function validLeader(row: Leader, configuration: WeeklyCupConfiguration): boolean {
-  return validLeaderIdentity(row, configuration) && row.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt)) &&
+  return validLeaderIdentity(row, configuration) && validCupAttemptTuning(configuration.snapshot, row.playerTuning) && row.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt)) &&
     row.timeMs === row.rounds.reduce((sum, entry) => sum + verifiedCupRoundTimeMs(entry.receipt.timeMicros), 0)
 }
 
@@ -113,6 +115,7 @@ async function resolveRound(storage: LeaderStorage, row: Leader, input: LeaderRe
       job.week !== input.configuration.snapshot.week || context?.attemptId !== row.attemptId ||
       context.revision !== row.revision || context.roundIndex !== input.roundIndex ||
       job.session.trackId !== digest(JSON.stringify(['weekly-cup-course', course])) ||
+      !sameCupPlayerTuning(job.session.setup.playerTuning, row.playerTuning) ||
       !sameCupRoundReceipt(job.verification.receipt, entry.receipt))
     throw new Error('Verified leader ghost no longer matches its published receipt.')
   return storage.ghost(job, entry.receipt)

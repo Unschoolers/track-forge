@@ -1,8 +1,10 @@
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { isDigest, object, personalHash } from '@/application/progression/cloudProgressWire'
-import { decodeReplaySetup } from '@/domain/race/replayContract'
+import { decodeCupPlayerTuning, decodeReplaySetup, sameCupPlayerTuning } from '@/domain/race/replayContract'
+import { createPlayerTuning, type PlayerTuning } from '@/domain/race/playerTuning'
+import { DEFAULT_PLAYER_BUILDS, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
-import { LEGACY_CUP_SESSION_LIMIT, MAX_VERIFIED_CUP_RESTARTS, MAX_VERIFIED_CUP_STARTS, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { cupAllowsTuning, LEGACY_CUP_SESSION_LIMIT, MAX_VERIFIED_CUP_RESTARTS, MAX_VERIFIED_CUP_STARTS, TUNED_CUP_TUNING_REVISION, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { validCupName } from '@/domain/race/cupLeaderboard'
@@ -20,6 +22,7 @@ export interface OfficialAttempt {
   readonly remainingRestarts: number
   readonly roundRestartRequired: boolean
   readonly session: unknown
+  readonly playerTuning?: PlayerTuning
 }
 
 function isStatus(value: unknown): value is Status {
@@ -44,6 +47,17 @@ export function officialAttemptSessionId(attempt: OfficialAttempt): string | und
   return object(attempt.session) && uuid(attempt.session.sessionId) ? attempt.session.sessionId : undefined
 }
 
+/** Capture an explicit factory allocation as well as a customized build. */
+export function savedOfficialCupTuning(configuration: WeeklyCupConfiguration, builds: PlayerBuilds | undefined): PlayerTuning | undefined {
+  const { snapshot } = configuration
+  return cupAllowsTuning(snapshot) ? createPlayerTuning({ revision: TUNED_CUP_TUNING_REVISION,
+    allocation: (builds ?? DEFAULT_PLAYER_BUILDS)[snapshot.car] }) : undefined
+}
+
+export function activeOfficialCupAttempt(attempt: OfficialAttempt | null): attempt is OfficialAttempt {
+  return attempt !== null && !['complete', 'abandoning', 'withdrawn', 'closed'].includes(attempt.status)
+}
+
 export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupConfiguration): OfficialAttempt | null {
   if (!object(value) || value.protocol !== 1) throw new Error('Invalid verified Cup response.')
   if (value.attempt === null) return null
@@ -53,7 +67,10 @@ export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupCo
       !uuid(row.attemptId) || !isDigest(row.physicsVersion) || !isStatus(row.status) ||
       row.roundCount !== cup.trackIds.length || !validTimes(row.roundTimesMs, cup.trackIds.length) ||
       !validAllowance(row.remainingSessions, LEGACY_CUP_SESSION_LIMIT) || !validRestartAllowance(row)) throw new Error('Invalid verified Cup attempt.')
-  return { attemptId: row.attemptId, physicsVersion: row.physicsVersion, status: row.status,
+  const playerTuning = decodeCupPlayerTuning(row.playerTuning)
+  if (cupAllowsTuning(cup) ? playerTuning?.revision !== TUNED_CUP_TUNING_REVISION : Object.hasOwn(row, 'playerTuning'))
+    throw new Error('Invalid verified Cup build.')
+  return { ...(playerTuning ? { playerTuning } : {}), attemptId: row.attemptId, physicsVersion: row.physicsVersion, status: row.status,
     roundTimesMs: row.roundTimesMs, remainingStarts: row.remainingStarts, remainingRestarts: row.remainingRestarts,
     roundRestartRequired: row.roundRestartRequired, session: row.session }
 }
@@ -66,7 +83,7 @@ type OfficialSubmission = { readonly attempt: OfficialAttempt } & (
 export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession): OfficialSubmission {
   const attempt = decodeOfficialAttempt(value, configuration)
   const cup = ticket.setup.cup
-  if (!attempt || !cup || attempt.attemptId !== cup.attemptId)
+  if (!attempt || !cup || attempt.attemptId !== cup.attemptId || !sameCupPlayerTuning(attempt.playerTuning, ticket.setup.playerTuning))
     throw new Error('Cup attempt changed on another device. Reopen the Cup.')
   const submission = object(value) ? value.submission : undefined
   if (!object(submission) || submission.sessionId !== ticket.sessionId)
@@ -99,7 +116,8 @@ export async function officialRoundTicket(attempt: OfficialAttempt, configuratio
   const settings = cupRoundRaceSettings(cup.roundSettings, round, track.lighting)
   if (!setup?.cup || setup.car !== cup.car || setup.laps !== settings.laps || setup.cup.attemptId !== attempt.attemptId ||
       setup.cup.revision !== configuration.revision || setup.cup.roundIndex !== round ||
-      setup.cup.lighting !== settings.lighting || setup.cup.weather !== settings.weather)
+      setup.cup.lighting !== settings.lighting || setup.cup.weather !== settings.weather ||
+      !sameCupPlayerTuning(setup.playerTuning, attempt.playerTuning))
     throw new Error('Verified Cup ticket differs from the frozen course.')
   return { sessionId: value.sessionId, trackId: expectedTrack, revision: contentDigest, physicsVersion: attempt.physicsVersion,
     issuedAt: value.issuedAt, expiresAt: value.expiresAt, setup }

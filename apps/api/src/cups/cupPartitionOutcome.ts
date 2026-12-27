@@ -2,12 +2,11 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { resolveCupProofWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { cupSeasonAcceptance } from './cupSeasonEntitlement.js'
-import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { applyOrderedCupOutcome, finishedAttemptIncludes, type OrderedCupAttempt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
 import { cupProofReservation, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { cupProofWriterToken, matchingCupProofWriter } from './cupProofGate.js'
 import { finalCupProjectionId, cupRoundProjectionId } from './cupRoundProjectionIdentity.js'
-import { scoreVerifiedAttempt, assertRoundIdentity, sameCupRoundReceipt } from './cupVerifiedScore.js'
+import { scoreVerifiedAttempt, assertRoundIdentity, assertCupScoringManifest, sameCupRoundReceipt } from './cupVerifiedScore.js'
 import { candidateRecord, bestAlreadyPublished, improvedCupBest, type VerifiedCupRecord } from './cupVerifiedScoreProjection.js'
 import { validatedCupRoundGhost, type GhostRow } from './cupVerifiedRoundStore.js'
 import { verifiedCupScoreAddress, nextRetirement, type StoredScore } from './cupVerifiedScoreRetirement.js'
@@ -38,10 +37,7 @@ async function completionWrite(config: ApiConfig, context: ParticipantContext, r
 async function validateCompletedRounds(context: ParticipantContext, row: OrderedCupAttempt, final: CupProofAdmissionJob) {
   const selection = await partitionSelection(context.repository, context.gate)
   const { snapshot, revision } = selection
-  if (!isVerifiedCup(snapshot) || row.attempt.revision !== revision || snapshot.car !== row.attempt.car ||
-      snapshot.trackIds.length !== row.attempt.rounds.length ||
-      row.attempt.rounds.some((round, index) => round.courseId !== snapshot.trackIds[index]))
-    throw new Error('Verified Cup scoring revision differs from its manifest.')
+  assertCupScoringManifest(row, snapshot, revision)
   for (const [index, entry] of row.receipts.entries()) {
     const job = entry.jobId === final.id ? final :
       (await readPartitionProof(context.repository, { userId: row.userId, week: row.attempt.week }, entry.jobId, context.gate.sessionToken))?.job

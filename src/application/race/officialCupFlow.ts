@@ -3,10 +3,12 @@ import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { RaceSessionPort, RaceSessionSnapshot } from './raceSession'
 import type { Track } from '@/domain/model'
+import { sameCupPlayerTuning } from '@/domain/race/replayContract'
+import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { encodeRankedProof, type RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { validatedCourse } from './remoteCupCourseCache'
-import { decodeOfficialAttempt, decodeOfficialRival, decodeOfficialSubmission, officialAttemptSessionId, officialRoundTicket, type OfficialAttempt } from './officialCupTransport'
+import { decodeOfficialAttempt, decodeOfficialRival, decodeOfficialSubmission, officialAttemptSessionId, officialRoundTicket, savedOfficialCupTuning, type OfficialAttempt } from './officialCupTransport'
 
 interface Dependencies {
   readonly cloud: CloudProgressPort | undefined
@@ -20,6 +22,7 @@ interface Run {
   readonly abort: AbortController
   readonly configuration: WeeklyCupConfiguration
   readonly previousTrack: Track | null
+  readonly requestedTuning: PlayerTuning | undefined
   attempt?: OfficialAttempt | undefined
   ticket?: RankedRaceSession
   track?: Track
@@ -117,7 +120,8 @@ export class OfficialCupFlow {
       return
     }
     const run: Run = { owner: account.userId, epoch: this.dependencies.cloud?.accountEpoch?.(),
-      abort: new AbortController(), previousTrack: this.state.currentTrack, configuration, busy: true }
+      abort: new AbortController(), previousTrack: this.state.currentTrack, configuration, busy: true,
+      requestedTuning: savedOfficialCupTuning(configuration, this.state.preferences.playerBuilds) }
     this.run = run
     this.dependencies.update({ ...this.state, weeklyCupLoading: true, notice: null })
     try {
@@ -140,10 +144,24 @@ export class OfficialCupFlow {
       this.leave('Attempt abandoned. Your published best is unchanged.')
       return null
     }
-    if (action === 'restart' && attempt) return this.request(run, 'restart', { attemptId: attempt.attemptId })
-    if (attempt && pending(attempt)) return this.request(run, 'resume')
+    if (action === 'restart' && attempt) {
+      const restarted = await this.request(run, 'restart', { attemptId: attempt.attemptId, ...this.requestedBuild(run) })
+      if (!restarted || !sameCupPlayerTuning(restarted.playerTuning, run.requestedTuning))
+        throw new Error('Cup run build changed. Reopen the Cup.')
+      return restarted
+    }
+    if (attempt && pending(attempt)) {
+      const resumed = await this.request(run, 'resume')
+      if (!resumed || !sameCupPlayerTuning(resumed.playerTuning, attempt.playerTuning))
+        throw new Error('Cup run build changed. Reopen the Cup.')
+      return resumed
+    }
     return attempt
   }
+  private requestedBuild(run: Run): { playerTuning?: PlayerTuning } {
+    return run.requestedTuning ? { playerTuning: run.requestedTuning } : {}
+  }
+
   private presentation(run: Run, status: Presentation['status'], round = (run.attempt?.roundTimesMs.length ?? 0) + 1): Presentation {
     return { title: run.configuration.snapshot.title, round, totalRounds: run.configuration.snapshot.trackIds.length,
       certifying: true, competitive: true, remainingRestarts: run.attempt?.remainingRestarts ?? 0, status }
@@ -173,9 +191,11 @@ export class OfficialCupFlow {
   private async issueRound(run: Run, attempt: OfficialAttempt | undefined): Promise<OfficialAttempt> {
     const previousSession = attempt?.status === 'issued' ? officialAttemptSessionId(attempt) : undefined
     if (attempt?.status === 'issued' && !previousSession) throw new Error('Invalid issued Cup session.')
-    const issued = await (previousSession ? this.request(run, 'restart-round', { sessionId: previousSession }) : this.request(run, 'issue'))
+    const issued = await (previousSession ? this.request(run, 'restart-round', { sessionId: previousSession }) : this.request(run, 'issue', attempt ? {} : this.requestedBuild(run)))
     if (issued?.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
     this.assertIssuedRound(attempt, issued, previousSession)
+    if (!sameCupPlayerTuning(issued.playerTuning, attempt ? attempt.playerTuning : run.requestedTuning))
+      throw new Error('Cup run build changed. Reopen the Cup.')
     return issued
   }
 
@@ -287,7 +307,7 @@ export class OfficialCupFlow {
     finally { run.busy = false }
   }
   private reconcileFailedTape(run: Run, fresh: OfficialAttempt | null, ticket: RankedRaceSession): string | undefined {
-    if (!fresh || fresh.attemptId !== ticket.setup.cup?.attemptId) {
+    if (!fresh || fresh.attemptId !== ticket.setup.cup?.attemptId || !sameCupPlayerTuning(fresh.playerTuning, ticket.setup.playerTuning)) {
       this.leave('Cup attempt changed. Reopen the Cup to continue.')
       return
     }

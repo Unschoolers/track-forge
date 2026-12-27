@@ -30,6 +30,31 @@ describe('garage modal', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
+  it('defaults a tuned Cup to its featured build, with appearance accessible and no race launch', () => {
+    const save = vi.fn()
+    const close = vi.fn()
+    const modal = createGarageModal(undefined, 'yellow', { close, save }, { rematch: 'weekly-cup-tuned' })
+    const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
+    expect(modal.dataset.garageView).toBe('performance')
+    expect(modal.querySelector('.modal-subtitle')?.textContent).toContain('Tuning locks')
+    expect(modal.querySelector<HTMLElement>('.garage-mode-tabs')?.hidden).toBe(false)
+    expect(modal.querySelector('[data-action="garage-car-red"]')).toBeNull()
+    expect(control('garage-previous').hidden).toBe(true)
+    expect(control('garage-next').hidden).toBe(true)
+    control('garage-minus-braking').click()
+    control('garage-plus-speed').click()
+    control('garage-paint-tab').click()
+    expect(modal.dataset.garageView).toBe('paint')
+    control('garage-performance-tab').click()
+    expect(control('garage-save').disabled).toBe(false)
+    control('garage-save').click()
+    expect(save).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_PLAYER_BUILDS,
+      yellow: { ...DEFAULT_PLAYER_BUILDS.yellow, braking: 4, speed: 6 } }, 'yellow')
+    expect(modal.querySelector<HTMLElement>('[data-action="garage-race-again"]')?.hidden).toBe(true)
+    requireFixture(modal.querySelector<HTMLButtonElement>('.modal-back')).click()
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it('keeps Cup launch out of an optional tuning visit', () => {
     const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save: vi.fn() }, { rematch: 'weekly-cup' })
     expect(modal.dataset.garageView).toBe('performance')

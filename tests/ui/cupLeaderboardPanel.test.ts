@@ -2,6 +2,8 @@
 import { waitForUpdate } from '../fixtures/waitForUpdate'
 import { describe, expect, it, vi } from 'vitest'
 import { CUP_RANKING, weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { TUNED_CUP_TUNING_REVISION } from '@/domain/race/weeklyCupConfiguration'
 import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
@@ -489,4 +491,18 @@ it('celebrates the first racer without a misleading top 100 percent label', asyn
     expect(panel.element.querySelector('.cup-racer-car-art')?.getAttribute('src')).toBeTruthy()
     expect(panel.element.querySelector('[data-action="cup-week-previous"]')?.getAttribute('aria-label')).toBe('Previous week')
   } finally { panel.cleanup() }
+})
+
+it('renders the server-recorded tuning on the board and personal best without inventing historical builds', async () => {
+  const old = { name: 'Past racer', car: 'red' as const, points: 30, timeMs: 70000, mine: false }
+  const playerTuning = { revision: TUNED_CUP_TUNING_REVISION, allocation: { ...DEFAULT_PLAYER_BUILDS.red, speed: 7, acceleration: 3 } }
+  const mine = { ...old, name: 'Test', timeMs: 80000, mine: true, playerTuning }
+  const cloud = { snapshot: () => ({ userId: '123' }),
+    cupLeaderboard: vi.fn(async () => ({ ranking: CUP_RANKING, entries: [old, mine], personalBest: mine })) } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'weekly-v2')
+  await waitForUpdate(() => expect(panel.element.querySelectorAll('.cup-racer-tuning')).toHaveLength(2))
+  for (const tuning of panel.element.querySelectorAll('.cup-racer-tuning'))
+    expect(tuning.textContent).toBe('SPD 7 · ACC 3 · HND 5 · BRK 5 · OFF 5')
+  expect(panel.element.querySelector('.cup-track-row')?.querySelector('.cup-racer-tuning')).toBeNull()
+  panel.cleanup()
 })

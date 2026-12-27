@@ -12,7 +12,7 @@ import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModa
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { weeklyCup, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
-import { VERIFIED_CUP_SCORING } from '@/domain/race/weeklyCupConfiguration'
+import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING } from '@/domain/race/weeklyCupConfiguration'
 import { newQuestLedger } from '@/domain/progression/quests'
 
 const officialTrack = OFFICIAL_CIRCUITS[0]?.track
@@ -594,12 +594,13 @@ it('opens season standings from the Cup hub starting with Red Fury on December 2
   } finally { vi.useRealTimers() }
 })
 
-it.each([true, false])('offers the compact rival picker only on the active verified Cup (verified=%s)', async verified => {
+it.each([VERIFIED_CUP_SCORING, TUNED_CUP_SCORING, undefined])('offers the compact rival picker only on the active verified Cup (scoring=%s)', async scoring => {
+  const verified = scoring !== undefined
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     vi.setSystemTime(Date.UTC(2026, 11, 14, 12))
     const week = Math.floor(Date.now() / 86400000)
-    const snapshot = { ...weeklyCup(week), ...(verified ? { scoring: VERIFIED_CUP_SCORING } : {}) }
+    const snapshot = { ...weeklyCup(week), ...(scoring ? { scoring } : {}) }
     const initial: AppSnapshot = { ...state([]), overlay: { type: 'cup', view: 'weekly' },
       weeklyCupMenu: { week, status: 'ready', courses: [], configuration: {
         schemaVersion: 1, source: 'published', revision: 'a'.repeat(64), snapshot,
@@ -615,6 +616,8 @@ it.each([true, false])('offers the compact rival picker only on the active verif
     overlay.querySelector<HTMLButtonElement>('[data-action="toggle-show-ghost"]')?.click()
     expect(callbacks.showGhost).toHaveBeenCalledExactlyOnceWith(false)
     expect(callbacks.startWeekly).not.toHaveBeenCalled()
+    expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain(scoring === TUNED_CUP_SCORING ?
+      'Garage tuning locked per run' : verified ? 'Stock performance' : 'Garage tuning allowed')
     expect(overlay.querySelector('.cup-race-caption')?.textContent).toBe(verified ? '10 of 10 runs remaining' : undefined)
     if (verified) {
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('5 retries per run')

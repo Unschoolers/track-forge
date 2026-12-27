@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
-import { VERIFIED_CUP_SCORING, cupDisplayTitle, cupExtraReward, cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { VERIFIED_CUP_SCORING, TUNED_CUP_SCORING, cupAllowsTuning, isVerifiedCup, cupDisplayTitle, cupExtraReward, cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
 const cup = weeklyCup(WEEKLY_CUP_START + 7)
 
@@ -75,6 +75,23 @@ it('binds verified scoring to a distinct immutable revision and rejects unknown 
     expect(decodeCupSnapshot({ ...cup, scoring })).toBeUndefined()
   }
   const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: verified }
+  expect(decodeWeeklyCupConfiguration(configuration)).toEqual(configuration)
+  expect(decodeWeeklyCupConfiguration({ ...configuration, source: 'bundled' })).toBeUndefined()
+})
+
+it('keeps stock verified revisions byte-identical and identifies the distinct tuned contract', () => {
+  const stock = { ...cup, scoring: VERIFIED_CUP_SCORING }
+  const tuned = { ...cup, scoring: TUNED_CUP_SCORING }
+  const legacy = [1, cup.week, cup.trackIds, cup.car, cup.special, cup.title,
+    cup.extraReward ? [cup.extraReward.skinId, cup.extraReward.topRank] : null, cup.reward, cup.podiumReward, cup.startsAt, cup.endsAt]
+  expect(cupSnapshotRevisionPayload(stock)).toBe(JSON.stringify([...legacy, ['scoring', 'verified-v1', null]]))
+  expect(cupSnapshotRevisionPayload(tuned)).toBe(JSON.stringify([...legacy, ['scoring', 'verified-tuned-v1', null]]))
+  expect(decodeCupSnapshot(tuned)).toEqual(tuned)
+  expect(isVerifiedCup(tuned)).toBe(true)
+  expect(cupAllowsTuning(tuned)).toBe(true)
+  expect(cupAllowsTuning(stock)).toBe(false)
+  expect(cupAllowsTuning(cup)).toBe(false)
+  const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: tuned }
   expect(decodeWeeklyCupConfiguration(configuration)).toEqual(configuration)
   expect(decodeWeeklyCupConfiguration({ ...configuration, source: 'bundled' })).toBeUndefined()
 })

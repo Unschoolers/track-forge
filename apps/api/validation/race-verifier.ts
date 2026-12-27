@@ -1,6 +1,7 @@
 import { CompiledReplayTracks } from './compiledReplayTracks'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { createRace } from '@/domain/race/raceFactory'
+import { resolvePlayerTuning } from '@/domain/race/playerTuning'
 import { recoverRacePlayer, stepSoloReplayTick, type RaceTickInput } from '@/domain/race/raceEngine'
 import { GhostRecording } from '@/application/race/ghostRecording'
 import { decodeControls, replayRandom, validSetup, type ReplayOutcome, type ReplaySetup } from '../src/verification/replayContract'
@@ -36,7 +37,7 @@ function validTick(state: RaceState, tick: number, player: RaceVehicle): boolean
     Number.isFinite(player.y) && Number.isFinite(player.z) && Number.isFinite(player.angle)
 }
 
-/** Headless stock solo time trial, fixed normal difficulty/default grid.
+/** Headless solo time trial using the server-issued build, fixed normal difficulty/default grid.
  * Bounded work; only authoritative inputs influence the simulation. */
 export async function simulateReplay(content: string, setup: ReplaySetup, rawControls: unknown): Promise<ReplayOutcome> {
   if (!validSetup(setup)) throw new Error('Invalid replay setup.')
@@ -47,7 +48,8 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
   // Cup lighting and weather are presentation-only in the current physics
   // contract; they are bound to the proof hash, not a separate simulation.
   const created = createRace({ path, routeKind, playerCar: setup.car, difficulty: 'normal', laps: setup.laps,
-    startRatio, reversed, recoveryCheckpoints })
+    startRatio, reversed, recoveryCheckpoints,
+    ...(setup.playerTuning ? { playerPhysics: resolvePlayerTuning(setup.car, setup.playerTuning) } : {}) })
   let state: RaceState = { ...created, phase: 'running', countdown: 0, vehicles: created.vehicles.filter(vehicle => vehicle.player) }
   const initial = state.vehicles[0]
   if (!initial) throw new Error('Missing replay player.')

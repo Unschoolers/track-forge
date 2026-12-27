@@ -1,5 +1,5 @@
 import { describeVerifiedRace } from '../racing/raceRecords.js'
-import { decodeRaceProof, raceProofHash } from './replayVerification.js'
+import { decodeRaceProof, raceProofHash, replayBuildIdentity } from './replayVerification.js'
 import type { ReplayWorkerRequest, VerifiedProof } from './replayVerifier.js'
 import { VerifierUnavailable } from './verifierFailure.js'
 
@@ -21,7 +21,7 @@ export function validatedReplayResult(value: unknown, input: ReplayWorkerRequest
       category.trackId !== session.trackId || category.revision !== session.revision ||
       category.physicsVersion !== session.physicsVersion || category.car !== session.setup.car ||
       category.laps !== session.setup.laps || category.mode !== 'time-trial' ||
-      category.difficulty !== 'normal' || category.build !== 'stock') throw new VerifierUnavailable('validation')
+      category.difficulty !== 'normal' || category.build !== replayBuildIdentity(session.setup)) throw new VerifierUnavailable('validation')
   const result = value as unknown as VerifiedProof
   describeVerifiedRace(result, input.receivedAt)
   return result

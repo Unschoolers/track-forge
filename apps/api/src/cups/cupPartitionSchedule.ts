@@ -4,7 +4,7 @@ import { decodeRacerRef, type RacerRef } from '../../../../src/domain/contentStu
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { decodeWeeklyCupConfiguration, VERIFIED_CUP_SCORING, isVerifiedCup, cupDisplayTitle, cupExtraReward, validCupRewardOverride, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeWeeklyCupConfiguration, isVerifiedCup, cupDisplayTitle, cupExtraReward, validCupRewardOverride, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { beginCupFinalization, decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { storeOfficialCupCourses } from './weeklyCupCourseStore.js'
 import { defaultWeeklyCup, isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -261,10 +261,10 @@ export async function initializePartitionedCupSchedule(config: ApiConfig, snapsh
 
 /** The scheduler can only stage built-in courses. No caller-supplied draft,
  * replacement, reward override or unverified scoring can enter this path. */
-export async function prepareDefaultCupSelection(config: ApiConfig, week: number) {
+export async function prepareDefaultCupSelection(config: ApiConfig, week: number, scoring: NonNullable<CupSnapshot['scoring']>) {
   const forecast = defaultWeeklyCup(week)
   const trackIds = await storeOfficialCupCourses(config, forecast.trackIds)
-  const manifest = openManifest({ ...forecast, trackIds, scoring: VERIFIED_CUP_SCORING }, true)
+  const manifest = openManifest({ ...forecast, trackIds, scoring }, true)
   return (window: CupEffectiveWindow, now: number, beforeWrite: () => void) => {
     if (!Number.isSafeInteger(now) || now + PARTITION_PUBLICATION_BUFFER_MS < window.startsAt)
       throw new Error('Automatic Cup is outside its scheduling window.')

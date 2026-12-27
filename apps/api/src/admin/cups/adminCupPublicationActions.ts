@@ -8,14 +8,14 @@ import { publishCupDraft, cancelScheduledCup } from './adminCupPublication.js'
 import { checkDedicatedCupStorage } from '../../cups/cupStorageReadiness.js'
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { renamePublishedCup } from '../../cups/weeklyCupManifestStore.js'
-import { isVerifiedCup, cupDisplayTitle } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
-import { cupPublicationReleasePolicy, requireCupPublicationRelease, cupRoundRulesReleasePolicy, cupVerifiedReleasePolicy } from '../../cups/cupPublicationRelease.js'
+import { cupAllowsTuning, isVerifiedCup, cupDisplayTitle } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { cupPublicationReleasePolicy, requireCupPublicationRelease, cupRoundRulesReleasePolicy, cupTunedReleasePolicy, cupVerifiedReleasePolicy } from '../../cups/cupPublicationRelease.js'
 
 export async function adminPublicationReadiness(config: ApiConfig, draft: CupDraft, now: number) {
   const preview = await previewCupPublication(config, draft, now)
   const receipt = await readCupPracticeReceipt(config, draft)
   const verified = isVerifiedCup(preview.configuration.snapshot)
-  const releasePolicy = verified ? cupVerifiedReleasePolicy() :
+  const releasePolicy = cupAllowsTuning(preview.configuration.snapshot) ? cupTunedReleasePolicy() : verified ? cupVerifiedReleasePolicy() :
     preview.configuration.snapshot.roundSettings ? cupRoundRulesReleasePolicy() : cupPublicationReleasePolicy()
   const practiceRecorded = receipt?.revision === preview.configuration.revision && receipt.draftId === draft.id &&
     preview.rounds.every((round, index) => round.contentDigest === receipt.courseDigests[index])

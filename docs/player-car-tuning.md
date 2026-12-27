@@ -191,3 +191,26 @@ Ordinary solo results offer Swap Car & Retry (primary after a win; Retry primary
 ### Weekly Cup preparation
 
 The Weekly Cup entry action opens the existing Tune screen with only the event's featured car. Starting with the saved build requires one tap; edited builds are saved atomically before starting, and failed saves prevent entry. Back returns to the Weekly Cup details without replacing a checkpoint. The confirmed start validates the week/account and reuses the existing leader download and race launch. Classic and Custom Cups retain stock-car behavior.
+
+
+### Verified Weekly Cup tuning
+The immutable `verified-tuned-v1` scoring contract uses the existing garage-v5
+point allocation (five integer attributes, 1–10 each, maximum 25 points). The
+featured car is fixed. Tune is the default preparation Garage tab and Appearance
+remains available. The player may select a different saved build for a new run,
+but a server-issued attempt records the allocation (including factory points)
+once. Subsequent round starts, retries and resumed runs use that exact allocation
+regardless of later preference edits. Training uses the same saved build or, if
+a run is unfinished, the frozen attempt build. Training does not issue official
+attempts, reserve sessions or change standings. The server verifies each race
+using the issued build, and the best leaderboard result retains that exact build;
+a later garage edit cannot change a published result.
+
+Existing `verified-v1` events (including the already-selected Red Fury), their
+standings, proof hashes and historical verifier builds stay stock. Existing
+published manifests remain immutable. New drafts and automatic future selections
+use tuned scoring after compatible native and web clients have been released
+through the protected promotion flow. Until then automatic scheduling preserves
+the stock contract rather than locking out existing clients. Owner-only draft
+certification remains stock and noncompetitive. No stored preference migration,
+player economy change or new reward path.

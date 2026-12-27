@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cupPublicationReleasePolicy, requireCupPublicationRelease, cupAdvanceReleasePolicy, requireCupAdvanceRelease, cupRoundRulesReleasePolicy, requireCupRoundRulesRelease, cupVerifiedReleasePolicy, requireCupVerifiedRelease } from '../../src/cups/cupPublicationRelease.js'
+import { cupPublicationReleasePolicy, requireCupPublicationRelease, cupAdvanceReleasePolicy, requireCupAdvanceRelease, cupRoundRulesReleasePolicy, requireCupRoundRulesRelease, cupVerifiedReleasePolicy, requireCupVerifiedRelease, cupTunedReleasePolicy, requireCupTunedRelease } from '../../src/cups/cupPublicationRelease.js'
 
 const policy = { github: '4031.1', play: '1250600' }
 beforeEach(() => {
@@ -87,4 +87,19 @@ it('requires exact protected verified-racing release floors before activation', 
   expect(() => requireCupVerifiedRelease({ releasePolicy: policy, releaseVerified: true })).not.toThrow()
   vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '4032.1')
   expect(cupVerifiedReleasePolicy()).toBeNull()
+})
+
+it('requires a tuning-compatible floor on every released client before tuned publication', () => {
+  for (const prefix of ['ADVANCE', 'CALENDAR', 'ROUND_RULES', 'VERIFIED', 'SHIFTED']) {
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_GITHUB_BUILD`, policy.github)
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_PLAY_BUILD`, policy.play)
+  }
+  expect(cupTunedReleasePolicy()).toBeNull()
+  vi.stubEnv('TRACKFORGE_CUP_TUNED_GITHUB_BUILD', policy.github)
+  expect(cupTunedReleasePolicy()).toBeNull()
+  vi.stubEnv('TRACKFORGE_CUP_TUNED_PLAY_BUILD', policy.play)
+  expect(cupTunedReleasePolicy()).toEqual(policy)
+  expect(() => requireCupTunedRelease({ releasePolicy: policy, releaseVerified: true })).not.toThrow()
+  vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '4032.1')
+  expect(cupTunedReleasePolicy()).toBeNull()
 })

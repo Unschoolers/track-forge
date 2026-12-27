@@ -6,8 +6,10 @@ import type { ScoreEntry, ScoreStore } from '@/application/ports/storage'
 import { RaceSession } from '@/application/race/raceSession'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { simulateReplay } from '../../apps/api/validation/race-verifier'
-import { decodeControls } from '@/domain/race/replayContract'
+import { TUNED_CUP_TUNING_REVISION } from '@/domain/race/weeklyCupConfiguration'
+import { decodeControls, type ReplaySetup } from '@/domain/race/replayContract'
 import { asTrackId, CAR_IDS, SURFACE_IDS } from '@/domain/model'
+import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { stepRace, type RaceStep } from '@/domain/race/raceEngine'
 import type { FeedbackPort } from '@/application/ports/feedback'
@@ -148,19 +150,25 @@ describe('RaceSession', () => {
     expect(verified.frames.at(-1)).toMatchObject({ x: player.x, y: player.y, z: player.z, angle: player.angle })
   })
 
-  it('captures a lossless stock run across frame boundaries, pause and accepted recovery for the server replay', async () => {
+  it.each([false, true])('captures a lossless run across frame boundaries, pause and accepted recovery (tuned Cup=%s)', async tuned => {
     const content = JSON.stringify({ format: 'trackforge-track', formatVersion: 1,
       track: { id: 'straight', name: 'Straight stage', routeKind: 'point-to-point', version: 8,
         points: Array.from({ length: 13 }, (_, i) => ({ x: i * 100, y: 0, surface: 'street' })),
         trees: [], terrain: { cellSize: 32, cells: [] } } })
     const parsed = await parseSharedTrackImport(content)
     if (!parsed.ok) throw new Error(parsed.message)
+    const course = tuned ? freezeCupCourse(parsed.track, `official-event-${'c'.repeat(64)}`) : parsed.track
+    const replayContent = tuned ? JSON.stringify(course) : content
     const { store } = createScoreStore()
     const random = { next: vi.fn(() => 0.5) }
     const session = new RaceSession({ scoreStore: store, random, feedback: createFeedback() })
-    const replaySetup = { car: 'blue' as const, laps: 1, seed: 123 }
-    session.startProofCapture(parsed.track, replaySetup)
+    const replaySetup: ReplaySetup = { car: 'blue', laps: 1, seed: 123,
+      ...(tuned ? { cup: { attemptId: '11111111-1111-4111-8111-111111111111', revision: 'a'.repeat(64), roundIndex: 0,
+        lighting: course.lighting, weather: 'clear' }, playerTuning: createPlayerTuning({ revision: TUNED_CUP_TUNING_REVISION,
+        allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } }) } : {}) }
+    session.startProofCapture(course, replaySetup)
     expect(session.snapshot().setup).toMatchObject({ car: 'blue', difficulty: 'normal', mode: 'time-trial', laps: 1 })
+    expect(session.snapshot().setup?.playerTuning).toEqual(replaySetup.playerTuning)
     expect(session.snapshot().state?.vehicles).toHaveLength(1)
     expect(session.proofCaptureResult()).toEqual({ status: 'recording' })
     expect(session.snapshot().playerRecovered).toBe(false)
@@ -186,15 +194,14 @@ describe('RaceSession', () => {
     const decoded = decodeControls(captured.controls)
     expect(decoded.ticks).toBe(session.snapshot().state?.tick)
     expect(decoded.controls.filter(row => row[4] === 1)).toHaveLength(1)
-    const verified = await simulateReplay(content, replaySetup, captured.controls)
-    expect(verified.finished).toBe(true)
+    const verified = await simulateReplay(replayContent, replaySetup, captured.controls)
     if (!verified.finished) throw new Error(verified.reason)
     expect(verified.ticks).toBe(decoded.ticks)
     expect(verified.timeMicros).toBe(Math.round((session.snapshot().result?.playerTime ?? 0) * 1_000_000))
     expect(random.next).not.toHaveBeenCalled()
     session.restart()
     expect(session.proofCaptureResult()).toBeNull()
-    session.startProofCapture(parsed.track, replaySetup)
+    session.startProofCapture(course, replaySetup)
     session.stop()
     expect(session.proofCaptureResult()).toBeNull()
   })

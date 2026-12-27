@@ -3,7 +3,7 @@ import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFenc
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { describeVerifiedRace, MAX_GHOST_BYTES } from '../racing/raceRecords.js'
 import { digest } from '../tracks/trackBackup.js'
-import { decodeRaceProof, raceProofHash } from '../verification/replayVerification.js'
+import { decodeRaceProof, raceProofHash, replayBuildIdentity } from '../verification/replayVerification.js'
 import type { VerifiedProof } from '../verification/replayWorker.js'
 import { readStoredProof, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
@@ -35,7 +35,7 @@ function requireVerifiedIdentity(job: CupProofAdmissionJob, proof: VerifiedProof
       proof.finishedAt !== job.receivedAt || category.trackId !== session.trackId ||
       category.revision !== session.revision || category.physicsVersion !== session.physicsVersion ||
       category.car !== session.setup.car || category.laps !== session.setup.laps ||
-      category.mode !== 'time-trial' || category.difficulty !== 'normal' || category.build !== 'stock' ||
+      category.mode !== 'time-trial' || category.difficulty !== 'normal' || category.build !== replayBuildIdentity(session.setup) ||
       proof.proofHash !== raceProofHash(session, decodeRaceProof(session.sessionId, job.raw).controls))
     throw new Error('Verified Cup result differs from the admitted proof.')
 }

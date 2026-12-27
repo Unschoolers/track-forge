@@ -13,6 +13,8 @@ import { readSeasonChampionship } from '../../src/cups/seasonChampionship.js'
 import { cupLeaderboardHandler } from '../../src/cups/cupLeaderboardRoutes.js'
 import { cupLeaderboardAvatars } from '../../src/cups/cupLeaderboardAvatars.js'
 import { readVerifiedLeaderGhost } from '../../src/cups/cupVerifiedLeaderGhost.js'
+import { assertCupScoringManifest } from '../../src/cups/cupVerifiedScore.js'
+import { verifiedRound } from '../../src/cups/cupVerifiedRoundStore.js'
 import { cupRevision } from '../../src/cups/cupContentSafety.js'
 import { readReportedCupContent, hideReportedCupContent, readReportedCupReviewMetadata } from '../../src/cups/cupReportedContent.js'
 import { erasePartitionedCupStep } from '../../src/cups/cupPartitionErasure.js'
@@ -37,14 +39,14 @@ import { digest } from '../../src/tracks/trackBackup.js'
 import { creatorSafetyKey } from '../../src/moderation/publicContentSafety.js'
 import { processPartitionedCupProof } from '../../src/cups/cupPartitionProof.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
-import { decodeRaceProof, physicsVersion, raceProofHash, type RaceProofSession } from '../../src/verification/replayVerification.js'
+import { decodeRaceProof, physicsVersion, raceProofHash, replayBuildIdentity, type RaceProofSession } from '../../src/verification/replayVerification.js'
 import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
 import { verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { decodeCupLeaderboard, SOLO_WEEKLY_BOARD, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { racerCardRarity } from '../../../../src/domain/progression/racerCards.js'
-import { VERIFIED_CUP_SCORING, cupExtraReward, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { VERIFIED_CUP_SCORING, TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, cupExtraReward, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
 import { createCupRepository } from '../../src/cups/cupPartitionRepository.js'
@@ -52,6 +54,8 @@ import { commitPartitionedCupMutation, editScheduledCupRacer, editScheduledCupRe
 import { CUP_SCHEDULE_LOCK_ID } from '../../src/cups/cupScheduleLock.js'
 import type { CupReward } from '../../../../src/domain/race/weeklyEvents.js'
 import { readCupManifest, renamePublishedCup } from '../../src/cups/weeklyCupManifestStore.js'
+import { readRemoteCupCourse } from '../../src/cups/weeklyCupCourseStore.js'
+import type { PlayerTuning } from '../../src/verification/replayContract.js'
 import { changeCupLifecycle, readCupLifecycle, readLegacyCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
@@ -89,7 +93,7 @@ vi.mock('../../src/auth/playerNames.js', async importOriginal => ({
 vi.mock('../../src/verification/replayVerification.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/verification/replayVerification.js')>(),
   physicsVersion: vi.fn(async (pinned?: string) => pinned ?? 'a'.repeat(64)),
-  createRaceProofSession: async (userId: string, trackId: string, revision: string, { cupPhysicsVersion, ...race }: Pick<RaceProofSession['setup'], 'car' | 'laps' | 'cup'> & { cupPhysicsVersion?: string }, now: number): Promise<RaceProofSession> => ({
+  createRaceProofSession: async (userId: string, trackId: string, revision: string, { cupPhysicsVersion, ...race }: Pick<RaceProofSession['setup'], 'car' | 'laps' | 'cup' | 'playerTuning'> & { cupPhysicsVersion?: string }, now: number): Promise<RaceProofSession> => ({
     sessionId: randomUUID(), userId, trackId, revision, physicsVersion: cupPhysicsVersion ?? await physicsVersion(), issuedAt: now, expiresAt: now + 900_000,
     setup: { ...race, seed: 1 },
   }),
@@ -310,20 +314,20 @@ function verifiedResult(request: ReplayWorkerRequest, micros: number): VerifiedP
     proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, raw).controls),
     category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
       car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
-      build: 'stock', direction: 'forward', routeKind: 'circuit' },
+      build: replayBuildIdentity(session.setup), direction: 'forward', routeKind: 'circuit' },
     frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
       { t: micros / 1_000_000, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
 }
 
-async function finishRound(userId: string, micros: number, time: number) {
+async function finishRound(userId: string, micros: number, time: number, playerTuning?: PlayerTuning) {
   const ref = { week, userId }
-  const issued = await issuePartitionedCupRound(config, ref, () => time)
+  const issued = await issuePartitionedCupRound(config, ref, () => time, undefined, playerTuning)
   const { sessionId } = requireFixture(issued.session)
   const raw = JSON.stringify({ version: 1, sessionId, controls: [[60, 0, 1, 0, 0]] })
   const job = await admitPartitionedCupProof(config, { ...ref, sessionId, raw }, () => time + 1000)
   const proofRef = { ...ref, jobId: job.id }
   await processPartitionedCupProof(config, proofRef, () => time + 2000, async request => verifiedResult(request, micros))
-  return { proofRef, issued }
+  return { proofRef, issued, job }
 }
 
 it('recovers a pre-deploy proof and pins new entrants and restarts to its original verifier', async () => {
@@ -507,6 +511,54 @@ function boardRequest(method: 'GET' | 'POST', responseMode?: string, body?: Reco
     ...(responseMode ? { response: responseMode } : {}), ...extra }), text: async () => JSON.stringify(body) } as unknown as HttpRequest
 }
 const boardContext = { error: vi.fn() } as unknown as InvocationContext
+
+it('freezes the chosen build across two official rounds and publishes only the best complete run build', async () => {
+  const secondTrack = `official-event-${digest('second-tuned-course')}`
+  const secondContent = JSON.stringify({ id: secondTrack, origin: 'seeded', lighting: 'night', routeKind: 'circuit' })
+  const secondCourse = { trackId: secondTrack, content: secondContent, contentDigest: digest(secondContent) }
+  vi.mocked(readRemoteCupCourse).mockImplementation(async (_config, id) => id === trackId ? course : secondCourse)
+  const tunedCup: CupSnapshot = { ...competitive, scoring: TUNED_CUP_SCORING,
+    trackIds: [trackId, secondTrack], roundSettings: [{ laps: 1, lighting: 'day', weather: 'clear' }, { laps: 1, lighting: 'night', weather: 'clear' }] }
+  const manifest = await initializePartitionedCupSchedule(config, tunedCup, effectiveWindow, now)
+  const ref = { week, userId: '222' }
+  const firstTuning = { revision: TUNED_CUP_TUNING_REVISION, allocation: { speed: 8, acceleration: 8, handling: 3, braking: 3, offroad: 3 } }
+  const nextTuning = { ...firstTuning, allocation: { speed: 5, acceleration: 5, handling: 5, braking: 5, offroad: 5 } }
+  const time = effectiveWindow.startsAt + 10_000
+  await expect(issuePartitionedCupRound(config, ref, () => time)).rejects.toMatchObject({ status: 400 })
+  const first = await finishRound(ref.userId, 100_000, time, firstTuning)
+  expect(first.issued.session?.setup.playerTuning).toEqual(firstTuning)
+  const verified = verifiedResult({ ...first.job, content: courseContent }, 100_000)
+  expect(() => verifiedRound(first.job, { ...verified, category: { ...verified.category, build: 'stock' } }, 1)).toThrow('differs from the admitted proof')
+  await commitPartitionedCupOutcome(config, first.proofRef)
+  await expect(issuePartitionedCupRound(config, ref, () => time + 5000, undefined, nextTuning)).rejects.toMatchObject({ status: 409 })
+  const second = await finishRound(ref.userId, 100_000, time + 5000)
+  expect(second.issued.session?.setup.playerTuning).toEqual(firstTuning)
+  const completed = await commitPartitionedCupOutcome(config, second.proofRef)
+  const { playerTuning: _tuning, ...untunedAttempt } = completed.attempt
+  expect(() => assertCupScoringManifest({ ...completed, attempt: untunedAttempt }, tunedCup, manifest.revision)).toThrow('differs from its manifest')
+  const address = verifiedCupScoreAddress(ref.userId, week)
+  expect(rows.get(address.id)).toMatchObject({ timeMs: 200, playerTuning: firstTuning })
+  const fresh = await restartPartitionedCup(config, ref, completed.attempt.id, () => time + 10_000, nextTuning)
+  expect(fresh.attempt.playerTuning).toEqual(nextTuning)
+  const slowerFirst = await finishRound(ref.userId, 200_000, time + 11_000)
+  await commitPartitionedCupOutcome(config, slowerFirst.proofRef)
+  const slowerSecond = await finishRound(ref.userId, 200_000, time + 16_000)
+  await commitPartitionedCupOutcome(config, slowerSecond.proofRef)
+  expect(rows.get(address.id)).toMatchObject({ timeMs: 200, playerTuning: firstTuning })
+  const result = await cupLeaderboardHandler(boardRequest('GET'), boardContext)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ entries: [{ timeMs: 200, playerTuning: firstTuning }], personalBest: { playerTuning: firstTuning } })
+  expect(query.mock.calls.some(([spec]) => spec.query.includes('c.playerTuning'))).toBe(true)
+  const configuration = { schemaVersion: 1 as const, source: 'published' as const, snapshot: tunedCup, revision: manifest.revision }
+  const score = requireFixture(rows.get(address.id))
+  expect(await readVerifiedLeaderGhost(config, { viewer: '111', configuration, roundIndex: 0 })).not.toBeNull()
+  rows.set(address.id, { ...score, playerTuning: nextTuning })
+  await expect(readVerifiedLeaderGhost(config, { viewer: '111', configuration, roundIndex: 0 })).rejects.toThrow('published receipt')
+  rows.set(address.id, { ...score, moderated: true })
+  const hidden = decodeCupLeaderboard((await cupLeaderboardHandler(boardRequest('GET'), boardContext)).jsonBody)
+  expect(hidden?.entries[0]?.name).toBe('Hidden racer')
+  expect(hidden?.entries[0]?.playerTuning).toBeUndefined()
+})
 
 it('serves the dedicated leaderboard, pins the verified ghost and hides it using the reported revision', async () => {
   const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)

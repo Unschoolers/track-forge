@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
-import { decodeControls, MAX_REPLAY_TICKS, ReplayControls, replayRandom } from '../../src/verification/replayContract.js'
+import { decodeControls, decodeReplaySetup, MAX_REPLAY_TICKS, ReplayControls, replayRandom } from '../../src/verification/replayContract.js'
 import { digest } from '../../src/tracks/trackBackup.js'
+import { PLAYER_TUNING_REVISION } from '../../../../src/domain/race/playerTuningContract.js'
 import type { ReplayOutcome, ReplaySetup } from '../../src/verification/replayContract.js'
 
 const compiled = new URL('../../dist/apps/api/src/verification/replayVerification.js', import.meta.url).href
@@ -97,6 +98,40 @@ it('binds official Cup settings and attempt identity while preserving the legacy
   expect(raceProofHash(legacy, controls)).toBe(digest(JSON.stringify([1, legacy.sessionId, legacy.userId, legacy.trackId,
     legacy.physicsVersion, legacy.revision, legacy.setup.car, legacy.setup.laps, legacy.setup.seed, controls])))
   await expect(createRaceProofSession('111', digest('track'), digest(content), { car: 'blue', laps: 6, cup }, now)).rejects.toThrow('Invalid race session')
+})
+
+it('binds immutable Cup tuning to server proof identity and simulates its actual physics', async () => {
+  const { createRaceProofSession, replayBuildIdentity, raceProofHash, verifyRaceProof } = await import(compiled)
+  const { simulateReplay } = await import(engine) as { simulateReplay(c: string, s: ReplaySetup, inputs: unknown): Promise<ReplayOutcome> }
+  const content = JSON.stringify({ ...JSON.parse(track).track, id: `official-event-${'a'.repeat(64)}`, origin: 'seeded', lighting: 'day' })
+  const cup = { attemptId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', revision: digest('tuned cup'), roundIndex: 0, lighting: 'day' as const, weather: 'clear' as const }
+  const playerTuning = { revision: PLAYER_TUNING_REVISION, allocation: { speed: 8, acceleration: 8, handling: 3, braking: 3, offroad: 3 } }
+  const session = await createRaceProofSession('111', digest('track'), digest(content), { car: 'blue', laps: 1, cup, playerTuning }, now)
+  const stock = { ...session, setup: { car: session.setup.car, laps: 1, seed: session.setup.seed, cup } }
+  const tunedResult = await simulateReplay(content, session.setup, [[3600, 0, 1, 0, 0]])
+  const stockResult = await simulateReplay(content, stock.setup, [[3600, 0, 1, 0, 0]])
+  expect(tunedResult.finished && stockResult.finished).toBe(true)
+  if (!tunedResult.finished || !stockResult.finished) throw new Error('Cup stage did not finish.')
+  expect(tunedResult.ticks).toBeLessThan(stockResult.ticks)
+  const controls = [[tunedResult.ticks, 0, 1, 0, 0]] as const
+  const raw = JSON.stringify({ version: 1, sessionId: session.sessionId, controls })
+  const verified = await verifyRaceProof(session, '111', content, raw, now + 60_000)
+  expect(verified.category.build).toBe(replayBuildIdentity(session.setup))
+  expect(verified.category.build).not.toBe('stock')
+  expect(verified.frames).toEqual(tunedResult.frames)
+  expect(verified.proofHash).not.toBe(raceProofHash(stock, controls))
+  expect(raceProofHash(stock, controls)).toBe(digest(JSON.stringify([1, stock.sessionId, stock.userId, stock.trackId,
+    stock.physicsVersion, stock.revision, stock.setup.car, stock.setup.laps, stock.setup.seed, 'weekly-cup-v1',
+    cup.attemptId, cup.revision, cup.roundIndex, cup.lighting, cup.weather, controls])))
+  const changed = { ...session.setup, playerTuning: { ...playerTuning, allocation: { ...playerTuning.allocation, speed: 7, braking: 4 } } }
+  expect(raceProofHash({ ...session, setup: changed }, controls)).not.toBe(verified.proofHash)
+  const { cup: _cup, ...ranked } = session.setup
+  expect(decodeReplaySetup(ranked)).toBeUndefined()
+  for (const invalid of [null, { ...playerTuning, extra: 1 }, { ...playerTuning, allocation: { ...playerTuning.allocation, speed: 10 } },
+    { ...playerTuning, revision: 'future' }, { ...playerTuning, allocation: { ...playerTuning.allocation, speed: 1.5 } }]) {
+    expect(decodeReplaySetup({ ...session.setup, playerTuning: invalid })).toBeUndefined()
+  }
+  await expect(verifyRaceProof(session, '111', content, JSON.stringify({ version: 1, sessionId: session.sessionId, controls, playerTuning }), now + 60_000)).rejects.toThrow('envelope')
 })
 
 it('runs the exact archived Cup verifier while ranked sessions remain on the live build', async () => {

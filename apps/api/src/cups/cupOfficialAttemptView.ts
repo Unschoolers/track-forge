@@ -78,6 +78,7 @@ export async function readOfficialAttemptView(config: ApiConfig, ref: OrderedAtt
   const { attempt } = row
   return { status, week: attempt.week, revision: attempt.revision, attemptId: attempt.id,
     physicsVersion: attempt.physicsVersion, endsAt: Math.min(endsAt, attempt.endsAt),
+    ...(attempt.playerTuning ? { playerTuning: attempt.playerTuning } : {}),
     roundCount: attempt.rounds.length, roundTimesMs: row.receipts.map(entry => verifiedCupRoundTimeMs(entry.receipt.timeMicros)),
     ...cupAllowances(cupStartsUsed(row), row.restartsUsed ?? 0, attempt.rounds.length, row.issuedCount),
     roundRestartRequired: Boolean(row.roundIssued || row.session),

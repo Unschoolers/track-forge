@@ -249,3 +249,24 @@ The first ticket pins the server verifier digest on the Cup gate in the same con
 The Backend workflow on main builds a rolling `trackforge-cup-verifiers` archive from prior main releases of that workflow. Initial packaging scans available API packages, including builds whose post-deployment checks failed. Later packages carry forward the verified modules by digest. Each archive is retained for 90 days and renewed on the next main package. The deployed API has its own copy and requires no GitHub access.
 
 Before a physics-changing client release, verify parity with the active Cup or wait for rollover. Restoring server modules does not change the simulation inside an installed client. To roll back, retain the archive and serve all outstanding digests until their submissions drain. If historical artifacts have expired, recover the original modules from a trusted deployed package, verify their digests against the affected sessions and restore the archive before publishing. Never accept a replacement digest, remove a reservation or award a provisional time to force closure.
+
+
+## Verified tuned Cup contract
+`verified-tuned-v1` is a distinct immutable scoring identity; `verified-v1`
+and all historical canonical revision and proof bytes remain unchanged. For a
+tuned attempt the authenticated issue/restart command supplies the validated
+garage-v5 allocation; only new attempts can select it. The server-owned attempt
+and every ticket bind it, and proof hashing adds a canonical tuning identity.
+The proof remains a control tape only. The verifier resolves the same existing
+player-physics mapping as the game, using the pin for that Cup. Round receipt
+admission, score derivation and leaderboard projection compare/retain the
+frozen allocation. The score remains comparable against other builds in that
+same revision; round restarts never replace the build or increase quotas.
+
+Protected release promotion records the tuning-capable GitHub/Play floors
+(`cup-tuned-v1`); tuned drafts cannot publish until all released clients are
+compatible, and the automatic successor stays stock if promotion missed its
+publication window. Do not rewrite active or already published manifests.
+Retain pinned verifier artifacts during deployment. Rollback must continue
+serving any admitted tuned attempts with their original verifier build; revert
+client/server code only before a tuned Cup has been published.

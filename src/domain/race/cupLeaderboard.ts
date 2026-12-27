@@ -5,6 +5,7 @@ export { isWeeklyCupId, WEEKLY_CUP_START } from './weeklyEvents.js'
 import { periodIds } from '../progression/quests.js'
 import { podiumOutfit } from '../progression/outfits.js'
 import { decodeProfileAvatar, type ProfileAvatar } from '../progression/profileAvatarIdentity.js'
+import { decodeCupPlayerTuning, type PlayerTuning } from './replayContract.js'
 
 /** Fixed, versioned public categories. Bump the version when the courses or race rules change. */
 const LEGACY_FIXED_CUP_BOARDS = {
@@ -98,6 +99,7 @@ export interface CupBoardEntry {
   readonly mine: boolean
   readonly moderation?: CupEntryModeration
   readonly avatar?: CupRacerAvatar
+  readonly playerTuning?: PlayerTuning
 }
 export interface CupEntryModeration { readonly entryId: string; readonly revision: string }
 export interface RankedCupEntry extends CupBoardEntry { readonly rank: number }
@@ -192,9 +194,11 @@ function decodeEntry(value: unknown): CupBoardEntry | undefined {
   const target = value.moderation
   const moderation = !value.mine && object(target) && isDigest(target.entryId) && isDigest(target.revision)
     ? { entryId: target.entryId, revision: target.revision } : undefined
-  const rawAvatar = value.avatar
-  const avatar = decodeProfileAvatar(rawAvatar)
-  return { ...(moderation ? { moderation } : {}), ...(avatar ? { avatar } : {}), name: value.name, car: value.car, points: value.points, timeMs: value.timeMs, mine: value.mine }
+  const avatar = decodeProfileAvatar(value.avatar)
+  const playerTuning = decodeCupPlayerTuning(value.playerTuning)
+  if (value.playerTuning !== undefined && !playerTuning) return undefined
+  return { ...(moderation ? { moderation } : {}), ...(avatar ? { avatar } : {}), ...(playerTuning ? { playerTuning } : {}),
+    name: value.name, car: value.car, points: value.points, timeMs: value.timeMs, mine: value.mine }
 }
 export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined {
   if (!object(value) || !Array.isArray(value.entries) || value.entries.length > 25) return undefined

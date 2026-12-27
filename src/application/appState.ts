@@ -71,7 +71,7 @@ export type OptionsOverlay = {
   readonly raceSetupReturn?: RaceSetupReturn
 }
 
-type GarageOverlay = { readonly type: 'garage'; readonly shop?: 'home' | 'paint' | 'collection'; readonly restoreTab?: 'paint' | 'collection'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly restoreShop?: ShopAppearance; readonly car?: CarId; readonly stockCup?: true; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
+type GarageOverlay = { readonly type: 'garage'; readonly shop?: 'home' | 'paint' | 'collection'; readonly restoreTab?: 'paint' | 'collection'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly restoreShop?: ShopAppearance; readonly car?: CarId; readonly stockCup?: true; readonly tunedCup?: true; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
 
 export type InboxNotificationNavigation = InboxNotificationTarget & { readonly owner: string; readonly epoch: number | undefined }
 

@@ -3,11 +3,13 @@ import { HttpError } from '../../src/http/http.js'
 import { LocalVerifier } from '../../src/verification/localVerifier.js'
 import { RemoteVerifier } from '../../src/verification/remoteVerifier.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
-import { raceProofHash } from '../../src/verification/replayVerification.js'
+import { raceProofHash, replayBuildIdentity } from '../../src/verification/replayVerification.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
 import { VerifierCircuit } from '../../src/verification/verifierCircuit.js'
 import { backendExceptionDetails } from '../../src/infrastructure/backendException.js'
+import { decodeVerifierRequest } from '../../src/verification/verifierServiceContract.js'
+import { TUNED_CUP_TUNING_REVISION } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 
 const now = 1_800_000_000_000
 const content = '{}'
@@ -39,6 +41,23 @@ it('uses the authenticated remote transport and checks the exact proof and frame
   await expect(client.verify(input)).rejects.toMatchObject({ status: 503 })
   await expect(client.verify(input)).rejects.toMatchObject({ status: 503 })
   expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('transports a validated frozen Cup build and refuses a result for a different build', async () => {
+  const playerTuning = { revision: TUNED_CUP_TUNING_REVISION, allocation: { speed: 8, acceleration: 8, handling: 3, braking: 3, offroad: 3 } }
+  const cup = { attemptId: session.sessionId, revision: digest('cup selection'), roundIndex: 0, lighting: 'day' as const, weather: 'clear' as const }
+  const tunedSession = { ...session, setup: { ...session.setup, cup, playerTuning } }
+  const tunedInput = { ...input, session: tunedSession }
+  const tunedResult = { ...result, proofHash: raceProofHash(tunedSession, controls),
+    category: { ...result.category, build: replayBuildIdentity(tunedSession.setup) } }
+  expect(decodeVerifierRequest(JSON.stringify(tunedInput))).toEqual(tunedInput)
+  expect(() => decodeVerifierRequest(JSON.stringify({ ...input, session: { ...session, setup: { ...session.setup, playerTuning } } }))).toThrow('Invalid verifier setup')
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ kind: 'verified', result: tunedResult }))
+  const remote = new RemoteVerifier(config, send)
+  expect(await remote.verify(tunedInput)).toEqual(tunedResult)
+  expect(send).toHaveBeenCalledWith(config().url, expect.objectContaining({ body: JSON.stringify(tunedInput) }))
+  send.mockResolvedValueOnce(Response.json({ kind: 'verified', result: { ...tunedResult, category: result.category } }))
+  await expect(remote.verify(tunedInput)).rejects.toMatchObject({ status: 503 })
 })
 
 it('preserves only definitive rejections and sheds overload without retrying', async () => {

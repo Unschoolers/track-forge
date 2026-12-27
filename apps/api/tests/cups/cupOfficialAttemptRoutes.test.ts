@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { WEEKLY_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
-import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { admitGoogleCupParticipation } from '../../src/auth/guestLink.js'
 import { registeredGameUser } from '../../src/auth/auth.js'
 import { HttpError } from '../../src/http/httpError.js'
@@ -40,6 +40,8 @@ const snapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
 const revision = cupSnapshotRevision(snapshot)
 const sessionId = '11111111-1111-4111-8111-111111111111'
 const base = { protocol: 1, week, revision }
+const playerTuning = { revision: TUNED_CUP_TUNING_REVISION,
+  allocation: { speed: 6, acceleration: 5, handling: 5, braking: 4, offroad: 5 } }
 const suspended = vi.fn(async () => false)
 function request(body: Record<string, unknown>, method = 'POST') {
   return { method, query: new URLSearchParams(), headers: new Headers(), text: async () => JSON.stringify(body) } as unknown as HttpRequest
@@ -93,6 +95,13 @@ it('accepts only an exact verified manifest, never a legacy or bundled fallback'
   expect(issueOfficialCupRound).not.toHaveBeenCalled()
 })
 
+it('rejects tuning for an active stock manifest before participation or issuance', async () => {
+  const response = await cupOfficialAttemptHandler(request({ ...base, action: 'issue', playerTuning }), context)
+  expect(response.status).toBe(400)
+  expect(admitGoogleCupParticipation).not.toHaveBeenCalled()
+  expect(issueOfficialCupRound).not.toHaveBeenCalled()
+})
+
 it('returns only the authenticated owner view and permits accepted recovery after suspension', async () => {
   suspended.mockResolvedValue(true)
   expect((await cupOfficialAttemptHandler(request({ ...base, action: 'issue' }), context)).status).toBe(403)
@@ -128,6 +137,21 @@ function partitionedCommand() {
   vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(next), snapshot, revision, _etag: 'new', admission: 'locked' })
   return { protocol: 1, week: next, revision }
 }
+
+it('passes an allocation to the new run only for a tuned verified manifest', async () => {
+  const week = FIRST_PARTITIONED_CUP_WEEK
+  const tuned = { ...weeklyCup(week), scoring: TUNED_CUP_SCORING }
+  const revision = cupSnapshotRevision(tuned)
+  vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(week), snapshot: tuned, revision, _etag: 'new', admission: 'locked' })
+  const ref = { userId: '111', week }
+  const base = { protocol: 1, week, revision }
+  expect((await cupOfficialAttemptHandler(request({ ...base, action: 'issue', playerTuning }), context)).status).toBe(200)
+  expect(issuePartitionedCupRound).toHaveBeenCalledWith(expect.anything(), ref, expect.any(Function), undefined, playerTuning)
+  expect((await cupOfficialAttemptHandler(request({ ...base, action: 'restart', attemptId: sessionId, playerTuning }), context)).status).toBe(200)
+  expect(restartPartitionedCup).toHaveBeenCalledWith(expect.anything(), ref, sessionId, expect.any(Function), playerTuning)
+  expect((await cupOfficialAttemptHandler(request({ ...base, action: 'restart-round', sessionId, playerTuning }), context)).status).toBe(400)
+  expect(issuePartitionedCupRound).toHaveBeenCalledOnce()
+})
 
 it.each(['legacy', 'partitioned'] as const)('logs a verifier outage safely for the %s Cup proof route', async storage => {
   const command = storage === 'partitioned' ? partitionedCommand() : base

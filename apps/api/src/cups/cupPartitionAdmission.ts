@@ -7,9 +7,10 @@ import { registerCupOwner } from './cupOwnerInventory.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createRaceProofSession, physicsVersion } from '../verification/replayVerification.js'
-import { createCupAttempt, cupRoundAuthorization } from './cupAttempt.js'
+import { createCupAttempt, cupRoundAuthorization, requireSameAttemptTuning } from './cupAttempt.js'
+import type { PlayerTuning } from '../verification/replayContract.js'
 import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
-import { issueOrderedCupSession, newOrderedCupAttempt, bindOrderedCupProof, finishedAttemptIncludes, cupStartsUsed, type OrderedAttemptRef } from './cupOrderedAttempt.js'
+import { issueOrderedCupSession, newOrderedCupAttempt, bindOrderedCupProof, finishedAttemptIncludes, cupStartsUsed, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import { canonicalProof, cupProofJobId, newCupProofAdmission, requireSameIntent, cupProofReservation } from './cupProofAdmissionStore.js'
 import { cupProofWriterToken, matchingCupProofWriter } from './cupProofGate.js'
 import { reserveCupProofWriter, reapUnstartedCupWriters } from '../../../../src/domain/race/cupLifecycle.js'
@@ -46,7 +47,8 @@ function pinFirstBuild(context: ParticipantContext, version: string): Participan
   return { ...context, gate: { ...gate, document: { ...gate.document, physicsVersion: version } } }
 }
 
-async function freshAttempt(config: ApiConfig, ref: OrderedAttemptRef, context: ParticipantContext, clock: () => number, version: string) {
+async function freshAttempt(config: ApiConfig, ref: OrderedAttemptRef, context: ParticipantContext, clock: () => number,
+  { version, playerTuning }: { version: string; playerTuning: PlayerTuning | undefined }) {
   const configuration = await partitionSelection(context.repository, context.gate)
   if (!isVerifiedCup(configuration.snapshot)) cupConflict('Verified Cup selection unavailable.')
   const courses = await Promise.all(configuration.snapshot.trackIds.map(async trackId => {
@@ -55,21 +57,26 @@ async function freshAttempt(config: ApiConfig, ref: OrderedAttemptRef, context: 
     return course
   }))
   return newOrderedCupAttempt(createCupAttempt({ userId: ref.userId, configuration, courses,
-    physicsVersion: version, now: clock() }))
+    physicsVersion: version, now: clock(), playerTuning }))
+}
+
+function cannotIssueRound(current: OrderedCupAttempt): boolean {
+  return Boolean(current.retired || current.abandoning || current.pendingJobId || current.receipts.length === current.attempt.rounds.length)
 }
 
 /** Internal until Phase 3 inventory/deletion integration. Gate and attempt CAS
  * serialize session issuance with closure, proof admission and restarts. */
-export async function issuePartitionedCupRound(config: ApiConfig, ref: OrderedAttemptRef, clock = Date.now, replaceSessionId?: string) {
+export async function issuePartitionedCupRound(config: ApiConfig, ref: OrderedAttemptRef, clock = Date.now, replaceSessionId?: string, playerTuning?: PlayerTuning) {
   for (let retry = 0; retry < PARTITION_RETRIES; retry++) {
     const context = await observeParticipant(config, ref)
     await requireParticipantAccount(config, ref)
     requireOpenGate(context.gate, clock())
     const current = context.participant?.row
-    if (!current) await registerCupOwner(config, ref)
-    if (current && (current.retired || current.abandoning || current.pendingJobId || current.receipts.length === current.attempt.rounds.length)) return current
+    if (current) requireSameAttemptTuning(current.attempt, playerTuning)
+    if (current && cannotIssueRound(current)) return current
     const version = await entrantVersion(context)
-    const row = current ?? await freshAttempt(config, ref, context, clock, version)
+    const row = current ?? await freshAttempt(config, ref, context, clock, { version, playerTuning })
+    if (!current) await registerCupOwner(config, ref)
     const now = clock()
     const authorization = cupRoundAuthorization(row.attempt, { userId: ref.userId, roundIndex: row.receipts.length,
       activeWeek: ref.week, activeRevision: context.gate.document.revision, physicsVersion: version, now })
@@ -139,17 +146,20 @@ async function requireRestartReady(context: ParticipantContext, ref: OrderedAtte
   return row
 }
 
-export async function restartPartitionedCup(config: ApiConfig, ref: OrderedAttemptRef, expectedId: string, clock = Date.now) {
+export async function restartPartitionedCup(config: ApiConfig, ref: OrderedAttemptRef, expectedId: string, clock = Date.now, playerTuning?: PlayerTuning) {
   for (let retry = 0; retry < PARTITION_RETRIES; retry++) {
     const context = await observeParticipant(config, ref)
     const current = context.participant?.row
-    if (current && !current.retired && finishedAttemptIncludes(current, expectedId)) return current
+    if (current && !current.retired && finishedAttemptIncludes(current, expectedId)) {
+      requireSameAttemptTuning(current.attempt, playerTuning)
+      return current
+    }
     await requireParticipantAccount(config, ref)
     requireOpenGate(context.gate, clock())
     const row = await requireRestartReady(context, ref)
     if (row.attempt.id !== expectedId) return cupConflict('Cup attempt changed.')
     const version = await physicsVersion(row.attempt.physicsVersion)
-    const next = restartCupAttemptRow(row, await freshAttempt(config, ref, context, clock, version), clock())
+    const next = restartCupAttemptRow(row, await freshAttempt(config, ref, context, clock, { version, playerTuning }), clock())
     const archive = { id: digest(JSON.stringify(['cup-completed-attempt', ref.week, ref.userId, expectedId])),
       kind: 'official-cup-completed-attempt', ttl: -1, userId: ref.userId, row }
     requireOpenGate(context.gate, clock())

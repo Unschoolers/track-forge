@@ -1,7 +1,7 @@
 import { checkPublishedPrize } from '../../cups/publishedSkin.js'
 import { decodeRacerRef, type RacerRef } from '../../../../../src/domain/contentStudio/racers.js'
 import { requirePublishedRacer } from '../racerStore.js'
-import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { MAX_CUP_ROUNDS } from '../../../../../src/domain/race/cupLineup.js'
 import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../../src/domain/race/cupRoundSettings.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
@@ -32,7 +32,7 @@ export interface CupDraft {
   readonly userId: typeof partition
   readonly kind: 'admin-cup-draft'
   readonly state: 'draft'
-  readonly definition: WeeklyEventDefinition & { readonly scoring?: typeof VERIFIED_CUP_SCORING; readonly racerReward?: RacerRef }
+  readonly definition: WeeklyEventDefinition & { readonly scoring?: typeof VERIFIED_CUP_SCORING | typeof TUNED_CUP_SCORING; readonly racerReward?: RacerRef }
   readonly tracks: readonly DraftTrack[]
   readonly createdAt: number
   readonly certificationSources?: readonly DraftCertificationSource[]
@@ -92,8 +92,8 @@ export function cupDraftRevision(definition: CupDraft['definition'], tracks: rea
 
 function draftScoring(value: unknown) {
   if (value === undefined) return {}
-  if (value !== VERIFIED_CUP_SCORING) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup scoring contract.')
-  return { scoring: VERIFIED_CUP_SCORING }
+  if (value !== VERIFIED_CUP_SCORING && value !== TUNED_CUP_SCORING) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup scoring contract.')
+  return { scoring: value }
 }
 
 async function draftRacerReward(value: unknown): Promise<RacerRef | undefined> {

@@ -4,6 +4,7 @@ import type { CupAttempt } from '../../src/cups/cupAttempt.js'
 import { decodeCupAttemptCommand } from '../../src/cups/cupAttemptCommand.js'
 import { issueRehearsalCupRound, recordRehearsalCupRound, rehearsalCupView, type RehearsalCupAttempt } from '../../src/cups/rehearsalCupAttempt.js'
 import { digest } from '../../src/tracks/trackBackup.js'
+import { TUNED_CUP_TUNING_REVISION } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 
 const id = '00000000-0000-4000-8000-000000000001'
 const sessionId = '00000000-0000-4000-8000-000000000002'
@@ -16,6 +17,8 @@ const attempt: CupAttempt = { id, userId: '111', week: 20815, revision, physicsV
       settings: { laps: 1, lighting: 'night', weather: 'snowstorm' } },
   ] }
 const row: RehearsalCupAttempt = { attempt, rounds: [], issuedCount: 0, restartsUsed: 0 }
+const playerTuning = { revision: TUNED_CUP_TUNING_REVISION,
+  allocation: { speed: 6, acceleration: 5, handling: 5, braking: 4, offroad: 5 } }
 const session: RaceProofSession = { sessionId, userId: '111', trackId: digest('track'), revision: digest('course'),
   physicsVersion: attempt.physicsVersion, issuedAt: 2000, expiresAt: 902_000,
   setup: { car: 'blue', laps: 1, seed: 42,
@@ -27,6 +30,26 @@ it('validates the shared official Cup command shape and rejects extra authority'
   expect(() => decodeCupAttemptCommand({ ...command, userId: '222' })).toThrow()
   expect(() => decodeCupAttemptCommand({ ...command, protocol: 2 })).toThrow()
   expect(() => decodeCupAttemptCommand({ ...command, action: 'submit', sessionId, raw: 1 })).toThrow()
+})
+
+it('accepts a validated tuning only on initial issue or whole-run restart commands', () => {
+  const base = { protocol: 1, week: 20815, revision }
+  expect(decodeCupAttemptCommand({ ...base, action: 'issue', playerTuning })).toMatchObject({ action: 'issue', playerTuning })
+  expect(decodeCupAttemptCommand({ ...base, action: 'restart', attemptId: id, playerTuning })).toMatchObject({ action: 'restart', playerTuning })
+  for (const action of [{ action: 'read' }, { action: 'resume' }, { action: 'abandon', attemptId: id },
+    { action: 'restart-round', sessionId }, { action: 'submit', sessionId, raw: '{}' }])
+    expect(() => decodeCupAttemptCommand({ ...base, ...action, playerTuning })).toThrow()
+  for (const invalid of [null, { ...playerTuning, extra: 1 }, { ...playerTuning, revision: 'garage-v4' },
+    { ...playerTuning, allocation: { ...playerTuning.allocation, speed: 10 } }])
+    expect(() => decodeCupAttemptCommand({ ...base, action: 'issue', playerTuning: invalid })).toThrow()
+})
+
+it('retains one rehearsal build through a verified round and refuses changed session tuning', () => {
+  const tuned = { ...row, attempt: { ...attempt, playerTuning } }
+  expect(() => issueRehearsalCupRound(tuned, session, 2000)).toThrow('round changed')
+  const issued = issueRehearsalCupRound(tuned, { ...session, setup: { ...session.setup, playerTuning } }, 2000)
+  const ready = recordRehearsalCupRound(issued, { sessionId, fingerprint: digest('controls'), timeMicros: 10_000 }, 3000)
+  expect(rehearsalCupView(ready, 3000)).toMatchObject({ status: 'ready', playerTuning })
 })
 
 it('issues one ordered session and exposes only the public session fields', () => {

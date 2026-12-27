@@ -1,6 +1,7 @@
 import type { Friend } from '@/domain/progression/friends'
 import { DEFAULT_VERIFIED_CUP_RIVAL, type VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { createVerifiedCupRivalPicker, cupRivalLabels } from './verifiedCupRivalPicker'
+import { playerTuningLabel } from '@/domain/race/playerTuning'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 import { MAX_VERIFIED_CUP_RESTARTS, MAX_VERIFIED_CUP_STARTS } from '@/domain/race/weeklyCupConfiguration'
 import { createRaceIcon } from '@/ui/components/raceIcon'
@@ -28,6 +29,7 @@ function appendContinuation(frame: Frame, status: HTMLElement, actions: Actions,
   if (!racing && !['pending', 'staged', 'finalizing'].includes(attempt.status)) return
   const restart = attempt.status === 'issued' || (attempt.status === 'ready' && attempt.roundRestartRequired)
   if (racing) status.textContent += rivalResumeNote(actions.pinnedRival, attempt.attemptId)
+  if (attempt.playerTuning) status.append(element('small', 'cup-format-note', ` · Locked: ${playerTuningLabel(attempt.playerTuning)}`))
   const label = racing ? 'Continue Cup' : 'Check verification'
   const control = button(restart ? `Retry round · ${attempt.remainingRestarts} left` : label, 'prepare-weekly-cup',
     () => actions.continue(undefined), 'button button-primary')

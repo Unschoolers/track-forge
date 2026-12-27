@@ -1,3 +1,4 @@
+import { PLAYER_TUNING_REVISION } from '@/domain/race/playerTuningContract'
 import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { featuredPaintCar } from '@/domain/progression/carPaint'
@@ -69,6 +70,16 @@ it('rejects invalid leaderboard responses and projects only public fields', () =
   expect(decodeCupLeaderboard({ entries: [row], personalBest: { ...row, mine: false } })).toBeUndefined()
 })
 
+
+it('exposes the exact verified Cup build without trusting unknown tuning fields', () => {
+  const playerTuning = { revision: PLAYER_TUNING_REVISION, allocation: { speed: 8, acceleration: 8, handling: 3, braking: 3, offroad: 3 } }
+  const row = { name: 'Racer', car: 'blue', points: 30, timeMs: 90000, mine: true, playerTuning }
+  expect(decodeCupLeaderboard({ entries: [row], personalBest: row })?.personalBest).toEqual(row)
+  for (const invalid of [{ ...playerTuning, userId: 'private' },
+    { ...playerTuning, allocation: { ...playerTuning.allocation, speed: 10 } }]) {
+    expect(decodeCupLeaderboard({ entries: [{ ...row, playerTuning: invalid }], personalBest: row })).toBeUndefined()
+  }
+})
 
 it('rotates the weekly lineup and collectible at Monday UTC midnight, freezing an ongoing cup', () => {
   const start = Date.UTC(2026, 10, 30)

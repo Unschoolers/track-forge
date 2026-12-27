@@ -1,6 +1,6 @@
 import { checkPublishedPrize } from '../../cups/publishedSkin.js'
-import { isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
-import { requireCupVerifiedRelease, requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
+import { cupAllowsTuning, isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { requireCupTunedRelease, requireCupVerifiedRelease, requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
@@ -53,7 +53,8 @@ async function certifyDraftCourses(config: ApiConfig, draft: CupDraft, ids: read
 export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
   if (!isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Only certified verified Cups may use dedicated storage.')
-  requireCupVerifiedRelease(body)
+  if (cupAllowsTuning(snapshot)) requireCupTunedRelease(body)
+  else requireCupVerifiedRelease(body)
   if (expectedRevision(body.expectedRevision) !== null || body.confirmed !== draft.id || body.revision !== cupSnapshotRevision(snapshot))
     throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact future draft and configuration revision.')
   await requireNaturalPublicationWindow(config, snapshot.week, clock())
@@ -63,6 +64,7 @@ export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft:
     if (snapshot.week !== (guard.tail ? guard.tail.week + 7 : FIRST_PARTITIONED_CUP_WEEK) ||
         (guard.tail && window.startsAt !== guard.tail.endsAt))
       throw new HttpError(HTTP_STATUS.conflict, 'The committed calendar boundary changed. Refresh publication readiness.')
+    if (cupAllowsTuning(snapshot)) requireCupTunedRelease(body)
     beforeWrite()
     const result = draft.definition.racerReward
       ? await initializePartitionedCupSchedule(config, snapshot, window, clock(), draft.definition.racerReward)

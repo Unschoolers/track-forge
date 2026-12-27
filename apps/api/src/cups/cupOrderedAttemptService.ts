@@ -5,7 +5,8 @@ import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createRaceProofSession, physicsVersion } from '../verification/replayVerification.js'
-import { createCupAttempt, cupRoundAuthorization } from './cupAttempt.js'
+import { createCupAttempt, cupRoundAuthorization, requireSameAttemptTuning } from './cupAttempt.js'
+import type { PlayerTuning } from '../verification/replayContract.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
@@ -33,7 +34,7 @@ async function activeSelection(config: ApiConfig, week: number, now: number) {
 
 /** Internal issuance; never accept a client-created attempt, seed, setup or
  * round index. One slot per owner/week, including an unresolved older Cup. */
-export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttemptRef, clock = Date.now, replaceSessionId?: string) {
+export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttemptRef, clock = Date.now, replaceSessionId?: string, playerTuning?: PlayerTuning) {
   const progress = await readProgress(config, ref.userId)
   if (!progress?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
   const createFence: OperationInput = { operationType: 'Patch', id: 'progress', ifMatch: progress._etag,
@@ -43,7 +44,8 @@ export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttem
     await requireAccountNotDeleting(config, ref.userId)
     const selection = await activeSelection(config, ref.week, clock())
     const version = await physicsVersion(current?.attempt.physicsVersion)
-    const row = current ?? await createAttempt(config, ref, selection, version, clock())
+    if (current) requireSameAttemptTuning(current.attempt, playerTuning)
+    const row = current ?? await createAttempt(config, ref, selection, clock(), { version, playerTuning })
     if (row.retired || row.abandoning || row.pendingJobId || row.receipts.length === row.attempt.rounds.length) return row
     const now = clock()
     const authorization = cupRoundAuthorization(row.attempt, { userId: ref.userId, roundIndex: row.receipts.length,
@@ -57,13 +59,14 @@ export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttem
 }
 
 async function createAttempt(config: ApiConfig, ref: OrderedAttemptRef,
-  selection: Awaited<ReturnType<typeof activeSelection>>, version: string, now: number) {
+  selection: Awaited<ReturnType<typeof activeSelection>>, now: number,
+  { version, playerTuning }: { version: string; playerTuning: PlayerTuning | undefined }) {
   const courses = await Promise.all(selection.snapshot.trackIds.map(async trackId => {
     const course = await readRemoteCupCourse(config, trackId)
     if (!course) throw new Error('Official Cup course missing.')
     return course
   }))
-  return newOrderedCupAttempt(createCupAttempt({ userId: ref.userId, configuration: selection, courses, physicsVersion: version, now }))
+  return newOrderedCupAttempt(createCupAttempt({ userId: ref.userId, configuration: selection, courses, physicsVersion: version, now, playerTuning }))
 }
 
 
@@ -96,12 +99,14 @@ export async function resumeOfficialCupRound(config: ApiConfig, ref: OrderedAtte
 
 
 /** Explicit restart of a completed generation, never a client-created attempt. */
-export async function restartOfficialCup(config: ApiConfig, ref: OrderedAttemptRef, expectedId: string, clock = Date.now) {
-  return restartCompletedCupAttempt(config, ref, expectedId, async pinned => {
+export async function restartOfficialCup(config: ApiConfig, ref: OrderedAttemptRef, expectedId: string, clock = Date.now, playerTuning?: PlayerTuning) {
+  const row = await restartCompletedCupAttempt(config, ref, expectedId, async pinned => {
     const selection = await activeSelection(config, ref.week, clock())
     const version = await physicsVersion(pinned)
-    return createAttempt(config, ref, selection, version, clock())
+    return createAttempt(config, ref, selection, clock(), { version, playerTuning })
   }, clock)
+  requireSameAttemptTuning(row.attempt, playerTuning)
+  return row
 }
 
 

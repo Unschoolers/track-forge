@@ -7,7 +7,7 @@ import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
-import { isVerifiedCup } from '@/domain/race/weeklyCupConfiguration'
+import { cupAllowsTuning, isVerifiedCup, type CupSnapshot } from '@/domain/race/weeklyCupConfiguration'
 import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup, updateRaceAgainSelection } from '@/application/race/raceSetup'
 import { retainRaceSetupReturn } from '@/application/race/trackSelectionPolicy'
 
@@ -65,8 +65,13 @@ export class GarageFlow {
         weeklyCupLoading || weeklyCupMenu?.status !== 'ready') return
     const { snapshot } = weeklyCupMenu.configuration
     this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', car: snapshot.car,
-      ...(isVerifiedCup(snapshot) ? { stockCup: true } : {}) }, notice: null })
+      ...this.cupGarageMode(snapshot) }, notice: null })
     this.dependencies.cloud.refreshCloudGameplay()
+  }
+
+  private cupGarageMode(snapshot: CupSnapshot): { stockCup?: true; tunedCup?: true } {
+    if (cupAllowsTuning(snapshot)) return { tunedCup: true }
+    return isVerifiedCup(snapshot) ? { stockCup: true } : {}
   }
 
   private openShop({ car, draft, exchange }: Extract<AppCommand, { type: 'open-shop' }>): void {

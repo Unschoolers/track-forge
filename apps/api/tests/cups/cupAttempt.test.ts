@@ -1,8 +1,11 @@
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
-import type { WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
+import { TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { createCupAttempt, cupRoundAuthorization, requireSameAttemptTuning } from '../../src/cups/cupAttempt.js'
 import { cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
+import { issueOrderedCupSession, newOrderedCupAttempt } from '../../src/cups/cupOrderedAttempt.js'
+import { newCupProofAdmission } from '../../src/cups/cupProofAdmissionStore.js'
+import type { RaceProofSession } from '../../src/verification/replayVerification.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 
 function course(name: string, routeKind = 'circuit') {
@@ -20,6 +23,8 @@ const now = snapshot.startsAt + 1000
 const source = { userId: '111', configuration: configuration(), courses, physicsVersion: digest('physics'), now }
 const context = { userId: source.userId, roundIndex: 0, activeWeek: snapshot.week,
   activeRevision: source.configuration.revision, physicsVersion: source.physicsVersion, now }
+const playerTuning = { revision: TUNED_CUP_TUNING_REVISION,
+  allocation: { speed: 6, acceleration: 5, handling: 5, braking: 4, offroad: 5 } }
 
 it('binds the ordered frozen course, featured car, settings and physics to an attempt', () => {
   const attempt = createCupAttempt(source)
@@ -78,4 +83,45 @@ it('accepts persistent guest player IDs and rejects malformed IDs', () => {
   expect(attempt.userId).toBe(userId)
   expect(cupRoundAuthorization(attempt, { ...context, userId }).race.cup?.attemptId).toBe(attempt.id)
   expect(() => createCupAttempt({ ...source, userId: 'guest_bad' })).toThrow('source')
+})
+
+it('requires a valid tuned allocation only on a tuned manifest and copies it into every round', () => {
+  const tuned = configuration({ ...snapshot, scoring: TUNED_CUP_SCORING })
+  const requested = { ...playerTuning, allocation: { ...playerTuning.allocation } }
+  expect(() => createCupAttempt({ ...source, configuration: tuned })).toThrow('valid Cup tuning')
+  expect(() => createCupAttempt({ ...source, configuration: tuned, playerTuning: { ...requested,
+    allocation: { ...requested.allocation, braking: 10 } } })).toThrow('valid Cup tuning')
+  expect(() => createCupAttempt({ ...source, configuration: tuned, playerTuning: { ...requested, revision: 'garage-v4' } })).toThrow('valid Cup tuning')
+  const stock = configuration({ ...snapshot, scoring: VERIFIED_CUP_SCORING })
+  expect(() => createCupAttempt({ ...source, configuration: stock, playerTuning: requested })).toThrow('stock performance')
+  expect(createCupAttempt({ ...source, configuration: stock })).not.toHaveProperty('playerTuning')
+  const attempt = createCupAttempt({ ...source, configuration: tuned, playerTuning: requested })
+  requested.allocation.speed = 5
+  expect(attempt.playerTuning).toEqual(playerTuning)
+  expect(Object.isFrozen(attempt.playerTuning?.allocation)).toBe(true)
+  for (const roundIndex of [0, 1]) {
+    const race = cupRoundAuthorization(attempt, { ...context, activeRevision: tuned.revision, roundIndex }).race
+    expect(race.car).toBe(snapshot.car)
+    expect(race.playerTuning).toEqual(playerTuning)
+  }
+  expect(() => requireSameAttemptTuning(attempt)).not.toThrow()
+  expect(() => requireSameAttemptTuning(attempt, playerTuning)).not.toThrow()
+  expect(() => requireSameAttemptTuning(attempt, requested)).toThrow('locked for the current run')
+})
+
+it('rejects a different tuning in ordered issuance and proof admission before a receipt can exist', () => {
+  const tuned = configuration({ ...snapshot, scoring: TUNED_CUP_SCORING })
+  const attempt = createCupAttempt({ ...source, configuration: tuned, playerTuning })
+  const authorized = cupRoundAuthorization(attempt, { ...context, activeRevision: tuned.revision })
+  const session: RaceProofSession = { sessionId: '11111111-1111-4111-8111-111111111111', userId: attempt.userId,
+    trackId: authorized.trackId, revision: authorized.revision, physicsVersion: attempt.physicsVersion,
+    issuedAt: now, expiresAt: now + 900_000, setup: { ...authorized.race, seed: 1 } }
+  const raw = JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const row = newOrderedCupAttempt(attempt)
+  expect(issueOrderedCupSession(row, session, now).session).toEqual(session)
+  expect(newCupProofAdmission({ attempt, session, raw, receivedAt: now + 1000 }).session.setup.playerTuning).toEqual(playerTuning)
+  const wrong = { ...session, setup: { ...session.setup, playerTuning: { ...playerTuning,
+    allocation: { ...playerTuning.allocation, speed: 5 } } } }
+  expect(() => issueOrderedCupSession(row, wrong, now)).toThrow('Invalid stored official Cup attempt')
+  expect(() => newCupProofAdmission({ attempt, session: wrong, raw, receivedAt: now + 1000 })).toThrow('differs from the official Cup attempt')
 })

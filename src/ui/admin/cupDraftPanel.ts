@@ -5,7 +5,7 @@ import { resolveRacerScene } from '@/domain/contentStudio/cardScenes'
 import { applyCupScene } from '@/ui/components/cardScene'
 import type { RacerClient } from './contentStudio/racerClient'
 import { confirmStatus } from './adminFeedback'
-import { VERIFIED_CUP_SCORING, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
+import { TUNED_CUP_SCORING, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
 import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
@@ -441,7 +441,7 @@ async function validateCupDraft(context: CupDraftContext): Promise<void> {
   await run(async () => {
     const rounds = await lineup.read()
     const selectedRacer = composer.selectedRacer()
-    const draft = { ...(selectedRacer ? { racerReward: racerRef(selectedRacer) } : {}), title: title.value, eventId: eventId.value, date: date.value, car: car.value, scoring: VERIFIED_CUP_SCORING, ...rounds,
+    const draft = { ...(selectedRacer ? { racerReward: racerRef(selectedRacer) } : {}), title: title.value, eventId: eventId.value, date: date.value, car: car.value, scoring: TUNED_CUP_SCORING, ...rounds,
       ...(skin.value ? { extraReward: { skinId: skin.value, topRank: Number(rank.value) } } : {}) }
     const row = decodeCupSummary(await request({ action: 'preview', draft }))
     if (!current()) return
