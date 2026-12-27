@@ -4,9 +4,10 @@ import type { EditorCameraAction } from '@/domain/editor/editorGeometry'
 import { analyzeTrack } from '@/domain/track/trackDiagnostics'
 import type { TrackDiagnostic } from '@/domain/track/trackDiagnostics'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import { validateTrack } from '@/domain/track/trackValidation'
+import { editorIssues } from '@/application/editor/editorIssues'
+import type { TrackIssue } from '@/domain/track/trackValidation'
 import { isSharedTrack } from '@/domain/track/trackAccess'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
 
 export interface EditorFrameActions {
@@ -150,27 +151,48 @@ export function createEditorHistoryActions(
   return history
 }
 
+function issueStatus(
+  issues: readonly TrackIssue[],
+  selected: number,
+  camera: EditorFrameActions['camera'],
+): HTMLElement {
+  const index = selected < issues.length ? selected : 0
+  const issue = issues[index]
+  const panel = createUiSurface('div', 'status-pill editor-issue')
+  const copy = element('div', 'editor-issue-copy')
+  copy.setAttribute('role', 'status')
+  copy.append(
+    element('strong', '', issues.length > 1 ? `Issue ${index + 1} of ${issues.length}` : 'Track issue'),
+    element('span', '', issue?.message),
+  )
+  panel.append(copy)
+  if (issue?.position) {
+    const position = issue.position
+    panel.append(button('Show', 'show-track-issue', () => camera({ issueIndex: index, position }), 'diagnostic-repair'))
+  }
+  if (issues.length > 1) {
+    const next = (index + 1) % issues.length
+    const position = issues[next]?.position
+    panel.append(button('Next', 'next-track-issue', () =>
+      camera(position ? { issueIndex: next, position } : { issueIndex: next }), 'diagnostic-repair'))
+  }
+  return panel
+}
+
 export function createEditorStatus(
   state: Pick<AppSnapshot, 'currentTrack' | 'editor' | 'notice'> & Partial<Pick<AppSnapshot, 'editorUi'>>,
   geometry: TrackGeometry,
+  camera: EditorFrameActions['camera'],
 ): HTMLElement {
-  const validation = state.currentTrack
-    ? validateTrack({
-        ...state.currentTrack,
-        routeKind: state.editor.routeKind,
-        points: state.editor.points,
-        trees: state.editor.trees,
-        terrain: state.editor.terrain,
-        ...(state.editor.start ? { start: state.editor.start } : {}),
-        recoveryCheckpoints: state.editor.recoveryCheckpoints,
-      }, geometry.path.totalLength, geometry.path)
-    : undefined
+  const issues = editorIssues(state, geometry.path)
+  const action = state.editorUi?.cameraRequest?.action
+  if (issues.length) return issueStatus(issues, typeof action === 'object' ? action.issueIndex : 0, camera)
   const status = element(
     'div',
     'status-pill',
-    state.notice ?? (state.editorUi?.splitStatus?.draft ? 'Drawing split' : undefined) ?? (isSharedTrack(state.currentTrack) ? 'Shared original · read-only' : undefined) ??
-      validation?.message ??
-      `${state.editor.points.length} points · ${state.editor.trees.length} trees`,
+    state.notice ?? (state.editorUi?.splitStatus?.draft ? 'Drawing split' : undefined) ??
+      (isSharedTrack(state.currentTrack) ? 'Shared original · read-only' : undefined) ??
+      (state.currentTrack ? 'Track ready' : `${state.editor.points.length} points · ${state.editor.trees.length} trees`),
   )
   status.setAttribute('role', 'status')
   return status

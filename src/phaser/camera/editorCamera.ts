@@ -140,6 +140,7 @@ export function applyEditorCameraAction(
   points: readonly Vector2[],
   viewport: EditorViewport,
 ): EditorCamera {
+  if (typeof action === 'object') return action.position ? fitEditorCamera([action.position], viewport) : camera
   if (action === 'fit') return fitEditorCamera(points, viewport)
   const zoom = clamp(
     camera.zoom * (action === 'zoom-in' ? 1.2 : 1 / 1.2),
