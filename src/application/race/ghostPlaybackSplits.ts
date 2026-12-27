@@ -48,9 +48,9 @@ function* playbackFrames(ghost: GhostRun): Iterable<GhostFrame> {
  * linear motion as ghostPoseAt. Never interpolate through a recovery or use
  * a partial sequence that could align a checkpoint with the wrong lap.
  */
-export function ghostPlaybackSplits(race: RaceState, ghost: GhostRun): readonly number[] | undefined {
+export function ghostPlaybackSplits(race: RaceState, ghost: GhostRun,
+  expected = finishGateNumber(race) * race.totalLaps): readonly number[] | undefined {
   if (!race.timingGates?.length) return undefined
-  const expected = finishGateNumber(race) * race.totalLaps
   const times: number[] = []
   let before: PlaybackPoint | undefined
   let pathIndex = race.startPathIndex
