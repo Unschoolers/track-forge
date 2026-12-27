@@ -1,4 +1,4 @@
-# Environment materials — Grass, Desert and Cityscape
+# Environment materials for Grass, Desert, Cityscape and Kids’ Room
 
 ## Design intent
 
@@ -6,10 +6,10 @@ Each environment should be identifiable from its material treatment at **driving
 
 | Setting | Ground | Road materials | Terrain treatment |
 | --- | --- | --- | --- |
-| Grass | Layered meadow patches, short green blades and occasional seed heads | Asphalt aggregate/repairs, wheel-rutted dirt, icy scuffs | Green earth mounds and natural water |
-| Desert | Dune nap, paired wind ripples and coarse sand grains | Dusty heat-weathered asphalt, wind-rippled sand, pale slick salt/ice | Sandstone slopes and turquoise oasis with sand-colored shoreline |
-| Cityscape | Concrete slab seams, side-lit bevels, fine aggregate and chips | Tar repairs, construction gravel, reflective frozen pavement | Concrete embankments and blue-gray canal water |
-| Kids' Room | Royal-blue woven carpet | Toy-road stitches, cardboard fibers, glossy plastic | Carpet folds and spilled juice |
+| Grass | Meadow blades and clover | Charcoal asphalt, brown loam, fractured blue ice | Green earth mounds and natural water |
+| Desert | Golden wind ripples | Dusty asphalt, orange clay, turquoise ice | Sandstone slopes and turquoise oasis with sand-colored shoreline |
+| Cityscape | Offset limestone pavers | Slate asphalt, compacted gravel, blue-gray ice | Concrete embankments and blue-gray canal water |
+| Kids' Room | Royal-blue carpet pile | Scuffed rubber, modeling sand, frosted acrylic | Carpet folds and spilled juice |
 
 ## One visual authority
 
@@ -432,6 +432,12 @@ All materials together share a maximum of 48 active 256-world-unit chunks, at 25
 ## Automatic roadside turn signs
 
 Race scenes derive direction-specific warning boards from the canonical sampled road path at creation, replacing the previous DOM turn arrow. The presentation-only detector groups sustained heading changes of at least 30 degrees and classifies curves, corners, hairpins and closely spaced opposite turns. It tries positions before each bend on either verge, rejects road overlap (including disconnected road arms), sampled wet or elevated ground, authored scenery, trees, lamps and overlapping signs. If no location is available, omit the board. Boards are 40 world units wide, oriented with the approach tangent and painted once into culled static graphics batches. They do not alter track files, collision, scoring, replay, AI or multiplayer data. No sign is generated per frame. Device review must confirm readable arrows and sufficient approach distance on small mobile screens in both directions and at night. The placement is conservative and may omit signs on crowded or short approaches.
+
+## Ground and road artwork
+
+The bundled art uses one 1024 × 1024 ground tile per environment and a 768 × 256 road sheet with street, dirt and ice cells in that order. The new artwork was generated from original material descriptions and packed offline. Replace the corresponding ground and road normals together with the diffuse sheets using the offline generator in [normal-map lighting](normal-map-lighting.md). Keep unrelated generated maps out of the change.
+
+Medium and High draw the full ground tile every 256 world units. Race roads share the 128 MiB bitmap atlas budget with terrain and bridges. Each 256-unit tile can use at most 510 pixels per side. Larger tracks can use less. Check a real race before raising source resolution.
 
 ## Daylight and contact shadows
 

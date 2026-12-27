@@ -4,10 +4,10 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 // Calm the repeating texture underneath the car. Keep a different asphalt
 // undertone in each environment, especially the blue felt of the toy track.
 const DAYLIGHT = {
-  grass: { ground: 'rgba(255,203,75,.12)', street: 'rgba(31,34,49,.54)' },
-  desert: { ground: 'rgba(255,174,90,.29)', street: 'rgba(57,45,44,.51)' },
-  cityscape: { ground: 'rgba(255,195,134,.22)', street: 'rgba(22,29,49,.69)' },
-  'kids-room': { ground: 'rgba(22,29,75,.28)', street: 'rgba(35,43,68,.79)' },
+  grass: { ground: 'rgba(255,203,75,.12)', street: 'rgba(32,36,55,.28)' },
+  desert: { ground: 'rgba(255,184,100,.10)', street: 'rgba(42,39,49,.32)' },
+  cityscape: { ground: 'rgba(147,164,183,.24)', street: 'rgba(22,29,49,.30)' },
+  'kids-room': { ground: 'rgba(22,29,75,.28)', street: 'rgba(35,43,68,.28)' },
 } satisfies Record<TrackEnvironmentId, { ground: string; street: string }>
 
 export function gradeDayGround(context: CanvasRenderingContext2D, environment: TrackEnvironmentId): void {

@@ -303,7 +303,7 @@ export function paintBitmapGround(context: CanvasRenderingContext2D, art: Enviro
     context.save()
     context.translate(x, y)
     context.rotate(random() * Math.PI * 2)
-    context.globalAlpha = .52
+    context.globalAlpha = .22
     context.drawImage(patch, -size / 2, -size / 2, size, size)
     context.restore()
   }
