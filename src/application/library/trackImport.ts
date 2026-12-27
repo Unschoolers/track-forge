@@ -9,10 +9,12 @@ import { isRecoveryCheckpointRatio, MAX_RECOVERY_CHECKPOINTS } from '@/domain/tr
 import { MAX_SCENERY_PROPS, normalizeSceneryProps } from '@/domain/track/trackEnvironment'
 import { decodeRaceTrack, withTrackAppearance, MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
+import { roadSplitValidationMessage } from '@/domain/track/roadSplits'
 import {
   SIGNED_TRACK_FORMAT_VERSION,
   SIGNED_JUMP_TRACK_FORMAT_VERSION,
   SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION,
+  SIGNED_SPLIT_TRACK_FORMAT_VERSION,
   SIGNED_TRACK_REPLY_FORMAT,
   SIGNED_TRACK_REPLY_FORMAT_VERSION,
   verifySignedTrackReply,
@@ -113,6 +115,7 @@ async function parseSharedTrackImport(content: string): Promise<TrackImportResul
   }
   if (envelope.formatVersion !== SIGNED_TRACK_FORMAT_VERSION &&
       envelope.formatVersion !== SIGNED_JUMP_TRACK_FORMAT_VERSION &&
+      envelope.formatVersion !== SIGNED_SPLIT_TRACK_FORMAT_VERSION &&
       envelope.formatVersion !== SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION) return decodeTrackExport(envelope)
   if (!globalThis.crypto?.subtle) return { ok: false, message: 'Track signature verification is unavailable on this device.' }
   if (!await verifyTrackSignature(envelope)) {
@@ -183,8 +186,7 @@ function hasInvalidSharedGeometry(source: Record<string, unknown>): boolean {
 function decodeTrackPayload(payload: unknown): TrackImportResult {
   const source = object(payload)
   if (!source) return { ok: false, message: 'Track contents are missing.' }
-  const creatorChallenge: CreatorGhostChallenge | undefined = source.creatorChallenge === undefined
-    ? undefined : decodeCreatorGhostChallenge(source.creatorChallenge)
+  const creatorChallenge = decodeCreatorGhostChallenge(source.creatorChallenge)
   if (source.creatorChallenge !== undefined && !creatorChallenge) {
     return { ok: false, message: 'The creator ghost challenge is invalid or oversized.' }
   }
@@ -198,13 +200,21 @@ function decodeTrackPayload(payload: unknown): TrackImportResult {
   if (hasInvalidSharedGeometry(source)) {
     return { ok: false, message: 'The shared track has invalid or oversized geometry.' }
   }
+  const track = decodeSharedTrack(source, creatorChallenge)
+  if (!track || !validSharedCoordinates(track)) {
+    return { ok: false, message: 'The shared track contains invalid coordinates or surfaces.' }
+  }
+  return preflightSharedTrack(track)
+}
+
+function decodeSharedTrack(source: Record<string, unknown>, creatorChallenge: CreatorGhostChallenge | undefined): Track | undefined {
   const now = Date.now()
   const localSource = { ...source }
   delete localSource.signedSource
   delete localSource.signedChallengeSource
   delete localSource.inboxCourse
   delete localSource.inboxChallengeOrigin
-  const track = decodeRaceTrack({
+  return decodeRaceTrack({
     ...localSource,
     ...(creatorChallenge ? { creatorChallenge } : {}),
     id: 'untrusted-shared-track',
@@ -212,10 +222,11 @@ function decodeTrackPayload(payload: unknown): TrackImportResult {
     createdAt: now,
     updatedAt: now,
   }, now)
-  if (!track?.points.every(coordinatesInBounds) || !track.trees.every(coordinatesInBounds)) {
-    return { ok: false, message: 'The shared track contains invalid coordinates or surfaces.' }
-  }
-  return preflightSharedTrack(track)
+}
+
+function validSharedCoordinates(track: Track): boolean {
+  return track.points.every(coordinatesInBounds) && track.trees.every(coordinatesInBounds) &&
+    !track.splits?.some(split => !split.interior.every(coordinatesInBounds))
 }
 
 function preflightSharedTrack(track: Track): TrackImportResult {
@@ -226,7 +237,10 @@ function preflightSharedTrack(track: Track): TrackImportResult {
   try {
     // Crossing candidates depend on road coordinates, never terrain height.
     // Preflight with a work limit before any untrusted circuit reaches storage.
-    buildRoadPath(previewPoints, EMPTY_TERRAIN, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed)
+    const terrain = track.splits?.length ? track.terrain : EMPTY_TERRAIN
+    const path = buildRoadPath(previewPoints, terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed)
+    const message = roadSplitValidationMessage(track, path)
+    if (message) return { ok: false, message }
   } catch (error) {
     if (!(error instanceof CrossingWorkLimitError)) throw error
     return { ok: false, message: 'The shared track has too many overlapping road segments.' }

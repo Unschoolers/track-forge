@@ -2,11 +2,15 @@ import { ROAD_GEOMETRY } from '@/domain/config'
 import { normalizeRouteKind, type SurfaceId, type Track, type Vector2 } from '@/domain/model'
 import {
   buildRoadPath,
+  tangentAt,
   type RoadPath,
   type RoadPathPoint,
 } from '@/domain/track/pathBuilder'
 import type { TrackCrossing } from '@/domain/track/crossings'
 import { roadPointsForPreview } from '@/domain/track/roadLength'
+import { attachRoadSplits } from './roadSplits'
+
+export { tangentAt } from './pathBuilder'
 
 export interface RoadRibbonSample {
   readonly center: RoadPathPoint
@@ -43,15 +47,6 @@ function normalize(vector: Vector2): Vector2 {
   return length > 0.000_1
     ? { x: vector.x / length, y: vector.y / length }
     : { x: 1, y: 0 }
-}
-
-export function tangentAt(path: RoadPath, index: number): Vector2 {
-  const count = path.points.length
-  const current = path.points[index]
-  const before = path.points[path.closed ? (index - 1 + count) % count : Math.max(0, index - 1)]
-  const after = path.points[path.closed ? (index + 1) % count : Math.min(count - 1, index + 1)]
-  if (!current || !before || !after) return { x: 1, y: 0 }
-  return normalize({ x: after.x - before.x, y: after.y - before.y })
 }
 
 /** Gate stripes and swept timing use the road ribbon's local tangent at samples. */
@@ -149,12 +144,13 @@ function nearestDistanceIndex(path: RoadPath, target: number): number {
 }
 
 export function buildTrackGeometry(
-  track: Pick<Track, 'points' | 'start' | 'terrain' | 'routeKind'>,
+  track: Pick<Track, 'points' | 'start' | 'terrain' | 'routeKind' | 'splits'>,
 ): TrackGeometry {
   const routeKind = normalizeRouteKind(track.routeKind)
   const pointToPoint = routeKind === 'point-to-point'
   const reversed = !pointToPoint && (track.start?.reversed ?? false)
-  const path = buildRoadPath(roadPointsForPreview(track), track.terrain, undefined, routeKind, reversed)
+  const main = buildRoadPath(roadPointsForPreview(track), track.terrain, undefined, routeKind, reversed)
+  const path = attachRoadSplits(main, track.splits)
   const ribbon = buildRoadRibbon(path)
   const ratio = pointToPoint ? 0 : Math.max(0, Math.min(0.999_999, track.start?.ratio ?? 0))
   const distance = path.totalLength * ratio

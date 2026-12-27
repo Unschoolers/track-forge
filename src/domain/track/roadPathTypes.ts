@@ -29,7 +29,15 @@ export interface RoadPathPoint extends Vector2 {
   readonly structure: RoadStructure
 }
 
+export interface CompiledSplit {
+  readonly id: string
+  readonly entryIndex: number
+  readonly exitIndex: number
+  readonly path: RoadPath
+}
+
 export interface RoadPath {
+  readonly splits?: readonly CompiledSplit[]
   readonly points: readonly RoadPathPoint[]
   readonly totalLength: number
   readonly closed: boolean

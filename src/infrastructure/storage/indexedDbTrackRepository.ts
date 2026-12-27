@@ -1,6 +1,7 @@
 import type { TrackStore } from '@/application/ports/storage'
 import type { Track, TrackId } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
+import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { BrowserTrackRepository } from './trackRepository'
 import { STORAGE_KEYS } from './storageKeys'
@@ -22,6 +23,10 @@ function sameTrack(left: unknown, right: Track | undefined, decodeAt: number): b
   if (right === undefined) return left === undefined
   const decoded = decodeTrack(left, decodeAt)
   return decoded !== undefined && JSON.stringify(decoded) === JSON.stringify(right)
+}
+
+function putStoredCourses(store: IDBObjectStore, tracks: readonly Track[]): void {
+  for (const track of tracks) store.put(encodeStoredCourse(track))
 }
 
 /** Preserve the native request result type and reject with the original storage error. */
@@ -70,7 +75,7 @@ function openDatabase(factory: IDBFactory, legacy: Storage): Promise<IDBDatabase
           remove: () => false,
         })
         // Schema, normalized tracks and exact source are committed together.
-        for (const track of source.readForMigration()) trackStore.put(track)
+        putStoredCourses(trackStore, source.readForMigration())
         for (const [key, value] of snapshot) if (value !== null) backup.put({ key, value })
       } catch (error) {
         migrationError = error
@@ -192,7 +197,7 @@ export class IndexedDbTrackRepository implements TrackStore {
       let pending = expected.length
       let rejected = false
       for (const { track, baseline } of expected) {
-        const request: IDBRequest<Track | undefined> = store.get(track.id)
+        const request: IDBRequest<ReturnType<typeof encodeStoredCourse> | undefined> = store.get(track.id)
         request.onsuccess = () => {
           const persisted = request.result
           if (isSharedTrack(persisted)) {
@@ -206,7 +211,7 @@ export class IndexedDbTrackRepository implements TrackStore {
           if (rejected) {
             transaction.abort()
           } else if (pending === 0) {
-            for (const item of valid) store.put(item)
+            putStoredCourses(store, valid)
           }
         }
       }
@@ -227,7 +232,7 @@ export class IndexedDbTrackRepository implements TrackStore {
     const expected = ids.map(id => ({ id, baseline: this.tracks.get(id) }))
     if (expected.some(item => item.baseline?.origin !== 'imported' || !item.baseline.signedSource)) return false
     for (const snapshot of [...retired, ...snapshots]) {
-      if (!sameTrack(snapshot, this.tracks.get(snapshot.id), this.decodeAt) || !this.tracks.has(snapshot.id)) return false
+      if (!this.matchesStoredSnapshot(snapshot)) return false
       if (!expected.some(item => item.id === snapshot.id)) expected.push({ id: snapshot.id, baseline: snapshot })
     }
     return this.write(store => {
@@ -240,7 +245,7 @@ export class IndexedDbTrackRepository implements TrackStore {
             return
           }
           if (--pending !== 0) return
-          for (const track of updates) store.put(track)
+          putStoredCourses(store, updates)
           for (const track of retired) store.delete(track.id)
         }
       }
@@ -248,6 +253,10 @@ export class IndexedDbTrackRepository implements TrackStore {
       for (const track of updates) this.tracks.set(track.id, track)
       for (const track of retired) this.tracks.delete(track.id)
     })
+  }
+
+  private matchesStoredSnapshot(snapshot: Track): boolean {
+    return sameTrack(snapshot, this.tracks.get(snapshot.id), this.decodeAt) && this.tracks.has(snapshot.id)
   }
 
   remove(id: TrackId): Promise<boolean> {
@@ -259,7 +268,7 @@ export class IndexedDbTrackRepository implements TrackStore {
     let conflict = false
     return this.write(store => {
       const transaction = store.transaction
-      const request: IDBRequest<Track | undefined> = store.get(id)
+      const request: IDBRequest<unknown> = store.get(id)
       request.onsuccess = () => {
         const persisted = request.result
         if (!sameTrack(persisted, baseline, this.decodeAt)) {

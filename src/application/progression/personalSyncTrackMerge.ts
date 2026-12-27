@@ -4,6 +4,7 @@ import { personalHash } from './cloudProgressWire'
 import type { createActiveRetirements } from './activeRetirements'
 import type { Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
+import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { readAccountInboxRetirements } from '@/application/library/inboxTrackRetirements'
 import { matchingChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
@@ -45,17 +46,17 @@ async function restoreTrack(context: TrackMergeContext, track: Track, item: Pers
   // Hash the intended normalized save, never a subsequent local edit.
   const normalized = decodeTrack(track, Date.now())
   if (!normalized) throw new Error('Invalid cloud track.')
-  const restoredHash = await personalHash(JSON.stringify(normalized))
+  const restoredHash = await personalHash(JSON.stringify(encodeStoredCourse(normalized)))
   check()
   const latestLocal = tracks.find(track.id)
-  if ((latestLocal ? JSON.stringify(latestLocal) : undefined) !== localContent) throw new Error('Local track changed during sync; retry.')
+  if ((latestLocal ? JSON.stringify(encodeStoredCourse(latestLocal)) : undefined) !== localContent) throw new Error('Local track changed during sync; retry.')
   if (!await tracks.save(normalized)) throw new Error('Could not restore cloud track.')
   check()
   baseline.set(item.key, restoredHash)
 }
 
 export async function mergePrivateTrack(context: TrackMergeContext, item: PersonalSyncItem, decoded: unknown): Promise<TrackMergeOutcome> {
-  const { owner, storage, tracks, receivedGhosts, baseline, pinned, protectedLegacyKeys, check, diagnostics, recoverMissing } = context
+  const { owner, tracks, baseline, protectedLegacyKeys, check, diagnostics } = context
   const stats = diagnostics.kinds.track
   const track = await decodePrivateTrack(decoded, item.key)
   check()
@@ -66,12 +67,12 @@ export async function mergePrivateTrack(context: TrackMergeContext, item: Person
     stats.trackNotRestored++
     return 'unchanged'
   }
-  const localContent = existing ? JSON.stringify(existing) : undefined
+  const localContent = existing ? JSON.stringify(encodeStoredCourse(existing)) : undefined
   const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
   check()
   const decision = await trackMergeDecision(existing, track, {
     localHash, remoteHash: item.hash, baselineHash: baseline.get(item.key),
-    recoverMissing: recoverMissing || (pinned.has(item.key) && !!readAccountInboxRetirements(storage, owner)[item.key]),
+    recoverMissing: recoverTrackRequested(context, item.key),
   })
   check()
   if (decision === 'conflict') {
@@ -83,16 +84,22 @@ export async function mergePrivateTrack(context: TrackMergeContext, item: Person
     stats.restored++
     return 'restored'
   }
-  if (decision === 'acknowledge') {
-    if (existing?.inboxCourse && track.inboxChallengeOrigin) {
-      await restoreReceivedGhost(receivedGhosts, track, existing.id)
-      check()
-    }
-    baseline.set(item.key, item.hash)
-  }
+  if (decision === 'acknowledge') await acknowledgeTrack(context, track, item, existing)
   // A deleted or kept track is not restored; the caller records context and checkpoints.
   stats.trackNotRestored++
   return 'unchanged'
+}
+
+function recoverTrackRequested({ recoverMissing, pinned, storage, owner }: TrackMergeContext, key: string): boolean {
+  return recoverMissing || (pinned.has(key) && Boolean(readAccountInboxRetirements(storage, owner)[key]))
+}
+
+async function acknowledgeTrack(context: TrackMergeContext, track: Track, item: PersonalSyncItem, existing?: Track): Promise<void> {
+  if (existing?.inboxCourse && track.inboxChallengeOrigin) {
+    await restoreReceivedGhost(context.receivedGhosts, track, existing.id)
+    context.check()
+  }
+  context.baseline.set(item.key, item.hash)
 }
 
 async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {

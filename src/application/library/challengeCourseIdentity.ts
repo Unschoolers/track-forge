@@ -17,8 +17,9 @@ function object(value: unknown): Record<string, unknown> | undefined {
 export function challengeCourseLayout(track: Track): string | undefined {
   const normalized = decodeTrack(track, 0)
   if (!normalized) return undefined
-  const { points, routeKind, trees, terrain, start, recoveryCheckpoints, autoCheckpoints, lighting, environmentId, scenery } = normalized
-  return JSON.stringify([points, routeKind, trees, terrain, start, recoveryCheckpoints ?? [], autoCheckpoints ?? null, lighting, environmentId, scenery])
+  const { points, routeKind, trees, terrain, start, recoveryCheckpoints, autoCheckpoints, lighting, environmentId, scenery, splits } = normalized
+  return JSON.stringify([points, routeKind, trees, terrain, start, recoveryCheckpoints ?? [], autoCheckpoints ?? null, lighting, environmentId, scenery,
+    ...(splits?.length ? [splits] : [])])
 }
 
 /** Verify both the signed original and any reply before using authored identity. */

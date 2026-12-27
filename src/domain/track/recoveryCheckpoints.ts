@@ -20,15 +20,20 @@ export function normalizeRecoveryCheckpoints(value: unknown): readonly number[] 
   return [...unique].sort((left, right) => left - right)
 }
 
+export function recoveryCheckpointIndex(path: RoadPath, ratio: number): number {
+  const last = path.points.length - 1
+  const samples = path.closed ? path.points.length : last
+  return Math.min(last, Math.round(ratio * samples))
+}
+
 export function resolveRecoveryCheckpoints(
   path: RoadPath,
   ratios: readonly number[] | undefined,
 ): readonly number[] {
   const last = path.points.length - 1
   if (!ratios?.length || last < 1) return []
-  const samples = path.closed ? path.points.length : last
   return [...new Set(ratios.filter(isRecoveryCheckpointRatio)
-    .map(ratio => Math.min(last, Math.round(ratio * samples))))]
+    .map(ratio => recoveryCheckpointIndex(path, ratio)))]
     .filter(index => (path.closed || index < last) && isSafeRoadRecoverySample(path, index))
     .sort((left, right) => left - right)
 }

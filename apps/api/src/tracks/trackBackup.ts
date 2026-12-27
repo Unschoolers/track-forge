@@ -9,7 +9,7 @@ export const MAX_EXPORTED_TRACK_ID_CHARS = 256
 export const MAX_EXPORTED_TRACK_NAME_CHARS = 128
 const MAX_BACKUP_POINTS = 2000
 const MAX_BACKUP_TREES = 5000
-const MAX_SUPPORTED_BACKUP_FORMAT_VERSION = 6
+const MAX_SUPPORTED_BACKUP_FORMAT_VERSION = 8
 export const digest = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 export const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
