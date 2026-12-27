@@ -83,11 +83,22 @@ it('routes only player curb events and tracks the nearest rival for feedback', (
     { type: 'curb-hit', vehicleId: player.id, speed: 40 },
   ], peakLanding: 0.4, boostIgnited: true })
   const messages = report.mock.calls.map(([event]) => event)
-  expect(messages).toContainEqual(expect.objectContaining({ type: 'rival', proximity: 0.8 }))
+  expect(messages).toContainEqual(expect.objectContaining({ type: 'rival', car: rival.car, proximity: 0.8 }))
   expect(messages).toContainEqual({ type: 'curb', speed: 40 })
   expect(messages).toContainEqual({ type: 'landing', strength: 0.4 })
   expect(messages).toContainEqual({ type: 'boost-ignition' })
   expect(messages.filter((event) => event.type === 'curb')).toHaveLength(1)
+})
+
+it('reports an absent rival with an undefined car id', () => {
+  const state = finishedState()
+  const report = vi.fn()
+  const feedback: FeedbackPort = { handle: report, setEnabled: vi.fn(), unlock: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() }
+  const vehicles = state.vehicles.map(vehicle => vehicle.player ? vehicle : { ...vehicle, finishedAt: 42 })
+  routeRaceFeedback(feedback, { ...state, vehicles }, { throttle: 0, steering: 0, braking: false }, {
+    events: [], peakLanding: 0,
+  })
+  expect(report).toHaveBeenCalledWith({ type: 'rival', car: undefined, proximity: 0, pan: 0, speedRatio: 0 })
 })
 
 it('does not persist a rehearsal finish to the live score store', () => {

@@ -1,6 +1,6 @@
 # Listening guide
 
-The 16 WAVs and six reward MP3s are original stereo synthesizer renders at 48 kHz. The WAVs use 16-bit PCM. The MP3s use 112 kbps to keep the six new cues under 100 KiB combined. The linear gains below apply at full effects volume. The menu bank loads on audio unlock and the race bank loads on countdown or first engine feedback.
+The 16 original effects WAVs and six reward MP3s are original stereo synthesizer renders at 48 kHz. The WAVs use 16-bit PCM. The MP3s use 112 kbps to keep the six new cues under 100 KiB combined. The linear gains below apply at full effects volume. The menu bank loads on audio unlock and the race bank loads on countdown or first engine feedback.
 
 ## Menu, garage and collection
 
@@ -33,7 +33,7 @@ The music dips by 2 dB for the jackpot and 3 dB for the flip. The flip holds the
 
 | Sound | Gain | When to play |
 | --- | ---: | --- |
-| [Upshift](upshift.wav) | 0.064 | Gearbox upshift under load. Group rapid changes during boost |
+| [Upshift](upshift.wav) | 0.021 | Light gearbox catch on loaded upshifts. Suppress during boost and group rapid changes |
 | [Asphalt](asphalt.wav) | 0.025 | Loop with speed on street |
 | [Grit](grit.wav) | 0.091 | Loop with speed on dirt |
 | [Ice](ice.wav) | 0.033 | Loop with speed on ice, adding up to 0.022 with slip |
@@ -43,4 +43,19 @@ The music dips by 2 dB for the jackpot and 3 dB for the flip. The flip holds the
 | [Boost release](boost-release.wav) | 0.144 | On ignition. The main surge lasts one second with a short tail |
 | [Record](record.wav) | 0.106 | First place with a personal best |
 
-The four surface and slip loops are two seconds long. Crossfade on surface changes, mute tire contact in flight and fade out on pause, restart or exit. In the audition the original Green engine stays in the mix and briefly drops 3.7 dB on selected shifts. Use the existing drift and gearbox state, including interrupted boosts. Do not infer charge from elapsed time.
+The four surface and slip loops are two seconds long. Crossfade on surface changes, mute tire contact in flight and fade out on pause, restart or exit. Use the existing drift and gearbox state, including interrupted boosts. Do not infer charge from elapsed time.
+
+### Engines
+
+The race bank also holds four original engine loops generated with Sound. Each source was pitch-stabilized, equalized, level-matched and crossfaded at the loop seam. They are mono 24 kHz, 16-bit PCM WAVs. Phaser decodes each once and shares its buffer between the local player and the nearest audible opponent.
+
+| Car | Sound | Gears | Power cut and return |
+| --- | --- | ---: | ---: |
+| Blue | Four-cylinder hatchback | 6 | 130 ms |
+| Red | High-revving race V8 | 8 | 100 ms |
+| Green | Uneven boxer exhaust | 7 | 120 ms |
+| Yellow | Low pickup V8 | 5 | 160 ms |
+
+During a launch, listen for a short interruption in power as the pitch falls, then a return to full load. A held pedal at constant speed should settle to a quieter tone. A throttle lift alone should leave the gear unchanged. Brake hard for a slower corner and listen for short rev matches. Try the same corner with an opponent alongside, then pause, resume and restart. Check that no opponent or shifting sound carries across the pause.
+
+All shift timing uses the Web Audio clock. The audio gearbox reads speed, pedal and steering input and never writes to the simulation or replay.

@@ -41,7 +41,7 @@ export type FeedbackEvent =
     }
   | { readonly type: 'tire-slip'; readonly strength: number; readonly speedRatio?: number; readonly surface?: SurfaceId | 'grass' }
   | { readonly type: 'landing'; readonly strength: number }
-  | { readonly type: 'rival'; readonly proximity: number; readonly pan: number; readonly speedRatio: number }
+  | { readonly type: 'rival'; readonly car: CarId | undefined; readonly proximity: number; readonly pan: number; readonly speedRatio: number }
   | { readonly type: 'curb'; readonly speed: number }
   | { readonly type: 'boost-ignition' }
   | { readonly type: 'jump-takeoff'; readonly strength: number }
