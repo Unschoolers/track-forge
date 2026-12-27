@@ -6,6 +6,7 @@ import { winterCardOutfit } from '../../../../src/domain/progression/winterCards
 import { SEASON_PARTITION, SEASON_REGISTRY_ID, SEASON_REGISTRY_KIND } from '../../src/admin/seasons/registry.js'
 import { playerSeason, type Product } from '../../src/billing/catalog.js'
 import { fulfill } from '../../src/billing/fulfillment.js'
+import { OWNER_TEST_PRODUCT_ID } from '../../src/billing/ownerTrial.js'
 import { grantWeeklyCupRewards } from '../../src/cups/weeklyCupXp.js'
 import { claimForgeSpin } from '../../src/progression/forgeSpin.js'
 import { createProgress, playerSeasonPass } from '../../src/progression/progress.js'
@@ -135,7 +136,10 @@ beforeEach(() => {
     records: [{ state: 'published', definition: season }], audit: [] })
 })
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
 
 it('credits a coin pack and commits one immutable receipt on concurrent delivery and replay', async () => {
   seedProgress()
@@ -292,4 +296,32 @@ it('commits credit time and accounting with the wallet receipt and rolls back if
   expect(await readProgress(config, userId)).toMatchObject({ revision: 2, shop: { coins: 75 } })
   expect(receipts('billing-receipt')).toHaveLength(1)
   expect(rows.get(rowKey(userId, id))).toMatchObject({ status: 'review', failure: 'refunded' })
+})
+
+it('credits the configured owner exactly once for a sandbox-only Stripe pack in production', async () => {
+  seedProgress()
+  vi.stubEnv('TRACKFORGE_BILLING_MODE', 'owner-test')
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'owner-client')
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_SUB', userId)
+  const payment = { ...coinPayment, product: { ...coinProduct, id: OWNER_TEST_PRODUCT_ID, coins: 100 } }
+  await fulfill(config, payment)
+  await fulfill(config, payment)
+  expect(await readProgress(config, userId)).toMatchObject({ shop: { coins: 100 } })
+  expect(receipts('billing-receipt')).toEqual([expect.objectContaining({ productId: OWNER_TEST_PRODUCT_ID, coins: 100 })])
+})
+
+it('refuses an owner-trial grant for a regular account, Play, or an ordinary live product', async () => {
+  seedProgress()
+  vi.stubEnv('TRACKFORGE_BILLING_MODE', 'owner-test')
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'owner-client')
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_SUB', '222')
+  const trial = { ...coinPayment, product: { ...coinProduct, id: OWNER_TEST_PRODUCT_ID } }
+  await expect(fulfill(config, trial)).rejects.toMatchObject({ reason: 'invalid-payment' })
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_SUB', userId)
+  await expect(fulfill(config, { ...trial, provider: 'play' })).rejects.toMatchObject({ reason: 'invalid-payment' })
+  await expect(fulfill(config, coinPayment)).rejects.toMatchObject({ reason: 'invalid-payment' })
+  vi.stubEnv('TRACKFORGE_BILLING_MODE', 'live')
+  await expect(fulfill(config, trial)).rejects.toMatchObject({ reason: 'invalid-payment' })
+  expect(receipts('billing-receipt')).toHaveLength(0)
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 1 })
 })

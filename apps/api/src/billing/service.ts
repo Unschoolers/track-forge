@@ -15,6 +15,8 @@ import { verifyPlayNotification } from './playNotifications.js'
 import { canResumeOrder, readReservation, releaseReservation, releaseUnlaunchedPlay, reserveForProduct, stripeSessionExpiry } from './reservation.js'
 import { createCheckout, inspectStripeCheckout, InvalidStripeEvent, readStripeCheckoutNotice, type StripeConfig } from './stripe.js'
 import { verifyStripeReview } from './stripeNotifications.js'
+import { requireBillingPlayer } from './access.js'
+import { orderMatchesMode } from './environment.js'
 
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_TOKEN_LENGTH = 8192
@@ -149,14 +151,17 @@ export async function webhook(config: ApiConfig, raw: string, signature: string)
   const review = await verifyStripeReview(stripe, raw, signature)
   if (review) {
     const product = products.find(item => item.id === review.packId)
+    if (!orderMatchesMode(config, review.packId)) throw new InvalidStripeEvent('Payment is outside the configured mode.')
+    await requireBillingPlayer(config, review.userId)
     await rememberReversal(config, { userId: review.userId, provider: 'stripe', reference: review.reference,
       providerOrderId: review.reference, reason: review.reason, now: Date.now(), ...(product ? { product } : {}) })
     return
   }
   const notice = readStripeCheckoutNotice(stripe, raw, signature)
   if (!notice) return
+  await requireBillingPlayer(config, notice.userId)
   const product = products.find(item => item.id === notice.packId)
-  if (!product) throw new InvalidStripeEvent('Unknown price.')
+  if (!product || !orderMatchesMode(config, product.id)) throw new InvalidStripeEvent('Unknown price.')
   const order = await rememberStripeCheckout(config, { userId: notice.userId, product, notice, sessionId: notice.sessionId,
     now: Date.now(), ...(notice.requestId ? { requestId: notice.requestId } : {}) })
   await deliverOrder(config, order, { immediate: true })

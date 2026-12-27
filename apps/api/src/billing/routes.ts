@@ -4,6 +4,7 @@ import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { getConfig } from '../infrastructure/config.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
+import { billingPlayerAllowed } from './access.js'
 import { billingMode } from './environment.js'
 import { InvalidPlayPurchase } from './play.js'
 import { InvalidPlayNotification } from './playNotifications.js'
@@ -32,6 +33,10 @@ async function handle(route: Route, request: HttpRequest) {
     return { received: true }
   }
   const userId = await registeredGameUser(request, config.googleClientId)
+  if (!await billingPlayerAllowed(config, userId)) {
+    if (route === 'catalog') return { offers: [] }
+    throw new HttpError(HTTP_STATUS.forbidden, 'Purchases are available to the owner only.')
+  }
   if (route === 'catalog') return catalog(config, userId, request.query.get('provider'))
   return actions[route](config, userId, await readBody(request, route === 'play' ? MAX_PLAY_LENGTH : MAX_REQUEST_LENGTH))
 }

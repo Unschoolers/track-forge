@@ -1,5 +1,6 @@
 import { isSeasonId, winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import type { PlayerProgress } from '../progression/progress.js'
+import { ownerTrialProduct } from './ownerTrial.js'
 
 export type Product = {
   readonly id: string
@@ -31,7 +32,7 @@ export function checkedCatalog(products: readonly Product[]): readonly Product[]
   return products
 }
 
-export const products = checkedCatalog([])
+export const products = checkedCatalog(ownerTrialProduct())
 
 export function paidSeason(id: string, catalog = products): boolean {
   return catalog.some(product => product.kind === 'premium' && product.seasonId === id)

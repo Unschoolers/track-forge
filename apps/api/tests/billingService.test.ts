@@ -20,6 +20,7 @@ import '../src/billing/routes.js'
 
 const items = vi.hoisted(() => ({
   coins: { kind: 'coins', id: 'coin-pack', coins: 100, stripePriceId: 'price_Coins', playProductId: 'coin_pack' },
+  trial: { kind: 'coins', id: 'owner-test-coins-100', coins: 100, stripePriceId: 'price_Trial', playProductId: 'trial_coin_pack' },
   premium: { kind: 'premium', id: 'premium-pass', seasonId: 'b2b96da2-11f5-47ec-9d49-a875eb923937',
     stripePriceId: 'price_Premium', playProductId: 'premium_pass' },
 }) as const)
@@ -33,10 +34,12 @@ vi.mock('../src/auth/guestLink.js', () => ({ admitLegacyGoogleSession: vi.fn() }
 vi.mock('../src/auth/identityStore.js', () => ({ authenticateGuestIdentity: async () => 'guest' }))
 vi.mock('../src/billing/catalog.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/billing/catalog.js')>()
-  const fixtures = actual.checkedCatalog(Object.values(items))
-  return { ...actual, products: fixtures,
+  const fixtures = actual.checkedCatalog([items.coins, items.premium])
+  const trial = actual.checkedCatalog([items.trial])
+  const activeCatalog = () => process.env.TRACKFORGE_BILLING_MODE === 'owner-test' ? trial : fixtures
+  return { ...actual, get products() { return activeCatalog() },
     availableProducts: (...args: Parameters<typeof actual.availableProducts>) =>
-      actual.availableProducts(args[0], args[1], args[2], fixtures) }
+      actual.availableProducts(args[0], args[1], args[2], activeCatalog()) }
 })
 vi.mock('../src/billing/fulfillment.js', async importOriginal => ({
   ...await importOriginal<typeof import('../src/billing/fulfillment.js')>(), billableProgress: vi.fn(), fulfill: vi.fn(),
@@ -412,4 +415,102 @@ it('releases a linked pending Play reservation only when Play confirms cancellat
   await expect(dispatch('checkout', { raw: JSON.stringify({
     id: items.premium.id, requestId: 'b9333e55-ba3b-4948-90b5-0b46768f15e3',
   }) })).resolves.toMatchObject({ status: 200 })
+})
+
+function ownerStripeTestMode() {
+  vi.stubEnv('TRACKFORGE_BILLING_MODE', 'owner-test')
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_fixture')
+  vi.stubEnv('STRIPE_OWNER_TEST_PRICE_ID', items.trial.stripePriceId)
+}
+
+it('blocks a registered non-owner during Stripe testing even if the request claims owner identity', async () => {
+  ownerStripeTestMode()
+  vi.mocked(isRehearsalOwner).mockResolvedValue(false)
+  for (const provider of ['stripe', 'play'])
+    await expect(dispatch('catalog', { provider })).resolves.toMatchObject({ status: 200, jsonBody: { offers: [] } })
+  const raw = JSON.stringify({ id: items.trial.id, requestId, token, userId: 'owner' })
+  for (const route of ['checkout', 'play', 'reserve', 'cancel'])
+    await expect(dispatch(route, { raw })).resolves.toMatchObject({ status: 403 })
+  expect(isRehearsalOwner).toHaveBeenCalledWith(config, { userId, kind: 'registered' })
+  expect(ledger.size).toBe(1)
+  expect(billableProgress).not.toHaveBeenCalled()
+  expect(createCheckout).not.toHaveBeenCalled()
+  expect(verifyPlay).not.toHaveBeenCalled()
+  expect(fulfill).not.toHaveBeenCalled()
+})
+
+it('fails closed without the configured owner and accepts only the authenticated owner in Stripe test mode', async () => {
+  ownerStripeTestMode()
+  const actual = await vi.importActual<typeof import('../src/progression/rehearsalOwner.js')>('../src/progression/rehearsalOwner.js')
+  vi.mocked(isRehearsalOwner).mockImplementation(actual.isRehearsalOwner)
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'admin-audience')
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_SUB', '')
+  await expect(dispatch('catalog', { provider: 'stripe' })).resolves.toMatchObject({ status: 200, jsonBody: { offers: [] } })
+  const raw = JSON.stringify({ id: items.trial.id, requestId })
+  await expect(dispatch('checkout', { raw })).resolves.toMatchObject({ status: 403 })
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_SUB', '234')
+  await expect(dispatch('checkout', { raw })).resolves.toMatchObject({ status: 403 })
+  expect(createCheckout).not.toHaveBeenCalled()
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_SUB', userId)
+  const coins = { id: items.trial.id, kind: 'coins', coins: items.trial.coins }
+  await expect(dispatch('catalog', { provider: 'stripe' })).resolves.toMatchObject({ status: 200, jsonBody: { offers: [coins] } })
+  await expect(dispatch('checkout', { raw })).resolves.toMatchObject({ status: 200, jsonBody: { url: checkoutUrl } })
+  expect(createCheckout).toHaveBeenCalledExactlyOnceWith({ ...stripeConfig, secretKey: 'sk_test_fixture', testMode: true }, {
+    userId, packId: items.trial.id, priceId: items.trial.stripePriceId, requestId,
+  })
+  vi.mocked(sessionPrincipal).mockResolvedValue({ userId: `guest_${'a'.repeat(32)}`, kind: 'guest' })
+  await expect(dispatch('catalog', { provider: 'stripe' })).resolves.toMatchObject({ status: 403 })
+  await expect(dispatch('checkout', { raw })).resolves.toMatchObject({ status: 403 })
+  expect(createCheckout).toHaveBeenCalledOnce()
+})
+
+it('only permits Stripe test checkout during the owner trial even with valid Play credentials', async () => {
+  ownerStripeTestMode()
+  vi.mocked(isRehearsalOwner).mockResolvedValue(true)
+  await expect(dispatch('catalog', { provider: 'play' })).resolves.toMatchObject({ status: 200, jsonBody: { offers: [] } })
+  const raw = JSON.stringify({ id: items.premium.id, requestId, token })
+  for (const route of ['play', 'reserve', 'cancel', 'notifications/play'])
+    await expect(dispatch(route, { raw })).resolves.toMatchObject({ status: 503 })
+  expect(verifyPlay).not.toHaveBeenCalled()
+  expect(verifyPlayNotification).not.toHaveBeenCalled()
+  expect(acknowledgePlay).not.toHaveBeenCalled()
+  expect(consumePlay).not.toHaveBeenCalled()
+})
+
+it('fails closed with a live Stripe key during the owner trial', async () => {
+  vi.stubEnv('TRACKFORGE_BILLING_MODE', 'owner-test')
+  vi.mocked(isRehearsalOwner).mockResolvedValue(true)
+  await expect(dispatch('catalog', { provider: 'stripe' })).resolves.toMatchObject({ status: 200, jsonBody: { offers: [] } })
+  await expect(dispatch('checkout', { raw: JSON.stringify({ id: items.trial.id, requestId }) })).resolves.toMatchObject({ status: 503 })
+  expect(createCheckout).not.toHaveBeenCalled()
+})
+
+it('rejects an owner-trial Stripe webhook naming a non-owner without applying any grant', async () => {
+  ownerStripeTestMode()
+  vi.mocked(isRehearsalOwner).mockResolvedValue(false)
+  const trialNotice = { ...stripeNotice, packId: items.trial.id }
+  vi.mocked(readStripeCheckoutNotice).mockReturnValue(trialNotice)
+  vi.mocked(inspectStripeCheckout).mockResolvedValue({ ...stripeVerified, packId: items.trial.id, priceId: items.trial.stripePriceId })
+  await expect(dispatch('webhook', { raw: '{}' })).resolves.toMatchObject({ status: 403 })
+  expect(sessionPrincipal).not.toHaveBeenCalled()
+  expect(inspectStripeCheckout).not.toHaveBeenCalled()
+  expect(fulfill).not.toHaveBeenCalled()
+  expect(storedOrder('stripe', sessionId)).toBeUndefined()
+})
+
+it('allows the configured owner trial Stripe webhook through verified provider delivery', async () => {
+  ownerStripeTestMode()
+  vi.mocked(isRehearsalOwner).mockResolvedValue(true)
+  const trialNotice = { ...stripeNotice, packId: items.trial.id }
+  vi.mocked(readStripeCheckoutNotice).mockReturnValue(trialNotice)
+  vi.mocked(inspectStripeCheckout).mockResolvedValue({ ...stripeVerified, packId: items.trial.id, priceId: items.trial.stripePriceId })
+  await expect(dispatch('webhook', { raw: '{}' })).resolves.toMatchObject({ status: 200, jsonBody: { received: true } })
+  expect(sessionPrincipal).not.toHaveBeenCalled()
+  expect(inspectStripeCheckout).toHaveBeenCalledWith(
+    { ...stripeConfig, secretKey: 'sk_test_fixture', testMode: true },
+    expect.objectContaining({ sessionId, userId }),
+    trialNotice,
+  )
+  expect(fulfill).toHaveBeenCalledOnce()
+  expect(storedOrder('stripe', sessionId)).toMatchObject({ status: 'delivered', creditedAt: now })
 })

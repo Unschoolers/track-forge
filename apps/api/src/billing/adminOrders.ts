@@ -8,6 +8,7 @@ import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { isOrderReference, readOrder, type BillingOrder } from './orders.js'
 import { retryOrder } from './retry.js'
+import { orderMatchesMode, orderModeFilter } from './environment.js'
 
 const LIMIT = 50
 const ALERT_AGE_MS = 900_000 // 15 minutes
@@ -28,7 +29,7 @@ export function adminOrder(row: BillingOrder, now: number) {
 export async function recentOrders(config: ApiConfig, userId?: string, suffix?: string) {
   const players = cosmosContainer(config, 'players')
   const where = suffix ? ' AND ENDSWITH(c.id, @suffix)' : userId ? '' : ` AND ${attention}`
-  const query = `SELECT TOP ${LIMIT + 1} ${orderFields} FROM c WHERE c.kind = "billing-order"${where} ORDER BY c.updatedAt DESC`
+  const query = `SELECT TOP ${LIMIT + 1} ${orderFields} FROM c WHERE c.kind = "billing-order" AND ${orderModeFilter(config)}${where} ORDER BY c.updatedAt DESC`
   const options = userId ? { partitionKey: userId } : {}
   const spec = suffix ? { query, parameters: [{ name: '@suffix', value: suffix }] } : query
   const { resources } = await withCosmosRetry(() => players.items.query<BillingOrder>(spec, options).fetchAll())
@@ -40,7 +41,7 @@ export async function overdueCount(config: ApiConfig, now: number) {
   const players = cosmosContainer(config, 'players')
   const { resources } = await withCosmosRetry(() => players.items.query<number>({
     query: 'SELECT VALUE COUNT(1) FROM c WHERE c.kind = "billing-order" AND c.purchasedAt <= @cutoff ' +
-      'AND NOT IS_DEFINED(c.creditedAt) AND ' + attention,
+      'AND NOT IS_DEFINED(c.creditedAt) AND ' + orderModeFilter(config) + ' AND ' + attention,
     parameters: [{ name: '@cutoff', value: now - ALERT_AGE_MS }],
   }).fetchAll())
   return resources[0] ?? 0
@@ -61,7 +62,7 @@ export function readAdminAction(body: Record<string, unknown>) {
 /** A manual attempt requires a committed audit record before it can touch delivery. */
 export async function retryForOwner(config: ApiConfig, userId: string, reference: string, actor: string) {
   const order = await readOrder(config, userId, reference)
-  if (order?.kind !== 'billing-order' || !adminOrder(order, Date.now()).retryable || !order._etag)
+  if (order?.kind !== 'billing-order' || !orderMatchesMode(config, order.productId) || !adminOrder(order, Date.now()).retryable || !order._etag)
     throw new HttpError(HTTP_STATUS.conflict, 'Order changed. Refresh the payment list.')
   const id = `billing-audit:${randomUUID()}`
   const audit = { id, userId, kind: 'billing-audit', reference, action: 'retry', at: Date.now(), ttl: -1,
