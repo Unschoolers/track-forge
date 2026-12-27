@@ -25,7 +25,7 @@ describe('daytime ground and surface light', () => {
     expect(() => daylightArt('grass', source(512, 1040), source(384, 1024))).toThrow(/dimensions/)
   })
 
-  it.each([['grass', .42], ['desert', 1], ['kids-room', .55]] as const)('aligns %s across padded ground and transparent road tiles at the intended exposure', (environment, strength) => {
+  it.each([['desert', 1], ['kids-room', .55]] as const)('aligns %s across padded ground and transparent road tiles at the intended exposure', (environment, strength) => {
     const row = ['grass', 'desert', 'cityscape', 'kids-room'].indexOf(environment)
     const context = { drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), globalCompositeOperation: 'source-over', globalAlpha: 1 }
     const exposures: number[] = []
@@ -45,6 +45,24 @@ describe('daytime ground and surface light', () => {
     expect(context.globalCompositeOperation).toBe('source-atop')
     expect(exposures).toEqual([1, strength, .78 * strength])
     expect(context.restore).toHaveBeenCalledTimes(2)
+  })
+
+  it('preserves Meadow road shoulders without projecting artificial canopy shadows', () => {
+    const context = { drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), globalCompositeOperation: 'source-over', globalAlpha: 1 }
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) })
+    const canvas = document.createElement('canvas').getContext('2d')
+    if (!canvas) throw new Error('Missing test canvas')
+    const shoulders = source(512, 1024)
+    const art = daylightArt('grass', source(512, 1040), shoulders)
+    for (let frame = 0; frame < 8; frame++) {
+      lightGround(canvas, art, frame, 64)
+      lightSurface(canvas, art, { x: frame % 4, y: Math.floor(frame / 4), variant: frame })
+    }
+    expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(shoulders, 0, 0, 128, 1024, 0, 0, 128, 1024)
+    expect(context.save).not.toHaveBeenCalled()
+    expect(context.restore).not.toHaveBeenCalled()
+    expect(context.globalAlpha).toBe(1)
+    expect(context.globalCompositeOperation).toBe('source-over')
   })
 
   it('keeps city road shoulders, bakes one paving wear field, and never draws the unattached cast shadows', () => {

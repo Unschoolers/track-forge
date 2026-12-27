@@ -13,10 +13,9 @@ const STRIP_HEIGHT = 1024
 const STRIP_WIDTH = 128
 
 const INDEX = { grass: 0, desert: 1, cityscape: 2, 'kids-room': 3 } satisfies Record<TrackEnvironmentId, number>
-// Keep diffuse meadow and indoor window light secondary to actual scenery
-// shadows. The city mask represents imaginary buildings, so there is no
-// justification for painting it onto empty pavement.
-const FIELD_STRENGTH = { grass: .42, desert: 1, cityscape: 0, 'kids-room': .55 } satisfies Record<TrackEnvironmentId, number>
+// Meadow and cityscape use actual scenery shadows, not invented canopy or
+// building shadows. Keep indoor window light secondary to prop shadows.
+const FIELD_STRENGTH = { grass: 0, desert: 1, cityscape: 0, 'kids-room': .55 } satisfies Record<TrackEnvironmentId, number>
 
 export interface DaylightArt {
   readonly light: HTMLImageElement
