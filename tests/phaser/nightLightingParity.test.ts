@@ -46,10 +46,12 @@ describe('night preview / gameplay lighting parity', () => {
     expect(getNightHeadlightBeam()).toBe(first)
     expect(context.createLinearGradient).toHaveBeenCalledTimes(1)
     expect(context.fill).toHaveBeenCalledTimes(1)
+    expect(gradient.addColorStop.mock.calls.map(([offset]) => offset)).toEqual([0, 0.12, 0.35, 0.58, 0.8, 1])
+    expect(gradient.addColorStop).toHaveBeenLastCalledWith(1, 'rgba(213, 230, 250, 0)')
   })
 
   it('positions one pooled beam per car and hides a retired car without leaving a trail', () => {
-    const images = [graphicsImage(), graphicsImage()]
+    const images = [graphicsImage(), graphicsImage()] as const
     let created = 0
     let registered = false
     const scene = {
@@ -68,26 +70,26 @@ describe('night preview / gameplay lighting parity', () => {
     renderer.render([vehicle(20), { ...vehicle(40), angle: Math.PI / 2 }])
     expect(scene.textures.addCanvas).toHaveBeenCalledTimes(1)
     expect(scene.add.image).toHaveBeenCalledTimes(2)
-    const alpha = images[0]?.setAlpha.mock.calls[0]?.[0] as number | undefined
-    const scale = images[0]?.setScale.mock.calls[0]?.[0] as number | undefined
+    const alpha = images[0].setAlpha.mock.calls[0]?.[0] as number | undefined
+    const scale = images[0].setScale.mock.calls[0]?.[0] as number | undefined
     expect(alpha).toBeGreaterThan(0.5)
     expect(alpha).toBeLessThan(0.75) // prevent additive hotspots without going dark again
     expect(scale).toBeGreaterThan(0.8)
     expect(scale).toBeLessThan(0.95)
     if (scale === undefined) throw new Error('Expected headlight beam scale')
-    expect(images[0]?.setPosition).toHaveBeenCalledWith(20 - NIGHT_HEADLIGHT.sourceX * scale, 0)
-    expect(images[1]?.setPosition).toHaveBeenCalledWith(40, -NIGHT_HEADLIGHT.sourceX * scale)
+    expect(images[0].setPosition).toHaveBeenCalledWith(20 - NIGHT_HEADLIGHT.sourceX * scale, 0)
+    expect(images[1].setPosition).toHaveBeenCalledWith(40, -NIGHT_HEADLIGHT.sourceX * scale)
 
     renderer.render([vehicle(22)])
     expect(scene.add.image).toHaveBeenCalledTimes(2)
-    expect(images[0]?.setPosition).toHaveBeenLastCalledWith(22 - NIGHT_HEADLIGHT.sourceX * scale, 0)
-    expect(images[1]?.setVisible).toHaveBeenLastCalledWith(false)
+    expect(images[0].setPosition).toHaveBeenLastCalledWith(22 - NIGHT_HEADLIGHT.sourceX * scale, 0)
+    expect(images[1].setVisible).toHaveBeenLastCalledWith(false)
     // Tuning is applied when pooled sprites are created, not every frame.
-    expect(images[0]?.setAlpha).toHaveBeenCalledTimes(1)
-    expect(images[0]?.setScale).toHaveBeenCalledTimes(1)
+    expect(images[0].setAlpha).toHaveBeenCalledTimes(1)
+    expect(images[0].setScale).toHaveBeenCalledTimes(1)
     renderer.destroy()
-    expect(images[0]?.destroy).toHaveBeenCalledTimes(1)
-    expect(images[1]?.destroy).toHaveBeenCalledTimes(1)
+    expect(images[0].destroy).toHaveBeenCalledTimes(1)
+    expect(images[1].destroy).toHaveBeenCalledTimes(1)
   })
 
   it('renders car fixtures but no stacked geometric beams in the race effects pass', () => {

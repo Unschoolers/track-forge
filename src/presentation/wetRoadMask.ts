@@ -18,10 +18,10 @@ export interface MaskPlan {
   readonly height: number
 }
 
-export function planWetRoadMask(quads: readonly RoadRibbonQuad[], maxSize: number): MaskPlan | undefined {
+export function planWetRoadMask(quads: readonly RoadRibbonQuad[], maxSize: number, bounds: 'road' | 'edge' = 'road'): MaskPlan | undefined {
   if (!quads.length) return undefined
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
-  for (const quad of quads) for (const p of quad.road) {
+  for (const quad of quads) for (const p of quad[bounds]) {
     left = Math.min(left, p.x); top = Math.min(top, p.y)
     right = Math.max(right, p.x); bottom = Math.max(bottom, p.y)
   }

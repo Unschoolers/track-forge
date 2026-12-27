@@ -11,8 +11,10 @@ interface ShorePaint {
   readonly rock: CanvasPattern
   readonly night: boolean
   readonly foam: string
+  readonly frost: boolean
 }
 
+const FROST_COVER = 0.53
 const shadow = WORLD_LIGHTING.sunShadowDirection
 const SEED = { scale: 8, x: 73_856_093, y: 19_349_663, salt: 0x7bc4 }
 const WARP = {
@@ -84,7 +86,7 @@ function outcrop(centre: Vector2, radius: number, random: () => number): Path2D 
   return path
 }
 
-function paintStone({ context, rock, night }: ShorePaint, shape: Path2D, height: number): void {
+function paintStone({ context, rock, night, frost }: ShorePaint, shape: Path2D, height: number): void {
   const layer = (offset: number, fill: string | CanvasPattern, alpha: number) => {
     context.save()
     context.translate(shadow.x * offset, shadow.y * offset)
@@ -97,7 +99,8 @@ function paintStone({ context, rock, night }: ShorePaint, shape: Path2D, height:
   layer(height, '#152125', OPACITY.wall)
   layer(ROCK.bevel, '#fff4ce', night ? OPACITY.nightBevel : OPACITY.bevel)
   layer(0, rock, OPACITY.stone)
-  layer(0, '#041722', night ? OPACITY.nightDamp : OPACITY.damp)
+  if (frost) layer(0, '#e2f2ff', FROST_COVER)
+  else layer(0, '#041722', night ? OPACITY.nightDamp : OPACITY.damp)
 }
 
 function paintSpray({ context, foam, night }: ShorePaint, point: Vector2, normal: Vector2, random: () => number): void {
@@ -135,13 +138,13 @@ function paintLedge(paint: ShorePaint, { start, end }: BankSegment): void {
   }
 }
 
-export function paintCliffShore(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: EnvironmentBitmapArt, night: boolean): void {
+export function paintCliffShore(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: EnvironmentBitmapArt, night: boolean, frost = false): void {
   if (!art.terrainPalette.shoreDetails) return
   const shore: BankSegment[] = []
   for (const item of items) if (item.kind === 'cliff-shore') shore.push(item.segment)
   if (!shore.length) return
   const rock = terrainPattern(context, art.elevationMaterials[1].slope)
-  const paint = { context, rock, night, foam: art.terrainPalette.contact }
+  const paint = { context, rock, night, frost, foam: art.terrainPalette.contact }
   context.save()
   wetFoot(paint, shore)
   for (const segment of shore) paintLedge(paint, segment)

@@ -1,3 +1,4 @@
+import type { SurfaceWeathering } from '@/domain/race/weather'
 import type Phaser from 'phaser'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -113,7 +114,7 @@ class AtlasLayer {
   private visible = 0
   private signature = ''
 
-  constructor(private readonly scene: Phaser.Scene, private readonly depth: number) {}
+  constructor(private readonly scene: Phaser.Scene, private readonly depth: number, private readonly wet: boolean) {}
 
   render(bounds: WorldBounds, inView: (x: number, y: number) => boolean): void {
     this.bindWindow(bounds)
@@ -144,6 +145,9 @@ class AtlasLayer {
       let image = this.images[i]
       if (!image) {
         image = this.scene.add.image(0, 0, texture, frame).setOrigin(0).setDepth(this.depth)
+        if (this.wet && (this.depth === BRIDGE_APPROACH_BITMAP_DEPTH || this.depth === BRIDGE_DECK_BITMAP_DEPTH)) {
+          image.setTint(0xaabfd0)
+        }
         this.images.push(image)
       } else {
         image.setTexture(texture, frame)
@@ -284,11 +288,12 @@ export function* prepareRaceAtlas(textures: RaceAtlasTextureManager, geometry: T
 /** Race geometry is immutable. The scene owns only its image pools;
  * the bounded preparation slot owns registered texture pages. */
 export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeometry, night: boolean,
-  environment: TrackEnvironmentId, snow = false): MeadowBitmapRenderer | undefined {
+  environment: TrackEnvironmentId, surface: SurfaceWeathering = 'none'): MeadowBitmapRenderer | undefined {
+  const snow = surface === 'snow'
   const job = atlasJob(scene.textures, geometry, night, environment, snow)
   for (const _progress of prepareRaceAtlas(scene.textures, geometry, night, environment, snow)) { /* finish pending work */ }
   if (!job.available) return undefined
-  const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth))
+  const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth, surface === 'wet'))
   const bridgeLayer = layers[4]
   if (!bridgeLayer) throw new Error('Missing race atlas bridge layer.')
   for (const frame of job.frames) {

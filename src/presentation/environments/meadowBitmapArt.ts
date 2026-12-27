@@ -28,6 +28,7 @@ import { finishRoadMaterial, gradeDayGround } from './daylightMaterials'
 import { paintOrganicGround, type OrganicGroundTheme } from './organicGroundDetails'
 import { createElevationMaterials, elevationMaterialForLevel, type ElevationMaterials } from './elevationMaterials'
 import { hillMaterialsForEnvironment } from './hillMaterialProfiles'
+import { NIGHT_LIGHTING } from '../nightLighting'
 
 export const GROUND_ART_SIZE = 1024
 
@@ -84,19 +85,19 @@ export function createArtCanvas(width: number, height = width): { canvas: HTMLCa
   return { canvas, context }
 }
 
-function extract(image: HTMLImageElement, size: number, column: number, row: number, night: boolean): HTMLCanvasElement {
+function extract(image: HTMLImageElement, size: number, column: number, row: number, shade?: string): HTMLCanvasElement {
   const { canvas, context } = createArtCanvas(size)
   context.drawImage(image, column * size, row * size, size, size, 0, 0, size, size)
-  if (night) {
+  if (shade) {
     context.globalCompositeOperation = 'source-atop'
-    context.fillStyle = 'rgba(8, 24, 39, 0.54)'
+    context.fillStyle = shade
     context.fillRect(0, 0, size, size)
   }
   return canvas
 }
 
 function groundArtwork(image: HTMLImageElement, environment: TrackEnvironmentId, night: boolean): HTMLCanvasElement {
-  const canvas = extract(image, GROUND_ART_SIZE, 0, 0, night)
+  const canvas = extract(image, GROUND_ART_SIZE, 0, 0, night ? NIGHT_LIGHTING[environment].groundTint : undefined)
   if (!night) {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Missing ground artwork context')
@@ -149,11 +150,11 @@ function roadStrip(source: HTMLCanvasElement, environment: TrackEnvironmentId, s
 
 function roadAtlas(image: HTMLImageElement, environment: TrackEnvironmentId): Readonly<Record<'day' | 'night', EnvironmentBitmapArt['road']>> {
   validateRoadAtlasDimensions(image.naturalWidth, image.naturalHeight)
-  const cell = (surface: SurfaceId) => roadStrip(extract(image, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES.indexOf(surface), 0, false), environment, surface)
+  const cell = (surface: SurfaceId) => roadStrip(extract(image, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES.indexOf(surface), 0), environment, surface)
   const day = { street: cell('street'), dirt: cell('dirt'), ice: cell('ice') }
   // Bake the costly three-variant strip only once per surface. Night
   // lighting is a single color pass over the same finished strip.
-  const shade = (surface: SurfaceId) => tint(day[surface], 'rgba(8, 24, 39, 0.54)')
+  const shade = (surface: SurfaceId) => tint(day[surface], NIGHT_LIGHTING[environment].roadTint)
   return { day, night: { street: shade('street'), dirt: shade('dirt'), ice: shade('ice') } }
 }
 
@@ -171,21 +172,21 @@ async function loadTerrainSheets() {
   const sheets = { water, slope, summit, bridge, patch }
   return (environment: TrackEnvironmentId): TerrainDetail => {
     const [x, y] = MATERIAL_CELLS[environment]
-    const cell = (kind: MaterialSheet) => extract(sheets[kind], MATERIAL_SIZE[kind], x, y, false)
+    const cell = (kind: MaterialSheet) => extract(sheets[kind], MATERIAL_SIZE[kind], x, y)
     return { water: cell('water'), slope: cell('slope'), summit: cell('summit'), bridge: cell('bridge'), patch: cell('patch') }
   }
 }
 
 /** The large water and hill sources are shared. Their night shade is baked
  * directly into terrain tiles, leaving only the two small cutouts to tint. */
-function litTerrain(detail: TerrainDetail, night: boolean): TerrainDetail {
+function litTerrain(detail: TerrainDetail, environment: TrackEnvironmentId, night: boolean): TerrainDetail {
   if (!night) return detail
-  const shade = 'rgba(8, 24, 39, 0.54)'
+  const shade = NIGHT_LIGHTING[environment].structureTint
   return { ...detail, bridge: tint(detail.bridge, shade), patch: tint(detail.patch, shade) }
 }
 
 function buildDesert(night: boolean, desertGround: HTMLImageElement, desertPolish: TerrainDetail, desertRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
-  const detail = litTerrain(desertPolish, night)
+  const detail = litTerrain(desertPolish, 'desert', night)
   const highResolutionGround = groundArtwork(desertGround, 'desert', night)
   const ground = groundMaterial(highResolutionGround)
   return {
@@ -202,7 +203,7 @@ function buildDesert(night: boolean, desertGround: HTMLImageElement, desertPolis
 }
 
 function buildCity(night: boolean, cityGround: HTMLImageElement, cityPolish: TerrainDetail, cityRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
-  const detail = litTerrain(cityPolish, night)
+  const detail = litTerrain(cityPolish, 'cityscape', night)
   const highResolutionGround = groundArtwork(cityGround, 'cityscape', night)
   const cobble = groundMaterial(highResolutionGround)
   return {
@@ -219,7 +220,7 @@ function buildCity(night: boolean, cityGround: HTMLImageElement, cityPolish: Ter
 }
 
 function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: TerrainDetail, kidsRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
-  const detail = litTerrain(kidsPolish, night)
+  const detail = litTerrain(kidsPolish, 'kids-room', night)
   // The new source is already royal blue; preserve its original fiber detail.
   const highResolutionGround = groundArtwork(kidsGround, 'kids-room', night)
   const ground = groundMaterial(highResolutionGround)
@@ -238,7 +239,7 @@ function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: Ter
 
 function loadSnowArt(snow: HTMLImageElement, snowGround: HTMLImageElement): void {
   if (snowGround.naturalWidth !== 1024 || snowGround.naturalHeight !== 1024) throw new Error('Unexpected snow ground dimensions')
-  snowGroundArtwork = { day: extract(snowGround, 1024, 0, 0, false), night: extract(snowGround, 1024, 0, 0, true) }
+  snowGroundArtwork = { day: extract(snowGround, 1024, 0, 0), night: extract(snowGround, 1024, 0, 0, 'rgba(8, 24, 39, 0.54)') }
   if (snow.naturalWidth !== 512 || snow.naturalHeight !== 512) throw new Error('Unexpected snow atlas dimensions')
   snowArtwork = snow
 }
@@ -270,7 +271,8 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     const build = (night: boolean): MeadowBitmapArt => {
       const highResolutionGround = groundArtwork(meadowGround, 'grass', night)
       const ground = groundMaterial(highResolutionGround)
-      const detail = litTerrain(meadowPolish, night)
+      const detail = litTerrain(meadowPolish, 'grass', night)
+      const shade = night ? NIGHT_LIGHTING.grass.structureTint : undefined
       return {
         highResolutionGround,
         road: meadowRoads[night ? 'night' : 'day'],
@@ -278,9 +280,9 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
         terrainPalette: MEADOW_TERRAIN_ART[night ? 'night' : 'day'],
         water: detail.water,
         bridge: detail.bridge,
-        patches: [extract(patches, 64, 0, 0, night), extract(patches, 64, 1, 0, night), extract(patches, 64, 0, 1, night), detail.patch],
-        tree: extract(patches, 64, 1, 1, night),
-        sand: tint(extract(materials, 96, 0, 1, night), night ? 'rgba(107, 108, 79, 0.45)' : 'rgba(222, 198, 143, 0.48)'),
+        patches: [extract(patches, 64, 0, 0, shade), extract(patches, 64, 1, 0, shade), extract(patches, 64, 0, 1, shade), detail.patch],
+        tree: extract(patches, 64, 1, 1, shade),
+        sand: tint(extract(materials, 96, 0, 1, shade), night ? 'rgba(107, 108, 79, 0.45)' : 'rgba(222, 198, 143, 0.48)'),
       }
     }
     kidsArtwork = {

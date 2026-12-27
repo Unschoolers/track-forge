@@ -67,8 +67,10 @@ describe('native puddle spray', () => {
   })
 
   it('uses a smaller pool and no births when not touching a puddle', () => {
-    const { spray, births, configs } = fixture('medium')
+    const { spray, births, configs, depth } = fixture('medium')
     expect(configs[0]?.maxAliveParticles).toBe(48)
+    expect(depth.mock.calls[0]?.[0]).toBeLessThan(WORLD_RENDER_DEPTH.lowerVehicle)
+    expect(depth.mock.calls[0]?.[0]).toBeGreaterThan(WORLD_RENDER_DEPTH.road)
     spray.render([{ ...wet, x: -75, pathIndex: 38 }], .1)
     spray.render([{ ...wet, currentSurface: 'dirt' }], .1)
     spray.render([{ ...wet, speed: 0 }], .1)

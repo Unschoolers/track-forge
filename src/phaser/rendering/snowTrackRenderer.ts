@@ -8,12 +8,14 @@ import { TIRE_TRAIL_PROFILES, tireMaterial, type TireMaterial, type TireTrailPro
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { inRoadQuad } from '@/presentation/stormPuddles'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { DAY_SNOW_THEMES } from '@/presentation/environments/daySnowMaterials'
 import { raceTileVisibility } from './raceTileVisibility'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { createSnowTrackSurface, prepareSnowTrackSurfaces, SNOW_TRACK_POOL_LIMIT, type SnowTrackSurface } from './snowTrackSurface'
 
 const UPLOAD_INTERVAL = 1 / 15
 const UPLOAD_BUDGET = 4
+const DAY_SNOW_GROOVE = { width: 1.30, strength: 1.65, depth: WORLD_RENDER_DEPTH.road + .36 }
 let nextRenderer = 0
 
 interface Chunk {
@@ -42,6 +44,7 @@ export class SnowTrackRenderer {
   private readonly roadCoverage: ((point: Vector2) => number) | undefined
   private readonly environment: TrackEnvironmentId
   private readonly wet: boolean
+  private readonly snowProfile: TireTrailProfile
 
   constructor(private readonly scene: Phaser.Scene, private readonly geometry: TrackGeometry, quality: GraphicsQuality, { night, roadCoverage, environment = 'grass', wet = false }: {
     night: boolean
@@ -53,6 +56,9 @@ export class SnowTrackRenderer {
     this.roadCoverage = roadCoverage
     this.environment = environment
     this.wet = wet
+    this.snowProfile = night ? TIRE_TRAIL_PROFILES.snow : {
+      ...TIRE_TRAIL_PROFILES.snow, center: DAY_SNOW_THEMES[environment].trail, rimAlpha: .37,
+    }
     this.pixels = quality === 'high' ? SIZE : SIZE / 2
     prepareSnowTrackSurfaces(scene, this.pixels)
     this.quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
@@ -91,7 +97,14 @@ export class SnowTrackRenderer {
 
   private readonly accepts = (point: Vector2, vehicle: TrackVehicle): TireMaterial | undefined => {
     if (this.geometry.path.terrainSurface.materialAt(point) === 'water') return undefined
-    if (this.roadCoverage && (vehicle.currentSurface === 'grass' || this.roadCoverage(point) > .18)) return 'snow'
+    if (this.roadCoverage) {
+      if (!this.night && vehicle.currentSurface === 'ice') return undefined
+      if (vehicle.currentSurface === 'grass' || this.roadCoverage(point) > .18) return 'snow'
+    }
+    return this.uncoveredMaterial(point, vehicle)
+  }
+
+  private uncoveredMaterial(point: Vector2, vehicle: TrackVehicle): TireMaterial | undefined {
     const road = this.localRoad(point, vehicle.pathIndex ?? 0)
     // Do not paint a ground-colored line over a nearby road or connect a
     // road mark across the verge when vehicle center contact has not changed yet.
@@ -111,11 +124,15 @@ export class SnowTrackRenderer {
     return undefined
   }
 
-  private paint(segment: SnowTrailSegment): void {
-    const material = segment.material ?? 'snow'
+  private paint(sample: SnowTrailSegment): void {
+    const material = sample.material ?? 'snow'
+    const segment = material === 'snow' && !this.night ? {
+      ...sample, width: sample.width * DAY_SNOW_GROOVE.width, strength: sample.strength * DAY_SNOW_GROOVE.strength,
+    } : sample
+    const profile = material === 'snow' ? this.snowProfile : TIRE_TRAIL_PROFILES[material]
     for (const cell of snowTrailChunks(segment)) {
       const key = `${this.prefix}:${material}:${cell.x}:${cell.y}`
-      const chunk = this.chunks.get(key) ?? this.createChunk(key, cell, TIRE_TRAIL_PROFILES[material])
+      const chunk = this.chunks.get(key) ?? this.createChunk(key, cell, profile)
       chunk.surface.paint(segment)
       chunk.touched = this.clock
       this.dirty.add(key)
@@ -133,8 +150,9 @@ export class SnowTrackRenderer {
     }
     const origin = { x: cell.x * SIZE, y: cell.y * SIZE }
     const surface = createSnowTrackSurface(this.scene, key, this.pixels, { size: SIZE, origin, night: this.night, profile })
+    const depth = profile === this.snowProfile && !this.night ? DAY_SNOW_GROOVE.depth : WORLD_RENDER_DEPTH.road + .45
     const image = this.scene.add.image(origin.x, origin.y, surface.key).setOrigin(0)
-      .setDisplaySize(SIZE, SIZE).setDepth(WORLD_RENDER_DEPTH.road + .45).setVisible(false)
+      .setDisplaySize(SIZE, SIZE).setDepth(depth).setVisible(false)
     const chunk = { surface, image, profile, ready: false, touched: this.clock, faded: this.clock }
     this.chunks.set(key, chunk)
     return chunk

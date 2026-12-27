@@ -58,9 +58,9 @@ export const MEADOW_TERRAIN_ART = {
     shoreDetails: { stone: ['#252e2888', '#5a5b49', '#767763'], reeds: ['#243930', '#526b44'] },
     shore: MEADOW_SHORE, shallowScale: 0.79, glintOpacity: 0.12,
     raised: {
-      slopeShadow: '10,26,20', slopeLight: '246,224,173',
-      slopeShadowStrength: 0.135, slopeLightStrength: 0.095,
-      plateauGlaze: 'rgba(126,152,126,0.10)',
+      slopeShadow: '10,24,30', slopeLight: '161,214,201',
+      slopeShadowStrength: 0.14, slopeLightStrength: 0.105,
+      plateauGlaze: 'rgba(136,185,167,0.13)',
     },
   },
 } as const satisfies LightingProfiles
@@ -83,9 +83,9 @@ export const DESERT_TERRAIN_ART = {
     shoreDetails: { stone: ['#41352c88', '#76614b', '#a18870'] },
     shore: DESERT_SHORE, shallowScale: 0.72, glintOpacity: 0.14,
     raised: {
-      slopeShadow: '24,21,32', slopeLight: '172,155,134',
-      slopeShadowStrength: 0.08, slopeLightStrength: 0.055,
-      plateauGlaze: 'rgba(185,161,138,0.07)',
+      slopeShadow: '30,20,52', slopeLight: '229,173,101',
+      slopeShadowStrength: 0.13, slopeLightStrength: 0.105,
+      plateauGlaze: 'rgba(95,67,123,0.13)',
     },
   },
 } as const satisfies LightingProfiles
@@ -106,7 +106,7 @@ export const CITY_TERRAIN_ART = {
   night: {
     outerBank: '#5c686d', wetBank: '#1c2734', deepGlaze: 'rgba(3,15,30,0.72)',
     shallow: ['#255363', '#376977', '#527d85'], contact: '#96afb0', waterEdge: '#0d1d2b',
-    shore: CITY_SHORE, glintOpacity: 0.14, bankScale: 0.52, shallowScale: 0.46,
+    shore: CITY_SHORE, glintOpacity: 0.22, bankScale: 0.52, shallowScale: 0.46,
     raised: {
       slopeShadow: '9,16,27', slopeLight: '156,180,185',
       slopeShadowStrength: 0.085, slopeLightStrength: 0.055,

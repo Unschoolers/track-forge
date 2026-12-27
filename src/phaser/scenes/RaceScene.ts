@@ -16,8 +16,7 @@ import Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import {
   NightBeamRenderer,
-  createNightLampGraphics,
-  createNightLampSprites,
+  createLampLayers,
   type NightLampBatch,
 } from '@/phaser/rendering/nightRenderer'
 import {
@@ -58,13 +57,9 @@ import { RaceLightTrails } from '@/phaser/rendering/raceLightTrails'
 import { NativeRaceParticles } from '@/phaser/rendering/nativeRaceParticles'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import {
-  buildLampPosts,
-  renderLampPosts,
-} from '@/phaser/rendering/lampPostRenderer'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { buildTerrainPresentation, renderTerrainPrimitives } from '@/phaser/rendering/terrainRenderer'
-import { chunkRaceTerrain, chunkRaceLampPosts, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
+import { chunkRaceTerrain, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
 import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
@@ -211,26 +206,18 @@ export class RaceScene extends Phaser.Scene {
     this.desertParticles = normalizeTrackEnvironmentId(track.environmentId) === 'desert'
     const environment = getTrackEnvironment(track.environmentId)
     const palette = night ? environment.night : environment.day
-    this.cameras.main.setBackgroundColor(palette.raceGround)
-    this.cameras.main.setZoom(this.renderPixelRatio())
     const geometry = this.geometry.get(track)
-    this.raceSun?.start(geometry.path.points)
-    const { surfaceWeathering } = weatherDefinition(this.raceSession.snapshot().setup?.weather)
-    const snow = surfaceWeathering === 'snow'
-    this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, snow, this.textures)
-    this.renderGroundPresentation(night)
-    this.environmentSceneryRenderer = new SceneryRenderer(
-      this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
-      undefined,
-      this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
-      surfaceWeathering,
-    )
+    this.createGroundLayers(geometry, night, palette)
     const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
     this.createEffectLayers(night, this.snapshot, tireColors)
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
-    const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette, snow)
+    const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
-    this.createLampLayers(geometry, night)
+    this.lampGraphics = createLampLayers(this, geometry, normalizeTrackEnvironmentId(track.environmentId), {
+      night, stormDay: !night && weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering !== 'none',
+      blend: Phaser.BlendModes.ADD,
+      webgl: this.game.renderer?.type === Phaser.WEBGL,
+    })
     this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
     this.createWeather(geometry, night)
     this.createCheckpointLayers(geometry, initialRace, initialPlayer)
@@ -243,6 +230,21 @@ export class RaceScene extends Phaser.Scene {
   private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
     this.renderedNextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
     this.checkpointGraphics = createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
+  }
+
+  private createGroundLayers(geometry: TrackGeometry, night: boolean, palette: ReturnType<typeof getTrackEnvironment>['day']): void {
+    this.cameras.main.setBackgroundColor(palette.raceGround)
+    this.cameras.main.setZoom(this.renderPixelRatio())
+    this.raceSun?.start(geometry.path.points)
+    const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
+    this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, surface === 'snow', this.textures)
+    this.renderGroundPresentation(night)
+    this.environmentSceneryRenderer = new SceneryRenderer(
+      this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
+      undefined,
+      this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
+      surface,
+    )
   }
 
   private createEffectLayers(night: boolean, snapshot: AppSnapshot, tireColors: PlayerTireColors | undefined): void {
@@ -322,8 +324,9 @@ export class RaceScene extends Phaser.Scene {
   private createWeather(geometry: TrackGeometry, night: boolean): void {
     const weather = this.raceSession.snapshot().setup?.weather
     const terrain = geometry.path.terrainSurface
-    if (this.raceSun && !this.reducedMotion && weatherDefinition(weather).surfaceWeathering === 'none' &&
-      terrain.contours.some(contour => contour.kind === 'water')) this.waterGlints = new WaterGlints(this, terrain)
+    const surface = weatherDefinition(weather).surfaceWeathering
+    if (this.raceSun && !this.reducedMotion && surface !== 'snow' &&
+      terrain.contours.some(contour => contour.kind === 'water')) this.waterGlints = new WaterGlints(this, terrain, surface === 'wet')
     this.raceWeather = createRaceWeather(this, weather, geometry, {
       night, quality: this.snapshot?.preferences.graphicsQuality ?? 'medium',
       environment: normalizeTrackEnvironmentId(this.snapshot?.currentTrack?.environmentId),
@@ -353,10 +356,10 @@ export class RaceScene extends Phaser.Scene {
     geometry: TrackGeometry,
     night: boolean,
     palette: ReturnType<typeof getTrackEnvironment>['day'],
-    snow: boolean,
   ): boolean {
     this.updateRoadRibbonVisibility = renderRaceTrackGeometryBase(
-      this, geometry, night, normalizeTrackEnvironmentId(track.environmentId), { snow, points: track.points },
+      this, geometry, night, normalizeTrackEnvironmentId(track.environmentId),
+      { surface: weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering, points: track.points },
     )
     const bitmap = this.updateRoadRibbonVisibility?.bitmap
     this.createTerrainChunks(geometry.path.terrainSurface, bitmap !== undefined, night, palette)
@@ -440,20 +443,6 @@ export class RaceScene extends Phaser.Scene {
       renderBridgeDeck(graphics, geometry, night, { shadowMode: 'terrain', rampApproachGraphics: graphics, environment, presentation: items }))
     drawBatches(passes.walls, WORLD_RENDER_DEPTH.structureWall, (graphics, items) =>
       renderBridgeSideWalls(graphics, geometry, night, { shadowMode: 'terrain', environment, presentation: items }))
-  }
-
-  private createLampLayers(geometry: TrackGeometry, night: boolean): void {
-    const lamps = buildLampPosts(geometry)
-    for (const batch of chunkRaceLampPosts(lamps)) {
-      const graphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
-      renderLampPosts(graphics, batch.items, night)
-      this.lampGraphics.push({ graphics, bounds: batch.bounds })
-    }
-    if (!night) return
-    const glowBatches = this.game.renderer?.type === Phaser.WEBGL
-      ? createNightLampSprites(this, lamps, Phaser.BlendModes.ADD)
-      : createNightLampGraphics(this, lamps, Phaser.BlendModes.ADD)
-    this.lampGraphics.push(...glowBatches)
   }
 
   private layersReady(): boolean {

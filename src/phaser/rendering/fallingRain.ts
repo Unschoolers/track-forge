@@ -4,7 +4,10 @@ import { createRainRandom } from '@/presentation/raceWeather'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 const RAIN_TEXTURE = 'trackforge-weather-rain-v2'
+const DAY_RAIN_TEXTURE = 'trackforge-weather-rain-day-v1'
 const SNOW_TEXTURE = 'trackforge-weather-snow-v1'
+
+const DAY_RAIN = { visibility: 1.19, density: 1.24, height: 44, windRatio: .29, rotation: -16 } as const
 
 export interface RainLayerProfile {
   readonly rate: number
@@ -36,8 +39,9 @@ interface PrecipitationProfile {
   readonly gust: number
 }
 
-const PRECIPITATION: Readonly<Record<'rain' | 'snow', PrecipitationProfile>> = {
+const PRECIPITATION: Readonly<Record<'rain' | 'day-rain' | 'snow', PrecipitationProfile>> = {
   rain: { layers: RAIN_LAYERS, texture: rainTexture, windRatio: .19, rotation: -11, gust: 0 },
+  'day-rain': { layers: RAIN_LAYERS, texture: scene => rainTexture(scene, true), windRatio: DAY_RAIN.windRatio, rotation: DAY_RAIN.rotation, gust: 0 },
   snow: { layers: SNOW_LAYERS, texture: snowTexture, windRatio: .80, rotation: 0, gust: .23 },
 }
 
@@ -56,20 +60,29 @@ function snowTexture(scene: Phaser.Scene): string {
   return SNOW_TEXTURE
 }
 
-function rainTexture(scene: Phaser.Scene): string {
-  if (scene.textures.exists(RAIN_TEXTURE)) return RAIN_TEXTURE
-  const texture = scene.textures.createCanvas(RAIN_TEXTURE, 5, 36)
+function rainTexture(scene: Phaser.Scene, daytime = false): string {
+  const key = daytime ? DAY_RAIN_TEXTURE : RAIN_TEXTURE
+  const height = daytime ? DAY_RAIN.height : 36
+  if (scene.textures.exists(key)) return key
+  const texture = scene.textures.createCanvas(key, 5, height)
   if (!texture) throw new Error('Could not create weather rain texture')
   const context = texture.context
-  const gradient = context.createLinearGradient(0, 0, 0, 36)
+  const gradient = context.createLinearGradient(0, 0, 0, height)
   gradient.addColorStop(0, 'rgba(165,205,240,0)')
   gradient.addColorStop(.35, 'rgba(165,205,240,.25)')
   gradient.addColorStop(.88, 'rgba(225,240,255,.95)')
   gradient.addColorStop(1, 'rgba(225,240,255,0)')
   context.fillStyle = gradient
-  context.fillRect(1, 0, 3, 36)
+  if (daytime) {
+    context.beginPath()
+    context.moveTo(2.5, 0)
+    context.lineTo(4, height * .83)
+    context.lineTo(2.5, height)
+    context.lineTo(1, height * .83)
+    context.fill()
+  } else context.fillRect(1, 0, 3, height)
   texture.refresh()
-  return RAIN_TEXTURE
+  return key
 }
 
 // Emit at the two incoming viewport edges instead of simulating a large
@@ -106,11 +119,15 @@ interface RainLayer {
 export class FallingPrecipitation {
   private readonly layers: readonly RainLayer[]
   private readonly style: PrecipitationProfile
+  private readonly density: number
   private clock = 0
 
   constructor(scene: Phaser.Scene, private readonly intensity: number, quality: GraphicsQuality, night: boolean, kind: 'rain' | 'snow') {
-    this.style = PRECIPITATION[kind]
+    const daytime = !night && kind === 'rain'
+    this.style = PRECIPITATION[daytime ? 'day-rain' : kind]
+    this.density = daytime ? DAY_RAIN.density : 1
     const key = this.style.texture(scene)
+    const visibility = night ? .84 : daytime ? DAY_RAIN.visibility : 1
     this.layers = this.style.layers[quality].map((profile, index) => {
       // Each visual layer owns its sequence. Phaser's min/max emitter ops
       // otherwise consume Math.random(), which is also the production race RNG.
@@ -126,7 +143,7 @@ export class FallingPrecipitation {
           radial: false, speedX: kind === 'rain' ? profile.speed * this.style.windRatio : () => profile.speed * (this.style.windRatio + this.style.gust * Math.sin(this.clock * 1.4) + (random() - .5) * .28),
           speedY: () => profile.speed * (.85 + random() * .30),
           scale: () => profile.scale * (.70 + random() * .60),
-          rotate: this.style.rotation, alpha: () => profile.opacity * (night ? .84 : 1) * (.48 + random() * .52),
+          rotate: this.style.rotation, alpha: () => profile.opacity * visibility * (.48 + random() * .52),
           lifespan: 1200,
           ...(viewport ? { deathZone: { type: 'onEnter', source: viewport } } : {}),
         }).setDepth(WORLD_RENDER_DEPTH.nightLight + 1).setActive(false),
@@ -155,7 +172,7 @@ export class FallingPrecipitation {
       if (delta === 0) continue
       emitter.preUpdate(0, delta * 1000)
       const inflow = layer.viewport ? snowInflow(width, height, this.style.windRatio + this.style.gust * Math.sin(this.clock * 1.4), overscan) : undefined
-      layer.carry += profile.rate * this.intensity * delta * (inflow?.rateFactor ?? 1)
+      layer.carry += profile.rate * this.intensity * this.density * delta * (inflow?.rateFactor ?? 1)
       const births = Math.floor(layer.carry)
       layer.carry -= births
       this.emitInflow(layer, dimensions, births, inflow)
@@ -165,7 +182,7 @@ export class FallingPrecipitation {
   private seedLayer(layer: RainLayer, width: number, height: number): void {
     if (layer.seeded) return
     const { emitter, profile } = layer
-    const count = Math.min(profile.maxAlive, Math.round(profile.rate * height / profile.speed * this.intensity))
+    const count = Math.min(profile.maxAlive, Math.round(profile.rate * height / profile.speed * this.intensity * this.density))
     for (let i = 0; i < count; i++) {
       emitter.emitParticleAt((layer.random() - .5) * width, (layer.random() - .5) * height, 1)
     }

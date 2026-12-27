@@ -78,7 +78,7 @@ export class WheelMaterialSpray {
       },
       alpha: { onEmit: () => this.opacity, onUpdate: (particle, _key, t, value) => (this.appearance.get(particle)?.opacity ?? value) * (snow ? cloudOpacity(t) : 1 - t) },
       rotate: () => this.angle,
-    }).setDepth(snow ? WORLD_RENDER_DEPTH.lowerVehicle - .1 : WORLD_RENDER_DEPTH.lowerRaceEffect + .02).setActive(false)
+    }).setDepth(WORLD_RENDER_DEPTH.lowerVehicle - .1).setActive(false)
   }
 
   render(vehicles: readonly RaceVehicle[], deltaSeconds: number): void {
@@ -130,8 +130,8 @@ export class WheelMaterialSpray {
     const c = Math.cos(vehicle.angle), s = Math.sin(vehicle.angle)
     const velocityScale = snow ? .52 : 1
     const wind = snow ? 16 + Math.sin(this.clock * 1.4) * 10 : 0
-    const particleSize = snow ? .12 + strength * .20 + drift * .07 : .27 + strength * .48
-    const opacity = (snow ? .30 + strength * .30 : .45 + strength * .45) * (this.night ? .8 : 1)
+    const particleSize = snow ? .12 + strength * .20 + drift * .07 : .18 + strength * .32
+    const opacity = (snow ? .30 + strength * .30 : .31 + strength * .35) * (this.night ? .8 : 1)
     const lifespan = snow ? 450 + strength * 350 : 240 + strength * 190
     const lifespanVariance = snow ? 150 : 90
     return { snow, drift, strength, births, c, s, velocityScale, wind, particleSize, opacity, lifespan, lifespanVariance }

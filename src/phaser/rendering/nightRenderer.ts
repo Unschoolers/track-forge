@@ -1,18 +1,21 @@
 import { drawVehicleFixtures } from './vehicleLightRenderer'
 import type Phaser from 'phaser'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { VehicleLightTransform } from '@/phaser/rendering/vehicleRenderer'
-import { buildLampLights, LAMP_LIGHT_PROFILE, type LampLight, type LampPost } from '@/phaser/rendering/lampPostRenderer'
+import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import { buildLampPosts, renderLampPosts, buildLampLights, LAMP_LIGHT_PROFILE, type LampLight, type LampPost } from '@/phaser/rendering/lampPostRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
-import { chunkSpatialItems } from '@/phaser/rendering/raceTerrainChunks'
-import { getNightHeadlightBeam, NIGHT_HEADLIGHT } from '@/presentation/nightLighting'
+import { chunkRaceLampPosts } from '@/phaser/rendering/raceTerrainChunks'
+import { getNightHeadlightBeam, NIGHT_HEADLIGHT, NIGHT_LIGHTING } from '@/presentation/nightLighting'
 import { buildHeadlightMesh, RACE_BEAM_SCALE, type HeadlightBlocker, type HeadlightMesh } from './headlightOcclusion'
 
 // Race uses additive blending; keep its exposure below the flyover's normal
 // alpha compositing without changing the shared headlight texture.
-const RACE_BEAM_ALPHA = 0.62
+const RACE_BEAM_ALPHA = 0.67
+const MIDPOINT = 0.5
 
-const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v2'
+const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v4'
 
 /**
  * One cached, soft beam texture per visible vehicle. The texture is shared with
@@ -36,15 +39,15 @@ export class NightBeamRenderer {
       let beam = this.beams[index]
       if (!beam) {
         beam = this.scene.add.image(0, 0, NIGHT_BEAM_KEY)
-          .setOrigin(0, 0.5)
+          .setOrigin(0, MIDPOINT)
           .setDepth(WORLD_RENDER_DEPTH.nightBeam)
           .setBlendMode(this.beamBlendMode)
           .setAlpha(RACE_BEAM_ALPHA)
           .setScale(RACE_BEAM_SCALE)
         this.beams.push(beam)
       }
-      const frontX = (vehicle.headlights[0].x + vehicle.headlights[1].x) / 2
-      const frontY = (vehicle.headlights[0].y + vehicle.headlights[1].y) / 2
+      const frontX = (vehicle.headlights[0].x + vehicle.headlights[1].x) * MIDPOINT
+      const frontY = (vehicle.headlights[0].y + vehicle.headlights[1].y) * MIDPOINT
       const x = frontX - Math.cos(vehicle.angle) * NIGHT_HEADLIGHT.sourceX * RACE_BEAM_SCALE
       const y = frontY - Math.sin(vehicle.angle) * NIGHT_HEADLIGHT.sourceX * RACE_BEAM_SCALE
       const clipped = index === playerIndex && blockers.length > 0 &&
@@ -94,73 +97,92 @@ export function lampIntersectsViewport(
     lamp.center.y - lamp.radius <= bounds.bottom
 }
 
-// Shared exposure and geometry for the vector fallback and baked additive art.
-const ROAD_GLOW = [
-  { radius: 1, color: 0xffd88a, alpha: 0.14 },
-  { radius: 0.68, color: 0xffdf98, alpha: 0.3 },
-  { radius: 0.38, color: 0xffe7ae, alpha: 0.52 },
-] as const
-const FIXTURE_GLOW = [
-  { radius: 6, color: 0xffe4a3, alpha: 1.35 },
-  { radius: 2.8, color: 0xfff0bf, alpha: 1.9 },
-] as const
+const ROAD_GLOW = { radius: 1, focus: 0.23, stops: [
+  { offset: 0, exposure: 3.75 }, { offset: 0.24, exposure: 3.10 }, { offset: 0.49, exposure: 2.05 },
+  { offset: 0.72, exposure: 0.83 }, { offset: 0.90, exposure: 0.15 }, { offset: 1, exposure: 0 },
+] } as const
+const FIXTURE_GLOW = { radius: 8, focus: 0, stops: [
+  { offset: 0, exposure: 5.2 }, { offset: 0.14, exposure: 3.85 }, { offset: 0.32, exposure: 1.6 },
+  { offset: 0.65, exposure: 0.38 }, { offset: 1, exposure: 0 },
+] } as const
 
-function renderLampGlow(graphics: Phaser.GameObjects.Graphics, lamp: LampLight): void {
-  for (const ring of ROAD_GLOW) {
-    graphics.fillStyle(ring.color, lamp.intensity * ring.alpha)
+const ROAD_RINGS = [{ radius: 1, alpha: 0.20 }, { radius: 0.66, alpha: 0.59 }, { radius: 0.36, alpha: 1.04 }] as const
+const FIXTURE_RINGS = [{ radius: 6, alpha: 1.05 }, { radius: 2.8, alpha: 2.7 }] as const
+
+function renderLampGlow(graphics: Phaser.GameObjects.Graphics, lamp: LampLight, profile: typeof NIGHT_LIGHTING[TrackEnvironmentId]): void {
+  for (const ring of ROAD_RINGS) {
+    graphics.fillStyle(profile.lampPool, lamp.intensity * ring.alpha)
     graphics.fillCircle(lamp.center.x, lamp.center.y, lamp.radius * ring.radius)
   }
-  for (const ring of FIXTURE_GLOW) {
-    graphics.fillStyle(ring.color, lamp.intensity * ring.alpha)
+  for (const ring of FIXTURE_RINGS) {
+    graphics.fillStyle(profile.lampFixture, lamp.intensity * ring.alpha)
     graphics.fillCircle(lamp.fixture.x, lamp.fixture.y, ring.radius)
   }
 }
 
-const LAMP_ATLAS_KEY = 'trackforge-night-lamp-glow-v1'
-const HALO_DENSITY = 2
+const LAMP_ATLAS_KEY = 'trackforge-night-lamp-glow-v3'
+const WEBGL_HALO_DENSITY = 2
+const FRAME_SIZE = { road: 96, bridge: 112, fixture: 16 } as const
+const FIXTURE_SIZE = 36
+const FIXTURE_EXTENT = FIXTURE_SIZE * MIDPOINT
+const LAMP_VEHICLE_DEPTH_GAP = 0.01
+const WHITE_LIGHT = 0xffffff
+const RGB_CHANNEL = { redShift: 16, greenShift: 8, mask: 255 } as const
+const DAY_STORM_ALPHA = 0.74
+const DAY_STORM_LAMP = { lampPool: 0xffae5a, lampFixture: 0xffda9e } as const
 const HALO_FRAMES = [
-  { name: 'road', x: 0, y: 0, size: 96, ...LAMP_LIGHT_PROFILE.road, rings: ROAD_GLOW },
-  { name: 'bridge-road', x: 96, y: 0, size: 112, ...LAMP_LIGHT_PROFILE.bridge, rings: ROAD_GLOW },
-  { name: 'fixture', x: 0, y: 112, size: 16, radius: 1, intensity: LAMP_LIGHT_PROFILE.road.intensity, rings: FIXTURE_GLOW },
-  { name: 'bridge-fixture', x: 16, y: 112, size: 16, radius: 1, intensity: LAMP_LIGHT_PROFILE.bridge.intensity, rings: FIXTURE_GLOW },
+  { name: 'road', x: 0, y: 0, size: FRAME_SIZE.road, ...LAMP_LIGHT_PROFILE.road, glow: ROAD_GLOW, pool: true },
+  { name: 'bridge-road', x: FRAME_SIZE.road, y: 0, size: FRAME_SIZE.bridge, ...LAMP_LIGHT_PROFILE.bridge, glow: ROAD_GLOW, pool: true },
+  { name: 'fixture', x: 0, y: FRAME_SIZE.bridge, size: FRAME_SIZE.fixture, radius: 1, intensity: LAMP_LIGHT_PROFILE.road.intensity, glow: FIXTURE_GLOW, pool: false },
+  { name: 'bridge-fixture', x: FRAME_SIZE.fixture, y: FRAME_SIZE.bridge, size: FRAME_SIZE.fixture, radius: 1, intensity: LAMP_LIGHT_PROFILE.bridge.intensity, glow: FIXTURE_GLOW, pool: false },
 ] as const
 
-/** Add the concentric rings once in premultiplied canvas space. On the opaque
- * race background, Phaser ADD then sums the baked contribution just as it
- * summed the separate circles. Transparent gutters keep filtering isolated. */
-function registerLampAtlas(scene: Phaser.Scene): string {
-  if (scene.textures.exists(LAMP_ATLAS_KEY)) return LAMP_ATLAS_KEY
+interface LampAtlasColors { readonly lampPool: number; readonly lampFixture: number }
+
+function bakeLampFrame(context: CanvasRenderingContext2D, frame: (typeof HALO_FRAMES)[number], color: number): void {
+  const x = frame.x + frame.size * MIDPOINT, y = frame.y + frame.size * MIDPOINT
+  const radius = frame.radius * frame.glow.radius
+  const gradient = context.createRadialGradient(x - radius * frame.glow.focus, y, 0, x, y, radius)
+  const { redShift, greenShift, mask } = RGB_CHANNEL
+  const channels = `${color >> redShift & mask}, ${color >> greenShift & mask}, ${color & mask}`
+  for (const { offset, exposure } of frame.glow.stops) {
+    gradient.addColorStop(offset, `rgba(${channels}, ${frame.intensity * exposure})`)
+  }
+  context.fillStyle = gradient
+  context.fillRect(frame.x, frame.y, frame.size, frame.size)
+}
+
+/** WebGL tints the neutral atlas. Canvas bakes the colors into a half-density
+ * atlas of the same soft shapes, avoiding hard-edged vector rings. */
+function registerLampAtlas(scene: Phaser.Scene, key: string, colors?: LampAtlasColors): string {
+  if (scene.textures.exists(key)) return key
+  const density = colors ? 1 : WEBGL_HALO_DENSITY
   const canvas = document.createElement('canvas')
-  canvas.width = 208 * HALO_DENSITY
-  canvas.height = 128 * HALO_DENSITY
+  canvas.width = (FRAME_SIZE.road + FRAME_SIZE.bridge) * density
+  canvas.height = (FRAME_SIZE.bridge + FRAME_SIZE.fixture) * density
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Could not create night lamp atlas canvas')
-  context.scale(HALO_DENSITY, HALO_DENSITY)
-  context.globalCompositeOperation = 'lighter'
-  for (const frame of HALO_FRAMES) {
-    for (const ring of frame.rings) {
-      context.globalAlpha = frame.intensity * ring.alpha
-      context.fillStyle = `#${ring.color.toString(16).padStart(6, '0')}`
-      context.beginPath()
-      context.arc(frame.x + frame.size / 2, frame.y + frame.size / 2,
-        frame.radius * ring.radius, 0, Math.PI * 2)
-      context.fill()
-    }
-  }
-  const texture = scene.textures.addCanvas(LAMP_ATLAS_KEY, canvas)
+  context.scale(density, density)
+  const poolColor = colors?.lampPool ?? WHITE_LIGHT
+  const fixtureColor = colors?.lampFixture ?? WHITE_LIGHT
+  for (const frame of HALO_FRAMES) bakeLampFrame(context, frame, frame.pool ? poolColor : fixtureColor)
+  registerLampFrames(scene, key, canvas, density)
+  return key
+}
+
+function registerLampFrames(scene: Phaser.Scene, key: string, canvas: HTMLCanvasElement, density: number): void {
+  const texture = scene.textures.addCanvas(key, canvas)
   if (!texture) throw new Error('Could not register night lamp atlas')
   try {
     for (const frame of HALO_FRAMES) {
-      if (!texture.add(frame.name, 0, frame.x * HALO_DENSITY, frame.y * HALO_DENSITY,
-        frame.size * HALO_DENSITY, frame.size * HALO_DENSITY)) {
+      if (!texture.add(frame.name, 0, frame.x * density, frame.y * density, frame.size * density, frame.size * density)) {
         throw new Error(`Could not register night lamp frame ${frame.name}`)
       }
     }
   } catch (error) {
-    scene.textures.remove(LAMP_ATLAS_KEY)
+    scene.textures.remove(key)
     throw error
   }
-  return LAMP_ATLAS_KEY
 }
 
 export interface NightLampBatch {
@@ -168,61 +190,54 @@ export interface NightLampBatch {
   readonly bounds: WorldBounds
 }
 
-/** WebGL path: two tightly fitted additive quads replace five vector circles.
- * Both use a single shared atlas; culling can hide a lamp independently, without
- * recreating artwork or inserting container/render-target boundaries. */
+function lampSpriteBounds(lamp: LampLight, width: number, height: number): WorldBounds {
+  const cos = Math.cos(lamp.angle), sin = Math.sin(lamp.angle)
+  const extentX = Math.hypot(cos * width, sin * height) * MIDPOINT
+  const extentY = Math.hypot(sin * width, cos * height) * MIDPOINT
+  return {
+    left: Math.min(lamp.center.x - extentX, lamp.fixture.x - FIXTURE_EXTENT),
+    top: Math.min(lamp.center.y - extentY, lamp.fixture.y - FIXTURE_EXTENT),
+    right: Math.max(lamp.center.x + extentX, lamp.fixture.x + FIXTURE_EXTENT),
+    bottom: Math.max(lamp.center.y + extentY, lamp.fixture.y + FIXTURE_EXTENT),
+  }
+}
+
+interface LampSpriteOptions { readonly webgl?: boolean; readonly stormDay?: boolean }
+
+/** One shaped pool aimed across the lane and one fixture bloom per lamp. */
 export function createNightLampSprites(
   scene: Phaser.Scene,
   lamps: readonly LampPost[],
   blendMode: number,
+  environment: TrackEnvironmentId = 'grass',
+  { webgl = true, stormDay = false }: LampSpriteOptions = {},
 ): NightLampBatch[] {
   if (!lamps.length) return []
-  const texture = registerLampAtlas(scene)
+  const profile = NIGHT_LIGHTING[environment]
+  const colors = stormDay ? DAY_STORM_LAMP : profile
+  const exposure = stormDay ? DAY_STORM_ALPHA : profile.lampExposure
+  const textureKey = webgl ? LAMP_ATLAS_KEY : `${LAMP_ATLAS_KEY}-${stormDay ? 'storm-day' : environment}`
+  const texture = registerLampAtlas(scene, textureKey, webgl ? undefined : colors)
   return buildLampLights(lamps).map(lamp => {
     const prefix = lamp.bridge ? 'bridge-' : ''
-    const roadSize = lamp.bridge ? 112 : 96
-    const image = (x: number, y: number, frame: string, size: number) =>
-      scene.add.image(x, y, texture, prefix + frame)
-        .setOrigin(0.5).setDisplaySize(size, size)
-        .setDepth(WORLD_RENDER_DEPTH.nightLight - 0.01).setBlendMode(blendMode)
-    const road = image(lamp.center.x, lamp.center.y, 'road', roadSize)
-    const fixture = image(lamp.fixture.x, lamp.fixture.y, 'fixture', 16)
+    const roadSize = lamp.bridge ? FRAME_SIZE.bridge : FRAME_SIZE.road
+    const width = roadSize * profile.lampSpread.acrossRoad
+    const height = roadSize * profile.lampSpread.alongRoad
+    const image = (position: LampLight['center'], frame: string, tint: number) => {
+      const sprite = scene.add.image(position.x, position.y, texture, prefix + frame).setOrigin(MIDPOINT)
+        .setDepth(WORLD_RENDER_DEPTH.nightLight - LAMP_VEHICLE_DEPTH_GAP).setBlendMode(blendMode).setAlpha(exposure)
+      if (webgl) sprite.setTint(tint)
+      return sprite
+    }
+    const road = image(lamp.center, 'road', colors.lampPool).setDisplaySize(width, height).setRotation(lamp.angle)
+    const fixture = image(lamp.fixture, 'fixture', colors.lampFixture).setDisplaySize(FIXTURE_SIZE, FIXTURE_SIZE)
     return {
       graphics: {
         get visible() { return road.visible },
         setVisible(visible: boolean) { road.setVisible(visible); fixture.setVisible(visible) },
       },
-      bounds: {
-        left: Math.min(lamp.center.x - roadSize / 2, lamp.fixture.x - 8),
-        top: Math.min(lamp.center.y - roadSize / 2, lamp.fixture.y - 8),
-        right: Math.max(lamp.center.x + roadSize / 2, lamp.fixture.x + 8),
-        bottom: Math.max(lamp.center.y + roadSize / 2, lamp.fixture.y + 8),
-      },
+      bounds: lampSpriteBounds(lamp, width, height),
     }
-  })
-}
-
-/** Build immutable additive lamp commands at scene creation, not on every frame.
- * Small ordered chunks keep offscreen glows out of the renderer. Both the
- * road halo and fixture radius contribute to the culling bounds.
- */
-export function createNightLampGraphics(
-  scene: Phaser.Scene,
-  lamps: readonly LampPost[],
-  blendMode: number,
-): { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds }[] {
-  const lights = buildLampLights(lamps)
-  return chunkSpatialItems(lights, ({ center, fixture, radius }) => [
-    { x: center.x - radius, y: center.y - radius },
-    { x: center.x + radius, y: center.y + radius },
-    { x: fixture.x - 6, y: fixture.y - 6 },
-    { x: fixture.x + 6, y: fixture.y + 6 },
-  ], 8, 0).map(({ items, bounds }) => {
-    const graphics = scene.add.graphics()
-      .setDepth(WORLD_RENDER_DEPTH.nightLight - 0.01)
-      .setBlendMode(blendMode)
-    for (const lamp of items) renderLampGlow(graphics, lamp)
-    return { graphics, bounds }
   })
 }
 
@@ -235,11 +250,24 @@ export function renderNightLights(
 ): void {
   for (const lamp of buildLampLights(lamps)) {
     if (!lampIntersectsViewport(lamp, visibleBounds)) continue
-    renderLampGlow(graphics, lamp)
+    renderLampGlow(graphics, lamp, NIGHT_LIGHTING.grass)
   }
 
   drawVehicleFixtures(lights, (x, y, style) => {
     graphics.fillStyle(style.color, style.alpha)
     graphics.fillCircle(x, y, style.radius)
   })
+}
+
+export function createLampLayers(scene: Phaser.Scene, geometry: TrackGeometry, environment: TrackEnvironmentId,
+  { night, blend, webgl, stormDay = false }: { night: boolean; blend: number; webgl: boolean; stormDay?: boolean }): NightLampBatch[] {
+  const lamps = buildLampPosts(geometry)
+  const batches: NightLampBatch[] = []
+  for (const batch of chunkRaceLampPosts(lamps)) {
+    const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
+    renderLampPosts(graphics, batch.items, night || stormDay)
+    batches.push({ graphics, bounds: batch.bounds })
+  }
+  if (night || stormDay) batches.push(...createNightLampSprites(scene, lamps, blend, environment, { webgl, stormDay }))
+  return batches
 }

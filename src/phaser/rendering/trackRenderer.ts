@@ -1,3 +1,4 @@
+import type { SurfaceWeathering } from '@/domain/race/weather'
 import Phaser from 'phaser'
 import { junctionMarkingMask } from '@/presentation/crossingPresentation'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
@@ -179,9 +180,9 @@ export function renderRaceTrackGeometryBase(
   geometry: TrackGeometry,
   night: boolean,
   environmentId: TrackEnvironmentId = 'grass',
-  { snow = false, points = [] }: { readonly snow?: boolean; readonly points?: readonly TrackPoint[] } = {},
+  { surface = 'none', points = [] }: { readonly surface?: SurfaceWeathering; readonly points?: readonly TrackPoint[] } = {},
 ): RaceTrackVisibility | undefined {
-  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, snow)
+  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, surface)
   const withBitmap = (update: UpdateRoadRibbonVisibility): RaceTrackVisibility =>
     bitmap ? Object.assign(update, { bitmap }) : update
   const markingsDepth = bitmap ? ROAD_MARKINGS_DEPTH : WORLD_RENDER_DEPTH.road

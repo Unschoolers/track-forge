@@ -20,22 +20,22 @@ interface LipMaterial {
 const LIP_MATERIALS = {
   grass: {
     day: { face: 0x76513a, highlight: 0xf0bd84, tread: 0xc89664, paint: 0xffdb83, shadow: 0x2e2523 },
-    night: { face: 0x574135, highlight: 0xc99772, tread: 0x9f795a, paint: 0xffd58c, shadow: 0x241e24 },
+    night: { face: 0x574135, highlight: 0xe8b88e, tread: 0x9f795a, paint: 0xffd58c, shadow: 0x241e24 },
     depth: 0.17, grip: { count: 11, halfWidth: 0.016, skew: 0 },
   },
   desert: {
     day: { face: 0xa4684d, highlight: 0xfbd8ad, tread: 0xcfa075, paint: 0xffe4a4, shadow: 0x453028 },
-    night: { face: 0x725246, highlight: 0xc9aa83, tread: 0x9c836a, paint: 0xf8dc9f, shadow: 0x2d2527 },
+    night: { face: 0x725246, highlight: 0xeabb82, tread: 0x9c836a, paint: 0xf8dc9f, shadow: 0x2d2527 },
     depth: 0.21, grip: { count: 7, halfWidth: 0.029, skew: 0.017 },
   },
   cityscape: {
     day: { face: 0x465a68, highlight: 0xd6e5ed, tread: 0xffbd4c, paint: 0xffcb62, shadow: 0x212632 },
-    night: { face: 0x304557, highlight: 0xa9c3db, tread: 0xdf9b37, paint: 0xffda79, shadow: 0x182432 },
+    night: { face: 0x304557, highlight: 0xc6dff5, tread: 0xdf9b37, paint: 0xffda79, shadow: 0x182432 },
     depth: 0.18, grip: { count: 9, halfWidth: 0.028, skew: 0.025 },
   },
   'kids-room': {
     day: { face: 0xc74e42, highlight: 0xffb692, tread: 0xea8262, paint: 0xffeabb, shadow: 0x462e50 },
-    night: { face: 0x994d59, highlight: 0xe39e93, tread: 0xc58182, paint: 0xffdbab, shadow: 0x30273e },
+    night: { face: 0x994d59, highlight: 0xffbaa5, tread: 0xc58182, paint: 0xffdbab, shadow: 0x30273e },
     depth: 0.23, grip: { count: 5, halfWidth: 0.047, skew: 0 },
   },
 } as const satisfies Record<TrackEnvironmentId, LipMaterial>
