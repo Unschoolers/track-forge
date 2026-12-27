@@ -258,6 +258,10 @@ function* openRoadContactCandidates(path: RoadPath, vehicle: Vector2): Iterable<
   }
 }
 
+function outsideCircuitContactBound(path: RoadPath, dx: number, dy: number, axisBound: number): boolean {
+  return path.closed && Math.max(Math.abs(dx), Math.abs(dy)) > axisBound
+}
+
 /** Search beyond the route window only after the previously followed road is left. */
 function reacquireRoad(
   path: RoadPath,
@@ -266,11 +270,19 @@ function reacquireRoad(
 ): NearestPathPoint | undefined {
   let nearest: NearestPathPoint | undefined
   let compatible: NearestPathPoint | undefined
+  let axisBound = Infinity
   const candidates = path.closed ? path.points.entries() : openRoadContactCandidates(path, vehicle)
   for (const [index, point] of candidates) {
-    const distance = Math.hypot(point.x - vehicle.x, point.y - vehicle.y)
+    const dx = point.x - vehicle.x
+    const dy = point.y - vehicle.y
+    // A closed circuit must also retain the nearest sample outside the road
+    // footprint. Reject only samples that cannot improve either selection;
+    // leave a few ulps for hypot rounding and keep the original tie order.
+    if (outsideCircuitContactBound(path, dx, dy, axisBound)) continue
+    const distance = Math.hypot(dx, dy)
     if (!nearest || distance < nearest.distance) {
       nearest = { index, point, distance }
+      axisBound = Math.max(distance, ROAD_GEOMETRY.onRoadRadius) * (1 + 4 * Number.EPSILON)
     }
     if (
       distance <= ROAD_GEOMETRY.onRoadRadius &&

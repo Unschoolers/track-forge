@@ -588,6 +588,42 @@ regression warrants device testing. Frame interval p99 was 66.7 → 83.4 ms,
 improvement claim. Capture cold and warm runs plus sustained driving on the
 S25 before accepting the 50% device target.
 
+#### Exact-behavior road contact optimization
+
+The shared closed-circuit road query retains its original sample order and
+`Math.hypot` for every possible nearest or height-compatible candidate. It
+only excludes samples whose axis distance is beyond both the current nearest
+distance and road-contact radius, with floating-point rounding slack. Open
+stage scan order, crossing arms, elevations, ties and recovery rules are
+unchanged. This is a verifier-relevant hot path, not client presentation.
+
+The existing behavior-preserving AI matrix (168 runs, seeds 1 and 4331)
+matched all recorded outputs. The direct differential also matched complete
+race state across 21,678 ticks from 11 supplied track/race files, including
+the four recorded Block Cafe input traces. The isolated contact workload
+used 3,010 sampled poses and nine alternating pairs (9,030 queries/batch):
+median process CPU was 479.760 → 328.312 ms (31.6% lower). Synthetic
+off-road/elevation samples gave 149.390 → 112.563 ms (24.7% lower). These
+measure contact queries only and do not establish a whole-race improvement.
+
+The verifier artifact digest changes automatically as required; existing
+Cup versions remain pinned under the usual retention policy. A local artifact
+comparison produced baseline `7c541684…` and candidate `29a83aad…`. Keep
+the original and candidate verification builds separate and use the existing
+behavior-preserving acceptance gate:
+
+```sh
+npm run qa:optimize -- --baseline-only --no-telemetry --workers 2 --trials 1 --seeds 1,4331 --out /tmp/race-contact-before --behavior-preserving
+# Repeat from the candidate checkout, using --out /tmp/race-contact-after.
+node qa/optimization/comparePhysics.mjs /tmp/race-contact-before/summary.json /tmp/race-contact-after/summary.json --behavior-preserving
+```
+
+Client-only rendering remains outside this shared road-query implementation.
+The existing headless verifier skips regular per-tick presentation; separating
+camera hints from the shared tick and recovery orchestration would require
+a dedicated parity-preserving architecture change, not an incidental
+optimization to this road query.
+
 ### Measuring 120 Hz consistency
 
 At Medium on a Galaxy S25, capture uninterrupted driving on the same build
