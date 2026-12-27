@@ -6,6 +6,7 @@ import {
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 
 const editorActions = [
+  'set-split-status', 'request-split-action',
   'set-editor-scenery', 'select-editor-scenery', 'set-editor-tool', 'select-editor-crossing',
   'select-editor-point', 'set-editor-surface', 'set-editor-decoration', 'set-editor-structure',
   'set-editor-terrain-mode', 'set-editor-terrain-radius', 'toggle-editor-grid', 'request-editor-camera',
@@ -29,6 +30,10 @@ export function reduceEditorUi(
   environmentId: TrackEnvironmentId,
 ): EditorUiState {
   switch (command.type) {
+    case 'set-split-status':
+      return { ...state, splitStatus: command.status }
+    case 'request-split-action':
+      return { ...state, splitRequest: { action: command.action, sequence: nextSequence(state) } }
     case 'select-editor-scenery':
       return state.tool === 'tree' ? { ...state, selectedScenery: command.target } : state
     case 'set-editor-scenery':
@@ -57,7 +62,7 @@ export function reduceEditorUi(
 }
 
 type ControlCommand = Exclude<EditorUiCommand, {
-  type: 'set-editor-tool' | 'set-editor-scenery' | 'select-editor-scenery' | 'select-editor-crossing' | 'select-editor-point'
+  type: 'set-split-status' | 'request-split-action' | 'set-editor-tool' | 'set-editor-scenery' | 'select-editor-scenery' | 'select-editor-crossing' | 'select-editor-point'
 }>
 
 function reduceEditorControls(state: EditorUiState, command: ControlCommand): EditorUiState {
@@ -83,4 +88,8 @@ function reduceEditorControls(state: EditorUiState, command: ControlCommand): Ed
         },
       }
   }
+}
+
+function nextSequence(state: EditorUiState): number {
+  return (state.splitRequest?.sequence ?? 0) + 1
 }

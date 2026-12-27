@@ -306,10 +306,19 @@ function paintDecorationPolygon(graphics: Phaser.GameObjects.Graphics, { points,
 }
 
 function buildRoadStripes(path: RoadPath, points: readonly TrackPoint[]) {
+  const stripes = sectionStripes(path, points)
+  for (const arm of path.splits ?? []) stripes.push(...sectionStripes(arm.path, [], true))
+  return stripes
+}
+
+const JUNCTION_CLEARANCE = 20
+function sectionStripes(path: RoadPath, points: readonly TrackPoint[], branch = false) {
   const count = path.closed ? path.points.length : path.points.length - 1
   const blocked = junctionMarkingMask(path)
   const stripes = []
   for (let index = 0; index < count; index += 3) {
+    if (branch && Math.min(index, count - index) < JUNCTION_CLEARANCE) continue
+    if (path.splits?.some(arm => Math.min(Math.abs(index - arm.entryIndex), Math.abs(index - arm.exitIndex)) < JUNCTION_CLEARANCE)) continue
     const previous = path.points[index]
     const current = path.points[(index + 1) % path.points.length]
     if (previous && current && !roadDecorationReplacesStripe(previous, points) &&

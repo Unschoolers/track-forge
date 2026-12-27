@@ -8,11 +8,12 @@ export function raceProgress(
   reversed = false,
   routeKind: RouteKind = 'circuit',
 ): number {
-  if (routeKind === 'point-to-point') return Math.max(0, Math.min(pathLength - 1, vehicle.pathIndex))
+  const index = vehicle.splitProgressIndex ?? vehicle.pathIndex
+  if (routeKind === 'point-to-point') return Math.max(0, Math.min(pathLength - 1, index))
   const length = Math.max(1, pathLength)
   const offset = reversed
-    ? startPathIndex - vehicle.pathIndex
-    : vehicle.pathIndex - startPathIndex
+    ? startPathIndex - index
+    : index - startPathIndex
   let progress = ((offset % length) + length) % length
   // A car on its grid approach is behind the line, not almost one lap ahead.
   if (vehicle.gridApproach && vehicle.lap === 0 && vehicle.nextSector === 1 && progress >= length * 0.75) progress -= length

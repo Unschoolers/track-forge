@@ -340,3 +340,14 @@ describe('race minimap', () => {
 		expect(minimap.element.querySelector('[data-kind="player"]')).toBeNull()
 	})
 })
+
+it('draws the hand-drawn branch as a second subpath without a diagonal connector', async () => {
+	const { splitStage } = await import('../fixtures/splitStage')
+	const track = splitStage()
+	const path = new TrackGeometryService().get(track).path
+	const minimap = createRaceMinimap()
+	minimap.update(snapshot({ track, state: { ...raceState(snapshot()), path } }), [])
+	const route = minimap.element.querySelector('[data-kind="route"]')?.getAttribute('d')
+	expect(route?.match(/M/g)).toHaveLength(2)
+	expect(route).not.toContain('Z')
+})

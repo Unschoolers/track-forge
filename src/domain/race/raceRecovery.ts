@@ -3,6 +3,8 @@ import { authoredRecoveryTarget, lastRoadRecoveryTarget, missedGateRecoveryTarge
 import { lastSampleBeforeCheckpoint } from '@/domain/race/progress'
 import { buildRaceCameraHints, findNearestSafeTrackIndex, resetVehicleToTrack, type VehicleStepContext } from '@/domain/race/trackContext'
 import type { DriftBoostRules } from '@/domain/race/driftBoost'
+import { buildSplitCameraHints } from '@/domain/race/splitRouteGuidance'
+import { resetOnSplit } from '@/domain/race/splitRouteRecovery'
 
 function resetRaceVehicleWithoutBoostCancellation(
   vehicle: RaceVehicle,
@@ -42,7 +44,7 @@ export function resetRaceVehicle(
   vehicle: RaceVehicle,
   race: RecoveryCourse & Pick<Partial<RaceState>, 'missedCheckpoint' | 'driftBoostRules'>,
 ): RaceVehicle {
-  return cancelActiveBoostOnRecovery(resetRaceVehicleWithoutBoostCancellation(vehicle, race), race.driftBoostRules)
+  return cancelActiveBoostOnRecovery((vehicle.splitArm && resetOnSplit(race, vehicle)) ?? resetRaceVehicleWithoutBoostCancellation(vehicle, race), race.driftBoostRules)
 }
 
 export function recoverRacePlayer(state: RaceState): RaceState {
@@ -66,7 +68,7 @@ export function recoverRaceVehicle(state: RaceState, vehicleId: string): RaceSta
     vehicles,
     ...(vehicle.player ? {
       missedCheckpoint: undefined,
-      cameraHints: buildRaceCameraHints(state.path, recovered, state.reversed),
+      cameraHints: (recovered.splitArm ? buildSplitCameraHints : buildRaceCameraHints)(state.path, recovered, state.reversed),
     } : {}),
   }
 }
@@ -93,7 +95,7 @@ export function resetMissedCheckpoint(
   vehicle: RaceVehicle,
   race: RecoveryCourse & Pick<Partial<RaceState>, 'missedCheckpoint' | 'driftBoostRules'>,
 ): RaceVehicle {
-  return cancelActiveBoostOnRecovery(resetMissedCheckpointWithoutBoostCancellation(vehicle, race), race.driftBoostRules)
+  return cancelActiveBoostOnRecovery((vehicle.splitArm && resetOnSplit(race, vehicle)) ?? resetMissedCheckpointWithoutBoostCancellation(vehicle, race), race.driftBoostRules)
 }
 
 export function restoreFrameProgress(vehicle: RaceVehicle, previous: RaceVehicle): RaceVehicle {

@@ -17,6 +17,20 @@ describe('catalog preview surfaces', () => {
     expect(decodeCatalogPreview(preview)).toEqual(preview)
   })
 
+  it('projects alternate arms into the same bounds and preserves them on decode', () => {
+    const preview = createCatalogPreview({
+      closed: false,
+      points: [{ x: 0, y: 0 }, { x: 100, y: 0 }],
+      splits: [{ path: { closed: false, points: [
+        { x: 0, y: 0 }, { x: 50, y: -100, surface: 'dirt' }, { x: 100, y: 0 },
+      ] } }],
+    }, 'desert')
+    expect(preview.splits?.[0]?.path.points).toEqual([
+      { x: 0, y: 1000 }, { x: 500, y: 0, surface: 'dirt' }, { x: 1000, y: 1000 },
+    ])
+    expect(decodeCatalogPreview(preview)).toEqual(preview)
+  })
+
   it('rejects unknown surface metadata', () => {
     expect(() => decodeCatalogPreview({ closed: false, environmentId: 'grass',
       points: [{ x: 0, y: 0, surface: 'unknown' }, { x: 10, y: 0 }] })).toThrow('Invalid catalog preview surface.')

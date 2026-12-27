@@ -1,6 +1,7 @@
 import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 import { asTrackId } from '@/domain/model'
+import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { createActiveRetirements } from './activeRetirements'
 import { createReconciliationContext, ghostRetirement, pruneReconciliationProofs, type SyncGhostStore } from './personalSyncReconciliation'
@@ -45,6 +46,14 @@ interface PersonalSyncRunOptions {
 
 type UploadOutcome = { type: 'saved'; hash: string; item: PersonalSyncItem } | { type: 'oversized' }
 type EmitProgress = (fraction: number, phase: string) => void
+
+function localSyncSnapshot(tracks: TrackStore, kind: PersonalSyncKind, [key, initialValue]: [string, unknown]) {
+  if (kind === 'track') {
+    const track = tracks.find(asTrackId(key))
+    return track ? { content: JSON.stringify(encodeStoredCourse(track)), value: track } : undefined
+  }
+  return initialValue === undefined ? undefined : { content: JSON.stringify(initialValue), value: initialValue }
+}
 
 function ghostTime(value: unknown): number {
   if (value && typeof value === 'object' && 'time' in value &&
@@ -243,29 +252,40 @@ class PersonalSyncRun {
   }
 
   private async sendLocalItem(kind: PersonalSyncKind, entry: [string, unknown], latest: Map<string, PersonalSyncItem>, conflicted: ReadonlySet<string>): Promise<UploadOutcome | undefined> {
-    const { check, tracks, signal } = this.options
+    const { check, tracks } = this.options
     const { pending, checkpoint } = this.manifest
-    const [itemKey, initialValue] = entry
+    const [itemKey] = entry
     check()
     if (conflicted.has(itemKey) || (kind === 'track' && this.protectedLegacyKeys.has(itemKey))) return undefined
     // Editable tracks are rechecked at the write boundary and stay serial.
     // Scores and ghosts are immutable snapshots for this pass.
-    const value = kind === 'track' ? tracks.find(asTrackId(itemKey)) : initialValue
-    if (value === undefined) return undefined
-    const content = JSON.stringify(value)
+    const snapshot = localSyncSnapshot(tracks, kind, entry)
+    if (!snapshot) return undefined
+    const { content, value } = snapshot
     const hash = await personalHash(content)
     check()
-    if (kind === 'track' && JSON.stringify(tracks.find(asTrackId(itemKey))) !== content) throw new Error('Local track changed during sync; retry.')
+    if (kind === 'track' && localSyncSnapshot(tracks, kind, entry)?.content !== content) throw new Error('Local track changed during sync; retry.')
     const remote = latest.get(itemKey)
-    if (remote && (remote.hash === hash || (kind === 'ghost' && !await this.improvesCloudGhost(remote, value)))) {
+    if (remote && await this.hasCurrentCloudValue(remote, kind, hash, value)) {
       if (pending[kind].delete(itemKey)) checkpoint()
       return undefined
     }
     pending[kind].set(itemKey, hash)
     checkpoint()
+    return this.uploadSnapshot(kind, itemKey, { content, hash }, remote)
+  }
+
+  private async hasCurrentCloudValue(remote: PersonalSyncItem, kind: PersonalSyncKind, hash: string, value: unknown): Promise<boolean> {
+    return remote.hash === hash || (kind === 'ghost' && !await this.improvesCloudGhost(remote, value))
+  }
+
+  private async uploadSnapshot(
+    kind: PersonalSyncKind, key: string, snapshot: { content: string; hash: string }, previous: PersonalSyncItem | undefined,
+  ): Promise<UploadOutcome> {
+    const { check, signal } = this.options
     try {
-      const item = await this.uploadPersonal(kind, itemKey, content, signal, remote?.hash ?? null)
-      return { type: 'saved', hash, item }
+      const item = await this.uploadPersonal(kind, key, snapshot.content, signal, previous?.hash ?? null)
+      return { type: 'saved', hash: snapshot.hash, item }
     } catch (error) {
       check()
       if (!(error instanceof CloudHttpError) || error.status !== 413) throw error

@@ -4,7 +4,9 @@ import { DEFAULT_TRACK_ENVIRONMENT_ID, MAX_SCENERY_PROPS, isSceneryPosition, sce
 import type { SceneryProp, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { normalizeRouteKind, type RouteKind, type Track } from '@/domain/model'
 import type {
+  Anchor,
   CurveMode,
+  RoadSplit,
   RoadStructure,
   SurfaceId,
   TerrainBrushKind,
@@ -15,6 +17,7 @@ import type {
   Vector2,
 } from '@/domain/model'
 import {
+  allEditorRoadControls,
   expandAroundBoundsCenter,
   finalizeDrawGesture,
   normalizeClosedLoop,
@@ -23,7 +26,9 @@ import {
 import type { TrackRepair } from '@/domain/track/trackDiagnostics'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLength } from '@/domain/track/roadLength'
-import { trackPointSectionId } from '@/domain/track/pathBuilder'
+import { buildRoadPath, trackPointSectionId } from '@/domain/track/pathBuilder'
+import { roadSplitValidationMessage } from '@/domain/track/roadSplits'
+import { materializeEditorRoadSections, splitSectionsChanged } from '@/domain/editor/editorRoadSplits'
 import { extendAutoRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { toggleAuthoredCheckpoint, moveAuthoredCheckpoint } from '@/domain/editor/checkpointEdits'
 import {
@@ -51,6 +56,7 @@ export interface EditorSnapshot {
   readonly environmentId: TrackEnvironmentId
   readonly scenery: readonly SceneryProp[]
   readonly points: readonly TrackPoint[]
+  readonly splits: readonly RoadSplit[]
   readonly trees: readonly Tree[]
   readonly start?: TrackStart
   readonly terrain: TerrainMap
@@ -69,6 +75,10 @@ export type EditorCommand =
   | { readonly type: 'move-recovery-checkpoint'; readonly from: number; readonly to: number }
   | { readonly type: 'begin-gesture' }
   | { readonly type: 'add-point'; readonly point: TrackPoint }
+  | { readonly type: 'add-split'; readonly split: RoadSplit }
+  | { readonly type: 'remove-split'; readonly id: string }
+  | { readonly type: 'move-split-anchor'; readonly id: string; readonly end: 'entry' | 'exit'; readonly anchor: Anchor }
+  | { readonly type: 'move-split-point'; readonly id: string; readonly index: number; readonly point: Vector2 }
   | {
       readonly type: 'move-point'
       readonly index: number
@@ -154,7 +164,7 @@ export function createEditorState(
   trees: readonly Tree[] = [],
   start: TrackStart = { ratio: 0, reversed: false },
   terrain: TerrainMap = EMPTY_TERRAIN,
-  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints'> = {},
+  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints' | 'splits'> = {},
 ): EditorState {
   return {
     routeKind: normalizeRouteKind(appearance.routeKind),
@@ -163,6 +173,7 @@ export function createEditorState(
     environmentId: appearance.environmentId ?? DEFAULT_TRACK_ENVIRONMENT_ID,
     scenery: appearance.scenery ?? [],
     points: [...points],
+    splits: appearance.splits ?? [],
     trees: [...trees],
     start,
     terrain,
@@ -181,6 +192,7 @@ function snapshot(state: EditorState): EditorSnapshot {
     environmentId: state.environmentId,
     scenery: state.scenery,
     points: state.points,
+    splits: state.splits,
     trees: state.trees,
     ...(state.start ? { start: state.start } : {}),
     terrain: state.terrain,
@@ -311,23 +323,19 @@ function applyTerrainPaint(state: EditorState, command: Extract<EditorCommand, {
     }
   }
   // Reuse the validated result instead of rescanning the terrain field.
-  return {
-    state: plan.terrain === state.terrain
-      ? state
-      : patchEditorState(state, { terrain: plan.terrain }),
-    rejection: null,
-  }
+  const next = plan.terrain === state.terrain ? state : patchEditorState(state, { terrain: plan.terrain })
+  return validateEditorChange(state, next, command.type)
 }
 
 function validateExpansion(state: EditorState, command: Extract<EditorCommand, { type: 'expand' }>): EditorCommandResult | undefined {
   const plan = planTerrainExpansionAroundBoundsCenter(
-    state.points,
+    allEditorRoadControls(state.points, state.splits),
     state.trees,
     state.terrain,
     command.factor,
     state.scenery,
   )
-  const expanded = expandAroundBoundsCenter(state.points, state.trees, command.factor, state.scenery)
+  const expanded = expandAroundBoundsCenter(state.points, state.trees, command.factor, state.scenery, state.splits)
   if (!expanded.scenery.every(isSceneryPosition)) return { state, rejection: EXPAND_TERRAIN_BOUNDS_REJECTION }
   if (!plan.ok) {
     return {
@@ -353,11 +361,44 @@ export function applyEditorCommand(
     const rejected = validateExpansion(state, command)
     if (rejected) return rejected
   }
-  const next = reduceEditorUnchecked(state, command)
-  if (invalidRoadLength(state, next, command.type)) {
+  return validateEditorChange(state, reduceEditorUnchecked(state, command), command.type)
+}
+
+function validateEditorChange(state: EditorState, next: EditorState, kind: EditorCommand['type']): EditorCommandResult {
+  if (invalidRoadLength(state, next, kind)) {
     return { state, rejection: ROAD_LENGTH_REJECTION }
   }
+  const splitRejection = invalidRoadSplit(state, next, kind)
+  if (splitRejection) return { state, rejection: { code: 'invalid-split', message: splitRejection } }
   return { state: next, rejection: null }
+}
+
+const uncheckedSplitEdits = new Set<EditorCommand['type']>([
+  'undo', 'redo', 'cancel-gesture', 'remove-split', 'paint-section-decoration', 'paint-point',
+])
+
+function invalidRoadSplit(previous: EditorState, next: EditorState, kind: EditorCommand['type']): string | undefined {
+  if (next.splits.length === 0 || uncheckedSplitEdits.has(kind) || !splitInputsChanged(previous, next)) return undefined
+  const path = buildRoadPath(next.points, next.terrain, undefined, next.routeKind, next.start?.reversed)
+  if (next.routeKind === 'circuit' && !path.closed) return 'Keep the circuit closed while it has a split.'
+  return changedAnchorSections(previous, next, path) ?? roadSplitValidationMessage(next, path)
+}
+
+function splitInputsChanged(previous: EditorState, next: EditorState): boolean {
+  return next.points !== previous.points || next.routeKind !== previous.routeKind || next.terrain !== previous.terrain ||
+    next.start !== previous.start || next.recoveryCheckpoints !== previous.recoveryCheckpoints || next.splits !== previous.splits
+}
+
+function changedAnchorSections(previous: EditorState, next: EditorState, path: ReturnType<typeof buildRoadPath>): string | undefined {
+  if (!previous.splits.length || (previous.points === next.points && previous.routeKind === next.routeKind)) return undefined
+  const before = buildRoadPath(previous.points, previous.terrain, undefined, previous.routeKind, previous.start?.reversed)
+  if (splitSectionsChanged(before, previous.points, path, next.points, previous.splits)) {
+    return 'This edit would break a split junction. Remove the split first.'
+  }
+}
+
+function assignRoadSectionIds(state: EditorState, points: readonly TrackPoint[]): readonly TrackPoint[] {
+  return state.splits.length ? materializeEditorRoadSections(points) : points
 }
 
 function invalidRoadLength(previous: EditorState, next: EditorState, kind: EditorCommand['type']): boolean {
@@ -402,7 +443,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
         }
   },
   'add-point'(state, command) {
-    const points = [...state.points, command.point]
+    const points = assignRoadSectionIds(state, [...state.points, command.point])
     return patchEditorState(state, {
       points,
       ...(state.autoCheckpoints ? {
@@ -411,6 +452,32 @@ const editorCommandHandlers: EditorCommandHandlers = {
         ),
       } : {}),
     })
+  },
+  'add-split'(state, command) {
+    return patchEditorState(state, {
+      points: materializeEditorRoadSections(state.points),
+      splits: [...state.splits, command.split],
+    })
+  },
+  'remove-split'(state, command) {
+    const splits = state.splits.filter(split => split.id !== command.id)
+    return splits.length === state.splits.length ? state : patchEditorState(state, { splits })
+  },
+  'move-split-anchor'(state, command) {
+    const split = state.splits.find(split => split.id === command.id)
+    if (!split) return state
+    const prior = split[command.end]
+    if (prior.fraction === command.anchor.fraction && prior.sectionId === command.anchor.sectionId) return state
+    const changed = { ...split, [command.end]: command.anchor }
+    return patchEditorState(state, { splits: state.splits.map(record => record === split ? changed : record) })
+  },
+  'move-split-point'(state, command) {
+    const split = state.splits.find(split => split.id === command.id)
+    const prior = split?.interior[command.index]
+    if (!split || !prior || (prior.x === command.point.x && prior.y === command.point.y)) return state
+    const interior = [...split.interior]
+    interior[command.index] = { ...prior, ...command.point }
+    return patchEditorState(state, { splits: state.splits.map(record => record === split ? { ...record, interior } : record) })
   },
   'move-point'(state, command) {
     const current = state.points[command.index]
@@ -482,11 +549,11 @@ const editorCommandHandlers: EditorCommandHandlers = {
   'insert-point'(state, command) {
     const index = Math.max(0, Math.min(state.points.length, command.index))
     return patchEditorState(state, {
-      points: [
+      points: assignRoadSectionIds(state, [
         ...state.points.slice(0, index),
         command.point,
         ...state.points.slice(index),
-      ],
+      ]),
     })
   },
   'set-environment'(state, command) {
@@ -652,6 +719,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
   'clear'(state) {
     return patchEditorState(state, {
       points: [],
+      splits: [],
       trees: [],
       scenery: [],
       recoveryCheckpoints: [],
@@ -666,7 +734,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
     )
     return points === state.points
       ? state
-      : patchEditorState(state, { points })
+      : patchEditorState(state, { points: assignRoadSectionIds(state, points) })
   },
   'normalize-loop'(state) {
     if (state.routeKind !== 'circuit') return state
@@ -677,7 +745,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
   },
   'expand'(state, command) {
     const terrain = planTerrainExpansionAroundBoundsCenter(
-      state.points,
+      allEditorRoadControls(state.points, state.splits),
       state.trees,
       state.terrain,
       command.factor,
@@ -692,6 +760,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
           state.trees,
           command.factor,
           state.scenery,
+          state.splits,
         ),
         terrain: terrain.terrain,
       },

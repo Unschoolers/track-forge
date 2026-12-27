@@ -55,6 +55,17 @@ describe('simple track preview surfaces', () => {
     const preview = createTrackPreview({ closed: false, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] })
     expect(preview.querySelector<SVGPathElement>('.track-preview-route')?.dataset.surface).toBe('street')
   })
+
+  it('fits the alternate arm in the viewBox and draws both surfaces', () => {
+    const preview = createTrackPreview({
+      closed: false, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }],
+      splits: [{ path: { closed: false, points: [
+        { x: 0, y: 0, surface: 'dirt' }, { x: 50, y: -100, surface: 'dirt' }, { x: 100, y: 0 },
+      ] } }],
+    })
+    expect(preview.getAttribute('viewBox')).toBe('-10 -110 120 120')
+    expect(preview.querySelector('.track-preview-route[data-surface="dirt"]')?.getAttribute('d')).toBe('M 0 0 L 50 -100 L 100 0')
+  })
 })
 
 it('retains the single-point preview and a visible shoulder for dark roads', () => {

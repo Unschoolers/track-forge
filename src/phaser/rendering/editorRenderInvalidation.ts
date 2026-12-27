@@ -8,6 +8,7 @@ import type { RouteKind, TerrainMap, Vector2 } from '@/domain/model'
 export interface EditorRenderState {
   readonly routeKind: RouteKind
   readonly roadDrag?: boolean
+  readonly splits?: object
   readonly points: object
   readonly terrain: object
   readonly trees: object
@@ -59,7 +60,7 @@ export function treePreviewRenderRequired(
 }
 
 function geometryChangedBetween(previous: EditorRenderState, current: EditorRenderState): boolean {
-  return previous.routeKind !== current.routeKind || previous.points !== current.points ||
+  return previous.splits !== current.splits || previous.routeKind !== current.routeKind || previous.points !== current.points ||
     previous.terrain !== current.terrain || previous.start !== current.start
 }
 
@@ -78,22 +79,15 @@ export function editorSnapshotRenderChanges(
   if (!previous) {
     return { world: true, appearance: true, grid: true, overlay: true, preview: true }
   }
-  const geometryChanged = geometryChangedBetween(previous, current)
-  const lightingChanged = previous.night !== current.night
-  const environmentChanged = previous.environmentId !== current.environmentId
-  const sceneryChanged = previous.scenery !== current.scenery || previous.trees !== current.trees
-  const toolChanged = previous.tool !== current.tool
+  const changes = worldChanges(previous, current)
+  const { geometryChanged, lightingChanged, sceneryChanged, toolChanged, appearance, world } = changes
   return {
-    world:
-      geometryChanged ||
-      (previous.roadDrag === true && current.roadDrag !== true) ||
-      environmentChanged || lightingChanged,
-    appearance: environmentChanged || sceneryChanged || lightingChanged || (toolChanged && (previous.tool === 'tree' || current.tool === 'tree')),
+    world, appearance,
     grid:
       cameraChanged ||
       previous.grid !== current.grid || lightingChanged,
     overlay:
-      cameraChanged ||
+      toolChanged || cameraChanged ||
       geometryChanged ||
       selectionChangedBetween(previous, current, sceneryChanged),
     preview:
@@ -117,7 +111,7 @@ export function editorTerrainRenderRequired(
     rendered.environmentId !== current.environmentId || rendered.night !== current.night ||
     (roadDependent && rendered.routeKind !== current.routeKind)) return true
   if (current.roadDrag) return false
-  return detailChanged || (roadDependent && rendered.points !== current.points)
+  return detailChanged || (roadDependent && (rendered.points !== current.points || rendered.splits !== current.splits))
 }
 
 export function editorPointerRenderChanges(
@@ -127,7 +121,7 @@ export function editorPointerRenderChanges(
     world: false,
     appearance: tool === 'tree',
     grid: false,
-    overlay: false,
+    overlay: tool === 'split',
     preview: tool === 'terrain',
   }
 }
@@ -197,4 +191,19 @@ function hasOccupiedCell(occupied: ReadonlySet<string>, minX: number, maxX: numb
     }
   }
   return false
+}
+
+function worldChanges(previous: EditorRenderState, current: EditorRenderState) {
+  const geometryChanged = geometryChangedBetween(previous, current)
+  const lightingChanged = previous.night !== current.night
+  const environmentChanged = previous.environmentId !== current.environmentId
+  const sceneryChanged = previous.scenery !== current.scenery || previous.trees !== current.trees
+  const toolChanged = previous.tool !== current.tool
+  return { geometryChanged, lightingChanged, sceneryChanged, toolChanged,
+    world:
+      geometryChanged ||
+      (previous.roadDrag === true && current.roadDrag !== true) ||
+      environmentChanged || lightingChanged,
+    appearance: environmentChanged || sceneryChanged || lightingChanged || (toolChanged && [previous.tool, current.tool].includes('tree')),
+  }
 }

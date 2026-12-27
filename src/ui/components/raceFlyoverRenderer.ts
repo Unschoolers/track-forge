@@ -451,9 +451,10 @@ function createFlyoverDecorationPainter(marks: readonly DecorationMark[]) {
 
 function createFlyoverRoadPainter(geometry: TrackGeometry, points: Track['points'], environmentId: TrackEnvironmentId, night: boolean) {
   const path = geometry.path
-  const sections = buildFlyoverRoadSections(path)
+  const branches = path.splits?.flatMap(arm => buildFlyoverRoadSections(arm.path)) ?? []
+  const sections = buildFlyoverRoadSections(path).concat(branches)
   const stripes = points.some(point => point.decoration !== undefined)
-    ? buildFlyoverRoadSections(path, point => roadDecorationReplacesStripe(point, points))
+    ? buildFlyoverRoadSections(path, point => roadDecorationReplacesStripe(point, points)).concat(branches)
     : sections
   const drawDecorations = createFlyoverDecorationPainter(buildRoadDecorations(geometry, points, night))
   function drawRoad(ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean, view: GroundViewport): void {

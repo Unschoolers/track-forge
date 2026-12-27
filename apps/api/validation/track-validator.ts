@@ -1,3 +1,5 @@
+import { encodeStoredCourse } from '@/domain/track/splitStorage'
+import { attachRoadSplits } from '@/domain/track/roadSplits'
 import { CUP_REPLAY_TRACK_LIMITS } from '@/domain/race/replayContract'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { courseIdentity } from '@/domain/track/courseIdentity'
@@ -10,7 +12,7 @@ import { MAX_CROSSING_PAIR_CHECKS, parseSharedTrackImport } from '@/application/
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { validateTrack as validateRaceReadyTrack } from '@/domain/track/trackValidation'
-import { MAX_ROAD_CONTROL_LENGTH, roadControlLength, roadPointsForPreview } from '@/domain/track/roadLength'
+import { MAX_ROAD_CONTROL_LENGTH, roadControlLength, totalRoadPathLength, roadPointsForPreview } from '@/domain/track/roadLength'
 
 /** Same import codec and signature verifier as the game. No author claims. */
 export async function validateTrack(content: string) {
@@ -26,11 +28,11 @@ export async function validateTrack(content: string) {
   if (!points.length && track.points.length) return { valid: false as const, reason: 'Track is not a complete race route.' }
   // Use the same full readiness contract as race setup, including route-kind
   // rules, checkpoints, jumps and all decoded track data.
-  const road = buildRoadPath(points, track.terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed)
+  const road = attachRoadSplits(buildRoadPath(points, track.terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed), track.splits)
   const readiness = validateRaceReadyTrack(track, road.totalLength, road)
   if (!readiness.ready) return { valid: false as const, reason: readiness.message }
   return { valid: true as const, track, name: track.name, routeKind: track.routeKind ?? 'circuit',
-    course: courseIdentity(track), length: road.totalLength,
+    course: courseIdentity(track), length: totalRoadPathLength(road),
     signatureVerified: Boolean(parsed.signedSource), signedReply: Boolean(parsed.signedChallengeSource),
     creatorGhostVerified: Boolean(track.creatorChallenge), preview: createCatalogPreview(road, track.environmentId) }
 }
@@ -116,7 +118,7 @@ export async function prepareCupCourse(content: string, id: string) {
   if (roadControlLength(track) > CUP_REPLAY_TRACK_LIMITS.length || length > CUP_REPLAY_TRACK_LIMITS.length ||
       track.terrain.cells.length > CUP_REPLAY_TRACK_LIMITS.cells)
     return { valid: false as const, reason: 'Cup courses must stay within 40,000 road units and 8,000 terrain cells.' }
-  return { valid: true as const, content: JSON.stringify(freezeCupCourse(track, id)) }
+  return { valid: true as const, content: JSON.stringify(encodeStoredCourse(freezeCupCourse(track, id))) }
 }
 
 /** Project a previously validated, immutable Cup course into a bounded thumbnail. */
@@ -126,6 +128,6 @@ export function previewFrozenCupCourse(content: string, id: string) {
     throw new Error('Invalid frozen Cup course.')
   const points = roadPointsForPreview(track)
   if (!points.length) throw new Error('Invalid frozen Cup route.')
-  const road = buildRoadPath(points, track.terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed)
+  const road = attachRoadSplits(buildRoadPath(points, track.terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed), track.splits)
   return { name: track.name, preview: createCatalogPreview(road, track.environmentId) }
 }

@@ -142,3 +142,24 @@ it('converts only authored, race-ready personal sync content to the current expo
   expect(await prepareOwnedCupTrack(JSON.stringify({ ...track, origin: 'imported' }), track.id)).toBeUndefined()
   expect(await prepareOwnedCupTrack(JSON.stringify({ ...track, points: [] }), track.id)).toBeUndefined()
 })
+
+it('validates both roads before publishing and freezing a split stage', async () => {
+  const { validatePublication, prepareCupCourse } = await import(compiled)
+  const { splitStage } = await import('../../../../tests/fixtures/splitStage.js')
+  const { serializeTrack } = await import('../../../../src/infrastructure/export/trackExport.js')
+  const stage = splitStage()
+  const { content } = serializeTrack(stage)
+  expect(await validatePublication(content)).toMatchObject({ valid: true })
+  const frozen = await prepareCupCourse(content, `official-event-${digest(content)}`)
+  expect(frozen).toMatchObject({ valid: true })
+  const stored = JSON.parse(frozen.content)
+  expect(stored.points).toBeUndefined()
+  expect(stored.roadLayout).toMatchObject({ version: 1, splits: [{ id: 'detour' }] })
+  const { validatedCourse } = await import('../../../../src/application/race/remoteCupCourseCache.js')
+  const restored = await validatedCourse({
+    trackId: stored.id, content: frozen.content, contentDigest: digest(frozen.content),
+  }, stored.id)
+  expect(restored.splits?.[0]?.id).toBe('detour')
+  const invalid = serializeTrack({ ...stage, recoveryCheckpoints: [0.5] })
+  expect(await validatePublication(invalid.content)).toMatchObject({ valid: false })
+})

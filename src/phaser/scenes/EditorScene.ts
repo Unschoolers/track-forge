@@ -1,7 +1,9 @@
+import type { SceneControllerPort } from '@/phaser/sceneControllerPort'
+import { renderSplitPreview, renderSplitDrag, renderJunctions, syncSplitStatus } from '@/phaser/rendering/splitPreview'
 import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotationPreview'
 import { TREE_SIZE, sceneryScale } from '@/domain/track/sceneryTransform'
 import Phaser from 'phaser'
-import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot } from '@/application/appState'
+import { normalizeEditorSceneryChoice, type AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
 import type { TerrainCell, TrackId, Tree } from '@/domain/model'
@@ -71,11 +73,7 @@ interface TerrainPreviewImpact {
   readonly bounds: TerrainPreviewBounds
 }
 
-export interface SceneControllerPort {
-  snapshot(): AppSnapshot
-  dispatch(command: AppCommand): void
-  subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
-}
+export type { SceneControllerPort } from '@/phaser/sceneControllerPort'
 
 function collectTerrainPreviewCells(regions: ReturnType<typeof buildTerrainPreviewRegions>): Map<string, TerrainCell> {
   const cells = new Map<string, TerrainCell>()
@@ -321,12 +319,26 @@ export class EditorScene extends Phaser.Scene {
 
     const changes = this.pointerRenderChanges()
     const previousPreview = input.sceneryPreview()
+    this.routePointer(input, event)
+    this.refreshSplitOverlay(input)
+    const currentPreview = input.sceneryPreview()
+    const movingTree = previousPreview?.type === 'tree' && currentPreview?.type === 'tree'
+    this.renderChanges(movingTree ? { ...changes, appearance: false } : changes)
+    this.refreshTreePreview(previousPreview)
+  }
+
+  private refreshSplitOverlay(input: EditorInputController): void {
+    if (this.currentSnapshot?.editorUi.tool === 'split') syncSplitStatus(input, this.controller)
+    if (this.currentSnapshot?.editorUi.tool === 'select' && this.currentSnapshot.editor.splits.length) this.overlayRenderPending = true
+  }
+
+  private routePointer(input: EditorInputController, event: PointerEvent): void {
     switch (event.type) {
       case 'pointerdown':
         input.pointerDown(this.pointerSample(event))
         break
       case 'pointermove':
-        if (!input.navigationActive() && document.elementFromPoint(event.clientX, event.clientY) !== canvas) {
+        if (!input.navigationActive() && document.elementFromPoint(event.clientX, event.clientY) !== this.game.canvas) {
           input.cancelActiveGesture()
         } else {
           input.pointerMove(this.pointerSample(event))
@@ -340,10 +352,6 @@ export class EditorScene extends Phaser.Scene {
         input.pointerCancel(event.pointerId)
         break
     }
-    const currentPreview = input.sceneryPreview()
-    const movingTree = previousPreview?.type === 'tree' && currentPreview?.type === 'tree'
-    this.renderChanges(movingTree ? { ...changes, appearance: false } : changes)
-    this.refreshTreePreview(previousPreview)
   }
 
   private readonly cancelPointerGesture = (): void => {
@@ -381,6 +389,26 @@ export class EditorScene extends Phaser.Scene {
     }
     const cameraChanged = this.updateCameraForSnapshot(snapshot, previousRenderState)
     this.renderSnapshotChanges(snapshot, previousRenderState, cameraChanged, { gestureContextChanged, previousPreview, oldSnapshot })
+    this.updateSplitSelection(snapshot, oldSnapshot)
+  }
+
+  private updateSplitSelection(snapshot: AppSnapshot, previous?: AppSnapshot): void {
+    const input = this.editorInput
+    const request = snapshot.editorUi.splitRequest
+    if (!input || !previous) return
+    if (request && request !== previous.editorUi.splitRequest) {
+      if (request.action === 'remove') input.removeSplit()
+      else input.cancelSplit()
+    } else if (previous.editorUi.tool === 'split' && (snapshot.editorUi.tool !== 'split' ||
+      this.changedCourse(previous, snapshot))) {
+      input.cancelSplit()
+    } else if (snapshot.editorUi.tool !== 'split' || snapshot.editor.splits === previous.editor.splits) return
+    this.overlayRenderPending = true
+    syncSplitStatus(input, this.controller)
+  }
+
+  private changedCourse(previous: AppSnapshot, snapshot: AppSnapshot) {
+    return previous.currentTrack?.id !== snapshot.currentTrack?.id
   }
 
   private updateSceneryRotationPreview(oldSnapshot: AppSnapshot | undefined, snapshot: AppSnapshot): void {
@@ -399,22 +427,27 @@ export class EditorScene extends Phaser.Scene {
     this.cameraTrackId = trackId
     this.lastCameraRequest = request?.sequence ?? -1
     if (cameraAction) {
-      const framingRoad = cameraAction !== 'zoom-in'
-      const path = framingRoad ? this.trackGeometry().path.points : []
-      Object.assign(
-        this.editorCamera,
-        applyEditorCameraAction(
-          this.editorCamera,
-          cameraAction,
-          path.length ? path : snapshot.editor.points,
-          framingRoad ? this.fitViewport() : this.viewport(),
-        ),
-      )
+      this.frameCourse(cameraAction, snapshot)
     }
     const cameraChanged = cameraAction !== undefined
     // Phaser creates a new camera each time the scene starts.
     if (cameraChanged || !previousRenderState) this.applyCamera()
     return cameraChanged
+  }
+
+  private frameCourse(cameraAction: Parameters<typeof applyEditorCameraAction>[1], snapshot: AppSnapshot): void {
+    const framingRoad = cameraAction !== 'zoom-in'
+    const road = framingRoad ? this.trackGeometry().path : undefined
+    const path = road?.splits ? road.points.concat(...road.splits.map(arm => arm.path.points)) : road?.points ?? []
+    Object.assign(
+      this.editorCamera,
+      applyEditorCameraAction(
+        this.editorCamera,
+        cameraAction,
+        path.length ? path : snapshot.editor.points,
+        framingRoad ? this.fitViewport() : this.viewport(),
+      ),
+    )
   }
 
   private renderSnapshotChanges(
@@ -729,7 +762,7 @@ export class EditorScene extends Phaser.Scene {
     if (!this.overlayGraphics || !this.currentSnapshot) return
     const snapshot = this.currentSnapshot
     this.overlayGraphics.clear()
-    renderEditorOverlay(
+    if (snapshot.editorUi.tool !== 'split') renderEditorOverlay(
       this.overlayGraphics,
       snapshot.editor,
       geometry,
@@ -737,6 +770,25 @@ export class EditorScene extends Phaser.Scene {
       selectedCrossing: snapshot.editorUi.selectedCrossing,
       zoom: this.editorCamera.zoom },
     )
+    if (snapshot.editorUi.tool === 'split' && this.editorInput) {
+      renderSplitPreview(this.overlayGraphics, this.editorInput, this.editorCamera.zoom, geometry.start.reversed)
+    }
+    if (snapshot.editorUi.tool === 'select' && this.editorInput) {
+      renderJunctions(this.overlayGraphics, this.editorInput, 1 / this.editorCamera.zoom, geometry.start.reversed)
+      const preview = this.editorInput.splitPreview()
+      if (preview) renderSplitDrag(this.overlayGraphics, preview, this.editorCamera.zoom)
+    }
+    this.renderSelectedScenery(snapshot)
+    this.lastOverlayZoom = this.editorCamera.zoom
+    renderRecoveryCheckpoints(
+      this.overlayGraphics, geometry.path,
+      resolveRecoveryCheckpoints(geometry.path, snapshot.editor.recoveryCheckpoints),
+      this.editorCamera.zoom,
+    )
+  }
+
+  private renderSelectedScenery(snapshot: AppSnapshot): void {
+    if (!this.overlayGraphics) return
     const selected = snapshot.editorUi.selectedScenery
     if (snapshot.editorUi.tool === 'tree' && selected) {
       const item = selected.type === 'tree' ? snapshot.editor.trees[selected.index] : snapshot.editor.scenery[selected.index]
@@ -748,12 +800,6 @@ export class EditorScene extends Phaser.Scene {
         this.overlayGraphics.strokeCircle(item.x, item.y, radius * sceneryScale(item) + 4 / zoom)
       }
     }
-    this.lastOverlayZoom = this.editorCamera.zoom
-    renderRecoveryCheckpoints(
-      this.overlayGraphics, geometry.path,
-      resolveRecoveryCheckpoints(geometry.path, snapshot.editor.recoveryCheckpoints),
-      this.editorCamera.zoom,
-    )
   }
 
   private editorRenderState(snapshot: AppSnapshot): EditorRenderState {
@@ -762,6 +808,7 @@ export class EditorScene extends Phaser.Scene {
       roadDrag: snapshot.editorUi.tool === 'select' && snapshot.editor.gestureStart !== null &&
         snapshot.editor.points !== snapshot.editor.gestureStart.points,
       points: snapshot.editor.points,
+      splits: snapshot.editor.splits,
       terrain: snapshot.editor.terrain,
       trees: snapshot.editor.trees,
       scenery: snapshot.editor.scenery,
@@ -790,6 +837,7 @@ export class EditorScene extends Phaser.Scene {
     return this.geometry.get({
       routeKind: snapshot.editor.routeKind,
       points: snapshot.editor.points,
+      splits: snapshot.editor.splits,
       terrain: snapshot.editor.terrain,
       ...(snapshot.editor.start ? { start: snapshot.editor.start } : {}),
     })

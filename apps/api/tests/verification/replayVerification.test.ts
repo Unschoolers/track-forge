@@ -132,3 +132,25 @@ it('runs the exact archived Cup verifier while ranked sessions remain on the liv
     if (created) await rmdir(directory)
   }
 })
+
+it('compiles a paired road in the packaged verifier and rejects a shortcut across a gate', async () => {
+  const { simulateReplay } = await import(engine)
+  const { splitStage } = await import('../../../../tests/fixtures/splitStage.js')
+  const { serializeTrack } = await import('../../../../src/infrastructure/export/trackExport.js')
+  const stage = splitStage()
+  const setup: ReplaySetup = { car: 'blue', laps: 1, seed: 123 }
+  const inputs = [[3600, 0, 1, 0, 0]]
+  const { content } = serializeTrack(stage)
+  const first = await simulateReplay(content, setup, inputs)
+  expect(first).toMatchObject({ finished: true })
+  expect(await simulateReplay(content, setup, inputs)).toEqual(first)
+  // Recorded once from a real solo run steering onto the alternate every 12 ticks.
+  const steering = [0.52, 0.4, 0.15, -0.06, -0.16, -0.16, -0.1, -0.02, -0.11, -0.37, -0.44, -0.24,
+    0.13, 0.25, 0.12, 0.01, 0.15, 0.34, 0.38, 0.21, -0.06, -0.1, 0.07, 0.05, -0.23, -0.51, -0.37,
+    0.12, 0.37, 0.12, -0.3, -0.29, 0.15]
+  const alternate = await simulateReplay(content, setup, steering.map(turn => [12, turn, 1, 0, 0]))
+  expect(alternate).toMatchObject({ finished: true, ticks: 393 })
+  expect(alternate.frames.some((frame: { y: number }) => frame.y < -140)).toBe(true)
+  const invalid = serializeTrack({ ...stage, recoveryCheckpoints: [0.5] })
+  expect(await simulateReplay(invalid.content, setup, inputs)).toMatchObject({ finished: false })
+})

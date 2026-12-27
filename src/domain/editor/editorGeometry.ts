@@ -2,6 +2,7 @@ import type { SceneryProp } from '@/domain/track/trackEnvironment'
 import { TERRAIN_LIMITS, WORLD_ELEVATION } from '@/domain/config'
 import { distance, wrapAngleRadians } from '@/domain/geometry/math'
 import type {
+  RoadSplit,
   SurfaceId,
   TerrainMap,
   TrackPoint,
@@ -14,6 +15,7 @@ export const EDITOR_SURFACES = ['street', 'dirt', 'ice', 'mixed'] as const
 const MIXED_SURFACE_ORDER = ['street', 'dirt', 'ice'] as const
 export const EDITOR_TOOLS = [
   'draw',
+  'split',
   'select',
   'insert',
   'start',
@@ -329,9 +331,10 @@ export function expandAroundBoundsCenter(
   trees: readonly Tree[],
   factor: 2,
   scenery: readonly SceneryProp[] = [],
-): { readonly points: readonly TrackPoint[]; readonly trees: readonly Tree[]; readonly scenery: readonly SceneryProp[] } {
-  const content: readonly Vector2[] = points.length || trees.length ? [...points, ...trees] : scenery
-  if (content.length === 0) return { points, trees, scenery }
+  splits: readonly RoadSplit[] = [],
+): { readonly points: readonly TrackPoint[]; readonly trees: readonly Tree[]; readonly scenery: readonly SceneryProp[]; readonly splits: readonly RoadSplit[] } {
+  const content = expansionContent(allEditorRoadControls(points, splits), trees, scenery)
+  if (content.length === 0) return { points, trees, scenery, splits }
   const center = boundsCenter(content)
   const expand = <T extends Vector2>(item: T): T => ({
     ...item,
@@ -342,7 +345,16 @@ export function expandAroundBoundsCenter(
     points: points.map(expand),
     trees: trees.map(expand),
     scenery: scenery.map(expand),
+    splits: splits.length ? splits.map(split => ({ ...split, interior: split.interior.map(expand) })) : splits,
   }
+}
+
+export function allEditorRoadControls(points: readonly TrackPoint[], splits: readonly RoadSplit[]): readonly TrackPoint[] {
+  return splits.length ? [...points, ...splits.flatMap(split => split.interior)] : points
+}
+
+function expansionContent(points: readonly TrackPoint[], trees: readonly Tree[], scenery: readonly SceneryProp[]): readonly Vector2[] {
+  return points.length || trees.length ? [...points, ...trees] : scenery
 }
 
 export type TerrainExpansionPlan =
@@ -359,7 +371,7 @@ export function planTerrainExpansionAroundBoundsCenter(
   factor: 2,
   scenery: readonly SceneryProp[] = [],
 ): TerrainExpansionPlan {
-  const content: readonly Vector2[] = points.length || trees.length ? [...points, ...trees] : scenery
+  const content = expansionContent(points, trees, scenery)
   if (content.length === 0 || terrain.cells.length === 0) {
     return { ok: true, terrain }
   }

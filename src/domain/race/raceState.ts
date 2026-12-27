@@ -12,6 +12,7 @@ import type { CarPassingPolicy } from '@/domain/race/ai/aiCarPassingPolicies'
 import type { RaceEffectsState } from './raceEffectsTypes'
 import type { DriftBoostRules, DriftBoostSnapshot } from '@/domain/race/driftBoost'
 import type { PlayerPhysicsOverride } from './vehiclePhysicsConfig'
+import type { SplitArm } from './splitRouteGeometry'
 
 export const RACE_COUNTDOWN_SECONDS = 3.7
 
@@ -53,6 +54,17 @@ export interface RaceVehicle {
   /** True until a staged circuit car physically crosses its start/finish line. */
   readonly gridApproach?: boolean
   readonly pathDistance: number
+  /** Local contact in the selected split arm. The public pathIndex remains on the trunk. */
+  readonly splitArm?: {
+    readonly splitId: string
+    readonly arm: SplitArm
+    readonly sampleIndex: number
+    readonly lastSafeSampleIndex?: number | undefined
+  } | undefined
+  /** Fractional equivalent trunk position for standings across unequal arms. */
+  readonly splitProgressIndex?: number | undefined
+  /** The rival's seeded choice while approaching a fork. */
+  readonly splitPlan?: { readonly splitId: string; readonly arm: SplitArm } | undefined
   /** Previous followed road while a displaced car reacquires another arm. */
   readonly recoveryAnchorIndex?: number | undefined
   readonly recoveryReacquiredIndex?: number | undefined

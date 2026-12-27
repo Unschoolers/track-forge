@@ -90,15 +90,7 @@ export function renderEditorOverlay(
   } = {},
 ): void {
   const screenScale = 1 / Math.max(0.01, zoom)
-  for (const [index, point] of state.points.entries()) {
-    const selected = index === selectedPoint
-    graphics.fillStyle(selected ? 0xffd43b : 0xf4f7fb, 1)
-    graphics.fillCircle(point.x, point.y, (selected ? 9 : 6.5) * screenScale)
-    if (selected) {
-      graphics.lineStyle(2 * screenScale, 0x20242a, 0.9)
-      graphics.strokeCircle(point.x, point.y, 10 * screenScale)
-    }
-  }
+  pointHandles(graphics, state, selectedPoint, screenScale)
   const crossing = selectedCrossing
     ? geometry.crossings.find(
         (candidate) => candidate.key === selectedCrossing,
@@ -139,4 +131,20 @@ export function renderRoadPointPreview(
   graphics.fillCircle(point.x, point.y, 9 * scale)
   graphics.lineStyle(2 * scale, 0x20242a, 0.9)
   graphics.strokeCircle(point.x, point.y, 10 * scale)
+}
+
+function pointHandles(graphics: Phaser.GameObjects.Graphics, state: EditorState, selectedPoint: number, screenScale: number): void {
+  for (const [index, point] of state.points.entries()) {
+    const selected = index === selectedPoint
+    graphics.fillStyle(selected ? 0xffd43b : 0xf4f7fb, 1)
+    graphics.fillCircle(point.x, point.y, (selected ? 9 : 6.5) * screenScale)
+    if (selected) {
+      graphics.lineStyle(2 * screenScale, 0x20242a, 0.9)
+      graphics.strokeCircle(point.x, point.y, 10 * screenScale)
+    }
+  }
+  for (const split of state.splits ?? []) {
+    graphics.fillStyle(0xffcb49, 1)
+    for (const point of split.interior) graphics.fillCircle(point.x, point.y, 6.5 * screenScale)
+  }
 }

@@ -24,7 +24,9 @@ describe('editor mobile toolbox', () => {
     expect(palette.querySelector('details')?.open).toBe(false)
     expect(palette.querySelector('summary')?.textContent).toContain('Road')
     const controls = palette.querySelectorAll<HTMLButtonElement>('.tool-button')
-    expect(controls).toHaveLength(12)
+    expect(controls).toHaveLength(13)
+    palette.querySelector<HTMLButtonElement>('[data-tool="split"]')?.click()
+    expect(onTool).toHaveBeenCalledWith('split')
     palette.querySelector<HTMLButtonElement>('[data-tool="decorate"]')?.click()
     expect(onTool).toHaveBeenCalledWith('decorate')
     for (const control of controls) {

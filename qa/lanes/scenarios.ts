@@ -2,7 +2,8 @@ import { decodeTrackExport } from '@/application/library/trackImport'
 import { asTrackId, type Track, type TrackPoint } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack, TRACK_EXPORT_FORMAT } from '@/domain/track/trackCodec'
-import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
+import type { RoadPath } from '@/domain/track/pathBuilder'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { validateTrack } from '@/domain/track/trackValidation'
 
 export const SCENARIO_IDS = ['starter', 'hairpin', 'bridge'] as const
@@ -36,7 +37,9 @@ export function prepareLanePath(track: Track): RoadPath {
 				`${track.name}: QA geometry-sample budget exceeded (10000)`,
 			)
 	}
-	const path = buildRoadPath(track.points, track.terrain, undefined, track.routeKind, track.start?.reversed)
+	const { path } = buildTrackGeometry(track)
+	if (path.splits && path.splits.reduce((count, arm) => count + arm.path.points.length, path.points.length) > 10000)
+		throw new Error(`${track.name}: QA geometry-sample budget exceeded (10000)`)
 	const validation = validateTrack(track, path.totalLength, path)
 	if (!validation.ready) throw new Error(`${track.name}: ${validation.message}`)
 	markersByPath.set(path, track.recoveryCheckpoints ?? [])

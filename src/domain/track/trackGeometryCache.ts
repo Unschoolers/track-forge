@@ -2,22 +2,18 @@ import { TERRAIN_LIMITS } from '@/domain/config'
 import { normalizeRouteKind, type RouteKind, type Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 
-type GeometryInput = Pick<Track, 'points' | 'start' | 'terrain' | 'routeKind'>
+type GeometryInput = Pick<Track, 'points' | 'start' | 'terrain' | 'routeKind' | 'splits'>
 
-interface GeometryCacheEntry {
+interface GeometryCacheEntry extends GeometryIdentity {
   readonly key: string
   readonly geometry: TrackGeometry
   readonly weight: number
-  readonly points: GeometryInput['points']
-  readonly terrain: GeometryInput['terrain']
-  readonly startRatio: number
-  readonly reversed: boolean
-  readonly routeKind: RouteKind
 }
 
 interface GeometryIdentity {
   readonly points: GeometryInput['points']
   readonly terrain: GeometryInput['terrain']
+  readonly splits: GeometryInput['splits']
   readonly startRatio: number
   readonly reversed: boolean
   readonly routeKind: RouteKind
@@ -52,7 +48,8 @@ export function trackGeometrySignature(track: GeometryInput): string {
   const terrain = track.terrain.cells
     .map((cell) => `${cell.column},${cell.row},${cell.kind}${'level' in cell && cell.level === 2 ? ',2' : ''}`)
     .join(';')
-  return `${normalizeRouteKind(track.routeKind)}|${points}|${track.start?.ratio ?? 0},${track.start?.reversed === true}|${track.terrain.cellSize}|${terrain}`
+  const splits = track.splits?.length ? `|${JSON.stringify(track.splits)}` : ''
+  return `${normalizeRouteKind(track.routeKind)}|${points}|${track.start?.ratio ?? 0},${track.start?.reversed === true}|${track.terrain.cellSize}|${terrain}${splits}`
 }
 
 function geometryIdentity(
@@ -62,6 +59,7 @@ function geometryIdentity(
   return {
     points: track.points,
     terrain: track.terrain,
+    splits: track.splits,
     startRatio: start?.ratio ?? 0,
     reversed: start?.reversed === true,
     routeKind: normalizeRouteKind(track.routeKind),
@@ -77,10 +75,12 @@ function entryWeight(
     (total, contour) => total + contour.points.length,
     0,
   )
+  const roadPoints = geometry.path.splits?.reduce((total, arm) => total + arm.path.points.length, geometry.path.points.length) ??
+    geometry.path.points.length
   return (
     track.terrain.cells.length *
       TRACK_GEOMETRY_CACHE_LIMITS.terrainCellWeight +
-    geometry.path.points.length *
+    roadPoints *
       TRACK_GEOMETRY_CACHE_LIMITS.pathPointWeight +
     contourPoints +
     Math.ceil(
@@ -179,7 +179,8 @@ export class TrackGeometryCache {
       .get(identity.points)
       ?.get(identity.terrain)
       ?.get(`${identity.routeKind}:${identity.startRatio}`)
-    return identity.reversed ? slot?.reversed : slot?.forward
+    const entry = identity.reversed ? slot?.reversed : slot?.forward
+    return entry?.splits === identity.splits ? entry : undefined
   }
 
   private index(entry: GeometryCacheEntry): void {

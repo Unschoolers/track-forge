@@ -1,5 +1,5 @@
+import type { EditorRoadInput, PointerSample } from './editorRoadInput'
 import { TREE_SIZE, scenerySquareContains, type ScenerySelection } from '@/domain/track/sceneryTransform'
-import type { EditorCommand } from '@/domain/editor/editorState'
 import type { EditorState } from '@/domain/editor/editorState'
 import type { EditorSceneryChoice } from '@/application/appState'
 import { isSceneryPosition, sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
@@ -11,7 +11,7 @@ import {
   type TerrainBrushRadius,
 } from '@/domain/config'
 import { clamp, distance } from '@/domain/geometry/math'
-import { EDITOR_ZOOM_LIMITS, minimumEditorZoomOut, type EditorCamera } from '@/phaser/camera/editorCamera'
+import { EDITOR_ZOOM_LIMITS, minimumEditorZoomOut } from '@/phaser/camera/editorCamera'
 import type {
   RoadStructure,
   TerrainBrushKind,
@@ -26,13 +26,13 @@ import {
   planPointInsertion,
   nearestTree,
   surfaceForIndex,
-  type EditorSurface,
   type EditorTool,
 } from '@/domain/editor/editorGeometry'
 import {
   nearestPathPoint,
   type RoadPath,
 } from '@/domain/track/pathBuilder'
+import { EditorSplitInput } from '@/phaser/input/editorSplitInput'
 import { isSafeRoadRecoverySample } from '@/domain/track/waterExposure'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import { roadDecorationSectionPicker } from '@/domain/editor/roadDecorationPicker'
@@ -70,11 +70,7 @@ function terrainCellMatchesBrush(
 
 export type { EditorCamera } from '@/phaser/camera/editorCamera'
 
-export interface PointerSample {
-  readonly id: number
-  readonly x: number
-  readonly y: number
-}
+export type { PointerSample } from './editorRoadInput'
 
 export interface TerrainBrush {
   readonly kind: TerrainBrushKind
@@ -146,17 +142,11 @@ interface DecorationStroke {
   lastWorld?: Vector2
 }
 
-export interface EditorInputDependencies {
-  readonly camera: EditorCamera
-  readonly tool: () => EditorTool
-  readonly surface: () => EditorSurface
+export interface EditorInputDependencies extends EditorRoadInput {
   readonly decoration?: () => RoadDecorationBrush
   readonly structure?: () => RoadStructure
   readonly terrainBrush?: () => TerrainBrush
   readonly sceneryChoice?: () => EditorSceneryChoice
-  readonly editor: () => EditorState
-  readonly path?: () => RoadPath
-  readonly dispatch: (command: EditorCommand) => void
   readonly worldPoint?: (pointer: PointerSample) => Vector2
   readonly polygonContains?: (point: Vector2, polygon: readonly Vector2[]) => boolean
   readonly onCameraChanged?: () => void
@@ -211,7 +201,6 @@ export class EditorInputController {
   private terrainPreviewRevision = 0
   private terrainStroke: TerrainStroke | undefined
   private decorationStroke: DecorationStroke | undefined
-
   private indexTerrainCells(cells: readonly TerrainCell[]): ReadonlyMap<string, readonly TerrainCell[]> {
     const buckets = new Map<string, TerrainCell[]>()
     for (const cell of cells) {
@@ -223,7 +212,17 @@ export class EditorInputController {
     return buckets
   }
 
-  constructor(private readonly dependencies: EditorInputDependencies) {}
+  private readonly split: EditorSplitInput
+
+  constructor(private readonly dependencies: EditorInputDependencies) {
+    this.split = new EditorSplitInput(dependencies, pointer => this.worldPosition(pointer))
+  }
+
+  hasSplitDraft() { return this.split.hasSplitDraft() }
+  cancelSplit() { this.split.cancelSplit() }
+  splitPreview() { return this.split.splitPreview() }
+  splitHandles() { return this.split.splitHandles() }
+  removeSplit() { this.split.removeSplit() }
 
   pointerDown(pointer: PointerSample): void {
     this.pointers.set(pointer.id, pointer)
@@ -243,6 +242,10 @@ export class EditorInputController {
     this.roadPreview = undefined
     this.lastScreen = pointer
     this.drawStartIndex = this.dependencies.editor().points.length
+    if (this.gestureTool === 'split') {
+      this.split.pointerDown(pointer)
+      return
+    }
     this.gestureHasTransaction = this.gestureTool !== 'pan' &&
       !(this.gestureTool === 'tree' && this.dependencies.sceneryChoice)
     if (this.gestureHasTransaction) {
@@ -276,6 +279,10 @@ export class EditorInputController {
     if (pointer.id !== this.activePointer) return
     if (this.gestureTool !== this.dependencies.tool()) {
       this.abortGesture()
+      return
+    }
+    if (this.gestureTool === 'split') {
+      this.split.pointerMove(pointer)
       return
     }
     const previous = this.lastScreen
@@ -319,6 +326,7 @@ export class EditorInputController {
     if (this.sceneryGesture) this.updateSceneryGesture(pointer)
     if (this.gestureTool === 'checkpoint') this.finishCheckpointGesture(pointer)
     if (this.gestureTool === 'select') this.finishRoadPointGesture(pointer)
+    if (this.gestureTool === 'split') this.split.pointerUp(pointer)
     if (this.gestureTool !== 'decorate') return
     if (this.dependencies.tool() === 'decorate') this.paintDecorationAt(this.worldPosition(pointer))
     else this.abortGesture()
@@ -327,8 +335,9 @@ export class EditorInputController {
   private finishRoadPointGesture(pointer: PointerSample): void {
     const preview = this.roadPointPreview()
     this.roadPreview = undefined
-    if (!preview || this.dependencies.tool() !== 'select') return
     const position = this.worldPosition(pointer)
+    if (this.split.finishPointGesture(position)) return
+    if (!preview || this.dependencies.tool() !== 'select') return
     const original = this.selectionPoints?.[preview.index]
     if (original && (position.x !== original.x || position.y !== original.y)) {
       this.dependencies.dispatch({ type: 'move-point', index: preview.index, point: position })
@@ -366,6 +375,7 @@ export class EditorInputController {
 
   private abortGesture(): void {
     if (this.activePointer === undefined) return
+    this.split.abort()
     this.terrainStroke = undefined
     this.decorationStroke = undefined
     this.sceneryGesture = undefined
@@ -409,7 +419,7 @@ export class EditorInputController {
       }
       this.commitSceneryGesture(sceneryGesture)
     }
-    if (tool === 'draw') {
+    if (tool === 'draw' && this.gestureTool === 'draw') {
       this.commitPendingDrawStart()
       this.dependencies.dispatch({
         type: 'finalize-draw',
@@ -889,26 +899,34 @@ export class EditorInputController {
   }
 
   private applySelectTool(world: Vector2, phase: 'down' | 'move'): void {
-    if (phase !== 'down') {
-      if (this.selectedPoint >= 0) this.roadPreview = { index: this.selectedPoint, position: world }
+    if (phase === 'down') {
+      this.selectEditorTarget(world)
       return
     }
+    if (!this.split.previewPoint(world) && this.selectedPoint >= 0) this.roadPreview = { index: this.selectedPoint, position: world }
+  }
+
+  private selectEditorTarget(world: Vector2): void {
     const editor = this.dependencies.editor()
     const point = nearestControlPoint(editor.points, world, this.dependencies.camera.zoom)
     const crossing = this.nearestCrossing(world)
-    const control = point >= 0 ? editor.points[point] : undefined
-    const controlDistance = control
-      ? Math.hypot(control.x - world.x, control.y - world.y)
-      : Number.POSITIVE_INFINITY
-    if (crossing && crossing.distance < controlDistance) {
-      this.selectedPoint = -1
-      this.dependencies.onCrossingSelected?.(crossing.candidate.key)
-      this.dependencies.onPointSelected?.(null)
+    const control = editor.points[point]
+    const controlDistance = control ? distance(control, world) : Infinity
+    if (this.split.selectPoint(world, Math.min(controlDistance, crossing?.distance ?? Infinity))) {
+      this.setSelection(-1, null)
       return
     }
+    if (crossing && crossing.distance < controlDistance) {
+      this.setSelection(-1, crossing.candidate.key)
+      return
+    }
+    this.setSelection(point, null)
+  }
+
+  private setSelection(point: number, crossing: string | null): void {
     this.selectedPoint = point
-    this.selectionPoints = editor.points
-    this.dependencies.onCrossingSelected?.(null)
+    this.selectionPoints = this.dependencies.editor().points
+    this.dependencies.onCrossingSelected?.(crossing)
     this.dependencies.onPointSelected?.(point >= 0 ? point : null)
   }
 

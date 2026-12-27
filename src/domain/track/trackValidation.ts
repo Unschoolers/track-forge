@@ -16,6 +16,7 @@ import { MAX_ROAD_CONTROL_LENGTH, roadControlLength } from '@/domain/track/roadL
 import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { createRace } from '@/domain/race/raceFactory'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { roadSplitValidationMessage } from './roadSplits'
 
 const geometry = new TrackGeometryService()
 
@@ -27,6 +28,7 @@ export type TrackValidationCode =
   | 'road-too-long'
   | 'missing-checkpoints'
   | 'invalid-jump'
+  | 'invalid-split'
   | 'invalid-data'
 
 export interface TrackValidationResult {
@@ -128,6 +130,8 @@ export function validateTrack(track: Track, totalLength: number, path?: RoadPath
   const compiledPath = path ?? geometry.get(track).path
   const jumpError = jumpValidationMessage(track, compiledPath)
   if (jumpError) return { ready: false, code: 'invalid-jump', message: jumpError }
+  const splitError = roadSplitValidationMessage(track, compiledPath)
+  if (splitError) return { ready: false, code: 'invalid-split', message: splitError }
 
   if (!hasUsableCheckpoint(track, compiledPath, routeKind)) {
     return { ready: false, code: 'missing-checkpoints', message: 'Incomplete track · Add a checkpoint in the editor' }

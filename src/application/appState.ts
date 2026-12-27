@@ -196,6 +196,8 @@ export interface EditorUiState {
     readonly radius: TerrainBrushRadius
   }
   readonly grid: boolean
+  readonly splitStatus?: { draft: boolean; selected: boolean; hint: string }
+  readonly splitRequest?: { action: 'remove' | 'cancel'; sequence: number }
   readonly cameraRequest: {
     readonly sequence: number
     readonly action: EditorCameraAction
@@ -315,6 +317,8 @@ export type AppCommand =
   | { readonly type: 'select-editor-scenery'; readonly target: ScenerySelection | null }
   | { readonly type: 'preview-scenery-rotation'; readonly target: ScenerySelection; readonly rotation: number | null }
   | { readonly type: 'set-editor-scenery'; readonly choice: EditorSceneryChoice }
+  | { readonly type: 'set-split-status'; readonly status: NonNullable<EditorUiState['splitStatus']> }
+  | { readonly type: 'request-split-action'; readonly action: 'remove' | 'cancel' }
   | { readonly type: 'set-editor-tool'; readonly tool: EditorTool }
   | {
       readonly type: 'set-editor-surface'

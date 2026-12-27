@@ -87,3 +87,10 @@ it('lists only the authenticated account and refuses unexpected metadata', async
   expect((await store.list('111')).items.map(item => item.userId)).toEqual(['111'])
   expect((await store.list('333')).items).toEqual([])
 })
+
+it('backs up both splitter envelopes and refuses unknown versions', async () => {
+  const { splitStage } = await import('../../../../tests/fixtures/splitStage.js')
+  const backup = (formatVersion: number) => JSON.stringify({ format: 'trackforge-track', formatVersion, track: splitStage() })
+  for (const version of [7, 8]) expect(describeBackup('111', backup(version), 1).revision).toBe(digest(backup(version)))
+  expect(() => describeBackup('111', backup(9), 1)).toThrow('envelope')
+})

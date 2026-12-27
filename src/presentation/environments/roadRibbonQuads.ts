@@ -1,6 +1,6 @@
 import type { SurfaceId, Vector2 } from '@/domain/model'
 import type { RoadPath } from '@/domain/track/pathBuilder'
-import type { RoadRibbonSample } from '@/domain/track/trackGeometry'
+import { buildRoadRibbon, type RoadRibbonSample } from '@/domain/track/trackGeometry'
 import { terrainRoadShadow } from '@/phaser/rendering/lighting'
 
 export interface RoadRibbonQuad {
@@ -54,7 +54,14 @@ export function buildRoadRibbonQuads(
       road: [current.left, next.left, next.right, current.right],
     })
   }
+  appendBranchQuads(path, quads)
   ribbonCache.set(ribbon, { path, quads })
   return quads
 }
 
+
+function appendBranchQuads(path: RoadPath, quads: RoadRibbonQuad[]): void {
+  for (const arm of path.splits ?? []) {
+    for (const quad of buildRoadRibbonQuads(arm.path, buildRoadRibbon(arm.path))) quads.push(quad)
+  }
+}

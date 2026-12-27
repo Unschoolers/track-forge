@@ -5,7 +5,7 @@ import { advanceArcadeTimingGate } from '@/domain/race/arcadeTimingGate'
 import { raceProgress } from '@/domain/race/ranking'
 import { createRace } from '@/domain/race/raceFactory'
 import { stepRace } from '@/domain/race/raceEngine'
-import { buildRoadPath } from '@/domain/track/pathBuilder'
+import { buildRoadPath, nearestPathPoint } from '@/domain/track/pathBuilder'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
 import { createLaneScenarios, prepareLanePath } from '../../qa/lanes/scenarios'
@@ -112,6 +112,42 @@ describe('shared checkpoint authority', () => {
     expect(result.events).toContainEqual(expect.objectContaining({ type: 'vehicle-recovered', vehicleId: player.id, reason: 'water' }))
     expect(result.events.some(event => event.type === 'gate-crossed' && event.vehicleId === player.id)).toBe(false)
     expect(result.state.vehicles[0]).toMatchObject({ nextSector: 1, lap: 0, finishedAt: null })
+    motion.clear()
+  })
+
+  it('restores the previous arm and gate state when merging into water on the same tick', () => {
+    const terrain = {
+      cellSize: 32,
+      cells: [{ column: 22, row: 1, kind: 'water' as const }],
+    }
+    const trunk = buildRoadPath([street(0, 16), street(1000, 16)], terrain, undefined, 'point-to-point')
+    const entryIndex = requireFixture(nearestPathPoint(trunk, { x: 225, y: 16 })).index
+    const exitIndex = requireFixture(nearestPathPoint(trunk, { x: 710, y: 16 })).index
+    const entry = requireFixture(trunk.points[entryIndex])
+    const exit = requireFixture(trunk.points[exitIndex])
+    const branch = buildRoadPath([entry, street(entry.x + 90, -115), street(exit.x - 140, -115), street(exit.x - 70, 16), exit]
+      .map(point => street(point.x, point.y)), terrain, undefined, 'point-to-point')
+    const path = { ...trunk, splits: [{ id: 'bypass', entryIndex, exitIndex, path: branch }] }
+    const race = createRace({ path, routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'normal', laps: 1 })
+    const sampleIndex = branch.points.length - 2
+    const point = requireFixture(branch.points[sampleIndex])
+    const player = {
+      ...requireFixture(race.vehicles[0]), x: point.x, y: point.y, pathIndex: exitIndex - 1, pathDistance: point.distance,
+      splitArm: { splitId: 'bypass', arm: 'alternate' as const, sampleIndex, lastSafeSampleIndex: sampleIndex },
+    }
+    const nextGate = exitIndex + 1
+    motion.clear()
+    motion.set(player.id, { x: exit.x + 11, y: 48 })
+
+    const result = stepRace({ ...race, timingGates: [nextGate], phase: 'running', vehicles: [player] }, input, 1 / 60, random)
+
+    expect(result.events).toContainEqual(expect.objectContaining({ type: 'vehicle-recovered', reason: 'water' }))
+    expect(result.events.some(event => event.type === 'gate-crossed')).toBe(false)
+    expect(result.playerGateFractions).toBeUndefined()
+    expect(result.state.vehicles[0]).toMatchObject({
+      x: point.x, y: point.y, pathIndex: exitIndex - 1, pathDistance: point.distance,
+      splitArm: player.splitArm, nextSector: 1, lap: 0, finishedAt: null,
+    })
     motion.clear()
   })
 

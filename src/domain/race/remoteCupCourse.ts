@@ -16,10 +16,11 @@ export function cupCourseRaceRevision(id: string): number {
  * The original export and embedded creator replay stay in private staging. */
 export function freezeCupCourse(track: Track, id: string): Track {
   const { name, points, routeKind, trees, terrain, start, recoveryCheckpoints,
-    autoCheckpoints, lighting, environmentId, scenery, creator } = track
+    autoCheckpoints, lighting, environmentId, scenery, creator, splits } = track
   return { id: asTrackId(id), name, version: 8, points, trees, terrain, lighting,
     ...(routeKind === undefined ? {} : { routeKind }),
     ...(start === undefined ? {} : { start }),
+    ...(splits?.length ? { splits } : {}),
     ...(recoveryCheckpoints === undefined ? {} : { recoveryCheckpoints }),
     ...(autoCheckpoints === undefined ? {} : { autoCheckpoints }),
     ...(environmentId === undefined ? {} : { environmentId }),

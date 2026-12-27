@@ -229,3 +229,28 @@ test('keeps the retired source when the migration destination changes in another
   expect(result).toEqual({ removed: true, migrated: false, sourcePresent: true, targetPresent: false,
     restored: true, retry: true, finalSource: false, finalTarget: true })
 })
+
+test('stores a split course in a versioned row and reopens both arms', async ({ page }) => {
+  await storagePage(page)
+  const result = await page.evaluate(async () => {
+    const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
+    const { splitStage } = await import('/tests/fixtures/splitStage.ts')
+    const course = splitStage()
+    const repo = await IndexedDbTrackRepository.open()
+    const saved = await repo.save(course)
+    const row = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('trackforge-track-library', 1)
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const query = db.transaction('tracks').objectStore('tracks').get(course.id)
+        query.onsuccess = () => { db.close(); resolve(query.result) }
+        query.onerror = () => { db.close(); reject(query.error) }
+      }
+    })
+    const reopened = await IndexedDbTrackRepository.open()
+    return { saved, row, split: reopened.find(course.id)?.splits?.[0]?.id }
+  })
+  expect(result).toMatchObject({ saved: true, row: { roadLayout: { version: 1 } }, split: 'detour' })
+  expect(result.row).not.toHaveProperty('points')
+})

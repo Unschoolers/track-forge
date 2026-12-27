@@ -9,6 +9,8 @@ import {
   normalizeRouteKind,
   isLightingMode,
   isSurfaceId,
+  type Anchor,
+  type RoadSplit,
   type Track,
   type TrackPoint,
   type RoadStructure,
@@ -19,12 +21,17 @@ import { normalizeTerrain } from '@/domain/terrain/terrainField'
 import { decodeInboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { isTrackShortCode, normalizeTrackTags } from '@/domain/track/trackDiscovery'
+import { splitSectionReferencesValid } from './roadSplits'
+import { MAX_ROAD_CONTROLS, MAX_ROAD_SPLITS } from './roadSplitLimits'
+import { unpackStoredCourse } from './splitStorage'
 
 export const TRACK_EXPORT_FORMAT = 'trackforge-track'
 export const TRACK_EXPORT_FORMAT_VERSION = 1
 export const JUMP_TRACK_EXPORT_FORMAT_VERSION = 3
 export const LEVEL_TWO_TERRAIN_EXPORT_FORMAT_VERSION = 5
+export const SPLIT_TRACK_EXPORT_FORMAT_VERSION = 7
 export const MAX_TRACK_EXPORT_CHARS = 2_000_000
+const MAX_POINT_ID_LENGTH = 64
 
 interface LegacyTrackElevation {
   readonly firstSegment: number
@@ -45,9 +52,15 @@ export function trackHasJumpRamps(value: unknown): boolean {
 }
 
 export function trackExportFormatVersion(track: unknown): number {
+  if (trackHasRoadSplits(track)) return SPLIT_TRACK_EXPORT_FORMAT_VERSION
   return trackHasLevelTwoHills(track)
     ? LEVEL_TWO_TERRAIN_EXPORT_FORMAT_VERSION
     : trackHasJumpRamps(track) ? JUMP_TRACK_EXPORT_FORMAT_VERSION : TRACK_EXPORT_FORMAT_VERSION
+}
+
+export function trackHasRoadSplits(value: unknown): boolean {
+  const splits = object(value)?.splits
+  return splits !== undefined && (!Array.isArray(splits) || splits.length > 0)
 }
 
 /** Level-two hills need a newer envelope so older clients cannot flatten them. */
@@ -69,6 +82,10 @@ interface DecodedTrackPoint {
   readonly hasStructure: boolean
 }
 
+function authoredStructure(value: unknown): RoadStructure | undefined {
+  return value === 'surface' || value === 'overpass' || value === 'jump' ? value : undefined
+}
+
 function decodePoint(
   value: unknown,
   index: number,
@@ -84,18 +101,12 @@ function decodePoint(
   }
   const id =
     typeof item.id === 'string' && item.id.trim().length > 0
-      ? item.id.trim().slice(0, 64)
+      ? item.id.trim().slice(0, MAX_POINT_ID_LENGTH)
       : `point-${index}`
   const curve = item.curve === 'corner' ? 'corner' : 'smooth'
   const rawTension = finite(item.tension) ? item.tension : 0.5
-  const hasStructure =
-    item.structure === 'surface' || item.structure === 'overpass' || item.structure === 'jump'
-  const structure: RoadStructure =
-    item.structure === 'surface' || item.structure === 'overpass' || item.structure === 'jump'
-      ? item.structure
-      : item.elevation === 'overhead'
-        ? 'overpass'
-        : 'surface'
+  const explicitStructure = authoredStructure(item.structure)
+  const structure = explicitStructure ?? (item.elevation === 'overhead' ? 'overpass' : 'surface')
   return {
     point: {
       x: item.x,
@@ -106,8 +117,60 @@ function decodePoint(
       tension: Math.max(0, Math.min(1, rawTension)),
       structure,
     },
-    hasStructure,
+    hasStructure: explicitStructure !== undefined,
   }
+}
+
+function decodeAnchor(value: unknown): Anchor | undefined {
+  const anchor = object(value)
+  if (!anchor || !boundedId(anchor.sectionId) || !finite(anchor.fraction) ||
+    anchor.fraction < 0 || anchor.fraction > 1) return undefined
+  return { sectionId: anchor.sectionId, fraction: anchor.fraction }
+}
+
+function boundedId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_POINT_ID_LENGTH && value === value.trim()
+}
+
+function decodeSplit(value: unknown, remainingControls: number): RoadSplit | undefined {
+  const raw = object(value)
+  if (!raw || !boundedId(raw.id) || !Array.isArray(raw.interior) ||
+    raw.interior.length === 0 || raw.interior.length > remainingControls) return undefined
+  const entry = decodeAnchor(raw.entry)
+  const exit = decodeAnchor(raw.exit)
+  if (!entry || !exit) return undefined
+  const interior = decodeSplitInterior(raw.interior)
+  return interior ? { id: raw.id, entry, exit, interior } : undefined
+}
+
+function decodeSplitInterior(raw: readonly unknown[]): readonly TrackPoint[] | undefined {
+  const interior: TrackPoint[] = []
+  for (const [index, source] of raw.entries()) {
+    const interiorPoint = object(source)
+    if (interiorPoint?.structure !== undefined && interiorPoint.structure !== 'surface') return undefined
+    const control = decodePoint(source, index)?.point
+    if (control?.structure !== 'surface') return undefined
+    interior.push(control)
+  }
+  return interior
+}
+
+function decodeSplits(item: Record<string, unknown>, points: readonly TrackPoint[]): readonly RoadSplit[] | undefined {
+  if (item.splits === undefined) return []
+  if (!Array.isArray(item.splits) || item.splits.length > MAX_ROAD_SPLITS) return undefined
+  if (item.splits.length === 0) return []
+  if (!Array.isArray(item.points) || item.points.some(point => !boundedId(object(point)?.id))) return undefined
+  const splits: RoadSplit[] = []
+  const seen = new Set<string>()
+  let remaining = MAX_ROAD_CONTROLS - points.length
+  for (const raw of item.splits) {
+    const split = decodeSplit(raw, remaining)
+    if (!split || seen.has(split.id)) return undefined
+    remaining -= split.interior.length
+    seen.add(split.id)
+    splits.push(split)
+  }
+  return splitSectionReferencesValid(points, splits) ? splits : undefined
 }
 
 function decodeStart(value: unknown): TrackStart {
@@ -177,6 +240,7 @@ interface DecodedTrackContent {
   readonly shortCode: Track['shortCode']
   readonly creator: Track['creator']
   readonly creatorChallenge: Track['creatorChallenge']
+  readonly splits: readonly RoadSplit[]
 }
 
 function importedProvenance(item: Record<string, unknown>, hasGhost: boolean): Pick<Track, 'signedSource' | 'signedChallengeSource' | 'inboxChallengeOrigin' | 'inboxCourse'> {
@@ -196,18 +260,15 @@ function buildTrack(
   item: Record<string, unknown>,
   id: string,
   now: number,
-  { name, points, trees, tags, shortCode, creator, creatorChallenge }: DecodedTrackContent,
+  { name, points, trees, tags, shortCode, creator, creatorChallenge, splits }: DecodedTrackContent,
 ): Track {
   return {
     id: asTrackId(id),
     name,
-    ...(tags ? { tags } : {}),
-    ...(shortCode ? { shortCode } : {}),
-    ...(creator ? { creator } : {}),
-    ...(item.origin === 'imported' || item.origin === 'seeded' || item.origin === 'local' ? { origin: item.origin } : {}),
-    ...importedProvenance(item, creatorChallenge !== undefined),
+    ...trackMetadata(item, { tags, shortCode, creator, creatorChallenge }),
     version: 8,
     points,
+    ...(splits.length ? { splits } : {}),
     routeKind: normalizeRouteKind(item.routeKind),
     ...(Array.isArray(item.recoveryCheckpoints) ? {
       recoveryCheckpoints: normalizeRecoveryCheckpoints(item.recoveryCheckpoints),
@@ -226,15 +287,22 @@ function buildTrack(
   }
 }
 
-function decodeTrack(value: unknown, now: number): Track | undefined {
-  const item = object(value)
-  if (!item || typeof item.id !== 'string' || !item.id.trim() || !Array.isArray(item.points)) {
-    return undefined
+type DecodedTrackMetadata = Pick<DecodedTrackContent, 'tags' | 'shortCode' | 'creator' | 'creatorChallenge'>
+
+function trackMetadata(item: Record<string, unknown>, metadata: DecodedTrackMetadata) {
+  const { tags, shortCode, creator, creatorChallenge } = metadata
+  return {
+    ...(tags ? { tags } : {}),
+    ...(shortCode ? { shortCode } : {}),
+    ...(creator ? { creator } : {}),
+    ...(item.origin === 'imported' || item.origin === 'seeded' || item.origin === 'local' ? { origin: item.origin } as const : {}),
+    ...importedProvenance(item, creatorChallenge !== undefined),
   }
-  const name = normalizeName(item.name)
-  const points = item.points.map(decodePoint)
-  const rawTrees = Array.isArray(item.trees) ? item.trees : []
-  const trees = rawTrees.map(decodeTree)
+}
+
+function decodeTrackPoints(item: Record<string, unknown>, source: readonly unknown[]): readonly TrackPoint[] | undefined {
+  const points = source.map(decodePoint)
+  if (points.some(point => point === undefined)) return undefined
   const rawElevations = Array.isArray(item.elevations) ? item.elevations : []
   const elevations = rawElevations
     .map(decodeElevation)
@@ -244,17 +312,10 @@ function decodeTrack(value: unknown, now: number): Track | undefined {
     elevation.upperSegment,
   ]))
   const upperSegments = new Set(elevationByCrossing.values())
-  if (
-    name.length === 0 ||
-    points.some((point) => point === undefined) ||
-    trees.some((tree) => tree === undefined)
-  ) {
-    return undefined
-  }
   const normalizedPoints = points.filter(
     (point): point is DecodedTrackPoint => point !== undefined,
   )
-  const migratedPoints = normalizedPoints.map(
+  return normalizedPoints.map(
     ({ point, hasStructure }, index): TrackPoint => ({
       ...point,
       structure:
@@ -265,6 +326,9 @@ function decodeTrack(value: unknown, now: number): Track | undefined {
           : 'overpass',
     }),
   )
+}
+
+function decodeTrackMetadata(item: Record<string, unknown>): DecodedTrackMetadata | undefined {
   const creator = normalizeTrackCreator(item.creator)
   const tags = item.tags === undefined ? undefined : normalizeTrackTags(item.tags)
   const shortCode = item.shortCode === undefined ? undefined : item.shortCode
@@ -272,40 +336,71 @@ function decodeTrack(value: unknown, now: number): Track | undefined {
   const creatorChallenge = item.creatorChallenge === undefined
     ? undefined : decodeCreatorGhostChallenge(item.creatorChallenge)
   if (item.creatorChallenge !== undefined && !creatorChallenge) return undefined
+  return { tags, shortCode, creator, creatorChallenge }
+}
+
+function decodeTrack(value: unknown, now: number): Track | undefined {
+  const item = object(unpackStoredCourse(value))
+  if (!item || typeof item.id !== 'string' || !item.id.trim() || !Array.isArray(item.points)) return undefined
+  const name = normalizeName(item.name)
+  const points = decodeTrackPoints(item, item.points)
+  const metadata = decodeTrackMetadata(item)
+  const trees = (Array.isArray(item.trees) ? item.trees : []).map(decodeTree)
+  if (!name || !points || !metadata || trees.some(tree => tree === undefined)) return undefined
+  const splits = decodeSplits(item, points)
+  if (!splits) return undefined
   return buildTrack(
     item,
     item.id,
     now,
     {
       name,
-      points: migratedPoints,
+      points,
       trees: trees.filter((tree): tree is Tree => tree !== undefined),
-      tags,
-      shortCode,
-      creator,
-      creatorChallenge,
+      splits,
+      ...metadata,
     },
   )
 }
 
 /** Apply only whitelisted cosmetics after the core decoder has validated every
  * point. It preserves source order, including during legacy elevation migration. */
-export function withTrackAppearance(track: Track, source: unknown): Track {
-  const raw = object(source)?.points
-  if (!Array.isArray(raw)) return track
-  let points: TrackPoint[] | undefined
-  for (const [index, point] of track.points.entries()) {
+function decoratedPoints(points: readonly TrackPoint[], raw: unknown): readonly TrackPoint[] {
+  if (!Array.isArray(raw)) return points
+  let decorated: TrackPoint[] | undefined
+  for (const [index, point] of points.entries()) {
     const decoration = object(raw[index])?.decoration
     if (decoration === undefined || !isRoadDecoration(decoration)) continue
-    points ??= [...track.points]
-    points[index] = { ...point, decoration }
+    decorated ??= [...points]
+    decorated[index] = { ...point, decoration }
   }
-  return points ? { ...track, points } : track
+  return decorated ?? points
+}
+
+function decorateSplitInteriors(splits: Track['splits'], raw: unknown): Track['splits'] {
+  if (!splits || !Array.isArray(raw)) return splits
+  let decorated: RoadSplit[] | undefined
+  for (const [index, split] of splits.entries()) {
+    const interior = decoratedPoints(split.interior, object(raw[index])?.interior)
+    if (interior === split.interior) continue
+    decorated ??= [...splits]
+    decorated[index] = { ...split, interior }
+  }
+  return decorated ?? splits
+}
+
+export function withTrackAppearance(track: Track, source: unknown): Track {
+  const raw = object(source)
+  const points = decoratedPoints(track.points, raw?.points)
+  const splits = decorateSplitInteriors(track.splits, raw?.splits)
+  if (points === track.points && splits === track.splits) return track
+  return { ...track, points, ...(splits ? { splits } : {}) }
 }
 
 function decodeAuthoredTrack(value: unknown, now: number): Track | undefined {
-  const track = decodeTrack(value, now)
-  return track && withTrackAppearance(track, value)
+  const source = unpackStoredCourse(value)
+  const track = decodeTrack(source, now)
+  return track && withTrackAppearance(track, source)
 }
 
 // The replay compiler imports the core decoder only. Visual extensions stay

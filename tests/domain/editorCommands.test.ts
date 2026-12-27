@@ -9,6 +9,7 @@ import { buildRoadPath, nearestPathPoint } from '@/domain/track/pathBuilder'
 import type { TrackPoint } from '@/domain/model'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { paintTerrain } from '@/domain/terrain/terrainField'
+import { splitStage } from '../fixtures/splitStage'
 
 const square: TrackPoint[] = [
   { x: 0, y: 0, surface: 'street' },
@@ -17,6 +18,34 @@ const square: TrackPoint[] = [
   { x: 0, y: 100, surface: 'ice' },
   { x: 0, y: 0, surface: 'street' },
 ]
+
+describe('cached split sections', () => {
+  it('rejects topology changes inside an anchored section and keeps unrelated insertion available', () => {
+    const track = splitStage()
+    const editor = createEditorState(track.points, track.trees, track.start, track.terrain, track)
+    const rejected = applyEditorCommand(editor, {
+      type: 'insert-point', index: 4, point: { x: 345, y: 0, surface: 'street' },
+    })
+    expect(rejected.rejection?.code).toBe('invalid-split')
+    expect(rejected.state).toBe(editor)
+    const accepted = applyEditorCommand(editor, {
+      type: 'insert-point', index: 15, point: { x: 1445, y: 0, surface: 'street' },
+    })
+    expect(accepted.rejection).toBeNull()
+    expect(accepted.state.splits).toBe(editor.splits)
+    expect(new Set(accepted.state.points.map(point => point.id)).size).toBe(accepted.state.points.length)
+  })
+
+  it('rejects a junction drag that would put the return before the departure', () => {
+    const track = splitStage()
+    const editor = createEditorState(track.points, track.trees, track.start, track.terrain, track)
+    const result = applyEditorCommand(editor, {
+      type: 'move-split-anchor', id: 'detour', end: 'exit', anchor: { sectionId: 'road-2', fraction: 0 },
+    })
+    expect(result.rejection?.code).toBe('invalid-split')
+    expect(result.state).toBe(editor)
+  })
+})
 
 describe('buildRoadPath', () => {
   it('samples a closed path with finite cumulative distance', () => {

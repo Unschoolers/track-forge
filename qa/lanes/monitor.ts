@@ -6,7 +6,7 @@ import { getVehicleStepContext } from '@/domain/race/trackContext'
 import { pendingTimingGateIndex } from '@/domain/race/arcadeTimingGate'
 import { roadGateCrossingFraction } from '@/domain/race/progress'
 import { roadGateGeometry } from '@/domain/track/trackGeometry'
-import { PLAYER_ROUTE_WINDOW } from '@/domain/race/raceVehicleStepper'
+import { PLAYER_ROUTE_WINDOW, raceVehicleContext } from '@/domain/race/raceVehicleStepper'
 import { isLocalPlayerProjection } from './playerProjection'
 
 export type LaneIssueCode =
@@ -109,11 +109,16 @@ const finiteVehicle = (v: RaceVehicle) =>
 		v.ai?.steer ?? 0,
 	].every(Number.isFinite)
 
+function monitorContext(race: RaceState, vehicle: RaceVehicle) {
+	// The shared pavement supports both approaches before a driver commits.
+	return race.path.splits?.length ? raceVehicleContext(race, vehicle) : getVehicleStepContext(race.path, vehicle)
+}
+
 export function sampleLaneVehicle(
 	race: RaceState,
 	vehicle: RaceVehicle,
 ): LaneSample {
-	const context = getVehicleStepContext(race.path, vehicle)
+	const context = monitorContext(race, vehicle)
 	const lane =
 		(vehicle.x - context.nearest.point.x) * context.normal.x +
 		(vehicle.y - context.nearest.point.y) * context.normal.y
@@ -260,7 +265,7 @@ export class LaneMonitor {
 		this.condition(observation, location, 'invalid-state', { condition: !valid, duration: 0, dt, severity: 'error',
 			detail: 'Non-finite or invalid vehicle state' })
 		if (!valid) return
-		const context = getVehicleStepContext(race.path, vehicle)
+		const context = monitorContext(race, vehicle)
 		const lane = (vehicle.x - context.nearest.point.x) * context.normal.x +
 			(vehicle.y - context.nearest.point.y) * context.normal.y
 		const targetLane = vehicle.ai?.targetLane ?? lane

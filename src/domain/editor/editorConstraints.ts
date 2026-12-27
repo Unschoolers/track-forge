@@ -3,6 +3,7 @@ import { terrainKindAt } from '@/domain/terrain/terrainField'
 
 export type EditorRejectionCode =
   | 'road-too-long'
+  | 'invalid-split'
   | 'invalid-tree-position'
   | 'invalid-scenery-position'
   | 'scenery-capacity'

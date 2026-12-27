@@ -1,10 +1,11 @@
 import type { Track } from '@/domain/model'
-import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackHasJumpRamps, trackHasLevelTwoHills } from '@/domain/track/trackCodec'
+import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackHasJumpRamps, trackHasLevelTwoHills, trackHasRoadSplits } from '@/domain/track/trackCodec'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 
 export const SIGNED_TRACK_FORMAT_VERSION = 2
 export const SIGNED_JUMP_TRACK_FORMAT_VERSION = 4
 export const SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION = 6
+export const SIGNED_SPLIT_TRACK_FORMAT_VERSION = 8
 export const SIGNED_TRACK_REPLY_FORMAT = 'trackforge-track-reply'
 export const SIGNED_TRACK_REPLY_FORMAT_VERSION = 1
 const ALGORITHM = 'ECDSA-P256-SHA256'
@@ -17,7 +18,8 @@ export function createTrackSigningKey(): Promise<CryptoKeyPair> {
 }
 
 function trackEnvelope(track: unknown) {
-  const formatVersion = trackHasLevelTwoHills(track)
+  const formatVersion = trackHasRoadSplits(track)
+    ? SIGNED_SPLIT_TRACK_FORMAT_VERSION : trackHasLevelTwoHills(track)
     ? SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION
     : trackHasJumpRamps(track) ? SIGNED_JUMP_TRACK_FORMAT_VERSION : SIGNED_TRACK_FORMAT_VERSION
   return { format: TRACK_EXPORT_FORMAT, formatVersion, track }
@@ -47,10 +49,15 @@ function decodeBytes(value: unknown, length: number): Uint8Array<ArrayBuffer> | 
   return bytes.length === length && encodeBytes(bytes.buffer) === value ? bytes : null
 }
 
+function expectedTrackEnvelope(envelope: Record<string, unknown>): boolean {
+  return envelope.format === TRACK_EXPORT_FORMAT &&
+    envelope.formatVersion === trackEnvelope(envelope.track).formatVersion &&
+    Object.keys(envelope).length === 4 && Boolean(envelope.track)
+}
+
 /** Verifies the received data before the import codec normalizes or assigns local IDs. */
 export async function verifyTrackSignature(envelope: Record<string, unknown>): Promise<boolean> {
-  if (envelope.format !== TRACK_EXPORT_FORMAT || envelope.formatVersion !== trackEnvelope(envelope.track).formatVersion ||
-      Object.keys(envelope).length !== 4 || !envelope.track) return false
+  if (!expectedTrackEnvelope(envelope)) return false
   const raw = envelope.signature
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
   const signature = raw as Record<string, unknown>

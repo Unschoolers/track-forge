@@ -7,6 +7,7 @@ import { RACE_COUNTDOWN_SECONDS, type RaceState, type RaceVehicle } from '@/doma
 import type { DriftBoostRules } from '@/domain/race/driftBoost'
 import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
+import { splitRoutes } from '@/domain/race/splitRouteGeometry'
 import { createRaceEffectsState } from '@/domain/race/effects'
 import { EXTRA_NEARBY_GRID, validNearbyGridPositions } from '@/domain/race/startGrid'
 import type { Vector2 } from '@/domain/model'
@@ -144,9 +145,22 @@ function orderedTimingGates(checkpoints: readonly number[], start: number, count
     .sort((a, b) => routeProgress(a) - routeProgress(b))
 }
 
+function gridDriver(index: number, gridSlot: number, playerCar: CarId, aiCars: readonly CarId[]) {
+  if (index === 0) return { id: 'player', car: playerCar, player: true, ai: null, aiPace: 1 }
+  return {
+    id: `ai-${index}`, car: aiCars[index - 1] ?? 'blue', player: false,
+    ai: createAiDriverState(ROAD_GEOMETRY.aiBaseLanes[gridSlot] ?? 0,
+      (['cautious', 'steady', 'opportunist'] as const)[index - 1]),
+    aiPace: raceRivalPace(index - 1),
+  }
+}
+
 function createStartGrid(options: CreateRaceOptions, aiCars: readonly CarId[], open: boolean, resolvedStartIndex: number): RaceVehicle[] {
   const openPlacement = open ? sampleOpenStart(options.path) : undefined
   const slots = validNearbyGridPositions(options.gridPositions) ? options.gridPositions : [0, 1, 2, 3]
+  // Compile once at grid setup. Plain courses keep the ordinary vehicle layout.
+  const splitFields = options.path.splits?.length ? { splitArm: undefined, splitProgressIndex: undefined, splitPlan: undefined } : undefined
+  if (splitFields) splitRoutes(options.path)
   return ROAD_GEOMETRY.startGrid.map<RaceVehicle>((_, index) => {
     const gridSlot = slots[index] ?? index
     const grid = ROAD_GEOMETRY.startGrid[gridSlot] ?? EXTRA_NEARBY_GRID[gridSlot - ROAD_GEOMETRY.startGrid.length]
@@ -167,11 +181,8 @@ function createStartGrid(options: CreateRaceOptions, aiCars: readonly CarId[], o
       placement.pathIndex,
       position,
     )
-    const car = index === 0 ? options.playerCar : (aiCars[index - 1] ?? 'blue')
     return {
-      id: index === 0 ? 'player' : `ai-${index}`,
-      car,
-      player: index === 0,
+      ...gridDriver(index, gridSlot, options.playerCar, aiCars),
       ...position,
       angle: Math.atan2(placement.tangent.y, placement.tangent.x),
       vx: 0,
@@ -181,14 +192,9 @@ function createStartGrid(options: CreateRaceOptions, aiCars: readonly CarId[], o
       slip: 0,
       braking: false,
       lane: !open && options.reversed ? -lane : lane,
-      ai:
-        index === 0
-          ? null
-          : createAiDriverState(ROAD_GEOMETRY.aiBaseLanes[gridSlot] ?? 0,
-              (['cautious', 'steady', 'opportunist'] as const)[index - 1]),
-      aiPace: index === 0 ? 1 : raceRivalPace(index - 1),
       pathIndex: placement.pathIndex,
-      ...(!open ? { gridApproach: true } : {}),
+      ...splitFields,
+      gridApproach: !open,
       ...(index === 0 ? { lastRoadContactIndex: placement.pathIndex } : {}),
       pathDistance: options.path.points[placement.pathIndex]?.distance ?? 0,
       z: roadSurface.height,

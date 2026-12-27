@@ -70,7 +70,21 @@ export interface TrackStart {
 import type { CreatorGhostChallenge } from './track/creatorGhostChallenge.js'
 export type { CreatorGhostChallenge } from './track/creatorGhostChallenge.js'
 
+export interface Anchor {
+  readonly sectionId: string
+  readonly fraction: number
+}
+
+/** One extra arm, always connected to the original route at both ends. */
+export interface RoadSplit {
+  readonly id: string
+  readonly entry: Anchor
+  readonly exit: Anchor
+  readonly interior: readonly TrackPoint[]
+}
+
 export interface Track {
+  readonly splits?: readonly RoadSplit[]
   readonly id: TrackId
   readonly name: string
   /** Optional discovery descriptors; they do not define course identity. */

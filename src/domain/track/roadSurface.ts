@@ -261,6 +261,8 @@ export function buildRoadSurfaceProfile(
   )
   const gradeAt = (pathIndex: number): number => samples[sampleIndex(path, pathIndex)]?.grade ?? 0
   const sampleTerrain = createTerrainSampler(terrainSurface)
+  // Only empty terrain without structures has a position-independent road profile.
+  const flat = !structure.runs.length && terrainSurface.authoredCellCount === 0
   const segmentGrade = (index: number, ratio: number, runId: string | null) => {
     const start = samples[index]?.grade ?? 0
     if (runId && jumpRuns.has(runId)) return start
@@ -285,7 +287,7 @@ export function buildRoadSurfaceProfile(
       }
     },
     at(pathIndex: number, position?: Vector2): RoadSurfaceSample {
-      if (!position) {
+      if (!position || flat) {
         return samples[sampleIndex(path, pathIndex)] ?? {
           terrainHeight: 0,
           structureHeight: 0,

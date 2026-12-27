@@ -15,6 +15,7 @@ import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
+import { splitStage } from '../fixtures/splitStage'
 
 const id = asTrackId('personal-track')
 const base = requireFixture(decodeTrack({ ...createStarterTrack(id, 100), origin: 'local' }, 100))
@@ -95,6 +96,23 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', email
 }
 
 const ghostSetup = { car: 'blue' as const, laps: 1 }
+
+it('synchronizes splitter geometry under a versioned layout and acknowledges the restored copy', async () => {
+  const split = requireFixture(decodeTrack({ ...splitStage(), id, origin: 'local' }, 100))
+  const source = fixture(split)
+  await source.reopen().sync(true)
+  const content = requireFixture(source.uploadPersonal.mock.calls.find(([kind]) => kind === 'track')?.[2])
+  const stored: unknown = JSON.parse(content)
+  expect(stored).not.toHaveProperty('points')
+  expect(stored).toHaveProperty('roadLayout.version', 1)
+
+  const target = fixture()
+  await target.put(content)
+  await target.reopen().sync(true)
+  expect(target.current()).toEqual(split)
+  expect(target.uploadPersonal).not.toHaveBeenCalled()
+})
+
 function ghostFrames(time: number) {
   return [
     { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
