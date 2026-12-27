@@ -15,10 +15,11 @@ export function createPushRuleEditor(type: PushNotificationEventType, submit: Su
   const toggle = element('label', 'admin-push-toggle', 'Enable automatic push')
   toggle.prepend(enabled)
   const fields = createPushMessageFields()
-  const preview = createPushPreview(fields, {
+  const preview = createPushPreview(fields, { type, variables: {
     name: type === 'season.started' ? 'Example season' : 'Example Cup',
     startsAt: '2027-01-01T18:00:00.000Z', endsAt: '2027-01-08T18:00:00.000Z',
-  })
+    playerName: 'Racer', trackName: 'Harbor District',
+  } })
   const { status, report } = pushStatus()
   const save = button('Save event rule', `admin-push-save-${type}`, () => { void apply() }, 'tf-menu-action tf-menu-action--primary')
   const reset = button('Restore saved values', `admin-push-reset-${type}`, restore, 'tf-menu-action')

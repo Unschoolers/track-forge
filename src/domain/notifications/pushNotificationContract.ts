@@ -90,3 +90,18 @@ export function isPushNotificationTemplate(template: string): boolean {
 export function renderPushNotificationTemplate(template: string, variables: Record<string, string>): string {
   return template.replace(PLACEHOLDER, (_placeholder, variable: string) => variables[variable] ?? '')
 }
+
+/** Automated rules retain their configured copy; challenge identity is always visible first. */
+export function renderPushNotificationCopy(type: PushNotificationEventType | 'manual', copy: { title: string; body: string },
+  variables: Record<string, string>): { title: string; body: string } {
+  const render = (value: string) => (type === 'manual' ? value : renderPushNotificationTemplate(value, variables)).trim()
+  const title = render(copy.title)
+  const body = render(copy.body)
+  if (type === 'challenge.received') {
+    const { playerName, trackName } = variables
+    if (!playerName || !trackName) throw new Error('Challenge notification requires player and track names.')
+    return { title: `${playerName}: ${title}`.slice(0, PUSH_NOTIFICATION_TITLE_LIMIT),
+      body: `Track: ${trackName.replace(/\s+/gu, ' ')}\n${body}`.slice(0, PUSH_NOTIFICATION_BODY_LIMIT) }
+  }
+  return { title: title.slice(0, PUSH_NOTIFICATION_TITLE_LIMIT), body: body.slice(0, PUSH_NOTIFICATION_BODY_LIMIT) }
+}

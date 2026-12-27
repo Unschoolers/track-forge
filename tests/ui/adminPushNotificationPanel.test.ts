@@ -78,6 +78,23 @@ describe('automated notification rules', () => {
     expect(rule.querySelector('summary')?.textContent).toBe('Cup starts · On')
   })
 
+  it('previews the challenger and track even when the owner customizes the challenge copy', async () => {
+    const saved = overview()
+    const rule = saved.rules.find(item => item.type === 'challenge.received')
+    if (!rule) throw new Error('Missing challenge rule')
+    rule.title = 'New challenge!'
+    rule.body = 'Open Wheeligans to race.'
+    const panel = createPushNotificationPanel(vi.fn().mockResolvedValue(saved), () => true)
+    await panel.refresh()
+    const card = control<HTMLButtonElement>(panel.element, '[data-action="admin-push-save-challenge.received"]').closest('article')
+    if (!card) throw new Error('Missing challenge event editor')
+    const preview = control<HTMLElement>(card, '.admin-message-preview')
+    expect(preview.textContent).toContain('Racer: New challenge!')
+    expect(preview.textContent).toContain('Track: Harbor District\nOpen Wheeligans to race.')
+    input(control<HTMLTextAreaElement>(card, 'textarea'), 'Ready?')
+    expect(preview.textContent).toContain('Track: Harbor District\nReady?')
+  })
+
   it('does not erase unsaved event text on a background refresh', async () => {
     const request = vi.fn().mockResolvedValue(overview())
     const panel = createPushNotificationPanel(request, () => true)

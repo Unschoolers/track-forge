@@ -57,8 +57,15 @@ captures its event values; already sent notifications are not retractable.
 Cup and season rules start disabled until the owner chooses their text and
 enables delivery. Social rules are enabled by default and can be disabled by the
 owner. These are persisted notification preferences, not a feature flag or new
-deployment switch. Manual messages may be scheduled and cancelled while
-pending; review the delivery status in the admin. Push messages never include
+deployment switch. Challenge and reply notifications prefix the saved title
+with the registered challenger name and the saved body with the validated track
+name, including
+previously configured rules. The owner preview uses example names. New jobs
+capture the committed inbox metadata without a second database lookup; existing
+queued or sent jobs are unchanged. These player-visible names are part of the
+rendered notification, including device notification previews and owner history
+(subject to the existing 90-day job retention). Manual messages may be scheduled
+and cancelled while pending; review the delivery status in the admin. Push messages never include
 target account IDs or private account/reward details.
 
 ## Notification taps and game navigation
