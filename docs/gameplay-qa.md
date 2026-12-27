@@ -129,3 +129,43 @@ Casual circuit races support one through ten laps using the shared `raceLaps.ts`
 ### Button steering target size
 
 Button steering uses twice the previous height (capped at 40% of the small viewport height for unusually short screens) and 12.5% more width for Standard and Large. Both buttons remain bottom-aligned and mirror with the existing steering-hand preference. Manual pedal fitting reserves the new button width. The paint-only live HUD material and all input bindings remain unchanged. Browser geometry checks cover the enlarged upper hit region and manual-pedal separation at 320px, 390px and short landscape. Physical Android ergonomic review remains required.
+
+## Local race preview loop
+
+Use the local visual preview runner rather than rebuilding, publishing, or
+manually navigating race menus after each change. It uses the existing Vite-only
+QA bridge, normal keyboard inputs and canonical route geometry. Browser contexts
+are temporary, and external HTTP requests are blocked. Imported tracks must be
+race-ready; the existing editor can remove trailing road on the temporary copy,
+but the source export is never edited and game validation is not bypassed.
+
+```sh
+# Capture a baseline, edit locally, then compare at the same route position.
+node qa/visual/race-preview.mjs --track 'Greenway GP' --progress 0.45 --out qa/results/lake-before
+node qa/visual/race-preview.mjs --baseline qa/results/lake-before --out qa/results/lake-after
+
+# Import a saved track; use HD when inspecting final artwork.
+node qa/visual/race-preview.mjs --file path/to/valid-course.trackforge.json --lighting night --weather thunderstorm --size hd
+
+# Reuse a running dev server for quick HMR iterations (separate terminals).
+npm run dev -- --host 127.0.0.1 --port 4174 --strictPort
+node qa/visual/race-preview.mjs --url http://127.0.0.1:4174 --seconds 8
+```
+
+Open `index.html` in the output directory for a lossless final screenshot,
+recent timestamped compositor frames, actual route position, race time, and the
+existing race-performance measurements. A baseline reuses its scenario and
+targets its recorded route position; track fingerprint, settings and starting
+grid must match before timing comparisons. Seeded starts are repeatable but
+live inputs, rival contacts and capture cadence can vary; this is not a
+pixel-identical replay or physical Android FPS measurement. For a lighter CPU
+diagnostic, use `--frames 0` on both runs and at least eight race seconds. Use
+`--software` on CPU-only hosts. The browser can be selected with the existing
+`TRACKFORGE_CHROMIUM_EXECUTABLE` variable; otherwise install Playwright Chromium
+(`npx playwright install chromium`).
+
+Outputs default to ignored `qa/results/race-preview/` folders. Existing folders
+are never overwritten. A missed target or browser error exits nonzero. The
+fast tooling contracts run with `node --test qa/visual/race-preview*.test.mjs`.
+No new mandatory browser or build step is added to CI. Full-race AI/physics and
+physical-device performance QA remain separate.
