@@ -51,6 +51,7 @@ import { TRACK_LIBRARY_RECOVERY_SESSION_KEY } from '@/infrastructure/storage/tra
 import { PhaserSceneHost } from '@/phaser/sceneHost'
 import { playVictoryFireworks } from '@/phaser/rendering/victoryFireworks'
 import { DomUiHost } from '@/ui/uiHost'
+import { finishStartupHomeRacerMotion, prepareStartupHomeRacerMotion } from '@/ui/screens/homeRacerMotion'
 import { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
 import { installRacePerformance } from '@/infrastructure/qa/racePerformance'
 import '@/styles/app.css'
@@ -404,6 +405,9 @@ export function syncStartupCloud(signal: AbortSignal, report: (fraction: number,
 export function startupRacerArtwork(): string | undefined {
   return menuRacer(cloudProgress?.snapshot()?.progress)?.artwork
 }
+export function prepareStartupHomeRacer(): Promise<void> {
+  return prepareStartupHomeRacerMotion(uiRoot)
+}
 export function startupAvatarPlacement() {
   return controller.snapshot().preferences.avatarPlacements?.home
 }
@@ -601,6 +605,7 @@ function requestStartupFollowupWhenOnline(initialEntry = false): void {
 }
 
 export function enterGame(): void {
+  finishStartupHomeRacerMotion(uiRoot)
   gameEntered = true
   unlockAudio()
   feedback.handle({ type: 'ui', emphasis: 'confirm' })

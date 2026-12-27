@@ -4,6 +4,36 @@ import type { createRacerRigPlayback } from '@/presentation/racerMotion/layeredR
 type Playback = Awaited<ReturnType<typeof createRacerRigPlayback>>
 type Source = NonNullable<ReturnType<typeof homeRacerRigSource>>
 const HALF = .5
+const STARTUP_RIG_BUDGET_MS = 1500
+const pendingRigs = new WeakMap<HTMLElement, { readonly ready: Promise<void>; readonly stop: () => void }>()
+
+function pendingHomeRig(root: HTMLElement) {
+  const screen = root.querySelector<HTMLElement>('[data-screen="home"]')
+  return screen ? pendingRigs.get(screen) : undefined
+}
+
+/** Home mounts under the title, so wait for the actual player's first frame. */
+export async function prepareStartupHomeRacerMotion(root: HTMLElement): Promise<void> {
+  let pending = pendingHomeRig(root)
+  if (!pending) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<'deadline'>(resolve => {
+    timer = setTimeout(() => resolve('deadline'), STARTUP_RIG_BUDGET_MS)
+  })
+  try {
+    while (pending) {
+      if (await Promise.race([pending.ready, deadline]) === 'deadline') return
+      pending = pendingHomeRig(root)
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Leave the first Home on static art if its motion is still loading. */
+export function finishStartupHomeRacerMotion(root: HTMLElement): void {
+  pendingHomeRig(root)?.stop()
+}
 
 function hitsArtwork(event: MouseEvent, image: HTMLImageElement): boolean {
   // Do not intercept the menu's actions, dialogue choices or placement gestures.
@@ -44,8 +74,10 @@ function startHomeMotion(screen: HTMLElement, image: HTMLImageElement, source: S
     delete image.dataset.rigReady
   }
   async function begin() {
-    const { loadPublishedRacerRig } = await import('@/infrastructure/publishedRacerRig')
-    const { createRacerRigPlayback } = await import('@/presentation/racerMotion/layeredRigPlayback')
+    const [{ loadPublishedRacerRig }, { createRacerRigPlayback }] = await Promise.all([
+      import('@/infrastructure/publishedRacerRig'),
+      import('@/presentation/racerMotion/layeredRigPlayback'),
+    ])
     life.signal.throwIfAborted()
     const rig = await loadPublishedRacerRig(source, url, life.signal)
     if (!rig || life.signal.aborted || !screen.isConnected || image.src !== url) return cleanup()
@@ -63,8 +95,12 @@ function startHomeMotion(screen: HTMLElement, image: HTMLImageElement, source: S
       if (!hidden() && hitsArtwork(event, image)) playback?.tap()
     }, { signal: life.signal })
   }
+  const stopped = new Promise<void>(resolve => {
+    life.signal.addEventListener('abort', () => resolve(), { once: true })
+  })
   // Network/offline, source mismatch and unsupported WebGL retain the original image.
-  void begin().catch(cleanup)
+  const ready = Promise.race([begin().catch(cleanup), stopped]).finally(() => { pendingRigs.delete(screen) })
+  pendingRigs.set(screen, { ready, stop: cleanup })
   return cleanup
 }
 
