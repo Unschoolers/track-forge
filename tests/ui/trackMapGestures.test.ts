@@ -73,6 +73,14 @@ describe('track map gestures', () => {
     gestures.destroy()
   })
 
+  it('anchors wheel zoom inside the shared padded SVG drawing area', () => {
+    const { svg, gestures, read } = fixture()
+    svg.style.padding = '10px 20px'
+    wheel(svg, 2)
+    expectBox(read, [-100 / 3, 550 / 9, 200, 100])
+    gestures.destroy()
+  })
+
   it('captures only map pointers, drags the zoomed map and bounds offsets away from empty space', () => {
     const { stage, svg, control, captures, gestures, read } = fixture()
     wheel(svg, 2)

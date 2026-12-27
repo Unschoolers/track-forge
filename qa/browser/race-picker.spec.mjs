@@ -587,7 +587,7 @@ test('real tall race map fits mastery and ghost state, pans and zooms with touch
     await expect(setup.locator('.car-choice-tuning')).toHaveCount(4)
     const pointSets = { blue: [8, 5, 4, 3, 5], red: [6, 7, 5, 4, 3], green: [5, 5, 5, 5, 5], yellow: [5, 5, 5, 5, 5] }
     for (const [car, points] of Object.entries(pointSets)) {
-      const tuning = setup.locator('[data-car="' + car + '"] .car-choice-tuning')
+      const tuning = setup.locator(`[data-car="${car}"] .car-choice-tuning`)
       await expect(tuning).toBeVisible()
       await expect(tuning).toHaveAttribute('aria-hidden', 'true')
       await expect(tuning.locator('.car-tuning-letter')).toHaveText(['T', 'A', 'H', 'B', 'O'])
@@ -595,7 +595,7 @@ test('real tall race map fits mastery and ghost state, pans and zooms with touch
         nodes.map(node => [node.dataset.attribute, Number(node.dataset.points)]))).toEqual(
         ['speed', 'acceleration', 'handling', 'braking', 'offroad'].map((attribute, index) => [attribute, points[index]]))
       expect(await tuning.locator('.car-tuning-fill').evaluateAll(nodes =>
-        nodes.map(node => node.style.getPropertyValue('--tuning-fill').trim()))).toEqual(points.map(point => point * 10 + '%'))
+        nodes.map(node => node.style.getPropertyValue('--tuning-fill').trim()))).toEqual(points.map(point => `${point * 10}%`))
     }
     await expect(red).toHaveAttribute('aria-description', /Top speed: 6 of 10 points.*Acceleration: 7 of 10 points/)
     const images = setup.locator('.car-choice img.car-silhouette')
@@ -610,7 +610,13 @@ test('real tall race map fits mastery and ghost state, pans and zooms with touch
       await page.setViewportSize(viewport)
       await expect(overview).toHaveAttribute('viewBox', initialView)
       await assertFittedRoute(overview)
-      await testInfo.attach('tall-race-map-' + viewport.width + 'x' + viewport.height, { body: await setup.screenshot(), contentType: 'image/png' })
+      if (viewport.width >= 390 && viewport.height >= 390) {
+        await expect(setup.locator('.race-flyover-panel')).toBeInViewport({ ratio: .98 })
+        await expect(setup.locator('[data-action="weather-toggle"]')).toBeInViewport({ ratio: .98 })
+        await expect(setup.locator('[data-action="lighting-toggle"]')).toBeInViewport({ ratio: .98 })
+        await expect(setup.locator('.race-preparation-body')).toHaveJSProperty('scrollTop', 0)
+      }
+      await testInfo.attach(`tall-race-map-${viewport.width}x${viewport.height}`, { body: await setup.screenshot(), contentType: 'image/png' })
     }
 
     await test.step('mouse wheel and drag in landscape', async () => {

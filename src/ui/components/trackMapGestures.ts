@@ -5,6 +5,8 @@ type Box = Point & { readonly width: number; readonly height: number }
 type Camera = Point & { readonly zoom: number }
 
 const MAX_ZOOM = 4
+const VIEW_BOX_COMPONENT_COUNT = 4
+const HALF = .5
 const WHEEL_ZOOM_RATE = .002
 const WHEEL_LINE_PX = 16
 const KEY_ZOOM_FACTOR = 1.25
@@ -15,12 +17,12 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function center(box: Box): Point {
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  return { x: box.x + box.width * HALF, y: box.y + box.height * HALF }
 }
 
 function readBox(value: string): Box | undefined {
   const values = value.trim().split(/[\s,]+/).map(Number)
-  if (values.length !== 4) return undefined
+  if (values.length !== VIEW_BOX_COMPONENT_COUNT) return undefined
   const [x, y, width, height] = values
   if (x === undefined || y === undefined || width === undefined || height === undefined ||
       ![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) {
@@ -35,23 +37,35 @@ function fitBox(base: Box, rect: DOMRect): Box {
   const width = Math.max(base.width, base.height * aspect)
   const height = width / aspect
   const middle = center(base)
-  return { x: middle.x - width / 2, y: middle.y - height / 2, width, height }
+  return { x: middle.x - width * HALF, y: middle.y - height * HALF, width, height }
 }
 
 function cameraBox(fit: Box, camera: Camera): Box {
   const width = fit.width / camera.zoom
   const height = fit.height / camera.zoom
-  return { x: camera.x - width / 2, y: camera.y - height / 2, width, height }
+  return { x: camera.x - width * HALF, y: camera.y - height * HALF, width, height }
 }
 
 function boundedCenter(base: Box, fit: Box, visible: Box): Point {
   const middle = center(visible)
-  const halfWidth = visible.width / 2
-  const halfHeight = visible.height / 2
+  const halfWidth = visible.width * HALF
+  const halfHeight = visible.height * HALF
   return {
     x: clamp(middle.x, Math.max(base.x, fit.x + halfWidth), Math.min(base.x + base.width, fit.x + fit.width - halfWidth)),
     y: clamp(middle.y, Math.max(base.y, fit.y + halfHeight), Math.min(base.y + base.height, fit.y + fit.height - halfHeight)),
   }
+}
+
+/** The shared overview can have CSS padding outside its SVG drawing area. */
+function mapRect(svg: SVGSVGElement): DOMRect {
+  const rect = svg.getBoundingClientRect()
+  const style = getComputedStyle(svg)
+  const px = (value: string) => Number.parseFloat(value) || 0
+  const left = px(style.paddingLeft) + px(style.borderLeftWidth)
+  const right = px(style.paddingRight) + px(style.borderRightWidth)
+  const top = px(style.paddingTop) + px(style.borderTopWidth)
+  const bottom = px(style.paddingBottom) + px(style.borderBottomWidth)
+  return new DOMRect(rect.left + left, rect.top + top, Math.max(0, rect.width - left - right), Math.max(0, rect.height - top - bottom))
 }
 
 function relativePoint(rect: DOMRect, point: Point): Point {
@@ -87,7 +101,7 @@ function wheelFactor(event: WheelEvent, rect: DOMRect): number {
 }
 
 function keyboardMotion(key: string, rect: DOMRect) {
-  const from = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  const from = { x: rect.left + rect.width * HALF, y: rect.top + rect.height * HALF }
   const dx = rect.width * KEY_PAN_FRACTION
   const dy = rect.height * KEY_PAN_FRACTION
   const offsets: Record<string, Point> = {
@@ -119,7 +133,7 @@ export function attachTrackMapGestures(
   function render(next: Camera): void {
     const wasZoomed = camera.zoom > 1
     camera = next
-    const rect = svg.getBoundingClientRect()
+    const rect = mapRect(svg)
     if (camera.zoom === 1 || !rect.width || !rect.height) svg.setAttribute('viewBox', original)
     else {
       const box = cameraBox(fitBox(base, rect), camera)
@@ -135,7 +149,7 @@ export function attachTrackMapGestures(
       if (inside && first && event.pointerType === 'mouse') svg.focus({ preventScroll: true })
       return inside
     },
-    move: (baseline, now) => moveCamera(base, svg.getBoundingClientRect(), baseline.placement, {
+    move: (baseline, now) => moveCamera(base, mapRect(svg), baseline.placement, {
       from: baseline.center,
       to: now.center,
       factor: baseline.distance > 0 ? now.distance / baseline.distance : 1,
@@ -149,7 +163,7 @@ export function attachTrackMapGestures(
 
   function wheel(event: WheelEvent): void {
     if (!event.deltaY) return
-    const rect = svg.getBoundingClientRect()
+    const rect = mapRect(svg)
     if (!rect.width || !rect.height) return
     event.preventDefault()
     gestures.reset()
@@ -160,7 +174,7 @@ export function attachTrackMapGestures(
   function keyboard(event: KeyboardEvent): void {
     if (event.key === '0' || event.key === 'Home') reset()
     else {
-      const rect = svg.getBoundingClientRect()
+      const rect = mapRect(svg)
       const motion = keyboardMotion(event.key, rect)
       if (!motion) return
       gestures.reset()
@@ -188,9 +202,9 @@ export function attachTrackMapGestures(
 }
 
 function resetOnResize(svg: SVGSVGElement, reset: () => void): () => void {
-  let previous = svg.getBoundingClientRect()
+  let previous = mapRect(svg)
   const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
-    const rect = svg.getBoundingClientRect()
+    const rect = mapRect(svg)
     if (!rect.width || !rect.height) return
     const changed = rect.width !== previous.width || rect.height !== previous.height
     previous = rect

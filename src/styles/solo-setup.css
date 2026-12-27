@@ -45,12 +45,10 @@
 }
 #app .solo-setup .race-overview-shell:not([hidden]) {
   grid-area: map;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  position: relative;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  padding: .15rem;
 }
 #app .solo-setup .race-flyover-toolbar {
   grid-area: toolbar;
@@ -186,12 +184,21 @@
   background: color-mix(in srgb, var(--car-color) 20%, #162332);
   box-shadow: none;
 }
-#app .solo-setup :is(.race-flyover-overview, .race-flyover) {
+/* Absolutely position the artwork so even a seven-to-one route cannot
+   contribute its intrinsic aspect-ratio height to the dashboard grid. */
+#app .solo-setup .race-flyover-overview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+#app .solo-setup .race-flyover {
   grid-area: map;
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 0;
+  contain: size;
 }
 .solo-setup .race-overview-marker { stroke: #ffbc64; stroke-width: 4px; }
 .solo-setup .race-overview-marker.start { stroke: #61e7ae; }
@@ -232,8 +239,9 @@
   #app .solo-setup .modal-card { height: 100%; }
   #app .solo-setup .race-preparation-body { --setup-spacing: .3rem; padding-block: .3rem; }
   #app .solo-setup .race-preparation-body:has(> .race-flyover-panel) {
-    grid-template-areas: "preview cars" "preview settings" "lighting settings";
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: max-content minmax(min-content, 1fr) max-content;
+    grid-template-areas: "preview cars cars" "preview settings lighting";
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .65fr);
+    grid-template-rows: max-content minmax(min-content, 1fr);
+    column-gap: .55rem;
   }
 }
