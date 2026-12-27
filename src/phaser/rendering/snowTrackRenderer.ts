@@ -8,14 +8,22 @@ import { TIRE_TRAIL_PROFILES, tireMaterial, type TireMaterial, type TireTrailPro
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { inRoadQuad } from '@/presentation/stormPuddles'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import { DAY_SNOW_THEMES } from '@/presentation/environments/daySnowMaterials'
+import { DAY_SNOW_THEMES, NIGHT_SNOW_THEMES } from '@/presentation/environments/daySnowMaterials'
 import { raceTileVisibility } from './raceTileVisibility'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { createSnowTrackSurface, prepareSnowTrackSurfaces, SNOW_TRACK_POOL_LIMIT, type SnowTrackSurface } from './snowTrackSurface'
 
 const UPLOAD_INTERVAL = 1 / 15
 const UPLOAD_BUDGET = 4
-const DAY_SNOW_GROOVE = { width: 1.30, strength: 1.65, depth: WORLD_RENDER_DEPTH.road + .36 }
+const DAY_SNOW_GROOVE = { width: 1.30, strength: 1.65 }
+const NIGHT_SNOW_GROOVE = { width: 1.16, strength: 1.90 }
+const SNOW_GROOVE_DEPTH = WORLD_RENDER_DEPTH.road + .36
+
+function snowGrooveProfile(environment: TrackEnvironmentId, night: boolean): TireTrailProfile {
+  if (!night) return { ...TIRE_TRAIL_PROFILES.snow, center: DAY_SNOW_THEMES[environment].trail, rimAlpha: .37 }
+  const { trail, trailRim } = NIGHT_SNOW_THEMES[environment]
+  return { ...TIRE_TRAIL_PROFILES.snow, center: trail, nightRim: trailRim, nightRimAlpha: .22 }
+}
 let nextRenderer = 0
 
 interface Chunk {
@@ -56,9 +64,7 @@ export class SnowTrackRenderer {
     this.roadCoverage = roadCoverage
     this.environment = environment
     this.wet = wet
-    this.snowProfile = night ? TIRE_TRAIL_PROFILES.snow : {
-      ...TIRE_TRAIL_PROFILES.snow, center: DAY_SNOW_THEMES[environment].trail, rimAlpha: .37,
-    }
+    this.snowProfile = snowGrooveProfile(environment, night)
     this.pixels = quality === 'high' ? SIZE : SIZE / 2
     prepareSnowTrackSurfaces(scene, this.pixels)
     this.quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
@@ -98,7 +104,7 @@ export class SnowTrackRenderer {
   private readonly accepts = (point: Vector2, vehicle: TrackVehicle): TireMaterial | undefined => {
     if (this.geometry.path.terrainSurface.materialAt(point) === 'water') return undefined
     if (this.roadCoverage) {
-      if (!this.night && vehicle.currentSurface === 'ice') return undefined
+      if (vehicle.currentSurface === 'ice') return undefined
       if (vehicle.currentSurface === 'grass' || this.roadCoverage(point) > .18) return 'snow'
     }
     return this.uncoveredMaterial(point, vehicle)
@@ -126,8 +132,9 @@ export class SnowTrackRenderer {
 
   private paint(sample: SnowTrailSegment): void {
     const material = sample.material ?? 'snow'
-    const segment = material === 'snow' && !this.night ? {
-      ...sample, width: sample.width * DAY_SNOW_GROOVE.width, strength: sample.strength * DAY_SNOW_GROOVE.strength,
+    const groove = this.night ? NIGHT_SNOW_GROOVE : DAY_SNOW_GROOVE
+    const segment = material === 'snow' ? {
+      ...sample, width: sample.width * groove.width, strength: sample.strength * groove.strength,
     } : sample
     const profile = material === 'snow' ? this.snowProfile : TIRE_TRAIL_PROFILES[material]
     for (const cell of snowTrailChunks(segment)) {
@@ -150,7 +157,7 @@ export class SnowTrackRenderer {
     }
     const origin = { x: cell.x * SIZE, y: cell.y * SIZE }
     const surface = createSnowTrackSurface(this.scene, key, this.pixels, { size: SIZE, origin, night: this.night, profile })
-    const depth = profile === this.snowProfile && !this.night ? DAY_SNOW_GROOVE.depth : WORLD_RENDER_DEPTH.road + .45
+    const depth = profile === this.snowProfile ? SNOW_GROOVE_DEPTH : WORLD_RENDER_DEPTH.road + .45
     const image = this.scene.add.image(origin.x, origin.y, surface.key).setOrigin(0)
       .setDisplaySize(SIZE, SIZE).setDepth(depth).setVisible(false)
     const chunk = { surface, image, profile, ready: false, touched: this.clock, faded: this.clock }

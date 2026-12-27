@@ -32,14 +32,16 @@ function icePlate(x: number, y: number) {
 
 export function winterShoreWriter(data: Uint8ClampedArray) {
   return (offset: number, distance: number, variation: number, x: number, y: number): void => {
-    const { seam, thickness } = icePlate((x + y * .37) / 16, (y - x * .23) / 11)
-    const margin = 8 + 9 * variation + 14 * thickness - distance
-    const fracture = clamp((.13 - seam) * 9, 0, 1)
-    const frost = clamp(1 - distance / 15 + thickness * .34 + fracture * .52, 0, 1)
-    const rim = clamp(1 - Math.abs(margin) / 2, 0, 1)
-    data[offset] = 65 + 153 * frost + 72 * rim
-    data[offset + 1] = 153 + 78 * frost + 52 * rim
-    data[offset + 2] = 192 + 58 * frost + 28 * rim
-    data[offset + 3] = (205 + 46 * frost - 149 * fracture) * clamp(margin + .8, 0, 1)
+    const margin = 8 + 20 * variation + 2 * Math.sin(x * .29 + y * .23) - distance
+    if (margin < -1) return
+    const { seam, thickness } = icePlate((x + y * .37) / 20 + variation * .45, (y - x * .23) / 14 - variation * .4)
+    const fracture = clamp((.16 - seam) * 7, 0, 1)
+    const edge = clamp((margin + 1 - 1.4 * fracture) / 3, 0, 1)
+    const frost = clamp(1 - distance / 24 + thickness * .45, 0, 1)
+    const rim = clamp(1 - Math.abs(margin - 2) / 3, 0, 1)
+    data[offset] = 88 + 126 * frost + 38 * rim - 45 * fracture
+    data[offset + 1] = 154 + 72 * frost + 30 * rim - 23 * fracture
+    data[offset + 2] = 190 + 53 * frost + 18 * rim
+    data[offset + 3] = (169 + 77 * frost - 121 * fracture) * edge
   }
 }

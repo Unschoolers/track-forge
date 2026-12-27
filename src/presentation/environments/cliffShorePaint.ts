@@ -99,7 +99,7 @@ function paintStone({ context, rock, night, frost }: ShorePaint, shape: Path2D, 
   layer(height, '#152125', OPACITY.wall)
   layer(ROCK.bevel, '#fff4ce', night ? OPACITY.nightBevel : OPACITY.bevel)
   layer(0, rock, OPACITY.stone)
-  if (frost) layer(0, '#e2f2ff', FROST_COVER)
+  if (frost) layer(0, night ? '#769dc9' : '#e2f2ff', FROST_COVER)
   else layer(0, '#041722', night ? OPACITY.nightDamp : OPACITY.damp)
 }
 

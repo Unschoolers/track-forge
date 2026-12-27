@@ -15,9 +15,10 @@ authored size. Existing light, shadow, topper and ghost geometry is retained.
   decodes all four assets once; failed loading is surfaced by the existing
   retry screen.
 - `src/phaser/rendering/vehicleSpriteRenderer.ts` registers four shared GPU
-  textures and reuses a scene-owned image pool. The decoded original 768 px
-  wide images are registered directly, without a destructive intermediate
-  resize. The four shared RGBA textures use about 4.4 MiB of base pixel data. Bodies keep the same landing
+  textures and reuses a scene-owned image pool. Race bodies, skins, paints, ghosts
+  and normals use high-quality resampling once at load, at 96 px per unit of
+  render pixel ratio. Cached bodies are replaced if render density changes.
+  Menus retain original artwork. Bodies keep the same landing
   scale and bridge classification, with player-last ordering, shadows below
   and brake lights/topper/boost effects above. Scene teardown destroys images,
   not the reusable textures.

@@ -1,11 +1,12 @@
 import { elevationLight, slopeLightOverlay } from '@/phaser/rendering/lighting'
-import { GROUND_TILE_SIZE as TILE, type GroundTile } from './groundTexture'
+import { GROUND_TILE_SIZE as TILE, type GroundTile, groundTileVariant } from './groundTexture'
 import { createArtCanvas, getSnowGroundArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { appendTriangle, terrainPattern, type ElevationFace, type TerrainBitmapItem } from './terrainBitmapPrimitives'
 import { elevationMaterialForLevel, groupElevationFaces, type ElevationMaterial, type ElevationStrata } from './elevationMaterials'
 import { HILL_FIELD_PADDING, HILL_FIELD_RGBA, HILL_FIELD_STEP, hillFaceOpacity, hillFootShade, hillSurfaceHeight, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField, type HillMaterialWeights } from './hillMaterialField'
 import { hillCragField, type HillCragSample } from './hillCragField'
 import { paintSnowGroundTile } from './snowGround'
+import { paintWetGround } from './wetGroundArt'
 import { DAY_SNOW_THEMES } from './daySnowMaterials'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 
@@ -155,6 +156,7 @@ interface HillTile {
   readonly resolution: number
   readonly tile: GroundTile
   readonly snow: boolean
+  readonly wet: boolean
   readonly environment: TrackEnvironmentId
   readonly night: boolean
 }
@@ -177,10 +179,10 @@ function fillHillSurface(hill: ArtCanvas, slope: ArtCanvas, material: HillMateri
   if (snow) {
     paintSnowGroundTile(context, getSnowGroundArt(night), tile)
     if (level > 1) fillTile(context, world, 'rgba(233,247,255,0.22)')
-    if (night) return false
     setHillTransform(slope.context, world)
     slope.context.clearRect(left, top, TILE, TILE)
     fillTile(slope.context, world, terrainPattern(slope.context, material.slope))
+    if (night) fillTile(slope.context, world, 'rgba(8,21,52,0.48)')
     return true
   }
   // Match the ground's world scale without upsampling a 256px overview on the lower terrace.
@@ -189,11 +191,13 @@ function fillHillSurface(hill: ArtCanvas, slope: ArtCanvas, material: HillMateri
   fillTile(context, world, terrainPattern(context, plateau))
   if (night && !usesGround) fillTile(context, world, 'rgba(8,24,39,0.54)')
   fillTile(context, world, material.shading.plateauGlaze)
+  if (world.wet) paintWetGround(context, { ...world, variant: groundTileVariant(tile.x, tile.y) })
   if (material.plateau === material.slope) return false
   setHillTransform(slope.context, world)
   slope.context.clearRect(left, top, TILE, TILE)
   fillTile(slope.context, world, terrainPattern(slope.context, material.slope))
   if (night) fillTile(slope.context, world, 'rgba(8,24,39,0.54)')
+  if (world.wet) fillTile(slope.context, world, 'rgba(10,26,39,0.27)')
   return true
 }
 
@@ -231,12 +235,12 @@ export function paintHillBitmap(
   target: CanvasRenderingContext2D,
   faces: readonly ElevationFace[],
   items: readonly TerrainBitmapItem[],
-  { art, tile, night, snow, environment }: { art: EnvironmentBitmapArt; tile: GroundTile; night: boolean; snow: boolean; environment: TrackEnvironmentId },
+  { art, tile, night, snow, wet, environment }: { art: EnvironmentBitmapArt; tile: GroundTile; night: boolean; snow: boolean; wet: boolean; environment: TrackEnvironmentId },
 ): void {
   const resolution = target.canvas.width
   const left = tile.x * TILE
   const top = tile.y * TILE
-  const world: HillTile = { art, left, top, resolution, tile, night, snow, environment }
+  const world: HillTile = { art, left, top, resolution, tile, night, snow, wet, environment }
   const field = createArtCanvas(FIELD_SIZE)
   const sources = { hill: createArtCanvas(resolution), slope: createArtCanvas(resolution), mask: createArtCanvas(FIELD_SIZE) }
   for (const [level, levelFaces] of groupElevationFaces(faces)) {

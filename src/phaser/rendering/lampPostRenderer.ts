@@ -174,11 +174,16 @@ export function buildLampLights(
   return lights
 }
 
+const LIT_POST = { base: 0x68757a, opacity: .62, radius: 1.45, width: 2.2, steel: 0x7b8790 }
+const DAY_POST = { base: 0x242d30, opacity: 1, radius: 2.2, width: 3.4, steel: 0x4a5558 }
+
 export function renderLampPosts(
   graphics: Phaser.GameObjects.Graphics,
   posts: readonly LampPost[],
   night: boolean,
+  fixtureTint?: number,
 ): void {
+  const style = night ? LIT_POST : DAY_POST
   for (const post of posts) {
     const top = lampFixturePosition(post.position)
     if (!night) {
@@ -190,16 +195,18 @@ export function renderLampPosts(
         post.shadowEnd.y,
       )
     }
-    graphics.lineStyle(3.4, night ? 0x7b8790 : 0x4a5558, 1)
+    // The grade-level footing is subtler under a lit post. Paint it before
+    // the stem and bulb so it reads as support rather than a second fixture.
+    graphics.fillStyle(style.base, style.opacity)
+    graphics.fillCircle(post.position.x, post.position.y, style.radius)
+    graphics.lineStyle(style.width, style.steel, 1)
     graphics.lineBetween(
       post.position.x,
       post.position.y,
       top.x,
       top.y,
     )
-    graphics.fillStyle(night ? 0xffe4a3 : 0xd8dde0, 1)
-    graphics.fillCircle(top.x, top.y, night ? 3.2 : 2.6)
-    graphics.fillStyle(0x242d30, 1)
-    graphics.fillCircle(post.position.x, post.position.y, 2.2)
+    graphics.fillStyle(night ? fixtureTint ?? 0xffe4a3 : 0xd8dde0, 1)
+    graphics.fillCircle(top.x, top.y, night && fixtureTint === undefined ? 3.2 : 2.6)
   }
 }

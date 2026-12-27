@@ -36,6 +36,11 @@ export interface GroundViewport {
   readonly minimumZoom?: number
 }
 
+export function groundTileVariant(x: number, y: number): number {
+  const hash = Math.imul(x, 73856093) ^ Math.imul(y, 19349663)
+  return (hash >>> 0) % GROUND_TILE_VARIANTS
+}
+
 /** Empty means the window is too large to texture and should use the base fill. */
 export function visibleGroundTiles(bounds: WorldBounds, maxTiles = COMPACT_TILE_BUDGET): GroundTile[] {
   if (![bounds.left, bounds.top, bounds.right, bounds.bottom].every(Number.isFinite) || bounds.right < bounds.left || bounds.bottom < bounds.top) return []
@@ -48,8 +53,7 @@ export function visibleGroundTiles(bounds: WorldBounds, maxTiles = COMPACT_TILE_
   const tiles: GroundTile[] = []
   for (let y = top; y <= bottom; y++) {
     for (let x = left; x <= right; x++) {
-      const hash = Math.imul(x, 73856093) ^ Math.imul(y, 19349663)
-      tiles.push({ x, y, variant: (hash >>> 0) % GROUND_TILE_VARIANTS })
+      tiles.push({ x, y, variant: groundTileVariant(x, y) })
     }
   }
   return tiles

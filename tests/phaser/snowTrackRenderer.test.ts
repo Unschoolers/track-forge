@@ -76,9 +76,9 @@ it.each([
   renderer.destroy()
 })
 
-it('breaks snow grooves at ice and open water even when neighboring road snow is dense', () => {
+it.each([false, true])('breaks dense snow grooves at ice and open water with night=%s', night => {
   const { renderer, rival } = fixture('desert', {
-    roadCoverage: () => 1,
+    roadCoverage: () => 1, night,
     waterAt: ({ x }) => x >= 1040 && x < 1070,
   })
   const drive = (x: number, currentSurface: RaceVehicle['currentSurface'] = 'street') => {
@@ -104,7 +104,7 @@ it('breaks snow grooves at ice and open water even when neighboring road snow is
   renderer.destroy()
 })
 
-it('strengthens the daylight grooves while keeping road markings above them', () => {
+it('keeps both lighting variants below lane markings with distinct groove treatments', () => {
   const sample = (night: boolean) => {
     const { renderer, rival, images } = fixture('grass', { roadCoverage: () => 1, night })
     renderer.render([rival], .05, 0)
@@ -115,6 +115,7 @@ it('strengthens the daylight grooves while keeping road markings above them', ()
   }
   const day = sample(false), night = sample(true)
   expect(day.depth).toBeLessThan(ROAD_MARKINGS_DEPTH)
+  expect(night.depth).toBe(day.depth)
   expect(day.segment.width).toBeGreaterThan(night.segment.width)
-  expect(day.segment.strength).toBeGreaterThan(night.segment.strength)
+  expect(night.segment.strength).toBeGreaterThan(day.segment.strength)
 })

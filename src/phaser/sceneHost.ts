@@ -15,6 +15,7 @@ import type { LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import type { SurfaceWeathering } from '@/domain/race/weather'
 import { prepareRaceAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { RacePresentationPreparation } from '@/phaser/rendering/racePresentationPreparation'
 import { editorGraphicsPixelRatio, graphicsPixelRatio, backingSize } from '@/phaser/rendering/graphicsQuality'
@@ -160,18 +161,18 @@ export class PhaserSceneHost implements SceneHost {
     return new Promise((resolve) => game.events.once(Phaser.Core.Events.READY, resolve))
   }
 
-  prepareRace(track: Track, geometry: TrackGeometry, lighting: LightingMode, snow = false): () => void {
+  prepareRace(track: Track, geometry: TrackGeometry, lighting: LightingMode, surface: SurfaceWeathering = 'none'): () => void {
     const game = this.game
     return this.racePreparation.prepare(
       geometry,
       normalizeTrackEnvironmentId(track.environmentId),
       lighting === 'night',
       game?.isRunning ? { textures: game.textures, width: game.scale.width, height: game.scale.height, lowQuality: this.controller.snapshot().preferences?.graphicsQuality === 'low', atlasTextures: game.textures } : undefined,
-      snow,
+      surface,
     )
   }
 
-  async prepareStartupRace(track: Track, lighting: LightingMode, report: (progress: number) => void, snow = false): Promise<void> {
+  async prepareStartupRace(track: Track, lighting: LightingMode, report: (progress: number) => void, surface: SurfaceWeathering = 'none'): Promise<void> {
     const game = this.game
     if (!game?.isRunning) throw new Error('Phaser must be ready before race atlas preparation')
     const nextPaint = () => new Promise<void>(resolve => {
@@ -179,7 +180,7 @@ export class PhaserSceneHost implements SceneHost {
     })
     report(0)
     await nextPaint()
-    const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', normalizeTrackEnvironmentId(track.environmentId), snow)
+    const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', normalizeTrackEnvironmentId(track.environmentId), surface)
     let deadline = performance.now() + 8
     for (const progress of work) {
       report(progress)

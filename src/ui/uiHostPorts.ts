@@ -1,3 +1,4 @@
+import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { ReadPoster } from './modals/promotion'
 import type { ReadFraming } from './components/seasonCardScene'
 import type { MarketplaceImportRequest } from '@/application/library/trackLibraryTransactions'
@@ -49,7 +50,7 @@ export interface UiRuntime {
   readonly raceControls: RaceControlsPort
   readonly feedback: FeedbackPort
   readonly geometry: TrackGeometryService
-  readonly prepareRace?: (track: Track, geometry: TrackGeometry, lighting: LightingMode, snow?: boolean) => () => void
+  readonly prepareRace?: (track: Track, geometry: TrackGeometry, lighting: LightingMode, surface?: SurfaceWeathering) => () => void
   readonly previewAudioVolume?: (setting: AudioVolumeSetting, volume: number) => void
   readonly updateProvider?: UpdateProvider
 }

@@ -1,3 +1,4 @@
+import { filterVehicleArt } from './vehicleFiltering'
 import type Phaser from 'phaser'
 import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -121,7 +122,7 @@ export class RaceSun {
       : this.scene.textures.addCanvas(key, source)
     if (!texture) throw new Error(`Could not register lit texture: ${key}`)
     this.litKeys.add(key)
-    texture.setDataSource(normalImage)
+    texture.setDataSource(filterVehicleArt(normalImage, source.width))
     return key
   }
 

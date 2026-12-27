@@ -7,7 +7,7 @@ import type { Track, Vector2 } from '@/domain/model'
 import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { groundedRoadQuads, planWetRoadMask, wetRoadQuads, type MaskPlan } from '@/presentation/wetRoadMask'
 import { fillRoadPolygon, shoulderLandClip } from '@/presentation/environments/roadShoulder'
-import { buildLampPosts, type LampPost } from './lampPostRenderer'
+import { buildLampLights, buildLampPosts, type LampLight } from './lampPostRenderer'
 import type { VehicleLightTransform } from './vehicleRenderer'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { WET_SURFACE, wetRoadFragment } from './wetRoadShader'
@@ -27,6 +27,11 @@ const QUALITY = {
 
 type Light = [number, number, number, number]
 const noLight = (): Light => [0, 0, 0, 0]
+const LAMP_REFLECTION = { roadFraction: .62, radius: 92, strength: .88 } as const
+const NIGHT_VEHICLE_REFLECTION = {
+  head: { offset: 29, radius: 48, strength: .92 },
+  tail: { offset: -24, radius: 45, strength: -.77, braking: -.98 },
+} as const
 const DAMP_FALLBACK = { street: '#293f50', dirt: '#493525', ice: '#7290a1' } as const
 const VERGE_FALLBACK = { grass: '#202417', desert: '#493525', cityscape: '#101a23', 'kids-room': '#302035' } as const
 let maskId = 0
@@ -78,20 +83,40 @@ function midpoint(points: readonly [Vector2, Vector2]): Vector2 {
   return { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }
 }
 
-export function wetVehicleLights(vehicles: readonly VehicleLightTransform[], limit: number): Light[] {
+function nightVehicleLights(vehicle: VehicleLightTransform, head: Vector2, tail: Vector2): [Light, Light] {
+  const x = Math.cos(vehicle.angle), y = Math.sin(vehicle.angle)
+  const { head: front, tail: rear } = NIGHT_VEHICLE_REFLECTION
+  return [
+    [head.x + x * front.offset, head.y + y * front.offset, front.radius, front.strength],
+    [tail.x + x * rear.offset, tail.y + y * rear.offset, rear.radius, vehicle.braking ? rear.braking : rear.strength],
+  ]
+}
+
+export function wetVehicleLights(vehicles: readonly VehicleLightTransform[], limit: number, night = false): Light[] {
   const result: Light[] = []
   for (const vehicle of vehicles) {
     const head = midpoint(vehicle.headlights), tail = midpoint(vehicle.taillights)
-    result.push([head.x, head.y, 52, .92], [tail.x, tail.y, 39, vehicle.braking ? -.95 : -.38])
+    if (night) result.push(...nightVehicleLights(vehicle, head, tail))
+    else result.push([head.x, head.y, 52, .92], [tail.x, tail.y, 39, vehicle.braking ? -.95 : -.38])
   }
   return result.slice(0, limit)
 }
 
-function nearbyLamps(lamps: readonly LampPost[], x: number, y: number, limit: number): Light[] {
+function nearbyLamps(lamps: readonly LampLight[], x: number, y: number, limit: number): Light[] {
   if (limit === 0) return []
-  return lamps.map(lamp => ({ lamp, distance: (lamp.position.x - x) ** 2 + (lamp.position.y - y) ** 2 }))
-    .sort((a, b) => a.distance - b.distance).slice(0, limit)
-    .map(({ lamp }) => [lamp.position.x, lamp.position.y, 96, .85])
+  const nearest: { lamp: LampLight; distance: number }[] = []
+  for (const lamp of lamps) {
+    const distance = (lamp.center.x - x) ** 2 + (lamp.center.y - y) ** 2
+    const before = nearest.findIndex(entry => distance < entry.distance)
+    if (before >= 0) nearest.splice(before, 0, { lamp, distance })
+    else if (nearest.length < limit) nearest.push({ lamp, distance })
+    if (nearest.length > limit) nearest.pop()
+  }
+  return nearest.map(({ lamp: { fixture, center } }) => [
+    fixture.x + (center.x - fixture.x) * LAMP_REFLECTION.roadFraction,
+    fixture.y + (center.y - fixture.y) * LAMP_REFLECTION.roadFraction,
+    LAMP_REFLECTION.radius, LAMP_REFLECTION.strength,
+  ])
 }
 
 /** One native shader over a bounded world-space mask, not one shader per
@@ -101,7 +126,7 @@ export class WetRoadMaterial {
   private readonly reflectionKey: string | undefined
   private readonly shader: Phaser.GameObjects.Shader | undefined
   private readonly fallback: Phaser.GameObjects.Image | undefined
-  private readonly lamps: readonly LampPost[]
+  private readonly lamps: readonly LampLight[]
   private readonly config: typeof QUALITY[GraphicsQuality]
   private readonly lights: Light[]
   private lampCell = ''
@@ -119,7 +144,7 @@ export class WetRoadMaterial {
     const useShader = quality !== 'low' && scene.game.renderer.type === Phaser.WEBGL
     this.config = QUALITY[useShader ? quality : 'low']
     this.lights = Array.from({ length: this.config.lamps + this.config.vehicles }, noLight)
-    this.lamps = useShader && night ? buildLampPosts(geometry).filter(lamp => !lamp.bridge) : []
+    this.lamps = useShader && night ? buildLampLights(buildLampPosts(geometry)).filter(lamp => !lamp.bridge) : []
     const mask = createWetMask(scene, geometry, { size: this.config.maskSize, night, fallback: useShader ? undefined : environment })
     if (!mask) return
     const { key, plan } = mask
@@ -138,14 +163,14 @@ export class WetRoadMaterial {
     const size = [plan.extent.x, plan.extent.y]
     const origin = [plan.origin.x, plan.origin.y]
     this.shader = scene.add.shader({
-      name: `trackforge-wet-road-${quality}-${environment}`,
-      fragmentSource: wetRoadFragment(quality === 'high', this.lights.length, !!this.reflectionKey, environment),
+      name: `trackforge-wet-road-${quality}-${environment}-${night ? 'night' : 'day'}`,
+      fragmentSource: wetRoadFragment(quality === 'high', this.lights.length, !!this.reflectionKey, environment, night),
       setupUniforms: (setUniform: (name: string, value: number | number[]) => void) => {
         setUniform('roadMask', 0); setUniform('roadNormals', 1)
         if (this.reflectionKey) setUniform('sceneryReflection', 2)
         setUniform('worldOrigin', origin); setUniform('worldExtent', size)
         setUniform('viewAxis', this.viewAxis); setUniform('time', this.elapsed)
-        setUniform('wetness', this.wetness); setUniform('night', Number(this.night))
+        setUniform('wetness', this.wetness)
         setUniform('flash', this.flash)
         for (const [i, light] of this.lights.entries()) setUniform(`light${i}`, light)
       },
@@ -163,7 +188,7 @@ export class WetRoadMaterial {
       const lamps = nearbyLamps(this.lamps, x, y, this.config.lamps)
       for (let i = 0; i < this.config.lamps; i++) this.lights[i] = lamps[i] ?? noLight()
     }
-    const dynamic = wetVehicleLights(vehicles, this.config.vehicles)
+    const dynamic = wetVehicleLights(vehicles, this.config.vehicles, this.night)
     for (let i = 0; i < this.config.vehicles; i++) this.lights[this.config.lamps + i] = dynamic[i] ?? noLight()
   }
 

@@ -102,4 +102,23 @@ describe('night preview / gameplay lighting parity', () => {
     expect(graphics.fillCircle).toHaveBeenCalledTimes(4)
     expect(graphics.fillTriangle).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['wet', 0.61],
+    ['snow', 0.54],
+  ] as const)('applies %s storm exposure to both beam paths', (weather, alpha) => {
+    const image = graphicsImage()
+    const mesh = graphicsImage()
+    const scene = {
+      textures: { exists: vi.fn(() => true) },
+      add: { image: vi.fn(() => image), mesh2d: vi.fn(() => mesh) },
+    } as unknown as Phaser.Scene
+    const renderer = new NightBeamRenderer(scene, 1, weather)
+    renderer.render([vehicle(20)], 0, [{ x: 40, y: 0, angle: 0, halfLength: 9, halfWidth: 5 }])
+    expect(scene.add.image).toHaveBeenCalledTimes(1)
+    expect(scene.add.mesh2d).toHaveBeenCalledTimes(1)
+    expect(image.setAlpha).toHaveBeenCalledWith(alpha)
+    expect(mesh.setAlpha).toHaveBeenCalledWith(alpha)
+    expect(image.setVisible).toHaveBeenLastCalledWith(false)
+  })
 })

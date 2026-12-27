@@ -107,3 +107,20 @@ Keep the doubled snowfall profiles and appearance. Snow enters at the incoming t
 - During daytime storms the street lamps light the road. Warm pools face across the lane and share the night sprite atlas. Clear daylight keeps the unlit fixtures. Check beam overlap at the bridge with four cars.
 - Daytime snow bakes fractured ice inside the existing water clip and leaves deep water open. The shore uses the same padded distance field across tile boundaries. Ice at the waterline is decorative and water remains a hazard. Packed snow and two scuffed wheel paths share the road mask. Moving tire grooves sit under the center paint. Medium and High add three windblown wisps from one 256 × 64 texture, skipped with reduced motion.
 - Compare daylight rain at the pond and on the descent. Reflections use the existing normal samples. Check the red car during a puddle crossing and the blue car against dark asphalt. Use the same vehicle position and elevation in both captures.
+
+### Phase 4 night storms
+
+- Night thunderstorms use wind-driven tapered rain and a wet-road shader compiled for the selected lighting. The environment sets the sky reflection and lamp tint. Wet reflections follow the road tangent, and wheel spray remains below cars. Medium uses six light slots, High uses sixteen. Pooled water ripples also run in night rain on WebGL above Low with motion enabled.
+- Night snow bakes the existing snow artwork into the road mask. The paths expose darker asphalt. Grooves stop over water and ice. Terrain baking retains hill texture, frosted cliff silhouettes and a cold fractured shelf clipped inside the water. The existing three wisps cross the camera above Low on WebGL with motion enabled.
+- Clear night and daytime use their previous palettes. Both storm types share the existing lamp atlas and directional pool geometry. Headlight exposure changes with the storm and preserves the existing occlusion geometry.
+- Compare all four environments on the same Ridge Run descent at Medium. Check the car silhouettes, dashed line, shoreline, lit tire paths and lamp overlap. Browser captures are for visual inspection. Measure 8.33 ms frame pacing separately on a physical Galaxy S25.
+
+### Shorelines, wet ground and lamps
+
+Rain selects a prewarmed wet sheet in the existing ground cache. Each environment
+has its own puddle shape and reflection palette. Wet hilltops and exposed slopes
+are baked into the race atlas. The lamp pool lights the road and verge below cars
+with a separate bulb above the post. Check the bridge deck and lower road separately.
+Grass and desert banks use scattered stone, while Cityscape uses a jointed quay
+and Kids’ Room uses a molded rim. These details follow the visual water boundary
+and leave the hazard triangles intact.

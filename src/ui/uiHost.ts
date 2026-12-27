@@ -1,3 +1,4 @@
+import { weatherDefinition, type SurfaceWeathering } from '@/domain/race/weather'
 import { garageLaunchActions, garageRematchMode } from './garageLaunchActions'
 import { refreshCupGhost, showPreviewGhost } from './modals/racePreparation'
 import { GAME_NAME } from '@/domain/gameBrand'
@@ -64,7 +65,7 @@ import { createPlayerNameModal } from '@/ui/modals/playerNameModal'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
 import { garagePauseAvailable, raceAgainPreferences } from '@/application/race/raceSetup'
 import { createPauseModal } from '@/ui/modals/pauseModal'
-import { createRaceSetupModal } from '@/ui/modals/raceSetupModal'
+import { createRaceSetupActions, createRaceSetupModal } from '@/ui/modals/raceSetupModal'
 import { captureTrackLibraryViewState, createTrackLibraryModal, restoreTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -95,7 +96,7 @@ export class DomUiHost implements UiHost {
   private readonly careerPresenter = new CareerPresenter()
   private readonly questRewards = new QuestRewardPresenter()
   private particles: MenuParticles | undefined
-  private racePreparation: { track: Track; lighting: LightingMode; snow: boolean; cancel: () => void } | undefined
+  private racePreparation: { track: Track; lighting: LightingMode; surface: SurfaceWeathering; cancel: () => void } | undefined
   private readonly flyover = new RaceFlyoverLifecycle()
   private mounted = false
   private previousSnapshot: AppSnapshot | undefined
@@ -408,7 +409,7 @@ export class DomUiHost implements UiHost {
       previous.notice !== state.notice || previous.preferences.graphicsQuality !== state.preferences.graphicsQuality) return false
     const existing = this.root.querySelector<HTMLElement>('.race-setup-modal')
     if (!existing) return false
-    if ((this.racePreparation?.lighting !== (state.raceLighting ?? state.currentTrack?.lighting) || this.racePreparation?.snow !== (state.raceWeather === 'snowstorm'))) this.cancelRacePreparation()
+    this.cancelStalePreparation(state)
     this.flyover.begin(state.currentTrack ? `solo:${state.currentTrack.id}` : undefined)
     this.renderOverlay(state, existing)
     this.flyover.end()
@@ -426,8 +427,15 @@ export class DomUiHost implements UiHost {
     this.victoryCleanup = undefined
     this.materialCleanup?.()
     this.materialCleanup = undefined
-    if (state.overlay.type !== 'race-setup' || this.racePreparation?.track !== state.currentTrack ||
-      (this.racePreparation?.lighting !== (state.raceLighting ?? state.currentTrack?.lighting) || this.racePreparation?.snow !== (state.raceWeather === 'snowstorm'))) this.cancelRacePreparation()
+    this.cancelStalePreparation(state)
+  }
+
+  private cancelStalePreparation(state: AppSnapshot): void {
+    const pending = this.racePreparation
+    if (!pending) return
+    if (state.overlay.type !== 'race-setup' || pending.track !== state.currentTrack ||
+      pending.lighting !== (state.raceLighting ?? state.currentTrack.lighting) ||
+      pending.surface !== weatherDefinition(state.raceWeather).surfaceWeathering) this.cancelRacePreparation()
   }
 
   private beginRender(state: AppSnapshot): Track | undefined {
@@ -834,12 +842,7 @@ export class DomUiHost implements UiHost {
     state = withLockedFriendChallenge({ ...state, preferences: raceAgainPreferences(state) })
     const { currentTrack, preferences } = state
     const lighting = state.raceLighting ?? currentTrack?.lighting ?? 'day'
-    const ghostSetup = {
-      car: preferences.car,
-      difficulty: preferences.difficulty,
-      laps: currentTrack?.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2,
-    } as const
-    const availability = resolveSetupGhost(this.runtime.raceSession, currentTrack, ghostSetup)
+    const availability = resolveSetupGhost(this.runtime.raceSession, state)
     const ghostTime = availability.kind === 'exact' ? availability.time : null
     const geometry = currentTrack && this.runtime.geometry.get(currentTrack)
     const flyover = currentTrack && geometry && geometry.path.points.length > 1
@@ -855,30 +858,17 @@ export class DomUiHost implements UiHost {
       : undefined
     const prepareFlyoverRace = () => {
       if (currentTrack && geometry && flyover && !this.racePreparation) {
-        const snow = state.raceWeather === 'snowstorm'
-        const cancel = snow ? this.runtime.prepareRace?.(currentTrack, geometry, lighting, true) : this.runtime.prepareRace?.(currentTrack, geometry, lighting)
-        if (cancel) this.racePreparation = { track: currentTrack, lighting, snow, cancel }
+        const surface = weatherDefinition(state.raceWeather).surfaceWeathering
+        const cancel = this.runtime.prepareRace?.(currentTrack, geometry, lighting, surface)
+        if (cancel) this.racePreparation = { track: currentTrack, lighting, surface, cancel }
       }
     }
     prepareFlyoverRace()
-    return createRaceSetupModal(state, {
-      close,
-      showGhost: showGhost => this.controller.dispatch({ type: 'set-ghost-visibility', showGhost }),
-      masteryEligible: Boolean(geometry && isDriverXpCourseLengthEligible(geometry.path.totalLength)),
-      lighting: (lighting) => this.controller.dispatch({ type: 'set-race-lighting', lighting }),
-      weather: (weather) => this.controller.dispatch({ type: 'set-race-weather', weather }),
-      options: () => this.controller.dispatch({ type: 'open-options', returnTo: 'race-setup' }),
-      garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' }),
-      preferences: (preferences, ghostOpponent) =>
-        this.controller.dispatch({
-          type: 'set-preferences',
-          preferences,
-          ...(ghostOpponent ? { ghostOpponent } : {}),
-        }),
-      start: (ghostOpponent, setupMode) =>
-        this.controller.dispatch({ type: 'start-race', ...(ghostOpponent ? { ghostOpponent } : {}), ...(setupMode ? { setupMode } : {}) }),
-      startRanked: () => this.controller.dispatch({ type: 'start-ranked-race' }),
-    }, availability, { flyover, availableSetups: currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existing: existingRaceSetup })
+    const masteryEligible = Boolean(geometry && isDriverXpCourseLengthEligible(geometry.path.totalLength))
+    const actions = createRaceSetupActions(command => this.controller.dispatch(command), close, masteryEligible)
+    return createRaceSetupModal(state, actions, availability, {
+      flyover, availableSetups: currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existing: existingRaceSetup,
+    })
   }
   private renderOptionsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'options' }>, close: () => void, requiredUpdate = false): HTMLElement | undefined {
     return createOptionsModal(state, {

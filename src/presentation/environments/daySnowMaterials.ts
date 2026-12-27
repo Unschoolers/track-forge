@@ -22,6 +22,17 @@ export const DAY_SNOW_THEMES: Readonly<Record<TrackEnvironmentId, SnowTheme>> = 
   'kids-room': { toe: 'rgba(103,124,163,.62)', crown: 'rgba(252,249,255,.95)', width: .17, variation: .53, lee: .83, rail: 0xf1edff, trail: 0x4b5278, slopeExposure: .66 },
 }
 
+type NightSnowTheme = Omit<SnowTheme, 'slopeExposure'> & { readonly trailRim: number }
+
+export const NIGHT_SNOW_THEMES: Readonly<Record<TrackEnvironmentId, NightSnowTheme>> = {
+  grass: { toe: 'rgba(39,68,79,.63)', crown: 'rgba(146,188,198,.51)', width: .19, variation: .76, lee: .54, rail: 0xa7ced6, trail: 0x233c48, trailRim: 0xa2c6cd },
+  desert: { toe: 'rgba(75,52,61,.61)', crown: 'rgba(194,161,157,.50)', width: .21, variation: .79, lee: .44, rail: 0xc9adac, trail: 0x46343e, trailRim: 0xc7a7a2 },
+  cityscape: { toe: 'rgba(44,62,81,.66)', crown: 'rgba(160,191,214,.53)', width: .17, variation: .57, lee: .65, rail: 0xafcde3, trail: 0x283c52, trailRim: 0xacc9dc },
+  'kids-room': { toe: 'rgba(61,48,92,.65)', crown: 'rgba(176,166,218,.52)', width: .18, variation: .73, lee: .61, rail: 0xc4bbe7, trail: 0x40365d, trailRim: 0xb7abd9 },
+}
+
+type SnowBerm = Pick<SnowTheme, 'toe' | 'crown' | 'width' | 'variation' | 'lee'>
+
 const SIDES = [[0, 1, 3, 2], [3, 2, 0, 1]] as const
 
 function windRelief({ x, y }: Vector2): number {
@@ -30,11 +41,11 @@ function windRelief({ x, y }: Vector2): number {
     + Math.sin(x * .119 + y * .135) * .16
 }
 
-function driftWidth(point: Vector2, theme: SnowTheme, side: number): number {
+function driftWidth(point: Vector2, theme: SnowBerm, side: number): number {
   return theme.width * (1 + windRelief(point) * theme.variation) * (side === 0 ? 1 : theme.lee)
 }
 
-function appendBerm(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, theme: SnowTheme, fraction: number): void {
+function appendBerm(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, theme: SnowBerm, fraction: number): void {
   for (const [side, [a, b, c, d]] of SIDES.entries()) {
     const start = quad.road[a], end = quad.road[b]
     const startInside = quad.road[c], endInside = quad.road[d]
@@ -48,14 +59,21 @@ function appendBerm(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, the
 }
 
 /** Slush and the wind-carved crown follow the ribbon in world coordinates. */
-export function paintDaySnowBerms(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], environment: TrackEnvironmentId): void {
-  const theme = DAY_SNOW_THEMES[environment]
+function paintSnowBerms(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], theme: SnowBerm): void {
   for (const [color, fraction] of [[theme.toe, 1], [theme.crown, .70]] as const) {
     context.beginPath()
     for (const quad of quads) appendBerm(context, quad, theme, fraction)
     context.fillStyle = color
     context.fill()
   }
+}
+
+export function paintDaySnowBerms(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], environment: TrackEnvironmentId): void {
+  paintSnowBerms(context, quads, DAY_SNOW_THEMES[environment])
+}
+
+export function paintNightSnowBerms(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], environment: TrackEnvironmentId): void {
+  paintSnowBerms(context, quads, NIGHT_SNOW_THEMES[environment])
 }
 
 function wheelPathEdge(context: CanvasRenderingContext2D, left: Vector2, right: Vector2, fraction: number, move = false): void {
@@ -100,16 +118,17 @@ function appendWheelScuff(context: CanvasRenderingContext2D, quad: RoadRibbonQua
 
 /** Packed snow keeps the road visible through two worn lanes. The wider
  * and narrower cuts give each lane a ragged shoulder and darker center. */
-export function paintDaySnowRoad(
+export function paintPackedSnowRoad(
   context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], snow: HTMLCanvasElement,
-  { origin, extent, environment }: { origin: Vector2; extent: Vector2; environment: TrackEnvironmentId },
+  { origin, extent, environment, night = false }: { origin: Vector2; extent: Vector2; environment: TrackEnvironmentId; night?: boolean },
 ): void {
   const pattern = context.createPattern(snow, 'repeat')
   if (!pattern) throw new Error('Could not create packed road snow pattern')
-  const scale = SNOW_REPEAT_WORLD_SIZE / snow.width
+  const repeat = SNOW_REPEAT_WORLD_SIZE * (night ? .60 : 1)
+  const scale = repeat / snow.width
   pattern.setTransform({ a: scale, d: scale })
   context.save()
-  context.globalAlpha = .72
+  context.globalAlpha = night ? .76 : .72
   context.fillStyle = pattern
   context.fillRect(origin.x, origin.y, extent.x, extent.y)
   context.globalCompositeOperation = 'destination-out'
@@ -125,9 +144,10 @@ export function paintDaySnowRoad(
   context.globalAlpha = .46
   context.fill()
   context.restore()
-  paintDaySnowBerms(context, quads, environment)
+  paintSnowBerms(context, quads, (night ? NIGHT_SNOW_THEMES : DAY_SNOW_THEMES)[environment])
 }
 
-export function daySnowRailCap(start: Vector2, end: Vector2, environment: TrackEnvironmentId): BridgePaintCommand {
-  return { kind: 'line', start, end, width: 1.3, alpha: .92, color: DAY_SNOW_THEMES[environment].rail }
+export function snowRailCap(start: Vector2, end: Vector2, environment: TrackEnvironmentId, night = false): BridgePaintCommand {
+  const theme = (night ? NIGHT_SNOW_THEMES : DAY_SNOW_THEMES)[environment]
+  return { kind: 'line', start, end, width: 1.3, alpha: night ? .68 : .92, color: theme.rail }
 }
