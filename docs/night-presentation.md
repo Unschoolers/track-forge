@@ -8,14 +8,16 @@ shade darkened these assets **again**, including cars and checkpoints.
 
 - **No global shade in a night race.** Use existing night palettes. Night must
   remain visibly darker than day without making the road or opponents illegible.
-- **Exactly one soft cone per visible racing car.** The shared, lazily created
+- **Exactly one soft beam texture per visible racing car.** The shared, lazily created
   canvas raster in `src/presentation/nightLighting.ts` is used by the flyover
   directly and by the Phaser race through a single cached texture and pooled image
   per car. Fixtures and brake lights are separate small highlights, not cones.
 - **No new per-frame gradient, mesh, canvas or texture creation.** Phaser images
   are reused across frames and hidden when a car leaves the visible set. The
   existing lamp culling and path geometry cache remain in place.
-- **Shared beam artwork.** Both views use the longer tapered headlight. Race
+- **Shared beam artwork.** Both views use two overlapping projector lobes baked into the existing
+  tapered texture. The near light sources read separately, then widen and
+  merge into a cooler, soft road spill that fades with distance. Race
   sprites keep the light source aligned through turns. Per-theme lamp
   exposure controls the overlap with approaching cars.
 - **Physics and data stay unchanged.** No track schema changes or changes to

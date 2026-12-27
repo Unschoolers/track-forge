@@ -36,14 +36,15 @@ function fixture() {
 it('reuses shadows across decks and hides the contact patch in flight', () => {
   const { scene, images } = fixture()
   const layer = new VehicleShadowRenderer(scene)
-  const shadow = { center: { x: 20, y: 10 }, angle: .5, width: 20, length: 40, alpha: .27 }
+  const shadow = { car: 'blue' as const, center: { x: 20, y: 10 }, angle: .5, width: 20, length: 40, alpha: .27 }
   layer.draw(shadow, false)
   layer.draw(shadow, false)
   layer.endFrame()
   expect(images[0]?.depth).toBe(WORLD_RENDER_DEPTH.vehicleShadow)
-  layer.draw(shadow, true)
+  layer.draw({ ...shadow, car: 'red' }, true)
   layer.endFrame()
   expect(images).toHaveLength(2)
+  expect(images[0]?.texture.key).toBe('trackforge-vehicle-soft-shadow-red')
   expect(images[0]?.depth).toBeGreaterThan(WORLD_RENDER_DEPTH.structureWall)
   expect(images[0]?.depth).toBeLessThan(WORLD_RENDER_DEPTH.upperVehicle)
   expect(images[1]?.visible).toBe(false)
@@ -51,6 +52,7 @@ it('reuses shadows across decks and hides the contact patch in flight', () => {
   layer.draw(shadow, false)
   layer.endFrame()
   expect(images[1]?.visible).toBe(true)
+  expect(images[0]?.texture.key).toBe('trackforge-vehicle-soft-shadow-blue')
   layer.destroy()
   for (const image of images) expect(image.destroy).toHaveBeenCalledOnce()
 })
@@ -59,7 +61,7 @@ it('culls each projected shadow only when the complete feathered quad misses the
   const { scene, images } = fixture()
   const layer = new VehicleShadowRenderer(scene)
   const viewport = { left: 0, right: 100, top: -100, bottom: 100 }
-  const shadow = { center: { x: -24, y: 0 }, angle: 0, width: 20, length: 40, alpha: .27 }
+  const shadow = { car: 'blue' as const, center: { x: -24, y: 0 }, angle: 0, width: 20, length: 40, alpha: .27 }
   // The opaque footprint misses the view, but its feathered texture does not.
   layer.draw(shadow, false, viewport)
   layer.draw({ ...shadow, angle: Math.PI / 2 }, true, viewport)

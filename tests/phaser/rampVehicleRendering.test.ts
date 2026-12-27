@@ -527,6 +527,7 @@ it('scales player, AI, ghost and nearby body art at level two without shifting t
   renderNearbyVehicle(graphics as never, { ...ghost, angle: 0 }, { draw }, { draw: nearbyShadowDraw }, true)
   expect(draw).toHaveBeenLastCalledWith(car.car, car.x, car.y, { angle: 0, scaleX: scale, scaleY: scale, depth: 5 })
   expect(nearbyShadowDraw).toHaveBeenCalledWith({
+    car: car.car,
     center: { x: ghost.x + 2 * VEHICLE_VISUAL_SCALE, y: ghost.y + 3 * VEHICLE_VISUAL_SCALE }, angle: 0,
     length: 34 * VEHICLE_VISUAL_SCALE, width: 17 * VEHICLE_VISUAL_SCALE, alpha: 0.2,
   }, true)

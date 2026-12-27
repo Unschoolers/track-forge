@@ -55,3 +55,26 @@ a hill touching the shoreline, both terraces, a bridge and the reversed
 jump. Verify startup, texture memory and sustained frame pacing on
 physical Android. The presentation changes can be reverted without a
 migration.
+
+## Race composition and grounding
+
+The normal camera now shares the comfort camera's 640-logical-pixel reference
+short side on expansive viewports: a 1080p or 4K display scales the race view
+instead of revealing increasingly empty terrain. Small phone framing, player
+anchor, countdown behavior and physics remain unchanged. Bend framing uses
+the normalized viewport before presentation zoom is applied.
+
+Meadow's daylight backdrop uses the existing eight world-aligned cached ground
+frames for muted, periodic diffuse vegetation variation; daytime raised
+Meadow grass shares that field before the elevation glaze. City paving retains
+its existing palette and shares the bake helper. Asphalt wear is part of the
+existing road albedo strip before night tint (not new track objects or tire
+physics). Each stock car supplies its own feathered contact/cast-shadow mask
+instead of the generic rectangle. Shadow sprite count and depth are unchanged;
+the four small masks occupy 144 KiB of RGBA texture storage. Custom skins retain
+the existing stock-car shadow approximation. The same cached 64px cloud
+texture now uses a continuous, feathered density field for dust and tire smoke.
+
+Review using the local race preview's matched route-position captures; compare
+mobile day and wet night, and HD/4K camera coverage. Browser software rendering
+is a correctness diagnostic, not a Galaxy S25 frame-rate measurement.

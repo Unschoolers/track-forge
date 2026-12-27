@@ -26,6 +26,7 @@ import { MATERIAL_CELLS, MATERIAL_SIZE, MEADOW_WATER_SIZE, type MaterialSheet, v
 import { createGroundTileRandom, GROUND_TILE_SIZE } from './groundTexture'
 import { buildRoadTextureStrip, ROAD_TEXTURE_VARIANTS, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES, validateRoadAtlasDimensions } from './roadTextureVariants'
 import { finishRoadMaterial, gradeDayGround } from './daylightMaterials'
+import { applyAsphaltWear } from './asphaltWear'
 import { paintOrganicGround, type OrganicGroundTheme } from './organicGroundDetails'
 import { createElevationMaterials, elevationMaterialForLevel, type ElevationMaterials } from './elevationMaterials'
 import { hillMaterialsForEnvironment } from './hillMaterialProfiles'
@@ -144,6 +145,7 @@ function roadStrip(source: HTMLCanvasElement, environment: TrackEnvironmentId, s
   const pixels = sourceContext.getImageData(0, 0, size, size)
   const strip = context.createImageData(canvas.width, canvas.height)
   strip.data.set(buildRoadTextureStrip(pixels.data, size))
+  if (surface === 'street' && environment !== 'kids-room') applyAsphaltWear(strip.data, strip.width, strip.height)
   context.putImageData(strip, 0, 0)
   finishRoadMaterial(context, environment, surface)
   return canvas

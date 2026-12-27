@@ -3,11 +3,17 @@
  * Generated once, not per emission or frame. */
 export const CLOUD_TEXTURE_SIZE = 64
 
-const LOBES = [
-  [-.30, -.19, .51, .94], [.24, -.25, .49, .9],
-  [.32, .21, .48, .88], [-.24, .30, .46, .79],
-  [-.03, .02, .62, .94], [.03, -.43, .32, .65],
-] as const
+const CLOUD_PROFILE = {
+  radius: .86, edgeRadius: .94, edgeFeather: .18,
+  warpX: .095, warpY: .075, turbulence: .085, wisps: .04,
+  cloudShade: 222, foldShade: 18, wispShade: 11,
+} as const
+
+const CLOUD_FREQUENCIES = {
+  warp: { primary: 6, crossX: 4, crossY: 3 },
+  fold: { x: 7, y: 4, crossX: 3, crossY: 6 },
+  wisp: { x: 18, y: 9, crossX: 8, crossY: 15 },
+} as const
 
 function smooth(value: number): number {
   const t = Math.max(0, Math.min(1, value))
@@ -16,23 +22,23 @@ function smooth(value: number): number {
 
 export function cloudTexturePixels(): Uint8ClampedArray {
   const size = CLOUD_TEXTURE_SIZE
+  const { warp, fold, wisp } = CLOUD_FREQUENCIES
   const data = new Uint8ClampedArray(size * size * 4)
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const px = (x + .5) / size * 2 - 1
       const py = (y + .5) / size * 2 - 1
-      let density = 0
-      let light = 0
-      for (const [cx, cy, radius, opacity] of LOBES) {
-        const dx = (px - cx) / radius, dy = (py - cy) / radius
-        const coverage = smooth((1 - Math.hypot(dx, dy)) * 1.6) * opacity
-        const lit = 185 + 65 * smooth(.55 - dx * .34 - dy * .42)
-        density += coverage
-        light += coverage * lit
-      }
-      const noise = Math.sin(px * 18 + py * 9) * Math.cos(py * 15 - px * 8)
-      const alpha = (1 - Math.exp(-density * 1.7)) * (1 - .10 * Math.abs(noise))
-      const shade = density > 0 ? light / density + noise * 12 : 0
+      const flowX = px + CLOUD_PROFILE.warpX * Math.sin(py * warp.primary + Math.sin(px * warp.crossX))
+      const flowY = py + CLOUD_PROFILE.warpY * Math.cos(px * warp.primary - py * warp.crossY)
+      const folds = Math.sin(flowX * fold.x + flowY * fold.y) * Math.cos(flowY * fold.crossY - flowX * fold.crossX)
+      const wisps = Math.sin(flowX * wisp.x + flowY * wisp.y) * Math.cos(flowY * wisp.crossY - flowX * wisp.crossX)
+      const radius = Math.hypot(flowX, flowY) / CLOUD_PROFILE.radius
+      // A continuous, feathered density field instead of overlapping solid
+      // lobes. Wispy curled folds break up the silhouette and melt into smoke.
+      const density = smooth(1 - radius * (1 + folds * CLOUD_PROFILE.turbulence))
+      const edge = smooth((CLOUD_PROFILE.edgeRadius - Math.hypot(px, py)) / CLOUD_PROFILE.edgeFeather)
+      const alpha = density * edge * (1 - Math.abs(folds) * CLOUD_PROFILE.turbulence - Math.abs(wisps) * CLOUD_PROFILE.wisps)
+      const shade = CLOUD_PROFILE.cloudShade + folds * CLOUD_PROFILE.foldShade + wisps * CLOUD_PROFILE.wispShade
       const i = (y * size + x) * 4
       data[i] = shade
       data[i + 1] = shade

@@ -47,21 +47,31 @@ const NORMAL_ROTATION = {
   steeringBonus: 1.2,
 } as const
 
+const CAMERA_REFERENCE_SHORT_SIDE = 640
+
 export const COMFORT_CAMERA_TUNING = {
   maxRotationRadiansPerSecond: Math.PI / 4,
   angularAcceleration: Math.PI,
   headingResponse: 2.2,
   positionResponse: 5.5,
   lookAheadFraction: 0.5,
-  referenceShortSide: 640,
+  referenceShortSide: CAMERA_REFERENCE_SHORT_SIDE,
 } as const
+
+/** Match the large-screen composition to a 640px short side. Keep phone
+ * framing intact and use logical viewport dimensions, not device pixel density. */
+function raceViewportScale(viewport?: RaceCameraOptions['viewport']): number {
+  return viewport ? Math.max(1, Math.min(viewport.width, viewport.height) / CAMERA_REFERENCE_SHORT_SIDE) : 1
+}
+
+function normalCameraViewport(viewport?: RaceCameraOptions['viewport']): RaceCameraOptions['viewport'] {
+  const scale = raceViewportScale(viewport)
+  return viewport && scale > 1 ? { width: viewport.width / scale, height: viewport.height / scale } : viewport
+}
 
 /** Constant for a given logical viewport, independent of race speed or curves. */
 export function comfortCameraZoom(viewport?: RaceCameraOptions['viewport']): number {
-  const shortSide = viewport ? Math.min(viewport.width, viewport.height) : 0
-  // Keep visible world coverage constant as the logical viewport grows,
-  // including QHD and 4K. A fixed upper zoom cap would expose more terrain.
-  return RACE_CAMERA_TUNING.fixedZoom * Math.max(1, shortSide / COMFORT_CAMERA_TUNING.referenceShortSide)
+  return RACE_CAMERA_TUNING.fixedZoom * raceViewportScale(viewport)
 }
 
 export function createRaceCamera(
@@ -76,6 +86,7 @@ export function createRaceCamera(
 }
 
 interface RaceCameraViewOptions extends Pick<RaceCameraOptions, 'dynamicZoom' | 'comfortMode'> {
+  readonly width: number
   readonly height: number
   readonly countdown: number
   readonly reducedMotion?: boolean
@@ -101,7 +112,7 @@ export function raceCameraView(
   options: RaceCameraViewOptions,
 ): Pick<RaceCameraState, 'x' | 'y' | 'zoom'> {
   if (options.comfortMode) return camera
-  const zoom = presentationZoom(camera.zoom, options)
+  const zoom = presentationZoom(camera.zoom, options) * raceViewportScale(options)
   const forwardX = Math.cos(camera.angle)
   const forwardY = Math.sin(camera.angle)
   // Replace only the forward part of the smoothed preview. Keep its lateral
@@ -261,15 +272,16 @@ export function advanceRaceCamera(
   const dynamicTarget =
     straightZoom +
     (RACE_CAMERA_TUNING.cornerZoom - straightZoom) * curveAmount
-  const framing = options.dynamicZoom && hints.preview && options.viewport
-    ? framePreview(hints.preview, options.viewport, angle, dynamicTarget)
+  const viewport = normalCameraViewport(options.viewport)
+  const framing = options.dynamicZoom && hints.preview && viewport
+    ? framePreview(hints.preview, viewport, angle, dynamicTarget)
     : undefined
   const target = framing?.target ?? hints.target
   const targetZoom = options.dynamicZoom
     ? (framing?.zoom ?? dynamicTarget)
     : RACE_CAMERA_TUNING.fixedZoom
   const zoom = followZoom(camera.zoom, targetZoom, options.dynamicZoom, dt)
-  const { x, y } = followPosition(camera, target, hints.preview?.[0], { viewport: options.viewport, angle, zoom, positionFollow })
+  const { x, y } = followPosition(camera, target, hints.preview?.[0], { viewport, angle, zoom, positionFollow })
   return {
     x,
     y,

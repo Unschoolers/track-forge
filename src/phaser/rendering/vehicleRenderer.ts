@@ -26,6 +26,7 @@ export interface VehicleLightTransform {
 }
 
 export interface VehicleShadow {
+  readonly car: CarId
   readonly center: Vector2
   readonly angle: number
   readonly width: number
@@ -44,6 +45,7 @@ type VehicleShadowPose = Pick<RaceVehicle, 'car' | 'x' | 'y' | 'z' | 'angle'>
 const VEHICLE_SHADOW_BODY_HEIGHT = { blue: 5, red: 5.5, green: 6.5, yellow: 8 } satisfies Record<CarId, number>
 // Keep the stylized roof projection close to the tire footprint at race zoom.
 const BODY_SHADOW_PROJECTION_SCALE = 0.3
+const VEHICLE_SHADOW_OPACITY = { night: { base: .24, falloff: .07 }, day: { base: .29, falloff: .10 } } as const
 const BODY_OUTLINE_WIDTH = 1.4
 
 export function getVehicleGeometry(car: CarId): VehicleGeometry {
@@ -126,18 +128,20 @@ export function projectVehicleShadow(
     (Number.isFinite(vehicle.z) ? vehicle.z : surfaceHeight) - surfaceHeight,
   )
   const separation = Math.min(1, height / WORLD_ELEVATION.levelHeight)
+  const opacity = VEHICLE_SHADOW_OPACITY[night ? 'night' : 'day']
   const center = night
     ? { x: vehicle.x + height * 0.18, y: vehicle.y + height * 0.26 }
     : receiverHeight === undefined && height > 2 && terrainSurface.contours.some(contour => contour.kind === 'hill')
       ? projectSunShadowOntoTerrain(vehicle, surfaceHeight + height + bodyHeight, terrainSurface).point
       : projectSunShadow(vehicle, height + bodyHeight)
   return {
+    car: vehicle.car,
     center,
     angle: vehicle.angle,
     // Match the actual sprite footprint; an undersized ellipse disappears under it.
     width: (bounds.height * 0.98 + separation * 5) * scale,
     length: (bounds.width * 0.98 + separation * 6) * scale,
-    alpha: night ? 0.18 - separation * 0.05 : 0.27 - separation * 0.10,
+    alpha: opacity.base - separation * opacity.falloff,
   }
 }
 
@@ -387,11 +391,12 @@ export function projectVehicleContactShadow(vehicle: VehicleShadowPose & { reado
   const scale = elevationVisualScale(vehicle.z)
   const offset = (bounds.x + bounds.width / 2) * scale
   return {
+    car: vehicle.car,
     center: { x: vehicle.x + Math.cos(vehicle.angle) * offset, y: vehicle.y + Math.sin(vehicle.angle) * offset },
     angle: vehicle.angle,
     width: bounds.height * 1.12 * scale,
     length: bounds.width * 1.045 * scale,
-    alpha: 0.36,
+    alpha: 0.5,
   }
 }
 
@@ -402,6 +407,7 @@ function nearbyShadow(pose: NearbyVehiclePose): VehicleShadow {
   const cos = Math.cos(pose.angle) * VEHICLE_VISUAL_SCALE
   const sin = Math.sin(pose.angle) * VEHICLE_VISUAL_SCALE
   return {
+    car: pose.car,
     center: { x: pose.x + x * cos - y * sin, y: pose.y + x * sin + y * cos },
     angle: pose.angle, length: length * VEHICLE_VISUAL_SCALE, width: width * VEHICLE_VISUAL_SCALE, alpha,
   }

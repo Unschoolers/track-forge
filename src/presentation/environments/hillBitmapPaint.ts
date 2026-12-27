@@ -8,6 +8,7 @@ import { hillCragField, type HillCragSample } from './hillCragField'
 import { paintSnowGroundTile } from './snowGround'
 import { paintWetGround } from './wetGroundArt'
 import { DAY_SNOW_THEMES } from './daySnowMaterials'
+import { lightMeadowPlateau } from './daylightArt'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 
 const FIELD_WORLD_SIZE = HILL_FIELD_PADDING + TILE + HILL_FIELD_PADDING
@@ -189,6 +190,7 @@ function fillHillSurface(hill: ArtCanvas, slope: ArtCanvas, material: HillMateri
   const usesGround = material.plateau === world.art.elevationMaterials[0].plateau
   const plateau = usesGround && world.art.highResolutionGround ? world.art.highResolutionGround : material.plateau
   fillTile(context, world, terrainPattern(context, plateau))
+  lightMeadowPlateau(context, world.art.daylight, tile)
   if (night && !usesGround) fillTile(context, world, 'rgba(8,24,39,0.54)')
   fillTile(context, world, material.shading.plateauGlaze)
   if (world.wet) paintWetGround(context, { ...world, variant: groundTileVariant(tile.x, tile.y) })

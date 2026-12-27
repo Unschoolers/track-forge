@@ -22,6 +22,22 @@ describe('2D cloud particle artwork', () => {
     expect(cloudTexturePixels()).toEqual(pixels)
   })
 
+  it('feathers the smoke without opaque stamps or abrupt adjacent alpha steps', () => {
+    const data = cloudTexturePixels()
+    const size = CLOUD_TEXTURE_SIZE
+    let steepestStep = 0
+    for (let y = 0; y < size - 1; y++) {
+      for (let x = 0; x < size - 1; x++) {
+        const i = (y * size + x) * 4 + 3
+        const alpha = data[i] ?? 0
+        steepestStep = Math.max(steepestStep,
+          Math.abs(alpha - (data[i + 4] ?? 0)),
+          Math.abs(alpha - (data[i + size * 4] ?? 0)))
+      }
+    }
+    expect(steepestStep).toBeLessThan(32)
+  })
+
   it('expands quickly and dissipates smoothly', () => {
     expect(cloudExpansion(0)).toBe(0)
     expect(cloudExpansion(.5)).toBe(.75)

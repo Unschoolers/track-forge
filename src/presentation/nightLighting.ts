@@ -48,19 +48,63 @@ export const NIGHT_HEADLIGHT = {
   farHalfWidth: 40,
 } as const
 
-const BEAM_VERTICAL_ORIGIN = 0.5
-const HEADLIGHT_FALLOFF = [
-  { offset: 0, color: 'rgba(255, 239, 207, 0.44)' },
-  { offset: 0.12, color: 'rgba(255, 246, 220, 0.56)' },
-  { offset: 0.35, color: 'rgba(249, 245, 230, 0.51)' },
-  { offset: 0.58, color: 'rgba(232, 240, 250, 0.30)' },
-  { offset: 0.8, color: 'rgba(213, 230, 250, 0.10)' },
-  { offset: 1, color: 'rgba(213, 230, 250, 0)' },
-] as const
+// Pair of overlapping projector lobes, widened and softened by distance.
+const PROJECTOR = {
+  centerNear: 5.5, centerSpread: 5,
+  spotNear: 2.1, spotSpread: 12,
+  featherStart: .4, spill: .22, hotSpot: .45,
+  approach: .07, falloffStart: .13, neutralEnd: .65,
+} as const
+const RGBA = { stride: 4, red: 0, green: 1, blue: 2, alpha: 3, max: 255 } as const
+const WARM = { red: 255, green: 240, blue: 211 } as const
+const COOL = { red: 216, green: 233, blue: 249 } as const
+const MIDPOINT = .5
+const SMOOTHSTEP = { cubic: 3, doubled: 2 } as const
 
 let cachedBeam: HTMLCanvasElement | undefined
 
-/** Build once and reuse; no gradients or meshes allocated on race frames. */
+function smoothstep(start: number, end: number, value: number): number {
+  const t = Math.max(0, Math.min(1, (value - start) / (end - start)))
+  return t * t * (SMOOTHSTEP.cubic - SMOOTHSTEP.doubled * t)
+}
+
+function interpolate(start: number, end: number, t: number): number {
+  return start + (end - start) * t
+}
+
+function projectorEnergy(side: number, distance: number, width: number): number {
+  const center = PROJECTOR.centerNear + PROJECTOR.centerSpread * distance
+  const spread = PROJECTOR.spotNear + PROJECTOR.spotSpread * distance
+  const left = (side - center) / spread
+  const right = (side + center) / spread
+  const a = Math.exp(-left * left), b = Math.exp(-right * right)
+  const pair = a + b - a * b
+  const edge = 1 - smoothstep(PROJECTOR.featherStart, 1, Math.abs(side) / width)
+  return edge * (PROJECTOR.spill + PROJECTOR.hotSpot * pair)
+}
+
+function paintColumn(data: Uint8ClampedArray, x: number): void {
+  const { sourceX, farX, width, height, nearHalfWidth, farHalfWidth } = NIGHT_HEADLIGHT
+  const distance = (x - sourceX) / (farX - sourceX)
+  const reach = smoothstep(0, PROJECTOR.approach, distance) * (1 - smoothstep(PROJECTOR.falloffStart, 1, distance))
+  if (reach <= 0) return
+  const neutral = smoothstep(PROJECTOR.approach, PROJECTOR.neutralEnd, distance)
+  const red = interpolate(WARM.red, COOL.red, neutral)
+  const green = interpolate(WARM.green, COOL.green, neutral)
+  const blue = interpolate(WARM.blue, COOL.blue, neutral)
+  const beamWidth = interpolate(nearHalfWidth, farHalfWidth, distance)
+  for (let y = 0; y < height; y++) {
+    const side = y + MIDPOINT - height * MIDPOINT
+    const index = (y * width + x) * RGBA.stride
+    data[index + RGBA.red] = red
+    data[index + RGBA.green] = green
+    data[index + RGBA.blue] = blue
+    data[index + RGBA.alpha] = RGBA.max * reach * projectorEnergy(side, distance, beamWidth)
+  }
+}
+
+/** Bake paired headlights into the existing one texture: no extra sprites,
+ * gradients, allocations or texture uploads while driving. */
 export function getNightHeadlightBeam(): HTMLCanvasElement {
   if (cachedBeam) return cachedBeam
 
@@ -70,25 +114,9 @@ export function getNightHeadlightBeam(): HTMLCanvasElement {
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Could not create night headlight texture')
 
-  ctx.save()
-  ctx.translate(0, canvas.height * BEAM_VERTICAL_ORIGIN)
-  // A single continuous cone with feathered edges, not overlapping triangles.
-  // The same raster is drawn by the flyover and uploaded once in Phaser.
-  ctx.filter = 'blur(5px)'
-  const gradient = ctx.createLinearGradient(
-    NIGHT_HEADLIGHT.sourceX, 0, NIGHT_HEADLIGHT.farX, 0,
-  )
-  for (const { offset, color } of HEADLIGHT_FALLOFF) gradient.addColorStop(offset, color)
-  ctx.fillStyle = gradient
-  ctx.beginPath()
-  ctx.moveTo(NIGHT_HEADLIGHT.sourceX, -NIGHT_HEADLIGHT.nearHalfWidth)
-  ctx.lineTo(NIGHT_HEADLIGHT.farX, -NIGHT_HEADLIGHT.farHalfWidth)
-  ctx.lineTo(NIGHT_HEADLIGHT.farX, NIGHT_HEADLIGHT.farHalfWidth)
-  ctx.lineTo(NIGHT_HEADLIGHT.sourceX, NIGHT_HEADLIGHT.nearHalfWidth)
-  ctx.closePath()
-  ctx.fill()
-  ctx.restore()
-
+  const image = ctx.createImageData(canvas.width, canvas.height)
+  for (let x = 0; x < canvas.width; x++) paintColumn(image.data, x)
+  ctx.putImageData(image, 0, 0)
   cachedBeam = canvas
   return canvas
 }
