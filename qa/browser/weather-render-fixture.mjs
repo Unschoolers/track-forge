@@ -2,6 +2,7 @@
 // production fragment source, not a reimplementation of the GPU equation.
 import Phaser from 'phaser'
 import { wetRoadFragment } from '../../src/phaser/rendering/wetRoadShader.ts'
+import { createWetLampReflectionTexture } from '../../src/phaser/rendering/wetLampReflectionTexture.ts'
 import { FallingPrecipitation } from '../../src/phaser/rendering/fallingRain.ts'
 import { createSnowTrackSurface } from '../../src/phaser/rendering/snowTrackSurface.ts'
 import { applyMaterial } from '../../src/presentation/surfaceMaterial.ts'
@@ -181,6 +182,53 @@ function makeSnowTrackFixture(scene) {
   return () => { first.destroy(); second.destroy(); reused.release(); faded.release() }
 }
 
+const LAMP_POINTS = [[44, 45], [100, 50], [112, 160]]
+
+function readLampFrame(scene) {
+  return new Promise(resolve => scene.game.events.once(Phaser.Core.Events.POST_RENDER, () => {
+    const gl = scene.game.renderer.gl
+    return resolve({ lights: LAMP_POINTS.map(([x, y]) => sample(gl, x, y)), mirror: sample(gl, 44, 155), gap: sample(gl, 180, 40) })
+  }))
+}
+
+function addNightLampShader(scene, frame, lampKey) {
+  const textures = ['test-road-mask', 'test-road-normals']
+  if (lampKey) textures.push(lampKey)
+  return scene.add.shader({
+    name: lampKey ? 'test-baked-night-lamps' : 'test-unlit-night-road',
+    fragmentSource: wetRoadFragment(false, 1, false, 'grass', { night: true, lampReflection: !!lampKey }),
+    setupUniforms: set => {
+      set('roadMask', 0); set('roadNormals', 1)
+      if (lampKey) set('lampReflection', 2)
+      set('worldOrigin', [0, 0]); set('worldExtent', [200, 200])
+      set('viewAxis', frame.axis); set('time', 0)
+      set('wetness', 1); set('flash', 0); set('light0', frame.vehicle)
+    },
+  }, 100, 100, 200, 200, textures)
+}
+
+async function verifyBakedLampRendering(scene) {
+  const lamps = [...LAMP_POINTS, [180, 40]].map(([x, y]) => ({
+    fixture: { x: x - 12.4, y }, center: { x: x + 7.6, y }, angle: 0,
+    radius: 46, intensity: .12, bridge: false,
+  }))
+  const plan = { origin: { x: 0, y: 0 }, extent: { x: 200, y: 200 }, width: 200, height: 200 }
+  const key = createWetLampReflectionTexture(scene, 'test-lamp-reflection', plan, lamps, 512)
+  if (!key) throw new Error('Missing baked lamp fixture texture')
+  const frame = { axis: [0, 1], vehicle: [0, 170, 39, -.95] }
+  const baseline = addNightLampShader(scene, frame)
+  const unlit = await readLampFrame(scene)
+  baseline.destroy()
+  const baked = addNightLampShader(scene, frame, key)
+  const lit = await readLampFrame(scene)
+  frame.axis = [1, 0]
+  frame.vehicle = [180, 160, 39, -.95]
+  const moved = await readLampFrame(scene)
+  baked.destroy()
+  scene.textures.remove(key)
+  return { lampUnlit: unlit, lampLit: lit, lampMoved: moved }
+}
+
 export async function verifyStormRendering() {
   const snowImage = new Image()
   snowImage.src = '/src/assets/weather/snow-piles.webp'
@@ -197,7 +245,7 @@ export async function verifyStormRendering() {
           create() {
             try {
               makeTextures(this)
-              this.add.shader({
+              const dayShader = this.add.shader({
                 name: 'test-wet-road-orientation',
                 fragmentSource: wetRoadFragment(false, 1, true),
                 setupUniforms: set => {
@@ -227,7 +275,8 @@ export async function verifyStormRendering() {
                     ...verifySnowBase(snowImage),
                   }
                   releaseSnowTracks()
-                  resolve(result)
+                  dayShader.destroy()
+                  verifyBakedLampRendering(this).then(lamps => resolve({ ...result, ...lamps }), reject)
                 } catch (error) { reject(error) }
               })
             } catch (error) { reject(error) }

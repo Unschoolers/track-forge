@@ -120,7 +120,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.spray?.render(running ? vehicles : [], deltaSeconds)
     this.snowTracks.render(running ? vehicles : [], deltaSeconds, rotation)
     const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
-    this.wet?.render(centerX, centerY, rotation, { elapsed: this.clock, flash: intensity, vehicles: lights })
+    this.wet?.render(rotation, { elapsed: this.clock, flash: intensity, vehicles: lights })
     const resized = width !== this.width || height !== this.height
     if (resized) {
       this.width = width
