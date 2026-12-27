@@ -8,6 +8,7 @@ import { PAINT_COLORS, PAINT_IDS, paintOwner, paintRarity, type PaintReward } fr
 import type { LiveChallenge } from '@/domain/progression/liveChallenge'
 import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
+import { setLoadingOverlay } from '@/ui/components/loadingOverlay'
 import { createRewardStatus } from '@/ui/components/rewardRow'
 import { COMMUNITY_REPORT_REASONS, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { racerCardRarity } from '@/domain/progression/racerCards'
@@ -107,7 +108,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     friends.append(createSocialIcon('friends'), element('span', undefined, 'Friends'))
     frame.header.append(friends)
   }
-  const status = element('p', 'inbox-status', 'Loading messages…')
+  const status = element('p', 'inbox-status')
   status.setAttribute('role', 'status')
   const list = createUiSurface('section', 'inbox-list', 'dense')
   list.setAttribute('aria-label', 'Messages')
@@ -135,7 +136,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   document.addEventListener('visibilitychange', refresh, { signal: abort.signal })
   if (access.notification) void loadNotificationTarget(context, access.notification)
   else void loadInbox(context)
-  return { element: frame.overlay, dispose: () => abort.abort() }
+  return { element: frame.overlay, dispose: () => { abort.abort(); setLoadingOverlay(frame.overlay, undefined) } }
 }
 
 function createInboxControls(frame: ReturnType<typeof createModalFrame>, state: InboxState, status: HTMLElement, list: HTMLElement, actions: {
@@ -445,10 +446,11 @@ async function completeInboxMessages(context: InboxContext): Promise<void> {
 
 
 async function loadInbox(context: InboxContext, before?: string): Promise<void> {
-  const { state, alive, access, abort, status } = context
+  const { frame, state, alive, access, abort, status } = context
   if (state.busy || !alive()) return
   state.busy = true
   updateInboxControls(context)
+  setLoadingOverlay(frame.overlay, 'Loading messages…')
   try {
     const page = await access.list(before, abort.signal)
     if (!alive()) return
@@ -467,6 +469,7 @@ async function loadInbox(context: InboxContext, before?: string): Promise<void> 
       status.textContent = 'Unable to load messages. Refresh to retry.'
     }
   } finally {
+    setLoadingOverlay(frame.overlay, undefined)
     state.busy = false
     updateInboxControls(context)
   }
@@ -485,10 +488,11 @@ async function loadNotificationTarget(context: InboxContext, target: InboxNotifi
 }
 
 async function findOlderNotification(context: InboxContext, id: string): Promise<InboxMessage | undefined> {
-  const { access, alive, abort, state, rows } = context
+  const { frame, access, alive, abort, state, rows } = context
   if (!state.cursor || id >= state.cursor) return undefined
   state.busy = true
   updateInboxControls(context)
+  setLoadingOverlay(frame.overlay, 'Loading messages…')
   try {
     const page = await access.list(inboxCursorAfter(id), abort.signal)
     if (!alive()) return undefined
@@ -500,6 +504,7 @@ async function findOlderNotification(context: InboxContext, id: string): Promise
     if (alive()) console.warn('Notification inbox item unavailable.')
     return undefined
   } finally {
+    setLoadingOverlay(frame.overlay, undefined)
     state.busy = false
     updateInboxControls(context)
   }

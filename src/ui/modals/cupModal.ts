@@ -4,6 +4,7 @@ import type { Friend } from '@/domain/progression/friends'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
 import { createCupRoundConditions } from '@/ui/components/cupRoundConditions'
+import { setLoadingOverlay } from '@/ui/components/loadingOverlay'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '@/domain/progression/weeklyCupXp'
 import { SEASON_CHAMPIONSHIP } from '@/domain/race/seasonChampionship'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
@@ -386,10 +387,11 @@ function appendFeaturedArt(art: HTMLElement, context: CupModalContext, prize: HT
 
 function appendFeaturedCup(context: CupModalContext): void {
   const { frame, weekly, menu, actions } = context
-  if (!weekly && menu) {
+  if (menu?.status === 'loading') setLoadingOverlay(frame.overlay, 'Loading Weekly Cup…')
+  if (menu?.status === 'unavailable') {
     const status = createUiSurface('section', 'cup-progress-card')
     status.setAttribute('role', 'status')
-    status.append(element('p', 'cup-format-note', menu.status === 'loading' ? 'Loading Weekly Cup…' : 'Weekly Cup unavailable. Reopen Championship to retry.'))
+    status.append(element('p', 'cup-format-note', 'Weekly Cup unavailable. Reopen Championship to retry.'))
     frame.body.append(status)
   }
   if (weekly && actions.startWeekly) {
@@ -557,9 +559,7 @@ function appendWeeklyStatus(context: CupDetailContext): void {
   const { frame, view, menu, actions } = context
   if (view !== 'weekly') return
   if (menu?.status === 'loading' || (menu?.status === 'ready' && menu.courseStatus === 'loading')) {
-    const loading = element('p', 'cup-format-note', 'Loading official Cup courses…')
-    loading.setAttribute('role', 'status')
-    frame.body.append(loading)
+    setLoadingOverlay(frame.overlay, 'Loading official Cup courses…')
   }
   if (menu?.status === 'unavailable' || (menu?.status === 'ready' && menu.courseStatus === 'unavailable')) {
     frame.body.append(element('p', 'cup-format-note', 'Weekly Cup unavailable. Retry the download.'),

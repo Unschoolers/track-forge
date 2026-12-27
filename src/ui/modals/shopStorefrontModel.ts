@@ -20,6 +20,8 @@ export interface ShopStorefrontModel {
   readonly accountScope?: string | number | undefined
   readonly guest?: boolean | undefined
   readonly startInExchange?: boolean | undefined
+  /** Transient reason for unavailable offers; render out of layout. */
+  readonly loading?: string | undefined
   readonly unavailable?: string | undefined
   readonly trialUnavailable?: string | undefined
   readonly now?: number | undefined
