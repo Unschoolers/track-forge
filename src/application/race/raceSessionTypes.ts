@@ -68,6 +68,8 @@ export interface RaceTelemetry {
   readonly bestLapTime?: number | null
   /** Completed valid training lap minus the session best before that lap. */
   readonly trainingLapGap?: number | null
+  /** Best finished race in this training session, carried through retries. */
+  readonly trainingBestRace?: number | null
   readonly ghostGap?: number | null
 }
 

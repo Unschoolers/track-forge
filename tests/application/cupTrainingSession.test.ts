@@ -73,31 +73,29 @@ function expectNoStorage(h: ReturnType<typeof harness>) {
 }
 
 describe('local Cup training session', () => {
-  it('keeps crossing real circuit finish gates longer than ordinary race limits without restarting the car', () => {
+  it('finishes at the fixed lap count and retains only session timing across retries', () => {
     const h = harness(crossCircuitFinish)
     const { session } = h
     const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
       allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } })
-    session.start(circuit, { ...setup, playerTuning })
+    session.start(circuit, { ...setup, playerTuning, laps: 2 })
     expect(session.snapshot().setup?.playerTuning).toBeUndefined()
     expect(session.snapshot().state?.playerPhysics).toBeUndefined()
     session.setStartGate(() => true)
-    expect(session.snapshot().setup).toMatchObject({ mode: 'time-trial', cupTraining: true, laps: 1 })
+    expect(session.snapshot().setup).toMatchObject({ mode: 'time-trial', cupTraining: true, laps: 2 })
     expect(session.snapshot().state?.vehicles).toHaveLength(1)
     const runId = session.snapshot().runId
     session.advance(3.7, input)
-    for (let lap = 1; lap <= 12; lap++) {
-      session.advance(1 / 60, input)
-      const snapshot = session.snapshot()
-      expect(snapshot.runId).toBe(runId)
-      expect(snapshot.state?.phase).toBe('running')
-      expect(snapshot.result).toBeNull()
-      expect(snapshot.state?.vehicles[0]).toMatchObject({ lap, finishedAt: null })
-      expect(snapshot.telemetry.totalLaps).toBe(lap + 2)
-      expect(snapshot.telemetry.lastLapTime).toBeGreaterThan(0)
-    }
-    const best = session.snapshot().telemetry.bestLapTime
-    expect(best).toBeGreaterThan(0)
+    session.advance(1 / 60, input)
+    expect(session.snapshot()).toMatchObject({ runId, state: { phase: 'running' }, result: null,
+      telemetry: { lap: 1, totalLaps: 2, trainingBestRace: null } })
+    session.advance(1 / 60, input)
+    const finish = session.snapshot()
+    expect(finish).toMatchObject({ runId, state: { phase: 'finished' },
+      result: { practiceOnly: true, outcome: 'finished' }, telemetry: { lap: 2, totalLaps: 2 } })
+    expect(finish.telemetry.bestLapTime).toBeGreaterThan(0)
+    expect(finish.telemetry.trainingBestRace).toBe(finish.result?.playerTime)
+    const { bestLapTime, lastLapTime, trainingLapGap, trainingBestRace } = finish.telemetry
     expect(session.ghostAvailability(circuit, setup)).toEqual({ kind: 'none' })
     expect(session.ghostTime(circuit, setup)).toBeNull()
     expect(session.creatorGhostChallenge(circuit, setup, true)).toBeNull()
@@ -105,13 +103,14 @@ describe('local Cup training session', () => {
     expect(session.proofCaptureResult()).toBeNull()
     session.setPaused(true)
     session.restart()
-    expect(session.snapshot().telemetry).toMatchObject({ lap: 0, bestLapTime: best, trainingLapGap: null })
+    expect(session.snapshot().telemetry).toMatchObject({ lap: 0, bestLapTime, lastLapTime, trainingLapGap, trainingBestRace })
     expect(session.snapshot().runId).not.toBe(runId)
     session.abandon()
     expect(session.snapshot().result).toMatchObject({ practiceOnly: true, outcome: 'abandoned', newRecord: false, highScores: [] })
+    expect(session.snapshot().telemetry.trainingBestRace).toBe(trainingBestRace)
     session.stop()
     session.start(circuit, setup)
-    expect(session.snapshot().telemetry.bestLapTime).toBeNull()
+    expect(session.snapshot().telemetry).toMatchObject({ bestLapTime: null, trainingBestRace: null })
     session.destroy()
     expectNoStorage(h)
   })
@@ -119,7 +118,7 @@ describe('local Cup training session', () => {
   it('drives three complete Starter Circuit laps with stock player physics and no resets', () => {
     const h = harness()
     const { session } = h
-    session.start(circuit, { ...setup, difficulty: 'hard' })
+    session.start(circuit, { ...setup, difficulty: 'hard', laps: 3 })
     session.setStartGate(() => true)
     session.advance(3.7, { ...input, throttle: 0 })
     const runId = session.snapshot().runId
@@ -155,8 +154,8 @@ describe('local Cup training session', () => {
       expect(lap.bestLapTime).toBe(best)
     }
     const final = session.snapshot()
-    expect(final).toMatchObject({ runId, playerRecovered: false, playerRecoveryRevision: 0, result: null })
-    expect(final.state).toMatchObject({ phase: 'running', totalLaps: 5, vehicles: [{ lap: 3, finishedAt: null }] })
+    expect(final).toMatchObject({ runId, playerRecovered: false, playerRecoveryRevision: 0, result: { outcome: 'finished' } })
+    expect(final.state).toMatchObject({ phase: 'finished', totalLaps: 3, vehicles: [{ lap: 3, finishedAt: final.result?.playerTime }] })
     expect(final.state?.playerPhysics).toBeUndefined()
     session.destroy()
     expectNoStorage(h)
@@ -193,11 +192,37 @@ describe('local Cup training session', () => {
         events: [...crossed.events, { type: 'race-finished', reason: 'water' }] }
     }
     const h = harness(step)
-    h.session.start(circuit, setup)
+    h.session.start(circuit, { ...setup, laps: 2 })
     h.session.advance(3.7, input)
     h.session.advance(1 / 60, input)
     expect(h.session.snapshot().result).toMatchObject({ practiceOnly: true, outcome: 'water', playerTime: null })
-    expect(h.session.snapshot().telemetry).toMatchObject({ lastLapTime: null, bestLapTime: null, trainingLapGap: null })
+    expect(h.session.snapshot().telemetry).toMatchObject({ lastLapTime: null, bestLapTime: null, trainingLapGap: null, trainingBestRace: null })
+    h.session.destroy()
+    expectNoStorage(h)
+  })
+
+  it('plays the selected Cup rival and compares cumulative checkpoints on each lap', () => {
+    const h = harness(crossCircuitFinish)
+    const laps = 2
+    h.session.start(circuit, { ...setup, laps })
+    const splits = Array.from({ length: (h.session.snapshot().telemetry.finishGate ?? 1) * laps }, (_, i) => i + 1)
+    const time = splits.length
+    h.session.start(circuit, { ...setup, laps, weeklyGhostName: 'Rival', weeklyGhost: {
+      car: 'red', time, splits, frames: [{ t: 0, x: 100, y: 100, z: 0, angle: 0, structureRunId: null }],
+    } })
+    expect(h.session.snapshot()).toMatchObject({ ghostOrigin: 'weekly', ghostTime: time, ghost: { car: 'red' } })
+    h.session.advance(3.7, input)
+    h.session.advance(1 / 60, input)
+    const first = h.session.snapshot().telemetry
+    expect(first.latestSplit?.lap).toBe(0)
+    expect(first.ghostGap).toBe((first.latestSplit?.time ?? 0) - time / laps)
+    h.session.advance(1 / 60, input)
+    const finish = h.session.snapshot()
+    expect(finish.result?.ghostTime).toBe(time)
+    expect(finish.result?.splits).toEqual([first.latestSplit, finish.telemetry.latestSplit])
+    expect(finish.telemetry.ghostGap).toBe((finish.telemetry.latestSplit?.time ?? 0) - time)
+    h.session.restart()
+    expect(h.session.snapshot()).toMatchObject({ ghostOrigin: 'weekly', ghostTime: time, telemetry: { ghostGap: null } })
     h.session.destroy()
     expectNoStorage(h)
   })
@@ -211,7 +236,7 @@ describe('local Cup training session', () => {
   })
 })
 
-it('keeps training timing bounded with signed deltas against the previous best and invalidates recovered laps', () => {
+it('retains training checkpoints with signed deltas against the previous best and invalidates recovered laps', () => {
   const timing = new LapTiming(undefined, 2, { bestLap: null })
   timing.accept(0, 1, 4)
   timing.accept(0, 2, 10)
@@ -229,12 +254,7 @@ it('keeps training timing bounded with signed deltas against the previous best a
   timing.accept(3, 2, 38)
   expect(timing.lastLap).toBeNull()
   expect(timing.bestLap).toBe(9)
-  for (let lap = 4; lap < 200; lap++) {
-    timing.accept(lap, 1, 38 + (lap - 4) * 8 + 4)
-    timing.accept(lap, 2, 38 + (lap - 4) * 8 + 8)
-  }
-  expect(timing.bestLap).toBe(8)
-  expect(timing.accepted).toHaveLength(2)
+  expect(timing.accepted).toHaveLength(8)
   expect(timing.splits).toHaveLength(0)
-  expect(timing.complete(200)).toBeUndefined()
+  expect(timing.complete(4)).toBeUndefined()
 })

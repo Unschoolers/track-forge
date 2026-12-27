@@ -13,6 +13,7 @@ interface Actions {
   readonly continue: (rival?: VerifiedCupRival) => void
   readonly restart: (attemptId: string, rival?: VerifiedCupRival) => void
   readonly listFriends?: (() => Promise<readonly Friend[]>) | undefined
+  readonly rivalSelected?: (rival: VerifiedCupRival) => void
   readonly pinnedRival?: { readonly attemptId: string; readonly kind: VerifiedCupRival['kind'] } | undefined
   readonly abandon: (attemptId: string) => void
 }
@@ -46,7 +47,7 @@ function appendRaceControl(frame: Frame, status: HTMLElement, control: HTMLButto
 }
 
 function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, entry: { action: string; remaining: number }, start: (rival: VerifiedCupRival) => void): void {
-  const picker = createVerifiedCupRivalPicker('Race', entry.action, start, actions.listFriends)
+  const picker = createVerifiedCupRivalPicker('Race', entry.action, start, actions.listFriends, actions.rivalSelected)
   status.classList.add('visually-hidden')
   status.before(picker.panel)
   appendRaceControl(frame, status, picker.submit, `${entry.remaining} of ${MAX_VERIFIED_CUP_STARTS} runs remaining`)

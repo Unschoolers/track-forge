@@ -24,17 +24,9 @@ export class LapTiming {
   readonly accepted: { lap: number; gate: number; time: number }[] = []
 
   accept(lap: number, gate: number, elapsed: number): void {
-    // Retain at most the current lap's gates in an unbounded training run.
-    // Training never captures replay splits.
-    if (this.training) {
-      if (this.accepted.at(-1)?.lap !== lap) this.accepted.length = 0
-      else if (this.accepted.length >= this.gatesPerLap) this.accepted.shift()
-    }
     this.accepted.push({ lap, gate, time: elapsed })
-    if (!this.training) {
-      if (this.valid) this.splits.push(elapsed)
-      this.gap = this.compareCheckpoint(lap, gate, elapsed)
-    }
+    if (!this.training && this.valid) this.splits.push(elapsed)
+    this.gap = this.compareCheckpoint(lap, gate, elapsed)
     if (gate === this.gatesPerLap) this.finishLap(elapsed)
   }
 
@@ -59,7 +51,7 @@ export class LapTiming {
     this.recover()
     while (this.accepted.at(-1)?.lap === lap) this.accepted.pop()
     const latest = this.accepted.at(-1)
-    this.gap = !this.training && latest ? this.compareCheckpoint(latest.lap, latest.gate, latest.time) : null
+    this.gap = latest ? this.compareCheckpoint(latest.lap, latest.gate, latest.time) : null
   }
 
   currentLap(elapsed: number): number | null {
