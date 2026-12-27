@@ -1,3 +1,4 @@
+import { BillingError } from './billingClient'
 import type { AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from './cloudProgress'
 import type { CloudActivityQueue } from './cloudActivityQueue'
@@ -119,9 +120,10 @@ export class CloudAccountSync {
   private recoverPayments(cloud: CloudProgressPort) {
     const account = cloud.snapshot()
     if (!this.isIdleHome() || !account?.billingAvailable || !cloud.billing) return
-    void cloud.billing.recover().catch(() => {
+    void cloud.billing.recover().catch(error => {
+      if (error instanceof BillingError && error.kind === 'scope') return
       if (cloud.snapshot()?.userId === account.userId)
-        this.dependencies.setNotice('Could not check past purchases. Open the Shop wallet to retry.')
+        this.dependencies.setNotice('Could not check all past purchases. Open the Shop wallet to check status.')
     })
   }
 

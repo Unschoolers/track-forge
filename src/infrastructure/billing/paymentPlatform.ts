@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import type { PaymentPlatform, PaymentProvider, PlayProduct, PlayPurchase } from '../../application/progression/billingClient'
+import { type PaymentPlatform, type PaymentProvider, PlayBillingError, type PlayProduct,
+  type PlayPurchase } from '../../application/progression/billingClient'
 import { androidRelease } from '../updates/androidRelease'
 
 const PLUGIN_NAME = 'TrackForgeBilling'
@@ -36,6 +37,13 @@ function readPurchase(value: unknown): PlayPurchase {
   return { productId, purchaseToken, state, acknowledged, ...(nonBlank(accountId) ? { accountId } : {}) }
 }
 
+function nativeFailure(error: unknown): PlayBillingError {
+  const code = isRecord(error) ? error.code : undefined
+  if (code === 'cancelled' || code === 'already_owned' || code === 'disconnected') return new PlayBillingError(code)
+  if (code === 'product_unavailable' || code === 'not_available') return new PlayBillingError('unavailable')
+  return new PlayBillingError('unknown')
+}
+
 const play: PaymentProvider = {
   kind: 'play',
   async listProducts(productIds) {
@@ -44,7 +52,11 @@ const play: PaymentProvider = {
     return products.map(readProduct)
   },
   async purchase(productId, accountId) {
-    return readPurchase(readRecord(await nativeBilling.purchase({ productId, accountId })).purchase)
+    try {
+      return readPurchase(readRecord(await nativeBilling.purchase({ productId, accountId })).purchase)
+    } catch (error) {
+      throw nativeFailure(error)
+    }
   },
   async listPurchases() {
     const { purchases } = readRecord(await nativeBilling.listPurchases())
@@ -68,7 +80,37 @@ function currentProvider(): PaymentProvider {
   return { kind: 'unavailable' }
 }
 
+function checkoutAttemptKey(owner: string, id: string): string {
+  return `trackforge:checkout:${encodeURIComponent(owner)}:${encodeURIComponent(id)}`
+}
+
+const checkoutAttempts: NonNullable<PaymentPlatform['checkoutAttempts']> = {
+  read(owner, id) {
+    try {
+      const value = window.sessionStorage.getItem(checkoutAttemptKey(owner, id))
+      return value && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value) ? value : undefined
+    } catch {
+      // Browsers may disable tab storage. The client still deduplicates in memory.
+      return undefined
+    }
+  },
+  write(owner, id, requestId) {
+    try {
+      window.sessionStorage.setItem(checkoutAttemptKey(owner, id), requestId)
+    } catch {
+      return undefined
+    }
+  },
+  clear(owner, id) {
+    try {
+      window.sessionStorage.removeItem(checkoutAttemptKey(owner, id))
+    } catch {
+      return undefined
+    }
+  },
+}
+
 /** Resolve the provider on use, after the installed Android release may have loaded. */
 export function paymentPlatform(): PaymentPlatform {
-  return { current: currentProvider }
+  return { current: currentProvider, checkoutAttempts }
 }

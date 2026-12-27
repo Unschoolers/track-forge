@@ -5,10 +5,11 @@ import { decodeReport, type Report } from './analyticsData'
 import { renderCupAnalytics } from './cupAnalytics'
 import { renderReport } from './analyticsCharts'
 import { renderSeasonAnalytics } from './seasonAnalytics'
+import { renderPayments, type PaymentAction } from './payments'
 import './dataAnalytics.css'
 
-type View = Report | 'players' | 'cup' | 'season'
-const views = [['economy', 'Economy'], ['activity', 'Gameplay'], ['players', 'Players'], ['cup', 'Cups'], ['season', 'Season']] as const
+type View = Report | 'players' | 'cup' | 'season' | 'payments'
+const views = [['economy', 'Economy'], ['activity', 'Gameplay'], ['players', 'Players'], ['cup', 'Cups'], ['season', 'Season'], ['payments', 'Payments']] as const
 const periods = [1, 7, 30]
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -27,7 +28,7 @@ function reportPicker(choose: (view: View) => void) {
   return select
 }
 
-export function createDataAnalytics(read: (path: string) => Promise<unknown>, current: () => boolean, metrics?: () => Promise<unknown>, initial: View = 'economy') {
+export function createDataAnalytics(read: (path: string) => Promise<unknown>, current: () => boolean, metrics?: () => Promise<unknown>, initial: View = 'economy', paymentAction?: PaymentAction) {
   const root = createUiSurface('section', 'data-analytics', 'dense')
   const controls = createUiSurface('div', 'data-controls')
   const reports = element('div', 'data-report-controls')
@@ -86,7 +87,8 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
     output.replaceChildren(element('p', 'admin-muted', 'Loading report…'))
     try {
       const query = snapshot ? `report=${selected}` : new URLSearchParams({ report: selected, days: String(days), end: end.value })
-      const value = await read(`analytics?${query}`)
+      const route = selected === 'payments' ? 'billing' : 'analytics'
+      const value = await read(`${route}?${query}`)
       if (active()) output.replaceChildren(render(value, selected, active))
     } catch (error) {
       if (active()) output.replaceChildren(element('p', 'data-warning', error instanceof Error ? error.message : 'Report unavailable.'))
@@ -94,6 +96,7 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
   }
 
   function render(value: unknown, selected: Exclude<View, 'players'>, active: () => boolean) {
+    if (selected === 'payments') return renderPayments(value, active, paymentAction)
     if (selected === 'cup') return renderCupAnalytics(value)
     if (selected === 'season') return renderSeasonAnalytics(value, active, metrics)
     return renderReport(decodeReport(value, selected, days))

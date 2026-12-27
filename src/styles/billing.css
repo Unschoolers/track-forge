@@ -1,19 +1,29 @@
 .billing-offers:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: .5rem;
   width: min(100%, 42rem);
   margin-inline: auto;
   padding: .5rem;
 }
+.billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
 .billing-offers .tf-menu-action {
   min-height: 48px;
-  flex: 1 1 10rem;
   white-space: normal;
 }
+.billing-actions .tf-menu-action { flex: 1 1 10rem; }
 .billing-status {
-  flex-basis: 100%;
+  display: grid;
+  gap: .25rem;
   text-align: center;
-  margin: 0;
+  overflow-wrap: anywhere;
 }
+.billing-actions:empty,
 .billing-status:empty { display: none; }
+.billing-status p { margin: 0; }
+.billing-offers > .tf-menu-action { justify-self: center; }
+.billing-offers[hidden],
+.billing-offers > .tf-menu-action[hidden] { display: none; }

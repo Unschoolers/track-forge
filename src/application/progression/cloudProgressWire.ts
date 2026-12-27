@@ -269,7 +269,7 @@ export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
 
 export interface CloudProgressPort {
   readonly pushNotifications?: import('./pushNotificationPreferences').PushNotificationPreferencesPort
-  readonly billing?: Pick<BillingClient, 'offers' | 'buy' | 'recover'> | undefined
+  readonly billing?: (Pick<BillingClient, 'offers' | 'buy' | 'recover'> & Partial<Pick<BillingClient, 'view' | 'resume'>>) | undefined
   readonly shop?: ShopClient
   recordDrivingTime?(owner: import('./drivingTimeRecorder').DrivingOwner,
     minutes: readonly import('./drivingTimeRecorder').DrivingMinute[]): Promise<void>
