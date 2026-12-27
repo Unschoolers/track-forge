@@ -1,13 +1,15 @@
+import { elevationLight, slopeLightOverlay } from '@/phaser/rendering/lighting'
 import { GROUND_TILE_SIZE as TILE, type GroundTile } from './groundTexture'
 import { createArtCanvas, getSnowGroundArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { appendTriangle, terrainPattern, type ElevationFace, type TerrainBitmapItem } from './terrainBitmapPrimitives'
 import { elevationMaterialForLevel, groupElevationFaces, type ElevationMaterial, type ElevationStrata } from './elevationMaterials'
-import { HILL_FIELD_PADDING, HILL_FIELD_RGBA, HILL_FIELD_STEP, hillFaceOpacity, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField } from './hillMaterialField'
+import { HILL_FIELD_PADDING, HILL_FIELD_RGBA, HILL_FIELD_STEP, hillFaceOpacity, hillFootShade, hillSurfaceHeight, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField, type HillMaterialWeights } from './hillMaterialField'
+import { hillCragField, type HillCragSample } from './hillCragField'
 import { paintSnowGroundTile } from './snowGround'
 
 const FIELD_WORLD_SIZE = HILL_FIELD_PADDING + TILE + HILL_FIELD_PADDING
 const FIELD_SIZE = FIELD_WORLD_SIZE / HILL_FIELD_STEP
-const HILL_EXPOSURE = { day: 4.65, night: 2.65, nightStrata: 0.65 }
+const HILL_EXPOSURE = { day: 4.65, night: 2.65, nightStrata: 0.65, cragLight: 1.05, cragShadow: 0.85 }
 const SHADOW_FEATHER = 5
 
 type ArtCanvas = ReturnType<typeof createArtCanvas>
@@ -71,7 +73,7 @@ function paintUpperHillShadow(target: CanvasRenderingContext2D, items: readonly 
   for (const item of items) {
     if (item.kind === 'hill-upper-shadow') appendTriangle(target, item.triangle)
   }
-  target.fillStyle = night ? 'rgba(13,20,29,0.13)' : 'rgba(21,31,37,0.29)'
+  target.fillStyle = night ? 'rgba(10,18,34,0.17)' : 'rgba(14,27,42,0.32)'
   target.filter = hillShadowFilter(target)
   target.fill()
   target.restore()
@@ -81,45 +83,67 @@ const SNOW_SLOPE = {
   slopeShadow: '38,57,90', slopeLight: '249,252,255', slopeShadowStrength: 0.20, slopeLightStrength: 0.10,
 }
 
-function hillAccentOpacity(strata: ElevationStrata | undefined, weights: ReturnType<typeof hillMaterialWeights>, level: number): number {
+function hillAccentOpacity(strata: ElevationStrata | undefined, weights: HillMaterialWeights, level: number, crag?: HillCragSample): number {
   if (!strata) return 0
+  if (crag) return hillStrataOpacity(strata, crag.height + crag.strataVariation, crag.face)
   const bands = hillStrataOpacity(strata, weights.height, weights.slope)
   const lip = level > 1 ? hillLipOpacity(weights.coverage) * strata.strength : 0
   return Math.max(bands, lip)
 }
 
-function hillMaskWriter(mask: ArtCanvas, values: Uint8ClampedArray, material: HillMaterial, { snow, night }: HillTile, level: number) {
-  const pixels = mask.context.createImageData(FIELD_SIZE, FIELD_SIZE)
+function hillLightingWriter(material: HillMaterial, { snow, night }: HillTile, level: number) {
   const shading = snow ? SNOW_SLOPE : material.shading
   const strata = snow ? undefined : material.strata
   const lightColor = shading.slopeLight.split(',').map(Number)
   const shadowColor = shading.slopeShadow.split(',').map(Number)
   const exposure = HILL_EXPOSURE[night ? 'night' : 'day']
   const accentExposure = night ? HILL_EXPOSURE.nightStrata : 1
+  const ambient = slopeLightOverlay(1, night)
+  const sky = [ambient.color >> 16, (ambient.color >> 8) & 255, ambient.color & 255]
+  const { alpha, max } = HILL_FIELD_RGBA
+  return (pixels: Uint8ClampedArray, offset: number, weights: HillMaterialWeights, crag?: HillCragSample): void => {
+    const light = (weights.light + (crag?.rimLight ?? 0) * HILL_EXPOSURE.cragLight) * shading.slopeLightStrength * exposure
+    const lift = elevationLight(hillSurfaceHeight(level, weights)) * ambient.alpha * (1 - weights.shadow)
+    const contact = hillFootShade(weights) * accentExposure
+    const shadow = contact + (weights.shadow + (crag?.footShadow ?? 0) * HILL_EXPOSURE.cragShadow) * shading.slopeShadowStrength * exposure
+    const accent = hillAccentOpacity(strata, weights, level, crag) * accentExposure
+    const strength = light + shadow + accent + lift
+    for (let c = 0; c < alpha; c++) {
+      pixels[offset + c] = strength > 0
+        ? ((lightColor[c] ?? 0) * light + (shadowColor[c] ?? 0) * shadow +
+          (sky[c] ?? 0) * lift + (strata?.color[c] ?? 0) * accent) / strength
+        : 0
+    }
+    pixels[offset + alpha] = Math.min(1, strength) * max
+  }
+}
+
+function hillMaskWriter(mask: ArtCanvas, values: Uint8ClampedArray, material: HillMaterial, world: HillTile, level: number) {
+  const pixels = mask.context.createImageData(FIELD_SIZE, FIELD_SIZE)
+  const { snow, left, top } = world
+  const crags = !snow && material.relief === 'natural' ? hillCragField(values, FIELD_SIZE, { x: left, y: top }, level) : undefined
+  const writeLighting = hillLightingWriter(material, world, level)
   const { channels, blue, alpha, max } = HILL_FIELD_RGBA
   return (channel: HillMask): void => {
     for (let offset = 0; offset < values.length; offset += channels) {
-      const weights = hillMaterialWeights(values, offset)
+      const crag = crags?.[offset / channels]
+      const weights = crag ?? hillMaterialWeights(values, offset)
       if (channel !== 'lighting') {
         pixels.data[offset] = max
         pixels.data[offset + 1] = max
         pixels.data[offset + blue] = max
-        pixels.data[offset + alpha] = (channel === 'slope' ? hillFaceOpacity(weights.slope, weights.coverage) : weights.coverage) * max
+        pixels.data[offset + alpha] = hillMaskOpacity(channel, weights, crag) * max
         continue
       }
-      const light = weights.light * shading.slopeLightStrength * exposure
-      const shadow = weights.shadow * shading.slopeShadowStrength * exposure
-      const accent = hillAccentOpacity(strata, weights, level) * accentExposure
-      const strength = light + shadow + accent
-      for (let c = 0; c < alpha; c++) {
-        pixels.data[offset + c] = strength > 0
-          ? ((lightColor[c] ?? 0) * light + (shadowColor[c] ?? 0) * shadow + (strata?.color[c] ?? 0) * accent) / strength
-          : 0
-      }
-      pixels.data[offset + alpha] = Math.min(1, strength) * max
+      writeLighting(pixels.data, offset, weights, crag)
     }
     mask.context.putImageData(pixels, 0, 0)
   }
+}
+
+function hillMaskOpacity(channel: Exclude<HillMask, 'lighting'>, weights: HillMaterialWeights, crag?: HillCragSample): number {
+  if (channel === 'coverage') return weights.coverage
+  return crag?.face ?? hillFaceOpacity(weights.slope, weights.coverage)
 }
 
 interface HillTile {
@@ -152,8 +176,11 @@ function fillHillSurface(hill: ArtCanvas, slope: ArtCanvas, material: HillMateri
     if (level > 1) fillTile(context, world, 'rgba(233,247,255,0.22)')
     return false
   }
-  fillTile(context, world, terrainPattern(context, material.plateau))
-  if (night && material.plateau !== world.art.elevationMaterials[0].plateau) fillTile(context, world, 'rgba(8,24,39,0.54)')
+  // Match the ground's world scale without upsampling a 256px overview on the lower terrace.
+  const usesGround = material.plateau === world.art.elevationMaterials[0].plateau
+  const plateau = usesGround && world.art.highResolutionGround ? world.art.highResolutionGround : material.plateau
+  fillTile(context, world, terrainPattern(context, plateau))
+  if (night && !usesGround) fillTile(context, world, 'rgba(8,24,39,0.54)')
   fillTile(context, world, material.shading.plateauGlaze)
   if (material.plateau === material.slope) return false
   setHillTransform(slope.context, world)

@@ -72,6 +72,9 @@ describe('elevation material selection', () => {
         const levels = createElevationMaterials(swatches.ground, ...hills)
         const lower = elevationMaterialForLevel(levels, 1)
         const summit = elevationMaterialForLevel(levels, 2)
+        const style = environment === 'grass' || environment === 'desert' ? 'natural' : undefined
+        expect(lower.relief).toBe(style)
+        expect(summit.relief).toBe(style)
         expect(lower.shading).toBe(raised)
         expect(summit.shading.plateauGlaze).not.toBe(lower.shading.plateauGlaze)
         expect(summit.strata?.bands.length).toBeGreaterThan(1)

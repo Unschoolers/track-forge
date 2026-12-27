@@ -78,9 +78,11 @@ function hillChannelByte(fraction: number, buckets: number): number {
   return Math.round(sample * HILL_FIELD_RGBA.max / buckets)
 }
 
-export function hillMaterialWeights(field: Uint8ClampedArray, offset: number): {
+export interface HillMaterialWeights {
   readonly coverage: number; readonly slope: number; readonly light: number; readonly shadow: number; readonly height: number
-} {
+}
+
+export function hillMaterialWeights(field: Uint8ClampedArray, offset: number): HillMaterialWeights {
   const alpha = field[offset + HILL_FIELD_RGBA.alpha] ?? 0
   if (alpha === 0) return { coverage: 0, slope: 0, light: 0, shadow: 0, height: 0 }
   const edge = Math.max(0, Math.min(1, (alpha / HILL_FIELD_RGBA.max - 0.42) / 0.48))
@@ -96,6 +98,20 @@ export function hillMaterialWeights(field: Uint8ClampedArray, offset: number): {
 }
 /** Expose a strip of the face around steep steps even when the underlying
  * mesh sampled only the plateau. Flat interiors stay clear of the rock. */
+
+/** The blue channel encodes height relative to the current terrace only on
+ * slope pixels. The remaining weight belongs to its flat, full-height top. */
+export function hillSurfaceHeight(level: number, weights: HillMaterialWeights): number {
+  const step = WORLD_ELEVATION.levelHeight
+  return level * step - weights.slope * (step - weights.height)
+}
+
+/** Darkest at the foot of a rise, stronger on faces looking away from the sun. */
+export function hillFootShade(weights: HillMaterialWeights): number {
+  const foot = 1 - weights.height / WORLD_ELEVATION.levelHeight
+  return weights.slope * foot * foot * (0.13 + 0.15 * weights.shadow)
+}
+
 export function hillFaceOpacity(slope: number, coverage: number): number {
   const edge = 4 * coverage * (1 - coverage)
   return Math.min(1, Math.max(edge, slope * 1.35))

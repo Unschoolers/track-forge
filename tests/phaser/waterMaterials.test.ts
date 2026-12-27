@@ -3,6 +3,8 @@ import { GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
 import { waterShoreDistanceField } from '@/presentation/environments/waterMaterials'
 import { WATER_SHALLOW_RADIUS } from '@/presentation/environments/terrainBitmapPrimitives'
 import { shorelineVariation } from '@/presentation/environments/shorelineMaterials'
+import { shorelineDetails } from '@/presentation/environments/shorelineDetails'
+import { CITY_TERRAIN_ART, DESERT_TERRAIN_ART, KIDS_ROOM_TERRAIN_ART, MEADOW_TERRAIN_ART } from '@/presentation/environments/bitmapTerrainPalette'
 
 describe('bitmap water material field', () => {
   it('shares both interpolation columns at a negative tile seam', () => {
@@ -37,5 +39,31 @@ describe('bitmap water material field', () => {
     expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(0.6)
     expect(values.every(value => value >= 0 && value <= 1)).toBe(true)
     expect(values.every((value, index) => Math.abs(value - (values[index + 1] ?? value)) < 0.05)).toBe(true)
+  })
+})
+
+describe('shoreline accents', () => {
+  it('shares the same sparse world-space stamps across adjacent tile bakes', () => {
+    const shores = Array.from({ length: 8 }, (_, index) => {
+      const y = index * 32 + 16
+      return { start: { x: -320, y }, end: { x: 320, y } }
+    })
+    const left = shorelineDetails(shores, { x: -1, y: 0 })
+    const right = shorelineDetails(shores, { x: 0, y: 0 })
+    const nearSeam = (detail: { x: number }) => Math.abs(detail.x) <= 8
+    expect(left.filter(nearSeam).length).toBeGreaterThan(0)
+    expect(left.filter(nearSeam)).toEqual(right.filter(nearSeam))
+    expect(right).toEqual(shorelineDetails([...shores].reverse(), { x: 0, y: 0 }))
+    expect(shorelineDetails(shores, { x: 8, y: 0 })).toEqual([])
+  })
+
+  it('keeps vegetation on meadow shores and keeps built rims clear of accents', () => {
+    for (const mode of ['day', 'night'] as const) {
+      expect(MEADOW_TERRAIN_ART[mode].shoreDetails.reeds).toHaveLength(2)
+      expect(DESERT_TERRAIN_ART[mode].shoreDetails).toHaveProperty('stone')
+      expect(DESERT_TERRAIN_ART[mode].shoreDetails).not.toHaveProperty('reeds')
+      expect(CITY_TERRAIN_ART[mode]).not.toHaveProperty('shoreDetails')
+      expect(KIDS_ROOM_TERRAIN_ART[mode]).not.toHaveProperty('shoreDetails')
+    }
   })
 })

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { requireFixture } from '../fixtures/requireFixture'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import {
@@ -8,7 +9,7 @@ import {
   type RoadRibbonQuad,
 } from '@/presentation/environments/roadRibbonQuads'
 import { createEditorRoadBitmapLayers } from '@/presentation/environments/meadowBitmapTiles'
-import { paintRoadShoulders } from '@/presentation/environments/roadShoulder'
+import { paintGradeShoulder, paintRoadShoulders } from '@/presentation/environments/roadShoulder'
 
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   getEnvironmentBitmapArt: () => ({ daylight: {} }),
@@ -71,14 +72,13 @@ describe('paintRoadShoulders', () => {
     paintRoadShoulders(context, [straightQuad()], strip)
 
     expect(pattern.setTransform).toHaveBeenCalledTimes(2)
-    expect(transforms[0]?.a).toBeCloseTo(0)
-    expect(transforms[0]?.b).toBeCloseTo(14 / 64)
-    expect(transforms[0]?.c).toBeCloseTo(0.25)
-    expect(transforms[0]?.d).toBeCloseTo(0)
-    expect(transforms[1]?.a).toBeCloseTo(0)
-    expect(transforms[1]?.b).toBeCloseTo(-14 / 64)
-    expect(transforms[1]?.c).toBeCloseTo(0.25)
-    expect(transforms[1]?.d).toBeCloseTo(0)
+    for (const [index, sign] of [1, -1].entries()) {
+      const transform = requireFixture(transforms[index])
+      expect(transform.a).toBeCloseTo(0)
+      expect(transform.b).toBeCloseTo(sign * 14 / 64)
+      expect(transform.c).toBeCloseTo(0.25)
+      expect(transform.d).toBeCloseTo(0)
+    }
     expect(paths).toHaveLength(2)
     expect(paths[0]?.[1]).toBeCloseTo(35.5)
     expect(paths[0]?.[5]).toBeCloseTo(36 + 12.25)
@@ -118,12 +118,18 @@ describe('paintRoadShoulders', () => {
     const { context, transforms, paths } = recordingContext()
     paintRoadShoulders(context, quads, strip)
 
-    expect(transforms[0]?.e).toBeCloseTo(transforms[2]?.e ?? Number.NaN)
-    expect(transforms[0]?.f).toBeCloseTo(transforms[2]?.f ?? Number.NaN)
-    expect(paths[0]?.[2]).toBeCloseTo(paths[2]?.[0] ?? Number.NaN)
-    expect(paths[0]?.[3]).toBeCloseTo(paths[2]?.[1] ?? Number.NaN)
-    expect(paths[0]?.[4]).toBeCloseTo(paths[2]?.[6] ?? Number.NaN)
-    expect(paths[0]?.[5]).toBeCloseTo(paths[2]?.[7] ?? Number.NaN)
+    const current = requireFixture(transforms[0])
+    const next = requireFixture(transforms[2])
+    expect(current.e).toBeCloseTo(requireFixture(next.e))
+    expect(current.f).toBeCloseTo(requireFixture(next.f))
+    for (const side of [0, 1]) {
+      const near = requireFixture(paths[side])
+      const far = requireFixture(paths[side + 2])
+      expect(near[2]).toBeCloseTo(requireFixture(far[0]))
+      expect(near[3]).toBeCloseTo(requireFixture(far[1]))
+      expect(near[4]).toBeCloseTo(requireFixture(far[6]))
+      expect(near[5]).toBeCloseTo(requireFixture(far[7]))
+    }
   })
 
   it('skips degenerate quads and rejects a malformed source strip', () => {
@@ -134,6 +140,21 @@ describe('paintRoadShoulders', () => {
     const malformed = document.createElement('canvas')
     malformed.width = STRIP_WIDTH - 1
     expect(() => paintRoadShoulders(context, [quad], malformed)).toThrow('Unexpected road shoulder strip dimensions')
+  })
+
+  it('bevels uphill and downhill surface shoulders equally, leaving flats and ramps clear', () => {
+    const { context, paths } = recordingContext()
+    const quad = straightQuad()
+    paintGradeShoulder(context, quad, 'grass', false)
+    paintGradeShoulder(context, { ...quad, grade: 0.25, from: { ...quad.from, structure: 'jump' } }, 'grass', false)
+    paintGradeShoulder(context, { ...quad, grade: 0.25, to: { ...quad.to, structure: 'overpass' } }, 'grass', false)
+    expect(paths).toHaveLength(0)
+    paintGradeShoulder(context, { ...quad, grade: 0.25 }, 'grass', false)
+    const uphill = paths.splice(0)
+    expect(uphill).toHaveLength(6)
+    paintGradeShoulder(context, { ...quad, grade: -0.25 }, 'grass', true)
+    expect(paths).toEqual(uphill)
+    expect(context.restore).toHaveBeenCalledTimes(2)
   })
 
   it('refreshes the edited shoreline without evicting distant road tiles', () => {
@@ -149,14 +170,14 @@ describe('paintRoadShoulders', () => {
         points: [{ x: 0, y: 115, surface: 'street' }, { x: 1200, y: 115, surface: 'street' }],
         terrain: { cellSize: 32, cells: [{ column, row: 5, kind: 'water' }] },
       })
-      return createEditorRoadBitmapLayers(geometry, false, 'grass', 'local-ground')?.road
+      const layers = requireFixture(createEditorRoadBitmapLayers(geometry, false, 'grass', 'local-ground'))
+      const key = requireFixture(layers.road.tileContentKey)
+      return (id: string) => requireFixture(key.call(layers.road, id))
     }
-    const before = tiles(3)
-    const after = tiles(4)
-    expect(before?.tileContentKey?.('0:0')).toBeDefined()
-    expect(before?.tileContentKey?.('0:0')).not.toBe(after?.tileContentKey?.('0:0'))
-    expect(before?.tileContentKey?.('3:0')).toBeDefined()
-    expect(before?.tileContentKey?.('3:0')).toBe(after?.tileContentKey?.('3:0'))
+    const originalKey = tiles(3)
+    const editedKey = tiles(4)
+    expect(originalKey('0:0')).not.toBe(editedKey('0:0'))
+    expect(originalKey('3:0')).toBe(editedKey('3:0'))
   })
 
   it('keeps shoulders off elevated spans and out of water without clipping the subsequent pavement', () => {

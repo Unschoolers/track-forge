@@ -1,7 +1,7 @@
 import { appendTriangle, paintHillContact, repeatPattern, WATER_SHALLOW_RADIUS, type BankSegment, type ElevationFace, type TerrainBitmapItem } from './terrainBitmapPrimitives'
 export { WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS } from './terrainBitmapPrimitives'
 import { lightSurface } from './daylightArt'
-import { fillRoadPolygon, paintRoadShoulders, shoulderLandClip } from './roadShoulder'
+import { fillRoadPolygon, paintGradeShoulder, paintRoadShoulders, shoulderLandClip } from './roadShoulder'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import type { SurfaceId, Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -19,6 +19,7 @@ import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
 import { roadGradeLight } from './roadGradeTreatment'
 import { BRIDGE_THEMES, bridgePaintCommands, bridgeRimPolygons, paintBridgeCanvas } from './bridgeMaterials'
+import { BRIDGE_PIER_FOOT_RADIUS } from './bridgePrimitives'
 import { elevationLevelForHeight } from './elevationMaterials'
 import { HILL_FIELD_PADDING } from './hillMaterialField'
 import { hillShadowFilter, paintHillBitmap } from './hillBitmapPaint'
@@ -305,7 +306,7 @@ function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentB
     pattern.setTransform(transform)
     context.fillStyle = pattern
     fillRoadPolygon(context, quad.road)
-    const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night)
+    const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night, quad.terrainHeight)
     if (alpha > 0) {
       context.fillStyle = `rgba(${color >> 16},${(color >> 8) & 255},${color & 255},${alpha})`
       fillRoadPolygon(context, quad.road)
@@ -343,22 +344,25 @@ function paintThemedRoadBase(context: CanvasRenderingContext2D, items: readonly 
 
 /** Race tiles own the shoulders and opaque base too, including pixels
  * between antialiased texture quads. Editor tiles remain overlays. */
-function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, night: boolean, theme?: RacePaintTheme, painterKey = ''): BakeableBitmapTiles {
+function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme, mode: 'editor' | 'overlay' | 'race'): BakeableBitmapTiles {
+  const { night, environment } = theme
+  const complete = mode === 'race'
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   const { daylight } = art
   const land = daylight ? shoulderLandClip(geometry) : undefined
-  const shoreline = land && painterKey ? editorWaterIndex(geometry) : undefined
-  const index = indexBitmapItems(quads, quad => theme ? quad.edge : quad.road, theme ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0)
+  const shoreline = land && mode === 'editor' ? editorWaterIndex(geometry) : undefined
+  const index = indexBitmapItems(quads, quad => quad.edge, complete ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
-  const identity = `road:${painterKey}:${night}:${repeat}`
+  const identity = `road:${environment}:${mode}:${night}:${repeat}`
   const tileIdentity = (key: string) => {
     const shore = shoreline?.get(key)
     return shore ? `${identity}:${JSON.stringify(shore)}` : identity
   }
   return new CachedBitmapTiles(index, (context, items, tile) => {
-    if (theme) paintThemedRoadBase(context, items, geometry, theme)
+    if (complete) paintThemedRoadBase(context, items, geometry, theme)
     if (daylight) paintRoadShoulders(context, items, daylight.shoulder, loopLength, land)
+    for (const quad of items) if (quad.terrainHeight) paintGradeShoulder(context, quad, environment, night)
     const paint = roadPatternPainter(context, art, repeat, night)
     for (const quad of items) paint(quad)
     if (daylight) lightSurface(context, daylight, tile)
@@ -464,7 +468,7 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
 }): BakeableBitmapTiles | undefined {
   const items = complete ? primitives : bridgeBitmapPrimitives(primitives, approach)
   if (items.length === 0) return undefined
-  const index = indexBitmapItems(items, bridgeBitmapPoints, complete ? 12 : 5)
+  const index = indexBitmapItems(items, bridgeBitmapPoints, complete ? BRIDGE_PIER_FOOT_RADIUS : 5)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   return new CachedBitmapTiles(index, (context, visible, tile) => {
     const paintRoad = roadPatternPainter(context, art, repeat, night)
@@ -591,8 +595,8 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   night?: boolean | undefined
   snow?: boolean | undefined
 }): void {
-  paintTerrainShadows(context, items, night)
   paintWaterAndBanks(context, items, art, tile)
+  paintTerrainShadows(context, items, night)
   const faces = items.filter((item): item is ElevationFace => item.kind === 'slope' || item.kind === 'hill-mask')
   // A subtle contact shadow uses the same rounded bank as water; the
   // continuous field owns all interior rock and lighting transitions.
@@ -602,7 +606,7 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
 }
 
 function paintTerrainShadows(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], night: boolean): void {
-  // Projected shadows were beneath the existing textured terrain overlay.
+  // Project after water so cliffs also shade the shore and the shallows.
   // One combined path avoids double darkening on internal triangle edges.
   if (items.some(item => item.kind === 'hill-shadow' || item.kind === 'hill-upper-shadow' || item.kind === 'hill-upper-ground-shadow')) {
     context.save()
@@ -612,7 +616,7 @@ function paintTerrainShadows(context: CanvasRenderingContext2D, items: readonly 
         appendTriangle(context, item.triangle)
       }
     }
-    context.fillStyle = night ? 'rgba(8,18,13,0.10)' : 'rgba(8,18,13,0.22)'
+    context.fillStyle = night ? 'rgba(8,16,30,0.14)' : 'rgba(10,23,35,0.27)'
     context.filter = hillShadowFilter(context)
     context.fill()
     context.restore()
@@ -663,7 +667,7 @@ export function createEditorRoadBitmapLayers(geometry: TrackGeometry, night: boo
   if (!art) return undefined
   const bridge = buildBridgePresentation(geometry, shadowMode)
   return {
-    road: roadTiles(geometry, art, night, undefined, environment),
+    road: roadTiles(geometry, art, { night, environment }, 'editor'),
     bridgeApproach: bridgeTiles(bridge, geometry, art, { environment, night, approach: true }),
     bridgeDeck: bridgeTiles(bridge, geometry, art, { environment, night, approach: false }),
   }
@@ -681,7 +685,7 @@ export function createMeadowBitmapLayers(geometry: TrackGeometry, night: boolean
   if (!art) return undefined
   const bridge = buildBridgePresentation(geometry, shadowMode)
   return {
-    road: roadTiles(geometry, art, night),
+    road: roadTiles(geometry, art, { night, environment }, 'overlay'),
     terrain: terrainTiles(geometry, art, undefined, { part: 'all', limit: BITMAP_TILE_LIMIT, regionalCache: undefined, minimumZoom: 0.18, night }),
     bridgeApproach: bridgeTiles(bridge, geometry, art, { environment, night, approach: true }),
     bridgeDeck: bridgeTiles(bridge, geometry, art, { environment, night, approach: false }),
@@ -701,7 +705,7 @@ export function createRaceBitmapLayers(geometry: TrackGeometry, night: boolean, 
   const theme = { environment, night, snow }
   const passes = bridgeRenderPasses(buildBridgePresentation(geometry))
   return {
-    road: roadTiles(geometry, art, night, theme),
+    road: roadTiles(geometry, art, theme, 'race'),
     terrain: terrainTiles(geometry, art, theme),
     bridgeApproach: bridgeTiles([...passes.underlay, ...passes.rampApproach], geometry, art, { environment, night, approach: true, complete: true }),
     bridgeDeck: bridgeTiles(passes.deck, geometry, art, { environment, night, approach: false, complete: true }),

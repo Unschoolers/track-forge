@@ -33,27 +33,27 @@ export const BRIDGE_THEMES = {
   grass: {
     day: { edge: 0x9b8c6b, face: 0x5e624c, support: 0x777b69, rail: 0x855b39, highlight: 0xd0a16a, seam: 0x493d30, hardware: 0x49372b },
     night: { edge: 0x515446, face: 0x303c34, support: 0x444f43, rail: 0x674c37, highlight: 0x9e825e, seam: 0x272c27, hardware: 0x302d27 },
-    railSpacing: 24, pierWidth: 9, pierSeams: [0.42, 0.68],
+    railSpacing: 24, pierWidth: 15, pierSeams: [0.42, 0.68],
   },
   desert: {
     day: { edge: 0xd1b07c, face: 0x9c6948, support: 0xb38a5e, rail: 0xcba16d, highlight: 0xf4d3a1, seam: 0x856443, hardware: 0x99744b },
     night: { edge: 0x75624e, face: 0x52453b, support: 0x6c5848, rail: 0x927758, highlight: 0xbba17d, seam: 0x403730, hardware: 0x665440 },
-    railSpacing: 18, pierWidth: 12, pierSeams: [0.32, 0.56, 0.76],
+    railSpacing: 18, pierWidth: 16, pierSeams: [0.32, 0.56, 0.76],
   },
   cityscape: {
     day: { edge: 0x839298, face: 0x46535b, support: 0x828a88, rail: 0x415b6b, highlight: 0xc7d4d5, seam: 0x252e34, hardware: 0xa68160 },
     night: { edge: 0x485963, face: 0x222f39, support: 0x46565c, rail: 0x344e60, highlight: 0x91a6b0, seam: 0x17242f, hardware: 0x765b46 },
-    railSpacing: 30, pierWidth: 13, pierSeams: [0.60],
+    railSpacing: 30, pierWidth: 18, pierSeams: [0.60],
   },
   'kids-room': {
     day: { edge: 0xc8a46e, face: 0x9b614b, support: 0xb56e48, rail: 0xb94e48, highlight: 0xf6cd74, seam: 0x455975, hardware: 0x3d82af },
     night: { edge: 0x73604e, face: 0x593d43, support: 0x744d40, rail: 0x874b52, highlight: 0xc6a66d, seam: 0x28394f, hardware: 0x376487 },
-    railSpacing: 24, pierWidth: 13, pierSeams: [0.32, 0.64],
+    railSpacing: 24, pierWidth: 17, pierSeams: [0.32, 0.64],
   },
 } as const satisfies Record<TrackEnvironmentId, BridgeTheme>
 
 const BRIDGE_RIM_WIDTH = 12
-const RAIL_TRIM_INSET = 2
+const RAIL_TRIM_INSET = 3
 const CANONICAL_SHOULDER = (ROAD_GEOMETRY.edgeWidth - ROAD_GEOMETRY.surfaceWidth) / 2
 
 /** Expand only the artwork outward from a canonical road edge. */
@@ -112,10 +112,12 @@ function spanNormal(start: Vector2, end: Vector2): Vector2 {
 }
 
 const PIER_PAINT = {
-  plinthStart: 0.83,
-  groundShadow: { overhang: 2.5, thickness: 6, alpha: 0.36 },
-  lightFace: { offset: 1.8, inset: 4 },
-  shine: { offset: 2.8, thickness: 1.2, alpha: 0.5 },
+  abutmentExtraWidth: 4,
+  collarDepth: 0.21,
+  plinthStart: 0.76,
+  groundShadow: { overhang: 2.5, thickness: 7, alpha: 0.59 },
+  lightFace: { offset: 2.1, inset: 6 },
+  shine: { offset: 3.6, thickness: 1.7, alpha: 0.72 },
   seam: { inset: 0.25, thickness: 1.3, alpha: 0.72 },
   plinth: { overhang: 1.5, top: 1.7, base: 1.4, baseAlpha: 0.76 },
 } as const
@@ -123,8 +125,8 @@ const PIER_PAINT = {
 function appendPier(primitive: Extract<BridgePrimitive, { start: Vector2 }>, theme: BridgeTheme, palette: BridgePalette, line: BridgeLinePainter): void {
   const { start, end } = primitive
   const normal = spanNormal(start, end)
-  const width = theme.pierWidth
-  const { plinthStart, groundShadow, lightFace, shine, seam, plinth } = PIER_PAINT
+  const { abutmentExtraWidth, collarDepth, plinthStart, groundShadow, lightFace, shine, seam, plinth } = PIER_PAINT
+  const width = theme.pierWidth + (primitive.kind === 'abutment' ? abutmentExtraWidth : 0)
   const halfWidth = width / 2
   const foot = lerp(start, end, plinthStart)
   const crossbar = (point: Vector2, half: number, thickness: number, color: number, alpha = 1) =>
@@ -137,6 +139,9 @@ function appendPier(primitive: Extract<BridgePrimitive, { start: Vector2 }>, the
   for (const fraction of theme.pierSeams) {
     crossbar(lerp(start, end, fraction), halfWidth - seam.inset, seam.thickness, palette.hardware, seam.alpha)
   }
+  const collar = lerp(start, end, collarDepth)
+  line(start, collar, width + plinth.overhang, palette.face)
+  crossbar(collar, halfWidth, plinth.top, palette.edge)
   line(foot, end, (halfWidth + plinth.overhang) * 2, palette.face)
   crossbar(foot, halfWidth + plinth.overhang, plinth.top, palette.edge)
   crossbar(end, halfWidth + plinth.overhang, plinth.base, palette.seam, plinth.baseAlpha)
@@ -144,7 +149,7 @@ function appendPier(primitive: Extract<BridgePrimitive, { start: Vector2 }>, the
 
 const RAIL_TRIM = {
   shadeWidth: 2.6, shineWidth: 1, shineOffset: 0.72,
-  postHalfWidth: 2, postThickness: 4.5, boltThickness: 1.2,
+  postHalfWidth: 2.8, postThickness: 6, boltThickness: 1.5,
 } as const
 
 function appendRail(primitive: Extract<BridgePrimitive, { start: Vector2 }>, theme: BridgeTheme, palette: BridgePalette, line: BridgeLinePainter): void {
@@ -164,7 +169,8 @@ function appendRail(primitive: Extract<BridgePrimitive, { start: Vector2 }>, the
 function appendBridgeLine(primitive: Extract<BridgePrimitive, { start: Vector2 }>, theme: BridgeTheme, palette: BridgePalette,
   { spec, night, line }: { spec: ReturnType<typeof roadColorsForEnvironment>; night: boolean; line: BridgeLinePainter }): void {
   switch (primitive.kind) {
-    case 'pillar': appendPier(primitive, theme, palette, line); break
+    case 'pillar':
+    case 'abutment': appendPier(primitive, theme, palette, line); break
     case 'marking':
       line(primitive.start, primitive.end, primitive.surface === 'street' ? 2.4 : 1.7, hex(night ? spec.nightStripe : spec.stripe), 0.8)
       break
@@ -182,6 +188,18 @@ interface BridgePolygonStyle {
   readonly loopLength: number | undefined
 }
 
+const SHADOW_ALPHA = {
+  bridge: { day: { 'shadow-soft': 0.20, 'shadow-core': 0.44 }, night: { 'shadow-soft': 0.08, 'shadow-core': 0.17 } },
+  jump: { day: { 'shadow-soft': 0.15, 'shadow-core': 0.29 }, night: { 'shadow-soft': 0, 'shadow-core': 0 } },
+} as const
+
+function appendBridgeShadow(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, night: boolean, commands: BridgePaintCommand[]): void {
+  const { kind, jump, polygon } = primitive
+  if (kind !== 'shadow-soft' && kind !== 'shadow-core') return
+  const alpha = SHADOW_ALPHA[jump ? 'jump' : 'bridge'][night ? 'night' : 'day'][kind]
+  if (alpha > 0) commands.push({ kind: 'fill', polygon, color: 0x050807, alpha })
+}
+
 function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, style: BridgePolygonStyle,
   commands: BridgePaintCommand[], line: BridgeLinePainter): void {
   const { palette, night } = style
@@ -191,15 +209,15 @@ function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: read
     commands.push({ kind: 'fill', polygon: [lerp(faceA, faceD, start), lerp(faceB, faceC, start), lerp(faceB, faceC, end), lerp(faceA, faceD, end)], color, alpha })
   }
   switch (primitive.kind) {
-    case 'shadow-soft': if (!night) fill(0x050807, 0.15); break
-    case 'shadow-core': if (!night) fill(0x050807, 0.29); break
+    case 'shadow-soft':
+    case 'shadow-core': appendBridgeShadow(primitive, night, commands); break
     case 'side-face':
-      fill(palette.face, night ? 0.94 : 0.90)
-      // Light catches the deck lip; the lower fascia falls into shadow.
-      faceBand(0, 0.13, palette.highlight, night ? 0.28 : 0.50)
-      faceBand(0.13, 0.25, palette.edge, 0.36)
-      faceBand(0.64, 1, palette.seam, night ? 0.40 : 0.28)
-      faceBand(0.90, 1, palette.seam, 0.38)
+      fill(palette.face, 0.97)
+      // Bright top bevel, directional midface, and a deep underside.
+      faceBand(0, 0.14, palette.highlight, night ? 0.46 : 0.72)
+      faceBand(0.14, 0.28, palette.edge, 0.48)
+      faceBand(0.61, 1, palette.seam, 0.68)
+      faceBand(0.83, 1, 0x15161a, 0.57)
       break
     case 'jump-lip': appendJumpMarking(primitive.polygon, style.environment, night, commands); break
     case 'edge': fill(palette.edge); break

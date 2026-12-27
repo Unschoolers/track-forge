@@ -8,7 +8,7 @@ type BridgePolygonKind =
   | 'jump-lip'
   | 'edge'
   | 'surface'
-type BridgeLineKind = 'pillar' | 'marking' | 'wall'
+type BridgeLineKind = 'pillar' | 'abutment' | 'marking' | 'wall'
 
 export interface BridgePrimitiveBase {
   readonly surface: SurfaceId
@@ -39,7 +39,7 @@ export type BridgePrimitive =
   | BridgeLinePrimitive
 
 /** Maximum reach of the painted grounding band across the pier foot. */
-export const BRIDGE_PIER_FOOT_RADIUS = 9
+export const BRIDGE_PIER_FOOT_RADIUS = 14
 
 export type BridgePaintCommand =
   | { readonly kind: 'fill'; readonly polygon: BridgePolygonPrimitive['polygon']; readonly color: number; readonly alpha: number }

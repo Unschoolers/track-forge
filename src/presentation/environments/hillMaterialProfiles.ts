@@ -8,17 +8,18 @@ interface HillMaterialProfile {
   readonly slope: HillSwatch
   readonly glaze?: readonly [day: string, night: string]
   readonly strata?: ElevationStrata
+  readonly relief?: 'natural'
 }
 
 const HILL_MATERIALS: Readonly<Record<TrackEnvironmentId, readonly [HillMaterialProfile, HillMaterialProfile]>> = {
   grass: [
-    { plateau: 'ground', slope: 'face' },
-    { plateau: 'summit', slope: 'face', glaze: ['rgba(222,235,169,0.08)', 'rgba(146,170,148,0.17)'],
+    { plateau: 'ground', slope: 'face', relief: 'natural' },
+    { plateau: 'summit', slope: 'face', relief: 'natural', glaze: ['rgba(222,235,169,0.08)', 'rgba(146,170,148,0.17)'],
       strata: { color: [55, 66, 38], strength: 0.26, bands: [7, 15], halfWidth: 3 } },
   ],
   desert: [
-    { plateau: 'ground', slope: 'face' },
-    { plateau: 'summit', slope: 'face', glaze: ['rgba(255,220,182,0.07)', 'rgba(211,175,135,0.14)'],
+    { plateau: 'ground', slope: 'face', relief: 'natural' },
+    { plateau: 'summit', slope: 'face', relief: 'natural', glaze: ['rgba(255,220,182,0.07)', 'rgba(211,175,135,0.14)'],
       strata: { color: [128, 57, 35], strength: 0.47, bands: [5, 12, 19], halfWidth: 2.6 } },
   ],
   cityscape: [
@@ -46,6 +47,7 @@ export function hillMaterialsForEnvironment<T>(
     slope: swatches[profile.slope],
     shading: profile.glaze ? { ...shading, plateauGlaze: profile.glaze[night ? 1 : 0] } : shading,
     ...(profile.strata ? { strata: profile.strata } : {}),
+    ...(profile.relief ? { relief: profile.relief } : {}),
   })
   return [build(lower), build(upper)]
 }

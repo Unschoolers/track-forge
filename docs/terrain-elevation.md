@@ -87,3 +87,27 @@ shadow. Contact uses the physical grounded state and the same bridge draw
 layer as the projected shadow, so supported cars do not appear airborne. No new textures, moving sun, physics or data
 changes. Verify visual continuity, editor drag latency, and Android frame
 pacing in day/night before release; revert this slice if needed.
+
+## Height cues and Ridge Run
+
+Bitmap hills combine the sampled height within each slope with the height
+of its terrace. A warm daytime lift or a cooler nighttime lift increases
+from ground to summit. Road ribbons reuse the same midpoint height used
+for terrain shadows. The shoulder bevel fades out on flat pavement and is
+omitted on jumps and bridge spans. Lighting is fixed in world space in both
+driving directions.
+
+The upper terrace casts onto the lower one. The ground projection also
+shades water, and a short contact shadow darkens the foot of each rise.
+Grass and Desert use world-aligned rock and shoreline variation. The
+rendering uses the existing terrain masks, road boundaries and texture
+sheets. It adds no simulation state or per-frame terrain sampling.
+
+The circuit in `tests/fixtures/ridgeRun.ts` crosses water and a second road,
+then climbs from 0 to 24 to 48 units and returns through 24 to 0. Drive the
+straight in both directions. Check that the car remains grounded, the summit
+is brighter than the first terrace, and the shadow stays on the same world
+side when driving in reverse. Check both daylight and night at driving zoom.
+
+Run the focused checks with
+`npx vitest run tests/domain/terrainLevelIntegration.test.ts tests/phaser/roadGradeTreatment.test.ts tests/phaser/hillMaterialField.test.ts tests/phaser/roadShoulder.test.ts`.

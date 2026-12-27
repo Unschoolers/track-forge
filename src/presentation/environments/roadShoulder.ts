@@ -1,6 +1,8 @@
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { roadColorsForEnvironment } from './roadMaterials'
 import type { RoadRibbonQuad } from './roadRibbonQuads'
 
 const SIDE_PIXELS = 64
@@ -94,4 +96,28 @@ export function paintRoadShoulders(context: CanvasRenderingContext2D, items: rea
     paintPair(context, quad, pattern, repeat, repeat / strip.height)
   }
   if (land) context.restore()
+}
+
+/** A recessed outer strip and a narrow bevel frame the inclined pavement.
+ * Both stay inside the existing shoulder, fading to zero at each terrace. */
+export function paintGradeShoulder(context: CanvasRenderingContext2D, quad: RoadRibbonQuad,
+  environment: TrackEnvironmentId, night: boolean): void {
+  if (quad.from.structure !== 'surface' || quad.to.structure !== 'surface' || Math.abs(quad.grade) < 0.015) return
+  const colors = roadColorsForEnvironment(quad.surface, environment)
+  const amount = Math.min(1, Math.abs(quad.grade) / Math.atan(0.25))
+  context.save()
+  context.globalAlpha = amount * 0.78
+  for (const [start, end] of SIDES) {
+    context.fillStyle = 'rgba(12,17,24,0.76)'
+    fillRoadPolygon(context, [quad.road[start], quad.road[end], quad.edge[end], quad.edge[start]])
+    context.fillStyle = night ? colors.nightEdge : colors.edge
+    fillRoadPolygon(context, [
+      offset(quad, start, 1), offset(quad, end, 1), offset(quad, end, 4.5), offset(quad, start, 4.5),
+    ])
+    context.fillStyle = night ? 'rgba(206,224,255,0.32)' : 'rgba(255,247,218,0.65)'
+    fillRoadPolygon(context, [
+      offset(quad, start, 1), offset(quad, end, 1), offset(quad, end, 2), offset(quad, start, 2),
+    ])
+  }
+  context.restore()
 }

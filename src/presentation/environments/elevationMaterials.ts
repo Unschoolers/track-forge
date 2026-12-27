@@ -23,6 +23,7 @@ export interface ElevationMaterial<T> {
   readonly slope: T
   readonly shading: ElevationShading
   readonly strata?: ElevationStrata
+  readonly relief?: 'natural'
 }
 
 /** Contiguous levels starting at zero. Each theme supplies ground and two terraces. */

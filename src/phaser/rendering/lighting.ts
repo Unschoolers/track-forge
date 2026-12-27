@@ -27,6 +27,13 @@ export function geometrySlopeLight(gradient: Vector2): number {
   return Math.max(-1, Math.min(1, (incidence - verticalLight) * 2.5))
 }
 
+// A restrained ambient lift tracks the terrain under the surface, independent
+// of camera height. The same ramp is used on the hillside and its pavement.
+export function elevationLight(height: number): number {
+  const fraction = (height - WORLD_ELEVATION.baseHeight) / (2 * WORLD_ELEVATION.levelHeight)
+  return Math.max(0, Math.min(1, fraction)) * 0.47
+}
+
 export function slopeLightOverlay(shade: number, night: boolean): { readonly color: number; readonly alpha: number } {
   const strength = Math.max(-1, Math.min(1, shade))
   return strength >= 0

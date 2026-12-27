@@ -3,6 +3,7 @@ import type { BitmapTerrainPalette } from './bitmapTerrainPalette'
 import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
 import { paintHarborOilSlicks } from './harborOilSlicks'
 import { createArtCanvas, type EnvironmentBitmapArt } from './meadowBitmapArt'
+import { paintShorelineDetails } from './shorelineDetails'
 import { shorelineVariation } from './shorelineMaterials'
 import { type BankSegment, type TerrainBitmapItem, WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS, appendTriangle, repeatPattern, terrainPattern } from './terrainBitmapPrimitives'
 
@@ -79,11 +80,13 @@ function bankPixels(data: Uint8ClampedArray, palette: BitmapTerrainPalette): Sho
   const dry = colorFromHex(palette.outerBank)
   const wet = colorFromHex(palette.wetBank)
   const radius = WATER_BANK_RADIUS * (palette.bankScale ?? 1)
+  const natural = Boolean(palette.shoreDetails)
   return (offset, distance, variation) => {
     const falloff = distance / (radius * (1 - palette.shore.variation * variation))
-    const moisture = 1 - smoothUnit(falloff * (1.9 + variation * 0.65))
+    const breakup = natural ? 1 - variation * 0.38 : 1
+    const moisture = (1 - smoothUnit(falloff * (1.55 + variation))) * breakup
     mixPixel(data, offset, dry, wet, moisture)
-    data[offset + 3] = 255 * palette.shore.bankOpacity * (1 - smoothUnit(falloff))
+    data[offset + 3] = 255 * palette.shore.bankOpacity * (1 - smoothUnit(falloff)) * breakup
   }
 }
 
@@ -94,16 +97,21 @@ function shallowPixels(data: Uint8ClampedArray, palette: BitmapTerrainPalette): 
   const pale = colorFromHex(paleHex)
   const edge = colorFromHex(palette.waterEdge ?? palette.contact)
   const radius = WATER_SHALLOW_RADIUS * (palette.shallowScale ?? 1)
+  const natural = Boolean(palette.shoreDetails)
   return (offset, distance, variation) => {
     const depth = distance / (radius * (1 - palette.shore.variation * variation * 0.75))
-    const near = 1 - smoothUnit(distance / 3.4)
+    const near = 1 - smoothUnit(distance / (natural ? 2.5 + 6 * variation : 3.4))
     if (depth > 0.43) mixPixel(data, offset, mid, deep, smoothUnit((depth - 0.43) / 0.57))
     else mixPixel(data, offset, pale, mid, smoothUnit(depth / 0.43))
     const contact = palette.shore.contact * near * (0.4 + variation * 0.6)
     data[offset] = (data[offset] ?? 0) * (1 - contact) + edge[0] * contact
     data[offset + 1] = (data[offset + 1] ?? 0) * (1 - contact) + edge[1] * contact
     data[offset + 2] = (data[offset + 2] ?? 0) * (1 - contact) + edge[2] * contact
-    data[offset + 3] = 255 * palette.shore.shallowOpacity * (1 - smoothUnit(depth))
+    const shelf = palette.shore.shallowOpacity * (1 - smoothUnit(depth))
+    // A thin strip of submerged bank breaks up long edges without extending
+    // the water mask onto land or tinting the full width of a channel.
+    const opacity = natural ? shelf + (0.86 - shelf) * near : shelf
+    data[offset + 3] = 255 * opacity
   }
 }
 
@@ -209,9 +217,10 @@ export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: rea
   const origin = fieldOrigin(tile)
   const field = banks.length ? waterShoreDistanceField(banks, tile) : undefined
   if (field) paintTexturedBank(context, field, origin, art)
+  const palette = art.terrainPalette
+  if (palette.shoreDetails) paintShorelineDetails(context, banks, tile, palette.shoreDetails)
   if (!water.length) return
 
-  const palette = art.terrainPalette
   context.save()
   context.beginPath()
   for (const item of water) appendTriangle(context, item.triangle)

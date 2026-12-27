@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { HILL_FIELD_PADDING, HILL_FIELD_STEP, hillFaceOpacity, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField } from '@/presentation/environments/hillMaterialField'
+import { HILL_FIELD_PADDING, HILL_FIELD_STEP, hillFaceOpacity, hillFootShade, hillSurfaceHeight, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField } from '@/presentation/environments/hillMaterialField'
+import { elevationLight } from '@/phaser/rendering/lighting'
+import { hillCragField, hillCragSample } from '@/presentation/environments/hillCragField'
 
 function raster(width: number, height: number, pixel: (x: number, y: number) => readonly number[]): Uint8ClampedArray {
   const data = new Uint8ClampedArray(width * height * 4)
@@ -23,6 +25,22 @@ describe('continuous mountain material field', () => {
     expect(at(19).light).toBe(at(19).slope)
     expect(at(19).height).toBeCloseTo(12, 0)
     expect(at(19).coverage).toBe(1)
+  })
+
+  it('lights consecutive terraces continuously and keeps contact shade at their feet', () => {
+    const foot = { slope: 1, height: 0, coverage: 1, shadow: 0, light: 0 }
+    const flat = { ...foot, slope: 0 }
+    const half = { ...foot, height: 12 }
+    const samples = [[1, foot], [1, half], [1, flat], [2, foot], [2, half], [2, flat]] as const
+    const heights = samples.map(([level, weights]) => hillSurfaceHeight(level, weights))
+    expect(heights).toEqual([0, 12, 24, 24, 36, 48])
+    expect(heights.map(elevationLight)).toEqual([...heights.map(elevationLight)].sort((a, b) => a - b))
+    expect(elevationLight(0)).toBe(0)
+    expect(elevationLight(24)).toBeGreaterThan(0)
+    expect(elevationLight(48)).toBeGreaterThan(elevationLight(24))
+    expect(hillFootShade(flat)).toBe(0)
+    expect(hillFootShade(foot)).toBeGreaterThan(hillFootShade(half))
+    expect(hillFootShade({ ...foot, shadow: 1 })).toBeGreaterThan(hillFootShade(foot))
   })
 
   it('feathers the foot without introducing color from transparent ground', () => {
@@ -85,5 +103,44 @@ describe('continuous mountain material field', () => {
     expect(hillLipOpacity(0.6)).toBeGreaterThan(hillLipOpacity(0.4))
     expect(hillLipOpacity(0.6)).toBeGreaterThan(hillLipOpacity(0.8))
     expect(hillLipOpacity(1)).toBe(0)
+  })
+
+  it('breaks up uniform cliff widths while preserving the footprint and flat top', () => {
+    const edge = { coverage: 0.55, slope: 0.2, height: 18, light: 0, shadow: 0 }
+    const crags = Array.from({ length: 32 }, (_, index) => hillCragSample(edge, { x: 48, y: 8 * index }, 0, 2))
+    const faces = crags.map(sample => sample.face)
+    expect(Math.max(...faces) - Math.min(...faces)).toBeGreaterThan(0.25)
+    expect(crags.every(sample => sample.coverage <= edge.coverage)).toBe(true)
+    const summit = hillCragSample({ ...edge, coverage: 1, slope: 0 }, { x: 48, y: 0 }, 0, 2)
+    expect(summit).toMatchObject({ coverage: 1, face: 0, rimLight: 0, footShadow: 0 })
+    const outside = hillCragSample({ ...edge, coverage: 0 }, { x: 48, y: 0 }, 0, 2)
+    expect(outside).toMatchObject({ coverage: 0, face: 0 })
+  })
+
+  it('lights the crag rim toward the sun and shades the opposing foot', () => {
+    const rock = { coverage: 0.58, slope: 0.5, height: 16, light: 0, shadow: 0 }
+    const point = { x: 120, y: -64 }
+    const sun = hillCragSample(rock, point, 1, 2)
+    const shade = hillCragSample(rock, point, -1, 2)
+    expect(sun.rimLight).toBeGreaterThan(shade.rimLight)
+    expect(shade.footShadow).toBeGreaterThan(sun.footShadow)
+    expect(shade.face).toBe(sun.face)
+  })
+
+  it('keeps crag, rim and contact samples continuous across negative tile coordinates', () => {
+    const tile = 64
+    const pad = HILL_FIELD_PADDING / HILL_FIELD_STEP
+    const size = tile + 2 * pad
+    const make = (first: number) => {
+      const source = raster(size, size, (x, y) => x + first + y > 72 ? [255, 90, 180, 255] : [0, 0, 0, 0])
+      const field = smoothHillField(source, size, size)
+      return hillCragField(field, size, { x: (first - tile) * HILL_FIELD_STEP, y: -256 }, 2)
+    }
+    const west = make(0)
+    const east = make(tile)
+    for (let y = pad; y < pad + tile; y++) {
+      const across = y * size + pad
+      expect(west[across + tile]).toEqual(east[across])
+    }
   })
 })

@@ -49,10 +49,10 @@ describe('environment bridge artwork', () => {
     for (const pass of [passes.underlay, passes.rampApproach, passes.deck, passes.walls]) {
       expect(pass.map(item => primitives.indexOf(item))).toEqual(pass.map(item => primitives.indexOf(item)).sort((a, b) => a - b))
     }
-    expect(passes.underlay.every(item => item.kind === 'shadow-soft' || item.kind === 'shadow-core' || item.kind === 'pillar')).toBe(true)
+    expect(passes.underlay.every(item => item.kind === 'shadow-soft' || item.kind === 'shadow-core' || item.kind === 'pillar' || item.kind === 'abutment')).toBe(true)
     expect(passes.rampApproach.length).toBeGreaterThan(0)
     expect(passes.rampApproach.every(item => item.rampApproach === true)).toBe(true)
-    expect(passes.deck.every(item => item.kind !== 'wall' && item.kind !== 'pillar' && item.kind !== 'shadow-soft' && item.kind !== 'shadow-core' && !item.rampApproach)).toBe(true)
+    expect(passes.deck.every(item => item.kind !== 'wall' && item.kind !== 'pillar' && item.kind !== 'abutment' && item.kind !== 'shadow-soft' && item.kind !== 'shadow-core' && !item.rampApproach)).toBe(true)
     expect(passes.walls.every(item => item.kind === 'wall')).toBe(true)
   })
 
@@ -188,6 +188,33 @@ describe('bridge material relief', () => {
     }
     // A pier would occupy this specific crossing without a lower-road check.
     expect(piers.some(p => 'end' in p && Math.abs(p.end.x + 40) < 60)).toBe(false)
+  })
+
+  it('anchors both ends and skips footing spans beside a parallel ground road', () => {
+    const abutments = bridgeRenderPasses(buildBridgePresentation(geometry)).underlay.filter(p => p.kind === 'abutment')
+    expect(abutments.some(p => 'start' in p && p.start.x < 300)).toBe(true)
+    expect(abutments.some(p => 'start' in p && p.start.x > 300)).toBe(true)
+    const parallel = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      terrain: EMPTY_TERRAIN,
+      points: [
+        { x: -480, y: 0, surface: 'street', curve: 'corner' },
+        { x: -320, y: 0, surface: 'street', structure: 'overpass', curve: 'corner' },
+        { x: 320, y: 0, surface: 'street', curve: 'corner' },
+        { x: 480, y: 0, surface: 'street', curve: 'corner' },
+        { x: 480, y: 84, surface: 'street', curve: 'corner' },
+        { x: -480, y: 84, surface: 'street', curve: 'corner' },
+      ],
+    })
+    expect(parallel.path.crossings).toHaveLength(0)
+    const supports = bridgeRenderPasses(buildBridgePresentation(parallel)).underlay
+      .filter(p => p.kind === 'pillar' || p.kind === 'abutment')
+    expect(supports.length).toBeGreaterThan(0)
+    for (const p of supports) {
+      if (!('start' in p)) throw new Error('Expected support geometry')
+      expect(p.kind).toBe('abutment')
+      expect(p.start.y).toBeLessThan(0)
+    }
   })
 
   it('adds only bounded, translucent fascia bevels within the canonical side face', () => {
