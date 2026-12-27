@@ -15,27 +15,42 @@ function verifyMetadata(file, code, name) {
 	}
 }
 
+const VERSION_CODES_PER_RUN = 100
+const MAX_ANDROID_VERSION_CODE = 2_100_000_000
+const APK_VERSION_BASE = 1_000_000
+
+function emitVersion(base, run, attempt) {
+	if (
+		!Number.isSafeInteger(run) ||
+		run < 1 ||
+		!Number.isSafeInteger(attempt) ||
+		attempt < 1 ||
+		attempt >= VERSION_CODES_PER_RUN
+	) {
+		throw new Error(
+			'Build number must be a positive integer and attempt must be between 1 and 99',
+		)
+	}
+	const code = base + run * VERSION_CODES_PER_RUN + attempt
+	if (!Number.isSafeInteger(code) || code > MAX_ANDROID_VERSION_CODE)
+		throw new Error('Android versionCode limit exceeded')
+	console.log(
+		`TRACKFORGE_VERSION_CODE=${code}\nTRACKFORGE_VERSION_NAME=2.0.${run}.${attempt}`,
+	)
+}
+
 try {
-	const [mode, ...args] = process.argv.slice(2)
+	const [, , mode, ...args] = process.argv
 	if (mode === 'version' && args.length === 2) {
 		const [run, attempt] = args.map(Number)
-		if (
-			!Number.isSafeInteger(run) ||
-			run < 1 ||
-			!Number.isSafeInteger(attempt) ||
-			attempt < 1 ||
-			attempt > 99
-		) {
-			throw new Error(
-				'Build number must be a positive integer; attempt must be between 1 and 99',
-			)
-		}
-		const code = 1_000_000 + run * 100 + attempt
-		if (!Number.isSafeInteger(code) || code > 2_100_000_000)
-			throw new Error('Android versionCode limit exceeded')
+		emitVersion(APK_VERSION_BASE, run, attempt)
 		console.log(
-			`TRACKFORGE_VERSION_CODE=${code}\nTRACKFORGE_VERSION_NAME=2.0.${run}.${attempt}\nTRACKFORGE_BUILD_RUN=${run}\nTRACKFORGE_BUILD_ATTEMPT=${attempt}`,
+			`TRACKFORGE_BUILD_RUN=${run}\nTRACKFORGE_BUILD_ATTEMPT=${attempt}`,
 		)
+	} else if (mode === 'play-version' && args.length === 3) {
+		if (!args.every((value) => /^[1-9]\d*$/.test(value)))
+			throw new Error('Play version inputs must be positive decimal integers')
+		emitVersion(...args.map(Number))
 	} else if (mode === 'metadata' && args.length === 3) {
 		verifyMetadata(...args)
 		console.log(`Verified Android metadata: ${args[2]} (${args[1]})`)
@@ -67,7 +82,7 @@ try {
 		)
 	} else {
 		throw new Error(
-			'Use version RUN ATTEMPT or verify BADGING CERTIFICATES CODE NAME',
+			'Use version RUN ATTEMPT, play-version BASE RUN ATTEMPT, or verify BADGING CERTIFICATES CODE NAME',
 		)
 	}
 } catch (error) {

@@ -321,6 +321,26 @@ it('keeps preview APK builds and Windows artifact publication release-only', () 
   expect(play).toContain("'vite.config.ts'")
 })
 
+it('limits automatic Play uploads to the current main push and keeps manual promotion separate', () => {
+  const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
+  expect(play).toContain("format('Play AAB {0}', inputs.version_code)")
+  expect(play).toContain("branches: [main]")
+  expect(play).toContain("'src/**'")
+  expect(play).toContain("play-version \"$PLAY_VERSION_CODE_BASE\" \"$GITHUB_RUN_NUMBER\" \"$GITHUB_RUN_ATTEMPT\"")
+  expect(play).toContain(`environment: \${{ github.event_name == 'push' && 'play-internal-signing' || 'play-signing' }}`)
+  const publish = play.split('\n  publish-internal:\n')[1] ?? ''
+  expect(publish).toContain("if: github.event_name == 'push' && github.ref == 'refs/heads/main'")
+  expect(publish).toContain("needs: [bundle, sign]")
+  expect(publish).toContain("track: internal")
+  expect(publish).toContain("status: completed")
+  expect(publish).toContain("secrets.TRACKFORGE_PLAY_SERVICE_ACCOUNT_JSON")
+  expect(publish).toContain("group: trackforge-play-internal")
+  expect(publish).toContain(`artifact-ids: \${{ needs.sign.outputs.signed_artifact_id }}`)
+  expect(publish).toContain('gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha')
+  expect(publish).toMatch(/if: steps\.current\.outputs\.sha == github\.sha\s+uses: r0adkll\/upload-google-play@/)
+  expect(publish).not.toContain('track: production')
+})
+
 it('stamps the packaged verifier digest before producing each game bundle', () => {
   const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
   const web = frontend.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
