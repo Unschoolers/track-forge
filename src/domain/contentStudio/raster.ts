@@ -1,15 +1,20 @@
 const MAX_CHUNKS = 1024
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
 const CRC_POLYNOMIAL = 0xedb88320
+const BYTE_BITS = 8
+const BYTE_MASK = 0xff
+// Use the same checksum for PNG chunks and ZIP entries without revisiting every bit in a kit.
+const CRC_TABLE = Uint32Array.from({ length: BYTE_MASK + 1 }, (_, index) => {
+  let crc = index
+  for (let bit = 0; bit < BYTE_BITS; bit++) crc = crc >>> 1 ^ (crc & 1 ? CRC_POLYNOMIAL : 0)
+  return crc >>> 0
+})
 function tag(bytes: Uint8Array, offset: number): string {
   return String.fromCharCode(...bytes.slice(offset, offset + 4))
 }
 export function crc32(bytes: Uint8Array, start: number, end: number): number {
   let crc = 0xffffffff
-  for (let i = start; i < end; i++) {
-    crc ^= bytes[i] ?? 0
-    for (let bit = 0; bit < 8; bit++) crc = crc >>> 1 ^ (crc & 1 ? CRC_POLYNOMIAL : 0)
-  }
+  for (let i = start; i < end; i++) crc = crc >>> BYTE_BITS ^ (CRC_TABLE[(crc ^ (bytes[i] ?? 0)) & BYTE_MASK] ?? 0)
   return (crc ^ 0xffffffff) >>> 0
 }
 function pngChunkEnd(bytes: Uint8Array, view: DataView, offset: number, count: number): number {
@@ -27,7 +32,7 @@ function pngHeader(view: DataView, offset: number, size: number, kind: string): 
 export function pngDimensions(bytes: Uint8Array): readonly [number, number] {
   if (bytes.length < 45 || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) throw new Error('Invalid PNG signature')
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  let offset = 8, count = 0, width = 0, height = 0, hasData = false, ended = false
+  let offset = 8, count = 0, width = 0, height = 0, hasData = false
   while (offset < bytes.length) {
     const end = pngChunkEnd(bytes, view, offset, ++count)
     const size = view.getUint32(offset)
@@ -38,12 +43,11 @@ export function pngDimensions(bytes: Uint8Array): readonly [number, number] {
     if (kind === 'IDAT' && size > 0) hasData = true
     if (kind === 'IEND') {
       if (size !== 0 || !hasData || end !== bytes.length) throw new Error('Invalid PNG ending')
-      ended = true
+      return [width, height]
     }
     offset = end
   }
-  if (!ended) throw new Error('Incomplete PNG image')
-  return [width, height]
+  throw new Error('Incomplete PNG image')
 }
 function webpImageDimensions(bytes: Uint8Array, view: DataView, kind: string, start: number, size: number): readonly [number, number] {
   if (kind === 'VP8L' && size > 5 && bytes[start] === 47 && (view.getUint8(start + 4) & 224) === 0) {

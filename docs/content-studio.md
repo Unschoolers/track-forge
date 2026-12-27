@@ -79,6 +79,6 @@ Use **New season** or **Duplicate**, choose a theme and consecutive Cup windows,
 
 ## Layered racer rigs
 
-In **Content Studio → Racer rigs**, import a .wheelrig for an existing bundled or uploaded racer-card illustration. Use **Move**, **Skeleton** and **Animate** to place layers, adjust joints and preview idle and tap motion. The two chest anchors have independent settings. **Undo** and **Redo** cover whole gestures. Mesh editing, export, reset and discard are under **Advanced**.
+In **Content Studio → Racer rigs**, choose **Import rig or ZIP**. A kit ZIP saves all new rigs as local drafts and keeps existing drafts. A single .wheelrig opens the matching illustration for editing. Use **Move**, **Skeleton** and **Animate** to place layers, adjust joints and preview idle and tap motion. The two chest anchors have independent settings. **Undo** and **Redo** cover whole gestures. Mesh editing, export, reset and discard are under **Advanced**.
 
 **Save draft** stores the layered package locally in this browser. Only **Publish** sends the current package to the owner database after confirmation. A local save is optional before publication. The editor can still load legacy database drafts. Publishing has no effect on gameplay, rewards or the original artwork. Single-image profiles stay local. See [Racer motion previews](racer-motion.md#layered-rig-workflow-wheelrig) for the import, validation and recovery contract. Deploy the compatible API before the admin site. Rolling back the UI must preserve rig records and player data.

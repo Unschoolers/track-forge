@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { crc32 } from '@/domain/contentStudio/raster'
 import { readStoredZip } from '@/infrastructure/export/readStoredZip'
 import { createStoredZip } from '@/infrastructure/export/storedZip'
 
@@ -7,6 +8,17 @@ const LOCAL_HEADER_SIZE = 30
 const CENTRAL_HEADER_SIZE = 46
 const NAME = 'a.png'
 const ZIP_END_SIZE = 22
+
+describe('CRC32', () => {
+  it('matches the standard 123456789 check value', () => {
+    expect(crc32(text, 0, text.length)).toBe(0xcbf43926)
+  })
+
+  it('checks only the requested subrange', () => {
+    const bytes = new TextEncoder().encode('xx123456789yy')
+    expect(crc32(bytes, 2, 11)).toBe(0xcbf43926)
+  })
+})
 
 function archive() { return createStoredZip([{ name: NAME, bytes: text }]) }
 
