@@ -27,13 +27,18 @@ const sourcePoint = (manifest: LayeredRigManifest, point: LayeredRigPoint) => ({
 })
 function code(id: string) {
   if (id === 'pivot') return 'P'
-  if (id === 'placement') return 'XY'
-  if (id.startsWith('vertex:')) return `V${Number(id.slice('vertex:'.length)) + 1}`
+  if (id === 'placement') return '✥'
+  if (id.startsWith('vertex:')) return ''
   const joint = id.replace('joint:', '')
   return labels[joint] ?? joint.slice(0, 2).toUpperCase()
 }
 function project(state: StageState, view: RigView, point: LayeredRigPoint) {
   return projectRigPoint(view, reference(state.manifest, point))
+}
+function focusPoint(state: StageState) {
+  const layer = findRigLayer(state.manifest, state.selection.layerId)
+  const center = { x: layer.x + layer.width / 2, y: layer.y + layer.height / 2 }
+  return reference(state.manifest, state.selection.mode === 'placement' ? center : editPoint(state.manifest, state.selection))
 }
 function pathPoint(p: LayeredRigPoint) { return `${p.x} ${p.y}` }
 function outline(state: StageState, view: RigView): string {
@@ -55,14 +60,18 @@ function createLayerOverlay(overlay: HTMLElement, select: (id: string) => void) 
   svg.setAttribute('aria-hidden', 'true')
   const mesh = document.createElementNS(SVG_NS, 'path')
   mesh.classList.add('layered-rig-mesh')
-  svg.append(mesh)
+  const dots = document.createElementNS(SVG_NS, 'path')
+  dots.classList.add('layered-rig-vertices')
+  svg.append(mesh, dots)
   const handles = element('div', 'layered-rig-handles')
   overlay.append(svg, handles)
   function render(state: StageState, view: RigView) {
     mesh.setAttribute('d', outline(state, view))
     const layer = findRigLayer(state.manifest, state.selection.layerId)
     const points = layerEditPoints(layer, state.selection.mode)
-    const visible = state.selection.mode === 'mesh' ? [editPoint(state.manifest, state.selection)] : points
+    const editingMesh = state.selection.mode === 'mesh'
+    dots.setAttribute('d', editingMesh ? points.map(point => `M${pathPoint(project(state, view, point))}h0`).join('') : '')
+    const visible = editingMesh ? [editPoint(state.manifest, state.selection)] : points
     handles.replaceChildren(...visible.map(point => makeHandle(state, view, point, select)))
   }
   return { render }
@@ -72,7 +81,7 @@ function makeHandle(state: StageState, view: RigView, point: LayerEditPoint, sel
   handle.dataset.layerPoint = point.id
   handle.setAttribute('aria-label', point.label)
   handle.setAttribute('aria-pressed', String(point.id === state.selection.pointId))
-  const p = project(state, view, point)
+  const p = point.id === 'placement' ? projectRigPoint(view, focusPoint(state)) : project(state, view, point)
   handle.style.left = `${p.x / width * PERCENT}%`
   handle.style.top = `${p.y / height * PERCENT}%`
   handle.hidden = p.x < 0 || p.y < 0 || p.x > width || p.y > height
@@ -110,9 +119,8 @@ function bindLayerPointer(options: PointerOptions) {
     if (panning()) drag = { pointer: event.pointerId, view: initialView, start }
     else {
       const at = sourcePoint(active.manifest, unprojectRigPoint(initialView, start))
-      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-layer-point]') : null
-      const points = layerEditPoints(findRigLayer(active.manifest, active.selection.layerId), active.selection.mode)
-      const selected = points.find(point => point.id === target?.dataset.layerPoint) ?? nearestPoint(active, at)
+      // Overlapping 44px hit areas must not mask a nearer mesh crossing or joint.
+      const selected = nearestPoint(active, at)
       drag = { pointer: event.pointerId, view: initialView, start, original: selected }
       actions.select(selected.id)
     }
@@ -155,7 +163,7 @@ export function createLayeredRigStage(actions: StageActions) {
   }
   function setView(value: RigView) { view = value; if (view.zoom === 1) panning = false; draw() }
   function center(value: number) {
-    const focus = current ? reference(current.manifest, editPoint(current.manifest, current.selection)) : DEFAULT_CENTER
+    const focus = current ? focusPoint(current) : DEFAULT_CENTER
     setView(zoomRigView(value, focus))
   }
   const cancel = bindLayerPointer({ overlay, state: () => current, view: () => view, panning: () => panning, setView, actions })

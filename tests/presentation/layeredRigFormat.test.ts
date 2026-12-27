@@ -35,6 +35,22 @@ describe('layered .wheelrig packages', () => {
     expect(() => encodeWheelRig(pkg, { ...MANIFEST, source: { ...MANIFEST.source, key: 'src/assets/green.png' } })).toThrow(/source identity/)
   })
 
+  it('preserves existing archives and round-trips explicit chest motion', async () => {
+    const legacy = archive()
+    const pkg = await decodeWheelRig(legacy)
+    expect(encodeWheelRig(pkg)).toEqual(legacy)
+    const chest = { ...BASE, joints: [{ id: 'LB', x: 1, y: .5, motion: { idle: 0, tap: 77.5 } }] }
+    const manifest = { ...MANIFEST, layers: [chest, HEAD] }
+    expect((await decodeWheelRig(encodeWheelRig(pkg, manifest))).manifest).toEqual(manifest)
+  })
+
+  it('rejects chest motion outside the slider range and rejects it on a non-chest joint', () => {
+    const joint = { id: 'leftChest', x: 1, y: .5, motion: { idle: 40, tap: 101 } }
+    const withJoint = (value: typeof joint) => ({ ...MANIFEST, layers: [{ ...BASE, joints: [value] }, HEAD] })
+    expect(() => validateLayeredRigManifest(withJoint(joint))).toThrow(/chest tap motion/)
+    expect(() => validateLayeredRigManifest(withJoint({ ...joint, id: 'HP' }))).toThrow(/chest motion joint/)
+  })
+
   it('rejects a missing, unexpected, malformed or incorrectly sized image', async () => {
     await expect(decodeWheelRig(archive(MANIFEST, FILES.slice(0, -1)))).rejects.toThrow(/missing/)
     await expect(decodeWheelRig(archive(MANIFEST, [...FILES, { name: 'extra.png', bytes: IMAGE }]))).rejects.toThrow(/unexpected/)

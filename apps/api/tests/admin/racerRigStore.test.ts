@@ -4,7 +4,7 @@ import { createStoredZip } from '../../../../src/infrastructure/export/storedZip
 import { readStudio } from '../../src/admin/contentStudioStore.js'
 import { hashRigBytes, MAX_RIG_BODY_CHARS, rigIdentity } from '../../src/admin/racerRigArchive.js'
 import { readRigRevision, writeRigRevision } from '../../src/admin/racerRigBlobStore.js'
-import { publishRacerRig, readRacerRig, saveRacerRig } from '../../src/admin/racerRigStore.js'
+import { publishRacerRig, publishRacerRigArchive, readRacerRig, saveRacerRig } from '../../src/admin/racerRigStore.js'
 
 type Row = { id: string; userId: string; kind: string; _etag?: string; record?: { revision: string; state: string; publishedRevision?: string } }
 const db = vi.hoisted(() => ({
@@ -88,6 +88,44 @@ it('saves draft, restores exact canonical archive, publishes idempotently and pr
   expect(await readRigRevision(currentHead()?.userId ?? '', saved.revision)).toBe(archive())
   await expect(publishRacerRig(identity, saved.revision)).rejects.toMatchObject({ status: 409 })
   expect(await readRacerRig(identity)).toEqual({ ...newer, archive: archive(2) })
+})
+
+it('publishes new and edited archives directly with an exact revision and idempotent retries', async () => {
+  const first = await publishRacerRigArchive(identity, archive(), null)
+  expect(first).toMatchObject({ state: 'published', revision: hashRigBytes(packageBytes()), publishedRevision: hashRigBytes(packageBytes()) })
+  expect(await readRacerRig(identity)).toEqual({ ...first, archive: archive() })
+  expect(await publishRacerRigArchive(identity, archive(), null)).toEqual(first)
+  await expect(publishRacerRigArchive(identity, archive(2), null)).rejects.toMatchObject({ status: 409 })
+  expect(rowCount('racer-rig-revision')).toBe(1)
+  const second = await publishRacerRigArchive(identity, archive(2), first.revision)
+  expect(second).toMatchObject({ state: 'published', revision: hashRigBytes(packageBytes(2)), publishedRevision: hashRigBytes(packageBytes(2)) })
+  expect(await readRacerRig(identity)).toEqual({ ...second, archive: archive(2) })
+  expect(await readRigRevision(currentHead()?.userId ?? '', first.revision)).toBe(archive())
+})
+
+it('publishes a legacy database draft with the same archive revision', async () => {
+  const draft = await saveRacerRig(identity, archive(), null)
+  const published = await publishRacerRigArchive(identity, archive(), draft.revision)
+  expect(published).toMatchObject({ state: 'published', revision: draft.revision, publishedRevision: draft.revision })
+  expect(rowCount('racer-rig-revision')).toBe(1)
+})
+
+it('retains the existing publication if a replacement archive write is interrupted', async () => {
+  const first = await publishRacerRigArchive(identity, archive(), null)
+  db.failKind = 'racer-rig-revision'
+  await expect(publishRacerRigArchive(identity, archive(2), first.revision)).rejects.toThrow(/Interrupted/)
+  expect(await readRacerRig(identity)).toEqual({ ...first, archive: archive() })
+  const retried = await publishRacerRigArchive(identity, archive(2), first.revision)
+  expect(await readRacerRig(identity)).toEqual({ ...retried, archive: archive(2) })
+})
+
+it('honors the head ETag when another tab publishes during upload', async () => {
+  const first = await publishRacerRigArchive(identity, archive(), null)
+  const race = await publishRacerRigArchive(identity, archive(2), first.revision)
+  const restored = await publishRacerRigArchive(identity, archive(), race.revision)
+  db.onReplace = current => ({ ...current, _etag: 'published-elsewhere', record: race })
+  await expect(publishRacerRigArchive(identity, archive(3), restored.revision)).rejects.toMatchObject({ status: 409 })
+  expect(await readRacerRig(identity)).toEqual({ ...race, archive: archive(2) })
 })
 
 it('rejects mismatched source keys and hashes, invalid archive bytes, and stale saves before writing', async () => {

@@ -123,3 +123,51 @@
 .layered-rig-workspace .racer-rig-group { width: 100%; box-sizing: border-box; }
 .layered-rig-workspace .racer-rig-art > .racer-rig-group { justify-self: stretch; }
 
+/* Keep the three primary tools and the active layer within a thumb's reach. */
+.layered-rig-tabs, .racer-rig-history, .layered-rig-publication {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+  gap: .25rem;
+}
+.layered-rig-targets {
+  display: grid;
+  min-width: 0;
+  gap: .25rem;
+}
+.layered-rig-targets .layered-rig-tabs {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.5rem), 1fr));
+}
+.racer-rig-editor .layered-rig-tabs > button,
+.racer-rig-editor .racer-rig-history > button,
+.racer-rig-editor .layered-rig-publication > button {
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
+  padding: .35rem .15rem;
+  font-size: .82rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.racer-rig-editor .layered-rig-publication > button { min-height: 48px; font-size: .92rem; }
+.layered-rig-workspace .layered-rig-tabs button[aria-pressed="true"] {
+  color: var(--color-accent);
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.layered-rig-advanced { min-width: 0; }
+.layered-rig-advanced > summary { min-height: 44px; cursor: pointer; }
+.layered-rig-advanced[open] > summary { margin-bottom: .45rem; }
+.layered-rig-advanced .racer-rig-row { margin-top: .45rem; }
+.layered-rig-vertices { stroke: #fff; stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.layered-rig-workspace .racer-rig-controls { gap: .45rem; }
+.layered-rig-workspace .layered-rig-motion { gap: .2rem; padding: .4rem .65rem; }
+.racer-rig-editor .layered-rig-motion > button { min-height: 44px; }
+.layered-rig-workspace .racer-rig-art { align-content: start; }
+@media (orientation: landscape) and (min-width: 560px), (min-width: 820px) {
+  .layered-rig-workspace .racer-rig-art { position: sticky; top: 0; }
+}

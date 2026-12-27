@@ -1,9 +1,13 @@
 import { pngDimensions, webpDimensions } from '../../domain/contentStudio/raster.js'
 import { readStoredZip } from '../../infrastructure/export/readStoredZip.js'
 import { createStoredZip, type ZipEntry } from '../../infrastructure/export/storedZip.js'
+import { chestSide, MAX_CHEST_MOTION, type LayeredRigChestMotion } from './layeredRigChest.js'
 
 export interface LayeredRigPoint { readonly x: number; readonly y: number }
-export interface LayeredRigJoint extends LayeredRigPoint { readonly id: string }
+export interface LayeredRigJoint extends LayeredRigPoint {
+  readonly id: string
+  readonly motion?: LayeredRigChestMotion
+}
 
 type Pair = readonly [number, number]
 type Triangle = readonly [number, number, number]
@@ -122,14 +126,25 @@ function coordinates(raw: Record<string, unknown>, size: Pick<LayeredRigManifest
   }
 }
 
+function jointMotion(raw: unknown, id: string): LayeredRigChestMotion | undefined {
+  if (raw === undefined) return undefined
+  if (!chestSide(id)) invalid('chest motion joint')
+  const value = object(raw, ['idle', 'tap'], 'chest motion')
+  return {
+    idle: number(value.idle, 0, MAX_CHEST_MOTION, 'chest idle motion'),
+    tap: number(value.tap, 0, MAX_CHEST_MOTION, 'chest tap motion'),
+  }
+}
+
 function joints(raw: unknown, size: LayeredRigManifest['source']): readonly LayeredRigJoint[] {
   const ids = new Set<string>()
   return list(raw, 0, MAX_JOINTS, 'joints').map(item => {
-    const value = object(item, ['id', 'x', 'y'], 'joint')
+    const value = object(item, ['id', 'x', 'y', 'motion'], 'joint')
     const id = string(value.id, ID_PATTERN, MAX_ID_LENGTH, 'joint ID')
     if (ids.has(id)) invalid('duplicate joint ID')
     ids.add(id)
-    return { id, ...coordinates(value, size) }
+    const motion = jointMotion(value.motion, id)
+    return { id, ...coordinates(value, size), ...(motion ? { motion } : {}) }
   })
 }
 

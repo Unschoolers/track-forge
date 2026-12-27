@@ -202,3 +202,13 @@ describe('layered rig draft storage', () => {
   })
 })
 
+it('refuses to overwrite a concurrent device draft during an editor save', async () => {
+  const { factory } = memoryFactory()
+  const store = createLayeredRigDraftStore(factory)
+  const first = new Uint8Array([1]), second = new Uint8Array([2])
+  await store.save('car', first, null)
+  await expect(store.save('car', second, null)).rejects.toThrow(/another tab/)
+  await store.save('car', second, first)
+  await expect(store.save('car', first, first)).rejects.toThrow(/another tab/)
+  expect(await store.load('car')).toEqual(second)
+})
