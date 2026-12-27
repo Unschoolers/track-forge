@@ -8,21 +8,29 @@ import { SOLO_CUP_DIFFICULTY } from '@/domain/race/cupLeaderboard'
 import { cupCourseRaceRevision, isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { activeWeeklyCup } from './weeklyCupMenuCache'
-import { activeOfficialCupAttempt, decodeOfficialAttempt, savedOfficialCupTuning } from './officialCupTransport'
-import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { DEFAULT_VERIFIED_CUP_RIVAL } from '@/domain/race/verifiedCupRival'
+import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { activeOfficialCupAttempt, decodeOfficialAttempt, decodeOfficialRival, savedOfficialCupTuning } from './officialCupTransport'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
+import { activeWeeklyCup } from './weeklyCupMenuCache'
 
 type TrainCommand = Extract<AppCommand, { type: 'train-cup-round' }>
 type CupOverlay = Extract<AppSnapshot['overlay'], { type: 'cup' }>
+type RivalReader = NonNullable<CloudProgressPort['verifiedCupLeaderRound']>
+type TrainingRound = { readonly track: Track; readonly setup: RaceSetup; readonly configuration: WeeklyCupConfiguration }
+type TrainingPreparation = { readonly saved: PlayerTuning | undefined; readonly readFrozen: boolean; readonly fetchRival: RivalReader | undefined }
+const CUP_ENTRY_COMMANDS: ReadonlySet<AppCommand['type']> = new Set([
+  'prepare-weekly-cup', 'start-weekly-cup', 'restart-verified-cup', 'abandon-verified-cup',
+])
 type Profile = { readonly owner: string | undefined; readonly epoch: number | undefined }
 interface Dependencies {
   readonly snapshot: () => AppSnapshot
   readonly update: (state: AppSnapshot) => void
-  readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'rehearsalKey' | 'officialCupAttempt'> | undefined
+  readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'rehearsalKey' | 'verifiedCupLeaderRound' | 'officialCupAttempt'> | undefined
   readonly race: Pick<RaceSessionPort, 'start' | 'restart' | 'stop' | 'setPaused' | 'snapshot'>
   readonly geometry: TrackGeometryService
   readonly now: () => number
+  readonly isOnline: () => boolean
   readonly nearbyBusy: () => boolean
 }
 interface TrainingContext {
@@ -45,8 +53,6 @@ function courseFor(id: string, menuCourses: readonly Track[]): Track | undefined
     track.raceRevision === cupCourseRaceRevision(id))
 }
 
-interface TrainingRound { readonly track: Track; readonly setup: RaceSetup; readonly configuration: WeeklyCupConfiguration }
-
 function resolveRound(state: AppSnapshot, command: TrainCommand, now: number): TrainingRound | undefined {
   const menu = state.weeklyCupMenu
   if (menu?.status !== 'ready' || menu.week !== command.week || menu.configuration.snapshot.week !== command.week ||
@@ -60,10 +66,10 @@ function resolveRound(state: AppSnapshot, command: TrainCommand, now: number): T
   return { track, configuration: menu.configuration, setup: { car, difficulty: SOLO_CUP_DIFFICULTY, mode: 'time-trial', cupTraining: true, ...settings } }
 }
 
-/** Noncompetitive local training; only reads a run's frozen build, never issues tickets or writes progress. */
+/** Local training with the frozen run build and an optional read-only verified rival. */
 export class CupTrainingFlow {
+  private pending: { readonly abort: AbortController; readonly context: TrainingContext } | undefined
   private context: TrainingContext | undefined
-  private pendingRead: { readonly abort: AbortController; readonly context: TrainingContext } | undefined
   constructor(private readonly dependencies: Dependencies) {}
 
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
@@ -84,10 +90,20 @@ export class CupTrainingFlow {
     return true
   }
 
+  destroy(): void {
+    this.cancelPending()
+  }
+
+  private cancelPending(): void {
+    const pending = this.pending
+    this.pending = undefined
+    pending?.abort.abort()
+  }
+
   private launch(command: TrainCommand): void {
     const state = this.state
     const { overlay } = state
-    if (!trainingOverlay(overlay) || this.pendingRead || !this.available(state)) return
+    if (!trainingOverlay(overlay) || !this.available(state)) return
     const round = resolveRound(state, command, this.dependencies.now())
     if (!round || !this.raceReady(round.track)) {
       this.dependencies.update({ ...state, notice: 'This Cup round is unavailable. Refresh the Weekly Cup and try again.' })
@@ -95,53 +111,33 @@ export class CupTrainingFlow {
     }
     const context = { profile: this.profile(), overlay, previousTrack: state.currentTrack,
       previousNotice: state.notice, previousMedal: state.newTimeMedal, previousPaused: state.paused }
-    const saved = savedOfficialCupTuning(round.configuration, state.preferences.playerBuilds)
-    const cloud = this.dependencies.cloud?.snapshot()
-    if (saved && cloud && cloud.accountKind !== 'guest') {
-      void this.startWithOfficialBuild(round, context, saved)
+    const preparation = this.prepareTraining(round, state, context.profile)
+    if (preparation.readFrozen || preparation.fetchRival) {
+      void this.launchPrepared(round, command, context, preparation)
       return
     }
-    this.startRound(round, context, saved)
+    this.startRound(round, context, null, preparation.saved)
   }
 
-  private async startWithOfficialBuild(round: TrainingRound, context: TrainingContext, saved: PlayerTuning): Promise<void> {
-    const abort = new AbortController()
-    this.pendingRead = { abort, context }
-    try {
-      const cloud = this.dependencies.cloud
-      if (!cloud?.officialCupAttempt) throw new Error('Cup build unavailable. Reconnect and try again.')
-      const { configuration } = round
-      const response = await cloud.officialCupAttempt({ protocol: 1, action: 'read',
-        week: configuration.snapshot.week, revision: configuration.revision }, abort.signal)
-      if (!this.trainingReadCurrent(context, round, abort)) return
-      const attempt = decodeOfficialAttempt(response, configuration)
-      const playerTuning = activeOfficialCupAttempt(attempt) ? attempt.playerTuning : saved
-      if (!playerTuning) throw new Error('The current Cup run build is unavailable.')
-      this.startRound(round, context, playerTuning)
-    } catch (error) {
-      if (this.trainingReadCurrent(context, round, abort))
-        this.dependencies.update({ ...this.state, notice: error instanceof Error ? error.message : 'Cup build unavailable.' })
-    } finally {
-      if (this.pendingRead?.abort === abort) this.pendingRead = undefined
-    }
+  private prepareTraining(round: TrainingRound, state: AppSnapshot, profile: Profile): TrainingPreparation {
+    const cloud = this.dependencies.cloud
+    const saved = savedOfficialCupTuning(round.configuration, state.preferences.playerBuilds)
+    const account = cloud?.snapshot()
+    const readFrozen = Boolean(saved && account && account.accountKind !== 'guest')
+    const fetchRival = profile.owner && this.dependencies.isOnline() && isVerifiedCup(round.configuration.snapshot)
+      ? cloud?.verifiedCupLeaderRound?.bind(cloud)
+      : undefined
+    return { saved, readFrozen, fetchRival }
   }
 
-  private trainingReadCurrent(context: TrainingContext, round: TrainingRound, abort: AbortController): boolean {
-    const menu = this.state.weeklyCupMenu
-    return this.pendingRead?.abort === abort && !abort.signal.aborted && this.sameProfile(context) &&
-      this.state.overlay === context.overlay && this.available(this.state) && menu?.status === 'ready' &&
-      menu.configuration.revision === round.configuration.revision && activeWeeklyCup(menu.configuration, this.dependencies.now())
-  }
-
-  destroy(): void {
-    this.pendingRead?.abort.abort()
-    this.pendingRead = undefined
+  private raceIdle(): boolean {
+    const race = this.dependencies.race.snapshot()
+    return !race?.state && !race?.result
   }
 
   private available(state: AppSnapshot): boolean {
-    const race = this.dependencies.race.snapshot()
-    return !this.context && state.mode === 'home' && !state.weeklyCupLoading && !state.cupPractice &&
-      !this.dependencies.nearbyBusy() && !this.dependencies.cloud?.rehearsalKey?.() && !race?.state && !race?.result
+    return !this.context && !this.pending && state.mode === 'home' && !state.weeklyCupLoading && !state.cupPractice &&
+      !this.dependencies.nearbyBusy() && !this.dependencies.cloud?.rehearsalKey?.() && this.raceIdle()
   }
 
   private raceReady(track: Track): boolean {
@@ -149,23 +145,91 @@ export class CupTrainingFlow {
     return validateTrack(track, path.totalLength, path).ready
   }
 
-  private startRound(round: TrainingRound, context: TrainingContext, tuning?: PlayerTuning): void {
+  private async launchPrepared(round: TrainingRound, command: TrainCommand, context: TrainingContext, preparation: TrainingPreparation): Promise<void> {
+    const pending = { abort: new AbortController(), context }
+    this.pending = pending
+    this.dependencies.update({ ...this.state, weeklyCupLoading: true })
+    try {
+      const { signal } = pending.abort
+      const [tuning, { ghost, notice }] = await Promise.all([
+        this.readBuild(round, preparation, signal),
+        preparation.fetchRival
+          ? this.readRival(round, command, preparation.fetchRival, signal, context)
+          : Promise.resolve({ ghost: null, notice: null }),
+      ])
+      if (this.pending !== pending) return
+      this.pending = undefined
+      const state = { ...this.state, weeklyCupLoading: false }
+      const latest = resolveRound(state, command, this.dependencies.now())
+      if (!this.sameProfile(context) || state.overlay !== context.overlay || !this.available(state) || latest?.track !== round.track) {
+        this.dependencies.update(state)
+        return
+      }
+      const setup = ghost ? { ...round.setup, weeklyGhost: ghost.run, weeklyGhostName: ghost.name } : round.setup
+      this.startRound({ ...round, setup }, context, notice, tuning)
+    } catch (error) {
+      if (this.pending !== pending) return
+      this.cancelPending()
+      this.dependencies.update({ ...this.state, weeklyCupLoading: false, notice: error instanceof Error ? error.message : 'Cup build unavailable.' })
+    }
+  }
+
+  private async readBuild(round: TrainingRound, preparation: TrainingPreparation, signal: AbortSignal): Promise<PlayerTuning | undefined> {
+    if (!preparation.readFrozen) return preparation.saved
+    const cloud = this.dependencies.cloud
+    if (!cloud?.officialCupAttempt) throw new Error('Cup build unavailable. Reconnect and try again.')
+    const { configuration } = round
+    const response = await cloud.officialCupAttempt({ protocol: 1, action: 'read',
+      week: configuration.snapshot.week, revision: configuration.revision }, signal)
+    const attempt = decodeOfficialAttempt(response, configuration)
+    const tuning = activeOfficialCupAttempt(attempt) ? attempt.playerTuning : preparation.saved
+    if (!tuning) throw new Error('The current Cup run build is unavailable.')
+    return tuning
+  }
+
+  private async readRival(round: TrainingRound, command: TrainCommand, fetchRival: RivalReader, signal: AbortSignal, context: TrainingContext) {
+    const choice = command.rival ?? DEFAULT_VERIFIED_CUP_RIVAL
+    const { roundIndex, week } = command
+    const { car, laps } = round.setup
+    const load = async (rival: typeof choice) => {
+      const payload = await fetchRival(week, roundIndex, undefined, signal, rival)
+      return decodeOfficialRival(payload, round.configuration, { roundIndex, car, laps }, rival)
+    }
+    try {
+      const ghost = await load(choice)
+      if (ghost) return { ghost, notice: null }
+      if (!signal.aborted && this.sameProfile(context) && choice.kind !== 'leader') {
+        const leader = await load(DEFAULT_VERIFIED_CUP_RIVAL)
+        if (leader) return { ghost: leader, notice: 'Selected rival unavailable. Racing the world leader instead.' }
+      }
+      return { ghost: null, notice: 'Rival ghost unavailable. Training solo.' }
+    } catch {
+      return { ghost: null, notice: 'Rival replay could not be loaded. Training solo.' }
+    }
+  }
+
+  private startRound(round: TrainingRound, context: TrainingContext, notice: string | null = null, tuning?: PlayerTuning): void {
     this.context = context
     const race = this.dependencies.race
     try {
-      race.start(round.track, { ...round.setup, ...(tuning ? { playerTuning: tuning } : {}) })
-      const started = race.snapshot()
-      if (!started?.setup?.cupTraining || started.track !== round.track)
-        throw new Error('Could not start training.')
+      this.startSession(round, tuning)
     } catch (error) {
       this.context = undefined
       if (race.snapshot()?.setup?.cupTraining) race.stop()
-      this.dependencies.update({ ...this.state, notice: error instanceof Error ? error.message : 'Could not start training.' })
+      this.dependencies.update({ ...this.state, weeklyCupLoading: false, notice: error instanceof Error ? error.message : 'Could not start training.' })
       return
     }
     this.dependencies.update({ ...this.state, currentTrack: round.track, mode: 'race', paused: false,
-      overlay: { type: 'none' }, newTimeMedal: null, notice: null })
+      overlay: { type: 'none' }, weeklyCupLoading: false, newTimeMedal: null, notice })
     if (this.context === context && !this.sameProfile(context)) this.leave(context)
+  }
+
+  private startSession(round: TrainingRound, tuning: PlayerTuning | undefined): void {
+    const race = this.dependencies.race
+    race.start(round.track, { ...round.setup, ...(tuning ? { playerTuning: tuning } : {}) })
+    const started = race.snapshot()
+    if (!started?.setup?.cupTraining || started.track !== round.track)
+      throw new Error('Could not start training.')
   }
 
   /** Runs before the regular, private and verified Cup observers. */
@@ -185,7 +249,7 @@ export class CupTrainingFlow {
   /** Once begun, block stale Cup/ordinary race commands and all mutations. */
   intercept(command: AppCommand): boolean {
     const context = this.context
-    if (!context) return false
+    if (!context) return Boolean(this.pending) && CUP_ENTRY_COMMANDS.has(command.type)
     if (!this.sameProfile(context)) { this.leave(context); return true }
     switch (command.type) {
       case 'go-home':
@@ -225,8 +289,11 @@ export class CupTrainingFlow {
 
   /** Restore the local presentation on navigation/account changes, not stale cloud data. */
   interrupt(state: AppSnapshot): AppSnapshot {
-    const pending = this.pendingRead
-    if (pending && (state.mode !== 'home' || state.overlay !== pending.context.overlay || !this.sameProfile(pending.context))) this.destroy()
+    const pending = this.pending
+    if (pending && (state.overlay !== pending.context.overlay || state.mode !== 'home' || !this.sameProfile(pending.context))) {
+      this.cancelPending()
+      return { ...state, weeklyCupLoading: false }
+    }
     const context = this.context
     if (!context || this.state.mode !== 'race') return state
     if (state.mode !== 'race' || !this.sameProfile(context)) return this.restore(state, context)

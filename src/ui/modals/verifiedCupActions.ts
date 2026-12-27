@@ -14,6 +14,7 @@ interface Actions {
   readonly continue: (rival?: VerifiedCupRival) => void
   readonly restart: (attemptId: string, rival?: VerifiedCupRival) => void
   readonly listFriends?: (() => Promise<readonly Friend[]>) | undefined
+  readonly rivalSelected?: (rival: VerifiedCupRival) => void
   readonly pinnedRival?: { readonly attemptId: string; readonly kind: VerifiedCupRival['kind'] } | undefined
   readonly abandon: (attemptId: string) => void
 }
@@ -24,12 +25,16 @@ function canAbandon(attempt: OfficialAttempt): boolean {
     (attempt.status === 'ready' && (attempt.roundTimesMs.length > 0 || attempt.roundRestartRequired))
 }
 
+function appendContinuationStatus(status: HTMLElement, actions: Actions, attempt: OfficialAttempt, racing: boolean): void {
+  if (racing) status.textContent += rivalResumeNote(actions.pinnedRival, attempt.attemptId)
+  if (attempt.playerTuning) status.append(element('small', 'cup-format-note', ` · Locked: ${playerTuningLabel(attempt.playerTuning)}`))
+}
+
 function appendContinuation(frame: Frame, status: HTMLElement, actions: Actions, attempt: OfficialAttempt) {
   const racing = attempt.status === 'ready' || attempt.status === 'issued'
   if (!racing && !['pending', 'staged', 'finalizing'].includes(attempt.status)) return
   const restart = attempt.status === 'issued' || (attempt.status === 'ready' && attempt.roundRestartRequired)
-  if (racing) status.textContent += rivalResumeNote(actions.pinnedRival, attempt.attemptId)
-  if (attempt.playerTuning) status.append(element('small', 'cup-format-note', ` · Locked: ${playerTuningLabel(attempt.playerTuning)}`))
+  appendContinuationStatus(status, actions, attempt, racing)
   const label = racing ? 'Continue Cup' : 'Check verification'
   const control = button(restart ? `Retry round · ${attempt.remainingRestarts} left` : label, 'prepare-weekly-cup',
     () => actions.continue(undefined), 'button button-primary')
@@ -48,7 +53,7 @@ function appendRaceControl(frame: Frame, status: HTMLElement, control: HTMLButto
 }
 
 function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, entry: { action: string; remaining: number }, start: (rival: VerifiedCupRival) => void): void {
-  const picker = createVerifiedCupRivalPicker('Race', entry.action, start, actions.listFriends)
+  const picker = createVerifiedCupRivalPicker('Race', entry.action, start, actions.listFriends, actions.rivalSelected)
   status.classList.add('visually-hidden')
   status.before(picker.panel)
   appendRaceControl(frame, status, picker.submit, `${entry.remaining} of ${MAX_VERIFIED_CUP_STARTS} runs remaining`)

@@ -183,3 +183,9 @@ Before a scheduled dedicated-storage Cup starts (and outside the five-minute sta
 ## Optional racer assignment in Cup Studio
 
 **Choose rewards** defaults to the original featured vehicle racer. An owner can select a published racer revision independently of the car or optional podium skin. A single selection supplies the placement cards and linked portrait. Common provides the artwork for any tier without an override. Review the exact racer before confirming publication. Draft identity includes this choice. The private manifest carries the assignment separately from the competitive configuration, so a future reward edit leaves course proofs intact. Existing awards, bundled Cups and competitive race snapshots retain their original behavior. Public Cup presentation metadata exposes the published racer assignment independently of the optional skin, with preview access restricted to that Cup revision. See [Content Studio](content-studio.md#racer-rewards) for release timing and compatible-client requirements.
+
+### Training a published round
+
+Train uses the round’s car, lap count, weather and lighting. A point-to-point course finishes after one run. Online verified rounds use the Cup rival picker and default to the world leader. If the selected replay is missing, training tries the leader, then runs solo. Restart reuses the loaded opponent and resets the race clock.
+
+The HUD and results show the best completed race, best lap, last lap and the last lap’s difference from the previous best. These figures stay in memory across restarts and clear on exit. Training never consumes Cup starts or retries, saves a replay, submits a time or grants rewards.

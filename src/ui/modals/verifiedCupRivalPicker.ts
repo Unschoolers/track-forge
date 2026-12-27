@@ -59,7 +59,8 @@ function createFriendChoices(listFriends: ListFriends, select: (friend: Friend) 
 }
 
 export function createVerifiedCupRivalPicker(label: string, action: string,
-  start: (rival: VerifiedCupRival) => void, listFriends: ListFriends) {
+  start: (rival: VerifiedCupRival) => void, listFriends: ListFriends,
+  onSelect?: (rival: VerifiedCupRival) => void) {
   const panel = createUiSurface('section', 'cup-rival-panel')
   const current = element('strong', 'cup-rival-current', cupRivalLabels[DEFAULT_VERIFIED_CUP_RIVAL.kind])
   const row = element('div', 'cup-rival-row')
@@ -89,6 +90,7 @@ export function createVerifiedCupRivalPicker(label: string, action: string,
   function selectRival(rival: VerifiedCupRival, name = cupRivalLabels[rival.kind]) {
     selected = rival
     current.textContent = name
+    onSelect?.(rival)
     showChoices(false)
     change.focus()
   }

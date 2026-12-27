@@ -15,7 +15,6 @@ import type { AppSnapshot } from '@/application/appState'
 import type { RaceResult, RaceSessionSnapshot } from '@/application/race/raceSession'
 import { raceShopAppearances } from '@/application/race/raceShopAppearance'
 import { createCupPracticeEntry, createCupPracticePicker, createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
-import { createCupTrainingResults } from '@/ui/modals/cupTrainingModal'
 import { createSeasonChampionshipPanel } from '@/ui/components/seasonChampionshipPanel'
 import { createCupModal, nextCupPresentationBoundary, type CupMenuActions } from '@/ui/modals/cupModal'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
@@ -225,7 +224,9 @@ export class CupResultsPresenter {
       startWeekly: (week, rival) => {
         if (current()) this.controller.dispatch({ type: 'prepare-weekly-cup', week, ...(rival ? { rival } : {}) })
       },
-      trainRound: (week, revision, roundIndex) => this.controller.dispatch({ type: 'train-cup-round', week, revision, roundIndex }),
+      trainRound: (week, revision, roundIndex, rival) => {
+        if (current()) this.controller.dispatch({ type: 'train-cup-round', week, revision, roundIndex, ...(rival ? { rival } : {}) })
+      },
       pinnedRival: state.verifiedCupRival?.epoch === epoch ? state.verifiedCupRival : undefined,
       readVerified: configuration => cloud?.snapshot()?.accountKind === 'guest'
         ? Promise.resolve(null) : this.readVerifiedAttempt(configuration),
@@ -314,9 +315,10 @@ export class CupResultsPresenter {
 
   private buildResults(state: AppSnapshot, snapshot: RaceSessionSnapshot, result: RaceResult): HTMLElement {
     const { setup } = snapshot
-    if (setup?.cupTraining) return createCupTrainingResults(snapshot, result, {
+    if (setup?.cupTraining) return createResultsModal(result, {
+      training: snapshot.telemetry,
       retry: () => this.controller.dispatch({ type: 'restart-race' }),
-      exit: () => this.controller.dispatch({ type: 'go-home' }),
+      home: () => this.controller.dispatch({ type: 'go-home' }),
     })
     if (state.cupPractice) return createCupPracticeResults(state, result, {
       retry: () => this.controller.dispatch({ type: 'restart-race' }),

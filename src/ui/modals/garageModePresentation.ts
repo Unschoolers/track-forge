@@ -10,6 +10,11 @@ function garageSubtitle(mode: GarageMode, car: CarId): string {
   return mode === 'weekly-cup' ? 'Weekly Cup preparation' : ''
 }
 
+function garageTitle(mode: GarageMode, car: CarId): string {
+  if (mode === 'weekly-cup' || mode === 'weekly-cup-tuned') return `Tune ${CAR_SPECS[car].name} Car`
+  return mode === true ? 'Tune car' : 'Garage'
+}
+
 export function garageModePresentation(mode: GarageMode, car: CarId) {
   const weeklyPreparation = mode === 'weekly-cup'
   const stockCup = mode === 'weekly-cup-stock'
@@ -20,7 +25,7 @@ export function garageModePresentation(mode: GarageMode, car: CarId) {
   const saveOnStart = pauseRetry || tuneOnly
   return {
     weeklyPreparation, tuneOnly, stockCup, tunedCup, resultRematch, lockCar: tuneOnly || stockCup || tunedCup, saveOnStart,
-    title: weeklyPreparation || tunedCup ? `Tune ${CAR_SPECS[car].name} Car` : tuneOnly ? 'Tune car' : 'Garage',
+    title: garageTitle(mode, car),
     subtitle: garageSubtitle(mode, car),
     startLabel: weeklyPreparation ? 'Start Weekly Cup' : pauseRetry ? 'Retry' : 'Race again',
     startAction: weeklyPreparation ? 'start-weekly-cup' : 'garage-race-again',

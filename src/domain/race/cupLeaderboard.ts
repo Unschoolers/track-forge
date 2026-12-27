@@ -189,11 +189,14 @@ function isDigest(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 }
 
+function decodeEntryModeration(target: unknown, mine: boolean): CupEntryModeration | undefined {
+  return !mine && object(target) && isDigest(target.entryId) && isDigest(target.revision)
+    ? { entryId: target.entryId, revision: target.revision } : undefined
+}
+
 function decodeEntry(value: unknown): CupBoardEntry | undefined {
   if (!object(value) || !validCupName(value.name) || !isCarId(value.car) || !boundedInteger(value.points, 0, MAX_CUP_ROUNDS * 10) || !boundedInteger(value.timeMs, 1, MAX_CUP_ROUNDS * MAX_ROUND_MS) || typeof value.mine !== 'boolean') return undefined
-  const target = value.moderation
-  const moderation = !value.mine && object(target) && isDigest(target.entryId) && isDigest(target.revision)
-    ? { entryId: target.entryId, revision: target.revision } : undefined
+  const moderation = decodeEntryModeration(value.moderation, value.mine)
   const avatar = decodeProfileAvatar(value.avatar)
   const playerTuning = decodeCupPlayerTuning(value.playerTuning)
   if (value.playerTuning !== undefined && !playerTuning) return undefined

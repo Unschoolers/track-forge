@@ -12,10 +12,15 @@ export interface PlayerTuning {
   readonly allocation: PlayerStatAllocation
 }
 
+function isTuningRevision(value: unknown): value is PlayerTuning['revision'] {
+  return value === FIXED_TUNING_REVISION || value === BRAKE_CONTROL_REVISION || value === NEUTRAL_TUNING_REVISION ||
+    value === LEGACY_TUNING_REVISION || value === PREVIOUS_TUNING_REVISION
+}
+
 export function createPlayerTuning(value: unknown): PlayerTuning {
   if (!value || typeof value !== 'object') throw new TypeError('Invalid player tuning')
   const record = value as Record<string, unknown>
-  if (record.revision !== FIXED_TUNING_REVISION && record.revision !== BRAKE_CONTROL_REVISION && record.revision !== NEUTRAL_TUNING_REVISION && record.revision !== LEGACY_TUNING_REVISION && record.revision !== PREVIOUS_TUNING_REVISION) throw new Error('Unknown garage tuning revision')
+  if (!isTuningRevision(record.revision)) throw new Error('Unknown garage tuning revision')
   const neutralBudget = record.revision === FIXED_TUNING_REVISION || record.revision === BRAKE_CONTROL_REVISION || record.revision === NEUTRAL_TUNING_REVISION
   const budget = neutralBudget ? PLAYER_STAT_BUDGET : LEGACY_PLAYER_STAT_BUDGET
   const allocation = createPlayerStatAllocation(record.allocation, budget)

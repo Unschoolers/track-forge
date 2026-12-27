@@ -1,7 +1,7 @@
 import { preparationCar, preparationGhost, type PreparationActions } from './racePreparation'
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { Friend } from '@/domain/progression/friends'
-import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
+import { DEFAULT_VERIFIED_CUP_RIVAL, type VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
 import { createCupRoundConditions } from '@/ui/components/cupRoundConditions'
 import { setLoadingOverlay } from '@/ui/components/loadingOverlay'
@@ -43,7 +43,7 @@ export interface CupMenuActions extends PreparationActions {
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
   readonly startWeekly?: (week: number, rival?: VerifiedCupRival) => void
-  readonly trainRound?: (week: number, revision: string, roundIndex: number) => void
+  readonly trainRound?: (week: number, revision: string, roundIndex: number, rival?: VerifiedCupRival) => void
   readonly readVerified?: (configuration: WeeklyCupConfiguration) => Promise<OfficialAttempt | null>
   readonly restartVerified?: (week: number, attemptId: string, rival?: VerifiedCupRival) => void
   readonly listRivalFriends?: () => Promise<readonly Friend[]>
@@ -234,6 +234,7 @@ type CupDetailContext = CupModalContext & {
   editable: boolean
   lineup: readonly string[]
   connected: boolean
+  selectedRival: VerifiedCupRival
 }
 
 export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: CupRewardContext): HTMLElement {
@@ -276,6 +277,7 @@ function renderCupPreparation(context: CupModalContext, view: CupDetailContext['
     ...context, view, hosting, editable: view === 'custom' || hosting,
     lineup: view === 'weekly' ? weekly?.trackIds ?? [] : cupLineupForView(view, customLineup),
     connected: Boolean(rewardContext?.account && !rewardContext.reconnectRequired),
+    selectedRival: DEFAULT_VERIFIED_CUP_RIVAL,
   }
   appendWeeklyStatus(detail)
   if (view === 'weekly' && weekly) appendWeeklyPreparation(detail, weekly)
@@ -639,10 +641,11 @@ function appendTrainingAction(row: HTMLElement, context: CupDetailContext, menu:
   // eligible; an editable local track with the same ID is not a training course.
   const course = menu.courses.find(track => track.id === id) ?? OFFICIAL_COURSES.find(({ track }) => track.id === id)?.track
   const { snapshot: { week }, revision } = menu.configuration
-  const control = createMenuAction('Train', `train-cup-round-${index}`, () => train(week, revision, index))
+  const control = createMenuAction('Train', `train-cup-round-${index}`,
+    () => train(week, revision, index, context.selectedRival))
   control.classList.add('cup-train-round')
   control.setAttribute('aria-label', `Train round ${index + 1}${course ? `: ${course.name}` : ''}`)
-  control.disabled = !course
+  control.disabled = !course || Boolean(context.state.weeklyCupLoading)
   row.append(control)
 }
 
@@ -741,6 +744,7 @@ function appendVerifiedControls(context: CupDetailContext, configuration: Weekly
     continue: rival => actions.startWeekly?.(week, rival),
     restart: (attemptId, rival) => actions.restartVerified?.(week, attemptId, rival),
     listFriends: actions.listRivalFriends,
+    rivalSelected: rival => { context.selectedRival = rival },
     pinnedRival: actions.pinnedRival,
     abandon: attemptId => actions.abandonVerified?.(week, attemptId),
   })

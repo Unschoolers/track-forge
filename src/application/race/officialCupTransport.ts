@@ -58,15 +58,25 @@ export function activeOfficialCupAttempt(attempt: OfficialAttempt | null): attem
   return attempt !== null && !['complete', 'abandoning', 'withdrawn', 'closed'].includes(attempt.status)
 }
 
+function validAttemptIdentity(row: unknown, configuration: WeeklyCupConfiguration): row is Record<string, unknown> &
+    Pick<OfficialAttempt, 'attemptId' | 'physicsVersion' | 'status'> {
+  return object(row) && row.week === configuration.snapshot.week && row.revision === configuration.revision &&
+    uuid(row.attemptId) && isDigest(row.physicsVersion) && isStatus(row.status)
+}
+
+function validAttemptProgress(row: Record<string, unknown>, count: number): row is Record<string, unknown> &
+    Pick<OfficialAttempt, 'roundTimesMs' | 'remainingStarts' | 'remainingRestarts' | 'roundRestartRequired'> {
+  return row.roundCount === count && validTimes(row.roundTimesMs, count) &&
+    validAllowance(row.remainingSessions, LEGACY_CUP_SESSION_LIMIT) && validRestartAllowance(row)
+}
+
 export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupConfiguration): OfficialAttempt | null {
   if (!object(value) || value.protocol !== 1) throw new Error('Invalid verified Cup response.')
   if (value.attempt === null) return null
   const row = value.attempt
   const cup = configuration.snapshot
-  if (!object(row) || row.week !== cup.week || row.revision !== configuration.revision ||
-      !uuid(row.attemptId) || !isDigest(row.physicsVersion) || !isStatus(row.status) ||
-      row.roundCount !== cup.trackIds.length || !validTimes(row.roundTimesMs, cup.trackIds.length) ||
-      !validAllowance(row.remainingSessions, LEGACY_CUP_SESSION_LIMIT) || !validRestartAllowance(row)) throw new Error('Invalid verified Cup attempt.')
+  if (!validAttemptIdentity(row, configuration) || !validAttemptProgress(row, cup.trackIds.length))
+    throw new Error('Invalid verified Cup attempt.')
   const playerTuning = decodeCupPlayerTuning(row.playerTuning)
   if (cupAllowsTuning(cup) ? playerTuning?.revision !== TUNED_CUP_TUNING_REVISION : Object.hasOwn(row, 'playerTuning'))
     throw new Error('Invalid verified Cup build.')
@@ -80,6 +90,13 @@ type OfficialSubmission = { readonly attempt: OfficialAttempt } & (
   { readonly status: 'verified'; readonly timeMs: number }
 )
 
+function verifiedSubmission(attempt: OfficialAttempt, submission: Record<string, unknown>, roundIndex: number): OfficialSubmission {
+  const timeMs = attempt.roundTimesMs[roundIndex]
+  if (timeMs === undefined || submission.timeMs !== timeMs)
+    throw new Error('Verified Cup submission time differs from the attempt.')
+  return { attempt, status: 'verified', timeMs }
+}
+
 export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession): OfficialSubmission {
   const attempt = decodeOfficialAttempt(value, configuration)
   const cup = ticket.setup.cup
@@ -91,27 +108,21 @@ export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCu
   switch (submission.status) {
     case 'pending': case 'cancelled': case 'rejected':
       return { attempt, status: submission.status }
-    case 'verified': {
-      const index = cup.roundIndex
-      const timeMs = attempt.roundTimesMs[index]
-      if (timeMs === undefined || submission.timeMs !== timeMs)
-        throw new Error('Verified Cup submission time differs from the attempt.')
-      return { attempt, status: 'verified' as const, timeMs }
-    }
+    case 'verified': return verifiedSubmission(attempt, submission, cup.roundIndex)
     default: throw new Error('Invalid verified Cup submission status.')
   }
 }
 
-export async function officialRoundTicket(attempt: OfficialAttempt, configuration: WeeklyCupConfiguration,
-  track: Track, contentDigest: string): Promise<RankedRaceSession> {
+function validRoundSession(value: unknown, attempt: OfficialAttempt, trackId: string, contentDigest: string): value is Record<string, unknown> &
+    Pick<RankedRaceSession, 'sessionId' | 'issuedAt' | 'expiresAt'> {
+  return object(value) && uuid(value.sessionId) && value.trackId === trackId && value.revision === contentDigest &&
+    value.physicsVersion === attempt.physicsVersion && typeof value.issuedAt === 'number' && Number.isSafeInteger(value.issuedAt) &&
+    typeof value.expiresAt === 'number' && value.expiresAt === value.issuedAt + 900_000
+}
+
+function decodeRoundSetup(value: unknown, attempt: OfficialAttempt, configuration: WeeklyCupConfiguration, track: Track): RankedRaceSession['setup'] {
+  const setup = decodeReplaySetup(value)
   const round = attempt.roundTimesMs.length
-  const expectedTrack = await personalHash(JSON.stringify(['weekly-cup-course', track.id]))
-  const value = attempt.session
-  if (!object(value) || !uuid(value.sessionId) || value.trackId !== expectedTrack || value.revision !== contentDigest ||
-      value.physicsVersion !== attempt.physicsVersion || typeof value.issuedAt !== 'number' || !Number.isSafeInteger(value.issuedAt) ||
-      typeof value.expiresAt !== 'number' || value.expiresAt !== value.issuedAt + 900_000)
-    throw new Error('Invalid verified Cup session.')
-  const setup = decodeReplaySetup(value.setup)
   const cup = configuration.snapshot
   const settings = cupRoundRaceSettings(cup.roundSettings, round, track.lighting)
   if (!setup?.cup || setup.car !== cup.car || setup.laps !== settings.laps || setup.cup.attemptId !== attempt.attemptId ||
@@ -119,6 +130,15 @@ export async function officialRoundTicket(attempt: OfficialAttempt, configuratio
       setup.cup.lighting !== settings.lighting || setup.cup.weather !== settings.weather ||
       !sameCupPlayerTuning(setup.playerTuning, attempt.playerTuning))
     throw new Error('Verified Cup ticket differs from the frozen course.')
+  return setup
+}
+
+export async function officialRoundTicket(attempt: OfficialAttempt, configuration: WeeklyCupConfiguration,
+  track: Track, contentDigest: string): Promise<RankedRaceSession> {
+  const expectedTrack = await personalHash(JSON.stringify(['weekly-cup-course', track.id]))
+  const value = attempt.session
+  if (!validRoundSession(value, attempt, expectedTrack, contentDigest)) throw new Error('Invalid verified Cup session.')
+  const setup = decodeRoundSetup(value.setup, attempt, configuration, track)
   return { sessionId: value.sessionId, trackId: expectedTrack, revision: contentDigest, physicsVersion: attempt.physicsVersion,
     issuedAt: value.issuedAt, expiresAt: value.expiresAt, setup }
 }
@@ -126,26 +146,28 @@ export async function officialRoundTicket(attempt: OfficialAttempt, configuratio
 
 /** Only the server-selected replay may be rendered. Its frames never enter
  * the control tape or physics engine. Keep one projection pinned per run. */
-export function decodeOfficialRival(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession,
+type RivalRound = Pick<RankedRaceSession['setup'], 'car' | 'laps'> & { readonly roundIndex: number }
+
+export function decodeOfficialRival(value: unknown, configuration: WeeklyCupConfiguration, round: RivalRound,
   rival: VerifiedCupRival, projection?: string) {
   if (!object(value) || value.rival !== rival.kind || !Object.hasOwn(value, 'leader'))
     throw new Error('Invalid verified Cup rival response.')
   if (value.leader === null) return null
   const leader = value.leader
-  const index = ticket.setup.cup?.roundIndex
-  if (!object(leader) || index === undefined || leader.roundIndex !== index ||
+  const index = round.roundIndex
+  if (!object(leader) || leader.roundIndex !== index ||
       leader.trackId !== configuration.snapshot.trackIds[index] || leader.revision !== configuration.revision ||
       !isDigest(leader.projectionId) || (projection !== undefined && leader.projectionId !== projection) ||
       !validCupName(leader.name) || typeof leader.content !== 'string' || new TextEncoder().encode(leader.content).byteLength > 1_000_000)
     throw new Error('Verified Cup rival changed or is invalid.')
-  return { run: decodeRivalFrames(leader.content, ticket), name: leader.name, projectionId: leader.projectionId }
+  return { run: decodeRivalFrames(leader.content, round), name: leader.name, projectionId: leader.projectionId }
 }
 
-function decodeRivalFrames(raw: string, ticket: RankedRaceSession) {
+function decodeRivalFrames(raw: string, round: RivalRound) {
   const content: unknown = JSON.parse(raw)
-  if (!object(content) || content.version !== 1 || !isDigest(content.leaderboardId) || content.car !== ticket.setup.car)
+  if (!object(content) || content.version !== 1 || !isDigest(content.leaderboardId) || content.car !== round.car)
     throw new Error('Invalid verified Cup rival replay.')
-  const run = decodeCreatorGhostChallenge({ ...content, laps: ticket.setup.laps })
+  const run = decodeCreatorGhostChallenge({ ...content, laps: round.laps })
   if (!run || run.time > 300) throw new Error('Invalid verified Cup rival frames.')
   return run
 }

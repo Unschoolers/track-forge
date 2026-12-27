@@ -2,7 +2,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { resolveCupProofWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { cupSeasonAcceptance } from './cupSeasonEntitlement.js'
-import { applyOrderedCupOutcome, finishedAttemptIncludes, type OrderedCupAttempt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
+import { applyOrderedCupOutcome, finishedAttemptIncludes, type OrderedCupAttempt, type OrderedCupReceipt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
 import { cupProofReservation, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { cupProofWriterToken, matchingCupProofWriter } from './cupProofGate.js'
 import { finalCupProjectionId, cupRoundProjectionId } from './cupRoundProjectionIdentity.js'
@@ -38,17 +38,19 @@ async function validateCompletedRounds(context: ParticipantContext, row: Ordered
   const selection = await partitionSelection(context.repository, context.gate)
   const { snapshot, revision } = selection
   assertCupScoringManifest(row, snapshot, revision)
-  for (const [index, entry] of row.receipts.entries()) {
-    const job = entry.jobId === final.id ? final :
-      (await readPartitionProof(context.repository, { userId: row.userId, week: row.attempt.week }, entry.jobId, context.gate.sessionToken))?.job
-    if (job?.verification?.kind !== 'verified' || !sameCupRoundReceipt(job.verification.receipt, entry.receipt))
-      throw new Error('Ordered Cup receipt is missing or changed.')
-    assertRoundIdentity(row, job, index)
-    if (entry.jobId !== final.id && (job.resolution?.kind !== 'projected' || job.resolution.projectionId !== cupRoundProjectionId(row, job.id)))
-      throw new Error('Intermediate Cup receipt was not durably projected.')
-    const ghost = await context.repository.read<GhostRow>(entry.receipt.ghostId, context.gate.sessionToken)
-    validatedCupRoundGhost(ghost?.document, job, entry.receipt)
-  }
+  for (const [index, entry] of row.receipts.entries()) await validateCompletedRound(context, row, entry, index, final)
+}
+
+async function validateCompletedRound(context: ParticipantContext, row: OrderedCupAttempt, entry: OrderedCupReceipt, index: number, final: CupProofAdmissionJob) {
+  const job = entry.jobId === final.id ? final :
+    (await readPartitionProof(context.repository, { userId: row.userId, week: row.attempt.week }, entry.jobId, context.gate.sessionToken))?.job
+  if (job?.verification?.kind !== 'verified' || !sameCupRoundReceipt(job.verification.receipt, entry.receipt))
+    throw new Error('Ordered Cup receipt is missing or changed.')
+  assertRoundIdentity(row, job, index)
+  if (entry.jobId !== final.id && (job.resolution?.kind !== 'projected' || job.resolution.projectionId !== cupRoundProjectionId(row, job.id)))
+    throw new Error('Intermediate Cup receipt was not durably projected.')
+  const ghost = await context.repository.read<GhostRow>(entry.receipt.ghostId, context.gate.sessionToken)
+  validatedCupRoundGhost(ghost?.document, job, entry.receipt)
 }
 
 async function bestWrites(config: ApiConfig, context: ParticipantContext, row: OrderedCupAttempt, final: CupProofAdmissionJob): Promise<CupWrite[]> {

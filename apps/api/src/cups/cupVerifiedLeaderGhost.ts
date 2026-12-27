@@ -110,15 +110,18 @@ async function resolveRound(storage: LeaderStorage, row: Leader, input: LeaderRe
   const course = input.configuration.snapshot.trackIds[input.roundIndex]
   if (!entry || !course) throw new Error('Missing verified Cup leader round.')
   const job = await storage.proof(row.userId, entry.jobId)
-  const context = job?.session.setup.cup
   if (job?.verification?.kind !== 'verified' || job.resolution?.kind !== 'projected' ||
-      job.week !== input.configuration.snapshot.week || context?.attemptId !== row.attemptId ||
-      context.revision !== row.revision || context.roundIndex !== input.roundIndex ||
-      job.session.trackId !== digest(JSON.stringify(['weekly-cup-course', course])) ||
-      !sameCupPlayerTuning(job.session.setup.playerTuning, row.playerTuning) ||
-      !sameCupRoundReceipt(job.verification.receipt, entry.receipt))
+      !matchesLeaderRound(job, row, input, course) || !sameCupRoundReceipt(job.verification.receipt, entry.receipt))
     throw new Error('Verified leader ghost no longer matches its published receipt.')
   return storage.ghost(job, entry.receipt)
+}
+
+function matchesLeaderRound(job: CupProofAdmissionJob, row: Leader, input: LeaderRequest, course: string): boolean {
+  const context = job.session.setup.cup
+  return job.week === input.configuration.snapshot.week && context?.attemptId === row.attemptId &&
+    context.revision === row.revision && context.roundIndex === input.roundIndex &&
+    job.session.trackId === digest(JSON.stringify(['weekly-cup-course', course])) &&
+    sameCupPlayerTuning(job.session.setup.playerTuning, row.playerTuning)
 }
 
 const RIVAL_PAGE_SIZE = 16

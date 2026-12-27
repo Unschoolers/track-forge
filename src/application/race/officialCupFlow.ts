@@ -260,7 +260,7 @@ export class OfficialCupFlow {
     const load = async (choice: VerifiedCupRival, projection?: string) => {
       const response = await fetchRival(rival.week, index, projection, run.abort.signal, choice)
       if (!this.current(run)) throw new Error('Verified Cup account changed.')
-      return decodeOfficialRival(response, run.configuration, ticket, choice, projection)
+      return decodeOfficialRival(response, run.configuration, { roundIndex: index, car: ticket.setup.car, laps: ticket.setup.laps }, choice, projection)
     }
     try {
       let ghost = await load(rival.choice, rival.projection)
@@ -306,15 +306,18 @@ export class OfficialCupFlow {
     catch (error) { this.failed(run, error) }
     finally { run.busy = false }
   }
+  private staleTicketState(fresh: OfficialAttempt, ticket: RankedRaceSession): boolean {
+    const index = ticket.setup.cup?.roundIndex ?? 0
+    return ['closed', 'withdrawn', 'abandoning'].includes(fresh.status) || fresh.roundTimesMs.length > index ||
+      (fresh.status === 'issued' && officialAttemptSessionId(fresh) !== ticket.sessionId)
+  }
   private reconcileFailedTape(run: Run, fresh: OfficialAttempt | null, ticket: RankedRaceSession): string | undefined {
     if (!fresh || fresh.attemptId !== ticket.setup.cup?.attemptId || !sameCupPlayerTuning(fresh.playerTuning, ticket.setup.playerTuning)) {
       this.leave('Cup attempt changed. Reopen the Cup to continue.')
       return
     }
     run.attempt = fresh
-    const index = ticket.setup.cup?.roundIndex ?? 0
-    if (['closed', 'withdrawn', 'abandoning'].includes(fresh.status) || fresh.roundTimesMs.length > index ||
-        (fresh.status === 'issued' && officialAttemptSessionId(fresh) !== ticket.sessionId)) {
+    if (this.staleTicketState(fresh, ticket)) {
       this.leave('Cup attempt state changed. Reopen the Cup to continue.')
       return
     }
