@@ -53,7 +53,7 @@ function drawTick(lanes, sprites, tick) {
     lane.state = advanceRaceEffects(lane.state, [pose], [], STEP, { tick, random: { next: () => .5 } })
     lane.marks.clear()
     renderRaceEffects(lane.marks, lane.state, { nativeParticles: true, tireColors: lane.colors })
-    lane.smoke.render(lane.state, tick, lane.colors)
+    lane.smoke.render(lane.state, tick * STEP, lane.colors)
     if (!sprites.drawPlayer(CHASSIS, pose.x, pose.y, { angle: pose.angle, scaleX: 1, scaleY: 1, depth: 3, speed: pose.speed })) {
       throw new Error('Blue vehicle artwork is unavailable')
     }
