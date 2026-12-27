@@ -287,6 +287,7 @@ registerPaintEconomyRoutes()
 
 import './admin/contentStudioRoutes.js'
 import './admin/racerRigRoutes.js'
+import './admin/publicRacerRigRoutes.js'
 
 import './admin/racerRoutes.js'
 import './admin/racerPersonalityRoutes.js'

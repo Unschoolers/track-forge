@@ -56,3 +56,9 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .avatar-placement-actions .tf-menu-action { text-shadow: none; }
 }
+
+
+/* The original image retains its layout/placement geometry and is always the
+   immediate fallback. Placement mode operates directly on that image. */
+.home-racer-avatar[data-rig-ready] { opacity: 0; }
+.avatar-placement-active .home-racer-avatar[data-rig-ready] { opacity: 1; }

@@ -6,7 +6,7 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { HttpError } from '../http/http.js'
 import { readStudio } from './contentStudioStore.js'
 import { requirePublishedBackground } from './cardBackgrounds.js'
-import { avatarAsset, cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, publishedRacerScenes, racerRef, type RacerDefinition, type RacerRecord, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
+import { avatarAsset, cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, publishedRacerScenes, racerRef, type AssetRef, type RacerDefinition, type RacerRecord, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import type { StudioRarity } from '../../../../src/domain/contentStudio/catalog.js'
 
 const partition = 'admin-racers-v1'
@@ -135,7 +135,19 @@ async function racerArtworkFromRecord(record: RacerRecord, slot: string) {
   const tier = Object.hasOwn(rarities, tierSlot) ? rarities[tierSlot] : undefined
   const ref = slot === 'avatar' ? record.definition.avatar : tier ? (avatarSlot ? avatarAsset(record.definition, tier) : cardAsset(record.definition, tier)) : undefined
   if (!ref || !('id' in ref)) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
+  return uploadedArtwork(ref, avatarSlot ? 'avatar' : 'racer-card')
+}
+
+/** Resolve only an explicitly released Legendary upload, not the Common fallback. */
+export async function releasedLegendaryArtwork(id: string, revision: string) {
+  const record = await releasedRacer(id, revision)
+  const ref = record.definition.cards.Legendary
+  if (!ref || !('id' in ref)) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
+  return { ref, dataUrl: await uploadedArtwork(ref, 'racer-card') }
+}
+
+async function uploadedArtwork(ref: AssetRef, kind: 'avatar' | 'racer-card'): Promise<string> {
   const asset = await readStudio(ref.id, ref.revision)
-  if (asset.content.kind !== (avatarSlot ? 'avatar' : 'racer-card') || asset.content.artwork.type !== 'upload') throw new Error('Invalid released artwork.')
+  if (asset.content.kind !== kind || asset.content.artwork.type !== 'upload') throw new Error('Invalid released artwork.')
   return asset.content.artwork.dataUrl
 }
