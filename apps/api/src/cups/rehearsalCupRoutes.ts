@@ -8,6 +8,7 @@ import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { ReplayProofRejected } from '../verification/replayErrors.js'
 import { readRehearsal } from '../progression/rehearsalStore.js'
+import { cupAttemptResponse } from './cupAttemptLimits.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 import { decodeCupAttemptCommand } from './cupAttemptCommand.js'
 import { rehearsalCupCourse, rehearsalCupSelection, rehearsalCupWeek } from './rehearsalCupSelection.js'
@@ -36,7 +37,7 @@ export function rehearsalCupHandler(resource: Resource) {
         const command = decodeCupAttemptCommand(await readBody(request, MAX_BODY_CHARS))
         const result = await rehearsalCupCommand(config, { userId: principal.userId, runId }, command)
         await readRehearsal(config, principal.userId, runId, Date.now())
-        return response(HTTP_STATUS.ok, result, origin)
+        return response(HTTP_STATUS.ok, cupAttemptResponse(result, request.query), origin)
       }
       // Even read-only content requires the active, owner-bound run.
       await readRehearsal(config, principal.userId, runId, Date.now())

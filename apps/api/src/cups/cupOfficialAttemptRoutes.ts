@@ -8,6 +8,7 @@ import { admitGoogleCupParticipation } from '../auth/guestLink.js'
 import { registeredGameUser } from '../auth/auth.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { cupAttemptResponse } from './cupAttemptLimits.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
@@ -94,7 +95,7 @@ export async function cupOfficialAttemptHandler(request: HttpRequest, context: I
     const result = await officialAttemptAction(config, userId, command)
     const pending = result.submission?.status === 'pending' ||
       result.attempt?.status === 'pending' || result.attempt?.status === 'finalizing'
-    return response(pending ? HTTP_STATUS.accepted : HTTP_STATUS.ok, result, origin)
+    return response(pending ? HTTP_STATUS.accepted : HTTP_STATUS.ok, cupAttemptResponse(result, request.query), origin)
   } catch (error) {
     logHttpHandlerFailure(context, 'Verified Cup attempt unavailable', error)
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)

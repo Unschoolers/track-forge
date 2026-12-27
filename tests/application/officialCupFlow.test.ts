@@ -35,7 +35,7 @@ async function fixture(count = 1, rehearsal = false) {
         cup: { attemptId, revision: configuration.revision, roundIndex: index, lighting: track.lighting, weather: 'clear' } } }
   }))
   const base = { week, revision: configuration.revision, attemptId, roundCount: count, physicsVersion,
-    remainingSessions: 47, remainingStarts: 6, remainingRestarts: 3, roundRestartRequired: false }
+    remainingSessions: 47, remainingStarts: 9, remainingRestarts: 5, roundRestartRequired: false }
   const roundTimesMs: number[] = []
   let submissions = 0
   let owner = '111'
@@ -100,7 +100,7 @@ it.each([1, 2])('captures and retries the same tape for each of %s ordered round
     await vi.waitFor(() => expect(f.state().notice).toContain('pending'))
     f.flow.dispatch({ type: 'next-cup-practice' })
     if (index + 1 < count) {
-      await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ status: 'racing', round: index + 2, remainingRestarts: 3 }))
+      await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ status: 'racing', round: index + 2, remainingRestarts: 5 }))
     } else {
       await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('complete'))
     }
@@ -165,9 +165,9 @@ it('restarts a paused round only with a new server ticket and updates remaining 
   f.pause()
   const session = { ...f.sessions[0], sessionId: '33333333-3333-4333-8333-333333333333' }
   f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: [],
-    remainingRestarts: 2, roundRestartRequired: true, session } })
+    remainingRestarts: 4, roundRestartRequired: true, session } })
   f.flow.dispatch({ type: 'restart-race' })
-  await vi.waitFor(() => expect(f.state().cupPractice?.remainingRestarts).toBe(2))
+  await vi.waitFor(() => expect(f.state().cupPractice?.remainingRestarts).toBe(4))
   expect(f.request).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'restart-round', sessionId: f.sessions[0]?.sessionId }), expect.anything())
   expect(f.startProofCapture).toHaveBeenCalledTimes(2)
 })
@@ -195,9 +195,9 @@ it('restarts only the provisional round and keeps the earlier verified Cup round
     f.flow.dispatch({ type: 'restart-race' })
   } finally {
     resolveRestart({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: previousTimes,
-      remainingRestarts: 2, roundRestartRequired: true, session: replacement } })
+      remainingRestarts: 4, roundRestartRequired: true, session: replacement } })
   }
-  await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ status: 'racing', round: 2, remainingRestarts: 2 }))
+  await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ status: 'racing', round: 2, remainingRestarts: 4 }))
   expect(f.request.mock.calls.map(([body]) => body.action)).toEqual(['read', 'issue', 'restart-round'])
   expect(f.startProofCapture).toHaveBeenCalledTimes(2)
   expect(f.startProofCapture).toHaveBeenLastCalledWith(expect.objectContaining({ id: f.ids[1] }),
@@ -205,7 +205,7 @@ it('restarts only the provisional round and keeps the earlier verified Cup round
 
   f.finish()
   f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'complete', roundTimesMs: [...previousTimes, 1235],
-    remainingRestarts: 2 }, submission: { sessionId: replacement.sessionId, status: 'verified', timeMs: 1235 } })
+    remainingRestarts: 4 }, submission: { sessionId: replacement.sessionId, status: 'verified', timeMs: 1235 } })
   f.flow.dispatch({ type: 'next-cup-practice' })
   await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ status: 'complete', round: 2, verifiedTimeMicros: 1_235_000 }))
   expect(f.request).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'submit', sessionId: replacement.sessionId }), expect.anything())
@@ -245,7 +245,7 @@ it.each(['pending', 'unconfirmed'] as const)('keeps the same proof when a submis
   const commands = f.request.mock.calls.length
 
   f.flow.dispatch({ type: 'restart-race' })
-  expect(f.state().cupPractice).toMatchObject({ status: 'ready', proofState, remainingRestarts: 3 })
+  expect(f.state().cupPractice).toMatchObject({ status: 'ready', proofState, remainingRestarts: 5 })
   expect(f.request).toHaveBeenCalledTimes(commands)
 
   f.flow.dispatch({ type: 'next-cup-practice' })

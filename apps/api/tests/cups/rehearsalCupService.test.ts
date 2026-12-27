@@ -84,7 +84,7 @@ it('grants only on verified completion and treats identical submissions as read-
     raw: JSON.stringify({ version: 1, sessionId, controls: [[121, 0, 1, 0, 0]] }) })).rejects.toThrow()
 })
 
-it('resets round retries on a new run and limits full starts, including abandoned runs', async () => {
+it('resets round retries on a new run and allows ten full starts, including abandoned runs', async () => {
   const version = vi.spyOn(replayVerification, 'physicsVersion').mockResolvedValue(session.physicsVersion)
   try {
     const trackId = `official-event-${digest('course')}`
@@ -100,26 +100,39 @@ it('resets round retries on a new run and limits full starts, including abandone
     current = { ...current, cupAttempts: { ...current.cupAttempts,
       20815: { ...initial, restartsUsed: 3, issuedCount: 4, roundIssued: true } } }
     await expect(rehearsalCupCommand(config, ref, { ...base, action: 'abandon', attemptId: originalId }))
-      .resolves.toMatchObject({ attempt: { status: 'abandoning', remainingStarts: 6, remainingRestarts: 0 } })
+      .resolves.toMatchObject({ attempt: { status: 'abandoning', remainingStarts: 9, remainingRestarts: 2 } })
     let attemptId = originalId
-    for (let start = 2; start <= 7; start++) {
+    for (let start = 2; start <= 10; start++) {
       const previousId = attemptId
       const restart = { ...base, action: 'restart' as const, attemptId: previousId }
       const result = await rehearsalCupCommand(config, ref, restart)
-      expect(result).toMatchObject({ attempt: { status: 'ready', remainingStarts: 7 - start,
-        remainingRestarts: 3 } })
+      expect(result).toMatchObject({ attempt: { status: 'ready', remainingStarts: 10 - start,
+        remainingRestarts: 5 } })
       const id = result.attempt?.attemptId
       if (!id || id === previousId) throw new Error('Missing new attempt.')
       attemptId = id
       expect(await rehearsalCupCommand(config, ref, restart)).toEqual(result)
-      if (start < 7)
+      if (start < 10)
         await rehearsalCupCommand(config, ref, { ...base, action: 'abandon', attemptId })
     }
     await rehearsalCupCommand(config, ref, { ...base, action: 'abandon', attemptId })
     await expect(rehearsalCupCommand(config, ref, { ...base, action: 'restart', attemptId }))
       .rejects.toThrow('No Cup starts remaining.')
-    expect(current.cupAttempts?.[20815]).toMatchObject({ startsUsed: 7, restartsUsed: 0, issuedCount: 4, abandoned: true })
+    expect(current.cupAttempts?.[20815]).toMatchObject({ startsUsed: 10, restartsUsed: 0, issuedCount: 4, abandoned: true })
   } finally {
     version.mockRestore()
   }
+})
+
+it('preserves an older seventh run score and exposes its expanded remaining allowances', async () => {
+  const initial = current.cupAttempts?.[20815]
+  if (!initial) throw new Error('Missing initial row.')
+  const round = { sessionId, fingerprint: digest('verified round'), timeMicros: 12345000 }
+  current = { ...current, cupAttempts: { ...current.cupAttempts,
+    20815: { ...initial, rounds: [round], startsUsed: 7, restartsUsed: 3, issuedCount: 10 } } }
+
+  await expect(rehearsalCupCommand(config, ref, { week: 20815, revision, action: 'read' }))
+    .resolves.toMatchObject({ attempt: { status: 'complete', remainingStarts: 3,
+      remainingRestarts: 2, roundTimesMs: [12345] } })
+  expect(current.cupAttempts?.[20815]?.rounds).toEqual([round])
 })

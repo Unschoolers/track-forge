@@ -1,6 +1,6 @@
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
-import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { CUP_VERIFIED_CLIENT_CONTRACT, decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import { decodeFixedLeaderGhost, decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { decodeChampionshipStandings, SEASON_CHAMPIONSHIP, type ChampionshipRoster, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
@@ -57,7 +57,7 @@ export class CloudCupClient {
   }
 
   officialCupAttempt(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-    return this.request('weekly-cup/attempt', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    return this.request(`weekly-cup/attempt?contract=${CUP_VERIFIED_CLIENT_CONTRACT}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body) }, response => response.json(), signal)
   }
 

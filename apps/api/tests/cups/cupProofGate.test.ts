@@ -428,7 +428,7 @@ it('enforces a persistent weekly session quota and forbids skipping the next ord
 })
 
 
-it('keeps a long Cup playable past 48 tickets and refuses an eighth legacy start', async () => {
+it('keeps a long Cup playable past 48 tickets and refuses an eleventh legacy start', async () => {
   const { attempt, ref, first } = orderedFixture(true)
   const rounds = Array.from({ length: 12 }, (_, index) => {
     const round = attempt.rounds[0]
@@ -437,7 +437,8 @@ it('keeps a long Cup playable past 48 tickets and refuses an eighth legacy start
   })
   const previous = randomUUID()
   const lastRun = { ...newOrderedCupAttempt({ ...attempt, rounds }), issuedCount: 48,
-    completedAttemptIds: [randomUUID(), randomUUID(), randomUUID()], abandonedAttemptIds: [randomUUID(), randomUUID(), previous] }
+    completedAttemptIds: [randomUUID(), randomUUID(), randomUUID()],
+    abandonedAttemptIds: [...Array.from({ length: 5 }, () => randomUUID()), previous] }
   const issued = issueOrderedCupSession(lastRun, first, first.issuedAt)
   expect(issued.issuedCount).toBe(49)
   await changeOrderedCupAttempt(config, ref, async () => ({ ...issued, abandoning: true }))
@@ -448,10 +449,10 @@ it('keeps a long Cup playable past 48 tickets and refuses an eighth legacy start
   expect(create).not.toHaveBeenCalled()
 })
 
-it('persists the three-restart allowance and fences replaced sessions', async () => {
+it('persists the five-restart allowance and fences replaced sessions', async () => {
   const { attempt, ref, first, second, rawFor, processor } = orderedFixture()
   let row = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
-  for (let index = 1; index <= 3; index++) {
+  for (let index = 1; index <= 5; index++) {
     const replacement = { ...first, sessionId: `11111111-1111-4111-8111-11111111111${index}` }
     const previous = row.session?.sessionId
     row = issueOrderedCupSession(row, replacement, first.issuedAt, previous)
@@ -468,7 +469,7 @@ it('persists the three-restart allowance and fences replaced sessions', async ()
   const verified = await resumeOfficialCupRound(config, ref, processor, () => receivedAt)
   if (!verified) throw new Error('Missing verified attempt.')
   const next = issueOrderedCupSession(verified, second, receivedAt)
-  expect(next.restartsUsed).toBe(3)
+  expect(next.restartsUsed).toBe(5)
   expect(next.session?.sessionId).toBe(second.sessionId)
 })
 

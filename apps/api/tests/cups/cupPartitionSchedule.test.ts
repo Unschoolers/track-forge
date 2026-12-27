@@ -365,22 +365,23 @@ it('holds an admitted proof for recovery until the exact verifier becomes availa
   await expect(finalizePartitionedCup(config, week, later)).resolves.toEqual([100])
 })
 
-it('allows seven Cup starts including abandoned runs and refreshes three retries only on a new run', async () => {
+it('allows ten Cup starts including abandoned runs and refreshes five retries only on a new run', async () => {
   await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
   const ref = { userId: '111', week }
   let time = effectiveWindow.startsAt + 10_000
   const clock = () => time
   const view = () => readOfficialAttemptView(config, ref, time, effectiveWindow.endsAt)
   expect(await view()).toBeNull()
-  for (let start = 1; start <= 7; start++) {
+  for (let start = 1; start <= 10; start++) {
     let row = await issuePartitionedCupRound(config, ref, clock)
     const id = row.attempt.id
-    expect(await view()).toMatchObject({ remainingStarts: 7 - start, remainingRestarts: 3 })
-    for (let retry = 1; retry <= 3; retry++) {
+    expect(await view()).toMatchObject({ remainingStarts: 10 - start, remainingRestarts: 5 })
+    for (let retry = 1; retry <= 5; retry++) {
       const previous = requireFixture(row.session).sessionId
       row = await issuePartitionedCupRound(config, ref, clock, previous)
       expect(await issuePartitionedCupRound(config, ref, clock, previous)).toEqual(row)
-      expect(await view()).toMatchObject({ remainingStarts: 7 - start, remainingRestarts: 3 - retry })
+      expect(await view()).toMatchObject({ remainingStarts: 10 - start, remainingRestarts: 5 - retry })
+      if (start === 7 && retry === 3) expect(rows.get(verifiedCupScoreAddress(ref.userId, week).id)).toMatchObject({ timeMs: 100 })
     }
     await expect(issuePartitionedCupRound(config, ref, clock, requireFixture(row.session).sessionId))
       .rejects.toThrow('No Cup restarts remaining')
@@ -390,13 +391,13 @@ it('allows seven Cup starts including abandoned runs and refreshes three retries
       await commitPartitionedCupOutcome(config, round.proofRef)
     }
     time += 4000
-    if (start === 7) {
+    if (start === 10) {
       await expect(restartPartitionedCup(config, ref, id, clock)).rejects.toThrow('No Cup starts remaining')
       expect(await view()).toMatchObject({ status: 'complete', remainingStarts: 0 })
       break
     }
     const fresh = await restartPartitionedCup(config, ref, id, clock)
-    expect(fresh).toMatchObject({ issuedCount: start * 4, restartsUsed: 0 })
+    expect(fresh).toMatchObject({ issuedCount: start * 6, restartsUsed: 0 })
     expect(await restartPartitionedCup(config, ref, id, clock)).toEqual(fresh)
   }
 })

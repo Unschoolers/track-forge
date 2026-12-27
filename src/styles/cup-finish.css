@@ -152,7 +152,7 @@
 @media (orientation: landscape) and (min-width: 520px) {
   #app .cup-finish {
     --cup-finish-edge: clamp(1rem, 4.2vw, 3.8rem);
-    --cup-finish-rail: min(50%, 40rem);
+    --cup-finish-rail: clamp(20rem, 50%, 40rem);
     background-image:
       linear-gradient(90deg, #080d14 40%, #080d1452 60%, transparent 77%),
       var(--session-artwork-image, none);
