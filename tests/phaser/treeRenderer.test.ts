@@ -1,13 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/presentation/environments/sceneryBitmapArt', () => ({
-  getSceneryAtlas: () => undefined,
+vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
+  ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(),
+  getSceneryAtlas: vi.fn(() => undefined),
 }))
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   getMeadowBitmapArt: () => undefined,
 }))
+vi.mock('@/phaser/rendering/sceneryAtlasTexture', () => ({
+  registerSceneryAtlas: () => 'tree',
+}))
+vi.mock('@/phaser/rendering/sceneryShadowAtlas', async importOriginal => ({
+  ...await importOriginal<typeof import('@/phaser/rendering/sceneryShadowAtlas')>(),
+  registerShadowAtlas: () => 'shadow',
+}))
 
 import { buildTreePresentation, renderTrees } from '@/phaser/rendering/treeRenderer'
+import { getSceneryAtlas, raceTreeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
 
 describe('tree renderer viewport refresh', () => {
   it('replaces prior shadow commands when the visible tree window changes', () => {
@@ -71,4 +80,25 @@ it('builds full-size rotated seasonal daytime canopy shadows', () => {
   expect(shadow?.rotation).toBeCloseTo(Math.PI / 3)
   expect(shadow?.radiusX).toBeCloseTo((canopy?.radiusX ?? 0) * 0.96)
   expect(shadow?.radiusY).toBeCloseTo((canopy?.radiusY ?? 0) * 0.96)
+})
+
+it('keeps a dragged tree and its shadow on the original artwork despite preview coordinates', () => {
+  const tree = { x: 50, y: 50, season: 'autumn' as const }
+  const original = raceTreeSpriteKind(tree)
+  const moved = Array.from({ length: 20 }, (_, index) => ({ ...tree, x: tree.x + index + 1 }))
+    .find(candidate => raceTreeSpriteKind(candidate) !== original)
+  if (!moved) throw new Error('Expected a different art selection after dragging')
+
+  const atlas = { id: 'shared', source: {} as HTMLImageElement, columns: 1, kinds: ['tree'] } satisfies SceneryAtlasSource
+  vi.mocked(getSceneryAtlas).mockReturnValueOnce(atlas)
+  const sprite = {
+    setTexture: vi.fn().mockReturnThis(), setPosition: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(),
+    setDisplaySize: vi.fn().mockReturnThis(), setRotation: vi.fn().mockReturnThis(), setAlpha: vi.fn().mockReturnThis(),
+    setVisible: vi.fn().mockReturnThis(),
+  }
+  const graphics = { depth: 1, clear: vi.fn(), scene: { add: { image: vi.fn(() => sprite) } } }
+  renderTrees(graphics as never, [moved], false, { artworkFor: () => original })
+
+  expect(sprite.setTexture.mock.calls).toEqual([['shadow', original], ['tree', original]])
+  expect(sprite.setPosition).toHaveBeenLastCalledWith(moved.x, moved.y)
 })

@@ -4,7 +4,7 @@ import type { SceneryProp, SceneryPropKind, TrackEnvironmentId } from '@/domain/
 import { getTrackEnvironment } from './index'
 import type { WorldBounds } from './groundTexture'
 import type { SceneryArtDefinition, SceneryPrimitive } from './types'
-import { getSceneryBitmap, type SceneryBitmapResolver } from './sceneryBitmapArt'
+import { getSceneryBitmap, sceneryPropSpriteKind, type PropSpriteKind, type SceneryBitmapResolver } from './sceneryBitmapArt'
 
 function* visibleScenery(environmentId: TrackEnvironmentId, props: readonly SceneryProp[], bounds: WorldBounds): Generator<{ prop: SceneryProp; art: SceneryArtDefinition }> {
   const scenery = getTrackEnvironment(environmentId).scenery
@@ -40,6 +40,7 @@ export function buildSceneryPresentation(environmentId: TrackEnvironmentId, prop
 
 export interface SceneryBitmapSprite {
   readonly kind: SceneryPropKind
+  readonly frame: PropSpriteKind
   readonly image: HTMLCanvasElement | HTMLImageElement
   readonly x: number
   readonly y: number
@@ -52,9 +53,10 @@ export interface SceneryBitmapSprite {
  * Vector art remains a deterministic pre-boot/test fallback. */
 export function buildSceneryRenderPlan(
   environmentId: TrackEnvironmentId, props: readonly SceneryProp[],
-  lighting: LightingMode, { bounds, resolveBitmap = getSceneryBitmap, isForeground, includeContactShadows = true }: {
+  lighting: LightingMode, { bounds, resolveBitmap = getSceneryBitmap, appearanceFor = sceneryPropSpriteKind, isForeground, includeContactShadows = true }: {
     bounds: WorldBounds
     resolveBitmap?: SceneryBitmapResolver | undefined
+    appearanceFor?: ((prop: SceneryProp) => PropSpriteKind) | undefined
     isForeground?: ((kind: SceneryPropKind) => boolean) | undefined
     includeContactShadows?: boolean | undefined
   },
@@ -63,7 +65,8 @@ export function buildSceneryRenderPlan(
   const foregroundPrimitives: SceneryPrimitive[] = []
   const sprites: SceneryBitmapSprite[] = []
   for (const { prop, art } of visibleScenery(environmentId, props, bounds)) {
-    const image = resolveBitmap(prop.kind, lighting === 'night')
+    const frame = appearanceFor(prop)
+    const image = resolveBitmap(frame, lighting === 'night')
     const shapes = art[lighting]
     // Existing art definitions place the soft contact shadow first.
     const shadow = shapes[0]
@@ -73,7 +76,7 @@ export function buildSceneryRenderPlan(
       continue
     }
     if (hasShadow && includeContactShadows) primitives.push(translate(shadow, prop))
-    sprites.push({ kind: prop.kind, image, x: prop.x, y: prop.y, size: art.radius * 2 * sceneryScale(prop), rotation: sceneryRotation(prop) })
+    sprites.push({ kind: prop.kind, frame, image, x: prop.x, y: prop.y, size: art.radius * 2 * sceneryScale(prop), rotation: sceneryRotation(prop) })
   }
   return { primitives, foregroundPrimitives, sprites }
 }

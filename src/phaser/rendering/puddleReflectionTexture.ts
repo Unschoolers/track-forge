@@ -4,7 +4,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { sceneryRotation, sceneryScale, TREE_SIZE } from '@/domain/track/sceneryTransform'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
-import { getSceneryAtlas, SCENERY_SPRITE_SIZE, raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { getSceneryAtlas, SCENERY_SPRITE_SIZE, raceTreeSpriteKind, sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { lampMirrorSegment, planPuddleReflections, type PuddleReflection, type ReflectionSource } from '@/presentation/puddleReflections'
 import type { MaskPlan } from '@/presentation/wetRoadMask'
 import { buildLampPosts, type LampPost } from './lampPostRenderer'
@@ -20,7 +20,7 @@ function reflectionSources(track: AuthoredScenery, environment: TrackEnvironment
   for (const prop of track.scenery ?? []) {
     const definition = art[prop.kind]
     if (!definition) continue
-    result.push({ x: prop.x, y: prop.y, kind: prop.kind,
+    result.push({ x: prop.x, y: prop.y, kind: sceneryPropSpriteKind(prop),
       size: definition.radius * 2 * sceneryScale(prop), rotation: sceneryRotation(prop) })
   }
   return result

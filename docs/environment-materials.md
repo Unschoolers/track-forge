@@ -211,15 +211,20 @@ required.
 
 ### Generated scenery sprites
 
-A single locally bundled 256×320 alpha WebP atlas (27,990 bytes) contains
-19 independently generated props in 64px cells, with one unused cell.
-The original high-resolution AI art is cropped to each silhouette, scaled
-proportionally, centered with transparent padding, and compressed for
-mobile use. Every existing scenery kind has an explicit atlas index:
-four Meadow props, four Desert props, four Cityscape props, six Kids'
-Room toys and the shared tree. Boot validates the atlas dimensions and
-decodes day/night cells once. A load error reaches the existing startup
-retry screen rather than silently hiding artwork.
+Five locally bundled transparent WebP sheets contain 88 independently
+authored 256px cells: four appearances for each of the 18 scenery kinds,
+plus four canopies for each of the four tree seasons. Each prop's original
+artwork remains the first cell. The other three are distinct silhouettes,
+materials or construction, not palette swaps. All sheets use eight columns
+and transparent gutters. Boot validates dimensions before making artwork
+available to the editor, race and flyover. Lossy RGB compression and full
+alpha preserve sharp edges while reducing the packaged atlas size.
+
+A presentation-only coordinate hash picks the frame consistently in all
+three views. Rotation and scaling do not affect selection; dragging a prop
+or tree holds its original frame until the position is committed. Moving
+an object can select a new appearance. There is no variant field in the
+track format, and the picker still exposes the original prop families.
 
 Editor, race and flyover share the same visible-scenery render plan.
 Authored props and trees paint above the road surface and lane stripes, so
@@ -228,9 +233,8 @@ structures retain their foreground ordering; physics and placement are unchanged
 Existing placement radius, stable identifiers, day/night contact shadows,
 selection/drag/undo semantics and terrain physics are preserved. The
 shared tree retains the existing canopy size and terrain-projected shadow.
-Phaser registers a bounded texture per kind and lighting and reuses live
-visible sprite objects; departing props and scene shutdown release
-objects. Canvas flyover draws the same cells with the same size. Vector
+Phaser registers one named-frame texture per used atlas and lighting,
+reuses live visible sprite objects, and releases the sheets at scene shutdown. Canvas flyover draws the same cells with the same size. Vector
 art is retained for pre-boot/component-test presentation. The scenery
 picker continues using its existing labels/icons. No new prop types or
 serialized fields are introduced. Actual in-game art review and Android
@@ -405,7 +409,7 @@ Medium and High draw the full ground tile every 256 world units. Race roads shar
 
 Existing tracks pick up the lighting pass automatically. At artwork load, each environment grades its daytime ground and road materials. Meadow's ground uses a muted warm-neutral grade; water, sand and roads retain their separate finishes. The road shading goes across the strip so it follows bends without a seam at the end of a repeat. Night uses its existing tint over the new road finish. The Medium and High daytime race ground bake warms sun-facing normals and cools shaded ones.
 
-Phaser reuses the source silhouettes of the 18 props and six tree frames across four seasons. Each environment and the shared trees get one lazy, softly filtered 96 px mask per frame. All five sheets together use 864 KiB of raw RGBA pixels, excluding driver overhead and backing canvases. Scenery uses two pooled quads per visible prop for contact and projected shade in place of its daytime ellipse. Trees use the existing terrain projection and a separate static batch per 512 canopies in WebGL races. At batch creation, a stable coordinate hash selects a restrained tint from the canopy's seasonal palette (muted for night and snow). The live static WebGL race also chooses one of three summer canopy shapes using a separate stable coordinate hash; the corresponding shadow, weathered frame and wet reflection reuse that choice. Spring, autumn and winter retain their existing cells. The expanded shared 512 × 768 sheet adds 512 KiB of decoded RGBA backing per color atlas (2 MiB per four-slot snow atlas). Neither hash changes authored transforms, collision, or simulation random streams, and neither introduces extra draw calls or per-frame updates. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview.
+Phaser reuses the source silhouettes of all 88 scenery frames. Each environment and the shared trees get one lazy, softly filtered 48px mask per frame; all five sheets together use 792 KiB of raw RGBA pixels, excluding backing canvases and driver overhead. Two pooled quads per visible prop replace its daytime ellipse. Trees retain their existing terrain projection and separate static batch per 512 canopies in WebGL races. The restrained seasonal tint and the stable artwork choice remain independent. The selected frame is used for the canopy or prop, its matching shadow, weather and wet reflection. Because every family already has four distinct frames, snowfall now bakes a distinct deposit into each cell instead of replicating whole atlases four times. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview. No additional scenery draw calls or per-frame updates are introduced; authored transforms, collisions and simulation RNG are unchanged. Original color sheets total 22 MiB of decoded RGBA; only used sheets get GPU textures and baked lighting. Canvas crops are capped at 40 cells, and scene shutdown releases registered atlas textures.
 
 No new authored placements, physics, track fields or gameplay lights are required. Revert the presentation changes to roll back. Compare matched daytime races at Medium on a 120 Hz device, including sparse desert and dense city tracks. Inspect frame intervals during camera movement as well as first-load costs.
 
