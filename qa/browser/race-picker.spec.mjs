@@ -540,7 +540,7 @@ async function assertFittedRoute(overview) {
     const top = Math.min(...shapes.map(shape => shape.top))
     const bottom = Math.max(...shapes.map(shape => shape.bottom))
     const dialog = svg.closest('.modal-card')
-    const overlays = [...dialog.querySelectorAll('.setup-race-context, .map-mastery, .race-overview-legend, .race-preview-view-toggle')]
+    const overlays = [...dialog.querySelectorAll('.setup-race-context, .map-mastery, .race-flyover-toolbar')]
       .filter(node => node.getClientRects().length > 0)
       .map(node => node.getBoundingClientRect())
     return {
@@ -647,13 +647,19 @@ test('real tall race map fits mastery and ghost state, pans and zooms with touch
       const cdp = await context.newCDPSession(page)
       try {
         await touch(cdp, 'touchStart', [contact(1, x - 20, y), contact(2, x + 20, y)])
-        await touch(cdp, 'touchMove', [contact(1, x - 60, y), contact(2, x + 60, y)])
-        await releaseTouches(cdp)
+        try {
+          await touch(cdp, 'touchMove', [contact(1, x - 60, y), contact(2, x + 60, y)])
+        } finally {
+          await releaseTouches(cdp)
+        }
         await expect.poll(async () => (await cameraState(overview)).scale).toBeGreaterThan(initial.scale)
         const pinched = await cameraState(overview)
         await touch(cdp, 'touchStart', [contact(1, x, y)])
-        await touch(cdp, 'touchMove', [contact(1, x, y + Math.min(35, map.height / 4))])
-        await releaseTouches(cdp)
+        try {
+          await touch(cdp, 'touchMove', [contact(1, x, y + Math.min(35, map.height / 4))])
+        } finally {
+          await releaseTouches(cdp)
+        }
         await expect.poll(async () => (await cameraState(overview)).y).not.toBeCloseTo(pinched.y, 3)
         await expect(setup.locator('.race-preparation-body')).toHaveJSProperty('scrollTop', 0)
         // Rotating while zoomed restores the fitted map rather than cropping it.
@@ -661,7 +667,6 @@ test('real tall race map fits mastery and ghost state, pans and zooms with touch
         await expect(overview).toHaveAttribute('viewBox', initialView)
         await assertFittedRoute(overview)
       } finally {
-        await releaseTouches(cdp)
         await cdp.detach()
       }
     })

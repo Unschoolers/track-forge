@@ -23,6 +23,8 @@
   grid-template-rows: max-content max-content minmax(4rem, 1fr) max-content;
   gap: .2rem;
   min-width: 0;
+  margin-bottom: 0;
+  align-self: stretch;
   padding: .35rem .45rem;
   background: #101f2c;
 }
@@ -244,4 +246,37 @@
     grid-template-rows: max-content minmax(min-content, 1fr);
     column-gap: .55rem;
   }
+}
+
+/* Preserve the 44px controls on short screens by reclaiming artwork and gaps,
+   rather than hiding lighting or cropping the fitted route. */
+@media (max-height: 700px) and (orientation: portrait), (max-height: 350px) and (orientation: landscape) {
+  #app .solo-setup .modal-header { padding-block: .25rem; }
+  #app .solo-setup .race-preparation-body { --setup-spacing: .25rem; padding-block: .25rem; }
+  #app .solo-setup .race-preparation-picker .car-silhouette { height: 1.65rem; }
+  #app .solo-setup .race-flyover-toolbar .race-preview-view-toggle { padding-inline: .45rem; font-size: .85rem; }
+  #app .solo-setup .race-flyover-toolbar .race-overview-legend { font-size: .56rem; gap: .15rem .3rem; }
+  #app .solo-setup .setup-settings-group { padding: .25rem; gap: .3rem; }
+  #app .solo-setup .setup-lighting-section :is(.lighting-toggle, .weather-toggle) { min-height: 44px; }
+}
+@media (max-height: 350px) and (orientation: landscape) {
+  #app .solo-setup .modal-header { padding-block: .15rem; }
+  #app .solo-setup .modal-footer { padding-block: .2rem; margin-bottom: .2rem; }
+  #app .solo-setup .race-preparation-body:has(> .race-flyover-panel) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, .62fr);
+    column-gap: .35rem;
+  }
+  #app .solo-setup .race-flyover-panel { grid-template-rows: max-content max-content minmax(3rem, 1fr) max-content; }
+  #app .solo-setup .race-flyover-toolbar:not(:has(.race-flyover-toggle:not([hidden]))) {
+    display: grid;
+    grid-template-columns: max-content max-content minmax(0, 1fr);
+  }
+  #app .solo-setup .race-flyover-toolbar .race-overview-legend { display: grid; gap: .1rem; }
+  #app .solo-setup .race-preparation-picker .car-silhouette { height: 1.25rem; }
+  #app .solo-setup .car-tuning-meter { height: .65rem; }
+  #app .solo-setup .setup-label { font-size: .76rem; }
+  #app .solo-setup .setup-settings-group > .setup-section { gap: .15rem; }
+  #app .solo-setup .setup-lap-stepper,
+  #app .solo-setup .setup-lap-step,
+  #app .solo-setup .setup-settings-group .setup-choice { min-height: 44px; }
 }
