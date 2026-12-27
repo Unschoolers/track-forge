@@ -208,14 +208,13 @@ class CachedBitmapTiles<T> implements BakeableBitmapTiles {
     private readonly paint: (context: CanvasRenderingContext2D, items: readonly T[], tile: GroundTile) => void,
     private readonly limit: number = BITMAP_TILE_LIMIT,
     private readonly minimumZoom = 0.18,
-    private readonly painterKey = '',
-    private readonly shoreline?: ReadonlyMap<string, readonly TerrainBitmapItem[]>) {}
+    private readonly painterKey: string | ((key: string) => string) = '') {}
 
   tileContentKey(key: string): string | undefined {
     const items = this.index.get(key)
     if (!items) return undefined
-    const shore = this.shoreline?.get(key)
-    return `${this.painterKey}:${JSON.stringify(items)}:${shore ? JSON.stringify(shore) : ''}`
+    const painter = typeof this.painterKey === 'string' ? this.painterKey : this.painterKey(key)
+    return `${painter}:${JSON.stringify(items)}`
   }
 
   all(): readonly GroundTile[] {
@@ -356,13 +355,18 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, night: bo
   const index = indexBitmapItems(quads, quad => theme ? quad.edge : quad.road, theme ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
+  const identity = `road:${painterKey}:${night}:${repeat}`
+  const tileIdentity = (key: string) => {
+    const shore = shoreline?.get(key)
+    return shore ? `${identity}:${JSON.stringify(shore)}` : identity
+  }
   return new CachedBitmapTiles(index, (context, items, tile) => {
     if (theme) paintThemedRoadBase(context, items, geometry, theme)
     if (daylight) paintRoadShoulders(context, items, daylight.shoulder, loopLength, land)
     const paint = roadPatternPainter(context, art, repeat, night)
     for (const quad of items) paint(quad)
     if (daylight) lightSurface(context, daylight, tile)
-  }, BITMAP_TILE_LIMIT, MIN_ROAD_ZOOM, `road:${painterKey}:${night}:${repeat}`, shoreline)
+  }, BITMAP_TILE_LIMIT, MIN_ROAD_ZOOM, tileIdentity)
 }
 
 /** Only the deck surface, markings and rails need a bitmap overlay.
