@@ -90,7 +90,9 @@ export function createRaceResult(input: RaceResultInput): RaceResult | null {
     const unrecorded = { ...identity, newRecord: false, highScores: [] }
     if (isPracticeOnlySetup(setup)) {
       return {
-        ...unrecorded, ...timing, practiceOnly: true, mode: setup.mode ?? 'normal',
+        ...unrecorded, ...timing, practiceOnly: true,
+        ...(setup.cupTraining && setup.weeklyGhost ? { ghostTime: setup.weeklyGhost.time } : {}),
+        mode: setup.mode ?? 'normal',
         playerPlace: ranked.indexOf(player) + 1, standings: ranked.map(toRaceStanding),
       }
     }

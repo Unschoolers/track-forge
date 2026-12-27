@@ -236,7 +236,8 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
   const officialCup = new OfficialCupFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
   const cupPractice = new CupPracticeFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
   const cupTraining = new CupTrainingFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession,
-    geometry: dependencies.geometry, now: wiring.now, nearbyBusy: () => (dependencies.nearby?.snapshot()?.phase ?? 'idle') !== 'idle' })
+    geometry: dependencies.geometry, now: wiring.now, isOnline: () => dependencies.isOnline?.() ?? true,
+    nearbyBusy: () => (dependencies.nearby?.snapshot()?.phase ?? 'idle') !== 'idle' })
   const nearbyFlow = new NearbyGameCoordinator({
     nearby: dependencies.nearby,
     raceSession: dependencies.raceSession,

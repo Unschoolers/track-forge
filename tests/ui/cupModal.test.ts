@@ -711,17 +711,38 @@ it('trains an exact ready Weekly Cup round independently of eligibility or attem
     const initial: AppSnapshot = {
       ...state([]), overlay: { type: 'cup', view: 'weekly' },
       weeklyCupMenu: { status: 'ready', week, configuration, courses: [remote] },
-      weeklyCupLoading: true,
+      weeklyCupLoading: false,
     }
     const callbacks = { ...actions(), trainRound: vi.fn() }
+    const loadingOverlay = createCupModal({ ...initial, weeklyCupLoading: true }, callbacks, undefined, { account: null })
+    expect(loadingOverlay.querySelector<HTMLButtonElement>('[data-action="train-cup-round-1"]')?.disabled).toBe(true)
     const overlay = createCupModal(initial, callbacks, undefined, { account: null })
     const train = overlay.querySelector<HTMLButtonElement>('[data-action="train-cup-round-1"]')
     expect(train?.disabled).toBe(false)
     expect(train?.getAttribute('aria-label')).toBe('Train round 2: Training harbor')
     train?.click()
-    expect(callbacks.trainRound).toHaveBeenCalledExactlyOnceWith(week, revision, 1)
+    expect(callbacks.trainRound).toHaveBeenCalledExactlyOnceWith(week, revision, 1, { kind: 'leader' })
     expect(callbacks.startWeekly).not.toHaveBeenCalled()
     expect(overlay.textContent).toContain('without using a Cup attempt')
+  } finally { vi.useRealTimers() }
+})
+
+it('trains a Weekly Cup round with the selected verified rival', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 14))
+    const week = Date.now() / 86400000
+    const snapshot = { ...weeklyCup(week), trackIds: [track.id], scoring: VERIFIED_CUP_SCORING }
+    const revision = 'b'.repeat(64)
+    const callbacks = { ...actions(), trainRound: vi.fn() }
+    const overlay = createCupModal({ ...state([]), overlay: { type: 'cup', view: 'weekly' },
+      weeklyCupMenu: { status: 'ready', week, courses: [track], configuration: { schemaVersion: 1, source: 'published', revision, snapshot } } },
+    { ...callbacks, readVerified: vi.fn(async () => null) }, undefined, { account: { userId: '123', progress: null } })
+    await vi.waitFor(() => expect(overlay.querySelector('[data-action="change-cup-rival"]')).not.toBeNull())
+    overlay.querySelector<HTMLButtonElement>('[data-action="change-cup-rival"]')?.click()
+    overlay.querySelector<HTMLButtonElement>('[data-action="cup-rival-personal"]')?.click()
+    overlay.querySelector<HTMLButtonElement>('[data-action="train-cup-round-0"]')?.click()
+    expect(callbacks.trainRound).toHaveBeenCalledExactlyOnceWith(week, revision, 0, { kind: 'personal' })
   } finally { vi.useRealTimers() }
 })
 
@@ -793,7 +814,7 @@ it.each([1, 2, 3, 4])('pairs each of %i Cup routes with its own conditions and t
       expect(conditions?.textContent).toBe(index % 2 === 0 ? '1 lap · day · Clear' : '3 laps · night · Thunderstorm')
       expect(conditions?.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(index % 2 === 0 ? 1 : 2)
       row.querySelector<HTMLButtonElement>('.cup-train-round')?.click()
-      expect(callbacks.trainRound).toHaveBeenNthCalledWith(index + 1, week, revision, index)
+      expect(callbacks.trainRound).toHaveBeenNthCalledWith(index + 1, week, revision, index, { kind: 'leader' })
     })
     expect(callbacks.startWeekly).not.toHaveBeenCalled()
   } finally { vi.useRealTimers() }

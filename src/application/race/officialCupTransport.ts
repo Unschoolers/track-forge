@@ -108,26 +108,28 @@ export async function officialRoundTicket(attempt: OfficialAttempt, configuratio
 
 /** Only the server-selected replay may be rendered. Its frames never enter
  * the control tape or physics engine. Keep one projection pinned per run. */
-export function decodeOfficialRival(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession,
+type RivalRound = Pick<RankedRaceSession['setup'], 'car' | 'laps'> & { readonly roundIndex: number }
+
+export function decodeOfficialRival(value: unknown, configuration: WeeklyCupConfiguration, round: RivalRound,
   rival: VerifiedCupRival, projection?: string) {
   if (!object(value) || value.rival !== rival.kind || !Object.hasOwn(value, 'leader'))
     throw new Error('Invalid verified Cup rival response.')
   if (value.leader === null) return null
   const leader = value.leader
-  const index = ticket.setup.cup?.roundIndex
-  if (!object(leader) || index === undefined || leader.roundIndex !== index ||
+  const index = round.roundIndex
+  if (!object(leader) || leader.roundIndex !== index ||
       leader.trackId !== configuration.snapshot.trackIds[index] || leader.revision !== configuration.revision ||
       !isDigest(leader.projectionId) || (projection !== undefined && leader.projectionId !== projection) ||
       !validCupName(leader.name) || typeof leader.content !== 'string' || new TextEncoder().encode(leader.content).byteLength > 1_000_000)
     throw new Error('Verified Cup rival changed or is invalid.')
-  return { run: decodeRivalFrames(leader.content, ticket), name: leader.name, projectionId: leader.projectionId }
+  return { run: decodeRivalFrames(leader.content, round), name: leader.name, projectionId: leader.projectionId }
 }
 
-function decodeRivalFrames(raw: string, ticket: RankedRaceSession) {
+function decodeRivalFrames(raw: string, round: RivalRound) {
   const content: unknown = JSON.parse(raw)
-  if (!object(content) || content.version !== 1 || !isDigest(content.leaderboardId) || content.car !== ticket.setup.car)
+  if (!object(content) || content.version !== 1 || !isDigest(content.leaderboardId) || content.car !== round.car)
     throw new Error('Invalid verified Cup rival replay.')
-  const run = decodeCreatorGhostChallenge({ ...content, laps: ticket.setup.laps })
+  const run = decodeCreatorGhostChallenge({ ...content, laps: round.laps })
   if (!run || run.time > 300) throw new Error('Invalid verified Cup rival frames.')
   return run
 }

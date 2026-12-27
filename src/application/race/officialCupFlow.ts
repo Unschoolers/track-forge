@@ -240,7 +240,7 @@ export class OfficialCupFlow {
     const load = async (choice: VerifiedCupRival, projection?: string) => {
       const response = await fetchRival(rival.week, index, projection, run.abort.signal, choice)
       if (!this.current(run)) throw new Error('Verified Cup account changed.')
-      return decodeOfficialRival(response, run.configuration, ticket, choice, projection)
+      return decodeOfficialRival(response, run.configuration, { roundIndex: index, car: ticket.setup.car, laps: ticket.setup.laps }, choice, projection)
     }
     try {
       let ghost = await load(rival.choice, rival.projection)

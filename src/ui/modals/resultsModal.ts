@@ -12,7 +12,8 @@ import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { CAR_SPECS } from '@/domain/config'
 import type { TimeMedal } from '@/application/race/raceRecords'
 import { completedCupSubmission, cupRoundCount, cupStandings, cupTrackIds, type CircuitCup } from '@/application/race/circuitCup'
-import type { RaceResult } from '@/application/race/raceSession'
+import { createTrainingStats } from '@/ui/screens/cupTrainingHud'
+import type { RaceResult, RaceSessionSnapshot } from '@/application/race/raceSession'
 import { cupBoardFor, cupPerformanceScore, cupScore } from '@/domain/race/cupLeaderboard'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
@@ -22,6 +23,7 @@ import { createFinishCelebration, medalForFinish } from '@/ui/components/finishM
 
 interface ResultsActions {
   readonly retry: () => void
+  readonly training?: RaceSessionSnapshot['telemetry']
   readonly skinTrial?: boolean
   readonly ranked?: RankedRunStatus | undefined
   readonly submitRanked?: (() => void) | undefined
@@ -50,12 +52,12 @@ function resultHeadline(result: RaceResult, timeTrial: boolean, boostPractice: b
   return timeTrial ? 'TIME TRIAL COMPLETE' : `FINISHED ${result.playerPlace}${ordinalSuffix(result.playerPlace)}`
 }
 
-function resultContent(frame: ModalFrame, result: RaceResult, playerName?: string): HTMLElement {
+function resultContent(frame: ModalFrame, result: RaceResult, actions: ResultsActions, playerName?: string): HTMLElement {
   const timeTrial = result.mode === 'time-trial'
   const boostPractice = result.mode === 'boost-practice'
   const hasStandings = result.ghostTime === undefined && !timeTrial && !boostPractice && result.standings.length > 0
   if (result.outcome === 'abandoned') frame.body.append(element('p', 'modal-subtitle', 'Did not finish · No time, ghost or reward saved.'))
-  if (result.practiceOnly) frame.body.append(element('p', 'modal-subtitle', 'Practice only. No record, ghost or reward saved.'))
+  if (result.practiceOnly && !actions.training) frame.body.append(element('p', 'modal-subtitle', 'Practice only. No record, ghost or reward saved.'))
   frame.overlay.dataset.modal = 'results'
   frame.overlay.dataset.outcome = result.outcome
   const details = element('div', 'race-breakdown')
@@ -69,6 +71,12 @@ function isFinalCup(cup: CircuitCup): boolean {
   return cup.index === cupRoundCount(cup) - 1 && (!cup.solo || cup.rounds.length === cupRoundCount(cup))
 }
 
+function summaryTitle(actions: ResultsActions, result: RaceResult, headline: string) {
+  if (actions.skinTrial) return 'TEST DRIVE · COMPLETE'
+  if (actions.training) return result.outcome === 'finished' && result.ghostTime === undefined ? 'TRAINING COMPLETE' : headline
+  return result.practiceOnly ? 'CUP PRACTICE · COMPLETE' : headline
+}
+
 export function createResultsModal(
   result: RaceResult,
   actions: ResultsActions,
@@ -79,9 +87,20 @@ export function createResultsModal(
   const timeTrial = result.mode === 'time-trial'
   const boostPractice = result.mode === 'boost-practice'
   const headline = resultHeadline(result, timeTrial, boostPractice)
-  const title = actions.skinTrial ? 'TEST DRIVE · COMPLETE' : result.practiceOnly ? 'CUP PRACTICE · COMPLETE' : headline
+  const title = summaryTitle(actions, result, headline)
   const frame = createModalFrame(title, result.trackName, undefined, 'results-modal race-summary')
-  const details = resultContent(frame, result, playerName)
+  const details = resultContent(frame, result, actions, playerName)
+  if (actions.training) {
+    appendGhostComparison(frame, result, actions)
+    const stats = element('div', 'training-results')
+    createTrainingStats(stats, actions.training)
+    frame.body.append(stats, element('p', 'modal-subtitle', 'Training · Session stats clear on exit.'))
+    const controls = element('div', 'results-primary-actions')
+    controls.append(button('Restart', 'retry-cup-training', actions.retry, 'button button-primary'),
+      button('Exit Training', 'exit-cup-training', actions.home, 'button'))
+    frame.footer.append(controls)
+    return frame.overlay
+  }
   if (!cupAction) appendRankedStatus(frame, actions)
   const finalCup = result.outcome !== 'abandoned' && cupAction && isFinalCup(cupAction.cup)
   appendResultRaceSummary(frame, details, result, actions, { finalCup: Boolean(finalCup), timeTrial, boostPractice, newTimeMedal, playerName })

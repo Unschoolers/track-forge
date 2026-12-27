@@ -3,7 +3,7 @@ import { createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
 import { createRaceHudGap, ghostGapTone } from './raceHudGap'
-import { createCupTrainingHud } from './cupTrainingHud'
+import { createTrainingStats } from './cupTrainingHud'
 import { raceActionButton, setTextIfChanged, setHiddenIfChanged, setAttributeIfChanged } from './raceHudDom'
 
 const ROUTE_PROGRESS_PERCENT = 100
@@ -16,7 +16,7 @@ function isGhostRace(snapshot: RaceSessionSnapshot): boolean {
 
 export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void) {
   const { hud, fps, minimap, pause } = createHudChrome(raceSession, pauseRace)
-  if (raceSession.snapshot().setup?.cupTraining) return createCupTrainingHud({ hud, fps, minimap, pause })
+  const initial = raceSession.snapshot()
   const position = createUiSurface('div', 'hud-card race-position', 'live')
   const positionValue = createHudNumber('race-position-value', '1', '/4')
   positionValue.element.dataset.racePosition = ''
@@ -45,8 +45,16 @@ export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot
   timing.append(element('span', 'label', 'RACE TIME'), timeValue.element, lapTimes, splitTime)
   hud.append(position, timing, pause, minimap.element, fps, gap.cue)
   const renderRacePosition = createPositionRenderer(positionValue, positionLabel, gap)
-  const renderRaceTiming = createTimingRenderer({ lapLabel, lapValue, meter, timeValue, lapTimes, splitTime })
-  return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming }
+  const timingRenderer = createTimingRenderer({ lapLabel, lapValue, meter, timeValue, lapTimes, splitTime })
+  if (!initial.setup?.cupTraining) return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming: timingRenderer }
+  const panel = createUiSurface('div', 'hud-card race-training', 'live')
+  panel.append(element('span', 'label', 'TRAINING'))
+  const update = createTrainingStats(panel, initial.telemetry)
+  hud.append(panel)
+  return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming(snapshot: RaceSessionSnapshot) {
+    timingRenderer(snapshot)
+    update(snapshot.telemetry)
+  } }
 }
 
 function createHudChrome(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void) {
@@ -96,7 +104,7 @@ function createTimingRenderer(view: {
     updateProgress(snapshot, lapLabel, lapValue, meter)
     timeValue.update(formatRaceTime(telemetry.elapsed), '.')
     const bestLap = telemetry.bestLapTime
-    setTextIfChanged(lapTimes, openRoute || bestLap == null || ghostRace ? '' : `BEST ${formatRaceTime(bestLap)}`)
+    setTextIfChanged(lapTimes, openRoute || bestLap == null || ghostRace || snapshot.setup?.cupTraining ? '' : `BEST ${formatRaceTime(bestLap)}`)
     setHiddenIfChanged(lapTimes, !lapTimes.textContent)
     setTextIfChanged(splitTime, latestSplitLabel(snapshot, openRoute))
     setHiddenIfChanged(splitTime, !splitTime.textContent)

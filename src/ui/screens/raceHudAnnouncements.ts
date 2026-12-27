@@ -108,10 +108,6 @@ export class RaceHudAnnouncements {
 	}
 
 	update(snapshot: RaceSessionSnapshot, now: number): RaceHudAnnouncement | null {
-		if (snapshot.setup?.cupTraining) {
-			this.reset()
-			return null
-		}
 		const telemetry = snapshot.telemetry
 		const phase = telemetry.phase
 		const racing = phase === 'running' && snapshot.state?.paused !== true && telemetry.elapsed >= 0.7

@@ -237,6 +237,7 @@ export class AppController {
     this.transactions.destroy()
     this.cupFlow.destroy()
     this.cupPractice.destroy()
+    this.cupTraining.destroy()
     this.officialCup.destroy()
     this.cloud.destroy()
     this.editor.discardPendingSave()
