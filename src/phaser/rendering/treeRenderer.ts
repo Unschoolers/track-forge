@@ -5,7 +5,7 @@ import type { Tree } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getMeadowBitmapArt, type MeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind, raceTreeSpriteKind, treeAppearanceRandom, type TreeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
-import { registerSceneryAtlas, snowSceneryFrame } from './sceneryAtlasTexture'
+import { registerSceneryAtlas } from './sceneryAtlasTexture'
 import { registerShadowAtlas, SHADOW_FRAME_SIZE } from './sceneryShadowAtlas'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
@@ -354,13 +354,14 @@ export function renderTrees(
   graphics: Phaser.GameObjects.Graphics,
   trees: readonly Tree[],
   night: boolean,
-  { terrainSurface, environment = 'grass', viewBounds, staticGpuBatch = false, canopyGraphics = graphics, material = 'none' }: {
+  { terrainSurface, environment = 'grass', viewBounds, staticGpuBatch = false, canopyGraphics = graphics, material = 'none', artworkFor }: {
     terrainSurface?: TerrainSurface | undefined
     environment?: TrackEnvironmentId | undefined
     viewBounds?: TreeViewBounds | undefined
     staticGpuBatch?: boolean | undefined
     canopyGraphics?: Phaser.GameObjects.Graphics | undefined
     material?: SurfaceWeathering | undefined
+    artworkFor?: TreeArtworkSelector | undefined
   } = {},
 ): void {
   graphics.clear()
@@ -370,17 +371,13 @@ export function renderTrees(
   const bitmapShadow = !night && !!atlas
   const primitives = buildTreePresentation(trees, night, terrainSurface, viewBounds, {
     bitmapShadow,
-    ...(atlas && staticGpuBatch ? { artworkFor: raceTreeSpriteKind } : {}),
+    ...(atlas ? { artworkFor: artworkFor ?? raceTreeSpriteKind } : {}),
   })
   const hasCanopies = primitives.some(item => item.layer === 'canopy')
   const { texture, shadowTexture } = registerTreeTextures(graphics.scene, {
     hasCanopies, atlas, bitmap, night, material,
   })
-  const frameFor = (item: TreePrimitive) => {
-    if (!atlas) return '__BASE'
-    const kind = treeArtworkFor(item)
-    return material === 'snow' ? snowSceneryFrame(kind, item) : kind
-  }
+  const frameFor = (item: TreePrimitive) => atlas ? treeArtworkFor(item) : '__BASE'
   if (texture && staticGpuBatch) {
     renderStaticTreePresentation(graphics, canopyGraphics, texture, {
       atlas, bitmap, primitives, frameFor, shadowTexture,

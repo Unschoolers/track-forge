@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { raceTreeCanopyTint, renderStaticTreeCanopies, renderTrees, type TreePrimitive } from '@/phaser/rendering/treeRenderer'
 import { raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
-import { snowSceneryFrame } from '@/phaser/rendering/sceneryAtlasTexture'
 
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
   ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(),
@@ -40,7 +39,7 @@ describe('static race tree GPU batches', () => {
 
 describe('race canopy grading', () => {
   it.each([{ night: false, material: 'none' }, { night: false, material: 'snow' }, { night: true, material: 'none' }] as const)(
-    'shares summer shapes between canopy and projected shadow without extra batches ($night / $material)',
+    'shares four summer shapes between canopy and projected shadow without extra batches ($night / $material)',
     ({ night, material }) => {
       const canopyMembers = vi.fn((_member: { frame: string; x: number; y: number }) => undefined)
       const shadowMembers = vi.fn((_member: { frame: string; x: number; y: number }) => undefined)
@@ -54,9 +53,8 @@ describe('race canopy grading', () => {
       renderTrees(graphics, samplePositions, night, { staticGpuBatch: true, material })
 
       const frames = samplePositions.map(raceTreeSpriteKind)
-      expect(new Set(frames)).toHaveProperty('size', 3)
-      expect(canopyMembers.mock.calls.map(([member]) => member.frame)).toEqual(material === 'snow'
-        ? samplePositions.map(tree => snowSceneryFrame(raceTreeSpriteKind(tree), tree)) : frames)
+      expect(new Set(frames)).toEqual(new Set(['tree', 'tree-summer-2', 'tree-summer-3', 'tree-summer-4']))
+      expect(canopyMembers.mock.calls.map(([member]) => member.frame)).toEqual(frames)
       expect(canopyMembers.mock.calls.map(([member]) => ({ x: member.x, y: member.y }))).toEqual(samplePositions)
       if (night) {
         expect(spriteGPULayer.mock.calls).toEqual([['tree', samplePositions.length]])
@@ -69,7 +67,7 @@ describe('race canopy grading', () => {
     },
   )
 
-  it('keeps existing art in the editor even at coordinates selecting a new race canopy', () => {
+  it('uses the same canopy and shadow art in the editor as in the race', () => {
     const tree = samplePositions.find(tree => raceTreeSpriteKind(tree) !== 'tree')
     if (!tree) throw new Error('Missing variant placement')
     const sprite = {
@@ -80,7 +78,8 @@ describe('race canopy grading', () => {
     const scene = { add: { image: vi.fn(() => sprite) } }
     const graphics = { depth: 1, clear: vi.fn(), scene } as unknown as Phaser.GameObjects.Graphics
     renderTrees(graphics, [tree], false)
-    expect(sprite.setTexture.mock.calls).toEqual([['shadow', 'tree'], ['tree', 'tree']])
+    const frame = raceTreeSpriteKind(tree)
+    expect(sprite.setTexture.mock.calls).toEqual([['shadow', frame], ['tree', frame]])
   })
 
   it('varies repeated placements but remains stable when ordering or culling changes', () => {
@@ -115,13 +114,15 @@ describe('race canopy grading', () => {
     renderTrees(graphics(1), [tree], false, { staticGpuBatch: true, canopyGraphics: graphics(2) })
 
     const tint = raceTreeCanopyTint(tree, false, 'none')
+    const frame = raceTreeSpriteKind(tree)
+    expect(frame).toMatch(/^tree-autumn(?:-[2-4])?$/)
     expect(spriteGPULayer.mock.calls).toEqual([['shadow', 1], ['tree', 1]])
     expect(canopyMembers).toHaveBeenCalledWith({
-      x: tree.x, y: tree.y, frame: 'tree-autumn', originX: 0.5, originY: 0.5,
+      x: tree.x, y: tree.y, frame, originX: 0.5, originY: 0.5,
       scaleX: 62 / 256, scaleY: 62 / 256, rotation: Math.PI / 3,
       tintTopLeft: tint, tintTopRight: tint, tintBottomLeft: tint, tintBottomRight: tint,
     })
-    expect(shadowMembers).toHaveBeenCalledWith(expect.objectContaining({ frame: 'tree-autumn', rotation: Math.PI / 3, alpha: 0.38 }))
+    expect(shadowMembers).toHaveBeenCalledWith(expect.objectContaining({ frame, rotation: Math.PI / 3, alpha: 0.38 }))
     expect(shadowMembers.mock.calls[0]?.[0]).not.toHaveProperty('tintTopLeft')
   })
 })

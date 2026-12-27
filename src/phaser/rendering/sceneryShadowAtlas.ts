@@ -6,8 +6,8 @@ import type { SceneryBitmapSprite } from '@/presentation/environments/sceneryPre
 import { projectSunShadow } from './lighting'
 import { registerAtlasFrames } from './sceneryAtlasTexture'
 
-export const SHADOW_FRAME_SIZE = 96
-const FEATHER = 1.4
+export const SHADOW_FRAME_SIZE = 48
+const FEATHER = .7
 const SHADOW_COLOR = '#101534'
 
 // Apparent height relative to the authored sprite width, independent of collision.
@@ -45,5 +45,5 @@ export function registerShadowAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSour
   context.globalCompositeOperation = 'source-in'
   context.fillStyle = SHADOW_COLOR
   context.fillRect(0, 0, canvas.width, canvas.height)
-  return registerAtlasFrames(scene, { ...atlas, source: canvas }, key, size, 1)
+  return registerAtlasFrames(scene, { ...atlas, source: canvas }, key, size)
 }
