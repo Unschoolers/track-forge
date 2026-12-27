@@ -298,7 +298,7 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
     sections: [settings, lightingSection],
   })
   metadata.classList.add('setup-race-context')
-  const shortcuts = createUiSurface('div', 'setup-car-actions')
+  const shortcuts = element('div', 'setup-car-actions')
   shortcuts.setAttribute('role', 'group')
   shortcuts.setAttribute('aria-label', 'Selected car actions')
   if (actions.garage) shortcuts.append(button('Tune', 'setup-garage', actions.garage))

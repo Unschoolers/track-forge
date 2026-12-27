@@ -12,9 +12,9 @@
 }
 #app .solo-setup .race-preparation-body:has(> .race-flyover-panel) {
   grid-template-areas: "preview" "cars" "settings" "lighting";
-  grid-template-rows: repeat(4, max-content);
+  grid-template-rows: minmax(9rem, 1fr) repeat(3, max-content);
 }
-#app .solo-setup .race-preparation-body:has(> .race-flyover-panel) .race-flyover-panel { grid-area: preview; }
+#app .solo-setup .race-preparation-body:has(> .race-flyover-panel) .race-flyover-panel { grid-area: preview; min-height: 0; }
 #app .solo-setup .race-preparation-body:has(> .race-flyover-panel) .setup-race-context {
   grid-area: preview;
   align-self: start;
@@ -25,6 +25,7 @@
 #app .solo-setup .race-preparation-columns,
 #app .solo-setup .race-preparation-sections { display: contents; }
 #app .solo-setup .race-preparation-body:has(> .race-flyover-panel) .race-preparation-picker { grid-area: cars; }
+.solo-setup .setup-settings-group { --menu-neutral-tint: rgb(7 14 23 / 70%); }
 #app .solo-setup .race-preparation-body:has(> .race-flyover-panel) .setup-settings-group { grid-area: settings; }
 #app .solo-setup .race-preparation-body:has(> .race-flyover-panel) .setup-lighting-section { grid-area: lighting; }
 #app .solo-setup .map-mastery { inset-block-start: 2.45rem; }
@@ -32,7 +33,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .35rem;
-  padding: .2rem;
+  padding: 0;
 }
 #app .solo-setup .setup-car-actions:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
 #app .solo-setup .setup-car-actions .button {
@@ -102,8 +103,9 @@
 }
 #app .solo-setup .race-flyover-overview {
   height: clamp(9rem, 23svh, 16rem);
-  padding: 3.4rem 3.75rem 1.5rem;
+  padding: 2rem 3.75rem 1.5rem;
 }
+#app .solo-setup :where(.race-flyover-panel:has(.map-mastery)) .race-flyover-overview { padding-block-start: 4rem; }
 .solo-setup .race-overview-marker { stroke: #ffbc64; stroke-width: 4px; }
 .solo-setup .race-overview-marker.start { stroke: #61e7ae; }
 .solo-setup .setup-settings-group > .modal-subtitle {
@@ -112,7 +114,6 @@
   text-align: center;
 }
 .solo-setup .race-preparation-picker .car-choice:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-.solo-setup .setup-settings-group { --menu-neutral-tint: rgb(7 14 23 / 70%); }
 .solo-setup .modal-footer .button-primary {
   display: flex;
   justify-content: center;
@@ -124,6 +125,7 @@
 .solo-setup .button-primary .home-hero-icon { width: 1.25em; height: 1.25em; }
 @media (max-width: 639px) and (orientation: portrait) {
   #app .solo-setup .modal-card { height: 100%; }
+  #app .solo-setup :is(.race-flyover-overview, .race-flyover) { height: 100%; }
 }
 @media (min-width: 640px) {
   #app .solo-setup .race-preparation-body:has(> .race-flyover-panel) {
@@ -147,5 +149,5 @@
     grid-template-areas: "preview cars" "lighting settings";
     grid-template-rows: repeat(2, max-content);
   }
-  #app .solo-setup .race-flyover-overview { height: 8rem; padding-block-start: 3.15rem; }
+  #app .solo-setup .race-flyover-overview { height: clamp(6rem, calc(100svh - 15rem), 9rem); }
 }
