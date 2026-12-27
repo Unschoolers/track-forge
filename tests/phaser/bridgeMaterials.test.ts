@@ -3,10 +3,10 @@ import { ROAD_GEOMETRY } from '@/domain/config'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { bridgeRenderPasses, buildBridgePresentation, chunkBridgePrimitives, type BridgePolygonPrimitive } from '@/phaser/rendering/bridgeRenderer'
-import { BRIDGE_THEMES, bridgeJointFractions, bridgePaintCommands } from '@/presentation/environments/bridgeMaterials'
+import { BRIDGE_THEMES, bridgeJointFractions, bridgePaintCommands, bridgeRimPolygons } from '@/presentation/environments/bridgeMaterials'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { buildRoadRibbonQuads } from '@/presentation/environments/roadRibbonQuads'
-import { bridgeBitmapPrimitives, roadBitmapTransform } from '@/presentation/environments/meadowBitmapTiles'
+import { bridgeBitmapPrimitives, bridgeRimBitmapTransform, roadBitmapTransform } from '@/presentation/environments/meadowBitmapTiles'
 import { BRIDGE_APPROACH_BITMAP_DEPTH, BRIDGE_DECK_BITMAP_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
@@ -70,6 +70,33 @@ describe('environment bridge artwork', () => {
       expect(quad).toEqual(original)
       expect(roadBitmapTransform(quad, 96, 48, 3)).toEqual(roadBitmapTransform(original, 96, 48, 3))
     }
+  })
+
+  it('confines the repeating bridge sheet to chunky rims outside the canonical road', () => {
+    const deck = bridgeRenderPasses(buildBridgePresentation(geometry)).deck
+    const primitive = deck.find(p => p.kind === 'surface' && !p.rampApproach && !p.jump)
+    if (!primitive || !('polygon' in primitive) || !primitive.roadQuad) throw new Error('Expected raised bridge surface')
+    const quad = primitive.roadQuad
+    const [a, b, c, d] = quad.road
+    const [left, right] = bridgeRimPolygons(quad)
+    if (!left || !right) throw new Error('Expected two bridge rims')
+    expect(left.slice(0, 2)).toEqual([a, b])
+    expect(right.slice(0, 2)).toEqual([d, c])
+    expect(left[3].y - a.y).toBeCloseTo(12)
+    expect(d.y - right[3].y).toBeCloseTo(12)
+    const [e, f, g, h] = quad.edge
+    expect(bridgeRimPolygons(quad, false)).toEqual([[a, b, f, e], [d, c, g, h]])
+
+    // Source x follows the road, independently of the raster tile origin.
+    const transform = bridgeRimBitmapTransform(quad, 96, 256)
+    expect(transform).toMatchObject({ a: 96 / 256, b: 0, d: 48 / 256 })
+    expect(transform?.e).toBeCloseTo(quad.from.x - quad.from.distance % 96)
+
+    const bitmapTrim = bridgePaintCommands(primitive, 'grass', false, true)
+    expect(bitmapTrim).toMatchObject([
+      { kind: 'line', start: a, end: b },
+      { kind: 'line', start: d, end: c },
+    ])
   })
 
   it('separates ramp overlays from the elevated deck without changing vehicle depths', () => {

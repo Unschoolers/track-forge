@@ -4,7 +4,7 @@ import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './gro
 import { paintHarborOilSlicks } from './harborOilSlicks'
 import { createArtCanvas, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { shorelineVariation } from './shorelineMaterials'
-import { type BankSegment, type TerrainBitmapItem, WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS, appendTriangle, repeatPattern } from './terrainBitmapPrimitives'
+import { type BankSegment, type TerrainBitmapItem, WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS, appendTriangle, repeatPattern, terrainPattern } from './terrainBitmapPrimitives'
 
 const FIELD_STEP = 2
 // Include the bilinear interpolation neighbors on both sides of a tile seam.
@@ -215,7 +215,7 @@ export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: rea
   context.save()
   context.beginPath()
   for (const item of water) appendTriangle(context, item.triangle)
-  context.fillStyle = repeatPattern(context, art.water)
+  context.fillStyle = terrainPattern(context, art.water)
   context.fill()
   context.clip()
   context.fillStyle = palette.deepGlaze

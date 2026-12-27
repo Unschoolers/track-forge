@@ -16,11 +16,12 @@ import meadowRoadUrl from '@/assets/environments/meadow/roads.webp?url&no-inline
 import desertRoadUrl from '@/assets/environments/desert/roads.webp?url&no-inline'
 import cityRoadUrl from '@/assets/environments/cityscape/roads.webp?url&no-inline'
 import kidsRoadUrl from '@/assets/environments/kids-room/roads.webp?url&no-inline'
-import meadowPolishUrl from '@/assets/environments/meadow/polish.webp?url&no-inline'
-import desertPolishUrl from '@/assets/environments/desert/polish.webp?url&no-inline'
-import cityPolishUrl from '@/assets/environments/cityscape/polish.webp?url&no-inline'
-import kidsPolishUrl from '@/assets/environments/kids-room/polish.webp?url&no-inline'
-import { POLISH_TEXTURE_SIZE, POLISH_CELLS, validatePolishAtlas } from './environmentPolishAtlas'
+import waterUrl from '@/assets/environments/terrain/water.webp?url&no-inline'
+import slopesUrl from '@/assets/environments/terrain/slopes.webp?url&no-inline'
+import summitsUrl from '@/assets/environments/terrain/summits.webp?url&no-inline'
+import bridgesUrl from '@/assets/environments/terrain/bridges.webp?url&no-inline'
+import groundPatchesUrl from '@/assets/environments/terrain/patches.webp?url&no-inline'
+import { MATERIAL_CELLS, MATERIAL_SIZE, type MaterialSheet, validatePolishAtlas } from './environmentPolishAtlas'
 import { createGroundTileRandom, GROUND_TILE_SIZE } from './groundTexture'
 import { buildRoadTextureStrip, ROAD_TEXTURE_VARIANTS, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES, validateRoadAtlasDimensions } from './roadTextureVariants'
 import { finishRoadMaterial, gradeDayGround } from './daylightMaterials'
@@ -121,44 +122,18 @@ function tint(source: HTMLCanvasElement, color: string): HTMLCanvasElement {
   return canvas
 }
 
-/** Reflect an inset from the existing artwork so plain material repeats with
- * continuous edges, independent of the decorative illustration around it. */
-function hillSwatch(source: HTMLCanvasElement, { x, y, size }: { x: number; y: number; size: number }): HTMLCanvasElement {
-  const half = GROUND_TILE_SIZE / 2
-  const { canvas, context } = createArtCanvas(GROUND_TILE_SIZE)
-  for (const row of [1, -1]) {
-    for (const column of [1, -1]) {
-      context.setTransform(column, 0, 0, row, column === 1 ? 0 : canvas.width, row === 1 ? 0 : canvas.height)
-      context.drawImage(source, x, y, size, size, 0, 0, half, half)
-    }
-  }
-  return canvas
-}
-
-function hillSwatches(environment: TrackEnvironmentId, ground: HTMLCanvasElement, detail: HTMLCanvasElement) {
-  if (environment === 'kids-room') {
-    const pinkFoam = hillSwatch(detail, { x: 57, y: 79, size: 46 })
-    const yellowFoam = hillSwatch(detail, { x: 114, y: 12, size: 38 })
-    return { ground, face: detail, lowerCap: pinkFoam, upperCap: yellowFoam }
-  }
-  if (environment === 'cityscape') {
-    const concrete = hillSwatch(detail, { x: 70, y: 35, size: 118 })
-    return { ground, face: detail, lowerCap: concrete, upperCap: concrete }
-  }
-  const face = environment === 'grass' ? hillSwatch(detail, { x: 12, y: 54, size: 108 }) : detail
-  return { ground, face, lowerCap: ground, upperCap: ground }
-}
+type TerrainDetail = Readonly<Record<MaterialSheet, HTMLCanvasElement>>
 
 function elevationArtwork(
-  environment: TrackEnvironmentId, ground: HTMLCanvasElement, detail: HTMLCanvasElement, night: boolean,
+  environment: TrackEnvironmentId, ground: HTMLCanvasElement, detail: TerrainDetail, night: boolean,
 ): ElevationMaterials<HTMLCanvasElement> {
   const terrain = { grass: MEADOW_TERRAIN_ART, desert: DESERT_TERRAIN_ART, cityscape: CITY_TERRAIN_ART, 'kids-room': KIDS_ROOM_TERRAIN_ART }
-  const swatches = hillSwatches(environment, ground, detail)
+  const swatches = { ground, face: detail.slope, summit: detail.summit }
   const { raised } = terrain[environment][night ? 'night' : 'day']
   return createElevationMaterials(ground, ...hillMaterialsForEnvironment(environment, swatches, raised, night))
 }
 
-/** Bake once at boot; the world-tile cache and GPU layer count stay unchanged. */
+/** Bake once at boot. The road and ground source scale remains independent. */
 function roadStrip(source: HTMLCanvasElement, environment: TrackEnvironmentId, surface: SurfaceId): HTMLCanvasElement {
   const sourceContext = source.getContext('2d')
   if (!sourceContext) throw new Error('Canvas 2D is unavailable for road artwork')
@@ -182,22 +157,39 @@ function roadAtlas(image: HTMLImageElement, environment: TrackEnvironmentId): Re
   return { day, night: { street: shade('street'), dirt: shade('dirt'), ice: shade('ice') } }
 }
 
-/** Decode the bundled, generated WebP atlases before creating any scenes.
- * No remote requests, per-frame image decoding or silent asset-load failures. */
-const polish = (image: HTMLImageElement, night: boolean) => {
-  const cell = (kind: keyof typeof POLISH_CELLS) => {
-    const [x, y] = POLISH_CELLS[kind]
-    return extract(image, POLISH_TEXTURE_SIZE, x, y, night)
-  }
-  return { water: cell('water'), elevation: cell('elevation'), patch: cell('patch'), bridge: cell('bridge') }
+async function loadMaterial(kind: MaterialSheet, url: string): Promise<HTMLImageElement> {
+  const image = await loadImage(url)
+  validatePolishAtlas(kind, image.naturalWidth, image.naturalHeight)
+  return image
 }
 
-function buildDesert(night: boolean, desertGround: HTMLImageElement, desertPolish: HTMLImageElement, desertRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
-  const detail = polish(desertPolish, night)
+async function loadTerrainSheets() {
+  const [water, slope, summit, bridge, patch] = await Promise.all([
+    loadMaterial('water', waterUrl), loadMaterial('slope', slopesUrl), loadMaterial('summit', summitsUrl),
+    loadMaterial('bridge', bridgesUrl), loadMaterial('patch', groundPatchesUrl),
+  ])
+  const sheets = { water, slope, summit, bridge, patch }
+  return (environment: TrackEnvironmentId): TerrainDetail => {
+    const [x, y] = MATERIAL_CELLS[environment]
+    const cell = (kind: MaterialSheet) => extract(sheets[kind], MATERIAL_SIZE[kind], x, y, false)
+    return { water: cell('water'), slope: cell('slope'), summit: cell('summit'), bridge: cell('bridge'), patch: cell('patch') }
+  }
+}
+
+/** The large water and hill sources are shared. Their night shade is baked
+ * directly into terrain tiles, leaving only the two small cutouts to tint. */
+function litTerrain(detail: TerrainDetail, night: boolean): TerrainDetail {
+  if (!night) return detail
+  const shade = 'rgba(8, 24, 39, 0.54)'
+  return { ...detail, bridge: tint(detail.bridge, shade), patch: tint(detail.patch, shade) }
+}
+
+function buildDesert(night: boolean, desertGround: HTMLImageElement, desertPolish: TerrainDetail, desertRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
+  const detail = litTerrain(desertPolish, night)
   const highResolutionGround = groundArtwork(desertGround, 'desert', night)
   const ground = groundMaterial(highResolutionGround)
   return {
-    elevationMaterials: elevationArtwork('desert', ground, detail.elevation, night),
+    elevationMaterials: elevationArtwork('desert', ground, detail, night),
     highResolutionGround,
     road: desertRoads[night ? 'night' : 'day'],
     water: detail.water,
@@ -209,30 +201,30 @@ function buildDesert(night: boolean, desertGround: HTMLImageElement, desertPolis
   }
 }
 
-function buildCity(night: boolean, cityGround: HTMLImageElement, cityPolish: HTMLImageElement, cityRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
-  const detail = polish(cityPolish, night)
+function buildCity(night: boolean, cityGround: HTMLImageElement, cityPolish: TerrainDetail, cityRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
+  const detail = litTerrain(cityPolish, night)
   const highResolutionGround = groundArtwork(cityGround, 'cityscape', night)
   const cobble = groundMaterial(highResolutionGround)
   return {
-    elevationMaterials: elevationArtwork('cityscape', cobble, detail.elevation, night),
+    elevationMaterials: elevationArtwork('cityscape', cobble, detail, night),
     highResolutionGround,
     road: cityRoads[night ? 'night' : 'day'],
     water: detail.water,
     bridge: detail.bridge,
-    sand: tint(detail.elevation, night ? 'rgba(87,104,109,0.24)' : 'rgba(185,190,180,0.20)'),
+    sand: tint(cobble, night ? 'rgba(87,104,109,0.24)' : 'rgba(185,190,180,0.20)'),
     patches: [],
     organicGround: { theme: 'cityscape', patch: detail.patch },
     terrainPalette: CITY_TERRAIN_ART[night ? 'night' : 'day'],
   }
 }
 
-function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: HTMLImageElement, kidsRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
-  const detail = polish(kidsPolish, night)
+function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: TerrainDetail, kidsRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
+  const detail = litTerrain(kidsPolish, night)
   // The new source is already royal blue; preserve its original fiber detail.
   const highResolutionGround = groundArtwork(kidsGround, 'kids-room', night)
   const ground = groundMaterial(highResolutionGround)
   return {
-    elevationMaterials: elevationArtwork('kids-room', ground, detail.elevation, night),
+    elevationMaterials: elevationArtwork('kids-room', ground, detail, night),
     highResolutionGround,
     road: kidsRoads[night ? 'night' : 'day'],
     water: detail.water,
@@ -256,9 +248,9 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     loadImage(materialsUrl), loadImage(patchesUrl), loadImage(daylightUrl), loadImage(shouldersUrl),
     loadImage(meadowGroundUrl), loadImage(desertGroundUrl), loadImage(cityGroundUrl), loadImage(kidsGroundUrl),
     loadImage(meadowRoadUrl), loadImage(desertRoadUrl), loadImage(cityRoadUrl), loadImage(kidsRoadUrl),
-    loadImage(meadowPolishUrl), loadImage(desertPolishUrl), loadImage(cityPolishUrl), loadImage(kidsPolishUrl), loadImage(snowUrl), loadImage(snowGroundUrl),
+    loadTerrainSheets(), loadImage(snowUrl), loadImage(snowGroundUrl),
   ]).then(([materials, patches, light, shoulders, meadowGround, desertGround, cityGround, kidsGround,
-    meadowRoad, desertRoad, cityRoad, kidsRoad, meadowPolish, desertPolish, cityPolish, kidsPolish, snow, snowGround]) => {
+    meadowRoad, desertRoad, cityRoad, kidsRoad, terrain, snow, snowGround]) => {
     loadSnowArt(snow, snowGround)
     for (const [name, image] of [['Meadow', meadowGround], ['Desert', desertGround], ['Cityscape', cityGround], ['Kids’ Room', kidsGround]] as const) {
       if (image.naturalWidth !== GROUND_ART_SIZE || image.naturalHeight !== GROUND_ART_SIZE) {
@@ -269,9 +261,8 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
       patches.naturalWidth !== 128 || patches.naturalHeight !== 128) {
       throw new Error('Unexpected Meadow artwork atlas dimensions')
     }
-    for (const image of [meadowPolish, desertPolish, cityPolish, kidsPolish]) {
-      validatePolishAtlas(image.naturalWidth, image.naturalHeight)
-    }
+    const meadowPolish = terrain('grass'), desertPolish = terrain('desert')
+    const cityPolish = terrain('cityscape'), kidsPolish = terrain('kids-room')
     const meadowRoads = roadAtlas(meadowRoad, 'grass')
     const desertRoads = roadAtlas(desertRoad, 'desert')
     const cityRoads = roadAtlas(cityRoad, 'cityscape')
@@ -279,11 +270,11 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     const build = (night: boolean): MeadowBitmapArt => {
       const highResolutionGround = groundArtwork(meadowGround, 'grass', night)
       const ground = groundMaterial(highResolutionGround)
-      const detail = polish(meadowPolish, night)
+      const detail = litTerrain(meadowPolish, night)
       return {
         highResolutionGround,
         road: meadowRoads[night ? 'night' : 'day'],
-        elevationMaterials: elevationArtwork('grass', ground, detail.elevation, night),
+        elevationMaterials: elevationArtwork('grass', ground, detail, night),
         terrainPalette: MEADOW_TERRAIN_ART[night ? 'night' : 'day'],
         water: detail.water,
         bridge: detail.bridge,

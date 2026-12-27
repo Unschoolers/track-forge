@@ -64,7 +64,7 @@ describe('elevation material selection', () => {
 
   it('bakes a distinct summit treatment per theme in both lighting conditions', () => {
     const palettes = { grass: MEADOW_TERRAIN_ART, desert: DESERT_TERRAIN_ART, cityscape: CITY_TERRAIN_ART, 'kids-room': KIDS_ROOM_TERRAIN_ART }
-    const swatches = { ground: 'land', face: 'strata', lowerCap: 'lower cap', upperCap: 'upper cap' }
+    const swatches = { ground: 'land', face: 'strata', summit: 'upper cap' }
     for (const night of [false, true]) {
       for (const environment of ['grass', 'desert', 'cityscape', 'kids-room'] as const) {
         const { raised } = palettes[environment][night ? 'night' : 'day']
@@ -75,8 +75,10 @@ describe('elevation material selection', () => {
         expect(lower.shading).toBe(raised)
         expect(summit.shading.plateauGlaze).not.toBe(lower.shading.plateauGlaze)
         expect(summit.strata?.bands.length).toBeGreaterThan(1)
-        if (environment === 'kids-room') expect(summit.plateau).not.toBe(lower.plateau)
-        else expect(summit.slope).not.toBe(lower.slope)
+        expect(summit.plateau).toBe(swatches.summit)
+        expect(summit.plateau).not.toBe(lower.plateau)
+        expect(summit.slope).toBe(swatches.face)
+        expect(lower.slope).toBe(swatches.face)
       }
     }
   })

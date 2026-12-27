@@ -1,8 +1,8 @@
 import { GROUND_TILE_SIZE as TILE, type GroundTile } from './groundTexture'
 import { createArtCanvas, getSnowGroundArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
-import { appendTriangle, repeatPattern, type ElevationFace, type TerrainBitmapItem } from './terrainBitmapPrimitives'
+import { appendTriangle, terrainPattern, type ElevationFace, type TerrainBitmapItem } from './terrainBitmapPrimitives'
 import { elevationMaterialForLevel, groupElevationFaces, type ElevationMaterial, type ElevationStrata } from './elevationMaterials'
-import { HILL_FIELD_PADDING, HILL_FIELD_RGBA, HILL_FIELD_STEP, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField } from './hillMaterialField'
+import { HILL_FIELD_PADDING, HILL_FIELD_RGBA, HILL_FIELD_STEP, hillFaceOpacity, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField } from './hillMaterialField'
 import { paintSnowGroundTile } from './snowGround'
 
 const FIELD_WORLD_SIZE = HILL_FIELD_PADDING + TILE + HILL_FIELD_PADDING
@@ -104,7 +104,7 @@ function hillMaskWriter(mask: ArtCanvas, values: Uint8ClampedArray, material: Hi
         pixels.data[offset] = max
         pixels.data[offset + 1] = max
         pixels.data[offset + blue] = max
-        pixels.data[offset + alpha] = weights[channel] * max
+        pixels.data[offset + alpha] = (channel === 'slope' ? hillFaceOpacity(weights.slope, weights.coverage) : weights.coverage) * max
         continue
       }
       const light = weights.light * shading.slopeLightStrength * exposure
@@ -123,6 +123,7 @@ function hillMaskWriter(mask: ArtCanvas, values: Uint8ClampedArray, material: Hi
 }
 
 interface HillTile {
+  readonly art: EnvironmentBitmapArt
   readonly left: number
   readonly top: number
   readonly resolution: number
@@ -151,12 +152,14 @@ function fillHillSurface(hill: ArtCanvas, slope: ArtCanvas, material: HillMateri
     if (level > 1) fillTile(context, world, 'rgba(233,247,255,0.22)')
     return false
   }
-  fillTile(context, world, repeatPattern(context, material.plateau))
+  fillTile(context, world, terrainPattern(context, material.plateau))
+  if (night && material.plateau !== world.art.elevationMaterials[0].plateau) fillTile(context, world, 'rgba(8,24,39,0.54)')
   fillTile(context, world, material.shading.plateauGlaze)
   if (material.plateau === material.slope) return false
   setHillTransform(slope.context, world)
   slope.context.clearRect(left, top, TILE, TILE)
-  fillTile(slope.context, world, repeatPattern(slope.context, material.slope))
+  fillTile(slope.context, world, terrainPattern(slope.context, material.slope))
+  if (night) fillTile(slope.context, world, 'rgba(8,24,39,0.54)')
   return true
 }
 
@@ -196,7 +199,7 @@ export function paintHillBitmap(
   const resolution = target.canvas.width
   const left = tile.x * TILE
   const top = tile.y * TILE
-  const world: HillTile = { left, top, resolution, tile, night, snow }
+  const world: HillTile = { art, left, top, resolution, tile, night, snow }
   const field = createArtCanvas(FIELD_SIZE)
   const sources = { hill: createArtCanvas(resolution), slope: createArtCanvas(resolution), mask: createArtCanvas(FIELD_SIZE) }
   for (const [level, levelFaces] of groupElevationFaces(faces)) {

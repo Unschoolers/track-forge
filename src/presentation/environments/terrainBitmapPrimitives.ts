@@ -1,3 +1,4 @@
+import { GROUND_TILE_SIZE } from './groundTexture'
 import type { Vector2 } from '@/domain/model'
 import type { TerrainTriangle } from '@/phaser/rendering/terrainTopology'
 
@@ -18,9 +19,17 @@ export type TerrainBitmapItem =
   | { readonly kind: 'hill-upper-ground-shadow'; readonly triangle: TerrainTriangle }
   | ElevationFace
 
-export function repeatPattern(context: CanvasRenderingContext2D, source: HTMLCanvasElement): CanvasPattern {
+export function repeatPattern(context: Pick<CanvasRenderingContext2D, 'createPattern'>, source: HTMLCanvasElement): CanvasPattern {
   const pattern = context.createPattern(source, 'repeat')
   if (!pattern) throw new Error('Could not create a repeating Meadow material')
+  return pattern
+}
+
+/** Keep the repeat period fixed when the source has two texels per world unit. */
+export function terrainPattern(context: Pick<CanvasRenderingContext2D, 'createPattern'>, source: HTMLCanvasElement): CanvasPattern {
+  const pattern = repeatPattern(context, source)
+  const scale = GROUND_TILE_SIZE / source.width
+  if (scale !== 1) pattern.setTransform({ a: scale, d: scale })
   return pattern
 }
 

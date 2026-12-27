@@ -1,34 +1,52 @@
-# Visual polish: generated environment materials
+# Terrain artwork
 
-The four locally bundled 512 × 512 alpha WebP atlases each contain four
-256 × 256 cells: water, elevated material, transparent ground patch
-and bridge structure. Source is the four separate user-supplied 1536 × 1536 environment sheets,
-cropped to usable material regions, resized to the target resolution and
-edge-blended offline for the opaque swatches. The ground patches have
-irregular feathered alpha masks. All four files total 269,002 bytes.
-Some source crops are smaller than 256 px; the final cells are 256 px,
-not a claim that each original crop had 256 native pixels.
+The terrain loader uses five local WebP sheets under
+`src/assets/environments/terrain/`. Each sheet has a two-by-two grid.
+Grass and Desert occupy the top row. Cityscape and Kids’ Room occupy the
+bottom row. The loader validates each sheet before extracting any tiles.
 
-The shared loader validates dimensions and decodes day/night canvases
-once. Generated artwork replaces the earlier procedural water and
-gradient/particle ground overlays. Existing base ground artwork remains untouched except for Kids’ Room,
-which uses the latest supplied unprinted carpet swatch. Road artwork remains untouched. Meadow retains its existing three smaller decorative
-patches plus a new generated patch; Desert and City Port place six
-instances of their themed transparent patch. Kids’ Room has no automatic
-star placement; the transparent star cell is retained for a future texture
-brush. No editor tool or serialized decoration changes in this PR.
-Natural patch placement remains stable across lighting. No new collision objects.
+| Sheet | Cell | Use |
+| --- | --- | --- |
+| water | 512 × 512 | Pond, oasis, harbor and toy pool |
+| slopes | 512 × 512 | Mossy slate, sandstone, masonry and foam edges |
+| summits | 512 × 512 | Meadow turf, sunlit rock, concrete and puzzle mats |
+| bridges | 256 × 256 | Timber planks, sandstone blocks, steel plate and molded plastic |
+| patches | 256 × 256 | Original ground decorations with transparent cutouts |
 
-The [environment material painter](environment-materials.md) varies wet
-banks and shallow water along the shared shoreline. The same water mask
-preserves island holes and confines reflections and harbor slicks. Hill
-materials distinguish both elevations and share the existing sun direction.
+Each new water and hill cell comes from a separate region of about 627
+pixels square. The offline packer trims the shared boundaries and blends
+opposite edges before compression. A 512-pixel cell spans 256 world units,
+so a higher resolution preserves the size of the waves, rocks and seams.
+The race bake can use up to 510 pixels per world tile. Higher source
+resolutions need a driving-zoom comparison before increasing the budget.
 
-The selected road texture continues across bridge decks. The structure
-swatch covers the shoulders. Highlights, joints and pier details identify
-timber, sandstone, steel and toy blocks. The launch face follows the
-direction of the jump. Editor, race and flyover share bridge geometry.
+The patch sheet is a lossless repack of the original decorations. The old
+per-environment polish sheets remain source inputs for the offline normal
+map study. The game loads only the five new terrain sheets. Original
+ground, road, daylight and shoulder assets are unchanged.
 
-The race atlas retains its 128 MiB limit. Moving highlights reuse pooled
-sprites below roads. Measure cold baking time and driving performance on
-physical Android. Reverting the artwork requires no player data migration.
+## Composition
+
+Water and hill sources are shared between day and night. Night color is
+applied during the tile bake. A slope mask reveals cliff detail along
+steep edges while the plateau stays clear. The water mask preserves land
+holes. Light streaks use the existing pool below the road.
+
+Bridge rims extend 12 world units outward from the lane on the raised
+deck. The road keeps its original surface and markings. Approach textures
+stop at the lane edge to prevent bright lines between road quads.
+The launch face follows the direction of the jump.
+
+## Checks
+
+The five compressed sheets total 1,235,396 bytes, up from 269,002 bytes.
+The RGBA source canvases for twelve large cells occupy 12 MiB across
+the four settings. The small bridge and patch cells use 4 MiB including
+night copies. These estimates exclude transient decode buffers and the
+other environment assets. The 128 MiB race atlas cap is unchanged.
+
+Compare both resolutions on the same camera pose. Check a water island,
+a hill touching the shoreline, both terraces, a bridge and the reversed
+jump. Verify startup, texture memory and sustained frame pacing on
+physical Android. The presentation changes can be reverted without a
+migration.

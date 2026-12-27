@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HILL_FIELD_PADDING, HILL_FIELD_STEP, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField } from '@/presentation/environments/hillMaterialField'
+import { HILL_FIELD_PADDING, HILL_FIELD_STEP, hillFaceOpacity, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField } from '@/presentation/environments/hillMaterialField'
 
 function raster(width: number, height: number, pixel: (x: number, y: number) => readonly number[]): Uint8ClampedArray {
   const data = new Uint8ClampedArray(width * height * 4)
@@ -71,6 +71,13 @@ describe('continuous mountain material field', () => {
     expect(hillStrataOpacity(stratum, sunlit.height, sunlit.slope)).toBeGreaterThan(0.5)
     expect(hillStrataOpacity(stratum, sample(2, 34, 0).height, 1)).toBe(0)
     expect(hillStrataOpacity(stratum, 6, 0)).toBe(0)
+  })
+
+  it('exposes the textured face on sharp rises without covering flat summits', () => {
+    expect(hillFaceOpacity(0, 1)).toBe(0)
+    expect(hillFaceOpacity(0, 0.5)).toBe(1)
+    expect(hillFaceOpacity(1, 1)).toBe(1)
+    expect(hillFaceOpacity(0.65, 1)).toBeGreaterThan(hillFaceOpacity(0.2, 1))
   })
 
   it('softens the upper material rim into both the slope foot and the opaque summit', () => {

@@ -141,7 +141,7 @@ presentation-only revert; no serialized track changes.
 | Grass | Damp soil and pale green shallows | Grassy bank | Mossy rock face |
 | Desert | Pale sand and a turquoise oasis | Dune | Sandstone layers |
 | Cityscape | Dark quay edge, broken reflections and oil slicks | Concrete embankment | Retaining wall |
-| Kids’ Room | Glossy blue pool | Pink foam | Yellow foam with a contrasting edge |
+| Kids’ Room | Glossy blue pool | Layered red foam | Interlocking gold foam tiles |
 
 During baking, each water tile samples the nearest shoreline on a two-unit
 grid with one extra sample on every side. World position varies bank width,
@@ -229,7 +229,7 @@ All four environments share the canonical bridge geometry and its
 existing terrain/local-ground shadow modes. Meadow has timber rails and
 mossy stone supports, Desert has warm sandstone parapets, Cityscape has
 steel rails and concrete supports, and Kids' Room has colorful toy-block
-rails and supports. Thin distance-anchored deck seams and railing hardware
+rails and supports. Distance-anchored posts and railing hardware
 add character without modifying the selected street/dirt/ice surface.
 Pier placement checks the lower road and water before adding a foot and
 its contact shadow. A raised lip and chevrons mark only the launch end.

@@ -5,7 +5,7 @@ import type { ElevationStrata } from './elevationMaterials'
  * two-pass separable blur smooth the authored mesh without touching physics.
  * Padding covers both blur passes, so neighboring tiles agree at their edges. */
 export const HILL_FIELD_STEP = 4
-const BLUR_RADIUS = 3
+const BLUR_RADIUS = 2
 const SLOPE_LIGHT_BUCKETS = 8
 const SLOPE_HEIGHT_BUCKETS = 12
 export const HILL_FIELD_RGBA = { channels: 4, blue: 2, alpha: 3, max: 255 } as const
@@ -94,6 +94,13 @@ export function hillMaterialWeights(field: Uint8ClampedArray, offset: number): {
     height: Math.min(1, (field[offset + HILL_FIELD_RGBA.blue] ?? 0) / Math.max(1, red)) * WORLD_ELEVATION.levelHeight,
   }
 }
+/** Expose a strip of the face around steep steps even when the underlying
+ * mesh sampled only the plateau. Flat interiors stay clear of the rock. */
+export function hillFaceOpacity(slope: number, coverage: number): number {
+  const edge = 4 * coverage * (1 - coverage)
+  return Math.min(1, Math.max(edge, slope * 1.35))
+}
+
 export function hillStrataOpacity(strata: ElevationStrata, height: number, slope: number): number {
   let nearest = Infinity
   for (const center of strata.bands) nearest = Math.min(nearest, Math.abs(center - height))

@@ -7,7 +7,7 @@ import { clamp } from '@/domain/geometry/math'
 import type { SurfaceId, Vector2 } from '@/domain/model'
 import type { RoadRibbonSample, TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import { bridgePaintCommands, type BridgePaintCommand } from '@/presentation/environments/bridgeMaterials'
+import { bridgePaintCommands, bridgeRailTrimPoint, bridgeRimPoint, type BridgePaintCommand } from '@/presentation/environments/bridgeMaterials'
 import { distanceFromJumpLip, type RoadSurfaceSample } from '@/domain/track/roadSurface'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import {
@@ -359,14 +359,17 @@ function appendSideFaces(section: BridgeSection, shadows: CoreShadow, sideFaces:
   const shadowOnLeft = shadowFallsOnLeft(section)
   // All side-face attributes must come from the same sun-facing side.
   const selectShadowSide = <T>(left: T, right: T): T => shadowOnLeft ? left : right
-  const currentFace = selectShadowSide(current.edgeLeft, current.edgeRight)
-  const nextFace = selectShadowSide(next.edgeLeft, next.edgeRight)
+  const currentEdge = selectShadowSide(current.edgeLeft, current.edgeRight)
+  const nextEdge = selectShadowSide(next.edgeLeft, next.edgeRight)
+  const raisedRim = !rampApproach && !jump
+  const currentFace = raisedRim ? bridgeRimPoint(selectShadowSide(current.left, current.right), currentEdge) : currentEdge
+  const nextFace = raisedRim ? bridgeRimPoint(selectShadowSide(next.left, next.right), nextEdge) : nextEdge
   const currentFaceRoad = selectShadowSide(currentLeftRoad, currentRightRoad)
   const nextFaceRoad = selectShadowSide(nextLeftRoad, nextRightRoad)
   const currentFaceGround = selectShadowSide(currentLeftShadow, currentRightShadow)
   const nextFaceGround = selectShadowSide(nextLeftShadow, nextRightShadow)
   const edgePoint = (point: Vector2, road: RoadSurfaceSample, shadow: CoreShadow['currentLeftShadow']) =>
-    jump ? projectSunShadow(point, road.structureHeight, JUMP_EDGE_SCALE) : fasciaPoint(point, shadow.point)
+    jump ? projectSunShadow(point, road.structureHeight, JUMP_EDGE_SCALE) : fasciaPoint(point, projectSunShadow(point, shadow.clearance))
   const projectedDistance = jump
     ? shadowDistance(Math.max(section.currentHeight, section.nextHeight), JUMP_EDGE_SCALE)
     : Math.min(BRIDGE_FASCIA_DEPTH, shadowDistance(Math.max(currentFaceGround.clearance, nextFaceGround.clearance)))
@@ -507,8 +510,8 @@ function appendBridgeDetails(section: BridgeSection, { markings, walls, pillars 
           currentRoad.terrainHeight,
           0,
         ),
-        start: current.left,
-        end: next.left,
+        start: bridgeRailTrimPoint(current.left, current.edgeLeft),
+        end: bridgeRailTrimPoint(next.left, next.edgeLeft),
         distanceSpan: [currentDistance, nextDistance],
       },
       {
@@ -519,8 +522,8 @@ function appendBridgeDetails(section: BridgeSection, { markings, walls, pillars 
           currentRoad.terrainHeight,
           0,
         ),
-        start: current.right,
-        end: next.right,
+        start: bridgeRailTrimPoint(current.right, current.edgeRight),
+        end: bridgeRailTrimPoint(next.right, next.edgeRight),
         distanceSpan: [currentDistance, nextDistance],
       },
     )

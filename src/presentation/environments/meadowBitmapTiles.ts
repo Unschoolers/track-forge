@@ -18,7 +18,7 @@ import { projectSunShadow, terrainRoadShadowAlpha, type TrackShadowMode } from '
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
 import { roadGradeLight } from './roadGradeTreatment'
-import { bridgePaintCommands, paintBridgeCanvas } from './bridgeMaterials'
+import { BRIDGE_THEMES, bridgePaintCommands, bridgeRimPolygons, paintBridgeCanvas } from './bridgeMaterials'
 import { elevationLevelForHeight } from './elevationMaterials'
 import { HILL_FIELD_PADDING } from './hillMaterialField'
 import { hillShadowFilter, paintHillBitmap } from './hillBitmapPaint'
@@ -380,7 +380,9 @@ function isBridgeMarking(primitive: BridgePrimitive): boolean {
 /** Opaque structural base for the complete bitmap pass. */
 function paintBridgeBase(context: CanvasRenderingContext2D, visible: readonly BridgePrimitive[], environment: TrackEnvironmentId, night: boolean): void {
   for (const p of visible) {
-    if (isBridgeMarking(p)) continue
+    // Approach shoulders have their own fill. A full-width edge base shows
+    // through at independently antialiased joins in the asphalt.
+    if (isBridgeMarking(p) || (p.kind === 'edge' && p.rampApproach)) continue
     if (p.kind === 'surface') {
       const spec = roadColorsForEnvironment(p.surface, environment)
       context.fillStyle = night ? spec.nightRoad : spec.road
@@ -391,24 +393,67 @@ function paintBridgeBase(context: CanvasRenderingContext2D, visible: readonly Br
   }
 }
 
-function paintBridgeSurface({ context, primitive, paintRoad, source, structure, repeat }: { context: CanvasRenderingContext2D; primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>; paintRoad: (quad: RoadRibbonQuad) => void; source: HTMLCanvasElement | undefined; structure: CanvasPattern | undefined; repeat: number }): void {
-  if (!primitive.roadQuad) throw new Error('Bridge surface is missing its road texture quad')
-  const quad = primitive.roadQuad
-  const transform = source && structure ? roadBitmapTransform(quad, repeat, source.width) : undefined
-  if (structure && transform) {
-    structure.setTransform(transform)
-    context.fillStyle = structure
-    fillRoadPolygon(context, quad.edge)
+const BRIDGE_TEXTURE_CROSS_REPEAT = 48
+
+/** Source rows run along the route. Use canonical along-road phase and
+ * a shallow crop across the rim so grain and plate relief keep their scale. */
+export function bridgeRimBitmapTransform(quad: RoadRibbonQuad, repeat: number, size: number): DOMMatrix2DInit | undefined {
+  const dx = quad.to.x - quad.from.x
+  const dy = quad.to.y - quad.from.y
+  const length = Math.hypot(dx, dy)
+  if (!(length > 0.001)) return undefined
+  const tx = dx / length, ty = dy / length
+  const phase = quad.from.distance % repeat
+  return {
+    a: tx * repeat / size, b: ty * repeat / size,
+    c: -ty * BRIDGE_TEXTURE_CROSS_REPEAT / size, d: tx * BRIDGE_TEXTURE_CROSS_REPEAT / size,
+    e: quad.from.x - tx * phase, f: quad.from.y - ty * phase,
   }
-  // Keep timber, steel and toy panels on the shoulders. The lane uses the
-  // same unglazed material and longitudinal phase from approach to landing.
+}
+
+interface BridgeBitmapPainter {
+  readonly context: CanvasRenderingContext2D
+  readonly paintRoad: (quad: RoadRibbonQuad) => void
+  readonly structure?: { readonly pattern: CanvasPattern; readonly size: number }
+  readonly repeat: number
+  readonly environment: TrackEnvironmentId
+  readonly night: boolean
+}
+
+function hasRaisedBridgeRim(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>): boolean {
+  return !primitive.rampApproach && !primitive.jump
+}
+
+function paintBridgeSurface(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, painter: BridgeBitmapPainter): void {
+  if (!primitive.roadQuad) throw new Error('Bridge surface is missing its road texture quad')
+  const { context, paintRoad, structure, repeat, environment, night } = painter
+  const quad = primitive.roadQuad
+  const raised = hasRaisedBridgeRim(primitive)
+  const transform = structure && bridgeRimBitmapTransform(quad, repeat, structure.size)
+  const rims = raised || primitive.rampApproach ? bridgeRimPolygons(quad, raised) : [quad.edge]
+  const palette = BRIDGE_THEMES[environment][night ? 'night' : 'day']
+  context.fillStyle = `#${palette.edge.toString(16).padStart(6, '0')}`
+  for (const rim of rims) fillRoadPolygon(context, rim)
+  if (structure && transform) {
+    structure.pattern.setTransform(transform)
+    context.fillStyle = structure.pattern
+    for (const rim of rims) fillRoadPolygon(context, rim)
+  }
   paintRoad(quad)
 }
 
-function paintBridgeItem({ context, primitive, complete, paintRoad, source, structure, repeat, environment, night }: { context: CanvasRenderingContext2D; primitive: BridgePrimitive; complete: boolean; paintRoad: (quad: RoadRibbonQuad) => void; source: HTMLCanvasElement | undefined; structure: CanvasPattern | undefined; repeat: number; environment: TrackEnvironmentId; night: boolean }): void {
+function paintBridgeItem(primitive: BridgePrimitive, painter: BridgeBitmapPainter, complete: boolean): void {
   if (complete && primitive.kind !== 'surface' && !isBridgeMarking(primitive)) return
-  if (primitive.kind === 'surface') paintBridgeSurface({ context, primitive, paintRoad, source, structure, repeat })
+  if (primitive.kind === 'surface') paintBridgeSurface(primitive, painter)
+  const { context, environment, night } = painter
   paintBridgeCanvas(context, bridgePaintCommands(primitive, environment, night, true))
+}
+
+function bridgeBitmapPoints(primitive: BridgePrimitive): readonly Vector2[] {
+  if (!('polygon' in primitive)) return [primitive.start, primitive.end]
+  if (primitive.kind !== 'surface' || !primitive.roadQuad) return primitive.polygon
+  const quad = primitive.roadQuad
+  return hasRaisedBridgeRim(primitive) ? bridgeRimPolygons(quad).flat() : quad.edge
 }
 
 function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeometry, art: EnvironmentBitmapArt, { environment, night, approach, complete = false }: {
@@ -419,19 +464,20 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
 }): BakeableBitmapTiles | undefined {
   const items = complete ? primitives : bridgeBitmapPrimitives(primitives, approach)
   if (items.length === 0) return undefined
-  const index = indexBitmapItems(items, p => p.kind === 'surface' && p.roadQuad ? p.roadQuad.edge : 'polygon' in p ? p.polygon : [p.start, p.end], complete ? 12 : 5)
+  const index = indexBitmapItems(items, bridgeBitmapPoints, complete ? 12 : 5)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   return new CachedBitmapTiles(index, (context, visible, tile) => {
     const paintRoad = roadPatternPainter(context, art, repeat, night)
     const source = art.bridge
-    const structure = source ? repeatPattern(context, source) : undefined
+    const structure = source ? { pattern: repeatPattern(context, source), size: source.width } : undefined
+    const painter: BridgeBitmapPainter = { context, paintRoad, repeat, environment, night, ...(structure ? { structure } : {}) }
     // A complete race pass first paints the structural underlay, side faces,
-    // edge colors and opaque surface base. The texture overlay then keeps the
-    // previous deck footprint without submitting the same geometry to Phaser.
+    // edge colors and opaque surface base. The texture overlay adds the raised
+    // rim artwork while leaving the canonical drivable surface intact.
     if (complete) paintBridgeBase(context, visible, environment, night)
     // Preserve canonical surface, marking and wall painter order per tile.
     for (const p of visible) {
-      paintBridgeItem({ context, primitive: p, complete, paintRoad, source, structure, repeat, environment, night })
+      paintBridgeItem(p, painter, complete)
     }
     if (art.daylight) lightSurface(context, art.daylight, tile)
   }, BITMAP_TILE_LIMIT, 0.18, `bridge:${environment}:${night}:${approach}:${complete}:${repeat}`)
