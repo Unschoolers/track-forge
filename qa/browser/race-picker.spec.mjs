@@ -640,6 +640,11 @@ test('real tall race map fits mastery and ghost state, pans and zooms with touch
 
     await test.step('touch pinch and drag in portrait', async () => {
       await page.setViewportSize({ width: 390, height: 844 })
+      // Allow the resized grid and its ResizeObserver to settle before input.
+      await expect.poll(async () => (await overview.boundingBox())?.height ?? 0).toBeGreaterThan(150)
+      await overview.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await expect(overview).toHaveAttribute('viewBox', initialView)
+      await expect(fitMap).toBeDisabled()
       const map = await overview.boundingBox()
       const x = map.x + map.width / 2
       const y = map.y + map.height / 2
@@ -652,6 +657,8 @@ test('real tall race map fits mastery and ghost state, pans and zooms with touch
         } finally {
           await releaseTouches(cdp)
         }
+        await expect(overview).not.toHaveAttribute('viewBox', initialView)
+        await expect(fitMap).toBeEnabled()
         await expect.poll(async () => (await cameraState(overview)).scale).toBeGreaterThan(initial.scale)
         const pinched = await cameraState(overview)
         await touch(cdp, 'touchStart', [contact(1, x, y)])

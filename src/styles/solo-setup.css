@@ -266,7 +266,12 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, .62fr);
     column-gap: .35rem;
   }
-  #app .solo-setup .race-flyover-panel { grid-template-rows: max-content max-content minmax(3rem, 1fr) max-content; }
+  #app .solo-setup .race-flyover-panel {
+    grid-template-rows: max-content max-content minmax(2.75rem, 1fr) max-content;
+    padding: .2rem .35rem;
+    gap: .12rem;
+  }
+  #app .solo-setup .race-flyover-panel .map-mastery { padding-block: .15rem; }
   #app .solo-setup .race-flyover-toolbar:not(:has(.race-flyover-toggle:not([hidden]))) {
     display: grid;
     grid-template-columns: max-content max-content minmax(0, 1fr);
