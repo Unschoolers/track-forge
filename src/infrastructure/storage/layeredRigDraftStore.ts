@@ -59,31 +59,94 @@ function openDatabase(factory?: IDBFactory): Promise<IDBDatabase> {
   })
 }
 
+async function withDatabase<T>(
+  factory: IDBFactory | undefined,
+  operation: (database: IDBDatabase) => Promise<T>,
+): Promise<T> {
+  const database = await openDatabase(factory ?? globalThis.indexedDB)
+  try {
+    return await operation(database)
+  } finally {
+    database.close()
+  }
+}
+
 function runTransaction<T>(
   database: IDBDatabase,
   mode: IDBTransactionMode,
-  operation: (store: IDBObjectStore) => IDBRequest<T>,
+  operation: (store: IDBObjectStore, abort: (error: unknown) => void) => () => T,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, mode)
-    let request: IDBRequest<T>
-    try {
-      request = operation(transaction.objectStore(STORE_NAME))
-    } catch (error) {
+    let operationError: unknown
+    const abort = (error: unknown) => {
+      operationError = error
       transaction.abort()
-      reject(error)
-      return
     }
-    let requestError: DOMException | null = null
-    request.onerror = () => {
-      requestError = request.error
-    }
-    transaction.oncomplete = () => resolve(request.result)
     transaction.onabort = () =>
-      reject(transaction.error ?? requestError ?? new Error('Layered rig draft transaction aborted.'))
-    transaction.onerror = () =>
-      reject(transaction.error ?? requestError ?? new Error('Layered rig draft transaction failed.'))
+      reject(operationError ?? transaction.error ?? new Error('Layered rig draft transaction aborted.'))
+    try {
+      const result = operation(transaction.objectStore(STORE_NAME), abort)
+      transaction.oncomplete = () => resolve(result())
+    } catch (error) {
+      abort(error)
+    }
   })
+}
+
+function assertCurrent(isCurrent: () => boolean): void {
+  if (!isCurrent()) throw new Error('Layered rig draft import was cancelled.')
+}
+
+function queueNewDraft(
+  store: IDBObjectStore,
+  [key, bytes]: [string, ArrayBuffer],
+  added: string[],
+  whileCurrent: (operation: () => void) => () => void,
+): void {
+  const read = store.getKey(key)
+  read.onsuccess = whileCurrent(() => {
+    if (read.result !== undefined) return
+    const write = store.add(bytes, key)
+    write.onsuccess = whileCurrent(() => { added.push(key) })
+  })
+}
+
+function addMissingDrafts(
+  database: IDBDatabase,
+  drafts: ReadonlyMap<string, ArrayBuffer>,
+  isCurrent: () => boolean,
+): Promise<readonly string[]> {
+  assertCurrent(isCurrent)
+  const added: string[] = []
+  return runTransaction(database, 'readwrite', (store, abort) => {
+    const whileCurrent = (operation: () => void) => () => {
+      try {
+        assertCurrent(isCurrent)
+        operation()
+      } catch (error) {
+        abort(error)
+      }
+    }
+    for (const draft of drafts) queueNewDraft(store, draft, added, whileCurrent)
+    return () => added
+  })
+}
+
+export async function saveNewLayeredRigDrafts(
+  drafts: ReadonlyMap<string, Uint8Array>,
+  isCurrent: () => boolean,
+  factory?: IDBFactory,
+): Promise<readonly string[]> {
+  assertCurrent(isCurrent)
+  if (drafts.size === 0) return []
+  const copies = new Map<string, ArrayBuffer>()
+  for (const [key, bytes] of drafts) {
+    assertKey(key)
+    assertSize(bytes.byteLength)
+    copies.set(key, bytes.slice().buffer)
+  }
+  return withDatabase(factory, database => addMissingDrafts(database, copies, isCurrent))
 }
 
 function matchesDraft(value: unknown, expected: Uint8Array<ArrayBuffer>): boolean {
@@ -93,16 +156,14 @@ function matchesDraft(value: unknown, expected: Uint8Array<ArrayBuffer>): boolea
 }
 
 export function createLayeredRigDraftStore(factory?: IDBFactory): LayeredRigDraftStore {
-  async function withStore<T>(
+  function withStore<T>(
     mode: IDBTransactionMode,
     operation: (store: IDBObjectStore) => IDBRequest<T>,
   ): Promise<T> {
-    const database = await openDatabase(factory ?? globalThis.indexedDB)
-    try {
-      return await runTransaction(database, mode, operation)
-    } finally {
-      database.close()
-    }
+    return withDatabase(factory, database => runTransaction(database, mode, store => {
+      const request = operation(store)
+      return () => request.result
+    }))
   }
 
   return {

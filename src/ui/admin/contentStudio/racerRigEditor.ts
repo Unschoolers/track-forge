@@ -21,7 +21,12 @@ class RacerRigEditorController {
     if (open) this.workspace.stop()
   })
   private readonly artworkExport: ReturnType<typeof createLegendaryArtworkExporter>
-  private readonly importer = createLayeredRigImporter(pkg => this.importPackage(pkg))
+  private readonly importer = createLayeredRigImporter({
+    options: () => this.options,
+    pendingKey: () => this.workspace.dirty() ? this.selected : undefined,
+    single: pkg => this.importPackage(pkg),
+    saved: keys => this.refreshDraft(keys),
+  })
   private readonly builtIn = bundledRigArtwork()
   private options = this.builtIn
   private selected = firstRigKey
@@ -67,6 +72,11 @@ class RacerRigEditorController {
     } catch (error) {
       if (current()) this.loadStatus.textContent = rigError(error, 'Could not load artwork.')
     }
+  }
+  private refreshDraft(keys: readonly string[]) {
+    if (!this.active || this.workspace.dirty() || !keys.includes(this.selected)) return
+    const option = this.options.find(item => item.key === this.selected)
+    if (option) void this.choose(option)
   }
   private async importPackage(pkg: LayeredRigPackage) {
     const option = this.options.find(item => item.key === pkg.manifest.source.key)
@@ -124,4 +134,3 @@ export function createRacerRigEditor(client: RacerClient) {
   const editor = new RacerRigEditorController(client)
   return Object.assign(editor.root, { refresh: () => editor.refresh(), dirty: () => editor.dirty(), suspend: () => editor.suspend(), dispose: () => editor.dispose() })
 }
-

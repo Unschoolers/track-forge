@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createLayeredRigDraftStore,
   MAX_LAYERED_RIG_DRAFT_BYTES,
+  saveNewLayeredRigDrafts,
 } from '../../src/infrastructure/storage/layeredRigDraftStore'
 
 type Callback = () => void
@@ -13,42 +14,81 @@ interface FakeRequest<T> {
 }
 
 function fakeTransaction(records: Map<string, unknown>) {
-  let commit: Callback | undefined
-  let request: FakeRequest<unknown>
+  const pending = new Map(records)
+  const requests: { complete: Callback; fail: (error: DOMException) => void }[] = []
+  let settled = false
+  let transactionError: DOMException | null = null
+
+  function enqueue<T>(execute: () => T): FakeRequest<T | undefined> {
+    const request: FakeRequest<T | undefined> = { result: undefined, error: null }
+    requests.push({
+      complete() {
+        request.result = execute()
+        request.onsuccess?.()
+      },
+      fail(error) {
+        request.error = error
+        request.onerror?.()
+      },
+    })
+    return request
+  }
+
   const transaction = {
-    error: null as DOMException | null,
+    get error() { return transactionError },
     oncomplete: undefined as Callback | undefined,
     onabort: undefined as Callback | undefined,
     onerror: undefined as Callback | undefined,
     objectStore: () => ({
-      get(key: string) {
-        request = { result: structuredClone(records.get(key)), error: null }
-        return request
+      get: (key: string) => enqueue(() => structuredClone(pending.get(key))),
+      getKey: (key: string) => enqueue(() => pending.has(key) ? key : undefined),
+      add(value: ArrayBuffer, key: string) {
+        const copy = structuredClone(value)
+        return enqueue(() => {
+          if (pending.has(key)) throw new DOMException('Draft already exists', 'ConstraintError')
+          pending.set(key, copy)
+          return key
+        })
       },
       put(value: ArrayBuffer, key: string) {
-        commit = () => records.set(key, structuredClone(value))
-        request = { result: key, error: null }
-        return request
+        const copy = structuredClone(value)
+        return enqueue(() => { pending.set(key, copy); return key })
       },
-      delete(key: string) {
-        commit = () => records.delete(key)
-        request = { result: undefined, error: null }
-        return request
-      },
+      delete: (key: string) => enqueue(() => { pending.delete(key) }),
     }),
+    step() {
+      if (settled) throw new Error('Transaction is settled')
+      const request = requests.shift()
+      if (!request) throw new Error('Transaction has no pending request')
+      try {
+        request.complete()
+      } catch (error) {
+        if (!(error instanceof DOMException)) throw error
+        transactionError = error
+        request.fail(error)
+        transaction.onerror?.()
+        transaction.abort()
+      }
+    },
     finish() {
-      request.onsuccess?.()
-      commit?.()
+      while (!settled && requests.length > 0) transaction.step()
+      if (settled) return
+      settled = true
+      records.clear()
+      for (const [key, value] of pending) records.set(key, value)
       transaction.oncomplete?.()
     },
     abort() {
+      settled = true
       transaction.onabort?.()
     },
     fail() {
-      request.error = new DOMException('Quota exceeded', 'QuotaExceededError')
-      request.onerror?.()
+      const request = requests.shift()
+      if (!request || settled) throw new Error('Transaction has no pending request')
+      transactionError = new DOMException('Quota exceeded', 'QuotaExceededError')
+      request.fail(transactionError)
       transaction.onerror?.()
-      transaction.onabort?.()
+      transaction.abort()
     },
   }
   return transaction
@@ -211,4 +251,99 @@ it('refuses to overwrite a concurrent device draft during an editor save', async
   await store.save('car', second, first)
   await expect(store.save('car', first, first)).rejects.toThrow(/another tab/)
   expect(await store.load('car')).toEqual(second)
+})
+
+describe('layered rig batch draft storage', () => {
+  const current = () => true
+
+  it('saves exact archive ranges in one transaction and returns keys after commit', async () => {
+    const { factory, transactions, records, database } = memoryFactory(false)
+    const bytes = new Uint8Array([99, 1, 2, 3, 99])
+    const saved = vi.fn()
+    const saving = saveNewLayeredRigDrafts(new Map([
+      ['one', bytes.subarray(1, 3)],
+      ['two', bytes.subarray(3, 4)],
+    ]), current, factory).then(saved)
+    bytes.fill(0)
+    await vi.waitFor(() => expect(transactions).toHaveLength(1))
+    expect(database.transaction).toHaveBeenCalledExactlyOnceWith('drafts', 'readwrite')
+    expect(saved).not.toHaveBeenCalled()
+    expect(records.size).toBe(0)
+    transactions[0]?.finish()
+    await saving
+    expect(saved).toHaveBeenCalledExactlyOnceWith(['one', 'two'])
+    expect(records.get('one')).toEqual(new Uint8Array([1, 2]).buffer)
+    expect(records.get('two')).toEqual(new Uint8Array([3]).buffer)
+  })
+
+  it('skips existing device drafts on import and re-import', async () => {
+    const { factory } = memoryFactory()
+    const store = createLayeredRigDraftStore(factory)
+    await store.save('one', new Uint8Array([1]))
+    const drafts = new Map([
+      ['one', new Uint8Array([2])],
+      ['two', new Uint8Array([3])],
+    ])
+    await expect(saveNewLayeredRigDrafts(drafts, current, factory)).resolves.toEqual(['two'])
+    drafts.set('two', new Uint8Array([4]))
+    await expect(saveNewLayeredRigDrafts(drafts, current, factory)).resolves.toEqual([])
+    expect(await store.load('one')).toEqual(new Uint8Array([1]))
+    expect(await store.load('two')).toEqual(new Uint8Array([3]))
+  })
+
+  it('rejects cancellation before creating a write transaction', async () => {
+    const { factory, open, database } = memoryFactory()
+    const drafts = new Map([['one', new Uint8Array([1])]])
+    let active = false
+    const isCurrent = () => active
+    await expect(saveNewLayeredRigDrafts(drafts, isCurrent, factory)).rejects.toThrow('cancelled')
+    expect(open).not.toHaveBeenCalled()
+    active = true
+    const saving = saveNewLayeredRigDrafts(drafts, isCurrent, factory)
+    active = false
+    await expect(saving).rejects.toThrow('cancelled')
+    expect(database.transaction).not.toHaveBeenCalled()
+    expect(database.close).toHaveBeenCalledOnce()
+  })
+
+  it('rolls back staged writes after cancellation', async () => {
+    const { factory, transactions, records } = memoryFactory(false)
+    const drafts = new Map([
+      ['one', new Uint8Array([1])],
+      ['two', new Uint8Array([2])],
+    ])
+    let active = true
+    const saving = saveNewLayeredRigDrafts(drafts, () => active, factory)
+    const rejected = expect(saving).rejects.toThrow('cancelled')
+    await vi.waitFor(() => expect(transactions).toHaveLength(1))
+    const [transaction] = transactions
+    transaction?.step()
+    transaction?.step()
+    transaction?.step()
+    active = false
+    transaction?.finish()
+    await rejected
+    expect(records.size).toBe(0)
+  })
+
+  it('rolls back staged writes on storage failure and preserves existing drafts', async () => {
+    const { factory, transactions, records } = memoryFactory(false)
+    records.set('one', new Uint8Array([9]).buffer)
+    const drafts = new Map([
+      ['one', new Uint8Array([1])],
+      ['two', new Uint8Array([2])],
+      ['three', new Uint8Array([3])],
+    ])
+    const saving = saveNewLayeredRigDrafts(drafts, current, factory)
+    const rejected = expect(saving).rejects.toThrow('Quota exceeded')
+    await vi.waitFor(() => expect(transactions).toHaveLength(1))
+    const [transaction] = transactions
+    transaction?.step()
+    transaction?.step()
+    transaction?.step()
+    transaction?.step()
+    transaction?.fail()
+    await rejected
+    expect(records).toEqual(new Map([['one', new Uint8Array([9]).buffer]]))
+  })
 })
