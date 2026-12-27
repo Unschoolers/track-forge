@@ -28,10 +28,10 @@ export class VictoryCelebration {
       layer = undefined
     }
     const sync = (): void => {
-      if (layer && (!overlay.contains(layer) || layer.closest('[hidden]'))) clear()
+      if (layer && !overlay.contains(layer)) clear()
       if (this.playedRun === runId || motion?.matches || !overlay.isConnected) return
       const medal = overlay.querySelector<HTMLElement>('.results-celebration[data-medal="GOLD"]')
-      if (!medal || medal.closest('[hidden]')) return
+      if (!medal) return
       this.playedRun = runId
       layer = document.createElement('div')
       layer.className = 'results-victory-fireworks'
@@ -40,7 +40,7 @@ export class VictoryCelebration {
       stop = play(layer, quality)
     }
     const observer = new MutationObserver(sync)
-    observer.observe(overlay, { childList: true, subtree: true, attributeFilter: ['hidden'] })
+    observer.observe(overlay, { childList: true, subtree: true })
     const onMotion = (): void => {
       if (motion?.matches) {
         this.playedRun = runId

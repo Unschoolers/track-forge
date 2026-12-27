@@ -4,7 +4,7 @@ Options → Display → Show FPS enables a compact live frame-rate indicator dur
 
 ## Results screen lifecycle
 
-Results use opaque static artwork. Once the finished race is covered by the results overlay, keep session advancement (including rival finish updates and diagnostics) unchanged, but do not update the race camera, ground, vehicle, effect, lighting or weather presentation or draw the race camera. Restore camera presentation on leaving results or starting another race. Do not mount the race HUD beneath the results overlay. Victory fireworks stop when their medal becomes hidden; a late medal may play once when visible. These are presentation optimizations, not changes to the simulation or replay contract.
+Results use opaque static artwork. Once the finished race is covered by the results overlay, keep session advancement (including rival finish updates and diagnostics) unchanged, but do not update the race camera, ground, vehicle, effect, lighting or weather presentation or draw the race camera. Restore camera presentation on leaving results or starting another race. Do not mount the race HUD beneath the results overlay. These are presentation optimizations, not changes to the simulation or replay contract.
 
 ## Imported track editor profiling
 
