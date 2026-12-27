@@ -36,6 +36,8 @@ interface PaintedVehiclePose {
 
 export interface VehicleBodyPainter {
   drawGhost?(pose: GhostPose, scale: number, depth: number): boolean
+  /** The stock bitmap can be skipped outside its artwork bounds without changing body order. */
+  skipStockBody?(car: CarId): void
   draw(car: CarId, x: number, y: number, options: { angle: number; scaleX: number; scaleY: number; depth: number }): boolean
   drawPaint?(car: CarId, paint: PaintChoice, x: number, options: PaintedVehiclePose): boolean
   drawPlayer?(car: CarId, x: number, y: number, options: { angle: number; scaleX: number; scaleY: number; depth: number; moving?: boolean | undefined; speed?: number | undefined }): boolean
@@ -87,6 +89,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private readonly available = new Set<CarId>()
   private readonly bounds = new Map(CAR_IDS.map(car => [car, vehicleBitmapBounds(car)]))
   private used = 0
+  private bodyOrdinal = 0
   private readonly playerPaints = new Map<CarId, VehicleBodyPaint>()
   private readonly remotePaints = new Map<number, RemoteVehicleArtwork>()
   private readonly renderPixelRatio: number | undefined
@@ -281,6 +284,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
 
   beginFrame(deltaSeconds = 0, running = false): void {
     this.used = 0
+    this.bodyOrdinal = 0
     this.treads?.beginFrame(deltaSeconds, running)
     this.reflections?.beginFrame()
     this.rarityEffects?.beginFrame(deltaSeconds, running)
@@ -288,6 +292,11 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
 
   draw(car: CarId, x: number, y: number, { angle, scaleX, scaleY, depth }: { angle: number; scaleX: number; scaleY: number; depth: number }): boolean {
     return this.drawBody(car, x, y, { angle, scaleX, scaleY, depth })
+  }
+
+  skipStockBody(car: CarId): void {
+    // Missing stock art would have used the vector fallback, not a sprite ordinal.
+    if (this.available.has(car)) this.bodyOrdinal++
   }
 
   drawPaint(car: CarId, paint: PaintChoice, x: number, pose: PaintedVehiclePose): boolean {
@@ -344,7 +353,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       .setAlpha(ghost ? 1 : alpha).setVisible(true)
     if (ghost) return true
     if (renderedSkin?.id === MONSTER_TRUCK_SKIN_ID && treadSpeed !== undefined) this.treads?.draw(sprite, key, treadSpeed)
-    this.reflections?.draw(key, sprite, depth - 0.1 / (this.used + 0.5), alpha)
+    this.reflections?.draw(key, sprite, depth - 0.1 / (this.bodyOrdinal + 0.5), alpha)
     if (!renderedSkin && !neon) return true
     const effectPose = { x: x + Math.cos(angle) * (bounds.x + bounds.width / 2) * scaleX, y: y + Math.sin(angle) * (bounds.x + bounds.width / 2) * scaleX, angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX / 2, depth }
     this.drawPaintEffects(effectPose, moving, renderedSkin?.id, neon)
@@ -375,7 +384,8 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       this.sprites.push(sprite)
     }
     // Keep bodies below overlays but above shadows on the same bridge layer.
-    const spriteDepth = ghost ? depth - .12 : depth - 0.1 / (this.used + 1)
+    this.bodyOrdinal++
+    const spriteDepth = ghost ? depth - .12 : depth - 0.1 / this.bodyOrdinal
     this.used++
     if (sprite.depth !== spriteDepth) sprite.setDepth(spriteDepth)
     if (sprite.texture.key !== renderedKey) sprite.setTexture(renderedKey)
@@ -392,7 +402,10 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     this.treads?.endFrame()
     this.reflections?.endFrame()
     this.rarityEffects?.endFrame()
-    for (let index = this.used; index < this.sprites.length; index++) this.sprites[index]?.setVisible(false)
+    for (let index = this.used; index < this.sprites.length; index++) {
+      const sprite = this.sprites[index]
+      if (sprite?.visible) sprite.setVisible(false)
+    }
   }
 
   destroy(): void {
@@ -408,5 +421,6 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     this.reflections?.destroy()
     this.rarityEffects?.destroy()
     this.used = 0
+    this.bodyOrdinal = 0
   }
 }

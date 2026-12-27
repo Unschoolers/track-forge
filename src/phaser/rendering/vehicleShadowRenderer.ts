@@ -1,7 +1,8 @@
 import type Phaser from 'phaser'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { VehicleEffectSprites } from './vehicleEffectSprites'
-import type { VehicleShadow } from './vehicleRenderer'
+import { rotatedFootprintOutside, type VehicleShadow } from './vehicleRenderer'
+import type { WorldBounds } from '@/presentation/environments/groundTexture'
 
 const KEY = 'trackforge-vehicle-soft-shadow'
 const MASK = { width: 128, height: 72, inset: 12, corner: 17, feather: 11 }
@@ -39,10 +40,15 @@ export class VehicleShadowRenderer extends VehicleEffectSprites {
     stageShadow(scene)
   }
 
-  draw(shadow: VehicleShadow, raised: boolean): void {
+  draw(shadow: VehicleShadow, raised: boolean, viewport?: WorldBounds): void {
+    const length = shadow.length * LENGTH_SCALE
+    const width = shadow.width * WIDTH_SCALE
+    // Test the actual feathered texture quad at its projected position, not
+    // the vehicle footprint: a shadow can still reach the camera without the car.
+    if (viewport && rotatedFootprintOutside(viewport, shadow.center, shadow.angle, length / 2, width / 2)) return
     const image = this.take(KEY, raised ? BRIDGE_DEPTH : WORLD_RENDER_DEPTH.vehicleShadow)
     image.setPosition(shadow.center.x, shadow.center.y).setRotation(shadow.angle)
-      .setDisplaySize(shadow.length * LENGTH_SCALE, shadow.width * WIDTH_SCALE)
+      .setDisplaySize(length, width)
       .setAlpha(shadow.alpha)
   }
 }

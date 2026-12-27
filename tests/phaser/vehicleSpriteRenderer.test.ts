@@ -276,6 +276,50 @@ function mockMetallicArtwork() {
   return { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
 }
 
+it('preserves solid, reflective and ghost ordering when offscreen stock bodies use no sprite', () => {
+  const { scene, images, shaders } = fakeScene()
+  const image = mockMetallicArtwork()
+  const ghost = { car: 'blue', t: 1, x: 30, y: 0, z: 0, angle: 0, structureRunId: null,
+    appearance: { paint: 'factory' } } as const
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, {
+    ghost, playerAppearance: { car: 'red', paint: 'blue', finish: 'metallic' },
+    reflectionLight: { angle: 0, strength: 1, night: false, dynamic: true },
+  })
+  const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
+  function draw(cull: boolean) {
+    renderer.beginFrame()
+    if (cull) renderer.skipStockBody('blue')
+    else renderer.draw('blue', -400, 0, pose)
+    renderer.drawPlayer('red', 10, 0, pose)
+    renderer.drawGhost(ghost, 1, 5)
+    renderer.draw('yellow', 50, 0, { ...pose, depth: 15 })
+    renderer.endFrame()
+    return images.filter(sprite => sprite.visible && sprite.x !== -400).map(sprite => [sprite.x, sprite.depth])
+  }
+  const uncullDepths = draw(false)
+  const reflectionDepth = shaders[0]?.sprite.depth
+  expect(reflectionDepth).toBeGreaterThan(5 - 0.1 / 2)
+  expect(draw(true)).toEqual(uncullDepths)
+  expect(shaders[0]?.sprite.depth).toBe(reflectionDepth)
+  expect(images.filter(sprite => sprite.visible)).toHaveLength(3)
+  expect(draw(false)).toEqual(uncullDepths)
+  expect(shaders[0]?.sprite.depth).toBe(reflectionDepth)
+  expect(images.filter(sprite => sprite.visible)).toHaveLength(4)
+  renderer.destroy()
+})
+
+it('does not advance the sprite ordinal for missing stock art', () => {
+  const { scene, images } = fakeScene()
+  const bitmap = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, car => car === 'blue' ? undefined : bitmap)
+  renderer.beginFrame()
+  renderer.skipStockBody('blue')
+  renderer.draw('red', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+  renderer.endFrame()
+  expect(images[0]?.depth).toBe(4.9)
+  renderer.destroy()
+})
+
 function metallicPaintFixture() {
   const image = mockMetallicArtwork()
   return (scene: ReturnType<typeof fakeScene>['scene'], dynamic = true) =>

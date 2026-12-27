@@ -122,6 +122,36 @@ describe('render-only race interpolation', () => {
     expect(leaving.cameraHints.preview?.at(-1)?.x).toBeCloseTo(player.x + 135)
   })
 
+  it('matches reordered vehicles by ID and snaps a vehicle absent from the prior roster', () => {
+    const previous = runningRace()
+    const current = {
+      ...previous,
+      vehicles: [...previous.vehicles].reverse().map(vehicle => ({ ...vehicle, x: vehicle.x + 10 })),
+    }
+    const interpolated = interpolateRaceState(previous, current, 0.5, emptyRecoveries)
+    for (const vehicle of interpolated.vehicles) {
+      const before = previous.vehicles.find(old => old.id === vehicle.id)
+      if (!before) throw new Error(`Missing prior vehicle: ${vehicle.id}`)
+      expect(vehicle.x).toBeCloseTo(before.x + 5)
+    }
+    const beforeWithoutPlayer = { ...previous, vehicles: previous.vehicles.filter(vehicle => !vehicle.player) }
+    const snapped = interpolateRaceState(beforeWithoutPlayer, current, 0.5, emptyRecoveries)
+    expect(playerOf(snapped)).toBe(playerOf(current))
+    expect(snapped.cameraHints).toBe(current.cameraHints)
+  })
+
+  it('keeps the first camera preview point anchored even without a previous preview', () => {
+    const previous = runningRace()
+    const oldHints = { ...previous.cameraHints, preview: [] }
+    const current = {
+      ...previous,
+      cameraHints: { ...previous.cameraHints, preview: [{ x: 100, y: 100 }, { x: 200, y: 200 }] },
+    }
+    const interpolated = interpolateRaceState({ ...previous, cameraHints: oldHints }, current, 0.5, emptyRecoveries)
+    const player = playerOf(interpolated)
+    expect(interpolated.cameraHints.preview).toEqual([{ x: player.x, y: player.y }, { x: 200, y: 200 }])
+  })
+
   it('keeps the car silhouette and impact shake smooth without modifying the real physics state', () => {
     const before = runningRace()
     const current = {

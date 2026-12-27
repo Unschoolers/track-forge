@@ -55,6 +55,27 @@ it('reuses shadows across decks and hides the contact patch in flight', () => {
   for (const image of images) expect(image.destroy).toHaveBeenCalledOnce()
 })
 
+it('culls each projected shadow only when the complete feathered quad misses the viewport', () => {
+  const { scene, images } = fixture()
+  const layer = new VehicleShadowRenderer(scene)
+  const viewport = { left: 0, right: 100, top: -100, bottom: 100 }
+  const shadow = { center: { x: -24, y: 0 }, angle: 0, width: 20, length: 40, alpha: .27 }
+  // The opaque footprint misses the view, but its feathered texture does not.
+  layer.draw(shadow, false, viewport)
+  layer.draw({ ...shadow, angle: Math.PI / 2 }, true, viewport)
+  layer.endFrame()
+  expect(images).toHaveLength(1)
+  expect(images[0]?.visible).toBe(true)
+  expect(images[0]?.setDisplaySize).toHaveBeenCalledWith(40 * 128 / 104, 20 * 72 / 48)
+  layer.draw({ ...shadow, center: { x: -100, y: 0 } }, false, viewport)
+  layer.endFrame()
+  expect(images[0]?.visible).toBe(false)
+  // Without a viewport, player and Nearby shadows retain their original behavior.
+  layer.draw({ ...shadow, center: { x: -100, y: 0 } }, true)
+  layer.endFrame()
+  expect(images[0]?.visible).toBe(true)
+})
+
 it('keeps lamp sprites across braking and hides all four after the car finishes', () => {
   const { scene, images } = fixture()
   const layer = new VehicleLightRenderer(scene, 1)

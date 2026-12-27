@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { raceTileVisibility } from '@/phaser/rendering/raceTileVisibility'
+import { raceBoundsVisibility, raceTileVisibility } from '@/phaser/rendering/raceTileVisibility'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { groupRaceAtlasFrames, planRaceAtlas, MAX_RACE_TILE_RESOLUTION, RACE_ATLAS_BUDGET, RACE_ATLAS_DEPTHS } from '@/phaser/rendering/raceBitmapAtlas'
 
@@ -63,4 +63,21 @@ it('checks the full tile against a rotated portrait camera, including partially 
   expect(visible(212, 212)).toBe(true)
   expect(raceTileVisibility({ ...view, zoom: 2 }, 256)(212, 212)).toBe(false)
   expect(raceTileVisibility({ ...view, rotation: -Math.PI / 4 }, 256)(-308, 52)).toBe(true)
+})
+
+
+it('culls wide static bounds against both camera axes without losing edge strokes', () => {
+  const view = { centerX: 0, centerY: 0, width: 100, height: 600, zoom: 1, rotation: Math.PI / 4 }
+  const visible = raceBoundsVisibility(view)
+  // These footprints are fully inside the camera's world AABB, but only one
+  // crosses the narrow portrait in the camera's own coordinate system.
+  expect(visible({ left: 170, right: 250, top: 160, bottom: 170 })).toBe(true)
+  expect(visible({ left: -250, right: -170, top: 160, bottom: 170 })).toBe(false)
+  expect(raceBoundsVisibility({ ...view, zoom: 2 })({ left: 170, right: 250, top: 160, bottom: 170 })).toBe(false)
+  expect(raceBoundsVisibility({ ...view, rotation: -Math.PI / 4 })({ left: -250, right: -170, top: 160, bottom: 170 })).toBe(true)
+  const edge = { left: 50.5, right: 90, top: -5, bottom: 5 }
+  expect(raceBoundsVisibility({ ...view, rotation: 0 })(edge)).toBe(true)
+  expect(raceBoundsVisibility({ ...view, rotation: 0 })({ ...edge, left: 52 })).toBe(false)
+  expect(visible({ ...edge, left: Number.NaN })).toBe(true)
+  expect(raceBoundsVisibility({ ...view, zoom: Number.NaN })(edge)).toBe(true)
 })

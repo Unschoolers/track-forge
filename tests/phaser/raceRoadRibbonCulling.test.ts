@@ -207,7 +207,15 @@ describe('race road ribbon culling', () => {
       expect(texture?.height).toBeLessThanOrEqual(2_048)
       expect(object.depth).toBe(ROAD_MARKINGS_DEPTH)
     }
-    update?.({ centerX: 0, centerY: 0, width: 400, height: 400, zoom: 1, rotation: 0 })
+    const outside = { centerX: 0, centerY: 0, width: 400, height: 400, zoom: 1, rotation: 0 }
+    const padded = { left: 900, right: 1400, top: 1900, bottom: 2400 }
+    update?.(outside, padded)
+    expect(images.every(({ object }) => object.visible)).toBe(true)
+    // Keep the original padded window for baked toy curb sprites, not the
+    // tighter per-frame vector-marking cull.
+    update?.refresh?.(outside, padded)
+    expect(images.every(({ object }) => object.visible)).toBe(true)
+    update?.(outside)
     expect(images.every(({ object }) => !object.visible)).toBe(true)
     expect(onShutdown).toHaveBeenCalledWith('shutdown', expect.any(Function))
     onShutdown.mock.calls[0]?.[1]()
@@ -317,6 +325,27 @@ describe('race road ribbon culling', () => {
     expect(dashes().some(dash => first.includes(dash))).toBe(false)
     update?.(view)
     expect(dashes()).toEqual(first)
+  })
+
+  it('reculls static markings as camera rotation and zoom change without rebinding the atlas', () => {
+    const bitmap = { render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [] }
+    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce(bitmap)
+    const { scene, graphics } = createRecordingScene()
+    const update = renderRaceTrackGeometryBase(scene, lineGeometry(1400), false)
+    if (!update?.refresh) throw new Error('Expected precise atlas marking culling')
+    const view = { centerX: 0, centerY: -240, width: 411, height: 891, zoom: 1.02, rotation: 0 }
+    const dashes = () => graphics.filter(g => g.visible).flatMap(g => g.paints).filter(([kind, width]) => kind === 'stroke' && width === 2.2)
+    update(view, { left: -2000, top: -1000, right: 2000, bottom: 1000 })
+    const first = dashes()
+    expect(first.length).toBeGreaterThan(0)
+    update.refresh({ ...view, rotation: Math.PI / 2 })
+    expect(dashes().length).toBeGreaterThan(first.length)
+    expect(first.every(dash => dashes().includes(dash))).toBe(true)
+    update.refresh({ ...view, zoom: 2.4 })
+    expect(dashes().length).toBeLessThan(first.length)
+    update.refresh(view)
+    expect(dashes()).toEqual(first)
+    expect(bitmap.render).toHaveBeenCalledTimes(4)
   })
 
   it('culls distant markings and restores them when the camera moves', () => {

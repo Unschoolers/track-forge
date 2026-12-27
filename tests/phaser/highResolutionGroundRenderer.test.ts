@@ -116,6 +116,46 @@ describe('race ground texture sheet', () => {
     expect(Array.from(prepareGroundAtlas(textures, 'grass', false))).toHaveLength(0)
   })
 
+  it('culls only fully outside ground quads and preserves overlapping padded art across camera changes', () => {
+    const { textures } = fixture()
+    const image = (x: number, y: number) => {
+      const sprite = {
+        x, y, visible: true,
+        setOrigin() { return this }, setDepth() { return this }, setDisplaySize() { return this },
+        setPosition(nextX: number, nextY: number) { this.x = nextX; this.y = nextY; return this },
+        setVisible(visible: boolean) { this.visible = visible; return this },
+        setTexture: vi.fn(),
+      }
+      return sprite
+    }
+    const images: ReturnType<typeof image>[] = []
+    const scene = { textures, add: { image(x: number, y: number) {
+      const sprite = image(x, y)
+      images.push(sprite)
+      return sprite
+    } } } as unknown as Phaser.Scene
+    const renderer = new GroundTextureRenderer(scene, false, undefined, 'none', textures)
+    const view = { centerX: 180, centerY: 100, width: 100, height: 100, zoom: 1, rotation: 0 }
+    renderer.render(view, false)
+    const base = images.find(sprite => sprite.x === 256 && sprite.y === 0)
+    const overlay = images.find(sprite => sprite.x === 192 && sprite.y === -64)
+    if (!base || !overlay) throw new Error('Missing neighboring ground tiles')
+    expect(base.visible).toBe(false)
+    expect(overlay.visible).toBe(true)
+    const before = base.setTexture.mock.calls.length
+    // The same padded tiles are retained; turning and panning can reveal the
+    // neighbor without rebinding artwork or disturbing overlapping paint order.
+    renderer.render({ ...view, centerX: 198, rotation: Math.PI / 4 }, false)
+    expect(base.visible).toBe(true)
+    expect(overlay.visible).toBe(true)
+    expect(base.setTexture.mock.calls.length).toBe(before)
+    renderer.render({ ...view, centerX: 198, zoom: 1.3, rotation: Math.PI / 4 }, false)
+    expect(base.visible).toBe(false)
+    expect(overlay.visible).toBe(true)
+    renderer.render({ ...view, width: 10000, height: 10000 }, false)
+    expect(images.every(sprite => !sprite.visible)).toBe(true)
+  })
+
   it('replaces the cached sheet when switching environments and keeps an interrupted bake private', () => {
     const { textures, addCanvas, remove } = fixture()
     const partial = prepareGroundAtlas(textures, 'grass', false, true)

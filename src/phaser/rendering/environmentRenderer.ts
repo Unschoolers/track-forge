@@ -12,6 +12,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { ATLAS_GUTTER, drawAtlasTile, registerRaceAtlasFrames, type RaceAtlasTextureManager } from './raceBitmapAtlas'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { SNOW_REPEAT_WORLD_SIZE } from '@/presentation/environments/snowGround'
+import { raceTileVisibility } from './raceTileVisibility'
 
 export type GroundTextureManager = Pick<Phaser.Textures.TextureManager, 'exists' | 'addCanvas'>
 
@@ -160,6 +161,23 @@ export class GroundTextureRenderer {
       this.overview?.hide()
     }
     this.renderGroundTiles(tiles, environmentId, night, lowQuality, Boolean(base))
+    if (this.atlasTextures && tiles.length) {
+      this.cullRaceTiles(view, tiles.length, Boolean(base))
+    }
+  }
+
+  private cullRaceTiles(view: GroundViewport, count: number, base: boolean): void {
+    this.cullImages(this.images, count, raceTileVisibility(view, VARIANT_SIZE))
+    if (base) this.cullImages(this.baseImages, count, raceTileVisibility(view, GROUND_TILE_SIZE))
+  }
+
+  private cullImages(images: readonly Phaser.GameObjects.Image[], count: number, inView: (x: number, y: number) => boolean): void {
+    for (let index = 0; index < count; index++) {
+      const image = images[index]
+      if (!image) continue
+      const visible = inView(image.x, image.y)
+      if (visible !== image.visible) image.setVisible(visible)
+    }
   }
 
   private renderGroundTiles(tiles: readonly GroundTile[], environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean, base: boolean): void {
@@ -182,7 +200,7 @@ export class GroundTextureRenderer {
         ground.setTexture(renderedKey)
         ground.setDisplaySize(GROUND_TILE_SIZE, GROUND_TILE_SIZE)
         ground.setPosition(tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE)
-        ground.setVisible(true)
+        if (!this.atlasTextures) ground.setVisible(true)
       }
       let image = this.images[index]
       if (!image) {
@@ -191,7 +209,7 @@ export class GroundTextureRenderer {
       }
       image.setTexture(textureKey, sheet ? String(frame) : undefined)
       image.setPosition(tile.x * GROUND_TILE_SIZE - GRASS_TILE_PADDING, tile.y * GROUND_TILE_SIZE - GRASS_TILE_PADDING)
-      image.setVisible(true)
+      if (!this.atlasTextures) image.setVisible(true)
     })
     for (let i = tiles.length; i < this.images.length; i++) this.images[i]?.setVisible(false)
     for (let i = base ? tiles.length : 0; i < this.baseImages.length; i++) this.baseImages[i]?.setVisible(false)

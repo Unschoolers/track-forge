@@ -152,7 +152,15 @@ export class RacePerformance {
 
   report() {
     const count = this.active ? 0 : this.sampleCount
+    // Sum each paired sample before ranking: percentiles of two stages
+    // cannot be added when their worst frames do not coincide.
+    const cpuFrames = this.raceUpdates.subarray(0, count).map((update, i) => update + (this.renderSubmissions[i] ?? 0))
+    const cpuFrameMs = count ? {
+      ...percentiles(cpuFrames, count),
+      mean: cpuFrames.reduce((total, ms) => total + ms, 0) / count,
+    } : null
     return {
+      cpuFrameMs,
       status: this.status,
       race: this.race && { ...this.race, setup: { ...this.race.setup } },
       startToCountdownMs: this.startToCountdownMs,

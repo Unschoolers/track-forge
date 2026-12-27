@@ -241,8 +241,11 @@ runs to compare against the performance targets.
 | `raceUpdateMs` | Time in the race scene update, including simulation and drawing command preparation |
 | `simulationMs` | Time around input preparation and the race session advance, including fixed steps and synchronous subscriber work |
 | `renderSubmissionMs` | Time from Phaser pre-render to post-render, including scene drawing and renderer submission |
+| `cpuFrameMs` | Sum of race update and render submission for each recorded frame; excludes asynchronous GPU execution and work outside these stages |
 
-The four sampled fields give nearest-rank p50, p95 and p99 in milliseconds. The
+The sampled fields give nearest-rank p50, p95 and p99 in milliseconds.
+`cpuFrameMs` also gives the mean. Rank the paired sums, rather than adding
+independent percentiles; simulation is already included in race update. The
 sample starts after the first running frame and spans five seconds or 2,048
 samples, whichever comes first. Rendering timings are on the WebView thread.
 On physical Android, aim for warm Start → countdown under 500 ms. On a 60 Hz
@@ -511,6 +514,169 @@ Grass, desert, cityscape and kids-room each pack the eight padded ground variant
 WebGL prepares the existing 48 tire-mark surfaces at scene setup. Raw RGBA storage is 3 MiB at Low or Medium and 12 MiB at High, excluding driver overhead. Check cold start as well as driving time. Sample all competitors regardless of visibility. A painted patch can skip drawing only while the patch itself is outside the camera, with normal fading, expiry and eviction continuing. The separate rear-wheel skid segments keep their original bridge layer and limits.
 
 For a device comparison, replay the same course and settings and collect fresh frame diagnostics on the same phone. Compare the fraction of frames over 12 ms, p95 interval, render submission, and lighting/weather spikes, especially over water and after drifting. On a 120 Hz display the frame budget is 8.33 ms. Software WebGL draw counts help isolate rendering work but cannot establish device FPS.
+
+### Race-frame CPU pass
+
+The reference is the three latest Block Cafe captures (build 5227, Medium,
+Galaxy S25, daylight/clear, four cars). Mean update plus render submission was
+2.43–2.53 ms per sampled frame (combined p95 3.6 ms; p99 4.3 ms).
+Render submission averaged 1.76–1.82 ms, about 72% of the measured CPU
+stages. The approximately 50% reduction target is a mean near 1.24 ms.
+These are historical physical-device measurements, not a new device run.
+
+The WebGL race draws static lamp bodies from the original painter at 16
+texels/world unit (one 256² RGBA texture, about 256 KiB) and submits daytime
+shadows as solid quads. The lighting palette, halo sprites, shadows, world
+positions and culling bounds stay unchanged. In an isolated Chromium
+26-lamp test (822 × 1782, 2.4 zoom, 0.37-radian rotation, 180 measured frames),
+mean submission changed from 1.196 to 0.446 ms by day and 1.093 to 0.172 ms
+at night. This measures only the lamp workload, not the whole race. The
+original vector renderer remains for Canvas; the WebGL body has small edge
+antialiasing differences. Textures are released on scene shutdown.
+
+The existing rotated tile intersection test now applies to both the padded
+ground overlay and HD base. Replaying the three camera traces reduced mean
+submitted ground quads from 35.1–35.6 to 24.8–24.9; all intersecting tiles
+remain drawn and the padded resident window is unchanged. Counts are not
+timings. The render-only vehicle and camera interpolation avoids building an
+ID map and an extra preview array, without changing fixed-step state or
+recovery discontinuities.
+
+An exploratory, matched three-pair diagnostic used Chromium/SwiftShader on the
+same host, 844 × 390 Pixel 7 emulation, Medium, Blue, four-car racing,
+fixed grid, normal difficulty, and the first five seconds after GO. It
+included the built-in Harbor Grid and the exact imported Block Cafe course.
+The browser harness explicitly opens the live preview before warming imported
+tracks. The table gives the median of each run's paired CPU report, not a
+sum of the stage percentiles. All 18 captures completed. This experimental
+candidate also included GPU road-line batches and rasterized roadside signs;
+both were subsequently rejected.
+
+| Scenario | CPU mean (ms) | CPU p95 (ms) | CPU p99 (ms) | Submission p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Harbor Grid, day/clear | 2.694 → 2.639 | 4.2 → 4.7 | 18.4 → 15.4 | 1.2 → 1.1 |
+| Harbor Grid, night/thunderstorm | 3.500 → 3.181 | 6.2 → 5.6 | 16.0 → 14.1 | 1.5 → 1.2 |
+| Block Cafe, day/clear | 4.346 → 3.934 | 6.3 → 6.1 | 12.4 → 13.6 | 2.7 → 2.0 |
+
+The median start-to-countdown costs increased 383 → 480 ms, 960 → 1018 ms,
+and 338 → 398 ms respectively. A depth-level attribution run showed road-line
+submission rising from 0.103 to 0.176 ms/frame, and the sign/scenery layer approximately unchanged
+(0.077 to 0.082 ms/frame), despite fewer vector commands. Both changes were
+removed rather than incur extra draw calls, texture memory or startup work.
+The software-rendered host delivered about 27–38 sampled FPS and performed
+multiple fixed simulation ticks per display frame; neither its absolute
+timings nor the percentage improvements establish the physical S25 target.
+The experimental CPU reduction was 2–9.5%, not 50%. The retained changes also
+combine the minimap player circle and heading under one SVG transform and
+translate each rival with a single attribute write. Layout and marker
+positions remain unchanged.
+
+After removing the two experiments, a fresh matched pair for each scenario
+(six completed races) produced these single-run confirmation results:
+
+| Scenario | CPU mean (ms) | CPU p95 (ms) | CPU p99 (ms) | Submission p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Harbor Grid, day/clear | 2.954 → 2.903 | 5.7 → 5.2 | 15.9 → 15.0 | 1.4 → 1.3 |
+| Harbor Grid, night/thunderstorm | 3.547 → 3.149 | 6.3 → 5.9 | 14.7 → 15.2 | 2.0 → 1.6 |
+| Block Cafe, day/clear | 4.489 → 3.691 | 8.0 → 5.8 | 18.8 → 9.3 | 2.7 → 2.1 |
+
+The retained candidate reduced mean sampled CPU time by 1.7%, 11.2% and
+17.8% respectively in this limited host comparison. Start-to-countdown
+was 318 → 607 ms, 884 → 908 ms and 388 → 341 ms; the Harbor day startup
+regression warrants device testing. Frame interval p99 was 66.7 → 83.4 ms,
+66.6 → 116.7 ms and 100.1 → 66.7 ms, so there is no general frame-pacing
+improvement claim. Capture cold and warm runs plus sustained driving on the
+S25 before accepting the 50% device target.
+
+#### Exact-behavior road contact optimization
+
+The shared closed-circuit road query retains its original sample order and
+`Math.hypot` for every possible nearest or height-compatible candidate. It
+only excludes samples whose axis distance is beyond both the current nearest
+distance and road-contact radius, with floating-point rounding slack. Open
+stage scan order, crossing arms, elevations, ties and recovery rules are
+unchanged. This is a verifier-relevant hot path, not client presentation.
+
+The existing behavior-preserving AI matrix (168 runs, seeds 1 and 4331)
+matched all recorded outputs. The direct differential also matched complete
+race state across 21,678 ticks from 11 supplied track/race files, including
+the four recorded Block Cafe input traces. The isolated contact workload
+used 3,010 sampled poses and nine alternating pairs (9,030 queries/batch):
+median process CPU was 479.760 → 328.312 ms (31.6% lower). Synthetic
+off-road/elevation samples gave 149.390 → 112.563 ms (24.7% lower). These
+measure contact queries only and do not establish a whole-race improvement.
+
+The verifier artifact digest changes automatically as required; existing
+Cup versions remain pinned under the usual retention policy. With the official
+builder working directory (`apps/api`), baseline artifact SHA-256 was
+`27264f38b2e329e58eafc9b682a2297348e239ff764076703d40bfdc316b5e44`;
+the road-query-only checkpoint and final renderer-integrated artifact were
+both `345ae682b0f8332535fa4b935ed4c0ae8bef53cb38cb1a4f9b8a685f038fcdde`
+and compared byte-for-byte equal. Renderer-only changes do not alter the
+packaged verifier. Keep the original and candidate verification builds
+separate and use the existing
+behavior-preserving acceptance gate:
+
+```sh
+npm run qa:optimize -- --baseline-only --no-telemetry --workers 2 --trials 1 --seeds 1,4331 --out /tmp/race-contact-before --behavior-preserving
+# Repeat from the candidate checkout, using --out /tmp/race-contact-after.
+node qa/optimization/comparePhysics.mjs /tmp/race-contact-before/summary.json /tmp/race-contact-after/summary.json --behavior-preserving
+```
+
+Client-only rendering remains outside this shared road-query implementation.
+The existing headless verifier skips regular per-tick presentation; separating
+camera hints from the shared tick and recovery orchestration would require
+a dedicated parity-preserving architecture change, not an incidental
+optimization to this road query.
+
+#### Camera-exact vector and vehicle visibility
+
+Use the same rotated-camera intersection for rectangular static marking and
+turn-sign bounds, retaining the original graphics commands, stroke padding
+and paint order. Smaller bounded groups reduce irrelevant vector commands.
+The atlas-backed toy curb art and its vector fallback keep their original
+padded visibility and group size; tight culling of those baked sprites did
+not preserve the artwork in visual tests. All 22 controlled framebuffer
+comparisons, 11 each on Harbor Grid and Block Cafe, were then pixel-identical.
+The initial Harbor isolated static-mark/sign workload dropped 0.0986 →
+0.0726 ms (26.3%); this is a small layer-specific measurement.
+
+Cull nonplayer stock vehicle bodies only when the full bitmap and vector
+fallback stroke/brake-lens envelope lies outside the already padded camera
+bounds. Each AI shadow is independently tested using the actual projected
+feathered quad, rather than being hidden with the vehicle. Preserve the
+original body/reflection depth ordinal even if a sprite is skipped; player,
+ghost, Nearby, lights, occlusion, trails and race state remain unchanged.
+On the four supplied pose/camera traces (interpolated three-tick pose samples
+and conservative suspension bounds), estimated all-body submissions fell
+23.3–47.1% and daylight shadow quads 23.8–47.6%. These are workload estimates,
+not measured CPU or GPU frame time.
+
+#### Cumulative before/after benchmark
+
+The final combined candidate was compared directly with the original
+pre-optimization build. The same software Chromium/SwiftShader harness used
+two alternating matched day pairs per course and one night/thunderstorm pair
+(10 completed races), fixed four-car grid, Blue, Medium, 844 × 390,
+normal difficulty and the first five seconds after GO.
+
+| Scenario | CPU mean (ms) | CPU p95 (ms) | CPU p99 (ms) | Submission p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Harbor Grid, day/clear | 3.011 → 2.600 (−13.6%) | 4.90 → 4.00 | 36.0 → 15.65 | 1.35 → 1.00 |
+| Harbor Grid, night/thunderstorm | 3.675 → 3.145 (−14.4%) | 6.8 → 6.1 | 20.9 → 11.3 | 1.7 → 1.2 |
+| Block Cafe, day/clear | 4.290 → 3.808 (−11.2%) | 6.25 → 5.60 | 12.5 → 16.7 | 2.65 → 2.10 |
+
+Day results are medians of two per-run statistics; storm is a single pair.
+Harbor day CPU p99 includes a 54.6 ms baseline outlier. Submission p95 fell
+20.8–29.4%, but Block Cafe CPU p99 and wall frame interval p99 regressed
+(50.1 → 91.7 ms interval p99; simulation p99 10.2 → 9.7 ms and submission
+p99 4.8 → 3.4 ms). Harbor day interval p99 fell 91.65 → 66.65 ms; night
+was unchanged at 66.7 ms. Median setup-to-countdown increased about
+355 → 440 ms in Harbor day and 953 → 1145 ms in storm; Block Cafe decreased
+357 → 313 ms. Do not infer physical-device FPS, an overall pacing improvement
+or the 50% target from these short software-rendered runs. Keep the candidate
+unmerged pending repeatable S25 measurements of update + submission, startup,
+p95/p99 intervals and missed refreshes.
 
 ### Measuring 120 Hz consistency
 

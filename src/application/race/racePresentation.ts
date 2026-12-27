@@ -1,3 +1,4 @@
+import type { Vector2 } from '@/domain/model'
 import { MANUAL_RECOVERY_TICKS, manualRecoveryTicksRemaining, type RaceState, type RaceVehicle } from '@/domain/race/raceState'
 
 /** Only the local human gets a restart signal. Green fades over 18 running ticks. */
@@ -21,16 +22,62 @@ function blendAngle(from: number, to: number, fraction: number): number {
 }
 
 function mustSnap(
-  before: RaceVehicle | undefined,
+  before: RaceVehicle,
   vehicle: RaceVehicle,
   discontinuities: ReadonlySet<string>,
 ): boolean {
-  return !before || discontinuities.has(vehicle.id) ||
+  return discontinuities.has(vehicle.id) ||
     before.finishedAt !== vehicle.finishedAt ||
     before.structureRunId !== vehicle.structureRunId ||
     // Guard non-event teleports and stale state without inventing physics.
     Math.hypot(vehicle.x - before.x, vehicle.y - before.y) >
       Math.max(30, Math.max(Math.abs(before.speed), Math.abs(vehicle.speed)) / 24)
+}
+
+function blendVehicle(before: RaceVehicle, vehicle: RaceVehicle, alpha: number): RaceVehicle {
+  return {
+    ...vehicle,
+    x: blend(before.x, vehicle.x, alpha),
+    y: blend(before.y, vehicle.y, alpha),
+    z: blend(before.z, vehicle.z, alpha),
+    angle: blendAngle(before.angle, vehicle.angle, alpha),
+    // The car's vector silhouette depends on the suspension and landing
+    // animation as well as its pose. Don't step its scale at 60 Hz.
+    suspensionCompression: blend(before.suspensionCompression, vehicle.suspensionCompression, alpha),
+    landingIntensity: blend(before.landingIntensity, vehicle.landingIntensity, alpha),
+    verticalVelocity: blend(before.verticalVelocity, vehicle.verticalVelocity, alpha),
+  }
+}
+
+function blendPreviewPoint(before: Vector2 | undefined, after: Vector2 | undefined, alpha: number, fallback: Vector2): Vector2 {
+  return before && after ? { x: blend(before.x, after.x, alpha), y: blend(before.y, after.y, alpha) }
+    : after ?? before ?? fallback
+}
+
+function blendPreview(
+  previous: RaceState['cameraHints'], current: RaceState['cameraHints'],
+  player: RaceVehicle | undefined, alpha: number,
+): readonly Vector2[] | undefined {
+  const oldPreview = previous.preview
+  const preview = current.preview
+  const playerPoint = player && { x: player.x, y: player.y }
+  if (!oldPreview?.length || !preview?.length) {
+    return preview && playerPoint ? [playerPoint, ...preview.slice(1)] : preview
+  }
+  // Duplicate the shorter window's endpoint so both ends of the transition
+  // describe the same bounds and the camera remains continuous.
+  const points: Vector2[] = []
+  const length = Math.max(oldPreview.length, preview.length)
+  for (let index = 0; index < length; index++) {
+    if (index === 0 && playerPoint) {
+      points.push(playerPoint)
+      continue
+    }
+    const before = oldPreview[Math.min(index, oldPreview.length - 1)]
+    const after = preview[Math.min(index, preview.length - 1)]
+    points.push(blendPreviewPoint(before, after, alpha, current.target))
+  }
+  return points
 }
 
 /**
@@ -47,45 +94,24 @@ export function interpolateRaceState(
   const alpha = Math.max(0, Math.min(1, fraction))
   if (alpha === 1) return current
 
-  const oldVehicles = new Map(previous.vehicles.map((vehicle) => [vehicle.id, vehicle]))
-  const vehicles = current.vehicles.map((vehicle): RaceVehicle => {
-    const before = oldVehicles.get(vehicle.id)
-    if (mustSnap(before, vehicle, discontinuities)) return vehicle
-    if (!before) return vehicle
-    return {
-      ...vehicle,
-      x: blend(before.x, vehicle.x, alpha),
-      y: blend(before.y, vehicle.y, alpha),
-      z: blend(before.z, vehicle.z, alpha),
-      angle: blendAngle(before.angle, vehicle.angle, alpha),
-      // The car's vector silhouette depends on the suspension and landing
-      // animation as well as its pose. Don't step its scale at 60 Hz.
-      suspensionCompression: blend(before.suspensionCompression, vehicle.suspensionCompression, alpha),
-      landingIntensity: blend(before.landingIntensity, vehicle.landingIntensity, alpha),
-      verticalVelocity: blend(before.verticalVelocity, vehicle.verticalVelocity, alpha),
+  let player: RaceVehicle | undefined
+  let playerRecovered = false
+  const vehicles = current.vehicles.map((vehicle, index) => {
+    // The fixed-step engine preserves roster order. Only search when a caller
+    // supplies a different lineup; the common display frame needs no lookup map.
+    const aligned = previous.vehicles[index]
+    const before = aligned?.id === vehicle.id ? aligned : previous.vehicles.find(old => old.id === vehicle.id)
+    const snap = !before || mustSnap(before, vehicle, discontinuities)
+    const visual = snap ? vehicle : blendVehicle(before, vehicle, alpha)
+    if (vehicle.player && !player) {
+      player = visual
+      playerRecovered = snap
     }
+    return visual
   })
-
-  const player = vehicles.find((vehicle) => vehicle.player)
-  const playerRecovered = player !== undefined &&
-    mustSnap(oldVehicles.get(player.id), player, discontinuities)
   const oldHints = previous.cameraHints
   const hints = current.cameraHints
-  const oldPreview = oldHints.preview
-  const preview = hints.preview
-  // The look-ahead window adds and drops road points as the car moves.
-  // Falling back to the newest preview when lengths differ makes framing
-  // (including zoom) jump on exactly those high-speed physics ticks.
-  // Duplicate the shorter window's endpoint so both ends of the transition
-  // describe the same bounds and the camera remains continuous.
-  const blendedPreview = !playerRecovered && oldPreview?.length && preview?.length
-    ? Array.from({ length: Math.max(oldPreview.length, preview.length) }, (_, index) => {
-      const before = oldPreview[Math.min(index, oldPreview.length - 1)]
-      const after = preview[Math.min(index, preview.length - 1)]
-      if (!before || !after) return after ?? before ?? hints.target
-      return { x: blend(before.x, after.x, alpha), y: blend(before.y, after.y, alpha) }
-    })
-    : preview
+  const blendedPreview = playerRecovered ? undefined : blendPreview(oldHints, hints, player, alpha)
   return {
     ...current,
     vehicles,
@@ -100,10 +126,7 @@ export function interpolateRaceState(
       upcomingCurve: blend(oldHints.upcomingCurve, hints.upcomingCurve, alpha),
       shake: blend(oldHints.shake, hints.shake, alpha),
       ...(blendedPreview ? {
-        preview: player ? [
-          { x: player.x, y: player.y },
-          ...blendedPreview.slice(1),
-        ] : blendedPreview,
+        preview: blendedPreview,
       } : {}),
     },
   }
