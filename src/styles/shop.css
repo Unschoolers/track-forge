@@ -37,7 +37,9 @@
   justify-content: start;
   align-content: center;
   min-height: clamp(7rem, 16svh, 11rem);
-  background: linear-gradient(90deg, #09131f 0%, #09131f 18%, #09131fa0 38%, transparent 63%),
+  --shop-floor: none;
+  --shop-banner-shade: linear-gradient(90deg, #09131f 18%, #09131fa0 38%, transparent 63%);
+  background: var(--shop-banner-shade),
     url('../assets/shop/mechanic-banner.webp') right center / auto 100% no-repeat, #09131f;
 }
 
@@ -193,6 +195,22 @@
 
 #app .shop-browsing .modal-card {
   display: block;
+  position: relative;
+  isolation: isolate;
+  background: #09131f;
+  --shop-floor: url('../assets/shop/garage.webp') center bottom / 100% 86%;
+  --shop-shade: linear-gradient(#03091480 16%, transparent 23% 44%, #020a155e 68%, #020a1580);
+}
+
+/* Liquid Glass snapshots the computed background on mount. Paint the same
+   responsive art on the card and its optical copy so rotation stays aligned. */
+.shop-browsing :is(.modal-card, .lg-surface__copy)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--shop-shade), var(--shop-floor) no-repeat;
 }
 
 #app .shop-browsing .modal-body {
@@ -200,6 +218,8 @@
 }
 
 .shop-browsing .shop-body {
+  display: flex;
+  flex-direction: column;
   padding: 0;
   gap: .35rem;
 }
@@ -209,7 +229,10 @@
 }
 
 .shop-browse {
-  gap: .5rem;
+  flex: 1 0 auto;
+  grid-template-rows: 1fr auto;
+  align-content: stretch;
+  gap: .75rem;
 }
 
 .shop-showroom,
@@ -219,8 +242,17 @@
   min-width: 0;
 }
 
+.shop-showroom {
+  grid-template-rows: auto 1fr auto;
+  align-content: stretch;
+}
+
+.shop-showroom .shop-selected-product {
+  align-content: stretch;
+}
+
 .shop-controls {
-  gap: .45rem;
+  gap: .75rem;
   padding: 0 max(.65rem, env(safe-area-inset-right)) max(.65rem, env(safe-area-inset-bottom))
     max(.65rem, env(safe-area-inset-left));
 }
@@ -239,7 +271,7 @@
 
 .shop-category-picker {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-bottom: 1px solid #ffffff20;
+  border-bottom: 1px solid #ffffff30;
 }
 
 /* Preserve the shared fallback border's geometry when the optical lens mounts. */
@@ -266,20 +298,20 @@
   gap: .1rem;
 }
 
-/* Navigation belongs to one glass group; its children stay flat. */
-#app .shop-browsing :is(.shop-car-picker, .shop-category-picker) .shop-choice {
+/* Each group owns the optics for its flat controls. */
+#app .shop-browsing :is(.shop-car-picker, .shop-catalog) :is(.shop-choice, .garage-shop-action) {
   background: transparent;
   border-color: transparent;
-  border-radius: 0;
+  border-radius: .7rem;
   box-shadow: none;
 }
 
 .shop-car-picker .shop-choice[aria-pressed='true']::after,
 .shop-category-picker .shop-choice[aria-pressed='true']::after {
   position: absolute;
-  right: 12%;
+  right: 24%;
   bottom: 0;
-  left: 12%;
+  left: 24%;
   height: 3px;
   border-radius: 2px;
   background: var(--menu-accent);
@@ -287,8 +319,8 @@
 }
 
 .shop-car-thumbnail {
-  width: min(100%, 3.5rem);
-  height: 1.65rem;
+  width: min(100%, 4rem);
+  height: clamp(1.65rem, 4svh, 2.3rem);
   object-fit: contain;
 }
 
@@ -320,10 +352,7 @@
 }
 
 .shop-browsing .shop-vehicle-art {
-  padding: .65rem max(.8rem, env(safe-area-inset-right)) .65rem max(.8rem, env(safe-area-inset-left));
-  background:
-    linear-gradient(108deg, transparent 7%, #c880393d 7% 8%, transparent 8% 92%, #c880393d 92% 93%, transparent 93%),
-    radial-gradient(ellipse at center, #334250, #111b26 85%);
+  padding: .65rem max(6%, env(safe-area-inset-right)) .65rem max(6%, env(safe-area-inset-left));
 }
 
 .shop-vehicle-art > :is(img, canvas) {
@@ -339,6 +368,7 @@
   justify-content: space-between;
   align-items: center;
   font-size: .9rem;
+  padding: .35rem .5rem 0;
 }
 
 .shop-color-caption span {
@@ -347,7 +377,7 @@
 
 .shop-controls .garage-shop-colors {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(44px, 12.5%), 1fr));
   gap: 0;
   min-width: 0;
 }
@@ -357,8 +387,13 @@
   gap: 0;
   min-height: 44px;
   font-size: 0;
-  outline-offset: -3px;
+  outline: none;
   color: var(--menu-ink);
+}
+
+#app .shop-controls .garage-shop-colors .garage-shop-action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
 }
 
 .shop-controls .garage-shop-swatch {
@@ -372,7 +407,8 @@
 }
 
 .shop-catalog {
-  gap: .45rem;
+  padding: 0 .45rem .45rem;
+  gap: .35rem;
 }
 
 .shop-collections {
@@ -394,12 +430,12 @@
   position: relative;
   display: grid;
   align-content: end;
-  justify-items: start;
+  justify-items: center;
   gap: .1rem;
   isolation: isolate;
   overflow: hidden;
   min-width: 0;
-  min-height: clamp(4rem, 9svh, 6rem);
+  min-height: clamp(4rem, 10svh, 6.5rem);
   padding: .45rem;
   border-radius: .75rem;
   color: #fff;
@@ -424,10 +460,17 @@
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: linear-gradient(0deg, #08111be0, #08111b30 65%), var(--finish-sample, #607589);
+  border-radius: .7rem;
+  background:
+    linear-gradient(0deg, #06101af2, transparent 64%),
+    url('../assets/shop/finishes.webp') left center / 300% 100% no-repeat;
 }
 
+[data-cosmetic='chrome'] .shop-item-sample { background-position-x: center; }
+[data-cosmetic='pearlescent'] .shop-item-sample { background-position-x: right; }
+
 .shop-item-card.shop-effect {
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(1rem, 1fr) auto;
   justify-items: center;
   align-items: center;
@@ -436,10 +479,16 @@
 
 .shop-item-card.shop-effect .shop-item-sample {
   position: static;
-  width: 75%;
-  height: 100%;
-  background: var(--finish-sample);
+  width: min(84%, 5rem);
+  aspect-ratio: 8 / 5;
+  max-height: 100%;
+  border-radius: 0;
+  background: url('../assets/shop/effects.svg') 0 center / 400% 100% no-repeat;
 }
+
+[data-cosmetic='streaks'].shop-effect .shop-item-sample { background-position-x: 33.333%; }
+[data-cosmetic='smoke'].shop-effect .shop-item-sample { background-position-x: 66.667%; }
+[data-cosmetic='lightTrails'].shop-effect .shop-item-sample { background-position-x: 100%; }
 
 .shop-feature-star {
   position: absolute;
@@ -473,7 +522,7 @@
   align-items: center;
   gap: .4rem;
   min-width: 0;
-  padding: .45rem;
+  padding: .7rem;
 }
 
 .shop-product-status {
@@ -554,8 +603,18 @@
 
 /* The two groups size independently. Checkout always follows the last swatch. */
 @media (orientation: landscape) and (min-width: 580px) {
+  #app .shop-browsing .modal-card {
+    --shop-floor: url('../assets/shop/garage-wide.webp') right bottom / 110% 90%;
+    --shop-shade: linear-gradient(90deg, #040b1433 0%, transparent 32%, #040b1459 60%, #040b1480);
+  }
+
+  .shop-showroom {
+    padding-bottom: max(.4rem, env(safe-area-inset-bottom));
+  }
+
   .shop-browse {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 1fr;
     gap: 0;
   }
 
@@ -566,13 +625,14 @@
   }
 
   .shop-controls {
+    align-content: center;
     padding-top: max(.4rem, env(safe-area-inset-top));
     padding-left: .55rem;
     gap: .35rem;
   }
 
   .shop-browsing .shop-vehicle-art > :is(img, canvas) {
-    height: clamp(8rem, 49svh, 26rem);
+    height: clamp(7rem, 45svh, 26rem);
   }
 
   .shop-item-card {
@@ -588,14 +648,75 @@
   }
 }
 
-@media (orientation: portrait) and (max-height: 740px) {
-  .shop-browsing .shop-vehicle-art > :is(img, canvas) {
-    height: 18svh;
+@media (orientation: landscape) and (min-width: 800px) and (min-height: 520px) {
+  #app .shop-browsing .modal-card {
+    --shop-floor: url('../assets/shop/garage-wide.webp') right bottom / 110% 82%;
+    --shop-shade: linear-gradient(#09131f 18%, transparent 28%), linear-gradient(90deg, transparent 32%, #040b1470);
   }
 
+  .shop-browse {
+    grid-template-rows: auto 1fr auto;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .shop-showroom {
+    display: contents;
+  }
+
+  #app .shop-browsing .modal-header {
+    grid-column: 1 / -1;
+    --shop-banner-shade: linear-gradient(90deg, #09131f, transparent 28%)
+      right center / clamp(18.75rem, 75svh, 33rem) 100% no-repeat;
+  }
+
+  .shop-controls {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    gap: 1rem;
+  }
+
+  .shop-catalog {
+    gap: 1rem;
+    padding: .5rem 1rem 1rem;
+  }
+
+  .shop-item-card {
+    min-height: 8rem;
+  }
+}
+
+@media (orientation: portrait) and (max-height: 740px) {
+  #app .shop-browsing .modal-card {
+    --shop-floor: url('../assets/shop/garage.webp') center bottom / 100% 91%;
+  }
+
+  .shop-purchase-dock {
+    padding: .4rem;
+  }
+
+  .shop-item-card {
+    min-height: 3.8rem;
+  }
+
+  .shop-browsing .shop-vehicle-art > :is(img, canvas) {
+    height: 16svh;
+  }
+
+  .shop-browse,
   .shop-controls,
   .shop-catalog {
     gap: .25rem;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 460px) {
+  .shop-catalog {
+    gap: .1rem;
+    padding-block-end: .2rem;
+  }
+
+  .shop-purchase-dock {
+    padding: .35rem;
   }
 }
 

@@ -377,19 +377,26 @@ it('keeps cached products browsable with transactions and test drives locked unt
   expect(control('shop-buy').disabled).toBe(false)
 })
 
-it('groups the car and picker separately from effect colors and checkout', () => {
+it('keeps the effect catalog in one glass group with colors, outside the vehicle and checkout', () => {
   const { modal, control } = mount()
   control('shop-category-effects').click()
   control('shop-item-neon').click()
+  const catalog = requireFixture(modal.querySelector('.shop-catalog[data-ui-surface="glass"]'))
+  expect(catalog.querySelector('.shop-category-picker')).not.toBeNull()
+  expect(catalog.querySelector('.shop-product-group')?.contains(control('shop-item-neon'))).toBe(true)
+  const colors = requireFixture(catalog.querySelector('.garage-shop-colors[role="group"]'))
+  expect(colors.contains(control('shop-color-gold'))).toBe(true)
   const showroom = requireFixture(modal.querySelector('.shop-showroom'))
   expect(showroom.contains(control('shop-car-blue'))).toBe(true)
   expect(control('shop-car-blue').getAttribute('aria-label')).toBe('Blue')
+  expect(showroom.querySelector('.shop-vehicle-art')).not.toBeNull()
   expect(showroom.querySelector('.garage-shop-colors')).toBeNull()
-  control('shop-color-gold').click()
-  expect(modal.querySelector('.shop-color-caption')?.textContent).toContain('Gold')
   const dock = requireFixture(modal.querySelector('.shop-controls .shop-purchase-dock'))
+  expect(catalog.contains(dock)).toBe(false)
   expect(dock.contains(control('shop-drive'))).toBe(true)
   expect(dock.contains(control('shop-buy'))).toBe(true)
+  control('shop-color-gold').click()
+  expect(modal.querySelector('.shop-color-caption')?.textContent).toContain('Gold')
 })
 
 async function purchaseEffect() {
