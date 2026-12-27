@@ -200,6 +200,11 @@ test('keeps every earned color clear of checkout in both orientations', async ({
   for (const viewport of [VIEWPORT, { width: 780, height: 360 }, { width: 320, height: 680 }]) {
     await page.setViewportSize(viewport)
     await page.locator('.shop-modal .modal-body').evaluate(body => { body.scrollTop = 0 })
+    // Check the lens before tapping a color can remount it after rotation.
+    const floor = await page.locator('.shop-browsing .modal-card').evaluate(card =>
+      getComputedStyle(card, '::before').backgroundImage)
+    expect(floor).toContain(viewport.width > viewport.height ? 'garage-wide.webp' : 'garage.webp')
+    await expect(page.locator('.shop-catalog .lg-surface__copy')).toHaveCSS('background-image', floor, { pseudo: 'before' })
     const dock = await page.locator('.shop-purchase-dock').boundingBox()
     expect(await colors.evaluateAll((buttons, top) => buttons.every(button => {
       const rect = button.getBoundingClientRect()

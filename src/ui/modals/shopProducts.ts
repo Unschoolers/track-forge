@@ -43,7 +43,7 @@ interface CatalogActions {
 }
 
 export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCatalogSelection, actions: CatalogActions) {
-  const content = createUiSurface('section', 'shop-catalog', 'dense')
+  const content = createUiSurface('section', 'shop-catalog')
   content.setAttribute('aria-label', 'Shop catalog')
   const carPicker = createUiSurface('nav', 'shop-car-picker')
   carPicker.setAttribute('aria-label', 'Shop car')
@@ -57,7 +57,7 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
     control.prepend(picture)
     carPicker.append(control)
   }
-  const categories = createUiSurface('nav', 'shop-category-picker')
+  const categories = createUiSurface('nav', 'shop-category-picker', 'dense')
   categories.setAttribute('aria-label', 'Shop categories')
   for (const [category, name] of Object.entries(categoryNames) as [ShopCategory, string][]) {
     categories.append(pressedAction(name, `shop-category-${category}`, (selection.category ?? 'finishes') === category, () => actions.selectCategory(category)))
@@ -99,7 +99,7 @@ export function catalogSelection(model: ShopStorefrontModel, selection: ShopCata
 }
 
 function productGroup(products: readonly Product[], selection: ShopCatalogSelection, select: CatalogActions['selectItem']): HTMLElement {
-  const section = createUiSurface('section', 'shop-product-group')
+  const section = createUiSurface('section', 'shop-product-group', 'dense')
   section.setAttribute('aria-label', 'Shop items')
   for (const product of products) section.append(productChoice(product, selection.item, select))
   return section

@@ -240,7 +240,8 @@ function browse(screen: ShopScreen): HTMLElement {
       drive: () => { void tryDrive(screen) },
     })
     showroom.append(preview)
-    controls.append(options, dock)
+    catalog.append(options)
+    controls.append(dock)
   } else showroom.append(shopCarPreview(screen.car))
   showroom.append(carPicker)
   products.append(showroom, controls)
