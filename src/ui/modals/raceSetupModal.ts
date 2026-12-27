@@ -4,11 +4,12 @@ import { ghostOpponentPicker } from './ghostOpponentPicker'
 import { createMapMastery, trackMastery } from '@/ui/components/masteryStars'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { createFriendChallengeModal } from './friendChallengeModal'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
 import type { LightingMode } from '@/domain/model'
-import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
+import { DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
@@ -19,7 +20,6 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { createLightingToggle, updateLightingToggle } from '@/ui/components/lightingToggle'
-import { formatRaceTime } from '@/ui/format'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
 
 type Actions = PreparationActions & {
@@ -62,20 +62,14 @@ function resolvedRaceMode(preferred: AppSnapshot['preferences']['raceMode'], ope
   return preferred ?? 'normal'
 }
 
-function describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, ghostTime, openRoute }: {
+function describeRaceMode({ raceMode, creatorChallenge, ghostAvailable }: {
   raceMode: NonNullable<AppSnapshot['preferences']['raceMode']>
   creatorChallenge: NonNullable<AppSnapshot['currentTrack']>['creatorChallenge']
-  ghost: Exclude<GhostAvailability, number> | { kind: 'exact'; time: number }
   ghostAvailable: boolean
-  ghostTime: number | null
-  openRoute: boolean
 }): string {
   if (raceMode === 'boost-practice') return 'Solo, unranked Arcade run. Tap and release BRAKE while turning at speed to drift and charge boost.'
   if (creatorChallenge) return ghostAvailable ? 'Beat both times for personal ghost credit.' : 'Creator race · Set your first time.'
-  if (raceMode === 'ghost' && ghostTime !== null) return `Personal best · ${formatRaceTime(ghostTime)}`
-  if (ghostAvailable) return `Best ghost: ${formatRaceTime(ghostTime ?? 0)}. Ghost Race is you against your replay; ${openRoute ? 'Race AI' : 'Normal Race'} has AI opponents.`
-  if (ghost.kind === 'different-setup') return `Saved ghost: ${CAR_SPECS[ghost.setup.car].name} · ${openRoute ? 'single run' : `${ghost.setup.laps} ${ghost.setup.laps === 1 ? 'lap' : 'laps'}`}.`
-  return 'Finish a race on this layout to save a ghost.'
+  return ''
 }
 
 function cycleControl(action: string, activate: () => void): HTMLButtonElement {
@@ -211,7 +205,6 @@ function createSetupMode(actions: Actions, read: () => AppSnapshot) {
   const modeButton = cycleControl('mode-cycle', () => nextMode?.())
   const description = element('p', 'modal-subtitle')
   description.id = 'ghost-availability'
-  modeButton.setAttribute('aria-describedby', description.id)
   mode.append(modeButton)
 
   function updateMode(state: AppSnapshot, availability: GhostAvailability | number | null) {
@@ -233,7 +226,10 @@ function createSetupMode(actions: Actions, read: () => AppSnapshot) {
   modeButton.dataset.raceMode = raceMode
   modeButton.dataset.availableModes = available.map(([id]) => id).join(' ')
   paintCycle(modeButton, modes.find(([id]) => id === raceMode)?.[1] ?? 'Normal Race', 'Race mode', next?.[1])
-  description.textContent = describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, ghostTime, openRoute })
+  description.textContent = describeRaceMode({ raceMode, creatorChallenge, ghostAvailable })
+  description.hidden = !description.textContent
+  if (description.hidden) modeButton.removeAttribute('aria-describedby')
+  else modeButton.setAttribute('aria-describedby', description.id)
     return { ghost, creatorChallenge, openRoute, raceMode }
   }
   return { mode, updateMode, opponents, description }
@@ -256,10 +252,7 @@ function createSetupLaps(actions: Actions, read: () => AppSnapshot) {
   lapValue.setAttribute('aria-live', 'polite')
   const stepper = element('div', 'setup-lap-stepper')
   stepper.append(decrement, lapValue, increment)
-  const lapHint = element('p', 'modal-subtitle setup-lap-hint')
-  lapHint.id = 'lap-ghost-availability'
-  lapValue.setAttribute('aria-describedby', lapHint.id)
-  lapSection.append(stepper, lapHint)
+  lapSection.append(stepper)
   function updateLaps(state: AppSnapshot, { ghost, creatorChallenge, openRoute }: RaceModeState, availableSetups?: readonly GhostSetup[]) {
   const laps = state.preferences.raceLaps ?? 2
   const savedSetups = availableSetups ?? (ghost.kind === 'exact' ? [{ car: state.preferences.car, laps: openRoute ? 1 : laps }]
@@ -275,8 +268,7 @@ function createSetupLaps(actions: Actions, read: () => AppSnapshot) {
   const ghostLaps = RACE_LAP_COUNTS.filter(count => creatorChallenge?.laps === count ||
     savedSetups.some(setup => setup.car === state.preferences.car && setup.laps === count))
   if (ghostLaps.includes(laps)) appendGhostIndicator(lapValue, creatorChallenge ? 'Creator ghost available' : 'Saved ghost available for this car')
-  lapHint.textContent = ghostLaps.length ? `Ghost available: ${ghostLaps.map(lapLabel).join(', ')}` : ''
-  lapHint.hidden = ghostLaps.length === 0
+  if (ghostLaps.length) lapValue.setAttribute('aria-description', `Ghost available: ${ghostLaps.map(lapLabel).join(', ')}`)
 
     return savedSetups
   }
@@ -295,6 +287,7 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
 
   const { picker, metadata } = populateRacePreparation(frame.body, {
     car: state.preferences.car, selectCar, preview: flyover, metadata: '', appearances: raceShopAppearances(state), showCarSummary: false,
+    tuning: state.preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS,
     sections: [settings, lightingSection],
   })
   metadata.classList.add('setup-race-context')
@@ -348,11 +341,13 @@ function updateSetupPreview(frame: SetupFrame, state: AppSnapshot, { lightingTog
     meta.setAttribute('aria-label', `${routeLabel}. Difficulty: ${difficulty}`)
   }
   const previousPreview = frame.body.querySelector('.race-flyover-panel')
-  if (preview && preview !== previousPreview) {
-    if (previousPreview) previousPreview.replaceWith(preview)
+  if (preview !== previousPreview) {
+    if (meta && previousPreview?.contains(meta)) previousPreview.before(meta)
+    if (!preview) previousPreview?.remove()
+    else if (previousPreview) previousPreview.replaceWith(preview)
     else meta?.before(preview)
-  } else if (!preview) previousPreview?.remove()
-
+  }
+  if (preview && meta && meta.parentElement !== preview) preview.prepend(meta)
 }
 
 function createSetupMasteryUpdater(actions: Actions) {
@@ -381,12 +376,13 @@ function createSetupCarPickerUpdater(frame: SetupFrame) {
   function syncPicker(state: AppSnapshot, savedSetups: readonly GhostSetup[]): void {
     const appearances = raceShopAppearances(state)
     const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
-    const pickerKey = JSON.stringify([masteredCars ?? [], state.preferences.car, appearances, savedSetups])
+    const tuning = state.preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS
+    const pickerKey = JSON.stringify([masteredCars ?? [], state.preferences.car, appearances, savedSetups, tuning])
     if (pickerKey === previousPickerKey) return
     previousPickerKey = pickerKey
     const selected = state.preferences.car
     const picker = frame.body.querySelector<HTMLElement>('.race-preparation-picker')
-    if (picker) updateCarPicker(picker, selected, { appearances, ghostSetups: savedSetups, masteredCars, showSummary: false })
+    if (picker) updateCarPicker(picker, selected, { appearances, ghostSetups: savedSetups, masteredCars, showSummary: false, tuning })
   }
   return syncPicker
 }

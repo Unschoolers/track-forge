@@ -5,6 +5,7 @@ import { createRaceFlyoverRenderer, type FlyoverAppearance } from '@/ui/componen
 import { button, element, createUiSurface } from '@/ui/dom'
 import { createTrackPreview } from '@/ui/modals/trackPreview'
 import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
+import { attachTrackMapGestures } from '@/ui/components/trackMapGestures'
 
 const FRAME_INTERVAL_MS = 32
 const DEFAULT_SPEED = 2
@@ -29,13 +30,16 @@ export function createRaceFlyover(
 ) {
   const panel = createUiSurface('div', 'race-flyover-panel', 'live')
   const canvas = element('canvas', 'race-flyover')
-  const overviewShell = createFlyoverOverview(track, geometry)
+  const overview = createFlyoverOverview(track, geometry)
   let live = false
   canvas.hidden = true
   const viewToggle = button('View live', 'toggle-race-preview-view', () => {
     live = !live
     canvas.hidden = !live
-    overviewShell.toggleAttribute('hidden', live)
+    overview.shell.toggleAttribute('hidden', live)
+    overview.legend.hidden = live
+    overview.fit.hidden = live
+    if (live) overview.gestures.reset()
     toggle.hidden = !live
     viewToggle.textContent = live ? 'Track map' : 'View live'
     viewToggle.setAttribute('aria-label', live ? 'Show track overview' : 'Show live track preview')
@@ -52,7 +56,9 @@ export function createRaceFlyover(
     setSpeed(playback.speed)
   }, 'race-flyover-toggle')
   toggle.hidden = true
-  panel.append(overviewShell, canvas, viewToggle, toggle)
+  const toolbar = element('div', 'race-flyover-toolbar')
+  toolbar.append(viewToggle, overview.fit, overview.legend, toggle)
+  panel.append(overview.shell, canvas, toolbar)
 
   const animation = createFlyoverAnimation(canvas, playback, {
     live: () => live,
@@ -92,6 +98,7 @@ export function createRaceFlyover(
     },
     destroy(): void {
       animation.destroy()
+      overview.gestures.destroy()
       cleanup()
       renderers.clear()
     },
@@ -155,7 +162,7 @@ export class RaceFlyoverLifecycle {
   }
 }
 
-function createFlyoverOverview(track: Track, geometry: TrackGeometry): HTMLElement {
+function createFlyoverOverview(track: Track, geometry: TrackGeometry) {
   const overview = createTrackPreview(geometry.path, track.points[0], track.environmentId)
   const overviewShell = element('div', 'race-overview-shell')
   overview.classList.add('race-flyover-overview')
@@ -177,8 +184,13 @@ function createFlyoverOverview(track: Track, geometry: TrackGeometry): HTMLEleme
   }
   legend.setAttribute('aria-hidden', 'true')
   legend.append(legendMarker('Start', 'start'), legendMarker('Checkpoints', 'checkpoint'))
-  overviewShell.append(overview, legend)
-  return overviewShell
+  overviewShell.append(overview)
+  const fit = button('Fit', 'fit-track-map', () => gestures.reset(), 'race-preview-fit-toggle')
+  fit.setAttribute('aria-label', 'Fit map')
+  fit.title = 'Fit map'
+  fit.disabled = true
+  const gestures = attachTrackMapGestures(overview, overviewShell, zoomed => { fit.disabled = !zoomed })
+  return { shell: overviewShell, legend, fit, gestures }
 }
 
 function setFlyoverCanvasPresentation(canvas: HTMLCanvasElement, track: Track, car: CarId, lighting: LightingMode): void {

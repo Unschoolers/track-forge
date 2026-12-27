@@ -486,7 +486,15 @@
 .race-flyover-overview[hidden], .race-flyover[hidden], .race-flyover-toggle[hidden] { display: none; }
 .race-overview-marker { stroke: #101820; stroke-width: 2; vector-effect: non-scaling-stroke; fill: #ffbc64; }
 .race-overview-marker.start { fill: #61e7ae; }
-.race-preview-view-toggle { position: absolute; bottom: .5rem; left: .5rem; min-height: 44px; border-radius: 999px; padding: 0 .9rem; background: #0d151ce8; color: #fff; border: 1px solid #a9c8de88; font-weight: 700; }
+.race-flyover-toolbar { display: contents; }
+.race-flyover-overview { touch-action: none; cursor: grab; user-select: none; }
+.race-flyover-overview:active { cursor: grabbing; }
+.race-flyover-overview:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.race-preview-view-toggle, .race-preview-fit-toggle { position: absolute; min-height: 44px; border-radius: 999px; padding: 0 .9rem; background: #0d151ce8; color: #fff; border: 1px solid #a9c8de88; font-weight: 700; }
+.race-preview-view-toggle { bottom: .5rem; left: .5rem; }
+.race-preview-fit-toggle { top: .5rem; right: .5rem; min-width: 44px; padding-inline: .45rem; }
+.race-preview-fit-toggle:disabled { opacity: .5; }
+.race-flyover-toolbar :is(.race-preview-fit-toggle, .race-overview-legend)[hidden] { display: none; }
 @media (max-height: 600px) { .race-flyover-overview { height: clamp(6.25rem, 32svh, 8rem); } }
 .race-fps { position: absolute; right: max(.5rem, env(safe-area-inset-right)); top: 100%; background: #10151cda; padding: 2px 5px; border-radius: 5px; color: #c7f6de; font-size: .55rem; font-weight: 650; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .race-fps[hidden] { display: none; }

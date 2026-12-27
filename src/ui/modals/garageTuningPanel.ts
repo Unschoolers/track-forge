@@ -6,10 +6,8 @@ import { createHomeHeroIcon } from '@/ui/components/homeNavigationIcon'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
+import { TUNING_STAT_LABELS as labels } from '@/ui/components/tuningStatPresentation'
 
-const labels: Record<PlayerAttribute, string> = {
-  speed: 'Top speed', acceleration: 'Acceleration', handling: 'Handling', braking: 'Braking', offroad: 'Off-road',
-}
 const ACCELERATION_DECIMAL_FACTOR = 10
 const GRIP_DECIMAL_PLACES = 2
 

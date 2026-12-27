@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { enterTrackForge } from '../enter-game.mjs'
 import { seedOwnedTrack } from './owned-track.mjs'
+import { contact, releaseTouches, touch } from './touch.mjs'
 
 async function openPicker(page) {
   await page.goto('/?qa')
@@ -439,7 +440,7 @@ test('race setup keeps weather and lighting above the fixed action on standard m
     const weather = setup.locator('.setup-lighting-weather-row button[data-action="weather-toggle"]')
     await expect(body.locator(':scope > .race-flyover-panel').first()).toBeVisible()
     expect(await body.evaluate(node => node.firstElementChild?.matches('.race-flyover-panel'))).toBe(true)
-    await expect(body.locator(':scope > .setup-race-context')).toBeVisible()
+    await expect(body.locator(':scope > .race-flyover-panel > .setup-race-context')).toBeVisible()
     await expect(setup.locator('.selected-race-car, .car-summary, .car-stat-meter')).toHaveCount(0)
     await expect(lighting.locator('.lighting-sky')).toHaveCSS('filter', /url\(/)
     await expect(start.locator(':scope > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
@@ -467,6 +468,204 @@ test('race setup keeps weather and lighting above the fixed action on standard m
     expect(Math.abs(layout.lightingWidth - layout.weatherWidth)).toBeLessThanOrEqual(1)
     await testInfo.attach(`race-setup-${viewport.width}x${viewport.height}`, { body: await setup.screenshot(), contentType: 'image/png' })
     await setup.getByRole('button', { name: 'Back', exact: true }).click()
+  }
+})
+
+// A tall course with fully populated mastery, equipped paints and personal ghost
+// uses the real modal, route geometry, map, controls and glass in Chromium.
+async function mountTallRaceSetup(page) {
+  await openLayoutFixture(page)
+  return page.evaluateHandle(async () => {
+    const { createStarterTrack } = await import('/src/domain/track/starterTrack.ts')
+    const { loadVehicleBitmapArt } = await import('/src/presentation/vehicleBitmapArt.ts')
+    await loadVehicleBitmapArt()
+    const { buildTrackGeometry } = await import('/src/domain/track/trackGeometry.ts')
+    const { DEFAULT_PLAYER_BUILDS, createPlayerBuilds } = await import('/src/domain/race/playerStatAllocation.ts')
+    const { courseIdentity } = await import('/src/application/race/raceRecords.ts')
+    const { createRaceFlyover } = await import('/src/ui/components/raceFlyover.ts')
+    const { createRaceSetupModal, createRaceSetupActions } = await import('/src/ui/modals/raceSetupModal.ts')
+    const { attachMenuGlass } = await import('/src/ui/menu/menuGlass.ts')
+    const starter = createStarterTrack('qa-tall-course', 1)
+    const track = {
+      ...starter, name: 'Tall QA Circuit', environmentId: 'kids-room',
+      points: starter.points.map(point => ({ ...point, x: point.x * 2, y: point.y * 4, surface: 'street' })),
+      recoveryCheckpoints: [0.11, 0.24, 0.38, 0.51, 0.66, 0.77, 0.91],
+      trees: [],
+    }
+    const flyover = createRaceFlyover(track, buildTrackGeometry(track), 'blue', {
+      lighting: 'day', ghost: false, playback: { elapsedSeconds: 0 },
+    })
+    const career = { owner: 'qa-driver', readOnly: false, error: null, progress: {
+      totalXp: 865, mastery: { [courseIdentity(track)]: {
+        winningCars: ['blue', 'red', 'green', 'yellow'], hardWin: true, cleanFinish: true, beatPersonalGhost: false,
+      } },
+    } }
+    const state = {
+      mode: 'home', overlay: { type: 'race-setup' }, currentTrack: track, career,
+      preferences: { car: 'blue', difficulty: 'hard', raceLaps: 1, raceMode: 'normal',
+        playerBuilds: createPlayerBuilds({
+          ...DEFAULT_PLAYER_BUILDS,
+          blue: { speed: 8, acceleration: 5, handling: 4, braking: 3, offroad: 5 },
+          red: { speed: 6, acceleration: 7, handling: 5, braking: 4, offroad: 3 },
+        }),
+      },
+      raceShopAppearances: {
+        blue: { car: 'blue', paint: 'silver', finish: 'matte' },
+        red: { car: 'red', paint: 'rose', finish: 'metallic' },
+        green: { car: 'green', paint: 'teal', finish: 'matte' },
+        yellow: { car: 'yellow', paint: 'blue', finish: 'matte' },
+      },
+    }
+    const noop = () => undefined
+    const modal = createRaceSetupModal(state, createRaceSetupActions(noop, noop, true), 46.472, {
+      flyover: flyover.element, availableSetups: [{ car: 'blue', laps: 1 }],
+    })
+    const root = document.querySelector('#ui-root')
+    root.append(modal)
+    const disposeGlass = attachMenuGlass(root, modal)
+    await document.fonts.ready
+    return () => { disposeGlass(); flyover.destroy() }
+  })
+}
+
+async function assertFittedRoute(overview) {
+  // SVG geometry bounds alone would miss an ancestor clipping the map.
+  const fit = await overview.evaluate(svg => {
+    const rect = svg.getBoundingClientRect()
+    const panel = svg.closest('.race-flyover-panel').getBoundingClientRect()
+    const shell = svg.closest('.race-overview-shell').getBoundingClientRect()
+    const shapes = [...svg.querySelectorAll('path, circle')].map(node => node.getBoundingClientRect())
+    const left = Math.min(...shapes.map(shape => shape.left))
+    const right = Math.max(...shapes.map(shape => shape.right))
+    const top = Math.min(...shapes.map(shape => shape.top))
+    const bottom = Math.max(...shapes.map(shape => shape.bottom))
+    const dialog = svg.closest('.modal-card')
+    const overlays = [...dialog.querySelectorAll('.setup-race-context, .map-mastery, .race-overview-legend, .race-preview-view-toggle')]
+      .filter(node => node.getClientRects().length > 0)
+      .map(node => node.getBoundingClientRect())
+    return {
+      height: bottom - top, width: right - left,
+      contained: [rect, panel, shell].every(bounds =>
+        left >= bounds.left + 1 && right <= bounds.right - 1 && top >= bounds.top + 1 && bottom <= bounds.bottom - 1),
+      unobstructed: overlays.every(bounds =>
+        right <= bounds.left + 1 || left >= bounds.right - 1 || bottom <= bounds.top + 1 || top >= bounds.bottom - 1),
+    }
+  })
+  expect(fit.height).toBeGreaterThan(15)
+  expect(fit.height).toBeGreaterThan(fit.width * 2)
+  expect(fit.contained).toBe(true)
+  expect(fit.unobstructed).toBe(true)
+}
+
+async function cameraState(overview) {
+  return overview.evaluate(svg => {
+    const { x, y, width, height } = svg.viewBox.baseVal
+    const transform = svg.getScreenCTM()
+    return { x, y, width, height, scale: Math.hypot(transform.a, transform.b) }
+  })
+}
+
+test('real tall race map fits mastery and ghost state, pans and zooms with touch and mouse', async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const dispose = await mountTallRaceSetup(page)
+  try {
+    const setup = page.getByRole('dialog', { name: 'Race setup' })
+    const overview = setup.locator('svg.race-flyover-overview')
+    const fitMap = setup.getByRole('button', { name: 'Fit map', exact: true })
+    await expect(setup.locator('.map-mastery')).toContainText('TRACK MASTERY · 4/5')
+    await expect(setup.locator('.mastery-next-goal')).toBeVisible()
+    await expect(setup.locator('.mastery-next-goal')).toHaveText('Next challenge: Beat your personal ghost')
+    await expect(setup.locator('[data-car="blue"] .setup-ghost-indicator')).toBeVisible()
+    await expect(setup.locator('[data-race-laps] .setup-ghost-indicator')).toBeVisible()
+    const paintLabels = setup.locator('.car-choice-paint')
+    await expect(paintLabels).toHaveCount(4)
+    for (const label of await paintLabels.all()) await expect(label).toBeHidden()
+    const red = setup.locator('[data-car="red"]')
+    await expect(red).toHaveAttribute('aria-label', 'Red, Rose paint, Metallic')
+    await expect(red.locator('.car-silhouette')).toHaveAttribute('data-paint', 'rose')
+    await expect(red.locator('.car-silhouette')).toHaveAttribute('data-finish', 'metallic')
+    await expect(setup.locator('.car-choice-tuning')).toHaveCount(4)
+    const pointSets = { blue: [8, 5, 4, 3, 5], red: [6, 7, 5, 4, 3], green: [5, 5, 5, 5, 5], yellow: [5, 5, 5, 5, 5] }
+    for (const [car, points] of Object.entries(pointSets)) {
+      const tuning = setup.locator('[data-car="' + car + '"] .car-choice-tuning')
+      await expect(tuning).toBeVisible()
+      await expect(tuning).toHaveAttribute('aria-hidden', 'true')
+      await expect(tuning.locator('.car-tuning-letter')).toHaveText(['T', 'A', 'H', 'B', 'O'])
+      expect(await tuning.locator('.car-tuning-stat').evaluateAll(nodes =>
+        nodes.map(node => [node.dataset.attribute, Number(node.dataset.points)]))).toEqual(
+        ['speed', 'acceleration', 'handling', 'braking', 'offroad'].map((attribute, index) => [attribute, points[index]]))
+      expect(await tuning.locator('.car-tuning-fill').evaluateAll(nodes =>
+        nodes.map(node => node.style.getPropertyValue('--tuning-fill').trim()))).toEqual(points.map(point => point * 10 + '%'))
+    }
+    await expect(red).toHaveAttribute('aria-description', /Top speed: 6 of 10 points.*Acceleration: 7 of 10 points/)
+    const images = setup.locator('.car-choice img.car-silhouette')
+    await expect(images).toHaveCount(4)
+    await expect.poll(() => images.evaluateAll(nodes =>
+      nodes.every(image => image.src.startsWith('data:image/png') && image.complete && image.naturalWidth > 0))).toBe(true)
+    await expect(setup.getByText(/Ghost available:|Best ghost:|Ghost Race is you against your replay/)).toHaveCount(0)
+    await expect(overview.locator('.race-overview-marker.start')).toHaveCount(1)
+    await expect(overview.locator('.race-overview-marker.checkpoint')).toHaveCount(7)
+    const initialView = await overview.getAttribute('viewBox')
+    for (const viewport of [{ width: 320, height: 640 }, { width: 640, height: 320 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(viewport)
+      await expect(overview).toHaveAttribute('viewBox', initialView)
+      await assertFittedRoute(overview)
+      await testInfo.attach('tall-race-map-' + viewport.width + 'x' + viewport.height, { body: await setup.screenshot(), contentType: 'image/png' })
+    }
+
+    await test.step('mouse wheel and drag in landscape', async () => {
+      const initial = await cameraState(overview)
+      const map = await overview.boundingBox()
+      const x = map.x + map.width / 2
+      const y = map.y + map.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.wheel(0, -300)
+      await expect.poll(async () => (await cameraState(overview)).scale).toBeGreaterThan(initial.scale)
+      const zoomed = await cameraState(overview)
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x, y + Math.min(30, map.height / 4), { steps: 4 })
+      await page.mouse.up()
+      await expect.poll(async () => (await cameraState(overview)).y).not.toBeCloseTo(zoomed.y, 3)
+      await fitMap.click()
+      await expect(overview).toHaveAttribute('viewBox', initialView)
+      await assertFittedRoute(overview)
+    })
+
+    await test.step('touch pinch and drag in portrait', async () => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const map = await overview.boundingBox()
+      const x = map.x + map.width / 2
+      const y = map.y + map.height / 2
+      const initial = await cameraState(overview)
+      const cdp = await context.newCDPSession(page)
+      try {
+        await touch(cdp, 'touchStart', [contact(1, x - 20, y), contact(2, x + 20, y)])
+        await touch(cdp, 'touchMove', [contact(1, x - 60, y), contact(2, x + 60, y)])
+        await releaseTouches(cdp)
+        await expect.poll(async () => (await cameraState(overview)).scale).toBeGreaterThan(initial.scale)
+        const pinched = await cameraState(overview)
+        await touch(cdp, 'touchStart', [contact(1, x, y)])
+        await touch(cdp, 'touchMove', [contact(1, x, y + Math.min(35, map.height / 4))])
+        await releaseTouches(cdp)
+        await expect.poll(async () => (await cameraState(overview)).y).not.toBeCloseTo(pinched.y, 3)
+        await expect(setup.locator('.race-preparation-body')).toHaveJSProperty('scrollTop', 0)
+        // Rotating while zoomed restores the fitted map rather than cropping it.
+        await page.setViewportSize({ width: 844, height: 390 })
+        await expect(overview).toHaveAttribute('viewBox', initialView)
+        await assertFittedRoute(overview)
+      } finally {
+        await releaseTouches(cdp)
+        await cdp.detach()
+      }
+    })
+    await expect(setup.getByRole('button', { name: 'Show live track preview' })).toBeVisible()
+    await expect(setup.getByRole('button', { name: 'Start Race', exact: true })).toBeVisible()
+    await expect(setup.locator('[data-action="weather-toggle"]')).toBeInViewport({ ratio: 0.98 })
+    await expect(setup.locator('[data-action="lighting-toggle"]')).toBeInViewport({ ratio: 0.98 })
+  } finally {
+    await dispose.evaluate(cleanup => cleanup())
+    await dispose.dispose()
   }
 })
 
