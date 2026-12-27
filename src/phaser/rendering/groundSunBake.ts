@@ -6,6 +6,8 @@ export interface GroundSunConfig {
   readonly ambient: number
 }
 
+const GROUND_SUN_COLOR_SEPARATION = 0.12
+
 export function shadeGroundPixels(diffuse: Uint8ClampedArray, normals: Uint8ClampedArray, config: GroundSunConfig): void {
   if (diffuse.length !== normals.length || diffuse.length % 4 !== 0) throw new RangeError('Ground normal and diffuse pixels must align')
   const horizontal = 1 / Math.hypot(1, 1 / 1.55)
@@ -19,10 +21,12 @@ export function shadeGroundPixels(diffuse: Uint8ClampedArray, normals: Uint8Clam
     const nz = ((normals[i + 2] ?? 255) - 128) / 127
     const length = Math.hypot(nx, ny, nz)
     const dot = length > 0 ? Math.max(0, (nx * lx + ny * ly + nz * lz) / length) : lz
-    const multiplier = Math.max(0, 1 + strength * (dot - lz))
-    diffuse[i] = (diffuse[i] ?? 0) * multiplier
+    const response = strength * (dot - lz)
+    const multiplier = Math.max(0, 1 + response)
+    const colorSeparation = response * GROUND_SUN_COLOR_SEPARATION
+    diffuse[i] = (diffuse[i] ?? 0) * (multiplier + colorSeparation)
     diffuse[i + 1] = (diffuse[i + 1] ?? 0) * multiplier
-    diffuse[i + 2] = (diffuse[i + 2] ?? 0) * multiplier
+    diffuse[i + 2] = (diffuse[i + 2] ?? 0) * (multiplier - colorSeparation)
   }
 }
 

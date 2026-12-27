@@ -7,7 +7,7 @@ vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   getMeadowBitmapArt: () => undefined,
 }))
 
-import { renderTrees } from '@/phaser/rendering/treeRenderer'
+import { buildTreePresentation, renderTrees } from '@/phaser/rendering/treeRenderer'
 
 describe('tree renderer viewport refresh', () => {
   it('replaces prior shadow commands when the visible tree window changes', () => {
@@ -60,4 +60,15 @@ it('keeps every canopy on its higher layer than preview and committed shadows', 
   renderTrees(shadows as never, [{ x: 50, y: 50 }], false, { terrainSurface: undefined, environment: 'desert', viewBounds: undefined, staticGpuBatch: false, canopyGraphics: canopies as never })
   expect(shadows.fillEllipse).toHaveBeenCalledTimes(1)
   expect(canopies.fillEllipse).toHaveBeenCalledTimes(2)
+})
+
+it('builds full-size rotated seasonal daytime canopy shadows', () => {
+  const primitives = buildTreePresentation([{ x: 40, y: 70, rotation: 60, season: 'autumn' }], false, undefined, undefined, true)
+  const shadow = primitives.find(item => item.layer === 'shadow')
+
+  const canopy = primitives.find(item => item.layer === 'canopy')
+  expect(shadow).toMatchObject({ season: 'autumn', alpha: 0.38 })
+  expect(shadow?.rotation).toBeCloseTo(Math.PI / 3)
+  expect(shadow?.radiusX).toBeCloseTo((canopy?.radiusX ?? 0) * 0.96)
+  expect(shadow?.radiusY).toBeCloseTo((canopy?.radiusY ?? 0) * 0.96)
 })

@@ -20,6 +20,7 @@ import kidsPolishUrl from '@/assets/environments/kids-room/polish.webp?url&no-in
 import { POLISH_TEXTURE_SIZE, POLISH_CELLS, validatePolishAtlas } from './environmentPolishAtlas'
 import { createGroundTileRandom, GROUND_TILE_SIZE } from './groundTexture'
 import { buildRoadTextureStrip, ROAD_TEXTURE_VARIANTS, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES, validateRoadAtlasDimensions } from './roadTextureVariants'
+import { finishRoadMaterial, gradeDayGround } from './daylightMaterials'
 import { paintOrganicGround, type OrganicGroundTheme } from './organicGroundDetails'
 import { createElevationMaterials, elevationMaterialForLevel, type ElevationMaterials } from './elevationMaterials'
 
@@ -88,6 +89,16 @@ function extract(image: HTMLImageElement, size: number, column: number, row: num
   return canvas
 }
 
+function groundArtwork(image: HTMLImageElement, environment: TrackEnvironmentId, night: boolean): HTMLCanvasElement {
+  const canvas = extract(image, GROUND_ART_SIZE, 0, 0, night)
+  if (!night) {
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Missing ground artwork context')
+    gradeDayGround(context, environment)
+  }
+  return canvas
+}
+
 /** Preserve the old material scale for elevation and shoreline patterns. */
 function groundMaterial(source: HTMLCanvasElement): HTMLCanvasElement {
   const { canvas, context } = createArtCanvas(GROUND_TILE_SIZE)
@@ -106,7 +117,7 @@ function tint(source: HTMLCanvasElement, color: string): HTMLCanvasElement {
 }
 
 /** Bake once at boot; the world-tile cache and GPU layer count stay unchanged. */
-function roadStrip(source: HTMLCanvasElement): HTMLCanvasElement {
+function roadStrip(source: HTMLCanvasElement, environment: TrackEnvironmentId, surface: SurfaceId): HTMLCanvasElement {
   const sourceContext = source.getContext('2d')
   if (!sourceContext) throw new Error('Canvas 2D is unavailable for road artwork')
   const size = source.width
@@ -115,12 +126,13 @@ function roadStrip(source: HTMLCanvasElement): HTMLCanvasElement {
   const strip = context.createImageData(canvas.width, canvas.height)
   strip.data.set(buildRoadTextureStrip(pixels.data, size))
   context.putImageData(strip, 0, 0)
+  finishRoadMaterial(context, environment, surface)
   return canvas
 }
 
-function roadAtlas(image: HTMLImageElement): Readonly<Record<'day' | 'night', EnvironmentBitmapArt['road']>> {
+function roadAtlas(image: HTMLImageElement, environment: TrackEnvironmentId): Readonly<Record<'day' | 'night', EnvironmentBitmapArt['road']>> {
   validateRoadAtlasDimensions(image.naturalWidth, image.naturalHeight)
-  const cell = (surface: SurfaceId) => roadStrip(extract(image, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES.indexOf(surface), 0, false))
+  const cell = (surface: SurfaceId) => roadStrip(extract(image, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES.indexOf(surface), 0, false), environment, surface)
   const day = { street: cell('street'), dirt: cell('dirt'), ice: cell('ice') }
   // Bake the costly three-variant strip only once per surface. Night
   // lighting is a single color pass over the same finished strip.
@@ -140,7 +152,7 @@ const polish = (image: HTMLImageElement, night: boolean) => {
 
 function buildDesert(night: boolean, desertGround: HTMLImageElement, desertPolish: HTMLImageElement, desertRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
   const detail = polish(desertPolish, night)
-  const highResolutionGround = extract(desertGround, GROUND_ART_SIZE, 0, 0, night)
+  const highResolutionGround = groundArtwork(desertGround, 'desert', night)
   const ground = groundMaterial(highResolutionGround)
   return {
     elevationMaterials: createElevationMaterials(ground, {
@@ -160,7 +172,7 @@ function buildDesert(night: boolean, desertGround: HTMLImageElement, desertPolis
 
 function buildCity(night: boolean, cityGround: HTMLImageElement, cityPolish: HTMLImageElement, cityRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
   const detail = polish(cityPolish, night)
-  const highResolutionGround = extract(cityGround, GROUND_ART_SIZE, 0, 0, night)
+  const highResolutionGround = groundArtwork(cityGround, 'cityscape', night)
   const cobble = groundMaterial(highResolutionGround)
   return {
     elevationMaterials: createElevationMaterials(cobble, {
@@ -181,7 +193,7 @@ function buildCity(night: boolean, cityGround: HTMLImageElement, cityPolish: HTM
 function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: HTMLImageElement, kidsRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
   const detail = polish(kidsPolish, night)
   // The new source is already royal blue; preserve its original fiber detail.
-  const highResolutionGround = extract(kidsGround, GROUND_ART_SIZE, 0, 0, night)
+  const highResolutionGround = groundArtwork(kidsGround, 'kids-room', night)
   const ground = groundMaterial(highResolutionGround)
   return {
     elevationMaterials: createElevationMaterials(ground, {
@@ -199,6 +211,13 @@ function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: HTM
   }
 }
 
+function loadSnowArt(snow: HTMLImageElement, snowGround: HTMLImageElement): void {
+  if (snowGround.naturalWidth !== 1024 || snowGround.naturalHeight !== 1024) throw new Error('Unexpected snow ground dimensions')
+  snowGroundArtwork = { day: extract(snowGround, 1024, 0, 0, false), night: extract(snowGround, 1024, 0, 0, true) }
+  if (snow.naturalWidth !== 512 || snow.naturalHeight !== 512) throw new Error('Unexpected snow atlas dimensions')
+  snowArtwork = snow
+}
+
 export function loadEnvironmentBitmapArt(): Promise<void> {
   loading ??= Promise.all([
     loadImage(materialsUrl), loadImage(patchesUrl),
@@ -207,10 +226,7 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     loadImage(meadowPolishUrl), loadImage(desertPolishUrl), loadImage(cityPolishUrl), loadImage(kidsPolishUrl), loadImage(snowUrl), loadImage(snowGroundUrl),
   ]).then(([materials, patches, meadowGround, desertGround, cityGround, kidsGround,
     meadowRoad, desertRoad, cityRoad, kidsRoad, meadowPolish, desertPolish, cityPolish, kidsPolish, snow, snowGround]) => {
-    if (snowGround.naturalWidth !== 1024 || snowGround.naturalHeight !== 1024) throw new Error('Unexpected snow ground dimensions')
-    snowGroundArtwork = { day: extract(snowGround, 1024, 0, 0, false), night: extract(snowGround, 1024, 0, 0, true) }
-    if (snow.naturalWidth !== 512 || snow.naturalHeight !== 512) throw new Error('Unexpected snow atlas dimensions')
-    snowArtwork = snow
+    loadSnowArt(snow, snowGround)
     for (const [name, image] of [['Meadow', meadowGround], ['Desert', desertGround], ['Cityscape', cityGround], ['Kids’ Room', kidsGround]] as const) {
       if (image.naturalWidth !== GROUND_ART_SIZE || image.naturalHeight !== GROUND_ART_SIZE) {
         throw new Error(`Unexpected ${name} ground artwork dimensions`)
@@ -223,12 +239,12 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     for (const image of [meadowPolish, desertPolish, cityPolish, kidsPolish]) {
       validatePolishAtlas(image.naturalWidth, image.naturalHeight)
     }
-    const meadowRoads = roadAtlas(meadowRoad)
-    const desertRoads = roadAtlas(desertRoad)
-    const cityRoads = roadAtlas(cityRoad)
-    const kidsRoads = roadAtlas(kidsRoad)
+    const meadowRoads = roadAtlas(meadowRoad, 'grass')
+    const desertRoads = roadAtlas(desertRoad, 'desert')
+    const cityRoads = roadAtlas(cityRoad, 'cityscape')
+    const kidsRoads = roadAtlas(kidsRoad, 'kids-room')
     const build = (night: boolean): MeadowBitmapArt => {
-      const highResolutionGround = extract(meadowGround, GROUND_ART_SIZE, 0, 0, night)
+      const highResolutionGround = groundArtwork(meadowGround, 'grass', night)
       const ground = groundMaterial(highResolutionGround)
       const detail = polish(meadowPolish, night)
       return {
@@ -287,6 +303,7 @@ export function paintBitmapGround(context: CanvasRenderingContext2D, art: Enviro
     context.save()
     context.translate(x, y)
     context.rotate(random() * Math.PI * 2)
+    context.globalAlpha = .52
     context.drawImage(patch, -size / 2, -size / 2, size, size)
     context.restore()
   }

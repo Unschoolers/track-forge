@@ -6,6 +6,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getMeadowBitmapArt, type MeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
 import { registerSceneryAtlas, snowSceneryFrame } from './sceneryAtlasTexture'
+import { registerShadowAtlas, SHADOW_FRAME_SIZE } from './sceneryShadowAtlas'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
 import {
@@ -50,6 +51,22 @@ const TREE_COLORS = {
   },
 } as const
 
+const NIGHT_PROJECTION = .45
+const CANOPY_DEPTH_OFFSET = .01
+const MASK_RADIUS = .48
+const SHADOW_OPACITY = { day: .38, night: .13, ellipse: .30 }
+const TREE_REFERENCE_SIZE = 34
+
+function treeOrientation(tree: Tree, rotation: number) {
+  return tree.season ? { rotation, season: tree.season } : { rotation }
+}
+
+function treeShade(size: number, bitmap: boolean, night: boolean) {
+  if (bitmap && !night) return { radiusX: size * MASK_RADIUS, radiusY: size * MASK_RADIUS, alpha: SHADOW_OPACITY.day }
+  const scale = size / TREE_REFERENCE_SIZE
+  return { radiusX: 14 * scale, radiusY: 7 * scale, alpha: night ? SHADOW_OPACITY.night : SHADOW_OPACITY.ellipse }
+}
+
 /**
  * Builds renderer-neutral scenery primitives. Keeping this pure lets editor
  * and race scenes share the exact same tree shape, lighting, and scale.
@@ -61,18 +78,20 @@ export function buildTreePresentation(
   night: boolean,
   terrainSurface?: TerrainSurface,
   viewBounds?: TreeViewBounds,
+  bitmapShadow = false,
 ): readonly TreePrimitive[] {
   const colors = night ? TREE_COLORS.night : TREE_COLORS.day
+  const shadowScale = night ? NIGHT_PROJECTION : 1
   const shadows: TreePrimitive[] = []
   const canopies: TreePrimitive[] = []
   const highlights: TreePrimitive[] = []
 
   for (const tree of trees) {
     const size = TREE_SIZE * sceneryScale(tree)
-    const factor = size / 34
+    const factor = size / TREE_REFERENCE_SIZE
     const rotation = sceneryRotation(tree)
+    const orientation = treeOrientation(tree, rotation)
     const baseHeight = terrainSurface?.heightAt(tree) ?? 0
-    const shadowScale = night ? 0.45 : 1
     const shadow = terrainSurface
       ? projectSunShadowOntoTerrain(
           tree,
@@ -81,6 +100,7 @@ export function buildTreePresentation(
           shadowScale,
         ).point
       : projectSunShadow(tree, TREE_CANOPY_HEIGHT * factor, shadowScale)
+    const shade = treeShade(size, bitmapShadow, night)
     // Include the scaled canopy and projected shadow in the culling bounds.
     const extent = scenerySquareHalfExtent(TREE_SIZE / 2, tree)
     const canopyVisible = !viewBounds || intersectsEllipse(
@@ -93,8 +113,8 @@ export function buildTreePresentation(
     const shadowVisible = !viewBounds || intersectsEllipse(
       shadow.x,
       shadow.y,
-      14 * factor,
-      7 * factor,
+      shade.radiusX,
+      shade.radiusY,
       viewBounds,
     )
     if (!canopyVisible && !shadowVisible) continue
@@ -102,10 +122,9 @@ export function buildTreePresentation(
       layer: 'shadow',
       x: shadow.x,
       y: shadow.y,
-      radiusX: 14 * factor,
-      radiusY: 7 * factor,
+      ...shade,
+      ...orientation,
       color: colors.shadow,
-      alpha: night ? 0.13 : 0.30,
       baseHeight,
     })
     canopies.push({
@@ -114,8 +133,7 @@ export function buildTreePresentation(
       y: tree.y,
       radiusX: size / 2,
       radiusY: size / 2,
-      rotation,
-      ...(tree.season ? { season: tree.season } : {}),
+      ...orientation,
       color: colors.canopy,
       alpha: 1,
       baseHeight,
@@ -167,34 +185,42 @@ export function renderStaticTreeCanopies(
       layer.addMember({
         x: tree.x, y: tree.y, frame: frameFor(tree),
         originX: 0.5, originY: 0.5, scaleX: tree.radiusX * 2 / width, scaleY: tree.radiusY * 2 / height,
-        rotation: tree.rotation ?? 0,
+        rotation: tree.rotation ?? 0, ...(tree.alpha === 1 ? {} : { alpha: tree.alpha }),
       })
     }
   }
 }
 
+const shadowFrameFor = (item: TreePrimitive) => treeSpriteKind(item.season)
 const treeSprites = new WeakMap<Phaser.GameObjects.Graphics, Phaser.GameObjects.Image[]>()
 
 function renderStaticTreePresentation(
   graphics: Phaser.GameObjects.Graphics,
   canopyGraphics: Phaser.GameObjects.Graphics,
   texture: string,
-  { atlas, bitmap, primitives, frameFor }: {
+  { atlas, bitmap, primitives, frameFor, shadowTexture }: {
     atlas: SceneryAtlasSource | undefined
     bitmap: MeadowBitmapArt['tree'] | undefined
     primitives: readonly TreePrimitive[]
     frameFor: (item: TreePrimitive) => string
+    shadowTexture?: string | undefined
   },
 ): void {
-  for (const shadow of primitives) {
-    if (shadow.layer !== 'shadow') continue
-    graphics.fillStyle(shadow.color, shadow.alpha)
-    graphics.fillEllipse(shadow.x, shadow.y, shadow.radiusX * 2, shadow.radiusY * 2)
+  const shadows = primitives.filter(item => item.layer === 'shadow')
+  if (shadowTexture) {
+    renderStaticTreeCanopies(graphics.scene, shadowTexture, SHADOW_FRAME_SIZE, {
+      height: SHADOW_FRAME_SIZE, depth: graphics.depth, canopies: shadows, frameFor: shadowFrameFor,
+    })
+  } else {
+    for (const shadow of shadows) {
+      graphics.fillStyle(shadow.color, shadow.alpha)
+      graphics.fillEllipse(shadow.x, shadow.y, shadow.radiusX * 2, shadow.radiusY * 2)
+    }
   }
   renderStaticTreeCanopies(graphics.scene, texture,
     atlas ? SCENERY_SPRITE_SIZE : bitmap?.width ?? SCENERY_SPRITE_SIZE,
     { height: atlas ? SCENERY_SPRITE_SIZE : bitmap?.height ?? SCENERY_SPRITE_SIZE,
-    depth: canopyGraphics.depth + 0.01, canopies: primitives.filter(item => item.layer === 'canopy'), frameFor })
+    depth: canopyGraphics.depth + CANOPY_DEPTH_OFFSET, canopies: primitives.filter(item => item.layer === 'canopy'), frameFor })
 }
 
 function renderDynamicTreePresentation(
@@ -202,32 +228,49 @@ function renderDynamicTreePresentation(
   canopyGraphics: Phaser.GameObjects.Graphics,
   texture: string | undefined,
   primitives: readonly TreePrimitive[],
-  frameFor: (item: TreePrimitive) => string,
+  { frameFor, shadowTexture }: {
+    frameFor: (item: TreePrimitive) => string
+    shadowTexture?: string | undefined
+  },
 ): void {
   const sprites = treeSprites.get(graphics) ?? []
   for (const sprite of sprites) sprite.setVisible(false)
   let shown = 0
   for (const primitive of primitives) {
-    if (texture && primitive.layer !== 'shadow') {
-      if (primitive.layer === 'highlight') continue
-      const frame = frameFor(primitive)
-      let sprite = sprites[shown]
-      if (!sprite) {
-        sprite = graphics.scene.add.image(primitive.x, primitive.y, texture, frame).setDepth(canopyGraphics.depth + 0.01)
-        sprites.push(sprite)
-        treeSprites.set(graphics, sprites)
-      }
-      sprite.setTexture(texture, frame).setPosition(primitive.x, primitive.y)
-        .setDisplaySize(primitive.radiusX * 2, primitive.radiusY * 2).setRotation(primitive.rotation ?? 0).setVisible(true)
-      shown++
+    if (texture && primitive.layer === 'highlight') continue
+    const shadow = primitive.layer === 'shadow'
+    const imageTexture = shadow ? shadowTexture : texture
+    const target = shadow ? graphics : canopyGraphics
+    if (!imageTexture) {
+      target.fillStyle(primitive.color, primitive.alpha)
+      target.fillEllipse(primitive.x, primitive.y, primitive.radiusX * 2, primitive.radiusY * 2)
       continue
     }
-    const target = primitive.layer === 'shadow' ? graphics : canopyGraphics
-    target.fillStyle(primitive.color, primitive.alpha)
-    target.fillEllipse(primitive.x, primitive.y, primitive.radiusX * 2, primitive.radiusY * 2)
+    const frame = shadow ? shadowFrameFor(primitive) : frameFor(primitive)
+    const depth = target.depth + Number(!shadow) * CANOPY_DEPTH_OFFSET
+    shown = renderTreeImage(graphics, sprites, shown, primitive, { texture: imageTexture, frame, depth })
   }
+  treeSprites.set(graphics, sprites)
   // Keep only currently authored trees; no growing sprite pool after deletes.
   for (const sprite of sprites.splice(shown)) sprite.destroy()
+}
+
+function renderTreeImage(
+  graphics: Phaser.GameObjects.Graphics,
+  sprites: Phaser.GameObjects.Image[],
+  shown: number,
+  primitive: TreePrimitive,
+  { texture, frame, depth }: { texture: string; frame: string; depth: number },
+): number {
+  let sprite = sprites[shown]
+  if (!sprite) {
+    sprite = graphics.scene.add.image(primitive.x, primitive.y, texture, frame)
+    sprites.push(sprite)
+  }
+  sprite.setTexture(texture, frame).setPosition(primitive.x, primitive.y).setDepth(depth)
+    .setDisplaySize(primitive.radiusX * 2, primitive.radiusY * 2).setRotation(primitive.rotation ?? 0)
+    .setAlpha(primitive.alpha).setVisible(true)
+  return shown + 1
 }
 
 /** Releases the image sprites owned by a graphics layer before its scene ends. */
@@ -236,6 +279,33 @@ export function destroyTreeSprites(graphics: Phaser.GameObjects.Graphics): void 
   if (!sprites) return
   for (const sprite of sprites) sprite.destroy()
   treeSprites.delete(graphics)
+}
+
+function registerTreeTextures(
+  scene: Phaser.Scene,
+  { hasCanopies, atlas, bitmap, night, material }: {
+    hasCanopies: boolean
+    atlas: SceneryAtlasSource | undefined
+    bitmap: MeadowBitmapArt['tree'] | undefined
+    night: boolean
+    material: SurfaceWeathering
+  },
+): { texture: string | undefined; shadowTexture: string | undefined } {
+  let texture: string | undefined
+  if (hasCanopies && atlas) {
+    texture = registerSceneryAtlas(scene, atlas, night, material)
+  } else if (hasCanopies && bitmap) {
+    texture = `trackforge-meadow-tree-${night ? 'night' : 'day'}`
+    if (!scene.textures.exists(texture) && !scene.textures.addCanvas(texture, bitmap)) {
+      throw new Error('Could not register tree artwork')
+    }
+  }
+  const shadowTexture = hasCanopies && !night && atlas ? registerShadowAtlas(scene, atlas) : undefined
+  return { texture, shadowTexture }
+}
+
+function legacyTreeBitmap(environment: TrackEnvironmentId, night: boolean) {
+  return environment === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
 }
 
 export function renderTrees(
@@ -254,26 +324,21 @@ export function renderTrees(
   graphics.clear()
   if (canopyGraphics !== graphics) canopyGraphics.clear()
   const atlas = trees.length ? getSceneryAtlas('tree', night) : undefined
-  const bitmap = !atlas && environment === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
-  const primitives = buildTreePresentation(trees, night, terrainSurface, viewBounds)
+  const bitmap = atlas ? undefined : legacyTreeBitmap(environment, night)
+  const bitmapShadow = !night && !!atlas
+  const primitives = buildTreePresentation(trees, night, terrainSurface, viewBounds, bitmapShadow)
   const hasCanopies = primitives.some(item => item.layer === 'canopy')
-  let texture: string | undefined
-  if (hasCanopies && atlas) {
-    texture = registerSceneryAtlas(graphics.scene, atlas, night, material)
-  } else if (hasCanopies && bitmap) {
-    texture = `trackforge-meadow-tree-${night ? 'night' : 'day'}`
-    if (!graphics.scene.textures.exists(texture) && !graphics.scene.textures.addCanvas(texture, bitmap)) {
-      throw new Error('Could not register tree artwork')
-    }
-  }
+  const { texture, shadowTexture } = registerTreeTextures(graphics.scene, {
+    hasCanopies, atlas, bitmap, night, material,
+  })
   const frameFor = (item: TreePrimitive) => {
     if (!atlas) return '__BASE'
     const kind = treeSpriteKind(item.season)
     return material === 'snow' ? snowSceneryFrame(kind, item) : kind
   }
   if (texture && staticGpuBatch) {
-    renderStaticTreePresentation(graphics, canopyGraphics, texture, { atlas, bitmap, primitives, frameFor })
+    renderStaticTreePresentation(graphics, canopyGraphics, texture, { atlas, bitmap, primitives, frameFor, shadowTexture })
     return
   }
-  renderDynamicTreePresentation(graphics, canopyGraphics, texture, primitives, frameFor)
+  renderDynamicTreePresentation(graphics, canopyGraphics, texture, primitives, { frameFor, shadowTexture })
 }

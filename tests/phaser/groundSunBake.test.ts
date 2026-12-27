@@ -23,6 +23,24 @@ describe('fixed ground sunlight bake', () => {
     expect(east[4]).toBe(west[0])
   })
 
+  it('adds warm highlights and cool shade without changing alpha', () => {
+    const normals = new Uint8ClampedArray([204, 128, 230, 255, 52, 128, 230, 255])
+    const diffuse = new Uint8ClampedArray([100, 100, 100, 170, 100, 100, 100, 190])
+    shadeGroundPixels(diffuse, normals, config)
+    expect(diffuse[0]).toBeGreaterThan(diffuse[1] ?? 0)
+    expect(diffuse[1]).toBeGreaterThan(diffuse[2] ?? 0)
+    expect(diffuse[4]).toBeLessThan(diffuse[5] ?? 0)
+    expect(diffuse[5]).toBeLessThan(diffuse[6] ?? 0)
+    expect(diffuse[3]).toBe(170)
+    expect(diffuse[7]).toBe(190)
+  })
+
+  it('keeps directional color neutral when lighting strength is zero', () => {
+    const diffuse = new Uint8ClampedArray([90, 110, 130, 200])
+    shadeGroundPixels(diffuse, new Uint8ClampedArray([204, 128, 230, 255]), { angle: 0, intensity: 0, ambient: .5 })
+    expect([...diffuse]).toEqual([90, 110, 130, 200])
+  })
+
   it('rejects mismatched texture data', () => {
     expect(() => shadeGroundPixels(new Uint8ClampedArray(4), new Uint8ClampedArray(8), config)).toThrow(RangeError)
   })
