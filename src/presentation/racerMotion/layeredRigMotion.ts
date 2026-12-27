@@ -1,5 +1,6 @@
 import type { LayeredRigLayer, LayeredRigManifest } from './layeredRigFormat.js'
 import { chestMotion, chestSide, MAX_CHEST_MOTION } from './layeredRigChest.js'
+import { layeredRigBlinkAmount, prepareLayeredRigBlink, type LayeredRigBlink } from './layeredRigBlink.js'
 
 export const LAYERED_RIG_REACTION_MS = 2400
 const IDLE_PERIOD_MS = 5200
@@ -28,6 +29,8 @@ export interface LayeredRigMeshFrame {
   readonly uv: Float32Array
   readonly indices: Uint32Array
   readonly positions: Float32Array
+  readonly blink?: LayeredRigBlink
+  blinkAmount?: number
 }
 
 type Transform = { cosine: number; sine: number; x: number; y: number }
@@ -130,6 +133,7 @@ function prepareJoints(layer: LayeredRigLayer, delay: number): readonly Prepared
 function prepare(layer: LayeredRigLayer, parent: PreparedLayer | undefined): PreparedLayer {
   const delay = parent ? Math.min(MAX_DELAY_MS, parent.delay + FOLLOW_DELAY_MS) : 0
   const joints = prepareJoints(layer, delay)
+  const blink = prepareLayeredRigBlink(layer)
   const vertices = (layer.mesh.positions ?? layer.mesh.vertices).map(([u, v]) => {
     const x = layer.x + u * layer.width
     const y = layer.y + v * layer.height
@@ -143,6 +147,7 @@ function prepare(layer: LayeredRigLayer, parent: PreparedLayer | undefined): Pre
       uv: new Float32Array(layer.mesh.vertices.flatMap(pair => [...pair])),
       indices: new Uint32Array(layer.mesh.triangles.flatMap(triangle => [...triangle])),
       positions: new Float32Array(vertices.length * COORDS_PER_VERTEX),
+      ...(blink ? { blink, blinkAmount: 0 } : {}),
     },
     transform: { cosine: 1, sine: 0, x: 0, y: 0 },
     offsets: new Float32Array(joints.length),
@@ -215,7 +220,7 @@ function writeFrame(current: PreparedLayer, source: LayeredRigManifest['source']
 }
 
 /** Deterministic source-space hierarchy and localized flexible mesh regions.
- * Only position buffers are rewritten; texture UVs stay attached to the artwork.
+ * Position buffers follow body motion; eye markers supply a localized texture warp.
  * The manifest owns draw order, which is also parent-before-child order.
  */
 export function createLayeredRigMotion(manifest: LayeredRigManifest) {
@@ -231,11 +236,16 @@ export function createLayeredRigMotion(manifest: LayeredRigManifest) {
   return {
     meshes: frames,
     rest(): readonly LayeredRigMeshFrame[] {
-      for (const current of prepared) writeFrame(current, manifest.source, true)
+      for (const current of prepared) {
+        if (current.frame.blink) current.frame.blinkAmount = 0
+        writeFrame(current, manifest.source, true)
+      }
       return frames
     },
     sample(elapsed: number, tapAt?: number): readonly LayeredRigMeshFrame[] {
+      const blink = layeredRigBlinkAmount(elapsed, tapAt)
       for (const current of prepared) {
+        if (current.frame.blink) current.frame.blinkAmount = blink
         transformLayer(current, angleAt(current.layer.animation, elapsed, current.delay, tapAt))
         updateJointOffsets(current, elapsed, tapAt)
         writeFrame(current, manifest.source, false)
