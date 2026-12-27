@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest'
 import { requireFixture } from '../fixtures/requireFixture'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
-import { buildRoadPath } from '@/domain/track/pathBuilder'
+import { buildRoadPath, nearestPathPoint } from '@/domain/track/pathBuilder'
 import { createRace } from '@/domain/race/raceFactory'
 import { stepRace } from '@/domain/race/raceEngine'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
-import { LaneMonitor } from '../../qa/lanes/monitor'
+import { splitStage } from '../fixtures/splitStage'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { LaneMonitor, sampleLaneVehicle } from '../../qa/lanes/monitor'
 
 const track = createStarterTrack(asTrackId('lane-monitor'), 1)
 const path = buildRoadPath(track.points, track.terrain)
@@ -60,6 +62,18 @@ function observeFor(
 }
 
 describe('AI lane monitor', () => {
+	it('counts connected fork pavement before a driver commits to an arm', () => {
+		const stage = splitStage()
+		const { path } = buildTrackGeometry(stage)
+		const race = createRace({ ...stage, path, playerCar: 'blue', difficulty: 'normal', laps: 1 })
+		const branch = requireFixture(path.splits?.[0])
+		const { x, y } = requireFixture(branch.path.points.find(point => point.y < -50))
+		const pathIndex = requireFixture(nearestPathPoint(path, { x, y })).index
+		const vehicle = { ...requireFixture(race.vehicles[0]), x, y, pathIndex }
+		expect(vehicle.splitArm).toBeUndefined()
+		expect(sampleLaneVehicle(race, vehicle).onRoad).toBe(true)
+	})
+
 	it('inspects a finishing frame for an implausible path jump', () => {
 		const race = fixture()
 		const point = requireFixture(path.points[2])
