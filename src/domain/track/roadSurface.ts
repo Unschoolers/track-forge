@@ -269,17 +269,11 @@ function createTerrainSampler(terrain: TerrainSurface) {
   }
 }
 
-export function buildRoadSurfaceProfile(
-  path: RoadStructurePath,
-  terrainSurface: TerrainSurface,
-  reversed = false,
-): RoadSurfaceProfile {
-  const jumpDirection = path.closed && reversed ? -1 : 1
-  const structure = buildRoadStructureProfile(path, jumpDirection)
-  const bases = new Map<number, RampBase>()
-  const jumpLips = buildJumpLips(path, terrainSurface, structure, jumpDirection)
-    .map(lip => supportCrest(path, terrainSurface, lip, bases))
-  const composed = path.points.map((point, index) => {
+function composeRoadSamples(
+  path: RoadStructurePath, terrainSurface: TerrainSurface, structure: StructureProfile,
+  bases: ReadonlyMap<number, RampBase>,
+): ComposedSurfaceSample[] {
+  return path.points.map((point, index) => {
     const terrainHeight = terrainSurface.heightAt(point)
     const relative = structure.at(index)
     const structureHeight = relative.height + deckLift(bases.get(index), 0, terrainHeight)
@@ -291,6 +285,19 @@ export function buildRoadSurfaceProfile(
       structureRunId: relative.runId,
     }
   })
+}
+
+export function buildRoadSurfaceProfile(
+  path: RoadStructurePath,
+  terrainSurface: TerrainSurface,
+  reversed = false,
+): RoadSurfaceProfile {
+  const jumpDirection = path.closed && reversed ? -1 : 1
+  const structure = buildRoadStructureProfile(path, jumpDirection)
+  const bases = new Map<number, RampBase>()
+  const jumpLips = buildJumpLips(path, terrainSurface, structure, jumpDirection)
+    .map(lip => supportCrest(path, terrainSurface, lip, bases))
+  const composed = composeRoadSamples(path, terrainSurface, structure, bases)
   const jumpRuns = new Map(structure.runs.filter(run => run.kind === 'jump').map(run => [run.id, run]))
   const jumpLipIndex = createJumpLipIndex(path, jumpLips)
   const calculateGrade = createGradeSampler(path, composed, jumpRuns, jumpDirection)

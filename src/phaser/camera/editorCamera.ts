@@ -149,8 +149,14 @@ export function applyEditorCameraAction(
   )
   // Reaching the floor must not unexpectedly recenter a manually panned view.
   if (action === 'zoom-out' && zoom === camera.zoom) return camera
-  let nearest = { ...camera, zoom }
-  if (action === 'zoom-in' || points.length === 0 || zoom > 1) return nearest
+  const next = { ...camera, zoom }
+  if (action === 'zoom-in' || points.length === 0 || zoom > 1) return next
+  return nearestUncoveredView(next, points, viewport)
+}
+
+function nearestUncoveredView(camera: EditorCamera, points: readonly Vector2[], viewport: EditorViewport): EditorCamera {
+  const { zoom } = camera
+  let nearest = camera
 
   const bounds = trackBounds(points)
   let nearestDistance = Infinity

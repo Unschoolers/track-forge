@@ -187,6 +187,12 @@ export function createEditorStatus(
   const issues = editorIssues(state, geometry.path)
   const action = state.editorUi?.cameraRequest?.action
   if (issues.length) return issueStatus(issues, typeof action === 'object' ? action.issueIndex : 0, camera)
+  return standardStatus(state)
+}
+
+function standardStatus(
+  state: Pick<AppSnapshot, 'currentTrack' | 'editor' | 'notice'> & Partial<Pick<AppSnapshot, 'editorUi'>>,
+): HTMLElement {
   const status = element(
     'div',
     'status-pill',
