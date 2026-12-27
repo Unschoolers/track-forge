@@ -12,6 +12,7 @@ interface JumpTakeoff {
 
 function sampleJumpTakeoff(path: RoadPath, lip: JumpLip, crossing: Vector2, longitudinalSpeed: number): JumpTakeoff {
   const height = path.roadSurface.atSegmentEnd(lip.beforeIndex, crossing, lip.direction).height
+  if (lip.crestHeight !== undefined) return { height, grade: lip.grade, longitudinalSpeed }
   const previous = {
     x: crossing.x - lip.tangent.x * lip.segmentLength,
     y: crossing.y - lip.tangent.y * lip.segmentLength,
