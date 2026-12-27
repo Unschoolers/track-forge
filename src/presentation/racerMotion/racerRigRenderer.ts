@@ -1,4 +1,5 @@
 import type { LayeredRigMeshFrame } from './layeredRigMotion'
+import { createLayeredBlinkUniforms, LAYERED_BLINK_FRAGMENT_SOURCE } from './layeredRigBlinkShader.js'
 
 const VERTEX_SOURCE = `
 attribute vec2 a_position;
@@ -32,14 +33,14 @@ function compile(gl: WebGLRenderingContext, kind: number, source: string): WebGL
   throw new Error(message || 'Could not compile the racer preview shader.')
 }
 
-function link(gl: WebGLRenderingContext): WebGLProgram {
+function link(gl: WebGLRenderingContext, fragmentSource = FRAGMENT_SOURCE): WebGLProgram {
   const program = gl.createProgram()
   if (!program) throw new Error('Could not allocate the racer preview program.')
   let vertex: WebGLShader | null = null
   let fragment: WebGLShader | null = null
   try {
     vertex = compile(gl, gl.VERTEX_SHADER, VERTEX_SOURCE)
-    fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SOURCE)
+    fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource)
     gl.attachShader(program, vertex)
     gl.attachShader(program, fragment)
     gl.linkProgram(program)
@@ -267,7 +268,8 @@ export function createLayeredRacerRigRenderer(
   images: ReadonlyMap<string, HTMLImageElement>,
 ) {
   const gl = contextFor(canvas)
-  const program = link(gl)
+  const program = link(gl, LAYERED_BLINK_FRAGMENT_SOURCE)
+  const applyBlink = createLayeredBlinkUniforms(gl, program)
   const locations = { position: gl.getAttribLocation(program, 'a_position'), uv: gl.getAttribLocation(program, 'a_uv') }
   let layers: LayerResources[]
   try {
@@ -302,7 +304,10 @@ export function createLayeredRacerRigRenderer(
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
       for (const layer of layers) {
-        if (isolate === undefined || layer.frame.id === isolate) drawLayer(gl, layer, locations)
+        if (isolate === undefined || layer.frame.id === isolate) {
+          applyBlink(layer.frame)
+          drawLayer(gl, layer, locations)
+        }
       }
       gl.disable(gl.BLEND)
     },
