@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { raceTreeCanopyTint, renderStaticTreeCanopies, renderTrees, type TreePrimitive } from '@/phaser/rendering/treeRenderer'
+import { raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { snowSceneryFrame } from '@/phaser/rendering/sceneryAtlasTexture'
 
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
   ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(),
@@ -37,6 +39,50 @@ describe('static race tree GPU batches', () => {
 })
 
 describe('race canopy grading', () => {
+  it.each([{ night: false, material: 'none' }, { night: false, material: 'snow' }, { night: true, material: 'none' }] as const)(
+    'shares summer shapes between canopy and projected shadow without extra batches ($night / $material)',
+    ({ night, material }) => {
+      const canopyMembers = vi.fn((_member: { frame: string; x: number; y: number }) => undefined)
+      const shadowMembers = vi.fn((_member: { frame: string; x: number; y: number }) => undefined)
+      const spriteGPULayer = vi.fn((texture: string) => ({
+        addMember: texture === 'tree' ? canopyMembers : shadowMembers,
+        setDepth: vi.fn().mockReturnThis(),
+      }))
+      const scene = { add: { spriteGPULayer } }
+      const fillEllipse = vi.fn()
+      const graphics = { depth: 1, clear: vi.fn(), scene, fillStyle: vi.fn(), fillEllipse } as unknown as Phaser.GameObjects.Graphics
+      renderTrees(graphics, samplePositions, night, { staticGpuBatch: true, material })
+
+      const frames = samplePositions.map(raceTreeSpriteKind)
+      expect(new Set(frames)).toHaveProperty('size', 3)
+      expect(canopyMembers.mock.calls.map(([member]) => member.frame)).toEqual(material === 'snow'
+        ? samplePositions.map(tree => snowSceneryFrame(raceTreeSpriteKind(tree), tree)) : frames)
+      expect(canopyMembers.mock.calls.map(([member]) => ({ x: member.x, y: member.y }))).toEqual(samplePositions)
+      if (night) {
+        expect(spriteGPULayer.mock.calls).toEqual([['tree', samplePositions.length]])
+        expect(fillEllipse).toHaveBeenCalledTimes(samplePositions.length)
+      } else {
+        expect(spriteGPULayer.mock.calls).toEqual([['shadow', samplePositions.length], ['tree', samplePositions.length]])
+        expect(shadowMembers.mock.calls.map(([member]) => member.frame)).toEqual(frames)
+        expect(shadowMembers.mock.calls.map(([member]) => ({ x: member.x, y: member.y }))).not.toEqual(samplePositions)
+      }
+    },
+  )
+
+  it('keeps existing art in the editor even at coordinates selecting a new race canopy', () => {
+    const tree = samplePositions.find(tree => raceTreeSpriteKind(tree) !== 'tree')
+    if (!tree) throw new Error('Missing variant placement')
+    const sprite = {
+      setTexture: vi.fn().mockReturnThis(), setPosition: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(),
+      setDisplaySize: vi.fn().mockReturnThis(), setRotation: vi.fn().mockReturnThis(), setAlpha: vi.fn().mockReturnThis(),
+      setVisible: vi.fn().mockReturnThis(),
+    }
+    const scene = { add: { image: vi.fn(() => sprite) } }
+    const graphics = { depth: 1, clear: vi.fn(), scene } as unknown as Phaser.GameObjects.Graphics
+    renderTrees(graphics, [tree], false)
+    expect(sprite.setTexture.mock.calls).toEqual([['shadow', 'tree'], ['tree', 'tree']])
+  })
+
   it('varies repeated placements but remains stable when ordering or culling changes', () => {
     const tints = samplePositions.map(tree => raceTreeCanopyTint(tree, false, 'none'))
     expect(new Set(tints).size).toBeGreaterThan(3)

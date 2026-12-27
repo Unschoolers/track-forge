@@ -11,8 +11,8 @@ import { chunkRaceLampPosts } from '@/phaser/rendering/raceTerrainChunks'
 import { getNightHeadlightBeam, NIGHT_HEADLIGHT, NIGHT_LIGHTING } from '@/presentation/nightLighting'
 import { buildHeadlightMesh, RACE_BEAM_SCALE, type HeadlightBlocker, type HeadlightMesh } from './headlightOcclusion'
 
-// Race uses additive blending; keep its exposure below the flyover's normal
-// alpha compositing without changing the shared headlight texture.
+// Race uses additive blending in clear/snow and screen over wet asphalt;
+// retain a lower exposure than the flyover without changing the shared texture.
 type NightStorm = Exclude<SurfaceWeathering, 'none'>
 
 const RACE_BEAM_ALPHA = { clear: 0.67, wet: 0.52, snow: 0.54 } as const

@@ -258,7 +258,7 @@ export class RaceScene extends Phaser.Scene {
     this.raceEffectLayers = [ground, { ...ground, raised: true }]
     if (night) {
       const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
-      this.nightBeamRenderer = new NightBeamRenderer(this, Phaser.BlendModes.ADD, surface === 'none' ? undefined : surface)
+      this.nightBeamRenderer = new NightBeamRenderer(this, surface === 'wet' ? Phaser.BlendModes.SCREEN : Phaser.BlendModes.ADD, surface === 'none' ? undefined : surface)
       this.vehicleLights = new VehicleLightRenderer(this, Phaser.BlendModes.ADD)
     }
   }

@@ -7,7 +7,7 @@ import { paintHarborOilSlicks } from './harborOilSlicks'
 import { createArtCanvas, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { builtRimWriter, paintShorelineDetails, type ShorelineDetailColors } from './shorelineDetails'
 import { shorelineVariation } from './shorelineMaterials'
-import { type BankSegment, type TerrainBitmapItem, WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS, appendTriangle, repeatPattern, terrainPattern } from './terrainBitmapPrimitives'
+import { type BankSegment, type TerrainBitmapItem, WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS, appendTriangle, repeatPattern } from './terrainBitmapPrimitives'
 
 const FIELD_STEP = 2
 // Include the bilinear interpolation neighbors on both sides of a tile seam.
@@ -16,6 +16,7 @@ const FIELD_SIZE = (GROUND_TILE_SIZE + 2 * FIELD_INSET) / FIELD_STEP
 const FIELD_WORLD_SIZE = FIELD_SIZE * FIELD_STEP
 const FIELD_RADIUS_SQUARED = WATER_SHALLOW_RADIUS ** 2
 const GLINT_CELL = 48
+const WATER_WORLD_UNIT_PER_TEXEL = .5
 
 type WaterArt = Pick<EnvironmentBitmapArt, 'terrainPalette' | 'sand' | 'water'>
 type Color = readonly [number, number, number]
@@ -262,12 +263,19 @@ function naturalShoreColors(colors: ShorelineDetailColors, { environment, snow, 
   return { stone: FROST_STONE[terrain][night ? 'night' : 'day'], frost: true }
 }
 
+/** Preserve two texels per world unit regardless of the material's repeat span. */
+export function waterSurfacePattern(context: Pick<CanvasRenderingContext2D, 'createPattern'>, source: HTMLCanvasElement): CanvasPattern {
+  const pattern = repeatPattern(context, source)
+  pattern.setTransform({ a: WATER_WORLD_UNIT_PER_TEXEL, d: WATER_WORLD_UNIT_PER_TEXEL })
+  return pattern
+}
+
 function paintWater(context: CanvasRenderingContext2D, water: readonly Extract<TerrainBitmapItem, { kind: 'water' }>[], art: WaterArt, tile: GroundTile,
   { snow, night, field }: ShoreWeather & { field: Float32Array | undefined }): void {
   context.save()
   context.beginPath()
   for (const item of water) appendTriangle(context, item.triangle)
-  context.fillStyle = terrainPattern(context, art.water)
+  context.fillStyle = waterSurfacePattern(context, art.water)
   context.fill()
   context.clip()
   context.fillStyle = art.terrainPalette.deepGlaze

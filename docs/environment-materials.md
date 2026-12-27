@@ -145,9 +145,20 @@ presentation-only revert; no serialized track changes.
 
 During baking, each water tile samples the nearest shoreline on a two-unit
 grid with one extra sample on every side. World position varies bank width,
-wetness and the transition to deep water. The canonical water mask clips
-the water, reflections and slicks. The flyover fills those same contours
-with the even-odd rule so islands and narrow channels survive at preview scale.
+wetness and the transition to deep water. Meadow's offline-baked 1024 × 1024
+water swatch softly blends twenty-five seeded, wrapped transforms of the
+original Meadow artwork with a quieter emerald/turquoise depth field. This
+retains its painted detail without the old single 256-unit curl pattern or
+dense scratch-like highlights.
+It samples at the same two texels per world unit as the other water swatches
+but doubles the repeat span to 512 world units; the same canvas is reused for
+day and night. The other themes retain their original 512 px swatches. The new
+104 KiB bundled asset adds 3 MiB of retained decoded material backing but no
+additional race atlas region, render pass or per-frame draw. Regenerate it
+with `node scripts/generate-meadow-water.mjs` from the unchanged
+`terrain/water.webp` source atlas (offline ImageMagick with WebP).
+The canonical water mask clips the water, reflections and slicks. The flyover
+fills those same contours with the even-odd rule so islands and narrow channels survive at preview scale.
 
 At the existing Medium/High WebGL gates, clear daytime water can show up to
 twelve pooled directional wavelets beneath roads and bridges; rain uses
@@ -394,13 +405,13 @@ Medium and High draw the full ground tile every 256 world units. Race roads shar
 
 Existing tracks pick up the lighting pass automatically. At artwork load, each environment grades its daytime ground and road materials. Meadow's ground uses a muted warm-neutral grade; water, sand and roads retain their separate finishes. The road shading goes across the strip so it follows bends without a seam at the end of a repeat. Night uses its existing tint over the new road finish. The Medium and High daytime race ground bake warms sun-facing normals and cools shaded ones.
 
-Phaser reuses the source silhouettes of the 18 props and four tree seasons. Each environment and the shared trees get one lazy, softly filtered 96 px mask per frame. All five sheets together use 792 KiB of raw RGBA pixels, excluding driver overhead and backing canvases. Scenery uses two pooled quads per visible prop for contact and projected shade in place of its daytime ellipse. Trees use the existing terrain projection and a separate static batch per 512 canopies in WebGL races. At batch creation, a stable coordinate hash selects a restrained tint from the canopy's seasonal palette (muted for night and snow). It changes neither authored transforms, alpha silhouettes, nor shadow masks, and requires no new texture, draw call or per-frame update. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview.
+Phaser reuses the source silhouettes of the 18 props and six tree frames across four seasons. Each environment and the shared trees get one lazy, softly filtered 96 px mask per frame. All five sheets together use 864 KiB of raw RGBA pixels, excluding driver overhead and backing canvases. Scenery uses two pooled quads per visible prop for contact and projected shade in place of its daytime ellipse. Trees use the existing terrain projection and a separate static batch per 512 canopies in WebGL races. At batch creation, a stable coordinate hash selects a restrained tint from the canopy's seasonal palette (muted for night and snow). The live static WebGL race also chooses one of three summer canopy shapes using a separate stable coordinate hash; the corresponding shadow, weathered frame and wet reflection reuse that choice. Spring, autumn and winter retain their existing cells. The expanded shared 512 × 768 sheet adds 512 KiB of decoded RGBA backing per color atlas (2 MiB per four-slot snow atlas). Neither hash changes authored transforms, collision, or simulation random streams, and neither introduces extra draw calls or per-frame updates. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview.
 
 No new authored placements, physics, track fields or gameplay lights are required. Revert the presentation changes to roll back. Compare matched daytime races at Medium on a 120 Hz device, including sparse desert and dense city tracks. Inspect frame intervals during camera movement as well as first-load costs.
 
 ### Daytime light and road edges
 
-The editor, flyover and race sample one world-aligned light field on the eight cached ground tiles. Roads, terrain and bridges use the matching crop with source-atop compositing. This preserves coverage at shorelines and cutouts. The artist sheet supplies dappled grass, dune shade, architectural shadows and window light in that order. Grass and Kids' Room use 42% and 55% of the previous field opacity respectively to keep mottled sunlight secondary to real scenery shadows. Cityscape omits the artificial building-shadow field altogether; its pavement relief, actual authored-prop shadows and road shoulder material remain intact. Desert and night are unchanged. Scenery gets local edge highlights once when its daytime atlas is registered. Existing vehicle lighting and paint finishes stay independent.
+The editor, flyover and race sample one world-aligned light field on the eight cached ground tiles. Roads, terrain and bridges use the matching crop with source-atop compositing. This preserves coverage at shorelines and cutouts. The artist sheet supplies dappled grass, dune shade, architectural shadows and window light in that order. Kids' Room uses 55% of the original field opacity to keep window light secondary to real scenery shadows. Meadow omits the artificial canopy-shadow field after matched full-HD driving comparisons: the existing grass diffuse and normal detail, actual tree and prop shadows, and road shoulders remain intact. Cityscape omits the artificial building-shadow field altogether; its pavement relief, actual authored-prop shadows and road shoulder material remain intact. A 32 KiB periodic diffuse wear mask with shared edge samples adds restrained warm stone variation to the eight existing daytime ground tiles only. It is not a projected shadow and adds no texture upload or drawing during driving. Desert and night are unchanged. Scenery gets local edge highlights once when its daytime atlas is registered. Existing vehicle lighting and paint finishes stay independent.
 
 - `daylight.webp` is 512 × 1040. Each environment occupies two rows of four 128 px cells with a two-pixel wrap gutter above and below the field. The repeat spans 1024 × 512 world units. Negative tile coordinates wrap into the same field.
 - `shoulders.webp` is 512 × 1024. Each environment has a pair of directional 64 px strips with transparent outer gutters. The offline artwork uses soil and clover, desert gravel, city gutters and molded toy edging. Along the road, repeats fit the full circuit length. Both verges paint under the lane texture and clip to land using the authored contours. Bridge and jump spans skip this pass.

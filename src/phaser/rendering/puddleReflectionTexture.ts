@@ -4,7 +4,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { sceneryRotation, sceneryScale, TREE_SIZE } from '@/domain/track/sceneryTransform'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
-import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { getSceneryAtlas, SCENERY_SPRITE_SIZE, raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { lampMirrorSegment, planPuddleReflections, type PuddleReflection, type ReflectionSource } from '@/presentation/puddleReflections'
 import type { MaskPlan } from '@/presentation/wetRoadMask'
 import { buildLampPosts, type LampPost } from './lampPostRenderer'
@@ -13,7 +13,7 @@ type AuthoredScenery = Pick<Track, 'trees' | 'scenery'>
 
 function reflectionSources(track: AuthoredScenery, environment: TrackEnvironmentId): ReflectionSource[] {
   const result: ReflectionSource[] = track.trees.map(tree => ({
-    x: tree.x, y: tree.y, kind: treeSpriteKind(tree.season),
+    x: tree.x, y: tree.y, kind: raceTreeSpriteKind(tree),
     size: TREE_SIZE * sceneryScale(tree), rotation: sceneryRotation(tree),
   }))
   const art = getTrackEnvironment(environment).scenery

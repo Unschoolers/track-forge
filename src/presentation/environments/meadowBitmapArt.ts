@@ -17,11 +17,12 @@ import desertRoadUrl from '@/assets/environments/desert/roads.webp?url&no-inline
 import cityRoadUrl from '@/assets/environments/cityscape/roads.webp?url&no-inline'
 import kidsRoadUrl from '@/assets/environments/kids-room/roads.webp?url&no-inline'
 import waterUrl from '@/assets/environments/terrain/water.webp?url&no-inline'
+import meadowWaterUrl from '@/assets/environments/meadow/water.webp?url&no-inline'
 import slopesUrl from '@/assets/environments/terrain/slopes.webp?url&no-inline'
 import summitsUrl from '@/assets/environments/terrain/summits.webp?url&no-inline'
 import bridgesUrl from '@/assets/environments/terrain/bridges.webp?url&no-inline'
 import groundPatchesUrl from '@/assets/environments/terrain/patches.webp?url&no-inline'
-import { MATERIAL_CELLS, MATERIAL_SIZE, type MaterialSheet, validatePolishAtlas } from './environmentPolishAtlas'
+import { MATERIAL_CELLS, MATERIAL_SIZE, MEADOW_WATER_SIZE, type MaterialSheet, validateMeadowWaterDimensions, validatePolishAtlas } from './environmentPolishAtlas'
 import { createGroundTileRandom, GROUND_TILE_SIZE } from './groundTexture'
 import { buildRoadTextureStrip, ROAD_TEXTURE_VARIANTS, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES, validateRoadAtlasDimensions } from './roadTextureVariants'
 import { finishRoadMaterial, gradeDayGround } from './daylightMaterials'
@@ -165,15 +166,17 @@ async function loadMaterial(kind: MaterialSheet, url: string): Promise<HTMLImage
 }
 
 async function loadTerrainSheets() {
-  const [water, slope, summit, bridge, patch] = await Promise.all([
-    loadMaterial('water', waterUrl), loadMaterial('slope', slopesUrl), loadMaterial('summit', summitsUrl),
+  const [water, meadowWaterImage, slope, summit, bridge, patch] = await Promise.all([
+    loadMaterial('water', waterUrl), loadImage(meadowWaterUrl), loadMaterial('slope', slopesUrl), loadMaterial('summit', summitsUrl),
     loadMaterial('bridge', bridgesUrl), loadMaterial('patch', groundPatchesUrl),
   ])
+  validateMeadowWaterDimensions(meadowWaterImage.naturalWidth, meadowWaterImage.naturalHeight)
+  const meadowWater = extract(meadowWaterImage, MEADOW_WATER_SIZE, 0, 0)
   const sheets = { water, slope, summit, bridge, patch }
   return (environment: TrackEnvironmentId): TerrainDetail => {
     const [x, y] = MATERIAL_CELLS[environment]
     const cell = (kind: MaterialSheet) => extract(sheets[kind], MATERIAL_SIZE[kind], x, y)
-    return { water: cell('water'), slope: cell('slope'), summit: cell('summit'), bridge: cell('bridge'), patch: cell('patch') }
+    return { water: environment === 'grass' ? meadowWater : cell('water'), slope: cell('slope'), summit: cell('summit'), bridge: cell('bridge'), patch: cell('patch') }
   }
 }
 
