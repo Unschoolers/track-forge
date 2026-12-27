@@ -5,6 +5,7 @@ import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 const RAIN_TEXTURE = 'trackforge-weather-rain-v2'
 const SNOW_TEXTURE = 'trackforge-weather-snow-v1'
+const DAY_RAIN_VISIBILITY = 1.14
 
 export interface RainLayerProfile {
   readonly rate: number
@@ -111,6 +112,7 @@ export class FallingPrecipitation {
   constructor(scene: Phaser.Scene, private readonly intensity: number, quality: GraphicsQuality, night: boolean, kind: 'rain' | 'snow') {
     this.style = PRECIPITATION[kind]
     const key = this.style.texture(scene)
+    const visibility = night ? .84 : kind === 'rain' ? DAY_RAIN_VISIBILITY : 1
     this.layers = this.style.layers[quality].map((profile, index) => {
       // Each visual layer owns its sequence. Phaser's min/max emitter ops
       // otherwise consume Math.random(), which is also the production race RNG.
@@ -126,7 +128,7 @@ export class FallingPrecipitation {
           radial: false, speedX: kind === 'rain' ? profile.speed * this.style.windRatio : () => profile.speed * (this.style.windRatio + this.style.gust * Math.sin(this.clock * 1.4) + (random() - .5) * .28),
           speedY: () => profile.speed * (.85 + random() * .30),
           scale: () => profile.scale * (.70 + random() * .60),
-          rotate: this.style.rotation, alpha: () => profile.opacity * (night ? .84 : 1) * (.48 + random() * .52),
+          rotate: this.style.rotation, alpha: () => profile.opacity * visibility * (.48 + random() * .52),
           lifespan: 1200,
           ...(viewport ? { deathZone: { type: 'onEnter', source: viewport } } : {}),
         }).setDepth(WORLD_RENDER_DEPTH.nightLight + 1).setActive(false),

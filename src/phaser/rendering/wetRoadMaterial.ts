@@ -5,11 +5,12 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Track, Vector2 } from '@/domain/model'
 import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
-import { planWetRoadMask, wetRoadQuads, type MaskPlan } from '@/presentation/wetRoadMask'
+import { groundedRoadQuads, planWetRoadMask, wetRoadQuads, type MaskPlan } from '@/presentation/wetRoadMask'
+import { fillRoadPolygon, shoulderLandClip } from '@/presentation/environments/roadShoulder'
 import { buildLampPosts, type LampPost } from './lampPostRenderer'
 import type { VehicleLightTransform } from './vehicleRenderer'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
-import { wetRoadFragment } from './wetRoadShader'
+import { WET_SURFACE, wetRoadFragment } from './wetRoadShader'
 import { createPuddleReflectionTexture } from './puddleReflectionTexture'
 import meadow from '@/assets/normal-maps/environments/meadow/roads.png?url&no-inline'
 import desert from '@/assets/normal-maps/environments/desert/roads.png?url&no-inline'
@@ -26,6 +27,8 @@ const QUALITY = {
 
 type Light = [number, number, number, number]
 const noLight = (): Light => [0, 0, 0, 0]
+const DAMP_FALLBACK = { street: '#293f50', dirt: '#493525', ice: '#7290a1' } as const
+const VERGE_FALLBACK = { grass: '#202417', desert: '#493525', cityscape: '#101a23', 'kids-room': '#302035' } as const
 let maskId = 0
 
 export function preloadWetRoadNormal(scene: Phaser.Scene, environment: TrackEnvironmentId, weather: WeatherId | undefined, quality: GraphicsQuality): void {
@@ -34,23 +37,41 @@ export function preloadWetRoadNormal(scene: Phaser.Scene, environment: TrackEnvi
   if (!scene.textures.exists(key)) scene.load.image(key, NORMALS[environment])
 }
 
-function paintMask(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], plan: MaskPlan): void {
+function paintWetVerges(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], land: Path2D | undefined, color: string): void {
+  context.save()
+  if (land) context.clip(land, 'evenodd')
+  context.fillStyle = color
+  for (const quad of quads) fillRoadPolygon(context, quad.edge)
+  context.restore()
+}
+
+function paintMask(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], plan: MaskPlan,
+  { daylight, fallback }: { daylight: { land: Path2D | undefined } | undefined; fallback: TrackEnvironmentId | undefined }): void {
   const sx = plan.width / plan.extent.x, sy = plan.height / plan.extent.y
   context.setTransform(sx, 0, 0, sy, -plan.origin.x * sx, -plan.origin.y * sy)
+  if (daylight) paintWetVerges(context, quads, daylight.land, fallback ? VERGE_FALLBACK[fallback] : `rgb(0,0,${WET_SURFACE.verge})`)
   for (const quad of quads) {
     const dx = quad.to.x - quad.from.x, dy = quad.to.y - quad.from.y
     const length = Math.hypot(dx, dy)
     if (length <= .001) continue
     const r = Math.round((dx / length * .5 + .5) * 255)
     const g = Math.round((dy / length * .5 + .5) * 255)
-    const [a, b, c, d] = quad.road
-    context.fillStyle = `rgb(${r},${g},255)`
-    context.beginPath()
-    context.moveTo(a.x, a.y); context.lineTo(b.x, b.y)
-    context.lineTo(c.x, c.y); context.lineTo(d.x, d.y)
-    context.closePath()
-    context.fill()
+    context.fillStyle = fallback ? DAMP_FALLBACK[quad.surface] : `rgb(${r},${g},${WET_SURFACE[quad.surface]})`
+    fillRoadPolygon(context, quad.road)
   }
+}
+
+function createWetMask(scene: Phaser.Scene, geometry: TrackGeometry,
+  { size, night, fallback }: { size: number; night: boolean; fallback: TrackEnvironmentId | undefined }) {
+  const quads = night ? wetRoadQuads(geometry) : groundedRoadQuads(geometry)
+  const plan = planWetRoadMask(quads, size, night ? 'road' : 'edge')
+  if (!plan) return undefined
+  const key = `weather-road-mask-${++maskId}`
+  const mask = scene.textures.createCanvas(key, plan.width, plan.height)
+  if (!mask) throw new Error('Could not create wet road mask')
+  paintMask(mask.context, quads, plan, { daylight: night ? undefined : { land: shoulderLandClip(geometry) }, fallback })
+  mask.refresh()
+  return { key, plan }
 }
 
 function midpoint(points: readonly [Vector2, Vector2]): Vector2 {
@@ -99,20 +120,15 @@ export class WetRoadMaterial {
     this.config = QUALITY[useShader ? quality : 'low']
     this.lights = Array.from({ length: this.config.lamps + this.config.vehicles }, noLight)
     this.lamps = useShader && night ? buildLampPosts(geometry).filter(lamp => !lamp.bridge) : []
-    const quads = wetRoadQuads(geometry)
-    const plan = planWetRoadMask(quads, this.config.maskSize)
-    if (!plan) return
-    const key = `weather-road-mask-${++maskId}`
-    const mask = scene.textures.createCanvas(key, plan.width, plan.height)
-    if (!mask) throw new Error('Could not create wet road mask')
+    const mask = createWetMask(scene, geometry, { size: this.config.maskSize, night, fallback: useShader ? undefined : environment })
+    if (!mask) return
+    const { key, plan } = mask
     this.maskKey = key
-    paintMask(mask.context, quads, plan)
-    mask.refresh()
     const x = plan.origin.x + plan.extent.x / 2, y = plan.origin.y + plan.extent.y / 2
     const depth = WORLD_RENDER_DEPTH.road + .3
     if (!useShader) {
       this.fallback = scene.add.image(x, y, key).setDisplaySize(plan.extent.x, plan.extent.y)
-        .setDepth(depth).setTint(0x293f50).setAlpha(.30 * wetness)
+        .setDepth(depth).setAlpha(.30 * wetness)
       return
     }
     const normal = normalKey(environment)
@@ -122,8 +138,8 @@ export class WetRoadMaterial {
     const size = [plan.extent.x, plan.extent.y]
     const origin = [plan.origin.x, plan.origin.y]
     this.shader = scene.add.shader({
-      name: `trackforge-wet-road-${quality}`,
-      fragmentSource: wetRoadFragment(quality === 'high', this.lights.length, !!this.reflectionKey),
+      name: `trackforge-wet-road-${quality}-${environment}`,
+      fragmentSource: wetRoadFragment(quality === 'high', this.lights.length, !!this.reflectionKey, environment),
       setupUniforms: (setUniform: (name: string, value: number | number[]) => void) => {
         setUniform('roadMask', 0); setUniform('roadNormals', 1)
         if (this.reflectionKey) setUniform('sceneryReflection', 2)

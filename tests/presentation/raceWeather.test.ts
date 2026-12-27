@@ -38,17 +38,22 @@ describe('race weather presentation', () => {
     expect(new Set(first).size).toBe(84)
   })
 
-  it('clips wetness to grounded street quads and bounds the GPU mask resolution', () => {
+  it('clips puddles to grounded street while allowing a bounded daytime verge mask', () => {
     const geometry = new TrackGeometryService().get(createStarterTrack(asTrackId('wet'), 1))
     const street = geometry.ribbon.map(sample => ({ ...sample, surface: 'street' as const, center: { ...sample.center, structure: 'surface' as const } }))
     const grounded = { ...geometry, ribbon: street }
     const quads = wetRoadQuads(grounded)
     expect(quads.length).toBeGreaterThan(0)
     const plan = planWetRoadMask(quads, 1024)
-    expect(plan).toBeDefined()
-    expect(plan?.width).toBeLessThanOrEqual(1024)
-    expect(plan?.height).toBeLessThanOrEqual(1024)
-    expect(plan?.origin.x).toBeLessThan(quads[0]?.road[0].x ?? Infinity)
+    if (!plan || !quads[0]) throw new Error('Missing street mask')
+    expect(plan.width).toBeLessThanOrEqual(1024)
+    expect(plan.height).toBeLessThanOrEqual(1024)
+    expect(plan.origin.x).toBeLessThan(quads[0].road[0].x)
+    const verge = planWetRoadMask(quads, 1024, 'edge')
+    if (!verge) throw new Error('Missing verge mask')
+    expect(verge.origin.x).toBeLessThan(plan.origin.x)
+    expect(verge.extent.y).toBeGreaterThan(plan.extent.y)
+    expect(Math.max(verge.width, verge.height)).toBeLessThanOrEqual(1024)
     const enlarge = (p: { x: number; y: number }) => ({ x: p.x * 500, y: p.y * 500 })
     const huge = quads.map(quad => ({ ...quad, road: [enlarge(quad.road[0]), enlarge(quad.road[1]), enlarge(quad.road[2]), enlarge(quad.road[3])] as const }))
     const high = planWetRoadMask(huge, 2048)

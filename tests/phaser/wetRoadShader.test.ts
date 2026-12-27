@@ -29,4 +29,25 @@ describe('wet road shader variants', () => {
     expect(withScenery.indexOf('mask.a < .01')).toBeLessThan(withScenery.indexOf('texture2D(sceneryReflection'))
     expect(withoutScenery).not.toContain('sceneryReflection')
   })
+
+  it('keeps all four daylight finishes distinct on Medium without adding a texture sample', () => {
+    const variants = (['grass', 'desert', 'cityscape', 'kids-room'] as const)
+      .map(environment => wetRoadFragment(false, 6, true, environment))
+    expect(new Set(variants).size).toBe(4)
+    for (const variant of variants) {
+      expect(variant.match(/texture2D\(/g)).toHaveLength(3)
+      expect(variant.indexOf('finish < .80')).toBeLessThan(variant.indexOf('texture2D(roadNormals'))
+      expect(variant).not.toContain('distanceToDrop')
+    }
+  })
+
+  it('uses the asphalt normal and road direction to break daylight sheen inside the shared pools', () => {
+    const medium = wetRoadFragment(false, 6, true)
+    expect(medium).toContain('dot(micro,')
+    expect(medium).toContain('abs(crossRoad)')
+    expect(medium).toContain('float streak = puddle * smoothstep')
+    expect(medium).toContain('mix(daySheen, puddle, night)')
+    expect(medium).toContain('mix(.24 + daySheen * .45, .23 + puddle * .59, night)')
+    expect(medium).toContain('sceneryWeight = puddle * objectReflection.a')
+  })
 })

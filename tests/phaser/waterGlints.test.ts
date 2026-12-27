@@ -7,7 +7,7 @@ import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
 const bounds = { left: -420, top: -340, right: 420, bottom: 340 }
 
-describe('clear daylight water glints', () => {
+describe('daytime water reflections and rain rings', () => {
   it('keeps each moving reflection within the water mask around a hole and a narrow channel', () => {
     const cells = []
     for (let row = -10; row <= 10; row++) {
@@ -20,7 +20,7 @@ describe('clear daylight water glints', () => {
     const points = waterGlintsInView(surface, bounds)
     expect(points).toHaveLength(12)
     for (const point of points) {
-      for (const dx of [-6, 0, 6]) for (const dy of [-1, 1]) {
+      for (const dx of [-7, 0, 7]) for (const dy of [-7, 0, 7]) {
         expect(surface.materialAt({ x: point.x + dx, y: point.y + dy })).toBe('water')
       }
     }

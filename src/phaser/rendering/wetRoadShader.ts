@@ -1,4 +1,15 @@
 import { puddleBasinGLSL } from '@/presentation/stormPuddles'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+
+// The mask's blue channel selects a finish. Red/green still carry the tangent.
+export const WET_SURFACE = { verge: 0, dirt: 66, ice: 150, street: 255 } as const
+
+const DAY_WET_ROAD = {
+  grass: { verge: 'vec3(.076,.083,.047)', shade: '.59', sky: 'vec3(.92,1.02,1.04)', mirror: '.92', distortion: 'vec2(10.0,5.0)' },
+  desert: { verge: 'vec3(.18,.102,.065)', shade: '.64', sky: 'vec3(1.04,.99,.95)', mirror: '.69', distortion: 'vec2(5.0,4.0)' },
+  cityscape: { verge: 'vec3(.046,.068,.091)', shade: '.66', sky: 'vec3(.94,1.02,1.12)', mirror: '.93', distortion: 'vec2(13.0,3.0)' },
+  'kids-room': { verge: 'vec3(.11,.071,.102)', shade: '.43', sky: 'vec3(1.08,.98,1.05)', mirror: '.78', distortion: 'vec2(6.0,5.0)' },
+} as const satisfies Record<TrackEnvironmentId, { verge: string; shade: string; sky: string; mirror: string; distortion: string }>
 
 const reflectionFunctions = `float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -21,11 +32,20 @@ vec3 reflection(vec4 source, vec2 world, vec3 n) {
 
 `
 
+const daylightAsphalt = `
+  // Narrow the sky sheen across the lane while the shared basin breaks it along
+  // the road. Existing normals make the highlights catch on the asphalt grain.
+  float glint = dot(micro, vec2(.78, -.62));
+  float grain = smoothstep(-.12, .24, glint);
+  float runoff = dot(sin(world * vec2(.148,.129)), abs(crossRoad));
+  float streak = puddle * smoothstep(.76, 1.07, abs(runoff + glint * .54 + (basin - .52) * .60));
+  float daySheen = puddle * (.055 + grain * .15) + streak * (.54 + grain * .26);
+`
+
 /** Single Phaser shader pass. Light uniforms are deliberately fixed and
  * expanded at compile time: no WebGL uniform-array indexing restrictions. */
-export function wetRoadFragment(high: boolean, lightCount: number, scenery = false): string {
+function wetRoadUniforms(lightCount: number, scenery: boolean): string {
   const lights = Array.from({ length: lightCount }, (_, i) => `uniform vec4 light${i};`).join('\n')
-  const contributions = Array.from({ length: lightCount }, (_, i) => `reflections += reflection(light${i}, world, n);`).join('\n')
   return `
 precision highp float;
 varying vec2 outTexCoord;
@@ -41,9 +61,26 @@ uniform float night;
 uniform float flash;
 ${lights}
 
-${reflectionFunctions}void main() {
+`
+}
+
+export function wetRoadFragment(high: boolean, lightCount: number, scenery = false, environment: TrackEnvironmentId = 'grass'): string {
+  const day = DAY_WET_ROAD[environment]
+  const contributions = Array.from({ length: lightCount }, (_, i) => `reflections += reflection(light${i}, world, n);`).join('\n')
+  return `${wetRoadUniforms(lightCount, scenery)}${reflectionFunctions}void main() {
   vec4 mask = texture2D(roadMask, outTexCoord);
   if (mask.a < .01) { gl_FragColor = vec4(0.0); return; }
+  float finish = mask.b / mask.a;
+  if (finish < .80) {
+    // Soft wet pile / soil at the verge, damp dirt and a paler glaze on ice.
+    float dirt = smoothstep(.10, .28, finish);
+    float ice = smoothstep(.38, .61, finish);
+    vec3 tint = mix(${day.verge}, ${day.verge} * 1.45, dirt);
+    tint = mix(tint, vec3(.35,.48,.58), ice);
+    float damp = mix(${day.shade}, .26, max(dirt, ice)) * mask.a * wetness;
+    gl_FragColor = vec4(tint * damp, damp);
+    return;
+  }
   // Phaser's shader UV origin is bottom-left; track and light positions are top-left.
   // Keep the sampler UV unchanged: Phaser already orients uploaded CanvasTextures.
   vec2 worldUV = vec2(outTexCoord.x, 1.0 - outTexCoord.y);
@@ -55,8 +92,9 @@ ${reflectionFunctions}void main() {
   vec2 tangent = normalize(mask.rg / max(mask.a, .01) * 2.0 - 1.0 + vec2(.0001));
   vec2 crossRoad = vec2(-tangent.y, tangent.x);
   vec2 micro = crossRoad * normalSample.x + tangent * normalSample.y;
-  // World-anchored irregular pools with a distinct shoreline, not broad bands.
+  // Shared world-space basin for the reflected scenery and wheel contact.
   ${puddleBasinGLSL}
+  ${daylightAsphalt}
   vec3 n = normalize(vec3(micro * mix(.46, .19, pool), 1.0));
   float ring = 0.0;
   ${high ? `
@@ -73,24 +111,28 @@ ${reflectionFunctions}void main() {
   ${contributions}
   float skyBand = .5 + .5 * sin(world.x * .009 + world.y * .014 + n.x * 12.0);
   vec3 sky = mix(vec3(.17,.24,.31), vec3(.35,.47,.61), skyBand);
-  sky *= mix(1.0, .46, night);
+  sky *= mix(${day.sky} * 1.25, vec3(.46), night);
   // Preserve dry-road detail away from lights, but let illuminated wet patches
   // carry stronger contrast rather than dimming all highlights equally.
   float lightEnergy = clamp(max(max(reflections.r, reflections.g), reflections.b), 0.0, 1.0);
-  // Dark wet asphalt between pools; a brighter sky mirror inside them.
-  vec3 reflectedBase = mix(sky * .22, sky * mix(.90, 1.45, night), puddle);
+  vec3 reflectedBase = mix(sky * mix(.12, .22, night), sky * mix(.90, 1.45, night), mix(daySheen, puddle, night));
+  reflectedBase += (1.0 - night) * streak * grain * vec3(.17,.18,.19);
   float sceneryWeight = 0.0;
   ${scenery ? `
   // Reflect actual surroundings in irregular pools, not over the whole road.
-  vec2 reflectionUV = outTexCoord + vec2(n.x, -n.y) * 9.0 / worldExtent;
+  vec2 scale = ${day.distortion};
+  vec2 dayOffset = crossRoad * dot(n.xy, crossRoad) * scale.x + tangent * dot(n.xy, tangent) * scale.y;
+  vec2 reflectionOffset = mix(dayOffset, n.xy * 9.0, night);
+  vec2 reflectionUV = outTexCoord + vec2(reflectionOffset.x, -reflectionOffset.y) / worldExtent;
   vec4 objectReflection = texture2D(sceneryReflection, reflectionUV);
-  sceneryWeight = puddle * objectReflection.a * .60;
+  sceneryWeight = puddle * objectReflection.a * mix(${day.mirror}, .60, night);
   vec3 objectColor = objectReflection.rgb / max(objectReflection.a, .01);
   reflectedBase = mix(reflectedBase, objectColor, sceneryWeight);
   ` : ''}
   vec3 wetColor = reflectedBase + reflections * 1.28 + vec3(.60,.79,1.0) * flash * (.20 + pool * .40);
   wetColor += vec3(.58,.75,.90) * ring * .10;
-  float alpha = mask.a * wetness * min(1.0, .23 + puddle * .59 + lightEnergy * .25 + sceneryWeight * .12);
+  float coverage = mix(.24 + daySheen * .45, .23 + puddle * .59, night);
+  float alpha = mask.a * wetness * min(1.0, coverage + lightEnergy * .25 + sceneryWeight * mix(.32, .12, night));
   gl_FragColor = vec4(clamp(wetColor, 0.0, 1.0) * alpha, alpha);
 }`;
 }

@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import type { RaceVehicle } from '@/domain/race/raceState'
+import type { Vector2 } from '@/domain/model'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { SnowTrackRenderer } from '@/phaser/rendering/snowTrackRenderer'
 
@@ -15,9 +17,10 @@ vi.mock('@/phaser/rendering/snowTrackSurface', () => ({
   },
 }))
 
-it.each([
-  ['grass', 'grass'], ['desert', 'sand'], ['cityscape', 'rubber'], ['kids-room', 'carpet'],
-] as const)('preserves offscreen rival marks on %s until the camera returns', (environment, material) => {
+function fixture(environment: TrackEnvironmentId, { roadCoverage, waterAt = () => false }: {
+  roadCoverage?: ((point: Vector2) => number) | undefined
+  waterAt?: (point: Vector2) => boolean
+} = {}) {
   surfaces.length = 0
   const camera = { width: 200, height: 200, scrollX: 0, scrollY: 0, rotation: 0, zoom: 1 }
   const images: { x: number; y: number; visible: boolean }[] = []
@@ -34,14 +37,21 @@ it.each([
     } },
   } as unknown as Phaser.Scene
   const geometry = {
-    path: { closed: false, terrainSurface: { contours: [], materialAt: () => 'grass' } },
+    path: { closed: false, terrainSurface: { contours: [], materialAt: (point: Vector2) => waterAt(point) ? 'water' : 'grass' } },
     ribbon: [],
   } as unknown as TrackGeometry
-  const renderer = new SnowTrackRenderer(scene, geometry, 'medium', { night: false, roadCoverage: undefined, environment })
+  const renderer = new SnowTrackRenderer(scene, geometry, 'medium', { night: false, roadCoverage, environment })
   const rival = {
     id: 'rival', x: 1000, y: 1000, angle: 0, speed: 200, slip: 40, braking: true,
     grounded: true, structureRunId: null, finishedAt: null, currentSurface: 'grass', pathIndex: 0,
   } as RaceVehicle
+  return { camera, images, renderer, rival }
+}
+
+it.each([
+  ['grass', 'grass'], ['desert', 'sand'], ['cityscape', 'rubber'], ['kids-room', 'carpet'],
+] as const)('preserves offscreen rival marks on %s until the camera returns', (environment, material) => {
+  const { camera, images, renderer, rival } = fixture(environment)
   renderer.render([rival], .05, camera.rotation)
   renderer.render([{ ...rival, x: 1010 }], .05, camera.rotation)
   renderer.render([{ ...rival, x: 1050 }], .1, camera.rotation)
@@ -60,5 +70,34 @@ it.each([
   camera.scrollX = camera.scrollY = 900
   renderer.render([], .1, camera.rotation)
   expect(images.some(image => image.visible)).toBe(true)
+  renderer.destroy()
+})
+
+
+it('breaks snow grooves at ice and open water even when neighboring road snow is dense', () => {
+  const { renderer, rival } = fixture('desert', {
+    roadCoverage: () => 1,
+    waterAt: ({ x }) => x >= 1040 && x < 1070,
+  })
+  const drive = (x: number, currentSurface: RaceVehicle['currentSurface'] = 'street') => {
+    renderer.render([{ ...rival, x, currentSurface }], .05, 0)
+  }
+  drive(1000)
+  drive(1010)
+  drive(1020, 'ice')
+  drive(1030, 'ice')
+  drive(1040)
+  drive(1050)
+  drive(1060)
+  drive(1070)
+  drive(1080)
+  drive(1090)
+
+  const segments = surfaces.flatMap(surface => surface.paint.mock.calls.map(([segment]) => segment))
+  expect(segments).toHaveLength(4)
+  expect(segments.map(segment => [segment.from.x, segment.to.x])).toEqual([
+    [990, 1000], [990, 1000], [1070, 1080], [1070, 1080],
+  ])
+  expect(segments.every(segment => segment.material === 'snow')).toBe(true)
   renderer.destroy()
 })

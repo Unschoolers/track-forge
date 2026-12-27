@@ -45,6 +45,17 @@ export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | unde
   return new StormWeatherRenderer(scene, profile, geometry, options)
 }
 
+// Use the existing single exposure quad. The colder leading edge frames the
+// track while the trailing edge picks up light from the local material.
+const STORM_SKY = {
+  grass: { rain: 0x092136, bounce: 0x264749, snow: 0xadcfeb },
+  desert: { rain: 0x242139, bounce: 0x68483e, snow: 0xd7c6bc },
+  cityscape: { rain: 0x091632, bounce: 0x224260, snow: 0x97b8dc },
+  'kids-room': { rain: 0x161849, bounce: 0x4e3774, snow: 0xbdaee7 },
+} satisfies Record<TrackEnvironmentId, { rain: number; bounce: number; snow: number }>
+const RAIN_EXPOSURE = { leading: .47, side: .30, trailing: .15, ambient: .20 }
+const SNOW_EXPOSURE = { leading: .16, side: .085, trailing: .025, ambient: .06 }
+
 class StormWeatherRenderer implements RaceWeatherRenderer {
   private readonly precipitation: FallingPrecipitation | undefined
   private readonly snow: SnowRoadMaterial | undefined
@@ -61,7 +72,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.precipitation = profile.precipitation !== 'none' && !options.reducedMotion
       ? new FallingPrecipitation(scene, profile.precipitationIntensity, options.quality, options.night, profile.precipitation) : undefined
     const contactEffects = options.quality !== 'low' && !options.reducedMotion && scene.game.renderer.type === Phaser.WEBGL
-    this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, options.night, profile.vehicleBehavior.wheelContact === 'snow') : undefined
+    this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, { night: options.night, environment: options.environment, captureCoverage: profile.vehicleBehavior.wheelContact === 'snow' }) : undefined
     this.snowTracks = new SnowTrackRenderer(scene, geometry, options.quality, { night: options.night, roadCoverage: this.snow?.coverage, environment: options.environment, wet: profile.roadWetness > 0 })
     if (contactEffects) {
       if (profile.vehicleBehavior.wheelContact === 'snow' && this.snow) this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'snow', coverage: this.snow.coverage })
@@ -98,11 +109,24 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
       this.width = width
       this.height = height
       this.paintFlash()
-      const snow = this.profile.surfaceWeathering === 'snow'
-      this.atmosphere.clear().fillStyle(snow ? 0xc2d8e8 : 0x152638, snow ? (this.options.night ? .035 : .055) : (this.options.night ? .05 : .17))
-        .fillRect(-width / 2, -height / 2, width, height)
+      this.paintSky()
     }
     this.flash.setVisible(intensity > 0).setAlpha(intensity)
+  }
+
+  private paintSky(): void {
+    const { night, environment } = this.options
+    const sky = STORM_SKY[environment]
+    const snow = this.profile.surfaceWeathering === 'snow'
+    const exposure = snow ? SNOW_EXPOSURE : RAIN_EXPOSURE
+    const upper = snow ? sky.snow : sky.rain
+    const lower = snow ? 0xf9fcff : sky.bounce
+    const layer = this.atmosphere.clear()
+    if (night) layer.fillStyle(snow ? 0xc2d8e8 : 0x152638, snow ? .035 : .05)
+    else if (layer.scene.game.renderer.type === Phaser.WEBGL) {
+      layer.fillGradientStyle(upper, upper, lower, lower, exposure.leading, exposure.side, exposure.side, exposure.trailing)
+    } else layer.fillStyle(upper, exposure.ambient)
+    layer.fillRect(-this.width / 2, -this.height / 2, this.width, this.height)
   }
 
   private paintFlash(): void {

@@ -56,7 +56,7 @@ it('does not submit night lamp glows that cannot intersect the camera view', () 
 })
 
 
-it('builds static glow commands once in small culled batches with unchanged additive paint', () => {
+it('builds static glow commands once in small culled batches with shared additive paint', () => {
   const lamps = Array.from({ length: 17 }, (_, i): LampPost => ({
     ...post(i % 2 === 0),
     position: { x: i * 150 + 30, y: 40 },

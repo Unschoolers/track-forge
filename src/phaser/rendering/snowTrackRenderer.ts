@@ -8,6 +8,7 @@ import { TIRE_TRAIL_PROFILES, tireMaterial, type TireMaterial, type TireTrailPro
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { inRoadQuad } from '@/presentation/stormPuddles'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { DAY_SNOW_THEMES } from '@/presentation/environments/daySnowMaterials'
 import { raceTileVisibility } from './raceTileVisibility'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { createSnowTrackSurface, prepareSnowTrackSurfaces, SNOW_TRACK_POOL_LIMIT, type SnowTrackSurface } from './snowTrackSurface'
@@ -42,6 +43,7 @@ export class SnowTrackRenderer {
   private readonly roadCoverage: ((point: Vector2) => number) | undefined
   private readonly environment: TrackEnvironmentId
   private readonly wet: boolean
+  private readonly snowProfile: TireTrailProfile
 
   constructor(private readonly scene: Phaser.Scene, private readonly geometry: TrackGeometry, quality: GraphicsQuality, { night, roadCoverage, environment = 'grass', wet = false }: {
     night: boolean
@@ -53,6 +55,9 @@ export class SnowTrackRenderer {
     this.roadCoverage = roadCoverage
     this.environment = environment
     this.wet = wet
+    this.snowProfile = night ? TIRE_TRAIL_PROFILES.snow : {
+      ...TIRE_TRAIL_PROFILES.snow, center: DAY_SNOW_THEMES[environment].trail, rimAlpha: .37,
+    }
     this.pixels = quality === 'high' ? SIZE : SIZE / 2
     prepareSnowTrackSurfaces(scene, this.pixels)
     this.quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
@@ -91,7 +96,14 @@ export class SnowTrackRenderer {
 
   private readonly accepts = (point: Vector2, vehicle: TrackVehicle): TireMaterial | undefined => {
     if (this.geometry.path.terrainSurface.materialAt(point) === 'water') return undefined
-    if (this.roadCoverage && (vehicle.currentSurface === 'grass' || this.roadCoverage(point) > .18)) return 'snow'
+    if (this.roadCoverage) {
+      if (!this.night && vehicle.currentSurface === 'ice') return undefined
+      if (vehicle.currentSurface === 'grass' || this.roadCoverage(point) > .18) return 'snow'
+    }
+    return this.uncoveredMaterial(point, vehicle)
+  }
+
+  private uncoveredMaterial(point: Vector2, vehicle: TrackVehicle): TireMaterial | undefined {
     const road = this.localRoad(point, vehicle.pathIndex ?? 0)
     // Do not paint a ground-colored line over a nearby road or connect a
     // road mark across the verge when vehicle center contact has not changed yet.
@@ -113,9 +125,10 @@ export class SnowTrackRenderer {
 
   private paint(segment: SnowTrailSegment): void {
     const material = segment.material ?? 'snow'
+    const profile = material === 'snow' ? this.snowProfile : TIRE_TRAIL_PROFILES[material]
     for (const cell of snowTrailChunks(segment)) {
       const key = `${this.prefix}:${material}:${cell.x}:${cell.y}`
-      const chunk = this.chunks.get(key) ?? this.createChunk(key, cell, TIRE_TRAIL_PROFILES[material])
+      const chunk = this.chunks.get(key) ?? this.createChunk(key, cell, profile)
       chunk.surface.paint(segment)
       chunk.touched = this.clock
       this.dirty.add(key)

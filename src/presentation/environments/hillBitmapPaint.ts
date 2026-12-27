@@ -6,6 +6,8 @@ import { elevationMaterialForLevel, groupElevationFaces, type ElevationMaterial,
 import { HILL_FIELD_PADDING, HILL_FIELD_RGBA, HILL_FIELD_STEP, hillFaceOpacity, hillFootShade, hillSurfaceHeight, hillLipOpacity, hillMaterialWeights, hillSlopeChannels, hillStrataOpacity, smoothHillField, type HillMaterialWeights } from './hillMaterialField'
 import { hillCragField, type HillCragSample } from './hillCragField'
 import { paintSnowGroundTile } from './snowGround'
+import { DAY_SNOW_THEMES } from './daySnowMaterials'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 
 const FIELD_WORLD_SIZE = HILL_FIELD_PADDING + TILE + HILL_FIELD_PADDING
 const FIELD_SIZE = FIELD_WORLD_SIZE / HILL_FIELD_STEP
@@ -153,6 +155,7 @@ interface HillTile {
   readonly resolution: number
   readonly tile: GroundTile
   readonly snow: boolean
+  readonly environment: TrackEnvironmentId
   readonly night: boolean
 }
 
@@ -174,7 +177,11 @@ function fillHillSurface(hill: ArtCanvas, slope: ArtCanvas, material: HillMateri
   if (snow) {
     paintSnowGroundTile(context, getSnowGroundArt(night), tile)
     if (level > 1) fillTile(context, world, 'rgba(233,247,255,0.22)')
-    return false
+    if (night) return false
+    setHillTransform(slope.context, world)
+    slope.context.clearRect(left, top, TILE, TILE)
+    fillTile(slope.context, world, terrainPattern(slope.context, material.slope))
+    return true
   }
   // Match the ground's world scale without upsampling a 256px overview on the lower terrace.
   const usesGround = material.plateau === world.art.elevationMaterials[0].plateau
@@ -207,7 +214,10 @@ function composeHillLevel(
     slope.context.globalCompositeOperation = 'destination-in'
     drawMask(slope.context)
     slope.context.globalCompositeOperation = 'source-over'
+    hill.context.save()
+    if (world.snow) hill.context.globalAlpha = DAY_SNOW_THEMES[world.environment].slopeExposure
     hill.context.drawImage(slope.canvas, left, top, TILE, TILE)
+    hill.context.restore()
   }
   writeMask('lighting')
   drawMask(hill.context)
@@ -221,12 +231,12 @@ export function paintHillBitmap(
   target: CanvasRenderingContext2D,
   faces: readonly ElevationFace[],
   items: readonly TerrainBitmapItem[],
-  { art, tile, night, snow }: { art: EnvironmentBitmapArt; tile: GroundTile; night: boolean; snow: boolean },
+  { art, tile, night, snow, environment }: { art: EnvironmentBitmapArt; tile: GroundTile; night: boolean; snow: boolean; environment: TrackEnvironmentId },
 ): void {
   const resolution = target.canvas.width
   const left = tile.x * TILE
   const top = tile.y * TILE
-  const world: HillTile = { art, left, top, resolution, tile, night, snow }
+  const world: HillTile = { art, left, top, resolution, tile, night, snow, environment }
   const field = createArtCanvas(FIELD_SIZE)
   const sources = { hill: createArtCanvas(resolution), slope: createArtCanvas(resolution), mask: createArtCanvas(FIELD_SIZE) }
   for (const [level, levelFaces] of groupElevationFaces(faces)) {

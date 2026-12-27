@@ -6,6 +6,7 @@ import cityUrl from '@/assets/environments/scenery/cityscape.webp?url&no-inline'
 import kidsUrl from '@/assets/environments/scenery/kids-room.webp?url&no-inline'
 import sharedUrl from '@/assets/environments/scenery/shared.webp?url&no-inline'
 import { createArtCanvas } from './meadowBitmapArt'
+import { NIGHT_LIGHTING } from '../nightLighting'
 
 export type TreeSpriteKind = 'tree' | 'tree-spring' | 'tree-autumn' | 'tree-winter'
 export type ScenerySpriteKind = SceneryPropKind | TreeSpriteKind
@@ -50,6 +51,23 @@ let artwork: ReadonlyMap<string, HTMLImageElement> | undefined
 let loading: Promise<void> | undefined
 const nightAtlases = new Map<string, HTMLCanvasElement>()
 const bitmaps = new Map<string, HTMLCanvasElement>()
+
+const CITY_WINDOW_EXPOSURE = 0.76
+// Pixel rectangles around the fixtures in the cityscape scenery atlas.
+const CITY_WINDOWS = [
+  [71, 419, 21, 22], [173, 419, 22, 22], [120, 433, 26, 23],
+  [317, 367, 139, 24], [317, 406, 139, 26], [364, 455, 53, 40],
+] as const
+
+function restoreCityWindows(context: CanvasRenderingContext2D, image: HTMLImageElement): void {
+  context.save()
+  context.globalCompositeOperation = 'source-over'
+  context.globalAlpha = CITY_WINDOW_EXPOSURE
+  for (const [x, y, width, height] of CITY_WINDOWS) {
+    context.drawImage(image, x, y, width, height, x, y, width, height)
+  }
+  context.restore()
+}
 
 function loadAtlas(atlas: AtlasDefinition): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -98,8 +116,9 @@ export function getSceneryAtlas(kind: ScenerySpriteKind, night: boolean): Scener
     if (!context) throw new Error(`Could not tint scenery atlas ${atlas.id}`)
     context.drawImage(image, 0, 0)
     context.globalCompositeOperation = 'source-atop'
-    context.fillStyle = 'rgba(8,24,39,0.54)'
+    context.fillStyle = atlas.id === 'cityscape' ? NIGHT_LIGHTING.cityscape.structureTint : 'rgba(8,24,39,0.54)'
     context.fillRect(0, 0, tinted.width, tinted.height)
+    if (atlas.id === 'cityscape') restoreCityWindows(context, image)
     nightAtlases.set(atlas.id, tinted)
   }
   return { ...atlas, source: tinted }

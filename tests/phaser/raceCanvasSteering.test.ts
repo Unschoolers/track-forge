@@ -19,7 +19,7 @@ vi.mock('@/phaser/rendering/bridgeRenderer', () => ({
   renderBridgeSideWalls: vi.fn(),
   renderBridgeUnderlay: vi.fn(),
 }))
-vi.mock('@/phaser/rendering/nightRenderer', () => ({ renderNightLights: vi.fn(), renderNightShade: vi.fn() }))
+vi.mock('@/phaser/rendering/nightRenderer', () => ({ createLampLayers: () => [] }))
 vi.mock('@/phaser/rendering/trackRenderer', () => ({
   renderRaceTrackGeometryBase: vi.fn(), renderTrackGeometryStructureUnderlay: vi.fn(),
 }))

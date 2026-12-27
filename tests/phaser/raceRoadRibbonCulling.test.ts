@@ -151,7 +151,7 @@ describe('race road ribbon culling', () => {
     const junction = geometry.path.crossings.find(crossing => crossing.upperSegment === null)
     if (!junction) throw new Error('Expected at-grade crossing')
     const { scene, graphics } = createRecordingScene()
-    expect(renderRaceTrackGeometryBase(scene, geometry, night, 'grass', { snow: true })?.bitmap).toBeDefined()
+    expect(renderRaceTrackGeometryBase(scene, geometry, night, 'grass', { surface: 'snow' })?.bitmap).toBeDefined()
     const fills = graphics.flatMap(object => object.paints).filter(([kind]) => kind === 'fill')
     const [first, ...rest] = junction.polygon
     const footprint = ['move', first.x, first.y, ...rest.flatMap(point => ['line', point.x, point.y]), 'close']

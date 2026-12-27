@@ -13,6 +13,23 @@ const LIMIT = 12
 const VIEW_RADIUS = 6
 export const WATER_GLINT_DEPTH = WORLD_RENDER_DEPTH.terrain + 0.5
 const WAVE = { rate: 3.4, peak: 0.44, drift: 2, length: 8, thickness: 1.15 }
+const RING_KEY = 'trackforge-rain-ring'
+const RING = { size: 32, radius: 14, speed: 1.55, diameter: 14, alpha: .42, width: 2.4 }
+
+function prepareRainRing(scene: Phaser.Scene): void {
+  if (scene.textures.exists(RING_KEY)) return
+  const texture = scene.textures.createCanvas(RING_KEY, RING.size, RING.size)
+  if (!texture) throw new Error('Unable to create water ripple')
+  const ctx = texture.context
+  const centre = RING.size / 2
+  ctx.lineWidth = RING.width
+  ctx.strokeStyle = '#d4f5ff'
+  ctx.beginPath()
+  ctx.arc(centre, centre, RING.radius, 0, Math.PI * 2)
+  ctx.stroke()
+  texture.refresh()
+}
+
 type Glint = Vector2 & { readonly phase: number }
 
 /** Pick one cell per patch. The full sweep stays inside its middle half,
@@ -41,7 +58,8 @@ export class WaterGlints {
   private readonly sprites: VehicleEffectSprites
   private points: Glint[] = []
 
-  constructor(scene: Phaser.Scene, private readonly terrain: TerrainSurface) {
+  constructor(scene: Phaser.Scene, private readonly terrain: TerrainSurface, private readonly rain = false) {
+    if (rain) prepareRainRing(scene)
     this.sprites = new VehicleEffectSprites(scene)
   }
 
@@ -51,6 +69,13 @@ export class WaterGlints {
 
   render(elapsed: number): void {
     for (const { x, y, phase } of this.points) {
+      if (this.rain) {
+        const age = (elapsed * RING.speed + phase) % 1
+        const diameter = RING.diameter * age
+        this.sprites.take(RING_KEY, WATER_GLINT_DEPTH).setPosition(x, y)
+          .setDisplaySize(diameter, diameter).setAlpha(RING.alpha * (1 - age))
+        continue
+      }
       const angle = elapsed * WAVE.rate + phase
       const pulse = Math.max(0, Math.sin(angle))
       if (!pulse) continue
