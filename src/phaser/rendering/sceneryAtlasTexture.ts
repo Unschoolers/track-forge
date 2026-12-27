@@ -42,14 +42,18 @@ export function registerSceneryAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSou
   const key = `trackforge-scenery-atlas-${atlas.id}-${night ? 'night' : 'day'}${material === 'none' ? '' : `-${material}`}`
   if (scene.textures.exists(key)) return key
   const source = material === 'none' ? atlas.source : weatheredAtlas(atlas, material, night)
+  return registerAtlasFrames(scene, { ...atlas, source }, key, SCENERY_SPRITE_SIZE, material === 'snow' ? SNOW_SLOTS : 1)
+}
+
+export function registerAtlasFrames(scene: Phaser.Scene, atlas: SceneryAtlasSource, key: string, size: number, slots: number): string {
+  const { source } = atlas
   const texture = 'naturalWidth' in source
     ? scene.textures.addImage(key, source)
     : scene.textures.addCanvas(key, source)
   if (!texture) throw new Error(`Could not register scenery atlas ${atlas.id}`)
-  const size = SCENERY_SPRITE_SIZE
   const rows = Math.ceil(atlas.kinds.length / atlas.columns)
   try {
-    for (let slot = 0; slot < (material === 'snow' ? SNOW_SLOTS : 1); slot++) {
+    for (let slot = 0; slot < slots; slot++) {
       atlas.kinds.forEach((kind, index) => {
         if (!texture.add(frameName(kind, slot), 0, index % atlas.columns * size, (slot * rows + Math.floor(index / atlas.columns)) * size, size, size)) {
           throw new Error(`Could not register scenery frame ${kind}`)

@@ -337,9 +337,9 @@ export function projectVehicleContactShadow(vehicle: VehicleShadowPose & { reado
   return {
     center: { x: vehicle.x + Math.cos(vehicle.angle) * offset, y: vehicle.y + Math.sin(vehicle.angle) * offset },
     angle: vehicle.angle,
-    width: bounds.height * 1.08 * scale,
-    length: bounds.width * 1.02 * scale,
-    alpha: 0.22,
+    width: bounds.height * 1.12 * scale,
+    length: bounds.width * 1.045 * scale,
+    alpha: 0.36,
   }
 }
 

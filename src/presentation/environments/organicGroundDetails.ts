@@ -36,6 +36,8 @@ export function paintOrganicGround(context: CanvasRenderingContext2D, theme: Org
     // A square with this half-side has circumscribed radius patch.radius.
     const half = patch.radius / Math.SQRT2
     context.save()
+    // Keep the repeated stones and sand ripples quieter than the road and scenery.
+    context.globalAlpha = theme === 'cityscape' ? .12 : .08
     context.translate(padding + patch.x, padding + patch.y)
     context.rotate(patch.angle)
     context.drawImage(image, -half, -half, half * 2, half * 2)
