@@ -2,12 +2,14 @@
 import { expect, it, vi } from 'vitest'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { Friend } from '@/domain/progression/friends'
+import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { createTrackChallengeSender } from '@/ui/components/trackChallengeSender'
 
 vi.mock('@/infrastructure/export/trackExport', () => ({ serializeSharedTrack: vi.fn(async () => 'signed') }))
 
 const friends: Friend[] = [
   { id: 'a', name: 'Alex', state: 'accepted', avatar: { car: 'blue', rarity: 'Common' } },
+  { id: 'c', name: 'Casey', state: 'accepted' },
   { id: 'b', name: 'Blair', state: 'outgoing' },
 ]
 const track = {} as Track
@@ -55,7 +57,7 @@ it('selects only accepted friends and prevents sending after account changes', a
   const { sender, submit, consent, current, send } = setup()
   const picker = sender.element.querySelector('select')
   if (!picker) throw new Error('Missing picker')
-  await vi.waitFor(() => expect(picker.options.length).toBe(2))
+  await vi.waitFor(() => expect(Array.from(picker.options, option => option.value)).toEqual(['', 'a', 'c']))
   picker.value = 'a'
   picker.dispatchEvent(new Event('change'))
   consent.click()
@@ -63,5 +65,42 @@ it('selects only accepted friends and prevents sending after account changes', a
   current.mockReturnValue(false)
   submit.click()
   expect(send).not.toHaveBeenCalled()
+  sender.dispose()
+})
+
+it('sends the same ghost to multiple friends without repeating a delivery', async () => {
+  const { sender, submit, consent, send } = setup()
+  const picker = sender.element.querySelector('select')
+  if (!picker) throw new Error('Missing picker')
+  const choose = (id: string) => {
+    picker.value = id
+    picker.dispatchEvent(new Event('change'))
+  }
+  vi.mocked(serializeSharedTrack).mockClear()
+  await vi.waitFor(() => expect(picker.options.length).toBe(3))
+  consent.click()
+  choose('a')
+  submit.click()
+  expect(picker.disabled).toBe(true)
+  expect(submit.disabled).toBe(true)
+  await vi.waitFor(() => expect(sender.actions.textContent).toContain('Challenge sent to Alex'))
+  expect(picker.disabled).toBe(false)
+  choose('c')
+  expect(sender.element.querySelector('.challenge-matchup')?.textContent).toContain('Casey')
+  expect(sender.actions.textContent).not.toContain('Alex')
+  expect(submit.disabled).toBe(false)
+  expect(send).toHaveBeenCalledOnce()
+  submit.click()
+  await vi.waitFor(() => expect(sender.actions.textContent).toContain('Challenge sent to Casey'))
+  choose('a')
+  expect(submit.disabled).toBe(true)
+  expect(sender.actions.textContent).toContain('Challenge sent to Alex')
+  sender.actions.requestSubmit()
+  expect(picker.disabled).toBe(false)
+  expect(send.mock.calls).toEqual([
+    ['a', 'signed', expect.any(String), expect.any(AbortSignal)],
+    ['c', 'signed', expect.any(String), expect.any(AbortSignal)],
+  ])
+  expect(serializeSharedTrack).toHaveBeenCalledOnce()
   sender.dispose()
 })
