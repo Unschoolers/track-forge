@@ -1,3 +1,4 @@
+import { paymentPlatform } from '../billing/paymentPlatform'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { CloudProgressClient, type CloudProgressPort, type PlayerAuthenticationPort } from '@/application/progression/cloudProgress'
 import { DeviceSessionClient, type DeviceSessionStorage } from '@/application/progression/deviceSession'
@@ -45,5 +46,5 @@ export function createBrowserCloudProgress(storage: KeyValueStore): CloudProgres
     createCloudSessionFetch(storage, build), undefined, false)
   const pushDevice = createBrowserPushDevice()
   return new CloudProgressClient(TRACKFORGE_API_BASE, createEmailIdentity(sessions), sessions.fetch,
-    { mode: 'discover', shopStorage: storage, ...(pushDevice ? { pushDevice } : {}) })
+    { mode: 'discover', payments: paymentPlatform(), shopStorage: storage, ...(pushDevice ? { pushDevice } : {}) })
 }

@@ -1,0 +1,19 @@
+.billing-offers:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  width: min(100%, 42rem);
+  margin-inline: auto;
+  padding: .5rem;
+}
+.billing-offers .tf-menu-action {
+  min-height: 48px;
+  flex: 1 1 10rem;
+  white-space: normal;
+}
+.billing-status {
+  flex-basis: 100%;
+  text-align: center;
+  margin: 0;
+}
+.billing-status:empty { display: none; }

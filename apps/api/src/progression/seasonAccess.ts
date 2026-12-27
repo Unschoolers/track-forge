@@ -1,4 +1,5 @@
 import { paidSeason, playerSeason, products } from '../billing/catalog.js'
+import type { SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import type { PlayerProgress } from './progress.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { seasonAt } from '../admin/seasons/registry.js'
@@ -12,8 +13,12 @@ export async function seasonAccess(config: ApiConfig, principal: Parameters<type
   const published = await seasonAt(config, now)
   const access = products.length ? { ...owner, billingAvailable: true as const } : owner
   if (!published || !(supportsBackgrounds || legacyCompatibleSeason(published))) return access
-  if (!published.advanced || !paidSeason(published.id)) return { ...access, currentSeason: published }
+  return { ...access, ...seasonView(published, Boolean(owner.ownerPremium), progress) }
+}
+
+function seasonView(published: SeasonDefinition, owner: boolean, progress?: PlayerProgress | null) {
+  if (!published.advanced || !paidSeason(published.id)) return { currentSeason: published }
   const pinned = progress?.seasonPasses?.find(pass => pass.season.id === published.id)
-  const currentSeason = pinned?.season ?? playerSeason(published, Boolean(owner.ownerPremium))
-  return { ...access, currentSeason, ...(!currentSeason.advanced ? { premiumAvailable: true as const } : {}) }
+  const currentSeason = pinned?.season ?? playerSeason(published, owner)
+  return { currentSeason, ...(!currentSeason.advanced ? { premiumAvailable: true as const } : {}) }
 }

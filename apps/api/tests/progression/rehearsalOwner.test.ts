@@ -8,7 +8,7 @@ const identity = vi.hoisted(() => ({
 vi.mock('../../src/auth/identityStore.js', () => ({
   readGuestIdentity: identity.read, resolveGooglePlayerId: identity.resolve,
 }))
-vi.mock('../../src/admin/adminIdentity.js', () => ({ isCupPracticeOwner: identity.owner }))
+vi.mock('../../src/admin/ownerSubject.js', () => ({ isCupPracticeOwner: identity.owner }))
 
 import { isRehearsalOwner, ownerSeasonAccess, requireRehearsalOwner } from '../../src/progression/rehearsalOwner.js'
 

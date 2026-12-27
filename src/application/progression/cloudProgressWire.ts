@@ -43,6 +43,7 @@ import type { ChampionshipRoster, ChampionshipStandings } from '@/domain/race/se
 import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, CupSubmission, SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
 import type { DeviceSessionDiagnostics } from './deviceSession'
 import { decodeShopWallet, type ShopWallet } from '@/domain/progression/shopWallet'
+import type { BillingClient } from './billingClient'
 import type { ShopClient } from './shopClient'
 import type { CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintTransaction, paintConversionSourceId, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
@@ -74,6 +75,8 @@ export interface CloudProgress {
 export interface CloudAccount {
   readonly currentSeason?: SeasonDefinition
   readonly rehearsal?: SeasonRehearsal
+  readonly billingAvailable?: true
+  readonly premiumAvailable?: true
   readonly ownerPremium?: true
   readonly rehearsalAvailable?: true
   readonly userId: string
@@ -266,6 +269,7 @@ export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
 
 export interface CloudProgressPort {
   readonly pushNotifications?: import('./pushNotificationPreferences').PushNotificationPreferencesPort
+  readonly billing?: Pick<BillingClient, 'offers' | 'buy' | 'recover'> | undefined
   readonly shop?: ShopClient
   recordDrivingTime?(owner: import('./drivingTimeRecorder').DrivingOwner,
     minutes: readonly import('./drivingTimeRecorder').DrivingMinute[]): Promise<void>
@@ -386,7 +390,7 @@ function enabledAccountFlags<K extends keyof CloudAccount>(value: Record<string,
 }
 
 export function buildCloudAccount(action: string, discover: boolean, { value, userId, accountKind, progress, transaction, rehearsal }: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
-  const common = enabledAccountFlags(value, ['inboxAllowed', 'trackChallengesAllowed', 'friendsAllowed', 'accountDeletionAllowed'])
+  const common = enabledAccountFlags(value, ['inboxAllowed', 'trackChallengesAllowed', 'friendsAllowed', 'accountDeletionAllowed', 'billingAvailable', 'premiumAvailable'])
   const inventory = action === 'session' ? {} : enabledAccountFlags(value, ['cupPracticeAllowed', 'trackBackupsAllowed', 'rankedRacingAllowed', 'personalRecordsAllowed'])
   const legacy = action !== 'session' && !progress ? enabledAccountFlags(value, ['legacyImportAllowed']) : {}
   const session = action === 'session' ? { authOnly: true, ...(discover ? enabledAccountFlags(value, ['inventoryEnabled']) : {}) } : {}

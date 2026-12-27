@@ -311,9 +311,10 @@ function applySeasonSlots(current: PlayerProgress, season: SeasonDefinition, pas
   for (const { day, lane, reward } of seasonSlots(season)) {
     const catchUp = upgrade && day > 0 && lane === 'founder'
     if ((!catchUp && day <= previousLevel) || day > forgeLevel(pass)) continue
-    if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
-    if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
-    if (reward?.kind === 'background') next = awardSeasonBackground(next, backgroundDefinitionForReward(season.id, reward), acquiredAt)
+    if (!reward) continue
+    if (reward.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
+    if (reward.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
+    if (reward.kind === 'background') next = awardSeasonBackground(next, backgroundDefinitionForReward(season.id, reward), acquiredAt)
   }
   return next
 }

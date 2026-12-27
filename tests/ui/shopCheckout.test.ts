@@ -478,3 +478,26 @@ it('retains inline reconnect errors instead of showing a perpetual loader', () =
   expect(modal.querySelector('.shop-notice')?.textContent).toBe(unavailable)
   expect(control('shop-buy').disabled).toBe(true)
 })
+
+it('offers only coin packs in the wallet and ignores repeat taps while awaiting confirmation', async () => {
+  const pack = { kind: 'coins', id: 'pack', coins: 100, price: '$1.29' } as const
+  const offers = vi.fn(async () => [pack, { kind: 'premium', id: 'pass', seasonId: 'season', price: '$4.99' } as const])
+  const buy = vi.fn(async () => 'credited' as const)
+  const updated = vi.fn()
+  const { modal, control } = mount({ ...model, startInExchange: true }, { billing: { client: { offers, buy }, updated } })
+  await vi.waitFor(() => expect(modal.querySelectorAll('[data-action=billing-buy]')).toHaveLength(1))
+  const button = control('billing-buy')
+  expect(button.textContent).toContain('100 coins · $1.29')
+  button.click()
+  button.click()
+  expect(buy).toHaveBeenCalledExactlyOnceWith(pack)
+  await vi.waitFor(() => expect(updated).toHaveBeenCalledOnce())
+})
+
+it('keeps real-money offers out of the guest wallet', () => {
+  const offers = vi.fn()
+  const { find } = mount({ ...model, guest: true, startInExchange: true },
+    { billing: { client: { offers, buy: vi.fn() }, updated: vi.fn() } })
+  expect(find('billing-buy')).toBeNull()
+  expect(offers).not.toHaveBeenCalled()
+})

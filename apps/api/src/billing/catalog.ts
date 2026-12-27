@@ -7,6 +7,11 @@ export type Product = {
   readonly playProductId: string
 } & ({ readonly kind: 'coins'; readonly coins: number } | { readonly kind: 'premium'; readonly seasonId: string })
 
+function validateProductIds(product: Product) {
+  if (!/^[a-z0-9._-]+$/.test(product.id) || !/^price_[a-zA-Z0-9_]+$/.test(product.stripePriceId) ||
+    !/^[a-z0-9][a-z0-9._]*$/.test(product.playProductId)) throw new Error('Invalid billing product.')
+}
+
 /** Identifiers and grants are immutable. Retain historical entries for delayed delivery. */
 export function checkedCatalog(products: readonly Product[]): readonly Product[] {
   for (const field of ['id', 'stripePriceId', 'playProductId'] as const) {
@@ -14,8 +19,7 @@ export function checkedCatalog(products: readonly Product[]): readonly Product[]
   }
   const seasons = new Set<string>()
   for (const product of products) {
-    if (!/^[a-z0-9._-]+$/.test(product.id) || !/^price_[a-zA-Z0-9_]+$/.test(product.stripePriceId) ||
-      !/^[a-z0-9][a-z0-9._]*$/.test(product.playProductId)) throw new Error('Invalid billing product.')
+    validateProductIds(product)
     if (product.kind === 'coins') {
       if (!Number.isSafeInteger(product.coins) || product.coins <= 0) throw new Error('Invalid coin pack.')
     } else {

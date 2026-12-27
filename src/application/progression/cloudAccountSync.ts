@@ -106,6 +106,7 @@ export class CloudAccountSync {
         const label = this.completionLabel(history, Boolean(context.account.progress), fullSync)
         report(1, label)
       }
+      this.recoverPayments(cloud)
       return result
     } catch (error) {
       this.recordSyncFailure(error, signal, history)
@@ -113,6 +114,15 @@ export class CloudAccountSync {
     } finally {
       phase(null)
     }
+  }
+
+  private recoverPayments(cloud: CloudProgressPort) {
+    const account = cloud.snapshot()
+    if (!this.isIdleHome() || !account?.billingAvailable || !cloud.billing) return
+    void cloud.billing.recover().catch(() => {
+      if (cloud.snapshot()?.userId === account.userId)
+        this.dependencies.setNotice('Could not check past purchases. Open the Shop wallet to retry.')
+    })
   }
 
   private createSyncHistory(owner: string | undefined): CloudAccountSyncHistory | undefined {

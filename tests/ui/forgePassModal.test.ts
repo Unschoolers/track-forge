@@ -433,3 +433,29 @@ it('shows earned and locked background previews without granting or spinning', (
   button('close-dialog').click()
   expect(spin).not.toHaveBeenCalled()
 })
+
+it('offers only the active Premium pass and keeps pending rewards locked', async () => {
+  const season = { ...winterSeason, id: 'd385a48f-5bc8-402e-9bda-38d13a8dcc18', advanced: false }
+  const premium = { kind: 'premium', id: 'season', seasonId: season.id, price: '$4.99' } as const
+  const offers = vi.fn(async () => [premium, { ...premium, id: 'older', seasonId }, { kind: 'coins', id: 'pack', coins: 100, price: '$1' } as const])
+  const buy = vi.fn(async () => 'pending' as const)
+  const updated = vi.fn()
+  const billing = { client: { offers, buy }, updated }
+  const { modal, button, spin } = fixture({ season, progress: { ...progress, seasonId: season.id }, billing })
+  document.body.append(modal)
+  try {
+    await vi.waitFor(() => expect(modal.querySelectorAll('[data-action=billing-buy]')).toHaveLength(1))
+    expect(button('billing-buy').textContent).toContain('Unlock Premium · $4.99')
+    button('billing-buy').click()
+    await vi.waitFor(() => expect(modal.textContent).toContain('Payment pending'))
+    expect(buy).toHaveBeenCalledExactlyOnceWith(premium)
+    expectRewardState(modal, 1, 'founder', 'locked', 'Locked')
+    expect(spin).not.toHaveBeenCalled()
+    expect(updated).not.toHaveBeenCalled()
+    fixture({ season: { ...season, advanced: true }, billing })
+    fixture({ season, now: season.endsAt, billing })
+    expect(offers).toHaveBeenCalledOnce()
+  } finally {
+    modal.remove()
+  }
+})

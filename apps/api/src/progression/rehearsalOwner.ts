@@ -1,12 +1,9 @@
 import { FORGE_PASS } from '../../../../src/domain/progression/winterEdition.js'
-import type { gamePrincipal } from '../auth/auth.js'
-import { readGuestIdentity, resolveGooglePlayerId } from '../auth/identityStore.js'
-import { isCupPracticeOwner } from '../admin/adminIdentity.js'
+import { readGuestIdentity, resolveGooglePlayerId, type PlayerPrincipal as Principal } from '../auth/identityStore.js'
+import { isCupPracticeOwner } from '../admin/ownerSubject.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { ApiConfig } from '../infrastructure/config.js'
-
-type Principal = Awaited<ReturnType<typeof gamePrincipal>>
 
 /** The principal must come from gamePrincipal, including for device sessions.
  * A linked account's player ID is not its Google subject. Recheck the binding
