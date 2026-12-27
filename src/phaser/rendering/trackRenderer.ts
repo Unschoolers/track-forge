@@ -12,11 +12,12 @@ import {
   renderRoadRibbon,
   type UpdateRoadRibbonVisibility,
 } from '@/phaser/rendering/roadRibbonRenderer'
-import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
+import { groundViewportBounds, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
 import type { TrackPoint, Vector2 } from '@/domain/model'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { ROAD_MARKINGS_DEPTH, type MeadowBitmapRenderer } from '@/phaser/rendering/meadowBitmapRenderer'
 import { createRaceBitmapAtlas } from '@/phaser/rendering/raceBitmapAtlas'
+import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
 import {
   buildCurbSegments,
   renderCurbSegments,
@@ -84,19 +85,24 @@ export function renderTrackGeometryBase(
   renderTrackGeometryMarkings(markings, geometry, night, environmentId, points)
 }
 
-export type RaceTrackVisibility = UpdateRoadRibbonVisibility & { readonly bitmap?: MeadowBitmapRenderer }
+export type RaceTrackVisibility = UpdateRoadRibbonVisibility & {
+  readonly bitmap?: MeadowBitmapRenderer
+  readonly refresh?: UpdateRoadRibbonVisibility
+}
 
 function fitsStaticCurbTexture(width: number, height: number, allocatedPixels: number): boolean {
   return width > 0 && height > 0 && width <= 2048 && height <= 2048 &&
     allocatedPixels + width * height <= 8 * 1024 * 1024
 }
 
-function createMarkingBatches(scene: Phaser.Scene, markingsDepth: number) {
+function createMarkingBatches(scene: Phaser.Scene, markingsDepth: number, exactCull: boolean) {
   const batches: { drawable: { visible: boolean; setVisible(visible: boolean): unknown }; bounds: WorldBounds }[] = []
+  const paddedBatches: typeof batches = []
   const addBatch = <T>(
     items: readonly T[],
     endpoints: (item: T) => readonly [Vector2, Vector2],
     paint: (graphics: Phaser.GameObjects.Graphics) => void,
+    padded = false,
   ) => {
     const graphics = scene.add.graphics().setDepth(markingsDepth)
     paint(graphics)
@@ -109,22 +115,24 @@ function createMarkingBatches(scene: Phaser.Scene, markingsDepth: number) {
         bottom = Math.max(bottom, point.y)
       }
     }
-    batches.push({ drawable: graphics, bounds: {
+    const target = padded ? paddedBatches : batches
+    target.push({ drawable: graphics, bounds: {
       left: left - 8, top: top - 8, right: right + 8, bottom: bottom + 8,
     } })
   }
-  return { batches, addBatch, scene, markingsDepth }
+  return { batches, paddedBatches, addBatch, scene, markingsDepth, batchSize: (count: number) => batchSize(count, exactCull) }
 }
 
 // A dash spans three path samples. Small groups keep offscreen strokes out
 // of a phone viewport, while the cap bounds display objects on long stages.
 const MIN_MARKINGS_PER_BATCH = 16
+const MIN_EXACT_MARKINGS_PER_BATCH = 8
 const MAX_MARKING_BATCHES = 64
-const batchSize = (count: number) => Math.max(MIN_MARKINGS_PER_BATCH, Math.ceil(count / MAX_MARKING_BATCHES))
+const batchSize = (count: number, exactCull: boolean) => Math.max(exactCull ? MIN_EXACT_MARKINGS_PER_BATCH : MIN_MARKINGS_PER_BATCH, Math.ceil(count / MAX_MARKING_BATCHES))
 
 function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
   night: boolean, environmentId: TrackEnvironmentId, bakeToyCurbs: boolean): void {
-  const { batches, addBatch, scene, markingsDepth } = markings
+  const { paddedBatches, addBatch, scene, markingsDepth, batchSize } = markings
   const staticCurbTextures: string[] = []
   let staticCurbTexturePixels = 0
   if (bakeToyCurbs) {
@@ -134,7 +142,7 @@ function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geome
   }
   const curbs = buildCurbSegments(geometry.path)
   const renderCurbBatch = (batch: typeof curbs) => {
-    addBatch(batch, curb => [curb.start, curb.end], graphics => renderCurbSegments(graphics, batch, night, environmentId))
+    addBatch(batch, curb => [curb.start, curb.end], graphics => renderCurbSegments(graphics, batch, night, environmentId), bakeToyCurbs)
   }
   const curbBatchSize = bakeToyCurbs ? 16 : batchSize(curbs.length)
   for (let i = 0; i < curbs.length; i += curbBatchSize) {
@@ -168,7 +176,8 @@ function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geome
       staticCurbTextures.push(texture)
       staticCurbTexturePixels += pixels
       const image = scene.add.image(bounds.left, bounds.top, texture).setOrigin(0).setDepth(markingsDepth)
-      batches.push({ drawable: image, bounds })
+      // Toy curb sprites retain their existing padded visibility window.
+      paddedBatches.push({ drawable: image, bounds })
     } else {
       renderCurbBatch(batch)
     }
@@ -183,8 +192,6 @@ export function renderRaceTrackGeometryBase(
   { surface = 'none', points = [] }: { readonly surface?: SurfaceWeathering; readonly points?: readonly TrackPoint[] } = {},
 ): RaceTrackVisibility | undefined {
   const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, surface)
-  const withBitmap = (update: UpdateRoadRibbonVisibility): RaceTrackVisibility =>
-    bitmap ? Object.assign(update, { bitmap }) : update
   const markingsDepth = bitmap ? ROAD_MARKINGS_DEPTH : WORLD_RENDER_DEPTH.road
   // Complete atlas tiles include shoulders, road base and textured fill.
   // Only the untextured fallback needs the original ribbon graphics.
@@ -198,26 +205,39 @@ export function renderRaceTrackGeometryBase(
   }
 
   // Preserve paint order while keeping off-screen markings out of the draw list.
-  const markings = createMarkingBatches(scene, markingsDepth)
+  const markings = createMarkingBatches(scene, markingsDepth, bitmap !== undefined)
   addCurbBatches(markings, geometry, night, environmentId, bitmap !== undefined && environmentId === 'kids-room')
   addRoadPaintBatches(markings, geometry, points, night, environmentId)
   const graphics = scene.add.graphics().setDepth(markingsDepth)
   renderTrackMarkers(graphics, geometry, night)
   addRoadTransitionBatches(markings, geometry.path, night)
-  return withBitmap((view, paddedViewport) => {
-    updateVisibility?.(view, paddedViewport)
-    bitmap?.render(view, paddedViewport)
-    const viewport = paddedViewport ?? groundViewportBounds(view)
+  const cullMarkings = (view: GroundViewport): void => {
+    const visibleInCamera = raceBoundsVisibility(view)
     for (const { drawable, bounds } of markings.batches) {
+      const visible = visibleInCamera(bounds)
+      if (drawable.visible !== visible) drawable.setVisible(visible)
+    }
+  }
+  const refresh: UpdateRoadRibbonVisibility = (view, paddedViewport) => {
+    bitmap?.render(view, paddedViewport)
+    cullMarkings(view)
+  }
+  const update: UpdateRoadRibbonVisibility = (view, paddedViewport) => {
+    updateVisibility?.(view, paddedViewport)
+    if (bitmap) refresh(view, paddedViewport)
+    const viewport = paddedViewport ?? groundViewportBounds(view)
+    const paddedBatches = bitmap ? markings.paddedBatches : markings.batches
+    for (const { drawable, bounds } of paddedBatches) {
       const visible = boundsVisible(bounds, viewport)
       if (drawable.visible !== visible) drawable.setVisible(visible)
     }
-  })
+  }
+  return bitmap ? Object.assign(update, { bitmap, refresh }) : update
 }
 
 function addRoadPaintBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
   points: readonly TrackPoint[], night: boolean, environmentId: TrackEnvironmentId): void {
-  const { addBatch } = markings
+  const { addBatch, batchSize } = markings
   const stripes = buildRoadStripes(geometry.path, points)
   const stripeBatchSize = batchSize(stripes.length)
   for (let i = 0; i < stripes.length; i += stripeBatchSize) {
@@ -239,7 +259,7 @@ function addRoadPaintBatches(markings: ReturnType<typeof createMarkingBatches>, 
 
 function addRoadTransitionBatches(markings: ReturnType<typeof createMarkingBatches>, path: RoadPath, night: boolean): void {
   const transitionCues = buildRoadTransitionCues(path, night)
-  const transitionBatchSize = batchSize(transitionCues.length)
+  const transitionBatchSize = markings.batchSize(transitionCues.length)
   const cueBoundsPoints = ({ center, span }: typeof transitionCues[number]): readonly [Vector2, Vector2] => {
     // Gates can widen on bends. Include the longest arrow or slash offset
     // in any orientation, with the batch padding covering stroke widths.

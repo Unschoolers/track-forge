@@ -88,6 +88,7 @@ import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
+import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
 import { createRoadsideTurnSignBatches, type TurnSignBatch } from '@/phaser/rendering/roadsideTurnSignRenderer'
 import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePointer'
 
@@ -644,11 +645,11 @@ export class RaceScene extends Phaser.Scene {
     if (!vehicleGraphics || !vehicleShadows || !upperVehicleGraphics) return []
     const layers = this.partitionVehicles(race, player)
     const playerRaised = player !== undefined && layers.upper.includes(player)
-    renderVehicleShadows(vehicleShadows, layers.visible, race.path, this.raceSession.snapshot().setup?.lighting === 'night')
+    renderVehicleShadows(vehicleShadows, layers.visible, race.path, this.raceSession.snapshot().setup?.lighting === 'night', this.effectViewport)
     this.renderBoostPracticeFlames(race, player, boostPractice, playerRaised)
-    const skin = this.vehicleSprites?.playerSkinId
-    renderVehicles(vehicleGraphics, layers.lower, race.path, this.vehicleSprites, skin)
-    renderVehicles(upperVehicleGraphics, layers.upper, race.path, this.vehicleSprites, skin)
+    const bodyView = { playerSkin: this.vehicleSprites?.playerSkinId, viewport: this.effectViewport }
+    renderVehicles(vehicleGraphics, layers.lower, race.path, this.vehicleSprites, bodyView)
+    renderVehicles(upperVehicleGraphics, layers.upper, race.path, this.vehicleSprites, bodyView)
     this.renderMissedCheckpointIndicator(race, player, time)
     if (player) {
       this.topperSprites?.draw(playerRaised ? upperVehicleGraphics : vehicleGraphics, player,
@@ -831,8 +832,7 @@ export class RaceScene extends Phaser.Scene {
     this.staticGraphicsVisibilityBounds = window
     this.waterGlints?.updateWindow(window)
     this.lampBatches = this.bridgeBatches = this.bridgePrimitives = 0
-    this.updateVisibleGraphics(this.turnSignGraphics, window)
-    this.updateVisibleGraphics(this.checkpointGraphics, window)
+    this.updateVisibleGraphics(this.checkpointGraphics, bounds => terrainChunkVisible(bounds, window))
     for (const { graphics, bounds } of this.lampGraphics) {
       const visible = terrainChunkVisible(bounds, window)
       if (graphics.visible !== visible) graphics.setVisible(visible)
@@ -845,9 +845,9 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
-  private updateVisibleGraphics(items: readonly { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds }[], window: WorldBounds): void {
+  private updateVisibleGraphics(items: readonly { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds }[], visibleInCamera: (bounds: WorldBounds) => boolean): void {
     for (const { graphics, bounds } of items) {
-      const visible = terrainChunkVisible(bounds, window)
+      const visible = visibleInCamera(bounds)
       if (graphics.visible !== visible) graphics.setVisible(visible)
     }
   }
@@ -887,17 +887,17 @@ export class RaceScene extends Phaser.Scene {
     // Chunk visibility only needs updating when the viewport exits a padded
     // coverage window; all geometry entering the camera is already visible.
     this.updateTerrainVisibility(viewport)
-    // Road markings and ribbons are static. Rechecking all their bounds every
-    // animation frame is wasted CPU: a padded visibility window keeps incoming
-    // road geometry visible until the camera moves beyond its coverage.
+    this.updateVisibleGraphics(this.turnSignGraphics, raceBoundsVisibility(view))
+    // Atlas tile and fallback ribbon coverage use the padded window. Static
+    // vector markings can be culled more precisely without rebinding artwork.
     if (this.updateRoadRibbonVisibility) {
       const nextRoadWindow = terrainVisibilityWindow(viewport, this.roadVisibilityBounds)
       if (nextRoadWindow) {
         this.roadVisibilityBounds = nextRoadWindow
         this.updateRoadRibbonVisibility(view, nextRoadWindow)
       } else {
-        // Prefetch heading changes independently of static geometry culling.
-        this.updateRoadRibbonVisibility.bitmap?.render(view, this.roadVisibilityBounds)
+        // Prefetch heading changes and refresh camera-exact marking visibility.
+        this.updateRoadRibbonVisibility.refresh?.(view, this.roadVisibilityBounds)
       }
     }
     this.environmentSceneryRenderer?.render(view, environmentId, track.scenery ?? EMPTY_SCENERY, night)

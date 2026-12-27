@@ -11,7 +11,7 @@ import { captureRaceSnapshot } from '@/domain/race/raceSnapshot'
 import type { RaceState } from '@/domain/race/raceState'
 import { getVehicleStepContext } from '@/domain/race/trackContext'
 import { RaceScene } from '@/phaser/scenes/RaceScene'
-import { isVehicleAboveStructures, renderVehicles, projectVehicleShadow, projectVehicleContactShadow, elevationVisualScale, vehicleScaleOnPath, renderGhostVehicle, renderNearbyVehicle, transformVehicleLights } from '@/phaser/rendering/vehicleRenderer'
+import { isVehicleAboveStructures, renderVehicles, renderVehicleShadows, projectVehicleShadow, projectVehicleContactShadow, elevationVisualScale, vehicleScaleOnPath, renderGhostVehicle, renderNearbyVehicle, transformVehicleLights } from '@/phaser/rendering/vehicleRenderer'
 import { VEHICLE_VISUAL_SCALE, vehiclePaintColor } from '@/presentation/vehicleArtwork'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
 import type { VehicleShadow } from '@/phaser/rendering/vehicleRenderer'
@@ -81,6 +81,7 @@ class Graphics {
 		if (this.strokeWidth === 4) this.outlines.push({ ...this.position })
 	}
 	fillCircle() {}
+	fillRect() {}
 }
 
 describe('ramp vehicle rendering', () => {
@@ -452,6 +453,59 @@ it('grows continuously with absolute elevation and remains bounded', () => {
   expect(elevationVisualScale(999)).toBe(elevationVisualScale(72))
   expect(elevationVisualScale(-24)).toBe(VEHICLE_VISUAL_SCALE)
   expect(elevationVisualScale(NaN)).toBe(VEHICLE_VISUAL_SCALE)
+})
+
+it('retains rotated, elevated stock bodies and vector outlines touching the viewport', () => {
+  const path = buildRoadPath(track.points, track.terrain)
+  const race = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 1 })
+  const car = { ...requireFixture(race.vehicles[0]), player: false, car: 'yellow' as const, x: 20, y: -13,
+    angle: 0, z: 0, grounded: true, landingIntensity: 0, suspensionCompression: 0, braking: true }
+  const graphics = new Graphics()
+  const viewport = { left: 0, right: 100, top: 0, bottom: 100 }
+  // Yellow's exposed vector wheels extend beyond its narrower bitmap.
+  renderVehicles(graphics as never, [car, { ...car, x: 400 }], path, undefined, { viewport })
+  expect(graphics.bodies).toEqual([{ x: car.x, y: car.y }])
+  const draw = vi.fn(() => true)
+  const skipStockBody = vi.fn()
+  const flying = { ...car, y: -29, angle: Math.PI / 2, z: 72, grounded: false, jumpFlight: true, braking: false }
+  renderVehicles(graphics as never, [flying, { ...flying, x: 500 }], path, { draw, skipStockBody }, { viewport })
+  expect(draw).toHaveBeenCalledExactlyOnceWith('yellow', flying.x, flying.y, {
+    angle: flying.angle, scaleX: expect.any(Number), scaleY: expect.any(Number), depth: graphics.depth,
+  })
+  expect(skipStockBody).toHaveBeenCalledExactlyOnceWith('yellow')
+})
+
+it('keeps the local player and custom painters without a stock culling contract', () => {
+  const path = buildRoadPath(track.points, track.terrain)
+  const race = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 1 })
+  const player = { ...requireFixture(race.vehicles[0]), x: 500, y: 500, braking: false }
+  const ai = { ...player, player: false }
+  const draw = vi.fn(() => true)
+  const skipStockBody = vi.fn()
+  const viewport = { left: 0, right: 100, top: 0, bottom: 100 }
+  renderVehicles(new Graphics() as never, [player, ai], path, { draw, skipStockBody }, { viewport })
+  expect(draw).toHaveBeenCalledOnce()
+  expect(skipStockBody).toHaveBeenCalledOnce()
+  draw.mockClear()
+  renderVehicles(new Graphics() as never, [ai], path, { draw }, { viewport })
+  expect(draw).toHaveBeenCalledOnce()
+})
+
+it('retains braking lens artwork beyond the stock quad and tests each AI shadow separately', () => {
+  const path = buildRoadPath(track.points, track.terrain)
+  const race = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 1 })
+  // Behind Blue's rear edge (−20), the 2.2-unit lens at −19 extends to −20.1.
+  const ai = { ...requireFixture(race.vehicles[0]), player: false, x: 17.65, y: 20, angle: 0,
+    z: 0, grounded: true, braking: true, landingIntensity: 0, suspensionCompression: 0 }
+  const viewport = { left: -100, right: 0, top: 0, bottom: 100 }
+  const graphics = new Graphics()
+  const draw = vi.fn(() => true)
+  renderVehicles(graphics as never, [ai], path, { draw, skipStockBody: vi.fn() }, { viewport })
+  expect(draw).toHaveBeenCalledOnce()
+  expect(graphics.fillColors).toContain(0xff1629)
+  const shadowDraw = vi.fn<(shadow: VehicleShadow, raised: boolean, bounds?: typeof viewport) => void>()
+  renderVehicleShadows({ draw: shadowDraw }, [{ ...ai, player: true }, ai], path, false, viewport)
+  expect(shadowDraw.mock.calls.map(call => call[2])).toEqual([undefined, undefined, viewport, viewport])
 })
 
 it('scales player, AI, ghost and nearby body art at level two without shifting their centers or shadows', () => {

@@ -15,6 +15,7 @@ import {
 import { RecordingVehicleShadows } from '../fixtures/recordingVehicleShadows'
 import { drawVehicleFixtures } from '@/phaser/rendering/vehicleLightRenderer'
 import type { VehicleLightTransform } from '@/phaser/rendering/vehicleRenderer'
+import type { WorldBounds } from '@/presentation/environments/groundTexture'
 
 vi.mock('phaser', () => ({ default: { Scene: class {}, WEBGL: 2 } }))
 import { RaceScene } from '@/phaser/scenes/RaceScene'
@@ -125,6 +126,7 @@ function createRenderingScenario() {
     beamRenderer,
     state: () => state,
     draw: () => RaceScene.prototype.update.call(scene as never, 0, 16),
+    setViewport: (viewport: WorldBounds) => Object.assign(scene, { effectViewport: viewport }),
     setNight: () => {
       lighting = 'night'
     },
@@ -245,4 +247,23 @@ it('keeps the lightweight beam path on Low quality', () => {
     0, [],
   )
   expect(scene.nightLightGraphics.lightCircles).toHaveLength(16)
+})
+
+it('culls only the stock bodies outside the camera, not their beams, fixtures or blockers', () => {
+  const scene = createRenderingScenario()
+  scene.setNight()
+  scene.draw()
+  const originalLighting = scene.beamRenderer.render.mock.lastCall
+  const originalFixtures = scene.nightLightGraphics.lightCircles
+  scene.setViewport({ left: 0, top: 0, right: 130, bottom: 140 })
+  scene.draw()
+  expect(scene.vehicleGraphics.positions).toEqual([{ x: 100, y: 100 }])
+  expect(scene.upperVehicleGraphics.positions).toEqual([])
+  expect(scene.beamRenderer.render.mock.lastCall).toEqual(originalLighting)
+  expect(scene.nightLightGraphics.lightCircles).toEqual(originalFixtures)
+  expect(scene.state().vehicles).toHaveLength(4)
+  scene.setViewport({ left: 70, top: 50, right: 450, bottom: 160 })
+  scene.draw()
+  expect(scene.vehicleGraphics.positions).toEqual([{ x: 200, y: 100 }, { x: 100, y: 100 }])
+  expect(scene.upperVehicleGraphics.positions).toEqual([{ x: 300, y: 100 }, { x: 400, y: 100 }])
 })

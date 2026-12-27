@@ -624,6 +624,55 @@ camera hints from the shared tick and recovery orchestration would require
 a dedicated parity-preserving architecture change, not an incidental
 optimization to this road query.
 
+#### Camera-exact vector and vehicle visibility
+
+Use the same rotated-camera intersection for rectangular static marking and
+turn-sign bounds, retaining the original graphics commands, stroke padding
+and paint order. Smaller bounded groups reduce irrelevant vector commands.
+The atlas-backed toy curb art and its vector fallback keep their original
+padded visibility and group size; tight culling of those baked sprites did
+not preserve the artwork in visual tests. All 22 controlled framebuffer
+comparisons, 11 each on Harbor Grid and Block Cafe, were then pixel-identical.
+The initial Harbor isolated static-mark/sign workload dropped 0.0986 →
+0.0726 ms (26.3%); this is a small layer-specific measurement.
+
+Cull nonplayer stock vehicle bodies only when the full bitmap and vector
+fallback stroke/brake-lens envelope lies outside the already padded camera
+bounds. Each AI shadow is independently tested using the actual projected
+feathered quad, rather than being hidden with the vehicle. Preserve the
+original body/reflection depth ordinal even if a sprite is skipped; player,
+ghost, Nearby, lights, occlusion, trails and race state remain unchanged.
+On the four supplied pose/camera traces (interpolated three-tick pose samples
+and conservative suspension bounds), estimated all-body submissions fell
+23.3–47.1% and daylight shadow quads 23.8–47.6%. These are workload estimates,
+not measured CPU or GPU frame time.
+
+#### Cumulative before/after benchmark
+
+The final combined candidate was compared directly with the original
+pre-optimization build. The same software Chromium/SwiftShader harness used
+two alternating matched day pairs per course and one night/thunderstorm pair
+(10 completed races), fixed four-car grid, Blue, Medium, 844 × 390,
+normal difficulty and the first five seconds after GO.
+
+| Scenario | CPU mean (ms) | CPU p95 (ms) | CPU p99 (ms) | Submission p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Harbor Grid, day/clear | 3.011 → 2.600 (−13.6%) | 4.90 → 4.00 | 36.0 → 15.65 | 1.35 → 1.00 |
+| Harbor Grid, night/thunderstorm | 3.675 → 3.145 (−14.4%) | 6.8 → 6.1 | 20.9 → 11.3 | 1.7 → 1.2 |
+| Block Cafe, day/clear | 4.290 → 3.808 (−11.2%) | 6.25 → 5.60 | 12.5 → 16.7 | 2.65 → 2.10 |
+
+Day results are medians of two per-run statistics; storm is a single pair.
+Harbor day CPU p99 includes a 54.6 ms baseline outlier. Submission p95 fell
+20.8–29.4%, but Block Cafe CPU p99 and wall frame interval p99 regressed
+(50.1 → 91.7 ms interval p99; simulation p99 10.2 → 9.7 ms and submission
+p99 4.8 → 3.4 ms). Harbor day interval p99 fell 91.65 → 66.65 ms; night
+was unchanged at 66.7 ms. Median setup-to-countdown increased about
+355 → 440 ms in Harbor day and 953 → 1145 ms in storm; Block Cafe decreased
+357 → 313 ms. Do not infer physical-device FPS, an overall pacing improvement
+or the 50% target from these short software-rendered runs. Keep the candidate
+unmerged pending repeatable S25 measurements of update + submission, startup,
+p95/p99 intervals and missed refreshes.
+
 ### Measuring 120 Hz consistency
 
 At Medium on a Galaxy S25, capture uninterrupted driving on the same build

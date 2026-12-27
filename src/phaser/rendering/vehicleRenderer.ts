@@ -1,6 +1,6 @@
 import type Phaser from 'phaser'
 import { WORLD_ELEVATION } from '@/domain/config'
-import type { CarId, Vector2 } from '@/domain/model'
+import { CAR_IDS, type CarId, type Vector2 } from '@/domain/model'
 import type { RaceVehicle } from '@/domain/race/raceState'
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
 import { projectSunShadow, projectSunShadowOntoTerrain } from '@/phaser/rendering/lighting'
@@ -11,6 +11,7 @@ import type { GhostPose } from '@/application/race/ghostReplay'
 import { getVehicleArtwork, resolveVehicleLightAnchors, vehiclePaintColor, VEHICLE_VISUAL_SCALE, type VehicleArtwork, type VehicleLightAnchors } from '@/presentation/vehicleArtwork'
 
 import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
+import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { VehicleBodyPainter } from './vehicleSpriteRenderer'
 
@@ -33,7 +34,7 @@ export interface VehicleShadow {
 }
 
 interface VehicleShadowPainter {
-  draw(shadow: VehicleShadow, raised: boolean): void
+  draw(shadow: VehicleShadow, raised: boolean, viewport?: WorldBounds): void
 }
 
 type VehicleShadowPose = Pick<RaceVehicle, 'car' | 'x' | 'y' | 'z' | 'angle'>
@@ -43,6 +44,7 @@ type VehicleShadowPose = Pick<RaceVehicle, 'car' | 'x' | 'y' | 'z' | 'angle'>
 const VEHICLE_SHADOW_BODY_HEIGHT = { blue: 5, red: 5.5, green: 6.5, yellow: 8 } satisfies Record<CarId, number>
 // Keep the stylized roof projection close to the tire footprint at race zoom.
 const BODY_SHADOW_PROJECTION_SCALE = 0.3
+const BODY_OUTLINE_WIDTH = 1.4
 
 export function getVehicleGeometry(car: CarId): VehicleGeometry {
   return getVehicleArtwork(car)
@@ -176,7 +178,7 @@ function drawVehicleBody(
     graphics.fillStyle(vehiclePaintColor(car, layer.tone), (layer.alpha ?? 1) * alpha)
     fillPolygon(graphics, layer.points)
     if (layer.outline) {
-      graphics.lineStyle(1.4, 0x101923, alpha)
+      graphics.lineStyle(BODY_OUTLINE_WIDTH, 0x101923, alpha)
       graphics.strokePath()
     }
   }
@@ -188,6 +190,54 @@ function drawVehicleBody(
 
 const BRAKE_LENS = { depth: 2.2, span: 4.6, color: 0xff1629, coreDepth: 1, coreSpan: 3.4, coreColor: 0xffc5ac }
 const LENS_CENTER = .5
+
+/** Conservative half-extents around the vehicle pose, including the stock
+ * bitmap, all vector fallback layers, stroke joins and lit brake lenses. */
+function stockBodyHalfExtents(car: CarId): Vector2 {
+  const bitmap = vehicleBitmapBounds(car)
+  let x = Math.max(Math.abs(bitmap.x), Math.abs(bitmap.x + bitmap.width))
+  let y = bitmap.height / 2
+  const artwork = getVehicleArtwork(car)
+  for (const layer of artwork.layers) {
+    // Canvas' default miter limit is ten line widths; retain that full envelope.
+    const padding = layer.outline ? BODY_OUTLINE_WIDTH * 10 : 0
+    for (const point of layer.points) {
+      x = Math.max(x, Math.abs(point.x) + padding)
+      y = Math.max(y, Math.abs(point.y) + padding)
+    }
+  }
+  const lampPadding = Math.max(2.1, BRAKE_LENS.depth * LENS_CENTER, BRAKE_LENS.span * LENS_CENTER)
+  for (const lamp of [...artwork.headlights, ...artwork.taillights]) {
+    x = Math.max(x, Math.abs(lamp.x) + lampPadding)
+    y = Math.max(y, Math.abs(lamp.y) + lampPadding)
+  }
+  return { x, y }
+}
+
+const STOCK_BODY_HALF_EXTENTS = new Map(CAR_IDS.map(car => [car, stockBodyHalfExtents(car)]))
+
+/** Test the full rotated artwork quad against the already padded camera AABB.
+ * A touching edge, invalid bound, or unknown viewport must remain visible. */
+export function rotatedFootprintOutside(viewport: WorldBounds, position: Vector2, angle: number, halfLength: number, halfWidth: number): boolean {
+  if (!Number.isFinite(viewport.left) || !Number.isFinite(viewport.right) ||
+      !Number.isFinite(viewport.top) || !Number.isFinite(viewport.bottom) ||
+      viewport.left > viewport.right || viewport.top > viewport.bottom) return false
+  const cos = Math.abs(Math.cos(angle))
+  const sin = Math.abs(Math.sin(angle))
+  const halfX = cos * Math.abs(halfLength) + sin * Math.abs(halfWidth)
+  const halfY = sin * Math.abs(halfLength) + cos * Math.abs(halfWidth)
+  return position.x + halfX < viewport.left || position.x - halfX > viewport.right ||
+    position.y + halfY < viewport.top || position.y - halfY > viewport.bottom
+}
+
+function skipOffscreenStockBody(vehicle: RaceVehicle, scale: Vector2, viewport?: WorldBounds, painter?: VehicleBodyPainter): boolean {
+  if (vehicle.player || !viewport || (painter && !painter.skipStockBody)) return false
+  const extent = STOCK_BODY_HALF_EXTENTS.get(vehicle.car)
+  if (!extent || !rotatedFootprintOutside(viewport, vehicle, vehicle.angle, extent.x * scale.x, extent.y * scale.y)) return false
+  // Keep the remaining bodies, paint reflections and ghosts at their exact depths.
+  painter?.skipStockBody?.(vehicle.car)
+  return true
+}
 
 // Vehicle-local +X points forward. Keep the bright strip across the bumper
 // and let the additive night layer supply the surrounding light.
@@ -204,10 +254,12 @@ export function renderVehicles(
   vehicles: readonly RaceVehicle[],
   path: RoadPath,
   painter?: VehicleBodyPainter,
-  playerSkin?: VehicleSkinId,
+  { playerSkin, viewport }: { playerSkin?: VehicleSkinId | undefined; viewport?: WorldBounds | undefined } = {},
 ): void {
   for (const vehicle of vehicles) {
-    const { x: scaleX, y: scaleY } = vehicleScaleOnPath(vehicle, path)
+    const scale = vehicleScaleOnPath(vehicle, path)
+    if (skipOffscreenStockBody(vehicle, scale, viewport, painter)) continue
+    const { x: scaleX, y: scaleY } = scale
     const painted = vehicle.player && painter?.drawPlayer
       ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, { angle: vehicle.angle, scaleX, scaleY, depth: graphics.depth, moving: Math.abs(vehicle.speed) > 5, speed: vehicle.speed })
       : painter?.draw(vehicle.car, vehicle.x, vehicle.y, { angle: vehicle.angle, scaleX, scaleY, depth: graphics.depth })
@@ -360,6 +412,7 @@ export function renderVehicleShadows(
   vehicles: readonly RaceVehicle[],
   path: RoadPath,
   night: boolean,
+  viewport?: WorldBounds,
 ): void {
   for (const vehicle of vehicles) {
     const support = vehicle.structureRunId === null
@@ -371,9 +424,10 @@ export function renderVehicleShadows(
       : undefined
     const shadow = projectVehicleShadow(vehicle, path.terrainSurface, night, bridgeHeight)
     if (!shadow) continue
-    shadows.draw(shadow, bridgeHeight !== undefined)
+    const shadowViewport = vehicle.player ? undefined : viewport
+    shadows.draw(shadow, bridgeHeight !== undefined, shadowViewport)
     // Night already uses a close ambient shadow; do not double its opacity.
     const contact = night ? null : projectVehicleContactShadow(vehicle)
-    if (contact) shadows.draw(contact, bridgeHeight !== undefined)
+    if (contact) shadows.draw(contact, bridgeHeight !== undefined, shadowViewport)
   }
 }

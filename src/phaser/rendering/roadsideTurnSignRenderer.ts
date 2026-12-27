@@ -84,7 +84,9 @@ export function createRoadsideTurnSignBatches(
   scene: Phaser.Scene, track: Track, geometry: TrackGeometry, reversed: boolean, night: boolean,
 ): TurnSignBatch[] {
   const signs = buildRoadsideTurnSigns(geometry.path, reversed, obstructionTest(track, geometry))
-  return chunkSpatialItems(signs, sign => [sign.position], 16, TURN_SIGN_RADIUS).map(batch => {
+  // Preserve sign order while limiting how much distant vector artwork is replayed.
+  const batchSize = Math.max(2, Math.ceil(signs.length / 128))
+  return chunkSpatialItems(signs, sign => [sign.position], batchSize, TURN_SIGN_RADIUS).map(batch => {
     const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery)
     for (const sign of batch.items) paintRoadsideTurnSign(graphics, sign, night)
     return { graphics, bounds: batch.bounds }
