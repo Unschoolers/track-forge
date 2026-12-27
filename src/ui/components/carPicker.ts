@@ -100,6 +100,7 @@ export function updateCarChoiceAppearance(choice: HTMLButtonElement, appearance:
 }
 
 export interface CarPickerOptions {
+  readonly showSummary?: boolean
   readonly masteredCars?: readonly CarId[] | undefined
   readonly disabled?: boolean
   readonly ghostSetups?: readonly GhostSetup[] | undefined
@@ -180,7 +181,8 @@ export function updateCarPicker(picker: HTMLElement, selected: CarId, options: C
     updateIndicators(choice, car, options)
   }
   const previous = picker.querySelector('.car-summary')
-  if (previous) previous.replaceWith(carSummary(selected))
+  if (options.showSummary === false) previous?.remove()
+  else if (previous) previous.replaceWith(carSummary(selected))
   else picker.append(carSummary(selected))
 }
 

@@ -178,16 +178,7 @@
   #app .friend-challenge-modal .race-flyover-panel { grid-column: 1; grid-row: span 6; align-self: start; }
 }
 
-#app .ghost-preparation .car-summary { display: none; }
-#app .ghost-preparation .race-preparation-sections { gap: .35rem; }
-#app .ghost-preparation .race-flyover-panel { order: -1; }
-#app .ghost-preparation .setup-lighting-section > .setup-label { display: none; }
-#app .ghost-preparation .race-preparation-body { gap: .35rem; }
 @media (min-width: 640px) {
-  #app .ghost-preparation .race-preparation-body:has(> .race-flyover-panel) {
-    grid-template-areas: "vehicle meta" "vehicle preview" "visibility preparation";
-  }
-  #app .ghost-preparation .prep-ghost { grid-area: visibility; }
   #app .friend-challenge-modal .race-preparation-body:has(> .race-flyover-panel) {
     grid-template-areas: "preview vehicle" "visibility summary";
   }
@@ -195,12 +186,12 @@
   #app .friend-challenge-modal .prep-ghost { grid-area: visibility; }
 }
 @media (max-height: 700px) {
-  #app :is(.ghost-preparation, .friend-challenge-modal, .cup-modal[data-cup-view="weekly"]) .selected-race-car {
+  #app :is(.friend-challenge-modal, .cup-modal[data-cup-view="weekly"]) .selected-race-car {
     min-height: 0;
     padding-block: .25rem;
     gap: .15rem;
   }
-  #app :is(.ghost-preparation, .friend-challenge-modal, .cup-modal[data-cup-view="weekly"]) .selected-car-role,
+  #app :is(.friend-challenge-modal, .cup-modal[data-cup-view="weekly"]) .selected-car-role,
   #app .prep-ghost .setting-description { display: none; }
   #app .cup-modal .cup-rival-panel { padding-block: .12rem; }
   #app .cup-modal[data-cup-view="weekly"] :is(.modal-header, .modal-footer) { padding-block: .25rem; }
@@ -208,31 +199,20 @@
   #app .cup-modal .cup-weekly-lineup .cup-track-row { padding-block: .15rem; }
   #app .cup-modal[data-cup-view="weekly"] .modal-body { gap: .3rem; padding-block: .35rem; }
   #app .friend-challenge-modal .race-flyover-overview { height: 8rem; }
-  #app .ghost-preparation .race-flyover-overview { height: 6rem; }
 }
 @media (max-height: 500px) and (min-width: 640px) {
-  #app .ghost-preparation .race-preparation-body { gap: .2rem .75rem; padding-block: .2rem; }
   #app .friend-challenge-modal .race-preparation-body:has(> .race-flyover-panel) {
     grid-template-areas: "preview vehicle" "preview summary" "visibility summary";
     grid-template-rows: auto auto auto;
   }
   #app .friend-challenge-modal .setup-section { grid-area: summary; }
-  #app .ghost-preparation .race-preparation-body:has(> .race-flyover-panel) {
-    grid-template-areas: "vehicle preview" "vehicle preparation" "visibility preparation" "meta preparation";
-    grid-template-rows: 4.5rem auto auto auto;
-  }
   #app .ghost-preparation .setup-lap-hint { display: none; }
-  #app .ghost-preparation .race-flyover-overview { height: 4.5rem; }
 }
 
 @media (max-width: 639px) and (max-height: 700px) {
-  #app .ghost-preparation :is(.modal-header, .modal-footer, .race-preparation-body) { padding-block: .25rem; }
   #app .ghost-preparation .setup-lap-hint { display: none; }
-  #app .ghost-preparation .race-preparation-body { gap: .2rem; }
-  #app .ghost-preparation .setup-vehicle { gap: .25rem; }
   #app .ghost-preparation .race-preparation-picker .car-choice { min-height: 44px; }
   #app .ghost-preparation .race-preparation-picker .car-silhouette { height: 1.7rem; }
-  #app .ghost-preparation .race-flyover-overview { height: 5.5rem; }
 }
 
 @media (max-height: 360px) and (min-width: 550px) {

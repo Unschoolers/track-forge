@@ -426,6 +426,50 @@ test('the race flyover follows the selected track, car, lighting and motion pref
   await expect(options.getByRole('button', { name: 'HARD', exact: true })).toHaveCount(0)
 })
 
+test('race setup keeps weather and lighting above the fixed action on standard mobile screens', async ({ page }, testInfo) => {
+  const picker = await openPicker(page)
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport)
+    await picker.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
+    const setup = page.getByRole('dialog', { name: 'Race setup' })
+    const body = setup.locator('.race-preparation-body')
+    const footer = setup.locator('.modal-footer')
+    const start = footer.getByRole('button', { name: 'Start Race', exact: true })
+    const lighting = setup.locator('.setup-lighting-weather-row button[data-action="lighting-toggle"]')
+    const weather = setup.locator('.setup-lighting-weather-row button[data-action="weather-toggle"]')
+    await expect(body.locator(':scope > .race-flyover-panel').first()).toBeVisible()
+    expect(await body.evaluate(node => node.firstElementChild?.matches('.race-flyover-panel'))).toBe(true)
+    await expect(body.locator(':scope > .setup-race-context')).toBeVisible()
+    await expect(setup.locator('.selected-race-car, .car-summary, .car-stat-meter')).toHaveCount(0)
+    await expect(lighting.locator('.lighting-sky')).toHaveCSS('filter', /url\(/)
+    await expect(start.locator(':scope > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+    for (const control of [lighting, weather, start]) {
+      await expect(control).toBeInViewport({ ratio: 0.98 })
+      const bounds = await control.boundingBox()
+      expect(bounds.height).toBeGreaterThanOrEqual(44)
+      expect(bounds.y).toBeGreaterThanOrEqual(0)
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height + 1)
+    }
+    // Validate the initial layout without scrollIntoView or tapping a control.
+    await expect(body).toHaveJSProperty('scrollTop', 0)
+    const layout = await setup.evaluate(dialog => {
+      const body = dialog.querySelector('.race-preparation-body').getBoundingClientRect()
+      const footer = dialog.querySelector('.modal-footer').getBoundingClientRect()
+      const start = dialog.querySelector('[data-action="setup-start"]').getBoundingClientRect()
+      const lighting = dialog.querySelector('[data-action="lighting-toggle"]').getBoundingClientRect()
+      const weather = dialog.querySelector('[data-action="weather-toggle"]').getBoundingClientRect()
+      return { bodyBottom: body.bottom, footerTop: footer.top, footerBottom: footer.bottom,
+        startBottom: start.bottom, lightingWidth: lighting.width, weatherWidth: weather.width }
+    })
+    expect(layout.bodyBottom).toBeLessThanOrEqual(layout.footerTop + 1)
+    expect(layout.footerBottom).toBeLessThanOrEqual(viewport.height + 1)
+    expect(viewport.height - layout.startBottom).toBeLessThanOrEqual(32)
+    expect(Math.abs(layout.lightingWidth - layout.weatherWidth)).toBeLessThanOrEqual(1)
+    await testInfo.attach(`race-setup-${viewport.width}x${viewport.height}`, { body: await setup.screenshot(), contentType: 'image/png' })
+    await setup.getByRole('button', { name: 'Back', exact: true }).click()
+  }
+})
+
 test('race setup and live preview fit narrow and landscape screens', async ({ page }, testInfo) => {
 
   const picker = await openPicker(page)

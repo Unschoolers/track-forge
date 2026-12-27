@@ -76,22 +76,22 @@ describe('Shared race preparation', () => {
     const updated = createRaceSetupModal({ ...state, raceWeather: 'thunderstorm' }, callbacks, null, { flyover: undefined, availableSetups: undefined, existing: modal })
     expect(updated).toBe(modal)
     expect(row?.querySelector('[data-action="weather-toggle"]')).toBe(weather)
+    expect(row?.querySelector('[data-action="lighting-toggle"]')).toBe(lighting)
     expect(weather?.dataset.weather).toBe('thunderstorm')
     expect(lighting?.dataset.lightingMode).toBe(track.lighting)
     lighting?.click()
     expect(callbacks.lighting).toHaveBeenCalledOnce()
+    expect(callbacks.weather).toHaveBeenCalledOnce()
   })
 
-  it('updates the hero and picker when only the equipped finish changes', () => {
+  it('updates the retained car choice when only the equipped finish changes', () => {
     const callbacks = actions()
     const base = { ...state, preferences: { ...state.preferences, car: 'yellow' as const } }
     const appearances = { ...raceShopAppearances(base), yellow: { car: 'yellow' as const, paint: 'blue' as const, finish: 'matte' as const } }
     const initial = { ...base, raceShopAppearances: appearances }
     const modal = createRaceSetupModal(initial, callbacks)
     const choice = modal.querySelector<HTMLButtonElement>('[data-car="yellow"]')
-    const hero = modal.querySelector('.selected-car-art')
     const image = choice?.querySelector('img')
-    expect(hero?.getAttribute('data-finish')).toBe('matte')
     expect(image?.getAttribute('data-finish')).toBe('matte')
 
     const updated = { ...initial, raceShopAppearances: {
@@ -101,8 +101,6 @@ describe('Shared race preparation', () => {
     expect(modal.querySelector('[data-car="yellow"]')).toBe(choice)
     expect(choice?.querySelector('img')).not.toBe(image)
     expect(choice?.querySelector('img')?.getAttribute('data-finish')).toBe('metallic')
-    expect(modal.querySelector('.selected-car-art')).not.toBe(hero)
-    expect(modal.querySelector('.selected-car-art')?.getAttribute('data-finish')).toBe('metallic')
 
     const updatedImage = choice?.querySelector('img')
     createRaceSetupModal({ ...updated, preferences: { ...updated.preferences, car: 'red' } }, callbacks, null, { existing: modal })
@@ -182,7 +180,7 @@ describe('Shared race preparation', () => {
     expect(preview.querySelector('.mastery-star-slot')).toBeNull()
   })
 
-  it('uses identical preview and car picker structure with distinct mode controls', () => {
+  it('shares the preview and car choices while retaining each race preparation layout', () => {
     const preview = () => {
       const panel = document.createElement('div')
       panel.className = 'race-flyover-panel'
@@ -206,9 +204,10 @@ describe('Shared race preparation', () => {
       expect(modal.classList.contains('race-preparation-modal')).toBe(true)
       expect(modal.querySelector('.race-preparation-body > .race-flyover-panel')).not.toBeNull()
       expect(modal.querySelectorAll('.race-preparation-picker .car-choice')).toHaveLength(4)
-      expect(modal.querySelectorAll('.car-stat-meter .car-stat-segment')).toHaveLength(20)
     }
-    expect(solo.querySelector('.race-preparation-picker')?.outerHTML).toEqual(multi.querySelector('.race-preparation-picker')?.outerHTML)
+    expect(solo.querySelector('.race-preparation-picker .car-picker')?.outerHTML).toEqual(multi.querySelector('.race-preparation-picker .car-picker')?.outerHTML)
+    expect(solo.querySelector('.selected-race-car, .car-summary, .car-stat-meter')).toBeNull()
+    expect(multi.querySelectorAll('.car-stat-meter .car-stat-segment')).toHaveLength(20)
     expect(solo.querySelector('[data-action="setup-start"]')).not.toBeNull()
     const footerButtons = [...solo.querySelectorAll<HTMLButtonElement>('.modal-footer button')]
     expect(footerButtons).toHaveLength(1)
@@ -282,35 +281,46 @@ describe('Ghost Race setup', () => {
     expect(open.querySelector('[data-action="laps-increase"]')).toBeNull()
   })
 
-  it('previews the selected car before the course and keeps the controls mounted when switching', () => {
-    const callbacks = { ...actions(), garage: vi.fn() }
-    const modal = createRaceSetupModal(state, callbacks)
-    const car = modal.querySelector('.selected-race-car')
-    const red = modal.querySelector<HTMLButtonElement>('[data-action="car-red"]')
-    expect(modal.querySelector('.race-preparation-body')?.firstElementChild?.firstElementChild).toBe(car)
-    expect(car?.querySelector('.selected-car-name')?.textContent).toBe('Blue')
-    const garage = car?.querySelector('[data-action="setup-garage"]')
+  it('puts the course first and keeps the car picker and actions mounted when switching cars', () => {
+    const callbacks = { ...actions(), garage: vi.fn(), appearance: vi.fn() }
+    const preview = document.createElement('div')
+    preview.className = 'race-flyover-panel'
+    const modal = createRaceSetupModal(state, callbacks, null, { flyover: preview })
+    const picker = modal.querySelector('.race-preparation-picker')
+    const red = picker?.querySelector<HTMLButtonElement>('[data-action="car-red"]')
+    expect(modal.querySelector('.race-preparation-body')?.firstElementChild).toBe(preview)
+    expect(picker?.querySelector('.car-choice.active')?.getAttribute('data-car')).toBe('blue')
+    const carActions = picker?.querySelector('.setup-car-actions')
+    const garage = requireFixture(carActions?.querySelector<HTMLButtonElement>('[data-action="setup-garage"]'))
+    const appearance = requireFixture(carActions?.querySelector<HTMLButtonElement>('[data-action="setup-appearance"]'))
     red?.click()
     const preferences = { ...state.preferences, car: 'red' as const }
     expect(callbacks.preferences).toHaveBeenCalledWith(preferences)
-    createRaceSetupModal({ ...state, preferences }, callbacks, null, { existing: modal })
-    expect(modal.querySelector('.selected-race-car')).toBe(car)
-    expect(car?.querySelector('.selected-car-name')?.textContent).toBe('Red')
-    expect(car?.querySelector('img')?.src).toBe(red?.querySelector('img')?.src)
+    createRaceSetupModal({ ...state, preferences }, callbacks, null, { flyover: preview, existing: modal })
+    expect(modal.querySelector('.race-preparation-body')?.firstElementChild).toBe(preview)
+    expect(modal.querySelector('.race-preparation-picker')).toBe(picker)
     expect(red?.getAttribute('aria-pressed')).toBe('true')
-    expect(modal.querySelector('.car-choice.active')).toBe(red)
-    expect(modal.querySelector('[data-action="setup-garage"]')).toBe(garage)
+    expect(picker?.querySelector('.car-choice.active')).toBe(red)
+    expect(picker?.querySelector('[data-action="setup-garage"]')).toBe(garage)
+    expect(picker?.querySelector('[data-action="setup-appearance"]')).toBe(appearance)
     expect(callbacks.start).not.toHaveBeenCalled()
   })
 
-  it('uses a single standard race action and a neutral garage label', () => {
-    const callbacks = { ...actions(), garage: vi.fn() }
+  it('uses independent Tune and Appearance actions with one standard start action', () => {
+    const callbacks = { ...actions(), garage: vi.fn(), appearance: vi.fn() }
     const modal = createRaceSetupModal(state, callbacks)
     const garage = modal.querySelector<HTMLButtonElement>('[data-action="setup-garage"]')
-    expect(garage?.textContent).toBe('Garage')
+    const appearance = modal.querySelector<HTMLButtonElement>('[data-action="setup-appearance"]')
+    expect(garage?.textContent).toBe('Tune')
+    expect(appearance?.textContent).toBe('Appearance')
     expect(modal.querySelector('[data-action="setup-start"]')?.textContent).toBe('Start Race')
     garage?.click()
     expect(callbacks.garage).toHaveBeenCalledOnce()
+    expect(callbacks.appearance).not.toHaveBeenCalled()
+    appearance?.click()
+    expect(callbacks.appearance).toHaveBeenCalledOnce()
+    expect(callbacks.garage).toHaveBeenCalledOnce()
+    expect(callbacks.start).not.toHaveBeenCalled()
     modal.querySelector<HTMLButtonElement>('[data-action="setup-options"]')?.click()
     expect(callbacks.options).toHaveBeenCalledOnce()
     modal.querySelector<HTMLButtonElement>('[aria-label="Back"]')?.click()
@@ -320,11 +330,15 @@ describe('Ghost Race setup', () => {
   it('labels the selected difficulty and distinguishes circuits from point-to-point routes', () => {
     const callbacks = actions()
     const circuit = createRaceSetupModal(state, callbacks)
-    const context = circuit.querySelector<HTMLElement>('.race-preparation-meta')
+    const context = circuit.querySelector<HTMLElement>('.race-preparation-body > .setup-race-context')
     expect(context?.querySelector('.setup-context-route')?.textContent).toBe('Circuit')
     expect(context?.querySelector('.setup-context-difficulty')?.textContent).toBe('Difficulty · Medium')
     expect(context?.getAttribute('aria-label')).toBe('Circuit. Difficulty: Medium')
-    expect(circuit.querySelector('.setup-vehicle')?.nextElementSibling).toBe(context)
+    const preview = document.createElement('div')
+    preview.className = 'race-flyover-panel'
+    createRaceSetupModal(state, callbacks, null, { flyover: preview, existing: circuit })
+    expect(circuit.querySelector('.race-preparation-body')?.firstElementChild).toBe(preview)
+    expect(circuit.querySelector('.race-preparation-body > .setup-race-context')).toBe(context)
 
     const pointToPoint = createRaceSetupModal({ ...state,
       currentTrack: { ...track, routeKind: 'point-to-point' },

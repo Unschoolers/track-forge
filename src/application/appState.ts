@@ -211,7 +211,7 @@ export type AppCommand =
   | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly exchange?: boolean }
   | { readonly type: 'open-garage-appearance'; readonly car: CarId }
   | { readonly type: 'test-drive-shop'; readonly appearance: ShopAppearance; readonly draft?: PlayerBuilds; readonly accountEpoch?: number | undefined }
-  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby' }
+  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly restoreTab?: 'paint' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
   | { readonly type: 'garage-race-again' }
   | { readonly type: 'swap-car-and-retry'; readonly car: CarId }
