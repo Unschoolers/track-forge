@@ -25,6 +25,32 @@ describe('weather particle quality budget', () => {
 })
 
 it.each([
+  { night: true, height: 37, halfWidth: 1.05, tail: 'rgba(165,205,240,.20)', peak: 'rgba(210,232,250,.69)' },
+  { night: false, height: 44, halfWidth: 1.5, tail: 'rgba(165,205,240,.25)', peak: 'rgba(225,240,255,.95)' },
+])('bakes a cached tapered rain mask (night=$night) without changing daylight art', ({ night, height, halfWidth, tail, peak }) => {
+  const gradient = { addColorStop: vi.fn() }
+  const context = {
+    createLinearGradient: vi.fn(() => gradient), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(),
+  }
+  const texture = { context, refresh: vi.fn() }
+  const createCanvas = vi.fn(() => texture)
+  const emitter = { setDepth: () => emitter, setActive: () => emitter, destroy: vi.fn() }
+  const scene = {
+    textures: { exists: () => false, createCanvas },
+    add: { particles: () => emitter },
+  } as unknown as Phaser.Scene
+  const rain = new FallingPrecipitation(scene, 1, 'medium', night, 'rain')
+  expect(createCanvas).toHaveBeenCalledOnce()
+  expect(createCanvas).toHaveBeenCalledWith(expect.any(String), 5, height)
+  expect(gradient.addColorStop).toHaveBeenCalledWith(.35, tail)
+  expect(gradient.addColorStop).toHaveBeenCalledWith(.88, peak)
+  expect(context.lineTo).toHaveBeenCalledWith(2.5 + halfWidth, height * .83)
+  expect(context.lineTo).toHaveBeenCalledWith(2.5 - halfWidth, height * .83)
+  expect(texture.refresh).toHaveBeenCalledOnce()
+  rain.destroy()
+})
+
+it.each([
   { kind: 'rain', lighting: 'night', quality: 'high', budget: [280, 160] },
   { kind: 'snow', lighting: 'night', quality: 'high', budget: [640, 480] },
   { kind: 'rain', lighting: 'day', quality: 'medium', budget: [160] },

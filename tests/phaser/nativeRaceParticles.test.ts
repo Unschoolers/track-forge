@@ -19,6 +19,35 @@ describe('native race particle emissions', () => {
     expect(cursor.update(state(wind))).toEqual([wind])
     expect(cursor.update(state(wind))).toEqual([])
   })
+
+  it('advances live particles on both 120 Hz display frames without duplicate births or paused motion', () => {
+    const updates: number[] = []
+    const emit = vi.fn(() => ({ velocityX: 0, velocityY: 0 }))
+    const scene = {
+      textures: { exists: () => true },
+      add: { particles: () => {
+        let alive = false
+        const emitter = {
+          setDepth: () => emitter, setActive: () => emitter, setParticleLifespan: vi.fn(), setParticleTint: vi.fn(), destroy: vi.fn(),
+          getAliveParticleCount: () => Number(alive),
+          preUpdate: (_time: number, delta: number) => updates.push(delta),
+          emitParticleAt: () => { alive = true; return emit() },
+        }
+        return emitter
+      } },
+    } as unknown as Phaser.Scene
+    const native = new NativeRaceParticles(scene, 6)
+    const effects = { particles: [particle(2)], skids: [], previousTires: {} }
+    native.render(effects, 0)
+    native.render(effects, 1 / 120)
+    native.render(effects, 1 / 120)
+    native.render(effects, 1 / 60)
+    expect(emit).toHaveBeenCalledOnce()
+    expect(updates).toHaveLength(2)
+    expect(updates[0]).toBeCloseTo(1000 / 120)
+    expect(updates[1]).toBeCloseTo(1000 / 120)
+    native.destroy()
+  })
 })
 
 describe('subtle particle appearance', () => {
@@ -51,7 +80,7 @@ describe('native particle pool lifetime', () => {
     expect(configs.reduce((sum, config) => sum + (config.maxAliveParticles ?? 0), 0)).toBe(budget)
     // Repeated unique births after the original hard-cap count would have been reached.
     for (let tick = 0; tick < 160; tick++) {
-      native.render({ particles: [{ ...particle(tick * 10 + 2), kind: 'dirt' }], skids: [], previousTires: {} }, tick * 60)
+      native.render({ particles: [{ ...particle(tick * 10 + 2), kind: 'dirt' }], skids: [], previousTires: {} }, tick)
     }
     expect(emissions[0]).toHaveBeenCalledTimes(160)
     native.destroy()

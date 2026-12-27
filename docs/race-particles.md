@@ -1,9 +1,12 @@
 # Race particle presentation
 
 Smoke and dust are a core visual feature. Keep the existing native Phaser
-particle pools, fixed-step clock, deterministic domain emissions, and bridge
-birth layers. The renderer may extend visual lifetime without changing race
-physics or the gameplay random stream.
+particle pools, deterministic fixed-step domain emissions, and bridge birth
+layers. Live particles advance on the fractional race presentation clock,
+including between simulation ticks at high refresh, without wall-time drift
+on pause. Empty pools are not advanced; repeated display frames of the same
+effects descriptor do not rescan emissions. The renderer may extend visual
+lifetime without changing race physics or the gameplay random stream.
 
 Medium/High use the same cached 64×64 grayscale cloud sprite for puffs,
 with baked irregular lobes and soft shading, deterministic rotation and

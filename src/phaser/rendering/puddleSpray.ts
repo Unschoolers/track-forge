@@ -10,7 +10,9 @@ import { cloudExpansion, cloudOpacity } from './cloudParticleArt'
 import type { Vector2 } from '@/domain/model'
 import type { VehicleWeatherContact } from '@/domain/race/weather'
 
-const TEXTURE = 'trackforge-puddle-spray-v1'
+const TEXTURE = 'trackforge-puddle-spray-v2'
+const SPRAY_MASK = { width: 24, height: 16, radius: 11, squash: .6, centerX: 12, centerY: 8 } as const
+const WATER_SPRAY_SIZE = { min: .17, strength: .26 } as const
 export const SPRAY_PROFILES = {
   high: { maxAlive: 112, interval: .10, burst: 5, trail: 2 },
   medium: { maxAlive: 48, interval: .15, burst: 3, trail: 1 },
@@ -26,18 +28,23 @@ interface SprayProfile { readonly maxAlive: number; readonly interval: number; r
 
 function sprayTexture(scene: Phaser.Scene): string {
   if (scene.textures.exists(TEXTURE)) return TEXTURE
-  const texture = scene.textures.createCanvas(TEXTURE, 24, 16)
+  const { width, height, radius, squash, centerX, centerY } = SPRAY_MASK
+  const texture = scene.textures.createCanvas(TEXTURE, width, height)
   if (!texture) throw new Error('Could not create puddle spray texture')
   const ctx = texture.context
-  const gradient = ctx.createRadialGradient(13, 7, 1, 12, 8, 11)
-  gradient.addColorStop(0, 'rgba(245,252,255,1)')
-  gradient.addColorStop(.4, 'rgba(210,237,248,.92)')
-  gradient.addColorStop(.75, 'rgba(174,212,232,.55)')
+  // Stretch the gradient itself, not its clipping path: the droplet feather
+  // reaches zero at every edge instead of forming a hard petal silhouette.
+  ctx.save()
+  ctx.translate(centerX, centerY)
+  ctx.scale(1, squash)
+  const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius)
+  gradient.addColorStop(0, 'rgba(229,246,255,.81)')
+  gradient.addColorStop(.4, 'rgba(210,237,248,.57)')
+  gradient.addColorStop(.75, 'rgba(174,212,232,.19)')
   gradient.addColorStop(1, 'rgba(174,212,232,0)')
   ctx.fillStyle = gradient
-  ctx.beginPath()
-  ctx.ellipse(12, 8, 11, 6, 0, 0, Math.PI * 2)
-  ctx.fill()
+  ctx.fillRect(-radius, -radius, radius * 2, radius * 2)
+  ctx.restore()
   texture.refresh()
   return TEXTURE
 }
@@ -130,7 +137,7 @@ export class WheelMaterialSpray {
     const c = Math.cos(vehicle.angle), s = Math.sin(vehicle.angle)
     const velocityScale = snow ? .52 : 1
     const wind = snow ? 16 + Math.sin(this.clock * 1.4) * 10 : 0
-    const particleSize = snow ? .12 + strength * .20 + drift * .07 : .18 + strength * .32
+    const particleSize = snow ? .12 + strength * .20 + drift * .07 : WATER_SPRAY_SIZE.min + strength * WATER_SPRAY_SIZE.strength
     const opacity = (snow ? .30 + strength * .30 : .31 + strength * .35) * (this.night ? .8 : 1)
     const lifespan = snow ? 450 + strength * 350 : 240 + strength * 190
     const lifespanVariance = snow ? 150 : 90

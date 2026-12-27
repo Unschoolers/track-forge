@@ -149,11 +149,14 @@ wetness and the transition to deep water. The canonical water mask clips
 the water, reflections and slicks. The flyover fills those same contours
 with the even-odd rule so islands and narrow channels survive at preview scale.
 
-Clear daytime races with sunlight and motion enabled can show up to twelve
-pooled highlights beneath roads and bridges. Only a terrain visibility change
-picks new water cells. Within each cell, race time drives a short sweep that
-stops on pause. The highlights reuse the white sprite texture. Low quality,
-night, storms and reduced motion keep the baked artwork.
+At the existing Medium/High WebGL gates, clear daytime water can show up to
+twelve pooled directional wavelets beneath roads and bridges; rain uses
+expanding ripples by day and night. Each uses one tiny, once-cached feathered
+texture (64 × 24 and 48 × 48 pixels respectively). Seeded world anchors keep
+their phases and remain selected until they leave the padded visibility window;
+new candidates only fill vacancies. Race time drives the crest shimmer or
+expansion and freezes on pause. The twelve-sprite cap, shoreline containment,
+Low/Canvas, clear-night, snow and reduced-motion behavior are unchanged.
 
 The bitmap painter selects the plateau swatch, slope swatch and lighting
 from the nominal level of each face. Higher faces draw last. The rounded
@@ -389,15 +392,15 @@ Medium and High draw the full ground tile every 256 world units. Race roads shar
 
 ## Daylight and contact shadows
 
-Existing tracks pick up the lighting pass automatically. At artwork load, each environment grades its daytime ground and road materials. The road shading goes across the strip so it follows bends without a seam at the end of a repeat. Night uses its existing tint over the new road finish. The Medium and High daytime race ground bake warms sun-facing normals and cools shaded ones.
+Existing tracks pick up the lighting pass automatically. At artwork load, each environment grades its daytime ground and road materials. Meadow's ground uses a muted warm-neutral grade; water, sand and roads retain their separate finishes. The road shading goes across the strip so it follows bends without a seam at the end of a repeat. Night uses its existing tint over the new road finish. The Medium and High daytime race ground bake warms sun-facing normals and cools shaded ones.
 
-Phaser reuses the source silhouettes of the 18 props and four tree seasons. Each environment and the shared trees get one lazy, softly filtered 96 px mask per frame. All five sheets together use 792 KiB of raw RGBA pixels, excluding driver overhead and backing canvases. Scenery uses two pooled quads per visible prop for contact and projected shade in place of its daytime ellipse. Trees use the existing terrain projection and a separate static batch per 512 canopies in WebGL races. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview.
+Phaser reuses the source silhouettes of the 18 props and four tree seasons. Each environment and the shared trees get one lazy, softly filtered 96 px mask per frame. All five sheets together use 792 KiB of raw RGBA pixels, excluding driver overhead and backing canvases. Scenery uses two pooled quads per visible prop for contact and projected shade in place of its daytime ellipse. Trees use the existing terrain projection and a separate static batch per 512 canopies in WebGL races. At batch creation, a stable coordinate hash selects a restrained tint from the canopy's seasonal palette (muted for night and snow). It changes neither authored transforms, alpha silhouettes, nor shadow masks, and requires no new texture, draw call or per-frame update. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview.
 
 No new authored placements, physics, track fields or gameplay lights are required. Revert the presentation changes to roll back. Compare matched daytime races at Medium on a 120 Hz device, including sparse desert and dense city tracks. Inspect frame intervals during camera movement as well as first-load costs.
 
 ### Daytime light and road edges
 
-The editor, flyover and race sample one world-aligned light field on the eight cached ground tiles. Roads, terrain and bridges use the matching crop with source-atop compositing. This preserves coverage at shorelines and cutouts. The artist sheet supplies dappled grass, dune shade, architectural shadows and window light in that order. Scenery gets local edge highlights once when its daytime atlas is registered. Existing vehicle lighting and paint finishes stay independent.
+The editor, flyover and race sample one world-aligned light field on the eight cached ground tiles. Roads, terrain and bridges use the matching crop with source-atop compositing. This preserves coverage at shorelines and cutouts. The artist sheet supplies dappled grass, dune shade, architectural shadows and window light in that order. Grass and Kids' Room use 42% and 55% of the previous field opacity respectively to keep mottled sunlight secondary to real scenery shadows. Cityscape omits the artificial building-shadow field altogether; its pavement relief, actual authored-prop shadows and road shoulder material remain intact. Desert and night are unchanged. Scenery gets local edge highlights once when its daytime atlas is registered. Existing vehicle lighting and paint finishes stay independent.
 
 - `daylight.webp` is 512 × 1040. Each environment occupies two rows of four 128 px cells with a two-pixel wrap gutter above and below the field. The repeat spans 1024 × 512 world units. Negative tile coordinates wrap into the same field.
 - `shoulders.webp` is 512 × 1024. Each environment has a pair of directional 64 px strips with transparent outer gutters. The offline artwork uses soil and clover, desert gravel, city gutters and molded toy edging. Along the road, repeats fit the full circuit length. Both verges paint under the lane texture and clip to land using the authored contours. Bridge and jump spans skip this pass.

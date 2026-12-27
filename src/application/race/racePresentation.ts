@@ -41,6 +41,8 @@ function blendVehicle(before: RaceVehicle, vehicle: RaceVehicle, alpha: number):
     y: blend(before.y, vehicle.y, alpha),
     z: blend(before.z, vehicle.z, alpha),
     angle: blendAngle(before.angle, vehicle.angle, alpha),
+    speed: blend(before.speed, vehicle.speed, alpha),
+    slip: blend(before.slip, vehicle.slip, alpha),
     // The car's vector silhouette depends on the suspension and landing
     // animation as well as its pose. Don't step its scale at 60 Hz.
     suspensionCompression: blend(before.suspensionCompression, vehicle.suspensionCompression, alpha),
@@ -114,6 +116,7 @@ export function interpolateRaceState(
   const blendedPreview = playerRecovered ? undefined : blendPreview(oldHints, hints, player, alpha)
   return {
     ...current,
+    elapsed: blend(previous.elapsed, current.elapsed, alpha),
     vehicles,
     cameraHints: playerRecovered ? hints : {
       ...hints,

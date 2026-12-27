@@ -3,11 +3,18 @@ import type { GraphicsQuality } from '@/application/ports/storage'
 import { createRainRandom } from '@/presentation/raceWeather'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
-const RAIN_TEXTURE = 'trackforge-weather-rain-v2'
+const RAIN_TEXTURE = 'trackforge-weather-rain-v3'
 const DAY_RAIN_TEXTURE = 'trackforge-weather-rain-day-v1'
 const SNOW_TEXTURE = 'trackforge-weather-snow-v1'
 
-const DAY_RAIN = { visibility: 1.19, density: 1.24, height: 44, windRatio: .29, rotation: -16 } as const
+const DAY_RAIN = {
+  visibility: 1.19, density: 1.24, windRatio: .29, rotation: -16,
+  height: 44, halfWidth: 1.5, tail: 'rgba(165,205,240,.25)', peak: 'rgba(225,240,255,.95)',
+} as const
+const NIGHT_RAIN = {
+  height: 37, halfWidth: 1.05, tail: 'rgba(165,205,240,.20)', peak: 'rgba(210,232,250,.69)',
+} as const
+const RAIN_STREAK = { width: 5, midpoint: 2.5, broadAt: .83, tailAt: .35, peakAt: .88 } as const
 
 export interface RainLayerProfile {
   readonly rate: number
@@ -62,22 +69,22 @@ function snowTexture(scene: Phaser.Scene): string {
 
 function rainTexture(scene: Phaser.Scene, daytime = false): string {
   const key = daytime ? DAY_RAIN_TEXTURE : RAIN_TEXTURE
-  const height = daytime ? DAY_RAIN.height : 51
+  const { height, halfWidth, tail, peak } = daytime ? DAY_RAIN : NIGHT_RAIN
   if (scene.textures.exists(key)) return key
-  const texture = scene.textures.createCanvas(key, 5, height)
+  const texture = scene.textures.createCanvas(key, RAIN_STREAK.width, height)
   if (!texture) throw new Error('Could not create weather rain texture')
   const context = texture.context
   const gradient = context.createLinearGradient(0, 0, 0, height)
   gradient.addColorStop(0, 'rgba(165,205,240,0)')
-  gradient.addColorStop(.35, 'rgba(165,205,240,.25)')
-  gradient.addColorStop(.88, 'rgba(225,240,255,.95)')
+  gradient.addColorStop(RAIN_STREAK.tailAt, tail)
+  gradient.addColorStop(RAIN_STREAK.peakAt, peak)
   gradient.addColorStop(1, 'rgba(225,240,255,0)')
   context.fillStyle = gradient
   context.beginPath()
-  context.moveTo(2.5, 0)
-  context.lineTo(4, height * .83)
-  context.lineTo(2.5, height)
-  context.lineTo(1, height * .83)
+  context.moveTo(RAIN_STREAK.midpoint, 0)
+  context.lineTo(RAIN_STREAK.midpoint + halfWidth, height * RAIN_STREAK.broadAt)
+  context.lineTo(RAIN_STREAK.midpoint, height)
+  context.lineTo(RAIN_STREAK.midpoint - halfWidth, height * RAIN_STREAK.broadAt)
   context.fill()
   texture.refresh()
   return key

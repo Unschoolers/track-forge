@@ -33,8 +33,9 @@ describe('render-only race interpolation', () => {
     const before = playerOf(previous)
     const next = {
       ...previous,
+      elapsed: previous.elapsed + 1 / 60,
       vehicles: previous.vehicles.map((car) => car.player
-        ? { ...car, x: car.x + 12, y: car.y + 8, z: car.z + 4 } : car),
+        ? { ...car, x: car.x + 12, y: car.y + 8, z: car.z + 4, speed: car.speed + 40, slip: car.slip + 0.2 } : car),
       cameraHints: {
         ...previous.cameraHints,
         target: { x: previous.cameraHints.target.x + 12, y: previous.cameraHints.target.y + 8 },
@@ -45,6 +46,10 @@ describe('render-only race interpolation', () => {
     const painted = playerOf(middle)
 
     expect(painted).toMatchObject({ x: before.x + 6, y: before.y + 4, z: before.z + 2 })
+    expect(painted.speed).toBeCloseTo(before.speed + 20)
+    expect(painted.slip).toBeCloseTo(before.slip + 0.1)
+    expect(middle.elapsed).toBeCloseTo(previous.elapsed + 1 / 120)
+    expect(middle.tick).toBe(next.tick)
     expect(middle.cameraHints.target.x).toBeCloseTo(previous.cameraHints.target.x + 6)
     expect(middle.cameraHints.preview?.[0]).toMatchObject({ x: painted.x, y: painted.y })
     expect(playerOf(next).x).toBe(before.x + 12)
@@ -200,6 +205,7 @@ describe('render-only race interpolation', () => {
       state: {
         ...state,
         tick: state.tick + 1,
+        elapsed: state.elapsed + 1 / 60,
         vehicles: state.vehicles.map((car) => ({ ...car, x: car.x + 20 })),
         cameraHints: { ...state.cameraHints, target: {
           x: state.cameraHints.target.x + 20,
@@ -208,8 +214,15 @@ describe('render-only race interpolation', () => {
       },
       events: [],
     })
-    const session = new RaceSession({ scoreStore, feedback, random: { next: () => 0.5 }, step })
-    session.start(track, { car: 'blue', difficulty: 'normal', laps: 2 })
+    const ghostStore = {
+      load: () => ({ car: 'blue' as const, time: 10, frames: [
+        { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+        { t: 10, x: 600, y: 0, angle: 0, z: 0, structureRunId: null },
+      ] }),
+      record: () => true,
+    }
+    const session = new RaceSession({ scoreStore, ghostStore, feedback, random: { next: () => 0.5 }, step })
+    session.start(track, { car: 'blue', difficulty: 'normal', laps: 2, showBestGhost: true })
     session.advance(3.7, { steering: 0, throttle: 1, braking: false })
     const initial = session.snapshot().state
     if (!initial) throw new Error('Expected countdown to complete')
@@ -224,9 +237,13 @@ describe('render-only race interpolation', () => {
     if (!authoritative || !painted) throw new Error('Expected running race')
     expect(playerOf(painted).x).toBeCloseTo(initialX.x + 10)
     expect(playerOf(authoritative).x).toBeCloseTo(initialX.x + 20)
+    expect(painted.elapsed).toBeCloseTo(initial.elapsed + 1 / 120)
+    expect(session.presentationGhost(painted.elapsed)?.x).toBeCloseTo(painted.elapsed * 60)
+    expect(session.snapshot().ghost?.x).toBeCloseTo(authoritative.elapsed * 60)
     expect(session.snapshot().state).toBe(authoritative)
     session.setPaused(true)
     expect(session.presentationState()).toBe(session.snapshot().state)
+    expect(session.presentationGhost(painted.elapsed)).toBe(session.snapshot().ghost)
     session.setPaused(false)
     expect(session.presentationState()).toBe(session.snapshot().state)
   })
