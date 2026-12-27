@@ -50,6 +50,7 @@ import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
 import { getTrackEnvironment } from '@/presentation/environments'
+import { raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 import { EditorWorldRaster } from '@/phaser/rendering/editorWorldRaster'
 import { terrainBrushKindForMode } from '@/domain/editor/terrainBrush'
@@ -601,7 +602,7 @@ export class EditorScene extends Phaser.Scene {
     const rotation = snapshot.sceneryRotationPreview?.target.type === 'tree' && snapshot.sceneryRotationPreview.target.index === index
       ? snapshot.sceneryRotationPreview.rotation
       : tree.rotation
-    renderTrees(this.treePreviewGraphics, [{ ...tree, ...position, ...(rotation === undefined ? {} : { rotation }) }], snapshot.currentTrack?.lighting === 'night', { terrainSurface: this.trackGeometry().path.terrainSurface, environment: snapshot.editor.environmentId, viewBounds: undefined, staticGpuBatch: false, canopyGraphics: this.treePreviewCanopyGraphics })
+    renderTrees(this.treePreviewGraphics, [{ ...tree, ...position, ...(rotation === undefined ? {} : { rotation }) }], snapshot.currentTrack?.lighting === 'night', { terrainSurface: this.trackGeometry().path.terrainSurface, environment: snapshot.editor.environmentId, viewBounds: undefined, staticGpuBatch: false, canopyGraphics: this.treePreviewCanopyGraphics, artworkFor: () => raceTreeSpriteKind(tree) })
   }
 
   private resolvePropPreview(snapshot: AppSnapshot, preview: ReturnType<EditorInputController['sceneryPreview']>) {

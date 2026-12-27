@@ -22,7 +22,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { buildSceneryRenderPlan } from '@/presentation/environments/sceneryPresentation'
-import { getSceneryBitmap, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { getSceneryBitmap, raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
 import {
@@ -318,6 +318,7 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
   let scenery = buildSceneryRenderPlan(environmentId, [], lighting, { bounds: { left: 0, top: 0, right: 0, bottom: 0 } })
   const treeStride = Math.max(1, Math.ceil(track.trees.length / 350))
   const trees = track.trees.filter((_, index) => index % treeStride === 0)
+    .map(tree => ({ ...tree, frame: raceTreeSpriteKind(tree) }))
 
   function drawScenery(
     ctx: CanvasRenderingContext2D, player: Vector2, radius: number, visible: (x: number, y: number) => boolean,
@@ -372,7 +373,7 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
       ctx.save()
       ctx.translate(tree.x, tree.y)
       ctx.rotate(sceneryRotation(tree))
-      const treeBitmap = getSceneryBitmap(treeSpriteKind(tree.season), night) ?? treeFallback
+      const treeBitmap = getSceneryBitmap(tree.frame, night) ?? treeFallback
       if (treeBitmap) {
         ctx.drawImage(treeBitmap, -size / 2, -size / 2, size, size)
       } else {

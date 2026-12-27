@@ -1,4 +1,4 @@
-import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
+import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp, type SceneryPropKind } from '@/domain/track/trackEnvironment'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { Tree, Vector2 } from '@/domain/model'
 import grassUrl from '@/assets/environments/scenery/grass.webp?url&no-inline'
@@ -10,12 +10,28 @@ import { createArtCanvas } from './meadowBitmapArt'
 import { createGroundTileRandom } from './groundTexture'
 import { NIGHT_LIGHTING } from '../nightLighting'
 
-const SUMMER_CANOPIES = ['tree', 'tree-summer-2', 'tree-summer-3'] as const
+const TREE_CANOPIES = {
+  summer: ['tree', 'tree-summer-2', 'tree-summer-3', 'tree-summer-4'],
+  spring: ['tree-spring', 'tree-spring-2', 'tree-spring-3', 'tree-spring-4'],
+  autumn: ['tree-autumn', 'tree-autumn-2', 'tree-autumn-3', 'tree-autumn-4'],
+  winter: ['tree-winter', 'tree-winter-2', 'tree-winter-3', 'tree-winter-4'],
+} as const satisfies Record<TreeSeason, readonly string[]>
 const TREE_POSITION_HASH = { scale: 8, x: 73_856_093, y: 19_349_663 } as const
 const CANOPY_VARIANT_SALT = 0xb8c7
+const PROP_VARIANT_SALT = 0x91d3
+const SCENERY_ATLAS_COLUMNS = 8
+const SCENERY_BITMAP_CACHE_LIMIT = 40
 
-export type TreeSpriteKind = (typeof SUMMER_CANOPIES)[number] | 'tree-spring' | 'tree-autumn' | 'tree-winter'
-export type ScenerySpriteKind = SceneryPropKind | TreeSpriteKind
+export type TreeSpriteKind = (typeof TREE_CANOPIES)[TreeSeason][number]
+const EXTRA_PROP_VARIANTS = [2, 3, 4] as const
+const PROP_VARIANT_COUNT = EXTRA_PROP_VARIANTS.length + 1
+type ExtraPropVariant = (typeof EXTRA_PROP_VARIANTS)[number]
+export type PropSpriteKind = SceneryPropKind | `${SceneryPropKind}-${ExtraPropVariant}`
+export type ScenerySpriteKind = PropSpriteKind | TreeSpriteKind
+
+export function propSpriteVariants(kind: SceneryPropKind): readonly PropSpriteKind[] {
+  return [kind, `${kind}-2`, `${kind}-3`, `${kind}-4`]
+}
 export type SceneryBitmapResolver = (kind: ScenerySpriteKind, night: boolean) => HTMLCanvasElement | HTMLImageElement | undefined
 export const SCENERY_SPRITE_SIZE = 256
 
@@ -29,11 +45,11 @@ interface AtlasDefinition {
 /** Atlas placement is independent of the persisted prop IDs. Cells contain
  * transparent gutters so rotated or filtered sprites never sample neighbors. */
 export const SCENERY_ATLASES = [
-  { id: 'grass', url: grassUrl, columns: 2, kinds: ['grass-shrub', 'grass-wildflowers', 'grass-boulder', 'grass-log'] },
-  { id: 'desert', url: desertUrl, columns: 2, kinds: ['desert-cactus', 'desert-boulder', 'desert-rock-cluster', 'desert-rock-spire'] },
-  { id: 'cityscape', url: cityUrl, columns: 2, kinds: ['city-trash-bin', 'city-bus-stop', 'city-house', 'city-building'] },
-  { id: 'kids-room', url: kidsUrl, columns: 3, kinds: ['kids-blocks', 'kids-teddy', 'kids-crayons', 'kids-book', 'kids-dinosaur', 'kids-top'] },
-  { id: 'shared', url: sharedUrl, columns: 2, kinds: ['tree-spring', 'tree', 'tree-autumn', 'tree-winter', 'tree-summer-2', 'tree-summer-3'] },
+  { id: 'grass', url: grassUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT.grass.flatMap(propSpriteVariants) },
+  { id: 'desert', url: desertUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT.desert.flatMap(propSpriteVariants) },
+  { id: 'cityscape', url: cityUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT.cityscape.flatMap(propSpriteVariants) },
+  { id: 'kids-room', url: kidsUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT['kids-room'].flatMap(propSpriteVariants) },
+  { id: 'shared', url: sharedUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: Object.values(TREE_CANOPIES).flat() },
 ] as const satisfies readonly AtlasDefinition[]
 
 interface AtlasCell {
@@ -50,7 +66,7 @@ for (const atlas of SCENERY_ATLASES) {
 }
 
 export function treeSpriteKind(season: TreeSeason | undefined): TreeSpriteKind {
-  return season === 'spring' ? 'tree-spring' : season === 'autumn' ? 'tree-autumn' : season === 'winter' ? 'tree-winter' : 'tree'
+  return TREE_CANOPIES[season ?? 'summer'][0]
 }
 
 /** World-anchored choices shared by the race canopy, its shadow and reflection. */
@@ -61,10 +77,16 @@ export function treeAppearanceRandom(position: Vector2, salt: number): number {
 }
 
 export function raceTreeSpriteKind(tree: Pick<Tree, 'x' | 'y' | 'season'>): TreeSpriteKind {
-  const kind = treeSpriteKind(tree.season)
-  if (kind !== 'tree') return kind
-  const index = Math.floor(treeAppearanceRandom(tree, CANOPY_VARIANT_SALT) * SUMMER_CANOPIES.length)
-  return SUMMER_CANOPIES[index] ?? kind
+  const variants = TREE_CANOPIES[tree.season ?? 'summer']
+  const index = Math.floor(treeAppearanceRandom(tree, CANOPY_VARIANT_SALT) * variants.length)
+  return variants[index] ?? variants[0]
+}
+
+/** The chosen artwork never becomes part of the saved track or race RNG. */
+export function sceneryPropSpriteKind(prop: Pick<SceneryProp, 'kind' | 'x' | 'y'>): PropSpriteKind {
+  const index = Math.floor(treeAppearanceRandom(prop, PROP_VARIANT_SALT) * PROP_VARIANT_COUNT)
+  const variant = EXTRA_PROP_VARIANTS[index - 1]
+  return variant === undefined ? prop.kind : `${prop.kind}-${variant}`
 }
 
 let artwork: ReadonlyMap<string, HTMLImageElement> | undefined
@@ -76,7 +98,20 @@ const CITY_WINDOW_EXPOSURE = 0.76
 // Pixel rectangles around the fixtures in the cityscape scenery atlas.
 const CITY_WINDOWS = [
   [71, 419, 21, 22], [173, 419, 22, 22], [120, 433, 26, 23],
-  [317, 367, 139, 24], [317, 406, 139, 26], [364, 455, 53, 40],
+  [353, 378, 12, 14], [422, 354, 14, 15], [334, 415, 16, 24], [432, 415, 16, 24], [381, 413, 14, 18],
+  [585, 368, 18, 21], [680, 368, 12, 21], [576, 413, 19, 26], [684, 413, 22, 26], [635, 419, 13, 14],
+  [831, 411, 20, 26], [943, 411, 18, 27], [890, 410, 14, 17],
+  [1085, 367, 139, 24], [1085, 406, 139, 26], [1132, 455, 53, 40],
+  [1360, 345, 16, 21], [1400, 345, 16, 21], [1438, 345, 16, 21],
+  [1360, 385, 16, 21], [1400, 385, 16, 21], [1438, 385, 16, 21],
+  [1360, 424, 16, 21], [1400, 424, 16, 21], [1438, 424, 16, 21],
+  [1395, 471, 25, 19], [1363, 464, 12, 22], [1440, 464, 12, 21],
+  [1588, 359, 27, 31], [1588, 401, 27, 29], [1588, 448, 27, 31],
+  [1628, 361, 14, 29], [1653, 361, 14, 29], [1681, 361, 14, 29],
+  [1628, 402, 14, 29], [1653, 402, 14, 29], [1681, 402, 14, 29],
+  [1721, 327, 11, 27], [1721, 365, 11, 27], [1721, 402, 11, 27], [1721, 444, 11, 27],
+  [1636, 453, 54, 43], [1619, 460, 7, 20], [1699, 460, 7, 20],
+  [1866, 300, 108, 29], [1850, 353, 137, 29], [1850, 399, 137, 33], [1884, 460, 69, 32],
 ] as const
 
 function restoreCityWindows(context: CanvasRenderingContext2D, image: HTMLImageElement): void {
@@ -157,6 +192,11 @@ export function getSceneryBitmap(kind: ScenerySpriteKind, night: boolean): HTMLC
   const size = SCENERY_SPRITE_SIZE
   const { canvas, context } = createArtCanvas(size)
   context.drawImage(atlas.source, cell.x, cell.y, size, size, 0, 0, size, size)
+  // Capacity covers the largest environment and all four tree seasons.
+  if (bitmaps.size >= SCENERY_BITMAP_CACHE_LIMIT) {
+    const oldest = bitmaps.keys().next().value
+    if (oldest !== undefined) bitmaps.delete(oldest)
+  }
   bitmaps.set(key, canvas)
   return canvas
 }

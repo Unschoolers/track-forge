@@ -23,6 +23,7 @@ function canvas() {
   const ctx = new Proxy({}, {
     get(_target, property) {
       if (property === 'createLinearGradient' || property === 'createRadialGradient') return () => gradient
+      if (property === 'createImageData') return (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4), colorSpace: 'srgb' })
       const key = String(property)
       if (!methods.has(key)) methods.set(key, vi.fn())
       return methods.get(key)

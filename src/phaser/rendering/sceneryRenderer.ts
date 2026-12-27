@@ -5,7 +5,7 @@ import type { SceneryProp, SceneryPropKind, TrackEnvironmentId } from '@/domain/
 import { groundViewportBounds, GROUND_TILE_SIZE, type GroundViewport } from '@/presentation/environments/groundTexture'
 import { buildSceneryRenderPlan, type SceneryBitmapSprite } from '@/presentation/environments/sceneryPresentation'
 import type { SceneryPrimitive } from '@/presentation/environments/types'
-import { getSceneryAtlas, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
+import { getSceneryAtlas, sceneryPropSpriteKind, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
 import { registerShadowAtlas, sceneryShadowCenter } from './sceneryShadowAtlas'
 import { registerSceneryFrame } from './sceneryAtlasTexture'
 
@@ -43,11 +43,16 @@ export class SceneryRenderer {
     const key = `${environmentId}:${night}:${left}:${top}:${right}:${bottom}:${drag}`
     if (this.key === key && this.props === props) return
     const shown = preview ? previewProps(props, preview) : props
+    const original = preview && props[preview.index]
+    const moved = preview && shown[preview.index]
+    const appearanceFor = original && moved
+      ? (prop: SceneryProp) => sceneryPropSpriteKind(prop === moved ? original : prop)
+      : sceneryPropSpriteKind
     const silhouettes = !night && this.resolveBitmap === resolveAtlas
     const plan = buildSceneryRenderPlan(environmentId, shown, night ? 'night' : 'day', { bounds: {
       left: left * GROUND_TILE_SIZE, top: top * GROUND_TILE_SIZE,
       right: right * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
-    }, includeContactShadows: !silhouettes, resolveBitmap: this.resolveBitmap, isForeground: this.foreground ? isBuilding : undefined })
+    }, appearanceFor, includeContactShadows: !silhouettes, resolveBitmap: this.resolveBitmap, isForeground: this.foreground ? isBuilding : undefined })
     // Invalidate the previous cache as soon as its graphics are about to change.
     this.key = ''
     this.props = undefined
@@ -69,7 +74,7 @@ export class SceneryRenderer {
   private renderShadows(props: readonly SceneryBitmapSprite[]): void {
     let used = 0
     for (const prop of props) {
-      const atlas = getSceneryAtlas(prop.kind, false)
+      const atlas = getSceneryAtlas(prop.frame, false)
       if (!atlas) throw new Error('Missing scenery shadow source')
       const key = registerShadowAtlas(this.graphics.scene, atlas)
       const center = sceneryShadowCenter(prop)
@@ -85,16 +90,16 @@ export class SceneryRenderer {
   private shadowSprite(index: number, key: string, prop: SceneryBitmapSprite): Phaser.GameObjects.Image {
     let sprite = this.shadows[index]
     if (!sprite) {
-      sprite = this.graphics.scene.add.image(prop.x, prop.y, key, prop.kind).setDepth(this.graphics.depth)
+      sprite = this.graphics.scene.add.image(prop.x, prop.y, key, prop.frame).setDepth(this.graphics.depth)
       this.shadows.push(sprite)
     }
-    return sprite.setTexture(key, prop.kind).setRotation(prop.rotation)
+    return sprite.setTexture(key, prop.frame).setRotation(prop.rotation)
   }
 
   private spriteFrame(prop: SceneryBitmapSprite, night: boolean) {
     const scene = this.graphics.scene
-    const native = this.resolveBitmap === resolveAtlas ? registerSceneryFrame(scene, prop.kind, night, this.material, prop) : undefined
-    const texture = native?.key ?? `trackforge-scenery-${prop.kind}-${night ? 'night' : 'day'}`
+    const native = this.resolveBitmap === resolveAtlas ? registerSceneryFrame(scene, prop.frame, night, this.material) : undefined
+    const texture = native?.key ?? `trackforge-scenery-${prop.frame}-${night ? 'night' : 'day'}`
     if (!native && !scene.textures.exists(texture)) {
       const created = 'naturalWidth' in prop.image
         ? scene.textures.addImage(texture, prop.image)
