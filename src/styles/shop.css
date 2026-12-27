@@ -242,6 +242,12 @@
   border-bottom: 1px solid #ffffff20;
 }
 
+/* Preserve the shared fallback border's geometry when the optical lens mounts. */
+#app .shop-modal [data-ui-surface='glass'] {
+  border-width: 1px;
+  border-style: solid;
+}
+
 .shop-car-picker .shop-choice,
 .shop-category-picker .shop-choice {
   position: relative;

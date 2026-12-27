@@ -119,7 +119,8 @@ function quantityRow({ color, count }: CanLine, needed: number | undefined, valu
 
 function updateQuoteSummary(model: ShopStorefrontModel, draft: ShopCheckoutDraft, status: HTMLElement, review: HTMLButtonElement): void {
   const result = quoteCheckout(model, draft)
-  status.textContent = model.unavailable ?? (result.ok
+  const unavailable = model.loading ? undefined : model.unavailable
+  status.textContent = unavailable ?? (result.ok
     ? `${result.review.credited} coins added · ${result.review.balance} coins remaining`
     : result.reason)
   review.disabled = !result.ok || Boolean(model.unavailable)
