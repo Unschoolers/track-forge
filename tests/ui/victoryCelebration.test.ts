@@ -2,11 +2,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import { createFinishCelebration } from '@/ui/components/finishMedal'
+import { createModalFrame } from '@/ui/modals/modalFrame'
+import { addResultSheet } from '@/ui/modals/resultSheet'
+import { requireFixture } from '../fixtures/requireFixture'
 
 const mount = (): HTMLElement => {
   const overlay = document.createElement('div')
   document.body.append(overlay)
   return overlay
+}
+
+function mountResultSheet() {
+  const frame = createModalFrame('Results', 'Track', undefined, 'results-modal')
+  const open = addResultSheet(frame, 'Race details', document.createElement('div'), 'race-details')
+  frame.footer.append(open)
+  document.body.append(frame.overlay)
+  const close = requireFixture(frame.overlay.querySelector<HTMLButtonElement>('[data-action="close-race-details"]'))
+  return { frame, open, close }
 }
 
 afterEach(() => {
@@ -53,6 +65,42 @@ describe('victory fireworks lifecycle', () => {
     expect(play).toHaveBeenCalledTimes(1)
     detach()
     expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops the existing fireworks when Race details hides the medal and does not replay on Back', async () => {
+    const { frame, open, close } = mountResultSheet()
+    frame.body.append(createFinishCelebration('GOLD'))
+    const stop = vi.fn()
+    const play = vi.fn(() => stop)
+    const detach = new VictoryCelebration().attach(frame.overlay, 4, 'medium', play)
+    expect(play).toHaveBeenCalledOnce()
+
+    open.click()
+    await Promise.resolve()
+    expect(stop).toHaveBeenCalledOnce()
+    expect(frame.overlay.querySelector('.results-victory-fireworks')).toBeNull()
+
+    close.click()
+    await Promise.resolve()
+    expect(play).toHaveBeenCalledOnce()
+    detach()
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it('starts a late gold celebration only after its summary becomes visible', async () => {
+    const { frame, open, close } = mountResultSheet()
+    const play = vi.fn(() => vi.fn())
+    const detach = new VictoryCelebration().attach(frame.overlay, 5, 'medium', play)
+
+    open.click()
+    frame.body.append(createFinishCelebration('GOLD'))
+    await Promise.resolve()
+    expect(play).not.toHaveBeenCalled()
+
+    close.click()
+    await Promise.resolve()
+    expect(play).toHaveBeenCalledOnce()
+    detach()
   })
 
   it('respects reduced motion even on gold', () => {

@@ -147,7 +147,7 @@ function removeLens(surface: HTMLElement, lens: MountedLens): void {
 }
 
 function updateGlassPanels(panels: Map<HTMLElement, MountedLens>, selection: ReturnType<typeof opticalSurfaces>,
-  backdrop: string, high: boolean, springFactory: OpticalSpringFactory): void {
+  backdrop: string, high: boolean, springFactory: OpticalSpringFactory | undefined): void {
   const { surfaces, groups, cardSet } = selection
   for (const [surface, lens] of panels) {
     if (surfaces.has(surface) && lens.panel.parentElement === surface) continue
@@ -161,7 +161,7 @@ function updateGlassPanels(panels: Map<HTMLElement, MountedLens>, selection: Ret
     const card = cardSet.has(surface)
     const panel = createLens(surface, group, card, backdrop, high)
     surface.prepend(panel)
-    const disposePress = !group && !card
+    const disposePress = springFactory && !group && !card
       ? attachOpticalButtonPress(surface, panel, springFactory)
       : () => undefined
     panels.set(surface, { panel, disposePress })
@@ -208,6 +208,9 @@ export function attachMenuGlass(
   let glass: { createSpring: OpticalSpringFactory } | undefined
   let lightingCleanup: (() => void) | undefined
   const library = screen.matches('.track-library-modal')
+  // Result navigation shares the static lens and touch reflection without
+  // regenerating displacement maps on every frame of the press spring.
+  const springPress = !screen.matches('.results-modal')
   const visibility = observeGlassVisibility(screen, () => sync())
   const clear = () => {
     lightingCleanup?.()
@@ -223,7 +226,7 @@ export function attachMenuGlass(
       lightingCleanup = attachLightingArtwork(lighting, root.dataset.graphicsQuality === 'high')
     }
     const { surfaces, groups, cardSet } = opticalSurfaces(screen, visibility, { library, actionsSelector, groupSelector })
-    updateGlassPanels(panels, { surfaces, groups, cardSet }, config.backdrop, root.dataset.graphicsQuality === 'high', glass.createSpring)
+    updateGlassPanels(panels, { surfaces, groups, cardSet }, config.backdrop, root.dataset.graphicsQuality === 'high', springPress ? glass.createSpring : undefined)
   }
 
   const mount = () => {

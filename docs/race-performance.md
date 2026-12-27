@@ -2,6 +2,10 @@
 
 Options → Display → Show FPS enables a compact live frame-rate indicator during races. It is off by default, persists across sessions, and samples browser animation frames once per second while the race is running. It stops sampling on pause, when the page is hidden, and when the HUD is destroyed. The indicator is a live approximation, not a substitute for frame interval percentiles or GPU profiling.
 
+## Results screen lifecycle
+
+Results use opaque static artwork. Once the finished race is covered by the results overlay, keep session advancement (including rival finish updates and diagnostics) unchanged, but do not update the race camera, ground, vehicle, effect, lighting or weather presentation or draw the race camera. Restore camera presentation on leaving results or starting another race. Do not mount the race HUD beneath the results overlay. Victory fireworks stop when their medal becomes hidden; a late medal may play once when visible. These are presentation optimizations, not changes to the simulation or replay contract.
+
 ## Imported track editor profiling
 
 Use the opt-in SSR profiler to separate JSON import, domain geometry, terrain

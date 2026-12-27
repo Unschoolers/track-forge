@@ -377,6 +377,27 @@ describe('DomUiHost', () => {
     expect(root.dataset.graphicsQuality).toBe('high')
     host.destroy()
   })
+  it('removes the covered race HUD and restores it for the next run', () => {
+    const runtime = createUiRuntime()
+    const race = runtime.raceSession.snapshot()
+    const raceSnapshot = vi.spyOn(runtime.raceSession, 'snapshot')
+    const { root, update, host } = setup('race', undefined, undefined, undefined, runtime)
+    try {
+      expect(root.querySelector('[data-screen="race"]')).not.toBeNull()
+      raceSnapshot.mockReturnValue({ ...race, track, runId: 1,
+        setup: { car: 'green', laps: 1, difficulty: 'hard', mode: 'normal' },
+        result: { outcome: 'finished', mode: 'normal', trackId: track.id, trackName: track.name,
+          playerPlace: 1, playerTime: 40, newRecord: true, standings: [], highScores: [] } })
+      update({ ...snapshot('race'), paused: true, overlay: { type: 'results' } })
+      expect(root.querySelector('[data-modal="results"]')).not.toBeNull()
+      expect(root.querySelector('[data-screen="race"]')).toBeNull()
+      raceSnapshot.mockReturnValue({ ...race, runId: 2 })
+      update(snapshot('race'))
+      expect(root.querySelector('[data-screen="race"]')).not.toBeNull()
+      expect(root.querySelector('[data-modal="results"]')).toBeNull()
+    } finally { host.destroy() }
+  })
+
   it('exports matching frame and network diagnostics from multiplayer results, not a preparing rematch', async () => {
     let phase: Phase = 'racing'
     const network = { version: 2, race: { round: 3 } }
