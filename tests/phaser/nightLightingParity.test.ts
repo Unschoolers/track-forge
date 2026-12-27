@@ -31,23 +31,35 @@ function graphicsImage() {
 describe('night preview / gameplay lighting parity', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it('rasterizes one headlight cone and reuses it instead of creating gradients per frame', () => {
-    const gradient = { addColorStop: vi.fn() }
+  it('bakes two projectors into one soft, distance-fading texture and reuses it', () => {
+    const { width, height, sourceX, farX } = NIGHT_HEADLIGHT
+    const data = new Uint8ClampedArray(width * height * 4)
     const context = {
-      save: vi.fn(), restore: vi.fn(), translate: vi.fn(),
-      createLinearGradient: vi.fn(() => gradient),
-      beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
-      closePath: vi.fn(), fill: vi.fn(),
+      createImageData: vi.fn(() => ({ width, height, data })),
+      putImageData: vi.fn(),
     }
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
       .mockReturnValue(context as unknown as CanvasRenderingContext2D)
     const first = getNightHeadlightBeam()
-    expect(first.width).toBe(NIGHT_HEADLIGHT.width)
+    expect(first.width).toBe(width)
     expect(getNightHeadlightBeam()).toBe(first)
-    expect(context.createLinearGradient).toHaveBeenCalledTimes(1)
-    expect(context.fill).toHaveBeenCalledTimes(1)
-    expect(gradient.addColorStop.mock.calls.map(([offset]) => offset)).toEqual([0, 0.12, 0.35, 0.58, 0.8, 1])
-    expect(gradient.addColorStop).toHaveBeenLastCalledWith(1, 'rgba(213, 230, 250, 0)')
+    expect(context.createImageData).toHaveBeenCalledTimes(1)
+    expect(context.putImageData).toHaveBeenCalledTimes(1)
+
+    const pixel = (x: number, y: number, channel = 3) => data[(y * width + x) * 4 + channel] ?? 0
+    const center = height / 2
+    const near = sourceX + 14
+    const left = pixel(near, center - 6)
+    expect(left).toBeGreaterThan(pixel(near, center) * 1.8)
+    expect(left).toBe(pixel(near, center + 5))
+    expect(pixel(near, 0)).toBe(0)
+    expect(pixel(sourceX, center)).toBe(0)
+    expect(pixel(farX, center)).toBe(0)
+    const middle = 100
+    expect(pixel(middle, center)).toBeGreaterThan(pixel(middle, center - 6) * .65)
+    expect(pixel(middle, center)).toBeGreaterThan(pixel(farX - 25, center))
+    expect(pixel(near, center, 0)).toBeGreaterThan(pixel(near, center, 2))
+    expect(pixel(farX - 25, center, 0)).toBeLessThan(pixel(farX - 25, center, 2))
   })
 
   it('positions one pooled beam per car and hides a retired car without leaving a trail', () => {

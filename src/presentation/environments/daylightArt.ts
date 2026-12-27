@@ -1,6 +1,8 @@
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
-import { createCityPavingWear, drawCityPavingWear } from './cityPavingWear'
+import { createCityPavingWear } from './cityPavingWear'
+import { createMeadowGroundTone } from './meadowGroundTone'
+import { drawGroundDiffuseMask } from './groundDiffuseField'
 
 const ROWS = 2
 const COLUMNS = 4
@@ -22,7 +24,7 @@ export interface DaylightArt {
   readonly row: number
   readonly strength: number
   readonly shoulder: HTMLCanvasElement
-  readonly pavingWear?: HTMLCanvasElement
+  readonly groundDiffuse?: HTMLCanvasElement
 }
 
 export function daylightArt(environment: TrackEnvironmentId, light: HTMLImageElement, strips: HTMLImageElement): DaylightArt {
@@ -39,7 +41,8 @@ export function daylightArt(environment: TrackEnvironmentId, light: HTMLImageEle
   if (!context) throw new Error('Could not prepare road shoulders')
   context.drawImage(strips, row * STRIP_WIDTH, 0, STRIP_WIDTH, STRIP_HEIGHT, 0, 0, STRIP_WIDTH, STRIP_HEIGHT)
   return { light, row, strength: FIELD_STRENGTH[environment], shoulder,
-    ...(environment === 'cityscape' ? { pavingWear: createCityPavingWear() } : {}),
+    ...(environment === 'grass' ? { groundDiffuse: createMeadowGroundTone() } : {}),
+    ...(environment === 'cityscape' ? { groundDiffuse: createCityPavingWear() } : {}),
   }
 }
 
@@ -59,14 +62,25 @@ function drawLight(context: CanvasRenderingContext2D, art: DaylightArt, frame: n
 }
 
 export function lightGround(context: CanvasRenderingContext2D, art: DaylightArt, frame: number, padding: number): void {
-  if (art.pavingWear) {
-    drawCityPavingWear(context, art.pavingWear, frame, padding)
+  if (art.groundDiffuse) {
+    drawGroundDiffuseMask(context, art.groundDiffuse, frame, padding)
     return
   }
   if (!art.strength) return
   context.save()
   context.globalAlpha *= art.strength
   drawLight(context, art, frame, padding, padding)
+  context.restore()
+}
+
+/** Match Meadow's diffuse field across ground and raised terrain. The caller
+ * bakes a world-space hill tile; snow exits before this paint and night has no
+ * daylight artwork. Cliff/slope detail is composited separately. */
+export function lightMeadowPlateau(context: CanvasRenderingContext2D, art: DaylightArt | undefined, tile: GroundTile): void {
+  if (art?.row !== INDEX.grass || !art.groundDiffuse) return
+  context.save()
+  context.translate(tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE)
+  lightGround(context, art, groundFrame(tile, false), 0)
   context.restore()
 }
 

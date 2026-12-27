@@ -815,7 +815,7 @@ export class RaceScene extends Phaser.Scene {
   private cameraView(camera: RaceCameraState, countdown: number, player: Vector2 = camera) {
     const preferences = this.snapshot?.preferences
     return raceCameraView(camera, player, {
-      height: this.cameras.main.height / this.renderPixelRatio(),
+      ...this.logicalCameraViewport(),
       dynamicZoom: preferences?.dynamicZoomEnabled === true,
       comfortMode: preferences?.comfortCameraEnabled === true,
       reducedMotion: this.reducedMotion,

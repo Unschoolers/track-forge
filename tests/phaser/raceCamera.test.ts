@@ -39,7 +39,7 @@ describe('race camera', () => {
     const camera = advanceRaceCamera(createRaceCamera({ ...player, angle }), {
       target, preview: [player, target], roadAngle: angle, speed: 220, upcomingCurve: 0.3, shake: 0,
     }, { viewport, dynamicZoom, steering: 0 }, 0.1)
-    const view = raceCameraView(camera, player, { height, dynamicZoom, countdown: 0 })
+    const view = raceCameraView(camera, player, { width, height, dynamicZoom, countdown: 0 })
     const screen = screenPosition(player, { ...camera, ...view }, viewport)
     expect(screen.y).toBeCloseTo(height * 2 / 3)
     expect(screen.x).toBeCloseTo(screenPosition(player, camera, viewport).x)
@@ -47,12 +47,33 @@ describe('race camera', () => {
     expect(view.zoom).toBe(camera.zoom)
   })
 
+  it.each([{ width: 1920, height: 1080 }, { width: 3840, height: 2160 }, { width: 1080, height: 1920 }])(
+    'preserves road coverage and player anchoring at $width × $height', viewport => {
+      const scale = Math.min(viewport.width, viewport.height) / 640
+      const reference = { width: viewport.width / scale, height: viewport.height / scale }
+      const player = { x: 50, y: 100, angle: 0 }
+      const hints = { target: { x: 190, y: 60 }, preview: [player, { x: 190, y: 60 }], roadAngle: 0, speed: 220, upcomingCurve: 0.2, shake: 0 }
+      const options = { dynamicZoom: true, steering: 0 }
+      const camera = createRaceCamera(player)
+      const small = advanceRaceCamera(camera, hints, { ...options, viewport: reference }, 0.1)
+      const large = advanceRaceCamera(camera, hints, { ...options, viewport }, 0.1)
+      expect(large).toEqual(small)
+      const view = raceCameraView(large, player, { ...viewport, ...options, countdown: 0 })
+      const smallView = raceCameraView(small, player, { ...reference, ...options, countdown: 0 })
+      expect(view.zoom).toBeCloseTo(smallView.zoom * scale)
+      expect(screenPosition(player, { ...large, ...view }, viewport).y).toBeCloseTo(viewport.height * 2 / 3)
+      expect(viewport.width / view.zoom).toBeCloseTo(reference.width / smallView.zoom)
+      const fixed = raceCameraView(large, player, { ...viewport, dynamicZoom: false, countdown: 0 })
+      expect(fixed.zoom).toBeCloseTo(1.18 * scale)
+    },
+  )
+
   it('pulls back from twice the grid zoom to normal at green with the car steady through GO', () => {
     const viewport = { width: 390, height: 844 }
     const player = { x: 35, y: 12, angle: -Math.PI / 4 }
     const camera = createRaceCamera(player)
     const viewAt = (countdown: number) => raceCameraView(camera, player, {
-      height: viewport.height, dynamicZoom: true, countdown,
+      ...viewport, dynamicZoom: true, countdown,
     })
     const seconds = [4, 3.7, 1.85, 1, 0.01, 0]
     const views = seconds.map(viewAt)
@@ -73,7 +94,7 @@ describe('race camera', () => {
   it('respects fixed zoom, reduced motion and the separate comfort framing on the grid', () => {
     const player = { x: 0, y: 0, angle: 0 }
     const camera = createRaceCamera(player)
-    const options = { height: 844, dynamicZoom: true, countdown: 3.7 }
+    const options = { width: 390, height: 844, dynamicZoom: true, countdown: 3.7 }
     expect(raceCameraView(camera, player, { ...options, dynamicZoom: false }).zoom).toBe(1.18)
     expect(raceCameraView(camera, player, { ...options, reducedMotion: true }).zoom).toBe(camera.zoom)
     const comfort = createRaceCamera(player, { comfortMode: true })

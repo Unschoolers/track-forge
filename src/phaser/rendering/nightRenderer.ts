@@ -18,7 +18,7 @@ type NightStorm = Exclude<SurfaceWeathering, 'none'>
 const RACE_BEAM_ALPHA = { clear: 0.67, wet: 0.52, snow: 0.54 } as const
 const MIDPOINT = 0.5
 
-const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v4'
+const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v5'
 
 /**
  * One cached, soft beam texture per visible vehicle. The texture is shared with

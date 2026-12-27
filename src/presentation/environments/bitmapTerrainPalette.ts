@@ -49,7 +49,7 @@ export const MEADOW_TERRAIN_ART = {
     raised: {
       slopeShadow: '10,26,20', slopeLight: '246,224,173',
       slopeShadowStrength: 0.135, slopeLightStrength: 0.095,
-      plateauGlaze: 'rgba(210,228,137,0.13)',
+      plateauGlaze: 'rgba(178,188,143,0.06)',
     },
   },
   night: {

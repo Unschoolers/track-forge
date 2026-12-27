@@ -14,7 +14,7 @@ interface HillMaterialProfile {
 const HILL_MATERIALS: Readonly<Record<TrackEnvironmentId, readonly [HillMaterialProfile, HillMaterialProfile]>> = {
   grass: [
     { plateau: 'ground', slope: 'face', relief: 'natural' },
-    { plateau: 'summit', slope: 'face', relief: 'natural', glaze: ['rgba(222,235,169,0.08)', 'rgba(146,170,148,0.17)'],
+    { plateau: 'summit', slope: 'face', relief: 'natural', glaze: ['rgba(194,198,154,0.08)', 'rgba(146,170,148,0.17)'],
       strata: { color: [55, 66, 38], strength: 0.26, bands: [7, 15], halfWidth: 3 } },
   ],
   desert: [
