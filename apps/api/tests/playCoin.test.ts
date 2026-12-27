@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { acknowledgePlay, consumePlay, InvalidPlayPurchase, playAccountId, verifyPlay } from '../src/billing/play.js'
+import {
+  acknowledgePlay, CanceledPlayPurchase, consumePlay, InvalidPlayPurchase, playAccountId, readPlayOrderAmount, verifyPlay,
+} from '../src/billing/play.js'
 
 const { getAccessToken } = vi.hoisted(() => ({ getAccessToken: vi.fn() }))
 
@@ -82,6 +84,24 @@ it('returns a pending result for a matching account before completion fields are
   await expect(verifyPlay(config, token, userId)).resolves.toBeNull()
 })
 
+it('distinguishes a canceled purchase after checking its player binding', async () => {
+  const canceled = purchase({ purchaseStateContext: { purchaseState: 'CANCELLED' } })
+  fetchPlay.mockResolvedValueOnce(Response.json(canceled)).mockResolvedValueOnce(Response.json(canceled))
+
+  await expect(verifyPlay(config, token, userId)).rejects.toBeInstanceOf(CanceledPlayPurchase)
+  await expect(verifyPlay(config, token, 'another-player')).rejects.not.toBeInstanceOf(CanceledPlayPurchase)
+})
+
+it('uses Play test purchases only in the isolated test mode and preserves the order ID', async () => {
+  const orderId = 'GPA.1234-5678-9123-12345'
+  fetchPlay.mockResolvedValueOnce(Response.json(purchase({ testPurchaseContext: { fopType: 'TEST' }, orderId })))
+    .mockResolvedValueOnce(Response.json(purchase({ orderId })))
+
+  const isolated = { ...config, testMode: true }
+  await expect(verifyPlay(isolated, token, userId)).resolves.toMatchObject({ orderId })
+  await expect(verifyPlay(isolated, token, userId)).rejects.toBeInstanceOf(InvalidPlayPurchase)
+})
+
 it.each([
   ['a different account', { obfuscatedExternalAccountId: playAccountId('another-player') }],
   ['a missing account', { obfuscatedExternalAccountId: undefined }],
@@ -144,4 +164,24 @@ it('surfaces a consumption conflict for the caller to reconcile with a fresh pur
   fetchPlay.mockResolvedValueOnce(new Response(null, { status: 409 }))
 
   await expect(consumePlay(config, token, productId)).rejects.toThrow('Google Play purchase consume failed (HTTP 409).')
+})
+
+it.each([
+  [{ currencyCode: 'JPY', units: '120' }, { currency: 'jpy', amountMinor: 120 }],
+  [{ currencyCode: 'KWD', units: '1', nanos: 234_000_000 }, { currency: 'kwd', amountMinor: 1234 }],
+  [{ currencyCode: 'USD' }, { currency: 'usd', amountMinor: 0 }],
+  [{ currencyCode: 'USD', nanos: 1_000_000 }, undefined],
+])('reports the exact minor units Google charged, when representable', async (total, money) => {
+  const orderId = 'GPA.1234-5678-9123-12345'
+  fetchPlay.mockResolvedValueOnce(Response.json({ orderId, purchaseToken: token, state: 'PROCESSED', total }))
+  await expect(readPlayOrderAmount(config, token, orderId)).resolves.toEqual(money)
+})
+
+it('omits the Play amount when the order cannot be accessed or does not match the token', async () => {
+  const orderId = 'GPA.1234-5678-9123-12345'
+  fetchPlay.mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(Response.json({
+    orderId, purchaseToken: 'different-token', state: 'PROCESSED', total: { currencyCode: 'USD', units: '99' },
+  }))
+  await expect(readPlayOrderAmount(config, token, orderId)).resolves.toBeUndefined()
+  await expect(readPlayOrderAmount(config, token, orderId)).resolves.toBeUndefined()
 })

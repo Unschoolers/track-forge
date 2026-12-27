@@ -16,7 +16,7 @@ import { decodeSkinOwnership } from '../../../../src/domain/progression/vehicleO
 import type { OperationInput } from '@azure/cosmos'
 import { isGiftKey } from './giftReceipt.js'
 import { assertPlayerOwnerBatchBudget, writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
-import { HTTP_STATUS } from '../http/httpStatus.js'
+import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 import { preserveLegacyReactions } from './driverProgress.js';
 import { validWeeklyCupXpReceipts } from '../cups/weeklyCupXp.js';
 import { decodeDriverProgress, DRIVER_REWARD_POLICY } from '../../../../src/domain/progression/driverXp.js';
@@ -249,11 +249,12 @@ export function paintGiftOperations(current: StoredProgress, inventory: PaintInv
 
 /** Shared atomic receipt + ETag-protected projection commit. Unknown outcomes must be retried by stable ID. */
 async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt: { id: string; userId: string }, document: PlayerProgress, activityAt?: number): Promise<boolean> {
-  return commitReceipts(config, current, [receipt], document, activityAt)
+  return commitReceipts(config, current, [receipt], document, activityAt === undefined ? undefined : { activityAt })
 }
 
-async function commitReceipts(config: ApiConfig, current: StoredProgress, receipts: readonly { id: string; userId: string }[], document: PlayerProgress, activityAt?: number): Promise<boolean> {
-  const fence = await guestActivityFence(config, current.userId, activityAt);
+async function commitReceipts(config: ApiConfig, current: StoredProgress, receipts: readonly { id: string; userId: string }[], document: PlayerProgress, options?: { activityAt?: number; guard?: OperationInput }): Promise<boolean> {
+  const fence = await guestActivityFence(config, current.userId, options?.activityAt);
+  if (options?.guard) fence.push(options.guard);
   const operations: OperationInput[] = [
     ...receipts.map(receipt => ({ operationType: 'Create' as const, resourceBody: { ...receipt } })),
     { operationType: 'Replace', id: 'progress', ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
@@ -262,15 +263,18 @@ async function commitReceipts(config: ApiConfig, current: StoredProgress, receip
   assertPlayerOwnerBatchBudget(operations)
   try {
     const result = await container(config).items.batch(operations, current.userId);
-    const statuses = result.result?.map(operation => operation.statusCode) ?? [];
-    if (statuses.length === receipts.length + 1 + fence.length && statuses.every(code => code >= 200 && code < 300)) return true;
-    if (statuses.includes(409) || statuses.includes(412) || statuses.includes(404)) return false;
-    throw new Error(`Receipt transaction failed: ${statuses.join(',')}`);
+    return receiptBatchResult(operations.length, result.result?.map(operation => operation.statusCode) ?? []);
   } catch (error) {
     const cause = error instanceof Error ? error.cause : undefined;
-    if (isConflictError(error) || isPreconditionFailedError(error) || isConflictError(cause) || isPreconditionFailedError(cause)) return false;
+    if ([error, cause].some(value => isConflictError(value) || isPreconditionFailedError(value))) return false;
     throw error;
   }
+}
+
+function receiptBatchResult(expected: number, statuses: readonly number[]): boolean {
+  if (statuses.length === expected && statuses.every(isHttpSuccess)) return true;
+  if (statuses.some(code => code === HTTP_STATUS.conflict || code === HTTP_STATUS.preconditionFailed || code === HTTP_STATUS.notFound)) return false;
+  throw new Error(`Receipt transaction failed: ${statuses.join(',')}`);
 }
 
 function preparePaintOpening(current: StoredProgress, now: number): StoredPaintTransaction | undefined {
@@ -281,11 +285,11 @@ function preparePaintOpening(current: StoredProgress, now: number): StoredPaintT
 }
 
 export async function commitBillingProgress<T extends { id: string; userId: string; grantedAt: number }>(config: ApiConfig, current: StoredProgress, next: PlayerProgress,
-  receipt: T): Promise<boolean> {
+  receipt: T, guard?: OperationInput): Promise<boolean> {
   if (!current._etag || current.accountDeletionRequestedAt !== undefined || current.userId !== receipt.userId ||
       current.userId !== next.userId) throw new Error('Invalid billing progress fence.')
   const grants = progressionRewardGrants(current, next, receipt.grantedAt)
-  return commitReceipts(config, current, [receipt, ...grants], nextDocument(current, next))
+  return commitReceipts(config, current, [receipt, ...grants], nextDocument(current, next), guard ? { guard } : undefined)
 }
 
 function shopPaintEntries(current: StoredProgress, document: StoredProgress, receipt: ShopReceipt): StoredPaintTransaction[] {
@@ -309,7 +313,7 @@ export async function commitShopProgress(config: ApiConfig, current: StoredProgr
   const timing = observeShopPurchaseTiming(current.shopTiming, current.shop, receipt);
   if (timing) document.shopTiming = timing;
   const operation = { userId: current.userId, id: shopOperationRecordId(receipt.operationId), kind: 'shop-operation', schemaVersion: 1, receipt };
-  return commitReceipts(config, current, [operation, ...shopPaintEntries(current, document, receipt)], document, receipt.timestamp);
+  return commitReceipts(config, current, [operation, ...shopPaintEntries(current, document, receipt)], document, { activityAt: receipt.timestamp });
 }
 
 /** Lazy, idempotent opening balance; preserves existing revision and ownership. */
@@ -600,7 +604,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     const next = await progressFromActivity(config, current, activity, now, { catalog, season })
     const document = activityDocument(current, next, receipt, now)
     const grants = progressionRewardGrants(current, next, now)
-    if (await commitReceipts(config, current, [receipt, ...grants], document, casual ? now : undefined)) return document;
+    if (await commitReceipts(config, current, [receipt, ...grants], document, casual ? { activityAt: now } : undefined)) return document;
   }
   throw new HttpError(HTTP_STATUS.conflict, "Activity transaction changed; retry the same activity ID.");
 }

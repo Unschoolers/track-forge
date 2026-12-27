@@ -28,7 +28,20 @@ function item(id: string, userId: string) {
   return { read: async () => ({ resource: structuredClone(rows.get(rowKey(userId, id))) }) }
 }
 
+function patchBatchRow(operation: Extract<OperationInput, { operationType: 'Patch' }>, userId: string) {
+  const existing = rows.get(rowKey(userId, operation.id))
+  if (!existing || operation.ifMatch !== existing._etag) return { row: existing, status: 412 }
+  const patch = Array.isArray(operation.resourceBody) ? operation.resourceBody : operation.resourceBody.operations
+  const row = { ...existing }
+  for (const change of patch) {
+    if (change.op !== 'set') throw new Error('Unexpected test patch.')
+    row[change.path.slice(1)] = change.value
+  }
+  return { row, status: 0 }
+}
+
 function batchRow(operation: OperationInput, userId: string) {
+  if (operation.operationType === 'Patch') return patchBatchRow(operation, userId)
   if (operation.operationType !== 'Create' && operation.operationType !== 'Replace') {
     throw new Error('Unexpected transactional operation.')
   }
@@ -50,7 +63,7 @@ async function batch(operations: OperationInput[], userId: string) {
   if (changes.some(change => change.status)) {
     return { result: changes.map(change => ({ statusCode: change.status || 424 })) }
   }
-  for (const { row } of changes) write(row)
+  for (const { row } of changes) if (row) write(row)
   if (storage.loseResponse) throw new Error('Response lost after commit.')
   return { result: changes.map(() => ({ statusCode: 200 })) }
 }
@@ -240,4 +253,43 @@ it('unlocks earned premium slots atomically while preserving free progress and g
   const after = await claimForgeSpin(config, userId, nextPremiumSpin, now, 'blue')
   expect(after.progress.ledger.balance).toBe(3)
   expect(playerSeasonPass(after.progress, SEASON_ID)?.progress.cups).toEqual([FIRST_WEEK, SECOND_WEEK, THIRD_WEEK])
+})
+
+
+it('credits only one of two distinct concurrent payments for the same Premium pass', async () => {
+  seedProgress()
+  const stripePremium = { ...premiumPayment, provider: 'stripe', reference: 'cs_independent_charge' } as const
+  const results = await Promise.allSettled([fulfill(config, premiumPayment), fulfill(config, stripePremium)])
+  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+  expect(results).toContainEqual(expect.objectContaining({
+    status: 'rejected', reason: expect.objectContaining({ reason: 'premium-duplicate' }),
+  }))
+  expect(receipts('billing-receipt')).toHaveLength(1)
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 2 })
+})
+
+it('commits credit time and accounting with the wallet receipt and rolls back if the order is reversed first', async () => {
+  seedProgress()
+  const id = 'order:fixture'
+  write({ id, userId, status: 'pending' })
+  const order = rows.get(rowKey(userId, id))
+  const guard = {
+    beforeCredit: async () => {},
+    operation: (creditedAt: number): OperationInput => {
+      if (!order?._etag) throw new Error('Missing queued purchase.')
+      return { operationType: 'Patch', id, ifMatch: order._etag, resourceBody: {
+        operations: [{ op: 'set', path: '/creditedAt', value: creditedAt }],
+      } }
+    },
+  }
+  const amount = { currency: 'jpy', amountMinor: 300 }
+  await fulfill(config, { ...coinPayment, amount }, guard)
+  expect(rows.get(rowKey(userId, id))).toMatchObject({ creditedAt: now })
+  expect(receipts('billing-receipt')).toEqual([expect.objectContaining(amount)])
+
+  write({ id, userId, status: 'review', failure: 'refunded' })
+  await expect(fulfill(config, { ...coinPayment, reference: 'cs_reversed' }, guard)).rejects.toThrow('needs retry')
+  expect(await readProgress(config, userId)).toMatchObject({ revision: 2, shop: { coins: 75 } })
+  expect(receipts('billing-receipt')).toHaveLength(1)
+  expect(rows.get(rowKey(userId, id))).toMatchObject({ status: 'review', failure: 'refunded' })
 })

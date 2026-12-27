@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 
 const TIMESTAMP_PATTERN = /^\d+$/
 const SIGNATURE_PATTERN = /^[0-9a-f]{64}$/i
+const EVENT_ID_PATTERN = /^evt_[A-Za-z0-9_]+$/
 const WEBHOOK_TOLERANCE_SECONDS = 300
 const MILLISECONDS_PER_SECOND = 1000
 
@@ -9,9 +10,11 @@ export class InvalidStripeEvent extends Error {
   override readonly name = 'InvalidStripeEvent'
 }
 
-interface StripeEvent {
+export interface StripeEvent {
+  readonly id: string
   readonly type: string
   readonly livemode: unknown
+  readonly occurredAt: number
   readonly object: Record<string, unknown>
 }
 
@@ -52,11 +55,15 @@ function verifySignature(raw: string, header: string, secret: string): void {
 function decodeEvent(value: unknown): StripeEvent {
   const event = stripeRecord(value)
   const object = stripeRecord(stripeRecord(event?.data)?.object)
-  if (typeof event?.id !== 'string' || !event.id.startsWith('evt_')
+  if (typeof event?.id !== 'string' || !EVENT_ID_PATTERN.test(event.id)
       || typeof event.type !== 'string' || !event.type || !object) {
     throw new InvalidStripeEvent('Invalid Stripe webhook event.')
   }
-  return { type: event.type, livemode: event.livemode, object }
+  const occurredAt = typeof event.created === 'number' ? event.created * MILLISECONDS_PER_SECOND : NaN
+  if (!Number.isSafeInteger(occurredAt) || occurredAt <= 0) {
+    throw new InvalidStripeEvent('Invalid Stripe webhook creation time.')
+  }
+  return { id: event.id, type: event.type, livemode: event.livemode, occurredAt, object }
 }
 
 export function verifyStripeEvent(raw: string, signature: string, webhookSecret: string): StripeEvent {
@@ -66,8 +73,8 @@ export function verifyStripeEvent(raw: string, signature: string, webhookSecret:
   let value: unknown
   try {
     value = JSON.parse(raw)
-  } catch (cause) {
-    throw new InvalidStripeEvent('Invalid Stripe webhook JSON.', { cause })
+  } catch {
+    throw new InvalidStripeEvent('Invalid Stripe webhook JSON.')
   }
   return decodeEvent(value)
 }
