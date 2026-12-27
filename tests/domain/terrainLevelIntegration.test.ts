@@ -8,8 +8,10 @@ import type { RaceState } from '@/domain/race/raceState'
 import { getVehicleStepContext } from '@/domain/race/trackContext'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { requireFixture } from '../fixtures/requireFixture'
+import { ridgeRun } from '../fixtures/ridgeRun'
 
 const levelOneCell = { column: 0, row: 0, kind: 'hill' as const }
 const levelTwoCell = { ...levelOneCell, level: 2 as const }
@@ -100,12 +102,35 @@ describe('terrain level integration', () => {
       expect(result.events.some(event => event.type === 'vehicle-recovered')).toBe(false)
       highest = Math.max(highest, after.z)
       maxStep = Math.max(maxStep, Math.abs(after.z - before.z))
-      if (highest > 47 && after.z < 25) descended = true
+      if (highest > 47 && after.z === 0) descended = true
       race = { ...result.state, phase: 'running', countdown: 0 }
       if (descended) break
     }
     expect(highest).toBeGreaterThan(47)
     expect(descended).toBe(true)
+    expect(maxStep).toBeLessThan(4)
+  })
+
+  it.each([false, true])('drives both climbs and descents on Ridge Run (reversed=%s)', reversed => {
+    const { path, start } = buildTrackGeometry(ridgeRun(reversed))
+    const initial = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 1, startRatio: start.ratio, reversed })
+    let race: RaceState = { ...initial, phase: 'running', countdown: 0, vehicles: [requireFixture(initial.vehicles[0])] }
+    const levels: number[] = []
+    let maxStep = 0
+    for (let frame = 0; frame < 600; frame++) {
+      const before = requireFixture(race.vehicles[0])
+      const result = stepRace(race, { steering: 0, throttle: 1, braking: false }, 1 / 60, { next: () => 0.5 })
+      race = result.state
+      const car = requireFixture(race.vehicles[0])
+      expect(result.events.some(event => event.type === 'vehicle-recovered')).toBe(false)
+      expect(car.grounded).toBe(true)
+      // Exclude the separate overpass west of the hill from the height sequence.
+      if (car.x < -440 || car.x > 550) continue
+      maxStep = Math.max(maxStep, Math.abs(car.z - before.z))
+      if ([0, 24, 48].includes(car.z) && levels.at(-1) !== car.z) levels.push(car.z)
+      if (reversed ? car.x < -410 : car.x > 525) break
+    }
+    expect(levels).toEqual([0, 24, 48, 24, 0])
     expect(maxStep).toBeLessThan(4)
   })
 })

@@ -1,52 +1,52 @@
-# Visual polish: generated environment materials
+# Terrain artwork
 
-The four locally bundled 512 × 512 alpha WebP atlases each contain four
-256 × 256 cells: water, elevated material, transparent ground patch
-and bridge structure. Source is the four separate user-supplied 1536 × 1536 environment sheets,
-cropped to usable material regions, resized to the target resolution and
-edge-blended offline for the opaque swatches. The ground patches have
-irregular feathered alpha masks. All four files total 269,002 bytes.
-Some source crops are smaller than 256 px; the final cells are 256 px,
-not a claim that each original crop had 256 native pixels.
+The terrain loader uses five local WebP sheets under
+`src/assets/environments/terrain/`. Each sheet has a two-by-two grid.
+Grass and Desert occupy the top row. Cityscape and Kids’ Room occupy the
+bottom row. The loader validates each sheet before extracting any tiles.
 
-The shared loader validates dimensions and decodes day/night canvases
-once. Generated artwork replaces the earlier procedural water and
-gradient/particle ground overlays. Existing base ground artwork remains untouched except for Kids’ Room,
-which uses the latest supplied unprinted carpet swatch. Road artwork remains untouched. Meadow retains its existing three smaller decorative
-patches plus a new generated patch; Desert and City Port place six
-instances of their themed transparent patch. Kids’ Room has no automatic
-star placement; the transparent star cell is retained for a future texture
-brush. No editor tool or serialized decoration changes in this PR.
-Natural patch placement remains stable across lighting. No new collision objects.
+| Sheet | Cell | Use |
+| --- | --- | --- |
+| water | 512 × 512 | Pond, oasis, harbor and toy pool |
+| slopes | 512 × 512 | Mossy slate, sandstone, masonry and foam edges |
+| summits | 512 × 512 | Meadow turf, sunlit rock, concrete and puzzle mats |
+| bridges | 256 × 256 | Timber planks, sandstone blocks, steel plate and molded plastic |
+| patches | 256 × 256 | Original ground decorations with transparent cutouts |
 
-Graded shoreline bands and contact shadows soften the visible terrain
-edges. The opaque water and hill footprints remain aligned with canonical
-physics geometry; the authored staircase contours can still be visible.
-Island holes and harbor oil slicks remain. True geometric rounding is
-outside this pass.
+Each new water and hill cell comes from a separate region of about 627
+pixels square. The offline packer trims the shared boundaries and blends
+opposite edges before compression. A 512-pixel cell spans 256 world units,
+so a higher resolution preserves the size of the waves, rocks and seams.
+The race bake can use up to 510 pixels per world tile. Higher source
+resolutions need a driving-zoom comparison before increasing the budget.
 
-Bridge materials use the canonical road quad: textured timber (Meadow and Desert),
-steel (City Port), or toy timber (Kids’ Room) shoulders, with a subtle material glaze on standard
-elevated decks only. Mud and ice retain their original road material.
-Existing fascia relief, rail highlights, markings, ramps, shadows and
-occlusion remain. The shared bitmap tiles render in editor, race and
-flyover. Extreme overview retains existing vector fallback.
+The patch sheet is a lossless repack of the original decorations. The old
+per-environment polish sheets remain source inputs for the offline normal
+map study. The game loads only the five new terrain sheets. Original
+ground, road, daylight and shoulder assets are unchanged.
 
-Cache counts and GPU layers are unchanged. The larger decoded source
-canvases use extra CPU memory; physical Android startup and frame pacing
-require measurement. Tests cover atlas dimensions, deterministic patch
-placement, actual bitmap draws and bounded fascia bands. No physics,
-AI, save data, terrain height or hazard footprint changes. Rollback is
-presentation-only.
+## Composition
 
-The supplied Kids’ Room reference replaces berry-colored liquid and quilt
-with blue toy-pool water and colorful interlocking foam-mat material.
-The final cleaner Kids’ Room sheet has no floating toys in the water;
-its woven yellow star is extracted with transparent alpha and the wooden
-bridge cell excludes the surrounding background. Bitmap and vector
-fallback palettes follow that art direction; the latest unprinted blue carpet replaces the earlier shag swatch, while
-road materials, LEGO-style shoulders and authored toys stay intact. The
-new 256px carpet is cropped from the clean source sheet and edge-blended.
-Crops avoid large baked objects where practical; the artwork is decorative,
-not collision geometry. The source composition of cliffs and puzzle mats is
-not reconstructed as new terrain geometry in this pass.
+Water and hill sources are shared between day and night. Night color is
+applied during the tile bake. A slope mask reveals cliff detail along
+steep edges while the plateau stays clear. The water mask preserves land
+holes. Light streaks use the existing pool below the road.
+
+Bridge rims extend 12 world units outward from the lane on the raised
+deck. The road keeps its original surface and markings. Approach textures
+stop at the lane edge to prevent bright lines between road quads.
+The launch face follows the direction of the jump.
+
+## Checks
+
+The five compressed sheets total 1,235,396 bytes, up from 269,002 bytes.
+The RGBA source canvases for twelve large cells occupy 12 MiB across
+the four settings. The small bridge and patch cells use 4 MiB including
+night copies. These estimates exclude transient decode buffers and the
+other environment assets. The 128 MiB race atlas cap is unchanged.
+
+Compare both resolutions on the same camera pose. Check a water island,
+a hill touching the shoreline, both terraces, a bridge and the reversed
+jump. Verify startup, texture memory and sustained frame pacing on
+physical Android. The presentation changes can be reverted without a
+migration.

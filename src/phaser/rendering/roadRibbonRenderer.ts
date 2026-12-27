@@ -74,7 +74,7 @@ function renderRibbonDetails(graphics: Phaser.GameObjects.Graphics, quads: reado
 
 function renderRibbonGradeOverlays(graphics: Phaser.GameObjects.Graphics, quads: readonly RoadRibbonQuad[], night: boolean): void {
   for (const quad of quads) {
-    const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night)
+    const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night, quad.terrainHeight)
     if (alpha > 0) {
       graphics.fillStyle(color, alpha)
       fillQuad(graphics, quad.road)

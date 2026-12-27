@@ -1,10 +1,14 @@
+import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import type { BridgePrimitive } from './bridgePrimitives'
+import { BRIDGE_PIER_FOOT_RADIUS, bridgeLerp as lerp, type BridgePrimitive, type BridgePaintCommand } from './bridgePrimitives'
+import { appendJumpMarking } from './jumpLipMaterials'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
 import { roadGradeLight } from './roadGradeTreatment'
 import type { RoadRibbonQuad } from './roadRibbonQuads'
+
+export type { BridgePaintCommand } from './bridgePrimitives'
 
 interface BridgePalette {
   readonly edge: number
@@ -19,10 +23,9 @@ interface BridgePalette {
 interface BridgeTheme {
   readonly day: BridgePalette
   readonly night: BridgePalette
-  readonly jointSpacing: number
   readonly railSpacing: number
-  readonly jointWidth: number
-  readonly railWidth: number
+  readonly pierWidth: number
+  readonly pierSeams: readonly number[]
 }
 
 /** Visual kits only: the existing authored road surface is never replaced. */
@@ -30,34 +33,49 @@ export const BRIDGE_THEMES = {
   grass: {
     day: { edge: 0x9b8c6b, face: 0x5e624c, support: 0x777b69, rail: 0x855b39, highlight: 0xd0a16a, seam: 0x493d30, hardware: 0x49372b },
     night: { edge: 0x515446, face: 0x303c34, support: 0x444f43, rail: 0x674c37, highlight: 0x9e825e, seam: 0x272c27, hardware: 0x302d27 },
-    jointSpacing: 96, railSpacing: 24, jointWidth: 1.4, railWidth: 7,
+    railSpacing: 24, pierWidth: 15, pierSeams: [0.42, 0.68],
   },
   desert: {
     day: { edge: 0xd1b07c, face: 0x9c6948, support: 0xb38a5e, rail: 0xcba16d, highlight: 0xf4d3a1, seam: 0x856443, hardware: 0x99744b },
     night: { edge: 0x75624e, face: 0x52453b, support: 0x6c5848, rail: 0x927758, highlight: 0xbba17d, seam: 0x403730, hardware: 0x665440 },
-    jointSpacing: 80, railSpacing: 18, jointWidth: 1.5, railWidth: 7,
+    railSpacing: 18, pierWidth: 16, pierSeams: [0.32, 0.56, 0.76],
   },
   cityscape: {
     day: { edge: 0x839298, face: 0x46535b, support: 0x828a88, rail: 0x415b6b, highlight: 0xc7d4d5, seam: 0x252e34, hardware: 0xa68160 },
     night: { edge: 0x485963, face: 0x222f39, support: 0x46565c, rail: 0x344e60, highlight: 0x91a6b0, seam: 0x17242f, hardware: 0x765b46 },
-    jointSpacing: 120, railSpacing: 30, jointWidth: 2.2, railWidth: 6,
+    railSpacing: 30, pierWidth: 18, pierSeams: [0.60],
   },
   'kids-room': {
     day: { edge: 0xc8a46e, face: 0x9b614b, support: 0xb56e48, rail: 0xb94e48, highlight: 0xf6cd74, seam: 0x455975, hardware: 0x3d82af },
     night: { edge: 0x73604e, face: 0x593d43, support: 0x744d40, rail: 0x874b52, highlight: 0xc6a66d, seam: 0x28394f, hardware: 0x376487 },
-    jointSpacing: 72, railSpacing: 24, jointWidth: 1.5, railWidth: 7,
+    railSpacing: 24, pierWidth: 17, pierSeams: [0.32, 0.64],
   },
 } as const satisfies Record<TrackEnvironmentId, BridgeTheme>
 
-export type BridgePaintCommand =
-  | { readonly kind: 'fill'; readonly polygon: readonly [Vector2, Vector2, Vector2, Vector2]; readonly color: number; readonly alpha: number }
-  | { readonly kind: 'line'; readonly start: Vector2; readonly end: Vector2; readonly width: number; readonly color: number; readonly alpha: number }
+const BRIDGE_RIM_WIDTH = 12
+const RAIL_TRIM_INSET = 3
+const CANONICAL_SHOULDER = (ROAD_GEOMETRY.edgeWidth - ROAD_GEOMETRY.surfaceWidth) / 2
+
+/** Expand only the artwork outward from a canonical road edge. */
+export function bridgeRimPoint(lane: Vector2, shoulder: Vector2, inset = 0): Vector2 {
+  return lerp(lane, shoulder, (BRIDGE_RIM_WIDTH - inset) / CANONICAL_SHOULDER)
+}
+
+export function bridgeRailTrimPoint(lane: Vector2, shoulder: Vector2): Vector2 {
+  return bridgeRimPoint(lane, shoulder, RAIL_TRIM_INSET)
+}
+
+export function bridgeRimPolygons(
+  { road: [a, b, c, d], edge: [e, f, g, h] }: RoadRibbonQuad, raised = true,
+): readonly RoadRibbonQuad['road'][] {
+  if (!raised) return [[a, b, f, e], [d, c, g, h]]
+  return [
+    [a, b, bridgeRimPoint(b, f), bridgeRimPoint(a, e)],
+    [d, c, bridgeRimPoint(c, g), bridgeRimPoint(d, h)],
+  ]
+}
 
 function hex(value: string): number { return Number.parseInt(value.slice(1), 16) }
-
-function lerp(a: Vector2, b: Vector2, t: number): Vector2 {
-  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
-}
 
 /** Distance-anchored joints survive resampling, curves and the loop seam. */
 export function bridgeJointFractions(from: number, to: number, spacing: number): readonly number[] {
@@ -83,32 +101,80 @@ function appendVectorRoadDetails(
 
 type BridgeLinePainter = (start: Vector2, end: Vector2, width: number, color: number, alpha?: number) => void
 
+function spanOffset(point: Vector2, normal: Vector2, offset: number): Vector2 {
+  return { x: point.x + normal.x * offset, y: point.y + normal.y * offset }
+}
+
+function spanNormal(start: Vector2, end: Vector2): Vector2 {
+  const dx = end.x - start.x, dy = end.y - start.y
+  const length = Math.hypot(dx, dy) || 1
+  return { x: -dy / length, y: dx / length }
+}
+
+const PIER_PAINT = {
+  abutmentExtraWidth: 4,
+  collarDepth: 0.21,
+  plinthStart: 0.76,
+  groundShadow: { overhang: 2.5, thickness: 7, alpha: 0.59 },
+  lightFace: { offset: 2.1, inset: 6 },
+  shine: { offset: 3.6, thickness: 1.7, alpha: 0.72 },
+  seam: { inset: 0.25, thickness: 1.3, alpha: 0.72 },
+  plinth: { overhang: 1.5, top: 1.7, base: 1.4, baseAlpha: 0.76 },
+} as const
+
+function appendPier(primitive: Extract<BridgePrimitive, { start: Vector2 }>, theme: BridgeTheme, palette: BridgePalette, line: BridgeLinePainter): void {
+  const { start, end } = primitive
+  const normal = spanNormal(start, end)
+  const { abutmentExtraWidth, collarDepth, plinthStart, groundShadow, lightFace, shine, seam, plinth } = PIER_PAINT
+  const width = theme.pierWidth + (primitive.kind === 'abutment' ? abutmentExtraWidth : 0)
+  const halfWidth = width / 2
+  const foot = lerp(start, end, plinthStart)
+  const crossbar = (point: Vector2, half: number, thickness: number, color: number, alpha = 1) =>
+    line(spanOffset(point, normal, -half), spanOffset(point, normal, half), thickness, color, alpha)
+
+  crossbar(end, Math.min(halfWidth + groundShadow.overhang, BRIDGE_PIER_FOOT_RADIUS), groundShadow.thickness, palette.seam, groundShadow.alpha)
+  line(start, end, width, palette.face)
+  line(spanOffset(start, normal, lightFace.offset), spanOffset(end, normal, lightFace.offset), width - lightFace.inset, palette.support)
+  line(spanOffset(start, normal, shine.offset), spanOffset(foot, normal, shine.offset), shine.thickness, palette.highlight, shine.alpha)
+  for (const fraction of theme.pierSeams) {
+    crossbar(lerp(start, end, fraction), halfWidth - seam.inset, seam.thickness, palette.hardware, seam.alpha)
+  }
+  const collar = lerp(start, end, collarDepth)
+  line(start, collar, width + plinth.overhang, palette.face)
+  crossbar(collar, halfWidth, plinth.top, palette.edge)
+  line(foot, end, (halfWidth + plinth.overhang) * 2, palette.face)
+  crossbar(foot, halfWidth + plinth.overhang, plinth.top, palette.edge)
+  crossbar(end, halfWidth + plinth.overhang, plinth.base, palette.seam, plinth.baseAlpha)
+}
+
+const RAIL_TRIM = {
+  shadeWidth: 2.6, shineWidth: 1, shineOffset: 0.72,
+  postHalfWidth: 2.8, postThickness: 6, boltThickness: 1.5,
+} as const
+
+function appendRail(primitive: Extract<BridgePrimitive, { start: Vector2 }>, theme: BridgeTheme, palette: BridgePalette, line: BridgeLinePainter): void {
+  const { start, end, distanceSpan } = primitive
+  const normal = spanNormal(start, end)
+  const { shadeWidth, shineWidth, shineOffset, postHalfWidth, postThickness, boltThickness } = RAIL_TRIM
+  line(start, end, shadeWidth, palette.rail, 0.78)
+  line(spanOffset(start, normal, shineOffset), spanOffset(end, normal, shineOffset), shineWidth, palette.highlight, 0.88)
+  if (!distanceSpan) return
+  for (const t of bridgeJointFractions(distanceSpan[0], distanceSpan[1], theme.railSpacing)) {
+    const center = lerp(start, end, t)
+    line(spanOffset(center, normal, -postHalfWidth), spanOffset(center, normal, postHalfWidth), postThickness, palette.hardware)
+    line(spanOffset(center, normal, -shineOffset), spanOffset(center, normal, shineOffset), boltThickness, palette.highlight)
+  }
+}
+
 function appendBridgeLine(primitive: Extract<BridgePrimitive, { start: Vector2 }>, theme: BridgeTheme, palette: BridgePalette,
   { spec, night, line }: { spec: ReturnType<typeof roadColorsForEnvironment>; night: boolean; line: BridgeLinePainter }): void {
-  const { start, end } = primitive
   switch (primitive.kind) {
     case 'pillar':
-      line(start, end, 11, palette.face, 0.95)
-      line(start, end, 6, palette.support, 0.95)
-      break
+    case 'abutment': appendPier(primitive, theme, palette, line); break
     case 'marking':
-      line(start, end, primitive.surface === 'street' ? 2.4 : 1.7, hex(night ? spec.nightStripe : spec.stripe), 0.8)
+      line(primitive.start, primitive.end, primitive.surface === 'street' ? 2.4 : 1.7, hex(night ? spec.nightStripe : spec.stripe), 0.8)
       break
-    case 'wall': {
-      line(start, end, theme.railWidth, palette.rail)
-      line(start, end, Math.max(1, theme.railWidth - 2), palette.seam, 0.26)
-      line(start, end, 1.7, palette.highlight, 0.85)
-      const span = primitive.distanceSpan
-      const length = Math.hypot(end.x - start.x, end.y - start.y)
-      if (!span || length < 0.001) break
-      const nx = -(end.y - start.y) / length * (theme.railWidth / 2 - 0.6)
-      const ny = (end.x - start.x) / length * (theme.railWidth / 2 - 0.6)
-      for (const t of bridgeJointFractions(span[0], span[1], theme.railSpacing)) {
-        const p = lerp(start, end, t)
-        line({ x: p.x - nx, y: p.y - ny }, { x: p.x + nx, y: p.y + ny }, 2, palette.hardware)
-      }
-      break
-    }
+    case 'wall': appendRail(primitive, theme, palette, line); break
   }
 }
 
@@ -122,6 +188,18 @@ interface BridgePolygonStyle {
   readonly loopLength: number | undefined
 }
 
+const SHADOW_ALPHA = {
+  bridge: { day: { 'shadow-soft': 0.20, 'shadow-core': 0.44 }, night: { 'shadow-soft': 0.08, 'shadow-core': 0.17 } },
+  jump: { day: { 'shadow-soft': 0.15, 'shadow-core': 0.29 }, night: { 'shadow-soft': 0, 'shadow-core': 0 } },
+} as const
+
+function appendBridgeShadow(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, night: boolean, commands: BridgePaintCommand[]): void {
+  const { kind, jump, polygon } = primitive
+  if (kind !== 'shadow-soft' && kind !== 'shadow-core') return
+  const alpha = SHADOW_ALPHA[jump ? 'jump' : 'bridge'][night ? 'night' : 'day'][kind]
+  if (alpha > 0) commands.push({ kind: 'fill', polygon, color: 0x050807, alpha })
+}
+
 function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, style: BridgePolygonStyle,
   commands: BridgePaintCommand[], line: BridgeLinePainter): void {
   const { palette, night } = style
@@ -131,101 +209,41 @@ function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: read
     commands.push({ kind: 'fill', polygon: [lerp(faceA, faceD, start), lerp(faceB, faceC, start), lerp(faceB, faceC, end), lerp(faceA, faceD, end)], color, alpha })
   }
   switch (primitive.kind) {
-    case 'shadow-soft': if (!night) fill(0x050807, 0.15); break
-    case 'shadow-core': if (!night) fill(0x050807, 0.29); break
+    case 'shadow-soft':
+    case 'shadow-core': appendBridgeShadow(primitive, night, commands); break
     case 'side-face':
-      fill(palette.face, night ? 0.94 : 0.90)
-      // Light catches the deck lip; the lower fascia falls into shadow.
-      faceBand(0, 0.13, palette.highlight, night ? 0.28 : 0.50)
-      faceBand(0.13, 0.25, palette.edge, 0.36)
-      faceBand(0.64, 1, palette.seam, night ? 0.40 : 0.28)
-      faceBand(0.90, 1, palette.seam, 0.38)
+      fill(palette.face, 0.97)
+      // Bright top bevel, directional midface, and a deep underside.
+      faceBand(0, 0.14, palette.highlight, night ? 0.46 : 0.72)
+      faceBand(0.14, 0.28, palette.edge, 0.48)
+      faceBand(0.61, 1, palette.seam, 0.68)
+      faceBand(0.83, 1, 0x15161a, 0.57)
       break
-    case 'jump-lip': appendJumpMarking(primitive.polygon, night, commands); break
+    case 'jump-lip': appendJumpMarking(primitive.polygon, style.environment, night, commands); break
     case 'edge': fill(palette.edge); break
     case 'surface': appendBridgeSurface(primitive, style, commands, line); break
   }
 }
 
-const JUMP_PAINT = {
-  day: { amber: 0xffbc32, rim: 0xe4e3cd },
-  night: { amber: 0xffdb62, rim: 0xa7b6c4 },
-  graphite: 0x202125, bevel: 0x696860,
-  capDepth: 0.19, rimDepth: 0.025, bevelTop: 0.155, bevelBottom: 0.175,
-  stripe: { count: 9, top: 0.035, bottom: 0.15, width: 0.05 },
-  center: 0.5, centerOverlap: 0.006,
-  firstTip: 0.24, secondTip: 0.56,
-  outline: { width: 0.25, top: 0, drop: 0.21, thickness: 0.22, alpha: 0.84 },
-  arrow: { width: 0.23, top: 0.04, drop: 0.19, thickness: 0.12, alpha: 1 },
-} as const
-
-/** A metal nosing and painted chevrons sit on top of the ramp texture.
- * All coordinates are fractions of the deck footprint, measured back from the lip. */
-function appendJumpMarking(
-  [a, b, c, d]: RoadRibbonQuad['edge'], night: boolean, commands: BridgePaintCommand[],
-): void {
-  const at = (across: number, back: number) => lerp(lerp(a, b, across), lerp(d, c, across), back)
-  const paint = (color: number, polygon: RoadRibbonQuad['edge'], alpha = 1) =>
-    commands.push({ kind: 'fill', color, alpha, polygon })
-  const band = (top: number, bottom: number, color: number) =>
-    paint(color, [at(0, top), at(1, top), at(1, bottom), at(0, bottom)])
-  const { graphite, stripe, center, centerOverlap, outline, arrow } = JUMP_PAINT
-  const { amber, rim } = night ? JUMP_PAINT.night : JUMP_PAINT.day
-  band(0, JUMP_PAINT.capDepth, graphite)
-  band(0, JUMP_PAINT.rimDepth, rim)
-  band(JUMP_PAINT.bevelTop, JUMP_PAINT.bevelBottom, JUMP_PAINT.bevel)
-  for (let i = 0; i < stripe.count; i++) {
-    const x = (i + center) / stripe.count
-    paint(amber, [at(x, stripe.top), at(x + stripe.width, stripe.top), at(x, stripe.bottom), at(x - stripe.width, stripe.bottom)])
-  }
-  for (const tip of [JUMP_PAINT.firstTip, JUMP_PAINT.secondTip]) {
-    for (const side of [-1, 1]) {
-      // Overlap the halves slightly to prevent a hairline seam on a baked tile.
-      const apex = center - side * centerOverlap
-      for (const layer of [outline, arrow]) {
-        const end = center + side * layer.width
-        const top = tip + layer.top
-        const tail = top + layer.drop
-        paint(layer === outline ? graphite : amber, [
-          at(apex, top), at(end, tail), at(end, tail + layer.thickness), at(apex, top + layer.thickness),
-        ], layer.alpha)
-      }
-    }
-  }
-}
-
 function appendBridgeSurface(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, style: BridgePolygonStyle,
   commands: BridgePaintCommand[], line: BridgeLinePainter): void {
-  const { theme, palette, spec, environment, night, bitmapSurface, loopLength } = style
+  const { palette, spec, environment, night, bitmapSurface, loopLength } = style
   const quad = primitive.roadQuad
   if (!bitmapSurface) {
     commands.push({ kind: 'fill', polygon: primitive.polygon, color: hex(night ? spec.nightRoad : spec.road), alpha: 1 })
     if (quad) appendVectorRoadDetails(commands, primitive.polygon, quad, { environment, night, loopLength })
   }
-  if (!quad) return
-  if (!primitive.rampApproach) appendRailContactShadows(quad.road, palette.seam, line)
-  appendBridgeJoints(quad, theme, palette.seam, line)
-}
-
-function appendRailContactShadows([a, b, c, d]: RoadRibbonQuad['road'], seam: number, line: BridgeLinePainter): void {
-  for (const t of [0.055, 0.945]) {
-    const start = lerp(a, d, t), end = lerp(b, c, t)
-    line(start, end, 3.5, seam, 0.26)
-    line(start, end, 1.2, seam, 0.22)
-  }
-}
-
-function appendBridgeJoints(quad: RoadRibbonQuad, theme: BridgeTheme, seam: number, line: BridgeLinePainter): void {
-  const [a, b, c, d] = quad.road
-  for (const t of bridgeJointFractions(quad.from.distance, quad.to.distance, theme.jointSpacing)) {
-    const left = lerp(a, b, t), right = lerp(d, c, t)
-    line(lerp(left, right, 0.10), lerp(left, right, 0.90), theme.jointWidth, seam, 0.56)
+  if (!quad || primitive.rampApproach || primitive.jump) return
+  for (const polygon of bridgeRimPolygons(quad)) {
+    if (!bitmapSurface) commands.push({ kind: 'fill', polygon, color: palette.edge, alpha: 1 })
+    const [innerStart, innerEnd] = polygon
+    line(innerStart, innerEnd, 2, palette.seam, 0.74)
   }
 }
 
 /** Shared visual commands for Phaser graphics, bitmap overlays and flyover.
  * Bitmap surfaces retain the exact road texture; their base fill and vector
- * road-detail fallback are omitted, while the themed joints stay identical. */
+ * road-detail fallback are omitted. The raised rims retain the same trim. */
 export function bridgePaintCommands(
   primitive: BridgePrimitive, environment: TrackEnvironmentId, night: boolean,
   bitmapSurface = false, loopLength?: number,

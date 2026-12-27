@@ -17,18 +17,23 @@ only when needed; ordinary level-one tracks use the existing terrain path.
 
 All four environments use the shared geometry, bounded terrain tile caches,
 and their existing textures. The upper-slope boundary adds a relief edge and
-world-aligned shadows in bitmap views. The terrace shadow is clipped to the
-lower hill; the ground projection extends farther and is covered by hill and
-water artwork. These are stylized projections at the nominal level heights,
-not ray-traced shadows of every intermediate slope. The existing rounded union
-hill outline, legacy level-one rendering, and physical height field are
-unchanged. Vector and flyover fallbacks retain their level-specific coloring.
+world-aligned shadows in bitmap views. The upper terrace casts onto the
+lower hill. The ground shadow also reaches across the water. Both projections
+use nominal level heights. The two terraces retain distinct materials inside
+the rounded hill outline. Vector and flyover views retain their level colors.
+
+On grass and desert tracks, the bitmap painter samples adjacent water cells
+along each hill contour. It rounds the shared edge between cell midpoints
+and bakes wet rock, contact shadows and small foam flecks into the terrain
+tiles. The split editor draws these details on the hill layer. Samples use
+world coordinates to match across tile boundaries. The water hazard, elevation,
+road profile and saved terrain cells retain their original geometry.
 
 Roads and terrain use geometry-derived directional diffuse lighting. The
 terrain gradient and the road's longitudinal grade (projected onto the world
 tangent) define surface normals. The fixed light points opposite the existing
-cast shadows; illumination is relative to a flat surface, so flat roads are
-unchanged and reversing the route does not change lighting. Day uses warmer
+cast shadows. Grade lighting is relative to a flat surface. Elevation adds a
+separate lift even on a plateau. Reversing the route preserves both effects. Day uses warmer
 highlights and stronger shadows; night uses cooler, restrained ambient relief
 without replacing headlights or adding a global shade. Bitmap and vector road
 passes share the lighting policy, including bridge ramps; hills reuse their
@@ -88,3 +93,27 @@ shadow. Contact uses the physical grounded state and the same bridge draw
 layer as the projected shadow, so supported cars do not appear airborne. No new textures, moving sun, physics or data
 changes. Verify visual continuity, editor drag latency, and Android frame
 pacing in day/night before release; revert this slice if needed.
+
+## Height cues and Ridge Run
+
+Bitmap hills combine the sampled height within each slope with the height
+of its terrace. A warm daytime lift or a cooler nighttime lift increases
+from ground to summit. Road ribbons reuse the same midpoint height used
+for terrain shadows. The shoulder bevel fades out on flat pavement and is
+omitted on jumps and bridge spans. Lighting is fixed in world space in both
+driving directions.
+
+The upper terrace casts onto the lower one. The ground projection also
+shades water, and a short contact shadow darkens the foot of each rise.
+Grass and Desert use world-aligned rock and shoreline variation. The
+rendering uses the existing terrain masks, road boundaries and texture
+sheets. It adds no simulation state or per-frame terrain sampling.
+
+The circuit in `tests/fixtures/ridgeRun.ts` crosses water and a second road,
+then climbs from 0 to 24 to 48 units and returns through 24 to 0. Drive the
+straight in both directions. Check that the car remains grounded, the summit
+is brighter than the first terrace, and the shadow stays on the same world
+side when driving in reverse. Check both daylight and night at driving zoom.
+
+Run the focused checks with
+`npx vitest run tests/domain/terrainLevelIntegration.test.ts tests/phaser/roadGradeTreatment.test.ts tests/phaser/hillMaterialField.test.ts tests/phaser/roadShoulder.test.ts`.

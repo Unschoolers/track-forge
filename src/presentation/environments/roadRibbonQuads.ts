@@ -7,6 +7,7 @@ export interface RoadRibbonQuad {
   readonly surface: SurfaceId
   readonly grade: number
   readonly terrainShadow?: number
+  readonly terrainHeight?: number
   readonly from: RoadRibbonSample['center']
   readonly to: RoadRibbonSample['center']
   readonly edge: readonly [Vector2, Vector2, Vector2, Vector2]
@@ -14,6 +15,16 @@ export interface RoadRibbonQuad {
 }
 
 const ribbonCache = new WeakMap<readonly RoadRibbonSample[], { path: RoadPath; quads: readonly RoadRibbonQuad[] }>()
+
+function roadTerrainLighting({ terrainSurface }: RoadPath, from: Vector2, to: Vector2) {
+  const midpoint = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }
+  const terrainHeight = terrainSurface.heightAt(midpoint)
+  const terrainShadow = terrainRoadShadow(terrainSurface, midpoint, terrainHeight)
+  return {
+    ...(terrainHeight > 0 ? { terrainHeight } : {}),
+    ...(terrainShadow > 0 ? { terrainShadow } : {}),
+  }
+}
 
 export function buildRoadRibbonQuads(
   path: RoadPath,
@@ -28,12 +39,8 @@ export function buildRoadRibbonQuads(
     const current = ribbon[index]
     const next = ribbon[(index + 1) % ribbon.length]
     if (!current || !next) continue
-    const midpoint = { x: (current.center.x + next.center.x) / 2, y: (current.center.y + next.center.y) / 2 }
-    const terrainShadow = hasHills
-      ? terrainRoadShadow(path.terrainSurface, midpoint, path.terrainSurface.heightAt(midpoint))
-      : 0
     quads.push({
-      ...(terrainShadow > 0 ? { terrainShadow } : {}),
+      ...(hasHills ? roadTerrainLighting(path, current.center, next.center) : {}),
       surface: current.surface,
       grade: (current.grade + next.grade) / 2,
       from: current.center,

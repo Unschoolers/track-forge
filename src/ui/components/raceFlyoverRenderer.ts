@@ -52,21 +52,16 @@ function drawGroundTexture(ctx: CanvasRenderingContext2D, viewport: GroundViewpo
   }
 }
 
-function buildTerrainRuns(track: Track) {
+function buildHillRuns(track: Track) {
   // Merge adjacent authored terrain cells into short rows to preserve large shapes
   // without painting tens of thousands of individual tiles per animation frame.
-  const terrain = track.terrain.cells.map(cell => ({
-    ...cell,
-    // Legacy cells are level one; newer authored cells retain their nominal level.
-    level: cell.kind === 'hill'
-      ? (cell as typeof cell & { readonly level?: number }).level ?? 1
-      : 0,
-  })).sort((a, b) => a.kind.localeCompare(b.kind) || a.level - b.level || a.row - b.row || a.column - b.column)
-  const runs: { kind: 'hill' | 'water'; level: number; row: number; column: number; count: number }[] = []
-  for (const cell of terrain) {
-    const last = runs[runs.length - 1]
-    if (last && last.kind === cell.kind && last.level === cell.level && last.row === cell.row && last.column + last.count === cell.column) last.count++
-    else runs.push({ kind: cell.kind, level: cell.level, row: cell.row, column: cell.column, count: 1 })
+  const hills = track.terrain.cells.filter(cell => cell.kind === 'hill')
+    .sort((a, b) => a.row - b.row || a.column - b.column)
+  const runs: { level: number; row: number; column: number; count: number }[] = []
+  for (const { column, row, level = 1 } of hills) {
+    const last = runs.at(-1)
+    if (last && last.level === level && last.row === row && last.column + last.count === column) last.count++
+    else runs.push({ level, row, column, count: 1 })
   }
   return runs
 }
@@ -256,9 +251,9 @@ function createFlyoverNeon(paint: PaintColor): HTMLCanvasElement {
 function createFlyoverTerrainPainter(path: TrackGeometry['path'], track: Track, lighting: LightingMode, environmentId: TrackEnvironmentId) {
   const night = lighting === 'night'
   const palette = getTrackEnvironment(environmentId)[lighting]
-  const runs = buildTerrainRuns(track)
+  const runs = buildHillRuns(track)
   // Cache actual water contour bounds once. No new geometry is compiled per frame.
-  const waterRings = palette.shorelineBands ? path.terrainSurface.contours
+  const waterRings = path.terrainSurface.contours
     .filter(contour => contour.kind === 'water' && contour.points.length >= 3)
     .map(({ points }) => {
       let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
@@ -267,7 +262,7 @@ function createFlyoverTerrainPainter(path: TrackGeometry['path'], track: Track, 
         top = Math.min(top, point.y); bottom = Math.max(bottom, point.y)
       }
       return { points, left, right, top, bottom }
-    }) : []
+    })
   const bankBands = shorelineBands(palette, night)
   function drawTerrain(ctx: CanvasRenderingContext2D, player: Vector2, radius: number): void {
     const cellSize = track.terrain.cellSize
@@ -276,12 +271,11 @@ function createFlyoverTerrainPainter(path: TrackGeometry['path'], track: Track, 
   }
 
   function drawTerrainRun(ctx: CanvasRenderingContext2D, run: typeof runs[number], player: Vector2, radius: number, cellSize: number): void {
-    if (palette.shorelineBands && run.kind === 'water') return
     const x = run.column * cellSize, y = run.row * cellSize, width = run.count * cellSize
     if (x > player.x + radius || x + width < player.x - radius || Math.abs(y - player.y) > radius + cellSize) return
-    ctx.fillStyle = run.kind === 'water' ? (palette.flyoverWater ?? (night ? '#214b5c' : '#4d9cb1')) : palette.flyoverHill
+    ctx.fillStyle = palette.flyoverHill
     ctx.fillRect(x, y, width, cellSize)
-    if (run.kind === 'hill' && run.level > 1) {
+    if (run.level > 1) {
       ctx.fillStyle = night ? 'rgba(20,18,14,.30)' : 'rgba(20,18,14,.24)'
       ctx.fillRect(x, y, width, cellSize)
     }
@@ -297,7 +291,7 @@ function createFlyoverTerrainPainter(path: TrackGeometry['path'], track: Track, 
           ring.top > player.y + radius || ring.bottom < player.y - radius) continue
         traceClosedPolygon(ctx, ring.points)
       }
-      ctx.fillStyle = night ? '#183f52' : '#287c9c'
+      ctx.fillStyle = palette.flyoverWater ?? (night ? '#183f52' : '#287c9c')
       ctx.fill('evenodd')
       ctx.lineJoin = 'round'
       for (const band of bankBands) {

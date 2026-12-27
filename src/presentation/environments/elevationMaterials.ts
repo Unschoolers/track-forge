@@ -8,15 +8,25 @@ export interface ElevationShading {
   readonly plateauGlaze: string
 }
 
+export interface ElevationStrata {
+  readonly color: readonly [number, number, number]
+  readonly strength: number
+  /** Centers and half-width in height units above the foot of each level. */
+  readonly bands: readonly number[]
+  readonly halfWidth: number
+}
+
 /** A level owns the plateau and the slope leading up to that level.
  * T is a texture handle, independent of the rendering adapter. */
 export interface ElevationMaterial<T> {
   readonly plateau: T
   readonly slope: T
   readonly shading: ElevationShading
+  readonly strata?: ElevationStrata
+  readonly relief?: 'natural'
 }
 
-/** Contiguous levels starting at zero. Only the first two are authored today. */
+/** Contiguous levels starting at zero. Each theme supplies ground and two terraces. */
 export type ElevationMaterials<T> = readonly [
   ElevationMaterial<T>, ElevationMaterial<T>, ...ElevationMaterial<T>[],
 ]
@@ -32,9 +42,9 @@ const BASE_SHADING: ElevationShading = {
 /** Explicit base and first elevated material. Adding higher entries does
  * not require any change to the material selector or tile painter. */
 export function createElevationMaterials<T>(
-  ground: T, raised: ElevationMaterial<T>,
+  ground: T, raised: ElevationMaterial<T>, ...upper: ElevationMaterial<T>[]
 ): ElevationMaterials<T> {
-  return [{ plateau: ground, slope: ground, shading: BASE_SHADING }, raised]
+  return [{ plateau: ground, slope: ground, shading: BASE_SHADING }, raised, ...upper]
 }
 
 export function elevationMaterialForLevel<T>(

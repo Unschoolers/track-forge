@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { roadGradeLight } from '@/presentation/environments/roadGradeTreatment'
 import { geometrySlopeLight, WORLD_LIGHTING } from '@/phaser/rendering/lighting'
-import { buildRoadRibbon } from '@/domain/track/trackGeometry'
+import { buildRoadRibbon, buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
 import { buildRoadRibbonQuads } from '@/presentation/environments/roadRibbonQuads'
+import { ridgeRun } from '../fixtures/ridgeRun'
 
 describe('road grade treatment', () => {
   it('carries canonical road-surface grade into each rendered ribbon quad', () => {
@@ -17,6 +18,36 @@ describe('road grade treatment', () => {
     const second = ribbon[1]
     expect(first?.grade).toBe(path.roadSurface.at(0).grade)
     expect(quads[0]?.grade).toBe(first && second ? (first.grade + second.grade) / 2 : undefined)
+  })
+
+  it('lights both ascents and both descents with neutral terraces between them', () => {
+    const { path, ribbon } = buildTrackGeometry(ridgeRun())
+    const faces: number[] = []
+    for (const { grade, from, to } of buildRoadRibbonQuads(path, ribbon)) {
+      if (from.y !== 0 || from.x < -440 || to.x > 550) continue
+      const tint = roadGradeLight(grade, from, to, false)
+      const face = tint.alpha === 0 ? 0 : Math.sign(grade)
+      if (face !== faces.at(-1)) faces.push(face)
+      expect(roadGradeLight(-grade, to, from, false)).toEqual(tint)
+    }
+    expect(faces).toEqual([0, 1, 0, 1, 0, -1, 0, -1, 0])
+  })
+
+  it.each([false, true])('brightens elevated flats with height and returns to neutral at the foot (night=%s)', night => {
+    const { path, ribbon } = buildTrackGeometry(ridgeRun())
+    const heights: number[] = []
+    const intensity = new Map<number, number>()
+    for (const { grade, from, to, terrainHeight = 0 } of buildRoadRibbonQuads(path, ribbon)) {
+      if (from.y !== 0 || from.x < -440 || to.x > 550 || grade !== 0) continue
+      const light = roadGradeLight(grade, from, to, night, terrainHeight)
+      if (heights.at(-1) !== terrainHeight) heights.push(terrainHeight)
+      expect(roadGradeLight(-grade, to, from, night, terrainHeight)).toEqual(light)
+      intensity.set(terrainHeight, light.alpha)
+    }
+    expect(heights).toEqual([0, 24, 48, 24, 0])
+    expect(intensity.get(0)).toBe(0)
+    expect(intensity.get(24)).toBeGreaterThan(0)
+    expect(intensity.get(48)).toBeGreaterThan(intensity.get(24) ?? 0)
   })
 
   const from = { x: 0, y: 0 }

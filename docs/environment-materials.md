@@ -9,7 +9,7 @@ Each environment should be identifiable from its material treatment at **driving
 | Grass | Meadow blades and clover | Charcoal asphalt, brown loam, fractured blue ice | Green earth mounds and natural water |
 | Desert | Golden wind ripples | Dusty asphalt, orange clay, turquoise ice | Sandstone slopes and turquoise oasis with sand-colored shoreline |
 | Cityscape | Offset limestone pavers | Slate asphalt, compacted gravel, blue-gray ice | Concrete embankments and blue-gray canal water |
-| Kids' Room | Royal-blue carpet pile | Scuffed rubber, modeling sand, frosted acrylic | Carpet folds and spilled juice |
+| Kids' Room | Royal-blue carpet pile | Scuffed rubber, modeling sand, frosted acrylic | Stacked foam mats and a glossy blue pool |
 
 ## One visual authority
 
@@ -52,13 +52,13 @@ memory still require device measurements.
 
 ### Multi-level hill presentation
 
-The hill mesh groups canonical height samples by their nominal terrace. A flat
-24-unit terrace remains level one; the climb from 24 to 48 and the 48-unit
-summit remain level two in full and overview meshes. Bitmap hills retain the
-rounded union silhouette and add clipped level-two faces over the first level.
-Both levels reuse the existing environment textures; level two receives a
-small baked warm shadow overlay, with a matching vector and flyover cue. This
-adds no atlas pages, textures or per-frame terrain sampling.
+The terrain mesh passes its existing height and directional shade samples
+to the tile painter. Each environment supplies ground, a 24-unit terrace
+and a 48-unit summit. Height within the terrace controls exposed layers.
+A soft rim follows the upper mask even on a direct rise whose steepest
+face falls between samples. The upper shadow stays inside the lower hill.
+Snow covers colored layers while retaining the directional shading.
+Vector and flyover views keep simplified height colors.
 
 ## Race prop occlusion
 
@@ -134,93 +134,31 @@ pacing remain release verification requirements. Rollback is a
 presentation-only revert; no serialized track changes.
 
 
-### Layered water and mountain materials
+### Water and elevation by environment
 
-Meadow now bundles a third generated bitmap atlas, `terrain.webp` (128×64,
-two 64px repeatable swatches of painted water and mossy rock). The existing
-bitmap cache renders water and hills together, not as additional GPU layers.
-Sand is painted first; the opaque water material covers its inner half.
-A deep navy translucent glaze and progressively brighter turquoise bands
-(32, 21 and 11 world units inside the boundary) are clipped to the original
-water components. A narrow contact highlight is also inside the water.
-Land islands are not filled by the water mask. Narrow channels naturally
-read as shallow water. These depths are visual, not new terrain levels.
+| Environment | Bank and water | First terrace | Upper terrace |
+| --- | --- | --- | --- |
+| Grass | Damp soil and pale green shallows | Grassy bank | Mossy rock face |
+| Desert | Pale sand and a turquoise oasis | Dune | Sandstone layers |
+| Cityscape | Dark quay edge, broken reflections and oil slicks | Concrete embankment | Retaining wall |
+| Kids’ Room | Glossy blue pool | Layered red foam | Interlocking gold foam tiles |
 
-Rocky slopes use the existing directional facet shading, with grass on
-plateaus and the existing terrain shadow below. Water, hills and roads
-retain their authored boundaries, elevation, recovery behavior and saves.
-The existing vector overview and live-edit fallback remain available.
-The other environments keep their current palette and textures until
-they receive their own art passes. Day/night, in-game art approval and
-physical Android frame pacing require verification.
+During baking, each water tile samples the nearest shoreline on a two-unit
+grid with one extra sample on every side. World position varies bank width,
+wetness and the transition to deep water. The canonical water mask clips
+the water, reflections and slicks. The flyover fills those same contours
+with the even-odd rule so islands and narrow channels survive at preview scale.
 
+Clear daytime races with sunlight and motion enabled can show up to twelve
+pooled highlights beneath roads and bridges. Only a terrain visibility change
+picks new water cells. Within each cell, race time drives a short sweep that
+stops on pause. The highlights reuse the white sprite texture. Low quality,
+night, storms and reduced motion keep the baked artwork.
 
-### Desert visual identity
-
-Desert is the second bitmap environment. The existing renderer consumes a
-shared material contract and a data-driven terrain tint profile, rather than
-assuming all slopes are mossy rock or all banks are green. A six-cell
-144×96 WebP atlas (48px cells) is cropped from the generated Desert Canyon
-concept sheet, seam-blended and locally bundled: stony sand, unmarked
-asphalt, compacted dirt, ice, turquoise oasis water and softened dune sand.
-The same dune swatch covers slope and plateau; warm directional shading
-creates relief without introducing a rock cliff. Day/night water has a
-deep blue core, luminous oasis shallows and warm sand banks. Road paint
-remains geometry-driven. Existing authored cactus and rock props are
-unchanged. Cityscape and Kids' Room retain their current art until their
-own passes; this PR changes no terrain mechanics or track formats.
-
-
-### Cityscape visual identity
-
-Cityscape uses its own generated 144×96 WebP atlas: cobblestones,
-weathered asphalt with fine branching cracks, dusty construction dirt,
-ice, harbor water and mossy quay masonry. The cracks are baked inside the
-road swatch, away from its edges, so they add age without changing grip or
-interfering with procedural lane paint. Elevated terrain looks like raised
-stone plazas rather than natural hills. Harbor banks use masonry, with
-muted blue-green depth bands. Deterministic translucent black oil slicks
-have faint iridescent fringes and overlap world-tile boundaries consistently;
-the existing water clip keeps them off land. No new physical surfaces,
-hazards, serialized data or GPU layers are introduced. Authored city props
-are unchanged. Kids' Room remains the next separate art pass.
-
-
-### Kids' Room visual identity
-
-The fourth environment uses the generated Cozy Carpet World concept.
-A seam-blended six-cell 144×96 WebP atlas supplies carpet pile, navy
-woven road, textured dirt, shiny ice, berry juice (recolored from the
-painted water swatch), and red plaid comforter fabric. The generated pile
-is colorized once to preserve the existing royal-blue carpet identity.
-Hills use the comforter material for both sides and top, with the existing
-terrain gradient supplying fabric-fold shading. Juice uses a tinted carpet
-stain rather than sand, narrow translucent liquid shelves and a glossy
-contact edge. The vector overview palette is updated to the same identity.
-No terrain or collision rules change, and authored toys remain intact.
-All four current environments now use the same bitmap material interface.
-
-
-### Elevation-specific bitmap materials
-
-The bitmap material contract now owns a contiguous elevation material
-table starting at level 0. Each entry supplies a plateau texture, a slope
-texture (for the transition up to that level), directional shade colors
-and strengths, and a plateau glaze. All four environments currently
-author exactly two entries: normal ground and the first elevated terrain.
-Their existing day/night art and colors are preserved. The material
-selector intentionally reuses the highest authored entry if future
-geometry requests a higher level. Invalid nominal heights are rejected.
-Water, groundcover and roads are independent materials.
-
-Ground tiles select level 0. Terrain bitmap faces derive their integer
-level from the canonical mesh primitive's nominal top height divided by
-the existing level height (not from individual ramp samples). The tile
-painter groups faces by actual level, then draws low to high with each
-level's slope shading and plateau material. The bounded tile cache and
-vector overview fallback are shared with the level-two terrain feature;
-see [terrain elevation](terrain-elevation.md) for its physical and storage
-contract.
+The bitmap painter selects the plateau swatch, slope swatch and lighting
+from the nominal level of each face. Higher faces draw last. The rounded
+hill mask, road-aware slopes and water hazards retain the existing
+[terrain elevation](terrain-elevation.md) contract.
 
 ### Organic ground variation across environments
 
@@ -291,8 +229,11 @@ All four environments share the canonical bridge geometry and its
 existing terrain/local-ground shadow modes. Meadow has timber rails and
 mossy stone supports, Desert has warm sandstone parapets, Cityscape has
 steel rails and concrete supports, and Kids' Room has colorful toy-block
-rails and supports. Thin distance-anchored deck seams and railing hardware
+rails and supports. Distance-anchored posts and railing hardware
 add character without modifying the selected street/dirt/ice surface.
+Pier placement checks the lower road and water before adding a foot and
+its contact shadow. A raised lip and chevrons mark only the launch end.
+They follow the canonical jump direction when the start reverses.
 Day/night palettes affect only presentation.
 
 The elevated deck now uses the very same generated road texture strip,
@@ -416,10 +357,17 @@ required before release.
 
 ### Rounded hill bitmap presentation
 
-Hill artwork reuses the shoreline corner bevel and continuous polygon mask, including holes. The visual contours are cached beside the canonical contours; hill height, road grade, water hazards and track data are unchanged. The bitmap painter fills a single world-anchored plateau material, then layers translucent road-aware slope cues, rounded rock bands and reduced directional shading. It no longer paints opaque textures per height-sample quad. The existing bitmap cache and tile limits remain in place. Extreme overview/vector fallback still uses the canonical hill mesh. Verify the editor and race on physical Android at driving zoom, including hill/water boundaries and large tracks; the change is a visual-only revert.
+The painter smooths a padded, world-aligned field of mesh samples and
+uses it to blend slope detail, light, shade and terrace coverage. It
+feathers projected shadows at the current tile resolution. Adjacent tiles
+share edge samples. Existing tile keys still limit invalidation to affected
+regions. The vector overview uses the original mesh.
 
-The second mountain pass replaces fixed-width rock bands and flat shade buckets with a padded, world-aligned material field. Its low-resolution raster is filtered twice in each axis, then upscaled into continuous rock, light, shadow and foot-opacity masks during bitmap baking only. The mask uses existing road-aware slope facets and rounded hill contours, with no change to the canonical terrain or water. Adjacent tiles share field samples; the existing tile-content keys continue to invalidate only affected regions. The vector overview remains unchanged. Physical-device visual and bake-time validation is still required.
-
+Check an island, a narrow channel, both terrace heights, a direct climb
+and a hill beside water in the editor, flyover and race. Drive above and
+below a crossing and reverse a jump. Compare cold baking time and steady
+frame pacing on physical Android before release. This presentation change
+can be reverted without changing tracks or replays.
 
 ## Persistent tire paths
 
