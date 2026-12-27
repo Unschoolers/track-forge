@@ -2,11 +2,13 @@ import { hash, stable } from './contentHash.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isConflictError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
-import { decodeRigArchive, validRigRevision, type RigIdentity, type RigRecord } from './racerRigArchive.js'
+import { decodeRigArchive, validRigArtworkKey, validRigRevision, type RigIdentity, type RigRecord } from './racerRigArchive.js'
 import { rigContainer, rigDocument, readRigRevision, writeRigRevision } from './racerRigBlobStore.js'
 
 const sourcePartition = (source: RigIdentity): string => `admin-racer-rigs-v1-${hash(stable([source.key, source.sourceSha256]))}`
 const HEAD_ID = 'head'
+const MAX_STATUS_KEYS = 64
+const MAX_STATUS_RECORDS = 256
 interface Head {
   readonly id: string
   readonly userId: string
@@ -31,12 +33,13 @@ function matchingWrite(latest: RigRecord | undefined, revision: string, state: R
   if (latest?.revision === revision && (state === 'draft' || latest.state === 'published')) return latest
   return undefined
 }
+function validateHead(row: Head, source: RigIdentity): void {
+  if (row.id !== HEAD_ID || row.userId !== sourcePartition(source) || row.kind !== 'racer-rig-head' || row.ttl !== -1 || !row._etag ||
+      !row.record || !validRecord(row.record, source)) throw new Error('Invalid rig head.')
+}
 async function readHead(source: RigIdentity): Promise<Head | undefined> {
-  const partition = sourcePartition(source)
-  const row = await rigDocument<Head>(partition, HEAD_ID)
-  if (!row) return undefined
-  if (row.id !== HEAD_ID || row.userId !== partition || row.kind !== 'racer-rig-head' || row.ttl !== -1 || !row._etag ||
-      !validRecord(row.record, source)) throw new Error('Invalid rig head.')
+  const row = await rigDocument<Head>(sourcePartition(source), HEAD_ID)
+  if (row) validateHead(row, source)
   return row
 }
 async function writeHead(source: RigIdentity, previous: Head | undefined, record: RigRecord): Promise<RigRecord> {
@@ -53,6 +56,42 @@ async function writeHead(source: RigIdentity, previous: Head | undefined, record
     return matchingWrite(latest?.record, record.revision, record.state) ?? conflict()
   }
   return record
+}
+
+function statusKeys(input: unknown): readonly string[] {
+  if (!Array.isArray(input) || input.length === 0 || input.length > MAX_STATUS_KEYS ||
+    !input.every(validRigArtworkKey) || new Set(input).size !== input.length) {
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid rig status artwork keys.')
+  }
+  return input
+}
+
+function statusRecord(row: Head, keys: ReadonlySet<string>): RigRecord {
+  const record = row.record
+  if (!record || !validRigArtworkKey(record.key) || !keys.has(record.key) || !validRigRevision(record.sourceSha256)) {
+    throw new Error('Invalid rig status head.')
+  }
+  const { key, sourceSha256, revision, state, updatedAt, publishedRevision } = record
+  validateHead(row, { key, sourceSha256 })
+  return { key, sourceSha256, revision, state, updatedAt, ...(publishedRevision ? { publishedRevision } : {}) }
+}
+
+/** Owner gallery status is metadata-only, including prior publication pointers and all source hashes. */
+export async function readRacerRigStatuses(input: unknown): Promise<readonly RigRecord[]> {
+  const keys = statusKeys(input)
+  const keyParameters = keys.map((value, index) => ({ name: `@key${index}`, value }))
+  const query = {
+    query: `SELECT TOP @limit c.id, c.userId, c.kind, c.ttl, c._etag, c.record FROM c
+      WHERE c.id = @id AND c.kind = @kind AND c.record.key IN (${keyParameters.map(parameter => parameter.name).join(', ')})`,
+    parameters: [{ name: '@limit', value: MAX_STATUS_RECORDS + 1 }, { name: '@id', value: HEAD_ID },
+      { name: '@kind', value: 'racer-rig-head' }, ...keyParameters],
+  }
+  const result = await withCosmosRetry(() => rigContainer().items.query<Head>(query).fetchAll())
+  if (result.resources.length > MAX_STATUS_RECORDS) throw new Error('Too many rig status records.')
+  const requested = new Set(keys)
+  const records = result.resources.map(row => statusRecord(row, requested))
+  if (new Set(records.map(sourcePartition)).size !== records.length) throw new Error('Duplicate rig status head.')
+  return records
 }
 
 export async function readRacerRig(source: RigIdentity) {

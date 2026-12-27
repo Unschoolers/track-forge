@@ -2,13 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { adminRacerRigHandler } from '../../src/admin/racerRigRoutes.js'
-import { publishRacerRig, publishRacerRigArchive, readRacerRig, saveRacerRig } from '../../src/admin/racerRigStore.js'
+import { publishRacerRig, publishRacerRigArchive, readRacerRig, readRacerRigStatuses, saveRacerRig } from '../../src/admin/racerRigStore.js'
 import { HttpError } from '../../src/http/http.js'
 import { MAX_RIG_BODY_CHARS } from '../../src/admin/racerRigArchive.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/admin/adminIdentity.js', async original => ({ ...(await original<typeof import('../../src/admin/adminIdentity.js')>()), authorizeModerator: vi.fn() }))
-vi.mock('../../src/admin/racerRigStore.js', () => ({ publishRacerRig: vi.fn(), publishRacerRigArchive: vi.fn(), readRacerRig: vi.fn(), saveRacerRig: vi.fn() }))
+vi.mock('../../src/admin/racerRigStore.js', () => ({ publishRacerRig: vi.fn(), publishRacerRigArchive: vi.fn(), readRacerRig: vi.fn(), readRacerRigStatuses: vi.fn(), saveRacerRig: vi.fn() }))
 vi.mock('../../src/admin/contentStudioStore.js', () => ({ readStudio: vi.fn() }))
 const context = { error: vi.fn() } as unknown as InvocationContext
 const identity = { key: 'src/assets/avatars/s1-blue-legendary.webp', sourceSha256: 'a'.repeat(64) }
@@ -26,6 +26,11 @@ it('requires owner and exact admin origin for all reads and writes', async () =>
   expect(await adminRacerRigHandler(request({ action: 'publish', ...identity, archive: 'x', expectedRevision: null }), context)).toMatchObject({ status: 403 })
   expect(publishRacerRigArchive).not.toHaveBeenCalled()
   expect(readRacerRig).not.toHaveBeenCalled()
+  const status = { action: 'status', keys: [identity.key] }
+  expect(await adminRacerRigHandler(request(status, 'https://other.example'), context)).toMatchObject({ status: 403 })
+  vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'Forbidden'))
+  expect(await adminRacerRigHandler(request(status), context)).toMatchObject({ status: 403 })
+  expect(readRacerRigStatuses).not.toHaveBeenCalled()
 })
 
 it('allows only exact read, save, publish contracts; no public or implicit publication action', async () => {
@@ -60,4 +65,17 @@ it('sends an exact archive publication to the store without saving a database dr
   expect(publishRacerRigArchive).toHaveBeenCalledWith(identity, 'YQ==', null)
   expect(saveRacerRig).not.toHaveBeenCalled()
   expect(publishRacerRig).not.toHaveBeenCalled()
+})
+
+it('returns owner gallery metadata only for the exact status request contract', async () => {
+  const published = { ...record, state: 'published' as const, publishedRevision: revision }
+  vi.mocked(readRacerRigStatuses).mockResolvedValue([published])
+  const body = { action: 'status', keys: [identity.key] }
+  expect(await adminRacerRigHandler(request({ ...body, archive: 'YQ==' }), context)).toMatchObject({ status: 400 })
+  expect(readRacerRigStatuses).not.toHaveBeenCalled()
+  expect(await adminRacerRigHandler(request(body), context)).toMatchObject({ status: 200, jsonBody: { records: [published] } })
+  expect(readRacerRigStatuses).toHaveBeenCalledExactlyOnceWith(body.keys)
+  expect(readRacerRig).not.toHaveBeenCalled()
+  expect(saveRacerRig).not.toHaveBeenCalled()
+  expect(publishRacerRigArchive).not.toHaveBeenCalled()
 })

@@ -1,4 +1,4 @@
-import { MAX_LAYERED_RIG_BYTES } from '@/presentation/racerMotion/layeredRigFormat'
+import { MAX_LAYERED_RIG_BYTES, validLayeredRigSourceKey } from '@/presentation/racerMotion/layeredRigFormat'
 
 type Request = (body?: Record<string, unknown>, route?: string) => Promise<unknown>
 
@@ -20,9 +20,15 @@ export interface RacerRigCloudClient {
   publish(key: string, sourceSha256: string, bytes: Uint8Array<ArrayBuffer>, expectedRevision: string | null): Promise<RacerRigCloudMetadata>
 }
 
+export interface RacerRigStatusClient {
+  status(keys: readonly string[]): Promise<readonly RacerRigCloudMetadata[]>
+}
+
 const ROUTE = 'racer-rigs'
 const SHA256 = /^[a-f0-9]{64}$/
 const MAX_SOURCE_KEY = 240
+const STATUS_BATCH_KEYS = 64
+const STATUS_BATCH_RECORDS = 256
 const TRIPLET = 3
 const QUARTET = 4
 const DOUBLE_PADDING = 2
@@ -113,8 +119,44 @@ function requiredMetadata(value: unknown, key: string, sourceSha256: string): Ra
   return metadata(record, key, sourceSha256)
 }
 
-export function createRacerRigCloudClient(request: Request): RacerRigCloudClient {
+function statusMetadata(value: unknown, keys: ReadonlySet<string>): RacerRigCloudMetadata {
+  const record = object(value)
+  const { key, sourceSha256 } = record
+  if (typeof key !== 'string' || !keys.has(key) || typeof sourceSha256 !== 'string' || !SHA256.test(sourceSha256)) {
+    throw new Error('Unexpected rig artwork identity.')
+  }
+  if ('archive' in record || 'bytes' in record) throw new Error('Unexpected rig archive in status response.')
+  return metadata(record, key, sourceSha256)
+}
+
+function statusRecords(value: unknown, keys: readonly string[]): readonly RacerRigCloudMetadata[] {
+  const { records } = object(value)
+  if (!Array.isArray(records) || records.length > STATUS_BATCH_RECORDS) throw new Error('Invalid rig status response.')
+  const requested = new Set(keys)
+  const identities = new Set<string>()
+  return records.map(record => {
+    const meta = statusMetadata(record, requested)
+    const identity = JSON.stringify([meta.key, meta.sourceSha256])
+    if (identities.has(identity)) throw new Error('Duplicate rig status identity.')
+    identities.add(identity)
+    return meta
+  })
+}
+
+async function readStatuses(request: Request, keys: readonly string[]): Promise<readonly RacerRigCloudMetadata[]> {
+  if (!keys.every(validLayeredRigSourceKey) || new Set(keys).size !== keys.length) throw new Error('Invalid rig status keys.')
+  const records: RacerRigCloudMetadata[] = []
+  for (let offset = 0; offset < keys.length; offset += STATUS_BATCH_KEYS) {
+    const batch = keys.slice(offset, offset + STATUS_BATCH_KEYS)
+    const response = await request({ action: 'status', keys: batch }, ROUTE)
+    records.push(...statusRecords(response, batch))
+  }
+  return records
+}
+
+export function createRacerRigCloudClient(request: Request): RacerRigCloudClient & RacerRigStatusClient {
   return {
+    status: keys => readStatuses(request, keys),
     async read(key, sourceSha256) {
       assertRigIdentity(key, sourceSha256)
       const record = responseRecord(await request({ action: 'read', key, sourceSha256 }, ROUTE))

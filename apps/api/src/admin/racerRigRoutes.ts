@@ -3,7 +3,7 @@ import { HttpError, readBody, response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { MAX_RIG_BODY_CHARS, rigIdentity, type RigIdentity } from './racerRigArchive.js'
-import { publishRacerRig, publishRacerRigArchive, readRacerRig, saveRacerRig } from './racerRigStore.js'
+import { publishRacerRig, publishRacerRigArchive, readRacerRig, readRacerRigStatuses, saveRacerRig } from './racerRigStore.js'
 
 const sourceFields = ['action', 'key', 'sourceSha256']
 const archiveFields = [...sourceFields, 'archive', 'expectedRevision']
@@ -26,6 +26,10 @@ export const adminRacerRigHandler = createAdminRouteHandler({
   methods: ['POST'], errorMessage: 'Racer rigs unavailable.',
   async handle(request, _context, origin) {
     const body = await readBody(request, MAX_RIG_BODY_CHARS)
+    if (body.action === 'status') {
+      verifyFields(body, ['action', 'keys'])
+      return response(HTTP_STATUS.ok, { records: await readRacerRigStatuses(body.keys) }, origin)
+    }
     const source = rigIdentity(body.key, body.sourceSha256)
     switch (body.action) {
       case 'read':

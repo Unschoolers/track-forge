@@ -3,12 +3,14 @@ import { encodeWheelRig, type LayeredRigLayer, type LayeredRigManifest } from '.
 import { createStoredZip } from '../../../../src/infrastructure/export/storedZip.js'
 import { readStudio } from '../../src/admin/contentStudioStore.js'
 import { hashRigBytes, MAX_RIG_BODY_CHARS, rigIdentity } from '../../src/admin/racerRigArchive.js'
+import { hash, stable } from '../../src/admin/contentHash.js'
 import { readRigRevision, writeRigRevision } from '../../src/admin/racerRigBlobStore.js'
-import { publishRacerRig, publishRacerRigArchive, readPublishedRacerRig, readRacerRig, saveRacerRig } from '../../src/admin/racerRigStore.js'
+import { publishRacerRig, publishRacerRigArchive, readPublishedRacerRig, readRacerRig, readRacerRigStatuses, saveRacerRig } from '../../src/admin/racerRigStore.js'
 
-type Row = { id: string; userId: string; kind: string; _etag?: string; record?: { revision: string; state: string; publishedRevision?: string } }
+type Row = { id: string; userId: string; kind: string; _etag?: string; record?: { key?: string; sourceSha256?: string; revision: string; state: string; publishedRevision?: string } }
 const db = vi.hoisted(() => ({
-  rows: new Map<string, Row>(), etag: 0,
+  rows: new Map<string, Row>(), etag: 0, reads: 0,
+  statusQuery: vi.fn(), statusRows: undefined as Row[] | undefined,
   failKind: undefined as string | undefined,
   onReplace: undefined as ((row: Row) => Row) | undefined,
 }))
@@ -21,6 +23,7 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
     return {
       item: (id: string, partition: string) => ({
         read: async () => {
+          db.reads++
           const row = db.rows.get(address(partition, id))
           if (!row) throw { code: 404 }
           return { resource: structuredClone(row) }
@@ -39,6 +42,15 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
         },
       }),
       items: {
+        query: (spec: { query: string; parameters: Array<{ name: string; value: string | number }> }) => {
+          db.statusQuery(spec)
+          const keys = spec.parameters.filter(parameter => parameter.name.startsWith('@key')).map(parameter => parameter.value)
+          expect(spec.query).toContain('SELECT TOP @limit')
+          expect(spec.query).toContain('c.kind = @kind AND c.record.key IN')
+          const rows = db.statusRows ?? [...db.rows.values()].filter(row => row.kind === 'racer-rig-head' &&
+            row.id === 'head' && keys.includes(row.record?.key ?? ''))
+          return { fetchAll: async () => ({ resources: structuredClone(rows) }) }
+        },
         create: async (row: Row) => {
           const key = address(row.userId, row.id)
           if (db.failKind === row.kind) { db.failKind = undefined; throw new Error('Interrupted upload.') }
@@ -67,7 +79,7 @@ const archive = (degrees = 1, source = identity) => packageBytes(degrees, source
 const rowCount = (kind: string) => [...db.rows.values()].filter(row => row.kind === kind).length
 const currentHead = () => [...db.rows.values()].find(row => row.kind === 'racer-rig-head')
 beforeEach(() => {
-  db.rows.clear(); db.etag = 0; db.failKind = undefined; db.onReplace = undefined; vi.clearAllMocks()
+  db.rows.clear(); db.etag = 0; db.reads = 0; db.statusRows = undefined; db.failKind = undefined; db.onReplace = undefined; vi.clearAllMocks()
 })
 
 it('saves draft, restores exact canonical archive, publishes idempotently and preserves old publication on later edits', async () => {
@@ -205,4 +217,57 @@ it('serves only the published archive, never an initial or subsequent draft', as
   expect(await readPublishedRacerRig({ ...identity, sourceSha256: 'a'.repeat(64) })).toBeUndefined()
   await publishRacerRig(identity, updated.revision)
   expect(await readPublishedRacerRig(identity)).toBe(archive(2))
+})
+
+
+it('lists requested rig heads only, including draft, published, and preserved published revisions without reading archives', async () => {
+  const original = await publishRacerRigArchive(identity, archive(), null)
+  const newer = await saveRacerRig(identity, archive(2), original.revision)
+  const red = { ...identity, key: 'src/assets/avatars/s1-red-legendary.webp' }
+  const publishedRed = await publishRacerRigArchive(red, archive(1, red), null)
+  const green = { ...identity, key: 'src/assets/avatars/s1-green-legendary.webp' }
+  const initialDraft = await saveRacerRig(green, archive(1, green), null)
+  const unrelated = { ...identity, key: 'src/assets/avatars/s1-yellow-legendary.webp' }
+  await publishRacerRigArchive(unrelated, archive(1, unrelated), null)
+  const historical = { ...original, sourceSha256: 'a'.repeat(64) }
+  const head = currentHead()
+  if (!head) throw new Error('Missing head fixture.')
+  const historicalPartition = `admin-racer-rigs-v1-${hash(stable([historical.key, historical.sourceSha256]))}`
+  // A prior artwork version can retain a published pointer even when its source hash changes.
+  db.rows.set(address(historicalPartition, 'head'), { ...head, userId: historicalPartition, record: historical })
+  const before = db.rows.size
+  db.reads = 0
+  const records = await readRacerRigStatuses([identity.key, red.key, green.key])
+  expect(records).toHaveLength(4)
+  expect(records).toEqual(expect.arrayContaining([newer, publishedRed, initialDraft, historical]))
+  expect(newer).toMatchObject({ state: 'draft', publishedRevision: original.revision })
+  expect(initialDraft.publishedRevision).toBeUndefined()
+  expect(records.every(record => !('archive' in record))).toBe(true)
+  expect(db.reads).toBe(0)
+  expect(db.rows.size).toBe(before)
+  expect(db.statusQuery).toHaveBeenCalledTimes(1)
+  expect(readStudio).not.toHaveBeenCalled()
+})
+
+it('rejects invalid, empty, duplicate and oversized status key lists before querying', async () => {
+  for (const keys of [undefined, [], [identity.key, identity.key], [null], ['src/assets/not-a-racer.png'],
+    Array.from({ length: 65 }, (_, index) => `upload:custom-${index}@${'a'.repeat(64)}`)]) {
+    await expect(readRacerRigStatuses(keys)).rejects.toMatchObject({ status: 400 })
+  }
+  expect(db.statusQuery).not.toHaveBeenCalled()
+  expect(await readRacerRigStatuses([identity.key])).toEqual([])
+})
+
+it('fails closed on unrelated, malformed, duplicate and overflowing query results', async () => {
+  await publishRacerRigArchive(identity, archive(), null)
+  const head = currentHead()
+  if (!head) throw new Error('Missing head fixture.')
+  db.statusRows = [head]
+  await expect(readRacerRigStatuses(['src/assets/avatars/s1-red-legendary.webp'])).rejects.toThrow(/Invalid rig status head/)
+  db.statusRows = [{ ...head, userId: 'wrong-partition' }]
+  await expect(readRacerRigStatuses([identity.key])).rejects.toThrow(/Invalid rig head/)
+  db.statusRows = [head, head]
+  await expect(readRacerRigStatuses([identity.key])).rejects.toThrow(/Duplicate rig status head/)
+  db.statusRows = Array.from({ length: 257 }, () => head)
+  await expect(readRacerRigStatuses([identity.key])).rejects.toThrow(/Too many rig status records/)
 })

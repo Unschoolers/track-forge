@@ -26,6 +26,7 @@ const storage = {
   removeMatching: vi.fn(async () => true),
 }
 const remove = vi.fn(async () => {})
+const changed = vi.fn()
 let workspace: RacerLayeredRigWorkspace
 function control<T extends HTMLElement>(selector: string): T {
   const value = workspace.root.querySelector<T>(selector)
@@ -35,7 +36,7 @@ function control<T extends HTMLElement>(selector: string): T {
 function action(id: string) { return control<HTMLButtonElement>(`[data-action="layered-rig-${id}"]`) }
 beforeEach(() => {
   vi.clearAllMocks()
-  workspace = new RacerLayeredRigWorkspace(cloud, storage, remove)
+  workspace = new RacerLayeredRigWorkspace(cloud, storage, remove, changed)
   document.body.append(workspace.root)
   workspace.load(pkg, new Map(), { origin: 'import' })
 })
@@ -70,6 +71,7 @@ it('saves only on this device, then publishes the exact package in one confirmed
   expect(storage.save).toHaveBeenCalledWith(metadata.key, bytes, null)
   expect(cloud.read).not.toHaveBeenCalled()
   expect(cloud.publish).not.toHaveBeenCalled()
+  expect(changed).toHaveBeenCalledTimes(1)
   expect(action('publish').disabled).toBe(false)
   action('publish').click()
   expect(control('.studio-confirm').textContent).toContain('database')
@@ -79,6 +81,7 @@ it('saves only on this device, then publishes the exact package in one confirmed
   await vi.waitFor(() => expect(action('publish').textContent).toBe('Published'))
   expect(cloud.publish).toHaveBeenCalledExactlyOnceWith(metadata.key, metadata.sourceSha256, bytes, null)
   expect(storage.removeMatching).toHaveBeenCalledWith(metadata.key, bytes)
+  expect(changed).toHaveBeenCalledTimes(2)
 })
 
 it('keeps the numbered list out of the UI, drags the nearest mesh crossing and undoes a whole gesture', () => {
@@ -170,6 +173,7 @@ it('confirms discard and leaves a different saved device draft intact when cance
   confirm.mockReturnValue(true)
   action('remove').click()
   await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(undefined))
+  await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
 })
 
 it('retains local draft and later edits on publication conflict and storage failure', async () => {
@@ -187,6 +191,7 @@ it('retains local draft and later edits on publication conflict and storage fail
   await vi.waitFor(() => expect(control('.racer-rig-status').textContent).toBe('Quota exceeded'))
   expect(workspace.dirty()).toBe(true)
   expect(storage.removeMatching).not.toHaveBeenCalled()
+  expect(changed).not.toHaveBeenCalled()
 })
 
 it('invalidates confirmation on edit, keeps a newer device copy and tracks changes after publication', async () => {
