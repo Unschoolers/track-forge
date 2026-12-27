@@ -47,7 +47,9 @@ export class GarageFlow {
       const car = command.returnTo === 'race-setup' && selection?.trackId === this.state.currentTrack?.id
         ? selection?.choices.car : undefined
       this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo,
-        ...(car ? { car } : {}), ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
+        ...(car ? { car } : {}),
+        ...(command.returnTo === 'race-setup' && command.restoreTab ? { restoreTab: command.restoreTab } : {}),
+        ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
       this.dependencies.cloud.refreshCloudGameplay()
     }
   }

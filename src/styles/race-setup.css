@@ -48,7 +48,7 @@
   gap: .35rem .7rem; color: #d9e4ed; font-size: .76rem; line-height: 1.2;
 }
 .race-setup-modal .setup-context-route { font-weight: 750; }
-.race-setup-modal .setup-context-difficulty {
+.race-setup-modal :is(.setup-context-route, .setup-context-difficulty) {
   padding: .28rem .55rem; border: 1px solid #b5ccdf55; border-radius: 999px;
   background: #162534; color: #f2f6fa; font-size: .72rem; font-weight: 700;
 }

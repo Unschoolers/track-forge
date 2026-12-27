@@ -1,4 +1,5 @@
-import { raceShopAppearance, raceShopAppearances } from '@/application/race/raceShopAppearance'
+import { raceShopAppearances } from '@/application/race/raceShopAppearance'
+import { getTrackEnvironment } from '@/presentation/environments'
 import { ghostOpponentPicker } from './ghostOpponentPicker'
 import { createMapMastery, trackMastery } from '@/ui/components/masteryStars'
 import { courseIdentity } from '@/application/race/raceRecords'
@@ -11,7 +12,7 @@ import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
-import { preparationCar, preparationGhost, syncPreparationGhost, type PreparationActions } from './racePreparation'
+import { preparationGhost, syncPreparationGhost, type PreparationActions } from './racePreparation'
 import { createHomeHeroIcon, createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
 import { updateCarPicker } from '@/ui/components/carPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -23,6 +24,7 @@ import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig
 
 type Actions = PreparationActions & {
   readonly close: () => void
+  readonly appearance?: () => void
   readonly preferences: (preferences: AppSnapshot['preferences'], opponent?: 'personal' | 'creator') => void
   readonly lighting: (lighting: LightingMode) => void
   readonly weather?: (weather: WeatherId) => void
@@ -41,6 +43,7 @@ export function createRaceSetupActions(dispatch: (command: AppCommand) => void, 
     weather: weather => dispatch({ type: 'set-race-weather', weather }),
     options: () => dispatch({ type: 'open-options', returnTo: 'race-setup' }),
     garage: () => dispatch({ type: 'open-garage', returnTo: 'race-setup' }),
+    appearance: () => dispatch({ type: 'open-garage', returnTo: 'race-setup', restoreTab: 'paint' }),
     preferences: (preferences, ghostOpponent) =>
       dispatch({ type: 'set-preferences', preferences, ...(ghostOpponent ? { ghostOpponent } : {}) }),
     start: (ghostOpponent, setupMode) =>
@@ -142,7 +145,7 @@ function createSoloRaceSetupModal(
   let displayedMode: NonNullable<AppSnapshot['preferences']['raceMode']> = 'normal'
   const lapControls = createSetupLaps(actions, read)
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
-  const showcase = populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
+  populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
   const visibility = actions.showGhost && preparationGhost(initial, actions.showGhost)
   modeControls.mode.after(modeControls.opponents.group, modeControls.description)
   if (visibility) frame.body.append(visibility)
@@ -156,7 +159,7 @@ function createSoloRaceSetupModal(
   frame.footer.append(start)
   const syncRankedEntry = createRankedEntry(frame, actions, read, start)
   const updateMastery = createSetupMasteryUpdater(actions)
-  const updateCarPicker = createSetupCarPickerUpdater(frame, showcase)
+  const updateCarPicker = createSetupCarPickerUpdater(frame)
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
     syncRankedEntry()
@@ -291,15 +294,16 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
   settings.append(...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), mode)
 
   const { picker, metadata } = populateRacePreparation(frame.body, {
-    car: state.preferences.car, selectCar, preview: flyover, metadata: '', appearances: raceShopAppearances(state),
+    car: state.preferences.car, selectCar, preview: flyover, metadata: '', appearances: raceShopAppearances(state), showCarSummary: false,
     sections: [settings, lightingSection],
   })
   metadata.classList.add('setup-race-context')
-  const vehicle = element('div', 'setup-vehicle')
-  const showcase = preparationCar(state, state.preferences.car, actions.garage)
-  vehicle.append(showcase.element, picker)
-  frame.body.prepend(vehicle, metadata)
-  return showcase
+  const shortcuts = createUiSurface('div', 'setup-car-actions')
+  shortcuts.setAttribute('role', 'group')
+  shortcuts.setAttribute('aria-label', 'Selected car actions')
+  if (actions.garage) shortcuts.append(button('Tune', 'setup-garage', actions.garage))
+  if (actions.appearance) shortcuts.append(button('Appearance', 'setup-appearance', actions.appearance))
+  if (shortcuts.childElementCount) picker.append(shortcuts)
 }
 
 function createRankedEntry(frame: SetupFrame, actions: Actions, read: () => AppSnapshot, start: HTMLButtonElement) {
@@ -331,6 +335,7 @@ function createRankedEntry(frame: SetupFrame, actions: Actions, read: () => AppS
 function updateSetupPreview(frame: SetupFrame, state: AppSnapshot, { lightingToggle, weatherToggle }: ReturnType<typeof createSetupLighting>, openRoute: boolean, preview?: HTMLElement): void {
   const lighting = state.raceLighting ?? state.currentTrack?.lighting ?? 'day'
   updateLightingToggle(lightingToggle, lighting)
+  frame.overlay.style.setProperty('--setup-environment-ground', getTrackEnvironment(state.currentTrack?.environmentId)[lighting].raceGround)
   if (weatherToggle) updateWeatherToggle(weatherToggle, state.raceWeather ?? DEFAULT_WEATHER)
   const meta = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
   if (meta) {
@@ -345,7 +350,7 @@ function updateSetupPreview(frame: SetupFrame, state: AppSnapshot, { lightingTog
   const previousPreview = frame.body.querySelector('.race-flyover-panel')
   if (preview && preview !== previousPreview) {
     if (previousPreview) previousPreview.replaceWith(preview)
-    else meta?.after(preview)
+    else meta?.before(preview)
   } else if (!preview) previousPreview?.remove()
 
 }
@@ -371,9 +376,7 @@ function createSetupMasteryUpdater(actions: Actions) {
   return updateMastery
 }
 
-function createSetupCarPickerUpdater(
-  frame: SetupFrame, showcase: ReturnType<typeof preparationCar>,
-) {
+function createSetupCarPickerUpdater(frame: SetupFrame) {
   let previousPickerKey: string | undefined
   function syncPicker(state: AppSnapshot, savedSetups: readonly GhostSetup[]): void {
     const appearances = raceShopAppearances(state)
@@ -382,9 +385,8 @@ function createSetupCarPickerUpdater(
     if (pickerKey === previousPickerKey) return
     previousPickerKey = pickerKey
     const selected = state.preferences.car
-    showcase.update(raceShopAppearance(state, selected))
     const picker = frame.body.querySelector<HTMLElement>('.race-preparation-picker')
-    if (picker) updateCarPicker(picker, selected, { appearances, ghostSetups: savedSetups, masteredCars })
+    if (picker) updateCarPicker(picker, selected, { appearances, ghostSetups: savedSetups, masteredCars, showSummary: false })
   }
   return syncPicker
 }
