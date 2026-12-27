@@ -26,6 +26,7 @@ import { buildRoadTextureStrip, ROAD_TEXTURE_VARIANTS, ROAD_TEXTURE_SIZE, ROAD_T
 import { finishRoadMaterial, gradeDayGround } from './daylightMaterials'
 import { paintOrganicGround, type OrganicGroundTheme } from './organicGroundDetails'
 import { createElevationMaterials, elevationMaterialForLevel, type ElevationMaterials } from './elevationMaterials'
+import { hillMaterialsForEnvironment } from './hillMaterialProfiles'
 
 export const GROUND_ART_SIZE = 1024
 
@@ -120,6 +121,43 @@ function tint(source: HTMLCanvasElement, color: string): HTMLCanvasElement {
   return canvas
 }
 
+/** Reflect an inset from the existing artwork so plain material repeats with
+ * continuous edges, independent of the decorative illustration around it. */
+function hillSwatch(source: HTMLCanvasElement, { x, y, size }: { x: number; y: number; size: number }): HTMLCanvasElement {
+  const half = GROUND_TILE_SIZE / 2
+  const { canvas, context } = createArtCanvas(GROUND_TILE_SIZE)
+  for (const row of [1, -1]) {
+    for (const column of [1, -1]) {
+      context.setTransform(column, 0, 0, row, column === 1 ? 0 : canvas.width, row === 1 ? 0 : canvas.height)
+      context.drawImage(source, x, y, size, size, 0, 0, half, half)
+    }
+  }
+  return canvas
+}
+
+function hillSwatches(environment: TrackEnvironmentId, ground: HTMLCanvasElement, detail: HTMLCanvasElement) {
+  if (environment === 'kids-room') {
+    const pinkFoam = hillSwatch(detail, { x: 57, y: 79, size: 46 })
+    const yellowFoam = hillSwatch(detail, { x: 114, y: 12, size: 38 })
+    return { ground, face: detail, lowerCap: pinkFoam, upperCap: yellowFoam }
+  }
+  if (environment === 'cityscape') {
+    const concrete = hillSwatch(detail, { x: 70, y: 35, size: 118 })
+    return { ground, face: detail, lowerCap: concrete, upperCap: concrete }
+  }
+  const face = environment === 'grass' ? hillSwatch(detail, { x: 12, y: 54, size: 108 }) : detail
+  return { ground, face, lowerCap: ground, upperCap: ground }
+}
+
+function elevationArtwork(
+  environment: TrackEnvironmentId, ground: HTMLCanvasElement, detail: HTMLCanvasElement, night: boolean,
+): ElevationMaterials<HTMLCanvasElement> {
+  const terrain = { grass: MEADOW_TERRAIN_ART, desert: DESERT_TERRAIN_ART, cityscape: CITY_TERRAIN_ART, 'kids-room': KIDS_ROOM_TERRAIN_ART }
+  const swatches = hillSwatches(environment, ground, detail)
+  const { raised } = terrain[environment][night ? 'night' : 'day']
+  return createElevationMaterials(ground, ...hillMaterialsForEnvironment(environment, swatches, raised, night))
+}
+
 /** Bake once at boot; the world-tile cache and GPU layer count stay unchanged. */
 function roadStrip(source: HTMLCanvasElement, environment: TrackEnvironmentId, surface: SurfaceId): HTMLCanvasElement {
   const sourceContext = source.getContext('2d')
@@ -159,10 +197,7 @@ function buildDesert(night: boolean, desertGround: HTMLImageElement, desertPolis
   const highResolutionGround = groundArtwork(desertGround, 'desert', night)
   const ground = groundMaterial(highResolutionGround)
   return {
-    elevationMaterials: createElevationMaterials(ground, {
-      plateau: detail.elevation, slope: detail.elevation,
-      shading: DESERT_TERRAIN_ART[night ? 'night' : 'day'].raised,
-    }),
+    elevationMaterials: elevationArtwork('desert', ground, detail.elevation, night),
     highResolutionGround,
     road: desertRoads[night ? 'night' : 'day'],
     water: detail.water,
@@ -179,10 +214,7 @@ function buildCity(night: boolean, cityGround: HTMLImageElement, cityPolish: HTM
   const highResolutionGround = groundArtwork(cityGround, 'cityscape', night)
   const cobble = groundMaterial(highResolutionGround)
   return {
-    elevationMaterials: createElevationMaterials(cobble, {
-      plateau: cobble, slope: detail.elevation,
-      shading: CITY_TERRAIN_ART[night ? 'night' : 'day'].raised,
-    }),
+    elevationMaterials: elevationArtwork('cityscape', cobble, detail.elevation, night),
     highResolutionGround,
     road: cityRoads[night ? 'night' : 'day'],
     water: detail.water,
@@ -200,10 +232,7 @@ function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: HTM
   const highResolutionGround = groundArtwork(kidsGround, 'kids-room', night)
   const ground = groundMaterial(highResolutionGround)
   return {
-    elevationMaterials: createElevationMaterials(ground, {
-      plateau: detail.elevation, slope: detail.elevation,
-      shading: KIDS_ROOM_TERRAIN_ART[night ? 'night' : 'day'].raised,
-    }),
+    elevationMaterials: elevationArtwork('kids-room', ground, detail.elevation, night),
     highResolutionGround,
     road: kidsRoads[night ? 'night' : 'day'],
     water: detail.water,
@@ -254,11 +283,7 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
       return {
         highResolutionGround,
         road: meadowRoads[night ? 'night' : 'day'],
-        elevationMaterials: createElevationMaterials(ground, {
-          plateau: ground,
-          slope: detail.elevation,
-          shading: MEADOW_TERRAIN_ART[night ? 'night' : 'day'].raised,
-        }),
+        elevationMaterials: elevationArtwork('grass', ground, detail.elevation, night),
         terrainPalette: MEADOW_TERRAIN_ART[night ? 'night' : 'day'],
         water: detail.water,
         bridge: detail.bridge,

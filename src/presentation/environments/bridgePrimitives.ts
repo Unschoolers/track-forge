@@ -24,6 +24,7 @@ export interface BridgePolygonPrimitive extends BridgePrimitiveBase {
   readonly deckHeights: readonly [number, number]
   readonly terrainHeights: readonly [number, number]
   readonly roadQuad?: RoadRibbonQuad
+  readonly jump?: boolean
 }
 
 export interface BridgeLinePrimitive extends BridgePrimitiveBase {
@@ -36,3 +37,14 @@ export interface BridgeLinePrimitive extends BridgePrimitiveBase {
 export type BridgePrimitive =
   | BridgePolygonPrimitive
   | BridgeLinePrimitive
+
+/** Maximum reach of the painted grounding band across the pier foot. */
+export const BRIDGE_PIER_FOOT_RADIUS = 9
+
+export type BridgePaintCommand =
+  | { readonly kind: 'fill'; readonly polygon: BridgePolygonPrimitive['polygon']; readonly color: number; readonly alpha: number }
+  | { readonly kind: 'line'; readonly start: Vector2; readonly end: Vector2; readonly width: number; readonly color: number; readonly alpha: number }
+
+export function bridgeLerp(a: Vector2, b: Vector2, fraction: number): Vector2 {
+  return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction }
+}

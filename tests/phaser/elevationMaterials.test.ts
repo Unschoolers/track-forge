@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { WORLD_ELEVATION } from '@/domain/config'
 import { createElevationMaterials, elevationLevelForHeight, elevationMaterialForLevel, groupElevationFaces, type ElevationMaterial, type ElevationMaterials } from '@/presentation/environments/elevationMaterials'
 import { CITY_TERRAIN_ART, DESERT_TERRAIN_ART, KIDS_ROOM_TERRAIN_ART, MEADOW_TERRAIN_ART } from '@/presentation/environments/bitmapTerrainPalette'
+import { hillMaterialsForEnvironment } from '@/presentation/environments/hillMaterialProfiles'
 
 const raised: ElevationMaterial<string> = {
   plateau: 'dark grass',
@@ -57,6 +58,25 @@ describe('elevation material selection', () => {
         const levels = createElevationMaterials('ground', material)
         expect(elevationMaterialForLevel(levels, 1).shading).toBe(profile[lighting].raised)
         expect(elevationMaterialForLevel(levels, 0).shading).not.toBe(profile[lighting].raised)
+      }
+    }
+  })
+
+  it('bakes a distinct summit treatment per theme in both lighting conditions', () => {
+    const palettes = { grass: MEADOW_TERRAIN_ART, desert: DESERT_TERRAIN_ART, cityscape: CITY_TERRAIN_ART, 'kids-room': KIDS_ROOM_TERRAIN_ART }
+    const swatches = { ground: 'land', face: 'strata', lowerCap: 'lower cap', upperCap: 'upper cap' }
+    for (const night of [false, true]) {
+      for (const environment of ['grass', 'desert', 'cityscape', 'kids-room'] as const) {
+        const { raised } = palettes[environment][night ? 'night' : 'day']
+        const hills = hillMaterialsForEnvironment(environment, swatches, raised, night)
+        const levels = createElevationMaterials(swatches.ground, ...hills)
+        const lower = elevationMaterialForLevel(levels, 1)
+        const summit = elevationMaterialForLevel(levels, 2)
+        expect(lower.shading).toBe(raised)
+        expect(summit.shading.plateauGlaze).not.toBe(lower.shading.plateauGlaze)
+        expect(summit.strata?.bands.length).toBeGreaterThan(1)
+        if (environment === 'kids-room') expect(summit.plateau).not.toBe(lower.plateau)
+        else expect(summit.slope).not.toBe(lower.slope)
       }
     }
   })

@@ -159,6 +159,24 @@ describe('race flyover renderer', () => {
       .toBeLessThan(frame.methods.get('stroke')?.mock.invocationCallOrder[0] ?? 0)
   })
 
+  it.each(['grass', 'desert', 'cityscape', 'kids-room'] as const)('preserves the island in %s water using the actual shoreline', environmentId => {
+    const base = createStarterTrack(asTrackId('island-flyover'), 1)
+    const start = requireFixture(base.points[0])
+    const cellSize = base.terrain.cellSize
+    const cells = Array.from({ length: 9 }, (_, i) => ({
+      column: Math.floor(start.x / cellSize) + i % 3,
+      row: Math.floor(start.y / cellSize) + Math.floor(i / 3),
+      kind: 'water' as const,
+    })).filter((_, i) => i !== 4)
+    const track = { ...base, environmentId, terrain: { cellSize, cells } }
+    const geometry = new TrackGeometryService().get(track)
+    const frame = canvas()
+    createRaceFlyoverRenderer(geometry, track, 'day')(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
+    expect(geometry.path.terrainSurface.contours).toHaveLength(2)
+    expect(frame.methods.get('fill')).toHaveBeenCalledWith('evenodd')
+    expect(frame.colors).toContain(getTrackEnvironment(environmentId).day.flyoverWater ?? '#287c9c')
+  })
+
   it('keeps adjacent level-one and level-two hill runs visually distinct', () => {
     const base = createStarterTrack(asTrackId('two-level-flyover'), 1)
     const baseGeometry = new TrackGeometryService().get(base)

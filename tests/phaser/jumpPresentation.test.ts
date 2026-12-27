@@ -1,12 +1,38 @@
 import { describe, expect, it } from 'vitest'
 import { WORLD_ELEVATION } from '@/domain/config'
-import { jumpLipCoordinates } from '@/domain/track/roadSurface'
+import { jumpLipCoordinates, type JumpLip } from '@/domain/track/roadSurface'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { bridgeRenderPasses, buildBridgePresentation } from '@/phaser/rendering/bridgeRenderer'
+import { bridgeRenderPasses, buildBridgePresentation, type BridgePolygonPrimitive } from '@/phaser/rendering/bridgeRenderer'
 import { bridgePaintCommands } from '@/presentation/environments/bridgeMaterials'
 import { bridgeBitmapPrimitives } from '@/presentation/environments/meadowBitmapTiles'
 import { requireFixture } from '../fixtures/requireFixture'
 import { reverseJumpCircuit } from '../fixtures/reverseJumpCircuit'
+
+const TRACK_ENVIRONMENT_IDS = ['grass', 'desert', 'cityscape', 'kids-room'] as const
+
+function expectThemedLipPaint(lip: JumpLip, cue: BridgePolygonPrimitive, night: boolean): void {
+  const coords = cue.polygon.map(point => jumpLipCoordinates(lip, point))
+  const back = Math.min(...coords.map(({ along }) => along))
+  const left = Math.min(...coords.map(({ lateral }) => lateral))
+  const right = Math.max(...coords.map(({ lateral }) => lateral))
+  const colors = TRACK_ENVIRONMENT_IDS.map(environment => {
+    const commands = bridgePaintCommands(cue, environment, night, true)
+    expect(commands).toEqual(bridgePaintCommands(cue, environment, night))
+    expect(commands.length).toBeGreaterThan(8)
+    for (const command of commands) {
+      if (command.kind !== 'fill') throw new Error('Expected a painted lip face')
+      for (const point of command.polygon) {
+        const { along, lateral } = jumpLipCoordinates(lip, point)
+        expect(along).toBeLessThanOrEqual(1e-8)
+        expect(along).toBeGreaterThanOrEqual(back - 1e-8)
+        expect(lateral).toBeGreaterThanOrEqual(left - 1e-8)
+        expect(lateral).toBeLessThanOrEqual(right + 1e-8)
+      }
+    }
+    return commands[0]?.color
+  })
+  expect(new Set(colors).size).toBe(TRACK_ENVIRONMENT_IDS.length)
+}
 
 describe.each([false, true])('jump deck with reversed=%s', reversed => {
   const track = reverseJumpCircuit([1, 3])
@@ -31,11 +57,7 @@ describe.each([false, true])('jump deck with reversed=%s', reversed => {
       expect(b?.along).toBeCloseTo(0)
       expect(c?.along).toBeLessThan(0)
       expect(d?.along).toBeLessThan(0)
-      for (const night of [false, true]) {
-        const commands = bridgePaintCommands(cue, 'grass', night, true)
-        expect(commands.length).toBeGreaterThan(0)
-        expect(commands).toEqual(bridgePaintCommands(cue, 'grass', night))
-      }
+      for (const night of [false, true]) expectThemedLipPaint(lip, cue, night)
     }
   })
 

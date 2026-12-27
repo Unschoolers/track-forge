@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest'
+import { GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
+import { waterShoreDistanceField } from '@/presentation/environments/waterMaterials'
+import { WATER_SHALLOW_RADIUS } from '@/presentation/environments/terrainBitmapPrimitives'
+import { shorelineVariation } from '@/presentation/environments/shorelineMaterials'
+
+describe('bitmap water material field', () => {
+  it('shares both interpolation columns at a negative tile seam', () => {
+    const shore = [{ start: { x: -255, y: 37 }, end: { x: 162, y: 105 } }]
+    const left = waterShoreDistanceField(shore, { x: -1, y: 0 })
+    const right = waterShoreDistanceField(shore, { x: 0, y: 0 })
+    const size = Math.sqrt(left.length)
+    for (let row = 0; row < size; row++) {
+      const first = row * size
+      expect(left[first + size - 2]).toBe(right[first])
+      expect(left[first + size - 1]).toBe(right[first + 1])
+    }
+  })
+
+  it('uses the nearest shore in a narrow channel and bounds work to the shelf radius', () => {
+    const north = { start: { x: -16, y: 71 }, end: { x: GROUND_TILE_SIZE + 16, y: 71 } }
+    const south = { start: { x: -16, y: 97 }, end: { x: GROUND_TILE_SIZE + 16, y: 97 } }
+    const field = waterShoreDistanceField([north, south], { x: 0, y: 0 })
+    const size = Math.sqrt(field.length)
+    // The outer interpolation row is centered at world y = -1.
+    const at = (worldY: number): number | undefined => field[(worldY + 1) / 2 * size + size / 2]
+    expect(at(71)).toBe(0)
+    expect(at(77)).toBe(6 ** 2)
+    expect(at(83)).toBe(12 ** 2)
+    expect(at(91)).toBe(6 ** 2)
+    expect(at(97)).toBe(0)
+    expect(at(175)).toBe(WATER_SHALLOW_RADIUS ** 2)
+  })
+
+  it('varies wetness gradually in world space', () => {
+    const values = Array.from({ length: 256 }, (_, x) => shorelineVariation(x - 192, 213))
+    expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(0.6)
+    expect(values.every(value => value >= 0 && value <= 1)).toBe(true)
+    expect(values.every((value, index) => Math.abs(value - (values[index + 1] ?? value)) < 0.05)).toBe(true)
+  })
+})

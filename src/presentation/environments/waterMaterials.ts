@@ -1,0 +1,227 @@
+import { clamp } from '@/domain/geometry/math'
+import type { BitmapTerrainPalette } from './bitmapTerrainPalette'
+import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
+import { paintHarborOilSlicks } from './harborOilSlicks'
+import { createArtCanvas, type EnvironmentBitmapArt } from './meadowBitmapArt'
+import { shorelineVariation } from './shorelineMaterials'
+import { type BankSegment, type TerrainBitmapItem, WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS, appendTriangle, repeatPattern } from './terrainBitmapPrimitives'
+
+const FIELD_STEP = 2
+// Include the bilinear interpolation neighbors on both sides of a tile seam.
+const FIELD_INSET = FIELD_STEP
+const FIELD_SIZE = (GROUND_TILE_SIZE + 2 * FIELD_INSET) / FIELD_STEP
+const FIELD_WORLD_SIZE = FIELD_SIZE * FIELD_STEP
+const FIELD_RADIUS_SQUARED = WATER_SHALLOW_RADIUS ** 2
+const GLINT_CELL = 48
+
+type WaterArt = Pick<EnvironmentBitmapArt, 'terrainPalette' | 'sand' | 'water'>
+type Color = readonly [number, number, number]
+type FieldOrigin = { readonly x: number; readonly y: number }
+
+const fieldOrigin = (tile: Pick<GroundTile, 'x' | 'y'>): FieldOrigin => ({
+  x: tile.x * GROUND_TILE_SIZE - FIELD_INSET,
+  y: tile.y * GROUND_TILE_SIZE - FIELD_INSET,
+})
+
+function updateShoreDistance(field: Float32Array, { start, end }: BankSegment, origin: FieldOrigin): void {
+  const x0 = (start.x - origin.x) / FIELD_STEP - 0.5
+  const y0 = (start.y - origin.y) / FIELD_STEP - 0.5
+  const x1 = (end.x - origin.x) / FIELD_STEP - 0.5
+  const y1 = (end.y - origin.y) / FIELD_STEP - 0.5
+  const radius = WATER_SHALLOW_RADIUS / FIELD_STEP
+  const left = Math.max(0, Math.ceil(Math.min(x0, x1) - radius))
+  const right = Math.min(FIELD_SIZE - 1, Math.floor(Math.max(x0, x1) + radius))
+  const top = Math.max(0, Math.ceil(Math.min(y0, y1) - radius))
+  const bottom = Math.min(FIELD_SIZE - 1, Math.floor(Math.max(y0, y1) + radius))
+  const dx = x1 - x0, dy = y1 - y0
+  const lengthSquared = dx * dx + dy * dy
+  if (lengthSquared === 0) return
+
+  for (let row = top; row <= bottom; row++) {
+    for (let column = left; column <= right; column++) {
+      const offset = row * FIELD_SIZE + column
+      const x = column - x0, y = row - y0
+      const t = clamp((x * dx + y * dy) / lengthSquared, 0, 1)
+      const distanceSquared = ((x - t * dx) ** 2 + (y - t * dy) ** 2) * FIELD_STEP ** 2
+      field[offset] = Math.min(field[offset] ?? FIELD_RADIUS_SQUARED, distanceSquared)
+    }
+  }
+}
+
+/** Distance to the closest indexed shore, sampled on a fixed world grid.
+ * Both shores of a channel and the shores of land holes participate equally. */
+export function waterShoreDistanceField(segments: readonly BankSegment[], tile: Pick<GroundTile, 'x' | 'y'>): Float32Array {
+  const field = new Float32Array(FIELD_SIZE ** 2).fill(FIELD_RADIUS_SQUARED)
+  const origin = fieldOrigin(tile)
+  for (const segment of segments) updateShoreDistance(field, segment, origin)
+  return field
+}
+
+function smoothUnit(value: number): number {
+  const t = clamp(value, 0, 1)
+  return t * t * (3 - 2 * t)
+}
+
+function colorFromHex(hex: string): Color {
+  const color = Number.parseInt(hex.slice(1), 16)
+  return [(color >> 16) & 255, (color >> 8) & 255, color & 255]
+}
+
+function mixPixel(data: Uint8ClampedArray, offset: number, from: Color, to: Color, mix: number): void {
+  data[offset] = from[0] + (to[0] - from[0]) * mix
+  data[offset + 1] = from[1] + (to[1] - from[1]) * mix
+  data[offset + 2] = from[2] + (to[2] - from[2]) * mix
+}
+
+type ShorePixel = (offset: number, distance: number, variation: number) => void
+
+function bankPixels(data: Uint8ClampedArray, palette: BitmapTerrainPalette): ShorePixel {
+  const dry = colorFromHex(palette.outerBank)
+  const wet = colorFromHex(palette.wetBank)
+  const radius = WATER_BANK_RADIUS * (palette.bankScale ?? 1)
+  return (offset, distance, variation) => {
+    const falloff = distance / (radius * (1 - palette.shore.variation * variation))
+    const moisture = 1 - smoothUnit(falloff * (1.9 + variation * 0.65))
+    mixPixel(data, offset, dry, wet, moisture)
+    data[offset + 3] = 255 * palette.shore.bankOpacity * (1 - smoothUnit(falloff))
+  }
+}
+
+function shallowPixels(data: Uint8ClampedArray, palette: BitmapTerrainPalette): ShorePixel {
+  const [deepHex, midHex, paleHex] = palette.shallow
+  const deep = colorFromHex(deepHex)
+  const mid = colorFromHex(midHex)
+  const pale = colorFromHex(paleHex)
+  const edge = colorFromHex(palette.waterEdge ?? palette.contact)
+  const radius = WATER_SHALLOW_RADIUS * (palette.shallowScale ?? 1)
+  return (offset, distance, variation) => {
+    const depth = distance / (radius * (1 - palette.shore.variation * variation * 0.75))
+    const near = 1 - smoothUnit(distance / 3.4)
+    if (depth > 0.43) mixPixel(data, offset, mid, deep, smoothUnit((depth - 0.43) / 0.57))
+    else mixPixel(data, offset, pale, mid, smoothUnit(depth / 0.43))
+    const contact = palette.shore.contact * near * (0.4 + variation * 0.6)
+    data[offset] = (data[offset] ?? 0) * (1 - contact) + edge[0] * contact
+    data[offset + 1] = (data[offset + 1] ?? 0) * (1 - contact) + edge[1] * contact
+    data[offset + 2] = (data[offset + 2] ?? 0) * (1 - contact) + edge[2] * contact
+    data[offset + 3] = 255 * palette.shore.shallowOpacity * (1 - smoothUnit(depth))
+  }
+}
+
+function paintFieldPixels(field: Float32Array, origin: FieldOrigin, image: ImageData, write: ShorePixel): void {
+  image.data.fill(0)
+  for (let i = 0; i < field.length; i++) {
+    const squared = field[i] ?? FIELD_RADIUS_SQUARED
+    if (squared >= FIELD_RADIUS_SQUARED) continue
+    const x = origin.x + ((i % FIELD_SIZE) + 0.5) * FIELD_STEP
+    const y = origin.y + (Math.floor(i / FIELD_SIZE) + 0.5) * FIELD_STEP
+    write(i * 4, Math.sqrt(squared), shorelineVariation(x, y))
+  }
+}
+
+function createShoreCanvas() {
+  const art = createArtCanvas(FIELD_SIZE)
+  return { ...art, image: art.context.createImageData(FIELD_SIZE, FIELD_SIZE) }
+}
+
+let shoreCanvas: ReturnType<typeof createShoreCanvas> | undefined
+
+function getShoreCanvas(): ReturnType<typeof createShoreCanvas> {
+  shoreCanvas ??= createShoreCanvas()
+  return shoreCanvas
+}
+
+function drawShoreMask(target: CanvasRenderingContext2D, canvas: HTMLCanvasElement, origin: FieldOrigin): void {
+  // The padded field supplies one sample across each edge for bilinear blending.
+  target.save()
+  target.imageSmoothingQuality = 'low'
+  target.drawImage(canvas, origin.x, origin.y, FIELD_WORLD_SIZE, FIELD_WORLD_SIZE)
+  target.restore()
+}
+
+function paintTexturedBank(target: CanvasRenderingContext2D, field: Float32Array, origin: FieldOrigin, art: WaterArt): void {
+  const bank = getShoreCanvas()
+  paintFieldPixels(field, origin, bank.image, bankPixels(bank.image.data, art.terrainPalette))
+  bank.context.putImageData(bank.image, 0, 0)
+  bank.context.save()
+  bank.context.globalCompositeOperation = 'source-atop'
+  bank.context.globalAlpha = art.terrainPalette.shore.bankTexture
+  bank.context.scale(1 / FIELD_STEP, 1 / FIELD_STEP)
+  bank.context.translate(-origin.x, -origin.y)
+  bank.context.fillStyle = repeatPattern(bank.context, art.sand)
+  bank.context.fillRect(origin.x, origin.y, FIELD_WORLD_SIZE, FIELD_WORLD_SIZE)
+  bank.context.restore()
+  drawShoreMask(target, bank.canvas, origin)
+}
+
+function paintShallows(target: CanvasRenderingContext2D, field: Float32Array, origin: FieldOrigin, palette: BitmapTerrainPalette): void {
+  const shallow = getShoreCanvas()
+  paintFieldPixels(field, origin, shallow.image, shallowPixels(shallow.image.data, palette))
+  shallow.context.putImageData(shallow.image, 0, 0)
+  drawShoreMask(target, shallow.canvas, origin)
+}
+
+function paintGlint(context: CanvasRenderingContext2D, point: FieldOrigin, length: number, opacity: number, color: string): void {
+  const gradient = context.createLinearGradient(point.x - length, point.y, point.x + length, point.y)
+  gradient.addColorStop(0, `${color}00`)
+  gradient.addColorStop(0.35, color)
+  gradient.addColorStop(0.64, color)
+  gradient.addColorStop(1, `${color}00`)
+  context.fillStyle = gradient
+  context.globalAlpha = opacity
+  context.fillRect(point.x - length, point.y, length * 1.02, 1.18)
+  context.fillRect(point.x + length * 0.15, point.y + 1.35, length * 0.85, 0.84)
+  context.globalAlpha = opacity * 0.45
+  context.fillRect(point.x - length * 0.25, point.y + 4, length * 0.89, 1.05)
+}
+
+function paintWaterGlints(context: CanvasRenderingContext2D, tile: GroundTile, palette: BitmapTerrainPalette): void {
+  const worldLeft = tile.x * GROUND_TILE_SIZE
+  const worldTop = tile.y * GROUND_TILE_SIZE
+  const worldRight = worldLeft + GROUND_TILE_SIZE
+  const worldBottom = worldTop + GROUND_TILE_SIZE
+  const left = Math.floor((worldLeft - palette.shore.glintLength) / GLINT_CELL)
+  const top = Math.floor((worldTop - 6) / GLINT_CELL)
+  const right = Math.floor((worldRight + palette.shore.glintLength) / GLINT_CELL)
+  const bottom = Math.floor(worldBottom / GLINT_CELL)
+  for (let row = top; row <= bottom; row++) {
+    for (let column = left; column <= right; column++) {
+      const random = createGroundTileRandom(Math.imul(column, 73856093) ^ Math.imul(row, 19349663), 0x167a95)
+      if (random() > 0.63) continue
+      const x = (column + random()) * GLINT_CELL
+      const y = (row + random()) * GLINT_CELL
+      const length = palette.shore.glintLength * (0.55 + random() * 0.45)
+      if (x + length < worldLeft || x - length > worldRight || y + 6 < worldTop || y > worldBottom) continue
+      const opacity = palette.glintOpacity * (0.55 + random() * 0.45)
+      paintGlint(context, { x, y }, length, opacity, palette.contact)
+    }
+  }
+  context.globalAlpha = 1
+}
+
+/** Compose banks on land, then clip all lake depth colors, reflections and
+ * oil to the authoritative water triangles. All detail is baked in world space. */
+export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: WaterArt, tile: GroundTile): void {
+  const banks: BankSegment[] = []
+  for (const item of items) {
+    if (item.kind === 'bank') banks.push(item.segment)
+  }
+  const water = items.filter(item => item.kind === 'water')
+  const origin = fieldOrigin(tile)
+  const field = banks.length ? waterShoreDistanceField(banks, tile) : undefined
+  if (field) paintTexturedBank(context, field, origin, art)
+  if (!water.length) return
+
+  const palette = art.terrainPalette
+  context.save()
+  context.beginPath()
+  for (const item of water) appendTriangle(context, item.triangle)
+  context.fillStyle = repeatPattern(context, art.water)
+  context.fill()
+  context.clip()
+  context.fillStyle = palette.deepGlaze
+  context.fill()
+  if (field) paintShallows(context, field, origin, palette)
+  paintWaterGlints(context, tile, palette)
+  if (palette.waterDetail === 'oil-slicks') paintHarborOilSlicks(context, tile)
+  context.restore()
+}

@@ -53,6 +53,7 @@ interface HillShadowTerrainPrimitive extends TerrainPrimitiveBase {
 interface HillSlopeFacet {
   readonly triangle: TerrainTriangle
   readonly shade: number
+  readonly height: number
 }
 
 interface HillSlopeTerrainPrimitive extends TerrainPrimitiveBase {
@@ -306,6 +307,24 @@ export class RegionalTerrainMeshCache {
   }
 }
 
+function isHillPlateau(sample: TerrainHeightSample, level: number): boolean {
+  return level >= 1 &&
+    Math.abs(sample.height - level * WORLD_ELEVATION.levelHeight) < 0.001 &&
+    Math.abs(sample.gradient.x) + Math.abs(sample.gradient.y) < 0.001
+}
+
+interface PlateauRun {
+  readonly left: number
+  right: number
+  readonly top: number
+  readonly bottom: number
+  readonly level: number
+}
+
+function canExtendPlateau(run: PlateauRun, left: number, top: number, bottom: number, level: number): boolean {
+  return run.level === level && run.top === top && run.bottom === bottom && run.right === left
+}
+
 function terrainHeightMesh(
   component: TerrainComponent,
   surface: TerrainSurface,
@@ -321,7 +340,7 @@ function terrainHeightMesh(
   // Interior plateau tiles share an identical material. In overview mode,
   // fuse adjacent horizontal quads into one pair of triangles, leaving the
   // height/gradient samples and finely shaded boundary slopes untouched.
-  let plateauRun: { left: number; right: number; top: number; bottom: number; level: number } | undefined
+  let plateauRun: PlateauRun | undefined
   const flushPlateau = (): void => {
     if (!plateauRun) return
     const { left, right, top, bottom } = plateauRun
@@ -346,16 +365,13 @@ function terrainHeightMesh(
     const sample = regionalCache?.sampleAt(surface, center) ?? surface.heightSampleAt(center)
     const step = WORLD_ELEVATION.levelHeight
     const plateauLevel = Math.round(sample.height / step)
-    const isPlateau = plateauLevel >= 1 &&
-      Math.abs(sample.height - plateauLevel * step) < 0.001 &&
-      Math.abs(sample.gradient.x) + Math.abs(sample.gradient.y) < 0.001
+    const isPlateau = isHillPlateau(sample, plateauLevel)
     if (isPlateau && detail === 'overview') {
       const top = first[0].y
       const bottom = first[2].y
       const left = first[0].x
       const right = first[1].x
-      if (plateauRun && plateauRun.level === plateauLevel && plateauRun.top === top &&
-          plateauRun.bottom === bottom && plateauRun.right === left) {
+      if (plateauRun && canExtendPlateau(plateauRun, left, top, bottom, plateauLevel)) {
         plateauRun.right = right
       } else {
         flushPlateau()
@@ -373,7 +389,8 @@ function terrainHeightMesh(
     const shade = geometrySlopeLight(sample.gradient)
     const level = Math.max(1, Math.ceil((sample.height - 0.001) / step))
     const group = slopes.get(level)
-    const facets = [{ triangle: first, shade }, { triangle: second, shade }]
+    const relief = { shade, height: sample.height }
+    const facets = [{ triangle: first, ...relief }, { triangle: second, ...relief }]
     if (group) group.push(...facets)
     else slopes.set(level, facets)
   }

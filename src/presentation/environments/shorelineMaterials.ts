@@ -27,3 +27,9 @@ export function shorelineBands(palette: EnvironmentPalette, night: boolean): rea
     { width: 1.2, color: palette.waterShoreline ?? (night ? 0x7eb4c1 : 0xc1edf2), alpha: 0.75 },
   ]
 }
+
+/** Low-frequency variation in world space, shared by the shore and shallows.
+ * Continuous lobes keep the wet line organic across long straight edges. */
+export function shorelineVariation(x: number, y: number): number {
+  return 0.5 + 0.32 * Math.sin(x * 0.043 + y * 0.061) + 0.18 * Math.sin(x * 0.119 - y * 0.084)
+}

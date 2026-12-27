@@ -77,13 +77,14 @@ describe('Meadow shoreline materials', () => {
   })
 
   it('projects the upper terrace separately onto lower terrain and ground, including holes', () => {
+    const within = (x: number, y: number, min: number, max: number) =>
+      x >= min && x <= max && y >= min && y <= max
     const lower = []
     const upper = []
     for (let row = 0; row < 12; row++) {
       for (let column = 0; column < 12; column++) {
         lower.push({ column, row })
-        if (column >= 2 && column <= 9 && row >= 2 && row <= 9 &&
-            !(column >= 5 && column <= 6 && row >= 5 && row <= 6)) {
+        if (within(column, row, 2, 9) && !within(column, row, 5, 6)) {
           upper.push({ column, row })
         }
       }
@@ -107,7 +108,8 @@ describe('Meadow shoreline materials', () => {
     expect(components[0]?.holes).toHaveLength(1)
     expect(actual('hill-upper-shadow')).toEqual(projected(WORLD_ELEVATION.levelHeight))
     expect(actual('hill-upper-ground-shadow')).toEqual(projected(WORLD_ELEVATION.levelHeight * 2))
-    expect(indexed.some(item => (item.kind as string) === 'hill-upper-bank')).toBe(true)
+    // The material field now supplies the rim directly from the upper mask.
+    expect(indexed.some(item => item.kind === 'hill-mask' && item.level === 2)).toBe(true)
   })
 
   it('does not add upper relief for legacy hills or water-only tiles', () => {
@@ -120,6 +122,25 @@ describe('Meadow shoreline materials', () => {
     const items = [...terrainBitmapIndex(geometry, true, 'all').values()].flat()
     expect(items.some(item => item.kind.startsWith('hill-upper-'))).toBe(false)
     expect(terrainBitmapIndex(geometry, true, 'water').size).toBe(0)
+  })
+
+  it('retains the summit and foot of a direct two-level rise at water', () => {
+    const hills = Array.from({ length: 64 }, (_, index) => ({ column: index % 8, row: Math.floor(index / 8) }))
+    const water = Array.from({ length: 8 }, (_, row) => ({ column: 8, row }))
+    const terrain = paintTerrain(paintTerrain(EMPTY_TERRAIN, hills, 'hill2'), water, 'water')
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: 0, y: -320, surface: 'street' }, { x: 240, y: -320, surface: 'street' }],
+      terrain,
+    })
+    const shore = terrainBitmapIndex(geometry, true).get('1:0') ?? []
+    const slopes = shore.filter(item => item.kind === 'slope')
+    const step = WORLD_ELEVATION.levelHeight
+    expect(shore.some(item => item.kind === 'water')).toBe(true)
+    expect(slopes.some(item => item.level === 1 && item.height > 0 && item.height < step)).toBe(true)
+    expect(shore.some(item => item.kind === 'hill-mask' && item.level === 2)).toBe(true)
+    expect(shore.filter(item => item.kind === 'hill-mask').every(item =>
+      item.triangle.every(point => point.x <= GROUND_TILE_SIZE))).toBe(true)
   })
 
   it('includes the shallow shelf and sand when a shoreline is just outside a tile', () => {

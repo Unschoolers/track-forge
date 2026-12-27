@@ -1,3 +1,5 @@
+import { appendTriangle, paintHillContact, repeatPattern, WATER_SHALLOW_RADIUS, type BankSegment, type ElevationFace, type TerrainBitmapItem } from './terrainBitmapPrimitives'
+export { WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS } from './terrainBitmapPrimitives'
 import { lightSurface } from './daylightArt'
 import { fillRoadPolygon, paintRoadShoulders, shoulderLandClip } from './roadShoulder'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
@@ -6,10 +8,10 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { GROUND_TILE_SIZE, groundViewportBounds, visibleGroundTiles, type GroundTile, type GroundViewport, type WorldBounds } from './groundTexture'
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from './roadRibbonQuads'
-import { createArtCanvas, getEnvironmentBitmapArt, getSnowGroundArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
-import { buildTerrainComponents, mapTerrainComponent, tileTerrainComponent, type TerrainTriangle } from '@/phaser/rendering/terrainTopology'
+import { createArtCanvas, getEnvironmentBitmapArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
+import { buildTerrainComponents, mapTerrainComponent, tileTerrainComponent } from '@/phaser/rendering/terrainTopology'
 import { buildTerrainPresentation, type TerrainPrimitive, type RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
-import { paintHarborOilSlicks } from './harborOilSlicks'
+import { paintWaterAndBanks } from './waterMaterials'
 import { roadTextureRepeat } from './roadTextureVariants'
 import { buildBridgePresentation, bridgeRenderPasses, type BridgePrimitive } from '@/phaser/rendering/bridgeRenderer'
 import { projectSunShadow, terrainRoadShadowAlpha, type TrackShadowMode } from '@/phaser/rendering/lighting'
@@ -17,9 +19,9 @@ import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
 import { roadGradeLight } from './roadGradeTreatment'
 import { bridgePaintCommands, paintBridgeCanvas } from './bridgeMaterials'
-import { elevationLevelForHeight, elevationMaterialForLevel, groupElevationFaces } from './elevationMaterials'
-import { paintSnowGroundTile } from './snowGround'
-import { HILL_FIELD_PADDING, HILL_FIELD_STEP, hillMaterialWeights, smoothHillField } from './hillMaterialField'
+import { elevationLevelForHeight } from './elevationMaterials'
+import { HILL_FIELD_PADDING } from './hillMaterialField'
+import { hillShadowFilter, paintHillBitmap } from './hillBitmapPaint'
 
 export const BITMAP_TILE_LIMIT = 48
 const TILE = GROUND_TILE_SIZE
@@ -287,12 +289,6 @@ export function roadBitmapTransform(quad: RoadRibbonQuad, repeat: number, size: 
   }
 }
 
-function repeatPattern(context: CanvasRenderingContext2D, source: HTMLCanvasElement): CanvasPattern {
-  const pattern = context.createPattern(source, 'repeat')
-  if (!pattern) throw new Error('Could not create a repeating Meadow material')
-  return pattern
-}
-
 /** Ordinary and elevated roads deliberately use the identical bitmap
  * swatches, width, variation count and canonical longitudinal phase. */
 function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentBitmapArt, repeat: number, night: boolean): (quad: RoadRibbonQuad) => void {
@@ -404,13 +400,9 @@ function paintBridgeSurface({ context, primitive, paintRoad, source, structure, 
     context.fillStyle = structure
     fillRoadPolygon(context, quad.edge)
   }
+  // Keep timber, steel and toy panels on the shoulders. The lane uses the
+  // same unglazed material and longitudinal phase from approach to landing.
   paintRoad(quad)
-  if (!structure || !transform || quad.surface !== 'street' || primitive.rampApproach) return
-  context.save()
-  context.globalAlpha = 0.28
-  context.fillStyle = structure
-  fillRoadPolygon(context, quad.road)
-  context.restore()
 }
 
 function paintBridgeItem({ context, primitive, complete, paintRoad, source, structure, repeat, environment, night }: { context: CanvasRenderingContext2D; primitive: BridgePrimitive; complete: boolean; paintRoad: (quad: RoadRibbonQuad) => void; source: HTMLCanvasElement | undefined; structure: CanvasPattern | undefined; repeat: number; environment: TrackEnvironmentId; night: boolean }): void {
@@ -445,24 +437,6 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
   }, BITMAP_TILE_LIMIT, 0.18, `bridge:${environment}:${night}:${approach}:${complete}:${repeat}`)
 }
 
-type BankSegment = { readonly start: Vector2; readonly end: Vector2 }
-export const WATER_BANK_RADIUS = 13
-export const WATER_SHALLOW_RADIUS = 32
-
-type ElevationFace =
-  | { readonly kind: 'hill-mask'; readonly triangle: TerrainTriangle; readonly level: number }
-  | { readonly kind: 'slope'; readonly triangle: TerrainTriangle; readonly shade: number; readonly level: number }
-
-type TerrainBitmapItem =
-  | { readonly kind: 'bank'; readonly segment: BankSegment }
-  | { readonly kind: 'hill-bank'; readonly segment: BankSegment }
-  | { readonly kind: 'hill-upper-bank'; readonly segment: BankSegment }
-  | { readonly kind: 'water'; readonly triangle: TerrainTriangle }
-  | { readonly kind: 'hill-shadow'; readonly triangle: TerrainTriangle }
-  | { readonly kind: 'hill-upper-shadow'; readonly triangle: TerrainTriangle }
-  | { readonly kind: 'hill-upper-ground-shadow'; readonly triangle: TerrainTriangle }
-  | ElevationFace
-
 /** Subdivide long compacted contour edges before spatial indexing. The
  * exact original boundary is preserved, including the shores of islands. */
 export function splitBankSegment(start: Vector2, end: Vector2): readonly BankSegment[] {
@@ -479,13 +453,6 @@ function appendUpperHillItems(items: TerrainBitmapItem[], surface: TrackGeometry
   // Project onto both lower terraces and ground. Painting clips or covers
   // the projections to keep them on their intended receiving surfaces.
   const upperContours = surface.visualLevelTwoContours ?? []
-  for (const contour of upperContours) {
-    for (let i = 0; i < contour.points.length; i++) {
-      const a = contour.points[i], b = contour.points[(i + 1) % contour.points.length]
-      if (!a || !b) continue
-      for (const segment of splitBankSegment(a, b)) items.push({ kind: 'hill-upper-bank', segment })
-    }
-  }
   for (const component of buildTerrainComponents(upperContours, 'hill')) {
     for (const [kind, height] of [
       ['hill-upper-shadow', WORLD_ELEVATION.levelHeight],
@@ -572,211 +539,7 @@ export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = fal
     ? [item.segment.start, item.segment.end] : item.triangle, Math.max(WATER_SHALLOW_RADIUS, HILL_FIELD_PADDING) + 2)
 }
 
-function appendTriangle(context: CanvasRenderingContext2D, [a, b, c]: TerrainTriangle): void {
-  context.moveTo(a.x, a.y)
-  context.lineTo(b.x, b.y)
-  context.lineTo(c.x, c.y)
-  context.closePath()
-}
-
-function bankStroke(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], width: number, { style, alpha, kind = 'bank' }: {
-  style: string | CanvasPattern
-  alpha: number
-  kind?: ('bank' | 'hill-bank' | 'hill-upper-bank') | undefined
-}): void {
-  context.beginPath()
-  for (const item of items) {
-    if (item.kind !== kind) continue
-    context.moveTo(item.segment.start.x, item.segment.start.y)
-    context.lineTo(item.segment.end.x, item.segment.end.y)
-  }
-  context.strokeStyle = style
-  context.lineWidth = width
-  context.lineCap = 'round'
-  context.globalAlpha = alpha
-  context.stroke()
-  context.globalAlpha = 1
-}
-
-/** Rasterize the canonical masks and grade buckets in world-aligned coordinates. */
-function rasterizeHillField(field: ReturnType<typeof createArtCanvas>, fieldSize: number, left: number, top: number, levelFaces: readonly ElevationFace[]) {
-  field.context.setTransform(1, 0, 0, 1, 0, 0)
-  field.context.clearRect(0, 0, fieldSize, fieldSize)
-  field.context.save()
-  field.context.setTransform(1 / HILL_FIELD_STEP, 0, 0, 1 / HILL_FIELD_STEP,
-    (HILL_FIELD_PADDING - left) / HILL_FIELD_STEP,
-    (HILL_FIELD_PADDING - top) / HILL_FIELD_STEP)
-  field.context.beginPath()
-  for (const face of levelFaces) {
-    if (face.kind === 'hill-mask') appendTriangle(field.context, face.triangle)
-  }
-  field.context.fillStyle = '#000000'
-  field.context.fill()
-  field.context.clip()
-  // Red is rock coverage, green/blue are opposing light directions.
-  // The canonical mesh supplies the road-aware grades; only these masks
-  // are filtered. No texture, physics or hazard data is interpolated.
-  for (let bucket = 0; bucket < 9; bucket++) {
-    field.context.beginPath()
-    for (const face of levelFaces) {
-      if (face.kind === 'slope' && Math.max(0, Math.min(8, Math.round((face.shade + 1) * 4))) === bucket) {
-        appendTriangle(field.context, face.triangle)
-      }
-    }
-    const light = Math.max(0, bucket - 4) * 63
-    const shadow = Math.max(0, 4 - bucket) * 63
-    field.context.fillStyle = `rgb(255,${light},${shadow})`
-    field.context.fill()
-  }
-  field.context.restore()
-  return smoothHillField(field.context.getImageData(0, 0, fieldSize, fieldSize).data, fieldSize, fieldSize)
-}
-
-/** Clip upper-terrace shadows to their lower receiving hill. */
-function paintUpperHillShadow(target: CanvasRenderingContext2D, level: number, items: readonly TerrainBitmapItem[], levelFaces: readonly ElevationFace[], night: boolean): void {
-  if (level !== 1 || !items.some(item => item.kind === 'hill-upper-shadow')) return
-  // The next upper-level paint covers this shadow on its own footprint;
-  // clip it to the hill so it does not tint water or bare ground here.
-  target.save()
-  target.beginPath()
-  for (const face of levelFaces) {
-    if (face.kind === 'hill-mask') appendTriangle(target, face.triangle)
-  }
-  target.clip()
-  target.beginPath()
-  for (const item of items) {
-    if (item.kind === 'hill-upper-shadow') appendTriangle(target, item.triangle)
-  }
-  target.fillStyle = night ? 'rgba(8,18,13,0.11)' : 'rgba(8,18,13,0.28)'
-  target.fill()
-  bankStroke(target, items, 16, { style: '#172218', alpha: night ? 0.09 : 0.18, kind: 'hill-upper-bank' })
-  target.restore()
-}
-
-function appendHillFootprint(target: CanvasRenderingContext2D, level: number, levelFaces: readonly ElevationFace[], faces: readonly ElevationFace[]): void {
-  const footprintFaces = level === 1
-    ? levelFaces
-    : faces.filter(face => face.kind === 'hill-mask' && face.level === 1)
-  for (const face of footprintFaces) {
-    if (face.kind === 'hill-mask') appendTriangle(target, face.triangle)
-  }
-}
-
-function hillMaskWriter(mask: ReturnType<typeof createArtCanvas>, fieldSize: number,
-  shading: ReturnType<typeof elevationMaterialForLevel>['shading'], exposure: number, values: ReturnType<typeof rasterizeHillField>) {
-  const maskPixels = mask.context.createImageData(fieldSize, fieldSize)
-  return (channel: 'coverage' | 'rock' | 'lighting'): void => {
-    const lightColor = shading.slopeLight.split(',').map(Number)
-    const shadowColor = shading.slopeShadow.split(',').map(Number)
-    for (let offset = 0; offset < values.length; offset += 4) {
-      const weights = hillMaterialWeights(values, offset)
-      if (channel === 'lighting') {
-        const light = weights.light * shading.slopeLightStrength * 4 * exposure
-        const shadow = weights.shadow * shading.slopeShadowStrength * 4 * exposure
-        const strength = light + shadow
-        for (let c = 0; c < 3; c++) {
-          maskPixels.data[offset + c] = strength > 0
-            ? ((lightColor[c] ?? 0) * light + (shadowColor[c] ?? 0) * shadow) / strength
-            : 0
-        }
-        maskPixels.data[offset + 3] = Math.min(1, strength) * 255
-      } else {
-        maskPixels.data[offset] = 255
-        maskPixels.data[offset + 1] = 255
-        maskPixels.data[offset + 2] = 255
-        maskPixels.data[offset + 3] = weights[channel] * 255
-      }
-    }
-    mask.context.putImageData(maskPixels, 0, 0)
-  }
-}
-
-/** Rasterize only the padded tile's geometry at a bounded, world-aligned
- * resolution. The result is reused for the material and directional lighting
- * masks, not sampled during gameplay. */
-function paintHillBitmap(
-  target: CanvasRenderingContext2D,
-  faces: readonly ElevationFace[],
-  items: readonly TerrainBitmapItem[],
-  { art, tile, night, snow }: { art: EnvironmentBitmapArt; tile: GroundTile; night: boolean; snow: boolean },
-): void {
-  const resolution = target.canvas.width
-  const left = tile.x * TILE
-  const top = tile.y * TILE
-  const fieldWorldSize = TILE + HILL_FIELD_PADDING * 2
-  const fieldSize = fieldWorldSize / HILL_FIELD_STEP
-  const field = createArtCanvas(fieldSize)
-  const mask = createArtCanvas(fieldSize)
-  const hill = createArtCanvas(resolution)
-  const rock = createArtCanvas(resolution)
-  const worldTransform = (context: CanvasRenderingContext2D): void => {
-    context.setTransform(resolution / TILE, 0, 0, resolution / TILE,
-      -left * resolution / TILE, -top * resolution / TILE)
-  }
-  const drawField = (context: CanvasRenderingContext2D): void => {
-    context.drawImage(mask.canvas, left - HILL_FIELD_PADDING, top - HILL_FIELD_PADDING,
-      fieldWorldSize, fieldWorldSize)
-  }
-  for (const [level, levelFaces] of groupElevationFaces(faces)) {
-    if (!levelFaces.some(face => face.kind === 'hill-mask')) continue
-    const material = elevationMaterialForLevel(art.elevationMaterials, level)
-    const shading = snow ? { ...material.shading, slopeShadow: '30,45,65', slopeLight: '238,246,255', slopeShadowStrength: .19, slopeLightStrength: .10 } : material.shading
-    const exposure = night ? 0.65 : 1
-    const values = rasterizeHillField(field, fieldSize, left, top, levelFaces)
-    const writeMask = hillMaskWriter(mask, fieldSize, shading, exposure, values)
-    worldTransform(hill.context)
-    hill.context.clearRect(left, top, TILE, TILE)
-    if (snow) {
-      // One opaque, world-aligned material on both plateau and slope. The
-      // canonical elevation lighting below still distinguishes both levels.
-      paintSnowGroundTile(hill.context, getSnowGroundArt(night), tile)
-    } else {
-      hill.context.fillStyle = repeatPattern(hill.context, material.plateau)
-      hill.context.fillRect(left, top, TILE, TILE)
-      hill.context.fillStyle = shading.plateauGlaze
-      hill.context.fillRect(left, top, TILE, TILE)
-
-      worldTransform(rock.context)
-      rock.context.clearRect(left, top, TILE, TILE)
-      rock.context.fillStyle = repeatPattern(rock.context, material.slope)
-      rock.context.fillRect(left, top, TILE, TILE)
-      writeMask('rock')
-      rock.context.globalCompositeOperation = 'destination-in'
-      drawField(rock.context)
-      rock.context.globalCompositeOperation = 'source-over'
-      hill.context.drawImage(rock.canvas, left, top, TILE, TILE)
-    }
-
-    // Level two reuses the highest authored texture, with a subtle baked
-    // warm shadow to keep its greater height readable in every environment.
-    if (level > 1) {
-      hill.context.fillStyle = snow ? 'rgba(30,45,65,0.16)' : 'rgba(20,18,14,0.16)'
-      hill.context.fillRect(left, top, TILE, TILE)
-    }
-
-    writeMask('lighting')
-    drawField(hill.context)
-    writeMask('coverage')
-    hill.context.globalCompositeOperation = 'destination-in'
-    drawField(hill.context)
-    hill.context.globalCompositeOperation = 'source-over'
-
-    // The continuous opacity fades inward from the rounded outline. Clip the
-    // outer footprint so a neighboring water hazard never acquires hill art.
-    target.save()
-    target.beginPath()
-    appendHillFootprint(target, level, levelFaces, faces)
-    target.clip()
-    target.drawImage(hill.canvas, left, top, TILE, TILE)
-    target.restore()
-
-    paintUpperHillShadow(target, level, items, levelFaces, night)
-  }
-}
-
-/** Painter order: sand outside, deep water, translucent shallow shelves
- * clipped to water, narrow contact foam, then the textured mountain faces.
- * All patterns are world anchored across tile boundaries. */
+/** Clip shallow water to its original triangles before composing the hills. */
 export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: EnvironmentBitmapArt, { tile, night = false, snow = false }: {
   tile: GroundTile
   night?: boolean | undefined
@@ -787,7 +550,7 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   const faces = items.filter((item): item is ElevationFace => item.kind === 'slope' || item.kind === 'hill-mask')
   // A subtle contact shadow uses the same rounded bank as water; the
   // continuous field owns all interior rock and lighting transitions.
-  bankStroke(context, items, 12, { style: '#15202a', alpha: 0.055, kind: 'hill-bank' })
+  paintHillContact(context, items)
   if (faces.length > 0) paintHillBitmap(context, faces, items, { art, tile, night, snow })
   if (!snow && art.daylight) lightSurface(context, art.daylight, tile)
 }
@@ -796,6 +559,7 @@ function paintTerrainShadows(context: CanvasRenderingContext2D, items: readonly 
   // Projected shadows were beneath the existing textured terrain overlay.
   // One combined path avoids double darkening on internal triangle edges.
   if (items.some(item => item.kind === 'hill-shadow' || item.kind === 'hill-upper-shadow' || item.kind === 'hill-upper-ground-shadow')) {
+    context.save()
     context.beginPath()
     for (const item of items) {
       if (item.kind === 'hill-shadow' || item.kind === 'hill-upper-shadow' || item.kind === 'hill-upper-ground-shadow') {
@@ -803,44 +567,10 @@ function paintTerrainShadows(context: CanvasRenderingContext2D, items: readonly 
       }
     }
     context.fillStyle = night ? 'rgba(8,18,13,0.10)' : 'rgba(8,18,13,0.22)'
+    context.filter = hillShadowFilter(context)
     context.fill()
+    context.restore()
   }
-}
-
-function paintWaterAndBanks(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: EnvironmentBitmapArt, tile: GroundTile): void {
-  const palette = art.terrainPalette
-  const bankScale = palette.bankScale ?? 1
-  const shallowScale = palette.shallowScale ?? 1
-  // Overlapping low-opacity rounded bands disguise hard grid steps without
-  // altering the authored shoreline or extending the opaque water mask.
-  bankStroke(context, items, WATER_BANK_RADIUS * 2 * bankScale, { style: palette.outerBank, alpha: 0.16 })
-  bankStroke(context, items, 23 * bankScale, { style: palette.outerBank, alpha: 0.27 })
-  bankStroke(context, items, 18 * bankScale, { style: repeatPattern(context, art.sand), alpha: 0.65 })
-  bankStroke(context, items, 13 * bankScale, { style: repeatPattern(context, art.sand), alpha: 0.78 })
-  bankStroke(context, items, 8 * bankScale, { style: palette.wetBank, alpha: 0.62 })
-
-  context.save()
-  context.beginPath()
-  for (const item of items) {
-    if (item.kind === 'water') appendTriangle(context, item.triangle)
-  }
-  context.fillStyle = repeatPattern(context, art.water)
-  context.fill()
-  context.clip()
-  // Transparent navy glaze deepens the center without hiding the painted
-  // caustics. The two inner bands gradually restore the shallows.
-  // fillRect covers the current tile in world coordinates via its clip.
-  context.fillStyle = palette.deepGlaze
-  context.fill()
-  bankStroke(context, items, WATER_SHALLOW_RADIUS * 2 * shallowScale, { style: palette.shallow[0], alpha: 0.10 })
-  bankStroke(context, items, 54 * shallowScale, { style: palette.shallow[0], alpha: 0.14 })
-  bankStroke(context, items, 44 * shallowScale, { style: palette.shallow[1], alpha: 0.16 })
-  bankStroke(context, items, 33 * shallowScale, { style: palette.shallow[1], alpha: 0.16 })
-  bankStroke(context, items, 23 * shallowScale, { style: palette.shallow[2], alpha: 0.18 })
-  bankStroke(context, items, 12 * shallowScale, { style: palette.shallow[2], alpha: 0.20 })
-  bankStroke(context, items, 3 * shallowScale, { style: palette.contact, alpha: 0.55 })
-  if (palette.waterDetail === 'oil-slicks') paintHarborOilSlicks(context, tile)
-  context.restore()
 }
 
 // The editable road and the water renderer share an immutable tile index.

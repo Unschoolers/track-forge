@@ -18,7 +18,7 @@ import {
   WORLD_LIGHTING,
 } from '@/phaser/rendering/lighting'
 
-import type { BridgePrimitive, BridgePolygonPrimitive, BridgePrimitiveBase } from '@/presentation/environments/bridgePrimitives'
+import { BRIDGE_PIER_FOOT_RADIUS, type BridgePrimitive, type BridgePolygonPrimitive, type BridgePrimitiveBase } from '@/presentation/environments/bridgePrimitives'
 export type { BridgePrimitive, BridgePolygonPrimitive, BridgeLinePrimitive } from '@/presentation/environments/bridgePrimitives'
 
 export interface BridgeRenderPasses {
@@ -336,27 +336,27 @@ type CoreShadow = ReturnType<typeof appendCoreShadow> extends Generator<void, in
 // A jump has a thin deck edge. Only its translucent shadow reaches the
 // ground projection, which can be several car lengths away on a hillside.
 const JUMP_EDGE_SCALE = 0.12
+const BRIDGE_FASCIA_DEPTH = 9
+const PIER_SHOULDER_INSET = 4
 const JUMP_MARKING_DEPTH = 36
 const DECK_STRIPE_INTERVAL = 3
+
+function shadowFallsOnLeft({ current, next }: BridgeSection): boolean {
+  const sun = WORLD_LIGHTING.sunShadowDirection
+  return (current.center.y - next.center.y) * sun.x + (next.center.x - current.center.x) * sun.y > 0
+}
+
+function fasciaPoint(point: Vector2, ground: Vector2): Vector2 {
+  const dx = ground.x - point.x
+  const dy = ground.y - point.y
+  const scale = BRIDGE_FASCIA_DEPTH / Math.max(BRIDGE_FASCIA_DEPTH, Math.hypot(dx, dy))
+  return { x: point.x + dx * scale, y: point.y + dy * scale }
+}
 
 function appendSideFaces(section: BridgeSection, shadows: CoreShadow, sideFaces: BridgePrimitive[]): void {
   const { current, next, jump, rampApproach, currentLeftRoad, nextLeftRoad, currentRightRoad, nextRightRoad } = section
   const { currentLeftShadow, nextLeftShadow, nextRightShadow, currentRightShadow } = shadows
-  const segmentLength = Math.max(
-    0.001,
-    Math.hypot(
-      next.center.x - current.center.x,
-      next.center.y - current.center.y,
-    ),
-  )
-  const leftNormal = {
-    x: -(next.center.y - current.center.y) / segmentLength,
-    y: (next.center.x - current.center.x) / segmentLength,
-  }
-  const shadowOnLeft =
-    leftNormal.x * WORLD_LIGHTING.sunShadowDirection.x +
-      leftNormal.y * WORLD_LIGHTING.sunShadowDirection.y >
-    0
+  const shadowOnLeft = shadowFallsOnLeft(section)
   // All side-face attributes must come from the same sun-facing side.
   const selectShadowSide = <T>(left: T, right: T): T => shadowOnLeft ? left : right
   const currentFace = selectShadowSide(current.edgeLeft, current.edgeRight)
@@ -366,7 +366,10 @@ function appendSideFaces(section: BridgeSection, shadows: CoreShadow, sideFaces:
   const currentFaceGround = selectShadowSide(currentLeftShadow, currentRightShadow)
   const nextFaceGround = selectShadowSide(nextLeftShadow, nextRightShadow)
   const edgePoint = (point: Vector2, road: RoadSurfaceSample, shadow: CoreShadow['currentLeftShadow']) =>
-    jump ? projectSunShadow(point, road.structureHeight, JUMP_EDGE_SCALE) : shadow.point
+    jump ? projectSunShadow(point, road.structureHeight, JUMP_EDGE_SCALE) : fasciaPoint(point, shadow.point)
+  const projectedDistance = jump
+    ? shadowDistance(Math.max(section.currentHeight, section.nextHeight), JUMP_EDGE_SCALE)
+    : Math.min(BRIDGE_FASCIA_DEPTH, shadowDistance(Math.max(currentFaceGround.clearance, nextFaceGround.clearance)))
   sideFaces.push({
     kind: 'side-face',
     rampApproach,
@@ -374,10 +377,7 @@ function appendSideFaces(section: BridgeSection, shadows: CoreShadow, sideFaces:
       current.surface,
       currentFaceRoad.height,
       currentFaceGround.terrainHeight,
-      shadowDistance(
-        jump ? Math.max(section.currentHeight, section.nextHeight) : Math.max(currentFaceGround.clearance, nextFaceGround.clearance),
-        jump ? JUMP_EDGE_SCALE : 1,
-      ),
+      projectedDistance,
     ),
     polygon: [
       currentFace,
@@ -443,6 +443,7 @@ function appendDeck(section: BridgeSection, { decks, deckCells }: BridgeLayers, 
     deck,
     {
       kind: 'surface',
+      jump: section.jump,
       roadQuad: {
         surface: current.surface, grade: (currentRoad.grade + nextRoad.grade) / 2, from: current.center,
         to: nextDistance === next.center.distance ? next.center : { ...next.center, distance: nextDistance },
@@ -481,7 +482,7 @@ function hasDeckStripe(section: BridgeSection, path: TrackGeometry['path']): boo
 
 function appendBridgeDetails(section: BridgeSection, { markings, walls, pillars }: BridgeLayers,
   projectShadow: ShadowProjector, path: TrackGeometry['path']): void {
-  const { current, next, currentRoad, currentHeight, nextHeight, currentDistance, nextDistance, rampApproach, jump } = section
+  const { current, next, currentRoad, currentDistance, nextDistance, rampApproach, jump } = section
   if (hasDeckStripe(section, path)) {
     markings.push({
       kind: 'marking',
@@ -524,21 +525,47 @@ function appendBridgeDetails(section: BridgeSection, { markings, walls, pillars 
       },
     )
   }
-  if (shouldRenderBridgePillar(currentHeight, nextHeight, currentDistance, nextDistance)) {
-    const pillarGround = projectShadow(current.center, currentRoad)
-    if (path.terrainSurface.materialAt(pillarGround.point) === 'water') return
-    pillars.push({
-      kind: 'pillar',
-      ...elevationBase(
-        current.surface,
-        currentRoad.height,
-        pillarGround.terrainHeight,
-        shadowDistance(pillarGround.clearance),
-      ),
-      start: current.center,
-      end: pillarGround.point,
-    })
+  appendPillar(section, path, projectShadow, pillars)
+}
+
+function intersectsLowerCrossing(start: Vector2, foot: Vector2, path: TrackGeometry['path']): boolean {
+  return path.crossings.some(crossing => {
+    if (crossing.upperSegment === null) return false
+    const { position } = crossing
+    if (Math.hypot(foot.x - position.x, foot.y - position.y) > crossing.bridgeHalfLength + ROAD_GEOMETRY.edgeWidth) return false
+    const tangent = crossing.firstSegment === crossing.upperSegment ? crossing.secondTangent : crossing.firstTangent
+    const across = (point: Vector2) => (point.x - position.x) * tangent.y - (point.y - position.y) * tangent.x
+    const from = across(start), to = across(foot)
+    const clearance = ROAD_GEOMETRY.edgeWidth / 2 + BRIDGE_PIER_FOOT_RADIUS
+    return Math.min(from, to) < clearance && Math.max(from, to) > -clearance
+  })
+}
+
+function appendPillar(section: BridgeSection, path: TrackGeometry['path'], projectShadow: ShadowProjector, pillars: BridgePrimitive[]): void {
+  const { current, currentHeight, nextHeight, currentDistance, nextDistance, currentRoad } = section
+  if (!shouldRenderBridgePillar(currentHeight, nextHeight, currentDistance, nextDistance)) return
+  const terrain = path.terrainSurface
+  const centerFoot = projectShadow(current.center, currentRoad)
+  if (terrain.materialAt(centerFoot.point) === 'water') return
+
+  // The shoulder on the cast-shadow side lets the pier read behind the
+  // fascia. Its visible foot still follows the same terrain receiver.
+  const onLeft = shadowFallsOnLeft(section)
+  const edge = onLeft ? current.edgeLeft : current.edgeRight
+  const edgeRoad = onLeft ? section.currentLeftRoad : section.currentRightRoad
+  const inset = PIER_SHOULDER_INSET / (ROAD_GEOMETRY.edgeWidth / 2)
+  const start = {
+    x: edge.x + (current.center.x - edge.x) * inset,
+    y: edge.y + (current.center.y - edge.y) * inset,
   }
+  const foot = projectShadow(start, edgeRoad)
+  if (terrain.materialAt(foot.point) === 'water' || intersectsLowerCrossing(start, foot.point, path)) return
+  pillars.push({
+    kind: 'pillar',
+    ...elevationBase(current.surface, edgeRoad.height, foot.terrainHeight, shadowDistance(foot.clearance)),
+    start,
+    end: foot.point,
+  })
 }
 
 /** Builds the same presentation as the synchronous renderer one section at a time. */
