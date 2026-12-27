@@ -4,7 +4,7 @@ import { createStoredZip } from '../../../../src/infrastructure/export/storedZip
 import { readStudio } from '../../src/admin/contentStudioStore.js'
 import { hashRigBytes, MAX_RIG_BODY_CHARS, rigIdentity } from '../../src/admin/racerRigArchive.js'
 import { readRigRevision, writeRigRevision } from '../../src/admin/racerRigBlobStore.js'
-import { publishRacerRig, publishRacerRigArchive, readRacerRig, saveRacerRig } from '../../src/admin/racerRigStore.js'
+import { publishRacerRig, publishRacerRigArchive, readPublishedRacerRig, readRacerRig, saveRacerRig } from '../../src/admin/racerRigStore.js'
 
 type Row = { id: string; userId: string; kind: string; _etag?: string; record?: { revision: string; state: string; publishedRevision?: string } }
 const db = vi.hoisted(() => ({
@@ -192,4 +192,17 @@ it('splits large immutable blobs into bounded documents and restores the exact a
   expect(rowCount('racer-rig-chunk')).toBe(2)
   expect([...db.rows.values()].every(row => Buffer.byteLength(JSON.stringify(row)) < 1_800_000)).toBe(true)
   expect(await readRigRevision('admin-racer-rigs-v1-test', revision)).toBe(Buffer.from(bytes).toString('base64'))
+})
+
+it('serves only the published archive, never an initial or subsequent draft', async () => {
+  expect(await readPublishedRacerRig(identity)).toBeUndefined()
+  const draft = await saveRacerRig(identity, archive(), null)
+  expect(await readPublishedRacerRig(identity)).toBeUndefined()
+  await publishRacerRig(identity, draft.revision)
+  expect(await readPublishedRacerRig(identity)).toBe(archive())
+  const updated = await saveRacerRig(identity, archive(2), draft.revision)
+  expect(await readPublishedRacerRig(identity)).toBe(archive())
+  expect(await readPublishedRacerRig({ ...identity, sourceSha256: 'a'.repeat(64) })).toBeUndefined()
+  await publishRacerRig(identity, updated.revision)
+  expect(await readPublishedRacerRig(identity)).toBe(archive(2))
 })

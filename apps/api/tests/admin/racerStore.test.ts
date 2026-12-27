@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { racerRef } from '../../../../src/domain/contentStudio/racers.js'
-import { deleteRacer, readRacer, publishRacer, releaseRacer, releasedArtwork, releasedScenes, requirePublishedRacer, saveRacer } from '../../src/admin/racerStore.js'
+import { deleteRacer, readRacer, publishRacer, releaseRacer, releasedArtwork, releasedLegendaryArtwork, releasedScenes, requirePublishedRacer, saveRacer } from '../../src/admin/racerStore.js'
 import { readStudio } from '../../src/admin/contentStudioStore.js'
 const db = vi.hoisted(() => new Map<string, Record<string, unknown>>())
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
@@ -96,4 +96,26 @@ it('serves empty scenes for a released legacy racer', async () => {
   const published = await publishRacer(draft.definition.id, draft.revision)
   await releaseRacer(racerRef(published))
   expect(await releasedScenes(draft.definition.id, draft.revision)).toEqual({})
+})
+
+it('resolves the exact Legendary upload only after the existing racer release gate', async () => {
+  const legendary = { id: 'legendary-art', revision: 'b'.repeat(64) }
+  const draft = await saveRacer({ ...definition, cards: { ...definition.cards, Legendary: legendary } })
+  await expect(releasedLegendaryArtwork(draft.definition.id, draft.revision)).rejects.toMatchObject({ status: 404 })
+  const published = await publishRacer(draft.definition.id, draft.revision)
+  await expect(releasedLegendaryArtwork(draft.definition.id, draft.revision)).rejects.toMatchObject({ status: 404 })
+  await releaseRacer(racerRef(published))
+  expect(await releasedLegendaryArtwork(draft.definition.id, draft.revision)).toEqual({ ref: legendary, dataUrl: image })
+  expect(readStudio).toHaveBeenLastCalledWith(legendary.id, legendary.revision)
+})
+
+it('does not return a Common fallback or bundled artwork as a Legendary upload', async () => {
+  const draft = await saveRacer(definition)
+  const published = await publishRacer(draft.definition.id, draft.revision)
+  await releaseRacer(racerRef(published))
+  await expect(releasedLegendaryArtwork(draft.definition.id, draft.revision)).rejects.toMatchObject({ status: 404 })
+  const bundledDraft = await saveRacer({ ...definition, cards: { ...definition.cards, Legendary: { car: 'blue', rarity: 'Legendary' } } })
+  const bundled = await publishRacer(bundledDraft.definition.id, bundledDraft.revision)
+  await releaseRacer(racerRef(bundled))
+  await expect(releasedLegendaryArtwork(bundledDraft.definition.id, bundledDraft.revision)).rejects.toMatchObject({ status: 404 })
 })

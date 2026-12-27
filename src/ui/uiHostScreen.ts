@@ -1,6 +1,7 @@
 import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
 import { bindHomeDialogue } from './screens/homeDialogue'
+import { bindHomeRacerMotion } from './screens/homeRacerMotion'
 import { bindHomeCupClock } from './screens/homePlay'
 import type { HomeMode } from './screens/homeActions'
 import type { AppSnapshot } from '@/application/appState'
@@ -51,10 +52,12 @@ function bindHomeIndicators(screen: HTMLElement, context: ScreenContext, state: 
   const unsubscribe = context.runtime.subscribeCloudSync?.(refresh)
   const stopClock = bindHomeCupClock(screen)
   const stopDialogue = bindHomeDialogue(screen, state, context.runtime.homeDialogue)
+  const stopMotion = bindHomeRacerMotion(screen, state)
   context.setCleanup(() => {
     unsubscribe?.()
     stopClock?.()
     stopDialogue?.()
+    stopMotion?.()
   })
 }
 
@@ -199,3 +202,4 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
             context.controller.dispatch({ type: 'editor', command }),
         }, geometry, context.editorDiagnosticsMemo)
 }
+

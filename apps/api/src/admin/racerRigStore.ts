@@ -61,6 +61,12 @@ export async function readRacerRig(source: RigIdentity) {
   return { ...head.record, archive: await readRigRevision(sourcePartition(source), head.record.revision) }
 }
 
+/** Game reads never follow the draft revision, even when a newer draft exists. */
+export async function readPublishedRacerRig(source: RigIdentity): Promise<string | undefined> {
+  const revision = (await readHead(source))?.record.publishedRevision
+  return revision ? readRigRevision(sourcePartition(source), revision) : undefined
+}
+
 function archiveRecord(source: RigIdentity, revision: string, publishedRevision: string | undefined): RigRecord {
   return {
     ...source, revision, state: publishedRevision === revision ? 'published' : 'draft', updatedAt: Date.now(),
