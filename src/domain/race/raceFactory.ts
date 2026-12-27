@@ -189,6 +189,10 @@ function createStartGrid(options: CreateRaceOptions, aiCars: readonly CarId[], o
               (['cautious', 'steady', 'opportunist'] as const)[index - 1]),
       aiPace: index === 0 ? 1 : raceRivalPace(index - 1),
       pathIndex: placement.pathIndex,
+      // Keep the vehicle snapshot shape stable across course types and junctions.
+      splitArm: undefined,
+      splitProgressIndex: undefined,
+      splitPlan: undefined,
       ...(!open ? { gridApproach: true } : {}),
       ...(index === 0 ? { lastRoadContactIndex: placement.pathIndex } : {}),
       pathDistance: options.path.points[placement.pathIndex]?.distance ?? 0,

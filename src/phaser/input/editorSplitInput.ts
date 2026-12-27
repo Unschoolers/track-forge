@@ -7,7 +7,7 @@ import type { RoadSplit, TrackPoint, Vector2 } from '@/domain/model'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
 import { MAX_ROAD_CONTROLS } from '@/domain/track/roadSplitLimits'
 import { resolveSplitAnchor, roadSplitIntervalMessage, splitAnchorAtSample } from '@/domain/track/roadSplits'
-import type { EditorInputDependencies, PointerSample } from '@/phaser/input/editorInput'
+import type { EditorRoadInput, PointerSample } from './editorRoadInput'
 
 const SPLIT_DRAG_SCREEN_PIXELS = 4
 const DUPLICATE_CONTROL_DISTANCE = 0.01
@@ -83,7 +83,7 @@ export class EditorSplitInput {
   private anchorGesture: SplitAnchorGesture | undefined
 
   constructor(
-    private readonly dependencies: Pick<EditorInputDependencies, 'editor' | 'tool' | 'path' | 'camera' | 'surface' | 'dispatch'>,
+    private readonly dependencies: EditorRoadInput,
     private readonly worldPosition: (pointer: PointerSample) => Vector2,
   ) {}
 

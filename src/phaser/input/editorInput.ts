@@ -1,5 +1,6 @@
+import type { EditorRoadInput, PointerSample } from './editorRoadInput'
 import { TREE_SIZE, scenerySquareContains, type ScenerySelection } from '@/domain/track/sceneryTransform'
-import type { EditorCommand, EditorState } from '@/domain/editor/editorState'
+import type { EditorState } from '@/domain/editor/editorState'
 import type { EditorSceneryChoice } from '@/application/appState'
 import { isSceneryPosition, sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
@@ -10,7 +11,7 @@ import {
   type TerrainBrushRadius,
 } from '@/domain/config'
 import { clamp, distance } from '@/domain/geometry/math'
-import { EDITOR_ZOOM_LIMITS, minimumEditorZoomOut, type EditorCamera } from '@/phaser/camera/editorCamera'
+import { EDITOR_ZOOM_LIMITS, minimumEditorZoomOut } from '@/phaser/camera/editorCamera'
 import type {
   RoadStructure,
   TerrainBrushKind,
@@ -25,7 +26,6 @@ import {
   planPointInsertion,
   nearestTree,
   surfaceForIndex,
-  type EditorSurface,
   type EditorTool,
 } from '@/domain/editor/editorGeometry'
 import {
@@ -70,11 +70,7 @@ function terrainCellMatchesBrush(
 
 export type { EditorCamera } from '@/phaser/camera/editorCamera'
 
-export interface PointerSample {
-  readonly id: number
-  readonly x: number
-  readonly y: number
-}
+export type { PointerSample } from './editorRoadInput'
 
 export interface TerrainBrush {
   readonly kind: TerrainBrushKind
@@ -146,17 +142,11 @@ interface DecorationStroke {
   lastWorld?: Vector2
 }
 
-export interface EditorInputDependencies {
-  readonly camera: EditorCamera
-  readonly tool: () => EditorTool
-  readonly surface: () => EditorSurface
+export interface EditorInputDependencies extends EditorRoadInput {
   readonly decoration?: () => RoadDecorationBrush
   readonly structure?: () => RoadStructure
   readonly terrainBrush?: () => TerrainBrush
   readonly sceneryChoice?: () => EditorSceneryChoice
-  readonly editor: () => EditorState
-  readonly path?: () => RoadPath
-  readonly dispatch: (command: EditorCommand) => void
   readonly worldPoint?: (pointer: PointerSample) => Vector2
   readonly polygonContains?: (point: Vector2, polygon: readonly Vector2[]) => boolean
   readonly onCameraChanged?: () => void

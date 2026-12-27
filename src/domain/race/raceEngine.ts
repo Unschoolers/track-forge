@@ -250,33 +250,36 @@ function nextStuckDuration(vehicle: RaceVehicle, { elapsed, controls, playerInpu
     ? vehicle.stuckDuration + dt : Math.max(0, vehicle.stuckDuration - dt * 2.5)
 }
 
+function projectRoadTransition(
+  state: RaceState, vehicle: RaceVehicle, context: ReturnType<typeof raceVehicleContext>,
+  splitProgress: ReturnType<typeof projectSplitProgress>,
+) {
+  if (!splitProgress) return recoveryArmTransition(state, vehicle, context)
+  return { progressIndex: splitProgress.pathIndex, unrelatedArm: false,
+    recoveryAnchorIndex: undefined, recoveryReacquiredIndex: undefined }
+}
+
 function prepareRoadProgressFrame(state: RaceState, vehicle: RaceVehicle, tick: TickControls & TickClock): RoadProgressFrame {
   const context = raceVehicleContext(state, vehicle)
   const previous = state.vehicles.find(candidate => candidate.id === vehicle.id)
   const splitProgress = vehicle.splitArm && projectSplitProgress(state.path, vehicle, context)
-  const transition = splitProgress ? undefined : recoveryArmTransition(state, vehicle, context)
-  const progressIndex = transition?.progressIndex ?? vehicle.pathIndex
+  const { progressIndex, unrelatedArm, recoveryAnchorIndex, recoveryReacquiredIndex } = projectRoadTransition(state, vehicle, context, splitProgress)
   const prepared = {
     ...vehicle,
-    pathIndex: splitProgress?.pathIndex ?? progressIndex,
-    pathDistance: splitProgress?.pathDistance ?? state.path.points[progressIndex]?.distance ?? vehicle.pathDistance,
+    pathIndex: progressIndex,
+    pathDistance: state.path.points[progressIndex]?.distance ?? vehicle.pathDistance,
     lane: (vehicle.x - context.nearest.point.x) * context.normal.x + (vehicle.y - context.nearest.point.y) * context.normal.y,
     currentSurface: context.surface,
     onCurb: context.onCurb,
     structureRunId: context.structureRunId,
     stuckDuration: nextStuckDuration(vehicle, tick),
   }
-  if (splitProgress) {
-    prepared.splitProgressIndex = splitProgress.splitProgressIndex
-    prepared.splitArm = splitProgress.splitArm
-  }
+  if (splitProgress) Object.assign(prepared, splitProgress)
   let previousOnRoad: boolean | undefined
   const wasOnRoad = () => previousOnRoad ??= previous ? raceVehicleContext(state, previous).onRoad : false
   return {
     context, previous, prepared,
-    unrelatedArm: transition?.unrelatedArm ?? false,
-    recoveryAnchorIndex: transition?.recoveryAnchorIndex,
-    recoveryReacquiredIndex: transition?.recoveryReacquiredIndex,
+    unrelatedArm, recoveryAnchorIndex, recoveryReacquiredIndex,
     usesCheckpoints: prepared.player && Boolean(state.recoveryCheckpoints?.length), wasOnRoad,
   }
 }

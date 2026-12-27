@@ -327,21 +327,20 @@ function resolveRoadContact(path: RoadPath, vehicle: RoadContactVehicle, previou
   const local = nearestContinuousPathPoint(path, vehicle, playerSearchRadius)
   if (!local) return undefined
   let nearest = local
-  const position = { x: vehicle.x, y: vehicle.y }
-  let roadSurface = path.roadSurface.at(local.index, position)
+  let roadSurface = path.roadSurface.at(local.index, vehicle)
   if (vehicle.player !== false) {
     if (!localOnly && local.distance > ROAD_GEOMETRY.onRoadRadius) {
       const reacquired = reacquireRoad(path, vehicle, roadSurface.terrainHeight)
       if (reacquired && (reacquired.distance <= ROAD_GEOMETRY.onRoadRadius || (path.closed && local.distance > 72))) {
         nearest = reacquired
-        roadSurface = path.roadSurface.at(nearest.index, position)
+        roadSurface = path.roadSurface.at(nearest.index, vehicle)
       }
     }
     if (roadAboveVehicle(roadSurface, vehicle, previousSupport)) {
       const lower = lowerCrossingRoad(path, vehicle, nearest, roadSurface.terrainHeight)
       if (lower) {
         nearest = lower
-        roadSurface = path.roadSurface.at(lower.index, position)
+        roadSurface = path.roadSurface.at(lower.index, vehicle)
       }
     }
   }

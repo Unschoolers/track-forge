@@ -1,5 +1,5 @@
 import type Phaser from 'phaser'
-import type { SceneControllerPort } from '@/phaser/scenes/EditorScene'
+import type { SceneControllerPort } from '@/phaser/sceneControllerPort'
 import type { EditorInputController } from '@/phaser/input/editorInput'
 import type { Vector2 } from '@/domain/model'
 import { ROAD_GEOMETRY } from '@/domain/config'

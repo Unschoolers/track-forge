@@ -1,8 +1,9 @@
+import type { SceneControllerPort } from '@/phaser/sceneControllerPort'
 import { renderSplitPreview, renderSplitDrag, renderJunctions, syncSplitStatus } from '@/phaser/rendering/splitPreview'
 import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotationPreview'
 import { TREE_SIZE, sceneryScale } from '@/domain/track/sceneryTransform'
 import Phaser from 'phaser'
-import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot } from '@/application/appState'
+import { normalizeEditorSceneryChoice, type AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
 import type { TerrainCell, TrackId, Tree } from '@/domain/model'
@@ -72,11 +73,7 @@ interface TerrainPreviewImpact {
   readonly bounds: TerrainPreviewBounds
 }
 
-export interface SceneControllerPort {
-  snapshot(): AppSnapshot
-  dispatch(command: AppCommand): void
-  subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
-}
+export type { SceneControllerPort } from '@/phaser/sceneControllerPort'
 
 function collectTerrainPreviewCells(regions: ReturnType<typeof buildTerrainPreviewRegions>): Map<string, TerrainCell> {
   const cells = new Map<string, TerrainCell>()
