@@ -22,8 +22,9 @@ export class RacerRigWorkspaceHost {
   private artwork: RigArtwork | undefined
   private version = 0
 
-  constructor(private readonly cloud: RacerRigCloudClient, private readonly store: LayeredRigDraftStore = createLayeredRigDraftStore()) {
-    this.layered = new RacerLayeredRigWorkspace(cloud, store, deviceCopy => this.removeLayered(deviceCopy))
+  constructor(private readonly cloud: RacerRigCloudClient, private readonly store: LayeredRigDraftStore = createLayeredRigDraftStore(),
+    private readonly onStatusChanged?: () => void) {
+    this.layered = new RacerLayeredRigWorkspace(cloud, store, deviceCopy => this.removeLayered(deviceCopy), onStatusChanged)
     this.notice.setAttribute('role', 'status')
     this.flatStatus.setAttribute('role', 'status')
     this.root.append(this.notice, this.flat.root, this.layered.root)
@@ -65,7 +66,10 @@ export class RacerRigWorkspaceHost {
     const { local, remote } = copies
     if (!local || remote?.state !== 'published' || !sameRigArchive(local, remote.bytes)) return local
     try {
-      if (await this.store.removeMatching(artwork.key, local, isCurrent)) return undefined
+      if (await this.store.removeMatching(artwork.key, local, isCurrent)) {
+        this.onStatusChanged?.()
+        return undefined
+      }
       if (isCurrent()) this.warn('A different device copy was kept. Reload artwork to recover it.')
     } catch (error) {
       if (isCurrent()) this.warn(`Device copy cleanup failed: ${rigError(error, 'Remove it manually.')}`)

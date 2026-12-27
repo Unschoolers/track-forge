@@ -10,7 +10,8 @@ vi.mock('@/ui/admin/contentStudio/racerLayeredRigAssets', async importOriginal =
   ...await importOriginal<typeof import('@/ui/admin/contentStudio/racerLayeredRigAssets')>(),
   rigArtworkSha256: vi.fn(async () => 'a'.repeat(64)),
 }))
-const emptyRequest = async (_body?: Record<string, unknown>, route?: string) => route === 'racer-rigs' ? { record: null } : { items: [] }
+const emptyRequest = async (body?: Record<string, unknown>, route?: string) =>
+  route === 'racer-rigs' ? (body?.action === 'status' ? { records: [] } : { record: null }) : { items: [] }
 const key = 'src/assets/avatars/s1-red.webp'
 const yellowKey = 'src/assets/avatars/s1-yellow-legendary.webp'
 let editor: ReturnType<typeof createRacerRigEditor>
@@ -426,4 +427,3 @@ it('offers custom Legendary artwork export without changing the active rig', () 
   expect(action('artwork-browser').textContent).toContain('Red · Cup · Common')
   expect(editor.dirty()).toBe(false)
 })
-

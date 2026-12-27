@@ -94,7 +94,7 @@
 .racer-rig-gallery-section > h3 { margin: 0; font-size: .9rem; }
 .racer-rig-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr)); gap: .35rem; }
 .racer-rig-editor .racer-rig-artwork-tile {
-  display: grid; grid-template-rows: auto 1fr; gap: .3rem; min-width: 0;
+  display: grid; grid-template-rows: auto auto 1fr; gap: .3rem; min-width: 0;
   padding: .35rem; height: auto; white-space: normal; text-align: center;
   font-size: .8rem; line-height: 1.2; overflow-wrap: anywhere;
 }
@@ -171,3 +171,15 @@
 @media (orientation: landscape) and (min-width: 560px), (min-width: 820px) {
   .layered-rig-workspace .racer-rig-art { position: sticky; top: 0; }
 }
+
+.racer-rig-artwork-description { display: grid; gap: .2rem; min-width: 0; }
+.racer-rig-gallery-status {
+  color: var(--color-muted);
+  font-size: .8rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.racer-rig-gallery-status:is([data-rig-status="published"], [data-rig-status="published-local"], [data-rig-status="published-database"]) { color: var(--color-good); }
+.racer-rig-gallery-status:is([data-rig-status="local"], [data-rig-status="database"], [data-rig-status="local-unknown"]) { color: var(--menu-control-reward); }

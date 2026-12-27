@@ -29,8 +29,12 @@ const bundledKeys = new Set(CAR_IDS.flatMap(car => [
   `src/assets/seasonal/winter-legends-2026/cards/legendary/${car}.webp`,
 ]))
 
+export function validRigArtworkKey(key: unknown): key is string {
+  return validLayeredRigSourceKey(key) && (key.startsWith('upload:') || bundledKeys.has(key))
+}
+
 export function rigIdentity(key: unknown, sourceSha256: unknown): RigIdentity {
-  if (!validLayeredRigSourceKey(key) || !validRigRevision(sourceSha256) || (!key.startsWith('upload:') && !bundledKeys.has(key))) {
+  if (!validRigArtworkKey(key) || !validRigRevision(sourceSha256)) {
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid rig artwork identity.')
   }
   return { key, sourceSha256 }

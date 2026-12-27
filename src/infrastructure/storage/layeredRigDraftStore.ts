@@ -149,6 +149,17 @@ export async function saveNewLayeredRigDrafts(
   return withDatabase(factory, database => addMissingDrafts(database, copies, isCurrent))
 }
 
+export async function listLayeredRigDraftKeys(factory?: IDBFactory): Promise<readonly string[]> {
+  const keys = await withDatabase(factory, database => runTransaction(database, 'readonly', store => {
+    const request = store.getAllKeys()
+    return () => request.result
+  }))
+  if (!keys.every((key): key is string => typeof key === 'string' && key.length > 0)) {
+    throw new Error('Invalid saved layered rig draft keys.')
+  }
+  return keys
+}
+
 function matchesDraft(value: unknown, expected: Uint8Array<ArrayBuffer>): boolean {
   if (!(value instanceof ArrayBuffer)) return false
   const bytes = new Uint8Array(value)

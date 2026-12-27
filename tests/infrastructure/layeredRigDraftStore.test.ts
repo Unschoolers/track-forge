@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   createLayeredRigDraftStore,
+  listLayeredRigDraftKeys,
   MAX_LAYERED_RIG_DRAFT_BYTES,
   saveNewLayeredRigDrafts,
 } from '../../src/infrastructure/storage/layeredRigDraftStore'
@@ -41,6 +42,7 @@ function fakeTransaction(records: Map<string, unknown>) {
     onerror: undefined as Callback | undefined,
     objectStore: () => ({
       get: (key: string) => enqueue(() => structuredClone(pending.get(key))),
+      getAllKeys: () => enqueue(() => [...pending.keys()]),
       getKey: (key: string) => enqueue(() => pending.has(key) ? key : undefined),
       add(value: ArrayBuffer, key: string) {
         const copy = structuredClone(value)
@@ -129,6 +131,33 @@ function memoryFactory(autoCommit = true) {
 }
 
 describe('layered rig draft storage', () => {
+  it('lists keys only, without decoding or reading stored archives, in a readonly transaction', async () => {
+    const { factory, database, records } = memoryFactory()
+    expect(await listLayeredRigDraftKeys(factory)).toEqual([])
+    records.set('upload:one@1', new Uint8Array([1]).buffer)
+    records.set('upload:one@2', { malformed: true })
+    expect(await listLayeredRigDraftKeys(factory)).toEqual(['upload:one@1', 'upload:one@2'])
+    expect(database.transaction).toHaveBeenCalledTimes(2)
+    expect(database.transaction).toHaveBeenLastCalledWith('drafts', 'readonly')
+    expect(database.close).toHaveBeenCalledTimes(2)
+    expect(records.size).toBe(2)
+  })
+
+  it('reports failed status reads and malformed stored keys', async () => {
+    const { factory, records, transactions, database } = memoryFactory(false)
+    const loading = listLayeredRigDraftKeys(factory)
+    const rejected = expect(loading).rejects.toThrow('Quota exceeded')
+    await vi.waitFor(() => expect(transactions).toHaveLength(1))
+    transactions[0]?.fail()
+    await rejected
+    expect(database.close).toHaveBeenCalledOnce()
+    records.set('', new Uint8Array([1]).buffer)
+    const malformed = expect(listLayeredRigDraftKeys(factory)).rejects.toThrow('Invalid saved layered rig draft keys')
+    await vi.waitFor(() => expect(transactions).toHaveLength(2))
+    transactions[1]?.finish()
+    await malformed
+  })
+
   it('saves independently, replaces one exact key, and removes only that key', async () => {
     const { factory, database, open } = memoryFactory()
     const store = createLayeredRigDraftStore(factory)

@@ -16,6 +16,63 @@ const publication = async (value = bytes): Promise<RacerRigCloudMetadata> => {
 const archive = 'AP8YBAY='
 
 describe('racer rig cloud client', () => {
+  it('lists publication and newer draft metadata without downloading archives', async () => {
+    const record = await publication()
+    const next = { ...await draft(), sourceSha256: olderRevision, publishedRevision: 'c'.repeat(64) }
+    const request = vi.fn(async () => ({ records: [record, next] }))
+    const client = createRacerRigCloudClient(request)
+    const missing = 'src/assets/avatars/s1-blue-legendary.webp'
+    expect(await client.status([key, missing])).toEqual([record, next])
+    expect(request).toHaveBeenCalledExactlyOnceWith({ action: 'status', keys: [key, missing] }, 'racer-rigs')
+  })
+
+  it('only requests bounded unique artwork key batches and returns an empty list for absence', async () => {
+    const keys = Array.from({ length: 130 }, (_, index) => `upload:racer-card:driver-${index}@${sourceSha256}`)
+    const request = vi.fn(async () => ({ records: [] }))
+    const client = createRacerRigCloudClient(request)
+    expect(await client.status([])).toEqual([])
+    expect(request).not.toHaveBeenCalled()
+    expect(await client.status(keys)).toEqual([])
+    expect(request.mock.calls).toEqual([
+      [{ action: 'status', keys: keys.slice(0, 64) }, 'racer-rigs'],
+      [{ action: 'status', keys: keys.slice(64, 128) }, 'racer-rigs'],
+      [{ action: 'status', keys: keys.slice(128) }, 'racer-rigs'],
+    ])
+  })
+
+  it('rejects invalid or duplicate artwork keys before requesting status', async () => {
+    const request = vi.fn(async () => ({ records: [] }))
+    const client = createRacerRigCloudClient(request)
+    await expect(client.status([key, key])).rejects.toThrow('status keys')
+    await expect(client.status([key, 'not-an-artwork-key'])).rejects.toThrow('status keys')
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('rejects malformed, duplicate or unrelated rig metadata instead of treating it as absent', async () => {
+    const record = await publication()
+    const request = vi.fn<(body?: Record<string, unknown>, route?: string) => Promise<unknown>>()
+    const client = createRacerRigCloudClient(request)
+    request.mockResolvedValueOnce({ records: null })
+    await expect(client.status([key])).rejects.toThrow('status response')
+    request.mockResolvedValueOnce({ records: [record, record] })
+    await expect(client.status([key])).rejects.toThrow('Duplicate rig status')
+    request.mockResolvedValueOnce({ records: [record, { ...record, key: 'src/assets/avatars/s1-blue-legendary.webp' }] })
+    await expect(client.status([key])).rejects.toThrow('artwork identity')
+    request.mockResolvedValueOnce({ records: [{ ...record, sourceSha256: 'invalid' }] })
+    await expect(client.status([key])).rejects.toThrow('artwork identity')
+    request.mockResolvedValueOnce({ records: [{ ...record, state: 'draft' }] })
+    await expect(client.status([key])).rejects.toThrow('published rig revision')
+    request.mockResolvedValueOnce({ records: [{ ...record, archive }] })
+    await expect(client.status([key])).rejects.toThrow('Unexpected rig archive')
+    request.mockResolvedValueOnce({ records: Array.from({ length: 257 }, () => record) })
+    await expect(client.status([key])).rejects.toThrow('status response')
+  })
+
+  it('propagates status request failures', async () => {
+    const client = createRacerRigCloudClient(vi.fn().mockRejectedValue(new Error('Offline')))
+    await expect(client.status([key])).rejects.toThrow('Offline')
+  })
+
   it('requests an exact artwork identity and returns undefined only for a missing record', async () => {
     const request = vi.fn(async () => ({ record: null }))
     expect(await createRacerRigCloudClient(request).read(key, sourceSha256)).toBeUndefined()

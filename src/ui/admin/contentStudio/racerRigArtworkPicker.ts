@@ -1,5 +1,6 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import type { RigArtworkOption } from './racerRigSources'
+import { RIG_GALLERY_LABELS, type RigGalleryStatus } from './racerRigGalleryStatus'
 
 function thumbnail(option: RigArtworkOption | undefined) {
   if (!option?.thumbnail) return element('span', 'racer-rig-thumbnail racer-rig-thumbnail--empty', 'Art')
@@ -10,12 +11,23 @@ function thumbnail(option: RigArtworkOption | undefined) {
   return image
 }
 
-function artworkTile(option: RigArtworkOption, selected: string, choose: (option: RigArtworkOption) => void) {
+function statusLabel(status: RigGalleryStatus) {
+  const badge = element('span', 'racer-rig-gallery-status', RIG_GALLERY_LABELS[status])
+  badge.dataset.rigStatus = status
+  return badge
+}
+
+function updateTileStatus(tile: HTMLElement, option: RigArtworkOption, status: RigGalleryStatus) {
+  tile.querySelector('.racer-rig-gallery-status')?.replaceWith(statusLabel(status))
+  tile.setAttribute('aria-label', `${option.label} · ${RIG_GALLERY_LABELS[status]}`)
+}
+
+function artworkTile(option: RigArtworkOption, selected: string, status: RigGalleryStatus, choose: (option: RigArtworkOption) => void) {
   const tile = button('', 'racer-rig-artwork-option', () => choose(option), 'tf-menu-action racer-rig-artwork-tile')
   tile.dataset.artworkKey = option.key
-  tile.setAttribute('aria-label', option.label)
+  tile.setAttribute('aria-label', `${option.label} · ${RIG_GALLERY_LABELS[status]}`)
   tile.setAttribute('aria-pressed', String(option.key === selected))
-  tile.append(thumbnail(option), element('span', '', option.detail))
+  tile.append(statusLabel(status), thumbnail(option), element('span', '', option.detail))
   return tile
 }
 
@@ -29,6 +41,8 @@ export function createRigArtworkPicker(choose: (option: RigArtworkOption) => voi
   const groups = element('div', 'racer-rig-gallery-groups')
   let options: readonly RigArtworkOption[] = []
   let selected = ''
+  let statuses: ReadonlyMap<string, RigGalleryStatus> = new Map()
+  const statusFor = (key: string) => statuses.get(key) ?? 'checking'
   let open = false
   let legendaryOnly = true
   const filter = button('Legendary only: On', 'racer-rig-legendary-only', () => {
@@ -55,7 +69,7 @@ export function createRigArtworkPicker(choose: (option: RigArtworkOption) => voi
         grid = element('div', 'racer-rig-gallery-grid')
         sections.set(option.group, grid)
       }
-      grid.append(artworkTile(option, selected, choose))
+      grid.append(artworkTile(option, selected, statusFor(option.key), choose))
     }
     groups.replaceChildren(...[...sections].map(([label, grid]) => {
       const section = createUiSurface('section', 'racer-rig-gallery-section', 'artwork')
@@ -67,7 +81,13 @@ export function createRigArtworkPicker(choose: (option: RigArtworkOption) => voi
   function renderSummary() {
     const active = options.find(item => item.key === selected)
     const title = element('span', 'racer-rig-artwork-title', active?.label ?? 'Choose artwork')
-    summary.replaceChildren(thumbnail(active), title, element('span', 'racer-rig-artwork-change', open ? 'Close' : 'Change'))
+    const description = element('span', 'racer-rig-artwork-description')
+    description.append(title)
+    if (active) {
+      description.append(statusLabel(statusFor(active.key)))
+      summary.setAttribute('aria-description', RIG_GALLERY_LABELS[statusFor(active.key)])
+    }
+    summary.replaceChildren(thumbnail(active), description, element('span', 'racer-rig-artwork-change', open ? 'Close' : 'Change'))
     summary.setAttribute('aria-expanded', String(open))
   }
   function setOpen(value: boolean) {
@@ -85,6 +105,16 @@ export function createRigArtworkPicker(choose: (option: RigArtworkOption) => voi
   renderSummary()
   return {
     root, setOpen,
+    setStatuses(value: ReadonlyMap<string, RigGalleryStatus>) {
+      statuses = value
+      renderSummary()
+      // Keep the gallery scroll position and focused artwork when reads finish.
+      const lookup = new Map(options.map(option => [option.key, option]))
+      for (const tile of groups.querySelectorAll<HTMLElement>('[data-artwork-key]')) {
+        const option = lookup.get(tile.dataset.artworkKey ?? '')
+        if (option) updateTileStatus(tile, option, statusFor(option.key))
+      }
+    },
     populate(items: readonly RigArtworkOption[], key: string) {
       options = items
       selected = key

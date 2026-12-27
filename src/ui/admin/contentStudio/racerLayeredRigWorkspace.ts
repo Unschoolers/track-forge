@@ -48,7 +48,8 @@ export class RacerLayeredRigWorkspace {
   private solo = false
   private saving = false
 
-  constructor(private readonly cloud: RacerRigCloudClient, private readonly store: LayeredRigDraftStore, private readonly onRemove: (deviceCopy?: Uint8Array<ArrayBuffer>) => Promise<void>) {
+  constructor(private readonly cloud: RacerRigCloudClient, private readonly store: LayeredRigDraftStore, private readonly onRemove: (deviceCopy?: Uint8Array<ArrayBuffer>) => Promise<void>,
+    private readonly onStatusChanged?: () => void) {
     const artwork = element('div', 'racer-rig-art')
     const panels = element('div', 'racer-rig-controls')
     const actions = createUiSurface('div', 'racer-rig-row')
@@ -215,6 +216,7 @@ export class RacerLayeredRigWorkspace {
       this.localBackup = bytes
       this.replaceLocal = false
       this.status.textContent = this.dirty() ? 'Draft saved locally. New edits are unsaved.' : this.describe()
+      this.onStatusChanged?.()
     } catch (error) {
       if (this.pkg === pkg) this.status.textContent = rigError(error, 'Could not save on this device. Export a copy instead.')
     } finally { this.endWrite(pkg) }
@@ -222,7 +224,7 @@ export class RacerLayeredRigWorkspace {
   private confirmPublish() {
     if (!this.canPublish()) return
     const detail = this.localBackup ? ' This replaces your draft on this device.' : ''
-    this.confirmation.show('this rig to the database', `The game will not use it yet.${detail}`)
+    this.confirmation.show('this rig to the database', `A published Legendary rig animates its matching racer on Home when equipped.${detail}`)
   }
   private async retireLocal(key: string) {
     if (!this.localBackup) return ''
@@ -251,6 +253,7 @@ export class RacerLayeredRigWorkspace {
       const warning = await this.retireLocal(key)
       if (this.pkg !== pkg) return
       this.completePublish(manifest, published, warning)
+      this.onStatusChanged?.()
     } catch (error) {
       if (this.pkg === pkg) this.status.textContent = rigError(error, 'Could not publish. Your edits are still here.')
     } finally { this.endWrite(pkg) }
@@ -270,7 +273,7 @@ export class RacerLayeredRigWorkspace {
     const pkg = this.pkg
     this.saving = true
     this.render()
-    try { await this.onRemove(backup) }
+    try { await this.onRemove(backup); this.onStatusChanged?.() }
     catch (error) { if (this.pkg === pkg) this.status.textContent = rigError(error, 'Could not remove the layered rig.') }
     finally { this.endWrite(pkg) }
   }

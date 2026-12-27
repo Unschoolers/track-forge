@@ -5,6 +5,7 @@ import type { RacerClient } from './racerClient'
 import { bundledRigArtwork, savedRigArtwork, type RigArtworkOption } from './racerRigSources'
 import { createLegendaryArtworkExporter } from './racerArtworkExport'
 import { createRigArtworkPicker } from './racerRigArtworkPicker'
+import { loadRigGalleryStatuses } from './racerRigGalleryStatus'
 import { firstRigKey, rigError } from './racerRigWorkspace'
 import { RacerRigWorkspaceHost } from './racerRigWorkspaceHost'
 import { createLayeredRigImporter } from './racerLayeredRigImporter'
@@ -18,7 +19,7 @@ class RacerRigEditorController {
   private readonly workArea = element('div', 'racer-rig-work-area')
   private readonly picker = createRigArtworkPicker(option => this.selectArtwork(option), open => {
     this.workArea.hidden = open
-    if (open) this.workspace.stop()
+    if (open) { this.workspace.stop(); void this.refreshStatuses() }
   })
   private readonly artworkExport: ReturnType<typeof createLegendaryArtworkExporter>
   private readonly importer = createLayeredRigImporter({
@@ -33,10 +34,11 @@ class RacerRigEditorController {
   private active = false
   private generation = 0
   private listGeneration = 0
+  private statusGeneration = 0
   private readonly visibilityChanged = () => { if (document.hidden) this.workspace.stop() }
 
   constructor(private readonly client: RacerClient) {
-    this.workspace = new RacerRigWorkspaceHost(client.rigs)
+    this.workspace = new RacerRigWorkspaceHost(client.rigs, undefined, () => { void this.refreshStatuses() })
     this.artworkExport = createLegendaryArtworkExporter(client)
     this.loadStatus.setAttribute('role', 'status')
     this.retry.hidden = true
@@ -74,7 +76,9 @@ class RacerRigEditorController {
     }
   }
   private refreshDraft(keys: readonly string[]) {
-    if (!this.active || this.workspace.dirty() || !keys.includes(this.selected)) return
+    if (!this.active) return
+    void this.refreshStatuses()
+    if (this.workspace.dirty() || !keys.includes(this.selected)) return
     const option = this.options.find(item => item.key === this.selected)
     if (option) void this.choose(option)
   }
@@ -93,6 +97,13 @@ class RacerRigEditorController {
     this.loadStatus.textContent = ''
     return true
   }
+  private async refreshStatuses() {
+    if (!this.active) return
+    const token = ++this.statusGeneration
+    this.picker.setStatuses(new Map())
+    const statuses = await loadRigGalleryStatuses(this.client.rigs, this.options)
+    if (this.active && token === this.statusGeneration) this.picker.setStatuses(statuses)
+  }
   async refresh() {
     this.active = true
     const listToken = ++this.listGeneration
@@ -108,17 +119,19 @@ class RacerRigEditorController {
       const retained = this.options.filter(item => item.key === this.selected && !keys.has(item.key))
       this.options = [...this.builtIn, ...uploaded, ...retained]
       this.picker.populate(this.options, this.selected)
+      void this.refreshStatuses()
       this.sourceStatus.textContent = ''
     } catch (error) {
       if (!this.active || listToken !== this.listGeneration) return
       this.sourceStatus.textContent = rigError(error, 'Could not list saved artwork.')
       this.retry.hidden = false
+      void this.refreshStatuses()
     }
   }
   dirty() { return this.workspace.dirty() }
   suspend() {
     this.active = false
-    this.generation++; this.listGeneration++
+    this.generation++; this.listGeneration++; this.statusGeneration++
     this.picker.setOpen(false)
     this.workspace.stop()
     this.artworkExport.stop()
