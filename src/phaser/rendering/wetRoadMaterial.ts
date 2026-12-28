@@ -48,11 +48,21 @@ export function preloadWetRoadNormal(scene: Phaser.Scene, environment: TrackEnvi
   if (!scene.textures.exists(key)) scene.load.image(key, NORMALS[environment])
 }
 
-function paintWetVerges(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], land: Path2D | undefined, color: string): void {
+// Adjacent ribbon quads share the same two cross-section points by identity.
+// Do not extend a filtered mask into a bridge, another arm or a dry section.
+function sharedCoverage(previous: RoadRibbonQuad | undefined, quad: RoadRibbonQuad, texel: number): number {
+  return previous?.road[1] === quad.road[0] ? texel : 0
+}
+
+function paintWetVerges(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], land: Path2D | undefined, color: string, coverage: number): void {
   context.save()
   if (land) context.clip(land, 'evenodd')
   context.fillStyle = color
-  for (const quad of quads) fillRoadPolygon(context, quad.edge)
+  let previous: RoadRibbonQuad | undefined
+  for (const quad of quads) {
+    fillRoadPolygon(context, quad.edge, quad, sharedCoverage(previous, quad, coverage))
+    previous = quad
+  }
   context.restore()
 }
 
@@ -88,7 +98,7 @@ export function wetRoadMaskPaint(quad: RoadRibbonQuad, fallback: boolean): WetMa
   return { color: fallback ? blendedDampColor(blend, weight) : `rgb(${r},${g},${finish})` }
 }
 
-function eraseWetMaskJoin(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, [start, middle, end]: NonNullable<WetMaskPaint['erase']>): void {
+function eraseWetMaskJoin(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, [start, middle, end]: NonNullable<WetMaskPaint['erase']>, coverage: number): void {
   const gradient = context.createLinearGradient(quad.from.x, quad.from.y, quad.to.x, quad.to.y)
   gradient.addColorStop(0, `rgba(0,0,0,${start})`)
   gradient.addColorStop(MIDPOINT, `rgba(0,0,0,${middle})`)
@@ -96,7 +106,7 @@ function eraseWetMaskJoin(context: CanvasRenderingContext2D, quad: RoadRibbonQua
   context.save()
   context.globalCompositeOperation = 'destination-out'
   context.fillStyle = gradient
-  fillRoadPolygon(context, quad.road)
+  fillRoadPolygon(context, quad.road, quad, coverage)
   context.restore()
 }
 
@@ -104,13 +114,19 @@ function paintMask(context: CanvasRenderingContext2D, quads: readonly RoadRibbon
   { daylight, fallback }: { daylight: { land: Path2D | undefined } | undefined; fallback: TrackEnvironmentId | undefined }): void {
   const sx = plan.width / plan.extent.x, sy = plan.height / plan.extent.y
   context.setTransform(sx, 0, 0, sy, -plan.origin.x * sx, -plan.origin.y * sy)
-  if (daylight) paintWetVerges(context, quads, daylight.land, fallback ? VERGE_FALLBACK[fallback] : `rgb(0,0,${WET_SURFACE.verge})`)
+  // At mask resolution, a narrow transparent seam can decode as a different
+  // wet finish. Cover one texel, only between adjacent painted samples.
+  const texel = 1 / Math.min(sx, sy)
+  let previous: RoadRibbonQuad | undefined
+  if (daylight) paintWetVerges(context, quads, daylight.land, fallback ? VERGE_FALLBACK[fallback] : `rgb(0,0,${WET_SURFACE.verge})`, texel)
   for (const quad of quads) {
     const paint = wetRoadMaskPaint(quad, fallback !== undefined)
     if (!paint) continue
     context.fillStyle = paint.color
-    fillRoadPolygon(context, quad.road)
-    if (paint.erase) eraseWetMaskJoin(context, quad, paint.erase)
+    const coverage = sharedCoverage(previous, quad, texel)
+    fillRoadPolygon(context, quad.road, quad, coverage)
+    if (paint.erase) eraseWetMaskJoin(context, quad, paint.erase, coverage)
+    previous = quad
   }
 }
 

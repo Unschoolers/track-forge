@@ -52,10 +52,11 @@ function offset(quad: RoadRibbonQuad, i: 0 | 1 | typeof RIGHT_END | typeof RIGHT
 
 // Extend base and material fills into the preceding sample. Otherwise two
 // antialiased, touching edges leave a thread of the layer below every 6 units.
-const JOIN_COVERAGE = 1
-export function fillRoadPolygon(context: CanvasRenderingContext2D, [a, b, c, d]: RoadRibbonQuad['road'], join?: RoadRibbonQuad): void {
-  const overlap = join && join.from.distance > 0
-    ? JOIN_COVERAGE / Math.max(JOIN_COVERAGE, join.to.distance - join.from.distance) : 0
+const MAX_JOIN_FRACTION = .5
+export function fillRoadPolygon(context: CanvasRenderingContext2D, [a, b, c, d]: RoadRibbonQuad['road'],
+  join?: RoadRibbonQuad, coverage = 1): void {
+  const overlap = join && join.from.distance > 0 && coverage > 0
+    ? Math.min(MAX_JOIN_FRACTION, coverage / Math.max(coverage, join.to.distance - join.from.distance)) : 0
   const dx = join ? (join.to.x - join.from.x) * overlap : 0
   const dy = join ? (join.to.y - join.from.y) * overlap : 0
   context.beginPath()

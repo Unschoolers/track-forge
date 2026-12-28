@@ -233,7 +233,10 @@ one world unit to avoid fine lines between antialiased samples. Lighting,
 snow and rain use the same source textures as the rest of the route.
 A baked gradient carries the shoulder palette between samples. Rain reflections
 taper at the edge of asphalt and the wet mask blends dirt and ice finishes.
-The wheel spray test still uses the original grounded asphalt quads.
+Neighboring wet polygons overlap by one mask texel, capped at half a sample.
+This keeps subpixel gaps from reading as another material. The overlap stops
+at gaps between grounded sections. The wheel spray test still uses the
+original grounded asphalt quads.
 
 The visual plan is cached by road path. Its intervals wrap around a circuit,
 stop at open ends, shorten between nearby changes and follow split arms
