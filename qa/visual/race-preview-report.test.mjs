@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { writeReport } from './race-preview-report.mjs'
+import { writeBatchReport, writeEditorReport, writeReport } from './race-preview-report.mjs'
 
 function manifest(overrides = {}) {
   return {
@@ -75,4 +75,51 @@ test('withholds deltas for different fingerprints/settings, actual grid, or inco
   const incomplete = await readFile(join(current, 'index.html'), 'utf8')
   assert.ok(incomplete.includes('performance sampling is incomplete'))
   assert.ok(!incomplete.includes('Δ '))
+}))
+
+test('batch index retains case order and links failed and successful evidence', async () => fixture(async current => {
+  const batch = { workers: 2, cases: [
+    { id: 'z-failed', ok: false, elapsedMs: 2100, error: '<img src=x onerror="alert(1)">' },
+    { id: 'a-passed', ok: true, elapsedMs: 350 },
+  ] }
+  await writeBatchReport(current, batch)
+  const html = await readFile(join(current, 'index.html'), 'utf8')
+  assert.match(html, /1 of 2 passed/)
+  assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/)
+  assert.doesNotMatch(html, /<img src=x/)
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]), [
+    'batch.json', 'z-failed/failure.txt', 'a-passed/index.html',
+  ])
+  assert.match(html, /src="a-passed\/final\.png"/)
+  assert.doesNotMatch(html, /src="z-failed\/final\.png"/)
+  assert.deepEqual(JSON.parse(await readFile(join(current, 'batch.json'), 'utf8')), batch)
+}))
+
+test('editor report escapes scenario text and links each capture in order', async () => fixture(async current => {
+  const sample = {
+    editor: '<script>alert("editor")</script>', surface: 'street & dirt', input: '"touch"',
+    points: 64, checkpoints: [0.4], choices: ['tree', 'erase-scenery'],
+    race: { elapsed: 1.35, surface: 'dirt', steerSamples: 5, runningSamples: 7 },
+  }
+  await writeEditorReport(current, sample)
+  const html = await readFile(join(current, 'index.html'), 'utf8')
+  assert.match(html, /Track builder · &lt;script&gt;alert\(&quot;editor&quot;\)&lt;\/script&gt;/)
+  assert.match(html, /street &amp; dirt · &quot;touch&quot; · 64 points · 1 checkpoint · 2 scenery controls/)
+  assert.match(html, /Race at 1\.35 s · dirt · steering active in 5 of 7 samples/)
+  assert.doesNotMatch(html, /<script>/)
+  const frames = ['blank.png', 'first-turn.png', 'circuit.png', 'props.png', 'final.png']
+  assert.deepEqual([...html.matchAll(/src="([^"]+)"/g)].map(match => match[1]), frames)
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]), [...frames, 'report.json'])
+  assert.deepEqual(JSON.parse(await readFile(join(current, 'report.json'), 'utf8')), sample)
+}))
+
+test('concurrent reports retain null performance and withhold timing diagnostics', async () => fixture(async (current, baseline) => {
+  await writeReport(baseline, manifest())
+  const sample = manifest({ workers: 2, performance: null })
+  await writeReport(current, sample, baseline)
+  const html = await readFile(join(current, 'index.html'), 'utf8')
+  assert.match(html, /Use --workers 1 for performance measurements/)
+  assert.match(html, /src="baseline\.png"/)
+  assert.doesNotMatch(html, /Performance diagnostic|Δ /)
+  assert.deepEqual(JSON.parse(await readFile(join(current, 'report.json'), 'utf8')), sample)
 }))

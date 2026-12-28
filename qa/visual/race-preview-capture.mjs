@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
+import { captureEditor } from './editor-preview.mjs'
 import { enterTrackForge } from '../enter-game.mjs'
 import { readSavedTracks } from '../browser/saved-tracks.mjs'
 import { selectRaceLighting } from '../browser/race-lighting.mjs'
@@ -9,7 +10,10 @@ import { selectRaceMode } from '../browser/race-choice.mjs'
 
 const DRIVE_TIMEOUT_MS = 230_000
 const POLL_MS = 25
-const RACE_LOAD_TIMEOUT_MS = 60_000
+const EDITOR_TIMEOUT_MS = 180_000
+const SOFTWARE_EDITOR_TIMEOUT_MS = 300_000
+const FAILURE_SCREENSHOT_TIMEOUT_MS = 5_000
+const RACE_LOAD_TIMEOUT_MS = 90_000
 const PATH_SAMPLE_SPACING = 6
 const MAX_LOOKAHEAD = 20
 const MIN_LOOKAHEAD = 10
@@ -81,8 +85,6 @@ async function importPreviewTrack(page, file) {
     await expect(editor.getByRole('status')).toHaveText('Track saved.')
   }
   await expect.poll(async () => (await readSavedTracks(page)).some(row => row.name === name)).toBe(true)
-  await page.reload()
-  await enterTrackForge(page)
   return name
 }
 
@@ -90,11 +92,9 @@ async function previewGeometry(page, name) {
   const saved = (await readSavedTracks(page)).find(row => row.name === name)
   const geometry = await page.evaluate(async ({ name, saved }) => {
     const { buildTrackGeometry } = await import('/src/domain/track/trackGeometry.ts')
-    const { buildOfficialCupTracks } = await import('/src/domain/track/officialCupTracks.ts')
+    const { OFFICIAL_COURSES } = await import('/src/domain/track/officialCircuits.ts')
     const { decodeTrack } = await import('/src/domain/track/trackCodec.ts')
-    const official = buildOfficialCupTracks()
-    const tracks = [...official.circuits.map(entry => entry.track), official.rallyFinale]
-    const track = saved ? decodeTrack(saved, 1) : tracks.find(track => track.name === name)
+    const track = saved ? decodeTrack(saved, 1) : OFFICIAL_COURSES.find(entry => entry.track.name === name)?.track
     if (!track) throw new Error(`Could not find a race-ready course: ${name}`)
     const { path, start } = buildTrackGeometry(track)
     const points = path.points.map(({ x, y, distance, surface }) => ({ x, y, distance, surface }))
@@ -119,7 +119,7 @@ async function previewGeometry(page, name) {
 async function beginPreviewRace(page, options) {
   const url = new URL(options.url)
   url.searchParams.set('qa', '')
-  url.searchParams.set('racePerf', '')
+  if (!(options.workers > 1)) url.searchParams.set('racePerf', '')
   await page.goto(url.href)
   await enterTrackForge(page)
   const name = options.file ? await importPreviewTrack(page, options.file) : options.track
@@ -240,6 +240,7 @@ async function drivePreview(page, path, target) {
       const state = await page.evaluate(SNAPSHOT)
       countSample(stats, state)
       if (targetReached(state.race, path, target)) {
+        // The QA bridge pauses the session without opening the app's pause dialog.
         await page.evaluate(() => window.__trackForgeQa.pauseRace())
         return stats
       }
@@ -293,13 +294,13 @@ async function finishPreview(page, options, path, target, stats) {
   const position = Number(await page.locator('[data-race-position] .race-number-main').textContent())
   if (!Number.isInteger(position) || position < 1 || position > race.vehicleCount) throw new Error('Missing race position')
   await page.screenshot({ path: join(options.output, 'final.png') })
-  const performance = await page.evaluate(() => window.__trackForgeRacePerformance.report())
+  const performance = options.workers > 1 ? null : await page.evaluate(() => window.__trackForgeRacePerformance.report())
   return {
     result: {
       elapsed: race.elapsed, pathIndex: player.pathIndex, x: player.x, y: player.y,
       lap: player.lap, grid: race.setup.gridPositions, position, ...stats, targetReached: true,
     },
-    performance: performance.status === 'complete' ? performance : null,
+    performance: performance?.status === 'complete' ? performance : null,
   }
 }
 
@@ -323,15 +324,52 @@ async function capturePreview(context, page, options, errors) {
   return { schemaVersion: 1, scenario, ...finished, frames, errors }
 }
 
+async function prepareEditorRace(page, name, target) {
+  // Resolve the saved editor course before it starts advancing in live frames.
+  const path = await previewGeometry(page, name)
+  return async () => {
+    const stats = await drivePreview(page, path, target)
+    const { race } = await page.evaluate(SNAPSHOT)
+    if (!race?.paused || !targetReached(race, path, target)) throw new Error('Paused editor race missed the preview target')
+    const { phase, elapsed, player } = race
+    return { phase, elapsed, pathIndex: player.pathIndex, surface: player.surface, targetReached: true, ...stats }
+  }
+}
+
+// Chromium can stop acknowledging native touch events under GPU pressure.
+// Bound that case even when no Playwright locator timeout is running.
+async function previewEditor(page, options, errors) {
+  const timeout = options.software ? SOFTWARE_EDITOR_TIMEOUT_MS : EDITOR_TIMEOUT_MS
+  let timer
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Editor preview timed out. Inspect the last saved stage.')), timeout)
+  })
+  try {
+    const result = await Promise.race([captureEditor(page, options, prepareEditorRace), deadline])
+    if (errors.length) throw new Error(errors.join('\n'))
+    return result
+  } catch (error) {
+    if (!page.isClosed()) {
+      const path = join(options.output, 'failure.png')
+      await page.screenshot({ path, timeout: FAILURE_SCREENSHOT_TIMEOUT_MS }).catch(reason =>
+        console.warn(`Could not save ${path}: ${reason.message}`))
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** One fresh, local-only race, using ordinary keyboard controls and the real
  * renderer. No physics-time advancement, account writes or app hooks added. */
 export async function captureRace(browser, options) {
-  const context = await browser.newContext({ viewport: options.viewport, deviceScaleFactor: 1, serviceWorkers: 'block' })
+  const context = await browser.newContext({ viewport: options.viewport, isMobile: options.input === 'touch', hasTouch: options.input === 'touch', deviceScaleFactor: 1, serviceWorkers: 'block' })
   try {
     await installPreviewEnvironment(context, options)
     const page = await context.newPage()
+    page.setDefaultTimeout(RACE_LOAD_TIMEOUT_MS)
     const errors = captureErrors(page)
-    return await capturePreview(context, page, options, errors)
+    return options.editor ? await previewEditor(page, options, errors) : await capturePreview(context, page, options, errors)
   } finally {
     await context.close()
   }
