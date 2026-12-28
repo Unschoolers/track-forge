@@ -74,7 +74,6 @@ import { WaterGlints } from '@/phaser/rendering/waterGlints'
 import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import { trackForView } from '@/presentation/environments/trackLandscape'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
 import { createRoadsideTurnSignBatches } from '@/phaser/rendering/roadsideTurnSignRenderer'
@@ -84,6 +83,7 @@ const MAX_RENDERED_SKIDS = 240
 const MAX_RENDERED_PARTICLES = 180
 const LOW_RENDERED_PARTICLES = 90
 const BOOST_FLAME_PULSE_RADIANS_PER_SECOND = 102
+const EMPTY_SCENERY = [] as const
 const DEFAULT_EFFECT_LAYERS: readonly [RaceEffectLayer, RaceEffectLayer] = [{}, { raised: true }]
 const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
 
@@ -131,7 +131,6 @@ export class RaceScene extends Phaser.Scene {
   private checkpointGraphics: RaceCheckpointBatch[] = []
   private renderedNextCheckpoint: number | undefined
   private snapshot: AppSnapshot | undefined
-  private scenery: AppSnapshot['editor']['scenery'] = []
   private raceCamera: RaceCameraState | undefined
   private pointerBinding: RacePointerBinding | undefined
   private boostRequestPending = false
@@ -201,16 +200,14 @@ export class RaceScene extends Phaser.Scene {
     const environment = getTrackEnvironment(track.environmentId)
     const palette = night ? environment.night : environment.day
     const geometry = this.geometry.get(track)
-    const view = trackForView(track, this.snapshot.editorTestDrive ? this.geometry.get(this.snapshot.editor) : geometry)
-    this.scenery = view.scenery ?? []
     this.createGroundLayers(geometry, night, palette)
     const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
     this.createEffectLayers(night, this.snapshot, tireColors)
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
-    this.turnSignGraphics = createRoadsideTurnSignBatches(this, view, geometry, initialRace.reversed, night)
-    this.createWeather(geometry, night, view)
+    this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
+    this.createWeather(geometry, night, track)
     this.createCheckpointLayers(geometry, initialRace, initialPlayer)
     // Force the newly created lamps to use the real race viewport.
     this.staticGraphicsVisibilityBounds = undefined
@@ -896,7 +893,7 @@ export class RaceScene extends Phaser.Scene {
         this.updateRoadRibbonVisibility.refresh?.(view, this.roadVisibilityBounds)
       }
     }
-    this.environmentSceneryRenderer?.render(view, environmentId, this.scenery, night)
+    this.environmentSceneryRenderer?.render(view, environmentId, track.scenery ?? EMPTY_SCENERY, night)
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -982,7 +979,6 @@ export class RaceScene extends Phaser.Scene {
     this.groundRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined
-    this.scenery = []
     this.waterGlints?.destroy()
     this.waterGlints = undefined
     this.raceWeather?.destroy()

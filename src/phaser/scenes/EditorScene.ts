@@ -1,4 +1,3 @@
-import { sceneryForView } from '@/presentation/environments/trackLandscape'
 import { editorIssues, openStrokeHint } from '@/application/editor/editorIssues'
 import { renderEditorIssues } from '@/phaser/rendering/editorIssues'
 import type { SceneControllerPort } from '@/phaser/sceneControllerPort'
@@ -127,7 +126,6 @@ export class EditorScene extends Phaser.Scene {
   private editorInput: EditorInputController | undefined
   private pointerListeners: AbortController | undefined
   private currentSnapshot: AppSnapshot | undefined
-  private landscape: AppSnapshot['editor']['scenery'] | undefined
   private currentRenderState: EditorRenderState | undefined
   private readonly editorCamera: EditorCamera = { x: 0, y: 0, zoom: 1 }
   private cameraTrackId: TrackId | undefined
@@ -401,7 +399,6 @@ export class EditorScene extends Phaser.Scene {
     const oldSnapshot = this.currentSnapshot
     const previousPreview = this.editorInput?.sceneryPreview() ?? null
     this.currentSnapshot = snapshot
-    if (snapshot.editor !== oldSnapshot?.editor && !snapshot.editor.gestureStart) this.landscape = undefined
     // Coalesce slider input to one scenery render per Phaser frame; do not
     // invalidate the committed geometry or camera.
     this.updateSceneryRotationPreview(oldSnapshot, snapshot)
@@ -643,11 +640,7 @@ export class EditorScene extends Phaser.Scene {
     const camera = this.cameras.main
     const preview = this.editorInput?.sceneryPreview() ?? null
     const propPreview = this.resolvePropPreview(snapshot, preview)
-    // Compile at stroke release, away from pointer moves and camera updates.
-    if (!this.landscape && !snapshot.editor.gestureStart) {
-      this.landscape = sceneryForView(snapshot.currentTrack, snapshot.editor, this.trackGeometry())
-    }
-    this.environmentSceneryRenderer?.render({ centerX: this.editorCamera.x, centerY: this.editorCamera.y, width: camera.width / this.pixelRatio(), height: camera.height / this.pixelRatio(), zoom: this.editorCamera.zoom, rotation: 0 }, snapshot.editor.environmentId, this.landscape ?? snapshot.editor.scenery, snapshot.currentTrack?.lighting === 'night', propPreview)
+    this.environmentSceneryRenderer?.render({ centerX: this.editorCamera.x, centerY: this.editorCamera.y, width: camera.width / this.pixelRatio(), height: camera.height / this.pixelRatio(), zoom: this.editorCamera.zoom, rotation: 0 }, snapshot.editor.environmentId, snapshot.editor.scenery, snapshot.currentTrack?.lighting === 'night', propPreview)
     if (renderTreesLayer && this.sceneryGraphics) this.refreshStaticTrees(snapshot, preview)
   }
 
@@ -980,7 +973,6 @@ export class EditorScene extends Phaser.Scene {
     this.editorInput = undefined
     this.sceneryRotationRenderPending = false
     this.currentSnapshot = undefined
-    this.landscape = undefined
     this.currentRenderState = undefined
     this.worldRenderPending = false
     this.overlayRenderPending = false

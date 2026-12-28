@@ -39,6 +39,7 @@ vi.mock('@/phaser/rendering/vehicleShadowRenderer', () => ({
 
 import { RaceInputController } from '@/phaser/input/raceInput'
 import { RaceScene } from '@/phaser/scenes/RaceScene'
+import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { RaceSession, type RaceSessionPort } from '@/application/race/raceSession'
@@ -288,7 +289,8 @@ describe('race canvas steering', () => {
     expect(signs.textures.remove).toHaveBeenCalledTimes(2)
   })
 
-  it('renders static trees once per race, even when the camera moves and zooms', () => {
+  it('keeps an undecorated road clear as the camera moves and builds trees once per race', () => {
+    const renderProps = vi.spyOn(SceneryRenderer.prototype, 'render')
     vi.mocked(renderTrees).mockClear()
     const controls = new RaceInputController()
     const { session } = recoverySession()
@@ -311,11 +313,13 @@ describe('race canvas steering', () => {
         camera.zoom = i % 2 ? 0.8 : 1
         presentation.renderGroundPresentation(false, i / 10)
       }
+      expect(renderProps.mock.lastCall?.[2]).toEqual([])
       expect(renderTrees).toHaveBeenCalledTimes(1)
       shutdown()
       scene.create()
       expect(renderTrees).toHaveBeenCalledTimes(2)
     } finally {
+      renderProps.mockRestore()
       shutdown()
     }
   })

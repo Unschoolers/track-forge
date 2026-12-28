@@ -6,6 +6,7 @@ import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import * as sceneryPresentation from '@/presentation/environments/sceneryPresentation'
 import { getTrackEnvironment } from '@/presentation/environments'
 import * as sceneryArt from '@/presentation/environments/sceneryBitmapArt'
 import { roadBlendCss } from '@/presentation/environments/roadBlendColor'
@@ -227,7 +228,6 @@ describe('race flyover renderer', () => {
     const surfaces = ['street', 'dirt', 'ice'] as const
     const track = {
       ...base,
-      origin: 'seeded', // Isolate the measured draws from automatic roadside scenery.
       trees: [],
       environmentId: 'cityscape',
       routeKind: 'point-to-point',
@@ -322,6 +322,7 @@ describe('race flyover renderer', () => {
   })
 
   it.each(['cityscape', 'desert'] as const)('uses the %s night palette and draws authored scenery', (environmentId) => {
+    const plan = vi.spyOn(sceneryPresentation, 'buildSceneryRenderPlan')
     const base = createStarterTrack(asTrackId('themed'), 1)
     const [start] = base.points
     if (!start) throw new Error('Starter track has no road points')
@@ -330,11 +331,12 @@ describe('race flyover renderer', () => {
     const geometry = new TrackGeometryService().get(track)
     const frame = canvas()
     createRaceFlyoverRenderer(geometry, track, 'night')(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
+    expect(plan.mock.lastCall?.[1]).toEqual(track.scenery)
     expect(frame.colors[0]).toBe(getTrackEnvironment(environmentId).night.flyoverGround)
     expect(frame.methods.get('fill')).toHaveBeenCalled()
   })
 
-  it('shows the chosen shelter view alongside automatic Cityscape scenery', () => {
+  it('draws only the authored shelter and keeps its selected Cityscape view', () => {
     const base = createStarterTrack(asTrackId('flyover-directed-city'), 1)
     const shelter = { kind: 'city-bus-stop', x: 110, y: -100, variant: 4, facing: 'south' } as const
     const track = {
@@ -347,8 +349,7 @@ describe('race flyover renderer', () => {
     }))
     const render = createRaceFlyoverRenderer(new TrackGeometryService().get(track), track, 'day')
     render(canvas().ctx, 1200, 350, { elapsedSeconds: 0, car: 'blue', ghost: true })
-    expect(atlas).toHaveBeenNthCalledWith(1, 'city-bus-stop-east-4', false)
-    expect(atlas.mock.calls.length).toBeGreaterThan(1)
+    expect(atlas).toHaveBeenCalledExactlyOnceWith('city-bus-stop-east-4', false)
     expect(track.scenery).toEqual([shelter])
   })
 
@@ -356,7 +357,6 @@ describe('race flyover renderer', () => {
     const base = createStarterTrack(asTrackId('upright-flyover'), 1)
     const track = {
       ...base,
-      origin: 'seeded', // Isolate the measured draws from automatic roadside scenery.
       routeKind: 'point-to-point', environmentId: 'desert', trees: [],
       points: [0, 600].map(x => ({ x, y: 0, surface: 'street' as const })),
       scenery: [{ kind: 'desert-cactus', x: 100, y: 90, rotation: 180 }, { kind: 'desert-boulder', x: 160, y: 90, rotation: 60 }],
