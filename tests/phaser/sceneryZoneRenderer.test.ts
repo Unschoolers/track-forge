@@ -172,7 +172,7 @@ it('draws shared poses directly to the atlas and skips updates offscreen without
   expect(images.every(image => image.destroy.mock.calls.length === 1)).toBe(true)
 })
 
-it('rotates procedural city blocks in the compositor while sharing their stamp', () => {
+it('rotates textured city blocks in the compositor while sharing their stamp', () => {
   const { renderer, render } = rendererFixture()
   const block: ZoneItem = { ...fern, kind: 'city-old-town', feature: 'old-town-block', variant: 3, angle: Math.PI / 2 }
   render([block], false, false)

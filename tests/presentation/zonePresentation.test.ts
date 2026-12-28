@@ -42,9 +42,9 @@ const coverage = {
   pine: 'analytic', birch: 'analytic', outcrop: 'analytic',
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
-  'old-town-block': 'analytic', 'downtown-block': 'analytic', 'freight-block': 'analytic',
+  'old-town-block': 'districts', 'downtown-block': 'districts', 'freight-block': 'districts',
   'city-bench': 'analytic', 'city-festival': 'analytic',
-} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'cityscape' | 'analytic'>
+} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'districts' | 'analytic'>
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
   const request = { kind, feature, variant, angle: 0 }
@@ -53,7 +53,7 @@ function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: nu
   const day = createZoneStamp(request, false, 0)
   expect(createZoneStamp(request, false, 0)).toBe(day)
   expect(createZoneStamp(request, true, 0)).not.toBe(day)
-  if (type === 'analytic') {
+  if (type === 'analytic' || type === 'districts') {
     expect(drawZoneArt).toHaveBeenCalledWith(context, feature, variant, 0, true)
     expect(getSceneryBitmap).not.toHaveBeenCalled()
     return
@@ -75,7 +75,7 @@ describe('zone presentation contracts', () => {
     checkLighting('tree', 'dark-forest', 3)
   })
 
-  it('shares procedural block stamps across headings and rotates them in world space', () => {
+  it('shares textured block stamps across headings and rotates them in world space', () => {
     const block = { kind: 'city-old-town', feature: 'old-town-block', variant: 5 } as const
     vi.clearAllMocks()
     const front = createZoneStamp({ ...block, angle: 0 }, false, 0)
