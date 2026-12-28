@@ -16,6 +16,7 @@ import { RaceSun } from '@/phaser/rendering/raceSun'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
 import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
+import { DISTRICT_ATLAS } from '@/presentation/environments/districtSheet'
 import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
 import { validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
@@ -164,7 +165,11 @@ function atlasNames() {
   return new Map<string, readonly string[]>([...base, ...directional, ['shared', trees]])
 }
 
-const coverage = [...environments, ...brush, ...terrain, ...sceneryCoverage()]
+const district: Coverage = {
+  diffuse: 'environments/scenery/districts.webp', status: 'offline bake', scale: .5, reason: 'Cityscape district fronts',
+  diffuseLayout: size => expect(size).toEqual([DISTRICT_ATLAS.columns * SCENERY_SPRITE_SIZE, DISTRICT_ATLAS.rows * SCENERY_SPRITE_SIZE]),
+}
+const coverage = [...environments, ...brush, ...terrain, ...sceneryCoverage(), district]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
 const digest = (path: string) => createHash('sha256').update(readFileSync(join(assets, path))).digest('hex')
 
@@ -190,6 +195,7 @@ describe('world normal map coverage', () => {
   })
 
   it('classifies the actual atlas slots for all props, directional views, and seasonal trees', () => {
+    expect(DISTRICT_ATLAS.url.split('/baked/')[1]?.split('?')[0]).toBe(district.diffuse)
     const expected = atlasNames()
     expect(SCENERY_KINDS_BY_ENVIRONMENT).toEqual(expectedProps)
     expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual(Object.values(directions).flatMap(kinds => Object.keys(kinds)).sort())

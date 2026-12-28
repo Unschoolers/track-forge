@@ -39,18 +39,19 @@ it('skips missing zones and deterministically composes layers on signed grid coo
   const a = planZones(cells, empty, [], [])
   expect(planZones([], empty, [], [])).toEqual([])
   expect(planZones(cells.toReversed(), empty, [], [])).toEqual(a)
-  expect(features(a)).toEqual(['flowers', 'log', 'shrub', 'tree'])
+  expect(features(a)).toEqual(['birch', 'flowers', 'log', 'pine', 'shrub', 'tree'])
   expect(a.every(item => item.x < 0 && item.y < 0 && item.variant >= 0 && item.variant < 4 && item.phase >= 0 && item.phase < 1)).toBe(true)
   expect(a.every(item => cells.some(cell => distance(cell, cellOf(item)) === 0))).toBe(true)
-  expect(a.at(-1)?.feature).toBe('tree')
+  expect(['tree', 'birch', 'pine']).toContain(a.at(-1)?.feature)
   expect(planZones(cells.map(cell => ({ ...cell, seed: 74 })), empty, [], [])).not.toEqual(a)
 })
 
 it('makes dark woodland taller and denser, with fewer flowers', () => {
   const forest = planZones(grid('forest', 0, 0, 16, 16), empty, [], [])
   const dark = planZones(grid('dark-forest', 0, 0, 16, 16), empty, [], [])
-  const forestTrees = forest.filter(item => item.feature === 'tree')
-  const darkTrees = dark.filter(item => item.feature === 'tree')
+  const isTree = (item: ZoneItem) => ['tree', 'birch', 'pine'].includes(item.feature)
+  const forestTrees = forest.filter(isTree)
+  const darkTrees = dark.filter(isTree)
   const mean = (items: readonly ZoneItem[]) => items.reduce((total, item) => total + item.size, 0) / items.length
   expect(darkTrees.length).toBeGreaterThan(forestTrees.length)
   expect(mean(darkTrees)).toBeGreaterThan(mean(forestTrees))
@@ -61,7 +62,7 @@ it('composes boulders and stones, respects density, and limits the reach of a ce
   const cells = grid('rocky', -10, -10, 20, 20)
   const baseline = planZones(cells, empty, [], [])
   const light = planZones(cells.map(cell => ({ ...cell, density: 20 })), empty, [], [])
-  expect(features(baseline)).toEqual(['boulder', 'stones'])
+  expect(features(baseline)).toEqual(['boulder', 'outcrop', 'stones'])
   expect(light.length).toBeLessThan(baseline.length / 2)
   expect(new Set(baseline.filter(item => item.feature === 'boulder').map(item => Math.round(item.size))).size).toBeGreaterThan(30)
   const edited = planZones(cells.map(cell => cell.x === 0 && cell.y === 0 ? { ...cell, seed: 19, kind: 'forest' } : cell), empty, [], [])
@@ -229,30 +230,52 @@ it('keeps open water sparser than equal areas close to the shore', () => {
   expect(openPlants.length).toBeLessThan(shorePlants.length / 2)
 })
 
-it('composes distinct urban districts with organized anchors and four deterministic variants', () => {
+it('composes urban districts with eight old-town and four other block variants', () => {
   const recipes = {
-    'city-old-town': ['city-bin', 'city-house', 'city-planter'],
-    'city-downtown': ['city-bin', 'city-building', 'city-planter', 'city-shelter'],
-    'city-industrial': ['city-bin', 'city-container'],
-    'city-park': ['city-bench', 'city-planter', 'flowers', 'tree'],
+    'city-old-town': ['old-town-block', 'shrub', 'tree'],
+    'city-downtown': ['downtown-block', 'shrub', 'tree'],
+    'city-industrial': ['freight-block', 'shrub'],
+    'city-park': ['city-bench', 'flowers', 'shrub', 'tree'],
   } as const
   for (const [kind, expected] of Object.entries(recipes)) {
     const cells = grid(kind as keyof typeof recipes, -16, -16, 32, 32)
     const items = planZones(cells, empty, [], [], 'cityscape')
     expect(features(items)).toEqual(expected)
     expect(planZones(cells.toReversed(), empty, [], [], 'cityscape')).toEqual(items)
-    expect(new Set(items.map(item => item.variant)).size).toBe(4)
+    const blockFeature = expected.find(feature => feature.endsWith('-block'))
+    if (blockFeature) {
+      const blockVariants = new Set(items.filter(item => item.feature === blockFeature).map(item => item.variant))
+      expect(blockVariants.size).toBe(kind === 'city-old-town' ? 8 : 4)
+    }
     // Large architecture can displace a few tiny furnishings. Density measures
     // occupied visual area rather than claiming each additional feature survives.
     const sparse = planZones(cells.map(cell => ({ ...cell, density: 20 })), empty, [], [], 'cityscape')
     const area = (plan: readonly ZoneItem[]) => plan.reduce((total, item) => total + item.size ** 2, 0)
     expect(area(sparse)).toBeLessThan(area(items))
-    const structures = items.filter(item => item.feature.startsWith('city-'))
-    expect(structures.every(item => {
+    const props = items.filter(item => item.feature === 'city-bench' || item.feature.endsWith('-block'))
+    expect(props.every(item => {
       const { x, y } = cellOf(item)
       return Math.abs(item.x - (x + .5) * ZONE_CELL_SIZE) < 1.51 && Math.abs(item.y - (y + .5) * ZONE_CELL_SIZE) < 1.51
     })).toBe(true)
   }
+})
+
+it('aligns street blocks to road frontages and keeps each lot style stable', () => {
+  const cells = grid('city-old-town', -16, -16, 32, 32)
+  const blocks = planZones(cells, straight, [], [], 'cityscape').filter(item => item.feature === 'old-town-block')
+  expect(blocks.length).toBeGreaterThan(0)
+  const road = zoneRoadLookup(straight.path)
+  for (const block of blocks) {
+    const sample = road(block)
+    if (!Number.isFinite(sample.distance)) continue
+    expect(block.angle).toBeCloseTo(Math.atan2(sample.gradient.x, -sample.gradient.y), 6)
+  }
+  const repainted = planZones(cells.toReversed().map(cell => ({ ...cell, density: 60 })), straight, [], [], 'cityscape')
+    .filter(item => item.feature === 'old-town-block')
+  const originalStyles = new Map(blocks.map(({ x, y, variant }) => [`${x}:${y}`, variant]))
+  const retained = repainted.filter(item => originalStyles.has(`${item.x}:${item.y}`))
+  expect(retained.length).toBeGreaterThan(0)
+  expect(retained.every(item => originalStyles.get(`${item.x}:${item.y}`) === item.variant)).toBe(true)
 })
 
 it('clears roads, shorelines and manual city footprints without erasing the underlying authored cells', () => {
@@ -341,7 +364,7 @@ it('keeps downtown buildings, park scenery and street festivals identical across
   const props = [{ x: 256, y: 256, kind: 'city-building', scale: 1.5 }]
   const placement = createZonePlacement(cells, straight, [], props, 'cityscape')
   const full = placement.all()
-  expect(features(full)).toEqual(expect.arrayContaining(['city-building', 'city-festival', 'crowd', 'city-bench']))
+  expect(features(full)).toEqual(expect.arrayContaining(['downtown-block', 'city-festival', 'crowd', 'city-bench']))
   for (const left of [-512, -256, 0, 256]) {
     for (const top of [-384, 0, 256]) {
       const bounds = { left, top, right: left + 256, bottom: top + 256 }

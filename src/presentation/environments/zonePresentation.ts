@@ -5,7 +5,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { groundViewportBounds, type GroundViewport, type WorldBounds } from './groundTexture'
 import { createZonePlacement, type ZoneItem } from './zonePlacement'
-import { createZoneStamp, zoneSpriteRotation, ZONE_STAMP_SCALE } from './zoneStamps'
+import { createZoneStamp, flyoverPaving, zoneSpriteRotation, ZONE_STAMP_SCALE } from './zoneStamps'
 
 import { sameZoneWindow, zoneChunkWindow, zoneItemWindow, zoneStampBounds } from './zoneViewBounds'
 
@@ -20,9 +20,8 @@ export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, 
   return createZonePlacement(zones, geometry, track.trees, track.scenery ?? [], environmentId)
 }
 
-function drawFlyoverZone(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
+function drawFlyoverZone(ctx: CanvasRenderingContext2D, item: ZoneItem, stamp: HTMLCanvasElement): void {
   const width = ZONE_STAMP_SCALE * item.size
-  const stamp = createZoneStamp(item, night, 0)
   ctx.save()
   ctx.translate(item.x, item.y)
   ctx.rotate(zoneSpriteRotation(item))
@@ -39,15 +38,20 @@ export function createFlyoverZones(track: Track, geometry: TrackGeometry, night:
   if (!placement) return
   let previous: WorldBounds | undefined
   let prepared: { item: ZoneItem; bounds: WorldBounds }[] = []
+  let blocks: typeof prepared = []
   return (ctx: CanvasRenderingContext2D, viewport: GroundViewport) => {
     const bounds = groundViewportBounds(viewport)
     const window = zoneChunkWindow(bounds)
     if (!sameZoneWindow(previous, window)) {
       prepared = placement.itemsIn(zoneItemWindow(window)).map(item => ({ item, bounds: zoneStampBounds(item) }))
+      blocks = prepared.filter(({ item }) => item.feature.endsWith('-block'))
       previous = window
     }
+    for (const { item, bounds: stampBounds } of blocks) {
+      if (intersects(stampBounds, bounds)) drawFlyoverZone(ctx, item, flyoverPaving(item, night))
+    }
     for (const { item, bounds: stampBounds } of prepared) {
-      if (intersects(stampBounds, bounds)) drawFlyoverZone(ctx, item, night)
+      if (intersects(stampBounds, bounds)) drawFlyoverZone(ctx, item, createZoneStamp(item, night, 0))
     }
   }
 }

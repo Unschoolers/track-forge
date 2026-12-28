@@ -42,20 +42,26 @@ type ZoneSpecimen = Pick<ZoneItem, 'feature' | 'size' | 'variant'> & { readonly 
 type ZoneSample = { readonly label: string; readonly specimens: readonly ZoneSpecimen[] }
 
 const HALF = .5
-const QUARTER_TURN = Math.PI * HALF
+const BLOCK_SIZE = 116
+function blocks(feature: ZoneItem['feature'], names: readonly string[]): ZoneSpecimen[] {
+  return names.map((label, variant) => ({ label, feature, variant, size: BLOCK_SIZE }))
+}
 
 // The sample sizes sit inside the production recipes' world-size ranges.
 const ZONE_SAMPLES = {
   forest: { label: 'Forest', specimens: [
+    { label: 'Birch', feature: 'birch', size: 76, variant: 1 },
     { label: 'Spring canopy', feature: 'tree', size: 84, variant: 3 },
     { label: 'Wildflowers', feature: 'flowers', size: 32, variant: 0 },
     { label: 'Fallen log', feature: 'log', size: 46, variant: 2 },
   ] },
   'dark-forest': { label: 'Dark forest', specimens: [
+    { label: 'Pine grove', feature: 'pine', size: 100, variant: 2 },
     { label: 'Mature canopy', feature: 'tree', size: 94, variant: 2 },
     { label: 'Undergrowth', feature: 'shrub', size: 35, variant: 1 },
   ] },
   rocky: { label: 'Rocky wilderness', specimens: [
+    { label: 'Folded ridge', feature: 'outcrop', size: 92, variant: 2 },
     { label: 'Mossy boulder', feature: 'boulder', size: 52, variant: 0 },
     { label: 'Loose stones', feature: 'stones', size: 28, variant: 1 },
   ] },
@@ -63,23 +69,14 @@ const ZONE_SAMPLES = {
     { label: 'Reeds', feature: 'reeds', size: 44, variant: 1 },
     { label: 'Lily pads', feature: 'lilies', size: 36, variant: 2 },
   ] },
-  'city-old-town': { label: 'Old town', specimens: [
-    { label: 'Rowhouse', feature: 'city-house', size: 80, variant: 0 },
-    { label: 'Corner house', feature: 'city-house', size: 80, variant: 2, angle: QUARTER_TURN },
-    { label: 'Planter', feature: 'city-planter', size: 36, variant: 1 },
-  ] },
-  'city-downtown': { label: 'Downtown', specimens: [
-    { label: 'Office tower', feature: 'city-building', size: 108, variant: 0 },
-    { label: 'Shelter', feature: 'city-shelter', size: 62, variant: 2, angle: Math.PI },
-    { label: 'Bin', feature: 'city-bin', size: 33, variant: 1 },
-  ] },
-  'city-industrial': { label: 'Industrial', specimens: [
-    { label: 'Container stack', feature: 'city-container', size: 72, variant: 0 },
-    { label: 'Cargo stack', feature: 'city-container', size: 72, variant: 2, angle: QUARTER_TURN },
-  ] },
+  'city-old-town': { label: 'Old town', specimens: blocks('old-town-block', [
+    'Shopfront', 'Stepped pair', 'Turret', 'Mansard', 'Courtyard', 'Terrace', 'Tile pair', 'Garden house',
+  ]) },
+  'city-downtown': { label: 'Commercial', specimens: blocks('downtown-block', ['Art Deco', 'Glass tower', 'Helipad', 'Courtyard']) },
+  'city-industrial': { label: 'Industrial', specimens: blocks('freight-block', ['Depot', 'Factory', 'Silos', 'Refinery']) },
   'city-park': { label: 'Pocket park', specimens: [
     { label: 'Canopy', feature: 'tree', size: 90, variant: 3 },
-    { label: 'Planter', feature: 'city-planter', size: 34, variant: 3 },
+    { label: 'Shrub', feature: 'shrub', size: 34, variant: 3 },
     { label: 'Bench', feature: 'city-bench', size: 50, variant: 0 },
   ] },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>

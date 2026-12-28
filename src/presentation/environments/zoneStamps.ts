@@ -1,6 +1,8 @@
+import { plantStreetTree } from './districtLots'
+import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
-import { SCENERY_FACINGS, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from './groundTexture'
 import { createArtCanvas } from './meadowBitmapArt'
@@ -24,16 +26,13 @@ let cachedBytes = 0
 
 const ART = {
   shrub: 'grass-shrub', boulder: 'grass-boulder', log: 'grass-log', flowers: 'grass-wildflowers',
-  'city-house': 'city-house', 'city-building': 'city-building', 'city-bin': 'city-trash-bin', 'city-shelter': 'city-bus-stop',
 } as const
 const HEIGHT = {
   tree: 24, shrub: 10, flowers: 5, boulder: 14, log: 6,
-  'city-house': 16, 'city-building': 24, 'city-bin': 7, 'city-shelter': 10,
 }
-const CITY_FACING_TURN = Math.PI * HALF
 const THUMBNAILS = {
-  forest: 'tree', 'dark-forest': 'tree', rocky: 'boulder', wetlands: 'lilies', spectators: 'crowd',
-  'city-old-town': 'city-house', 'city-downtown': 'city-building', 'city-industrial': 'city-container', 'city-park': 'city-planter',
+  forest: 'tree', 'dark-forest': 'pine', rocky: 'outcrop', wetlands: 'lilies', spectators: 'crowd',
+  'city-old-town': 'old-town-block', 'city-downtown': 'downtown-block', 'city-industrial': 'freight-block', 'city-park': 'city-bench',
 } as const satisfies Record<ZoneKind, ZoneItem['feature']>
 
 type BakedFeature = keyof typeof HEIGHT
@@ -87,10 +86,8 @@ function coolCanopy(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(-reach, -reach, reach + reach, reach + reach)
 }
 
-function cityFacing(rotation: number) {
-  const turn = Math.round(rotation / CITY_FACING_TURN)
-  const length = SCENERY_FACINGS.length
-  return SCENERY_FACINGS[(turn % length + length) % length]
+function hasStreetBed(item: Stamp): boolean {
+  return item.feature === 'tree' && (item.kind === 'city-old-town' || item.kind === 'city-downtown')
 }
 
 /** Project the actual cutout. The normal-lit sheet supplies the leaf and stone relief. */
@@ -98,33 +95,32 @@ function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: S
   const variant = SCENERY_VARIANTS[item.variant] ?? 1
   const dark = item.kind === 'dark-forest'
   const season = !dark && variant === SCENERY_VARIANTS.length ? 'spring' : 'summer'
-  const city = feature.startsWith('city-')
-  const sprite = feature === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(ART[feature], variant, city ? cityFacing(rotation) : undefined)
-  const bodyRotation = city ? 0 : rotation
+  const sprite = feature === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(ART[feature], variant)
   const art = getSceneryBitmap(sprite, night)
   if (!art) throw new Error('Zone artwork requires the loaded scenery atlas')
   const sun = WORLD_LIGHTING.sunShadowDirection
   const length = HEIGHT[feature] * (dark ? CANOPY_SHADE.depth : 1)
   ctx.save()
   ctx.translate(sun.x * length, sun.y * length)
-  ctx.rotate(bodyRotation)
+  ctx.rotate(rotation)
   ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
   ctx.restore()
   ctx.globalCompositeOperation = 'source-in'
-  ctx.fillStyle = night ? 'rgba(2,9,17,.48)' : city ? 'rgba(23,24,27,.4)' : 'rgba(10,21,11,.4)'
+  ctx.fillStyle = night ? 'rgba(2,9,17,.48)' : 'rgba(10,21,11,.4)'
   ctx.fillRect(-STAMP.half, -STAMP.half, STAMP.size, STAMP.size)
   ctx.globalCompositeOperation = 'destination-over'
   if (feature === 'tree') drawFoliageShade(ctx, dark)
   if (feature === 'boulder') drawScree(ctx, variant, night)
   ctx.globalCompositeOperation = 'source-over'
-  ctx.rotate(bodyRotation)
+  ctx.rotate(rotation)
+  if (hasStreetBed(item)) plantStreetTree(ctx, variant, night)
   ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
   if (dark) coolCanopy(ctx)
 }
 
 function stampPixels(feature: ZoneItem['feature']): number {
-  if (feature === 'tree' || feature === 'city-building') return STAMP.canopy
-  if (feature === 'crowd' || feature === 'boulder' || feature === 'city-house') return STAMP.large
+  if (feature === 'tree' || feature.endsWith('-block')) return STAMP.canopy
+  if (feature === 'crowd' || feature === 'boulder' || feature === 'pine' || feature === 'birch' || feature === 'outcrop') return STAMP.large
   return STAMP.small
 }
 
@@ -132,7 +128,6 @@ export function zoneSpriteRotation(item: Stamp): number {
   // Hold long cast shadows in world space. Rotate small details in the compositor.
   switch (item.feature) {
     case 'tree': case 'boulder': case 'log':
-    case 'city-house': case 'city-building': case 'city-shelter': case 'city-bin':
       return 0
     default: return item.angle
   }
@@ -146,7 +141,6 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   const { feature, variant } = item
   switch (feature) {
     case 'tree': case 'shrub': case 'flowers': case 'boulder': case 'log':
-    case 'city-house': case 'city-building': case 'city-bin': case 'city-shelter':
       drawBaked(context, feature, item, night, rotation)
       break
     default:
@@ -162,7 +156,35 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
   const key = [item.kind, item.feature, item.variant, night, frame, turn].join(':')
   const cached = stamps.get(key)
   if (cached) return cached
-  const stamp = paintStamp(item, night, frame, turn * ROTATION_STEP)
+  return retainStamp(key, paintStamp(item, night, frame, turn * ROTATION_STEP))
+}
+
+const PAVING_PIXELS = 80
+const pavingKeys = new WeakMap<ZoneItem, string>()
+
+function pavingKey(item: ZoneItem): string {
+  const cached = pavingKeys.get(item)
+  if (cached) return cached
+  const key = ['ground', item.feature, item.angle, item.bend, JSON.stringify(item.frontage)].join(':')
+  pavingKeys.set(item, key)
+  return key
+}
+
+/** Flyovers run at a lower zoom. Reuse the existing canvas budget for the
+ * curved pavement and projected shadow so neither is redrawn per frame. */
+export function flyoverPaving(item: ZoneItem, night: boolean): HTMLCanvasElement {
+  const key = `${pavingKey(item)}:${night}`
+  const cached = stamps.get(key)
+  if (cached) return cached
+  const { context, canvas } = createArtCanvas(PAVING_PIXELS)
+  context.translate(PAVING_PIXELS * HALF, PAVING_PIXELS * HALF)
+  context.scale(PAVING_PIXELS / STAMP.size, PAVING_PIXELS / STAMP.size)
+  context.rotate(-item.angle)
+  drawBlockGround(context, { ...item, x: 0, y: 0, size: STAMP.subject }, night)
+  return retainStamp(key, canvas)
+}
+
+function retainStamp(key: string, stamp: HTMLCanvasElement): HTMLCanvasElement {
   cachedBytes += stamp.width * stamp.height * PIXEL_BYTES
   while (cachedBytes > CACHE_BYTES) {
     const oldest = stamps.entries().next().value

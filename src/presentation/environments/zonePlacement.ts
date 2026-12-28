@@ -1,7 +1,11 @@
-import { distance } from '@/domain/geometry/math'
+import type { ZoneItem, ZoneFeature } from './zoneItem'
+import { gridPavement, joinCityPavements } from './streetJoins'
+import { HABITAT_RULES, meadowHabitat } from './meadowHabitat'
+import { type Frontage, frontageStyle, streetFrontages, HOUSE_STYLES, STREET_JOIN_REACH } from './streetFrontages'
+import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
-  MAX_ZONE_DENSITY, type SceneryZones, ZONE_CELL_SIZE, type ZoneCell, type ZoneKind,
+  MAX_ZONE_DENSITY, type SceneryZones, ZONE_CELL_SIZE, zoneCellKey, type ZoneCell, type ZoneKind,
 } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { DistanceSample } from '@/domain/terrain/terrainDistanceLookup'
@@ -13,18 +17,7 @@ import {
   ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup, type ZoneSurface,
 } from './zonePlacementConstraints'
 
-export interface ZoneItem extends Vector2 {
-  readonly kind: ZoneKind
-  readonly feature: ZoneFeature
-  readonly size: number
-  readonly angle: number
-  readonly variant: number
-  readonly phase: number
-}
-
-type ZoneFeature = 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
-  | 'city-house' | 'city-building' | 'city-bin' | 'city-shelter'
-  | 'city-container' | 'city-planter' | 'city-bench' | 'city-festival'
+export type { ZoneItem } from './zoneItem'
 
 interface ZoneRule {
   readonly feature: ZoneFeature
@@ -56,55 +49,41 @@ const CROWD_ART_RADIUS = 0.44
 const MAX_CROWD_GROWTH = 1.28
 const OPEN_WATER_DENSITY = 0.25
 const HALF = 0.5
-const QUARTER_TURN = Math.PI * HALF
+const GRID_START = 311
+const DEEP_LOT = 200
+const NEAR_SCALE = .81
 const CITY_ANCHOR_JITTER = 3
 const EMPTY_PLAN: readonly ZoneItem[] = []
 const CARDINAL_CELLS: readonly Vector2[] = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }]
 
-const ZONE_RULES: Readonly<Record<ZoneKind, readonly ZoneRule[]>> = {
-  forest: [
-    { feature: 'tree', chance: 0.65, edgeChance: 0.39, minSize: 65, maxSize: 98 },
-    { feature: 'shrub', chance: 0.66, edgeChance: 0.78, minSize: 29, maxSize: 48 },
-    { feature: 'flowers', chance: 0.28, edgeChance: 0.69, minSize: 19, maxSize: 38 },
-    { feature: 'log', chance: 0.12, minSize: 35, maxSize: 55 },
-  ],
-  'dark-forest': [
-    { feature: 'tree', chance: 0.92, edgeChance: 0.64, minSize: 78, maxSize: 108, spacing: 0.18 },
-    { feature: 'shrub', chance: 0.67, edgeChance: 0.76, minSize: 28, maxSize: 42 },
-    { feature: 'flowers', chance: 0.08, edgeChance: 0.22, minSize: 17, maxSize: 31 },
-    { feature: 'log', chance: 0.21, minSize: 35, maxSize: 54 },
-  ],
-  rocky: [
-    { feature: 'boulder', chance: 0.72, minSize: 20, maxSize: 64 },
-    { feature: 'stones', chance: 0.90, minSize: 15, maxSize: 35 },
-  ],
+const LEDGE_ANGLE = .39
+const ZONE_RULES = {
   wetlands: [
     { feature: 'reeds', chance: 0.94, minSize: 32, maxSize: 56 },
     { feature: 'lilies', chance: 0.63, minSize: 24, maxSize: 42 },
   ],
   spectators: [{ feature: 'crowd', chance: 0.87, minSize: 60, maxSize: 80 }],
   'city-old-town': [
-    { feature: 'city-house', chance: .8, edgeChance: .42, minSize: 65, maxSize: 90, gridPeriod: 3 },
-    { feature: 'city-planter', chance: .47, edgeChance: .64, minSize: 30, maxSize: 43 },
-    { feature: 'city-bin', chance: .12, minSize: 25, maxSize: 36 },
+    { feature: 'old-town-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: 4 },
+    { feature: 'tree', chance: .48, edgeChance: .38, minSize: 56, maxSize: 88 },
+    { feature: 'shrub', chance: .24, edgeChance: .31, minSize: 18, maxSize: 30 },
   ],
   'city-downtown': [
-    { feature: 'city-building', chance: .88, edgeChance: .46, minSize: 92, maxSize: 116, gridPeriod: 4 },
-    { feature: 'city-shelter', chance: .39, edgeChance: .54, minSize: 52, maxSize: 67 },
-    { feature: 'city-planter', chance: .37, minSize: 28, maxSize: 38 },
-    { feature: 'city-bin', chance: .16, minSize: 24, maxSize: 34 },
+    { feature: 'downtown-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: 4 },
+    { feature: 'tree', chance: .38, edgeChance: .29, minSize: 50, maxSize: 76 },
+    { feature: 'shrub', chance: .14, edgeChance: .22, minSize: 18, maxSize: 30 },
   ],
   'city-industrial': [
-    { feature: 'city-container', chance: .85, edgeChance: .46, minSize: 56, maxSize: 74, gridPeriod: 2 },
-    { feature: 'city-bin', chance: .2, minSize: 27, maxSize: 34 },
+    { feature: 'freight-block', chance: 1, minSize: 114, maxSize: 120, gridPeriod: 4 },
+    { feature: 'shrub', chance: .045, edgeChance: .09, minSize: 18, maxSize: 30 },
   ],
   'city-park': [
-    { feature: 'tree', chance: .72, edgeChance: .39, minSize: 74, maxSize: 106, gridPeriod: 2 },
+    { feature: 'tree', chance: .72, edgeChance: .39, minSize: 74, maxSize: 106 },
     { feature: 'city-bench', chance: .49, edgeChance: .69, minSize: 41, maxSize: 56 },
-    { feature: 'city-planter', chance: .44, edgeChance: .61, minSize: 28, maxSize: 38 },
+    { feature: 'shrub', chance: .44, edgeChance: .61, minSize: 28, maxSize: 38 },
     { feature: 'flowers', chance: .23, minSize: 24, maxSize: 35 },
   ],
-}
+} as const satisfies Partial<Record<ZoneKind, readonly ZoneRule[]>>
 
 const CITY_SPECTATORS: readonly ZoneRule[] = [
   ...ZONE_RULES.spectators,
@@ -113,7 +92,11 @@ const CITY_SPECTATORS: readonly ZoneRule[] = [
 
 // Spacing represents the occupied ground footprint. Canopies and low plants can
 // interleave without putting trunks, roots or rock bases on the same point.
+const BUILDING: FeatureLayout = { spacing: .49, surface: 'land', surfaceReach: .64, rotation: 0, priority: 4, gridAligned: true }
 const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
+  pine: { spacing: .17, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
+  birch: { spacing: .21, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
+  outcrop: { spacing: .16, surface: 'land', surfaceReach: .46, rotation: .12, priority: 3 },
   tree: { spacing: 0.24, surface: 'land', surfaceReach: 0.13, rotation: 0.28, priority: 2 },
   shrub: { spacing: 0.24, surface: 'land', surfaceReach: 0.29, rotation: 0.52, priority: 1 },
   flowers: { spacing: 0.18, surface: 'land', surfaceReach: 0.30, rotation: 0.7, priority: 0 },
@@ -123,17 +106,14 @@ const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
   reeds: { spacing: 0.32, surface: 'shore', surfaceReach: 0, rotation: 0.66, priority: 1 },
   lilies: { spacing: 0.34, surface: 'water', surfaceReach: 0.50, rotation: FULL_ROTATION_RANGE, priority: 1 },
   crowd: { spacing: 0.53, surface: 'land', surfaceReach: 0.58, rotation: 0, priority: 2 },
-  'city-house': { spacing: .49, surface: 'land', surfaceReach: .64, rotation: 0, priority: 3, gridAligned: true },
-  'city-building': { spacing: .52, surface: 'land', surfaceReach: .64, rotation: 0, priority: 3, gridAligned: true },
-  'city-bin': { spacing: .34, surface: 'land', surfaceReach: .4, rotation: 0, priority: 0, gridAligned: true },
-  'city-shelter': { spacing: .42, surface: 'land', surfaceReach: .54, rotation: 0, priority: 2, gridAligned: true },
-  'city-container': { spacing: .41, surface: 'land', surfaceReach: .54, rotation: 0, priority: 3, gridAligned: true },
-  'city-planter': { spacing: .33, surface: 'land', surfaceReach: .45, rotation: 0, priority: 1, gridAligned: true },
+  'old-town-block': BUILDING,
+  'downtown-block': BUILDING,
+  'freight-block': BUILDING,
   'city-bench': { spacing: .39, surface: 'land', surfaceReach: .44, rotation: 0, priority: 1, gridAligned: true },
   'city-festival': { spacing: .41, surface: 'land', surfaceReach: .48, rotation: 0, priority: 0, gridAligned: true },
 }
 
-const ALL_ZONE_RULES = [...Object.values(ZONE_RULES).flat(), ...CITY_SPECTATORS]
+const ALL_ZONE_RULES = [...HABITAT_RULES, ...Object.values(ZONE_RULES).flat(), ...CITY_SPECTATORS]
 export const MAX_ZONE_ITEM_SIZE = Math.max(...ALL_ZONE_RULES.map(rule =>
   rule.maxSize * (rule.feature === 'crowd' ? MAX_CROWD_GROWTH : 1)))
 
@@ -141,7 +121,7 @@ function maxSpacingRadius(rules: readonly ZoneRule[]): number {
   return Math.max(...rules.map(rule => rule.maxSize * FEATURE_LAYOUTS[rule.feature].spacing))
 }
 const MEADOW_MAX_SPACING = maxSpacingRadius([
-  ...ZONE_RULES.forest, ...ZONE_RULES['dark-forest'], ...ZONE_RULES.rocky, ...ZONE_RULES.wetlands, ...ZONE_RULES.spectators,
+  ...HABITAT_RULES, ...ZONE_RULES.wetlands, ...ZONE_RULES.spectators,
 ])
 const CITY_MAX_SPACING = maxSpacingRadius([
   ...ZONE_RULES['city-old-town'], ...ZONE_RULES['city-downtown'], ...ZONE_RULES['city-industrial'], ...ZONE_RULES['city-park'], ...CITY_SPECTATORS,
@@ -168,34 +148,61 @@ function anchor(cell: number, noise: number, gridAligned: boolean): number {
   return cell * ZONE_CELL_SIZE + CELL_INSET + noise * CELL_INTERIOR
 }
 
-function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean): Candidate | undefined {
-  if (!lotAllows(cell, rule)) return undefined
+function locationInCell(cell: ZoneCell, rule: ZoneRule, random: () => number): Vector2 {
+  const aligned = FEATURE_LAYOUTS[rule.feature].gridAligned === true || rule.gridPeriod !== undefined
+  return { x: anchor(cell.x, random(), aligned), y: anchor(cell.y, random(), aligned) }
+}
+
+function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean, lot?: Frontage): Candidate | undefined {
+  if (!lot && !lotAllows(cell, rule)) return undefined
   const salt = Math.imul(cell.x, HASH_X) ^ Math.imul(cell.y, HASH_Y) ^ Math.imul(cell.seed, HASH_SEED)
   const random = createGroundTileRandom(ruleIndex, salt)
   const chance = edge ? rule.edgeChance ?? rule.chance : rule.chance
   const densityRoll = random() * MAX_ZONE_DENSITY / (chance * cell.density)
   if (densityRoll >= 1) return undefined
   const { feature } = rule
-  const { spacing, rotation, priority, gridAligned } = FEATURE_LAYOUTS[feature]
-  const aligned = gridAligned === true || rule.gridPeriod !== undefined
-  const x = anchor(cell.x, random(), aligned)
-  const y = anchor(cell.y, random(), aligned)
-  const size = rule.minSize + random() * (rule.maxSize - rule.minSize)
-  const angle = (random() - HALF) * (rotation + rotation)
-  const variant = Math.floor(random() * ATLAS_VARIANTS)
+  const { spacing, rotation, priority } = FEATURE_LAYOUTS[feature]
+  const { x, y } = lot ?? locationInCell(cell, rule, random)
+  const scale = lot && lot.setback < DEEP_LOT ? NEAR_SCALE : 1
+  const size = scale * (rule.minSize + random() * (rule.maxSize - rule.minSize))
+  const angle = (random() - HALF) * (rotation + rotation) + (feature === 'outcrop' ? LEDGE_ANGLE : 0)
+  const variant = buildingVariant(cell, feature, lot, random())
   const phase = random()
   return { x, y, item: { x, y, kind: cell.kind, feature, size, angle, variant, phase }, spacing: size * (rule.spacing ?? spacing), priority: priority + random(), densityRoll }
+}
+
+function buildingVariant(cell: ZoneCell, feature: ZoneFeature, lot: Frontage | undefined, roll: number): number {
+  const count = feature === 'old-town-block' ? HOUSE_STYLES : ATLAS_VARIANTS
+  return lot ? frontageStyle(cell, lot) % count : Math.floor(roll * count)
 }
 
 function compareCandidate(a: Candidate, b: Candidate): number {
   return b.priority - a.priority || a.y - b.y || a.x - b.x
 }
 
-function survivesLocalSpacing(candidate: Candidate, nearby: ZonePointIndex<Candidate>, maxSpacing: number): boolean {
+function survivesLocalSpacing(
+  candidate: Candidate, nearby: ZonePointIndex<Candidate>, maxSpacing: number, rejectedBlocks?: ReadonlySet<Candidate>,
+): boolean {
   for (const blocker of nearby.nearby(candidate, candidate.spacing + maxSpacing)) {
+    if (rejectedBlocks?.has(blocker)) continue
     if (compareCandidate(blocker, candidate) < 0 && distance(blocker, candidate) < blocker.spacing + candidate.spacing) return false
   }
   return true
+}
+
+// Unbuilt lots at the transition from the offset rows to the grid should
+// admit planting. Only occupied buildings can suppress a tree or shrub.
+function streetSpacing(candidates: Candidate[], nearby: ZonePointIndex<Candidate>, maxSpacing: number) {
+  const rejected = new Set<Candidate>()
+  for (const candidate of candidates) {
+    if (candidate.item.feature.endsWith('-block') && !survivesLocalSpacing(candidate, nearby, maxSpacing)) rejected.add(candidate)
+  }
+  return (candidate: Candidate) => {
+    const { feature } = candidate.item
+    if (feature.endsWith('-block')) return !rejected.has(candidate)
+    const planting = (feature === 'tree' || feature === 'shrub') && candidate.item.kind !== 'city-park'
+    return survivesLocalSpacing(candidate, nearby, maxSpacing, planting ? rejected : undefined)
+  }
 }
 
 function comparePaintOrder(a: ZoneItem, b: ZoneItem): number {
@@ -203,14 +210,30 @@ function comparePaintOrder(a: ZoneItem, b: ZoneItem): number {
 }
 
 function orientCityFeature(item: ZoneItem, road: DistanceSample): number {
-  if (!Number.isFinite(road.distance) || item.feature === 'city-container') return item.angle
-  const angle = Math.atan2(road.gradient.x, -road.gradient.y)
-  return Math.round(angle / QUARTER_TURN) * QUARTER_TURN
+  if (!Number.isFinite(road.distance)) return item.angle
+  return Math.atan2(road.gradient.x, -road.gradient.y)
 }
 
-function orientCandidate(candidate: Candidate, road: DistanceSample): Candidate {
+type RoadSample = ReturnType<typeof zoneRoadLookup>
+const BEND_LIMIT = .42
+
+/** Sample the road at both ends of the frontage, limiting the turn at junctions. */
+function roadBend(item: ZoneItem, road: DistanceSample, sample: RoadSample): number {
+  if (!Number.isFinite(road.distance) || road.distance >= GRID_START) return 0
+  const dx = road.gradient.y * item.size * HALF
+  const dy = -road.gradient.x * item.size * HALF
+  const a = sample({ x: item.x - dx, y: item.y - dy }).distance
+  const b = sample({ x: item.x + dx, y: item.y + dy }).distance
+  if (!Number.isFinite(a + b)) return 0
+  return clamp((a + b - road.distance - road.distance) / (item.size * HALF), -BEND_LIMIT, BEND_LIMIT)
+}
+
+function orientCandidate(candidate: Candidate, road: DistanceSample, sample: RoadSample): Candidate {
   const { item } = candidate
   if (item.feature === 'crowd') return { ...candidate, item: { ...item, angle: Math.atan2(-road.gradient.x, road.gradient.y) } }
+  if (item.feature.endsWith('-block')) {
+    return { ...candidate, item: { ...item, angle: orientCityFeature(item, road), bend: roadBend(item, road, sample) } }
+  }
   if (FEATURE_LAYOUTS[item.feature].gridAligned) return { ...candidate, item: { ...item, angle: orientCityFeature(item, road) } }
   return candidate
 }
@@ -233,7 +256,7 @@ function constrainCandidates(geometry: TrackGeometry, trees: readonly Vector2[],
     const groundcover = item.feature === 'flowers' || item.feature === 'shrub'
     if (overlapsAuthoredZoneObstacle(obstacles, item, radius, groundcover)) return undefined
     if (item.feature === 'lilies' && candidate.densityRoll > OPEN_WATER_DENSITY && !nearZoneShore(terrain, item)) return undefined
-    return orientCandidate(candidate, road)
+    return orientCandidate(candidate, road, sampleRoad)
   }
 }
 
@@ -272,20 +295,41 @@ function inside({ x, y }: Vector2, bounds: WorldBounds | undefined): boolean {
   return !bounds || (x >= bounds.left && y >= bounds.top && x <= bounds.right && y <= bounds.bottom)
 }
 
+function streetLots(geometry: TrackGeometry) {
+  const sampleRoad = zoneRoadLookup(geometry.path)
+  return (cell: ZoneCell): Frontage | undefined | false => {
+    const lot = streetFrontages(geometry.path).get(zoneCellKey(cell.x, cell.y))
+    if (lot) return lot
+    const center = { x: (cell.x + HALF) * ZONE_CELL_SIZE, y: (cell.y + HALF) * ZONE_CELL_SIZE }
+    // Beyond both built frontages the back streets are regular blocks.
+    return sampleRoad(center).distance >= GRID_START ? undefined : false
+  }
+}
+
+function rulesFor(cell: ZoneCell, edge: boolean, city: boolean): readonly ZoneRule[] {
+  if (city && cell.kind === 'spectators') return CITY_SPECTATORS
+  if (cell.kind === 'forest' || cell.kind === 'dark-forest' || cell.kind === 'rocky') return meadowHabitat(cell, edge)
+  return ZONE_RULES[cell.kind]
+}
+
 function collectCandidates(
-  index: ZoneCellIndex, cells: Iterable<ZoneCell>, constrain: ReturnType<typeof constrainCandidates>, city: boolean,
+  index: ZoneCellIndex, cells: Iterable<ZoneCell>, constrain: ReturnType<typeof constrainCandidates>, lots: ReturnType<typeof streetLots> | undefined,
 ) {
   const nearby = new ZonePointIndex<Candidate>()
   const candidates: Candidate[] = []
   for (const cell of cells) {
     const edge = isZoneEdge(cell, index)
-    const rules = city && cell.kind === 'spectators' ? CITY_SPECTATORS : ZONE_RULES[cell.kind]
+    const rules = rulesFor(cell, edge, Boolean(lots))
     rules.forEach((rule, ruleIndex) => {
-      const sample = makeCandidate(cell, rule, ruleIndex, edge)
+      const lot = rule.gridPeriod && lots ? lots(cell) : undefined
+      if (lot === false) return
+      const sample = makeCandidate(cell, rule, ruleIndex, edge, lot)
       const candidate = sample && constrain(sample)
       if (!candidate) return
-      candidates.push(candidate)
-      nearby.add(candidate)
+      const placed = !lot && rule.gridPeriod
+        ? { ...candidate, item: gridPavement(candidate.item, cell, rule.gridPeriod) } : candidate
+      candidates.push(placed)
+      nearby.add(placed)
     })
   }
   return { nearby, candidates }
@@ -301,19 +345,25 @@ function createZonePlanner(
 ) {
   const index = zoneCellIndex(zones)
   const city = environmentId === 'cityscape'
+  const lots = city ? streetLots(geometry) : undefined
   const maxSpacing = city ? CITY_MAX_SPACING : MEADOW_MAX_SPACING
   const winnerReach = maxSpacing + maxSpacing
-  const crowdNeighborReach = winnerReach * MAX_CROWD_GROWTH
+  const neighborReach = Math.max(winnerReach * MAX_CROWD_GROWTH, city ? STREET_JOIN_REACH : 0)
+  // A city planting can see a building whose own spacing needs one more ring.
+  const spacingReach = city ? winnerReach + winnerReach : winnerReach
   const constrain = constrainCandidates(geometry, trees, scenery, environmentId)
   return (bounds?: WorldBounds): readonly ZoneItem[] => {
-    // An item competes only with nearby candidates. Crowd scaling additionally
-    // queries nearby winners, whose own placement needs a second margin.
-    const winnerBounds = bounds && outset(bounds, crowdNeighborReach)
-    const cells = winnerBounds ? index.inBounds(outset(winnerBounds, winnerReach)) : index.cells
-    const { nearby, candidates } = collectCandidates(index, cells, constrain, city)
-    const winners = candidates.filter(candidate => inside(candidate, winnerBounds) && survivesLocalSpacing(candidate, nearby, maxSpacing))
+    // An item competes only with nearby candidates. Crowd scaling and street joins
+    // query nearby winners, whose own placement needs a second margin.
+    const winnerBounds = bounds && outset(bounds, neighborReach)
+    const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
+    const { nearby, candidates } = collectCandidates(index, cells, constrain, lots)
+    const fits = city ? streetSpacing(candidates, nearby, maxSpacing)
+      : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, maxSpacing)
+    const winners = candidates.filter(candidate => inside(candidate, winnerBounds) && fits(candidate))
     const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
-    return fitSpectators(visible, winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
+    const items = fitSpectators(visible, winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
+    return city ? joinCityPavements(items, winners) : items
   }
 }
 

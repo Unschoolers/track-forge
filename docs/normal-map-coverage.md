@@ -11,8 +11,9 @@ npx vitest run tests/presentation/normalMapCoverage.test.ts --maxWorkers=1 --rep
 | Meadow, Desert, Cityscape and Kids’ Room ground | Runtime | The daytime Medium and High race base uses the corresponding 512 × 512 normal in the CPU sunlight bake. |
 | Street, dirt and ice in each environment | Runtime | The WebGL wet-road shader uses the environment’s matching three-cell sheet on Medium and High. Dry roads use the diffuse path. |
 | Meadow dry grass, soil and gravel brush | Runtime | The daytime material bake expands each 512 × 512 normal to its matching 1024 × 1024 material once. Editor, race and flyover share the material. Night uses its own palette. |
-| Meadow zones | Shared bake and analytic relief | Trees, shrubs, wildflowers, logs and boulders reuse normal-lit atlas cells. Reeds, lilies, stones and spectators use analytic slopes and the same world light. [Zone contracts](meadow-zones.md) cover both paths. |
-| Base scenery and seasonal trees | Offline bake | Five current sheets cover 72 prop variants and 16 seasonal tree frames. |
+| Meadow zones | Shared bake and analytic relief | Trees, shrubs, wildflowers, logs and boulders reuse normal-lit atlas cells. Pine and birch crowns, outcrops, reeds, lilies, stones and spectators use analytic slopes and the same world light. [Zone contracts](meadow-zones.md) cover both paths. |
+| Cityscape zones | Shared bake and analytic relief | Districts use a four-by-four sheet with eight homes, four towers and four industrial sites. Shadows follow the world sun. The night sheet preserves amber panes. Benches and flags use procedural relief. |
+| Base scenery and seasonal trees | Offline bake | Five sheets cover 72 prop variants and 16 seasonal tree frames. |
 | Directional scenery | Offline bake | Six sheets cover 72 alternate views. Relief is calculated separately inside each sprite cell. |
 | Terrain | Offline bake | Water, slope, summit, bridge and patch sheets each have four environment cells. Meadow water has its own pair. |
 | Meadow features, shoulders and snow | Offline bake | Sand, patches, road shoulders, snow ground and snow deposits each have a paired map. |

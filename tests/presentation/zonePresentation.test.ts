@@ -6,7 +6,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createFlyoverZones, prepareSceneryZones } from '@/presentation/environments/zonePresentation'
-import { createZoneStamp, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
+import { createZoneStamp, flyoverPaving, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 import { getSceneryBitmap, sceneryAtlasCell } from '@/presentation/environments/sceneryBitmapArt'
 import { drawZoneArt } from '@/presentation/environments/zoneArt'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
@@ -16,6 +16,7 @@ const { context, art } = vi.hoisted(() => {
   const gradient = { addColorStop: vi.fn() }
   const context = {
     translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), save: vi.fn(), restore: vi.fn(),
+    moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(), stroke: vi.fn(),
     beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(),
     createRadialGradient: () => gradient, createLinearGradient: () => gradient,
   }
@@ -38,11 +39,12 @@ const cells = Array.from({ length: 64 }, (_, index) => ({
 
 // Keep this list exhaustive. New art must join the normal-map audit or supply analytic relief.
 const coverage = {
+  pine: 'analytic', birch: 'analytic', outcrop: 'analytic',
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
-  'city-house': 'cityscape', 'city-building': 'cityscape', 'city-bin': 'cityscape', 'city-shelter': 'cityscape',
-  'city-container': 'analytic', 'city-planter': 'analytic', 'city-bench': 'analytic', 'city-festival': 'analytic',
-} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'cityscape' | 'analytic'>
+  'old-town-block': 'districts', 'downtown-block': 'districts', 'freight-block': 'districts',
+  'city-bench': 'analytic', 'city-festival': 'analytic',
+} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'districts' | 'analytic'>
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
   const request = { kind, feature, variant, angle: 0 }
@@ -51,7 +53,7 @@ function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: nu
   const day = createZoneStamp(request, false, 0)
   expect(createZoneStamp(request, false, 0)).toBe(day)
   expect(createZoneStamp(request, true, 0)).not.toBe(day)
-  if (type === 'analytic') {
+  if (type === 'analytic' || type === 'districts') {
     expect(drawZoneArt).toHaveBeenCalledWith(context, feature, variant, 0, true)
     expect(getSceneryBitmap).not.toHaveBeenCalled()
     return
@@ -67,21 +69,37 @@ describe('zone presentation contracts', () => {
   it('binds every zone variant to audited relief in daylight and at night', () => {
     const features = Object.keys(coverage).filter((feature): feature is ZoneItem['feature'] => feature in coverage)
     for (const feature of features) {
-      for (let variant = 0; variant < 4; variant++) checkLighting(feature, 'forest', variant)
+      const variants = feature === 'old-town-block' ? 8 : 4
+      for (let variant = 0; variant < variants; variant++) checkLighting(feature, 'forest', variant)
     }
     checkLighting('tree', 'dark-forest', 3)
   })
 
-  it('reuses normal-lit directional city artwork without rotating its cast shadow', () => {
-    const house = { kind: 'city-old-town', feature: 'city-house', variant: 0 } as const
+  it('shares textured block stamps across headings and rotates them in world space', () => {
+    const block = { kind: 'city-old-town', feature: 'old-town-block', variant: 5 } as const
     vi.clearAllMocks()
-    const front = createZoneStamp({ ...house, angle: 0 }, false, 0)
-    const rear = { ...house, angle: TAU / 2 }
-    const rotated = createZoneStamp(rear, false, 0)
-    expect(rotated).not.toBe(front)
-    expect(getSceneryBitmap).toHaveBeenLastCalledWith('city-house-rear-1', false)
-    expect(zoneSpriteRotation(rear)).toBe(0)
-    expect(createZoneStamp(rear, false, 0)).toBe(rotated)
+    const front = createZoneStamp({ ...block, angle: 0 }, false, 0)
+    const rear = { ...block, angle: TAU / 2 }
+    expect(createZoneStamp(rear, false, 0)).toBe(front)
+    expect(zoneSpriteRotation(rear)).toBe(rear.angle)
+    expect(drawZoneArt).toHaveBeenCalledTimes(1)
+    expect(drawZoneArt).toHaveBeenCalledWith(context, block.feature, block.variant, 0, false)
+  })
+
+  it('reuses flyover pavement between frames and changes it with the bend or light', () => {
+    const item: ZoneItem = {
+      kind: 'city-old-town', feature: 'old-town-block', variant: 1, x: 0, y: 0, size: 96, angle: .4, bend: .2, phase: 0,
+    }
+    const first = flyoverPaving(item, false)
+    vi.clearAllMocks()
+    expect(flyoverPaving({ ...item, x: 90 }, false)).toBe(first)
+    expect(context.moveTo).not.toHaveBeenCalled()
+    expect(flyoverPaving({ ...item, bend: -.2 }, false)).not.toBe(first)
+    expect(flyoverPaving(item, true)).not.toBe(first)
+    const frontage = { right: { x: 52, y: 3, nx: -.08, ny: 1 } }
+    const joined = flyoverPaving({ ...item, frontage }, false)
+    expect(joined).not.toBe(first)
+    expect(flyoverPaving({ ...item, frontage, x: 123 }, false)).toBe(joined)
   })
 
   it('selects only the active district layer for editor and flyover', () => {

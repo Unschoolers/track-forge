@@ -117,7 +117,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_all_environments_and_shared_artwork_are_covered(self):
         sheets = maps.source_sheets()
-        self.assertEqual(len(sheets), 42)
+        self.assertEqual(len(sheets), 46)
         self.assertEqual(len({sheet.source for sheet in sheets}), len(sheets))
         for environment in maps.ENVIRONMENTS:
             for material in ("ground", "roads", "polish"):
@@ -130,7 +130,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_world_scope_contains_only_environment_and_weather_maps(self):
         sheets = maps.world_sheets()
-        self.assertEqual(len(sheets), 37)
+        self.assertEqual(len(sheets), 41)
         self.assertEqual({sheet.source.split("/")[0] for sheet in sheets}, {"environments", "weather"})
         self.assertEqual({sheet.source for sheet in maps.terrain_sheets()}, {
             "environments/terrain/water.webp", "environments/terrain/slopes.webp",
@@ -152,18 +152,24 @@ class NormalMapTests(unittest.TestCase):
 
     def test_scenery_atlases_cover_all_cells_at_half_resolution(self):
         expected_layouts = {
-            "grass": (8, 2), "desert": (8, 2), "cityscape": (8, 2),
+            "grass": (8, 2), "desert": (8, 2), "cityscape": (8, 2), "districts": (4, 4),
             "kids-room": (8, 3), "shared": (8, 2),
             "house-views": (4, 3), "shelter-views": (4, 3), "tower-views": (4, 3),
             "bin-views": (4, 2), "toy-views": (4, 4), "block-views": (4, 3),
         }
         sheets = maps.scenery_sheets()
         self.assertEqual({Path(s.source).stem: (s.columns, s.rows) for s in sheets}, expected_layouts)
-        self.assertEqual(sum(s.columns * s.rows for s in sheets), 160)
+        self.assertEqual(sum(s.columns * s.rows for s in sheets), 176)
         for sheet in sheets:
             self.assertEqual(sheet.source_cell, (256, 256))
             self.assertEqual(sheet.max_cell, 128)
             self.assertFalse(any(sheet.wrap))
+
+    def test_districts_use_city_strength_and_static_detail_relief(self):
+        sheet = next(s for s in maps.scenery_sheets() if s.source.endswith("/districts.webp"))
+        self.assertEqual(sheet.source, "environments/scenery/districts.webp")
+        self.assertEqual(sheet.strengths, (.34,) * 16)
+        self.assertEqual(sheet.relief, "detail")
 
     def test_stale_atlas_with_divisible_dimensions_is_rejected(self):
         sheet = next(s for s in maps.scenery_sheets() if s.source.endswith("/shared.webp"))

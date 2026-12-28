@@ -34,6 +34,11 @@
     "normal": "e8eef4646b2b80730268883d85856a657452821070b2bced9c9a13f7745503b2",
     "source": "9aa7c426543d10c0302b6ad5ebc54842b140a1cb08141b68dba6ff79de138f39"
   },
+  "environments/scenery/districts.webp": {
+    "baked": "de6ad538641e343a3ee9d6d2fb295e2cc9ff8e1be6a793c5e9b18a6514f1d91c",
+    "normal": "e1464abf54177226f211f982117e5487b053443b2f18fb9bc43fa24aeefc0ece",
+    "source": "ad8a94606141b1acd03ee915ac25e536f823a2f1dd931d76fcc63ab841094458"
+  },
   "environments/scenery/grass.webp": {
     "baked": "9968be08f7383089d74d3997a20498247510649565cf00fe622f6639b4b7e9db",
     "normal": "e80ce43b94037b068841d14f28a0edeff7954a06822e49ce2eb828c3f9f736a5",
