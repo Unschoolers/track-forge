@@ -4,6 +4,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { colorFromHex, type BitmapTerrainPalette, type ShorelineDetailColors } from './bitmapTerrainPalette'
 import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
 import { paintHarborOilSlicks } from './harborOilSlicks'
+import { harborQuayFittings, paintHarborCleats, paintHarborFenders, type QuayFitting } from './harborQuay'
 import { createArtCanvas, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { builtRimWriter, paintShorelineDetails } from './shorelineDetails'
 import { shorelineVariation } from './shorelineMaterials'
@@ -215,7 +216,7 @@ function paintShallows(target: CanvasRenderingContext2D, field: Float32Array, or
 }
 
 function paintBuiltRim(context: CanvasRenderingContext2D, field: Float32Array, tile: GroundTile, water: WaterFaces,
-  { environment, night, snow, along }: ShoreFinish & { along: Float32Array }): void {
+  { environment, night, snow, along, fittings }: ShoreFinish & { along: Float32Array; fittings: readonly QuayFitting[] }): void {
   const rim = getShoreCanvas()
   const write = builtRimWriter(rim.image.data, environment, { night, snow }, along)
   if (!write) return
@@ -225,11 +226,12 @@ function paintBuiltRim(context: CanvasRenderingContext2D, field: Float32Array, t
   context.save()
   if (environment === 'cityscape') clipHarborCoping(context, tile, water)
   drawShoreMask(context, rim.canvas, origin)
+  if (fittings.length) paintHarborCleats(context, fittings, night)
   context.restore()
 }
 
 /** The coping ends at the exact hazard contour. The underwater contact
- * remains visible immediately below the concrete lip. */
+ * remains visible immediately below the steel lip. */
 function clipHarborCoping(context: CanvasRenderingContext2D, tile: GroundTile, water: WaterFaces): void {
   context.beginPath()
   context.rect(tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE, GROUND_TILE_SIZE, GROUND_TILE_SIZE)
@@ -284,11 +286,12 @@ export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: rea
   const { shoreDetails } = art.terrainPalette
   const along = !shoreDetails && banks.length ? new Float32Array(FIELD_SIZE ** 2) : undefined
   const field = banks.length ? waterShoreDistanceField(banks, tile, along) : undefined
+  const fittings = weather.environment === 'cityscape' ? harborQuayFittings(banks, tile) : []
   if (field && shoreDetails) paintTexturedBank(context, field, fieldOrigin(tile), art)
-  if (water.length) paintWater(context, water, art, tile, { ...weather, field })
+  if (water.length) paintWater(context, water, art, tile, { ...weather, field, fittings })
 
   if (shoreDetails) paintShorelineDetails(context, banks, tile, naturalShoreColors(shoreDetails, weather))
-  else if (field && along) paintBuiltRim(context, field, tile, water, { ...weather, along })
+  else if (field && along) paintBuiltRim(context, field, tile, water, { ...weather, along, fittings })
 }
 
 function naturalShoreColors(colors: ShorelineDetailColors, { environment, snow, night }: ShoreFinish): ShorelineDetailColors {
@@ -305,7 +308,7 @@ export function waterSurfacePattern(context: Pick<CanvasRenderingContext2D, 'cre
 }
 
 function paintWater(context: CanvasRenderingContext2D, water: WaterFaces, art: WaterArt, tile: GroundTile,
-  { snow, night, field }: ShoreWeather & { field: Float32Array | undefined }): void {
+  { snow, night, field, fittings }: ShoreWeather & { field: Float32Array | undefined; fittings: readonly QuayFitting[] }): void {
   context.save()
   context.beginPath()
   for (const item of water) appendTriangle(context, item.triangle)
@@ -318,6 +321,7 @@ function paintWater(context: CanvasRenderingContext2D, water: WaterFaces, art: W
     context.fillStyle = 'rgba(3, 31, 74, .42)'
     context.fill()
   }
+  if (fittings.length) paintHarborFenders(context, fittings, { night, snow })
   context.restore()
 }
 

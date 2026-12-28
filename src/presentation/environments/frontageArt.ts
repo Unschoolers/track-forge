@@ -136,7 +136,7 @@ const ROOFS: Record<RoofKind, { readonly rise: number; readonly outline: readonl
 }
 
 const HALF = .5
-const PAVERS = { y: 29, height: 8, bevel: 3, left: -44, right: 44, joint: 8, curb: 1.2 }
+const PAVERS = { bevel: 3, joint: 8, curb: 1.2 }
 const DETAILS = {
   roof: { shingle: 3, edge: 1.6, shade: '#1c2234', chimneyWidth: 4, chimneyHeight: 6, chimneyOffset: .74 },
   wall: { plinth: 3, cornice: 1.5, course: 4, margin: 2 },
@@ -175,10 +175,8 @@ function strokePath(ctx: CanvasRenderingContext2D, points: readonly Point[], col
   ctx.stroke()
 }
 
-function drawPaving(ctx: CanvasRenderingContext2D, court: Box | undefined, night: boolean): void {
-  const { x, y, width, height } = court ?? {
-    x: PAVERS.left, y: PAVERS.y, width: PAVERS.right - PAVERS.left, height: PAVERS.height,
-  }
+function drawPaving(ctx: CanvasRenderingContext2D, court: Box, night: boolean): void {
+  const { x, y, width, height } = court
   const bevel = PAVERS.bevel
   const end = x + width
   const curb = y + height
@@ -214,7 +212,12 @@ function drawFacade(ctx: CanvasRenderingContext2D, building: Building, night: bo
   const { x, y, width, height, wall, trim, bays } = building
   const { course, cornice, margin, plinth } = DETAILS.wall
   const end = y + height
-  rectangle(ctx, building, flatArtColor(wall, night))
+  const face = ctx.createLinearGradient(x, y, x, end)
+  face.addColorStop(0, flatArtColor('#493f3a', night))
+  face.addColorStop(HALF, flatArtColor(wall, night))
+  face.addColorStop(1, flatArtColor('#756255', night))
+  ctx.fillStyle = face
+  ctx.fillRect(x, y, width, height)
   const mortar = night ? 'rgba(23, 30, 48, .18)' : 'rgba(76, 52, 42, .18)'
   for (let row = y + course; row < end - course; row += course) {
     rectangle(ctx, { x, y: row, width, height: 1 }, mortar)
@@ -322,11 +325,11 @@ function drawGarden(ctx: CanvasRenderingContext2D, garden: Garden, night: boolea
 
 export function drawFrontage(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const lot = LOTS[variant % LOTS.length] ?? LOTS[0]
-  const shadow = { x: 3, y: 13, rx: 43, ry: 20, alpha: .45 }
+  const shadow = { x: 3, y: 13, rx: 43, ry: 20, alpha: .75, width: 1.15, depth: 1.14 }
   ctx.save()
+  ctx.scale(shadow.width, shadow.depth)
   softArtShadow(ctx, shadow, night, shadow.alpha)
   if (lot.court) drawPaving(ctx, lot.court, night)
-  drawPaving(ctx, undefined, night)
   for (const building of lot.buildings) {
     drawFacade(ctx, building, night)
     drawRoof(ctx, building, night)

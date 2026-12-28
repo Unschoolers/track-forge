@@ -1,3 +1,4 @@
+import { drawBlockGround } from './blockGround'
 import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type { Track } from '@/domain/model'
 import { supportsSceneryZones, type SceneryZones } from '@/domain/track/sceneryZones'
@@ -45,6 +46,9 @@ export function createFlyoverZones(track: Track, geometry: TrackGeometry, night:
     if (!sameZoneWindow(previous, window)) {
       prepared = placement.itemsIn(zoneItemWindow(window)).map(item => ({ item, bounds: zoneStampBounds(item) }))
       previous = window
+    }
+    for (const { item, bounds: stampBounds } of prepared) {
+      if (intersects(stampBounds, bounds)) drawBlockGround(ctx, item, night)
     }
     for (const { item, bounds: stampBounds } of prepared) {
       if (intersects(stampBounds, bounds)) drawFlyoverZone(ctx, item, night)

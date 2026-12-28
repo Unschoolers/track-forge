@@ -12,7 +12,7 @@ import { MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/z
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
 const { canvasContext, createStamp, drawArt } = vi.hoisted(() => ({
-  canvasContext: { drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn() },
+  canvasContext: { scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn() },
   createStamp: vi.fn(() => ({})),
   drawArt: vi.fn(),
 }))

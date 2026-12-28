@@ -6,8 +6,8 @@ import { ZONE_CELL_SIZE, zoneCellKey, type ZoneCell } from '@/domain/track/scene
 
 /** Measure on the offset curve itself. The outside of a bend has room for more façades. */
 const ROWS = [
-  { setback: 125, pitch: 99, phase: .5 },
-  { setback: 240, pitch: 123, phase: .25 },
+  { setback: 125, pitch: 99, phase: .5, styleOffset: 0 },
+  { setback: 240, pitch: 123, phase: .25, styleOffset: 3 },
 ] as const
 const SIDES = [-1, 1]
 export const HOUSE_STYLES = 8
@@ -21,7 +21,7 @@ type Row = (typeof ROWS)[number]
 function reserve(lots: Lots, position: Vector2, row: Row, ordinal: number): void {
   const key = zoneCellKey(Math.floor(position.x / ZONE_CELL_SIZE), Math.floor(position.y / ZONE_CELL_SIZE))
   if (lots.has(key)) return
-  lots.set(key, { ...position, setback: row.setback, style: ordinal % HOUSE_STYLES })
+  lots.set(key, { ...position, setback: row.setback, style: (ordinal + row.styleOffset) % HOUSE_STYLES })
 }
 
 function traceRow(path: RoadPath, row: Row, side: number, lots: Lots): void {

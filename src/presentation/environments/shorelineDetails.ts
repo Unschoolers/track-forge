@@ -3,6 +3,7 @@ import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
 import { colorFromHex, type ShorelineDetailColors } from './bitmapTerrainPalette'
+import { harborCopingWriter } from './harborQuay'
 import { shorelineVariation } from './shorelineMaterials'
 import type { BankSegment } from './terrainBitmapPrimitives'
 
@@ -137,23 +138,19 @@ interface RimFinish {
 }
 
 const FROST_EDGE = { day: colorFromHex('#eff8ff'), night: colorFromHex('#a3bad2') }
-const BUILT_RIMS = {
-  cityscape: {
-    day: { base: colorFromHex('#959d99'), edge: colorFromHex('#c6ccc3'), shadow: colorFromHex('#414b4f'), width: 7, jointSpacing: 24, jointStrength: 0.57 },
-    night: { base: colorFromHex('#4d5f6f'), edge: colorFromHex('#78919a'), shadow: colorFromHex('#192836'), width: 7, jointSpacing: 24, jointStrength: 0.57 },
-  },
-  'kids-room': {
-    day: { base: colorFromHex('#37a6ae'), edge: colorFromHex('#9be6cb'), shadow: colorFromHex('#0f4965'), width: 9, jointSpacing: 34, jointStrength: 0.52 },
-    night: { base: colorFromHex('#356ca0'), edge: colorFromHex('#84c9ce'), shadow: colorFromHex('#19225b'), width: 9, jointSpacing: 34, jointStrength: 0.52 },
-  },
-} as const satisfies Record<'cityscape' | 'kids-room', Record<'day' | 'night', RimFinish>>
+const PLAY_POOL_RIM = {
+  day: { base: colorFromHex('#37a6ae'), edge: colorFromHex('#9be6cb'), shadow: colorFromHex('#0f4965'), width: 9, jointSpacing: 34, jointStrength: 0.52 },
+  night: { base: colorFromHex('#356ca0'), edge: colorFromHex('#84c9ce'), shadow: colorFromHex('#19225b'), width: 9, jointSpacing: 34, jointStrength: 0.52 },
+} as const satisfies Record<'day' | 'night', RimFinish>
 
 /** Round the coping over the water boundary. The same grooves continue
  * across both sides of an atlas seam because they use world coordinates. */
 export function builtRimWriter(data: Uint8ClampedArray, environment: TrackEnvironmentId, { night, snow }: { night: boolean; snow: boolean }, along: Float32Array) {
   if (environment === 'grass' || environment === 'desert') return undefined
-  const finish: RimFinish = BUILT_RIMS[environment][night ? 'night' : 'day']
-  const frost = night ? FROST_EDGE.night : FROST_EDGE.day
+  const lighting = night ? 'night' : 'day'
+  const frost = FROST_EDGE[lighting]
+  if (environment === 'cityscape') return harborCopingWriter(data, night, along, snow ? frost : undefined)
+  const finish: RimFinish = PLAY_POOL_RIM[lighting]
   const edge = snow ? frost : finish.edge
   return (offset: number, distance: number, variation: number): void => {
     if (distance >= finish.width + 2) return

@@ -1,3 +1,4 @@
+import { drawBlockGround } from '@/presentation/environments/blockGround'
 import { zoneCellKey } from '@/domain/track/sceneryZones'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
@@ -104,6 +105,7 @@ export function bakeZoneChunk(chunk: ZoneChunk, bounds: WorldBounds, divisor: nu
   const { canvas, context } = createArtCanvas(zoneChunkPixels(bounds.right - bounds.left, divisor), zoneChunkPixels(bounds.bottom - bounds.top, divisor))
   const scale = 1 / divisor
   context.setTransform(scale, 0, 0, scale, ZONE_CHUNK_GUTTER - bounds.left * scale, ZONE_CHUNK_GUTTER - bounds.top * scale)
+  for (const item of chunk.items) drawBlockGround(context, item, night)
   for (const item of chunk.items) drawZoneStamp(context, item, night)
   return canvas
 }
