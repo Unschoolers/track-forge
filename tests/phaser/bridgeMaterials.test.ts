@@ -99,6 +99,25 @@ describe('environment bridge artwork', () => {
     ])
   })
 
+  it.each([false, true])('continues the shoulder color through both sides of the bridge approach, night=%s', night => {
+    const ramp = bridgeRenderPasses(buildBridgePresentation(geometry)).rampApproach.find(p => p.kind === 'surface')
+    if (!ramp || !('polygon' in ramp) || !ramp.roadQuad) throw new Error('Expected bridge approach')
+    const colors = roadColorsForEnvironment(ramp.surface, 'cityscape')
+    const color = Number.parseInt((night ? colors.nightEdge : colors.edge).slice(1), 16)
+    const paint = bridgePaintCommands(ramp, 'cityscape', night, true)
+    expect(paint).toHaveLength(2)
+    expect(bridgePaintCommands(ramp, 'cityscape', night).slice(-2)).toEqual(paint)
+    for (const [index, stripe] of paint.entries()) {
+      if (stripe.kind !== 'line') throw new Error('Expected a longitudinal shoulder line')
+      const side = index === 0 ? 1 : -1
+      expect(stripe.color).toBe(color)
+      expect(stripe.start.x).toBeCloseTo(ramp.roadQuad.from.x)
+      expect(stripe.end.x).toBeCloseTo(ramp.roadQuad.to.x)
+      expect(side * stripe.start.y - stripe.width / 2).toBeGreaterThan(ROAD_GEOMETRY.surfaceWidth / 2)
+      expect(side * stripe.end.y + stripe.width / 2).toBeLessThan(ROAD_GEOMETRY.edgeWidth / 2)
+    }
+  })
+
   it('separates ramp overlays from the elevated deck without changing vehicle depths', () => {
     const primitives = buildBridgePresentation(geometry)
     const approach = bridgeBitmapPrimitives(primitives, true)

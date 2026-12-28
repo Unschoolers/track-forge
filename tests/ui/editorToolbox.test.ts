@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
 import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
-import { createEditorHistoryActions, createEditorTrackActions } from '@/ui/editor/editorFrameControls'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { createEditorHistoryActions, createEditorTrackActions, createEditorStatus } from '@/ui/editor/editorFrameControls'
 
 const editor = createEditorState([], [])
 const editorUi: AppSnapshot['editorUi'] = {
@@ -18,6 +19,17 @@ const editorUi: AppSnapshot['editorUi'] = {
 }
 
 describe('editor mobile toolbox', () => {
+  it('guides a fresh circuit through its first turn without reporting a drawing error', () => {
+    const status = (draft: typeof editor, notice: string | null = null) => createEditorStatus(
+      { currentTrack: null, editor: draft, editorUi, notice }, buildTrackGeometry(draft), vi.fn(),
+    ).textContent
+    expect(status(editor)).toBe('Draw your first turn')
+    const stroke = createEditorState([{ x: 0, y: 0, surface: 'street' }, { x: 250, y: 120, surface: 'street' }])
+    const open = { ...stroke, history: [editor] }
+    expect(status(open)).toContain('checkered marker')
+    expect(status(open, 'Zoom limit')).toBe('Zoom limit')
+  })
+
   it('identifies the active tool and gives every action an on-screen text label', () => {
     const onTool = vi.fn()
     const palette = createEditorToolPalette({ editor, editorUi }, { tool: onTool })
@@ -72,4 +84,16 @@ describe('editor mobile toolbox', () => {
     expect(load).toHaveBeenCalledOnce()
     expect(race).toHaveBeenCalledOnce()
   })
+})
+
+it('switches directly between drawing and scenery without opening the toolbox', () => {
+  const tool = vi.fn()
+  for (const [active, next] of [['draw', 'tree'], ['tree', 'draw']] as const) {
+    const palette = createEditorToolPalette({ editor, editorUi: { ...editorUi, tool: active } }, { tool })
+    palette.querySelector<HTMLButtonElement>('[data-action="swap-road-props"]')?.click()
+    expect(tool).toHaveBeenLastCalledWith(next)
+    expect(palette.querySelector('details')?.open).toBe(false)
+  }
+  const split = createEditorToolPalette({ editor, editorUi: { ...editorUi, tool: 'split' } }, { tool })
+  expect(split.querySelector('[data-action="swap-road-props"]')).toBeNull()
 })

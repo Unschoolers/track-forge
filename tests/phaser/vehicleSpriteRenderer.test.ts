@@ -547,7 +547,7 @@ it.each(['fixed', 'paintable'] as const)('keeps a loaded %s Studio body unlit an
   renderer.destroy()
 })
 
-it('reuses the staged ghost silhouette and restores the pooled sprite for a solid car', () => {
+it('keeps a faded stock body distinct from the staged ghost and restores the pooled sprite for a solid car', () => {
   const { scene, images } = fakeScene()
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
   const pose = { car: 'blue' as const, t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null }
@@ -563,8 +563,16 @@ it('reuses the staged ghost silhouette and restores the pooled sprite for a soli
   expect(images[0]?.texture.key).toBe('trackforge-ghost-blue')
   expect(images[0]?.setAlpha).toHaveBeenLastCalledWith(1)
   expect(images[0]?.setLighting).toHaveBeenLastCalledWith(false)
+  const bodyPose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
   renderer.beginFrame()
-  renderer.draw('blue', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+  renderer.draw('red', 0, 0, { ...bodyPose, opacity: 0.48 })
+  renderer.endFrame()
+  expect(images[0]?.texture.key).toBe('trackforge-vehicle-red')
+  expect(images[0]?.setAlpha).toHaveBeenLastCalledWith(0.48)
+  expect(images[0]?.setLighting).toHaveBeenLastCalledWith(true)
+  expect(images[0]?.depth).toBeGreaterThan(4.88)
+  renderer.beginFrame()
+  renderer.drawPlayer('blue', 0, 0, bodyPose)
   renderer.endFrame()
   expect(images[0]?.texture.key).toBe('trackforge-vehicle-blue')
   expect(images[0]?.setAlpha).toHaveBeenLastCalledWith(1)

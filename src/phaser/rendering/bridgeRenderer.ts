@@ -170,13 +170,32 @@ function containsDeckPoint(
   return crossings % 2 === 1
 }
 
-function bridgeSection(
-  current: RoadRibbonSample | undefined,
-  next: RoadRibbonSample | undefined,
-): { readonly current: RoadRibbonSample; readonly next: RoadRibbonSample } | undefined {
-  if (!current || !next || (current.center.structure !== 'overpass' &&
-    next.center.structure !== 'overpass' && current.center.structure !== 'jump')) return undefined
-  return { current, next }
+const MIN_VISIBLE_BRIDGE_HEIGHT = 0.005
+const BRIDGE_WALL_CLEARANCE = ROAD_GEOMETRY.bridgeWallClearance * WORLD_ELEVATION.levelHeight
+
+function bridgeSectionRoads(path: TrackGeometry['path'], index: number) {
+  const nextIndex = path.closed ? (index + 1) % path.points.length : index + 1
+  const current = path.points[index]
+  const next = path.points[nextIndex]
+  if (!current || !next || (current.structure !== 'overpass' &&
+    next.structure !== 'overpass' && current.structure !== 'jump')) return undefined
+  const jump = current.structure === 'jump'
+  const endsAtJumpLip = jump && next.structure !== 'jump'
+  const currentRoad = path.roadSurface.at(index)
+  const nextRoad = endsAtJumpLip ? path.roadSurface.atSegmentEnd(index) : path.roadSurface.at(nextIndex)
+  const currentHeight = currentRoad.structureHeight
+  const nextHeight = nextRoad.structureHeight
+  if (Math.max(currentHeight, nextHeight) <= MIN_VISIBLE_BRIDGE_HEIGHT) return undefined
+  // A car can overlap the ramp before its center reaches the deck layer.
+  const rampApproach = Math.min(currentHeight, nextHeight) < BRIDGE_WALL_CLEARANCE
+  return { nextIndex, jump, endsAtJumpLip, currentRoad, nextRoad, currentHeight, nextHeight, rampApproach }
+}
+
+/** Visible road pass for the segment beginning at this sampled path index. */
+export function bridgeSectionLayer(path: TrackGeometry['path'], index: number): 'approach' | 'deck' | undefined {
+  const roads = bridgeSectionRoads(path, index)
+  if (!roads) return undefined
+  return roads.rampApproach ? 'approach' : 'deck'
 }
 
 function shouldRenderBridgePillar(
@@ -206,25 +225,17 @@ function bridgeLayers() {
 type BridgeLayers = ReturnType<typeof bridgeLayers>
 type ShadowProjector = (point: Vector2, road: RoadSurfaceSample, scale?: number) => ReturnType<typeof projectSunShadowOntoLocalGround>
 
-function sampleSection(path: TrackGeometry['path'], index: number, current: RoadRibbonSample, next: RoadRibbonSample) {
-  const currentRoad = path.roadSurface.at(index)
-  const nextIndex = (index + 1) % path.points.length
-  const jump = current.center.structure === 'jump'
+function sampleSection(
+  path: TrackGeometry['path'], index: number, current: RoadRibbonSample, next: RoadRibbonSample,
+  roads: NonNullable<ReturnType<typeof bridgeSectionRoads>>,
+) {
+  const { nextIndex, jump, endsAtJumpLip, currentRoad, nextRoad, currentHeight, nextHeight, rampApproach } = roads
   // Wheel contact exactly on a lip belongs to the landing road. Draw the
   // raised side using the actual segment endpoints, even at a reverse lip.
   const currentRoadAt = (position: Vector2) => jump
     ? path.roadSurface.atSegmentEnd(nextIndex, position, -1) : path.roadSurface.at(index, position)
-  const nextRoadAt = (position?: Vector2) => jump && next.center.structure !== 'jump'
+  const nextRoadAt = (position: Vector2) => endsAtJumpLip
     ? path.roadSurface.atSegmentEnd(index, position) : path.roadSurface.at(nextIndex, position)
-  const nextRoad = nextRoadAt()
-  const currentHeight = currentRoad.structureHeight
-  const nextHeight = nextRoad.structureHeight
-  const visibleHeight = Math.max(currentHeight, nextHeight)
-  if (visibleHeight <= 0.005) return undefined
-  const wallClearance = ROAD_GEOMETRY.bridgeWallClearance * WORLD_ELEVATION.levelHeight
-  // The nose of a car overlaps the ramp before its center reaches the
-  // deck layer. Treat these shallow strips as part of the ground road.
-  const rampApproach = Math.min(currentHeight, nextHeight) < wallClearance
 
   const currentLeftRoad = currentRoadAt(current.edgeLeft)
   const currentRightRoad = currentRoadAt(current.edgeRight)
@@ -671,12 +682,13 @@ export function* prepareBridgePresentation(
   const receivers = { path, projectShadow, roadBlocked: yield* prepareLowerRoadMask(path) }
   for (let index = 0; index < count; index += 1) {
     if (index % 64 === 0) yield
-    const section = bridgeSection(ribbon[index], ribbon[(index + 1) % ribbon.length])
-    if (!section) continue
-    const { current, next } = section
+    const current = ribbon[index]
+    const next = ribbon[(index + 1) % ribbon.length]
+    if (!current || !next) continue
+    const roads = bridgeSectionRoads(path, index)
+    if (!roads) continue
     yield
-    const sample = sampleSection(path, index, current, next)
-    if (!sample) continue
+    const sample = sampleSection(path, index, current, next, roads)
     yield* appendSoftShadow(sample, projectShadow, layers.softShadows)
     const shadows = yield* appendCoreShadow(sample, projectShadow, layers.coreShadows)
     appendSideFaces(sample, shadows, layers.sideFaces)

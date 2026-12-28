@@ -1,6 +1,7 @@
 import type Phaser from 'phaser'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
+import { circuitWithinSnapRange, type EditorTool } from '@/domain/editor/editorGeometry'
 import type { EditorState } from '@/domain/editor/editorState'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 
@@ -83,14 +84,16 @@ export function renderEditorOverlay(
   graphics: Phaser.GameObjects.Graphics,
   state: EditorState,
   geometry: TrackGeometry,
-  { selectedPoint = -1, selectedCrossing = null, zoom = 1 }: {
+  { tool, selectedPoint = -1, selectedCrossing = null, zoom = 1 }: {
+    tool?: EditorTool
     selectedPoint?: number | undefined
     selectedCrossing?: (string | null) | undefined
     zoom?: number | undefined
   } = {},
 ): void {
   const screenScale = 1 / Math.max(0.01, zoom)
-  pointHandles(graphics, state, selectedPoint, screenScale)
+  if (tool !== 'tree') pointHandles(graphics, state, selectedPoint, screenScale)
+  if (tool === 'draw' && !circuitWithinSnapRange(state.points)) drawReturnTarget(graphics, state, screenScale)
   const crossing = selectedCrossing
     ? geometry.crossings.find(
         (candidate) => candidate.key === selectedCrossing,
@@ -146,5 +149,25 @@ function pointHandles(graphics: Phaser.GameObjects.Graphics, state: EditorState,
   for (const split of state.splits ?? []) {
     graphics.fillStyle(0xffcb49, 1)
     for (const point of split.interior) graphics.fillCircle(point.x, point.y, 6.5 * screenScale)
+  }
+}
+
+const FINISH_TARGET = { radius: 14, ring: 2, square: 5, half: 0.5, dark: 0x12212b, light: 0xfff9ed, rim: 0xffac51 }
+
+/** A screen-sized checker at the point where the driver can finish the loop. */
+function drawReturnTarget(graphics: Phaser.GameObjects.Graphics, state: EditorState, scale: number): void {
+  const point = state.points[0]
+  if (!point || state.routeKind !== 'circuit') return
+  const { radius, ring, square, dark, light, rim } = FINISH_TARGET
+  const { x, y } = point
+  graphics.fillStyle(dark, 1)
+  graphics.fillCircle(x, y, radius * scale)
+  graphics.lineStyle(ring * scale, rim, 1)
+  graphics.strokeCircle(x, y, radius * scale)
+  graphics.fillStyle(light, 1)
+  const size = square * scale
+  const offset = size * FINISH_TARGET.half
+  for (const row of [-1, 0, 1]) for (const column of [-1, 0, 1]) {
+    if (Math.abs(row) === Math.abs(column)) graphics.fillRect(x + column * size - offset, y + row * size - offset, size, size)
   }
 }

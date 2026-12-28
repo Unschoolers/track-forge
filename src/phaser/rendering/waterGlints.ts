@@ -16,7 +16,7 @@ const MIDPOINT = .5
 const UNIT_DIAMETER = 2
 const FULL_TURN = Math.PI * UNIT_DIAMETER
 const PATCH_ROW_SALT = 19_349_663
-const WAVE = { rate: 3.4, peak: .44, drift: 1, length: 12, thickness: 4, minLength: .55, lengthPulse: .45, curveBias: .4, echoOpacity: .46 }
+const WAVE = { rate: 2.45, peak: .31, drift: 1, length: 12, thickness: 3.4, minLength: .55, lengthPulse: .45, curveBias: .4, echoOpacity: .46 }
 const RING = {
   speed: 1.55, diameter: 14, alpha: .46, riseRate: 8, fadePower: 1.15,
   crest: { radius: .84, width: .11 }, echo: { radius: .65, width: .09, opacity: .22 },

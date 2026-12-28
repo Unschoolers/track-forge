@@ -8,9 +8,13 @@ import { createRaceBitmapAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import { renderRoadTransitions } from '@/phaser/rendering/trackCues'
 import { buildRoadDecorations } from '@/presentation/roadDecorations'
+import { usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
+import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { splitStage } from '../fixtures/splitStage'
 import {
   renderRaceTrackGeometryBase,
   renderTrackGeometryBase,
+  renderTrackStartGridPreview,
 } from '@/phaser/rendering/trackRenderer'
 
 vi.mock('phaser', () => ({
@@ -120,6 +124,29 @@ function lineGeometry(halfLength: number) {
 }
 
 describe('race road ribbon culling', () => {
+  it.each([true, false])('keeps the centre markings only on the split circuit (split=%s)', split => {
+    const stage = splitStage()
+    const start = stage.points[0]
+    if (!start) throw new Error('Expected a start point')
+    const geometry = buildTrackGeometry({
+      ...stage,
+      routeKind: 'circuit',
+      splits: split ? stage.splits ?? [] : [],
+      points: [...stage.points, { x: 1600, y: 600, surface: 'street' }, { x: 0, y: 600, surface: 'street' }, start],
+    })
+    expect(geometry.path.closed).toBe(true)
+    expect(geometry.path.splits?.length ?? 0).toBe(split ? 1 : 0)
+    expect(usesCircuitEdgePaint(geometry.path, 'grass')).toBe(!split)
+    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
+      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
+    })
+    const { scene, graphics } = createRecordingScene()
+    renderRaceTrackGeometryBase(scene, geometry, false, 'grass')
+    const yellow = Number.parseInt(roadColorsForEnvironment('street').stripe.slice(1), 16)
+    const hasCentreMarkings = graphics.some(object => object.paints.some(([kind, , color]) => kind === 'stroke' && color === yellow))
+    expect(hasCentreMarkings).toBe(split)
+  })
+
   it.each([120, 1800])('uses the complete road atlas without duplicate ribbon graphics (halfLength=%s)', halfLength => {
     const bitmap = { render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [] }
     vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce(bitmap)
@@ -426,6 +453,17 @@ describe('race road ribbon culling', () => {
     expect(cues.every(({ visible }) => !visible)).toBe(true)
     update(firstView)
     expect(cues.filter(({ visible }) => visible)).toEqual(firstVisible)
+  })
+
+  it('leaves blank and open circuit drafts free of starting boxes', () => {
+    const recording = createRecordingScene()
+    const layer = recording.scene.add.graphics()
+    const points = [{ x: 0, y: 0, surface: 'street' }, { x: 600, y: 0, surface: 'street' }] as const
+    for (const draft of [[], points]) {
+      const geometry = buildTrackGeometry({ points: draft, terrain: EMPTY_TERRAIN, routeKind: 'circuit' })
+      renderTrackStartGridPreview(layer, geometry)
+    }
+    expect(recording.graphics[0]?.paints).toEqual([])
   })
 
   it('paints updated section decorations against the same geometry and culls the race batches', () => {

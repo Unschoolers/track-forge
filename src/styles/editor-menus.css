@@ -29,7 +29,7 @@
 .modal-overlay .editor-segmented-button:focus-visible { outline: 2px solid #edf2f8; outline-offset: 3px; }
 
 /* Disclosed toolbox keeps the canvas visible until the player requests the full tool list. */
-.editor-screen .tool-rail { z-index: 11; display: block; }
+.editor-screen .tool-rail { z-index: 11; display: flex; align-items: start; gap: .375rem; }
 .editor-screen .editor-toolbox-drawer,
 .editor-screen .editor-view-drawer { pointer-events: auto; }
 .editor-screen .editor-toolbox-summary,
@@ -238,3 +238,43 @@
   }
   .editor-screen:has(.editor-issue) { --editor-diagnostic-top: calc(19rem + env(safe-area-inset-top)); }
 }
+
+.editor-screen .editor-scenery-choices .editor-segmented-button {
+  --brush-size: 2rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .25rem;
+  letter-spacing: 0;
+}
+.editor-screen .editor-brush-art {
+  width: var(--brush-size);
+  height: var(--brush-size);
+  flex: none;
+  background-size: calc(var(--columns) * var(--brush-size)) auto;
+  background-position: calc(-1 * var(--column) * var(--brush-size)) calc(-1 * var(--row) * var(--brush-size));
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 1px 1px #0007);
+}
+@media (max-width: 465px) {
+  .editor-screen .editor-scenery-choices .editor-segmented-button {
+    --brush-size: 1.625rem;
+    font-size: .6875rem;
+    gap: .125rem;
+  }
+  .editor-screen .editor-scenery-choices-kids-room .editor-segmented-button {
+    --brush-size: 1.5rem;
+    flex-direction: column;
+    font-size: .625rem;
+    gap: 0;
+  }
+}
+
+.editor-screen .editor-quick-tool { display: flex; gap: .25rem; width: auto; height: 44px; min-width: 44px; padding: .4rem .6rem; font-size: .75rem; }
+.editor-screen .tool-rail:has(.editor-quick-tool) .editor-toolbox-summary { width: min(7.4rem, calc(100vw - 14rem)); }
+@media (max-width: 359px) {
+  .editor-screen .editor-quick-tool { flex-direction: column; gap: 0; padding: .2rem; font-size: .625rem; }
+  .editor-screen .tool-rail:has(.editor-quick-tool) .editor-toolbox-summary { width: min(7rem, calc(100vw - 12.25rem)); }
+  .editor-screen .editor-toolbox-summary-copy { display: none; }
+}
+.editor-screen .tool-rail:has(.editor-quick-tool) .editor-toolbox-summary-copy { display: none; }

@@ -463,6 +463,7 @@ describe('editor water cache lifecycle', () => {
     scheduler.destroy()
     const uploaded = vi.fn(() => ({}))
     const registered = new Set<string>()
+    const roadImages: { visible: boolean }[] = []
     const removed: string[] = []
     Object.assign(scene, {
       events: { once: vi.fn(), off: vi.fn() },
@@ -479,6 +480,7 @@ describe('editor water cache lifecycle', () => {
             setVisible: (visible: boolean) => { image.visible = visible; return image },
             destroy: vi.fn(),
           }
+          roadImages.push(image)
           return image
         },
       },
@@ -511,7 +513,9 @@ describe('editor water cache lifecycle', () => {
       expect(removed[0]).toMatch(/:1:0$/)
       expect(registered.has(stableTexture ?? '')).toBe(true)
       renderer.render(view)
+      expect(roadImages[0]?.visible).toBe(false)
       renderer.warmVisible()
+      expect(roadImages[0]?.visible).toBe(true)
       expect(uploaded).toHaveBeenCalledTimes(3)
       expect(registered.has(stableTexture ?? '')).toBe(true)
     } finally {

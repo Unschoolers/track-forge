@@ -71,15 +71,28 @@ it('keeps every canopy on its higher layer than preview and committed shadows', 
   expect(canopies.fillEllipse).toHaveBeenCalledTimes(2)
 })
 
-it('builds full-size rotated seasonal daytime canopy shadows', () => {
-  const primitives = buildTreePresentation([{ x: 40, y: 70, rotation: 60, season: 'autumn' }], false, undefined, undefined, { bitmapShadow: true })
+it('keeps the rotated cast silhouette grounded beneath the seasonal crown', () => {
+  const tree = { x: 40, y: 70, rotation: 60, season: 'autumn' as const }
+  const primitives = buildTreePresentation([tree], false, undefined, undefined, { bitmapShadow: true })
   const shadow = primitives.find(item => item.layer === 'shadow')
-
   const canopy = primitives.find(item => item.layer === 'canopy')
-  expect(shadow).toMatchObject({ season: 'autumn', alpha: 0.38 })
-  expect(shadow?.rotation).toBeCloseTo(Math.PI / 3)
-  expect(shadow?.radiusX).toBeCloseTo((canopy?.radiusX ?? 0) * 0.96)
-  expect(shadow?.radiusY).toBeCloseTo((canopy?.radiusY ?? 0) * 0.96)
+  if (!shadow || !canopy) throw new Error('Missing tree silhouette')
+
+  expect(shadow.season).toBe(tree.season)
+  expect(shadow.rotation).toBeCloseTo(Math.PI / 3)
+  expect(shadow.x).toBeGreaterThan(tree.x)
+  expect(shadow.y).toBeGreaterThan(tree.y)
+  expect(shadow.radiusX).toBeCloseTo(shadow.radiusY)
+  expect(Math.hypot(shadow.x - tree.x, shadow.y - tree.y)).toBeLessThan(shadow.radiusX)
+  expect(shadow.radiusX).toBeLessThan(canopy.radiusX)
+})
+
+it('keeps a rotated canopy shadow when its extended edge reaches the view', () => {
+  const primitives = buildTreePresentation(
+    [{ x: 40, y: 70, rotation: 45 }], false, undefined,
+    { left: 145, right: 149, top: 95, bottom: 105 }, { bitmapShadow: true },
+  )
+  expect(primitives.map(item => item.layer)).toContain('shadow')
 })
 
 it('keeps a dragged tree and its shadow on the original artwork despite preview coordinates', () => {

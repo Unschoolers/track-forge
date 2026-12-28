@@ -10,10 +10,11 @@ import type { NearbyVehiclePose } from '@/application/multiplayer/nearbyPoseSync
 import type { GhostPose } from '@/application/race/ghostReplay'
 import { getVehicleArtwork, resolveVehicleLightAnchors, vehiclePaintColor, VEHICLE_VISUAL_SCALE, type VehicleArtwork, type VehicleLightAnchors } from '@/presentation/vehicleArtwork'
 
-import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
+import { vehicleBitmapBounds, vehicleSkinBounds } from '@/presentation/vehicleBitmapArt'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { VehicleBodyPainter } from './vehicleSpriteRenderer'
+import { vehicleBodyOverlap, type VehicleOverlapBody } from './vehicleBodyOverlap'
 
 export type VehicleGeometry = VehicleArtwork
 
@@ -47,6 +48,8 @@ const VEHICLE_SHADOW_BODY_HEIGHT = { blue: 5, red: 5.5, green: 6.5, yellow: 8 } 
 const BODY_SHADOW_PROJECTION_SCALE = 0.3
 const VEHICLE_SHADOW_OPACITY = { night: { base: .24, falloff: .07 }, day: { base: .29, falloff: .10 } } as const
 const BODY_OUTLINE_WIDTH = 1.4
+const VECTOR_TAILLIGHT_COLOR = { braking: 0xff3038, idle: 0x5b1620 }
+const PLAYER_ART_MOTION_THRESHOLD = 5
 
 export function getVehicleGeometry(car: CarId): VehicleGeometry {
   return getVehicleArtwork(car)
@@ -188,12 +191,16 @@ function drawVehicleBody(
   }
   graphics.fillStyle(0xeaf7ff, 0.95 * alpha)
   for (const lamp of artwork.headlights) graphics.fillCircle(lamp.x, lamp.y, 1.7)
-  graphics.fillStyle(braking ? 0xff3038 : 0x5b1620, alpha)
+  graphics.fillStyle(braking ? VECTOR_TAILLIGHT_COLOR.braking : VECTOR_TAILLIGHT_COLOR.idle, braking ? Math.max(MIN_BRAKE_LENS_OPACITY, alpha) : alpha)
   for (const lamp of artwork.taillights) graphics.fillCircle(lamp.x, lamp.y, braking ? 2.1 : 1.5)
 }
 
 const BRAKE_LENS = { depth: 2.2, span: 4.6, color: 0xff1629, coreDepth: 1, coreSpan: 3.4, coreColor: 0xffc5ac }
 const LENS_CENTER = .5
+const MIN_BRAKE_LENS_OPACITY = 0.72
+const PLAYER_OVERLAP_FADE = 0.52
+const RIVAL_OVERLAP_FADE = 0.35
+const STOCK_BODY_BOUNDS = new Map(CAR_IDS.map(car => [car, vehicleBitmapBounds(car)]))
 
 /** Conservative half-extents around the vehicle pose, including the stock
  * bitmap, all vector fallback layers, stroke joins and lit brake lenses. */
@@ -245,12 +252,35 @@ function skipOffscreenStockBody(vehicle: RaceVehicle, scale: Vector2, viewport?:
 
 // Vehicle-local +X points forward. Keep the bright strip across the bumper
 // and let the additive night layer supply the surrounding light.
-function paintBrakeLenses(graphics: Phaser.GameObjects.Graphics, anchors: readonly Vector2[]): void {
+function paintBrakeLenses(graphics: Phaser.GameObjects.Graphics, anchors: readonly Vector2[], bodyOpacity: number): void {
   const { depth, span, coreDepth, coreSpan } = BRAKE_LENS
-  graphics.fillStyle(BRAKE_LENS.color, 1)
+  const opacity = Math.max(MIN_BRAKE_LENS_OPACITY, bodyOpacity)
+  graphics.fillStyle(BRAKE_LENS.color, opacity)
   for (const { x, y } of anchors) graphics.fillRect(x - depth * LENS_CENTER, y - span * LENS_CENTER, depth, span)
-  graphics.fillStyle(BRAKE_LENS.coreColor, 1)
+  graphics.fillStyle(BRAKE_LENS.coreColor, opacity)
   for (const { x, y } of anchors) graphics.fillRect(x - coreDepth * LENS_CENTER, y - coreSpan * LENS_CENTER, coreDepth, coreSpan)
+}
+
+function overlapBody(vehicle: RaceVehicle, scale: Vector2, skin?: VehicleSkinId): VehicleOverlapBody | undefined {
+  const bounds = skin ? vehicleSkinBounds(vehicle.car, skin) : STOCK_BODY_BOUNDS.get(vehicle.car)
+  return bounds && { vehicle, scale, bounds }
+}
+
+function rivalBodyOpacity(
+  vehicle: RaceVehicle, scale: Vector2, vehicles: readonly RaceVehicle[], index: number, player: VehicleOverlapBody | undefined,
+): number {
+  if (vehicle.player || !vehicle.grounded || vehicles.length <= 1) return 1
+  const body = overlapBody(vehicle, scale)
+  if (!body) return 1
+  let fade = player ? vehicleBodyOverlap(body, player) * PLAYER_OVERLAP_FADE : 0
+  // Only the later sprite fades when two AI bodies cover each other.
+  for (let earlier = 0; earlier < index && fade < RIVAL_OVERLAP_FADE; earlier++) {
+    const other = vehicles[earlier]
+    if (!other?.grounded || other.player) continue
+    const earlierBody = overlapBody(other, vehicleRenderScale(other))
+    if (earlierBody) fade = Math.max(fade, vehicleBodyOverlap(body, earlierBody) * RIVAL_OVERLAP_FADE)
+  }
+  return 1 - fade
 }
 
 export function renderVehicles(
@@ -260,22 +290,25 @@ export function renderVehicles(
   painter?: VehicleBodyPainter,
   { playerSkin, viewport }: { playerSkin?: VehicleSkinId | undefined; viewport?: WorldBounds | undefined } = {},
 ): void {
-  for (const vehicle of vehicles) {
+  const player = vehicles.length > 1 ? vehicles.find(vehicle => vehicle.player && vehicle.grounded) : undefined
+  const playerBody = player ? overlapBody(player, vehicleRenderScale(player), playerSkin) : undefined
+  vehicles.forEach((vehicle, index) => {
     const scale = vehicleScaleOnPath(vehicle, path)
-    if (skipOffscreenStockBody(vehicle, scale, viewport, painter)) continue
-    const { x: scaleX, y: scaleY } = scale
+    if (skipOffscreenStockBody(vehicle, scale, viewport, painter)) return
+    const opacity = rivalBodyOpacity(vehicle, scale, vehicles, index, playerBody)
+    const pose = { angle: vehicle.angle, scaleX: scale.x, scaleY: scale.y, depth: graphics.depth }
     const painted = vehicle.player && painter?.drawPlayer
-      ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, { angle: vehicle.angle, scaleX, scaleY, depth: graphics.depth, moving: Math.abs(vehicle.speed) > 5, speed: vehicle.speed })
-      : painter?.draw(vehicle.car, vehicle.x, vehicle.y, { angle: vehicle.angle, scaleX, scaleY, depth: graphics.depth })
-    if (painted && !vehicle.braking) continue
+      ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, { ...pose, moving: Math.abs(vehicle.speed) > PLAYER_ART_MOTION_THRESHOLD, speed: vehicle.speed })
+      : painter?.draw(vehicle.car, vehicle.x, vehicle.y, opacity < 1 ? { ...pose, opacity } : pose)
+    if (painted && !vehicle.braking) return
     graphics.save()
     graphics.translateCanvas(vehicle.x, vehicle.y)
     graphics.rotateCanvas(vehicle.angle)
-    graphics.scaleCanvas(scaleX, scaleY)
-    if (!painted) drawVehicleBody(graphics, vehicle.car, vehicle.braking, 1)
-    else paintBrakeLenses(graphics, resolveVehicleLightAnchors(vehicle.car, vehicle.player ? playerSkin : undefined).taillights)
+    graphics.scaleCanvas(scale.x, scale.y)
+    if (!painted) drawVehicleBody(graphics, vehicle.car, vehicle.braking, opacity)
+    else paintBrakeLenses(graphics, resolveVehicleLightAnchors(vehicle.car, vehicle.player ? playerSkin : undefined).taillights, opacity)
     graphics.restore()
-  }
+  })
 }
 
 /** Draw a compact pair of exhaust flames in the same pose transform as the car. */

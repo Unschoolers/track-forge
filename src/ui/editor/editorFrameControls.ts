@@ -1,6 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
 import type { EditorCommand } from '@/domain/editor/editorState'
-import type { EditorCameraAction } from '@/domain/editor/editorGeometry'
+import { circuitWithinSnapRange, type EditorCameraAction } from '@/domain/editor/editorGeometry'
 import { analyzeTrack } from '@/domain/track/trackDiagnostics'
 import type { TrackDiagnostic } from '@/domain/track/trackDiagnostics'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -184,12 +184,28 @@ function issueStatus(
   return panel
 }
 
+type EditorStatusState = Pick<AppSnapshot, 'currentTrack' | 'editor' | 'notice'> & Partial<Pick<AppSnapshot, 'editorUi'>>
+
+function drawingHint({ editor, editorUi, notice }: EditorStatusState): string | undefined {
+  if (editorUi?.tool !== 'draw' || notice) return
+  if (!editor.points.length) return editor.routeKind === 'circuit' ? 'Draw your first turn' : 'Swipe to draw your first stretch of road'
+  if (editor.history.at(-1)?.points.length !== 0 || editor.routeKind !== 'circuit' || circuitWithinSnapRange(editor.points)) return
+  if (editor.splits.length || editor.points.some(point => point.structure)) return
+  return 'Continue the road to the checkered marker'
+}
+
 export function createEditorStatus(
-  state: Pick<AppSnapshot, 'currentTrack' | 'editor' | 'notice'> & Partial<Pick<AppSnapshot, 'editorUi'>>,
+  state: EditorStatusState,
   geometry: TrackGeometry,
   camera: EditorFrameActions['camera'],
 ): HTMLElement {
   if (isSharedTrack(state.currentTrack)) return standardStatus(state)
+  const hint = drawingHint(state)
+  if (hint) {
+    const panel = element('div', 'status-pill', hint)
+    panel.setAttribute('role', 'status')
+    return panel
+  }
   const issues = editorIssues(state, geometry.path)
   const action = state.editorUi?.cameraRequest?.action
   if (issues.length) return issueStatus(issues, typeof action === 'object' ? action.issueIndex : 0, state.notice, camera)
@@ -197,7 +213,7 @@ export function createEditorStatus(
 }
 
 function standardStatus(
-  state: Pick<AppSnapshot, 'currentTrack' | 'editor' | 'notice'> & Partial<Pick<AppSnapshot, 'editorUi'>>,
+  state: EditorStatusState,
 ): HTMLElement {
   const status = element(
     'div',

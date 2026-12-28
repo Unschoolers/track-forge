@@ -1,4 +1,6 @@
 import type Phaser from 'phaser'
+import { batchVisibility } from './raceTerrainChunks'
+import { filterStaticWorldTexture } from './staticWorldFiltering'
 import { LampSpacingIndex } from '@/phaser/rendering/lampSpacingIndex'
 export { LampSpacingIndex }
 import type { Vector2 } from '@/domain/model'
@@ -176,7 +178,14 @@ export function buildLampLights(
 }
 
 const LIT_POST = { base: 0x68757a, opacity: .62, radius: 1.45, width: 2.2, steel: 0x7b8790 }
-const DAY_POST = { base: 0x242d30, opacity: 1, radius: 2.2, width: 3.4, steel: 0x4a5558 }
+const DAY_POST = { base: 0x202c32, opacity: 1, radius: 2.75, width: 2.6, steel: 0x34424c }
+const POST_HIGHLIGHT = { width: .95, offset: .48, color: 0xb3c0c6, alpha: .9 }
+const FLOODLIGHT = {
+  crossbar: { width: 4.6, halfSpan: 3.8, color: 0x1a252d },
+  panel: { innerOffset: .4, outerInset: .48, widthInset: 1.2, color: 0x52616d },
+  rim: { width: 1.35, rise: 1, color: 0xa2b2b7 },
+  lens: { defaultTint: 0xffe4a3, defaultRadius: 3.2, tintedRadius: 2.6 },
+}
 
 const POST_SHADOW = { color: 0x17201c, alpha: .24, width: 3.2 } as const
 const BODY_TEXTURE = 'trackforge-race-lamp-body'
@@ -184,6 +193,23 @@ const BODY_SIZE = 16
 // A tiny body can use substantially more texels per world unit than the road
 // atlas. This preserves the original outlines even when the countdown zooms.
 const BODY_DENSITY = 16
+
+// Crossbar, split housings and a sunlit upper lip share one cached sprite.
+// The centre stays registered with the night halo and wet-road reflection.
+function paintFloodlight(graphics: Phaser.GameObjects.Graphics, top: Vector2): void {
+  const { x, y } = top
+  const { crossbar, panel, rim } = FLOODLIGHT
+  graphics.lineStyle(crossbar.width, crossbar.color)
+  graphics.lineBetween(x - crossbar.halfSpan, y, x + crossbar.halfSpan, y)
+  for (const side of [-1, 1]) {
+    const start = x + side * panel.innerOffset
+    const end = x + side * (crossbar.halfSpan - panel.outerInset)
+    graphics.lineStyle(crossbar.width - panel.widthInset, panel.color)
+    graphics.lineBetween(start, y, end, y)
+    graphics.lineStyle(rim.width, rim.color)
+    graphics.lineBetween(start, y - rim.rise, end, y - rim.rise)
+  }
+}
 
 function renderLampBody(graphics: Phaser.GameObjects.Graphics, position: Vector2, night: boolean, fixtureTint?: number): void {
   const style = night ? LIT_POST : DAY_POST
@@ -193,8 +219,15 @@ function renderLampBody(graphics: Phaser.GameObjects.Graphics, position: Vector2
   graphics.fillCircle(position.x, position.y, style.radius)
   graphics.lineStyle(style.width, style.steel, 1)
   graphics.lineBetween(position.x, position.y, top.x, top.y)
-  graphics.fillStyle(night ? fixtureTint ?? 0xffe4a3 : 0xd8dde0, 1)
-  graphics.fillCircle(top.x, top.y, night && fixtureTint === undefined ? 3.2 : 2.6)
+  const { width, offset, color, alpha } = POST_HIGHLIGHT
+  graphics.lineStyle(width, color, alpha)
+  graphics.lineBetween(position.x + offset, position.y - offset, top.x + offset, top.y - offset)
+  paintFloodlight(graphics, top)
+  if (night) {
+    const { defaultTint, defaultRadius, tintedRadius } = FLOODLIGHT.lens
+    graphics.fillStyle(fixtureTint ?? defaultTint, 1)
+    graphics.fillCircle(top.x, top.y, fixtureTint === undefined ? defaultRadius : tintedRadius)
+  }
 }
 
 export function renderLampPosts(
@@ -225,6 +258,7 @@ export function prepareRaceLampBody(scene: Phaser.Scene, night: boolean, fixture
     graphics.destroy()
   }
   if (!scene.textures.exists(key)) throw new Error('Could not create race lamp body texture')
+  filterStaticWorldTexture(scene.textures.get(key))
   scene.events.once('shutdown', () => scene.textures.remove(key))
   return key
 }
@@ -249,8 +283,5 @@ export function createRaceLampPostBatch(scene: Phaser.Scene, posts: readonly Lam
     images.push(scene.add.image(post.position.x, post.position.y, key)
       .setDepth(WORLD_RENDER_DEPTH.lamp).setDisplaySize(BODY_SIZE, BODY_SIZE))
   }
-  return {
-    get visible() { return images[0]?.visible ?? false },
-    setVisible(visible: boolean) { for (const image of images) image.setVisible(visible) },
-  }
+  return batchVisibility(images)
 }

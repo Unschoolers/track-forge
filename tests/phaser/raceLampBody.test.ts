@@ -30,7 +30,7 @@ function createScene() {
     graphics, images, remove, once, add,
     scene: {
       add: { image: add, graphics: vi.fn(() => graphics) },
-      textures: { exists: vi.fn(() => true), remove }, events: { once },
+      textures: { exists: vi.fn(() => true), get: vi.fn(() => ({ source: [] })), remove }, events: { once },
     } as unknown as Phaser.Scene,
   }
 }

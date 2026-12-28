@@ -1,3 +1,4 @@
+import { paintMeadowUndergrowth } from './meadowUndergrowth'
 import { getGrassTexture } from '@/presentation/environments/grass'
 import { getMeadowBitmapArt, paintBitmapGround } from './meadowBitmapArt'
 import { GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
@@ -19,6 +20,8 @@ export function getGrassTileImage(variant: number, night: boolean, overlayOnly =
   if (!context) throw new Error('Canvas 2D is unavailable for grass tile rendering')
   if (art) {
     paintBitmapGround(context, art, variant, GRASS_TILE_PADDING, overlayOnly)
+    const leaves = art.patches[2]
+    if (leaves) paintMeadowUndergrowth(context, leaves, variant, night, GRASS_TILE_PADDING)
     images.set(key, canvas)
     return canvas
   }

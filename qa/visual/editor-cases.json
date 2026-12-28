@@ -1,0 +1,6 @@
+[
+  { "id": "meadow", "editor": "grass", "size": "portrait" },
+  { "id": "harbor", "editor": "cityscape", "size": "phone", "surface": "mixed" },
+  { "id": "dunes", "editor": "desert", "size": "portrait", "surface": "dirt" },
+  { "id": "playroom", "editor": "kids-room", "size": "phone", "input": "mouse", "surface": "ice" }
+]

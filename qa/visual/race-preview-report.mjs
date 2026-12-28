@@ -6,6 +6,7 @@ const METRICS = [
   ['CPU frame', 'cpuFrameMs'], ['Frame interval', 'frameIntervalMs'], ['Race update', 'raceUpdateMs'],
   ['Simulation', 'simulationMs'], ['Render submission', 'renderSubmissionMs'],
 ]
+const MS_PER_SECOND = 1000
 const NUMBER_PRECISION = 2
 const JSON_INDENT = 2
 const PERCENTILES = ['p50', 'p95', 'p99']
@@ -95,10 +96,7 @@ function comparisonNote(baseline, reasons, compare) {
   return '<p>Track fingerprint, capture settings and starting grid match. Small differences in actual path position and race timing can still occur.</p>'
 }
 
-function html(current, baseline) {
-  const reasons = baseline ? mismatchReasons(current, baseline) : []
-  const compare = Boolean(baseline && !reasons.length && completePerformance(current) && completePerformance(baseline))
-  return `<!doctype html>
+const REPORT_HEAD = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wheeligans race review</title>
 <style>
 *{box-sizing:border-box}
@@ -109,6 +107,7 @@ p,caption,dt,small,figcaption{color:#b9c0cb}a{color:#ffb456}section{margin:24px 
 .captures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:20px}
 .captures article{background:#20252d;padding:14px;border-radius:10px;min-width:0}
 .captures img,.frames img{width:100%;height:auto;display:block;border-radius:5px}
+.batch img{max-height:420px;object-fit:contain}.batch article{overflow-wrap:anywhere}
 dl{display:grid;grid-template-columns:minmax(110px,1fr) minmax(120px,1fr);gap:6px 12px}dd{margin:0;overflow-wrap:anywhere}
 .frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}figure{margin:0}
 .warning{color:#ffb456;font-weight:600}.scroll{overflow-x:auto}
@@ -116,10 +115,33 @@ table{width:100%;border-collapse:collapse;background:#20252d;border-radius:8px}
 th,td{padding:8px 12px;text-align:right;border-bottom:1px solid #363b44}th:first-child{text-align:left}
 small{display:block;font-size:12px}caption{text-align:left;padding:8px 0}figcaption{font-size:12px;padding-top:4px}
 </style></head><body><main>
-<h1>Race review · ${escapeHtml(current.scenario.track)}</h1>${comparisonNote(baseline, reasons, compare)}
+`
+
+function batchCard(item) {
+  const id = escapeHtml(item.id)
+  const title = `<h2>${id} · ${number(item.elapsedMs / MS_PER_SECOND)} s</h2>`
+  if (!item.ok) return `<article>${title}<p class="warning">${escapeHtml(item.error)}</p><a href="${id}/failure.txt">Failure details</a></article>`
+  return `<article>${title}<a href="${id}/index.html"><img loading="lazy" src="${id}/final.png" alt="${id} gameplay frame">Open race report</a></article>`
+}
+
+export async function writeBatchReport(output, { workers, cases }) {
+  const passed = cases.filter(item => item.ok).length
+  const html = `${REPORT_HEAD}<h1>Race previews · ${passed} of ${cases.length} passed</h1>
+<p>${workers} concurrent slot(s) · <a href="batch.json">Batch results</a></p>
+<div class="captures batch">${cases.map(batchCard).join('')}</div></main></body></html>\n`
+  await Promise.all([
+    writeFile(join(output, 'batch.json'), `${JSON.stringify({ workers, cases }, null, JSON_INDENT)}\n`),
+    writeFile(join(output, 'index.html'), html),
+  ])
+}
+
+function html(current, baseline) {
+  const reasons = baseline ? mismatchReasons(current, baseline) : []
+  const compare = Boolean(baseline && !reasons.length && completePerformance(current) && completePerformance(baseline))
+  return `${REPORT_HEAD}<h1>Race review · ${escapeHtml(current.scenario.track)}</h1>${comparisonNote(baseline, reasons, compare)}
 <div class="captures">${baseline ? capturePanel('Baseline', 'baseline.png', baseline) : ''}${capturePanel('Candidate', 'final.png', current)}</div>
-<section><h2>Performance diagnostic</h2><p>Browser measurements from a short sample; CPU frame excludes asynchronous GPU work. Headless/software rendering and frame capture can affect timings. This is not device FPS certification.</p>
-<div class="scroll">${performanceTable(current, baseline, compare)}</div></section>
+${current.workers > 1 ? '<p>Parallel capture. Use --workers 1 for performance measurements.</p>' : `<section><h2>Performance diagnostic</h2><p>Browser measurements from a short sample; CPU frame excludes asynchronous GPU work. Headless/software rendering and frame capture can affect timings. This is not device FPS certification.</p>
+<div class="scroll">${performanceTable(current, baseline, compare)}</div></section>`}
 ${framePanel(current.frames ?? [])}<p><a href="report.json">Raw report JSON</a></p></main></body></html>\n`
 }
 
@@ -131,5 +153,20 @@ export async function writeReport(output, manifest, baselineDirectory) {
   await Promise.all([
     writeFile(join(output, 'report.json'), `${JSON.stringify(manifest, null, JSON_INDENT)}\n`),
     writeFile(join(output, 'index.html'), html(manifest, baseline)),
+  ])
+}
+
+export async function writeEditorReport(output, manifest) {
+  const frames = [['blank', 'New track'], ['first-turn', 'First swipe'], ['circuit', 'Closed circuit'], ['props', 'Scenery'], ['final', 'Race']]
+  const tiles = frames.map(([name, title]) => `<article><h2>${title}</h2><a href="${name}.png"><img src="${name}.png" alt="${title}"></a></article>`)
+  const { editor, surface, input, points, checkpoints, choices, race } = manifest
+  const checkpointLabel = checkpoints.length === 1 ? 'checkpoint' : 'checkpoints'
+  const html = `${REPORT_HEAD}<h1>Track builder · ${escapeHtml(editor)}</h1>
+<p>${escapeHtml(surface)} · ${escapeHtml(input)} · ${escapeHtml(points)} points · ${checkpoints.length} ${checkpointLabel} · ${choices.length} scenery controls</p>
+<p>Race at ${number(race.elapsed)} s · ${escapeHtml(race.surface)} · steering active in ${escapeHtml(race.steerSamples)} of ${escapeHtml(race.runningSamples)} samples</p>
+<div class="captures batch">${tiles.join('')}</div><p><a href="report.json">Raw report JSON</a></p></main></body></html>\n`
+  await Promise.all([
+    writeFile(join(output, 'report.json'), `${JSON.stringify(manifest, null, JSON_INDENT)}\n`),
+    writeFile(join(output, 'index.html'), html),
   ])
 }

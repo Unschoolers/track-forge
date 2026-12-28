@@ -16,31 +16,50 @@ import { equippedVehicleSkin, isStudioSkinId, matchesVehicleSkin, MONSTER_TRUCK_
 import { MonsterTruckTreads } from './monsterTruckTreads'
 import { createGhostVehicleArtwork } from './ghostVehicleArtwork'
 
-export const REPLAY_GHOST_ALPHA = .42
+const REFLECTION_DEPTH_RANGE = 0.1
+const REFLECTION_ORDINAL_OFFSET = 0.5
+const HALF_BODY_WIDTH = 0.5
 
 /** A test drive only changes this scene's staged body. The next race reads ownership again. */
 export function racePlayerSkin(car: CarId, ownership: VehicleSkinOwnership | undefined, trial?: VehicleSkinId): VehicleSkinId | undefined {
   return matchesVehicleSkin(trial, car) ? trial : equippedVehicleSkin(ownership, car)
 }
 
-interface PaintedVehiclePose {
-  readonly y: number
+interface VehicleSpritePose {
   readonly angle: number
   readonly scaleX: number
   readonly scaleY: number
   readonly depth: number
+}
+
+interface PaintedVehiclePose extends VehicleSpritePose {
+  readonly y: number
   readonly skinId?: VehicleSkinId | undefined
   readonly neonColor?: PaintColor | undefined
   readonly slot?: number | undefined
+}
+
+interface StockVehicleSpritePose extends VehicleSpritePose {
+  readonly opacity?: number | undefined
+}
+
+interface VehicleBodyOptions extends StockVehicleSpritePose {
+  readonly skin?: SeasonalVehicleBitmap | undefined
+  readonly paint?: PaintChoice | undefined
+  readonly moving?: boolean | undefined
+  readonly neon?: PaintColor | undefined
+  readonly finish?: ShopAppearance['finish'] | undefined
+  readonly ghost?: boolean | undefined
+  readonly treadSpeed?: number | undefined
 }
 
 export interface VehicleBodyPainter {
   drawGhost?(pose: GhostPose, scale: number, depth: number): boolean
   /** The stock bitmap can be skipped outside its artwork bounds without changing body order. */
   skipStockBody?(car: CarId): void
-  draw(car: CarId, x: number, y: number, options: { angle: number; scaleX: number; scaleY: number; depth: number }): boolean
+  draw(car: CarId, x: number, y: number, options: StockVehicleSpritePose): boolean
   drawPaint?(car: CarId, paint: PaintChoice, x: number, options: PaintedVehiclePose): boolean
-  drawPlayer?(car: CarId, x: number, y: number, options: { angle: number; scaleX: number; scaleY: number; depth: number; moving?: boolean | undefined; speed?: number | undefined }): boolean
+  drawPlayer?(car: CarId, x: number, y: number, options: VehicleSpritePose & { moving?: boolean | undefined; speed?: number | undefined }): boolean
 }
 
 const skinTextureKey = (skin: SeasonalVehicleBitmap): string => `trackforge-vehicle-${skin.id.replace(':', '-')}`
@@ -290,8 +309,8 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     this.rarityEffects?.beginFrame(deltaSeconds, running)
   }
 
-  draw(car: CarId, x: number, y: number, { angle, scaleX, scaleY, depth }: { angle: number; scaleX: number; scaleY: number; depth: number }): boolean {
-    return this.drawBody(car, x, y, { angle, scaleX, scaleY, depth })
+  draw(car: CarId, x: number, y: number, pose: StockVehicleSpritePose): boolean {
+    return this.drawBody(car, x, y, pose)
   }
 
   skipStockBody(car: CarId): void {
@@ -306,11 +325,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     return this.drawBody(car, x, y, { angle, scaleX, scaleY, depth, skin: this.matchSkin(car, skinId), paint, moving: true })
   }
 
-  drawPlayer(car: CarId, x: number, y: number, { angle, scaleX, scaleY, depth, moving = true, speed }: {
-    angle: number
-    scaleX: number
-    scaleY: number
-    depth: number
+  drawPlayer(car: CarId, x: number, y: number, { angle, scaleX, scaleY, depth, moving = true, speed }: VehicleSpritePose & {
     moving?: boolean | undefined
     speed?: number | undefined
   }): boolean {
@@ -326,38 +341,36 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const { paint, skin: skinId } = appearance
     const skin = this.matchSkin(pose.car, skinId)
     if (this.ghostKey !== `trackforge-ghost-${skin?.id ?? pose.car}`) return false
-    return this.drawBody(pose.car, pose.x, pose.y, { angle: pose.angle, scaleX: scale, scaleY: scale, depth, skin, paint, moving: false, alpha: REPLAY_GHOST_ALPHA })
+    // The staged ghost silhouette already carries its own opacity.
+    return this.drawBody(pose.car, pose.x, pose.y, { angle: pose.angle, scaleX: scale, scaleY: scale, depth, skin, paint, ghost: true })
   }
 
-  private drawBody(car: CarId, x: number, y: number, { angle, scaleX, scaleY, depth, skin: renderedSkin, paint = 'factory', moving = false, neon, finish, alpha = 1, treadSpeed }: {
-    angle: number
-    scaleX: number
-    scaleY: number
-    depth: number
-    skin?: SeasonalVehicleBitmap | undefined
-    paint?: PaintChoice | undefined
-    moving?: boolean | undefined
-    neon?: PaintColor | undefined
-    finish?: ShopAppearance['finish'] | undefined
-    alpha?: number | undefined
-    treadSpeed?: number | undefined
-  }): boolean {
+  private drawBody(car: CarId, x: number, y: number, options: VehicleBodyOptions): boolean {
     if (!this.available.has(car)) return false
-    const ghost = alpha < 1
-    const key = ghost ? bodyKey(car, paint, renderedSkin) : this.stagedBodyKey(car, paint, renderedSkin, finish)
-    const bounds = this.bodyBounds(car, renderedSkin)
-    const sprite = this.acquireSprite(x, y, key, depth, alpha)
+    const { angle, scaleX, scaleY, depth, skin, paint = 'factory', finish, opacity = 1, ghost = false } = options
+    const key = ghost ? bodyKey(car, paint, skin) : this.stagedBodyKey(car, paint, skin, finish)
+    const bounds = this.bodyBounds(car, skin)
+    const sprite = this.acquireSprite(x, y, key, depth, ghost)
     sprite.setOrigin(-bounds.x / bounds.width, 0.5)
       .setPosition(x, y).setRotation(angle)
       .setDisplaySize(bounds.width * scaleX, bounds.height * scaleY)
-      .setAlpha(ghost ? 1 : alpha).setVisible(true)
-    if (ghost) return true
-    if (renderedSkin?.id === MONSTER_TRUCK_SKIN_ID && treadSpeed !== undefined) this.treads?.draw(sprite, key, treadSpeed)
-    this.reflections?.draw(key, sprite, depth - 0.1 / (this.bodyOrdinal + 0.5), alpha)
-    if (!renderedSkin && !neon) return true
-    const effectPose = { x: x + Math.cos(angle) * (bounds.x + bounds.width / 2) * scaleX, y: y + Math.sin(angle) * (bounds.x + bounds.width / 2) * scaleX, angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX / 2, depth }
-    this.drawPaintEffects(effectPose, moving, renderedSkin?.id, neon)
+      .setAlpha(opacity).setVisible(true)
+    if (!ghost) this.drawBodyEffects(sprite, key, bounds, options, opacity)
     return true
+  }
+
+  private drawBodyEffects(sprite: Phaser.GameObjects.Image, key: string, bounds: ReturnType<typeof vehicleBitmapBounds>, options: VehicleBodyOptions, opacity: number): void {
+    const { angle, scaleX, scaleY, depth, skin, neon, moving, treadSpeed } = options
+    if (skin?.id === MONSTER_TRUCK_SKIN_ID && treadSpeed !== undefined) this.treads?.draw(sprite, key, treadSpeed)
+    this.reflections?.draw(key, sprite, depth - REFLECTION_DEPTH_RANGE / (this.bodyOrdinal + REFLECTION_ORDINAL_OFFSET), opacity)
+    if (!skin && !neon) return
+    const centerOffset = (bounds.x + bounds.width * HALF_BODY_WIDTH) * scaleX
+    const effectPose: PaintEffectPose = {
+      x: sprite.x + Math.cos(angle) * centerOffset, y: sprite.y + Math.sin(angle) * centerOffset,
+      angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX * HALF_BODY_WIDTH, depth,
+    }
+    if (skin) this.rarityEffects?.drawLegendarySkin(effectPose, Boolean(moving), skin.id)
+    if (neon) this.rarityEffects?.drawNeon(effectPose, neon)
   }
 
   private bodyBounds(car: CarId, skin: SeasonalVehicleBitmap | undefined) {
@@ -373,8 +386,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   }
 
   /** Acquire and order a reusable body; ghosts always sit below solid bodies. */
-  private acquireSprite(x: number, y: number, key: string, depth: number, alpha: number): Phaser.GameObjects.Image {
-    const ghost = alpha < 1
+  private acquireSprite(x: number, y: number, key: string, depth: number, ghost: boolean): Phaser.GameObjects.Image {
     const litKey = ghost ? undefined : this.litBodyKeys.get(key)
     const renderedKey = ghost ? this.ghostKey ?? key : litKey ?? key
     let sprite = this.sprites[this.used]
@@ -391,11 +403,6 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     if (sprite.texture.key !== renderedKey) sprite.setTexture(renderedKey)
     if (this.sun) sprite.setLighting(litKey !== undefined)
     return sprite
-  }
-
-  private drawPaintEffects(pose: PaintEffectPose, moving: boolean, skin: VehicleSkinId | undefined, neon: PaintColor | undefined): void {
-    if (skin !== undefined) this.rarityEffects?.drawLegendarySkin(pose, moving, skin)
-    if (neon) this.rarityEffects?.drawNeon(pose, neon)
   }
 
   endFrame(): void {

@@ -10,7 +10,8 @@ vi.mock('phaser', () => ({
     Scenes: { Events: { SHUTDOWN: 'shutdown' } },
   },
 }))
-vi.mock('@/phaser/rendering/bridgeRenderer', () => ({
+vi.mock(import('@/phaser/rendering/bridgeRenderer'), async importOriginal => ({
+  ...await importOriginal(),
   buildBridgePresentation: () => [],
   bridgeRenderPasses: () => ({ underlay: [], rampApproach: [], deck: [], walls: [] }),
   chunkBridgePrimitives: () => [],
@@ -60,7 +61,27 @@ function touchSteering(canvas: HTMLCanvasElement, type: string, x: number): void
   canvas.dispatchEvent(event)
 }
 
-afterEach(() => document.body.replaceChildren())
+afterEach(() => {
+  document.body.replaceChildren()
+  vi.unstubAllGlobals()
+})
+
+function signAtlasFixture() {
+  vi.stubGlobal('Path2D', class {})
+  const context = {
+    save: vi.fn(), restore: vi.fn(), translate: vi.fn(), scale: vi.fn(), beginPath: vi.fn(),
+    roundRect: vi.fn(), fill: vi.fn(), stroke: vi.fn(),
+    createLinearGradient: () => ({ addColorStop: vi.fn() }),
+  }
+  const sheet = { getContext: () => context, add: vi.fn(() => true), refresh: vi.fn() }
+  const textures = { createCanvas: vi.fn(() => sheet), remove: vi.fn(), exists: () => false }
+  const image = vi.fn(() => ({
+    visible: true, setVisible(value: boolean) { this.visible = value },
+    setDepth: vi.fn().mockReturnThis(), setRotation: vi.fn().mockReturnThis(),
+    setDisplaySize: vi.fn().mockReturnThis(), setFlipX: vi.fn().mockReturnThis(),
+  }))
+  return { textures, sheet, image }
+}
 
 function createScene(controls: RaceInputController, session: Pick<RaceSessionPort, 'snapshot'>, steeringSensitivity?: 0.75 | 1 | 1.5, pixelRatio = 1) {
   const canvas = document.createElement('canvas')
@@ -71,8 +92,8 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
   const controller = { snapshot: () => ({ currentTrack: track, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
   const trackGeometry = buildTrackGeometry(track)
   const geometry = { get: () => trackGeometry }
-  // Keep the actual roadside renderer active in this scene fixture. Its static
-  // boards use Phaser path primitives and participate in viewport culling.
+  // Exercise the real sign renderer and scene lifecycle without a WebGL context.
+  const signs = signAtlasFixture()
   const createGraphics = () => ({
     depth: 0, visible: true,
     setDepth(depth: number) { this.depth = depth; return this },
@@ -92,18 +113,19 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
     setBackgroundColor: vi.fn(),
     setZoom(zoom: number) { this.zoom = zoom },
   }
-  let shutdown: (() => void) | undefined
+  const shutdown: (() => void)[] = []
   const scene = new RaceScene(controller as never, session as never, controls, { geometry: geometry as never, racePerformance: undefined, frameDiagnostics: undefined, renderPixelRatio: () => pixelRatio })
   Object.assign(scene, {
     game: { canvas },
-    add: { graphics: createGraphics },
+    textures: signs.textures,
+    add: { graphics: createGraphics, image: signs.image },
     cameras: { main: camera },
-    events: { once: (_event: string, callback: () => void, context: unknown) => { shutdown = callback.bind(context) } },
+    events: { once: (_event: string, callback: () => void, context: unknown) => { shutdown.push(callback.bind(context)) } },
     input: { on: vi.fn(), off: vi.fn() },
     scale: { width: 2000 },
   })
   scene.create()
-  return { canvas, camera, scene, shutdown: () => shutdown?.() }
+  return { canvas, camera, scene, signs, shutdown: () => { for (const close of shutdown.splice(0)) close() } }
 }
 
 function recoverySession() {
@@ -248,6 +270,22 @@ describe('race canvas steering', () => {
       touchSteering(canvas, 'pointermove', 168)
       expect(controls.snapshot().steering).toBe(1)
     } finally { binding.destroy() }
+  })
+
+  it('shares four turn glyphs across every sign and retires the sheet on rematch', () => {
+    const { session } = recoverySession()
+    const { signs, shutdown, scene } = createScene(new RaceInputController(), session)
+    try {
+      expect(signs.textures.createCanvas).toHaveBeenCalledWith('race-turn-signs', 256, 256)
+      expect(signs.sheet.add).toHaveBeenCalledTimes(4)
+      expect(signs.sheet.refresh).toHaveBeenCalledOnce()
+      expect(signs.image).toHaveBeenCalled()
+      shutdown()
+      expect(signs.textures.remove).toHaveBeenCalledWith('race-turn-signs')
+      scene.create()
+      expect(signs.sheet.refresh).toHaveBeenCalledTimes(2)
+    } finally { shutdown() }
+    expect(signs.textures.remove).toHaveBeenCalledTimes(2)
   })
 
   it('renders static trees once per race, even when the camera moves and zooms', () => {
