@@ -54,12 +54,18 @@ function performanceTable(current, baseline, compare) {
     <thead><tr><th scope="col">Stage</th>${PERCENTILES.map(p => `<th scope="col">${p}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`
 }
 
+function captureDetails(report) {
+  return [
+    ['Source', report.revision ? `${report.revision.commit}${report.revision.dirty ? ' (local changes)' : ''}` : 'External dev server / unknown revision'],
+    ['Browser / capture', `${report.browserVersion ?? 'unknown'} / ${report.captureFrames ?? 'unknown'} frames retained${report.software ? ' (forced software)' : ''}`],
+  ]
+}
+
 function details(report) {
   const { scenario, result, performance } = report
   const items = [
     ['Track', scenario.track], ['Lighting / weather', `${scenario.lighting} / ${scenario.weather}`], ['Quality / seed', `${scenario.quality} / ${scenario.seed}`],
-    ['Source', report.revision ? `${report.revision.commit}${report.revision.dirty ? ' (local changes)' : ''}` : 'External dev server / unknown revision'],
-    ['Browser / capture', `${report.browserVersion ?? 'unknown'} / ${report.captureFrames ?? 'unknown'} frames retained${report.software ? ' (forced software)' : ''}`],
+    ...captureDetails(report),
     ['Viewport', `${scenario.viewport.width} × ${scenario.viewport.height}`], ['Elapsed', `${number(result.elapsed)} s`],
     ['Path index', result.pathIndex], ['Player position (world)', `${number(result.x)}, ${number(result.y)}`], ['Race position / lap', `${result.position} / ${result.lap ?? '—'}`],
     ['Starting grid', grid(result.grid)], ['Target reached', result.targetReached ? 'Yes' : 'No'],
@@ -157,13 +163,20 @@ export async function writeReport(output, manifest, baselineDirectory) {
 }
 
 export async function writeEditorReport(output, manifest) {
-  const frames = [['blank', 'New track'], ['first-turn', 'First swipe'], ['circuit', 'Closed circuit'], ['props', 'Scenery'], ['final', 'Race']]
+  const { editor, surface, input, points, checkpoints, choices, race, testDrive, launch } = manifest
+  const frames = testDrive
+    ? [['draft', 'Unsaved draft'], ['final', 'Test drive'], ['return-to-editor', 'Back in the editor']]
+    : [['blank', 'New track'], ['first-turn', 'First swipe'], ['circuit', 'Closed circuit'], ['props', 'Scenery'], ['final', 'Race']]
+  if (launch === 'drag') frames.splice(1, 0, ['start-preview', 'Drive from here preview'])
   const tiles = frames.map(([name, title]) => `<article><h2>${title}</h2><a href="${name}.png"><img src="${name}.png" alt="${title}"></a></article>`)
-  const { editor, surface, input, points, checkpoints, choices, race } = manifest
   const checkpointLabel = checkpoints.length === 1 ? 'checkpoint' : 'checkpoints'
+  const draftDetail = testDrive ? `${escapeHtml(testDrive)} road` : `${choices.length} scenery controls`
+  const driveDetail = testDrive
+    ? `Test drive at ${number(race.elapsed)} s · ${escapeHtml(race.surface)}`
+    : `Race at ${number(race.elapsed)} s · ${escapeHtml(race.surface)} · steering active in ${escapeHtml(race.steerSamples)} of ${escapeHtml(race.runningSamples)} samples`
   const html = `${REPORT_HEAD}<h1>Track builder · ${escapeHtml(editor)}</h1>
-<p>${escapeHtml(surface)} · ${escapeHtml(input)} · ${escapeHtml(points)} points · ${checkpoints.length} ${checkpointLabel} · ${choices.length} scenery controls</p>
-<p>Race at ${number(race.elapsed)} s · ${escapeHtml(race.surface)} · steering active in ${escapeHtml(race.steerSamples)} of ${escapeHtml(race.runningSamples)} samples</p>
+<p>${escapeHtml(surface)} · ${escapeHtml(input)} · ${escapeHtml(points)} points · ${checkpoints.length} ${checkpointLabel} · ${draftDetail}</p>
+<p>${driveDetail}</p>
 <div class="captures batch">${tiles.join('')}</div><p><a href="report.json">Raw report JSON</a></p></main></body></html>\n`
   await Promise.all([
     writeFile(join(output, 'report.json'), `${JSON.stringify(manifest, null, JSON_INDENT)}\n`),

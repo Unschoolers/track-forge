@@ -229,3 +229,23 @@ The default cap is two workers. `--workers` accepts 1 through 8, capped by case
 count, allotted CPUs and available memory. HD cases reserve more memory. On a
 shared host, lower the limit to leave room for other browsers. Parallel jobs
 omit CPU timing. Use `--workers 1` on an idle host for timing comparisons.
+
+## Drive directly from a draft
+
+```sh
+node qa/visual/race-preview.mjs --batch qa/visual/editor-test-drive-cases.json --workers 2 --out qa/results/editor-test
+```
+
+Use `--software --workers 1` for a memory-constrained software renderer.
+Set `testDrive` to `partial` for one stroke or `closed` for a complete lap.
+Use `launch` with `drag` to target a point on the road or `tap` to start at
+the grid. Omitting `testDrive` keeps the usual save-and-race journey.
+
+The drag cases try a cancelled drop, then compare the on-road preview with
+the actual start pose. Both paths steer the car, return with **Edit**, and
+check the draft, camera, tool selection, undo and redo, and saved library.
+Inspect the first frame and the return frame for missing road materials.
+When checking on a device, also try a drag over water, a split and the last
+two road widths before the end. An unsafe drop should leave you in the editor.
+The one-second camera approach respects reduced motion, comfort camera and
+fixed zoom settings. The normal race countdown remains separate.

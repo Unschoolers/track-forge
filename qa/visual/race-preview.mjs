@@ -18,7 +18,7 @@ const PROCESS_ARGUMENTS = 2
 const SCENARIO = ['track', 'file', 'lighting', 'weather', 'quality', 'seed', 'seconds', 'progress', 'frames', 'size']
 const FLAGS = [...SCENARIO, 'out', 'baseline', 'url', 'batch', 'workers']
 const MAX_WORKERS = 8
-const EDITOR_FIELDS = ['editor', 'surface', 'input', 'size', 'quality', 'seed']
+const EDITOR_FIELDS = ['editor', 'surface', 'input', 'size', 'quality', 'seed', 'testDrive', 'launch']
 const CASE_ID = /^[a-z0-9][a-z0-9_-]*$/i
 const OPTIONS = { ...Object.fromEntries(FLAGS.map(name => [name, { type: 'string' }])), software: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } }
 const USAGE = [
@@ -74,6 +74,16 @@ function timingFor(values, saved) {
   return { seconds: numberValue('seconds', values.seconds ?? saved.seconds ?? DEFAULTS.seconds, 1, LIMITS.secondsMax), progress: undefined }
 }
 
+function captureOptions(values, baseline, now) {
+  return {
+    frames: numberValue('frames', values.frames ?? baseline?.captureFrames ?? DEFAULTS.frames, 0, LIMITS.framesMax, true),
+    output: resolve(values.out ?? resolve(ROOT, 'qa/results/race-preview', now.toISOString().replace(/[:.]/g, '-'))),
+    baseline, baselineDirectory: values.baseline ? resolve(values.baseline) : undefined,
+    url: values.url ? localUrl(values.url) : undefined,
+    software: values.software ?? baseline?.software ?? false,
+  }
+}
+
 export function optionsFor(values, baseline, now = new Date()) {
   const saved = baseline?.scenario ?? {}
   const config = { ...DEFAULTS, ...saved, ...values }
@@ -88,11 +98,7 @@ export function optionsFor(values, baseline, now = new Date()) {
     seed: numberValue('seed', config.seed, 0, LIMITS.seedMax, true),
     viewport: viewportFor(values.size, saved.viewport),
     ...timingFor(values, saved),
-    frames: numberValue('frames', values.frames ?? baseline?.captureFrames ?? DEFAULTS.frames, 0, LIMITS.framesMax, true),
-    output: resolve(values.out ?? resolve(ROOT, 'qa/results/race-preview', now.toISOString().replace(/[:.]/g, '-'))),
-    baseline, baselineDirectory: values.baseline ? resolve(values.baseline) : undefined,
-    url: values.url ? localUrl(values.url) : undefined,
-    software: values.software ?? baseline?.software ?? false,
+    ...captureOptions(values, baseline, now),
   }
 }
 
@@ -124,11 +130,14 @@ function editorJob(entry, flags) {
   if (flags.baseline) throw new Error('Editor cases do not accept a race baseline')
   const raceFlag = SCENARIO.find(name => !EDITOR_FIELDS.includes(name) && flags[name] !== undefined)
   if (raceFlag) throw new Error(`Editor cases do not accept --${raceFlag}`)
+  if (entry.launch !== undefined && entry.testDrive === undefined) throw new Error('Editor launch requires a testDrive case')
   return {
     ...optionsFor(flags),
     editor: enumValue('editor', entry.editor, ['grass', 'desert', 'cityscape', 'kids-room']),
     input: enumValue('input', entry.input ?? 'touch', ['touch', 'mouse']),
     surface: enumValue('surface', entry.surface ?? 'street', ['street', 'dirt', 'ice', 'mixed']),
+    testDrive: entry.testDrive === undefined ? undefined : enumValue('testDrive', entry.testDrive, ['partial', 'closed']),
+    launch: entry.testDrive === undefined ? undefined : enumValue('launch', entry.launch ?? 'tap', ['tap', 'drag']),
   }
 }
 

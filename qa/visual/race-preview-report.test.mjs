@@ -113,6 +113,26 @@ test('editor report escapes scenario text and links each capture in order', asyn
   assert.deepEqual(JSON.parse(await readFile(join(current, 'report.json'), 'utf8')), sample)
 }))
 
+test('test-drive report shows the unsaved draft, live race and restored editor in order', async () => fixture(async current => {
+  const sample = {
+    editor: 'grass', surface: 'street', input: 'touch', testDrive: 'partial',
+    points: 18, checkpoints: [], race: { elapsed: 1.25, surface: 'street', speed: 105 },
+  }
+  await writeEditorReport(current, sample)
+  const html = await readFile(join(current, 'index.html'), 'utf8')
+  assert.match(html, /18 points · 0 checkpoints · partial road/)
+  assert.match(html, /Test drive at 1\.25 s · street/)
+  assert.deepEqual([...html.matchAll(/src="([^"]+)"/g)].map(match => match[1]), [
+    'draft.png', 'final.png', 'return-to-editor.png',
+  ])
+  assert.deepEqual(JSON.parse(await readFile(join(current, 'report.json'), 'utf8')), sample)
+  await writeEditorReport(current, { ...sample, launch: 'drag' })
+  const dragHtml = await readFile(join(current, 'index.html'), 'utf8')
+  assert.deepEqual([...dragHtml.matchAll(/src="([^"]+)"/g)].map(match => match[1]), [
+    'draft.png', 'start-preview.png', 'final.png', 'return-to-editor.png',
+  ])
+}))
+
 test('concurrent reports retain null performance and withhold timing diagnostics', async () => fixture(async (current, baseline) => {
   await writeReport(baseline, manifest())
   const sample = manifest({ workers: 2, performance: null })

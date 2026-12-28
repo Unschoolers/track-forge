@@ -19,6 +19,21 @@ Each environment should be identifiable from its material treatment at **driving
 - `createGroundTileRandom(variant, salt)` generates repeatable world-tile grain. Material tiles are baked once per environment, lighting and variant, rather than generated on every rendered frame.
 - Editor, race and flyover use the same base ground color. Preview/flyover retains its simplified hill rectangles; the race uses the authoritative terrain mesh and shading.
 
+## Automatic roadside scenery
+
+In a custom track, the editor adds a decorative verge after a drawing gesture.
+World coordinates seed small groups of flowers and shrubs, desert plants and
+stones, city buildings or toys. The layout follows the outside of bends,
+leaves gaps along the shoulder and respects water, ramps, the grid and authored
+objects. Placing a prop by hand clears space for it. Undo restores the layout.
+Official and starter tracks retain their authored scenery.
+
+The editor, flyover and race use the same presentation layer. Test drives use
+the draft's original geometry for scenery, even if the player chooses a new
+starting line. Generated objects come after authored indices and cannot be
+selected, hit, saved or exported. They are rebuilt on committed edits and
+race setup. Panning and race frames reuse the prepared layout.
+
 ## At-grade junction markings
 
 The road ribbon and bitmap atlas own the junction surface; a marking-layer

@@ -1,0 +1,6 @@
+[
+  { "id": "partial-portrait-touch", "editor": "grass", "size": "portrait", "input": "touch", "testDrive": "partial" },
+  { "id": "partial-landscape-mouse", "editor": "desert", "size": "phone", "input": "mouse", "testDrive": "partial", "launch": "drag" },
+  { "id": "closed-landscape-touch", "editor": "cityscape", "size": "phone", "input": "touch", "testDrive": "closed", "launch": "drag" },
+  { "id": "closed-portrait-mouse", "editor": "kids-room", "size": "portrait", "input": "mouse", "testDrive": "closed" }
+]
