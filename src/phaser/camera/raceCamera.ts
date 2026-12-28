@@ -92,7 +92,7 @@ interface RaceCameraViewOptions extends Pick<RaceCameraOptions, 'dynamicZoom' | 
   readonly reducedMotion?: boolean
 }
 
-function smoothstep(fraction: number): number {
+export function smoothstep(fraction: number): number {
   return fraction * fraction * (3 - 2 * fraction)
 }
 

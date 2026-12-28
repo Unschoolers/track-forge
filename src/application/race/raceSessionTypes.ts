@@ -18,6 +18,9 @@ export interface RaceSetup {
   readonly skinTrial?: VehicleSkinId
   /** Public Garage preview scoped to this practice run. */
   readonly shopTrial?: ShopAppearance
+  /** Editor draft preview. Never contributes to records or progression. */
+  readonly editorTestDrive?: true
+  readonly editorTestDriveStartIndex?: number
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true
   /** Public, local-only training of one published Cup round. Never a competitive run. */
@@ -42,9 +45,13 @@ export interface RaceSetup {
   readonly driftBoostRules?: DriftBoostRules
 }
 
-/** Temporary vehicle appearances share the same records, ghosts and progression exclusion. */
-export function isVehicleTestDrive(setup: RaceSetup | null | undefined): boolean {
-  return Boolean(setup?.skinTrial || setup?.shopTrial)
+/** Test drives have no effect on records, ghosts or progression. */
+export function isRaceTestDrive(setup: RaceSetup | null | undefined): boolean {
+  return Boolean(setup?.skinTrial || setup?.shopTrial || setup?.editorTestDrive)
+}
+
+export function isTransientPreview(setup: RaceSetup | null): boolean {
+  return Boolean(setup?.shopTrial || setup?.editorTestDrive || setup?.cupTraining)
 }
 
 export interface RaceSplit { readonly lap: number; readonly gate: number; readonly time: number }

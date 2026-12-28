@@ -67,14 +67,20 @@ describe('editor mobile toolbox', () => {
     expect(camera).toHaveBeenCalledWith('fit')
   })
 
-  it('labels save, clear, load and race actions without changing their dispatch', () => {
+  it('keeps the race library distinct from driving a draft and disables driving on an empty road', () => {
     const save = vi.fn()
     const load = vi.fn()
     const race = vi.fn()
     const edit = vi.fn()
-    const controls = createEditorTrackActions({ save, load, race, edit })
+    const testDrive = vi.fn()
+    const actions = { save, load, race, edit, testDrive }
+    const empty = createEditorTrackActions(actions, false, false)
+    const drive = '[data-action="editor-test-drive"]'
+    expect(empty.querySelector<HTMLButtonElement>(drive)?.disabled).toBe(true)
+    expect(createEditorTrackActions(actions, true, true).querySelector(drive)).toBeNull()
+    const controls = createEditorTrackActions(actions, false, true)
     const labels = [...controls.querySelectorAll('.editor-action-label')].map((el) => el.textContent)
-    expect(labels).toEqual(['Save', 'Clear', 'Open', 'Race'])
+    expect(labels).toEqual(['Save', 'Clear', 'Open', 'Race', 'Drive'])
     controls.querySelector<HTMLButtonElement>('[data-action="save-track"]')?.click()
     controls.querySelector<HTMLButtonElement>('[data-action="clear-track"]')?.click()
     controls.querySelector<HTMLButtonElement>('[data-action="load-track"]')?.click()
@@ -82,6 +88,10 @@ describe('editor mobile toolbox', () => {
     expect(save).toHaveBeenCalledOnce()
     expect(edit).toHaveBeenCalledWith({ type: 'clear' })
     expect(load).toHaveBeenCalledOnce()
+    expect(race).toHaveBeenCalledOnce()
+    expect(testDrive).not.toHaveBeenCalled()
+    controls.querySelector<HTMLButtonElement>(drive)?.click()
+    expect(testDrive).toHaveBeenCalledOnce()
     expect(race).toHaveBeenCalledOnce()
   })
 })

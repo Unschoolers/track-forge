@@ -1,6 +1,6 @@
 import { isTreeSeason } from '@/domain/track/treeSeason'
 import { normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
-import { TRACK_CLOSE_DISTANCE } from '@/domain/config'
+import { ROAD_GEOMETRY, TRACK_CLOSE_DISTANCE } from '@/domain/config'
 import {
   normalizeRouteKind,
   isLightingMode,
@@ -45,6 +45,9 @@ export interface TrackIssue {
 
 const TOO_SHORT = 'Track is too short'
 const MISSING_CHECKPOINTS = 'Incomplete track · Add a checkpoint in the editor'
+// The open grid begins on the first sample. Allow one road width either side of a mid-route gate.
+const SPRINT_WIDTHS = 2
+export const MINIMUM_EDITOR_SPRINT_LENGTH = ROAD_GEOMETRY.edgeWidth * SPRINT_WIDTHS
 
 function isFiniteVector(value: Vector2): boolean {
   return Number.isFinite(value.x) && Number.isFinite(value.y)
@@ -135,11 +138,22 @@ function hasUsableCheckpoint(track: Track, path: RoadPath, routeKind: RouteKind)
 }
 
 export function validateTrack(track: Track, totalLength: number, path?: RoadPath): TrackValidationResult {
+  return validateWithMinimumLength(track, totalLength, EDITOR_LIMITS.minimumTrackLength, path)
+}
+
+/** An editor sprint may be shorter while retaining all layout, structure and timing checks. */
+export function validateEditorTestDrive(track: Track, path: RoadPath): TrackValidationResult {
+  const minimumLength = normalizeRouteKind(track.routeKind) === 'point-to-point'
+    ? MINIMUM_EDITOR_SPRINT_LENGTH : EDITOR_LIMITS.minimumTrackLength
+  return validateWithMinimumLength(track, path.totalLength, minimumLength, path)
+}
+
+function validateWithMinimumLength(track: Track, totalLength: number, minimumLength: number, path?: RoadPath): TrackValidationResult {
   if (trackDataIssue(track)) return { ready: false, code: 'invalid-data', message: 'Track data is invalid' }
   const layoutError = validateTrackLayout(track)
   if (layoutError) return layoutError
 
-  if (trackIsTooShort(totalLength)) {
+  if (totalLength < minimumLength) {
     return {
       ready: false,
       code: 'too-short',

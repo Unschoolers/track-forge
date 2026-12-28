@@ -11,6 +11,8 @@ import type { RoadStructure } from '@/domain/model'
 import type { TerrainBrushMode } from '@/domain/editor/terrainBrush'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { isSharedTrack } from '@/domain/track/trackAccess'
+import type { UiRuntime } from '@/ui/uiHostPorts'
+import { bindDrivePlacement } from '@/ui/editor/drivePlacement'
 import { createEditorContextDock } from '@/ui/editor/editorContextDock'
 import {
   createEditorDiagnostics,
@@ -26,6 +28,7 @@ import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
 import { element } from '@/ui/dom'
 
 export interface EditorChromeActions extends EditorFrameActions {
+  readonly editorViewport: UiRuntime['editorViewport']
   readonly dismissScenery: () => void
   readonly previewSceneryRotation?: (target: ScenerySelection, rotation: number | null) => void
   readonly tool: (tool: EditorTool) => void
@@ -64,12 +67,16 @@ export function createEditorChrome(
     })
   }
   if (readOnly) {
-    screen.append(createEditorTrackActions(actions, true))
+    screen.append(createEditorTrackActions(actions, true, false))
     return screen
   }
   const dock = createEditorContextDock(state, actions)
   screen.dataset.editorDockLayout = dock.dataset.layout
-  screen.append(dock, createEditorTrackActions(actions), ...createEditorSelectionPanels(state, actions, geometry))
+  screen.append(dock, createEditorTrackActions(actions, false, state.editor.points.length > 1), ...createEditorSelectionPanels(state, actions, geometry))
+  const drive = screen.querySelector<HTMLButtonElement>('[data-action="editor-test-drive"]')
+  if (drive && !drive.disabled && actions.editorViewport) {
+    bindDrivePlacement({ screen, drive, geometry, state, ...actions.editorViewport, start: actions.testDrive })
+  }
   const diagnostics = createEditorDiagnostics(state, actions, geometry, diagnosticsMemo)
   if (diagnostics) screen.append(diagnostics)
   return screen

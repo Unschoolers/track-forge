@@ -21,6 +21,7 @@ import type { RoadPathPoint } from '@/domain/track/pathBuilder'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { trackForView } from '@/presentation/environments/trackLandscape'
 import { buildSceneryRenderPlan } from '@/presentation/environments/sceneryPresentation'
 import { getSceneryBitmap, raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
@@ -94,7 +95,7 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
   const drawCar = createFlyoverCarPainter(night)
   const drawTerrain = createFlyoverTerrainPainter(path, track, lighting, environmentId)
   const drawRoad = createFlyoverRoadPainter(geometry, track.points, environmentId, night)
-  const drawScenery = createFlyoverSceneryPainter(track, environmentId, lighting)
+  const drawScenery = createFlyoverSceneryPainter(trackForView(track, geometry), environmentId, lighting)
   const drawLandmarks = createFlyoverLandmarkPainter(geometry, environmentId, night, pointAt)
   function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, frame: FlyoverFrame): void {
     const { elapsedSeconds, car, ghost } = frame

@@ -269,6 +269,10 @@ const uiHost = new DomUiHost(uiRoot, controller, {
   feedback,
   frameDiagnostics: captureRacePerformance,
   geometry,
+  editorViewport: {
+    camera: () => sceneHost.editorCameraSnapshot(),
+    aim: active => sceneHost.setDrivePreview(active),
+  },
   prepareRace: (track, trackGeometry, lighting, surface) => sceneHost.prepareRace(track, trackGeometry, lighting, surface),
   previewAudioVolume: setAudioVolume,
   ...(updateProvider ? { updateProvider } : {}),

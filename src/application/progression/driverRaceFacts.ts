@@ -1,12 +1,12 @@
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import { ghostRaceOutcome } from '@/application/race/ghostRaceOutcome'
-import { isVehicleTestDrive, type RaceResult, type RaceSessionSnapshot, type RaceSetup } from '@/application/race/raceSessionTypes'
+import { isRaceTestDrive, type RaceResult, type RaceSessionSnapshot, type RaceSetup } from '@/application/race/raceSessionTypes'
 import { courseIdentity } from '@/application/race/raceRecords'
 import type { DriverRaceFacts } from '@/domain/progression/driverXp'
 
 function eligibleRaceMode(setup: RaceSetup, result: RaceResult): boolean {
   const mode = setup.mode ?? 'normal'
-  return !setup.cupTraining && !isVehicleTestDrive(setup) && mode !== 'nearby' && mode !== 'boost-practice' && (result.mode ?? 'normal') === mode
+  return !setup.cupTraining && !isRaceTestDrive(setup) && mode !== 'nearby' && mode !== 'boost-practice' && (result.mode ?? 'normal') === mode
 }
 
 function beatsPersonalTarget(snapshot: RaceSessionSnapshot, result: RaceResult): boolean {

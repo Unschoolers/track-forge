@@ -3,6 +3,7 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 
 export function createPauseModal(actions: {
   readonly shopTrial?: boolean
+  readonly editorTestDrive?: boolean
   readonly cupTraining?: boolean
   readonly cupRestart?: { readonly remaining: number; readonly busy: boolean } | undefined
   readonly resume: () => void
@@ -13,18 +14,19 @@ export function createPauseModal(actions: {
   readonly exportRace?: (() => void) | undefined
 }): HTMLElement {
   if (actions.cupTraining) return createTrainingPause(actions)
+  const trial = actions.editorTestDrive || actions.shopTrial
   const frame = createModalFrame(
-    actions.shopTrial ? 'Test drive paused' : 'Race paused',
-    actions.shopTrial ? 'Try this look without affecting your progress.' : 'Controls stay hidden until you resume.',
+    trial ? 'Test drive paused' : 'Race paused',
+    pauseDescription(actions),
     undefined,
     'pause-modal',
   )
   frame.body.classList.add('menu-buttons')
   const resume = button('RESUME', 'resume-race', actions.resume, 'button button-primary')
   const restart = button(actions.cupRestart ? `Retry round · ${actions.cupRestart.remaining} left` : 'RESTART RACE', 'restart-race', actions.restart, 'button')
-  if (actions.shopTrial) {
+  if (trial) {
     restart.textContent = 'RESTART TEST DRIVE'
-    frame.body.append(resume, restart, button('RETURN TO GARAGE', 'abandon-race', actions.abandon, 'button'))
+    frame.body.append(resume, restart, button(actions.editorTestDrive ? 'BACK TO EDITOR' : 'RETURN TO GARAGE', 'abandon-race', actions.abandon, 'button'))
     return frame.overlay
   }
   if (actions.cupRestart) {
@@ -48,6 +50,11 @@ export function createPauseModal(actions: {
     ),
   )
   return frame.overlay
+}
+
+function pauseDescription(actions: Parameters<typeof createPauseModal>[0]): string {
+  if (actions.editorTestDrive) return 'Return to your draft to keep building.'
+  return actions.shopTrial ? 'Try this look without affecting your progress.' : 'Controls stay hidden until you resume.'
 }
 
 function createTrainingPause(actions: Parameters<typeof createPauseModal>[0]): HTMLElement {

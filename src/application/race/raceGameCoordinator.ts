@@ -18,12 +18,14 @@ import { validateTrack } from '@/domain/track/trackValidation'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import { courseIdentity, timeMedal, promotedTimeMedal } from './raceRecords'
 import { recordCupResult, retryCupRace, cupWeeklyResolver, type CircuitCup } from './circuitCup'
-import { isVehicleTestDrive } from './raceSessionTypes'
+import { isRaceTestDrive } from './raceSessionTypes'
 import { shopTrialAvailable, startShopTrial, type ShopTrialContext } from './shopTrial'
 import type { ReadShopTrialConfig, ShopTrialConfig } from './shopTrialConfig'
 import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { SHOP_TRIAL_TRACK } from './shopTrialTrack'
 import { matchesVehicleSkin } from '@/domain/progression/vehicleSkins'
+import { isSharedTrack } from '@/domain/track/trackAccess'
+import { prepareEditorTestDrive } from './editorTestDrive'
 import { personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
 
 interface RaceGameDependencies {
@@ -50,6 +52,10 @@ interface RaceGameDependencies {
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
 }
 
+const DRIVE_TIME_DECIMALS = 2
+
+type EditorTestDriveReturn = Pick<AppSnapshot, 'currentTrack' | 'editor' | 'editorUi'>
+
 /** Orchestrates solo starts, race lifecycle, last-race persistence and terminal presentation. */
 export class RaceGameCoordinator {
   private lastQuestRunId: number | undefined
@@ -58,6 +64,7 @@ export class RaceGameCoordinator {
   private restoringChallenge = false
   private shopTrial: ShopTrialContext | undefined
   private pendingShopTrial: AppSnapshot['overlay'] | undefined
+  private editorTestDriveReturn: EditorTestDriveReturn | undefined
 
   constructor(private readonly dependencies: RaceGameDependencies) {}
 
@@ -100,6 +107,92 @@ export class RaceGameCoordinator {
       if (this.activityScope === this.dependencies.cloud.activityScope?.())
         this.dependencies.cloud.recordQuestActivity(questEvent)
     }
+  }
+
+  dispatchEditorTestDrive(command: AppCommand): boolean {
+    if (command.type === 'test-drive-editor') {
+      this.startEditorTestDrive(command.startIndex)
+      return true
+    }
+    if (!this.editorTestDriveReturn) return command.type === 'exit-editor-test-drive'
+    switch (command.type) {
+      case 'go-home':
+      case 'abandon-race':
+      case 'exit-editor-test-drive':
+        this.dependencies.update(this.leaveEditorTestDrive(this.state, null))
+        break
+      case 'restart-race':
+        this.dependencies.raceSession.restart()
+        this.dependencies.update({ ...this.state, paused: false, overlay: { type: 'none' } })
+        break
+      case 'pause-race':
+      case 'resume-race':
+        this.dispatchRaceLifecycle(command)
+        break
+      case 'close-overlay':
+        if (this.state.overlay.type === 'pause') this.dispatchRaceLifecycle({ type: 'resume-race' })
+        break
+    }
+    return true
+  }
+
+  private startEditorTestDrive(startIndex: number | undefined): void {
+    const { currentTrack, editor, editorUi, overlay, preferences, mode } = this.state
+    if (editor.gestureStart || mode !== 'editor' || (overlay.type !== 'none' && overlay.type !== 'editor-menu')) return
+    const { raceSession, geometry, nearbyBusy, update } = this.dependencies
+    if (!currentTrack || isSharedTrack(currentTrack) || currentTrack.inboxChallengeOrigin) {
+      update({ ...this.state, notice: 'Open an editable track to start a test drive.' })
+      return
+    }
+    if (nearbyBusy() || raceSession.snapshot().state) {
+      update({ ...this.state, notice: 'Finish or leave the current activity before starting a test drive.' })
+      return
+    }
+    const prepared = prepareEditorTestDrive(currentTrack, preferences, geometry, startIndex)
+    if ('error' in prepared) {
+      update({ ...this.state, notice: prepared.error })
+      return
+    }
+
+    if (!this.startEditorTestDriveSession(prepared.track, prepared.setup)) {
+      update({ ...this.state, notice: 'Test drive could not start. Try again.' })
+      return
+    }
+    this.editorTestDriveReturn = { currentTrack, editor, editorUi }
+    update({ ...this.state, currentTrack: prepared.track, editorTestDrive: true,
+      mode: 'race', paused: false, overlay: { type: 'none' }, notice: null })
+  }
+
+  private startEditorTestDriveSession(track: Track, setup: RaceSetup): boolean {
+    const { raceSession } = this.dependencies
+    try {
+      raceSession.start(track, setup)
+      return raceSession.snapshot().setup?.editorTestDrive === true
+    } catch {
+      if (raceSession.snapshot().setup?.editorTestDrive) raceSession.stop()
+      return false
+    }
+  }
+
+  observeEditorTestDrive(snapshot: RaceSessionSnapshot): boolean {
+    if (!snapshot.setup?.editorTestDrive) return false
+    const { result } = snapshot
+    if (this.editorTestDriveReturn && result) {
+      const notice = result.playerTime === null ? 'Test drive ended.' : `Test drive complete · ${result.playerTime.toFixed(DRIVE_TIME_DECIMALS)} s`
+      this.dependencies.update(this.leaveEditorTestDrive(this.state, notice))
+    }
+    return true
+  }
+
+  interruptEditorTestDrive(state: AppSnapshot): AppSnapshot {
+    return state.editorTestDrive && state.mode !== 'race' ? this.leaveEditorTestDrive(state, null) : state
+  }
+
+  private leaveEditorTestDrive(state: AppSnapshot, notice: string | null): AppSnapshot {
+    const draft = this.editorTestDriveReturn
+    if (!draft) return state
+    this.editorTestDriveReturn = undefined
+    return { ...state, ...draft, mode: 'editor', editorTestDrive: undefined, paused: false, overlay: { type: 'none' }, notice }
   }
 
   dispatchShopTrial(command: AppCommand): boolean {
@@ -441,13 +534,13 @@ export class RaceGameCoordinator {
   rememberRace(): void {
     if (!this.dependencies.lastRaceStore) return
     const { track, setup } = this.dependencies.raceSession.snapshot()
-    if (!track || !setup || setup.cupPractice || setup.cupTraining || isVehicleTestDrive(setup)) return
+    if (!track || !setup || setup.cupPractice || setup.cupTraining || isRaceTestDrive(setup)) return
     this.dependencies.lastRaceStore?.save({ trackId: track.id, course: courseIdentity(track), ...(track.inboxChallengeOrigin ? { challenge: track.inboxChallengeOrigin } : {}), setup: { ...setup, mode: setup.mode ?? 'normal', lighting: setup.lighting ?? track.lighting } })
   }
 
   resolveLastRace(): { race: LastRace; track: Track } | null {
     const race = this.dependencies.lastRaceStore?.load()
-    if (!race || race.setup.cupTraining || isVehicleTestDrive(race.setup)) return null
+    if (!race || race.setup.cupTraining || isRaceTestDrive(race.setup)) return null
     const track = this.dependencies.trackStore.find(race.trackId) ?? OFFICIAL_COURSES.find((entry) => entry.track.id === race.trackId)?.track
     if (!track || courseIdentity(track) !== race.course) return null
     const { path } = this.dependencies.geometry.get(track)
