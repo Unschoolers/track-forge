@@ -262,7 +262,7 @@ export function districtSheet(night: boolean): HTMLImageElement | HTMLCanvasElem
   const { canvas, context } = createArtCanvas(day.naturalWidth, day.naturalHeight)
   context.drawImage(day, 0, 0)
   const image = context.getImageData(0, 0, canvas.width, canvas.height)
-  lightDistrictWindows(image.data)
+  lightDistrictWindows(image)
   context.putImageData(image, 0, 0)
   nightAtlases.set(id, canvas)
   return canvas

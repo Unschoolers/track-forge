@@ -54,15 +54,23 @@ describe('Cityscape building sheets', () => {
     expect(draw.mock.calls).toEqual(first)
   })
 
-  it('keeps amber windows bright while cooling clay, stone and metal without changing coverage', () => {
-    const pixels = new Uint8ClampedArray([240, 179, 56, 255, 203, 87, 54, 202, 236, 222, 207, 252, 35, 110, 154, 255, 210, 145, 32, 0])
-    lightDistrictWindows(pixels)
-    expect(pixels[0]).toBeGreaterThan(230)
-    expect(pixels[1]).toBeGreaterThan(165)
-    expect(pixels[4]).toBeLessThan(100)
-    expect(pixels[8]).toBeLessThan(100)
-    expect(pixels[14]).toBeGreaterThan(pixels[12] ?? 0)
-    expect([...pixels.filter((_, i) => i % 4 === 3)]).toEqual([255, 202, 252, 255, 0])
-    expect([...pixels.slice(-4)]).toEqual([210, 145, 32, 0])
+  it('lights actual panes and leaves equally amber masonry and roof tiles in shadow', () => {
+    const width = 1024
+    const data = new Uint8ClampedArray(width * width * 4)
+    const offset = (x: number, y: number) => (y * width + x) * 4
+    const window = offset(412, 147)
+    const wall = offset(433, 150)
+    const tile = offset(586, 326)
+    const glass = offset(344, 599)
+    for (const index of [window, wall, tile]) data.set([240, 179, 56, 211], index)
+    data.set([106, 181, 222, 255], glass)
+    lightDistrictWindows({ data, width })
+    expect(data[window]).toBeGreaterThan(230)
+    expect(data[window + 3]).toBe(211)
+    expect(data[wall]).toBeLessThan(100)
+    expect(data[tile]).toBeLessThan(100)
+    expect(data[glass]).toBeGreaterThan(200)
+    expect(data[glass + 3]).toBe(255)
+    expect(data[offset(414, 148) + 3]).toBe(0)
   })
 })
