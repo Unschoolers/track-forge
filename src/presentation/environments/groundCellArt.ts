@@ -1,3 +1,4 @@
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { groundFrame } from './daylightArt'
 import { getEnvironmentTileImage } from './environmentTileImage'
 import { GRASS_TILE_PADDING } from './grassTileImage'
@@ -15,12 +16,12 @@ interface GroundCellArt {
   index(x: number, y: number): number
 }
 
-function sourceTile(variant: number, night: boolean, overlayOnly: boolean, wet: boolean): HTMLCanvasElement {
-  const art = getEnvironmentTileImage('grass', variant, night, overlayOnly)
+function sourceTile(variant: number, night: boolean, overlayOnly: boolean, wet: boolean, environment: TrackEnvironmentId): HTMLCanvasElement {
+  const art = getEnvironmentTileImage(environment, variant, night, overlayOnly)
   if (!wet) return art
   const { canvas, context } = createArtCanvas(PADDED_SIZE)
   context.drawImage(art, 0, 0)
-  paintWetGround(context, { environment: 'grass', variant, night, left: GRASS_TILE_PADDING, top: GRASS_TILE_PADDING })
+  paintWetGround(context, { environment, variant, night, left: GRASS_TILE_PADDING, top: GRASS_TILE_PADDING })
   return canvas
 }
 
@@ -52,8 +53,8 @@ function wrapPhase(coordinate: number): number {
 
 /** Clip the padded row-major Meadow artwork to each cell so paint can be
  * composited over every overlapping decoration before binding the sprite. */
-export function createGroundCellArt(night: boolean, overlayOnly: boolean, wet: boolean): GroundCellArt {
-  const sources = Array.from({ length: GROUND_TILE_VARIANTS }, (_, variant) => sourceTile(variant, night, overlayOnly, wet))
+export function createGroundCellArt(night: boolean, overlayOnly: boolean, wet: boolean, environment: TrackEnvironmentId = 'grass'): GroundCellArt {
+  const sources = Array.from({ length: GROUND_TILE_VARIANTS }, (_, variant) => sourceTile(variant, night, overlayOnly, wet, environment))
   const cells: HTMLCanvasElement[] = []
   const uniqueFrames = new Map<string, number>()
   // The night hash only uses the low three coordinate bits. Day's 4×2 field

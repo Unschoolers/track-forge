@@ -1,3 +1,4 @@
+import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { editorToolAvailable } from '@/domain/editor/editorGeometry'
 import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot, type EditorUiState } from '@/application/appState'
 import type { EditorSession } from '@/application/editor/editorSession'
@@ -90,5 +91,21 @@ export function normalizeEditorPresentation(previous: AppSnapshot, state: AppSna
     if (editorUi.selectedScenery) editorUi = { ...editorUi, selectedScenery: null }
   }
   editorUi = normalizeSceneryBrush(editorUi, previous.editor.environmentId, state.editor.environmentId)
+  return normalizeZonePresentation(previous, state, editorUi)
+}
+
+function normalizeZonePresentation(previous: AppSnapshot, state: AppSnapshot, editorUi: EditorUiState): AppSnapshot {
+  const environmentChanged = previous.editor.environmentId !== state.editor.environmentId
+  const trackChanged = previous.currentTrack?.id !== state.currentTrack?.id
+  if (editorUi.zoneEditMode && (environmentChanged || trackChanged || state.mode !== 'editor' || editorUi.tool !== 'zone')) {
+    editorUi = { ...editorUi, zoneEditMode: false, selectedZone: null }
+  }
+  if (environmentChanged && !trackChanged && previous.mode === 'editor' && state.mode === 'editor' && hiddenAppearance(previous)) {
+    state = { ...state, notice: 'Previous environment paint and zones are hidden. Switch back to restore them.' }
+  }
   return editorUi === state.editorUi ? state : { ...state, editorUi }
+}
+
+function hiddenAppearance(state: AppSnapshot): boolean {
+  return Boolean(activeSceneryZones(state.editor).length || activeTexturePaint(state.editor).length)
 }

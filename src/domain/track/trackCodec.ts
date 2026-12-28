@@ -26,6 +26,7 @@ import { MAX_ROAD_CONTROLS, MAX_ROAD_SPLITS } from './roadSplitLimits'
 import { unpackStoredCourse } from './splitStorage'
 import { decodeTexturePaint } from './texturePaintCodec'
 import { decodeSceneryZones } from './sceneryZonesCodec'
+import type { CityscapeAppearance } from './environmentAppearance'
 
 export const TRACK_EXPORT_FORMAT = 'trackforge-track'
 export const TRACK_EXPORT_FORMAT_VERSION = 1
@@ -428,13 +429,27 @@ function withRoadSceneryAppearance(track: Track, raw: Record<string, unknown> | 
   return { ...track, points, trees, ...(splits ? { splits } : {}), ...(scenery ? { scenery } : {}) }
 }
 
+function decodeCityscapeAppearance(value: unknown): CityscapeAppearance | undefined {
+  const raw = object(value)
+  const texturePaint = decodeTexturePaint(raw?.texturePaint)
+  const sceneryZones = decodeSceneryZones(raw?.sceneryZones, 'cityscape')
+  if (!texturePaint && !sceneryZones) return
+  return { ...(texturePaint ? { texturePaint } : {}), ...(sceneryZones ? { sceneryZones } : {}) }
+}
+
 export function withTrackAppearance(track: Track, source: unknown): Track {
   const raw = object(source)
   const styled = withRoadSceneryAppearance(track, raw)
   const texturePaint = decodeTexturePaint(raw?.texturePaint)
   const sceneryZones = decodeSceneryZones(raw?.sceneryZones)
-  if (!texturePaint && !sceneryZones) return styled
-  return { ...styled, ...(texturePaint ? { texturePaint } : {}), ...(sceneryZones ? { sceneryZones } : {}) }
+  const cityscapeAppearance = decodeCityscapeAppearance(raw?.cityscapeAppearance)
+  if (!texturePaint && !sceneryZones && !cityscapeAppearance) return styled
+  return {
+    ...styled,
+    ...(texturePaint ? { texturePaint } : {}),
+    ...(sceneryZones ? { sceneryZones } : {}),
+    ...(cityscapeAppearance ? { cityscapeAppearance } : {}),
+  }
 }
 
 function decodeAuthoredTrack(value: unknown, now: number): Track | undefined {

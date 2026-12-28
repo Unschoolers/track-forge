@@ -1,6 +1,9 @@
-import { DEFAULT_TEXTURE_BRUSH, ERASE_TEXTURE, GRASS_MATERIALS, TEXTURE_SIZES, type TextureBrush } from '@/domain/track/texturePaint'
-import { DEFAULT_ZONE_BRUSH, type ZoneBrush } from '@/domain/editor/zoneBrush'
-import { MAX_ZONE_DENSITY, MAX_ZONE_SEED, MIN_ZONE_DENSITY, ZONE_KINDS } from '@/domain/track/sceneryZones'
+import { DEFAULT_TEXTURE_BRUSH, ERASE_TEXTURE, TEXTURE_SIZES, textureMaterialsForEnvironment, type TextureBrush } from '@/domain/track/texturePaint'
+import { DEFAULT_ZONE_BRUSH, zoneBrushForEnvironment, type ZoneBrush } from '@/domain/editor/zoneBrush'
+import { MAX_ZONE_CELLS, MAX_ZONE_DENSITY, MAX_ZONE_SEED, MIN_ZONE_DENSITY, zoneKindsForEnvironment, type SceneryZones } from '@/domain/track/sceneryZones'
+import { activeSceneryZones } from '@/domain/track/environmentAppearance'
+import { connectedZoneAt } from '@/domain/editor/zoneSelection'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { textureSwatch } from '@/presentation/environments/texturePaint'
 import { zoneThumbnail } from '@/presentation/environments/zoneStamps'
 import type { RoadDecoration, RoadDecorationBrush } from '@/domain/track/roadDecoration'
@@ -78,6 +81,8 @@ export function createEditorContextDock(
     readonly splitAction?: (action: 'cancel' | 'remove') => void
     readonly texture: (brush: TextureBrush) => void
     readonly zone: (brush: ZoneBrush) => void
+    readonly zoneEditMode?: (enabled: boolean) => void
+    readonly zoneDensity?: (density: number) => void
     readonly decoration: (decoration: RoadDecorationBrush) => void
     readonly structure: (structure: RoadStructure) => void
     readonly terrainMode: (mode: TerrainBrushMode) => void
@@ -91,13 +96,13 @@ export function createEditorContextDock(
 
   if (state.editorUi.tool === 'texture') {
     dock.dataset.layout = 'two-row'
-    appendTextureControls(dock, state.editorUi.textureBrush, actions.texture)
+    appendTextureControls(dock, state.editor.environmentId, state.editorUi.textureBrush, actions.texture)
     return dock
   }
 
   if (state.editorUi.tool === 'zone') {
-    dock.dataset.layout = 'two-row'
-    appendZoneControls(dock, state.editorUi.zoneBrush, actions.zone)
+    dock.dataset.layout = 'three-row'
+    appendZoneControls(dock, state, actions)
     return dock
   }
 
@@ -340,7 +345,7 @@ function appendTerrainControls(
 
 function splitControls(editorUi: AppSnapshot['editorUi'], actionHandler: Parameters<typeof createEditorContextDock>[1]['splitAction']) {
   const status = editorUi.splitStatus
-  const hint = status?.hint || 'Draw from the road and snap back farther along.'
+  const hint = status?.hint || 'Draw between two points on the main road.'
   const row = createContextRow(element('span', 'label', hint))
   row.classList.add('editor-split-row')
   row.setAttribute('aria-live', 'polite')
@@ -383,12 +388,14 @@ function appendSceneryChoices(dock: HTMLElement, state: Pick<AppSnapshot, 'edito
 }
 
 function appendTextureControls(
-  dock: HTMLElement, brush: TextureBrush = DEFAULT_TEXTURE_BRUSH, select: (brush: TextureBrush) => void,
+  dock: HTMLElement, environment: TrackEnvironmentId, brush: TextureBrush = DEFAULT_TEXTURE_BRUSH, select: (brush: TextureBrush) => void,
 ) {
   dock.classList.add('texture-brush')
-  const tools = [...GRASS_MATERIALS, { id: ERASE_TEXTURE, label: 'Erase' } as const]
+  const tools = [...textureMaterialsForEnvironment(environment), { id: ERASE_TEXTURE, label: 'Erase' } as const]
   const choices = tools.map(({ id, label }) => ({
-    value: id, label, artwork: id === ERASE_TEXTURE ? editorIcon('erase') : textureSwatch(id),
+    value: id, label: label === 'Weathered asphalt' ? 'Asphalt' : label,
+    ariaLabel: label, title: label,
+    artwork: id === ERASE_TEXTURE ? editorIcon('erase') : textureSwatch(id, environment),
     action: `texture-material-${id}`, pressed: brush.material === id,
     select: () => select({ ...brush, material: id }),
   }))
@@ -424,6 +431,10 @@ const ZONE_LABELS: Record<ZoneBrush['kind'], { short: string; full: string }> = 
   rocky: { short: 'Rocks', full: 'Rocky Wilderness' },
   wetlands: { short: 'Marsh', full: 'Wetlands' },
   spectators: { short: 'Fans', full: 'Spectators' },
+  'city-old-town': { short: 'Old town', full: 'Old Town' },
+  'city-downtown': { short: 'Downtown', full: 'Downtown' },
+  'city-industrial': { short: 'Docks', full: 'Industrial & Harbor' },
+  'city-park': { short: 'Park', full: 'Urban Park' },
   erase: { short: 'Erase', full: 'Erase zones' },
 }
 
@@ -434,15 +445,20 @@ const ZONE_SIZES = [
   { radius: 256, label: 'XL', name: 'Extra large' },
 ]
 
-function zoneKindChoices(brush: ZoneBrush, select: (brush: ZoneBrush) => void): HTMLElement {
-  const kinds: readonly ZoneBrush['kind'][] = [...ZONE_KINDS, 'erase']
+function zoneLabel(kind: ZoneBrush['kind'], environment: TrackEnvironmentId) {
+  if (kind === 'spectators' && environment === 'cityscape') return { short: 'Fans', full: 'Race Festival' }
+  return ZONE_LABELS[kind]
+}
+
+function zoneKindChoices(brush: ZoneBrush, environment: TrackEnvironmentId, editing: boolean, select: (brush: ZoneBrush) => void): HTMLElement {
+  const kinds: readonly ZoneBrush['kind'][] = [...zoneKindsForEnvironment(environment), 'erase']
   const choices = createSegmentedButtons('Scenery zone', kinds.map(kind => {
-    const { short, full } = ZONE_LABELS[kind]
+    const { short, full } = zoneLabel(kind, environment)
     const artwork = kind === 'erase' ? editorIcon('erase') : zoneThumbnail(kind)
     artwork.setAttribute('aria-hidden', 'true')
     return {
       value: kind, label: short, ariaLabel: full, title: full, artwork,
-      action: `zone-kind-${kind}`, pressed: brush.kind === kind,
+      action: `zone-kind-${kind}`, pressed: !editing && brush.kind === kind,
       select: () => select({ ...brush, kind }),
     }
   }))
@@ -450,32 +466,29 @@ function zoneKindChoices(brush: ZoneBrush, select: (brush: ZoneBrush) => void): 
   return choices
 }
 
-function zoneDensityControl(brush: ZoneBrush, select: (brush: ZoneBrush) => void): HTMLElement {
+function zoneDensityControl(density: number, disabled: boolean, select: (density: number) => void, mixed = false): HTMLElement {
   const label = element('label', 'texture-opacity zone-density')
   const input = element('input')
   input.type = 'range'
   input.min = String(MIN_ZONE_DENSITY)
   input.max = String(MAX_ZONE_DENSITY)
-  input.value = String(brush.density)
+  input.value = String(density)
   input.dataset.action = 'zone-density'
   input.setAttribute('aria-label', 'Zone density')
-  input.setAttribute('aria-valuetext', `${input.value}%`)
-  input.disabled = brush.kind === 'erase'
+  input.setAttribute('aria-valuetext', mixed ? 'Mixed densities' : `${input.value}%`)
+  input.disabled = disabled
   const name = element('span', 'zone-density-name', 'Density')
-  const value = element('span', 'zone-density-value', `${input.value}%`)
+  const value = element('span', 'zone-density-value', mixed ? 'Mixed' : `${input.value}%`)
   input.addEventListener('input', () => {
     value.textContent = `${input.value}%`
     input.setAttribute('aria-valuetext', value.textContent)
   })
-  input.addEventListener('change', () => select({ ...brush, density: input.valueAsNumber }))
+  input.addEventListener('change', () => select(input.valueAsNumber))
   label.append(name, value, input)
   return label
 }
 
-function appendZoneControls(
-  dock: HTMLElement, brush: ZoneBrush = DEFAULT_ZONE_BRUSH, select: (brush: ZoneBrush) => void,
-): void {
-  dock.classList.add('zone-brush')
+function zoneBrushControls(brush: ZoneBrush, select: (brush: ZoneBrush) => void): HTMLElement {
   const sizes = createSegmentedButtons('Zone brush size', ZONE_SIZES.map(({ radius, label, name }) => ({
     value: radius, label, ariaLabel: `${name} zone brush`, title: name, action: `zone-radius-${radius}`,
     pressed: brush.radius === radius, select: () => select({ ...brush, radius }),
@@ -487,6 +500,54 @@ function appendZoneControls(
   shuffle.disabled = brush.kind === 'erase'
   const controls = createContextRow(sizes)
   controls.classList.add('zone-controls')
-  controls.append(zoneDensityControl(brush, select), shuffle)
-  dock.append(createContextRow(zoneKindChoices(brush, select)), controls)
+  controls.append(zoneDensityControl(brush.density, brush.kind === 'erase', density => select({ ...brush, density })), shuffle)
+  return controls
+}
+
+function zoneSelectionControls(
+  selection: SceneryZones, environment: TrackEnvironmentId, selectDensity: (density: number) => void,
+): HTMLElement {
+  const first = selection[0]
+  const label = element('span', 'zone-selection-label', first ? zoneLabel(first.kind, environment).full : 'Tap a painted zone')
+  label.setAttribute('aria-live', 'polite')
+  const controls = createContextRow(label)
+  controls.classList.add('zone-selection-controls')
+  if (first) {
+    const mixed = selection.some(cell => cell.density !== first.density)
+    const density = Math.round(selection.reduce((sum, cell) => sum + cell.density, 0) / selection.length)
+    controls.append(zoneDensityControl(density, false, selectDensity, mixed))
+  }
+  return controls
+}
+
+function zoneFootprintControls(cells: number, editing: boolean, toggle: ((enabled: boolean) => void) | undefined): HTMLElement {
+  const meter = element('progress', 'zone-capacity-meter')
+  meter.max = MAX_ZONE_CELLS
+  meter.value = cells
+  meter.setAttribute('aria-label', 'Painted zone capacity')
+  const capacity = element('div', 'zone-capacity')
+  capacity.append(element('span', 'zone-capacity-value', `${cells} / ${MAX_ZONE_CELLS} cells`), meter)
+  const select = button(editing ? 'Done' : 'Select', 'zone-edit-mode', () => toggle?.(!editing), 'editor-segmented-button')
+  select.setAttribute('aria-pressed', String(editing))
+  select.disabled = !toggle
+  const row = createContextRow(capacity)
+  row.append(select)
+  row.classList.add('zone-footprint-controls')
+  return row
+}
+
+function appendZoneControls(
+  dock: HTMLElement, state: Pick<AppSnapshot, 'editorUi' | 'editor'>, actions: Parameters<typeof createEditorContextDock>[1],
+): void {
+  dock.classList.add('zone-brush')
+  const { editor, editorUi } = state
+  const brush = zoneBrushForEnvironment(editorUi.zoneBrush, editor.environmentId)
+  const editing = editorUi.zoneEditMode === true
+  const zones = activeSceneryZones(editor)
+  const selection = editorUi.selectedZone ? connectedZoneAt(zones, editorUi.selectedZone) : []
+  const controls = editing
+    ? zoneSelectionControls(selection, editor.environmentId, density => actions.zoneDensity?.(density))
+    : zoneBrushControls(brush, actions.zone)
+  dock.append(createContextRow(zoneKindChoices(brush, editor.environmentId, editing, actions.zone)),
+    controls, zoneFootprintControls(zones.length, editing, actions.zoneEditMode))
 }

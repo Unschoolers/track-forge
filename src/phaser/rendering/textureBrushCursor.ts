@@ -1,3 +1,5 @@
+import { connectedZoneAt } from '@/domain/editor/zoneSelection'
+import type { Vector2 } from '@/domain/geometry/vector2'
 import { ZONE_CELL_SIZE, type SceneryZones } from '@/domain/track/sceneryZones'
 import type Phaser from 'phaser'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
@@ -12,6 +14,10 @@ const ZONE_BRUSH_COLORS = {
   rocky: 0xd3c3ac,
   wetlands: 0x6bbfc5,
   spectators: 0xeeb267,
+  'city-old-town': 0xd6a283,
+  'city-downtown': 0x84badd,
+  'city-industrial': 0xe3bc67,
+  'city-park': 0x88c87e,
   erase: 0xffffff,
 }
 const OUTLINE_WIDTH = 3
@@ -25,23 +31,44 @@ export function renderTextureBrushCursor(
   if (!cursor) return
   const { position: { x, y }, brush } = cursor
   const { radius } = brush
-  const color = 'kind' in brush ? ZONE_BRUSH_COLORS[brush.kind] : BRUSH_COLORS[brush.material]
+  const color = cursor.rejected ? 0xff635e : 'kind' in brush ? ZONE_BRUSH_COLORS[brush.kind] : BRUSH_COLORS[brush.material]
+  if (cursor.selecting) {
+    graphics.lineStyle(OUTLINE_WIDTH / zoom, color, 1)
+    graphics.strokeRect(Math.floor(x / ZONE_CELL_SIZE) * ZONE_CELL_SIZE, Math.floor(y / ZONE_CELL_SIZE) * ZONE_CELL_SIZE, ZONE_CELL_SIZE, ZONE_CELL_SIZE)
+    return
+  }
   graphics.lineStyle(OUTLINE_WIDTH / zoom, BRUSH_OUTLINE, OUTLINE_ALPHA)
   graphics.strokeCircle(x, y, radius)
   graphics.lineStyle(1 / zoom, color, 1)
   graphics.strokeCircle(x, y, radius)
 }
 
-const MASK_ALPHA = 0.25
+const MASK_ALPHA = 0.12
+const SELECTED_ALPHA = 0.45
+const selections = new WeakMap<SceneryZones, { anchor: Vector2; cells: SceneryZones }>()
+
+export function zoneMaskSelection(zones: SceneryZones, anchor: Vector2 | undefined): SceneryZones | undefined {
+  if (!anchor) return
+  const cached = selections.get(zones)
+  if (cached?.anchor.x === anchor.x && cached.anchor.y === anchor.y) return cached.cells
+  const cells = connectedZoneAt(zones, anchor)
+  selections.set(zones, { anchor, cells })
+  return cells
+}
 
 /** Suitability can change with later terrain or road edits. Reveal dormant cells during
  * a stroke and when erasing so every saved part of the mask remains discoverable. */
 export function renderZoneMask(
-  graphics: Phaser.GameObjects.Graphics, cells: SceneryZones | undefined, bounds: WorldBounds,
+  graphics: Phaser.GameObjects.Graphics, cells: SceneryZones | undefined, bounds: WorldBounds, selection?: SceneryZones,
 ): void {
   if (!cells) return
   for (const { x, y, kind } of zoneCellIndex(cells).inBounds(bounds)) {
     graphics.fillStyle(ZONE_BRUSH_COLORS[kind], MASK_ALPHA)
+    graphics.fillRect(x * ZONE_CELL_SIZE, y * ZONE_CELL_SIZE, ZONE_CELL_SIZE, ZONE_CELL_SIZE)
+  }
+  if (!selection?.length) return
+  graphics.fillStyle(0xffcf75, SELECTED_ALPHA)
+  for (const { x, y } of zoneCellIndex(selection).inBounds(bounds)) {
     graphics.fillRect(x * ZONE_CELL_SIZE, y * ZONE_CELL_SIZE, ZONE_CELL_SIZE, ZONE_CELL_SIZE)
   }
 }

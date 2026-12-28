@@ -138,6 +138,7 @@ Use Node 26, the repo dependencies and Playwright Chromium. Set `TRACKFORGE_CHRO
 | What to check | Command |
 | --- | --- |
 | Day/night art, scale and animation without starting the game | `node qa/visual/atlas.mjs` |
+| Paint a private course copy from a JSON stroke recipe and review day/night | `node qa/visual/district-review.mjs --track course.trackforge --recipe recipe.json` |
 | Editor and grid screenshots on the built-in Lakeside circuit | `node qa/scene-check/run.mjs` |
 | One exported track in portrait at night | `node qa/scene-check/run.mjs --track course.trackforge --night --viewport 390x844` |
 | A track still missing checkpoints | `node qa/scene-check/run.mjs --track course.trackforge --view editor` |
@@ -145,13 +146,61 @@ Use Node 26, the repo dependencies and Playwright Chromium. Set `TRACKFORGE_CHRO
 | Capture only the new version after the next edit | `node qa/visual/compare.mjs --before qa/results/review/before --measure` |
 | Rebuild an offline report from saved captures without launching a browser | `node qa/visual/compare.mjs --before qa/results/review/before --after qa/results/review/after` |
 
-**Art.** Open `atlas.png` for 1× world scale, a car reference and enlarged cutouts. `atlas.json` records bounds, opaque area, frame hashes and timing. The catalog samples all five Meadow zones and two placed props. The command rejects empty, edge-touching or identical day/night frames. Animated strips must repeat after four distinct poses. The crowd size contract uses opaque world area so a larger transparent texture cannot pass by itself. Add samples in `qa/visual/atlasCatalog.ts`. The normal map coverage tests still verify the source of lighting.
+**Art.** Open `atlas.png` for 1× world scale, a car reference and enlarged cutouts. `atlas.json` records bounds, opaque area, frame hashes and timing. The catalog samples all five Meadow zones, three City texture dabs, the City districts and festival, and two placed props. The command rejects empty, edge-touching or identical day/night frames. Animated strips must repeat after four distinct poses. The crowd size contract uses opaque world area so a larger transparent texture cannot pass by itself. Add samples in `qa/visual/atlasCatalog.ts`. The normal map coverage tests still verify the source of lighting.
 
 **Scenes.** Use `--track`, `--night`, `--viewport WIDTHxHEIGHT` and `--view race|editor|both` with either capture or comparison. Track imports go through the game’s parser and a temporary editable copy. External HTTP requests are blocked. Default captures use an 844×390 touch viewport, DPR 1, Medium quality, clear weather and a seeded four-car start. The tool warms the fitted editor’s visible tiles and records their counts before taking a screenshot. This measures final appearance. It does not measure interactive tile loading time. It verifies that the camera and starting grid stay fixed during capture. Use the route preview below for other weather, later track positions and driving.
 
 **Compare.** Use a trusted local Git revision. The runner pins its commit, opens a disposable detached worktree and shares installed dependencies only for identical lockfiles. For different lockfiles, capture each checkout with its own installed dependencies via `--repo PATH` and compare the saved folders. Supply matching scene arguments when reusing just the baseline. A failed capture, mismatched export fingerprint, browser, scene settings, camera or starting grid blocks the comparison. Open `index.html` to drag across the scene, switch views or highlight pixel changes. The overlay ignores RGB differences up to 16 per channel and includes live animation. Review those differences visually.
 
 **Timing.** `--measure` keeps the race running and stores the game’s CPU timings followed by a separate 60-frame WebGL draw and upload sample in `report.json`. The report includes elapsed race time and player coordinates at both ends of that live sample. Race positions can differ. Timing varies with host load and capture cadence. Repeat in both orders. The viewer shows paired metrics only for the same renderer and sample frame count. Software rendering cannot establish a device frame rate.
+
+### Painted districts and material review
+
+Store a local recipe in an ignored review folder and supply the exported course
+as a separate input. Stroke coordinates are absolute world units, and each
+point is a pair `[x, y]`. A single point dabs; successive points form one swept
+stroke. Each stroke uses the production brush class and its normal capacity
+limit. The recipe selects the course environment, so another environment's
+material identifiers or district choices cannot leak into its appearance.
+
+```json
+{
+  "environment": "cityscape",
+  "paint": [
+    {"material": 1, "radius": 112, "opacity": 0.9, "points": [[-320, 260], [-210, 320]]}
+  ],
+  "zones": [
+    {"kind": "city-old-town", "radius": 112, "density": 85, "seed": 15, "points": [[-320, 260], [-210, 320]]}
+  ]
+}
+```
+
+City materials are Concrete (0), Brick paving (1), and Weathered asphalt (2).
+Meadow uses its own palette. Material 3 erases; a zone stroke can choose kind
+`erase`. Put the actual course coordinates and desired district keys in the
+recipe. Keep the recipe and any personal course outside version control.
+
+```sh
+# Validate the recipe and produce two local unsigned imports without Chromium.
+node qa/visual/district-review.mjs --track course.trackforge --recipe recipe.json --recipe-only
+# Capture the same original and painted track, in both lighting modes.
+CHROMIUM_PATH=/path/to/chromium node qa/visual/district-review.mjs --track course.trackforge --recipe recipe.json --compare-source --out qa/results/city-review
+```
+
+The command verifies signed input before creating unsigned local copies. It
+preserves the course fields, excluding signed challenge metadata, uses the
+actual paint and zone strokes, and re-imports each result through the production
+parser. It rejects unrecognized materials and zones, overflowing strokes, and
+appearance layers dropped during import. A review never edits or re-signs the
+source file. The report verifies the source hash and records generated copy
+hashes plus counts. The capture pass shares one Vite instance and browser, but
+each scene imports into an isolated browser context. `--view`, `--viewport` and
+`--measure` use the scene-check options. The default captures only the painted
+copy with both lighting modes; `--compare-source` adds the matching original.
+The report validates matching browser version, settings, camera, starting grid
+and each copy's course fingerprint. The gallery lets you inspect actual editor
+and starting-grid screenshots; it does not prove all districts were visible in
+the starting grid, subjective art quality, or mobile frame pacing.
 
 ## Local race preview loop
 

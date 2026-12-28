@@ -40,7 +40,9 @@ const cells = Array.from({ length: 64 }, (_, index) => ({
 const coverage = {
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
-} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'analytic'>
+  'city-house': 'cityscape', 'city-building': 'cityscape', 'city-bin': 'cityscape', 'city-shelter': 'cityscape',
+  'city-container': 'analytic', 'city-planter': 'analytic', 'city-bench': 'analytic', 'city-festival': 'analytic',
+} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'cityscape' | 'analytic'>
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
   const request = { kind, feature, variant, angle: 0 }
@@ -68,6 +70,32 @@ describe('zone presentation contracts', () => {
       for (let variant = 0; variant < 4; variant++) checkLighting(feature, 'forest', variant)
     }
     checkLighting('tree', 'dark-forest', 3)
+  })
+
+  it('reuses normal-lit directional city artwork without rotating its cast shadow', () => {
+    const house = { kind: 'city-old-town', feature: 'city-house', variant: 0 } as const
+    vi.clearAllMocks()
+    const front = createZoneStamp({ ...house, angle: 0 }, false, 0)
+    const rear = { ...house, angle: TAU / 2 }
+    const rotated = createZoneStamp(rear, false, 0)
+    expect(rotated).not.toBe(front)
+    expect(getSceneryBitmap).toHaveBeenLastCalledWith('city-house-rear-1', false)
+    expect(zoneSpriteRotation(rear)).toBe(0)
+    expect(createZoneStamp(rear, false, 0)).toBe(rotated)
+  })
+
+  it('selects only the active district layer for editor and flyover', () => {
+    const city = cells.map(cell => ({ ...cell, kind: 'city-industrial' as const }))
+    const painted = {
+      ...track, sceneryZones: cells,
+      cityscapeAppearance: { sceneryZones: city },
+    }
+    const meadow = requireFixture(prepareSceneryZones(painted, geometry)).all()
+    const district = requireFixture(prepareSceneryZones({ ...painted, environmentId: 'cityscape' }, geometry)).all()
+    expect(meadow.every(item => item.kind === 'rocky')).toBe(true)
+    expect(district.length).toBeGreaterThan(0)
+    expect(district.every(item => item.kind === 'city-industrial')).toBe(true)
+    expect(prepareSceneryZones({ ...painted, environmentId: 'cityscape', cityscapeAppearance: {} }, geometry)).toBeUndefined()
   })
 
   it('shares a motion frame across arbitrary headings and keeps its rotation in world space', () => {

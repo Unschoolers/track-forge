@@ -9,9 +9,11 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import { createEditorState, type EditorCommand } from '@/domain/editor/editorState'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import { courseIdentity } from '@/domain/track/courseIdentity'
-import { MAX_ZONE_CELLS, ZONE_CELL_SIZE, ZONE_KINDS, ZONE_WORLD_LIMIT, type ZoneCell } from '@/domain/track/sceneryZones'
+import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
+import { MAX_PAINT_CHUNKS, PAINT_SAMPLES, type TexturePaint } from '@/domain/track/texturePaint'
+import { MAX_TRACK_EXPORT_CHARS, decodeRaceTrack, decodeTrack } from '@/domain/track/trackCodec'
+import { MAX_ZONE_CELLS, ZONE_CELL_SIZE, ZONE_KINDS, ZONE_WORLD_LIMIT, type ZoneCell, type ZoneKind } from '@/domain/track/sceneryZones'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
-import { decodeRaceTrack, decodeTrack } from '@/domain/track/trackCodec'
 import { serializeTrack } from '@/infrastructure/export/trackExport'
 import { BrowserTrackRepository } from '@/infrastructure/storage/trackRepository'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -42,7 +44,49 @@ function repository() {
   return () => new BrowserTrackRepository(storage)
 }
 
+function fullZones(kind: ZoneKind): ZoneCell[] {
+  return Array.from({ length: MAX_ZONE_CELLS }, (_, index) => ({
+    x: index % 128, y: Math.floor(index / 128), kind, density: 80, seed: index % 256,
+  }))
+}
+
+function fullTexturePaint(): TexturePaint {
+  return Array.from({ length: MAX_PAINT_CHUNKS }, (_, x) => ({
+    x, y: 0, data: 'B'.repeat(PAINT_SAMPLES),
+  }))
+}
+
 describe('scenery zone persistence', () => {
+  it('roundtrips full Meadow and Cityscape appearance layers under the existing track payload cap', () => {
+    const paint = fullTexturePaint()
+    const meadowZones = fullZones('forest')
+    const cityZones = fullZones('city-park')
+    const authored = {
+      ...circuit,
+      environmentId: 'grass' as const,
+      texturePaint: paint,
+      sceneryZones: meadowZones,
+      cityscapeAppearance: { texturePaint: paint, sceneryZones: cityZones },
+    }
+    const content = serializeTrack(authored).content
+    expect(content.length).toBeLessThanOrEqual(MAX_TRACK_EXPORT_CHARS)
+
+    const restored = importedTrack(parseTrackImport(content))
+    expect(restored.sceneryZones).toEqual(meadowZones)
+    expect(restored.texturePaint).toEqual(paint)
+    expect(restored.cityscapeAppearance?.sceneryZones).toEqual(cityZones)
+    expect(restored.cityscapeAppearance?.texturePaint).toEqual(paint)
+    expect(activeSceneryZones(restored)).toEqual(meadowZones)
+    expect(activeTexturePaint(restored)).toEqual(paint)
+    const cityscape = { ...restored, environmentId: 'cityscape' as const }
+    expect(activeSceneryZones(cityscape)).toEqual(cityZones)
+    expect(activeTexturePaint(cityscape)).toEqual(paint)
+    expect(courseIdentity(restored)).toBe(courseIdentity(circuit))
+    expect(decodeRaceTrack(authored, 1)).toEqual(circuit)
+    expect(decodeRaceTrack(restored, 1)).not.toHaveProperty('cityscapeAppearance')
+    expect(decodeRaceTrack(restored, 1)).not.toHaveProperty('sceneryZones')
+  })
+
   it('keeps all five zone kinds through split storage, library reload, file import and Nearby sharing', async () => {
     const open = repository()
     expect(open().save(painted)).toBe(true)

@@ -4,10 +4,12 @@ import { createEditorState } from '@/domain/editor/editorState'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { chooseZoneChunkDivisor, planZoneChunks, zoneChunkTextureBounds } from '@/phaser/rendering/sceneryZoneRendererChunks'
+import { zoneMaskSelection } from '@/phaser/rendering/textureBrushCursor'
 import { EditorZoneLayer } from '@/phaser/rendering/zoneSceneLayer'
 import { MAX_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { groundViewportBounds } from '@/presentation/environments/groundTexture'
-import type { ZoneItem } from '@/presentation/environments/zonePlacement'
+import { MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
+import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
 const { canvasContext, createStamp, drawArt } = vi.hoisted(() => ({
   canvasContext: { drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn() },
@@ -240,4 +242,23 @@ it('releases an incomplete texture and can retry the same zone plan', () => {
   render(items, false, false)
   expect(textures.create).toHaveBeenCalledTimes(2)
   expect(images).toHaveLength(1)
+})
+
+it('includes maximum-sized downtown cutouts crossing a signed tile boundary', () => {
+  const building: ZoneItem = { ...fern, x: -84, y: 128, size: MAX_ZONE_ITEM_SIZE, kind: 'city-downtown', feature: 'city-building' }
+  const tile = { left: 0, top: 0, right: 256, bottom: 256 }
+  expect(MAX_ZONE_ITEM_SIZE).toBeGreaterThan(108)
+  expect(zoneStampBounds(building).right).toBeGreaterThan(tile.left)
+  expect(zoneItemWindow(tile).left).toBeLessThan(building.x)
+  expect(planZoneChunks([building], tile).get('0:0')?.items).toEqual([building])
+})
+
+it('reuses a density selection while panning and recomputes after repaint', () => {
+  const left = { x: -1, y: 0, kind: 'city-industrial', density: 100, seed: 7 } as const
+  const right = { ...left, x: 0 }
+  const saved = [left, right]
+  const active = zoneMaskSelection(saved, { x: -1, y: 0 })
+  expect(active).toEqual(saved)
+  expect(zoneMaskSelection(saved, { x: -1, y: 0 })).toBe(active)
+  expect(zoneMaskSelection([left, { ...right, seed: 8 }], { x: -1, y: 0 })).toEqual([left])
 })

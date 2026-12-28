@@ -116,13 +116,17 @@ function paintWetGroundTile(context: CanvasRenderingContext2D, art: HTMLCanvasEl
 
 export function* prepareRaceGround(textures: GroundAtlasTextures, environment: TrackEnvironmentId, night: boolean,
   { lowQuality, wet, paint }: { lowQuality: boolean; wet: boolean; paint: TexturePaint | undefined }): Generator<void, void, void> {
-  if (environment === 'grass' && paint?.length) {
+  if (supportsGroundPaint(environment) && paint?.length) {
     const hd = ensureBase(textures, environment, night, lowQuality)
-    yield* preparePaintedGround(textures, { paint, night, hd, wet })
+    yield* preparePaintedGround(textures, { paint, night, hd, wet, environment })
     return
   }
   discardGroundPreview(textures)
   yield* prepareGroundAtlas(textures, environment, night, lowQuality, wet)
+}
+
+function supportsGroundPaint(environment: TrackEnvironmentId): boolean {
+  return environment === 'grass' || environment === 'cityscape'
 }
 
 function groundAtlasKey(textures: GroundAtlasTextures, environment: TrackEnvironmentId, night: boolean, lowQuality: boolean, wet: boolean) {
@@ -137,7 +141,7 @@ export class GroundTextureRenderer {
   private readonly bounds = { left: 0, top: 0, right: 0, bottom: 0 }
   private binding: { tiles: readonly GroundTile[]; environmentId: TrackEnvironmentId; night: boolean; base: boolean } | undefined
   private activeSheet: string | undefined
-  private racePaint: { source: TexturePaint; atlas: PaintedGroundAtlas; night: boolean; lowQuality: boolean } | undefined
+  private racePaint: { source: TexturePaint; atlas: PaintedGroundAtlas; night: boolean; lowQuality: boolean; environment: TrackEnvironmentId } | undefined
   private paintRenderer: GroundPaintRenderer | undefined
   private readonly images: Phaser.GameObjects.Image[] = []
   private readonly baseImages: Phaser.GameObjects.Image[] = []
@@ -196,29 +200,29 @@ export class GroundTextureRenderer {
   }
 
   private updatePaint(view: GroundViewport, environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean, paint?: TexturePaint): void {
-    const activePaint = environmentId === 'grass' && paint?.length ? paint : undefined
-    if (this.atlasTextures) this.bindRacePaint(this.atlasTextures, activePaint, night, lowQuality)
-    else this.renderPaint(view, night, activePaint)
+    const activePaint = supportsGroundPaint(environmentId) && paint?.length ? paint : undefined
+    if (this.atlasTextures) this.bindRacePaint(this.atlasTextures, activePaint, night, lowQuality, environmentId)
+    else this.renderPaint(view, night, activePaint, environmentId)
   }
 
-  private bindRacePaint(textures: GroundAtlasTextures, paint: TexturePaint | undefined, night: boolean, lowQuality: boolean) {
+  private bindRacePaint(textures: GroundAtlasTextures, paint: TexturePaint | undefined, night: boolean, lowQuality: boolean, environment: TrackEnvironmentId) {
     const bound = this.racePaint
     if (!paint && !bound) return
-    if (bound && bound.source === paint && bound.night === night && bound.lowQuality === lowQuality) return
+    if (bound && bound.source === paint && bound.night === night && bound.lowQuality === lowQuality && bound.environment === environment) return
     this.binding = undefined
     bound?.atlas.destroy()
     this.racePaint = undefined
     if (paint) {
-      const hd = ensureBase(textures, 'grass', night, lowQuality)
-      const atlas = takePaintedGround(textures, { paint, night, hd, wet: this.surface === 'wet' })
-      this.racePaint = { source: paint, atlas, night, lowQuality }
+      const hd = ensureBase(textures, environment, night, lowQuality)
+      const atlas = takePaintedGround(textures, { paint, night, hd, wet: this.surface === 'wet', environment })
+      this.racePaint = { source: paint, atlas, night, lowQuality, environment }
     }
   }
 
-  private renderPaint(view: GroundViewport, night: boolean, paint: TexturePaint | undefined): void {
+  private renderPaint(view: GroundViewport, night: boolean, paint: TexturePaint | undefined, environment: TrackEnvironmentId): void {
     if (paint) {
       this.paintRenderer ??= new GroundPaintRenderer(this.scene, this.surface === 'wet')
-      this.paintRenderer.render(view, paint, night)
+      this.paintRenderer.render(view, paint, night, environment)
       return
     }
     if (!this.paintRenderer) return

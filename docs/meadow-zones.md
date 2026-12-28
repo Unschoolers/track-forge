@@ -40,3 +40,22 @@ node qa/visual/compare.mjs --base origin/main --track /path/to/track.trackforge 
 ```
 
 For 120 Hz, record cold and warm starts and sustained driving across painted areas on a Galaxy S25 at Medium. Compare p95/p99 frame intervals and missed presentations using the Android frame timeline described in [race performance](race-performance.md#measuring-120-hz-consistency).
+
+### Cityscape districts and zone editing
+
+Cityscape uses the same deterministic painted cells and renderer, with Old
+Town, Downtown, Industrial/Harbor, Urban Park and Race Festival recipes.
+Only the active environment's paint and zone layer is visible. Switching
+between environments warns when hiding existing artwork; it never converts
+or deletes the other environment's artwork. The optional
+`cityscapeAppearance` field is independent of the legacy Meadow layers.
+Each environment has its own 8,192-cell zone budget.
+
+Select a connected region with the Zone tool's **Select** mode; its density
+slider changes that region without repainting or reshuffling it. The editor
+shows stored cell tints, the selected footprint, used capacity and rejected
+brush previews. Props can be placed over zones: placement suppresses only
+conflicting generated objects near the prop, while compatible low vegetation
+can remain under a canopy. Removing the prop restores the deterministic
+scenery. These appearance changes do not alter track physics, replays or
+race signatures.

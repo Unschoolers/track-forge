@@ -122,7 +122,7 @@ function renderLighting(host: HTMLElement, row: AtlasRow, mode: Mode, car: Frame
 }
 
 function renderGroup(host: HTMLElement, group: AtlasGroup, car: Frame) {
-  const element = node('section', 'group')
+  const element = node('section', group.city ? 'group city' : 'group')
   const header = node('header', 'columns')
   header.append(node('h2', '', group.label), node('span', '', 'Day'), node('span', '', 'Night'))
   element.append(header)

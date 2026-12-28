@@ -1,6 +1,6 @@
 import { TAU } from '@/domain/config'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
-import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { SCENERY_FACINGS, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from './groundTexture'
 import { createArtCanvas } from './meadowBitmapArt'
@@ -24,10 +24,16 @@ let cachedBytes = 0
 
 const ART = {
   shrub: 'grass-shrub', boulder: 'grass-boulder', log: 'grass-log', flowers: 'grass-wildflowers',
+  'city-house': 'city-house', 'city-building': 'city-building', 'city-bin': 'city-trash-bin', 'city-shelter': 'city-bus-stop',
 } as const
-const HEIGHT = { tree: 24, shrub: 10, flowers: 5, boulder: 14, log: 6 }
+const HEIGHT = {
+  tree: 24, shrub: 10, flowers: 5, boulder: 14, log: 6,
+  'city-house': 16, 'city-building': 24, 'city-bin': 7, 'city-shelter': 10,
+}
+const CITY_FACING_TURN = Math.PI * HALF
 const THUMBNAILS = {
   forest: 'tree', 'dark-forest': 'tree', rocky: 'boulder', wetlands: 'lilies', spectators: 'crowd',
+  'city-old-town': 'city-house', 'city-downtown': 'city-building', 'city-industrial': 'city-container', 'city-park': 'city-planter',
 } as const satisfies Record<ZoneKind, ZoneItem['feature']>
 
 type BakedFeature = keyof typeof HEIGHT
@@ -81,42 +87,55 @@ function coolCanopy(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(-reach, -reach, reach + reach, reach + reach)
 }
 
+function cityFacing(rotation: number) {
+  const turn = Math.round(rotation / CITY_FACING_TURN)
+  const length = SCENERY_FACINGS.length
+  return SCENERY_FACINGS[(turn % length + length) % length]
+}
+
 /** Project the actual cutout. The normal-lit sheet supplies the leaf and stone relief. */
 function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: Stamp, night: boolean, rotation: number): void {
   const variant = SCENERY_VARIANTS[item.variant] ?? 1
   const dark = item.kind === 'dark-forest'
   const season = !dark && variant === SCENERY_VARIANTS.length ? 'spring' : 'summer'
-  const sprite = feature === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(ART[feature], variant)
+  const city = feature.startsWith('city-')
+  const sprite = feature === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(ART[feature], variant, city ? cityFacing(rotation) : undefined)
+  const bodyRotation = city ? 0 : rotation
   const art = getSceneryBitmap(sprite, night)
   if (!art) throw new Error('Zone artwork requires the loaded scenery atlas')
   const sun = WORLD_LIGHTING.sunShadowDirection
   const length = HEIGHT[feature] * (dark ? CANOPY_SHADE.depth : 1)
   ctx.save()
   ctx.translate(sun.x * length, sun.y * length)
-  ctx.rotate(rotation)
+  ctx.rotate(bodyRotation)
   ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
   ctx.restore()
   ctx.globalCompositeOperation = 'source-in'
-  ctx.fillStyle = night ? 'rgba(2,9,17,.48)' : 'rgba(10,21,11,.4)'
+  ctx.fillStyle = night ? 'rgba(2,9,17,.48)' : city ? 'rgba(23,24,27,.4)' : 'rgba(10,21,11,.4)'
   ctx.fillRect(-STAMP.half, -STAMP.half, STAMP.size, STAMP.size)
   ctx.globalCompositeOperation = 'destination-over'
   if (feature === 'tree') drawFoliageShade(ctx, dark)
   if (feature === 'boulder') drawScree(ctx, variant, night)
   ctx.globalCompositeOperation = 'source-over'
-  ctx.rotate(rotation)
+  ctx.rotate(bodyRotation)
   ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
   if (dark) coolCanopy(ctx)
 }
 
 function stampPixels(feature: ZoneItem['feature']): number {
-  if (feature === 'tree') return STAMP.canopy
-  if (feature === 'crowd' || feature === 'boulder') return STAMP.large
+  if (feature === 'tree' || feature === 'city-building') return STAMP.canopy
+  if (feature === 'crowd' || feature === 'boulder' || feature === 'city-house') return STAMP.large
   return STAMP.small
 }
 
 export function zoneSpriteRotation(item: Stamp): number {
   // Hold long cast shadows in world space. Rotate small details in the compositor.
-  return item.feature === 'tree' || item.feature === 'boulder' || item.feature === 'log' ? 0 : item.angle
+  switch (item.feature) {
+    case 'tree': case 'boulder': case 'log':
+    case 'city-house': case 'city-building': case 'city-shelter': case 'city-bin':
+      return 0
+    default: return item.angle
+  }
 }
 
 function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number): HTMLCanvasElement {
@@ -127,6 +146,7 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   const { feature, variant } = item
   switch (feature) {
     case 'tree': case 'shrub': case 'flowers': case 'boulder': case 'log':
+    case 'city-house': case 'city-building': case 'city-bin': case 'city-shelter':
       drawBaked(context, feature, item, night, rotation)
       break
     default:

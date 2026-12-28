@@ -1,3 +1,4 @@
+import { activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { SceneryView } from '@/presentation/environments/sceneryView'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
@@ -99,7 +100,7 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
   const palette = getTrackEnvironment(environmentId)[lighting]
   const { pointAt, position } = createFlyoverRoute(geometry)
   const drawCar = createFlyoverCarPainter(night)
-  const drawPaint = environmentId === 'grass' ? createCanvasGroundPaint(track.texturePaint, night) : undefined
+  const drawPaint = createCanvasGroundPaint(activeTexturePaint(track), night, environmentId)
   const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
   const drawZones = createFlyoverZones(track, geometry, night)
   const drawTerrain = createFlyoverTerrainPainter(path, track, lighting, environmentId)

@@ -191,6 +191,8 @@ export function normalizeEditorSceneryChoice(choice: EditorSceneryChoice | undef
 
 export interface EditorUiState {
   readonly zoneBrush?: ZoneBrush
+  readonly zoneEditMode?: boolean
+  readonly selectedZone?: { readonly x: number; readonly y: number } | null
   readonly textureBrush?: TextureBrush
   readonly decoration?: RoadDecorationBrush
   readonly sceneryChoice?: EditorSceneryChoice
@@ -336,6 +338,8 @@ export type AppCommand =
       readonly surface: EditorSurface
     }
   | { readonly type: 'set-editor-zone'; readonly brush: ZoneBrush }
+  | { readonly type: 'set-editor-zone-edit-mode'; readonly enabled: boolean }
+  | { readonly type: 'select-editor-zone'; readonly target: { readonly x: number; readonly y: number } | null }
   | { readonly type: 'set-editor-texture'; readonly brush: TextureBrush }
   | { readonly type: 'set-editor-decoration'; readonly decoration: RoadDecorationBrush }
   | {

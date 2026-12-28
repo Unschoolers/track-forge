@@ -1,3 +1,5 @@
+import type { AppSnapshot } from '@/application/appState'
+import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import type { ScenerySelection } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY, WORLD_ELEVATION, type TerrainBrushRadius } from '@/domain/config'
 import type { EditorTool } from '@/domain/editor/editorGeometry'
@@ -206,4 +208,20 @@ function worldChanges(previous: EditorRenderState, current: EditorRenderState) {
       environmentChanged || lightingChanged,
     appearance: environmentChanged || sceneryChanged || lightingChanged || (toolChanged && [previous.tool, current.tool].includes('tree')),
   }
+}
+
+function paintContextChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
+  if (next.editorUi.tool === 'zone') {
+    return previous.editorUi.zoneBrush !== next.editorUi.zoneBrush || previous.editorUi.zoneEditMode !== next.editorUi.zoneEditMode || previous.editorUi.selectedZone !== next.editorUi.selectedZone || activeSceneryZones(previous.editor) !== activeSceneryZones(next.editor)
+  }
+  return next.editorUi.tool === 'texture' &&
+    (previous.editorUi.textureBrush !== next.editorUi.textureBrush || activeTexturePaint(previous.editor) !== activeTexturePaint(next.editor))
+}
+
+export function gestureChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
+  return previous.mode !== next.mode || previous.overlay.type !== next.overlay.type ||
+    previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
+    previous.editorUi.decoration !== next.editorUi.decoration || previous.editorUi.sceneryChoice !== next.editorUi.sceneryChoice ||
+    previous.editorUi.sceneryVariant !== next.editorUi.sceneryVariant || previous.editorUi.sceneryCopy !== next.editorUi.sceneryCopy ||
+    previous.editor.environmentId !== next.editor.environmentId || paintContextChanged(previous, next)
 }

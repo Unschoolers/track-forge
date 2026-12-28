@@ -1,6 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
 import type { EditorCommand } from '@/domain/editor/editorState'
-import { DEFAULT_ZONE_BRUSH, type ZoneBrush } from '@/domain/editor/zoneBrush'
+import { zoneBrushForEnvironment, type ZoneBrush } from '@/domain/editor/zoneBrush'
 import { circuitWithinSnapRange, type EditorCameraAction } from '@/domain/editor/editorGeometry'
 import { analyzeTrack } from '@/domain/track/trackDiagnostics'
 import type { TrackDiagnostic } from '@/domain/track/trackDiagnostics'
@@ -225,11 +225,19 @@ const ZONE_HINTS: Record<ZoneBrush['kind'], string> = {
   rocky: 'Rocky Wilderness · Paint on land',
   wetlands: 'Wetlands · Paint along water',
   spectators: 'Spectators · Paint beside a road',
+  'city-old-town': 'Old Town · Paint a residential district',
+  'city-downtown': 'Downtown · Paint a city block',
+  'city-industrial': 'Industrial & Harbor · Paint a yard',
+  'city-park': 'Urban Park · Paint on land',
   erase: 'Erase zones · Brush over paint',
 }
 
-function zoneHint({ editorUi }: EditorStatusState): string | undefined {
-  if (editorUi?.tool === 'zone') return ZONE_HINTS[(editorUi.zoneBrush ?? DEFAULT_ZONE_BRUSH).kind]
+function zoneHint({ editorUi, editor }: EditorStatusState): string | undefined {
+  if (editorUi?.tool !== 'zone') return
+  if (editorUi.zoneEditMode) return 'Select a painted zone · Adjust its density'
+  const brush = zoneBrushForEnvironment(editorUi.zoneBrush, editor.environmentId)
+  if (brush.kind === 'spectators' && editor.environmentId === 'cityscape') return 'Race Festival · Paint beside a road'
+  return ZONE_HINTS[brush.kind]
 }
 
 function readyHint(state: EditorStatusState): string {

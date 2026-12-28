@@ -1,3 +1,4 @@
+import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import { groundViewportBounds, type GroundViewport } from '@/presentation/environments/groundTexture'
@@ -34,7 +35,7 @@ export class EditorZoneLayer {
   }
 
   render({ editor, currentTrack }: Pick<AppSnapshot, 'editor' | 'currentTrack'>, view: GroundViewport): void {
-    const zones = editor.sceneryZones
+    const zones = activeSceneryZones(editor)
     if (this.rendered !== zones) {
       this.placement = zones.length ? prepareSceneryZones(editor, this.geometry()) : undefined
       this.rendered = zones

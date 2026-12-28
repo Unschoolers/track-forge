@@ -15,7 +15,7 @@ import * as groundSun from '@/phaser/rendering/groundSunBake'
 import { RaceSun } from '@/phaser/rendering/raceSun'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
-import { grassPaintMaterial, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
+import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
 import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
 import { validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
@@ -36,6 +36,7 @@ const environmentDirectories = {
   grass: 'meadow', desert: 'desert', cityscape: 'cityscape', 'kids-room': 'kids-room',
 } as const satisfies Record<TrackEnvironmentId, string>
 const brushTextures = { 0: 'dry-grass', 1: 'soil', 2: 'gravel' } as const satisfies Record<GrassMaterial, string>
+const cityTextures = { 0: 'concrete', 1: 'brick-paving', 2: 'service-asphalt' } as const satisfies Record<GrassMaterial, string>
 const expectedProps = {
   grass: ['grass-shrub', 'grass-wildflowers', 'grass-boulder', 'grass-log'],
   desert: ['desert-cactus', 'desert-boulder', 'desert-rock-cluster', 'desert-rock-spire'],
@@ -110,10 +111,11 @@ const environments: Coverage[] = Object.values(environmentDirectories).flatMap(d
   ]
 })
 
-const brush: Coverage[] = GRASS_MATERIALS.map(({ id }) => ({
-  diffuse: `environments/meadow/${brushTextures[id]}.webp`, status: 'runtime', reason: 'Shared daytime brush material bake', consumer: 'brush bake', scale: .5,
+const brushSets = [['meadow', brushTextures], ['cityscape', cityTextures]] as const
+const brush: Coverage[] = brushSets.flatMap(([directory, names]) => GRASS_MATERIALS.map(({ id }) => ({
+  diffuse: `environments/${directory}/${names[id]}.webp`, status: 'runtime', reason: 'Shared daytime brush material bake', consumer: 'brush bake', scale: .5,
   diffuseLayout: ([width, height]) => { expect(width).toBe(height); expect(width).toBe(GROUND_ART_SIZE) },
-}))
+})))
 
 const terrain: Coverage[] = [
   { diffuse: 'environments/terrain/water.webp', scale: .5, status: 'offline bake', reason: 'Current shared water sheet', diffuseLayout: size => validatePolishAtlas('water', ...size) },
@@ -246,6 +248,17 @@ describe('world normal map coverage', () => {
       }
       expect(loadImage).toHaveBeenCalledTimes(GRASS_MATERIALS.length * 2)
       expect(bake).toHaveBeenCalledTimes(GRASS_MATERIALS.length)
+      await loadCityPaintMaterials(loadImage)
+      for (const { id } of GRASS_MATERIALS) {
+        const stem = cityTextures[id]
+        const daylight = environmentPaintMaterial(id, true, 'cityscape')
+        expect(environmentPaintMaterial(id, true, 'cityscape')).toBe(daylight)
+        const [diffuse, normal] = bake.mock.lastCall ?? []
+        expect(environmentPaintMaterial(id, false, 'cityscape')).toBe(diffuse)
+        expect(diffuse?.dataset.asset).toContain(`/assets/environments/cityscape/${stem}.webp`)
+        expect(normal?.dataset.asset).toContain(`/assets/normal-maps/environments/cityscape/${stem}.png`)
+      }
+      expect(bake).toHaveBeenCalledTimes(GRASS_MATERIALS.length * 2)
     } finally {
       bake.mockRestore()
     }

@@ -41,6 +41,8 @@ export interface EditorChromeActions extends EditorFrameActions {
   readonly splitAction?: (action: 'cancel' | 'remove') => void
   readonly texture: (brush: TextureBrush) => void
   readonly zone: (brush: ZoneBrush) => void
+  readonly zoneEditMode?: (enabled: boolean) => void
+  readonly zoneDensity?: (density: number) => void
   readonly decoration: (decoration: RoadDecorationBrush) => void
   readonly structure: (structure: RoadStructure) => void
   readonly terrainMode: (mode: TerrainBrushMode) => void

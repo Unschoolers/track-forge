@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { ZoneCell } from '@/domain/track/sceneryZones'
 import type { Preferences } from '@/application/ports/storage'
 import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
@@ -14,6 +15,11 @@ import {
 } from '@/ui/uiHost'
 import { createUiRuntime } from './uiRuntime'
 import { clampDetachedScrollTopForTest } from './domScrollBehavior'
+
+vi.mock('@/presentation/environments/zoneStamps', async importOriginal => ({
+  ...await importOriginal<typeof import('@/presentation/environments/zoneStamps')>(),
+  zoneThumbnail: () => document.createElement('canvas'),
+}))
 
 const ready = createStarterTrack(asTrackId('ready'), 1)
 const incomplete = {
@@ -139,6 +145,32 @@ describe('modal application flows', () => {
     expect(root.querySelector('[data-action="host-nearby"]')).toBeNull()
   })
 
+  it('commits one selected district density update on release within the active layer', () => {
+    const initial = state()
+    const city: ZoneCell = { x: 1, y: 1, kind: 'city-old-town', density: 80, seed: 7 }
+    const adjacent = { ...city, x: 2, density: 50 }
+    const separate = { ...city, x: 4 }
+    const meadow: ZoneCell = { ...city, kind: 'forest' }
+    const { root, port, host } = setup({
+      ...initial, mode: 'editor',
+      editor: { ...initial.editor, environmentId: 'cityscape', sceneryZones: [meadow], cityscapeAppearance: { sceneryZones: [city, adjacent, separate] } },
+      editorUi: { ...initial.editorUi, tool: 'zone', zoneEditMode: true, selectedZone: { x: 1, y: 1 } },
+    })
+    try {
+      const density = root.querySelector<HTMLInputElement>('[data-action="zone-density"]')
+      if (!density) throw new Error('Missing district density slider')
+      density.value = '41'
+      density.dispatchEvent(new Event('input'))
+      expect(port.dispatch).not.toHaveBeenCalled()
+      density.dispatchEvent(new Event('change'))
+      expect(port.dispatch).toHaveBeenCalledExactlyOnceWith({
+        type: 'editor', command: { type: 'set-scenery-zones', zones: [{ ...city, density: 41 }, { ...adjacent, density: 41 }, separate] },
+      })
+    } finally {
+      host.destroy()
+    }
+  })
+
   it('chooses the track environment and shows its scenery in the editor', () => {
     const initial: AppSnapshot = { ...state({ type: 'editor-menu' }), mode: 'editor' }
     const { root, port, update, host } = setup(initial)
@@ -146,6 +178,7 @@ describe('modal application flows', () => {
     if (!environment) throw new Error('Missing environment selector')
     expect([...environment.options].map(option => option.textContent)).toEqual(['Grass', 'Cityscape', 'Desert', "Kids' Room"])
     expect(environment.value).toBe('grass')
+    expect(root.querySelector('.editor-menu-environment-note')?.textContent).toContain('Switch back to restore them.')
     environment.value = 'kids-room'
     environment.dispatchEvent(new Event('change'))
     expect(port.dispatch).toHaveBeenCalledWith({

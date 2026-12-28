@@ -106,7 +106,7 @@ export const EXPAND_TEXTURE_BOUNDS_REJECTION: EditorCommandRejection = {
 
 export const ZONE_CAPACITY_REJECTION: EditorCommandRejection = {
   code: 'zone-capacity',
-  message: 'Scenery zone limit reached. New cells were skipped; existing paint is kept.',
+  message: 'Zone capacity reached. New cells are skipped; existing paint is kept.',
 }
 
 export const ZONE_BOUNDS_REJECTION: EditorCommandRejection = {

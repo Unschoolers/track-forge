@@ -155,6 +155,12 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
       await expect(editor.locator('.editor-toolbox-items')).toHaveCSS('backdrop-filter', /url\(/)
       await expect(editor.locator('.editor-toolbox-items button').first()).toHaveCSS('backdrop-filter', 'none')
     }
+    await editor.getByRole('button', { name: 'Split road' }).click()
+    await expect(editor.locator('.editor-context-dock')).toContainText('Draw between two points on the main road.')
+    await expect(editor.locator('.status-pill:not(.editor-issue)')).toHaveCSS('white-space', 'normal')
+    await assertResponsiveEditorControls(page, 'split')
+    await testInfo.attach('split-tool', { body: await page.screenshot(), contentType: 'image/png' })
+    await editor.locator('summary.editor-toolbox-summary').click()
     await editor.getByRole('button', { name: 'Paint terrain' }).click()
     await expect(editor.locator('.editor-context-dock')).toHaveAttribute('data-layout', 'two-row')
     await assertResponsiveEditorControls(page, 'terrain')

@@ -1,8 +1,12 @@
-import { ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
+import { TextureStroke } from '@/domain/editor/textureBrush'
+import { CITY_ZONE_KINDS, ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
+import { CITY_TEXTURE_MATERIALS, PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { GRASS_SCENERY } from '@/presentation/environments/grass'
+import { loadCityPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { getSceneryBitmap, loadSceneryBitmapArt, propSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { paintTextureChunk } from '@/presentation/environments/texturePaint'
 import { ZONE_ANIMATION_FRAMES } from '@/presentation/environments/zoneMotion'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createZoneStamp, ZONE_STAMP_SCALE } from '@/presentation/environments/zoneStamps'
@@ -30,11 +34,15 @@ export interface AtlasRow {
 
 export interface AtlasGroup {
   readonly label: string
+  readonly city?: boolean
   readonly rows: readonly AtlasRow[]
 }
 
-type ZoneSpecimen = Pick<ZoneItem, 'feature' | 'size' | 'variant'> & { readonly label: string }
+type ZoneSpecimen = Pick<ZoneItem, 'feature' | 'size' | 'variant'> & { readonly label: string; readonly angle?: number }
 type ZoneSample = { readonly label: string; readonly specimens: readonly ZoneSpecimen[] }
+
+const HALF = .5
+const QUARTER_TURN = Math.PI * HALF
 
 // The sample sizes sit inside the production recipes' world-size ranges.
 const ZONE_SAMPLES = {
@@ -55,7 +63,33 @@ const ZONE_SAMPLES = {
     { label: 'Reeds', feature: 'reeds', size: 44, variant: 1 },
     { label: 'Lily pads', feature: 'lilies', size: 36, variant: 2 },
   ] },
+  'city-old-town': { label: 'Old town', specimens: [
+    { label: 'Rowhouse', feature: 'city-house', size: 80, variant: 0 },
+    { label: 'Corner house', feature: 'city-house', size: 80, variant: 2, angle: QUARTER_TURN },
+    { label: 'Planter', feature: 'city-planter', size: 36, variant: 1 },
+  ] },
+  'city-downtown': { label: 'Downtown', specimens: [
+    { label: 'Office tower', feature: 'city-building', size: 108, variant: 0 },
+    { label: 'Shelter', feature: 'city-shelter', size: 62, variant: 2, angle: Math.PI },
+    { label: 'Bin', feature: 'city-bin', size: 33, variant: 1 },
+  ] },
+  'city-industrial': { label: 'Industrial', specimens: [
+    { label: 'Container stack', feature: 'city-container', size: 72, variant: 0 },
+    { label: 'Cargo stack', feature: 'city-container', size: 72, variant: 2, angle: QUARTER_TURN },
+  ] },
+  'city-park': { label: 'Pocket park', specimens: [
+    { label: 'Canopy', feature: 'tree', size: 90, variant: 3 },
+    { label: 'Planter', feature: 'city-planter', size: 34, variant: 3 },
+    { label: 'Bench', feature: 'city-bench', size: 50, variant: 0 },
+  ] },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
+
+const CITY_FESTIVAL_SAMPLE = [
+  { label: 'Festival flags', feature: 'city-festival', size: 48, variant: 0 },
+  { label: 'Festival flags', feature: 'city-festival', size: 48, variant: 2 },
+] as const satisfies readonly ZoneSpecimen[]
+const MATERIAL_DAB_RADIUS = 112
+const MATERIAL_PREVIEW_RESOLUTION = 512
 
 const CROWD_VARIANT_COUNT = 4
 const CROWD_VARIANTS = Array.from({ length: CROWD_VARIANT_COUNT }, (_, variant) => variant)
@@ -81,12 +115,12 @@ function square(canvas: HTMLCanvasElement, worldSize: number): Frame {
 function zoneStrips(kind: ZoneKind, specimens: readonly ZoneSpecimen[], night: boolean): AtlasStrip[] {
   return specimens.map(specimen => ({
     label: specimen.label,
-    frames: [square(createZoneStamp({ kind, ...specimen, angle: 0 }, night, 0), specimen.size * ZONE_STAMP_SCALE)],
+    frames: [square(createZoneStamp({ kind, ...specimen, angle: specimen.angle ?? 0 }, night, 0), specimen.size * ZONE_STAMP_SCALE)],
   }))
 }
 
-function staticZoneRows(): AtlasRow[] {
-  return ZONE_KINDS.filter(kind => kind !== 'spectators').map(kind => {
+function staticZoneRows(kinds: readonly ZoneKind[]): AtlasRow[] {
+  return kinds.filter(kind => kind !== 'spectators').map(kind => {
     const sample = ZONE_SAMPLES[kind]
     return { label: sample.label, day: zoneStrips(kind, sample.specimens, false), night: zoneStrips(kind, sample.specimens, true) }
   })
@@ -166,22 +200,49 @@ function placedScenery(night: boolean): AtlasStrip[] {
   }))
 }
 
+async function loadImage(url: string): Promise<HTMLImageElement> {
+  const image = new Image()
+  image.src = url
+  await image.decode()
+  return image
+}
+
 async function scaleCar(): Promise<Frame> {
-  const car = new Image()
-  car.src = vehicleSkinUrl('blue')
-  await car.decode()
+  const car = await loadImage(vehicleSkinUrl('blue'))
   const { canvas, context } = createArtCanvas(car.naturalWidth, car.naturalHeight)
   context.drawImage(car, 0, 0)
   const bounds = vehicleSkinBounds('blue')
   return { canvas, worldWidth: bounds.width * VEHICLE_VISUAL_SCALE, worldHeight: bounds.height * VEHICLE_VISUAL_SCALE }
 }
 
+function materialPreview(id: GrassMaterial, label: string, night: boolean): AtlasStrip {
+  const stroke = new TextureStroke({ material: id, radius: MATERIAL_DAB_RADIUS, opacity: 1 }, [])
+  const center = PAINT_TILE_SIZE * HALF
+  if (stroke.add({ x: center, y: center })) throw new Error('Could not sample material brush')
+  const paint = requireValue(stroke.preview(), 'Missing material preview paint')
+  const tile = requireValue(paint[0], 'Missing material preview tile')
+  const { canvas, context } = createArtCanvas(MATERIAL_PREVIEW_RESOLUTION)
+  paintTextureChunk(context, tile, MATERIAL_PREVIEW_RESOLUTION, night, { paint, environment: 'cityscape' })
+  return { label, frames: [square(canvas, PAINT_TILE_SIZE)] }
+}
+
+function cityMaterialRows(): AtlasRow[] {
+  return CITY_TEXTURE_MATERIALS.map(({ id, label }) => ({
+    label, day: [materialPreview(id, label, false)], night: [materialPreview(id, label, true)],
+  }))
+}
+
 export async function loadAtlasCatalog(): Promise<{ readonly groups: readonly AtlasGroup[]; readonly car: Frame }> {
-  const [, car] = await Promise.all([loadSceneryBitmapArt(), scaleCar()])
+  const [, car] = await Promise.all([loadSceneryBitmapArt(), scaleCar(), loadCityPaintMaterials(loadImage)])
   const dayCrowds = crowdStrips(false)
   const nightCrowds = crowdStrips(true)
   return { car, groups: [
-    { label: 'Meadow zones', rows: staticZoneRows() },
+    { label: 'Meadow zones', rows: staticZoneRows(ZONE_KINDS) },
+    { label: 'City materials', city: true, rows: cityMaterialRows() },
+    { label: 'City districts', city: true, rows: [
+      ...staticZoneRows(CITY_ZONE_KINDS),
+      { label: 'Race festival', day: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, false), night: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, true) },
+    ] },
     { label: 'Spectators', rows: dayCrowds.map((day, index) => ({
       label: day.label, day: [day], night: [requireValue(nightCrowds[index], `Missing night variant for ${day.label}`)],
     })) },

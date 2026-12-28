@@ -1,8 +1,9 @@
 import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import {
   compareZoneCells, isZoneDensity, isZoneSeed, MAX_ZONE_CELLS, sameZoneStyle, ZONE_CELL_HALF_SIZE,
-  ZONE_CELL_SIZE, ZONE_WORLD_LIMIT, zoneCellKey, type SceneryZones, type ZoneCell, type ZoneKind,
+  ZONE_CELL_SIZE, ZONE_WORLD_LIMIT, zoneCellKey, zoneKindsForEnvironment, type SceneryZones, type ZoneCell, type ZoneKind,
 } from '@/domain/track/sceneryZones'
 
 export interface ZoneBrush {
@@ -13,6 +14,14 @@ export interface ZoneBrush {
 }
 
 export const DEFAULT_ZONE_BRUSH: ZoneBrush = { kind: 'forest', radius: 112, density: 80, seed: 0 }
+const DEFAULT_CITY_ZONE_BRUSH: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, kind: 'city-old-town' }
+
+export function zoneBrushForEnvironment(brush: ZoneBrush | undefined, environment: TrackEnvironmentId): ZoneBrush {
+  const defaultBrush = environment === 'cityscape' ? DEFAULT_CITY_ZONE_BRUSH : DEFAULT_ZONE_BRUSH
+  if (!brush || brush === DEFAULT_ZONE_BRUSH || brush === DEFAULT_CITY_ZONE_BRUSH) return defaultBrush
+  if (brush.kind === 'erase' || zoneKindsForEnvironment(environment).includes(brush.kind)) return brush
+  return { ...brush, kind: defaultBrush.kind }
+}
 
 type ZoneStyle = Pick<ZoneCell, 'kind' | 'density' | 'seed'>
 type ZoneStrokeRejection = 'bounds' | 'capacity'
@@ -110,7 +119,6 @@ export class ZoneStroke {
     const last = lastCell(Math.max(sweep.start.y, endY) + sweep.radius)
     for (let y = first; y <= last; y += 1) {
       if (this.paintRow(sweep, y, style)) continue
-      // Do not enumerate potentially millions of empty cells after filling the budget.
       this.repaintExisting(sweep, style)
       return true
     }

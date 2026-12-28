@@ -1,5 +1,6 @@
 import type { GrassMaterial, TextureChunk, TexturePaint } from '@/domain/track/texturePaint'
-import { grassPaintMaterial } from './grassPaintMaterials'
+import { environmentPaintMaterial } from './grassPaintMaterials'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { coverage, MASK_GRID, MASK_PADDING } from './texturePaintMasks'
 
 const SWATCH = { width: 96, height: 26, sampleWidth: 384 }
@@ -33,12 +34,12 @@ export function paintSurface(size: number) {
   return context
 }
 
-export function textureSwatch(material: GrassMaterial) {
+export function textureSwatch(material: GrassMaterial, environment: TrackEnvironmentId = 'grass') {
   const ctx = paintSurface(SWATCH.width)
   ctx.canvas.height = SWATCH.height
   ctx.canvas.setAttribute('aria-hidden', 'true')
   const height = SWATCH.sampleWidth * SWATCH.height / SWATCH.width
-  ctx.drawImage(grassPaintMaterial(material, false), 0, 0, SWATCH.sampleWidth, height, 0, 0, SWATCH.width, SWATCH.height)
+  ctx.drawImage(environmentPaintMaterial(material, false, environment), 0, 0, SWATCH.sampleWidth, height, 0, 0, SWATCH.width, SWATCH.height)
   return ctx.canvas
 }
 
@@ -68,8 +69,9 @@ export function paintMaskBounds(pixels: Uint8ClampedArray, size: number) {
 // its own mask before we add its premultiplied color to the accumulated tile.
 let scratch: { mask: CanvasRenderingContext2D; layer: CanvasRenderingContext2D } | undefined
 export function paintTextureChunk(
-  ctx: CanvasRenderingContext2D, chunk: TextureChunk, size: number, night = false, paint: TexturePaint = [chunk],
+  ctx: CanvasRenderingContext2D, chunk: TextureChunk, size: number, night = false, options: { paint?: TexturePaint; environment?: TrackEnvironmentId } = {},
 ) {
+  const { paint = [chunk], environment = 'grass' } = options
   scratch ??= { mask: paintSurface(MASK_SIDE), layer: paintSurface(size) }
   const { mask, layer: mix } = scratch
   let first = true
@@ -80,7 +82,7 @@ export function paintTextureChunk(
     const region = paintMaskBounds(image.data, size)
     if (!region) continue
     const { x, y, width, height } = region
-    const material = grassPaintMaterial(id, !night)
+    const material = environmentPaintMaterial(id, !night, environment)
     mask.putImageData(image, 0, 0)
     const layer = first ? ctx : mix
     layer.save()

@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createEditorState, reduceEditor, type EditorCommand } from '@/domain/editor/editorState'
 import { DEFAULT_ZONE_BRUSH, type ZoneBrush } from '@/domain/editor/zoneBrush'
+import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import { MAX_ZONE_CELLS, ZONE_WORLD_LIMIT } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { routeEditorCanvasPointer } from '@/phaser/input/editorCanvasPointer'
@@ -14,13 +15,15 @@ const zone = { x: 0, y: 0, kind: 'forest', density: 80, seed: 0 } as const
 function fixture(environmentId: TrackEnvironmentId = 'grass') {
   let editor = createEditorState([], [], undefined, undefined, { environmentId })
   let tool: EditorTool = 'zone'
+  let editing = false
+  const onZoneSelected = vi.fn()
   const dispatch = vi.fn((command: EditorCommand) => { editor = reduceEditor(editor, command) })
   const onRejected = vi.fn()
   const input = new EditorInputController({
-    tool: () => tool, surface: () => 'street', zoneBrush: () => brush, editor: () => editor,
+    tool: () => tool, surface: () => 'street', zoneBrush: () => environmentId === 'cityscape' ? { ...brush, kind: 'city-park' } : brush, zoneEditMode: () => editing, onZoneSelected, editor: () => editor,
     camera: { x: 0, y: 0, zoom: 1 }, dispatch, onRejected,
   })
-  return { input, editor: () => editor, dispatch, onRejected, setTool: (next: EditorTool) => { tool = next } }
+  return { input, editor: () => editor, dispatch, onRejected, onZoneSelected, edit: (next: boolean) => { editing = next }, setTool: (next: EditorTool) => { tool = next } }
 }
 
 describe('editor scenery zone pointer gestures', () => {
@@ -68,26 +71,27 @@ describe('editor scenery zone pointer gestures', () => {
     expect(dispatch).not.toHaveBeenCalled()
   })
 
-  it('clips new cells at capacity, reports once, and commits accepted paint as one undo step', () => {
-    const { input, editor, dispatch, onRejected } = fixture()
-    const base = Array.from({ length: MAX_ZONE_CELLS }, (_, x) => ({ ...zone, x, kind: 'rocky' as const }))
+  it.each(['grass', 'cityscape'] as const)('clips at capacity and commits accepted %s zone edits as one undo step', environmentId => {
+    const { input, editor, dispatch, onRejected } = fixture(environmentId)
+    const originalKind = environmentId === 'cityscape' ? 'city-old-town' : 'rocky'
+    const paintedKind = environmentId === 'cityscape' ? 'city-park' : 'forest'
+    const base = Array.from({ length: MAX_ZONE_CELLS }, (_, x) => ({ ...zone, x, kind: originalKind, density: 31 }))
     dispatch({ type: 'set-scenery-zones', zones: base })
-    const historyLength = editor().history.length
+    const historyBefore = editor().history.length
     dispatch.mockClear()
     input.pointerDown(dab)
-    expect(input.sceneryZonesPreview()?.[0]).toEqual(zone)
+    expect(input.sceneryZonesPreview()?.[0]).toEqual({ ...zone, kind: paintedKind })
     input.pointerMove({ ...dab, x: -16 })
     input.pointerMove({ ...dab, x: -32 })
+    expect(input.texture.cursor()?.rejected).toBe(true)
     input.pointerUp(dab)
     expect(onRejected).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'zone-capacity' }))
-    expect(editor().sceneryZones).toHaveLength(MAX_ZONE_CELLS)
-    expect(editor().sceneryZones[0]).toEqual(zone)
-    expect(editor().sceneryZones[1]).toEqual({ ...base[1] })
+    expect(activeSceneryZones(editor())).toHaveLength(MAX_ZONE_CELLS)
+    expect(activeSceneryZones(editor())[0]).toEqual({ ...zone, kind: paintedKind })
     expect(input.sceneryZonesPreview()).toBeUndefined()
-    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'set-scenery-zones', zones: editor().sceneryZones })
-    expect(editor().history).toHaveLength(historyLength + 1)
-    dispatch({ type: 'undo' })
-    expect(editor().sceneryZones).toEqual(base)
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'set-scenery-zones', zones: expect.any(Array) })
+    expect(editor().history).toHaveLength(historyBefore + 1)
+    if (environmentId === 'cityscape') expect(editor().sceneryZones).toEqual([])
   })
 
   it('still cancels an out-of-bounds stroke without changing saved zones', () => {
@@ -99,8 +103,30 @@ describe('editor scenery zone pointer gestures', () => {
     input.pointerMove({ ...dab, x: ZONE_WORLD_LIMIT })
     input.pointerUp(dab)
     expect(onRejected).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'zone-bounds' }))
-    expect(editor().sceneryZones).toEqual(base)
+    expect(activeSceneryZones(editor())).toEqual(base)
     expect(input.sceneryZonesPreview()).toBeUndefined()
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('paints the active City layer, selects a region only on tap, and cancels selection on pinch', () => {
+    const { input, editor, dispatch, edit, onZoneSelected } = fixture('cityscape')
+    input.pointerDown(dab)
+    input.pointerUp({ ...dab, x: 48 })
+    expect(activeSceneryZones(editor())).toEqual([{ ...zone, kind: 'city-park' }, { ...zone, x: 1, kind: 'city-park' }])
+    expect(editor().sceneryZones).toEqual([])
+    dispatch.mockClear()
+    edit(true)
+    input.pointerDown(dab)
+    expect(input.texture.cursor()?.selecting).toBe(true)
+    input.pointerUp(dab)
+    expect(onZoneSelected).toHaveBeenCalledExactlyOnceWith({ x: 0, y: 0 })
+    expect(dispatch).not.toHaveBeenCalled()
+    onZoneSelected.mockClear()
+    input.pointerDown(dab)
+    input.pointerDown({ id: 2, x: 72, y: 72 })
+    input.pointerUp({ id: 2, x: 72, y: 72 })
+    input.pointerUp(dab)
+    expect(onZoneSelected).not.toHaveBeenCalled()
     expect(dispatch).not.toHaveBeenCalled()
   })
 

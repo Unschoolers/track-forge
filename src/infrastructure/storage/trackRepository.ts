@@ -1,3 +1,4 @@
+import type { CityscapeAppearance } from '@/domain/track/environmentAppearance'
 import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
@@ -29,6 +30,13 @@ function parse(value: string | null): unknown {
     return JSON.parse(value) as unknown
   } catch {
     return undefined
+  }
+}
+
+function copyCityscapeAppearance(appearance: CityscapeAppearance): CityscapeAppearance {
+  return {
+    ...(appearance.texturePaint ? { texturePaint: appearance.texturePaint.map(chunk => ({ ...chunk })) } : {}),
+    ...(appearance.sceneryZones ? { sceneryZones: appearance.sceneryZones.map(cell => ({ ...cell })) } : {}),
   }
 }
 
@@ -158,6 +166,7 @@ export class BrowserTrackRepository implements TrackStore {
       },
       ...(track.texturePaint ? { texturePaint: track.texturePaint.map(chunk => ({ ...chunk })) } : {}),
       ...(track.sceneryZones ? { sceneryZones: track.sceneryZones.map(cell => ({ ...cell })) } : {}),
+      ...(track.cityscapeAppearance ? { cityscapeAppearance: copyCityscapeAppearance(track.cityscapeAppearance) } : {}),
       ...(track.start ? { start: { ...track.start } } : {}),
       ...(track.recoveryCheckpoints
         ? { recoveryCheckpoints: [...track.recoveryCheckpoints] }

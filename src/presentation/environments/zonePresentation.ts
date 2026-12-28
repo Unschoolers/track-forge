@@ -1,3 +1,4 @@
+import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type { Track } from '@/domain/model'
 import { supportsSceneryZones, type SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -10,12 +11,13 @@ import { sameZoneWindow, zoneChunkWindow, zoneItemWindow, zoneStampBounds } from
 
 const HALF = 0.5
 
-type ZoneSource = Pick<Track, 'environmentId' | 'sceneryZones' | 'trees' | 'scenery'>
+type ZoneSource = Pick<Track, 'environmentId' | 'sceneryZones' | 'cityscapeAppearance' | 'trees' | 'scenery'>
 
 /** Only the authored layer is persisted. Every view uses the same placement constraints. */
-export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = track.sceneryZones) {
-  if (!zones?.length || !supportsSceneryZones(normalizeTrackEnvironmentId(track.environmentId))) return
-  return createZonePlacement(zones, geometry, track.trees, track.scenery ?? [])
+export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = activeSceneryZones(track)) {
+  const environmentId = normalizeTrackEnvironmentId(track.environmentId)
+  if (!zones?.length || !supportsSceneryZones(environmentId)) return
+  return createZonePlacement(zones, geometry, track.trees, track.scenery ?? [], environmentId)
 }
 
 function drawFlyoverZone(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
