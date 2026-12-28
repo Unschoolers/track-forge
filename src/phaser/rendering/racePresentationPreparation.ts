@@ -1,3 +1,5 @@
+import { discardGroundPreview } from './paintedGroundAtlas'
+import type { TexturePaint } from '@/domain/track/texturePaint'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -5,7 +7,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { prepareRaceAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { RACE_CAMERA_TUNING } from '@/phaser/camera/raceCamera'
 import { prepareBridgePresentation } from '@/phaser/rendering/bridgeRenderer'
-import { ensureGroundTexture, prepareGroundAtlas, type GroundAtlasTextures, type GroundTextureManager } from '@/phaser/rendering/environmentRenderer'
+import { ensureGroundTexture, prepareRaceGround, type GroundAtlasTextures, type GroundTextureManager } from '@/phaser/rendering/environmentRenderer'
 import { buildLampLights, prepareLampPosts } from '@/phaser/rendering/lampPostRenderer'
 import { visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 
@@ -16,6 +18,7 @@ interface GroundPreparation {
   readonly width: number
   readonly height: number
   readonly lowQuality?: boolean
+  readonly paint?: TexturePaint | undefined
   readonly atlasTextures?: GroundAtlasTextures
 }
 
@@ -28,7 +31,7 @@ function* prepareRacePresentation(
 ): Generator<void, void, void> {
   const snow = surface === 'snow'
   if (ground?.atlasTextures && !snow) {
-    yield* prepareGroundAtlas(ground.atlasTextures, environmentId, night, ground.lowQuality, surface === 'wet')
+    yield* prepareRaceGround(ground.atlasTextures, environmentId, night, { lowQuality: ground.lowQuality ?? false, wet: surface === 'wet', paint: ground.paint })
   } else if (ground && !snow) {
     const { textures, width, height } = ground
     // RaceScene starts with the camera at its default scroll and zoom.
@@ -74,6 +77,7 @@ export class RacePresentationPreparation {
   private work: Generator<void, void, void> | undefined
   private cancelSlice: (() => void) | undefined
   private foreground = true
+  private releasePreview: (() => void) | undefined
 
   constructor(
     private readonly schedule = scheduleAfterFrame,
@@ -91,10 +95,14 @@ export class RacePresentationPreparation {
   ): () => void {
     this.cancel()
     const work = prepareRacePresentation(geometry, environmentId, night, ground, surface)
+    const release = () => {
+      if (ground?.atlasTextures) discardGroundPreview(ground.atlasTextures)
+    }
+    this.releasePreview = release
     this.work = work
     this.scheduleSlice()
     return () => {
-      if (this.work === work) this.cancel()
+      if (this.releasePreview === release) this.cancel()
     }
   }
 
@@ -105,8 +113,16 @@ export class RacePresentationPreparation {
   }
 
   cancel(): void {
+    this.releasePreview?.()
+    this.handoff()
+  }
+
+  /** On launch the scene takes the prepared pages, including partial work. */
+  handoff(): void {
     this.unscheduleSlice()
+    this.work?.return()
     this.work = undefined
+    this.releasePreview = undefined
   }
 
   private unscheduleSlice(): void {
@@ -132,7 +148,7 @@ export class RacePresentationPreparation {
       } catch (error) {
         // A race can still use regular synchronous rendering, but prewarm
         // failures must remain visible rather than disappearing silently.
-        this.work = undefined
+        this.cancel()
         this.reportFailure(error)
         return
       }

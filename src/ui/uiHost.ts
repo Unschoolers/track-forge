@@ -34,7 +34,7 @@ import type { UiHost } from '@/app/createApplication'
 import { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControls'
 import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotationPreview'
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
-import { captureSceneryFocus, restoreSceneryFocus } from '@/ui/editor/sceneryFocus'
+import { captureEditorDockFocus, restoreEditorDockFocus } from '@/ui/editor/editorDockFocus'
 import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import type { HomeMode } from './screens/homeActions'
@@ -506,7 +506,7 @@ export class DomUiHost implements UiHost {
     if (overlay) nodes.push(overlay)
     nodes.push(this.notifications.stack)
     const editorOnly = !overlay && state.mode === 'editor'
-    const sceneryFocus = editorOnly ? captureSceneryFocus(this.root) : undefined
+    const editorDockFocus = editorOnly ? captureEditorDockFocus(this.root) : undefined
     this.root.replaceChildren(...nodes)
     this.victoryCleanup = this.victoryCelebration.attachForResults(overlay, state, this.runtime.raceSession.snapshot().runId, this.runtime.playVictoryFireworks)
     this.materialCleanup = editorOnly
@@ -515,7 +515,7 @@ export class DomUiHost implements UiHost {
     this.dialogs.afterRender(this.root, state.overlay, () =>
       overlay?.dataset.requiredUpdate ? undefined : this.controller.dispatch({ type: 'close-overlay' }),
     )
-    restoreSceneryFocus(screen, sceneryFocus)
+    restoreEditorDockFocus(screen, editorDockFocus)
     this.victoryCleanup ??= this.careerPresenter.attach(overlay, state, this.previousOverlayType, this.runtime.playVictoryFireworks)
     // Apply modal-owned scroll after attachment and dialog focus management.
     if (state.overlay.type === 'track-library' && this.trackLibraryViewState) {

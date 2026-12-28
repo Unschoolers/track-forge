@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createEditorState } from '@/domain/editor/editorState'
+import { captureEditorDockFocus, restoreEditorDockFocus } from '@/ui/editor/editorDockFocus'
 import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
 import { createEditorContextDock } from '@/ui/editor/editorContextDock'
 import { DEFAULT_TEXTURE_BRUSH, GRASS_MATERIALS } from '@/domain/track/texturePaint'
@@ -22,6 +23,27 @@ describe('texture tool', () => {
       const palette = createEditorToolPalette({ editorUi, editor: { ...editor, environmentId } }, { tool: vi.fn() })
       expect(Boolean(palette.querySelector('[data-tool="texture"]'))).toBe(environmentId === 'grass')
       expect(palette.querySelector('[data-tool="terrain"]')).toBeTruthy()
+    }
+  })
+
+  it('keeps the keyboard on the same control across consecutive dock updates', () => {
+    const root = document.body.appendChild(document.createElement('div'))
+    const mount = () => root.replaceChildren(createEditorContextDock({ editorUi, editor: createEditorState() }, {
+      texture: vi.fn(), surface: vi.fn(), decoration: vi.fn(), structure: vi.fn(), terrainMode: vi.fn(),
+      terrainRadius: vi.fn(), scenery: vi.fn(),
+    }))
+    try {
+      mount()
+      for (const action of ['texture-opacity', 'texture-radius-176', 'texture-material-3']) {
+        const field = () => requireFixture(root.querySelector<HTMLElement>(`[data-action="${action}"]`))
+        field().focus()
+        const captured = captureEditorDockFocus(root)
+        mount()
+        restoreEditorDockFocus(root, captured)
+        expect(document.activeElement).toBe(field())
+      }
+    } finally {
+      root.remove()
     }
   })
 

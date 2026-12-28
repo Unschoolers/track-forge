@@ -7,6 +7,7 @@ import { junctionMarkingMask } from '@/presentation/crossingPresentation'
 import { circuitEdgeStrips, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import { buildRoadRibbonQuads } from '@/presentation/environments/roadRibbonQuads'
 import { requireFixture } from '../fixtures/requireFixture'
+import { splitStage } from '../fixtures/splitStage'
 
 const points: readonly TrackPoint[] = [
   { x: -400, y: -400, surface: 'street' },
@@ -53,13 +54,24 @@ describe('circuit edge paint', () => {
     expect(strips({ ...normal, to: { ...normal.to, structure: 'overpass' } })).toHaveLength(0)
   })
 
-  it('reserves circuit edge paint for clear or wet Meadow and Desert circuits', () => {
-    const { path } = circuit()
-    expect(usesCircuitEdgePaint(path, 'grass')).toBe(true)
-    expect(usesCircuitEdgePaint(path, 'desert')).toBe(true)
-    expect(usesCircuitEdgePaint(path, 'grass', true)).toBe(false)
-    expect(usesCircuitEdgePaint(path, 'cityscape')).toBe(false)
-    expect(usesCircuitEdgePaint(path, 'kids-room')).toBe(false)
-    expect(usesCircuitEdgePaint({ ...path, closed: false }, 'grass')).toBe(false)
+  it('selects the paved marking style solely by environment', () => {
+    expect(usesCircuitEdgePaint('grass')).toBe(true)
+    expect(usesCircuitEdgePaint('desert')).toBe(true)
+    expect(usesCircuitEdgePaint('cityscape')).toBe(false)
+    expect(usesCircuitEdgePaint('kids-room')).toBe(false)
+  })
+
+  it('leaves split mouths clear but paints both routes away from the junctions', () => {
+    const { path, ribbon } = buildTrackGeometry(splitStage())
+    const arm = requireFixture(path.splits?.[0])
+    const quads = buildRoadRibbonQuads(path, ribbon)
+    const strips = circuitEdgeStrips(path)
+    const at = (point: typeof path.points[number]) => requireFixture(quads.find(quad => quad.from === point))
+    expect(strips(at(requireFixture(path.points[arm.entryIndex])))).toHaveLength(0)
+    expect(strips(at(requireFixture(path.points[arm.exitIndex])))).toHaveLength(0)
+    expect(strips(at(requireFixture(arm.path.points[0])))).toHaveLength(0)
+    expect(strips(at(requireFixture(arm.path.points.at(-2))))).toHaveLength(0)
+    expect(strips(at(requireFixture(path.points[0])))).toHaveLength(2)
+    expect(strips(at(requireFixture(arm.path.points[Math.floor(arm.path.points.length / 2)])))).toHaveLength(2)
   })
 })

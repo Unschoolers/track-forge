@@ -36,13 +36,19 @@ function setup() {
     return context
   })
   const paint = vi.spyOn(paintArt, 'paintTextureChunk').mockImplementation(() => {})
-  const textures = new Map<string, { key: string; getContext: () => RenderingContext | null; refresh: ReturnType<typeof vi.fn> }>()
+  const textures = new Map<string, { update: ReturnType<typeof vi.fn> }>()
   const scene = {
     textures: {
-      addCanvas: (key: string, canvas: HTMLCanvasElement) => {
-        const texture = { key, getContext: () => canvas.getContext('2d'), refresh: vi.fn() }
-        textures.set(key, texture)
-        return texture
+      addCanvas: vi.fn(),
+      create: (key: string, canvas: HTMLCanvasElement) => {
+        const source = { update: vi.fn() }
+        textures.set(key, source)
+        return {
+          add(name: string, index: number, x: number, y: number, width: number, height: number) {
+            expect([name, index, x, y, width, height]).toEqual(['__BASE', 0, 0, 0, canvas.width, canvas.height])
+            return { source }
+          },
+        }
       },
       exists: (key: string) => textures.has(key),
       remove: (key: string) => textures.delete(key),
@@ -97,9 +103,9 @@ describe('painted ground rendering', () => {
     expect(paint.mock.calls.map(([, tile]) => tile)).toEqual([changed, second])
     const tileBounds = [0, 0, tileCanvas.width, tileCanvas.height]
     expect(clearRect.mock.calls).toEqual([tileBounds, tileBounds])
-    expect(textures.get(requireFixture(firstSprite).texture)?.refresh).toHaveBeenCalledTimes(2)
-    expect(textures.get(requireFixture(secondSprite).texture)?.refresh).toHaveBeenCalledOnce()
-    expect(textures.get(requireFixture(thirdSprite).texture)?.refresh).not.toHaveBeenCalled()
+    expect(textures.get(requireFixture(firstSprite).texture)?.update).toHaveBeenCalledTimes(2)
+    expect(textures.get(requireFixture(secondSprite).texture)?.update).toHaveBeenCalledOnce()
+    expect(textures.get(requireFixture(thirdSprite).texture)?.update).not.toHaveBeenCalled()
     expect(sprites()).toHaveLength(3)
 
     renderer.render(view, true, 'grass', true, [second, third])

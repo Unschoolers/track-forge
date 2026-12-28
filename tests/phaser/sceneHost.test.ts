@@ -27,7 +27,7 @@ vi.mock('@/phaser/scenes/BootScene', () => ({ BootScene: class {} }))
 vi.mock('@/phaser/scenes/EditorScene', () => ({ EditorScene: class {} }))
 vi.mock('@/phaser/scenes/RaceScene', () => ({ RaceScene: class {} }))
 vi.mock('@/phaser/rendering/racePresentationPreparation', () => ({
-  RacePresentationPreparation: class { cancel = vi.fn() },
+  RacePresentationPreparation: class { cancel = vi.fn(); handoff = vi.fn() },
 }))
 
 import { PhaserSceneHost } from '@/phaser/sceneHost'

@@ -8,11 +8,10 @@ import desert from '@/assets/normal-maps/environments/desert/ground.png?url&no-i
 import cityscape from '@/assets/normal-maps/environments/cityscape/ground.png?url&no-inline'
 import kidsRoom from '@/assets/normal-maps/environments/kids-room/ground.png?url&no-inline'
 import { VEHICLE_NORMAL_MAPS, type VehicleNormalKey } from '@/presentation/vehicleBitmapArt'
-import { WORLD_LIGHTING } from './lighting'
-import { bakeGroundSun } from './groundSunBake'
+import { bakeGroundSun, DEFAULT_GROUND_SUN } from './groundSunBake'
 
 const groundMaps = { grass, desert, cityscape, 'kids-room': kidsRoom } satisfies Record<TrackEnvironmentId, string>
-export const RACE_SUN_DEFAULTS = { intensity: 1.3, ambient: .50, color: 0xffffff } as const
+export const RACE_SUN_DEFAULTS = { ...DEFAULT_GROUND_SUN, color: 0xffffff } as const
 const mapKey = (name: string): string => `race-sun-normal-${name}`
 
 export interface RaceSunConfig {
@@ -34,8 +33,7 @@ export function raceSunConfig(search: string, night: boolean, lowQuality: boolea
   const params = new URLSearchParams(search)
   const query = params.has('qa') ? params : new URLSearchParams()
   if (query.get('raceSun') === '0') return undefined
-  const direction = WORLD_LIGHTING.sunShadowDirection
-  const defaultAngle = Math.atan2(-direction.y, -direction.x) * 180 / Math.PI
+  const defaultAngle = DEFAULT_GROUND_SUN.angle * 180 / Math.PI
   return {
     angle: bounded(query.get('sunAngle'), defaultAngle, -360, 360) * Math.PI / 180,
     intensity: bounded(query.get('sunIntensity'), RACE_SUN_DEFAULTS.intensity, 0, 4),

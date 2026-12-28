@@ -50,7 +50,14 @@ def source_sheets() -> tuple[Sheet, ...]:
         sheets.append(Sheet(f"vehicles/{name}.webp", 1, 1, 384,
                             (0.65,), (False,)))
     sheets.append(Sheet(SLEIGH_SOURCE, 1, 1, 384, (0.65,), (False,)))
+    sheets.extend(grass_paint_sheets())
     return tuple(sheets)
+
+
+def grass_paint_sheets() -> tuple[Sheet, ...]:
+    return tuple(Sheet(f"environments/meadow/{name}.webp", 1, 1, 512,
+                       (strength,), (True,))
+                 for name, strength in (("dry-grass", 1.25), ("soil", 1.15), ("gravel", 1.55)))
 
 
 def encode_normal(dx: float, dy: float) -> tuple[int, int, int]:
@@ -179,8 +186,8 @@ def build_sheet(source: Image.Image, sheet: Sheet) -> Image.Image:
     return output
 
 
-def generate(asset_root: Path, output_root: Path) -> None:
-    for sheet in source_sheets():
+def generate(asset_root: Path, output_root: Path, sheets: tuple[Sheet, ...]) -> None:
+    for sheet in sheets:
         target = output_root / Path(sheet.source).with_suffix(".png")
         target.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(asset_root / sheet.source) as source:
@@ -193,8 +200,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, default=ROOT / "src/assets")
     parser.add_argument("--output", type=Path, default=ROOT / "src/assets/normal-maps")
+    parser.add_argument("--grass-paint", action="store_true", help="Generate only Grass brush maps")
     args = parser.parse_args()
-    generate(args.assets, args.output)
+    generate(args.assets, args.output, grass_paint_sheets() if args.grass_paint else source_sheets())
 
 
 if __name__ == "__main__":

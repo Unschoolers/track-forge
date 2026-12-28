@@ -38,13 +38,46 @@ Surface grip, hazards, elevation, AI, checkpoints and timing stay unchanged.
 
 ## Presentation and verification
 
-The editor, race and flyover share the tile painter. It samples adjoining
-edges and corners for filtering. Phaser repeats power-of-two texture edges,
-so the tile uses 176 × 176 pixels to clamp sampling. A maximum layer has
-15.125 MiB of raw RGBA pixels per full copy. Canvas backing, Phaser copies
-and driver overhead are separate. Only dirty tiles and changed facing edges
-rebake. An unpainted track allocates no paint renderer. Moving the camera
-culls prepared sprites without repainting.
+Each brush uses a 1024 × 1024 seamless color tile and a 512 × 512 tangent
+normal. The shared daytime material uses Meadow’s default sunlight once on
+first use. Night shades the diffuse separately. The mask filter samples two
+rows or columns from each adjoining chunk and handles negative coordinates.
+A 3 × 3 binomial filter smooths the stored dither. The 64 × 64 output mask
+has a one-sample gutter, a small world-space ripple, and zero coverage at
+missing outer edges. Rounded contributions preserve the total opacity.
+
+The editor keeps editable, clamped textures. Only changed masks and affected
+neighbors refresh within a size tier. The flyover uses a smaller Canvas
+cache. Races build immutable atlas pages during setup and finish any pending
+pages before the countdown. All immutable race pages use static textures
+so the engine does not read back or retain a second RGBA pixel array. Each 256-unit decoration cell includes the
+overlapping parts of its eight neighbors, in painter order. Paint is composited
+over that cell. The race reuses the normal ground sprite pool and keeps the
+sunlit HD base separate. Camera movement can rebind frames and cull sprites.
+It must never create a paint sprite, filter a mask or upload a new paint page.
+An unpainted race uses its existing shared ground sheet. Changing masks,
+quality, lighting or weather invalidates the applicable preparation job.
+
+| Layer | Maximum tile side | Raw RGBA budget |
+| --- | ---: | ---: |
+| Editor | 510 px | 48 MiB |
+| Flyover | 382 px | 16 MiB |
+| Medium and High race | 680 px | 48 MiB |
+| Low race | 382 px | 24 MiB |
+| Shared decoration variants in painted races | 256 px | 10 MiB |
+
+The race planner accounts for atlas gutters, unused cells and partial pages.
+Resolution adapts to the authored tile count. These caps apply to individual
+layers. Source artwork, the HD base, scratch canvases, backing copies and
+driver memory are additional. The three diffuse and three normal files load
+with environment art. Revisit that startup policy before adding more themes.
+
+Regenerate only the Grass material pairs with
+`node scripts/generate-grass-art.mjs` using Playwright Chromium and Pillow.
+Validate the three maps with
+`python scripts/validate-normal-maps.py --grass-paint --output /tmp/grass-maps`.
+See [world normal-map coverage](normal-map-coverage.md) for the per-asset
+contract and inherited gaps.
 
 Run `node qa/perf/texture-brush.mjs` for host CPU and serialized sizes.
 It samples 50 strokes of 96 events per radius after five warmups. Gzip is a

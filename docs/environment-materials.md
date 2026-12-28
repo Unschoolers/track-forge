@@ -38,15 +38,17 @@ fragments. No physics, track data or per-frame drawing work changes.
 
 ### Paved circuit paint
 
-In clear and wet races, the road atlas bakes warm-white edge stripes along
-paved ground sections of closed Meadow and Desert circuits. The stripes join
-along the road ribbon, leave at-grade junctions clear, and sit below curbs and
-authored markings. Split tracks use the existing center markings throughout,
-including the main route, to keep overlapping forks clear of continuous paint.
-Open routes, snow races, city streets, toy roads, dirt and ice use center
-markings. The editor, flyover and vector fallback use their established paint.
-On atlas-backed races without splits, ordinary apex curbs use a darker bevel
-inside the original strip in the existing culled curb batches.
+Grass (Meadow) and Desert use warm-white edge stripes on paved ground
+sections, regardless of route kind, age, splits, weather or renderer. Their
+center dashes are suppressed in the editor, test drive, race, flyover and
+vector overview. At-grade crossings and the overlapping entry/exit sections
+of split arms remain unpainted. Cityscape and Kids' Room keep their themed
+markings; dirt, ice and elevated structures retain their distinct treatments.
+The same ribbon geometry and paint colors feed baked and vector
+presentations, with authored decorations still above the decorative paint.
+Snow and rain can cover or tint markings naturally rather than selecting
+another style. On atlas-backed races without splits, ordinary apex curbs use
+a darker bevel inside the original strip in the existing culled curb batches.
 
 ## Race material fidelity
 
@@ -54,8 +56,9 @@ Base ground swatches are already baked at 256 pixels per 256 world units.
 Race-only sparse road, water, elevation and bridge tiles are baked directly at
 their final atlas resolution (up to 510 pixels per 256 world units) within the
 existing 128 MiB page budget, including gutters. Large tracks may still use a
-lower resolution to stay within that cap. Editor and flyover retain their
-existing native tile cache. No texture baking or eviction occurs while driving.
+lower resolution to stay within that cap. Editor and bitmap previews share the opaque road base, texture and edge paint,
+retaining their existing bounded native tile cache. The simplified flyover uses
+the same ribbon markings and palette without high-resolution race atlas bakes. No texture baking or eviction occurs while driving.
 Race diagnostics record canvas backing dimensions, CSS dimensions and device
 pixel ratio to distinguish source detail from display upscaling. High-DPI
 canvas changes require separate camera, input and physical GPU validation.

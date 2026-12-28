@@ -150,8 +150,9 @@ describe('large track rendering budgets', () => {
     renderRoadRibbon(graphics as never, {
       ...centerPath, terrainSurface, roadSurface, crossings: [],
     }, ribbon, false)
-    expect(graphics.fillTriangle).toHaveBeenCalledTimes((count - 1) * 4)
-    expect(graphics.fillStyle).toHaveBeenCalledTimes(2)
+    // Base, edge and both lane stripes remain fixed two-triangle quads.
+    expect(graphics.fillTriangle).toHaveBeenCalledTimes((count - 1) * 8)
+    expect(graphics.fillStyle).toHaveBeenCalledTimes(3)
     // Sparse material detail uses bounded line calls, never polygon tessellation.
     expect(graphics.lineBetween).toHaveBeenCalled()
     expect(graphics.lineBetween.mock.calls.length).toBeLessThan(count * 2)

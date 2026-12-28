@@ -373,6 +373,7 @@ function appendSceneryChoices(dock: HTMLElement, state: Pick<AppSnapshot, 'edito
 function appendTextureControls(
   dock: HTMLElement, brush: TextureBrush = DEFAULT_TEXTURE_BRUSH, select: (brush: TextureBrush) => void,
 ) {
+  dock.classList.add('texture-brush')
   const tools = [...GRASS_MATERIALS, { id: ERASE_TEXTURE, label: 'Erase' } as const]
   const choices = tools.map(({ id, label }) => ({
     value: id, label, artwork: id === ERASE_TEXTURE ? editorIcon('erase') : textureSwatch(id),
@@ -395,6 +396,7 @@ function appendTextureControls(
   input.max = '100'
   input.step = '5'
   input.value = String(Math.round(brush.opacity * percent))
+  input.dataset.action = 'texture-opacity'
   input.setAttribute('aria-label', 'Brush opacity')
   const value = element('span', '', `${input.value}%`)
   input.addEventListener('input', () => { value.textContent = `${input.value}%` })

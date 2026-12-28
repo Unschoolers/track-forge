@@ -82,7 +82,7 @@ export function renderTrackGeometryBase(
     readonly points?: readonly TrackPoint[]
   } = {},
 ): void {
-  renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, environmentId)
+  renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, { environmentId })
   renderTrackGeometryMarkings(markings, geometry, night, environmentId, points)
 }
 
@@ -198,10 +198,10 @@ export function renderRaceTrackGeometryBase(
   const markingsDepth = bitmap ? ROAD_MARKINGS_DEPTH : WORLD_RENDER_DEPTH.road
   // Complete atlas tiles include shoulders, road base and textured fill.
   // Only the untextured fallback needs the original ribbon graphics.
-  const updateVisibility = bitmap ? undefined : renderRaceRoadRibbon(scene, geometry.path, geometry.ribbon, night, environmentId)
+  const updateVisibility = bitmap ? undefined : renderRaceRoadRibbon(scene, geometry.path, geometry.ribbon, night, { environmentId, wet: surface === 'wet' })
   if (!bitmap && !updateVisibility) {
     const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
-    renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, environmentId)
+    renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, { environmentId, wet: surface === 'wet' })
     renderTrackGeometryMarkings(graphics, geometry, night, environmentId, points)
     renderRoadTransitions(graphics, geometry.path, night)
     return undefined
@@ -210,7 +210,7 @@ export function renderRaceTrackGeometryBase(
   // Preserve paint order while keeping off-screen markings out of the draw list.
   const markings = createMarkingBatches(scene, markingsDepth, bitmap !== undefined)
   addCurbBatches(markings, geometry, night, environmentId, bitmap !== undefined)
-  const circuitPaint = bitmap !== undefined && usesCircuitEdgePaint(geometry.path, environmentId, surface === 'snow')
+  const circuitPaint = usesCircuitEdgePaint(environmentId)
   addRoadPaintBatches(markings, geometry, points, { night, environmentId, circuitPaint })
   const graphics = scene.add.graphics().setDepth(markingsDepth)
   renderTrackMarkers(graphics, geometry, night)
@@ -242,8 +242,7 @@ export function renderRaceTrackGeometryBase(
 function addRoadPaintBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
   points: readonly TrackPoint[], { night, environmentId, circuitPaint }: { night: boolean; environmentId: TrackEnvironmentId; circuitPaint: boolean }): void {
   const { addBatch, batchSize } = markings
-  const defaultStripes = buildRoadStripes(geometry.path, points)
-  const stripes = circuitPaint ? defaultStripes.filter(({ previous }) => !isGroundLevelAsphalt(previous)) : defaultStripes
+  const stripes = buildRoadStripes(geometry.path, points, circuitPaint)
   const stripeBatchSize = batchSize(stripes.length)
   for (let i = 0; i < stripes.length; i += stripeBatchSize) {
     const batch = stripes.slice(i, i + stripeBatchSize)
@@ -297,7 +296,7 @@ function renderTrackGeometryMarkings(
 ): void {
   const { path } = geometry
   renderCurbs(graphics, path, night, environmentId)
-  for (const { previous, current } of buildRoadStripes(path, points)) {
+  for (const { previous, current } of buildRoadStripes(path, points, usesCircuitEdgePaint(environmentId))) {
     renderStripe(graphics, previous, current, night, environmentId)
   }
   paintRoadDecorations(graphics, buildRoadDecorations(geometry, points, night))
@@ -330,10 +329,10 @@ function paintDecorationPolygon(graphics: Phaser.GameObjects.Graphics, { points,
   graphics.fillPath()
 }
 
-function buildRoadStripes(path: RoadPath, points: readonly TrackPoint[]) {
+function buildRoadStripes(path: RoadPath, points: readonly TrackPoint[], circuitPaint: boolean) {
   const stripes = sectionStripes(path, points)
   for (const arm of path.splits ?? []) stripes.push(...sectionStripes(arm.path, [], true))
-  return stripes
+  return circuitPaint ? stripes.filter(({ previous }) => !isGroundLevelAsphalt(previous)) : stripes
 }
 
 const JUNCTION_CLEARANCE = 20

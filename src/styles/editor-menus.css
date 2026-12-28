@@ -380,20 +380,26 @@
 .editor-screen .texture-controls {
   width: min(34rem, 100%);
   justify-self: center;
-  grid-template-columns: minmax(11rem, 3fr) minmax(0, 2fr);
+  grid-template-columns: minmax(calc(4 * var(--editor-control-size) + 6px), 3fr) minmax(0, 2fr);
   gap: .6rem;
 }
 .texture-controls .editor-segmented-buttons { gap: 2px; }
 .texture-opacity {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr auto;
-  align-items: center;
+  align-content: start;
+  padding-top: .2rem;
   font-size: .72rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 .editor-screen .texture-opacity input {
-  grid-column: 1 / -1;
+  position: absolute;
+  left: 0;
+  bottom: -.375rem;
+  height: var(--editor-control-size);
+  padding: 0;
   width: 100%;
   min-width: 0;
   margin: 0;

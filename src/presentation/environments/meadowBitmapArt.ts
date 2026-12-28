@@ -1,3 +1,4 @@
+import { loadGrassPaintMaterials } from './grassPaintMaterials'
 import daylightUrl from '@/assets/environments/daylight.webp?url&no-inline'
 import shouldersUrl from '@/assets/environments/shoulders.webp?url&no-inline'
 import { daylightArt, lightGround, type DaylightArt } from './daylightArt'
@@ -254,7 +255,7 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     loadImage(materialsUrl), loadImage(patchesUrl), loadImage(daylightUrl), loadImage(shouldersUrl),
     loadImage(meadowGroundUrl), loadImage(desertGroundUrl), loadImage(cityGroundUrl), loadImage(kidsGroundUrl),
     loadImage(meadowRoadUrl), loadImage(desertRoadUrl), loadImage(cityRoadUrl), loadImage(kidsRoadUrl),
-    loadTerrainSheets(), loadImage(snowUrl), loadImage(snowGroundUrl),
+    loadTerrainSheets(), loadImage(snowUrl), loadImage(snowGroundUrl), loadGrassPaintMaterials(loadImage),
   ]).then(([materials, patches, light, shoulders, meadowGround, desertGround, cityGround, kidsGround,
     meadowRoad, desertRoad, cityRoad, kidsRoad, terrain, snow, snowGround]) => {
     loadSnowArt(snow, snowGround)
