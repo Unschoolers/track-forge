@@ -4,7 +4,7 @@ import type { TrackEnvironmentId } from './trackEnvironmentId.js'
 export const ZONE_KINDS = ['forest', 'dark-forest', 'rocky', 'wetlands', 'spectators'] as const
 export type ZoneKind = (typeof ZONE_KINDS)[number]
 export const ZONE_CELL_SIZE = 32
-export const MAX_ZONE_CELLS = 1024
+export const MAX_ZONE_CELLS = 8192
 export const MIN_ZONE_DENSITY = 1
 export const MAX_ZONE_DENSITY = 100
 export const MAX_ZONE_SEED = 255

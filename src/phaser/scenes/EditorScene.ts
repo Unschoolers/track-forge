@@ -9,6 +9,7 @@ import { normalizeEditorSceneryChoice, type AppSnapshot } from '@/application/ap
 import type { Unsubscribe } from '@/application/eventBus'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
 import { DEFAULT_ZONE_BRUSH } from '@/domain/editor/zoneBrush'
+import { groundViewportBounds, type GroundViewport } from '@/presentation/environments/groundTexture'
 import { EditorZoneLayer } from '@/phaser/rendering/zoneSceneLayer'
 import { DEFAULT_TEXTURE_BRUSH } from '@/domain/track/texturePaint'
 import { listenToEditorCanvas, routeEditorCanvasPointer } from '@/phaser/input/editorCanvasPointer'
@@ -312,20 +313,18 @@ export class EditorScene extends Phaser.Scene {
   override update(): void {
     if (this.revealSceneryPending) this.revealScenery()
     this.renderPendingGeometry()
-    if (this.currentSnapshot && !this.currentRenderState?.roadDrag) this.zones.render(this.currentSnapshot)
-    this.renderRoadDragPreview()
     const { width, height } = this.viewport()
+    const view = { centerX: this.editorCamera.x, centerY: this.editorCamera.y, width, height, zoom: this.editorCamera.zoom, rotation: 0 }
+    if (this.currentSnapshot && !this.currentRenderState?.roadDrag) this.zones.render(this.currentSnapshot, view)
+    this.renderRoadDragPreview()
     this.terrainPresentation?.renderRaster(this.editorCamera, width, height, this.rasterizeWorld)
     this.renderRoadRasters(width, height)
-    this.terrainPresentation?.renderBitmap({
-      centerX: this.editorCamera.x, centerY: this.editorCamera.y,
-      width, height, zoom: this.editorCamera.zoom, rotation: 0,
-    })
+    this.terrainPresentation?.renderBitmap(view)
     this.renderGroundPresentation()
     this.renderSceneryPresentation(this.sceneryRotationRenderPending)
     if (!this.previewRenderPending) return
     this.previewRenderPending = false
-    this.renderBrushPreview()
+    this.renderBrushPreview(view)
   }
 
   private renderRoadRasters(width: number, height: number): void {
@@ -712,7 +711,7 @@ export class EditorScene extends Phaser.Scene {
     }
   }
 
-  private renderBrushPreview(): void {
+  private renderBrushPreview(view: GroundViewport): void {
     const graphics = this.terrainPreviewGraphics
     if (!graphics) return
     graphics.clear()
@@ -720,7 +719,7 @@ export class EditorScene extends Phaser.Scene {
       const snapshot = this.currentSnapshot
       if (snapshot?.editorUi.tool === 'zone') {
         const saved = snapshot.editorUi.zoneBrush?.kind === 'erase' ? snapshot.editor.sceneryZones : undefined
-        renderZoneMask(graphics, this.editorInput?.sceneryZonesPreview() ?? saved)
+        renderZoneMask(graphics, this.editorInput?.sceneryZonesPreview() ?? saved, groundViewportBounds(view))
       }
       renderTextureBrushCursor(graphics, this.editorInput?.texture.cursor(), this.editorCamera.zoom)
     } else {
@@ -943,6 +942,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private readonly invalidateRasters = (): void => {
+    this.zones.destroy()
     this.terrainPresentation?.invalidateRaster()
     this.roadRaster?.invalidate()
     this.bitmapRoadRaster?.invalidate()

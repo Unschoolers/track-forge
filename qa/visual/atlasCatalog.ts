@@ -111,7 +111,9 @@ class MotionSprite {
   setDisplaySize(width: number, height: number): this { this.width = width; this.height = height; return this }
   setRotation(): this { return this }
   setDepth(): this { return this }
-  setVisible(visible: boolean): void { this.visible = visible }
+  setVisible(visible: boolean): this { this.visible = visible; return this }
+  setTexture(_key: string, frame: string): this { this.frame = frame; return this }
+  setPosition(): this { return this }
   setFrame(frame: string): void { this.frame = frame }
   destroy(): void {}
 }
@@ -137,6 +139,7 @@ function crowdStrips(night: boolean): AtlasStrip[] {
   renderer.render(CROWD_VARIANTS.map((variant): ZoneItem => ({
     x: PREVIEW_ORIGIN, y: PREVIEW_ORIGIN, kind: 'spectators', feature: 'crowd', size: CROWD_WORLD_SIZE, angle: 0, variant, phase: 0,
   })), night, true)
+  renderer.updateWindow({ left: 0, top: 0, right: PREVIEW_VIEW_SIZE, bottom: PREVIEW_VIEW_SIZE })
   const ticks = Array.from({ length: ZONE_ANIMATION_FRAMES + 1 }, (_, step) => {
     renderer.update(step * POSE_INTERVAL_MS)
     return sprites.map(sprite => sprite.frame)

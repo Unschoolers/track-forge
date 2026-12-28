@@ -150,7 +150,7 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
     drawPaint?.(ctx, worldView)
 
     drawTerrain(ctx, player, radius)
-    drawZones?.(ctx, visible)
+    drawZones?.(ctx, worldView)
     drawRoad(ctx, visible, worldView)
     drawScenery(ctx, player, radius, visible, rotation)
     drawLandmarks(ctx, visible)

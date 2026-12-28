@@ -4,10 +4,13 @@ import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createZoneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 
-const CHUNK_SIZE = 256
+import { ZONE_CHUNK_SIZE as CHUNK_SIZE, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 const RGBA_BYTES = 4
 const CHUNK_TEXTURE_BUDGET = 23_068_672 // 22 MiB
-const CHUNK_PIXELS_PER_UNIT = { double: 2, supersampled: 1.5, native: 1, half: .5, quarter: .25, eighth: .125 }
+const CHUNK_PIXELS_PER_UNIT = {
+  double: 2, supersampled: 1.5, native: 1, half: .5, quarter: .25, eighth: .125,
+  sixteenth: .0625, thirtySecond: .03125,
+}
 const RESOLUTION_DIVISORS = Object.values(CHUNK_PIXELS_PER_UNIT).map(density => 1 / density)
 export const ZONE_CHUNK_GUTTER = 1
 const GUTTER_SIDES = 2
@@ -23,12 +26,6 @@ interface MutableBounds {
 export interface ZoneChunk {
   readonly bounds: MutableBounds
   readonly items: ZoneItem[]
-}
-
-export function zoneStampBounds(item: ZoneItem): WorldBounds {
-  const angle = zoneSpriteRotation(item)
-  const extent = item.size * ZONE_STAMP_SCALE * RADIUS_RATIO * (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)))
-  return { left: item.x - extent, top: item.y - extent, right: item.x + extent, bottom: item.y + extent }
 }
 
 function addStampToChunk(chunks: Map<string, ZoneChunk>, x: number, y: number, bounds: WorldBounds, item: ZoneItem): void {
@@ -49,14 +46,14 @@ function addStampToChunk(chunks: Map<string, ZoneChunk>, x: number, y: number, b
   chunk.items.push(item)
 }
 
-export function planZoneChunks(items: readonly ZoneItem[]): ReadonlyMap<string, ZoneChunk> {
+export function planZoneChunks(items: readonly ZoneItem[], window?: WorldBounds): ReadonlyMap<string, ZoneChunk> {
   const chunks = new Map<string, ZoneChunk>()
   for (const item of items) {
     const bounds = zoneStampBounds(item)
-    const firstX = Math.floor(bounds.left / CHUNK_SIZE)
-    const firstY = Math.floor(bounds.top / CHUNK_SIZE)
-    const endX = Math.ceil(bounds.right / CHUNK_SIZE)
-    const endY = Math.ceil(bounds.bottom / CHUNK_SIZE)
+    const firstX = Math.floor(Math.max(bounds.left, window?.left ?? -Infinity) / CHUNK_SIZE)
+    const firstY = Math.floor(Math.max(bounds.top, window?.top ?? -Infinity) / CHUNK_SIZE)
+    const endX = Math.ceil(Math.min(bounds.right, window?.right ?? Infinity) / CHUNK_SIZE)
+    const endY = Math.ceil(Math.min(bounds.bottom, window?.bottom ?? Infinity) / CHUNK_SIZE)
     for (let y = firstY; y < endY; y += 1) {
       for (let x = firstX; x < endX; x += 1) addStampToChunk(chunks, x, y, bounds, item)
     }

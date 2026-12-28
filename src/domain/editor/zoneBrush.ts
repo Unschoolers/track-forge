@@ -86,7 +86,7 @@ export class ZoneStroke {
     const sweep = zoneSweep(this.last ?? position, position, radius)
     this.last = position
     if (kind === 'erase') this.erase(sweep)
-    else if (!this.paint(sweep, { kind, density, seed })) this.rejection = 'capacity'
+    else if (this.paint(sweep, { kind, density, seed })) return 'capacity'
     return this.rejection
   }
 
@@ -109,9 +109,12 @@ export class ZoneStroke {
     const first = firstCell(Math.min(sweep.start.y, endY) - sweep.radius)
     const last = lastCell(Math.max(sweep.start.y, endY) + sweep.radius)
     for (let y = first; y <= last; y += 1) {
-      if (!this.paintRow(sweep, y, style)) return false
+      if (this.paintRow(sweep, y, style)) continue
+      // Do not enumerate potentially millions of empty cells after filling the budget.
+      this.repaintExisting(sweep, style)
+      return true
     }
-    return true
+    return false
   }
 
   private paintRow(sweep: Sweep, y: number, style: ZoneStyle): boolean {
@@ -121,6 +124,12 @@ export class ZoneStroke {
       if (!this.setCell(x, y, style)) return false
     }
     return true
+  }
+
+  private repaintExisting(sweep: Sweep, style: ZoneStyle): void {
+    for (const cell of this.cells.values()) {
+      if (coversCell(sweep, cell.x, cell.y)) this.setCell(cell.x, cell.y, style)
+    }
   }
 
   private setCell(x: number, y: number, style: ZoneStyle): boolean {

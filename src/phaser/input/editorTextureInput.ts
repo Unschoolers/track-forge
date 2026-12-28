@@ -35,6 +35,7 @@ const STROKE_REJECTIONS = {
 export class EditorTextureInput {
   private draft: Stroke | undefined
   private pointer: PointerSample | undefined
+  private capacityNotified = false
 
   constructor(
     private readonly dependencies: EditorTextureInputDependencies,
@@ -44,6 +45,7 @@ export class EditorTextureInput {
   start(pointer: PointerSample): void {
     const brush = this.brush()
     if (!brush) return
+    this.capacityNotified = false
     const editor = this.dependencies.editor()
     this.draft = 'kind' in brush
       ? { tool: 'zone', stroke: new ZoneStroke(brush, editor.sceneryZones), base: editor.sceneryZones }
@@ -57,6 +59,13 @@ export class EditorTextureInput {
     if (!draft) return
     const rejection = draft.stroke.add(this.worldPosition(pointer))
     if (rejection) {
+      if (draft.tool === 'zone' && rejection === 'capacity') {
+        if (!this.capacityNotified) {
+          this.capacityNotified = true
+          this.dependencies.onRejected?.(STROKE_REJECTIONS.zone.capacity)
+        }
+        return
+      }
       this.draft = undefined
       this.dependencies.onRejected?.(STROKE_REJECTIONS[draft.tool][rejection])
     }
@@ -77,6 +86,7 @@ export class EditorTextureInput {
 
   reset(): void {
     this.draft = undefined
+    this.capacityNotified = false
     this.clearCursor()
   }
 

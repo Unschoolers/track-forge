@@ -1,10 +1,10 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { distance } from '@/domain/geometry/math'
 import type { TerrainMap, Vector2 } from '@/domain/model'
 import { MAX_ZONE_CELLS, MAX_ZONE_DENSITY, type ZoneCell, type ZoneKind, ZONE_CELL_SIZE, ZONE_WORLD_LIMIT } from '@/domain/track/sceneryZones'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
+import { createZonePlacement, planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { CROWD_ROAD_LIMIT, ZONE_ROAD_CLEARANCE, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
 import { requireFixture } from '../fixtures/requireFixture'
 import { splitStage } from '../fixtures/splitStage'
@@ -205,7 +205,8 @@ it('bounds the work and position even with widely separated cells at the coordin
   const nearby = buildTrackGeometry({ routeKind: 'point-to-point', terrain: dry, points: [
     { x: -ZONE_WORLD_LIMIT, y: 96, surface: 'street' }, { x: -ZONE_WORLD_LIMIT + 2048, y: 96, surface: 'street' },
   ] })
-  const cells = grid('rocky', -limit, -16, 32, 32)
+  const width = 32
+  const cells = grid('rocky', -limit, -16, width, Math.ceil(MAX_ZONE_CELLS / width)).slice(0, MAX_ZONE_CELLS)
   const wide = cells.map(cell => ({ ...cell, x: cell.y % 2 ? limit - 1 - 2 * (cell.x + limit) : cell.x }))
   const items = planZones([...wide, ...grid('rocky', 0, 0, 32, 32)], nearby, [], [])
   expect(wide).toHaveLength(MAX_ZONE_CELLS)
@@ -226,4 +227,38 @@ it('keeps open water sparser than equal areas close to the shore', () => {
   expect(shorePlants.length).toBeGreaterThan(10)
   expect(openPlants.length).toBeGreaterThan(0)
   expect(openPlants.length).toBeLessThan(shorePlants.length / 2)
+})
+
+it('preserves full placement order, constraints and spectator growth across signed chunk windows', () => {
+  const forest = grid('forest', -32, -20, 64, 12)
+  const spectators = grid('spectators', -32, 2, 64, 2)
+  const rocks = grid('rocky', -32, 5, 64, 12)
+  const cells = [...spectators, ...forest, ...rocks].slice(0, MAX_ZONE_CELLS).toReversed()
+  const trees = [{ x: -256, y: -270, scale: 1.5 }]
+  const props = [{ x: 260, y: 256, kind: 'grass-log', scale: 1.5 }]
+  const full = planZones(cells, straight, trees, props)
+  const local = createZonePlacement(cells, straight, trees, props)
+  for (const left of [-512, -256, 0, 256]) {
+    for (const top of [-512, -256, 0, 256]) {
+      const bounds = { left, top, right: left + 256, bottom: top + 256 }
+      expect(local.itemsIn(bounds)).toEqual(full.filter(({ x, y }) =>
+        x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom))
+    }
+  }
+})
+
+it('keeps placement work local when faraway painted cells fill the budget', () => {
+  const near = grid('rocky', -4, -4, 8, 8)
+  const remote = grid('dark-forest', 10_000, 10_000, 1, MAX_ZONE_CELLS - near.length)
+  const bounds = { left: -128, right: 128, top: -128, bottom: 128 }
+  const terrain = empty.path.terrainSurface
+  const materialAt = vi.fn(terrain.materialAt)
+  const measured = { ...empty, path: { ...empty.path, terrainSurface: { ...terrain, materialAt } } }
+  const local = createZonePlacement([...remote, ...near], measured, [], [])
+  const expected = planZones(near, measured, [], [])
+  const nearOnlyProbes = materialAt.mock.calls.length
+  materialAt.mockClear()
+  expect(local.itemsIn(bounds)).toEqual(expected)
+  expect(nearOnlyProbes).toBeGreaterThan(0)
+  expect(materialAt).toHaveBeenCalledTimes(nearOnlyProbes)
 })

@@ -5,6 +5,7 @@ import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { chooseZoneChunkDivisor, planZoneChunks, zoneChunkTextureBounds } from '@/phaser/rendering/sceneryZoneRendererChunks'
 import { EditorZoneLayer } from '@/phaser/rendering/zoneSceneLayer'
+import { MAX_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { groundViewportBounds } from '@/presentation/environments/groundTexture'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 
@@ -34,7 +35,9 @@ class ImageStub {
   readonly setRotation = vi.fn(() => this)
   readonly setDepth = vi.fn(() => this)
   readonly setDisplaySize = vi.fn(() => this)
-  readonly setVisible = vi.fn((visible: boolean) => { this.visible = visible })
+  readonly setPosition = vi.fn(() => this)
+  readonly setTexture = vi.fn(() => this)
+  readonly setVisible = vi.fn((visible: boolean) => { this.visible = visible; return this })
 }
 
 function rendererFixture() {
@@ -47,7 +50,17 @@ function rendererFixture() {
     return image
   }) }
   const scene = { add, textures, cameras: { main: camera } }
-  return { scene, renderer: new SceneryZoneRenderer(scene), camera, textures, images, add }
+  const renderer = new SceneryZoneRenderer(scene)
+  const view = () => ({
+    centerX: camera.scrollX + camera.width / 2, centerY: camera.scrollY + camera.height / 2,
+    width: camera.width, height: camera.height, zoom: camera.zoom, rotation: camera.rotation,
+  })
+  const windowForCamera = () => groundViewportBounds(view())
+  const render = (items: readonly ZoneItem[], night: boolean, animate: boolean) => {
+    renderer.render(items, night, animate)
+    renderer.updateWindow(windowForCamera())
+  }
+  return { scene, renderer, render, camera, view, windowForCamera, textures, images, add }
 }
 
 beforeEach(() => vi.clearAllMocks())
@@ -70,9 +83,9 @@ function dispersedTrees(count: number): ZoneItem[] {
 }
 
 it('reduces texture resolution for dispersed max-budget scenery', () => {
-  const chunks = planZoneChunks(dispersedTrees(1024))
+  const chunks = planZoneChunks(dispersedTrees(MAX_ZONE_CELLS))
   const divisor = chooseZoneChunkDivisor(chunks)
-  expect(chunks.size).toBe(1024)
+  expect(chunks.size).toBe(MAX_ZONE_CELLS)
   expect(divisor).toBeGreaterThan(0.5)
   let bytes = 0
   for (const chunk of chunks.values()) {
@@ -83,14 +96,15 @@ it('reduces texture resolution for dispersed max-budget scenery', () => {
 })
 
 it('rebuilds only edited static chunks and removes all textures and images on release', () => {
-  const { renderer, textures, images } = rendererFixture()
+  const { renderer, render, textures, images, camera } = rendererFixture()
+  camera.width = 1200
   const far = { ...fern, x: 900 }
   const items = [fern, far]
-  renderer.render(items, false, false)
+  render(items, false, false)
   expect(textures.create).toHaveBeenCalledTimes(2)
-  renderer.render(items, false, false)
+  render(items, false, false)
   expect(textures.create).toHaveBeenCalledTimes(2)
-  renderer.render([{ ...fern, x: 130 }, far], false, false)
+  render([{ ...fern, x: 130 }, far], false, false)
   expect(textures.create).toHaveBeenCalledTimes(3)
   expect(textures.remove).toHaveBeenCalledTimes(1)
   expect(images[1]?.destroy).not.toHaveBeenCalled()
@@ -100,7 +114,7 @@ it('rebuilds only edited static chunks and removes all textures and images on re
 })
 
 it('rebuilds committed editor scenery after its textures are released for Drive', () => {
-  const { scene, textures, images } = rendererFixture()
+  const { scene, textures, images, view } = rendererFixture()
   const sceneryZones = Array.from({ length: 16 }, (_, index) => ({
     x: index % 4, y: Math.floor(index / 4), kind: 'forest' as const, density: 100, seed: 73,
   }))
@@ -108,11 +122,11 @@ it('rebuilds committed editor scenery after its textures are released for Drive'
   const snapshot = { editor, currentTrack: null }
   const geometry = vi.fn(() => buildTrackGeometry(editor))
   const layer = new EditorZoneLayer(scene as unknown as Phaser.Scene, geometry)
-  layer.render(snapshot)
+  layer.render(snapshot, view())
   const initial = images.slice()
   expect(initial.length).toBeGreaterThan(0)
 
-  layer.render({ ...snapshot, editor: { ...editor } })
+  layer.render({ ...snapshot, editor: { ...editor } }, view())
   expect(geometry).toHaveBeenCalledOnce()
   expect(images).toHaveLength(initial.length)
 
@@ -120,16 +134,16 @@ it('rebuilds committed editor scenery after its textures are released for Drive'
   expect(textures.remove).toHaveBeenCalledTimes(initial.length)
   expect(initial.every(image => image.destroy.mock.calls.length === 1)).toBe(true)
 
-  layer.render(snapshot)
+  layer.render(snapshot, view())
   expect(geometry).toHaveBeenCalledTimes(2)
   expect(images).toHaveLength(initial.length * 2)
   expect(images.slice(initial.length).every(image => image.visible)).toBe(true)
 })
 
 it('draws shared poses directly to the atlas and skips updates offscreen without further drawing or uploads', () => {
-  const { renderer, textures, images, camera } = rendererFixture()
+  const { renderer, render, textures, images, camera, windowForCamera } = rendererFixture()
   const far = { ...crowd, x: 900, phase: 0.5 }
-  renderer.render([crowd, far], false, true)
+  render([crowd, far], false, true)
   expect(drawArt).toHaveBeenCalledTimes(4)
   expect(createStamp).not.toHaveBeenCalled()
   expect(textures.create).toHaveBeenCalledTimes(1)
@@ -140,8 +154,9 @@ it('draws shared poses directly to the atlas and skips updates offscreen without
   expect(images[0]?.setRotation).toHaveBeenCalledWith(crowd.angle)
   renderer.update(200)
   expect(images[0]?.setFrame).toHaveBeenCalledWith('crowd:0:1', false, false)
-  expect(images[1]?.setFrame).not.toHaveBeenCalled()
+  expect(images).toHaveLength(1)
   camera.scrollX = far.x - 100
+  renderer.updateWindow(windowForCamera())
   renderer.update(400)
   expect(images[0]?.setFrame).toHaveBeenCalledTimes(1)
   expect(images[1]?.setFrame).toHaveBeenCalledWith('crowd:0:0', false, false)
@@ -154,8 +169,8 @@ it('draws shared poses directly to the atlas and skips updates offscreen without
 })
 
 it('keeps runtime-oriented art at its fixed heading when animation is disabled', () => {
-  const { renderer, textures, images } = rendererFixture()
-  renderer.render([crowd], true, false)
+  const { renderer, render, textures, images } = rendererFixture()
+  render([crowd], true, false)
   expect(createStamp).toHaveBeenCalledWith(crowd, true, 0)
   expect(canvasContext.rotate).toHaveBeenCalledWith(crowd.angle)
   renderer.update(800)
@@ -164,10 +179,10 @@ it('keeps runtime-oriented art at its fixed heading when animation is disabled',
 })
 
 it('keeps wetlands static and wraps each spectator variant after four 180 ms poses', () => {
-  const { renderer, textures, images } = rendererFixture()
+  const { renderer, render, textures, images } = rendererFixture()
   const lilies = { ...fern, kind: 'wetlands', feature: 'lilies' } as const
   const fans = [0, 1, 2, 3].map(variant => ({ ...crowd, variant }))
-  renderer.render([lilies, ...fans], false, true)
+  render([lilies, ...fans], false, true)
   const [pads, ...spectators] = images
   expect(spectators).toHaveLength(fans.length)
   expect(createStamp).toHaveBeenCalledExactlyOnceWith(lilies, false, 0)
@@ -186,34 +201,43 @@ it('keeps wetlands static and wraps each spectator variant after four 180 ms pos
   expect(textures.create).toHaveBeenCalledTimes(2)
 })
 
-it('culls dispersed static artwork for a rotated race camera and does no upload as it moves', () => {
-  const { renderer, textures, images, camera } = rendererFixture()
-  renderer.render(dispersedTrees(1024), false, false)
+it('binds only nearby static chunks with no new uploads as a rotated race camera moves', () => {
+  const { renderer, textures, images, camera, windowForCamera } = rendererFixture()
+  renderer.render(dispersedTrees(MAX_ZONE_CELLS), false, false)
+  expect(images).toHaveLength(0)
+  expect(textures.create).toHaveBeenCalledTimes(MAX_ZONE_CELLS)
   camera.rotation = Math.PI / 3
-  const windowForCamera = () => {
-    const { scrollX, scrollY, width, height, zoom, rotation } = camera
-    return groundViewportBounds({ centerX: scrollX + width / 2, centerY: scrollY + height / 2, width, height, zoom, rotation })
-  }
   const window = windowForCamera()
   renderer.updateWindow(window)
-  expect(images.filter(image => image.visible)).toEqual([images[0]])
-  const toggleTotal = images.reduce((total, image) => total + image.setVisible.mock.calls.length, 0)
+  expect(images).toHaveLength(1)
   renderer.updateWindow(window)
-  expect(images.reduce((total, image) => total + image.setVisible.mock.calls.length, 0)).toBe(toggleTotal)
+  expect(images).toHaveLength(1)
   camera.scrollX = 500 * 512
   renderer.updateWindow(windowForCamera())
-  expect(images.filter(image => image.visible)).toEqual([images[500]])
-  expect(textures.create).toHaveBeenCalledTimes(1024)
+  expect(images[0]?.setPosition).toHaveBeenCalledWith(500 * 512 + 128, 128)
+  expect(images).toHaveLength(1)
+  expect(textures.create).toHaveBeenCalledTimes(MAX_ZONE_CELLS)
+})
+
+it('queries local editor placement and reuses the rendered chunks across intra-tile pans', () => {
+  const { renderer, images, textures, windowForCamera } = rendererFixture()
+  const source = { itemsIn: vi.fn(() => [fern]) }
+  const window = windowForCamera()
+  renderer.renderPlacement(source, false, window)
+  renderer.renderPlacement(source, false, { ...window, right: window.right + 1 })
+  expect(source.itemsIn).toHaveBeenCalledOnce()
+  expect(textures.create).toHaveBeenCalledOnce()
+  expect(images).toHaveLength(1)
 })
 
 it('releases an incomplete texture and can retry the same zone plan', () => {
-  const { renderer, textures, images } = rendererFixture()
+  const { render, textures, images } = rendererFixture()
   textures.create.mockReturnValueOnce({ add: vi.fn(() => false) })
   const items = [fern]
-  expect(() => renderer.render(items, false, false)).toThrow('Could not register scenery zone tile frame')
+  expect(() => render(items, false, false)).toThrow('Could not register scenery zone tile frame')
   expect(textures.remove).toHaveBeenCalledTimes(1)
   expect(images).toHaveLength(0)
-  renderer.render(items, false, false)
+  render(items, false, false)
   expect(textures.create).toHaveBeenCalledTimes(2)
   expect(images).toHaveLength(1)
 })

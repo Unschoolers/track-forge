@@ -68,18 +68,37 @@ describe('editor scenery zone pointer gestures', () => {
     expect(dispatch).not.toHaveBeenCalled()
   })
 
-  it.each(['capacity', 'bounds'] as const)('rejects a stroke at %s once and preserves the previously authored cells', reason => {
+  it('clips new cells at capacity, reports once, and commits accepted paint as one undo step', () => {
     const { input, editor, dispatch, onRejected } = fixture()
     const base = Array.from({ length: MAX_ZONE_CELLS }, (_, x) => ({ ...zone, x, kind: 'rocky' as const }))
     dispatch({ type: 'set-scenery-zones', zones: base })
+    const historyLength = editor().history.length
     dispatch.mockClear()
     input.pointerDown(dab)
     expect(input.sceneryZonesPreview()?.[0]).toEqual(zone)
-    const invalid = { ...dab, x: reason === 'capacity' ? -16 : ZONE_WORLD_LIMIT }
-    input.pointerMove(invalid)
-    input.pointerMove(dab)
+    input.pointerMove({ ...dab, x: -16 })
+    input.pointerMove({ ...dab, x: -32 })
     input.pointerUp(dab)
-    expect(onRejected).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: `zone-${reason}` }))
+    expect(onRejected).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'zone-capacity' }))
+    expect(editor().sceneryZones).toHaveLength(MAX_ZONE_CELLS)
+    expect(editor().sceneryZones[0]).toEqual(zone)
+    expect(editor().sceneryZones[1]).toEqual({ ...base[1] })
+    expect(input.sceneryZonesPreview()).toBeUndefined()
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'set-scenery-zones', zones: editor().sceneryZones })
+    expect(editor().history).toHaveLength(historyLength + 1)
+    dispatch({ type: 'undo' })
+    expect(editor().sceneryZones).toEqual(base)
+  })
+
+  it('still cancels an out-of-bounds stroke without changing saved zones', () => {
+    const { input, editor, dispatch, onRejected } = fixture()
+    const base = [{ ...zone, kind: 'rocky' as const }]
+    dispatch({ type: 'set-scenery-zones', zones: base })
+    dispatch.mockClear()
+    input.pointerDown(dab)
+    input.pointerMove({ ...dab, x: ZONE_WORLD_LIMIT })
+    input.pointerUp(dab)
+    expect(onRejected).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'zone-bounds' }))
     expect(editor().sceneryZones).toEqual(base)
     expect(input.sceneryZonesPreview()).toBeUndefined()
     expect(dispatch).not.toHaveBeenCalled()
