@@ -5,6 +5,11 @@ import type { LastRace } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 import { friendChallengeSetup } from './friendChallengeSetup'
 
+function matchesChallengeConditions(track: Track, setup: LastRace['setup']): boolean {
+  const locked = friendChallengeSetup(track)
+  return locked !== undefined && Object.entries(locked).every(([key, value]) => setup[key as keyof typeof locked] === value)
+}
+
 /** Resolve only the exact authenticated inbox message, never a personal best or another opponent. */
 export async function restoreLastChallenge(race: LastRace, canonical: Track, store?: ReceivedChallengeGhostStore,
   localSigner?: () => Promise<string>): Promise<Track> {
@@ -17,11 +22,9 @@ export async function restoreLastChallenge(race: LastRace, canonical: Track, sto
   if (!parsed.ok || !parsed.signedSource || !parsed.track.creatorChallenge) throw new Error('Saved challenge signature is invalid.')
   const source = { ...parsed.track, signedSource: parsed.signedSource,
     ...(parsed.signedChallengeSource ? { signedChallengeSource: parsed.signedChallengeSource } : {}) }
-  if (!await findCanonicalChallengeTrack(source, [canonical], await localSigner?.())) throw new Error('Saved challenge course changed.')
-  const selected = selectReceivedChallenge(canonical, source, origin)
-  const locked = friendChallengeSetup(selected)
-  if (!locked || Object.entries(locked).some(([key, value]) => race.setup[key as keyof typeof race.setup] !== value)) {
-    throw new Error('Saved challenge conditions changed.')
-  }
+  const course = await findCanonicalChallengeTrack(source, [canonical], await localSigner?.())
+  if (!course) throw new Error('Saved challenge course changed.')
+  const selected = selectReceivedChallenge(course, source, origin)
+  if (!matchesChallengeConditions(selected, race.setup)) throw new Error('Saved challenge conditions changed.')
   return selected
 }
