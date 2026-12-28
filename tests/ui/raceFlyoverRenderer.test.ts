@@ -12,6 +12,7 @@ import * as sceneryArt from '@/presentation/environments/sceneryBitmapArt'
 import { roadBlendCss } from '@/presentation/environments/roadBlendColor'
 import { roadSurfaceBlends } from '@/presentation/environments/roadSurfaceBlend'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { circuitEdgePaintColor } from '@/presentation/environments/circuitEdgePaint'
 import { buildRoadDecorations } from '@/presentation/roadDecorations'
 import { createRaceFlyoverRenderer } from '@/ui/components/raceFlyoverRenderer'
 import { createRaceFlyover, type RaceFlyoverPlayback } from '@/ui/components/raceFlyover'
@@ -269,16 +270,49 @@ describe('race flyover renderer', () => {
     expect(frame.colors).not.toContain(palette.road)
   })
 
+  it.each([
+    ['grass', 'day'], ['grass', 'night'], ['desert', 'day'], ['desert', 'night'],
+  ] as const)('shows shared edge paint instead of center dashes on %s asphalt (%s)', (environmentId, lighting) => {
+    const base = createStarterTrack(asTrackId('flyover-road-paint'), 1)
+    const track = {
+      ...base, environmentId, trees: [],
+      routeKind: 'point-to-point',
+      points: [0, 500].map(x => ({ x, y: 0, surface: 'street' as const })),
+    } as const
+    const geometry = new TrackGeometryService().get(track)
+    const frame = canvas()
+
+    createRaceFlyoverRenderer(geometry, track, lighting)(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
+
+    const palette = roadColorsForEnvironment('street', environmentId)
+    expect(frame.colors).toContain(circuitEdgePaintColor(lighting === 'night'))
+    expect(frame.strokeColors).not.toContain(lighting === 'night' ? palette.nightStripe : palette.stripe)
+  })
+
+  it('keeps unpaved markings while using shared edge paint on a legacy grass circuit', () => {
+    const track = createStarterTrack(asTrackId('flyover-road-paint-legacy'), 1)
+    const geometry = new TrackGeometryService().get(track)
+    const frame = canvas()
+
+    createRaceFlyoverRenderer(geometry, track, 'day')(frame.ctx, 1_600, 600, { elapsedSeconds: 0, car: 'blue', ghost: true })
+
+    expect(frame.colors).toContain(circuitEdgePaintColor(false))
+    expect(frame.strokeColors).not.toContain(roadColorsForEnvironment('street').stripe)
+    expect(frame.strokeColors).toContain(roadColorsForEnvironment('dirt').stripe)
+    expect(frame.strokeColors).toContain(roadColorsForEnvironment('ice').stripe)
+  })
+
   it('uses current track decoration paint and keeps the dash on sections with cones', () => {
     const base = createStarterTrack(asTrackId('flyover-decoration'), 1)
     const track = {
       ...base,
+      environmentId: 'cityscape',
       routeKind: 'point-to-point',
       points: [0, 300].map(x => ({ x, y: 0, surface: 'street' as const })),
     } as const
     const geometry = new TrackGeometryService().get(track)
     const options = { elapsedSeconds: 0, car: 'blue', ghost: true } as const
-    const stripe = roadColorsForEnvironment('street').stripe
+    const stripe = roadColorsForEnvironment('street', 'cityscape').stripe
     const crosswalk = { ...track, points: track.points.map(point => ({ ...point, decoration: 'crosswalk' as const })) }
     const crossingFrame = canvas()
     createRaceFlyoverRenderer(geometry, crosswalk, 'day')(crossingFrame.ctx, 320, 150, options)

@@ -6,6 +6,8 @@ import { VINTAGE_SKIN_ID, matchesVehicleSkin, type VehicleSkinId } from '@/domai
 import { TREE_SIZE, sceneryScale, sceneryRotation } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { circuitEdgePaintColor, circuitEdgePaintMouths, circuitEdgeStrips, isGroundLevelAsphalt, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
+import { junctionMarkingMask } from '@/presentation/crossingPresentation'
 import { roadBlendCss, type RoadBlendColorKey } from '@/presentation/environments/roadBlendColor'
 import { roadSurfaceBlends, type RoadSurfaceBlend } from '@/presentation/environments/roadSurfaceBlend'
 import { shorelineBands } from '@/presentation/environments/shorelineMaterials'
@@ -419,6 +421,7 @@ interface FlyoverRoadSampling {
 }
 
 const FLYOVER_ROAD_SECTION_TARGET = 1_200
+const FLYOVER_CENTER_PAINT_WIDTH = 2
 const FLYOVER_SECTION_MIDPOINT = .5
 const BLEND_SECTION_RESERVE = { sectionsPerSample: 2, maxBudgetShare: .5 }
 const NO_ROAD_BLENDS: ReadonlyMap<number, RoadSurfaceBlend> = new Map()
@@ -489,6 +492,9 @@ function buildFlyoverRoadSections(path: RoadPath, sampling: FlyoverRoadSampling,
 interface FlyoverRoadTheme {
   readonly environment: TrackEnvironmentId
   readonly night: boolean
+  readonly edgeStrips: ReturnType<typeof circuitEdgeStrips> | undefined
+  readonly junctionMask: ReturnType<typeof junctionMarkingMask>
+  readonly splitMouths: ReadonlySet<RoadPathPoint>
 }
 
 type FlyoverRoadPass = 'edge' | 'road'
@@ -539,6 +545,44 @@ function flyoverRoadColors(
   return { edge: color(night ? 'nightEdge' : 'edge'), road: color(night ? 'nightRoad' : 'road') }
 }
 
+function flyoverSectionTouchesMouth(section: FlyoverRoadSection, path: RoadPath, mouths: ReadonlySet<RoadPathPoint>): boolean {
+  if (!mouths.size) return false
+  const end = section.end || path.points.length
+  return flyoverSectionHidden(path.points, section.start, end, point => mouths.has(point))
+}
+
+function prepareFlyoverEdgePaint(
+  section: FlyoverRoadSection, path: RoadPath, ribbon: readonly RoadRibbonSample[],
+  { edgeStrips, splitMouths }: FlyoverRoadTheme,
+) {
+  const from = ribbon[section.start]
+  const to = ribbon[section.end]
+  if (!from || !to) throw new Error('Flyover marking does not match its ribbon')
+  // For large courses the same representative material drives both the road
+  // fill and its paint; geometry continues to follow the sampled ribbon.
+  const sample = path.points[section.sample] ?? section.a
+  const crossesMouth = flyoverSectionTouchesMouth(section, path, splitMouths)
+  const polygons = !crossesMouth && isGroundLevelAsphalt(sample) && edgeStrips ? edgeStrips({
+    from: section.a,
+    to: path.points[section.end] ?? section.b,
+    road: [from.left, to.left, to.right, from.right],
+  }) : []
+  return { section, polygons }
+}
+
+function prepareFlyoverCenterPaint(sections: readonly FlyoverRoadSection[], path: RoadPath, theme: FlyoverRoadTheme) {
+  return sections.flatMap(section => {
+    const point = path.points[section.sample] ?? section.a
+    if (theme.edgeStrips && isGroundLevelAsphalt(point)) return []
+    if (flyoverSectionTouchesMouth(section, path, theme.splitMouths)) return []
+    if (theme.junctionMask(section.a, section.b, FLYOVER_CENTER_PAINT_WIDTH)) return []
+    return [{
+      section,
+      color: roadColorsForEnvironment(point.surface, theme.environment)[theme.night ? 'nightStripe' : 'stripe'],
+    }]
+  })
+}
+
 function prepareFlyoverRoad(
   path: RoadPath, theme: FlyoverRoadTheme, budget: number, sourceRibbon?: readonly RoadRibbonSample[], hidden?: RoadSectionHidden,
 ) {
@@ -549,18 +593,19 @@ function prepareFlyoverRoad(
   const sections = buildFlyoverRoadSections(path, sampling, budget)
   // Rounded strokes overlap by half the road width and hide neighboring
   // colors. Mixed roads use their existing ribbon edges for clean joins.
-  const ribbon = mixed ? sourceRibbon ?? buildRoadRibbon(path) : undefined
+  const ribbon = mixed || theme.edgeStrips ? sourceRibbon ?? buildRoadRibbon(path) : undefined
   const fills: readonly FlyoverRoadFill[] = sections.map(section => ({
     section,
     colors: flyoverRoadColors(section, path, theme, blends),
-    ...(ribbon ? { polygons: flyoverRoadPolygons(section, ribbon, path.closed) } : {}),
+    ...(mixed && ribbon ? { polygons: flyoverRoadPolygons(section, ribbon, path.closed) } : {}),
   }))
   const stripeSections = hidden ? buildFlyoverRoadSections(path, { ...sampling, hidden }, budget) : sections
-  const stripes = stripeSections.map(section => ({
-    section,
-    color: roadColorsForEnvironment(path.points[section.sample]?.surface ?? section.a.surface, theme.environment)[theme.night ? 'nightStripe' : 'stripe'],
-  }))
-  return { fills, stripes }
+  const stripes = prepareFlyoverCenterPaint(stripeSections, path, theme)
+  const strips = theme.edgeStrips
+  const edges = ribbon && strips
+    ? sections.map(section => prepareFlyoverEdgePaint(section, path, ribbon, theme)).filter(edge => edge.polygons.length)
+    : []
+  return { fills, stripes, edges }
 }
 
 const RGB = { redShift: 16, greenShift: 8, mask: 0xff }
@@ -606,9 +651,28 @@ function isRoadSectionVisible({ a, b }: FlyoverRoadSection, visible: (x: number,
   return visible(a.x, a.y) || visible(b.x, b.y)
 }
 
+function drawFlyoverEdgePaint(
+  ctx: CanvasRenderingContext2D, edges: readonly ReturnType<typeof prepareFlyoverEdgePaint>[],
+  visible: (x: number, y: number) => boolean, night: boolean,
+): void {
+  if (!edges.length) return
+  ctx.fillStyle = circuitEdgePaintColor(night)
+  ctx.beginPath()
+  for (const { section, polygons } of edges) {
+    if (!isRoadSectionVisible(section, visible)) continue
+    for (const polygon of polygons) traceClosedPolygon(ctx, polygon)
+  }
+  ctx.fill()
+}
+
 function createFlyoverRoadPainter(geometry: TrackGeometry, points: Track['points'], environment: TrackEnvironmentId, night: boolean) {
   const path = geometry.path
-  const theme = { environment, night }
+  const theme: FlyoverRoadTheme = {
+    environment, night,
+    edgeStrips: usesCircuitEdgePaint(environment) ? circuitEdgeStrips(path) : undefined,
+    junctionMask: junctionMarkingMask(path),
+    splitMouths: circuitEdgePaintMouths(path),
+  }
   const hidden = points.some(point => point.decoration !== undefined)
     ? (point: RoadPathPoint) => roadDecorationReplacesStripe(point, points)
     : undefined
@@ -623,6 +687,7 @@ function createFlyoverRoadPainter(geometry: TrackGeometry, points: Track['points
   })
   const fills = roads.flatMap(road => road.fills)
   const stripes = roads.flatMap(road => road.stripes)
+  const edges = roads.flatMap(road => road.edges)
   const drawDecorations = createFlyoverDecorationPainter(buildRoadDecorations(geometry, points, night))
 
   return (ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean, view: GroundViewport): void => {
@@ -634,9 +699,10 @@ function createFlyoverRoadPainter(geometry: TrackGeometry, points: Track['points
         if (isRoadSectionVisible(fill.section, visible)) drawFlyoverRoadFill(ctx, fill, pass)
       }
     }
+    drawFlyoverEdgePaint(ctx, edges, visible, night)
     // Road markings and warm pools make the direction and night scene readable at small sizes.
     ctx.setLineDash([20, 26])
-    ctx.lineWidth = 2
+    ctx.lineWidth = FLYOVER_CENTER_PAINT_WIDTH
     for (const { section, color } of stripes) {
       if (!isRoadSectionVisible(section, visible)) continue
       ctx.strokeStyle = color

@@ -3,7 +3,7 @@ import { appendTriangle, paintHillContact, repeatPattern, WATER_SHALLOW_RADIUS, 
 export { WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS } from './terrainBitmapPrimitives'
 import { lightSurface } from './daylightArt'
 import { fillRoadPolygon, paintGradeShoulder, paintRoadShoulders, roadEdgeStyle, shoulderLandClip } from './roadShoulder'
-import { createCircuitEdgePainter, usesCircuitEdgePaint } from './circuitEdgePaint'
+import { circuitEdgeStrips, createCircuitEdgePainter, usesCircuitEdgePaint } from './circuitEdgePaint'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import type { SurfaceId, Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -356,8 +356,8 @@ function paintThemedRoadBase(context: CanvasRenderingContext2D, items: readonly 
   }
 }
 
-/** Race tiles own the shoulders and opaque base too, including pixels
- * between antialiased texture quads. Editor tiles remain overlays. */
+/** Every textured scene shares the opaque road base, texture and markings.
+ * Editor and flyover still stream bounded tiles over their vector underlay. */
 function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme, mode: 'editor' | 'overlay' | 'race'): BakeableBitmapTiles {
   const { night, environment } = theme
   const complete = mode === 'race'
@@ -369,16 +369,18 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const blendPattern = roadBlendPainter(repeat)
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
-  const paintCircuitEdges = complete && usesCircuitEdgePaint(geometry.path, environment, theme.snow)
-    ? createCircuitEdgePainter(geometry.path, night, theme.wet)
-    : undefined
+  const edgePaint = usesCircuitEdgePaint(environment)
+  const paintCircuitEdges = edgePaint ? createCircuitEdgePainter(geometry.path, night, theme.wet) : undefined
+  const edgeStrips = edgePaint && mode !== 'race' ? circuitEdgeStrips(geometry.path) : undefined
   const identity = `road:${environment}:${mode}:${night}:${repeat}`
   const tileIdentity = (key: string) => {
     const shore = shoreline?.get(key)
-    return shore ? `${identity}:${JSON.stringify(shore)}` : identity
+    // Junction or fork edits can change the markings of otherwise identical quads.
+    const strips = edgeStrips && index.get(key)?.flatMap(edgeStrips)
+    return `${identity}:${JSON.stringify(shore)}:${JSON.stringify(strips)}`
   }
   return new CachedBitmapTiles(index, (context, items, tile) => {
-    if (complete) paintThemedRoadBase(context, items, geometry, theme)
+    paintThemedRoadBase(context, items, geometry, theme)
     if (daylight) paintRoadShoulders(context, items, daylight.shoulder, loopLength, land)
     for (const quad of items) if (quad.terrainHeight) paintGradeShoulder(context, quad, environment, night)
     const paint = roadPatternPainter(context, art, repeat, night, blendPattern)
