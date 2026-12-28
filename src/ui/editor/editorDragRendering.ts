@@ -1,4 +1,4 @@
-import type { AppSnapshot } from '@/application/appState'
+import type { AppSnapshot, EditorUiState } from '@/application/appState'
 
 /** The DOM has no live point-coordinate display during a select gesture.
  * Preserve it while only the road position changes; refresh diagnostics and
@@ -10,11 +10,11 @@ export function deferEditorDragChrome(previous: AppSnapshot | undefined, next: A
     next.editor.points.length !== previous.editor.points.length ||
     next.notice !== previous.notice || next.preferences !== previous.preferences ||
     changedTrackOrScenery(previous, next)) return false
-  // AppController can normalize sceneryChoice into a new editorUi wrapper.
-  // Compare its fields, not wrapper identity.
-  const a = previous.editorUi
-  const b = next.editorUi
-  return a.sceneryChoice === b.sceneryChoice && a.surface === b.surface &&
+  return sameEditorControls(previous.editorUi, next.editorUi)
+}
+
+function sameEditorControls(a: EditorUiState, b: EditorUiState): boolean {
+  return a.sceneryCopy === b.sceneryCopy && a.sceneryChoice === b.sceneryChoice && a.sceneryVariant === b.sceneryVariant && a.surface === b.surface &&
     a.structure === b.structure && a.terrainBrush === b.terrainBrush &&
     a.grid === b.grid && a.cameraRequest === b.cameraRequest &&
     a.selectedPoint === b.selectedPoint && a.selectedCrossing === b.selectedCrossing

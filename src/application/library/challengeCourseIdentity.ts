@@ -1,4 +1,5 @@
 import type { Track } from '@/domain/model'
+import type { SceneryTransform } from '@/domain/track/sceneryTransform'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { parseSharedTrackImport } from './trackImport'
 
@@ -13,13 +14,43 @@ function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
 
-/** Exact normalized authored content, not a display name or a score hash. */
+function withoutAppearance<T extends SceneryTransform>(
+  { variant: _variant, facing: _facing, ...item }: T,
+): Omit<T, 'variant' | 'facing'> {
+  return item
+}
+
+// Preserve the established course ID across clients that do and don't store
+// scenery appearance. All prior layout fields, including scale and rotation, still count.
 export function challengeCourseLayout(track: Track): string | undefined {
   const normalized = decodeTrack(track, 0)
   if (!normalized) return undefined
   const { points, routeKind, trees, terrain, start, recoveryCheckpoints, autoCheckpoints, lighting, environmentId, scenery, splits } = normalized
-  return JSON.stringify([points, routeKind, trees, terrain, start, recoveryCheckpoints ?? [], autoCheckpoints ?? null, lighting, environmentId, scenery,
+  return JSON.stringify([points, routeKind, trees.map(withoutAppearance), terrain, start, recoveryCheckpoints ?? [],
+    autoCheckpoints ?? null, lighting, environmentId, scenery?.map(withoutAppearance),
     ...(splits?.length ? [splits] : [])])
+}
+
+function signedCourseIdentity(source: string, original: Track, layout: string): AuthoredCourse | undefined {
+  const envelope = object(JSON.parse(source) as unknown)
+  const authored = object(envelope?.track)
+  const signature = object(envelope?.signature)
+  if (typeof authored?.id !== 'string' || !authored.id.trim() || typeof signature?.publicKey !== 'string') return undefined
+  return { signer: signature.publicKey, authoredId: authored.id, creatorId: original.creator?.id, layout }
+}
+
+// Old readers can lose optional appearance fields. An explicit choice must match
+// the signed source, which supplies the session artwork in either case.
+function appearanceMatches(items: readonly SceneryTransform[], signed: readonly SceneryTransform[]): boolean {
+  return items.every((item, index) =>
+    (item.variant === undefined || item.variant === signed[index]?.variant) &&
+    (item.facing === undefined || item.facing === signed[index]?.facing))
+}
+
+function verifiedLayout(track: Track, signed: Track): string | undefined {
+  if (!appearanceMatches(track.trees, signed.trees) || !appearanceMatches(track.scenery ?? [], signed.scenery ?? [])) return undefined
+  const layout = challengeCourseLayout(signed)
+  return layout === challengeCourseLayout(track) ? layout : undefined
 }
 
 /** Verify both the signed original and any reply before using authored identity. */
@@ -29,13 +60,8 @@ export async function verifiedChallengeCourse(track: Track): Promise<AuthoredCou
   const parsed = await parseSharedTrackImport(track.signedChallengeSource ?? source)
   if (!parsed.ok || parsed.signedSource !== source) return undefined
   if (track.inboxChallengeOrigin && (!track.creatorChallenge || JSON.stringify(parsed.track.creatorChallenge) !== JSON.stringify(track.creatorChallenge))) return undefined
-  const layout = challengeCourseLayout(parsed.track)
-  if (!layout || layout !== challengeCourseLayout(track)) return undefined
-  const envelope = object(JSON.parse(source) as unknown)
-  const authored = object(envelope?.track)
-  const signature = object(envelope?.signature)
-  if (typeof authored?.id !== 'string' || !authored.id.trim() || typeof signature?.publicKey !== 'string') return undefined
-  return { signer: signature.publicKey, authoredId: authored.id, creatorId: parsed.track.creator?.id, layout }
+  const layout = verifiedLayout(track, parsed.track)
+  return layout ? signedCourseIdentity(source, parsed.track, layout) : undefined
 }
 
 export function sameSignedChallengeCourse(left: AuthoredCourse, right: AuthoredCourse): boolean {

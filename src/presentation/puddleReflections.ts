@@ -7,6 +7,7 @@ export interface ReflectionSource extends Vector2 {
   readonly kind: ScenerySpriteKind
   readonly size: number
   readonly rotation: number
+  readonly mirrored?: boolean
 }
 
 export interface PuddleReflection {

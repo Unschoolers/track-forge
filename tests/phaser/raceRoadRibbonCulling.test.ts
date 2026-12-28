@@ -2,7 +2,7 @@ import type Phaser from 'phaser'
 import { describe, expect, it, vi } from 'vitest'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { boundsVisible } from '@/phaser/rendering/roadRibbonRenderer'
+import { boundsVisible, renderRoadRibbon } from '@/phaser/rendering/roadRibbonRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { createRaceBitmapAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
@@ -124,6 +124,32 @@ function lineGeometry(halfLength: number) {
 }
 
 describe('race road ribbon culling', () => {
+  it('blends both pavement and edges without submitting additional triangles', () => {
+    const { path, ribbon } = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [
+        { x: 0, y: 0, surface: 'street' },
+        { x: 160, y: 0, surface: 'dirt' },
+        { x: 320, y: 0, surface: 'ice' },
+        { x: 480, y: 0, surface: 'ice' },
+      ],
+      terrain: EMPTY_TERRAIN,
+    })
+    const { scene, graphics } = createRecordingScene()
+    renderRoadRibbon(scene.add.graphics(), path, ribbon, true, 'cityscape')
+
+    const triangles = graphics[0]?.paints.filter(([kind]) => kind === 'triangle') ?? []
+    const passTriangles = (ribbon.length - 1) * 2
+    expect(triangles).toHaveLength(passTriangles * 2)
+    const edgeColors = new Set(triangles.slice(0, passTriangles).map(([, color]) => color))
+    const roadColors = new Set(triangles.slice(passTriangles).map(([, color]) => color))
+    expect(edgeColors.size).toBeGreaterThan(3)
+    expect(roadColors.size).toBeGreaterThan(3)
+    expect(roadColors).toContain(0x293741)
+    expect(roadColors).toContain(0x454947)
+    expect(roadColors).toContain(0x426f83)
+  })
+
   it.each([true, false])('keeps the centre markings only on the split circuit (split=%s)', split => {
     const stage = splitStage()
     const start = stage.points[0]

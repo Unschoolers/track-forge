@@ -1,3 +1,4 @@
+import { roadSurfaceBlends, type RoadSurfaceBlend } from './roadSurfaceBlend'
 import type { SurfaceId, Vector2 } from '@/domain/model'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { buildRoadRibbon, type RoadRibbonSample } from '@/domain/track/trackGeometry'
@@ -5,6 +6,7 @@ import { terrainRoadShadow } from '@/phaser/rendering/lighting'
 
 export interface RoadRibbonQuad {
   readonly surface: SurfaceId
+  readonly blend?: RoadSurfaceBlend | undefined
   readonly grade: number
   readonly terrainShadow?: number
   readonly terrainHeight?: number
@@ -35,11 +37,14 @@ export function buildRoadRibbonQuads(
   const hasHills = path.terrainSurface.contours.some(contour => contour.kind === 'hill')
   const count = path.closed ? ribbon.length : ribbon.length - 1
   const quads: RoadRibbonQuad[] = []
+  const blends = roadSurfaceBlends(path)
   for (let index = 0; index < count; index += 1) {
     const current = ribbon[index]
     const next = ribbon[(index + 1) % ribbon.length]
     if (!current || !next) continue
+    const blend = blends.get(index)
     quads.push({
+      ...(blend ? { blend } : {}),
       ...(hasHills ? roadTerrainLighting(path, current.center, next.center) : {}),
       surface: current.surface,
       grade: (current.grade + next.grade) / 2,

@@ -1,7 +1,7 @@
 import { isRoadDecoration } from './roadDecoration'
 import { isTreeSeason } from '@/domain/track/treeSeason'
-import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
-import { normalizeSceneryProps, normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { authoredSceneryFacing, isSceneryVariant, normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
+import { MAX_SCENERY_PROPS, normalizeSceneryProps, normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { normalizeTrackCreator } from '@/domain/track/trackCreator'
 import { normalizeRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import {
@@ -389,12 +389,42 @@ function decorateSplitInteriors(splits: Track['splits'], raw: unknown): Track['s
   return decorated ?? splits
 }
 
+function sceneryItemWithAppearance<T extends SceneryTransform>(item: T, source: unknown): T {
+  const raw = object(source)
+  const variant = isSceneryVariant(raw?.variant) ? raw.variant : item.variant
+  const facing = authoredSceneryFacing('kind' in item ? item.kind : undefined, raw?.facing) ?? item.facing
+  if (variant === item.variant && facing === item.facing) return item
+  return { ...item, ...(variant !== undefined ? { variant } : {}), ...(facing !== undefined ? { facing } : {}) }
+}
+
+function withSceneryAppearance<T extends SceneryTransform>(items: readonly T[], source: unknown): readonly T[] {
+  if (!Array.isArray(source)) return items
+  let styled: T[] | undefined
+  for (const [index, item] of items.entries()) {
+    const next = sceneryItemWithAppearance(item, source[index])
+    if (next === item) continue
+    styled ??= [...items]
+    styled[index] = next
+  }
+  return styled ?? items
+}
+
+function decodedPropSources(raw: unknown, decodedCount: number): readonly unknown[] {
+  if (!Array.isArray(raw)) return []
+  const source = raw.slice(0, MAX_SCENERY_PROPS)
+  // Private library loads can drop malformed props. Use the same filter to
+  // keep each surviving prop aligned with its own appearance.
+  return decodedCount === source.length ? source : source.filter(entry => normalizeSceneryProps([entry]).length > 0)
+}
+
 export function withTrackAppearance(track: Track, source: unknown): Track {
   const raw = object(source)
   const points = decoratedPoints(track.points, raw?.points)
   const splits = decorateSplitInteriors(track.splits, raw?.splits)
-  if (points === track.points && splits === track.splits) return track
-  return { ...track, points, ...(splits ? { splits } : {}) }
+  const trees = withSceneryAppearance(track.trees, raw?.trees)
+  const scenery = track.scenery && withSceneryAppearance(track.scenery, decodedPropSources(raw?.scenery, track.scenery.length))
+  if (points === track.points && splits === track.splits && trees === track.trees && scenery === track.scenery) return track
+  return { ...track, points, trees, ...(splits ? { splits } : {}), ...(scenery ? { scenery } : {}) }
 }
 
 function decodeAuthoredTrack(value: unknown, now: number): Track | undefined {

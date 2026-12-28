@@ -26,7 +26,7 @@ describe('daytime prop shadows', () => {
     expect(book.x).toBeLessThan(teddy.x)
   })
 
-  it('keeps all five shared RGBA shadow sheets under one MiB together', () => {
+  it('keeps all shared RGBA shadow sheets under one MiB together', () => {
     const cells = SCENERY_ATLASES.reduce((count, atlas) =>
       count + atlas.columns * Math.ceil(atlas.kinds.length / atlas.columns), 0)
     expect(cells * SHADOW_FRAME_SIZE ** 2 * 4).toBeLessThan(1024 ** 2)

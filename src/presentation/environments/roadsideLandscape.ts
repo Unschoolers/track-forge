@@ -1,7 +1,7 @@
 import { ROAD_GEOMETRY, TAU } from '@/domain/config'
 import type { Track, Vector2 } from '@/domain/model'
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
-import { sceneryScale, TREE_SIZE } from '@/domain/track/sceneryTransform'
+import { sceneryScale, TREE_SIZE, type SceneryFacing } from '@/domain/track/sceneryTransform'
 import { normalizeTrackEnvironmentId, type SceneryProp, type SceneryPropKind, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { createGroundTileRandom } from './groundTexture'
@@ -60,8 +60,6 @@ const FULL_TURN_DEGREES = 360
 const HALF_TURN_DEGREES = 180
 const QUARTER_TURN_DEGREES = 90
 const CITY_ROTATION_STEP = 15
-const CITY_LEAN_LIMIT = 30
-const AXIAL_TURN_REPEATS = 2
 const DENSITY_BY_ENVIRONMENT = { grass: 1, desert: .8, cityscape: .53, 'kids-room': .61 }
 const OUTSIDE_BEND_WEIGHT = .31
 const VERGE_DENSITY = {
@@ -206,8 +204,8 @@ function choose<T>(values: readonly [T, ...T[]], random: Random): T {
   return values[Math.floor(random() * values.length)] ?? values[0]
 }
 
-function propAt(position: Vector2, kind: SceneryPropKind, scale: number, rotation: number): SceneryProp {
-  return { ...position, kind, scale, rotation }
+function propAt(position: Vector2, kind: SceneryPropKind, scale: number, rotation: number, facing?: SceneryFacing): SceneryProp {
+  return { ...position, kind, scale, rotation, ...(facing ? { facing } : {}) }
 }
 
 function wildProp(position: Vector2, kind: SceneryPropKind, scale: number, random: Random): SceneryProp {
@@ -267,23 +265,31 @@ function composePatch(site: Site, road: NearestRoad, environment: TrackEnvironme
   return road.distance >= BASE_SITE_CLEARANCE ? wildPatch(site, WILD_PATCHES[environment]) : EMPTY_SCENERY
 }
 
+// The normal points away from the street on both verges, independent
+// of whether the course is driven forwards or in reverse.
+function towardStreet({ x, y }: Vector2): SceneryFacing {
+  if (Math.abs(x) > Math.abs(y)) return x > 0 ? 'west' : 'east'
+  return y > 0 ? 'north' : 'south'
+}
+
 function cityPatch({ position, random }: Site, { outward, tangent }: NearestRoad): readonly SceneryProp[] {
   const heading = Math.atan2(tangent.y, tangent.x) * HALF_TURN_DEGREES / Math.PI
-  const facing = tangent.x * outward.y - tangent.y * outward.x < 0 ? heading : heading + HALF_TURN_DEGREES
-  const frontageDegrees = Math.round(facing / CITY_ROTATION_STEP) * CITY_ROTATION_STEP
+  const curb = tangent.x * outward.y - tangent.y * outward.x < 0 ? heading : heading + HALF_TURN_DEGREES
+  const frontageDegrees = Math.round(curb / CITY_ROTATION_STEP) * CITY_ROTATION_STEP
   const frontage = frontageDegrees * Math.PI / HALF_TURN_DEGREES
-  const upright = CITY_LEAN_LIMIT * Math.sin(frontage * AXIAL_TURN_REPEATS)
-  const rotation = (Math.round(upright / CITY_ROTATION_STEP) * CITY_ROTATION_STEP + FULL_TURN_DEGREES) % FULL_TURN_DEGREES
+  // At an open end the nearest point can be diagonally behind a shelter.
+  // Align the whole group to its curb, including the building behind it.
+  const facing = towardStreet({ x: Math.sin(frontage), y: -Math.cos(frontage) })
   const layout = CITY_LAYOUT
   const setback = layout.setback + random() * layout.setbackRange
   const along = (layout.frontageOffset + random() * layout.frontageRange) * (random() < layout.sideChance ? 1 : -1)
   const behind = angleOffset(angleOffset(position, frontage - QUARTER_TURN_DEGREES * Math.PI / HALF_TURN_DEGREES, setback), frontage, along)
-  const shelter = propAt(position, 'city-bus-stop', layout.shelterScale + random() * layout.shelterScaleRange, rotation)
+  const shelter = propAt(position, 'city-bus-stop', layout.shelterScale + random() * layout.shelterScaleRange, 0, facing)
   const block = propAt(behind, random() < layout.houseChance ? 'city-house' : 'city-building',
-    layout.blockScale + random() * layout.blockScaleRange, rotation)
+    layout.blockScale + random() * layout.blockScaleRange, 0, facing)
   if (random() > layout.binChance) return [shelter, block]
   const bin = angleOffset(position, frontage, Math.sign(-along) * layout.binOffset)
-  return [shelter, block, propAt(bin, 'city-trash-bin', layout.binScale, rotation)]
+  return [shelter, block, propAt(bin, 'city-trash-bin', layout.binScale, 0, facing)]
 }
 
 function preparePatch(props: readonly SceneryProp[], priority: number, scenery: TrackEnvironmentDefinition['scenery'], clear: IsClear): Patch | undefined {
@@ -333,12 +339,13 @@ function pocketAtSite(site: Site, nearest: NearestRoad, road: RoadGrid, environm
   const move = (depth - distance) * RADIUS_RATIO
   const center = { x: snapPocketPosition(position.x + outward.x * move), y: snapPocketPosition(position.y + outward.y * move) }
   const profile = POCKET_PROPS[environment]
-  const anchor = propAt(center, profile.anchor, profile.scale, 0)
+  const facing = environment === 'cityscape' ? towardStreet(outward) : undefined
+  const anchor = propAt(center, profile.anchor, profile.scale, 0, facing)
   const dominant = Math.abs(tangent.x) >= Math.abs(tangent.y) ? tangent.x : tangent.y
   const span = Math.sign(dominant) * POCKET.companionOffset
   for (const side of [-1, 1]) {
     const companion = { x: snapPocketPosition(center.x + tangent.x * span * side), y: snapPocketPosition(center.y + tangent.y * span * side) }
-    const patch = prepare([anchor, propAt(companion, profile.companion, profile.companionScale, 0)], priority)
+    const patch = prepare([anchor, propAt(companion, profile.companion, profile.companionScale, 0, facing)], priority)
     if (patch?.members.length === POCKET.pairSize) return patch
   }
   return undefined

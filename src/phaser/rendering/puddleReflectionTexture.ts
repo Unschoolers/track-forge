@@ -5,6 +5,7 @@ import { sceneryRotation, sceneryScale, TREE_SIZE } from '@/domain/track/scenery
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { getSceneryAtlas, SCENERY_SPRITE_SIZE, raceTreeSpriteKind, sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { propOrientation } from '@/presentation/environments/sceneryOrientation'
 import { lampMirrorSegment, planPuddleReflections, type PuddleReflection, type ReflectionSource } from '@/presentation/puddleReflections'
 import type { MaskPlan } from '@/presentation/wetRoadMask'
 import { buildLampPosts, type LampPost } from './lampPostRenderer'
@@ -20,8 +21,9 @@ function reflectionSources(track: AuthoredScenery, environment: TrackEnvironment
   for (const prop of track.scenery ?? []) {
     const definition = art[prop.kind]
     if (!definition) continue
-    result.push({ x: prop.x, y: prop.y, kind: sceneryPropSpriteKind(prop),
-      size: definition.radius * 2 * sceneryScale(prop), rotation: sceneryRotation(prop) })
+    const kind = sceneryPropSpriteKind(prop)
+    const { rotation, mirrored } = propOrientation(prop, kind)
+    result.push({ x: prop.x, y: prop.y, kind, size: definition.radius * 2 * sceneryScale(prop), rotation, mirrored })
   }
   return result
 }
@@ -37,6 +39,7 @@ function paintReflection(context: CanvasRenderingContext2D, reflection: PuddleRe
   context.translate(center.x, center.y)
   context.transform(...matrix, 0, 0)
   context.rotate(source.rotation)
+  if (source.mirrored) context.scale(-1, 1)
   context.drawImage(atlas.source, (index % atlas.columns) * cell, Math.floor(index / atlas.columns) * cell,
     cell, cell, -source.size / 2, -source.size / 2, source.size, source.size)
   context.restore()

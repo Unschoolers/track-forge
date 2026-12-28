@@ -2,6 +2,7 @@ import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { roadBlendCss } from './roadBlendColor'
 import { roadColorsForEnvironment } from './roadMaterials'
 import type { RoadRibbonQuad } from './roadRibbonQuads'
 
@@ -49,12 +50,20 @@ function offset(quad: RoadRibbonQuad, i: 0 | 1 | typeof RIGHT_END | typeof RIGHT
   return { x: point.x + (outer.x - point.x) * ratio, y: point.y + (outer.y - point.y) * ratio }
 }
 
-export function fillRoadPolygon(context: CanvasRenderingContext2D, [a, b, c, d]: RoadRibbonQuad['road']): void {
+// Extend base and material fills into the preceding sample. Otherwise two
+// antialiased, touching edges leave a thread of the layer below every 6 units.
+const MAX_JOIN_FRACTION = .5
+export function fillRoadPolygon(context: CanvasRenderingContext2D, [a, b, c, d]: RoadRibbonQuad['road'],
+  join?: RoadRibbonQuad, coverage = 1): void {
+  const overlap = join && join.from.distance > 0 && coverage > 0
+    ? Math.min(MAX_JOIN_FRACTION, coverage / Math.max(coverage, join.to.distance - join.from.distance)) : 0
+  const dx = join ? (join.to.x - join.from.x) * overlap : 0
+  const dy = join ? (join.to.y - join.from.y) * overlap : 0
   context.beginPath()
-  context.moveTo(a.x, a.y)
+  context.moveTo(a.x - dx, a.y - dy)
   context.lineTo(b.x, b.y)
   context.lineTo(c.x, c.y)
-  context.lineTo(d.x, d.y)
+  context.lineTo(d.x - dx, d.y - dy)
   context.closePath()
   context.fill()
 }
@@ -98,19 +107,32 @@ export function paintRoadShoulders(context: CanvasRenderingContext2D, items: rea
   if (land) context.restore()
 }
 
+/** The uncovered shoulder is especially visible at night. Share the exact
+ * endpoint colors across neighboring samples to avoid bands on the verge. */
+export function roadEdgeStyle(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, environment: TrackEnvironmentId, night: boolean) {
+  const key = night ? 'nightEdge' : 'edge'
+  const { from, to, blend } = quad
+  if (!blend) return roadColorsForEnvironment(quad.surface, environment)[key]
+  const gradient = context.createLinearGradient(from.x, from.y, to.x, to.y)
+  const length = to.distance - from.distance
+  gradient.addColorStop(0, roadBlendCss(blend, length, environment, key, 0))
+  gradient.addColorStop(1, roadBlendCss(blend, length, environment, key, 1))
+  return gradient
+}
+
 /** A recessed outer strip and a narrow bevel frame the inclined pavement.
  * Both stay inside the existing shoulder, fading to zero at each terrace. */
 export function paintGradeShoulder(context: CanvasRenderingContext2D, quad: RoadRibbonQuad,
   environment: TrackEnvironmentId, night: boolean): void {
   if (quad.from.structure !== 'surface' || quad.to.structure !== 'surface' || Math.abs(quad.grade) < 0.015) return
-  const colors = roadColorsForEnvironment(quad.surface, environment)
+  const edge = roadEdgeStyle(context, quad, environment, night)
   const amount = Math.min(1, Math.abs(quad.grade) / Math.atan(0.25))
   context.save()
   context.globalAlpha = amount * 0.78
   for (const [start, end] of SIDES) {
     context.fillStyle = 'rgba(12,17,24,0.76)'
     fillRoadPolygon(context, [quad.road[start], quad.road[end], quad.edge[end], quad.edge[start]])
-    context.fillStyle = night ? colors.nightEdge : colors.edge
+    context.fillStyle = edge
     fillRoadPolygon(context, [
       offset(quad, start, 1), offset(quad, end, 1), offset(quad, end, 4.5), offset(quad, start, 4.5),
     ])

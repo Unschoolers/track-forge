@@ -1,51 +1,56 @@
-import { sceneryScale, sceneryRotation, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
+import { sceneryScale, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
 import type { LightingMode } from '@/domain/model'
 import type { SceneryProp, SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from './index'
 import type { WorldBounds } from './groundTexture'
 import type { SceneryArtDefinition, SceneryPrimitive } from './types'
 import { getSceneryBitmap, sceneryPropSpriteKind, type PropSpriteKind, type SceneryBitmapResolver } from './sceneryBitmapArt'
+import { canStandUpright, propOrientation } from './sceneryOrientation'
 
 function* visibleScenery(environmentId: TrackEnvironmentId, props: readonly SceneryProp[], bounds: WorldBounds): Generator<{ prop: SceneryProp; art: SceneryArtDefinition }> {
   const scenery = getTrackEnvironment(environmentId).scenery
   for (const prop of props) {
     const art = scenery[prop.kind]
     if (!art) continue
-    const radius = scenerySquareHalfExtent(art.radius, prop)
+    // An upright quad can have any world heading during the lifetime of this window.
+    const radius = canStandUpright(prop.kind) ? art.radius * sceneryScale(prop) * Math.SQRT2 : scenerySquareHalfExtent(art.radius, prop)
     if (prop.x + radius < bounds.left || prop.x - radius > bounds.right || prop.y + radius < bounds.top || prop.y - radius > bounds.bottom) continue
     yield { prop, art }
   }
 }
 
-function translate(shape: SceneryPrimitive, prop: SceneryProp): SceneryPrimitive {
+interface SceneryOrientation { readonly rotation: number; readonly mirrored: boolean }
+
+function translate(shape: SceneryPrimitive, prop: SceneryProp, { rotation, mirrored }: SceneryOrientation): SceneryPrimitive {
   const scale = sceneryScale(prop)
-  const rotation = sceneryRotation(prop)
   const c = Math.cos(rotation), s = Math.sin(rotation)
+  const facing = mirrored ? -1 : 1
   const transform = (point: { readonly x: number; readonly y: number }) => ({
-    x: prop.x + scale * (point.x * c - point.y * s),
-    y: prop.y + scale * (point.x * s + point.y * c),
+    x: prop.x + scale * (facing * point.x * c - point.y * s),
+    y: prop.y + scale * (facing * point.x * s + point.y * c),
   })
   return shape.kind === 'ellipse'
-    ? { ...shape, ...transform(shape), radiusX: shape.radiusX * scale, radiusY: shape.radiusY * scale, rotation: (shape.rotation ?? 0) + rotation }
+    ? { ...shape, ...transform(shape), radiusX: shape.radiusX * scale, radiusY: shape.radiusY * scale, rotation: facing * (shape.rotation ?? 0) + rotation }
     : { ...shape, points: shape.points.map(transform) }
 }
 
 export function buildSceneryPresentation(environmentId: TrackEnvironmentId, props: readonly SceneryProp[], lighting: LightingMode, bounds: WorldBounds): readonly SceneryPrimitive[] {
   const result: SceneryPrimitive[] = []
   for (const { prop, art } of visibleScenery(environmentId, props, bounds)) {
-    for (const shape of art[lighting]) result.push(translate(shape, prop))
+    const orientation = propOrientation(prop, sceneryPropSpriteKind(prop))
+    for (const shape of art[lighting]) result.push(translate(shape, prop, orientation))
   }
   return result
 }
 
-export interface SceneryBitmapSprite {
+export interface SceneryBitmapSprite extends SceneryOrientation {
   readonly kind: SceneryPropKind
   readonly frame: PropSpriteKind
   readonly image: HTMLCanvasElement | HTMLImageElement
   readonly x: number
   readonly y: number
   readonly size: number
-  readonly rotation: number
+  readonly upright: boolean
 }
 
 /** One presentation plan for editor, race and Canvas flyover. Keep the
@@ -68,21 +73,22 @@ export function buildSceneryRenderPlan(
     const frame = appearanceFor(prop)
     const image = resolveBitmap(frame, lighting === 'night')
     const shapes = art[lighting]
+    const orientation = propOrientation(prop, frame)
     // Existing art definitions place the soft contact shadow first.
     const shadow = shapes[0]
     const hasShadow = shadow?.kind === 'ellipse' && shadow.alpha !== undefined && shadow.alpha < 1
     if (!image) {
-      appendVectorScenery({ prop, shapes, hasShadow }, { primitives, foregroundPrimitives }, isForeground, includeContactShadows)
+      appendVectorScenery({ prop, shapes, hasShadow, orientation }, { primitives, foregroundPrimitives }, isForeground, includeContactShadows)
       continue
     }
-    if (hasShadow && includeContactShadows) primitives.push(translate(shadow, prop))
-    sprites.push({ kind: prop.kind, frame, image, x: prop.x, y: prop.y, size: art.radius * 2 * sceneryScale(prop), rotation: sceneryRotation(prop) })
+    if (hasShadow && includeContactShadows) primitives.push(translate(shadow, prop, orientation))
+    sprites.push({ kind: prop.kind, frame, image, x: prop.x, y: prop.y, size: art.radius * 2 * sceneryScale(prop), ...orientation })
   }
   return { primitives, foregroundPrimitives, sprites }
 }
 
 function appendVectorScenery(
-  { prop, shapes, hasShadow }: { prop: SceneryProp; shapes: readonly SceneryPrimitive[]; hasShadow: boolean },
+  { prop, shapes, hasShadow, orientation }: { prop: SceneryProp; shapes: readonly SceneryPrimitive[]; hasShadow: boolean; orientation: SceneryOrientation },
   { primitives, foregroundPrimitives }: { primitives: SceneryPrimitive[]; foregroundPrimitives: SceneryPrimitive[] },
   isForeground: ((kind: SceneryPropKind) => boolean) | undefined,
   includeContactShadows: boolean,
@@ -91,6 +97,6 @@ function appendVectorScenery(
     const contactShadow = index === 0 && hasShadow
     if (contactShadow && !includeContactShadows) continue
     const target = isForeground?.(prop.kind) && !contactShadow ? foregroundPrimitives : primitives
-    target.push(translate(shape, prop))
+    target.push(translate(shape, prop, orientation))
   }
 }

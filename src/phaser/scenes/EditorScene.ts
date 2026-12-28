@@ -35,7 +35,7 @@ import {
   type EditorCamera,
   type PointerSample,
 } from '@/phaser/input/editorInput'
-import { applyEditorCameraAction, editorScreenToWorld, type EditorViewport } from '@/phaser/camera/editorCamera'
+import { applyEditorCameraAction, editorScreenToWorld, revealEditorSelection, type EditorViewport } from '@/phaser/camera/editorCamera'
 import { destroyTreeSprites, renderTrees } from '@/phaser/rendering/treeRenderer'
 import {
   renderTerrainImpactPreview,
@@ -95,8 +95,10 @@ function needsRoadRaster({ path }: TrackGeometry): boolean {
 }
 
 function gestureChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
-  return previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
+  return previous.mode !== next.mode || previous.overlay.type !== next.overlay.type ||
+    previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
     previous.editorUi.decoration !== next.editorUi.decoration || previous.editorUi.sceneryChoice !== next.editorUi.sceneryChoice ||
+    previous.editorUi.sceneryVariant !== next.editorUi.sceneryVariant || previous.editorUi.sceneryCopy !== next.editorUi.sceneryCopy ||
     previous.editor.environmentId !== next.editor.environmentId
 }
 
@@ -135,6 +137,7 @@ export class EditorScene extends Phaser.Scene {
   private lastOverlayZoom = 0
   private previewRenderPending = false
   private sceneryRotationRenderPending = false
+  private revealSceneryPending = false
   private compiledTerrainPreviewRevision: number | undefined
   private terrainPreviewImpacts: readonly TerrainPreviewImpact[] = []
   private roadRaster: EditorWorldRaster | undefined
@@ -206,6 +209,9 @@ export class EditorScene extends Phaser.Scene {
       camera: this.editorCamera,
       tool: () => this.currentSnapshot?.editorUi.tool ?? 'draw',
       sceneryChoice: () => normalizeEditorSceneryChoice(this.currentSnapshot?.editorUi.sceneryChoice, this.currentSnapshot?.editor.environmentId ?? 'grass'),
+      inspectingScenery: () => Boolean(this.currentSnapshot?.editorUi.selectedScenery),
+      sceneryVariant: () => this.currentSnapshot?.editorUi.sceneryVariant,
+      sceneryCopy: () => this.currentSnapshot?.editorUi.sceneryCopy,
       surface: () => this.currentSnapshot?.editorUi.surface ?? 'street',
       decoration: () => this.currentSnapshot?.editorUi.decoration ?? 'crosswalk',
       structure: () =>
@@ -294,6 +300,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   override update(): void {
+    if (this.revealSceneryPending) this.revealScenery()
     this.renderPendingGeometry()
     this.renderRoadDragPreview()
     const { width, height } = this.viewport()
@@ -324,7 +331,7 @@ export class EditorScene extends Phaser.Scene {
     if (!input) return
     const canvas = this.game.canvas
     if (event.type === 'pointerdown') {
-      if (event.button !== 0) return
+      if (event.button !== 0 || this.currentSnapshot?.overlay.type !== 'none') return
       canvas.setPointerCapture(event.pointerId)
     } else if (event.type === 'pointermove' && !canvas.hasPointerCapture(event.pointerId)) {
       return
@@ -399,6 +406,9 @@ export class EditorScene extends Phaser.Scene {
     // invalidate the committed geometry or camera.
     this.updateSceneryRotationPreview(oldSnapshot, snapshot)
     if (isSceneryRotationPreviewOnly(oldSnapshot, snapshot)) return
+    // Sample the dock once, after the controls for this selection have been laid out.
+    this.revealSceneryPending ||= Boolean(snapshot.editorUi.selectedScenery) &&
+      (oldSnapshot?.editorUi.selectedScenery !== snapshot.editorUi.selectedScenery || oldSnapshot?.editor !== snapshot.editor)
     const gestureContextChanged = oldSnapshot && gestureChanged(oldSnapshot, snapshot)
     if (gestureContextChanged) {
       this.editorInput?.cancelActiveGesture()
@@ -819,19 +829,34 @@ export class EditorScene extends Phaser.Scene {
     )
   }
 
-  private renderSelectedScenery(snapshot: AppSnapshot): void {
-    if (!this.overlayGraphics) return
+  private scenerySelection(snapshot: AppSnapshot) {
     const selected = snapshot.editorUi.selectedScenery
-    if (snapshot.editorUi.tool === 'tree' && selected) {
-      const item = selected.type === 'tree' ? snapshot.editor.trees[selected.index] : snapshot.editor.scenery[selected.index]
-      if (item) {
-        const prop = selected.type === 'prop' ? snapshot.editor.scenery[selected.index] : undefined
-        const radius = prop ? getTrackEnvironment(snapshot.editor.environmentId).scenery[prop.kind]?.radius ?? 0 : TREE_SIZE / 2
-        const zoom = this.editorCamera.zoom
-        this.overlayGraphics.lineStyle(2 / zoom, 0x80e5ff, 0.95)
-        this.overlayGraphics.strokeCircle(item.x, item.y, radius * sceneryScale(item) + 4 / zoom)
-      }
-    }
+    if (snapshot.editorUi.tool !== 'tree' || !selected) return undefined
+    const item = selected.type === 'tree' ? snapshot.editor.trees[selected.index] : snapshot.editor.scenery[selected.index]
+    if (!item) return undefined
+    const radius = 'kind' in item ? getTrackEnvironment(snapshot.editor.environmentId).scenery[item.kind]?.radius ?? 0 : TREE_SIZE / 2
+    return { item, radius: radius * sceneryScale(item) }
+  }
+
+  private revealScenery(): void {
+    this.revealSceneryPending = false
+    const selected = this.currentSnapshot && this.scenerySelection(this.currentSnapshot)
+    if (!selected) return
+    const next = revealEditorSelection(this.editorCamera, this.fitViewport(), selected.item, selected.radius)
+    if (next === this.editorCamera) return
+    Object.assign(this.editorCamera, next)
+    this.applyCamera()
+    this.refreshTerrainForCamera()
+    this.renderGridPresentation()
+  }
+
+  private renderSelectedScenery(snapshot: AppSnapshot): void {
+    const selected = this.scenerySelection(snapshot)
+    if (!this.overlayGraphics || !selected) return
+    const { item, radius } = selected
+    const zoom = this.editorCamera.zoom
+    this.overlayGraphics.lineStyle(2 / zoom, 0x80e5ff, 0.95)
+    this.overlayGraphics.strokeCircle(item.x, item.y, radius + 4 / zoom)
   }
 
   private editorRenderState(snapshot: AppSnapshot): EditorRenderState {
@@ -915,6 +940,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private onEditorResize(): void {
+    this.revealSceneryPending = Boolean(this.currentSnapshot?.editorUi.selectedScenery)
     // Phaser resizes the viewport around its old origin. Re-center it on
     // the same road section used by editorScreenToWorld after rotation.
     this.applyCamera()

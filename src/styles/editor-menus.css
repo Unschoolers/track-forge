@@ -174,42 +174,122 @@
 .editor-menu-select:focus-visible { outline: 2px solid var(--menu-ink); outline-offset: 2px; }
 
 
-/* Compact, non-modal scenery inspector: keep the glass background transparent
-   to canvas gestures, but reserve native input hit areas for the controls. */
+/* The placement brush and the selected item take turns in one live glass dock. */
+.editor-screen .scenery-brush,
 .editor-screen .scenery-control {
-  left: 0;
-  right: 0;
   margin-inline: auto;
-  translate: none;
-  box-sizing: border-box;
-  width: min(22rem, calc(100% - 2rem));
-  min-width: 0;
-  gap: .2rem;
-  padding: .5rem .7rem;
-  pointer-events: none;
-}
-.editor-screen .scenery-control .point-tension-label {
-  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
-  gap: .5rem;
-}
-.editor-screen .scenery-control input {
-  min-width: 0;
+  max-inline-size: 36rem;
   pointer-events: auto;
 }
-.editor-screen .scenery-control .point-insert {
-  pointer-events: auto;
-}
-
-.editor-screen .scenery-control-header {
+.scenery-brush-options {
   display: grid;
+  width: min(34rem, 100%);
+  justify-self: center;
   grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: var(--editor-context-dock-gap);
+}
+.editor-screen .scenery-brush-options .icon-button,
+.editor-screen .scenery-control-header .icon-button { width: 44px; height: 44px; }
+.editor-screen .scenery-brush-options .label { text-align: center; }
+.scenery-variants {
+  grid-template-columns: minmax(56px, 1.25fr) repeat(4, minmax(44px, 1fr));
+  gap: .2rem;
+}
+.editor-screen .scenery-variants .editor-segmented-button {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  height: 44px;
+  padding: 0;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.scenery-variants .scenery-random { font-size: .68rem; }
+.scenery-random .editor-icon { width: 20px; height: 20px; }
+.scenery-variant[aria-current] {
+  position: relative;
+  outline: 2px dashed var(--menu-control-ink);
+  outline-offset: -2px;
+}
+.scenery-variant:where([aria-current]) .editor-icon {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 17px;
+  height: 17px;
+  fill: var(--menu-control-ink);
+  stroke: #192431;
+}
+.editor-screen .scenery-copy {
+  margin-inline: auto;
+  max-inline-size: 22rem;
+  grid-template-columns: 44px 1fr 4.5rem;
+  align-items: center;
+  justify-items: center;
+  pointer-events: auto;
+}
+.scenery-copy .point-choice { width: 100%; }
+.scenery-control .scenery-facing {
+  grid-template-columns: 1fr repeat(5, minmax(44px, 1fr));
+  gap: .1rem;
+  align-items: center;
+}
+.scenery-control .scenery-facing .editor-segmented-button { height: 44px; padding: 0; display: grid; place-items: center; }
+.scenery-facing .editor-icon { width: 22px; height: 22px; }
+.scenery-facing [data-facing='west'] svg { rotate: -90deg; }
+.scenery-facing [data-facing='east'] svg { rotate: 90deg; }
+.scenery-facing [data-facing='south'] svg { rotate: 180deg; }
+.scenery-thumbnail { width: 40px; height: 40px; background-repeat: no-repeat; }
+.scenery-thumbnail.scenery-mirrored { scale: -1 1; }
+.editor-screen[data-editor-dock-layout='scenery-inspector'] {
+  --editor-context-dock-reserved-height: calc(4 * var(--editor-control-size) + 2 * var(--editor-context-dock-gap) + .7rem + 2px);
+}
+.editor-screen[data-editor-dock-layout='scenery-upright'] {
+  --editor-context-dock-reserved-height: calc(3 * var(--editor-control-size) + 2 * var(--editor-context-dock-gap) + .7rem + 2px);
+}
+.scenery-control-header {
+  container-type: inline-size;
+  display: flex;
   align-items: center;
   gap: .35rem;
 }
-.editor-screen .scenery-control-close {
-  width: 44px;
-  height: 44px;
-  pointer-events: auto;
+.scenery-control-header > :first-child { flex: 1; min-width: 0; }
+.scenery-control-header .point-control-title {
+  font-size: .86rem;
+  text-align: start;
+  text-transform: none;
+  padding-inline-start: .5rem;
+}
+.scenery-control-header :is(.point-insert, .point-choice) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  padding-inline: .6rem;
+  min-width: 44px;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+}
+.scenery-control-header .editor-icon { width: 20px; height: 20px; }
+@container (max-width: 320px) {
+  .scenery-control-header .flip-caption { display: none; }
+  .scenery-control-header :is(.point-insert, .point-choice) { padding-inline: .25rem; }
+}
+.scenery-adjustments { display: grid; align-items: center; padding-inline: .5rem; }
+.scenery-control .point-tension-label { grid-template-columns: 7rem minmax(0, 1fr); gap: .3rem; }
+.editor-screen .scenery-control input { min-width: 0; }
+.scenery-control .scenery-season-label { grid-template-columns: max-content minmax(0, 1fr); }
+@media (min-width: 560px) {
+  .editor-screen:is([data-editor-dock-layout='scenery-inspector'], [data-editor-dock-layout='scenery-upright']) {
+    --editor-context-dock-reserved-height: calc(2 * var(--editor-control-size) + var(--editor-context-dock-gap) + .7rem + 2px);
+  }
+  .editor-screen .scenery-control {
+    max-inline-size: 42rem;
+    grid-template-columns: minmax(16rem, 1fr) 1fr;
+  }
+  .scenery-control .scenery-adjustments { grid-area: 1 / 2 / 3 / 3; }
 }
 
 .editor-screen .status-pill.editor-issue {
@@ -241,6 +321,7 @@
 
 .editor-screen .editor-scenery-choices .editor-segmented-button {
   --brush-size: 2rem;
+  white-space: nowrap;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -251,16 +332,19 @@
   width: var(--brush-size);
   height: var(--brush-size);
   flex: none;
-  background-size: calc(var(--columns) * var(--brush-size)) auto;
-  background-position: calc(-1 * var(--column) * var(--brush-size)) calc(-1 * var(--row) * var(--brush-size));
   background-repeat: no-repeat;
   filter: drop-shadow(0 1px 1px #0007);
 }
-@media (max-width: 465px) {
+@media (max-width: 559px) {
   .editor-screen .editor-scenery-choices .editor-segmented-button {
     --brush-size: 1.625rem;
     font-size: .6875rem;
-    gap: .125rem;
+    gap: 0;
+    flex-direction: column;
+  }
+  /* Leave space for the full Bus stop label in wide system fonts. */
+  .editor-scenery-choices:has([data-scenery-kind='city-bus-stop']) {
+    grid-template-columns: repeat(2, minmax(44px, 1fr)) minmax(64px, 1fr) repeat(2, minmax(44px, 1fr));
   }
   .editor-screen .editor-scenery-choices-kids-room .editor-segmented-button {
     --brush-size: 1.5rem;

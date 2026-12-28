@@ -71,7 +71,17 @@ describe('roadside landscape', () => {
         Math.sign(shelter.y) === Math.sign(building.y) && Math.abs(building.y) - Math.abs(shelter.y) >= 70 &&
         Math.abs(shelter.x - building.x) < 100)).toBe(true)
     }
+    for (const prop of props) expect(prop.facing).toBe(prop.y < 0 ? 'south' : 'north')
     for (const shelter of shelters) expect(Math.cos(sceneryRotation(shelter))).toBeCloseTo(1)
+  })
+
+  it('points generated doors and openings at a vertical street in either travel direction', () => {
+    const points = [point(0, 0), point(0, 3_600)]
+    for (const route of [points, [...points].reverse()]) {
+      const props = buildRoadsideLandscape({ environmentId: 'cityscape' }, geometry(route))
+      expect(props.some(prop => prop.kind === 'city-bus-stop')).toBe(true)
+      for (const prop of props) expect(prop.facing).toBe(prop.x < 0 ? 'east' : 'west')
+    }
   })
 
   it.each(['desert', 'cityscape', 'kids-room'] as const)('adds a clear %s pair in a wide enough infield', environmentId => {

@@ -199,8 +199,8 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
               type: 'set-editor-terrain-radius',
               radius,
             }),
-          scenery: (choice) =>
-            context.controller.dispatch({ type: 'set-editor-scenery', choice }),
+          scenery: (choice, variant) =>
+            context.controller.dispatch({ type: 'set-editor-scenery', choice, ...(variant === undefined ? {} : { variant }) }),
           camera: (action) =>
             context.controller.dispatch({
               type: 'request-editor-camera',
@@ -210,6 +210,7 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
             context.controller.dispatch({
               type: 'toggle-editor-grid',
             }),
+          copyScenery: copy => context.controller.dispatch({ type: 'set-editor-scenery-copy', copy }),
           dismissScenery: () =>
             context.controller.dispatch({ type: 'select-editor-scenery', target: null }),
           previewSceneryRotation: (target, rotation) =>

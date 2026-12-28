@@ -1,5 +1,5 @@
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
-import type { ScenerySelection } from '@/domain/track/sceneryTransform'
+import type { ScenerySelection, SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { AppSnapshot, EditorSceneryChoice } from '@/application/appState'
 import type { TerrainBrushRadius } from '@/domain/config'
 import type {
@@ -7,7 +7,9 @@ import type {
   EditorSurface,
   EditorTool,
 } from '@/domain/editor/editorGeometry'
-import type { RoadStructure } from '@/domain/model'
+import type { SceneryProp } from '@/domain/track/trackEnvironment'
+import { sceneryCopyDock } from '@/ui/editor/sceneryVariants'
+import type { RoadStructure, Tree } from '@/domain/model'
 import type { TerrainBrushMode } from '@/domain/editor/terrainBrush'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -23,11 +25,12 @@ import {
   type EditorDiagnosticsMemo,
   type EditorFrameActions,
 } from '@/ui/editor/editorFrameControls'
-import { createEditorSelectionPanels } from '@/ui/editor/editorSelectionPanels'
+import { createEditorSelectionPanels, createSceneryInspector } from '@/ui/editor/editorSelectionPanels'
 import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
 import { element } from '@/ui/dom'
 
 export interface EditorChromeActions extends EditorFrameActions {
+  readonly copyScenery: (copy: Tree | SceneryProp | null) => void
   readonly editorViewport: UiRuntime['editorViewport']
   readonly dismissScenery: () => void
   readonly previewSceneryRotation?: (target: ScenerySelection, rotation: number | null) => void
@@ -38,7 +41,7 @@ export interface EditorChromeActions extends EditorFrameActions {
   readonly structure: (structure: RoadStructure) => void
   readonly terrainMode: (mode: TerrainBrushMode) => void
   readonly terrainRadius: (radius: TerrainBrushRadius) => void
-  readonly scenery: (choice: EditorSceneryChoice) => void
+  readonly scenery: (choice: EditorSceneryChoice, variant?: SceneryVariant) => void
   readonly camera: (action: EditorCameraAction) => void
 }
 
@@ -70,7 +73,9 @@ export function createEditorChrome(
     screen.append(createEditorTrackActions(actions, true, false))
     return screen
   }
-  const dock = createEditorContextDock(state, actions)
+  const dock = state.editorUi.sceneryCopy
+    ? sceneryCopyDock(state.editorUi.sceneryCopy, () => actions.copyScenery(null))
+    : createSceneryInspector(state, actions) ?? createEditorContextDock(state, actions)
   screen.dataset.editorDockLayout = dock.dataset.layout
   screen.append(dock, createEditorTrackActions(actions, false, state.editor.points.length > 1), ...createEditorSelectionPanels(state, actions, geometry))
   const drive = screen.querySelector<HTMLButtonElement>('[data-action="editor-test-drive"]')

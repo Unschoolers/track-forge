@@ -6,8 +6,8 @@ import type { SceneryBitmapSprite } from '@/presentation/environments/sceneryPre
 import { projectSunShadow } from './lighting'
 import { registerAtlasFrames } from './sceneryAtlasTexture'
 
-export const SHADOW_FRAME_SIZE = 48
-const FEATHER = .7
+export const SHADOW_FRAME_SIZE = 40
+const FEATHER = .58
 const SHADOW_COLOR = '#101534'
 
 // Apparent height relative to the authored sprite width, independent of collision.

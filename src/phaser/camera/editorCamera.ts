@@ -17,6 +17,7 @@ export const EDITOR_ZOOM_LIMITS = {
 // One viewport can show at most a quarter of the supported road budget per axis.
 // This prevents empty editor views from expanding into effectively unbounded maps.
 const MANUAL_VIEW_SPAN = MAX_ROAD_CONTROL_LENGTH / 4
+const SELECTION_MARGIN = 6
 
 interface ViewportArea {
   readonly left: number
@@ -66,16 +67,12 @@ function appendBandGaps(
   if (rightEdge > left) areas.push({ left, right: rightEdge, top, bottom })
 }
 
-function clearFitAreas(viewport: EditorViewport): readonly ViewportArea[] {
-  const margin = Math.min(80, viewport.height / 4)
-  const fallback = { left: 0, right: viewport.width, top: margin, bottom: viewport.height - margin }
-  if (!viewport.coveredAreas?.length) return [fallback]
-
-  const horizontalMargin = Math.min(8, viewport.width / 4)
+function clearFitAreas(viewport: EditorViewport, coveredAreas: readonly ViewportArea[], margin: number): readonly ViewportArea[] {
+  const horizontalMargin = Math.min(margin, viewport.width / 4)
   const rightEdge = viewport.width - horizontalMargin
-  const topEdge = Math.min(8, viewport.height / 4)
+  const topEdge = Math.min(margin, viewport.height / 4)
   const bottomEdge = viewport.height - topEdge
-  const controls = [...viewport.coveredAreas].sort((a, b) => a.left - b.left)
+  const controls = [...coveredAreas].sort((a, b) => a.left - b.left)
   const tops = new Set([topEdge])
   const bottoms = new Set([bottomEdge])
   for (const area of controls) {
@@ -91,7 +88,14 @@ function clearFitAreas(viewport: EditorViewport): readonly ViewportArea[] {
       appendBandGaps(areas, controls, { left: horizontalMargin, right: rightEdge, top, bottom })
     }
   }
-  return areas.length ? areas : [fallback]
+  return areas
+}
+
+function trackFitAreas(viewport: EditorViewport): readonly ViewportArea[] {
+  const controls = viewport.coveredAreas
+  const areas = controls?.length ? clearFitAreas(viewport, controls, 8) : []
+  const margin = Math.min(80, viewport.height / 4)
+  return areas.length ? areas : [{ left: 0, right: viewport.width, top: margin, bottom: viewport.height - margin }]
 }
 
 function cameraForArea(center: Vector2, viewport: EditorViewport, area: ViewportArea, zoom: number): EditorCamera {
@@ -110,7 +114,7 @@ export function fitEditorCamera(
   const bounds = trackBounds(points)
   let best: EditorCamera = { x: bounds.x, y: bounds.y, zoom: 1 }
   let bestScale = 0
-  for (const area of clearFitAreas(viewport)) {
+  for (const area of trackFitAreas(viewport)) {
     const scale = Math.min((area.right - area.left) / bounds.width, (area.bottom - area.top) / bounds.height)
     if (scale > bestScale) {
       best = cameraForArea(bounds, viewport, area, clamp(scale, EDITOR_ZOOM_LIMITS.minimum, 1))
@@ -118,6 +122,52 @@ export function fitEditorCamera(
     }
   }
   return best
+}
+
+function selectionClearsControls(position: Vector2, radius: number, viewport: EditorViewport, controls: readonly ViewportArea[]): boolean {
+  const left = position.x - radius, right = position.x + radius
+  const top = position.y - radius, bottom = position.y + radius
+  return left >= 0 && right <= viewport.width && top >= 0 && bottom <= viewport.height &&
+    !controls.some(control => left < control.right && right > control.left && top < control.bottom && bottom > control.top)
+}
+
+function nearestSelectionPosition(position: Vector2, radius: number, areas: readonly ViewportArea[]): Vector2 | undefined {
+  let nearest: Vector2 | undefined
+  let nearestDistance = Infinity
+  let largest: ViewportArea | undefined
+  let largestSize = 0
+  for (const area of areas) {
+    const width = area.right - area.left, height = area.bottom - area.top
+    if (width * height > largestSize) {
+      largest = area
+      largestSize = width * height
+    }
+    if (width < radius * 2 || height < radius * 2) continue
+    const x = clamp(position.x, area.left + radius, area.right - radius)
+    const y = clamp(position.y, area.top + radius, area.bottom - radius)
+    const distance = (position.x - x) ** 2 + (position.y - y) ** 2
+    if (distance < nearestDistance) {
+      nearest = { x, y }
+      nearestDistance = distance
+    }
+  }
+  return nearest ?? (largest && { x: (largest.left + largest.right) / 2, y: (largest.top + largest.bottom) / 2 })
+}
+
+/** Keep the inspected scenery clear of the HUD with the smallest possible pan. */
+export function revealEditorSelection(camera: EditorCamera, viewport: EditorViewport, center: Vector2, worldRadius: number): EditorCamera {
+  const controls = viewport.coveredAreas
+  if (!controls?.length) return camera
+  const { zoom } = camera
+  const position = {
+    x: (center.x - camera.x) * zoom + viewport.width / 2,
+    y: (center.y - camera.y) * zoom + viewport.height / 2,
+  }
+  const radius = worldRadius * zoom + SELECTION_MARGIN
+  if (selectionClearsControls(position, radius, viewport, controls)) return camera
+  const target = nearestSelectionPosition(position, radius, clearFitAreas(viewport, controls, 0))
+  if (!target || (target.x === position.x && target.y === position.y)) return camera
+  return { x: camera.x + (position.x - target.x) / zoom, y: camera.y + (position.y - target.y) / zoom, zoom }
 }
 
 /** Manual zoom-out has a fixed world-space floor; Fit track can go further for existing maps. */
@@ -160,7 +210,7 @@ function nearestUncoveredView(camera: EditorCamera, points: readonly Vector2[], 
 
   const bounds = trackBounds(points)
   let nearestDistance = Infinity
-  for (const area of clearFitAreas(viewport)) {
+  for (const area of trackFitAreas(viewport)) {
     const xRoom = ((area.right - area.left) / zoom - bounds.width) / 2
     const yRoom = ((area.bottom - area.top) / zoom - bounds.height) / 2
     if (xRoom < 0 || yRoom < 0) continue
