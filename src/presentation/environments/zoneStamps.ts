@@ -1,3 +1,4 @@
+import { plantStreetTree } from './districtLots'
 import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
@@ -85,6 +86,10 @@ function coolCanopy(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(-reach, -reach, reach + reach, reach + reach)
 }
 
+function hasStreetBed(item: Stamp): boolean {
+  return item.feature === 'tree' && (item.kind === 'city-old-town' || item.kind === 'city-downtown')
+}
+
 /** Project the actual cutout. The normal-lit sheet supplies the leaf and stone relief. */
 function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: Stamp, night: boolean, rotation: number): void {
   const variant = SCENERY_VARIANTS[item.variant] ?? 1
@@ -108,6 +113,7 @@ function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: S
   if (feature === 'boulder') drawScree(ctx, variant, night)
   ctx.globalCompositeOperation = 'source-over'
   ctx.rotate(rotation)
+  if (hasStreetBed(item)) plantStreetTree(ctx, variant, night)
   ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
   if (dark) coolCanopy(ctx)
 }
@@ -154,11 +160,20 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
 }
 
 const PAVING_PIXELS = 80
+const pavingKeys = new WeakMap<ZoneItem, string>()
+
+function pavingKey(item: ZoneItem): string {
+  const cached = pavingKeys.get(item)
+  if (cached) return cached
+  const key = ['ground', item.feature, item.angle, item.bend, JSON.stringify(item.frontage)].join(':')
+  pavingKeys.set(item, key)
+  return key
+}
 
 /** Flyovers run at a lower zoom. Reuse the existing canvas budget for the
  * curved pavement and projected shadow so neither is redrawn per frame. */
 export function flyoverPaving(item: ZoneItem, night: boolean): HTMLCanvasElement {
-  const key = ['ground', item.feature, item.variant, night, item.angle, item.bend].join(':')
+  const key = `${pavingKey(item)}:${night}`
   const cached = stamps.get(key)
   if (cached) return cached
   const { context, canvas } = createArtCanvas(PAVING_PIXELS)

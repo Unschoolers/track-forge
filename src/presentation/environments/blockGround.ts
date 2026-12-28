@@ -1,3 +1,4 @@
+import { pavementPoint } from './streetJoins'
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import type { ZoneItem } from './zonePlacement'
 
@@ -8,60 +9,74 @@ const PLAN = {
   'freight-block': { width: 72, depth: 53, cast: 28, base: '#5e6261', dark: '#182432' },
 }
 const LOT = { unit: 100, core: 28, edge: 63, opacity: .88, seam: .75 }
-const WALK = { end: 54, top: 29, depth: 18, joints: 12, curb: 2, gutter: 3, entrance: 13 }
-const YARD = { first: -43, last: 43, bay: 12, top: 32, length: 10, stripe: 1.3, buffer: 4 }
+const WALK = { top: 28, depth: 19, joints: 6, curb: 2, gutter: 3, entrance: 13, overlap: .012 }
+const YARD = { top: 31, apron: 17, length: 11, stripe: 1.1, curb: 1.8, spacing: .43, diagonal: .09 }
+const RAIL = { rear: -49, width: 7, gap: 3.8, highlight: .8, curb: 1.35 }
 const PORCH = { radius: 27, center: 34, warm: 'rgba(255,168,67,.6)', fade: 'rgba(255,145,53,0)' }
 type Mass = (typeof PLAN)[keyof typeof PLAN]
 
-// A bounded circular strip connects the pavement through a turn. Each slab
-// shares its radial seam with the next, even on the shorter inside edge.
-function edgePoint(ctx: CanvasRenderingContext2D, x: number, y: number, bend: number, start: boolean): void {
-  const turn = x * bend / WALK.end
-  const radius = bend ? WALK.end / bend : 0
-  const px = bend ? (radius - y) * Math.sin(turn) : x
-  const py = bend ? y + (radius - y) * (1 - Math.cos(turn)) : y
-  if (start) ctx.moveTo(px, py)
-  else ctx.lineTo(px, py)
+function edgePoint(ctx: CanvasRenderingContext2D, item: ZoneItem, at: number, y: number, start: boolean): void {
+  const { x, y: depth } = pavementPoint(item, at, y)
+  if (start) ctx.moveTo(x, depth)
+  else ctx.lineTo(x, depth)
 }
 
-function strip(ctx: CanvasRenderingContext2D, bend: number, top: number, height: number, color: string): void {
-  const { end, joints } = WALK
-  const step = (end + end) / joints
+// Extend each shared end by less than a texel at race zoom so separate
+// antialiased fills do not let the base pavement show through.
+function strip(ctx: CanvasRenderingContext2D, item: ZoneItem, top: number, height: number, color: string): void {
+  const { joints, overlap } = WALK
+  const step = (1 + overlap) / joints
   ctx.beginPath()
-  for (let i = 0; i <= joints; i++) edgePoint(ctx, i * step - end, top, bend, i === 0)
-  for (let i = joints; i >= 0; i--) edgePoint(ctx, i * step - end, top + height, bend, false)
+  for (let i = -joints; i <= joints; i++) edgePoint(ctx, item, i * step, top, i === -joints)
+  for (let i = joints; i >= -joints; i--) edgePoint(ctx, item, i * step, top + height, false)
   ctx.closePath()
   ctx.fillStyle = color
   ctx.fill()
 }
 
-function footway(ctx: CanvasRenderingContext2D, night: boolean, bend: number): void {
-  const { end, top, depth, joints, curb, gutter, entrance } = WALK
-  const stone = night ? '#495260' : '#b9b3a4'
-  const seam = night ? '#28343f' : '#908f85'
-  strip(ctx, bend, top, depth, stone)
+function footway(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem): void {
+  const { top, depth, joints, curb, gutter, entrance } = WALK
+  const stone = night ? '#454f60' : '#b9b3a4'
+  const seam = night ? '#2d3746' : '#979489'
+  strip(ctx, item, top, depth, stone)
   ctx.fillRect(-entrance * HALF, top - entrance, entrance, entrance)
   ctx.beginPath()
-  for (let i = 1; i < joints; i++) {
-    const x = (end + end) * i / joints - end
-    edgePoint(ctx, x, top, bend, true)
-    edgePoint(ctx, x, top + depth, bend, false)
+  for (let i = -joints; i < joints; i++) {
+    edgePoint(ctx, item, i / joints, top, true)
+    edgePoint(ctx, item, i / joints, top + depth, false)
   }
   ctx.strokeStyle = seam
   ctx.lineWidth = LOT.seam
   ctx.stroke()
-  strip(ctx, bend, top + depth * HALF, LOT.seam, seam)
-  strip(ctx, bend, top + depth, gutter, night ? '#1a2430' : '#656969')
-  strip(ctx, bend, top + depth - curb, curb, night ? '#697482' : '#e0d8bd')
+  strip(ctx, item, top + depth * HALF, LOT.seam, seam)
+  strip(ctx, item, top + depth, gutter, night ? '#1a2430' : '#656969')
+  strip(ctx, item, top + depth - curb, curb, night ? '#697482' : '#e0d8bd')
 }
 
-function yard(ctx: CanvasRenderingContext2D, night: boolean): void {
-  const { first, last, bay, top, length, stripe, buffer } = YARD
-  ctx.fillStyle = night ? '#a5864e' : '#dfb75e'
-  for (let x = first; x < last; x += bay) ctx.fillRect(x, top, stripe, length)
-  ctx.fillRect(first, top, last - first, stripe)
-  ctx.fillStyle = night ? '#19212b' : '#454844'
-  ctx.fillRect(first, top + length, last - first, buffer)
+function serviceRail(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
+  const { rear, width, gap, highlight, curb } = RAIL
+  strip(ctx, item, rear, width, night ? '#0f1723' : '#363838')
+  for (const edge of [rear, rear + gap]) {
+    strip(ctx, item, edge + curb, curb, night ? '#333f52' : '#8a8274')
+    strip(ctx, item, edge + highlight, highlight, night ? '#5b636a' : '#c0b5a2')
+  }
+}
+
+function yard(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem): void {
+  const { top, apron, length, stripe, curb, spacing, diagonal } = YARD
+  serviceRail(ctx, item, night)
+  const paint = night ? '#89744e' : '#d3b46d'
+  strip(ctx, item, top, apron, night ? '#192332' : '#515356')
+  strip(ctx, item, top + apron - curb, curb, night ? '#384150' : '#918b7f')
+  strip(ctx, item, top + stripe, stripe, paint)
+  ctx.beginPath()
+  for (let at = -1 + spacing * HALF; at < 1; at += spacing) {
+    edgePoint(ctx, item, at, top + stripe, true)
+    edgePoint(ctx, item, at - diagonal, top + length, false)
+  }
+  ctx.lineWidth = stripe
+  ctx.strokeStyle = paint
+  ctx.stroke()
 }
 
 function spill(ctx: CanvasRenderingContext2D): void {
@@ -83,8 +98,8 @@ function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, mass: Mass, nig
   ctx.fillStyle = contact
   ctx.fillRect(-edge, -edge, edge + edge, edge + edge)
   ctx.globalAlpha = 1
-  if (item.feature === 'freight-block') yard(ctx, night)
-  else footway(ctx, night, item.bend ?? 0)
+  if (item.feature === 'freight-block') yard(ctx, night, item)
+  else footway(ctx, night, item)
   if (night) spill(ctx)
 }
 
@@ -95,7 +110,7 @@ function castShadow(ctx: CanvasRenderingContext2D, mass: Mass, angle: number, ni
   const dy = mass.cast * (sun.y * Math.cos(angle) - sun.x * Math.sin(angle))
   const x = (dx < 0 ? -1 : 1) * mass.width * HALF
   const y = (dy < 0 ? -1 : 1) * mass.depth * HALF
-  ctx.fillStyle = night ? 'rgba(1,8,20,.35)' : 'rgba(31,36,51,.38)'
+  ctx.fillStyle = night ? 'rgba(1,8,20,.29)' : 'rgba(31,36,51,.28)'
   ctx.beginPath()
   ctx.moveTo(-x, -y)
   ctx.lineTo(x, -y)

@@ -96,6 +96,10 @@ describe('zone presentation contracts', () => {
     expect(context.moveTo).not.toHaveBeenCalled()
     expect(flyoverPaving({ ...item, bend: -.2 }, false)).not.toBe(first)
     expect(flyoverPaving(item, true)).not.toBe(first)
+    const frontage = { right: { x: 52, y: 3, nx: -.08, ny: 1 } }
+    const joined = flyoverPaving({ ...item, frontage }, false)
+    expect(joined).not.toBe(first)
+    expect(flyoverPaving({ ...item, frontage, x: 123 }, false)).toBe(joined)
   })
 
   it('selects only the active district layer for editor and flyover', () => {

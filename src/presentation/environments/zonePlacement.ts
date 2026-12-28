@@ -1,5 +1,6 @@
+import { gridPavement, joinCityPavements, type StreetJoins } from './streetJoins'
 import { HABITAT_RULES, type HabitatFeature, meadowHabitat } from './meadowHabitat'
-import { type Frontage, frontageStyle, streetFrontages, HOUSE_STYLES } from './streetFrontages'
+import { type Frontage, frontageStyle, streetFrontages, HOUSE_STYLES, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
@@ -23,6 +24,7 @@ export interface ZoneItem extends Vector2 {
   readonly variant: number
   readonly phase: number
   readonly bend?: number
+  readonly frontage?: StreetJoins
 }
 
 type ZoneFeature = HabitatFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
@@ -74,12 +76,12 @@ const ZONE_RULES = {
   spectators: [{ feature: 'crowd', chance: 0.87, minSize: 60, maxSize: 80 }],
   'city-old-town': [
     { feature: 'old-town-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: 4 },
-    { feature: 'tree', chance: .15, edgeChance: .29, minSize: 42, maxSize: 68 },
+    { feature: 'tree', chance: .48, edgeChance: .38, minSize: 56, maxSize: 88 },
     { feature: 'shrub', chance: .24, edgeChance: .31, minSize: 18, maxSize: 30 },
   ],
   'city-downtown': [
     { feature: 'downtown-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: 4 },
-    { feature: 'tree', chance: .12, edgeChance: .22, minSize: 41, maxSize: 60 },
+    { feature: 'tree', chance: .38, edgeChance: .29, minSize: 50, maxSize: 76 },
     { feature: 'shrub', chance: .14, edgeChance: .22, minSize: 18, maxSize: 30 },
   ],
   'city-industrial': [
@@ -189,11 +191,29 @@ function compareCandidate(a: Candidate, b: Candidate): number {
   return b.priority - a.priority || a.y - b.y || a.x - b.x
 }
 
-function survivesLocalSpacing(candidate: Candidate, nearby: ZonePointIndex<Candidate>, maxSpacing: number): boolean {
+function survivesLocalSpacing(
+  candidate: Candidate, nearby: ZonePointIndex<Candidate>, maxSpacing: number, rejectedBlocks?: ReadonlySet<Candidate>,
+): boolean {
   for (const blocker of nearby.nearby(candidate, candidate.spacing + maxSpacing)) {
+    if (rejectedBlocks?.has(blocker)) continue
     if (compareCandidate(blocker, candidate) < 0 && distance(blocker, candidate) < blocker.spacing + candidate.spacing) return false
   }
   return true
+}
+
+// Unbuilt lots at the transition from the offset rows to the grid should
+// admit planting. Only occupied buildings can suppress a tree or shrub.
+function streetSpacing(candidates: Candidate[], nearby: ZonePointIndex<Candidate>, maxSpacing: number) {
+  const rejected = new Set<Candidate>()
+  for (const candidate of candidates) {
+    if (candidate.item.feature.endsWith('-block') && !survivesLocalSpacing(candidate, nearby, maxSpacing)) rejected.add(candidate)
+  }
+  return (candidate: Candidate) => {
+    const { feature } = candidate.item
+    if (feature.endsWith('-block')) return !rejected.has(candidate)
+    const planting = (feature === 'tree' || feature === 'shrub') && candidate.item.kind !== 'city-park'
+    return survivesLocalSpacing(candidate, nearby, maxSpacing, planting ? rejected : undefined)
+  }
 }
 
 function comparePaintOrder(a: ZoneItem, b: ZoneItem): number {
@@ -317,8 +337,10 @@ function collectCandidates(
       const sample = makeCandidate(cell, rule, ruleIndex, edge, lot)
       const candidate = sample && constrain(sample)
       if (!candidate) return
-      candidates.push(candidate)
-      nearby.add(candidate)
+      const placed = !lot && rule.gridPeriod
+        ? { ...candidate, item: gridPavement(candidate.item, cell, rule.gridPeriod) } : candidate
+      candidates.push(placed)
+      nearby.add(placed)
     })
   }
   return { nearby, candidates }
@@ -337,17 +359,22 @@ function createZonePlanner(
   const lots = city ? streetLots(geometry) : undefined
   const maxSpacing = city ? CITY_MAX_SPACING : MEADOW_MAX_SPACING
   const winnerReach = maxSpacing + maxSpacing
-  const crowdNeighborReach = winnerReach * MAX_CROWD_GROWTH
+  const neighborReach = Math.max(winnerReach * MAX_CROWD_GROWTH, city ? STREET_JOIN_REACH : 0)
+  // A city planting can see a building whose own spacing needs one more ring.
+  const spacingReach = city ? winnerReach + winnerReach : winnerReach
   const constrain = constrainCandidates(geometry, trees, scenery, environmentId)
   return (bounds?: WorldBounds): readonly ZoneItem[] => {
-    // An item competes only with nearby candidates. Crowd scaling additionally
-    // queries nearby winners, whose own placement needs a second margin.
-    const winnerBounds = bounds && outset(bounds, crowdNeighborReach)
-    const cells = winnerBounds ? index.inBounds(outset(winnerBounds, winnerReach)) : index.cells
+    // An item competes only with nearby candidates. Crowd scaling and street joins
+    // query nearby winners, whose own placement needs a second margin.
+    const winnerBounds = bounds && outset(bounds, neighborReach)
+    const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
     const { nearby, candidates } = collectCandidates(index, cells, constrain, lots)
-    const winners = candidates.filter(candidate => inside(candidate, winnerBounds) && survivesLocalSpacing(candidate, nearby, maxSpacing))
+    const fits = city ? streetSpacing(candidates, nearby, maxSpacing)
+      : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, maxSpacing)
+    const winners = candidates.filter(candidate => inside(candidate, winnerBounds) && fits(candidate))
     const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
-    return fitSpectators(visible, winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
+    const items = fitSpectators(visible, winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
+    return city ? joinCityPavements(items, winners) : items
   }
 }
 

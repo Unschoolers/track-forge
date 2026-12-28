@@ -58,6 +58,10 @@ Each district draws its buildings from the same [normal-lit sheet](normal-map-li
 
 Paint a broad band along the road. Building centers follow two rows offset by 125 and 240 world units on each side of the road and its splits. Spacing follows the length of each offset curve so the outside of a turn fits additional addresses. Farther from the road, buildings use a regular grid. Manual scenery takes priority. Bins and shelters are available as manual props. Cityscape shorelines have a stone quay with steel edging and fenders. The marker lights reflect at night on open water.
 
+Adjacent houses and offices share a curved sidewalk. Industrial lots share a loading lane and a service rail. The planner fits both halves of each connection to the same point and tangent. It uses only buildings that survived placement. Erasing a building, lowering density or adding a manual prop can open a gap. Trees and shrubs can fill the space left by rejected buildings in a painted district. The back streets use fixed grid edges so their pavement stays level as building positions vary.
+
+The placement window includes an extra spacing margin for Cityscape so the editor and flyover see the same planting as the full race. Connections are computed when preparing the layer. Building textures blend into neighboring courts, and the flyover cache distinguishes the shape of each connection. The race uses the existing tile budget and draws no extra pavement during driving.
+
 Only the active environment's paint and zone layer is visible. Switching
 between environments warns when hiding existing artwork; it never converts
 or deletes the other environment's artwork. The optional

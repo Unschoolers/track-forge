@@ -9,6 +9,8 @@ const ROWS = [
   { setback: 125, pitch: 99, phase: .5, styleOffset: 0 },
   { setback: 240, pitch: 123, phase: .25, styleOffset: 3 },
 ] as const
+// Include sub-unit roundoff in the offset curve but exclude the 128-unit grid.
+export const STREET_JOIN_REACH = Math.max(...ROWS.map(row => row.pitch)) + 1
 const SIDES = [-1, 1]
 export const HOUSE_STYLES = 8
 export interface Frontage extends Vector2 {

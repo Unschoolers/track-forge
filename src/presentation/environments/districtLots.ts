@@ -11,6 +11,7 @@ const COURT = {
   'downtown-block': { tile: 0, color: '#646862', shade: '#111f35' },
   'freight-block': { tile: 2, color: '#373b39', shade: '#101826' },
 } as const
+const RAIL_CLEARANCE = .31
 const SURFACE = {
   edge: 74, top: -74, bottom: 33, sample: 522, shift: 153, day: .68, night: .21,
   solid: .26, rear: .33, front: .90,
@@ -18,14 +19,13 @@ const SURFACE = {
 const CLEAR = 'rgba(0,0,0,0)'
 const BORDER = { x: 44, y: -48, width: 87, depth: 13, step: 10, min: 16, range: 12, jitter: 4, seed: 78131 }
 const GROVE = { x: 30, y: -43, size: 48, alternate: 32, offset: 8, flower: 17, front: 24, side: 43, corner: 15 }
-const PLAZA = { side: 42, size: 26, upper: -31, lower: 17, planter: 13, lamp: 3, trim: 1.3, span: 65 }
-const SERVICE = { x: -43, y: -50, width: 86, depth: 7, hatch: 6, strip: 3, stripe: 2, pipe: 2, pipeOffset: 4, ties: 15 }
+const PLAZA = { side: 42, size: 35, upper: -31, lower: 17, planter: 19, lamp: 3, trim: 1.3, span: 58 }
 const SHADOW = { dx: 3, dy: 5, width: .57, height: .43, shade: .78 }
 const SIDES = [-1, 1]
 
 // First layer on the empty district stamp. Overlap neighboring yards
 // without leaving a hard rectangle where the street ends.
-function fadePaving(ctx: CanvasRenderingContext2D): void {
+function fadePaving(ctx: CanvasRenderingContext2D, freight: boolean): void {
   const { edge, top, bottom, solid, rear, front } = SURFACE
   const across = ctx.createLinearGradient(-edge, 0, edge, 0)
   const along = ctx.createLinearGradient(0, top, 0, bottom)
@@ -33,8 +33,8 @@ function fadePaving(ctx: CanvasRenderingContext2D): void {
   across.addColorStop(solid, '#000')
   across.addColorStop(1 - solid, '#000')
   across.addColorStop(1, CLEAR)
-  along.addColorStop(0, CLEAR)
-  along.addColorStop(rear, '#000')
+  along.addColorStop(freight ? RAIL_CLEARANCE : 0, CLEAR)
+  along.addColorStop(freight ? HALF : rear, '#000')
   along.addColorStop(front, '#000')
   along.addColorStop(1, CLEAR)
   ctx.globalCompositeOperation = 'destination-in'
@@ -56,7 +56,7 @@ function paving(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant
   ctx.globalAlpha = night ? dim : day
   ctx.drawImage(texture, offset, offset, sample, sample, ...area)
   ctx.globalAlpha = 1
-  fadePaving(ctx)
+  fadePaving(ctx, feature === 'freight-block')
 }
 
 function greenery(ctx: CanvasRenderingContext2D, frame: ScenerySpriteKind, night: boolean, [x, y, size]: readonly [number, number, number]): void {
@@ -118,16 +118,17 @@ function plaza(ctx: CanvasRenderingContext2D, variant: number, night: boolean): 
   }
 }
 
-function serviceLane(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
-  const { x, y, width, depth, hatch, strip, stripe, pipe, pipeOffset, ties } = SERVICE
-  ctx.fillStyle = night ? '#09121c' : '#272b2e'
-  ctx.fillRect(x, y, width, depth)
-  ctx.fillStyle = night ? '#af8239' : '#dfa63d'
-  for (let px = x; px < x + width; px += hatch) ctx.fillRect(px, y, strip, stripe)
-  ctx.fillStyle = night ? '#535f68' : '#adaba3'
-  ctx.fillRect(x, y + pipeOffset, width, pipe)
-  ctx.fillStyle = night ? '#2d343c' : '#665f53'
-  for (let px = x + variant; px < x + width; px += ties) ctx.fillRect(px, y, stripe, depth)
+// A small planted bed fills the space below city canopies. It shares
+// the tree's footprint and rotates with it, including in the flyover.
+const BED = { x: 35, y: 21, broad: 44, small: 31, bloom: 27 }
+export function plantStreetTree(ctx: CanvasRenderingContext2D, style: SceneryVariant, night: boolean): void {
+  const { x, y, broad, small, bloom } = BED
+  const side = style % SIDES.length ? 1 : -1
+  const bush = propSpriteKind('grass-shrub', style)
+  greenery(ctx, bush, night, [-x, side * y, broad])
+  greenery(ctx, bush, night, [-y, side * x, small])
+  greenery(ctx, propSpriteKind('grass-wildflowers', style), night, [-x, side * x, bloom])
+  greenery(ctx, bush, night, [x, -side * y, small])
 }
 
 /** Part of the cached building stamp. No extra zone items or per-frame work. */
@@ -136,5 +137,4 @@ export function drawDistrictLot(ctx: CanvasRenderingContext2D, feature: District
   paving(ctx, feature, variant, night)
   if (feature === 'old-town-block') garden(ctx, variant, night)
   else if (feature === 'downtown-block') plaza(ctx, variant, night)
-  else serviceLane(ctx, variant, night)
 }
