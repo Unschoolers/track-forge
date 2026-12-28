@@ -2,18 +2,7 @@ import { ZONE_CELL_SIZE, type ZoneCell } from '@/domain/track/sceneryZones'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import { STREET_JOIN_REACH } from './streetFrontages'
 import { ZonePointIndex } from './zonePlacementConstraints'
-import type { ZoneItem } from './zonePlacement'
-
-interface Section extends Vector2 {
-  readonly nx: number
-  readonly ny: number
-}
-
-export interface StreetJoins {
-  readonly grid?: Vector2 & { readonly span: number }
-  readonly left?: Section
-  readonly right?: Section
-}
+import type { StreetSection, ZoneItem } from './zoneItem'
 
 // Reject the next row, missing addresses and neighbors across a tight hairpin.
 const GRID_HALF = 55
@@ -31,7 +20,7 @@ export function gridPavement(item: ZoneItem, cell: ZoneCell, period: number): Zo
   return { ...item, frontage: { grid } }
 }
 
-function section(a: ZoneItem, b: ZoneItem): Section | undefined {
+function section(a: ZoneItem, b: ZoneItem): StreetSection | undefined {
   const dx = b.x - a.x
   const dy = b.y - a.y
   const length = Math.hypot(dx, dy)
@@ -57,7 +46,7 @@ function section(a: ZoneItem, b: ZoneItem): Section | undefined {
 
 function joinBlock(item: ZoneItem, blocks: ZonePointIndex<ZoneItem>): ZoneItem {
   if (item.frontage || !item.feature.endsWith('-block')) return item
-  const frontage: { left?: Section; right?: Section } = {}
+  const frontage: { left?: StreetSection; right?: StreetSection } = {}
   for (const other of blocks.nearby(item, STREET_JOIN_REACH)) {
     if (other === item || (other.feature === 'freight-block') !== (item.feature === 'freight-block')) continue
     const end = section(item, other)

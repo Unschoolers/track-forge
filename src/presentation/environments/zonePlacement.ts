@@ -1,5 +1,6 @@
-import { gridPavement, joinCityPavements, type StreetJoins } from './streetJoins'
-import { HABITAT_RULES, type HabitatFeature, meadowHabitat } from './meadowHabitat'
+import type { ZoneItem, ZoneFeature } from './zoneItem'
+import { gridPavement, joinCityPavements } from './streetJoins'
+import { HABITAT_RULES, meadowHabitat } from './meadowHabitat'
 import { type Frontage, frontageStyle, streetFrontages, HOUSE_STYLES, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
@@ -16,19 +17,7 @@ import {
   ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup, type ZoneSurface,
 } from './zonePlacementConstraints'
 
-export interface ZoneItem extends Vector2 {
-  readonly kind: ZoneKind
-  readonly feature: ZoneFeature
-  readonly size: number
-  readonly angle: number
-  readonly variant: number
-  readonly phase: number
-  readonly bend?: number
-  readonly frontage?: StreetJoins
-}
-
-type ZoneFeature = HabitatFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
-  | 'old-town-block' | 'downtown-block' | 'freight-block' | 'city-bench' | 'city-festival'
+export type { ZoneItem } from './zoneItem'
 
 interface ZoneRule {
   readonly feature: ZoneFeature
