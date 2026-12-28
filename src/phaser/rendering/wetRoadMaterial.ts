@@ -4,7 +4,10 @@ import { weatherDefinition, type WeatherId } from '@/domain/race/weather'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Track, Vector2 } from '@/domain/model'
+import { colorFromHex } from '@/presentation/environments/bitmapTerrainPalette'
+import { mixChannel } from '@/presentation/environments/roadBlendColor'
 import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
+import { roadSurfaceBlendWeight, type RoadSurfaceBlend } from '@/presentation/environments/roadSurfaceBlend'
 import { groundedRoadQuads, planWetRoadMask, wetRoadQuads, type MaskPlan } from '@/presentation/wetRoadMask'
 import { fillRoadPolygon, shoulderLandClip } from '@/presentation/environments/roadShoulder'
 import { buildLampLights, buildLampPosts } from './lampPostRenderer'
@@ -34,6 +37,9 @@ const NIGHT_VEHICLE_REFLECTION = {
 } as const
 const DAMP_FALLBACK = { street: '#293f50', dirt: '#493525', ice: '#7290a1' } as const
 const VERGE_FALLBACK = { grass: '#202417', desert: '#493525', cityscape: '#101a23', 'kids-room': '#302035' } as const
+const MIDPOINT = .5
+const CHANNEL_MAX = 255
+const MIN_SEGMENT_LENGTH = .001
 let maskId = 0
 
 export function preloadWetRoadNormal(scene: Phaser.Scene, environment: TrackEnvironmentId, weather: WeatherId | undefined, quality: GraphicsQuality): void {
@@ -50,19 +56,61 @@ function paintWetVerges(context: CanvasRenderingContext2D, quads: readonly RoadR
   context.restore()
 }
 
+interface WetMaskPaint {
+  readonly color: string
+  readonly erase?: readonly [number, number, number]
+}
+
+function blendedDampColor({ before, after }: RoadSurfaceBlend, weight: number): string {
+  const [r, g, b] = colorFromHex(DAMP_FALLBACK[before])
+  const [nextR, nextG, nextB] = colorFromHex(DAMP_FALLBACK[after])
+  return `rgb(${mixChannel(r, nextR, weight)},${mixChannel(g, nextG, weight)},${mixChannel(b, nextB, weight)})`
+}
+
+/** Asphalt and non-asphalt select separate shader branches. Fade mask
+ * coverage at that boundary while preserving both encoded surface IDs. */
+export function wetRoadMaskPaint(quad: RoadRibbonQuad, fallback: boolean): WetMaskPaint | undefined {
+  const dx = quad.to.x - quad.from.x, dy = quad.to.y - quad.from.y
+  const length = Math.hypot(dx, dy)
+  if (length <= MIN_SEGMENT_LENGTH) return undefined
+  const r = Math.round((dx / length * MIDPOINT + MIDPOINT) * CHANNEL_MAX)
+  const g = Math.round((dy / length * MIDPOINT + MIDPOINT) * CHANNEL_MAX)
+  const { surface, blend } = quad
+  const color = fallback ? DAMP_FALLBACK[surface] : `rgb(${r},${g},${WET_SURFACE[surface]})`
+  if (!blend) return { color }
+  const span = quad.to.distance - quad.from.distance
+  const weight = roadSurfaceBlendWeight(blend, span * MIDPOINT)
+  if (blend.before === 'street' || blend.after === 'street') {
+    const erase = (mix: number) => 1 - Math.abs(1 - mix / MIDPOINT)
+    return { color, erase: [erase(roadSurfaceBlendWeight(blend, 0)), erase(weight), erase(roadSurfaceBlendWeight(blend, span))] }
+  }
+  const finish = mixChannel(WET_SURFACE[blend.before], WET_SURFACE[blend.after], weight)
+  return { color: fallback ? blendedDampColor(blend, weight) : `rgb(${r},${g},${finish})` }
+}
+
+function eraseWetMaskJoin(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, [start, middle, end]: NonNullable<WetMaskPaint['erase']>): void {
+  const gradient = context.createLinearGradient(quad.from.x, quad.from.y, quad.to.x, quad.to.y)
+  gradient.addColorStop(0, `rgba(0,0,0,${start})`)
+  gradient.addColorStop(MIDPOINT, `rgba(0,0,0,${middle})`)
+  gradient.addColorStop(1, `rgba(0,0,0,${end})`)
+  context.save()
+  context.globalCompositeOperation = 'destination-out'
+  context.fillStyle = gradient
+  fillRoadPolygon(context, quad.road)
+  context.restore()
+}
+
 function paintMask(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], plan: MaskPlan,
   { daylight, fallback }: { daylight: { land: Path2D | undefined } | undefined; fallback: TrackEnvironmentId | undefined }): void {
   const sx = plan.width / plan.extent.x, sy = plan.height / plan.extent.y
   context.setTransform(sx, 0, 0, sy, -plan.origin.x * sx, -plan.origin.y * sy)
   if (daylight) paintWetVerges(context, quads, daylight.land, fallback ? VERGE_FALLBACK[fallback] : `rgb(0,0,${WET_SURFACE.verge})`)
   for (const quad of quads) {
-    const dx = quad.to.x - quad.from.x, dy = quad.to.y - quad.from.y
-    const length = Math.hypot(dx, dy)
-    if (length <= .001) continue
-    const r = Math.round((dx / length * .5 + .5) * 255)
-    const g = Math.round((dy / length * .5 + .5) * 255)
-    context.fillStyle = fallback ? DAMP_FALLBACK[quad.surface] : `rgb(${r},${g},${WET_SURFACE[quad.surface]})`
+    const paint = wetRoadMaskPaint(quad, fallback !== undefined)
+    if (!paint) continue
+    context.fillStyle = paint.color
     fillRoadPolygon(context, quad.road)
+    if (paint.erase) eraseWetMaskJoin(context, quad, paint.erase)
   }
 }
 

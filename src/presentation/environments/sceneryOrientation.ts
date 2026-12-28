@@ -9,7 +9,7 @@ const artwork = {
   'city-trash-bin': true, 'city-bus-stop': true, 'city-house': true, 'city-building': true,
   'desert-cactus': true, 'desert-boulder': false, 'desert-rock-cluster': false, 'desert-rock-spire': true,
   'kids-blocks': true, 'kids-teddy': true, 'kids-crayons': 'kids-crayons-4', 'kids-book': false,
-  'kids-dinosaur': true, 'kids-top': false,
+  'kids-dinosaur': true, 'kids-top': true,
 } satisfies Record<SceneryPropKind, boolean | PropSpriteKind>
 
 /** Mixed sets need conservative culling before we resolve the visible frames. */

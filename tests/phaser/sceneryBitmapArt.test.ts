@@ -102,6 +102,12 @@ describe('generated scenery artwork', () => {
     }
   })
 
+  it.each(SCENERY_VARIANTS)('keeps the raised peg of spinning top %i above its base on a half turn', variant => {
+    const prop: SceneryProp = { kind: 'kids-top', x: 0, y: 0, rotation: 180, variant }
+    const plan = buildSceneryRenderPlan('kids-room', [prop], 'day', { bounds, resolveBitmap: () => bitmap })
+    expect(plan.sprites[0]).toMatchObject({ upright: true, mirrored: true, rotation: 0 })
+  })
+
   it('uses the actual frame for standing crayons, including a drag preview of a Random prop', () => {
     const prop = { kind: 'kids-crayons' as const, x: 0, y: 0, rotation: 120 }
     const render = (frame: 'kids-crayons-3' | 'kids-crayons-4') => buildSceneryRenderPlan('kids-room', [prop], 'day', {

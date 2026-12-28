@@ -221,6 +221,27 @@ and the 48-tile cache budget stay unchanged. These are derived variants,
 not new independent paintings; visual approval at driving zoom remains
 required.
 
+### Changes of road material
+
+When the surface changes, the editor and race blend the actual material
+strips for up to 26 world units on each side of the boundary. A single seeded
+alpha mask breaks up the edge with grain and streaks. Adjacent tiles reuse
+up to four 256px patches per active road layer (1 MiB raw RGBA). Uniform
+roads never allocate the mask or patches. The painter keeps
+the original texture phase and overlaps adjoining base and material fills by
+one world unit to avoid fine lines between antialiased samples. Lighting,
+snow and rain use the same source textures as the rest of the route.
+A baked gradient carries the shoulder palette between samples. Rain reflections
+taper at the edge of asphalt and the wet mask blends dirt and ice finishes.
+The wheel spray test still uses the original grounded asphalt quads.
+
+The visual plan is cached by road path. Its intervals wrap around a circuit,
+stop at open ends, shorten between nearby changes and follow split arms
+independently. Decks share the road samples. The vector renderer and flyover
+interpolate the same day or night palettes. The flyover samples dense
+courses within its 1,200-section budget, shared across the route and splits. Surface markers, vehicle grip,
+AI, ghosts and lap verification continue to use the original road data.
+
 ### Generated scenery sprites
 
 Six locally bundled transparent WebP sheets contain 96 authored 256px cells.
@@ -266,7 +287,7 @@ When racing an identical verified Discover publication saved by an older
 client, missing appearance is restored for the race without rewriting its
 read-only library entry.
 
-City props, cacti, rock spires, blocks, teddy bears, dinosaurs and the standing
+City props, cacti, rock spires, blocks, teddy bears, dinosaurs, spinning tops and the standing
 crayon set stay upright as the camera turns. **Flip** changes their horizontal
 facing, stored as 0° or 180°. Existing rotations from 90° inclusive to 270°
 exclusive display mirrored without rewriting the saved angle. Overhead artwork

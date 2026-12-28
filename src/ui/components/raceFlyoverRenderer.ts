@@ -6,6 +6,8 @@ import { VINTAGE_SKIN_ID, matchesVehicleSkin, type VehicleSkinId } from '@/domai
 import { TREE_SIZE, sceneryScale, sceneryRotation } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { roadBlendCss, type RoadBlendColorKey } from '@/presentation/environments/roadBlendColor'
+import { roadSurfaceBlends, type RoadSurfaceBlend } from '@/presentation/environments/roadSurfaceBlend'
 import { shorelineBands } from '@/presentation/environments/shorelineMaterials'
 import { buildBridgePresentation } from '@/phaser/rendering/bridgeRenderer'
 import { boundsVisible } from '@/phaser/rendering/roadRibbonRenderer'
@@ -18,8 +20,8 @@ import { paintVehicleNeon, VEHICLE_NEON_TEXTURE_SIZE, vehicleNeonAlpha, vehicleN
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { drawVehicleArtworkOnCanvas, VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import type { CarId, LightingMode, Track, Vector2 } from '@/domain/model'
-import type { RoadPathPoint } from '@/domain/track/pathBuilder'
-import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import type { RoadPath, RoadPathPoint } from '@/domain/track/pathBuilder'
+import { buildRoadRibbon, type RoadRibbonSample, type TrackGeometry } from '@/domain/track/trackGeometry'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { buildSceneryRenderPlan } from '@/presentation/environments/sceneryPresentation'
@@ -396,39 +398,162 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
   return drawScenery
 }
 
-type FlyoverRoadSection = { a: RoadPathPoint; b: RoadPathPoint }
-type RoadSectionHidden = (point: RoadPathPoint) => boolean
-const FLYOVER_ROAD_SECTION_TARGET = 1_200
+interface FlyoverRoadSection {
+  readonly a: RoadPathPoint
+  readonly b: RoadPathPoint
+  readonly start: number
+  readonly end: number
+  readonly sample: number
+}
 
-function flyoverSectionEnd(points: readonly RoadPathPoint[], start: number, end: number, hidden?: RoadSectionHidden): number {
+type RoadSectionHidden = (point: RoadPathPoint) => boolean
+
+interface FlyoverRoadSampling {
+  readonly blends: ReadonlyMap<number, RoadSurfaceBlend>
+  readonly hidden?: RoadSectionHidden
+}
+
+const FLYOVER_ROAD_SECTION_TARGET = 1_200
+const NO_ROAD_BLENDS: ReadonlyMap<number, RoadSurfaceBlend> = new Map()
+
+function roadSectionCount(path: RoadPath): number {
+  return Math.max(0, path.points.length - (path.closed ? 0 : 1))
+}
+
+function flyoverSectionEnd(points: readonly RoadPathPoint[], start: number, end: number, { blends, hidden }: FlyoverRoadSampling): number {
   const first = points[start]
-  if (!first || !hidden) return end
-  const initiallyHidden = hidden(first)
+  if (!first || (!blends.size && !hidden)) return end
+  if (blends.has(start)) return start + 1
+  const initiallyHidden = hidden?.(first)
   for (let i = start + 1; i < end; i++) {
+    if (blends.has(i)) return i
     const point = points[i]
-    if (point && hidden(point) !== initiallyHidden) return i
+    if (point && (point.surface !== first.surface || hidden?.(point) !== initiallyHidden)) return i
   }
   return end
 }
 
-function buildFlyoverRoadSections(path: TrackGeometry['path'], hidden?: RoadSectionHidden): FlyoverRoadSection[] {
+function flyoverSectionHidden(points: readonly RoadPathPoint[], start: number, end: number, hidden?: RoadSectionHidden): boolean {
+  if (!hidden) return false
+  // Coarser sections still leave authored markings clear of center dashes.
+  for (let index = start; index < end; index++) {
+    const point = points[index]
+    if (point && hidden(point)) return true
+  }
+  return false
+}
+
+function sampleFlyoverRoad(
+  path: RoadPath, sampling: FlyoverRoadSampling, stride: number, budget: number, detailed: boolean,
+): FlyoverRoadSection[] {
   const points = path.points
-  const stride = Math.max(1, Math.ceil(points.length / FLYOVER_ROAD_SECTION_TARGET))
+  const first = points[0]
+  const seam = first && { ...first, distance: path.totalLength }
+  const count = roadSectionCount(path)
   const sections: FlyoverRoadSection[] = []
-  const last = points.length - 1
-  for (let start = 0; start < last;) {
-    const end = flyoverSectionEnd(points, start, Math.min(start + stride, last), hidden)
+  for (let start = 0; start < count && sections.length <= budget;) {
+    const limit = Math.min(start + stride, count)
+    const end = detailed ? flyoverSectionEnd(points, start, limit, sampling) : limit
     const a = points[start]
-    const b = points[end]
-    if (a && b && !hidden?.(a)) sections.push({ a, b })
+    const b = end === points.length ? seam : points[end]
+    if (a && b && !flyoverSectionHidden(points, start, end, sampling.hidden)) {
+      const sample = detailed ? start : Math.floor((start + end - 1) / 2)
+      sections.push({ a, b, start, end: end % points.length, sample })
+    }
     start = end
   }
-  if (path.closed && last > 0) {
-    const a = points[last]
-    const b = points[0]
-    if (a && b && !hidden?.(a)) sections.push({ a, b: { ...b, distance: path.totalLength } })
-  }
   return sections
+}
+
+function buildFlyoverRoadSections(path: RoadPath, sampling: FlyoverRoadSampling, budget: number): FlyoverRoadSection[] {
+  const count = roadSectionCount(path)
+  if (count <= budget) return sampleFlyoverRoad(path, sampling, 1, budget, true)
+  // Leave room for exact blend sections when transitions are sparse.
+  const reserve = sampling.blends.size * 2
+  if (reserve <= budget / 2) {
+    const detailed = sampleFlyoverRoad(path, sampling, Math.ceil(count / (budget - reserve)), budget, true)
+    if (detailed.length <= budget) return detailed
+  }
+  // On dense courses, choose a representative material for each sampled
+  // section rather than exceeding the overview budget at every join.
+  return sampleFlyoverRoad(path, sampling, Math.ceil(count / budget), budget, false)
+}
+
+interface FlyoverRoadTheme {
+  readonly environment: TrackEnvironmentId
+  readonly night: boolean
+}
+
+type FlyoverRoadPass = 'edge' | 'road'
+
+interface FlyoverRoadFill {
+  readonly section: FlyoverRoadSection
+  readonly colors: Readonly<Record<FlyoverRoadPass, string>>
+  readonly polygons?: Readonly<Record<FlyoverRoadPass, readonly Vector2[]>>
+}
+
+// Overlap interior cross-sections by less than a flyover pixel on each
+// side, so separately antialiased polygons do not expose the road underlay.
+const FLYOVER_ROAD_JOIN_OVERLAP = 2
+
+function extendRoadCrossSection(sample: RoadRibbonSample, distance: number) {
+  const offset = (point: Vector2) => ({
+    x: point.x + sample.tangent.x * distance,
+    y: point.y + sample.tangent.y * distance,
+  })
+  return {
+    edgeLeft: offset(sample.edgeLeft), edgeRight: offset(sample.edgeRight),
+    left: offset(sample.left), right: offset(sample.right),
+  }
+}
+
+function flyoverRoadPolygons({ start, end }: FlyoverRoadSection, ribbon: readonly RoadRibbonSample[], closed: boolean) {
+  const from = ribbon[start]
+  const to = ribbon[end]
+  if (!from || !to) throw new Error('Flyover road section does not match its ribbon')
+  const a = extendRoadCrossSection(from, closed || start > 0 ? -FLYOVER_ROAD_JOIN_OVERLAP : 0)
+  const b = extendRoadCrossSection(to, closed || end < ribbon.length - 1 ? FLYOVER_ROAD_JOIN_OVERLAP : 0)
+  return {
+    edge: [a.edgeLeft, b.edgeLeft, b.edgeRight, a.edgeRight],
+    road: [a.left, b.left, b.right, a.right],
+  }
+}
+
+function flyoverRoadColors(
+  { a, sample }: FlyoverRoadSection, path: RoadPath, { environment, night }: FlyoverRoadTheme, blends: ReadonlyMap<number, RoadSurfaceBlend>,
+) {
+  const center = path.points[sample] ?? a
+  const palette = roadColorsForEnvironment(center.surface, environment)
+  const blend = blends.get(sample)
+  const length = (path.points[sample + 1]?.distance ?? path.totalLength) - center.distance
+  const color = (key: RoadBlendColorKey) => blend
+    ? roadBlendCss(blend, length, environment, key)
+    : palette[key]
+  return { edge: color(night ? 'nightEdge' : 'edge'), road: color(night ? 'nightRoad' : 'road') }
+}
+
+function prepareFlyoverRoad(
+  path: RoadPath, theme: FlyoverRoadTheme, budget: number, sourceRibbon?: readonly RoadRibbonSample[], hidden?: RoadSectionHidden,
+) {
+  const first = path.points[0]
+  const mixed = path.points.some(point => point.surface !== first?.surface)
+  const blends = mixed ? roadSurfaceBlends(path) : NO_ROAD_BLENDS
+  const sampling = { blends }
+  const sections = buildFlyoverRoadSections(path, sampling, budget)
+  // Rounded strokes overlap by half the road width and hide neighboring
+  // colors. Mixed roads use their existing ribbon edges for clean joins.
+  const ribbon = mixed ? sourceRibbon ?? buildRoadRibbon(path) : undefined
+  const fills: readonly FlyoverRoadFill[] = sections.map(section => ({
+    section,
+    colors: flyoverRoadColors(section, path, theme, blends),
+    ...(ribbon ? { polygons: flyoverRoadPolygons(section, ribbon, path.closed) } : {}),
+  }))
+  const stripeSections = hidden ? buildFlyoverRoadSections(path, { ...sampling, hidden }, budget) : sections
+  const stripes = stripeSections.map(section => ({
+    section,
+    color: roadColorsForEnvironment(path.points[section.sample]?.surface ?? section.a.surface, theme.environment)[theme.night ? 'nightStripe' : 'stripe'],
+  }))
+  return { fills, stripes }
 }
 
 const RGB = { redShift: 16, greenShift: 8, mask: 0xff }
@@ -456,50 +581,64 @@ function createFlyoverDecorationPainter(marks: readonly DecorationMark[]) {
   }
 }
 
-function createFlyoverRoadPainter(geometry: TrackGeometry, points: Track['points'], environmentId: TrackEnvironmentId, night: boolean) {
+function drawFlyoverRoadFill(ctx: CanvasRenderingContext2D, { section, colors, polygons }: FlyoverRoadFill, pass: FlyoverRoadPass): void {
+  ctx.beginPath()
+  if (polygons) {
+    ctx.fillStyle = colors[pass]
+    traceClosedPolygon(ctx, polygons[pass])
+    ctx.fill()
+  } else {
+    ctx.strokeStyle = colors[pass]
+    ctx.moveTo(section.a.x, section.a.y)
+    ctx.lineTo(section.b.x, section.b.y)
+    ctx.stroke()
+  }
+}
+
+function isRoadSectionVisible({ a, b }: FlyoverRoadSection, visible: (x: number, y: number) => boolean): boolean {
+  return visible(a.x, a.y) || visible(b.x, b.y)
+}
+
+function createFlyoverRoadPainter(geometry: TrackGeometry, points: Track['points'], environment: TrackEnvironmentId, night: boolean) {
   const path = geometry.path
-  const branches = path.splits?.flatMap(arm => buildFlyoverRoadSections(arm.path)) ?? []
-  const sections = buildFlyoverRoadSections(path).concat(branches)
-  const stripes = points.some(point => point.decoration !== undefined)
-    ? buildFlyoverRoadSections(path, point => roadDecorationReplacesStripe(point, points)).concat(branches)
-    : sections
+  const theme = { environment, night }
+  const hidden = points.some(point => point.decoration !== undefined)
+    ? (point: RoadPathPoint) => roadDecorationReplacesStripe(point, points)
+    : undefined
+  const paths = [path, ...(path.splits?.map(arm => arm.path) ?? [])]
+  const total = paths.reduce((count, arm) => count + roadSectionCount(arm), 0)
+  // Share the cap with split arms and reserve at least one section for each path.
+  const sharedBudget = FLYOVER_ROAD_SECTION_TARGET - paths.length
+  const roads = paths.map((arm, index) => {
+    const count = roadSectionCount(arm)
+    const budget = total <= FLYOVER_ROAD_SECTION_TARGET ? count : 1 + Math.floor(count / total * sharedBudget)
+    return prepareFlyoverRoad(arm, theme, budget, index === 0 ? geometry.ribbon : undefined, index === 0 ? hidden : undefined)
+  })
+  const fills = roads.flatMap(road => road.fills)
+  const stripes = roads.flatMap(road => road.stripes)
   const drawDecorations = createFlyoverDecorationPainter(buildRoadDecorations(geometry, points, night))
-  function drawRoad(ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean, view: GroundViewport): void {
+
+  return (ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean, view: GroundViewport): void => {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
-    for (const edge of [true, false]) {
-      for (const section of sections) drawRoadSection(ctx, section, visible, edge)
+    for (const pass of ['edge', 'road'] as const) {
+      ctx.lineWidth = pass === 'edge' ? ROAD_GEOMETRY.edgeWidth : ROAD_GEOMETRY.surfaceWidth
+      for (const fill of fills) {
+        if (isRoadSectionVisible(fill.section, visible)) drawFlyoverRoadFill(ctx, fill, pass)
+      }
     }
     // Road markings and warm pools make the direction and night scene readable at small sizes.
     ctx.setLineDash([20, 26])
     ctx.lineWidth = 2
-    for (const section of stripes) drawRoadStripe(ctx, section, visible)
+    for (const { section, color } of stripes) {
+      if (!isRoadSectionVisible(section, visible)) continue
+      ctx.strokeStyle = color
+      ctx.lineDashOffset = -section.a.distance
+      ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y); ctx.stroke()
+    }
     ctx.setLineDash([])
     drawDecorations(ctx, view)
   }
-
-  function drawRoadSection(ctx: CanvasRenderingContext2D, section: FlyoverRoadSection, visible: (x: number, y: number) => boolean, edge: boolean): void {
-    if (!isRoadSectionVisible(section, visible)) return
-    const spec = roadColorsForEnvironment(section.a.surface, environmentId)
-    ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y)
-    ctx.lineWidth = edge ? ROAD_GEOMETRY.edgeWidth : ROAD_GEOMETRY.surfaceWidth
-    ctx.strokeStyle = edge ? (night ? spec.nightEdge : spec.edge) : (night ? spec.nightRoad : spec.road)
-    ctx.stroke()
-  }
-
-  function drawRoadStripe(ctx: CanvasRenderingContext2D, section: FlyoverRoadSection, visible: (x: number, y: number) => boolean): void {
-    if (!isRoadSectionVisible(section, visible)) return
-    const spec = roadColorsForEnvironment(section.a.surface, environmentId)
-    ctx.strokeStyle = night ? spec.nightStripe : spec.stripe
-    ctx.lineDashOffset = -section.a.distance
-    ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y); ctx.stroke()
-  }
-
-  function isRoadSectionVisible(section: FlyoverRoadSection, visible: (x: number, y: number) => boolean): boolean {
-    return visible(section.a.x, section.a.y) || visible(section.b.x, section.b.y)
-  }
-
-  return drawRoad
 }
 
 function createFlyoverLandmarkPainter(geometry: TrackGeometry, environmentId: TrackEnvironmentId, night: boolean, pointAt: (distance: number) => Vector2) {

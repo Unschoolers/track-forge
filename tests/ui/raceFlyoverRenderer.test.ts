@@ -8,6 +8,8 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { getTrackEnvironment } from '@/presentation/environments'
 import * as sceneryArt from '@/presentation/environments/sceneryBitmapArt'
+import { roadBlendCss } from '@/presentation/environments/roadBlendColor'
+import { roadSurfaceBlends } from '@/presentation/environments/roadSurfaceBlend'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { buildRoadDecorations } from '@/presentation/roadDecorations'
 import { createRaceFlyoverRenderer } from '@/ui/components/raceFlyoverRenderer'
@@ -181,6 +183,89 @@ describe('race flyover renderer', () => {
     expect(geometry.path.terrainSurface.contours).toHaveLength(2)
     expect(frame.methods.get('fill')).toHaveBeenCalledWith('evenodd')
     expect(frame.colors).toContain(getTrackEnvironment(environmentId).day.flyoverWater ?? '#287c9c')
+  })
+
+  it('draws the sampled blend quads through a material change that the long-route stride would skip', () => {
+    const base = createStarterTrack(asTrackId('flyover-surface-blend'), 1)
+    const track = {
+      ...base,
+      trees: [],
+      environmentId: 'cityscape',
+      routeKind: 'point-to-point',
+      points: [
+        { x: 0, y: 0, surface: 'street' },
+        { x: 353, y: 0, surface: 'dirt' },
+        { x: 700, y: 0, surface: 'ice' },
+        { x: 15_000, y: 0, surface: 'ice' },
+      ],
+    } as const
+    const geometry = new TrackGeometryService().get(track)
+    const path = geometry.path
+    const stride = Math.ceil(path.points.length / 1_200)
+    expect(stride).toBeGreaterThan(1)
+    const sample = requireFixture([...roadSurfaceBlends(path)].find(([index, blend]) =>
+      index % stride !== 0 && blend.before === 'street' && blend.offset > 0 && blend.offset < 16))
+    const [index, blend] = sample
+    const a = requireFixture(geometry.ribbon[index])
+    const b = requireFixture(geometry.ribbon[index + 1])
+    const expectColor = (key: 'nightEdge' | 'nightRoad') =>
+      roadBlendCss(blend, b.center.distance - a.center.distance, 'cityscape', key)
+    const frame = canvas()
+
+    createRaceFlyoverRenderer(geometry, track, 'night')(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
+
+    expect(frame.colors).toContain(expectColor('nightRoad'))
+    expect(frame.colors).toContain(expectColor('nightEdge'))
+    expect(frame.methods.get('moveTo')).toHaveBeenCalledWith(a.left.x - 2, a.left.y)
+    expect(frame.methods.get('lineTo')).toHaveBeenCalledWith(b.left.x + 2, b.left.y)
+    expect(frame.strokeColors).not.toContain(roadColorsForEnvironment('street', 'cityscape').nightRoad)
+    expect(frame.strokeColors).toContain(roadColorsForEnvironment('ice', 'cityscape').nightStripe)
+  })
+
+  it('bounds the road and marking work for a near-limit route with dense material changes', () => {
+    const base = createStarterTrack(asTrackId('flyover-dense-surfaces'), 1)
+    const surfaces = ['street', 'dirt', 'ice'] as const
+    const track = {
+      ...base,
+      trees: [],
+      environmentId: 'cityscape',
+      routeKind: 'point-to-point',
+      points: Array.from({ length: 1_997 }, (_, index) => ({
+        x: index * 50, y: 0, surface: requireFixture(surfaces[index % surfaces.length]),
+      })),
+    } as const
+    const geometry = new TrackGeometryService().get(track)
+    expect(roadSurfaceBlends(geometry.path).size).toBeGreaterThan(16_000)
+
+    const frame = canvas()
+    const render = createRaceFlyoverRenderer(geometry, track, 'day')
+    // Make every section visible so this checks the bound before culling.
+    render(frame.ctx, 50_000, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
+
+    expect(requireFixture(frame.methods.get('fill')).mock.calls.length).toBeLessThanOrEqual(2 * 1_200)
+    expect(requireFixture(frame.methods.get('stroke')).mock.calls.length).toBeLessThanOrEqual(1_200)
+    for (const surface of surfaces) {
+      expect(frame.strokeColors).toContain(roadColorsForEnvironment(surface, 'cityscape').stripe)
+    }
+  })
+
+  it('keeps the stroke rendering path for single-material roads', () => {
+    const base = createStarterTrack(asTrackId('flyover-road-strokes'), 1)
+    const track = {
+      ...base,
+      trees: [],
+      routeKind: 'point-to-point',
+      points: [0, 500].map(x => ({ x, y: 0, surface: 'street' as const })),
+    } as const
+    const geometry = new TrackGeometryService().get(track)
+    const frame = canvas()
+
+    createRaceFlyoverRenderer(geometry, track, 'day')(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
+
+    const palette = roadColorsForEnvironment('street')
+    expect(frame.strokeColors).toContain(palette.road)
+    expect(frame.strokeColors).toContain(palette.edge)
+    expect(frame.colors).not.toContain(palette.road)
   })
 
   it('uses current track decoration paint and keeps the dash on sections with cones', () => {

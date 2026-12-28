@@ -2,7 +2,7 @@ import type { SurfaceWeathering } from '@/domain/race/weather'
 import { appendTriangle, paintHillContact, repeatPattern, WATER_SHALLOW_RADIUS, type BankSegment, type ElevationFace, type TerrainBitmapItem } from './terrainBitmapPrimitives'
 export { WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS } from './terrainBitmapPrimitives'
 import { lightSurface } from './daylightArt'
-import { fillRoadPolygon, paintGradeShoulder, paintRoadShoulders, shoulderLandClip } from './roadShoulder'
+import { fillRoadPolygon, paintGradeShoulder, paintRoadShoulders, roadEdgeStyle, shoulderLandClip } from './roadShoulder'
 import { createCircuitEdgePainter, usesCircuitEdgePaint } from './circuitEdgePaint'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import type { SurfaceId, Vector2 } from '@/domain/model'
@@ -16,6 +16,8 @@ import { buildTerrainPresentation, type TerrainPrimitive, type RegionalTerrainMe
 import { cliffShoreSegments } from './cliffShore'
 import { paintCliffShore } from './cliffShorePaint'
 import { paintWaterAndBanks } from './waterMaterials'
+import { roadBlendCss } from './roadBlendColor'
+import { BLEND_PATCH_LENGTH, roadBlendPainter } from './roadBlendTexture'
 import { roadTextureRepeat } from './roadTextureVariants'
 import { buildBridgePresentation, bridgeRenderPasses, type BridgePrimitive } from '@/phaser/rendering/bridgeRenderer'
 import { projectSunShadow, terrainRoadShadowAlpha, type TrackShadowMode } from '@/phaser/rendering/lighting'
@@ -286,10 +288,12 @@ export function roadBitmapTransform(quad: RoadRibbonQuad, repeat: number, size: 
   const nx = -ty, ny = tx
   const width = ROAD_GEOMETRY.surfaceWidth
   const stripLength = repeat * variants
-  const phase = ((quad.from.distance % stripLength) + stripLength) % stripLength
+  const longitudinalRepeat = quad.blend ? BLEND_PATCH_LENGTH : repeat
+  const phase = quad.blend ? quad.blend.offset + BLEND_PATCH_LENGTH / 2
+    : ((quad.from.distance % stripLength) + stripLength) % stripLength
   return {
     a: nx * width / size, b: ny * width / size,
-    c: tx * repeat / size, d: ty * repeat / size,
+    c: tx * longitudinalRepeat / size, d: ty * longitudinalRepeat / size,
     e: quad.from.x - nx * width / 2 - tx * phase,
     f: quad.from.y - ny * width / 2 - ty * phase,
   }
@@ -297,7 +301,8 @@ export function roadBitmapTransform(quad: RoadRibbonQuad, repeat: number, size: 
 
 /** Ordinary and elevated roads deliberately use the identical bitmap
  * swatches, width, variation count and canonical longitudinal phase. */
-function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentBitmapArt, repeat: number, night: boolean): (quad: RoadRibbonQuad) => void {
+function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentBitmapArt, repeat: number,
+  night: boolean, blendPattern: ReturnType<typeof roadBlendPainter>): (quad: RoadRibbonQuad) => void {
   const patterns: Record<SurfaceId, CanvasPattern> = {
     street: repeatPattern(context, art.road.street),
     dirt: repeatPattern(context, art.road.dirt),
@@ -307,10 +312,12 @@ function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentB
     const source = art.road[quad.surface]
     const transform = roadBitmapTransform(quad, repeat, source.width, source.height / source.width)
     if (!transform) return
-    const pattern = patterns[quad.surface]
+    const pattern = quad.blend
+      ? blendPattern(patterns, quad.blend, quad.from.distance)
+      : patterns[quad.surface]
     pattern.setTransform(transform)
     context.fillStyle = pattern
-    fillRoadPolygon(context, quad.road)
+    fillRoadPolygon(context, quad.road, quad)
     const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night, quad.terrainHeight)
     if (alpha > 0) {
       context.fillStyle = `rgba(${color >> 16},${(color >> 8) & 255},${color & 255},${alpha})`
@@ -331,16 +338,17 @@ interface RacePaintTheme {
   readonly night: boolean
 }
 
-function roadBaseColor(quad: RoadRibbonQuad, theme: RacePaintTheme, pass: 'edge' | 'road'): string {
-  const spec = roadColorsForEnvironment(quad.surface, theme.environment)
-  if (pass === 'edge') return theme.night ? spec.nightEdge : spec.edge
-  return theme.night ? spec.nightRoad : spec.road
+function roadBaseColor(quad: RoadRibbonQuad, theme: RacePaintTheme): string {
+  const key = theme.night ? 'nightRoad' : 'road'
+  return quad.blend
+    ? roadBlendCss(quad.blend, quad.to.distance - quad.from.distance, theme.environment, key)
+    : roadColorsForEnvironment(quad.surface, theme.environment)[key]
 }
 
 function paintThemedRoadBase(context: CanvasRenderingContext2D, items: readonly RoadRibbonQuad[], geometry: TrackGeometry, theme: RacePaintTheme): void {
   for (const pass of ['edge', 'road'] as const) for (const quad of items) {
-    context.fillStyle = roadBaseColor(quad, theme, pass)
-    fillRoadPolygon(context, quad[pass])
+    context.fillStyle = pass === 'edge' ? roadEdgeStyle(context, quad, theme.environment, theme.night) : roadBaseColor(quad, theme)
+    fillRoadPolygon(context, quad[pass], quad)
   }
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
   for (const quad of items) for (const stroke of environmentRoadStrokes(theme.environment, quad.surface, quad.from, { to: quad.to, night: theme.night, loopLength })) {
@@ -359,6 +367,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
   const shoreline = land && mode === 'editor' ? editorWaterIndex(geometry) : undefined
   const index = indexBitmapItems(quads, quad => quad.edge, complete ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
+  const blendPattern = roadBlendPainter(repeat)
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
   const paintCircuitEdges = complete && usesCircuitEdgePaint(geometry.path, environment, theme.snow)
     ? createCircuitEdgePainter(geometry.path, night, theme.wet)
@@ -372,7 +381,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
     if (complete) paintThemedRoadBase(context, items, geometry, theme)
     if (daylight) paintRoadShoulders(context, items, daylight.shoulder, loopLength, land)
     for (const quad of items) if (quad.terrainHeight) paintGradeShoulder(context, quad, environment, night)
-    const paint = roadPatternPainter(context, art, repeat, night)
+    const paint = roadPatternPainter(context, art, repeat, night, blendPattern)
     for (const quad of items) paint(quad)
     paintCircuitEdges?.(context, items)
     if (daylight) lightSurface(context, daylight, tile)
@@ -496,8 +505,9 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
   if (items.length === 0) return undefined
   const index = indexBitmapItems(items, bridgeBitmapPoints, complete ? BRIDGE_PIER_FOOT_RADIUS : 5)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
+  const blendPattern = roadBlendPainter(repeat)
   return new CachedBitmapTiles(index, (context, visible, tile) => {
-    const paintRoad = roadPatternPainter(context, art, repeat, night)
+    const paintRoad = roadPatternPainter(context, art, repeat, night, blendPattern)
     const source = art.bridge
     const structure = source ? { pattern: repeatPattern(context, source), size: source.width } : undefined
     const painter: BridgeBitmapPainter = { context, paintRoad, repeat, environment, night, snow, ...(structure ? { structure } : {}) }
