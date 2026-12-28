@@ -12,7 +12,19 @@ const LOT = { unit: 100, core: 28, edge: 63, opacity: .88, seam: .75 }
 const WALK = { top: 28, depth: 19, joints: 6, curb: 2, gutter: 3, entrance: 13, overlap: .012 }
 const YARD = { top: 31, apron: 17, length: 11, stripe: 1.1, curb: 1.8, spacing: .43, diagonal: .09 }
 const RAIL = { rear: -49, width: 7, gap: 3.8, highlight: .8, curb: 1.35 }
-const PORCH = { radius: 27, center: 34, warm: 'rgba(255,168,67,.6)', fade: 'rgba(255,145,53,0)' }
+const PORCH = {
+  radius: 33, center: 31,
+  'old-town-block': ['#ffb259cc', '#ec913000'],
+  'downtown-block': ['#90dafbbd', '#498aed00'],
+  'freight-block': ['#ffa44da6', '#f57a2500'],
+} as const
+const PLINTH = {
+  warm: { day: ['#cbb9a2', '#a58b77', '#e5d2ae'], night: ['#4c4d5d', '#2d3344', '#786c64'] },
+  cool: { day: ['#a8b5ba', '#71868f', '#d0dcdd'], night: ['#344358', '#19273e', '#728593'] },
+  stones: ['#ffefca22', '#54240013', '#131e2815', '#fff5e214', '#47607515'],
+  trim: 2.7, lip: .8, mortar: .65,
+} as const
+const TRACK = { sleeper: 2.3, joints: 9, band: 2.6, near: 34, far: 42 }
 type Mass = (typeof PLAN)[keyof typeof PLAN]
 
 function edgePoint(ctx: CanvasRenderingContext2D, item: ZoneItem, at: number, y: number, start: boolean): void {
@@ -34,28 +46,58 @@ function strip(ctx: CanvasRenderingContext2D, item: ZoneItem, top: number, heigh
   ctx.fill()
 }
 
-function footway(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem): void {
-  const { top, depth, joints, curb, gutter, entrance } = WALK
-  const stone = night ? '#454f60' : '#b9b3a4'
-  const seam = night ? '#2d3746' : '#979489'
-  strip(ctx, item, top, depth, stone)
-  ctx.fillRect(-entrance * HALF, top - entrance, entrance, entrance)
+// Each course follows the common edge normals. Reuse a small palette of
+// inset stones so the sidewalk reads at both editor and race zoom.
+function courses(ctx: CanvasRenderingContext2D, item: ZoneItem, top: number, bottom: number): void {
+  const { joints } = WALK
+  const { stones } = PLINTH
+  for (let i = -joints; i < joints; i++) {
+    const start = i / joints
+    const end = (i + 1) / joints
+    ctx.beginPath()
+    edgePoint(ctx, item, start, top, true)
+    edgePoint(ctx, item, end, top, false)
+    edgePoint(ctx, item, end, bottom, false)
+    edgePoint(ctx, item, start, bottom, false)
+    ctx.closePath()
+    ctx.fillStyle = stones[(i + joints) % stones.length] ?? stones[0]
+    ctx.fill()
+  }
+}
+
+function crossJoints(ctx: CanvasRenderingContext2D, item: ZoneItem, top: number, depth: number, joints: number): void {
   ctx.beginPath()
   for (let i = -joints; i < joints; i++) {
     edgePoint(ctx, item, i / joints, top, true)
     edgePoint(ctx, item, i / joints, top + depth, false)
   }
+  ctx.stroke()
+}
+
+function footway(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem): void {
+  const { top, depth, joints, curb, gutter, entrance } = WALK
+  const { warm, cool, trim, lip, mortar } = PLINTH
+  const palette = item.feature === 'old-town-block' ? warm : cool
+  const [stone, seam, edge] = night ? palette.night : palette.day
+  strip(ctx, item, top, depth, stone)
+  ctx.fillRect(-entrance * HALF, top - entrance, entrance, entrance)
+  courses(ctx, item, top, top + depth)
   ctx.strokeStyle = seam
   ctx.lineWidth = LOT.seam
-  ctx.stroke()
-  strip(ctx, item, top + depth * HALF, LOT.seam, seam)
-  strip(ctx, item, top + depth, gutter, night ? '#1a2430' : '#656969')
-  strip(ctx, item, top + depth - curb, curb, night ? '#697482' : '#e0d8bd')
+  crossJoints(ctx, item, top, depth, joints)
+  strip(ctx, item, top + depth * HALF, mortar, seam)
+  strip(ctx, item, top + depth - curb - trim, trim, seam)
+  strip(ctx, item, top + depth - curb - trim, lip, edge)
+  strip(ctx, item, top + depth, gutter, night ? '#121f30' : '#555a5b')
+  strip(ctx, item, top + depth - curb, curb, edge)
 }
 
 function serviceRail(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
   const { rear, width, gap, highlight, curb } = RAIL
   strip(ctx, item, rear, width, night ? '#0f1723' : '#363838')
+  ctx.strokeStyle = night ? '#354050' : '#78634e'
+  ctx.lineWidth = TRACK.sleeper
+  crossJoints(ctx, item, rear, width, TRACK.joints)
   for (const edge of [rear, rear + gap]) {
     strip(ctx, item, edge + curb, curb, night ? '#333f52' : '#8a8274')
     strip(ctx, item, edge + highlight, highlight, night ? '#5b636a' : '#c0b5a2')
@@ -67,6 +109,7 @@ function yard(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem): vo
   serviceRail(ctx, item, night)
   const paint = night ? '#89744e' : '#d3b46d'
   strip(ctx, item, top, apron, night ? '#192332' : '#515356')
+  for (const rut of [TRACK.near, TRACK.far]) strip(ctx, item, rut, TRACK.band, '#10171e54')
   strip(ctx, item, top + apron - curb, curb, night ? '#384150' : '#918b7f')
   strip(ctx, item, top + stripe, stripe, paint)
   ctx.beginPath()
@@ -79,8 +122,9 @@ function yard(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem): vo
   ctx.stroke()
 }
 
-function spill(ctx: CanvasRenderingContext2D): void {
-  const { radius, center, warm, fade } = PORCH
+function spill(ctx: CanvasRenderingContext2D, feature: keyof typeof PLAN): void {
+  const { radius, center } = PORCH
+  const [warm, fade] = PORCH[feature]
   const gradient = ctx.createRadialGradient(0, center, 0, 0, center, radius)
   gradient.addColorStop(0, warm)
   gradient.addColorStop(1, fade)
@@ -88,8 +132,9 @@ function spill(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(-radius, center - radius, radius + radius, radius + radius)
 }
 
-function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, mass: Mass, night: boolean): void {
+function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: keyof typeof PLAN, night: boolean): void {
   const { core, edge, opacity } = LOT
+  const mass = PLAN[feature]
   const base = night ? mass.dark : mass.base
   const contact = ctx.createRadialGradient(0, 0, core, 0, 0, edge)
   contact.addColorStop(0, base)
@@ -100,7 +145,7 @@ function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, mass: Mass, nig
   ctx.globalAlpha = 1
   if (item.feature === 'freight-block') yard(ctx, night, item)
   else footway(ctx, night, item)
-  if (night) spill(ctx)
+  if (night) spill(ctx, feature)
 }
 
 /** Project the footprint in the same world-space sun direction at every street heading. */
@@ -131,7 +176,7 @@ export function drawBlockGround(ctx: CanvasRenderingContext2D, item: ZoneItem, n
   ctx.translate(item.x, item.y)
   ctx.rotate(item.angle)
   ctx.scale(item.size / LOT.unit, item.size / LOT.unit)
-  pavedLot(ctx, item, mass, night)
+  pavedLot(ctx, item, feature, night)
   castShadow(ctx, mass, item.angle, night)
   ctx.restore()
 }
