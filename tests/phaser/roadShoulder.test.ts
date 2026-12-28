@@ -9,7 +9,7 @@ import {
   type RoadRibbonQuad,
 } from '@/presentation/environments/roadRibbonQuads'
 import { createEditorRoadBitmapLayers } from '@/presentation/environments/meadowBitmapTiles'
-import { paintGradeShoulder, paintRoadShoulders } from '@/presentation/environments/roadShoulder'
+import { fillRoadPolygon, paintGradeShoulder, paintRoadShoulders } from '@/presentation/environments/roadShoulder'
 
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   getEnvironmentBitmapArt: () => ({ daylight: {} }),
@@ -64,6 +64,24 @@ function recordingContext() {
 const strip = document.createElement('canvas')
 strip.width = STRIP_WIDTH
 strip.height = STRIP_HEIGHT
+
+describe('road mask seam coverage', () => {
+  it('covers one mask texel only on joined edges and limits the overlap to half a sample', () => {
+    const { context, paths } = recordingContext()
+    const start = straightQuad()
+    const next = { ...start, from: { ...start.from, distance: 6 }, to: { ...start.to, distance: 12 } }
+    fillRoadPolygon(context, start.road, start, 1.5)
+    fillRoadPolygon(context, next.road, next, 0)
+    fillRoadPolygon(context, next.road, next, 1.5)
+    fillRoadPolygon(context, next.road, next, 20)
+    expect(paths[0]?.[0]).toBeCloseTo(start.from.x)
+    expect(paths[1]?.[0]).toBeCloseTo(next.from.x)
+    expect(paths[2]?.[0]).toBeCloseTo(next.from.x - 1.5)
+    expect(paths[2]?.[6]).toBeCloseTo(next.from.x - 1.5)
+    expect(paths[3]?.[0]).toBeCloseTo(next.from.x - 3)
+    expect(paths[3]?.[2]).toBeCloseTo(next.to.x)
+  })
+})
 
 describe('paintRoadShoulders', () => {
   afterEach(() => vi.unstubAllGlobals())

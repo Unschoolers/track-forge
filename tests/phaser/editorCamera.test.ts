@@ -1,9 +1,10 @@
-import { editorScreenToWorld } from '@/phaser/camera/editorCamera'
 import { describe, expect, it } from 'vitest'
 import {
   applyEditorCameraAction,
+  editorScreenToWorld,
   fitEditorCamera,
   minimumEditorManualZoom,
+  revealEditorSelection,
 } from '@/phaser/camera/editorCamera'
 
 describe('editor camera', () => {
@@ -129,6 +130,44 @@ describe('editor camera', () => {
     }
   })
 
+})
+
+describe('revealing inspected scenery', () => {
+  const camera = { x: 0, y: 0, zoom: 1 }
+  const landscape = {
+    width: 300, height: 200,
+    coveredAreas: [{ left: 0, right: 160, top: 95, bottom: 200 }],
+  }
+
+  it('keeps the same camera when the selection has clearance or there is no HUD', () => {
+    expect(revealEditorSelection(camera, landscape, { x: 124, y: -74 }, 20)).toBe(camera)
+    expect(revealEditorSelection(camera, { width: 300, height: 200 }, { x: 500, y: 500 }, 20)).toBe(camera)
+  })
+
+  it('pans just enough to clear a bottom dock while preserving the current zoom', () => {
+    const viewport = {
+      width: 320, height: 568,
+      coveredAreas: [{ left: 0, right: 320, top: 420, bottom: 568 }],
+    }
+    const zoomed = { ...camera, zoom: 2 }
+    const selection = { x: 30, y: 63 }
+    const revealed = revealEditorSelection(zoomed, viewport, selection, 12)
+    expect(revealed).toEqual({ x: 0, y: 10, zoom: 2 })
+    expect(revealEditorSelection(revealed, viewport, selection, 12)).toBe(revealed)
+  })
+
+  it('pans into the nearest clear region even when another region is larger', () => {
+    expect(revealEditorSelection(camera, landscape, { x: 5, y: 5 }, 20)).toEqual({ x: -31, y: 0, zoom: 1 })
+  })
+
+  it('centers an oversized selection in the largest clear region at its current zoom', () => {
+    expect(revealEditorSelection(camera, landscape, { x: 5, y: 5 }, 90)).toEqual({ x: 5, y: 57.5, zoom: 1 })
+  })
+
+  it('holds the camera when the HUD covers the entire viewport', () => {
+    const viewport = { width: 300, height: 200, coveredAreas: [{ left: 0, right: 300, top: 0, bottom: 200 }] }
+    expect(revealEditorSelection(camera, viewport, { x: 80, y: 25 }, 20)).toBe(camera)
+  })
 })
 
 describe('editor pointer conversion before the next render', () => {

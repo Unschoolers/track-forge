@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { naturalSceneryTransform } from '@/application/editor/naturalSceneryTransform'
 import {
   EditorInputController,
   type EditorCamera,
@@ -15,6 +16,7 @@ import { TERRAIN_LIMITS } from '@/domain/config'
 import { buildTerrainPreviewRegions } from '@/phaser/rendering/terrainPreview'
 import type { RouteKind, TrackPoint } from '@/domain/model'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
+import type { SceneryVariant } from '@/domain/track/sceneryTransform'
 import { requireFixture } from '../fixtures/requireFixture'
 
 function decorationEditor(points: readonly TrackPoint[], routeKind: RouteKind = 'point-to-point') {
@@ -236,16 +238,41 @@ describe('EditorInputController', () => {
     expect(reduceEditor(editor, { type: 'undo' }).recoveryCheckpoints).toEqual([0.25])
   })
 
+  it('inspects the dragged item and dismisses on empty ground without placing the hidden brush', () => {
+    const editor = createEditorState([], [{ x: 100, y: 100 }])
+    const onScenerySelected = vi.fn()
+    const dispatch = vi.fn()
+    const input = new EditorInputController({
+      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
+      sceneryChoice: () => 'grass-log', inspectingScenery: () => true,
+      editor: () => editor, dispatch, onScenerySelected,
+    })
+    input.pointerDown({ id: 1, x: 100, y: 100 })
+    input.pointerUp({ id: 1, x: 130, y: 120 })
+    expect(onScenerySelected).toHaveBeenCalledWith({ type: 'tree', index: 0 })
+    expect(dispatch).toHaveBeenCalledWith({ type: 'move-tree', index: 0, position: { x: 130, y: 120 } })
+    dispatch.mockClear()
+    input.pointerDown({ id: 2, x: 400, y: 100 })
+    input.pointerUp({ id: 2, x: 400, y: 100 })
+    expect(onScenerySelected).toHaveBeenLastCalledWith(null)
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
   it('previews and commits a scenery drag at the final pointer position with its grab offset', () => {
-    let editor = createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [{ kind: 'desert-cactus', x: 100, y: 100 }] })
-    const input = new EditorInputController({ camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street', sceneryChoice: () => 'desert-cactus', editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) } })
+    const original = { kind: 'desert-cactus', x: 100, y: 100, variant: 1 } as const
+    let editor = createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [original] })
+    const input = new EditorInputController({
+      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
+      sceneryChoice: () => 'desert-cactus', sceneryVariant: () => 3,
+      editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) },
+    })
     input.pointerDown({ id: 1, x: 105, y: 103 })
     input.pointerMove({ id: 1, x: 135, y: 133 })
     expect(input.sceneryPreview()).toEqual({ type: 'prop', index: 0, position: { x: 130, y: 130 } })
     input.pointerUp({ id: 1, x: 155, y: 153 })
-    expect(editor.scenery).toEqual([{ kind: 'desert-cactus', x: 150, y: 150 }])
+    expect(editor.scenery).toEqual([{ ...original, x: 150, y: 150 }])
     expect(editor.history).toHaveLength(1)
-    expect(reduceEditor(editor, { type: 'undo' }).scenery[0]).toEqual({ kind: 'desert-cactus', x: 100, y: 100 })
+    expect(reduceEditor(editor, { type: 'undo' }).scenery[0]).toEqual(original)
   })
 
   it('selects a scaled tree by its enlarged visible canopy without placing another tree', () => {
@@ -262,6 +289,23 @@ describe('EditorInputController', () => {
     expect(onScenerySelected).toHaveBeenCalledWith({ type: 'tree', index: 0 })
     expect(editor.trees).toHaveLength(1)
     expect(editor.history).toHaveLength(0)
+  })
+
+  it('uses the upright footprint of a scaled prop even when its legacy rotation is nonzero', () => {
+    const editor = createEditorState([], [], undefined, undefined, {
+      environmentId: 'cityscape', scenery: [{ kind: 'city-trash-bin', x: 100, y: 100, scale: 1.5, rotation: 45 }],
+    })
+    const onScenerySelected = vi.fn()
+    const dispatch = vi.fn()
+    const input = new EditorInputController({
+      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
+      sceneryChoice: () => 'city-trash-bin', editor: () => editor, dispatch, onScenerySelected,
+    })
+    const tap = { id: 1, x: 135, y: 135 }
+    input.pointerDown(tap)
+    input.pointerUp(tap)
+    expect(onScenerySelected).toHaveBeenCalledWith({ type: 'prop', index: 0 })
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('cancels a scenery move on pinch', () => {
@@ -312,7 +356,34 @@ describe('EditorInputController', () => {
     expect(editor.scenery).toEqual([{ kind: 'city-house', x: 100, y: 100 }])
     choice = 'desert-cactus'
     input.pointerDown({ id: 3, x: 300, y: 300 }); input.pointerUp({ id: 3, x: 300, y: 300 })
-    expect(editor.scenery[1]).toEqual({ kind: 'desert-cactus', x: 300, y: 300 })
+    expect(editor.scenery[1]).toEqual({ kind: 'desert-cactus', x: 300, y: 300, ...naturalSceneryTransform('desert-cactus', { x: 300, y: 300 }) })
+  })
+
+  it('places pinned tree and prop appearances and discards taps held across a brush change', () => {
+    let editor = createEditorState([], [], undefined, undefined, { environmentId: 'desert' })
+    let choice: 'tree' | 'desert-cactus' = 'tree'
+    let variant: SceneryVariant = 2
+    const input = new EditorInputController({
+      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
+      sceneryChoice: () => choice, sceneryVariant: () => variant,
+      editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) },
+    })
+    const stale = { id: 1, x: 100, y: 100 }
+    input.pointerDown(stale)
+    variant = 3
+    input.pointerUp(stale)
+    expect(editor.trees).toEqual([])
+
+    input.pointerDown(stale)
+    input.pointerUp(stale)
+    expect(editor.trees).toEqual([{ x: 100, y: 100, variant: 3 }])
+
+    choice = 'desert-cactus'
+    variant = 4
+    const prop = { id: 2, x: 300, y: 300 }
+    input.pointerDown(prop)
+    input.pointerUp(prop)
+    expect(editor.scenery).toEqual([{ kind: 'desert-cactus', x: 300, y: 300, variant: 4 }])
   })
 
   it('discards a move when its source changes during the gesture', () => {

@@ -3,11 +3,12 @@ import {
   type AppCommand,
   type EditorUiState,
 } from '@/application/appState'
-import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import type { ScenerySelection } from '@/domain/track/sceneryTransform'
+import { sceneryKindBelongsToEnvironment, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 
 const editorActions = [
   'set-split-status', 'request-split-action',
-  'set-editor-scenery', 'select-editor-scenery', 'set-editor-tool', 'select-editor-crossing',
+  'set-editor-scenery', 'set-editor-scenery-copy', 'select-editor-scenery', 'set-editor-tool', 'select-editor-crossing',
   'select-editor-point', 'set-editor-surface', 'set-editor-decoration', 'set-editor-structure',
   'set-editor-terrain-mode', 'set-editor-terrain-radius', 'toggle-editor-grid', 'request-editor-camera',
 ] as const satisfies readonly AppCommand['type'][]
@@ -23,6 +24,49 @@ function clearScenerySelection(state: EditorUiState, keep = false): Pick<EditorU
   return keep || !state.selectedScenery ? {} : { selectedScenery: null }
 }
 
+export function clearSceneryCopy(state: EditorUiState): EditorUiState {
+  if (!state.sceneryCopy) return state
+  const { sceneryCopy: _copy, ...rest } = state
+  return rest
+}
+
+function setSceneryBrush(
+  state: EditorUiState,
+  command: Extract<EditorUiCommand, { type: 'set-editor-scenery' }>,
+  environmentId: TrackEnvironmentId,
+): EditorUiState {
+  const { sceneryVariant: _previousVariant, ...rest } = clearSceneryCopy(state)
+  const sceneryChoice = normalizeEditorSceneryChoice(command.choice, environmentId)
+  const variant = sceneryChoice === command.choice && sceneryChoice !== 'erase-scenery' ? command.variant : undefined
+  return {
+    ...rest, sceneryChoice, ...clearScenerySelection(state),
+    ...(variant === undefined ? {} : { sceneryVariant: variant }),
+  }
+}
+
+function setSceneryCopy(
+  state: EditorUiState,
+  copy: Extract<EditorUiCommand, { type: 'set-editor-scenery-copy' }>['copy'],
+  environmentId: TrackEnvironmentId,
+): EditorUiState {
+  if (!copy) return clearSceneryCopy(state)
+  if (state.tool !== 'tree' || ('kind' in copy && !sceneryKindBelongsToEnvironment(copy.kind, environmentId))) return state
+  return { ...state, sceneryCopy: copy, ...clearScenerySelection(state) }
+}
+
+function selectScenery(state: EditorUiState, target: ScenerySelection | null): EditorUiState {
+  if (state.tool !== 'tree') return state
+  return { ...(target ? clearSceneryCopy(state) : state), selectedScenery: target }
+}
+
+function setEditorTool(state: EditorUiState, tool: EditorUiState['tool']): EditorUiState {
+  return {
+    ...(tool === state.tool ? state : clearSceneryCopy(state)), tool,
+    ...clearScenerySelection(state, tool === 'tree'),
+    ...(tool === 'select' ? {} : { selectedCrossing: null, selectedPoint: null }),
+  }
+}
+
 /** Pure editor chrome transitions. The controller owns publishing and saving. */
 export function reduceEditorUi(
   state: EditorUiState,
@@ -35,15 +79,13 @@ export function reduceEditorUi(
     case 'request-split-action':
       return { ...state, splitRequest: { action: command.action, sequence: nextSequence(state) } }
     case 'select-editor-scenery':
-      return state.tool === 'tree' ? { ...state, selectedScenery: command.target } : state
+      return selectScenery(state, command.target)
     case 'set-editor-scenery':
-      return { ...state, sceneryChoice: normalizeEditorSceneryChoice(command.choice, environmentId), ...clearScenerySelection(state) }
+      return setSceneryBrush(state, command, environmentId)
+    case 'set-editor-scenery-copy':
+      return setSceneryCopy(state, command.copy, environmentId)
     case 'set-editor-tool':
-      return {
-        ...state, tool: command.tool,
-        ...clearScenerySelection(state, command.tool === 'tree'),
-        ...(command.tool === 'select' ? {} : { selectedCrossing: null, selectedPoint: null }),
-      }
+      return setEditorTool(state, command.tool)
     case 'select-editor-crossing':
       return {
         ...state,
@@ -62,7 +104,7 @@ export function reduceEditorUi(
 }
 
 type ControlCommand = Exclude<EditorUiCommand, {
-  type: 'set-split-status' | 'request-split-action' | 'set-editor-tool' | 'set-editor-scenery' | 'select-editor-scenery' | 'select-editor-crossing' | 'select-editor-point'
+  type: 'set-split-status' | 'request-split-action' | 'set-editor-tool' | 'set-editor-scenery' | 'set-editor-scenery-copy' | 'select-editor-scenery' | 'select-editor-crossing' | 'select-editor-point'
 }>
 
 function reduceEditorControls(state: EditorUiState, command: ControlCommand): EditorUiState {

@@ -1,6 +1,6 @@
 import { mapPersistence, type Persistence, type TrackStore } from '@/application/ports/storage'
 import { applyEditorCommand, type EditorCommand, type EditorState } from '@/domain/editor/editorState'
-import type { Track, TrackId } from '@/domain/model'
+import type { Track, TrackId, Vector2 } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { isSharedTrack, SHARED_TRACK_READ_ONLY_MESSAGE } from '@/domain/track/trackAccess'
 
@@ -26,17 +26,31 @@ function roadChanged(before: Track['points'], after: Track['points']): boolean {
   })
 }
 
+// Match the race identity through edits and snapshot restoration. Artwork
+// changes still mark the draft dirty, but leave the creator replay valid.
+type Placement = Vector2 & { readonly kind?: string }
+
+function placementsChanged(before: readonly Placement[], after: readonly Placement[]): boolean {
+  if (before === after) return false
+  return before.length !== after.length || after.some((item, index) => {
+    const prior = before[index]
+    return !prior || item.x !== prior.x || item.y !== prior.y || item.kind !== prior.kind
+  })
+}
+
 function raceGeometryChanged(previous: EditableContent, editor: EditableContent): boolean {
   return editor.splits !== previous.splits || roadChanged(previous.points, editor.points) ||
-    editor.trees !== previous.trees || editor.start !== previous.start ||
+    placementsChanged(previous.trees, editor.trees) || editor.start !== previous.start ||
     editor.terrain !== previous.terrain || editor.routeKind !== previous.routeKind ||
     editor.recoveryCheckpoints !== previous.recoveryCheckpoints ||
     editor.autoCheckpoints !== previous.autoCheckpoints
 }
 
 function editorContentChanges(previous: EditableContent, editor: EditableContent) {
-  const sceneryChanged = editor.environmentId !== previous.environmentId || editor.scenery !== previous.scenery
-  const raceChanged = raceGeometryChanged(previous, editor) || (editor.recoveryCheckpoints.length > 0 && sceneryChanged)
+  const environmentChanged = editor.environmentId !== previous.environmentId
+  const sceneryChanged = environmentChanged || editor.scenery !== previous.scenery || editor.trees !== previous.trees
+  const raceChanged = raceGeometryChanged(previous, editor) || (editor.recoveryCheckpoints.length > 0 &&
+    (environmentChanged || placementsChanged(previous.scenery, editor.scenery)))
   return { contentChanged: raceChanged || sceneryChanged || editor.points !== previous.points, raceChanged }
 }
 

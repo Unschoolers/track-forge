@@ -5,6 +5,7 @@ import { BRIDGE_PIER_FOOT_RADIUS, bridgeLerp as lerp, type BridgePrimitive, type
 import { appendJumpMarking } from './jumpLipMaterials'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
+import { roadBlendColor, type RoadBlendColorKey } from './roadBlendColor'
 import { roadGradeLight } from './roadGradeTreatment'
 import type { RoadRibbonQuad } from './roadRibbonQuads'
 
@@ -240,13 +241,16 @@ function appendBridgeSurface(primitive: Extract<BridgePrimitive, { polygon: read
   commands: BridgePaintCommand[], line: BridgeLinePainter): void {
   const { palette, spec, environment, night, bitmapSurface, loopLength } = style
   const quad = primitive.roadQuad
+  const color = (key: RoadBlendColorKey) => quad?.blend
+    ? roadBlendColor(quad.blend, quad.to.distance - quad.from.distance, environment, key)
+    : hex(spec[key])
   if (!bitmapSurface) {
-    commands.push({ kind: 'fill', polygon: primitive.polygon, color: hex(night ? spec.nightRoad : spec.road), alpha: 1 })
+    commands.push({ kind: 'fill', polygon: primitive.polygon, color: color(night ? 'nightRoad' : 'road'), alpha: 1 })
     if (quad) appendVectorRoadDetails(commands, primitive.polygon, quad, { environment, night, loopLength })
   }
   if (!quad || primitive.jump) return
   if (primitive.rampApproach) {
-    paintApproachEdges(quad, hex(night ? spec.nightEdge : spec.edge), line)
+    paintApproachEdges(quad, color(night ? 'nightEdge' : 'edge'), line)
     return
   }
   for (const polygon of bridgeRimPolygons(quad)) {

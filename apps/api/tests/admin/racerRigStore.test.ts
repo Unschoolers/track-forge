@@ -5,7 +5,7 @@ import { readStudio } from '../../src/admin/contentStudioStore.js'
 import { hashRigBytes, MAX_RIG_BODY_CHARS, rigIdentity } from '../../src/admin/racerRigArchive.js'
 import { hash, stable } from '../../src/admin/contentHash.js'
 import { readRigRevision, writeRigRevision } from '../../src/admin/racerRigBlobStore.js'
-import { publishRacerRig, publishRacerRigArchive, readPublishedRacerRig, readRacerRig, readRacerRigStatuses, saveRacerRig } from '../../src/admin/racerRigStore.js'
+import { publishRacerRig, publishRacerRigArchive, readPublishedRacerRig, readRacerRig, readRacerRigStatuses, saveRacerRig, setRacerRigLifecycle } from '../../src/admin/racerRigStore.js'
 
 type Row = { id: string; userId: string; kind: string; _etag?: string; record?: { key?: string; sourceSha256?: string; revision: string; state: string; publishedRevision?: string } }
 const db = vi.hoisted(() => ({
@@ -122,6 +122,27 @@ it('publishes a legacy database draft with the same archive revision', async () 
   expect(rowCount('racer-rig-revision')).toBe(1)
 })
 
+it('keeps archived public rigs readable and restores trashed private drafts with their exact archive', async () => {
+  const published = await publishRacerRigArchive(identity, archive(), null)
+  const checkUnused = vi.fn(async () => undefined)
+  const archived = await setRacerRigLifecycle(identity, published.revision, 'archive', checkUnused)
+  expect(archived).toEqual({ ...published, lifecycle: 'archived' })
+  expect(checkUnused).not.toHaveBeenCalled()
+  expect(await readPublishedRacerRig(identity)).toBe(archive())
+  await expect(publishRacerRigArchive(identity, archive(2), published.revision)).rejects.toMatchObject({ status: 409 })
+  await setRacerRigLifecycle(identity, published.revision, 'restore', checkUnused)
+  const draftIdentity = { ...identity, key: 'src/assets/avatars/s1-red-legendary.webp' }
+  const draftArchive = archive(1, draftIdentity)
+  const draft = await saveRacerRig(draftIdentity, draftArchive, null)
+  await expect(setRacerRigLifecycle(draftIdentity, published.revision, 'trash', checkUnused)).rejects.toMatchObject({ status: 409 })
+  expect(await setRacerRigLifecycle(draftIdentity, draft.revision, 'trash', checkUnused)).toEqual({ ...draft, lifecycle: 'trashed' })
+  expect(checkUnused).toHaveBeenCalledExactlyOnceWith(draft)
+  expect(await readRacerRigStatuses([draftIdentity.key])).toEqual([{ ...draft, lifecycle: 'trashed' }])
+  await expect(publishRacerRig(draftIdentity, draft.revision)).rejects.toMatchObject({ status: 409 })
+  expect(await setRacerRigLifecycle(draftIdentity, draft.revision, 'restore', checkUnused)).toEqual(draft)
+  expect(await readRacerRig(draftIdentity)).toEqual({ ...draft, archive: draftArchive })
+})
+
 it('retains the existing publication if a replacement archive write is interrupted', async () => {
   const first = await publishRacerRigArchive(identity, archive(), null)
   db.failKind = 'racer-rig-revision'
@@ -175,6 +196,22 @@ it('checks exact uploaded racer-card revision bytes before writing', async () =>
     content: { id: 'custom', kind: 'racer-card', label: 'Custom', rarity: 'Legendary', car: 'blue', artwork: { type: 'upload', width: 2, height: 1, dataUrl: `data:image/png;base64,${PNG.toString('base64')}` } },
   })
   expect((await saveRacerRig(source, archive(1, source), null)).state).toBe('draft')
+})
+
+it('keeps an archived artwork rig readable by its published revision and blocks new edits', async () => {
+  const revision = 'a'.repeat(64)
+  const source = { ...identity, key: `upload:custom@${revision}` }
+  const asset = {
+    revision, state: 'draft', updatedAt: 1,
+    content: { id: 'custom', kind: 'racer-card', label: 'Custom', rarity: 'Legendary', car: 'blue', artwork: { type: 'upload', width: 2, height: 1, dataUrl: `data:image/png;base64,${PNG.toString('base64')}` } },
+  } as const
+  vi.mocked(readStudio).mockResolvedValue(asset)
+  const savedArchive = archive(1, source)
+  const published = await publishRacerRigArchive(source, savedArchive, null)
+  vi.mocked(readStudio).mockResolvedValue({ ...asset, lifecycle: 'archived' })
+  expect(await readRacerRig(source)).toEqual({ ...published, archive: savedArchive, artworkLifecycle: 'archived' })
+  expect(await readPublishedRacerRig(source)).toBe(savedArchive)
+  await expect(publishRacerRigArchive(source, archive(2, source), published.revision)).rejects.toMatchObject({ status: 409 })
 })
 
 it('does not expose interrupted revisions and safely retries immutable orphan chunks', async () => {

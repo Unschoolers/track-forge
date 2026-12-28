@@ -1,11 +1,16 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { AppSnapshot } from '@/application/appState'
+import { createEditorState } from '@/domain/editor/editorState'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 
 const { treeRenderCalls, destroySprites } = vi.hoisted(() => ({
   treeRenderCalls: [] as Array<{ graphics: object; trees: readonly object[]; canopy: object }>,
   destroySprites: vi.fn(),
 }))
 
-vi.mock('phaser', () => ({ default: { Scene: class {} } }))
+vi.mock('phaser', () => ({ default: {
+  Scene: class {}, Scale: { Events: { RESIZE: 'resize' } }, Scenes: { Events: { SHUTDOWN: 'shutdown' } },
+} }))
 vi.mock('@/phaser/rendering/treeRenderer', () => ({
   renderTrees: (graphics: object, trees: readonly object[], _night: boolean, options: { canopyGraphics: object }) => {
     treeRenderCalls.push({ graphics, trees, canopy: options.canopyGraphics })
@@ -16,6 +21,62 @@ vi.mock('@/phaser/rendering/treeRenderer', () => ({
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { EditorScene } from '@/phaser/scenes/EditorScene'
+
+it('cancels a captured copy tap when an editor overlay opens', () => {
+  const tree = { x: 50, y: 50 }
+  const editor = createEditorState([], [tree])
+  const snapshot: AppSnapshot = {
+    mode: 'editor', paused: false, overlay: { type: 'none' }, tracks: [], currentTrack: null, editor,
+    editorUi: {
+      tool: 'tree', sceneryChoice: 'tree', sceneryCopy: tree, surface: 'street', structure: 'surface',
+      terrainBrush: { mode: 'raise', radius: 48 }, grid: true, cameraRequest: null, selectedCrossing: null, selectedPoint: null,
+    },
+    preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
+    scoresByTrack: {}, notice: null,
+  }
+  const dispatch = vi.fn()
+  const subscriptions = new Set<(state: AppSnapshot) => void>()
+  const scene = new EditorScene({
+    snapshot: () => snapshot, dispatch,
+    subscribe: listener => {
+      subscriptions.add(listener)
+      return () => { subscriptions.delete(listener) }
+    },
+  }, new TrackGeometryService())
+  const canvas = Object.assign(new EventTarget(), { setPointerCapture: vi.fn() })
+  vi.stubGlobal('window', new EventTarget())
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  Object.assign(scene, {
+    createRenderResources: vi.fn(), updateCameraForSnapshot: () => false,
+    renderSnapshotChanges: vi.fn(), renderChanges: vi.fn(),
+    game: { canvas }, input: { on: vi.fn() }, events: { once: vi.fn() },
+    scale: { on: vi.fn(), transformX: (x: number) => x, transformY: (y: number) => y },
+    cameras: { main: { width: 400, height: 400 } },
+  })
+  scene.create()
+  const publish = (state: AppSnapshot) => { for (const listener of subscriptions) listener(state) }
+  const touch = (type: 'pointerdown' | 'pointerup') => canvas.dispatchEvent(Object.assign(new Event(type), {
+    pointerId: 1, button: 0, pageX: 400, pageY: 400,
+  }))
+
+  touch('pointerdown')
+  publish({ ...snapshot, overlay: { type: 'editor-menu' } })
+  publish(snapshot)
+  touch('pointerup')
+  expect(dispatch).not.toHaveBeenCalled()
+
+  publish({ ...snapshot, overlay: { type: 'editor-menu' } })
+  touch('pointerdown')
+  touch('pointerup')
+  expect(dispatch).not.toHaveBeenCalled()
+  expect(canvas.setPointerCapture).toHaveBeenCalledOnce()
+
+  publish(snapshot)
+  touch('pointerdown')
+  touch('pointerup')
+  expect(dispatch).toHaveBeenCalledOnce()
+  expect(dispatch).toHaveBeenCalledWith({ type: 'editor', command: { type: 'add-tree', tree: { x: 200, y: 200 } } })
+})
 
 describe('editor tree drag preview', () => {
   it('keeps committed trees untouched across moves, then restores them on cancellation', () => {

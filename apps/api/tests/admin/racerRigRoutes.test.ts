@@ -5,11 +5,13 @@ import { adminRacerRigHandler } from '../../src/admin/racerRigRoutes.js'
 import { publishRacerRig, publishRacerRigArchive, readRacerRig, readRacerRigStatuses, saveRacerRig } from '../../src/admin/racerRigStore.js'
 import { HttpError } from '../../src/http/http.js'
 import { MAX_RIG_BODY_CHARS } from '../../src/admin/racerRigArchive.js'
+import { changeRigLifecycle, studioRigUsage } from '../../src/admin/studioArtworkLifecycle.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/admin/adminIdentity.js', async original => ({ ...(await original<typeof import('../../src/admin/adminIdentity.js')>()), authorizeModerator: vi.fn() }))
 vi.mock('../../src/admin/racerRigStore.js', () => ({ publishRacerRig: vi.fn(), publishRacerRigArchive: vi.fn(), readRacerRig: vi.fn(), readRacerRigStatuses: vi.fn(), saveRacerRig: vi.fn() }))
 vi.mock('../../src/admin/contentStudioStore.js', () => ({ readStudio: vi.fn() }))
+vi.mock('../../src/admin/studioArtworkLifecycle.js', () => ({ changeRigLifecycle: vi.fn(), studioRigUsage: vi.fn() }))
 const context = { error: vi.fn() } as unknown as InvocationContext
 const identity = { key: 'src/assets/avatars/s1-blue-legendary.webp', sourceSha256: 'a'.repeat(64) }
 const revision = 'b'.repeat(64)
@@ -78,4 +80,17 @@ it('returns owner gallery metadata only for the exact status request contract', 
   expect(readRacerRig).not.toHaveBeenCalled()
   expect(saveRacerRig).not.toHaveBeenCalled()
   expect(publishRacerRigArchive).not.toHaveBeenCalled()
+})
+
+it('requires the owner and exact expected revision for rig lifecycle mutations', async () => {
+  const action = { action: 'archive', ...identity, expectedRevision: revision }
+  vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'Forbidden'))
+  expect(await adminRacerRigHandler(request(action), context)).toMatchObject({ status: 403 })
+  expect(await adminRacerRigHandler(request({ ...action, revision }), context)).toMatchObject({ status: 400 })
+  expect(changeRigLifecycle).not.toHaveBeenCalled()
+  vi.mocked(changeRigLifecycle).mockResolvedValueOnce({ ...record, lifecycle: 'archived' })
+  expect(await adminRacerRigHandler(request(action), context)).toMatchObject({ status: 200, jsonBody: { record: { lifecycle: 'archived' } } })
+  expect(changeRigLifecycle).toHaveBeenCalledExactlyOnceWith(identity, revision, 'archive')
+  await adminRacerRigHandler(request({ action: 'usage', ...identity }), context)
+  expect(studioRigUsage).toHaveBeenCalledExactlyOnceWith(identity)
 })

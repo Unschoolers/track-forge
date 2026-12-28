@@ -3,7 +3,8 @@ import type Phaser from 'phaser'
 import type { RaceVehicle } from '@/domain/race/raceState'
 import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
+import { buildTrackGeometry, type TrackGeometry } from '@/domain/track/trackGeometry'
 import { SnowTrackRenderer } from '@/phaser/rendering/snowTrackRenderer'
 import { ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 
@@ -39,10 +40,14 @@ function fixture(environment: TrackEnvironmentId, { roadCoverage, waterAt = () =
       return image
     } },
   } as unknown as Phaser.Scene
-  const geometry = {
-    path: { closed: false, terrainSurface: { contours: [], materialAt: (point: Vector2) => waterAt(point) ? 'water' : 'grass' } },
-    ribbon: [],
-  } as unknown as TrackGeometry
+  const empty = buildTrackGeometry({ routeKind: 'point-to-point', terrain: EMPTY_TERRAIN, points: [] })
+  const geometry: TrackGeometry = {
+    ...empty,
+    path: {
+      ...empty.path,
+      terrainSurface: { ...empty.path.terrainSurface, materialAt: point => waterAt(point) ? 'water' : 'grass' },
+    },
+  }
   const renderer = new SnowTrackRenderer(scene, geometry, 'medium', { night, roadCoverage, environment })
   const rival = {
     id: 'rival', x: 1000, y: 1000, angle: 0, speed: 200, slip: 40, braking: true,

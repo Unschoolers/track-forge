@@ -8,11 +8,16 @@ import { readStudio } from './contentStudioStore.js'
 import { requirePublishedBackground } from './cardBackgrounds.js'
 import { avatarAsset, cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, publishedRacerScenes, racerRef, type AssetRef, type RacerDefinition, type RacerRecord, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import type { StudioRarity } from '../../../../src/domain/contentStudio/catalog.js'
+import { resolveRacerScene } from '../../../../src/domain/contentStudio/cardScenes.js'
+import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 
-const partition = 'admin-racers-v1'
+export const racerCatalogPartition = 'admin-racers-v1'
+const partition = racerCatalogPartition
 const container = () => cosmosContainer(getConfig(), 'inbox')
 const address = (id: string, revision: string) => `${hash(id)}-${revision}`
-type Row = { id: string; userId: string; kind: string; record: RacerRecord; ttl: number; _etag?: string }
+type Row = { id: string; userId: string; kind: string; record: RacerRecord; ttl: number; _etag?: string; cupWeek?: number }
+export const cupArtworkKind = 'racer-cup-artwork'
+const cupArtworkRevision = (week: number, definition: RacerDefinition) => hash(stable([cupArtworkKind, week, definition]))
 function check(id: unknown, revision: unknown): asserts id is string {
   if (typeof id !== 'string' || !id || id.length > 80 || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer revision.')
 }
@@ -20,9 +25,14 @@ async function row(id: string, revision: string): Promise<Row | undefined> {
   try { return (await withCosmosRetry(() => container().item(address(id, revision), partition).read<Row>())).resource }
   catch (e) { if (isNotFoundError(e)) return undefined; throw e }
 }
+function storedRevision(row: Row, record: RacerRecord): string | undefined {
+  if (row.kind === 'racer' && row.cupWeek === undefined) return hash(stable(record.definition))
+  if (row.kind === cupArtworkKind && isWeeklyCupId(row.cupWeek) && record.state === 'published')
+    return cupArtworkRevision(row.cupWeek, record.definition)
+}
 function verify(r: Row, id: string, revision: string): RacerRecord {
   const record = decodeRacerRecord(r.record)
-  if (r.userId !== partition || r.kind !== 'racer' || r.id !== address(id, revision) || record.definition.id !== id || record.revision !== revision || hash(stable(record.definition)) !== revision || !r._etag) throw new Error('Invalid racer record.')
+  if (r.userId !== partition || r.id !== address(id, revision) || record.definition.id !== id || record.revision !== revision || storedRevision(r, record) !== revision || !r._etag) throw new Error('Invalid racer record.')
   return record
 }
 export async function readRacer(id: unknown, revision: unknown): Promise<RacerRecord> {
@@ -43,6 +53,7 @@ async function validateAssets(definition: RacerDefinition) {
   for (const { ref, kind } of refs) {
     if (!ref || !('id' in ref)) continue
     const asset = await readStudio(ref.id, ref.revision)
+    if (asset.lifecycle === 'trashed') throw new HttpError(HTTP_STATUS.conflict, 'Restore this artwork before using it.')
     if (asset.content.kind !== kind || asset.content.artwork.type !== 'upload') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer artwork reference.')
   }
 }
@@ -101,17 +112,63 @@ export async function requirePublishedRacer(input: RacerRef): Promise<RacerRecor
   if (record.state !== 'published' || stable(racerRef(record)) !== stable(ref)) throw new HttpError(HTTP_STATUS.badRequest, 'Racer reference is not published.')
   return record
 }
+
+async function requireRacerLegendaryAsset(base: RacerDefinition, artwork: AssetRef, sourceRacerRevision?: string) {
+  const previous = base.cards.Legendary
+  if (artwork.id === `racer-card:${base.id}-legendary` || (previous && 'id' in previous && artwork.id === previous.id)) return
+  const source = sourceRacerRevision ? await readRacer(base.id, sourceRacerRevision) : undefined
+  if (stable(source?.definition.cards.Legendary) !== stable(artwork))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Choose artwork saved for this racer’s Legendary card.')
+}
+
+function replaceLegendaryCard(definition: RacerDefinition, artwork: AssetRef): RacerDefinition {
+  const inheritedFraming = resolveRacerScene(definition.scenes, 'Legendary', !definition.cards.Legendary).framing
+  const scenes = inheritedFraming && !definition.scenes?.Legendary?.framing
+    ? { ...definition.scenes, Legendary: { ...definition.scenes?.Legendary, framing: inheritedFraming } }
+    : definition.scenes
+  return { ...definition, cards: { ...definition.cards, Legendary: artwork }, ...(scenes ? { scenes } : {}) }
+}
+
+/** Pin a Cup-only variant without changing the racer's catalog publications. */
+export async function saveCupLegendaryArtwork(week: number, base: RacerRef, artwork: AssetRef, sourceRacerRevision?: string): Promise<RacerRef> {
+  const { definition } = await requirePublishedRacer(base)
+  await requireRacerLegendaryAsset(definition, artwork, sourceRacerRevision)
+  const asset = await readStudio(artwork.id, artwork.revision)
+  if (asset.lifecycle === 'archived' || asset.lifecycle === 'trashed')
+    throw new HttpError(HTTP_STATUS.conflict, 'Restore this artwork before using it.')
+  if (asset.content.kind !== 'racer-card' || asset.content.rarity !== 'Legendary' || asset.content.artwork.type !== 'upload')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Choose a saved Legendary card upload.')
+  if (stable(definition.cards.Legendary) === stable(artwork)) return base
+  const next = replaceLegendaryCard(definition, artwork)
+  const revision = cupArtworkRevision(week, next)
+  const record: RacerRecord = { definition: next, revision, state: 'published', updatedAt: Date.now() }
+  try {
+    await withCosmosRetry(() => container().items.create({ id: address(base.id, revision), userId: partition,
+      kind: cupArtworkKind, cupWeek: week, record, ttl: -1 }))
+  } catch (error) {
+    if (!isConflictError(error)) throw error
+    return racerRef(await readRacer(base.id, revision))
+  }
+  return racerRef(record)
+}
+
 export async function releaseRacer(ref: RacerRef): Promise<void> {
   await requirePublishedRacer(ref)
   try { await withCosmosRetry(() => container().items.create({ id: `release-${address(ref.id, ref.revision)}`, userId: partition, kind: 'racer-release', racerId: ref.id, revision: ref.revision, ttl: -1 })) }
   catch (e) { if (!isConflictError(e)) throw e }
 }
-async function releasedRacer(id: string, revision: string): Promise<RacerRecord> {
+type ReleaseMarker = { kind: string; racerId: string; revision: string }
+export async function hasReleasedRacer({ id, revision }: Pick<RacerRef, 'id' | 'revision'>): Promise<boolean> {
   check(id, revision)
-  let marker: { kind: string; racerId: string; revision: string } | undefined
-  try { marker = (await withCosmosRetry(() => container().item(`release-${address(id, revision)}`, partition).read<{ kind: string; racerId: string; revision: string }>())).resource }
+  let marker: ReleaseMarker | undefined
+  try { marker = (await withCosmosRetry(() => container().item(`release-${address(id, revision)}`, partition).read<ReleaseMarker>())).resource }
   catch (e) { if (!isNotFoundError(e)) throw e }
-  if (marker?.kind !== 'racer-release' || marker.racerId !== id || marker.revision !== revision) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
+  if (!marker) return false
+  if (marker.kind !== 'racer-release' || marker.racerId !== id || marker.revision !== revision) throw new Error('Invalid racer release marker.')
+  return true
+}
+async function releasedRacer(id: string, revision: string): Promise<RacerRecord> {
+  if (!await hasReleasedRacer({ id, revision })) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
   const record = await readRacer(id, revision)
   if (record.state !== 'published') throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
   return record

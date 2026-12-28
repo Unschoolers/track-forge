@@ -31,6 +31,15 @@ it('verifies a signed track and forwards its original file even if the local nam
   expect(loadKey).not.toHaveBeenCalled()
 })
 
+it('keeps chosen appearances in signed tracks and rejects changes to the chosen frame', async () => {
+  const trees = [{ x: 15, y: 6, variant: 1 as const, season: 'winter' as const }]
+  const scenery = [{ kind: 'grass-log' as const, x: 25, y: 56, variant: 4 as const }]
+  const file = await serializeSignedTrack({ ...track, trees, scenery }, createTrackSigningKey)
+  expect(await parseSharedTrackImport(file)).toMatchObject({ ok: true, track: { trees, scenery } })
+  const tampered = file.replace('"variant":4', '"variant":2')
+  expect(await parseSharedTrackImport(tampered)).toMatchObject({ ok: false })
+})
+
 it('rejects edits to the signed payload, stripped signatures in v2 and signature-bearing v1 files', async () => {
   const file = await serializeSignedTrack(track, createTrackSigningKey)
   const raw = JSON.parse(file) as { track: Track; signature: object; format: string; formatVersion: number }

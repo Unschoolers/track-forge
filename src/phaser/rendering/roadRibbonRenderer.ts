@@ -1,10 +1,11 @@
 import type Phaser from 'phaser'
+import { roadBlendColor } from '@/presentation/environments/roadBlendColor'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { environmentRoadStrokes } from '@/presentation/environments/environmentRoadStrokes'
 import { terrainRoadShadowAlpha } from '@/phaser/rendering/lighting'
 import { roadGradeLight } from '@/presentation/environments/roadGradeTreatment'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import type { SurfaceId, Vector2 } from '@/domain/model'
+import type { Vector2 } from '@/domain/model'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { RoadRibbonSample } from '@/domain/track/trackGeometry'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
@@ -52,11 +53,19 @@ function renderRoadRibbonPass(
   const colorKey = pass === 'edge'
     ? (night ? 'nightEdge' : 'edge')
     : (night ? 'nightRoad' : 'road')
-  let previous: SurfaceId | undefined
+  const colors = {
+    street: hex(roadColorsForEnvironment('street', environmentId)[colorKey]),
+    dirt: hex(roadColorsForEnvironment('dirt', environmentId)[colorKey]),
+    ice: hex(roadColorsForEnvironment('ice', environmentId)[colorKey]),
+  }
+  let previous: number | undefined
   for (const quad of quads) {
-    if (quad.surface !== previous) {
-      graphics.fillStyle(hex(roadColorsForEnvironment(quad.surface, environmentId)[colorKey]), 1)
-      previous = quad.surface
+    const color = quad.blend
+      ? roadBlendColor(quad.blend, quad.to.distance - quad.from.distance, environmentId, colorKey)
+      : colors[quad.surface]
+    if (color !== previous) {
+      graphics.fillStyle(color, 1)
+      previous = color
     }
     fillQuad(graphics, quad[pass])
   }

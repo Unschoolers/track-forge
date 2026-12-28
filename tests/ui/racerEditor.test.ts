@@ -9,13 +9,14 @@ const definition: RacerDefinition = { id: 'racer', label: 'Racer', avatar: { car
 const asset = { content: { id: 'card', kind: 'racer-card' as const, label: 'Card', rarity: 'Common' as const, car: 'yellow' as const, artwork: { type: 'bundled' as const } }, revision: ref.revision, state: 'draft' as const, updatedAt: 1 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 function setup() {
-  const client = { listAssets: vi.fn().mockResolvedValue([]), readAsset: vi.fn().mockResolvedValue(asset), saveAsset: vi.fn(), saveRacer: vi.fn(async (value: RacerDefinition) => ({ definition: value, revision: ref.revision, state: 'draft', updatedAt: 1 })), publishRacer: vi.fn().mockResolvedValue({}) } as unknown as RacerClient
+  const client = { listAssets: vi.fn().mockResolvedValue([]), readAsset: vi.fn().mockResolvedValue(asset), saveAsset: vi.fn(), saveRacer: vi.fn(async (value: RacerDefinition) => ({ definition: value, revision: ref.revision, state: 'draft', updatedAt: 1 })), publishRacer: vi.fn().mockResolvedValue({ definition, revision: ref.revision, state: 'published', updatedAt: 2 }) } as unknown as RacerClient
   const onBack = vi.fn(); const root = createRacerEditor({ client, definition, portrait: 'avatar.png', onBack }); document.body.append(root)
   return { root, client, onBack }
 }
 const click = (root: HTMLElement, action: string) => root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
 it('previews optional rarity using Common and shows the production card face up', async () => {
   const { root, client } = setup(); click(root, 'rarity-legendary'); await tick()
+  expect(root.textContent).toContain('Racer ID racer')
   expect(client.readAsset).toHaveBeenLastCalledWith(ref)
   expect(root.textContent).toContain('Legendary uses Common artwork')
   expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')

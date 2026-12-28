@@ -1,3 +1,4 @@
+import { roadSurfaceBlends } from '@/presentation/environments/roadSurfaceBlend'
 import type Phaser from 'phaser'
 import {
   ROAD_GEOMETRY,
@@ -243,9 +244,10 @@ function sampleSection(
   const nextRightRoad = nextRoadAt(next.edgeRight)
   const currentDistance = current.center.distance
   const nextDistance = next.center.distance >= currentDistance ? next.center.distance : path.totalLength
+  const blend = roadSurfaceBlends(path).get(index)
   return {
     current, next, currentRoad, nextRoad, currentHeight, nextHeight, jump, rampApproach,
-    currentLeftRoad, currentRightRoad, nextLeftRoad, nextRightRoad, currentDistance, nextDistance, index,
+    currentLeftRoad, currentRightRoad, nextLeftRoad, nextRightRoad, currentDistance, nextDistance, index, blend,
   }
 }
 
@@ -463,6 +465,7 @@ function appendDeck(section: BridgeSection, { decks, deckCells }: BridgeLayers, 
       kind: 'surface',
       jump: section.jump,
       roadQuad: {
+        ...(section.blend ? { blend: section.blend } : {}),
         surface: current.surface, grade: (currentRoad.grade + nextRoad.grade) / 2, from: current.center,
         to: nextDistance === next.center.distance ? next.center : { ...next.center, distance: nextDistance },
         edge: deck.polygon, road: [current.left, next.left, next.right, current.right],

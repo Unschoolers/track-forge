@@ -1,5 +1,5 @@
 import { isTreeSeason, type TreeSeason } from '@/domain/track/treeSeason'
-import { normalizeSceneryTransform, type ScenerySelection, type SceneryTransform } from '@/domain/track/sceneryTransform'
+import { normalizeAuthoredSceneryTransform, type ScenerySelection, type SceneryTransform } from '@/domain/track/sceneryTransform'
 import { DEFAULT_TRACK_ENVIRONMENT_ID, MAX_SCENERY_PROPS, isSceneryPosition, sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
 import type { SceneryProp, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { normalizeRouteKind, type RouteKind, type Track } from '@/domain/model'
@@ -268,13 +268,22 @@ export function patchEditorState(
   }
 }
 
-function validAuthoredSceneryTransform(command: EditorCommand): boolean {
+function validAuthoredSceneryTransform(state: EditorState, command: EditorCommand): boolean {
   switch (command.type) {
-    case 'transform-scenery': return Boolean(normalizeSceneryTransform(command.transform))
-    case 'add-tree': return Boolean(normalizeSceneryTransform(command.tree))
-    case 'add-scenery-prop': return Boolean(normalizeSceneryTransform(command.prop))
+    case 'transform-scenery': {
+      const { target } = command
+      const kind = target.type === 'prop' ? state.scenery[target.index]?.kind : undefined
+      return Boolean(normalizeAuthoredSceneryTransform(command.transform, kind))
+    }
+    case 'add-tree': return Boolean(normalizeAuthoredSceneryTransform(command.tree))
+    case 'add-scenery-prop': return Boolean(normalizeAuthoredSceneryTransform(command.prop, command.prop.kind))
     default: return true
   }
+}
+
+function sameSceneryTransform(item: SceneryTransform, transform: SceneryTransform): boolean {
+  return (item.rotation ?? 0) === (transform.rotation ?? 0) &&
+    (item.scale ?? 1) === (transform.scale ?? 1) && item.variant === transform.variant && item.facing === transform.facing
 }
 
 function validAuthoredTreeSeason(command: EditorCommand): boolean {
@@ -324,8 +333,8 @@ function validateSceneryPropCommand(state: EditorState, command: EditorCommand):
 }
 
 function validateSceneryCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
-  if (!validAuthoredSceneryTransform(command)) {
-    return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid scenery scale or rotation.' } }
+  if (!validAuthoredSceneryTransform(state, command)) {
+    return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid scenery rotation, scale, variant or facing.' } }
   }
   if (!validAuthoredTreeSeason(command)) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid tree season.' } }
@@ -583,14 +592,14 @@ const editorCommandHandlers: EditorCommandHandlers = {
   },
   'transform-scenery'(state, command) {
     const { target } = command
-    const transform = normalizeSceneryTransform(command.transform)
-    const item = target.type === 'tree' ? state.trees[target.index] : state.scenery[target.index]
-    if (!item || !transform || (item.rotation ?? 0) === (transform.rotation ?? 0) && (item.scale ?? 1) === (transform.scale ?? 1)) return state
+    const prop = target.type === 'prop' ? state.scenery[target.index] : undefined
+    const transform = normalizeAuthoredSceneryTransform(command.transform, prop?.kind)
+    const item = target.type === 'tree' ? state.trees[target.index] : prop
+    if (!item || !transform || sameSceneryTransform(item, transform)) return state
     if (target.type === 'tree') {
       const trees = state.trees.map((tree, index) => index === target.index ? { x: tree.x, y: tree.y, ...transform, ...(tree.season ? { season: tree.season } : {}) } : tree)
       return patchEditorState(state, { trees })
     }
-    const prop = state.scenery[target.index]
     if (!prop || !sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)) return state
     const scenery = state.scenery.map((entry, index) => index === target.index ? { kind: entry.kind, x: entry.x, y: entry.y, ...transform } : entry)
     return patchEditorState(state, { scenery })
@@ -602,7 +611,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
     const prop = state.scenery[command.index]
     if (!prop || (prop.x === command.position.x && prop.y === command.position.y)) return state
     const scenery = [...state.scenery]
-    scenery[command.index] = { ...prop, ...command.position }
+    scenery[command.index] = { ...prop, x: command.position.x, y: command.position.y }
     return patchEditorState(state, { scenery })
   },
   'erase-scenery-prop'(state, command) {
@@ -614,13 +623,13 @@ const editorCommandHandlers: EditorCommandHandlers = {
     const tree = state.trees[command.index]
     if (!tree || (tree.x === command.position.x && tree.y === command.position.y)) return state
     const trees = [...state.trees]
-    trees[command.index] = { ...tree, ...command.position }
+    trees[command.index] = { ...tree, x: command.position.x, y: command.position.y }
     return patchEditorState(state, { trees })
   },
   'set-tree-season'(state, command) {
     const tree = state.trees[command.index]
     if (!tree || !isTreeSeason(command.season) || (tree.season ?? 'summer') === command.season) return state
-    const rest = { x: tree.x, y: tree.y, ...normalizeSceneryTransform(tree) }
+    const rest = { x: tree.x, y: tree.y, ...normalizeAuthoredSceneryTransform(tree) }
     return patchEditorState(state, { trees: state.trees.map((entry, index) =>
       index === command.index ? { ...rest, ...(command.season !== 'summer' ? { season: command.season } : {}) } : entry) })
   },

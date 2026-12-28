@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { CAR_IDS } from '../../../../src/domain/carId.js'
+import type { StudioLifecycle } from '../../../../src/domain/contentStudio/catalogLifecycle.js'
 import { decodeWheelRig, MAX_LAYERED_RIG_BYTES, validLayeredRigSourceKey } from '../../../../src/presentation/racerMotion/layeredRigFormat.js'
 import { createStoredZip, type ZipEntry } from '../../../../src/infrastructure/export/storedZip.js'
 import { HttpError } from '../http/http.js'
@@ -17,6 +18,8 @@ export interface RigRecord extends RigIdentity {
   readonly state: 'draft' | 'published'
   readonly updatedAt: number
   readonly publishedRevision?: string
+  readonly lifecycle?: StudioLifecycle
+  readonly artworkLifecycle?: StudioLifecycle
 }
 
 export const hashRigBytes = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
@@ -49,10 +52,16 @@ function archiveBytes(input: unknown): Buffer {
   return bytes
 }
 
-async function verifyUploadedArtwork(identity: RigIdentity) {
-  const upload = /^upload:(.+)@([a-f0-9]{64})$/.exec(identity.key)
-  if (!upload?.[1] || !upload[2]) return
-  const { content } = await readStudio(upload[1], upload[2])
+export function uploadedRigArtwork(key: string) {
+  const upload = /^upload:(.+)@([a-f0-9]{64})$/.exec(key)
+  return upload?.[1] && upload[2] ? { id: upload[1], revision: upload[2] } : undefined
+}
+
+export async function readRigArtwork(identity: RigIdentity) {
+  const ref = uploadedRigArtwork(identity.key)
+  if (!ref) return undefined
+  const record = await readStudio(ref.id, ref.revision)
+  const { content } = record
   if (content.kind !== 'racer-card' || content.artwork.type !== 'upload') {
     throw new HttpError(HTTP_STATUS.badRequest, 'Rig must match an uploaded racer-card revision.')
   }
@@ -60,6 +69,12 @@ async function verifyUploadedArtwork(identity: RigIdentity) {
   if (!original || hashRigBytes(Buffer.from(original, 'base64')) !== identity.sourceSha256) {
     throw new HttpError(HTTP_STATUS.badRequest, 'Rig original does not match the saved artwork revision.')
   }
+  return record
+}
+
+export async function requireActiveRigArtwork(identity: RigIdentity) {
+  if ((await readRigArtwork(identity))?.lifecycle)
+    throw new HttpError(HTTP_STATUS.conflict, 'Restore this artwork before changing the rig.')
 }
 
 /** The client submits the canonical stored ZIP produced by encodeWheelRig.
@@ -77,6 +92,6 @@ export async function decodeRigArchive(identity: RigIdentity, input: unknown) {
   } catch (error) {
     throw new HttpError(HTTP_STATUS.badRequest, error instanceof Error ? error.message : 'Invalid rig archive.')
   }
-  await verifyUploadedArtwork(identity)
+  await requireActiveRigArtwork(identity)
   return { revision: hashRigBytes(bytes), entries }
 }

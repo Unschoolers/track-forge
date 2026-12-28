@@ -1,3 +1,4 @@
+import { artIdentity } from './racerIdentity'
 import { CAR_IDS } from '@/domain/carId'
 import { STARTER_AVATARS } from '@/domain/progression/starterAvatars'
 import { avatarAsset, type RacerAvatar, type RacerDefinition } from '@/domain/contentStudio/racers'
@@ -22,7 +23,7 @@ export function createRacerAvatarEditor(client: RacerClient, draft: Draft, portr
   function populate() {
     const placeholder = element('option', '', 'Choose an avatar'); placeholder.value = ''; picker.replaceChildren(placeholder)
     for (const [key, value] of builtins) { const title = 'starterId' in value ? STARTER_AVATARS.find(item => item.id === value.starterId)?.label : 'car' in value ? `${value.car} · ${value.rarity}` : value.id; const option = element('option', '', `${title} · Existing game artwork`); option.value = key; picker.append(option) }
-    for (const item of assets) { const option = element('option', '', `${item.label} · ${item.rarity} · ${item.id} · ${item.revision.slice(0, 8)}`); option.value = `${item.id}@${item.revision}`; picker.append(option) }
+    for (const item of assets) { const option = element('option', '', `${item.label} · ${item.rarity} · ${item.id} · ${artIdentity(item)}`); option.value = `${item.id}@${item.revision}`; picker.append(option) }
   }
   populate()
   picker.addEventListener('change', () => { const item = assets.find(asset => `${asset.id}@${asset.revision}` === picker.value); const value = builtins.get(picker.value) ?? (item ? { id: item.id, revision: item.revision } : undefined); if (value) { draft.setAvatar(value); refresh() } })
@@ -47,7 +48,7 @@ export function createRacerAvatarEditor(client: RacerClient, draft: Draft, portr
       const { selected, definition, busy, failedUpload } = draft
       const source = avatarAsset(definition, selected)
       const inherited = selected !== 'Common' && !definition.avatarVariants?.[selected]
-      detail.textContent = inherited ? `${selected} avatar uses Common` : `${selected} avatar · ${'id' in source ? 'Saved artwork' : 'Existing game artwork'}`
+      detail.textContent = inherited ? `${selected} avatar uses Common` : `${selected} avatar · ${'id' in source ? artIdentity(source) : 'Existing game artwork'}`
       remove.hidden = selected === 'Common' || inherited
       input.disabled = picker.disabled = remove.disabled = busy || failedUpload
       picker.value = ''

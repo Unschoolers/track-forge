@@ -1,9 +1,10 @@
 import type { EditorRoadInput, PointerSample } from './editorRoadInput'
-import { TREE_SIZE, scenerySquareContains, type ScenerySelection } from '@/domain/track/sceneryTransform'
+import type { ScenerySelection, SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { EditorState } from '@/domain/editor/editorState'
-import type { EditorSceneryChoice } from '@/application/appState'
-import { isSceneryPosition, sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
-import { getTrackEnvironment } from '@/presentation/environments'
+import type { EditorSceneryChoice, EditorUiState } from '@/application/appState'
+import { copySceneryPlacement, sceneryPlacement } from '@/application/editor/sceneryPlacement'
+import { isSceneryPosition } from '@/domain/track/trackEnvironment'
+import { findSceneryHit, type SceneryGesture } from './editorSceneryHit'
 import {
   DEFAULT_TERRAIN_BRUSH_RADIUS,
   ROAD_GEOMETRY,
@@ -56,6 +57,7 @@ import {
 export type { EditorTool } from '@/domain/editor/editorGeometry'
 
 const SELECTION_DRAG_SCREEN_PIXELS = 8
+const SCENERY_DRAG_SCREEN_PIXELS = 6
 const DRAW_DRAG_SCREEN_PIXELS = 4
 const ROAD_DECORATION_SAMPLES_PER_WIDTH = 4
 const ROAD_DECORATION_STROKE_STEP = ROAD_GEOMETRY.surfaceWidth / ROAD_DECORATION_SAMPLES_PER_WIDTH
@@ -126,25 +128,6 @@ interface TerrainStroke {
   preview: TerrainPreviewDraft | undefined
 }
 
-interface SceneryGesture {
-  readonly type: 'tree' | 'prop' | 'empty'
-  readonly index: number
-  readonly source: Vector2 | undefined
-  readonly environmentId: EditorState['environmentId']
-  readonly choice: EditorSceneryChoice
-  readonly start: Vector2
-  readonly offset: Vector2
-  position: Vector2
-  dragging: boolean
-}
-
-interface SceneryHit {
-  readonly type: 'tree' | 'prop'
-  readonly index: number
-  readonly source: Vector2
-  readonly distance: number
-}
-
 interface DecorationStroke {
   readonly brush: RoadDecorationBrush
   readonly pickSection: (world: Vector2) => number
@@ -157,6 +140,9 @@ export interface EditorInputDependencies extends EditorRoadInput {
   readonly structure?: () => RoadStructure
   readonly terrainBrush?: () => TerrainBrush
   readonly sceneryChoice?: () => EditorSceneryChoice
+  readonly inspectingScenery?: () => boolean
+  readonly sceneryVariant?: () => SceneryVariant | undefined
+  readonly sceneryCopy?: () => EditorUiState['sceneryCopy']
   readonly worldPoint?: (pointer: PointerSample) => Vector2
   readonly polygonContains?: (point: Vector2, polygon: readonly Vector2[]) => boolean
   readonly onCameraChanged?: () => void
@@ -480,7 +466,7 @@ export class EditorInputController {
 
   sceneryPreview(): { type: 'tree' | 'prop'; index: number; position: Vector2 } | null {
     const gesture = this.sceneryGesture
-    if (!gesture || gesture.type === 'empty' || !gesture.dragging || !this.sceneryGestureValid()) return null
+    if (!gesture || gesture.copy || gesture.type === 'empty' || !gesture.dragging || !this.sceneryGestureValid()) return null
     return { type: gesture.type, index: gesture.index, position: gesture.position }
   }
 
@@ -497,34 +483,22 @@ export class EditorInputController {
     const editor = this.dependencies.editor()
     return editor.environmentId === gesture.environmentId &&
       this.dependencies.sceneryChoice?.() === gesture.choice &&
+      this.dependencies.sceneryVariant?.() === gesture.variant &&
+      this.dependencies.sceneryCopy?.() === gesture.copy &&
       (gesture.type === 'empty' || (gesture.type === 'tree' ? editor.trees[gesture.index] : editor.scenery[gesture.index]) === gesture.source)
   }
 
-  private beginSceneryGesture(pointer: PointerSample, world: Vector2): void {
+  private beginSceneryGesture(pointer: PointerSample, world: Vector2, choice: EditorSceneryChoice): void {
     const editor = this.dependencies.editor()
-    const choice = this.dependencies.sceneryChoice?.() ?? 'tree'
-    const candidates: SceneryHit[] = []
-    const margin = 12 / this.dependencies.camera.zoom
-    const art = getTrackEnvironment(editor.environmentId).scenery
-    editor.trees.forEach((source, index) => {
-      const distance = Math.hypot(world.x - source.x, world.y - source.y)
-      if (scenerySquareContains(TREE_SIZE / 2, source, world.x - source.x, world.y - source.y, margin)) candidates.push({ type: 'tree', index, source, distance })
-    })
-    editor.scenery.forEach((source, index) => {
-      if (!sceneryKindBelongsToEnvironment(source.kind, editor.environmentId)) return
-      const radius = art[source.kind]?.radius ?? 0
-      const distance = Math.hypot(world.x - source.x, world.y - source.y)
-      if (scenerySquareContains(radius, source, world.x - source.x, world.y - source.y, margin)) candidates.push({ type: 'prop', index, source, distance })
-    })
-    // Trees are drawn after themed props, and later items win an exact tie.
-    candidates.sort((a, b) => a.distance - b.distance || (a.type === b.type ? b.index - a.index : a.type === 'tree' ? -1 : 1))
-    const hit = candidates[0]
+    const hit = findSceneryHit(editor, world, this.dependencies.camera.zoom)
     this.sceneryGesture = {
       type: hit?.type ?? 'empty',
       index: hit?.index ?? -1,
       source: hit?.source,
       environmentId: editor.environmentId,
       choice,
+      variant: this.dependencies.sceneryVariant?.(),
+      copy: this.dependencies.sceneryCopy?.(),
       start: { x: pointer.x, y: pointer.y },
       offset: hit
         ? { x: world.x - hit.source.x, y: world.y - hit.source.y }
@@ -537,13 +511,17 @@ export class EditorInputController {
   private updateSceneryGesture(pointer: PointerSample): void {
     const gesture = this.sceneryGesture
     if (!gesture || !this.sceneryGestureValid()) return
-    if (Math.hypot(pointer.x - gesture.start.x, pointer.y - gesture.start.y) >= 6) gesture.dragging = true
+    if (Math.hypot(pointer.x - gesture.start.x, pointer.y - gesture.start.y) >= SCENERY_DRAG_SCREEN_PIXELS) gesture.dragging = true
     const world = this.worldPosition(pointer)
     gesture.position = { x: world.x - gesture.offset.x, y: world.y - gesture.offset.y }
   }
 
   private commitSceneryGesture(gesture: SceneryGesture): void {
     this.sceneryGesture = undefined
+    if (gesture.copy) {
+      this.commitSceneryCopy(gesture, gesture.copy)
+      return
+    }
     if (gesture.choice === 'erase-scenery') {
       this.commitSceneryErase(gesture)
       return
@@ -553,8 +531,22 @@ export class EditorInputController {
       return
     }
     if (gesture.type === 'empty' && gesture.dragging) return
-    if (gesture.type === 'empty') this.dependencies.onScenerySelected?.(null)
+    if (gesture.type === 'empty' && this.dependencies.inspectingScenery?.()) {
+      this.dependencies.onScenerySelected?.(null)
+      return
+    }
     this.commitSceneryPlacement(gesture, gesture.choice)
+  }
+
+  private commitSceneryCopy(gesture: SceneryGesture, copy: NonNullable<SceneryGesture['copy']>): void {
+    if (gesture.dragging) return
+    if (gesture.type !== 'empty') {
+      this.dependencies.onScenerySelected?.({ type: gesture.type, index: gesture.index })
+      return
+    }
+    // Undo or another edit can occupy the destination while the tap is held.
+    if (findSceneryHit(this.dependencies.editor(), gesture.position, this.dependencies.camera.zoom)) return
+    if (this.validateSceneryPosition(gesture.position)) this.dependencies.dispatch(copySceneryPlacement(copy, gesture.position))
   }
 
   private commitSceneryErase(gesture: SceneryGesture): void {
@@ -567,15 +559,23 @@ export class EditorInputController {
     gesture: SceneryGesture,
     choice: Exclude<EditorSceneryChoice, 'erase-scenery'>,
   ): void {
-    const rejection = treePlacementRejection(this.dependencies.editor().terrain, gesture.position)
-    if (rejection || !isSceneryPosition(gesture.position)) {
-      this.dependencies.onRejected?.(rejection ?? INVALID_SCENERY_POSITION_REJECTION)
+    if (!this.validateSceneryPosition(gesture.position)) return
+    if (gesture.type !== 'empty') {
+      const type = gesture.type === 'tree' ? 'move-tree' : 'move-scenery-prop'
+      this.dependencies.dispatch({ type, index: gesture.index, position: gesture.position })
+      if (this.dependencies.inspectingScenery?.()) {
+        this.dependencies.onScenerySelected?.({ type: gesture.type, index: gesture.index })
+      }
       return
     }
-    if (gesture.type === 'tree') this.dependencies.dispatch({ type: 'move-tree', index: gesture.index, position: gesture.position })
-    else if (gesture.type === 'prop') this.dependencies.dispatch({ type: 'move-scenery-prop', index: gesture.index, position: gesture.position })
-    else if (choice === 'tree') this.dependencies.dispatch({ type: 'add-tree', tree: gesture.position })
-    else this.dependencies.dispatch({ type: 'add-scenery-prop', prop: { kind: choice, ...gesture.position } })
+    this.dependencies.dispatch(sceneryPlacement(choice, gesture.position, gesture.variant))
+  }
+
+  private validateSceneryPosition(position: Vector2): boolean {
+    const rejection = treePlacementRejection(this.dependencies.editor().terrain, position)
+    if (!rejection && isSceneryPosition(position)) return true
+    this.dependencies.onRejected?.(rejection ?? INVALID_SCENERY_POSITION_REJECTION)
+    return false
   }
 
   terrainCellPreview(): TerrainCellPreview | null {
@@ -900,14 +900,14 @@ export class EditorInputController {
 
   private applyTreeTool(pointer: PointerSample, world: Vector2, phase: 'down' | 'move'): void {
     if (this.dependencies.sceneryChoice) {
-      if (phase === 'down') this.beginSceneryGesture(pointer, world)
+      if (phase === 'down') this.beginSceneryGesture(pointer, world, this.dependencies.sceneryChoice())
       else this.updateSceneryGesture(pointer)
       return
     }
     if (phase !== 'down') return
     const rejection = treePlacementRejection(this.dependencies.editor().terrain, world)
     if (rejection) this.dependencies.onRejected?.(rejection)
-    else if (!this.dependencies.sceneryChoice) this.dependencies.dispatch({ type: 'add-tree', tree: world })
+    else this.dependencies.dispatch({ type: 'add-tree', tree: world })
   }
 
   private applyStartTool(world: Vector2, phase: 'down' | 'move'): void {

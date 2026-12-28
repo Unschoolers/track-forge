@@ -1,3 +1,4 @@
+import { SceneryView } from '@/presentation/environments/sceneryView'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Vector2 } from '@/domain/model'
@@ -5,7 +6,7 @@ import type { SceneryProp, SceneryPropKind, TrackEnvironmentId } from '@/domain/
 import { groundViewportBounds, GROUND_TILE_SIZE, type GroundViewport } from '@/presentation/environments/groundTexture'
 import { buildSceneryRenderPlan, type SceneryBitmapSprite } from '@/presentation/environments/sceneryPresentation'
 import type { SceneryPrimitive } from '@/presentation/environments/types'
-import { getSceneryAtlas, sceneryPropSpriteKind, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
+import { getSceneryAtlas, propSpriteKind, sceneryAtlasCell, sceneryPropSpriteKind, type PropSpriteKind, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
 import { registerShadowAtlas, sceneryShadowCenter } from './sceneryShadowAtlas'
 import { registerSceneryFrame } from './sceneryAtlasTexture'
 
@@ -18,22 +19,43 @@ const isBuilding = (kind: SceneryPropKind): boolean => kind === 'city-house' || 
 interface SceneryPreview { index: number; position: Vector2; rotation?: number }
 
 function previewProps(props: readonly SceneryProp[], preview: SceneryPreview) {
-  if (!props[preview.index]) return props
+  const original = props[preview.index]
+  if (!original) return { shown: props, appearanceFor: sceneryPropSpriteKind }
   const rotation = preview.rotation === undefined ? {} : { rotation: preview.rotation }
-  return props.map((prop, index) => index === preview.index ? { ...prop, ...preview.position, ...rotation } : prop)
+  const moved = { ...original, ...preview.position, ...rotation }
+  const shown = props.map((prop, index) => index === preview.index ? moved : prop)
+  const appearanceFor = (prop: SceneryProp) => sceneryPropSpriteKind(prop === moved ? original : prop)
+  return { shown, appearanceFor }
+}
+
+function directedSheets(props: readonly SceneryProp[]): Iterable<PropSpriteKind> {
+  const frames = new Map<string, PropSpriteKind>()
+  for (const { kind, facing } of props) {
+    if (!facing) continue
+    for (const frame of [kind, propSpriteKind(kind, 1, 'west')]) {
+      const { atlas } = sceneryAtlasCell(frame)
+      if (!frames.has(atlas.id)) frames.set(atlas.id, frame)
+    }
+  }
+  return frames.values()
 }
 
 /** Caches an overscanned world-space window until its tile boundary changes. */
 export class SceneryRenderer {
+  private readonly sceneryView = new SceneryView()
   private key = ''
   private props: readonly SceneryProp[] | undefined
   private readonly shadows: Phaser.GameObjects.Image[] = []
   private readonly sprites: Phaser.GameObjects.Image[] = []
+  private readonly uprightSprites: Phaser.GameObjects.Image[] = []
+  private uprightRotation = 0
+  private warmed?: { source: readonly SceneryProp[]; night: boolean }
 
   constructor(private readonly graphics: Phaser.GameObjects.Graphics, private readonly resolveBitmap: SceneryBitmapResolver = resolveAtlas,
     private readonly foreground?: Phaser.GameObjects.Graphics, private readonly material: SurfaceWeathering = 'none') {}
 
-  render(view: GroundViewport, environmentId: TrackEnvironmentId, props: readonly SceneryProp[], night: boolean, preview?: SceneryPreview): void {
+  render(view: GroundViewport, environmentId: TrackEnvironmentId, source: readonly SceneryProp[], night: boolean, preview?: SceneryPreview): void {
+    const props = this.sceneryView.project(source, view.rotation)
     const bounds = groundViewportBounds(view)
     const left = Math.floor(bounds.left / GROUND_TILE_SIZE) - 1
     const top = Math.floor(bounds.top / GROUND_TILE_SIZE) - 1
@@ -41,13 +63,12 @@ export class SceneryRenderer {
     const bottom = Math.ceil(bounds.bottom / GROUND_TILE_SIZE) + 1
     const drag = preview ? `${preview.index}:${preview.position.x}:${preview.position.y}:${preview.rotation}` : ''
     const key = `${environmentId}:${night}:${left}:${top}:${right}:${bottom}:${drag}`
-    if (this.key === key && this.props === props) return
-    const shown = preview ? previewProps(props, preview) : props
-    const original = preview && props[preview.index]
-    const moved = preview && shown[preview.index]
-    const appearanceFor = original && moved
-      ? (prop: SceneryProp) => sceneryPropSpriteKind(prop === moved ? original : prop)
-      : sceneryPropSpriteKind
+    if (this.key === key && this.props === props) {
+      this.updateUprightRotation(0 - view.rotation)
+      return
+    }
+    this.warmSceneryViews(source, night)
+    const { shown, appearanceFor } = preview ? previewProps(props, preview) : { shown: props, appearanceFor: sceneryPropSpriteKind }
     const silhouettes = !night && this.resolveBitmap === resolveAtlas
     const plan = buildSceneryRenderPlan(environmentId, shown, night ? 'night' : 'day', { bounds: {
       left: left * GROUND_TILE_SIZE, top: top * GROUND_TILE_SIZE,
@@ -56,12 +77,40 @@ export class SceneryRenderer {
     // Invalidate the previous cache as soon as its graphics are about to change.
     this.key = ''
     this.props = undefined
+    this.uprightSprites.length = 0
+    this.uprightRotation = 0 - view.rotation
     this.drawPrimitives(this.graphics, plan.primitives)
     if (this.foreground) this.drawPrimitives(this.foreground, plan.foregroundPrimitives)
     this.renderShadows(silhouettes ? plan.sprites : [])
     this.renderSprites(plan.sprites, night)
     this.key = key
     this.props = props
+  }
+
+  // Prepare only the directed families in this race, including unseen sides.
+  // Otherwise the first corner can trigger a synchronous lighting bake.
+  private warmSceneryViews(source: readonly SceneryProp[], night: boolean): void {
+    if (!this.foreground || !this.sceneryView.hasDirections || this.resolveBitmap !== resolveAtlas) return
+    if (this.warmed?.source === source && this.warmed.night === night) return
+    const scene = this.graphics.scene
+    for (const frame of directedSheets(source)) {
+      const atlas = getSceneryAtlas(frame, night)
+      if (!atlas) return
+      registerSceneryFrame(scene, frame, night, this.material)
+      if (!night) registerShadowAtlas(scene, atlas)
+    }
+    this.warmed = { source, night }
+  }
+
+  private updateUprightRotation(rotation: number): void {
+    if (this.uprightSprites.length === 0 || this.uprightRotation === rotation) return
+    for (let index = 0; index < this.uprightSprites.length; index++) this.uprightSprites[index]?.setRotation(rotation)
+    this.uprightRotation = rotation
+  }
+
+  private orientSprite(sprite: Phaser.GameObjects.Image, prop: SceneryBitmapSprite): void {
+    sprite.setFlipX(prop.mirrored).setRotation(prop.upright ? this.uprightRotation : prop.rotation)
+    if (prop.upright) this.uprightSprites.push(sprite)
   }
 
   private renderSprites(sprites: readonly SceneryBitmapSprite[], night: boolean): void {
@@ -93,7 +142,9 @@ export class SceneryRenderer {
       sprite = this.graphics.scene.add.image(prop.x, prop.y, key, prop.frame).setDepth(this.graphics.depth)
       this.shadows.push(sprite)
     }
-    return sprite.setTexture(key, prop.frame).setRotation(prop.rotation)
+    sprite.setTexture(key, prop.frame)
+    this.orientSprite(sprite, prop)
+    return sprite
   }
 
   private spriteFrame(prop: SceneryBitmapSprite, night: boolean) {
@@ -122,7 +173,8 @@ export class SceneryRenderer {
     }
     if (frame) sprite.setTexture(texture, frame)
     else sprite.setTexture(texture)
-    sprite.setPosition(prop.x, prop.y).setDisplaySize(prop.size, prop.size).setRotation(prop.rotation)
+    sprite.setPosition(prop.x, prop.y).setDisplaySize(prop.size, prop.size)
+    this.orientSprite(sprite, prop)
   }
 
   private drawPrimitives(graphics: Phaser.GameObjects.Graphics, primitives: readonly SceneryPrimitive[]): void {
@@ -154,6 +206,7 @@ export class SceneryRenderer {
   destroy(): void {
     for (const shadow of this.shadows.splice(0)) shadow.destroy()
     for (const sprite of this.sprites.splice(0)) sprite.destroy()
+    this.uprightSprites.length = 0
     this.key = ''
     this.props = undefined
   }

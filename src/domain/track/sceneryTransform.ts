@@ -2,6 +2,22 @@
 export interface SceneryTransform {
   readonly rotation?: number
   readonly scale?: number
+  readonly variant?: SceneryVariant
+  readonly facing?: SceneryFacing
+}
+
+export const SCENERY_VARIANTS = [1, 2, 3, 4] as const
+export type SceneryVariant = (typeof SCENERY_VARIANTS)[number]
+export const SCENERY_FACINGS = ['south', 'west', 'north', 'east'] as const
+export type SceneryFacing = (typeof SCENERY_FACINGS)[number]
+
+export const DIRECTIONAL_PROP_KINDS = [
+  'city-house', 'city-bus-stop', 'city-building', 'city-trash-bin', 'kids-teddy', 'kids-dinosaur', 'kids-blocks',
+] as const
+export type DirectionalPropKind = (typeof DIRECTIONAL_PROP_KINDS)[number]
+
+export function isDirectionalPropKind(kind: unknown): kind is DirectionalPropKind {
+  return DIRECTIONAL_PROP_KINDS.some(candidate => candidate === kind)
 }
 
 export const GRASS_SHRUB_RADIUS = 31
@@ -19,6 +35,27 @@ export function normalizeSceneryTransform(item: { readonly rotation?: unknown; r
     ...(rotation && rotation !== 360 ? { rotation } : {}),
     ...(scale !== undefined && scale !== 1 ? { scale } : {}),
   }
+}
+
+export function isSceneryVariant(value: unknown): value is SceneryVariant {
+  return SCENERY_VARIANTS.some(variant => variant === value)
+}
+
+export function authoredSceneryFacing(kind: unknown, value: unknown): SceneryFacing | undefined {
+  return isDirectionalPropKind(kind) ? SCENERY_FACINGS.find(facing => facing === value) : undefined
+}
+
+/** Validate editor commands while keeping appearance out of the replay decoder. */
+export function normalizeAuthoredSceneryTransform(
+  item: Readonly<Partial<Record<keyof SceneryTransform, unknown>>>, kind?: string,
+): SceneryTransform | undefined {
+  const transform = normalizeSceneryTransform(item)
+  if (!transform) return undefined
+  const { variant } = item
+  if (variant !== undefined && !isSceneryVariant(variant)) return undefined
+  const facing = authoredSceneryFacing(kind, item.facing)
+  if (item.facing !== undefined && facing === undefined) return undefined
+  return { ...transform, ...(variant !== undefined ? { variant } : {}), ...(facing !== undefined ? { facing } : {}) }
 }
 
 export function sceneryScale(item: SceneryTransform): number {
