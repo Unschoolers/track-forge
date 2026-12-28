@@ -50,15 +50,18 @@ function blocks(feature: ZoneItem['feature'], names: readonly string[]): ZoneSpe
 // The sample sizes sit inside the production recipes' world-size ranges.
 const ZONE_SAMPLES = {
   forest: { label: 'Forest', specimens: [
+    { label: 'Birch', feature: 'birch', size: 76, variant: 1 },
     { label: 'Spring canopy', feature: 'tree', size: 84, variant: 3 },
     { label: 'Wildflowers', feature: 'flowers', size: 32, variant: 0 },
     { label: 'Fallen log', feature: 'log', size: 46, variant: 2 },
   ] },
   'dark-forest': { label: 'Dark forest', specimens: [
+    { label: 'Pine grove', feature: 'pine', size: 100, variant: 2 },
     { label: 'Mature canopy', feature: 'tree', size: 94, variant: 2 },
     { label: 'Undergrowth', feature: 'shrub', size: 35, variant: 1 },
   ] },
   rocky: { label: 'Rocky wilderness', specimens: [
+    { label: 'Folded ridge', feature: 'outcrop', size: 92, variant: 2 },
     { label: 'Mossy boulder', feature: 'boulder', size: 52, variant: 0 },
     { label: 'Loose stones', feature: 'stones', size: 28, variant: 1 },
   ] },

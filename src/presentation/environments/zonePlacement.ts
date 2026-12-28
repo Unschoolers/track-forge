@@ -1,3 +1,4 @@
+import { HABITAT_RULES, type HabitatFeature, meadowHabitat } from './meadowHabitat'
 import { type Frontage, frontageStyle, streetFrontages, HOUSE_STYLES } from './streetFrontages'
 import { distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
@@ -23,7 +24,7 @@ export interface ZoneItem extends Vector2 {
   readonly phase: number
 }
 
-type ZoneFeature = 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
+type ZoneFeature = HabitatFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
   | 'old-town-block' | 'downtown-block' | 'freight-block' | 'city-bench' | 'city-festival'
 
 interface ZoneRule {
@@ -63,23 +64,8 @@ const CITY_ANCHOR_JITTER = 3
 const EMPTY_PLAN: readonly ZoneItem[] = []
 const CARDINAL_CELLS: readonly Vector2[] = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }]
 
-const ZONE_RULES: Readonly<Record<ZoneKind, readonly ZoneRule[]>> = {
-  forest: [
-    { feature: 'tree', chance: 0.65, edgeChance: 0.39, minSize: 65, maxSize: 98 },
-    { feature: 'shrub', chance: 0.66, edgeChance: 0.78, minSize: 29, maxSize: 48 },
-    { feature: 'flowers', chance: 0.28, edgeChance: 0.69, minSize: 19, maxSize: 38 },
-    { feature: 'log', chance: 0.12, minSize: 35, maxSize: 55 },
-  ],
-  'dark-forest': [
-    { feature: 'tree', chance: 0.92, edgeChance: 0.64, minSize: 78, maxSize: 108, spacing: 0.18 },
-    { feature: 'shrub', chance: 0.67, edgeChance: 0.76, minSize: 28, maxSize: 42 },
-    { feature: 'flowers', chance: 0.08, edgeChance: 0.22, minSize: 17, maxSize: 31 },
-    { feature: 'log', chance: 0.21, minSize: 35, maxSize: 54 },
-  ],
-  rocky: [
-    { feature: 'boulder', chance: 0.72, minSize: 20, maxSize: 64 },
-    { feature: 'stones', chance: 0.90, minSize: 15, maxSize: 35 },
-  ],
+const LEDGE_ANGLE = .39
+const ZONE_RULES = {
   wetlands: [
     { feature: 'reeds', chance: 0.94, minSize: 32, maxSize: 56 },
     { feature: 'lilies', chance: 0.63, minSize: 24, maxSize: 42 },
@@ -105,7 +91,7 @@ const ZONE_RULES: Readonly<Record<ZoneKind, readonly ZoneRule[]>> = {
     { feature: 'shrub', chance: .44, edgeChance: .61, minSize: 28, maxSize: 38 },
     { feature: 'flowers', chance: .23, minSize: 24, maxSize: 35 },
   ],
-}
+} as const satisfies Partial<Record<ZoneKind, readonly ZoneRule[]>>
 
 const CITY_SPECTATORS: readonly ZoneRule[] = [
   ...ZONE_RULES.spectators,
@@ -116,6 +102,9 @@ const CITY_SPECTATORS: readonly ZoneRule[] = [
 // interleave without putting trunks, roots or rock bases on the same point.
 const BUILDING: FeatureLayout = { spacing: .49, surface: 'land', surfaceReach: .64, rotation: 0, priority: 4, gridAligned: true }
 const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
+  pine: { spacing: .17, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
+  birch: { spacing: .21, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
+  outcrop: { spacing: .16, surface: 'land', surfaceReach: .46, rotation: .12, priority: 3 },
   tree: { spacing: 0.24, surface: 'land', surfaceReach: 0.13, rotation: 0.28, priority: 2 },
   shrub: { spacing: 0.24, surface: 'land', surfaceReach: 0.29, rotation: 0.52, priority: 1 },
   flowers: { spacing: 0.18, surface: 'land', surfaceReach: 0.30, rotation: 0.7, priority: 0 },
@@ -132,7 +121,7 @@ const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
   'city-festival': { spacing: .41, surface: 'land', surfaceReach: .48, rotation: 0, priority: 0, gridAligned: true },
 }
 
-const ALL_ZONE_RULES = [...Object.values(ZONE_RULES).flat(), ...CITY_SPECTATORS]
+const ALL_ZONE_RULES = [...HABITAT_RULES, ...Object.values(ZONE_RULES).flat(), ...CITY_SPECTATORS]
 export const MAX_ZONE_ITEM_SIZE = Math.max(...ALL_ZONE_RULES.map(rule =>
   rule.maxSize * (rule.feature === 'crowd' ? MAX_CROWD_GROWTH : 1)))
 
@@ -140,7 +129,7 @@ function maxSpacingRadius(rules: readonly ZoneRule[]): number {
   return Math.max(...rules.map(rule => rule.maxSize * FEATURE_LAYOUTS[rule.feature].spacing))
 }
 const MEADOW_MAX_SPACING = maxSpacingRadius([
-  ...ZONE_RULES.forest, ...ZONE_RULES['dark-forest'], ...ZONE_RULES.rocky, ...ZONE_RULES.wetlands, ...ZONE_RULES.spectators,
+  ...HABITAT_RULES, ...ZONE_RULES.wetlands, ...ZONE_RULES.spectators,
 ])
 const CITY_MAX_SPACING = maxSpacingRadius([
   ...ZONE_RULES['city-old-town'], ...ZONE_RULES['city-downtown'], ...ZONE_RULES['city-industrial'], ...ZONE_RULES['city-park'], ...CITY_SPECTATORS,
@@ -184,7 +173,7 @@ function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: 
   const { x, y } = lot ?? locationInCell(cell, rule, random)
   const scale = lot && lot.setback < DEEP_LOT ? NEAR_SCALE : 1
   const size = scale * (rule.minSize + random() * (rule.maxSize - rule.minSize))
-  const angle = (random() - HALF) * (rotation + rotation)
+  const angle = (random() - HALF) * (rotation + rotation) + (feature === 'outcrop' ? LEDGE_ANGLE : 0)
   const variant = buildingVariant(cell, feature, lot, random())
   const phase = random()
   return { x, y, item: { x, y, kind: cell.kind, feature, size, angle, variant, phase }, spacing: size * (rule.spacing ?? spacing), priority: priority + random(), densityRoll }
@@ -291,6 +280,12 @@ function streetLots(geometry: TrackGeometry) {
   }
 }
 
+function rulesFor(cell: ZoneCell, edge: boolean, city: boolean): readonly ZoneRule[] {
+  if (city && cell.kind === 'spectators') return CITY_SPECTATORS
+  if (cell.kind === 'forest' || cell.kind === 'dark-forest' || cell.kind === 'rocky') return meadowHabitat(cell, edge)
+  return ZONE_RULES[cell.kind]
+}
+
 function collectCandidates(
   index: ZoneCellIndex, cells: Iterable<ZoneCell>, constrain: ReturnType<typeof constrainCandidates>, lots: ReturnType<typeof streetLots> | undefined,
 ) {
@@ -298,7 +293,7 @@ function collectCandidates(
   const candidates: Candidate[] = []
   for (const cell of cells) {
     const edge = isZoneEdge(cell, index)
-    const rules = lots && cell.kind === 'spectators' ? CITY_SPECTATORS : ZONE_RULES[cell.kind]
+    const rules = rulesFor(cell, edge, Boolean(lots))
     rules.forEach((rule, ruleIndex) => {
       const lot = rule.gridPeriod && lots ? lots(cell) : undefined
       if (lot === false) return

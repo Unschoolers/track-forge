@@ -29,7 +29,7 @@ const HEIGHT = {
   tree: 24, shrub: 10, flowers: 5, boulder: 14, log: 6,
 }
 const THUMBNAILS = {
-  forest: 'tree', 'dark-forest': 'tree', rocky: 'boulder', wetlands: 'lilies', spectators: 'crowd',
+  forest: 'tree', 'dark-forest': 'pine', rocky: 'outcrop', wetlands: 'lilies', spectators: 'crowd',
   'city-old-town': 'old-town-block', 'city-downtown': 'downtown-block', 'city-industrial': 'freight-block', 'city-park': 'city-bench',
 } as const satisfies Record<ZoneKind, ZoneItem['feature']>
 
@@ -113,7 +113,7 @@ function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: S
 
 function stampPixels(feature: ZoneItem['feature']): number {
   if (feature === 'tree' || feature.endsWith('-block')) return STAMP.canopy
-  if (feature === 'crowd' || feature === 'boulder') return STAMP.large
+  if (feature === 'crowd' || feature === 'boulder' || feature === 'pine' || feature === 'birch' || feature === 'outcrop') return STAMP.large
   return STAMP.small
 }
 

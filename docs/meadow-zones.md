@@ -4,9 +4,9 @@ Open **Tools → Zones** on a Meadow track. Pick a swatch, a brush size and a de
 
 | Swatch | What appears | Where to paint |
 | --- | --- | --- |
-| Forest | Sunlit trees, flowering canopies, shrubs, logs and wildflowers | Dry land |
-| Dark | Taller, tightly grouped trees with cool shadows and less flowering undergrowth | Dry land |
-| Rocks | Mossy boulders, scree and small stones | Dry land |
+| Forest | Groves of birch, pine and flowering broadleaf trees with shrubs, logs and wildflowers | Dry land |
+| Dark | Taller pine and broadleaf groups with cool shadows, birch fringes and less flowering undergrowth | Dry land |
+| Rocks | Folded rock shelves with moss, boulders, scree and small stones | Dry land |
 | Marsh | Reeds along the shore and floating lily pads | Across an existing water edge |
 | Fans | Groups jumping and cheering in place, facing the nearest road or split arm | Beside roads |
 | Erase | Reveals all painted cells and clears the ones under the brush | Any painted area |
@@ -45,6 +45,17 @@ For 120 Hz, record cold and warm starts and sustained driving across painted are
 
 Cityscape uses the same deterministic painted cells and renderer, with Old
 Town, Downtown, Industrial/Harbor, Urban Park and Race Festival recipes.
+
+| Swatch | What appears |
+| --- | --- |
+| Old Town | Eight residential designs including stepped gables, corner turrets, courtyard houses and ground-floor shops |
+| Downtown | Commercial blocks with a stepped tower, curved glass tower, rooftop helipad or paired office buildings |
+| Industrial & Harbor | Depots, sawtooth factories, silo clusters and refineries beside marked loading bays |
+| Urban Park | Canopy trees, shrubs, benches and flowers |
+| Race Festival | Spectators and flags close to the road |
+
+Paint a broad band along the road. Building centers follow two rows offset by 125 and 240 world units on each side of the road and its splits. Spacing follows the length of each offset curve so the outside of a turn fits additional addresses. Farther from the road, buildings use a regular grid. Manual scenery takes priority. Bins and shelters are available as manual props. Cityscape shorelines have a stone quay with steel edging and fenders. The marker lights reflect at night on open water.
+
 Only the active environment's paint and zone layer is visible. Switching
 between environments warns when hiding existing artwork; it never converts
 or deletes the other environment's artwork. The optional

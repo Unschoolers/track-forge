@@ -38,6 +38,7 @@ const cells = Array.from({ length: 64 }, (_, index) => ({
 
 // Keep this list exhaustive. New art must join the normal-map audit or supply analytic relief.
 const coverage = {
+  pine: 'analytic', birch: 'analytic', outcrop: 'analytic',
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
   'old-town-block': 'analytic', 'downtown-block': 'analytic', 'freight-block': 'analytic',

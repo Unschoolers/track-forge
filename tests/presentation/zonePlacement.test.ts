@@ -39,18 +39,19 @@ it('skips missing zones and deterministically composes layers on signed grid coo
   const a = planZones(cells, empty, [], [])
   expect(planZones([], empty, [], [])).toEqual([])
   expect(planZones(cells.toReversed(), empty, [], [])).toEqual(a)
-  expect(features(a)).toEqual(['flowers', 'log', 'shrub', 'tree'])
+  expect(features(a)).toEqual(['birch', 'flowers', 'log', 'pine', 'shrub', 'tree'])
   expect(a.every(item => item.x < 0 && item.y < 0 && item.variant >= 0 && item.variant < 4 && item.phase >= 0 && item.phase < 1)).toBe(true)
   expect(a.every(item => cells.some(cell => distance(cell, cellOf(item)) === 0))).toBe(true)
-  expect(a.at(-1)?.feature).toBe('tree')
+  expect(['tree', 'birch', 'pine']).toContain(a.at(-1)?.feature)
   expect(planZones(cells.map(cell => ({ ...cell, seed: 74 })), empty, [], [])).not.toEqual(a)
 })
 
 it('makes dark woodland taller and denser, with fewer flowers', () => {
   const forest = planZones(grid('forest', 0, 0, 16, 16), empty, [], [])
   const dark = planZones(grid('dark-forest', 0, 0, 16, 16), empty, [], [])
-  const forestTrees = forest.filter(item => item.feature === 'tree')
-  const darkTrees = dark.filter(item => item.feature === 'tree')
+  const isTree = (item: ZoneItem) => ['tree', 'birch', 'pine'].includes(item.feature)
+  const forestTrees = forest.filter(isTree)
+  const darkTrees = dark.filter(isTree)
   const mean = (items: readonly ZoneItem[]) => items.reduce((total, item) => total + item.size, 0) / items.length
   expect(darkTrees.length).toBeGreaterThan(forestTrees.length)
   expect(mean(darkTrees)).toBeGreaterThan(mean(forestTrees))
@@ -61,7 +62,7 @@ it('composes boulders and stones, respects density, and limits the reach of a ce
   const cells = grid('rocky', -10, -10, 20, 20)
   const baseline = planZones(cells, empty, [], [])
   const light = planZones(cells.map(cell => ({ ...cell, density: 20 })), empty, [], [])
-  expect(features(baseline)).toEqual(['boulder', 'stones'])
+  expect(features(baseline)).toEqual(['boulder', 'outcrop', 'stones'])
   expect(light.length).toBeLessThan(baseline.length / 2)
   expect(new Set(baseline.filter(item => item.feature === 'boulder').map(item => Math.round(item.size))).size).toBeGreaterThan(30)
   const edited = planZones(cells.map(cell => cell.x === 0 && cell.y === 0 ? { ...cell, seed: 19, kind: 'forest' } : cell), empty, [], [])
@@ -258,7 +259,6 @@ it('composes urban districts with eight old-town and four other block variants',
     })).toBe(true)
   }
 })
-
 
 it('aligns street blocks to road frontages and keeps each lot style stable', () => {
   const cells = grid('city-old-town', -16, -16, 32, 32)
