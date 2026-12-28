@@ -44,17 +44,18 @@ function* bakeGround(textures: RaceAtlasTextureManager, job: PaintJob, keys: str
   })
   const plan = paintAtlasPlan(paint.length, hd)
   const layer = paintSurface(plan.resolution)
-  const composite = paintSurface(plan.resolution)
   yield* bakeRacePages({
     textures, keys, entries: paint, plan,
     bake(chunk, size) {
       const cell = cells[index(chunk.x, chunk.y)]
       if (!cell) throw new Error('Missing decoration cell')
       repaintGroundPaintTile(layer, { chunk, paint, night, wet })
-      composite.clearRect(0, 0, size, size)
-      composite.drawImage(cell, 0, 0, size, size)
-      composite.drawImage(layer.canvas, 0, 0)
-      return composite.canvas
+      // The brush layer already contains the final premultiplied colour.
+      // Place the clipped decoration underneath it in the same scratch buffer.
+      layer.globalCompositeOperation = 'destination-over'
+      layer.drawImage(cell, 0, 0, size, size)
+      layer.globalCompositeOperation = 'source-over'
+      return layer.canvas
     },
     register: ({ x, y }, frame) => painted.set(`${x}:${y}`, frame),
   })

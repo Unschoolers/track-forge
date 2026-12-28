@@ -11,73 +11,6 @@ export interface SceneryFrame {
   readonly frame: string
 }
 
-const BLUE = 2
-const ALPHA = 3
-const CHANNELS = 4
-const BYTE_MAX = 255
-const RED_LUMA = .2126
-const GREEN_LUMA = .7152
-const BLUE_LUMA = .0722
-const SCENERY_LIGHT_SAMPLE_OFFSET = 3
-const SCENERY_ALPHA_LIGHT_WEIGHT = 0.55
-const SCENERY_DETAIL_LIGHT_WEIGHT = 0.18
-const SCENERY_BRIGHTNESS_RESPONSE = 0.16
-const SCENERY_COLOR_SEPARATION = 0.12
-
-function luminance(data: Uint8ClampedArray, index: number): number {
-  return (data[index] ?? 0) * RED_LUMA + (data[index + 1] ?? 0) * GREEN_LUMA + (data[index + BLUE] ?? 0) * BLUE_LUMA
-}
-
-function sampleIndex(x: number, y: number, width: number): number {
-  return (y * width + x) * CHANNELS
-}
-
-/** Bakes a restrained upper-left edge light and opposing crevice shade into
- * each transparent sprite cell. This runs only while the atlas is registered. */
-export function shadeSceneryPixels(data: Uint8ClampedArray, width: number, height: number, cellSize: number): void {
-  const source = data.slice()
-  for (let y = 0; y < height; y++) {
-    const cellTop = Math.floor(y / cellSize) * cellSize
-    const cellBottom = Math.min(height - 1, cellTop + cellSize - 1)
-    const northY = Math.max(cellTop, y - SCENERY_LIGHT_SAMPLE_OFFSET)
-    const southY = Math.min(cellBottom, y + SCENERY_LIGHT_SAMPLE_OFFSET)
-    for (let x = 0; x < width; x++) {
-      const index = sampleIndex(x, y, width)
-      const alpha = source[index + ALPHA] ?? 0
-      if (alpha === 0) continue
-      const cellLeft = Math.floor(x / cellSize) * cellSize
-      const cellRight = Math.min(width - 1, cellLeft + cellSize - 1)
-      const westX = Math.max(cellLeft, x - SCENERY_LIGHT_SAMPLE_OFFSET)
-      const eastX = Math.min(cellRight, x + SCENERY_LIGHT_SAMPLE_OFFSET)
-      const northWest = sampleIndex(westX, northY, width)
-      const southEast = sampleIndex(eastX, southY, width)
-      const alphaResponse = ((source[southEast + ALPHA] ?? 0) - (source[northWest + ALPHA] ?? 0)) / BYTE_MAX
-      const detailResponse = (luminance(source, northWest) - luminance(source, southEast)) / BYTE_MAX
-      const response = alphaResponse * SCENERY_ALPHA_LIGHT_WEIGHT + detailResponse * SCENERY_DETAIL_LIGHT_WEIGHT
-      const brightness = 1 + response * SCENERY_BRIGHTNESS_RESPONSE
-      const color = response * SCENERY_COLOR_SEPARATION
-      data[index] = (data[index] ?? 0) * (brightness + color)
-      data[index + 1] = (data[index + 1] ?? 0) * brightness
-      data[index + BLUE] = (data[index + BLUE] ?? 0) * (brightness - color)
-    }
-  }
-}
-
-function daylightAtlas(atlas: SceneryAtlasSource): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  const width = 'naturalWidth' in atlas.source ? atlas.source.naturalWidth : atlas.source.width
-  const height = 'naturalHeight' in atlas.source ? atlas.source.naturalHeight : atlas.source.height
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d', { willReadFrequently: true })
-  if (!context) throw new Error(`Could not bake scenery daylight atlas ${atlas.id}`)
-  context.drawImage(atlas.source, 0, 0)
-  const pixels = context.getImageData(0, 0, width, height)
-  shadeSceneryPixels(pixels.data, width, height, SCENERY_SPRITE_SIZE)
-  context.putImageData(pixels, 0, 0)
-  return canvas
-}
-
 /** Transform the same procedural snow material, not the authored sprite. */
 export function snowSceneryTransform(index: number): SnowDepositTransform {
   const random = createRainRandom(0x9e3779b9 ^ 0x85ebca6b ^ Math.imul(index + 1, 0xc2b2ae35))
@@ -94,7 +27,8 @@ export function snowSceneryTransform(index: number): SnowDepositTransform {
 export function registerSceneryAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSource, night: boolean, material: SurfaceWeathering = 'none'): string {
   const key = `trackforge-scenery-atlas-${atlas.id}-${night ? 'night' : 'day'}${material === 'none' ? '' : `-${material}`}`
   if (scene.textures.exists(key)) return key
-  const baked = material === 'none' ? (night ? atlas.source : daylightAtlas(atlas)) : weatheredAtlas(atlas, material, night)
+  // Normal relief and rim tint are baked into the shipped sheets offline.
+  const baked = material === 'none' ? atlas.source : weatheredAtlas(atlas, material, night)
   return registerAtlasFrames(scene, { ...atlas, source: baked }, key, SCENERY_SPRITE_SIZE)
 }
 

@@ -11,27 +11,34 @@ export interface GroundSunConfig {
   readonly ambient: number
 }
 
+const RGBA = 4
+const BLUE = 2
+const NORMAL_ZERO = 128
+const NORMAL_UP = 255
+const SUN_SLOPE = 1.55
 const GROUND_SUN_COLOR_SEPARATION = 0.36
 
 export function shadeGroundPixels(diffuse: Uint8ClampedArray, normals: Uint8ClampedArray, config: GroundSunConfig): void {
-  if (diffuse.length !== normals.length || diffuse.length % 4 !== 0) throw new RangeError('Ground normal and diffuse pixels must align')
-  const horizontal = 1 / Math.hypot(1, 1 / 1.55)
+  if (diffuse.length !== normals.length || diffuse.length % RGBA !== 0) throw new RangeError('Ground normal and diffuse pixels must align')
+  const horizontal = 1 / Math.hypot(1, 1 / SUN_SLOPE)
   const lx = Math.cos(config.angle) * horizontal
   const ly = -Math.sin(config.angle) * horizontal
-  const lz = horizontal / 1.55
+  const lz = horizontal / SUN_SLOPE
   const strength = config.intensity * (1 - config.ambient)
-  for (let i = 0; i < diffuse.length; i += 4) {
-    const nx = ((normals[i] ?? 128) - 128) / 127
-    const ny = ((normals[i + 1] ?? 128) - 128) / 127
-    const nz = ((normals[i + 2] ?? 255) - 128) / 127
-    const length = Math.hypot(nx, ny, nz)
+  for (let i = 0; i < diffuse.length; i += RGBA) {
+    const nx = (normals[i] ?? NORMAL_ZERO) - NORMAL_ZERO
+    const ny = (normals[i + 1] ?? NORMAL_ZERO) - NORMAL_ZERO
+    const nz = (normals[i + BLUE] ?? NORMAL_UP) - NORMAL_ZERO
+    // Byte normals are bounded. Normalize in byte units to avoid three
+    // divisions and the general-purpose overflow checks in Math.hypot.
+    const length = Math.sqrt(nx * nx + ny * ny + nz * nz)
     const dot = length > 0 ? Math.max(0, (nx * lx + ny * ly + nz * lz) / length) : lz
     const response = strength * (dot - lz)
     const multiplier = Math.max(0, 1 + response)
     const colorSeparation = response * GROUND_SUN_COLOR_SEPARATION
     diffuse[i] = (diffuse[i] ?? 0) * (multiplier + colorSeparation)
     diffuse[i + 1] = (diffuse[i + 1] ?? 0) * multiplier
-    diffuse[i + 2] = (diffuse[i + 2] ?? 0) * (multiplier - colorSeparation)
+    diffuse[i + BLUE] = (diffuse[i + BLUE] ?? 0) * (multiplier - colorSeparation)
   }
 }
 

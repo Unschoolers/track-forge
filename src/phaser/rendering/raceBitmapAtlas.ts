@@ -54,10 +54,13 @@ export function planRaceAtlas(count: number, budget = RACE_ATLAS_BUDGET,
     let bytes = 0
     for (let remaining = count; remaining > 0; remaining -= capacity) {
       const entries = Math.min(remaining, capacity)
-      const width = Math.min(columns, entries) * stride
-      const height = Math.ceil(entries / columns) * stride
+      // A partial page needs only enough columns for its actual rows.
+      const rows = Math.ceil(entries / columns)
+      const usedColumns = Math.ceil(entries / rows)
+      const width = usedColumns * stride
+      const height = rows * stride
       bytes += width * height * PIXEL_BYTES
-      pages.push({ count: entries, columns, width, height })
+      pages.push({ count: entries, columns: usedColumns, width, height })
     }
     if (bytes <= budget) return { resolution, stride, pages, bytes }
   }

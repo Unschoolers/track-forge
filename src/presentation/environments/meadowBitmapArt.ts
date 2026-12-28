@@ -1,14 +1,10 @@
+import * as terrainArt from './bakedTerrainArt'
 import { loadGrassPaintMaterials } from './grassPaintMaterials'
 import daylightUrl from '@/assets/environments/daylight.webp?url&no-inline'
-import shouldersUrl from '@/assets/environments/shoulders.webp?url&no-inline'
 import { daylightArt, lightGround, type DaylightArt } from './daylightArt'
 import type { SurfaceId } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { CITY_TERRAIN_ART, DESERT_TERRAIN_ART, KIDS_ROOM_TERRAIN_ART, MEADOW_TERRAIN_ART, type BitmapTerrainPalette } from './bitmapTerrainPalette'
-import snowGroundUrl from '@/assets/weather/snow-ground.webp?url&no-inline'
-import snowUrl from '@/assets/weather/snow-piles.webp?url&no-inline'
-import materialsUrl from '@/assets/environments/meadow/materials.webp?url&no-inline'
-import patchesUrl from '@/assets/environments/meadow/patches.webp?url&no-inline'
 import meadowGroundUrl from '@/assets/environments/meadow/ground.webp?url&no-inline'
 import desertGroundUrl from '@/assets/environments/desert/ground.webp?url&no-inline'
 import cityGroundUrl from '@/assets/environments/cityscape/ground.webp?url&no-inline'
@@ -17,12 +13,6 @@ import meadowRoadUrl from '@/assets/environments/meadow/roads.webp?url&no-inline
 import desertRoadUrl from '@/assets/environments/desert/roads.webp?url&no-inline'
 import cityRoadUrl from '@/assets/environments/cityscape/roads.webp?url&no-inline'
 import kidsRoadUrl from '@/assets/environments/kids-room/roads.webp?url&no-inline'
-import waterUrl from '@/assets/environments/terrain/water.webp?url&no-inline'
-import meadowWaterUrl from '@/assets/environments/meadow/water.webp?url&no-inline'
-import slopesUrl from '@/assets/environments/terrain/slopes.webp?url&no-inline'
-import summitsUrl from '@/assets/environments/terrain/summits.webp?url&no-inline'
-import bridgesUrl from '@/assets/environments/terrain/bridges.webp?url&no-inline'
-import groundPatchesUrl from '@/assets/environments/terrain/patches.webp?url&no-inline'
 import { MATERIAL_CELLS, MATERIAL_SIZE, MEADOW_WATER_SIZE, type MaterialSheet, validateMeadowWaterDimensions, validatePolishAtlas } from './environmentPolishAtlas'
 import { createGroundTileRandom, GROUND_TILE_SIZE } from './groundTexture'
 import { buildRoadTextureStrip, ROAD_TEXTURE_VARIANTS, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES, validateRoadAtlasDimensions } from './roadTextureVariants'
@@ -170,8 +160,8 @@ async function loadMaterial(kind: MaterialSheet, url: string): Promise<HTMLImage
 
 async function loadTerrainSheets() {
   const [water, meadowWaterImage, slope, summit, bridge, patch] = await Promise.all([
-    loadMaterial('water', waterUrl), loadImage(meadowWaterUrl), loadMaterial('slope', slopesUrl), loadMaterial('summit', summitsUrl),
-    loadMaterial('bridge', bridgesUrl), loadMaterial('patch', groundPatchesUrl),
+    loadMaterial('water', terrainArt.water), loadImage(terrainArt.meadowWater), loadMaterial('slope', terrainArt.slopes), loadMaterial('summit', terrainArt.summits),
+    loadMaterial('bridge', terrainArt.bridges), loadMaterial('patch', terrainArt.groundPatches),
   ])
   validateMeadowWaterDimensions(meadowWaterImage.naturalWidth, meadowWaterImage.naturalHeight)
   const meadowWater = extract(meadowWaterImage, MEADOW_WATER_SIZE, 0, 0)
@@ -252,10 +242,10 @@ function loadSnowArt(snow: HTMLImageElement, snowGround: HTMLImageElement): void
 
 export function loadEnvironmentBitmapArt(): Promise<void> {
   loading ??= Promise.all([
-    loadImage(materialsUrl), loadImage(patchesUrl), loadImage(daylightUrl), loadImage(shouldersUrl),
+    loadImage(terrainArt.materials), loadImage(terrainArt.patches), loadImage(daylightUrl), loadImage(terrainArt.shoulders),
     loadImage(meadowGroundUrl), loadImage(desertGroundUrl), loadImage(cityGroundUrl), loadImage(kidsGroundUrl),
     loadImage(meadowRoadUrl), loadImage(desertRoadUrl), loadImage(cityRoadUrl), loadImage(kidsRoadUrl),
-    loadTerrainSheets(), loadImage(snowUrl), loadImage(snowGroundUrl), loadGrassPaintMaterials(loadImage),
+    loadTerrainSheets(), loadImage(terrainArt.snow), loadImage(terrainArt.snowGround), loadGrassPaintMaterials(loadImage),
   ]).then(([materials, patches, light, shoulders, meadowGround, desertGround, cityGround, kidsGround,
     meadowRoad, desertRoad, cityRoad, kidsRoad, terrain, snow, snowGround]) => {
     loadSnowArt(snow, snowGround)

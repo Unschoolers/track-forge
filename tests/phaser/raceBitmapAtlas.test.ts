@@ -34,6 +34,13 @@ describe('race atlas memory budget', () => {
     expect(plan.pages.every(page => page.width <= 1024 && page.height <= 1024)).toBe(true)
   })
 
+  it('packs eight daylight cells without the six unused slots of a seven-column sheet', () => {
+    const plan = planRaceAtlas(8, 10 * 1024 ** 2, { pageSize: 2048, maxResolution: 256 })
+    expect(plan.resolution).toBe(256)
+    expect(plan.pages).toEqual([{ count: 8, columns: 4, width: 1032, height: 516 }])
+    expect(plan.bytes).toBe(8 * 258 ** 2 * 4)
+  })
+
   it('does not allocate any pages for empty layers', () => {
     expect(planRaceAtlas(0)).toMatchObject({ pages: [], bytes: 0 })
   })

@@ -22,6 +22,18 @@ const MAX_FRAME_INTERVAL_MS = 1000 / 60
 const HEADING_BUCKETS = 24
 let nextRenderer = 0
 
+/** Each editor bitmap contains a unique patch of road or terrain. A repeating
+ * sampler would bleed its opposite edge into the grass at fractional zoom.
+ * Set noRepeat on the first upload. Phaser's setWrap reuploads the pixels. */
+function registerBitmapTile(scene: Phaser.Scene, key: string, canvas: HTMLCanvasElement) {
+  const { renderer } = scene.game
+  if (!renderer || !('createCanvasTexture' in renderer)) return scene.textures.addCanvas(key, canvas)
+  const source = renderer.createCanvasTexture(canvas, true)
+  const texture = scene.textures.addGLTexture(key, source)
+  if (!texture) renderer.deleteTexture(source)
+  return texture
+}
+
 interface CachedImage {
   readonly image: Phaser.GameObjects.Image
   readonly texture: string
@@ -414,7 +426,7 @@ export class BitmapTileRenderer {
     this.ensureCapacity()
     if (this.images.size >= this.tileLimit) return
     const texture = `meadow-layer-${this.order}:${key}`
-    const registered = this.scene.textures.addCanvas(texture, canvas)
+    const registered = registerBitmapTile(this.scene, texture, canvas)
     if (!registered) throw new Error('Could not register Meadow bitmap tile')
     try {
       const size = tileWorldSize(tile)

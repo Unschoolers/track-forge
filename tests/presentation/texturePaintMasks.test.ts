@@ -55,6 +55,21 @@ it('averages alternating materials and preserves authored opacity in opaque and 
   }
 })
 
+it('keeps independent coverage for all three materials at a fully painted junction', () => {
+  const mixed = tile(-2, 1, (x, y) => {
+    if (y < PAINT_GRID / 2) return OPAQUE_GRAVEL
+    return x < PAINT_GRID / 2 ? OPAQUE_DRY : OPAQUE_SOIL
+  })
+  const masks = coverage(mixed, [mixed])
+
+  expect(materialAlphas(masks, MID, MID).every(value => value > 0)).toBe(true)
+  for (let y = MID - 6; y <= MID + 6; y++) {
+    for (let x = MID - 6; x <= MID + 6; x++) {
+      expect(materialAlphas(masks, x, y).reduce((sum, value) => sum + value, 0)).toBe(255)
+    }
+  }
+})
+
 it('softens a straight material edge with world-aligned variation and no gap in coverage', () => {
   const join = tile(-1, 0, x => x < PAINT_GRID / 2 ? OPAQUE_DRY : OPAQUE_SOIL)
   const masks = coverage(join, [join])
@@ -69,6 +84,24 @@ it('softens a straight material edge with world-aligned variation and no gap in 
   for (let x = MID - 6; x <= MID + 6; x++) {
     expect(alpha(masks, 0, x, MID) + alpha(masks, 1, x, MID)).toBe(255)
   }
+})
+
+it.each(['vertical', 'horizontal'])('varies parallel %s edges with both world coordinates', orientation => {
+  const vertical = orientation === 'vertical'
+  const split = (x: number, y: number) => (vertical ? x : y) < PAINT_GRID / 2 ? OPAQUE_DRY : OPAQUE_SOIL
+  const first = tile(-2, -2, split)
+  const second = vertical ? tile(-1, -2, split) : tile(-2, -1, split)
+  const paint = [first, second]
+  const profile = (masks: Masks) => Array.from({ length: 32 }, (_, step) => {
+    const along = MID + step - 16
+    return vertical ? alpha(masks, 1, MID - 1, along) : alpha(masks, 1, along, MID - 1)
+  })
+  const firstEdge = profile(coverage(first, paint))
+  const secondEdge = profile(coverage(second, paint))
+
+  expect(Math.max(...firstEdge) - Math.min(...firstEdge)).toBeGreaterThan(8)
+  expect(Math.max(...firstEdge.map((value, index) => Math.abs(value - (secondEdge[index] ?? 0))))).toBeGreaterThan(8)
+  expect(profile(coverage(first, paint.toReversed()))).toEqual(firstEdge)
 })
 
 it('shares exact overlapping samples along signed edges and at a four-tile corner', () => {
@@ -90,6 +123,27 @@ it('shares exact overlapping samples along signed edges and at a four-tile corne
     expect(materialAlphas(ul, MASK_GRID + gutter, MASK_GRID + gutter)).toEqual(materialAlphas(lr, gutter, gutter))
   }
   expect(materialAlphas(lr, MASK_PADDING, MASK_PADDING).every(value => value > 0)).toBe(true)
+})
+
+it('keeps all shared corner samples aligned when one of the four signed tiles is missing', () => {
+  const northwest = tile(-1, -2, (x, y) => x + y < PAINT_GRID ? OPAQUE_SOIL : OPAQUE_DRY)
+  const northeast = tile(0, -2, (x, y) => x < y ? OPAQUE_GRAVEL : HALF_DRY)
+  const southwest = tile(-1, -1, (x, y) => x < y ? OPAQUE_DRY : OPAQUE_SOIL)
+  const paint = [northwest, northeast, southwest]
+  const nw = coverage(northwest, paint)
+  const ne = coverage(northeast, paint)
+  const sw = coverage(southwest, paint)
+
+  for (let gutter = 0; gutter < 2 * MASK_PADDING; gutter++) {
+    for (let line = MASK_GRID - 4; line < MASK_SIDE; line++) {
+      expect(materialAlphas(nw, MASK_GRID + gutter, line)).toEqual(materialAlphas(ne, gutter, line))
+      expect(materialAlphas(nw, line, MASK_GRID + gutter)).toEqual(materialAlphas(sw, line, gutter))
+    }
+    for (let other = 0; other < 2 * MASK_PADDING; other++) {
+      expect(materialAlphas(nw, MASK_GRID + gutter, MASK_GRID + other)).toEqual([0, 0, 0])
+      expect(materialAlphas(ne, gutter, MASK_GRID + other)).toEqual(materialAlphas(sw, MASK_GRID + gutter, other))
+    }
+  }
 })
 
 it('fades to transparency at an absent tile edge and treats an empty tile as absent', () => {

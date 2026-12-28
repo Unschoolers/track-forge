@@ -22,9 +22,9 @@ vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   getEnvironmentBitmapArt: () => ({ highResolutionGround: document.createElement('canvas') }),
 }))
 
-function image() {
+function image(_x: number, _y: number, key: string) {
   return {
-    visible: true, x: 0, y: 0,
+    texture: { key }, visible: true, x: 0, y: 0,
     setOrigin() { return this },
     setDepth: vi.fn().mockReturnThis(),
     setTexture: vi.fn().mockReturnThis(),
@@ -84,6 +84,9 @@ describe('immutable painted race ground', () => {
     renderer.render({ ...view, centerX: 1152 }, false, 'grass', false, paint)
     expect(sprite.setTexture).toHaveBeenLastCalledWith(paintedPage, '1')
     for (let i = 0; i < 100; i++) renderer.render({ ...view, centerX: i * 12, rotation: i / 10 }, false, 'grass', false, paint)
+    const base = add.image.mock.results[0]?.value
+    expect(base.setTexture).not.toHaveBeenCalled()
+    expect(base.visible).toBe(sprite.visible)
     expect(repaintGroundPaintTile).toHaveBeenCalledTimes(paint.length)
     expect(repaintGroundPaintTile).toHaveBeenCalledWith(expect.anything(), { chunk: paint[1], paint, night: false, wet: true })
     expect(upload).toHaveBeenCalledTimes(2)

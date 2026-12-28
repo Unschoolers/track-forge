@@ -2,7 +2,7 @@ import {
   COVERAGE_BITS, GRASS_MATERIALS, type GrassMaterial, MAX_COVERAGE,
   PAINT_ALPHABET, PAINT_GRID, type TextureChunk, type TexturePaint,
 } from '@/domain/track/texturePaint'
-import { mixDiffuse } from './groundDiffuseField'
+import { mixDiffuse, smoothDiffuse } from './groundDiffuseField'
 
 const SIDES = 2
 const FILTER_EXTENT = 2
@@ -10,20 +10,36 @@ const HALF_SAMPLE = .5
 const MASK_SCALE = 2
 export const MASK_GRID = PAINT_GRID * MASK_SCALE
 export const MASK_PADDING = 1
-const MASK_OVERLAP = SIDES * MASK_PADDING
-const MASK_SIDE = MASK_GRID + MASK_OVERLAP
+const MASK_SIDE = MASK_GRID + SIDES * MASK_PADDING
+const MASK_BLOCKS = MASK_SIDE / MASK_SCALE
 const SOURCE_PADDING = 2
 const SOURCE_SIDE = PAINT_GRID + SIDES * SOURCE_PADDING
-const FIELD_SIDE = SOURCE_SIDE - FILTER_EXTENT
+const FILTERED_SIDE = SOURCE_SIDE - FILTER_EXTENT
 const NEIGHBORHOOD_SIDE = 3
 const CENTER = 4
 const RGBA = 4
 const ALPHA = 3
+const MASK_STRIDE = MASK_SIDE * RGBA
 const OPAQUE = 255
 const FILTER_MIDDLE = 2
 const ROW_WEIGHT = 1 + FILTER_MIDDLE + 1
 const FILTER_SUM = ROW_WEIGHT * ROW_WEIGHT
-const RIPPLE = { coarseFrequency: .51, fineFrequency: 1.13, coarseSpread: .135, fineSpread: .065, phase: 2.31 }
+const ALPHA_STEP = OPAQUE / (MAX_COVERAGE * FILTER_SUM)
+const MATERIAL_BITS = 8
+const FEATHER = {
+  broad: { step: 16, weight: .69, salt: 0x3c6ef372 },
+  fine: { step: 4, weight: .31, salt: 0x9e3779b9 },
+  // Keep each displacement inside the two filtered samples it blends.
+  amplitude: .247,
+} as const
+const NOISE_WEIGHTS = 16
+const NOISE_BITS = 16
+const NOISE_MASK = (1 << NOISE_BITS) - 1
+const NOISE_AREA = NOISE_WEIGHTS * NOISE_WEIGHTS
+const NOISE_MID = OPAQUE * NOISE_AREA * HALF_SAMPLE
+const COORDINATE_HASH = { x: 0x45d9f3b, y: 0x119de1f3, mix: 0x27d4eb2d }
+const ASCII_RANGE = 128
+const NOISE_STEP = FEATHER.amplitude / NOISE_MID
 
 interface Neighbor {
   readonly tile: TextureChunk
@@ -34,13 +50,28 @@ interface Neighbor {
 interface MaskAxis {
   readonly edge: number
   readonly index: number
-  readonly fraction: number
-  readonly ripple: number
+  readonly noise: NoiseAxis
+}
+
+interface NoiseAxis {
+  readonly index: number
+  readonly weight: number
+}
+
+interface MaskLayer {
+  readonly shift: number
+  readonly alpha: Uint8ClampedArray
+}
+
+interface NoiseGrid {
+  readonly values: Uint32Array
+  readonly stride: number
 }
 
 interface MaskField {
-  readonly values: Uint16Array
-  readonly image: ImageData
+  readonly values: Uint32Array
+  readonly layers: readonly MaskLayer[]
+  readonly noise: NoiseGrid
 }
 
 function* adjacentTiles(chunk: TextureChunk, paint: TexturePaint): Generator<Neighbor> {
@@ -77,120 +108,222 @@ export function textureChunkCacheKey(chunk: TextureChunk, paint: TexturePaint): 
   return parts.join(':')
 }
 
-function writeSource(planes: Map<GrassMaterial, Uint8Array>, code: number, offset: number): void {
-  const material = GRASS_MATERIALS[code >> COVERAGE_BITS]?.id
-  const alpha = code & MAX_COVERAGE
-  if (material === undefined || alpha === 0) return
-  let plane = planes.get(material)
-  if (!plane) {
-    plane = new Uint8Array(SOURCE_SIDE * SOURCE_SIDE)
-    planes.set(material, plane)
+// A channel fits in one byte even after the whole binomial kernel (15 * 16).
+// This lets the same integer operations filter all three brush materials.
+const packedSamples = new Uint32Array(ASCII_RANGE)
+for (const { id } of GRASS_MATERIALS) {
+  for (let alpha = 1; alpha <= MAX_COVERAGE; alpha++) {
+    const char = PAINT_ALPHABET.charCodeAt((id << COVERAGE_BITS) + alpha)
+    packedSamples[char] = alpha << (id * MATERIAL_BITS)
   }
-  plane[offset] = alpha * (OPAQUE / MAX_COVERAGE)
 }
 
-function copySource(planes: Map<GrassMaterial, Uint8Array>, { tile, dx, dy }: Neighbor): void {
+function copySource(values: Uint32Array, { tile, dx, dy }: Neighbor): number {
   const [left, right] = sampleRange(dx)
   const [top, bottom] = sampleRange(dy)
   const offset = SOURCE_PADDING + dx * PAINT_GRID + (SOURCE_PADDING + dy * PAINT_GRID) * SOURCE_SIDE
+  let materials = 0
   for (let y = top; y < bottom; y++) {
+    const start = y * PAINT_GRID
+    const target = offset + y * SOURCE_SIDE
     for (let x = left; x < right; x++) {
-      const code = PAINT_ALPHABET.indexOf(tile.data.charAt(y * PAINT_GRID + x))
-      if (code > 0) writeSource(planes, code, offset + y * SOURCE_SIDE + x)
+      const sample = packedSamples[tile.data.charCodeAt(start + x)] ?? 0
+      values[target + x] = sample
+      materials |= sample
     }
   }
+  return materials
 }
 
-function filteredRow(source: Uint8Array, start: number): number {
-  return (source[start] ?? 0) + FILTER_MIDDLE * (source[start + 1] ?? 0) + (source[start + FILTER_EXTENT] ?? 0)
+function filteredLine(values: Uint32Array, start: number, step: number): number {
+  return (values[start] ?? 0) + FILTER_MIDDLE * (values[start + step] ?? 0) + (values[start + FILTER_EXTENT * step] ?? 0)
 }
 
-// The binomial filter averages away the stored material dither and keeps a
-// fully covered surface opaque. Keep intermediate weights integral until output.
-function filterSource(source: Uint8Array): Uint16Array {
-  const values = new Uint16Array(FIELD_SIDE * FIELD_SIDE)
-  for (let y = 0; y < FIELD_SIDE; y++) {
-    for (let x = 0; x < FIELD_SIDE; x++) {
+// Filter the stored dither in place. Each pass reads forward of its writes.
+function filterSource(values: Uint32Array): void {
+  for (let y = 0; y < SOURCE_SIDE; y++) {
+    for (let x = 0; x < FILTERED_SIDE; x++) {
       const start = y * SOURCE_SIDE + x
-      values[y * FIELD_SIDE + x] = filteredRow(source, start) +
-        FILTER_MIDDLE * filteredRow(source, start + SOURCE_SIDE) +
-        filteredRow(source, start + FILTER_EXTENT * SOURCE_SIDE)
+      values[start] = filteredLine(values, start, 1)
     }
   }
-  return values
+  for (let y = 0; y < FILTERED_SIDE; y++) {
+    for (let x = 0; x < FILTERED_SIDE; x++) {
+      const start = y * SOURCE_SIDE + x
+      values[start] = filteredLine(values, start, SOURCE_SIDE)
+    }
+  }
 }
 
-function maskAxis(tile: number, phase: number): MaskAxis[] {
-  return Array.from({ length: MASK_SIDE }, (_, pixel) => {
-    // Both tiles evaluate the same world positions in their shared padding.
-    // The ripple stays within the two filtered samples being interpolated.
-    const world = tile * MASK_GRID + pixel - MASK_PADDING
-    const ripple = RIPPLE.coarseSpread * Math.sin(world * RIPPLE.coarseFrequency + phase) +
-      RIPPLE.fineSpread * Math.sin(world * RIPPLE.fineFrequency - phase)
-    const source = (pixel - MASK_PADDING + HALF_SAMPLE) / MASK_SCALE + HALF_SAMPLE
-    const index = Math.floor(source)
-    let edge = 0
-    if (pixel < MASK_OVERLAP) edge = -1
-    else if (pixel >= MASK_GRID) edge = 1
-    return { edge, index, fraction: source - index, ripple }
-  })
+function noiseAxis(position: number, step: number): NoiseAxis {
+  const sample = position / step
+  const cell = Math.floor(sample)
+  return { index: cell + 1, weight: Math.round(NOISE_WEIGHTS * smoothDiffuse(sample - cell)) }
 }
 
-function writeMaskSample(fields: MaskField[], x: MaskAxis, y: MaskAxis, offset: number): void {
-  const top = y.index * FIELD_SIDE + x.index
-  const bottom = top + FIELD_SIDE
-  const fx = x.fraction + y.ripple
-  const fy = y.fraction + x.ripple
+const maskAxis: MaskAxis[] = Array.from({ length: MASK_BLOCKS }, (_, index) => {
+  let edge = 0
+  if (index === 0) edge = -1
+  else if (index === MASK_BLOCKS - 1) edge = 1
+  const center = index * MASK_SCALE - MASK_PADDING + HALF_SAMPLE
+  return { edge, index, noise: noiseAxis(center, FEATHER.fine.step) }
+})
+
+function noiseSeed(x: number, y: number, salt: number): number {
+  const hash = Math.imul(x, COORDINATE_HASH.x) ^ Math.imul(y, COORDINATE_HASH.y) ^ salt
+  const bits = Math.imul(hash ^ (hash >>> NOISE_BITS), COORDINATE_HASH.mix)
+  return (bits & OPAQUE) | ((bits >>> MATERIAL_BITS & OPAQUE) << NOISE_BITS)
+}
+
+function noiseGrid({ x, y }: TextureChunk, step: number, salt: number): NoiseGrid {
+  const cells = MASK_GRID / step
+  const stride = cells + NEIGHBORHOOD_SIDE
+  const values = new Uint32Array(stride * stride)
+  const left = x * cells - 1
+  const top = y * cells - 1
+  for (let row = 0; row < stride; row++) {
+    for (let column = 0; column < stride; column++) {
+      values[row * stride + column] = noiseSeed(left + column, top + row, salt)
+    }
+  }
+  return { values, stride }
+}
+
+// The two 8-bit noise channels share a packed interpolation. A 16-bit lane
+// holds each channel's weighted sum, and both sides of a seam use the same grid cells.
+function noiseAt({ values, stride }: NoiseGrid, x: NoiseAxis, y: NoiseAxis): number {
+  const top = y.index * stride + x.index
+  const bottom = top + stride
+  const left = NOISE_WEIGHTS - x.weight
+  const upper = (values[top] ?? 0) * left + (values[top + 1] ?? 0) * x.weight
+  const lower = (values[bottom] ?? 0) * left + (values[bottom + 1] ?? 0) * x.weight
+  return upper * (NOISE_WEIGHTS - y.weight) + lower * y.weight
+}
+
+function mixedNoiseSeed(broad: number, fine: number): number {
+  const broadWeight = FEATHER.broad.weight / NOISE_AREA
+  const u = Math.round((broad & NOISE_MASK) * broadWeight + (fine & OPAQUE) * FEATHER.fine.weight)
+  const v = Math.round((broad >>> NOISE_BITS) * broadWeight + (fine >>> NOISE_BITS) * FEATHER.fine.weight)
+  return u | (v << NOISE_BITS)
+}
+
+const featherAxis = Array.from({ length: MASK_GRID / FEATHER.fine.step + NEIGHBORHOOD_SIDE },
+  (_, index) => noiseAxis((index - 1) * FEATHER.fine.step, FEATHER.broad.step))
+
+function featherGrid(chunk: TextureChunk): NoiseGrid {
+  const broad = noiseGrid(chunk, FEATHER.broad.step, FEATHER.broad.salt)
+  const fine = noiseGrid(chunk, FEATHER.fine.step, FEATHER.fine.salt)
+  // Merge broad pockets and finer breakup on the lattice before sampling any
+  // mask pixels. A signed world position selects the same lattice on each side.
+  let index = 0
+  for (const y of featherAxis) {
+    for (const x of featherAxis) {
+      fine.values[index] = mixedNoiseSeed(noiseAt(broad, x, y), fine.values[index] ?? 0)
+      index++
+    }
+  }
+  return fine
+}
+
+function writeFlatBlock(layers: readonly MaskLayer[], sample: number, offset: number): void {
   let coverage = 0
   let rounded = 0
-  for (const { values, image } of fields) {
-    const upper = mixDiffuse(values[top] ?? 0, values[top + 1] ?? 0, fx)
-    const lower = mixDiffuse(values[bottom] ?? 0, values[bottom + 1] ?? 0, fx)
-    coverage += mixDiffuse(upper, lower, fy) / FILTER_SUM
-    // Round the cumulative alpha so a mixed surface has the same coverage
-    // as its underlying total, including when two materials sum to 255.
+  for (const { shift, alpha } of layers) {
+    coverage += (sample >>> shift & OPAQUE) * ALPHA_STEP
     const total = Math.round(coverage)
-    image.data[offset] = total - rounded
+    const value = total - rounded
+    alpha[offset] = value
+    alpha[offset + RGBA] = value
+    alpha[offset + MASK_STRIDE] = value
+    alpha[offset + MASK_STRIDE + RGBA] = value
     rounded = total
   }
 }
 
-function hasSeamTiles(occupied: boolean[], dx: number, dy: number): boolean {
-  // Fade to zero over the last interval on edges without a render tile.
+function writeMaskBlock(field: MaskField, x: MaskAxis, y: MaskAxis, offset: number): void {
+  const { values, layers, noise } = field
+  const top = y.index * SOURCE_SIDE + x.index
+  const bottom = top + SOURCE_SIDE
+  const a = values[top] ?? 0
+  const b = values[top + 1] ?? 0
+  const c = values[bottom] ?? 0
+  const d = values[bottom + 1] ?? 0
+  if ((a | b | c | d) === 0) return
+  if (a === b && a === c && a === d) {
+    writeFlatBlock(layers, a, offset)
+    return
+  }
+
+  // The four outputs between these source samples share the same warp and
+  // retain their half-sample spacing. The gutter comprises one complete block.
+  const warp = noiseAt(noise, x.noise, y.noise)
+  const baseFraction = HALF_SAMPLE / MASK_SCALE
+  const fx = baseFraction + ((warp & NOISE_MASK) - NOISE_MID) * NOISE_STEP
+  const fy = baseFraction + ((warp >>> NOISE_BITS) - NOISE_MID) * NOISE_STEP
+  let northwest = 0, northeast = 0, southwest = 0, southeast = 0
+  for (const { shift, alpha } of layers) {
+    const aLane = a >>> shift & OPAQUE, bLane = b >>> shift & OPAQUE
+    const cLane = c >>> shift & OPAQUE, dLane = d >>> shift & OPAQUE
+    const upperLeft = mixDiffuse(aLane, bLane, fx)
+    const lowerLeft = mixDiffuse(cLane, dLane, fx)
+    const upperRight = upperLeft + (bLane - aLane) * HALF_SAMPLE
+    const lowerRight = lowerLeft + (dLane - cLane) * HALF_SAMPLE
+    const nw = northwest + mixDiffuse(upperLeft, lowerLeft, fy) * ALPHA_STEP
+    const ne = northeast + mixDiffuse(upperRight, lowerRight, fy) * ALPHA_STEP
+    const sw = southwest + mixDiffuse(upperLeft, lowerLeft, fy + HALF_SAMPLE) * ALPHA_STEP
+    const se = southeast + mixDiffuse(upperRight, lowerRight, fy + HALF_SAMPLE) * ALPHA_STEP
+    // Cumulative rounding preserves the total alpha of adjacent materials.
+    alpha[offset] = Math.round(nw) - Math.round(northwest)
+    alpha[offset + RGBA] = Math.round(ne) - Math.round(northeast)
+    alpha[offset + MASK_STRIDE] = Math.round(sw) - Math.round(southwest)
+    alpha[offset + MASK_STRIDE + RGBA] = Math.round(se) - Math.round(southeast)
+    northwest = nw
+    northeast = ne
+    southwest = sw
+    southeast = se
+  }
+}
+
+function seamColumns(occupied: readonly boolean[], dy: number): boolean[] {
   // The same four tiles determine both sides of a shared corner.
-  return !!(occupied[CENTER + dx] && occupied[CENTER + dy * NEIGHBORHOOD_SIDE] &&
-    occupied[CENTER + dx + dy * NEIGHBORHOOD_SIDE])
+  const row = CENTER + dy * NEIGHBORHOOD_SIDE
+  return [-1, 0, 1].map(dx => !!(occupied[CENTER + dx] && occupied[row] && occupied[row + dx]))
 }
 
 export function coverage(chunk: TextureChunk, paint: TexturePaint): Map<GrassMaterial, ImageData> {
-  const source = new Map<GrassMaterial, Uint8Array>()
+  const values = new Uint32Array(SOURCE_SIDE * SOURCE_SIDE)
   const occupied = Array<boolean>(NEIGHBORHOOD_SIDE * NEIGHBORHOOD_SIDE).fill(false)
-  copySource(source, { tile: chunk, dx: 0, dy: 0 })
+  let materials = copySource(values, { tile: chunk, dx: 0, dy: 0 })
   occupied[CENTER] = true
   for (const neighbor of adjacentTiles(chunk, paint)) {
-    copySource(source, neighbor)
+    materials |= copySource(values, neighbor)
     occupied[CENTER + neighbor.dx + neighbor.dy * NEIGHBORHOOD_SIDE] = true
   }
 
   const masks = new Map<GrassMaterial, ImageData>()
-  const fields: MaskField[] = []
+  const layers: MaskLayer[] = []
   for (const { id } of GRASS_MATERIALS) {
-    const samples = source.get(id)
-    if (!samples) continue
+    const shift = id * MATERIAL_BITS
+    if ((materials >>> shift & OPAQUE) === 0) continue
     const image = new ImageData(MASK_SIDE, MASK_SIDE)
     masks.set(id, image)
-    fields.push({ values: filterSource(samples), image })
+    layers.push({ shift, alpha: image.data })
   }
-  if (!fields.length) return masks
+  if (!layers.length) return masks
 
-  const columns = maskAxis(chunk.x, 0)
-  const rows = maskAxis(chunk.y, RIPPLE.phase)
-  let offset = ALPHA
-  for (const y of rows) {
-    for (const x of columns) {
-      if (hasSeamTiles(occupied, x.edge, y.edge)) writeMaskSample(fields, x, y, offset)
-      offset += RGBA
+  filterSource(values)
+  writeMask({ values, layers, noise: featherGrid(chunk) }, occupied)
+  return masks
+}
+
+function writeMask(field: MaskField, occupied: readonly boolean[]): void {
+  const seams = [-1, 0, 1].map(dy => seamColumns(occupied, dy))
+  for (const y of maskAxis) {
+    const columns = seams[y.edge + 1]
+    let offset = y.index * MASK_SCALE * MASK_STRIDE + ALPHA
+    for (const x of maskAxis) {
+      if (columns?.[x.edge + 1]) writeMaskBlock(field, x, y, offset)
+      offset += MASK_SCALE * RGBA
     }
   }
-  return masks
 }

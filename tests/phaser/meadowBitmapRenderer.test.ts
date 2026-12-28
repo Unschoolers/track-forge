@@ -165,7 +165,7 @@ function schedulerFixture(observe?: BitmapWorkObserver) {
     })
     return { owner, request, resident }
   }
-  return { scheduler, frame, makeOwner, listeners, scene, advance: (ms: number) => { clock += ms } }
+  return { scheduler, frame, makeOwner, listeners, scene, canvas, advance: (ms: number) => { clock += ms } }
 }
 
 describe('BitmapTileUploadScheduler', () => {
@@ -271,6 +271,26 @@ describe('BitmapTileUploadScheduler', () => {
 })
 
 describe('BitmapTileRenderer', () => {
+  it('uploads an isolated WebGL tile once with both axes clamped and releases unclaimed uploads', () => {
+    const { scheduler, scene, canvas } = schedulerFixture()
+    const source = { width: 256, height: 256 }
+    const createCanvasTexture = vi.fn(() => source)
+    const deleteTexture = vi.fn()
+    Object.assign(scene.game, { renderer: { createCanvasTexture, deleteTexture } })
+    const addGLTexture = vi.fn(() => null)
+    Object.assign(scene, { textures: { addGLTexture } })
+    const tile = { x: -1, y: 0, variant: 0 }
+    const tiles = { visible: () => [tile], image: () => canvas }
+    const layer = new BitmapTileRenderer(scene, scheduler, tiles, { depth: 0, layerOrder: 0 })
+    layer.render(view)
+    expect(() => scheduler.warmVisible()).toThrow('Could not register Meadow bitmap tile')
+    expect(createCanvasTexture).toHaveBeenCalledExactlyOnceWith(canvas, true)
+    expect(addGLTexture).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('meadow-layer-'), source)
+    expect(deleteTexture).toHaveBeenCalledExactlyOnceWith(source)
+    layer.destroy()
+    scheduler.destroy()
+  })
+
   it('invalidates zoom LOD and replaces pending old-resolution work', () => {
     const { scheduler, scene, frame } = schedulerFixture()
     const uploaded: string[] = []

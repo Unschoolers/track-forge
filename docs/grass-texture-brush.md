@@ -42,9 +42,12 @@ Each brush uses a 1024 × 1024 seamless color tile and a 512 × 512 tangent
 normal. The shared daytime material uses Meadow’s default sunlight once on
 first use. Night shades the diffuse separately. The mask filter samples two
 rows or columns from each adjoining chunk and handles negative coordinates.
-A 3 × 3 binomial filter smooths the stored dither. The 64 × 64 output mask
-has a one-sample gutter, a small world-space ripple, and zero coverage at
-missing outer edges. Rounded contributions preserve the total opacity.
+A separable 3 × 3 binomial filter smooths the dither in three packed byte
+lanes. Each filtered lane peaks at 15 × 16 = 240. Revisit this bound and
+lane count before adding materials. Two scales of deterministic variation
+(64 and 16 world units) break up transitions. Constant blocks skip the warp.
+The 64 × 64 mask shares a one-sample gutter with its neighbors. Coverage
+fades to zero at missing edges. Cumulative rounding preserves opacity.
 
 The editor keeps editable, clamped textures. Only changed masks and affected
 neighbors refresh within a size tier. The flyover uses a smaller Canvas
@@ -52,8 +55,10 @@ cache. Races build immutable atlas pages during setup and finish any pending
 pages before the countdown. All immutable race pages use static textures
 so the engine does not read back or retain a second RGBA pixel array. Each 256-unit decoration cell includes the
 overlapping parts of its eight neighbors, in painter order. Paint is composited
-over that cell. The race reuses the normal ground sprite pool and keeps the
-sunlit HD base separate. Camera movement can rebind frames and cull sprites.
+over that cell in one scratch canvas by drawing decoration behind the paint.
+The race reuses the ground sprite pool. The sunlit HD base stays separate
+and shares the painted cell's visibility test. Unchanged camera windows
+reuse their tile list. Camera movement can rebind frames and cull sprites.
 It must never create a paint sprite, filter a mask or upload a new paint page.
 An unpainted race uses its existing shared ground sheet. Changing masks,
 quality, lighting or weather invalidates the applicable preparation job.
@@ -66,7 +71,9 @@ quality, lighting or weather invalidates the applicable preparation job.
 | Low race | 382 px | 24 MiB |
 | Shared decoration variants in painted races | 256 px | 10 MiB |
 
-The race planner accounts for atlas gutters, unused cells and partial pages.
+The race planner accounts for gutters and trims the columns of partial
+pages. At 24 HD painted tiles, the paint takes 42.58 MiB and the eight
+decoration variants take 2.03 MiB (1032 × 516 px).
 Resolution adapts to the authored tile count. These caps apply to individual
 layers. Source artwork, the HD base, scratch canvases, backing copies and
 driver memory are additional. The three diffuse and three normal files load
@@ -77,7 +84,7 @@ Regenerate only the Grass material pairs with
 Validate the three maps with
 `python scripts/validate-normal-maps.py --grass-paint --output /tmp/grass-maps`.
 See [world normal-map coverage](normal-map-coverage.md) for the per-asset
-contract and inherited gaps.
+contract and the offline prop, terrain and weather lighting process.
 
 Run `node qa/perf/texture-brush.mjs` for host CPU and serialized sizes.
 It samples 50 strokes of 96 events per radius after five warmups. Gzip is a

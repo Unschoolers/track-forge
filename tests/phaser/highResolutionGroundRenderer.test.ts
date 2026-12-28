@@ -29,6 +29,7 @@ describe('HD ground rendering', () => {
       addCanvas: vi.fn((key: string, canvas: HTMLCanvasElement) => { registered.set(key, canvas) }),
     }
     const makeImage = () => ({
+      texture: { key: '' },
       setOrigin: vi.fn().mockReturnThis(),
       setDepth: vi.fn().mockReturnThis(),
       setDisplaySize: vi.fn().mockReturnThis(),
@@ -100,6 +101,7 @@ describe('race ground texture sheet', () => {
     })
     const frames: string[] = []
     const image = () => ({
+      texture: { key: '' },
       setOrigin() { return this }, setDepth() { return this }, setPosition() { return this },
       setDisplaySize() { return this }, setVisible() { return this },
       setTexture(texture: string, frame: string) { if (texture === key) frames.push(frame) },
@@ -120,7 +122,7 @@ describe('race ground texture sheet', () => {
     const { textures } = fixture()
     const image = (x: number, y: number) => {
       const sprite = {
-        x, y, visible: true,
+        x, y, visible: true, texture: { key: '' },
         setOrigin() { return this }, setDepth() { return this }, setDisplaySize() { return this },
         setPosition(nextX: number, nextY: number) { this.x = nextX; this.y = nextY; return this },
         setVisible(visible: boolean) { this.visible = visible; return this },

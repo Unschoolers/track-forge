@@ -19,9 +19,9 @@ FLAT = (128, 128, 255)
 class NormalMapTests(unittest.TestCase):
     def test_flat_color_and_transparent_gutters_are_neutral(self):
         flat = Image.new("RGBA", (8, 8), (90, 70, 50, 255))
-        self.assertEqual(set(maps.normal_cell(flat, 2, True).getdata()), {FLAT})
+        self.assertEqual(maps.normal_cell(flat, 2, True).getcolors(), [(64, FLAT)])
         flat.putpixel((4, 4), (255, 255, 255, 0))
-        self.assertEqual(set(maps.normal_cell(flat, 2, False).getdata()), {FLAT})
+        self.assertEqual(maps.normal_cell(flat, 2, False).getcolors(), [(64, FLAT)])
 
     def test_height_gradients_point_in_expected_directions(self):
         source = Image.new("RGBA", (8, 8))
@@ -44,13 +44,29 @@ class NormalMapTests(unittest.TestCase):
         self.assertGreater(maps.normal_cell(source, 1, True).getpixel((0, 1))[0], 128)
         self.assertEqual(maps.normal_cell(source, 1, False).getpixel((0, 1)), FLAT)
 
+    def test_shoulder_sampling_wraps_only_along_the_road(self):
+        source = Image.new("RGBA", (8, 8), (0, 0, 0, 255))
+        source.paste((255, 255, 255, 255), (0, 7, 8, 8))
+        source.paste((255, 255, 255, 255), (7, 0, 8, 8))
+        edge = maps.normal_cell(source, 1, (False, True)).getpixel((0, 0))
+        self.assertEqual(edge[0], FLAT[0])
+        self.assertLess(edge[1], FLAT[1])
+
+    def test_fine_relief_removes_broad_lighting_without_losing_surface_detail(self):
+        source = Image.new("L", (16, 16))
+        source.putdata([x * 12 for _ in range(16) for x in range(16)])
+        self.assertNotEqual(maps.normal_cell(source, 1, False).getpixel((8, 8)), FLAT)
+        self.assertEqual(maps.normal_cell(source, 1, False, fine_detail=True).getpixel((8, 8)), FLAT)
+        source.putpixel((9, 8), 200)
+        self.assertLess(maps.normal_cell(source, 1, False, fine_detail=True).getpixel((8, 8))[0], FLAT[0])
+
     def test_atlas_cells_do_not_bleed_and_are_bounded(self):
         source = Image.new("RGBA", (32, 16), (10, 10, 10, 255))
         source.paste((240, 240, 240, 255), (16, 0, 32, 16))
         sheet = maps.Sheet("atlas.webp", 2, 1, 8, (2, 2), (True, True))
         result = maps.build_sheet(source, sheet)
         self.assertEqual(result.size, (16, 8))
-        self.assertEqual(set(result.getdata()), {FLAT})
+        self.assertEqual(result.getcolors(), [(128, FLAT)])
 
     def test_vehicle_normals_ignore_paint_and_have_curvature(self):
         plain = Image.new("RGBA", (32, 16), (180, 0, 0, 255))
@@ -73,7 +89,7 @@ class NormalMapTests(unittest.TestCase):
         alternate.paste((255, 200, 0, 255), (5, 3, 27, 5))
         first = maps.build_sheet(source, sheet)
         self.assertEqual(first.tobytes(), maps.build_sheet(alternate, sheet).tobytes())
-        self.assertGreater(len(set(first.getdata())), 1)
+        self.assertGreater(len(first.getcolors(maxcolors=first.width * first.height)), 1)
         self.assertEqual(first.getpixel((0, 0)), FLAT)
         self.assertLess(first.getpixel((0, 8))[0], 128)
         self.assertGreater(first.getpixel((31, 8))[0], 128)
@@ -84,7 +100,7 @@ class NormalMapTests(unittest.TestCase):
         caustics.paste((255, 255, 255, 255), (8, 12, 40, 30))
         first = maps.wave_normal_cell(plain, .3)
         self.assertEqual(first.tobytes(), maps.wave_normal_cell(caustics, .3).tobytes())
-        self.assertGreater(len(set(first.getdata())), 10)
+        self.assertGreater(len(first.getcolors(maxcolors=first.width * first.height)), 10)
         for i in range(64):
             self.assertLessEqual(max(abs(a-b) for a,b in zip(first.getpixel((0,i)), first.getpixel((63,i)))), 5)
             self.assertLessEqual(max(abs(a-b) for a,b in zip(first.getpixel((i,0)), first.getpixel((i,63)))), 5)
@@ -101,7 +117,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_all_environments_and_shared_artwork_are_covered(self):
         sheets = maps.source_sheets()
-        self.assertEqual(len(sheets), 26)
+        self.assertEqual(len(sheets), 42)
         self.assertEqual(len({sheet.source for sheet in sheets}), len(sheets))
         for environment in maps.ENVIRONMENTS:
             for material in ("ground", "roads", "polish"):
@@ -111,6 +127,18 @@ class NormalMapTests(unittest.TestCase):
             self.assertEqual(len(sheet.strengths), sheet.columns * sheet.rows)
             self.assertEqual(len(sheet.wrap), sheet.columns * sheet.rows)
             self.assertLessEqual(sheet.max_cell, 512)
+
+    def test_world_scope_contains_only_environment_and_weather_maps(self):
+        sheets = maps.world_sheets()
+        self.assertEqual(len(sheets), 37)
+        self.assertEqual({sheet.source.split("/")[0] for sheet in sheets}, {"environments", "weather"})
+        self.assertEqual({sheet.source for sheet in maps.terrain_sheets()}, {
+            "environments/terrain/water.webp", "environments/terrain/slopes.webp",
+            "environments/terrain/summits.webp", "environments/terrain/bridges.webp",
+            "environments/terrain/patches.webp", "environments/meadow/water.webp",
+            "environments/meadow/materials.webp", "environments/meadow/patches.webp",
+            "environments/shoulders.webp", "weather/snow-ground.webp", "weather/snow-piles.webp",
+        })
 
     def test_grass_paint_sheets_are_wrapped_and_bounded(self):
         sheets = maps.grass_paint_sheets()
@@ -122,11 +150,25 @@ class NormalMapTests(unittest.TestCase):
             self.assertEqual((sheet.columns, sheet.rows, sheet.max_cell), (1, 1, 512))
             self.assertEqual(sheet.wrap, (True,))
 
-    def test_shared_tree_atlas_has_three_complete_rows(self):
-        sheet = next(s for s in maps.source_sheets() if s.source == "environments/scenery/shared.webp")
-        self.assertEqual((sheet.columns, sheet.rows), (2, 3))
-        self.assertEqual(len(sheet.strengths), 6)
-        self.assertEqual(len(sheet.wrap), 6)
+    def test_scenery_atlases_cover_all_cells_at_half_resolution(self):
+        expected_layouts = {
+            "grass": (8, 2), "desert": (8, 2), "cityscape": (8, 2),
+            "kids-room": (8, 3), "shared": (8, 2),
+            "house-views": (4, 3), "shelter-views": (4, 3), "tower-views": (4, 3),
+            "bin-views": (4, 2), "toy-views": (4, 4), "block-views": (4, 3),
+        }
+        sheets = maps.scenery_sheets()
+        self.assertEqual({Path(s.source).stem: (s.columns, s.rows) for s in sheets}, expected_layouts)
+        self.assertEqual(sum(s.columns * s.rows for s in sheets), 160)
+        for sheet in sheets:
+            self.assertEqual(sheet.source_cell, (256, 256))
+            self.assertEqual(sheet.max_cell, 128)
+            self.assertFalse(any(sheet.wrap))
+
+    def test_stale_atlas_with_divisible_dimensions_is_rejected(self):
+        sheet = next(s for s in maps.scenery_sheets() if s.source.endswith("/shared.webp"))
+        with self.assertRaisesRegex(ValueError, "Unexpected source cell dimensions"):
+            maps.build_sheet(Image.new("RGBA", (1024, 512)), sheet)
 
 
 if __name__ == "__main__":
