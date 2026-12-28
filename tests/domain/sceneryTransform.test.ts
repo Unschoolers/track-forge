@@ -3,7 +3,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack, TRACK_EXPORT_FORMAT, TRACK_EXPORT_FORMAT_VERSION } from '@/domain/track/trackCodec'
 import { describe, expect, it } from 'vitest'
 import { applyEditorCommand, createEditorState, reduceEditor, type EditorCommand } from '@/domain/editor/editorState'
-import { HOUSE_FACINGS, normalizeAuthoredSceneryTransform, normalizeSceneryTransform, SCENERY_VARIANTS, stepSceneryScale, scenerySquareContains, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
+import { normalizeAuthoredSceneryTransform, normalizeSceneryTransform, SCENERY_FACINGS, SCENERY_VARIANTS, stepSceneryScale, scenerySquareContains, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
 import { normalizeSceneryProps, type SceneryProp } from '@/domain/track/trackEnvironment'
 import { courseIdentity } from '@/domain/track/courseIdentity'
 import { parseReplayTrackImport, parseSharedTrackImport, parseTrackImport } from '@/application/library/trackImport'
@@ -172,27 +172,33 @@ describe('authored scenery variants', () => {
   })
 })
 
-describe('authored house facing', () => {
-  const house = { kind: 'city-house', x: 130, y: 190, rotation: 135, scale: 0.85, variant: 4 } as const
-  const trashBin = { kind: 'city-trash-bin', x: 230, y: 270 } as const
+describe('authored prop facing', () => {
+  const environments = [
+    { environmentId: 'cityscape', kinds: ['city-house', 'city-building', 'city-bus-stop', 'city-trash-bin'] },
+    { environmentId: 'kids-room', kinds: ['kids-teddy', 'kids-dinosaur', 'kids-blocks'] },
+  ] as const
+  const directionalProps = environments.flatMap(({ environmentId, kinds }) => kinds.map(kind => ({ environmentId, kind })))
+  const transform = { rotation: 135, scale: 0.85, variant: 4 } as const
+  const baseProp = { x: 130, y: 190, ...transform }
+  const book = { kind: 'kids-book', x: 230, y: 270 } as const
 
-  it('accepts each house facing and rejects malformed editor values', () => {
-    for (const facing of HOUSE_FACINGS) {
-      expect(normalizeAuthoredSceneryTransform({ facing }, 'city-house')).toEqual({ facing })
+  it('accepts each direction and rejects malformed editor values', () => {
+    for (const facing of SCENERY_FACINGS) {
+      expect(normalizeAuthoredSceneryTransform({ facing }, 'kids-teddy')).toEqual({ facing })
     }
     for (const facing of ['random', 'North', '', 90, null]) {
-      expect(normalizeAuthoredSceneryTransform({ facing }, 'city-house')).toBeUndefined()
+      expect(normalizeAuthoredSceneryTransform({ facing }, 'kids-teddy')).toBeUndefined()
     }
-    expect(normalizeAuthoredSceneryTransform({}, 'city-house')).toEqual({})
+    expect(normalizeAuthoredSceneryTransform({}, 'kids-teddy')).toEqual({})
   })
 
-  it('rejects facing on trees and other props for add and transform commands', () => {
+  it('rejects facing on trees and unsupported props for add and transform commands', () => {
     const state = createEditorState([], [{ x: 110, y: 120 }], undefined, undefined, {
-      ...legacyAppearanceTrack, scenery: [trashBin],
+      environmentId: 'kids-room', scenery: [book],
     })
     const commands: readonly EditorCommand[] = [
       { type: 'add-tree', tree: { x: 100, y: 125, facing: 'north' } },
-      { type: 'add-scenery-prop', prop: { ...trashBin, facing: 'east' } },
+      { type: 'add-scenery-prop', prop: { ...book, facing: 'east' } },
       { type: 'transform-scenery', target: { type: 'tree', index: 0 }, transform: { facing: 'west' } },
       { type: 'transform-scenery', target: { type: 'prop', index: 0 }, transform: { facing: 'south' } },
     ]
@@ -203,20 +209,24 @@ describe('authored house facing', () => {
     }
   })
 
-  it('retains facing through placement and movement and records facing-only edits in history', () => {
-    const state = createEditorState([], [], undefined, undefined, { ...legacyAppearanceTrack, scenery: [] })
-    const placed = reduceEditor(state, { type: 'add-scenery-prop', prop: { ...house, facing: 'south' } })
-    expect(placed.scenery).toEqual([{ ...house, facing: 'south' }])
+  it.each(directionalProps)('keeps $kind facing through placement, movement and history', ({ kind, environmentId }) => {
+    const prop = { ...baseProp, kind }
+    const state = createEditorState([], [], undefined, undefined, { environmentId })
+    const placed = reduceEditor(state, { type: 'add-scenery-prop', prop: { ...prop, facing: 'south' } })
+    expect(placed.scenery).toEqual([{ ...prop, facing: 'south' }])
     const position = { x: 170, y: 210, facing: 'east' }
     const moved = reduceEditor(placed, { type: 'move-scenery-prop', index: 0, position })
-    const location = { ...house, x: position.x, y: position.y }
+    const location = { ...prop, x: position.x, y: position.y }
     expect(moved.scenery).toEqual([{ ...location, facing: 'south' }])
 
     const target = { type: 'prop', index: 0 } as const
-    const transform = { rotation: house.rotation, scale: house.scale, variant: house.variant }
-    const faced = reduceEditor(moved, { type: 'transform-scenery', target, transform: { ...transform, facing: 'west' } })
-    expect(faced.scenery).toEqual([{ ...location, facing: 'west' }])
-    expect(reduceEditor(faced, { type: 'transform-scenery', target, transform: { ...transform, facing: 'west' } })).toBe(faced)
+    let faced = moved
+    for (const facing of SCENERY_FACINGS) {
+      const command = { type: 'transform-scenery', target, transform: { ...transform, facing } } as const
+      faced = reduceEditor(faced, command)
+      expect(faced.scenery).toEqual([{ ...location, facing }])
+      expect(reduceEditor(faced, command)).toBe(faced)
+    }
     const automatic = reduceEditor(faced, { type: 'transform-scenery', target, transform })
     expect(automatic.scenery).toEqual([location])
     const undone = reduceEditor(automatic, { type: 'undo' })
@@ -225,19 +235,21 @@ describe('authored house facing', () => {
   })
 
   it('ignores malformed facing and keeps appearance aligned after dropping invalid private props', () => {
+    const toy = { ...baseProp, kind: 'kids-dinosaur' } as const
     const raw = {
       ...legacyAppearanceTrack,
+      environmentId: 'kids-room',
       trees: [{ x: 20, y: 25, facing: 'north', variant: 1 }],
       scenery: [
-        { ...house, x: 5, scale: 500, facing: 'west' },
-        { ...house, facing: 'south' },
-        { ...house, x: 150, facing: 'invalid' },
-        { ...trashBin, facing: 'east' },
+        { ...toy, x: 5, scale: 500, facing: 'west' },
+        { ...toy, facing: 'south' },
+        { ...toy, x: 150, facing: 'invalid' },
+        { ...book, facing: 'east' },
       ],
     }
     const decoded = decodeTrack(raw, 1)
     expect(decoded?.trees).toEqual([{ x: 20, y: 25, variant: 1 }])
-    expect(decoded?.scenery).toEqual([{ ...house, facing: 'south' }, { ...house, x: 150 }, trashBin])
+    expect(decoded?.scenery).toEqual([{ ...toy, facing: 'south' }, { ...toy, x: 150 }, book])
     const imported = parseTrackImport(JSON.stringify({
       format: TRACK_EXPORT_FORMAT, formatVersion: TRACK_EXPORT_FORMAT_VERSION,
       track: { ...raw, scenery: raw.scenery.slice(1) },
@@ -246,9 +258,12 @@ describe('authored house facing', () => {
     expect(imported.ok && imported.track.scenery).toEqual(decoded?.scenery)
   })
 
-  it('round trips all four values in saved and shared tracks while keeping replay data stable', async () => {
-    const scenery: readonly SceneryProp[] = [...HOUSE_FACINGS.map((facing, index) => ({ ...house, x: house.x + index, facing })), house]
-    const track = { ...legacyAppearanceTrack, recoveryCheckpoints: [0.5], scenery }
+  it.each(environments)('round trips all four directions on every $environmentId prop with facing', async ({ environmentId, kinds }) => {
+    const scenery: readonly SceneryProp[] = kinds.flatMap((kind, index) => {
+      const prop = { ...baseProp, kind, x: baseProp.x + index * 100 }
+      return [prop, ...SCENERY_FACINGS.map((facing, step) => ({ ...prop, x: prop.x + (step + 1) * 10, facing }))]
+    })
+    const track = { ...legacyAppearanceTrack, environmentId, recoveryCheckpoints: [0.5], scenery }
     const originalScenery = scenery.map(({ facing: _facing, ...prop }) => prop)
     expect(decodeTrack(JSON.parse(JSON.stringify(track)), 1)?.scenery).toEqual(scenery)
     const { content } = serializeTrack(track)

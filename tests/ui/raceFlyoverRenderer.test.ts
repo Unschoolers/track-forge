@@ -343,7 +343,9 @@ describe('race flyover renderer', () => {
     } as const
     const cactus = document.createElement('canvas')
     const boulder = document.createElement('canvas')
-    const bitmap = vi.spyOn(sceneryArt, 'getSceneryBitmap').mockImplementation(kind => kind.startsWith('desert-cactus') ? cactus : boulder)
+    const bitmap = vi.spyOn(sceneryArt, 'getSceneryAtlas').mockImplementation(kind => ({
+      ...sceneryArt.sceneryAtlasCell(kind).atlas, source: kind.startsWith('desert-cactus') ? cactus : boulder,
+    }))
     const geometry = new TrackGeometryService().get(track)
     const render = createRaceFlyoverRenderer(geometry, track, 'night')
     const headings = []
@@ -360,6 +362,8 @@ describe('race flyover renderer', () => {
       const mirrorIndex = mirror.calls.findIndex(([x, y]) => x === -1 && y === 1)
       const cactusIndex = draw.calls.findIndex(([image]) => image === cactus)
       const boulderIndex = draw.calls.findIndex(([image]) => image === boulder)
+      expect(draw.calls[cactusIndex]?.slice(1, 5)).toEqual([expect.any(Number), 0, 256, 256])
+      expect(draw.calls[boulderIndex]?.slice(1, 5)).toEqual([expect.any(Number), 0, 256, 256])
       expect(mirror.calls.filter(([x, y]) => x === -1 && y === 1)).toHaveLength(1)
       expect(mirror.invocationCallOrder[mirrorIndex]).toBeLessThan(requireFixture(draw.invocationCallOrder[cactusIndex]))
       expect(draw.invocationCallOrder[cactusIndex]).toBeLessThan(requireFixture(draw.invocationCallOrder[boulderIndex]))

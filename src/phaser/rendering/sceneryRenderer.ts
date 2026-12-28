@@ -1,4 +1,4 @@
-import { HouseView } from '@/presentation/environments/houseView'
+import { SceneryView } from '@/presentation/environments/sceneryView'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Vector2 } from '@/domain/model'
@@ -6,7 +6,7 @@ import type { SceneryProp, SceneryPropKind, TrackEnvironmentId } from '@/domain/
 import { groundViewportBounds, GROUND_TILE_SIZE, type GroundViewport } from '@/presentation/environments/groundTexture'
 import { buildSceneryRenderPlan, type SceneryBitmapSprite } from '@/presentation/environments/sceneryPresentation'
 import type { SceneryPrimitive } from '@/presentation/environments/types'
-import { getSceneryAtlas, sceneryPropSpriteKind, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
+import { getSceneryAtlas, propSpriteKind, sceneryAtlasCell, sceneryPropSpriteKind, type PropSpriteKind, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
 import { registerShadowAtlas, sceneryShadowCenter } from './sceneryShadowAtlas'
 import { registerSceneryFrame } from './sceneryAtlasTexture'
 
@@ -28,22 +28,34 @@ function previewProps(props: readonly SceneryProp[], preview: SceneryPreview) {
   return { shown, appearanceFor }
 }
 
+function directedSheets(props: readonly SceneryProp[]): Iterable<PropSpriteKind> {
+  const frames = new Map<string, PropSpriteKind>()
+  for (const { kind, facing } of props) {
+    if (!facing) continue
+    for (const frame of [kind, propSpriteKind(kind, 1, 'west')]) {
+      const { atlas } = sceneryAtlasCell(frame)
+      if (!frames.has(atlas.id)) frames.set(atlas.id, frame)
+    }
+  }
+  return frames.values()
+}
+
 /** Caches an overscanned world-space window until its tile boundary changes. */
 export class SceneryRenderer {
-  private readonly houses = new HouseView()
+  private readonly sceneryView = new SceneryView()
   private key = ''
   private props: readonly SceneryProp[] | undefined
   private readonly shadows: Phaser.GameObjects.Image[] = []
   private readonly sprites: Phaser.GameObjects.Image[] = []
   private readonly uprightSprites: Phaser.GameObjects.Image[] = []
   private uprightRotation = 0
-  private warmedNight?: boolean
+  private warmed?: { source: readonly SceneryProp[]; night: boolean }
 
   constructor(private readonly graphics: Phaser.GameObjects.Graphics, private readonly resolveBitmap: SceneryBitmapResolver = resolveAtlas,
     private readonly foreground?: Phaser.GameObjects.Graphics, private readonly material: SurfaceWeathering = 'none') {}
 
   render(view: GroundViewport, environmentId: TrackEnvironmentId, source: readonly SceneryProp[], night: boolean, preview?: SceneryPreview): void {
-    const props = this.houses.project(source, view.rotation)
+    const props = this.sceneryView.project(source, view.rotation)
     const bounds = groundViewportBounds(view)
     const left = Math.floor(bounds.left / GROUND_TILE_SIZE) - 1
     const top = Math.floor(bounds.top / GROUND_TILE_SIZE) - 1
@@ -55,7 +67,7 @@ export class SceneryRenderer {
       this.updateUprightRotation(0 - view.rotation)
       return
     }
-    this.warmHouseViews(night)
+    this.warmSceneryViews(source, night)
     const { shown, appearanceFor } = preview ? previewProps(props, preview) : { shown: props, appearanceFor: sceneryPropSpriteKind }
     const silhouettes = !night && this.resolveBitmap === resolveAtlas
     const plan = buildSceneryRenderPlan(environmentId, shown, night ? 'night' : 'day', { bounds: {
@@ -75,18 +87,19 @@ export class SceneryRenderer {
     this.props = props
   }
 
-  // Prepare both sheets during race setup, even if only the front is visible.
+  // Prepare only the directed families in this race, including unseen sides.
   // Otherwise the first corner can trigger a synchronous lighting bake.
-  private warmHouseViews(night: boolean): void {
-    if (!this.foreground || !this.houses.hasDirections || this.warmedNight === night || this.resolveBitmap !== resolveAtlas) return
+  private warmSceneryViews(source: readonly SceneryProp[], night: boolean): void {
+    if (!this.foreground || !this.sceneryView.hasDirections || this.resolveBitmap !== resolveAtlas) return
+    if (this.warmed?.source === source && this.warmed.night === night) return
     const scene = this.graphics.scene
-    for (const frame of ['city-house', 'city-house-side-1'] as const) {
+    for (const frame of directedSheets(source)) {
       const atlas = getSceneryAtlas(frame, night)
       if (!atlas) return
       registerSceneryFrame(scene, frame, night, this.material)
       if (!night) registerShadowAtlas(scene, atlas)
     }
-    this.warmedNight = night
+    this.warmed = { source, night }
   }
 
   private updateUprightRotation(rotation: number): void {

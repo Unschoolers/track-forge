@@ -28,13 +28,21 @@ export function isMirroredAngle(angle: number): boolean {
   return angle >= QUARTER_TURN && angle < THREE_QUARTER_TURN
 }
 
-export function mirroredProp(angle: number, facing?: SceneryProp['facing']): boolean {
-  if (facing === 'west' || facing === 'east') return facing === 'east'
+export function hasDistinctSides(kind: SceneryPropKind): boolean {
+  return kind === 'city-house' || kind === 'city-bus-stop' || kind === 'city-building' || kind === 'kids-blocks'
+}
+
+export function usesMirroredSide(kind: SceneryPropKind, facing?: SceneryProp['facing']): boolean {
+  return (facing === 'west' || facing === 'east') && !hasDistinctSides(kind)
+}
+
+export function mirroredProp(kind: SceneryPropKind, angle: number, facing?: SceneryProp['facing']): boolean {
+  if (usesMirroredSide(kind, facing)) return facing === 'east'
   return isMirroredAngle(angle)
 }
 
 /** Interpret old angles as the nearest of the two facings without rewriting the track. */
 export function propOrientation(prop: SceneryProp, frame: PropSpriteKind) {
   const upright = isUprightFrame(prop.kind, frame)
-  return { upright, rotation: upright ? 0 : sceneryRotation(prop), mirrored: upright && mirroredProp(prop.rotation ?? 0, prop.facing) }
+  return { upright, rotation: upright ? 0 : sceneryRotation(prop), mirrored: upright && mirroredProp(prop.kind, prop.rotation ?? 0, prop.facing) }
 }

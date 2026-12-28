@@ -1,7 +1,7 @@
 import { registerAtlasFrames, registerSceneryAtlas, shadeSceneryPixels, snowSceneryTransform } from '@/phaser/rendering/sceneryAtlasTexture'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Phaser from 'phaser'
-import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { DIRECTIONAL_PROP_KINDS, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
 import { TREE_SEASONS } from '@/domain/track/treeSeason'
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
@@ -71,12 +71,14 @@ describe('generated scenery artwork', () => {
     expect(kinds).toHaveLength(18)
     const frames = SCENERY_ATLASES.flatMap(atlas => [...atlas.kinds])
     expect(SCENERY_SPRITE_SIZE).toBe(256)
-    expect(SCENERY_ATLASES).toHaveLength(6)
-    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8, 4])
-    expect(frames).toHaveLength(96)
-    expect(new Set(frames).size).toBe(96)
-    expect(frames).toEqual([...kinds.flatMap(kind => [kind, `${kind}-2`, `${kind}-3`, `${kind}-4`]), ...Object.values(treeVariants).flat(),
-      ...['rear', 'side'].flatMap(view => SCENERY_VARIANTS.map(variant => `city-house-${view}-${variant}`))])
+    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4])
+    const directional = DIRECTIONAL_PROP_KINDS.flatMap(kind => {
+      const views = ['rear', 'side']
+      if (['city-house', 'city-building', 'city-bus-stop', 'kids-blocks'].includes(kind)) views.push('east')
+      return views.flatMap(view => SCENERY_VARIANTS.map(variant => `${kind}-${view}-${variant}`))
+    })
+    expect(new Set(frames).size).toBe(frames.length)
+    expect(frames).toEqual([...kinds.flatMap(kind => [kind, `${kind}-2`, `${kind}-3`, `${kind}-4`]), ...Object.values(treeVariants).flat(), ...directional])
     expect(treeSpriteKind(undefined)).toBe('tree')
     expect(treeSpriteKind('summer')).toBe('tree')
     expect(treeSpriteKind('winter')).toBe('tree-winter')
@@ -258,10 +260,29 @@ describe('generated scenery artwork', () => {
     expect(image).toHaveBeenCalledTimes(3)
     expect(register).toHaveBeenCalledTimes(4)
     for (const sprite of sprites) {
-      expect(sprite.setTexture.mock.calls.at(-1)?.[1]).toBe('city-house-side-2')
-      expect(sprite.setFlipX).toHaveBeenLastCalledWith(true)
+      expect(sprite.setTexture.mock.calls.at(-1)?.[1]).toBe('city-house-east-2')
+      expect(sprite.setFlipX).toHaveBeenLastCalledWith(false)
       expect(sprite.setRotation).toHaveBeenLastCalledWith(Math.PI / 2)
     }
+  })
+
+  it('prepares each directed atlas once and leaves camera-facing sets cold', () => {
+    const scene = new Phaser.Scene()
+    const renderer = new SceneryRenderer(scene.add.graphics(), undefined, scene.add.graphics())
+    const register = vi.spyOn(atlasTexture, 'registerSceneryFrame').mockImplementation((_scene, frame) => ({ key: 'test', frame }))
+    vi.spyOn(sceneryBitmapArt, 'getSceneryAtlas').mockImplementation(frame => ({ ...sceneryBitmapArt.sceneryAtlasCell(frame).atlas, source: bitmap }))
+    const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
+    const distant = { x: 5000, y: 5000, facing: 'west' } as const
+    const props: readonly SceneryProp[] = [
+      { ...distant, kind: 'city-house' }, { ...distant, kind: 'city-bus-stop' }, { ...distant, kind: 'city-bus-stop' },
+      { kind: 'city-building', x: 5000, y: 5000 },
+    ]
+    renderer.render(view, 'cityscape', props, true)
+    renderer.render({ ...view, rotation: Math.PI }, 'cityscape', props, true)
+    expect(register.mock.calls.map(call => call[1])).toEqual(['city-house', 'city-house-side-1', 'city-bus-stop-side-1'])
+    register.mockClear()
+    renderer.render(view, 'kids-room', [{ ...distant, kind: 'kids-teddy' }, { ...distant, kind: 'kids-dinosaur' }], true)
+    expect(register.mock.calls.map(call => call[1])).toEqual(['kids-teddy', 'kids-teddy-side-1'])
   })
 
   it('counter-rotates bodies and both shadow quads in a cached window and resets reused images', () => {

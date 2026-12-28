@@ -230,16 +230,16 @@
   pointer-events: auto;
 }
 .scenery-copy .point-choice { width: 100%; }
-.scenery-control .house-facing {
+.scenery-control .scenery-facing {
   grid-template-columns: 1fr repeat(5, minmax(44px, 1fr));
   gap: .1rem;
   align-items: center;
 }
-.scenery-control .house-facing .editor-segmented-button { height: 44px; padding: 0; display: grid; place-items: center; }
-.house-facing .editor-icon { width: 22px; height: 22px; }
-.house-facing [data-facing='west'] svg { rotate: -90deg; }
-.house-facing [data-facing='east'] svg { rotate: 90deg; }
-.house-facing [data-facing='south'] svg { rotate: 180deg; }
+.scenery-control .scenery-facing .editor-segmented-button { height: 44px; padding: 0; display: grid; place-items: center; }
+.scenery-facing .editor-icon { width: 22px; height: 22px; }
+.scenery-facing [data-facing='west'] svg { rotate: -90deg; }
+.scenery-facing [data-facing='east'] svg { rotate: 90deg; }
+.scenery-facing [data-facing='south'] svg { rotate: 180deg; }
 .scenery-thumbnail { width: 40px; height: 40px; background-repeat: no-repeat; }
 .scenery-thumbnail.scenery-mirrored { scale: -1 1; }
 .editor-screen[data-editor-dock-layout='scenery-inspector'] {

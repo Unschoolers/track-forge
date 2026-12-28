@@ -1,15 +1,26 @@
+import type { SceneryPropKind } from './trackEnvironment.js'
+
 /** Authored, renderer-independent scenery transforms. Missing values are legacy defaults. */
 export interface SceneryTransform {
   readonly rotation?: number
   readonly scale?: number
   readonly variant?: SceneryVariant
-  readonly facing?: HouseFacing
+  readonly facing?: SceneryFacing
 }
 
 export const SCENERY_VARIANTS = [1, 2, 3, 4] as const
 export type SceneryVariant = (typeof SCENERY_VARIANTS)[number]
-export const HOUSE_FACINGS = ['south', 'west', 'north', 'east'] as const
-export type HouseFacing = (typeof HOUSE_FACINGS)[number]
+export const SCENERY_FACINGS = ['south', 'west', 'north', 'east'] as const
+export type SceneryFacing = (typeof SCENERY_FACINGS)[number]
+
+export const DIRECTIONAL_PROP_KINDS = [
+  'city-house', 'city-bus-stop', 'city-building', 'city-trash-bin', 'kids-teddy', 'kids-dinosaur', 'kids-blocks',
+] as const satisfies readonly SceneryPropKind[]
+export type DirectionalPropKind = (typeof DIRECTIONAL_PROP_KINDS)[number]
+
+export function isDirectionalPropKind(kind: unknown): kind is DirectionalPropKind {
+  return DIRECTIONAL_PROP_KINDS.some(candidate => candidate === kind)
+}
 
 export const GRASS_SHRUB_RADIUS = 31
 /** Default canopy width is twice the default shrub width. */
@@ -32,8 +43,8 @@ export function isSceneryVariant(value: unknown): value is SceneryVariant {
   return SCENERY_VARIANTS.some(variant => variant === value)
 }
 
-export function authoredHouseFacing(kind: unknown, value: unknown): HouseFacing | undefined {
-  return kind === 'city-house' ? HOUSE_FACINGS.find(facing => facing === value) : undefined
+export function authoredSceneryFacing(kind: unknown, value: unknown): SceneryFacing | undefined {
+  return isDirectionalPropKind(kind) ? SCENERY_FACINGS.find(facing => facing === value) : undefined
 }
 
 /** Validate editor commands while keeping appearance out of the replay decoder. */
@@ -44,7 +55,7 @@ export function normalizeAuthoredSceneryTransform(
   if (!transform) return undefined
   const { variant } = item
   if (variant !== undefined && !isSceneryVariant(variant)) return undefined
-  const facing = authoredHouseFacing(kind, item.facing)
+  const facing = authoredSceneryFacing(kind, item.facing)
   if (item.facing !== undefined && facing === undefined) return undefined
   return { ...transform, ...(variant !== undefined ? { variant } : {}), ...(facing !== undefined ? { facing } : {}) }
 }

@@ -87,8 +87,11 @@ describe('scenery transformation controls', () => {
     })
     const pin = root.querySelector<HTMLButtonElement>('.scenery-variant[aria-current="true"]')
     expect(pin?.getAttribute('aria-pressed')).toBe('false')
-    expect(pin?.querySelector(`[data-frame="city-house-side-${variant}"].scenery-mirrored`)).not.toBeNull()
-    expect(root.querySelector('[data-action="scenery-flip"]')).toBeNull()
+    expect(pin?.querySelector(`[data-frame="city-house-east-${variant}"]:not(.scenery-mirrored)`)).not.toBeNull()
+    root.querySelector<HTMLButtonElement>('[data-action="scenery-flip"]')?.click()
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
+      type: 'transform-scenery', target, transform: { rotation: 180, scale: 1.2, facing: 'east' },
+    } })
     pin?.click()
     expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
       type: 'transform-scenery', target, transform: { rotation: 0, scale: 1.2, facing: 'east', variant },

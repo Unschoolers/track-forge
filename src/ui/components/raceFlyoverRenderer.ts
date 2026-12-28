@@ -1,4 +1,4 @@
-import { HouseView } from '@/presentation/environments/houseView'
+import { SceneryView } from '@/presentation/environments/sceneryView'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
@@ -25,7 +25,7 @@ import { buildRoadRibbon, type RoadRibbonSample, type TrackGeometry } from '@/do
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { buildSceneryRenderPlan } from '@/presentation/environments/sceneryPresentation'
-import { getSceneryBitmap, raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { getSceneryAtlas, getSceneryBitmap, raceTreeSpriteKind, sceneryAtlasCell, SCENERY_SPRITE_SIZE, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
 import {
@@ -313,11 +313,15 @@ function createFlyoverTerrainPainter(path: TrackGeometry['path'], track: Track, 
   return drawTerrain
 }
 
+// Draw props from the shared sheets. A single city can expose more
+// directional paintings than the bounded canopy crop cache can retain.
+const flyoverAtlas: SceneryBitmapResolver = (frame, night) => getSceneryAtlas(frame, night)?.source
+
 function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironmentId, lighting: LightingMode) {
   const night = lighting === 'night'
   const treeFallback = environmentId === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
   const props = track.scenery ?? []
-  const houses = new HouseView()
+  const sceneryView = new SceneryView()
   let visibleProps = props
   let sceneryWindow = ''
   let scenery = buildSceneryRenderPlan(environmentId, [], lighting, { bounds: { left: 0, top: 0, right: 0, bottom: 0 } })
@@ -333,14 +337,14 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
     const top = Math.floor((player.y - radius) / GROUND_TILE_SIZE)
     const bottom = Math.ceil((player.y + radius) / GROUND_TILE_SIZE)
     const window = `${left}:${top}:${right}:${bottom}`
-    const projected = houses.project(props, rotation)
+    const projected = sceneryView.project(props, rotation)
     if (window !== sceneryWindow || visibleProps !== projected) {
       visibleProps = projected
       sceneryWindow = window
       scenery = buildSceneryRenderPlan(environmentId, projected, lighting, { bounds: {
         left: left * GROUND_TILE_SIZE, right: right * GROUND_TILE_SIZE,
         top: top * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
-      }, resolveBitmap: undefined, isForeground: undefined, includeContactShadows: false })
+      }, resolveBitmap: flyoverAtlas, includeContactShadows: false })
     }
     drawSceneryPrimitives(ctx)
     drawScenerySprites(ctx, rotation)
@@ -369,7 +373,8 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
       ctx.translate(sprite.x, sprite.y)
       ctx.rotate(sprite.upright ? 0 - rotation : sprite.rotation)
       if (sprite.mirrored) ctx.scale(-1, 1)
-      ctx.drawImage(sprite.image, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size)
+      const { x, y } = sceneryAtlasCell(sprite.frame)
+      ctx.drawImage(sprite.image, x, y, SCENERY_SPRITE_SIZE, SCENERY_SPRITE_SIZE, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size)
       ctx.restore()
     }
   }

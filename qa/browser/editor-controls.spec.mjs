@@ -31,7 +31,7 @@ async function assertClearEditorControls(page, tool) {
     }
     return {
       dock: bounds('.editor-context-dock'),
-      appearances: [...document.querySelectorAll('.scenery-variants button, .house-facing button, .scenery-copy button')].map(el => {
+      appearances: [...document.querySelectorAll('.scenery-variants button, .scenery-facing button, .scenery-copy button')].map(el => {
         const { left, top, right, bottom } = el.getBoundingClientRect()
         return { left, top, right, bottom }
       }),
@@ -170,6 +170,8 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
       await variation(4).tap()
       await inspector.getByRole('button', { name: 'Flip horizontally' }).tap()
       await expect.poll(async () => (await readDraft()).scenery[0]).toMatchObject({ variant: 4, rotation: 180 })
+      await inspector.getByRole('group', { name: 'Shelter opening direction' }).getByRole('button', { name: 'Face west' }).tap()
+      await expect(variation(4).locator('[data-frame="city-bus-stop-east-4"].scenery-mirrored')).toHaveCount(1)
       await assertClearEditorControls(page, 'bus stop inspector')
       await testInfo.attach('scenery-inspector', { body: await page.screenshot(), contentType: 'image/png' })
       await inspector.locator('[data-action="close-scenery-control"]').tap()
@@ -180,7 +182,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
       await expect.poll(async () => (await readDraft()).scenery[0]?.x).not.toBe(placed.x)
       const moved = (await readDraft()).scenery
       expect(moved).toHaveLength(1)
-      expect(moved[0]).toMatchObject({ variant: 4, rotation: 180 })
+      expect(moved[0]).toMatchObject({ variant: 4, rotation: 180, facing: 'west' })
       expect(moved[0].x - placed.x).toBeCloseTo((b.x - a.x) / camera.zoom, 1)
       expect(moved[0].y - placed.y).toBeCloseTo((b.y - a.y) / camera.zoom, 1)
 

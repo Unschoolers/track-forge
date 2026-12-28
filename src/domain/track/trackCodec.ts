@@ -1,6 +1,6 @@
 import { isRoadDecoration } from './roadDecoration'
 import { isTreeSeason } from '@/domain/track/treeSeason'
-import { authoredHouseFacing, isSceneryVariant, normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
+import { authoredSceneryFacing, isSceneryVariant, normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
 import { MAX_SCENERY_PROPS, normalizeSceneryProps, normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { normalizeTrackCreator } from '@/domain/track/trackCreator'
 import { normalizeRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
@@ -392,7 +392,7 @@ function decorateSplitInteriors(splits: Track['splits'], raw: unknown): Track['s
 function sceneryItemWithAppearance<T extends SceneryTransform>(item: T, source: unknown): T {
   const raw = object(source)
   const variant = isSceneryVariant(raw?.variant) ? raw.variant : item.variant
-  const facing = authoredHouseFacing('kind' in item ? item.kind : undefined, raw?.facing) ?? item.facing
+  const facing = authoredSceneryFacing('kind' in item ? item.kind : undefined, raw?.facing) ?? item.facing
   if (variant === item.variant && facing === item.facing) return item
   return { ...item, ...(variant !== undefined ? { variant } : {}), ...(facing !== undefined ? { facing } : {}) }
 }

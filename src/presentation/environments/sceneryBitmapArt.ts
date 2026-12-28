@@ -1,13 +1,19 @@
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp, type SceneryPropKind } from '@/domain/track/trackEnvironment'
-import { SCENERY_VARIANTS, type HouseFacing, type SceneryVariant } from '@/domain/track/sceneryTransform'
+import { isDirectionalPropKind, SCENERY_VARIANTS, type DirectionalPropKind, type SceneryFacing, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { Tree, Vector2 } from '@/domain/model'
 import grassUrl from '@/assets/environments/scenery/grass.webp?url&no-inline'
 import desertUrl from '@/assets/environments/scenery/desert.webp?url&no-inline'
 import cityUrl from '@/assets/environments/scenery/cityscape.webp?url&no-inline'
 import housesUrl from '@/assets/environments/scenery/house-views.webp?url&no-inline'
+import binsUrl from '@/assets/environments/scenery/bin-views.webp?url&no-inline'
+import sheltersUrl from '@/assets/environments/scenery/shelter-views.webp?url&no-inline'
+import towersUrl from '@/assets/environments/scenery/tower-views.webp?url&no-inline'
+import toysUrl from '@/assets/environments/scenery/toy-views.webp?url&no-inline'
+import blocksUrl from '@/assets/environments/scenery/block-views.webp?url&no-inline'
 import kidsUrl from '@/assets/environments/scenery/kids-room.webp?url&no-inline'
 import sharedUrl from '@/assets/environments/scenery/shared.webp?url&no-inline'
+import { hasDistinctSides, isMirroredAngle } from './sceneryOrientation'
 import { createArtCanvas } from './meadowBitmapArt'
 import { createGroundTileRandom } from './groundTexture'
 import { NIGHT_LIGHTING } from '../nightLighting'
@@ -26,15 +32,39 @@ const SCENERY_BITMAP_CACHE_LIMIT = 40
 
 export type TreeSpriteKind = (typeof TREE_CANOPIES)[TreeSeason][number]
 type ExtraPropVariant = Exclude<SceneryVariant, 1>
-type HouseSprite = `city-house-${'rear' | 'side'}-${SceneryVariant}`
-export type PropSpriteKind = HouseSprite | SceneryPropKind | `${SceneryPropKind}-${ExtraPropVariant}`
+type DirectionalSprite = `${DirectionalPropKind}-${'rear' | 'side' | 'east'}-${SceneryVariant}`
+export type PropSpriteKind = DirectionalSprite | SceneryPropKind | `${SceneryPropKind}-${ExtraPropVariant}`
 export type ScenerySpriteKind = PropSpriteKind | TreeSpriteKind
 
-export function propSpriteKind(kind: SceneryPropKind, variant: SceneryVariant, facing?: HouseFacing): PropSpriteKind {
-  if (kind === 'city-house' && facing && facing !== 'south') {
-    return `city-house-${facing === 'north' ? 'rear' : 'side'}-${variant}`
+// The original train is painted in profile. Keep that view for camera
+// mode, but make a direction arrow point along the locomotive's nose.
+const TRAIN_FRAMES = {
+  west: 'kids-blocks-3', north: 'kids-blocks-side-3', east: 'kids-blocks-rear-3', south: 'kids-blocks-east-3',
+} as const satisfies Record<SceneryFacing, PropSpriteKind>
+
+function paintedSide(kind: SceneryPropKind, facing: SceneryFacing, rotation: number): SceneryFacing {
+  if (facing === 'north' || facing === 'south') return facing
+  if (!hasDistinctSides(kind)) return 'west'
+  // The renderer mirrors the opposite wall to preserve the opening direction.
+  if (isMirroredAngle(rotation)) return facing === 'east' ? 'west' : 'east'
+  return facing
+}
+
+export function propSpriteKind(kind: SceneryPropKind, variant: SceneryVariant, facing?: SceneryFacing, rotation = 0): PropSpriteKind {
+  if (facing && isDirectionalPropKind(kind)) {
+    const side = paintedSide(kind, facing, rotation)
+    if (kind === 'kids-blocks' && variant === 3) return TRAIN_FRAMES[side]
+    if (side === 'north') return `${kind}-rear-${variant}`
+    if (side === 'east') return `${kind}-east-${variant}`
+    if (side === 'west') return `${kind}-side-${variant}`
   }
   return variant === 1 ? kind : `${kind}-${variant}`
+}
+
+function directionalFrames(kind: DirectionalPropKind): PropSpriteKind[] {
+  const rows: ('rear' | 'side' | 'east')[] = ['rear', 'side']
+  if (hasDistinctSides(kind)) rows.push('east')
+  return rows.flatMap(row => SCENERY_VARIANTS.map((variant): PropSpriteKind => `${kind}-${row}-${variant}`))
 }
 
 export function propSpriteVariants(kind: SceneryPropKind): readonly PropSpriteKind[] {
@@ -58,10 +88,12 @@ export const SCENERY_ATLASES = [
   { id: 'cityscape', url: cityUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT.cityscape.flatMap(propSpriteVariants) },
   { id: 'kids-room', url: kidsUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT['kids-room'].flatMap(propSpriteVariants) },
   { id: 'shared', url: sharedUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: Object.values(TREE_CANOPIES).flat() },
-  { id: 'house-views', url: housesUrl, columns: SCENERY_VARIANTS.length, kinds: [
-    ...SCENERY_VARIANTS.map(variant => propSpriteKind('city-house', variant, 'north')),
-    ...SCENERY_VARIANTS.map(variant => propSpriteKind('city-house', variant, 'west')),
-  ] },
+  { id: 'house-views', url: housesUrl, columns: SCENERY_VARIANTS.length, kinds: directionalFrames('city-house') },
+  { id: 'shelter-views', url: sheltersUrl, columns: SCENERY_VARIANTS.length, kinds: directionalFrames('city-bus-stop') },
+  { id: 'tower-views', url: towersUrl, columns: SCENERY_VARIANTS.length, kinds: directionalFrames('city-building') },
+  { id: 'bin-views', url: binsUrl, columns: SCENERY_VARIANTS.length, kinds: directionalFrames('city-trash-bin') },
+  { id: 'toy-views', url: toysUrl, columns: SCENERY_VARIANTS.length, kinds: [...directionalFrames('kids-teddy'), ...directionalFrames('kids-dinosaur')] },
+  { id: 'block-views', url: blocksUrl, columns: SCENERY_VARIANTS.length, kinds: directionalFrames('kids-blocks') },
 ] as const satisfies readonly AtlasDefinition[]
 
 interface AtlasCell {
@@ -122,7 +154,7 @@ export function raceTreeSpriteKind(tree: Pick<Tree, 'x' | 'y' | 'season' | 'vari
 }
 
 export function sceneryPropSpriteKind(prop: SceneryProp): PropSpriteKind {
-  return propSpriteKind(prop.kind, resolvedSceneryVariant(prop), prop.facing)
+  return propSpriteKind(prop.kind, resolvedSceneryVariant(prop), prop.facing, prop.rotation)
 }
 
 let artwork: ReadonlyMap<string, HTMLImageElement> | undefined
@@ -151,21 +183,45 @@ const CITY_WINDOWS = [
 ] as const
 
 const HOUSE_WINDOWS = [
-  [70, 163, 17, 20], [121, 163, 16, 20], [172, 163, 17, 20],
-  [345, 113, 11, 14], [326, 161, 16, 20], [377, 161, 16, 20], [426, 161, 16, 20],
-  [586, 160, 15, 20], [633, 160, 16, 20], [683, 160, 15, 20],
-  [839, 160, 16, 20], [890, 160, 16, 20], [942, 160, 15, 20],
-  [100, 417, 19, 23], [168, 417, 19, 23],
-  [382, 362, 13, 16], [351, 411, 18, 24], [416, 411, 18, 24],
-  [640, 364, 14, 18], [607, 412, 18, 24], [671, 412, 18, 24],
-  [863, 412, 18, 24], [931, 412, 19, 24],
+  [58, 165, 20, 23], [118, 165, 19, 23], [178, 165, 20, 23],
+  [342, 109, 12, 15], [322, 160, 17, 21], [376, 160, 17, 21], [428, 160, 17, 21],
+  [584, 157, 15, 20], [632, 157, 16, 20], [683, 157, 15, 20],
+  [836, 156, 17, 21], [889, 156, 17, 21], [943, 156, 16, 21],
+  [95, 426, 23, 27], [176, 426, 23, 27],
+  [383, 361, 14, 18], [349, 416, 20, 27], [421, 416, 20, 27],
+  [642, 363, 15, 19], [607, 414, 19, 26], [675, 414, 19, 26],
+  [862, 414, 19, 26], [935, 414, 20, 26],
+  [70, 681, 27, 8], [139, 677, 44, 35], [370, 612, 13, 17], [393, 669, 20, 30],
+  [612, 621, 13, 15], [634, 667, 38, 29], [836, 666, 14, 29], [905, 666, 37, 29],
 ] as const
+
+const TOWER_WINDOWS = [
+  [58, 105, 138, 28], [58, 147, 138, 25],
+  [335, 100, 16, 17], [416, 100, 16, 17], [335, 139, 16, 17], [416, 139, 16, 17], [335, 176, 16, 9], [416, 176, 16, 9],
+  [570, 74, 10, 151], [678, 104, 42, 29], [678, 149, 42, 28], [699, 198, 21, 31],
+  [847, 51, 95, 31], [824, 106, 142, 26], [824, 149, 142, 27],
+  [140, 358, 22, 23], [140, 397, 22, 22], [140, 436, 22, 22],
+  [362, 351, 15, 17], [362, 389, 15, 18], [362, 428, 15, 16],
+  [619, 340, 7, 22], [619, 387, 7, 21], [619, 431, 7, 21],
+  [701, 340, 7, 22], [701, 387, 7, 21], [701, 435, 7, 20],
+  [861, 302, 77, 25], [930, 347, 16, 24], [930, 389, 16, 23], [930, 431, 16, 23],
+  [97, 614, 22, 20], [97, 652, 22, 21], [97, 692, 22, 20],
+  [342, 605, 15, 17], [342, 645, 15, 17], [342, 684, 15, 17],
+  [406, 605, 10, 16], [406, 645, 10, 16], [406, 684, 10, 16],
+  [635, 617, 65, 32], [635, 663, 65, 31], [635, 714, 65, 31],
+  [855, 559, 63, 24], [859, 602, 15, 23], [859, 644, 15, 22], [859, 686, 15, 22],
+] as const
+
+const CITY_FIXTURES = new Map<string, ReadonlyArray<readonly [number, number, number, number]>>([
+  ['cityscape', CITY_WINDOWS], ['house-views', HOUSE_WINDOWS], ['tower-views', TOWER_WINDOWS],
+  ['shelter-views', []], ['bin-views', []],
+])
 
 function restoreCityWindows(context: CanvasRenderingContext2D, image: HTMLImageElement, id: string): void {
   context.save()
   context.globalCompositeOperation = 'source-over'
   context.globalAlpha = CITY_WINDOW_EXPOSURE
-  for (const [x, y, width, height] of id === 'cityscape' ? CITY_WINDOWS : HOUSE_WINDOWS) {
+  for (const [x, y, width, height] of CITY_FIXTURES.get(id) ?? []) {
     context.drawImage(image, x, y, width, height, x, y, width, height)
   }
   context.restore()
@@ -218,7 +274,7 @@ export function getSceneryAtlas(kind: ScenerySpriteKind, night: boolean): Scener
     if (!context) throw new Error(`Could not tint scenery atlas ${atlas.id}`)
     context.drawImage(image, 0, 0)
     context.globalCompositeOperation = 'source-atop'
-    const city = atlas.id === 'cityscape' || atlas.id === 'house-views'
+    const city = CITY_FIXTURES.has(atlas.id)
     context.fillStyle = city ? NIGHT_LIGHTING.cityscape.structureTint : 'rgba(8,24,39,0.54)'
     context.fillRect(0, 0, tinted.width, tinted.height)
     if (city) restoreCityWindows(context, image, atlas.id)
@@ -227,7 +283,7 @@ export function getSceneryAtlas(kind: ScenerySpriteKind, night: boolean): Scener
   return { ...atlas, source: tinted }
 }
 
-/** The Canvas flyover and pre-boot test adapter use lazily cached cells.
+/** Canopies and ambiguous editor taps use lazily cached cells.
  * Phaser registers named frames directly from the shared sheets. */
 export function getSceneryBitmap(kind: ScenerySpriteKind, night: boolean): HTMLCanvasElement | undefined {
   if (!artwork) return undefined
@@ -240,7 +296,7 @@ export function getSceneryBitmap(kind: ScenerySpriteKind, night: boolean): HTMLC
   const size = SCENERY_SPRITE_SIZE
   const { canvas, context } = createArtCanvas(size)
   context.drawImage(atlas.source, cell.x, cell.y, size, size, 0, 0, size, size)
-  // Capacity covers the largest environment and all four tree seasons.
+  // Bound the cache for canopy crops and overlapping editor taps.
   if (bitmaps.size >= SCENERY_BITMAP_CACHE_LIMIT) {
     const oldest = bitmaps.keys().next().value
     if (oldest !== undefined) bitmaps.delete(oldest)

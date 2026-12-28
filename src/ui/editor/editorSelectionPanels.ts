@@ -1,5 +1,5 @@
 import { TREE_SEASONS, type TreeSeason } from '@/domain/track/treeSeason'
-import { MAX_SCENERY_SCALE, MIN_SCENERY_SCALE, sceneryScale, SCENERY_SCALE_STEP, type ScenerySelection, type SceneryTransform } from '@/domain/track/sceneryTransform'
+import { isDirectionalPropKind, MAX_SCENERY_SCALE, MIN_SCENERY_SCALE, sceneryScale, SCENERY_SCALE_STEP, type ScenerySelection, type SceneryTransform } from '@/domain/track/sceneryTransform'
 import type { Tree } from '@/domain/model'
 import type { SceneryProp } from '@/domain/track/trackEnvironment'
 import type { AppSnapshot } from '@/application/appState'
@@ -10,8 +10,8 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { button, element } from '@/ui/dom'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { resolvedSceneryVariant, sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
-import { propOrientation } from '@/presentation/environments/sceneryOrientation'
-import { houseFacing, sceneryAppearance, sceneryVariants } from './sceneryVariants'
+import { propOrientation, usesMirroredSide } from '@/presentation/environments/sceneryOrientation'
+import { sceneryFacing, sceneryAppearance, sceneryVariants } from './sceneryVariants'
 import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
 
 interface SelectionActions {
@@ -89,10 +89,10 @@ function sceneryPanel(state: AppSnapshot, actions: SelectionActions, target: Sce
   const options = element('div', 'scenery-adjustments')
   header.append(inspectorTitle(state, item, target.index, actions.edit))
   const orientation = 'kind' in item ? propOrientation(item, sceneryPropSpriteKind(item)) : undefined
-  if (orientation?.upright) {
-    if (item.facing !== 'west' && item.facing !== 'east') header.append(flipControl(transform, orientation.mirrored, commit))
-    if ('kind' in item && item.kind === 'city-house') {
-      options.append(houseFacing(item.facing, direction => commit({
+  if (orientation?.upright && 'kind' in item) {
+    if (!usesMirroredSide(item.kind, item.facing)) header.append(flipControl(transform, orientation.mirrored, commit))
+    if (isDirectionalPropKind(item.kind)) {
+      options.append(sceneryFacing(item.kind, item.facing, direction => commit({
         rotation: angle, scale, ...variant, ...(direction ? { facing: direction } : {}),
       })))
     } else panel.dataset.layout = 'scenery-upright'
