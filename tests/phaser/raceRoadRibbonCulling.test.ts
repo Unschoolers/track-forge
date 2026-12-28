@@ -8,7 +8,7 @@ import { createRaceBitmapAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import { renderRoadTransitions } from '@/phaser/rendering/trackCues'
 import { buildRoadDecorations } from '@/presentation/roadDecorations'
-import { usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
+import { circuitEdgePaintStyle, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { splitStage } from '../fixtures/splitStage'
 import {
@@ -101,6 +101,7 @@ class RecordingGraphics {
 function createRecordingScene() {
   const graphics: RecordingGraphics[] = []
   const scene = {
+    events: { once: vi.fn() },
     add: {
       graphics() {
         const object = new RecordingGraphics()
@@ -136,7 +137,7 @@ describe('race road ribbon culling', () => {
       terrain: EMPTY_TERRAIN,
     })
     const { scene, graphics } = createRecordingScene()
-    renderRoadRibbon(scene.add.graphics(), path, ribbon, true, 'cityscape')
+    renderRoadRibbon(scene.add.graphics(), path, ribbon, true, { environmentId: 'cityscape' })
 
     const triangles = graphics[0]?.paints.filter(([kind]) => kind === 'triangle') ?? []
     const passTriangles = (ribbon.length - 1) * 2
@@ -150,7 +151,7 @@ describe('race road ribbon culling', () => {
     expect(roadColors).toContain(0x426f83)
   })
 
-  it.each([true, false])('keeps the centre markings only on the split circuit (split=%s)', split => {
+  it.each([true, false])('omits the yellow centre markings on split and unsplit circuits (split=%s)', split => {
     const stage = splitStage()
     const start = stage.points[0]
     if (!start) throw new Error('Expected a start point')
@@ -162,7 +163,7 @@ describe('race road ribbon culling', () => {
     })
     expect(geometry.path.closed).toBe(true)
     expect(geometry.path.splits?.length ?? 0).toBe(split ? 1 : 0)
-    expect(usesCircuitEdgePaint(geometry.path, 'grass')).toBe(!split)
+    expect(usesCircuitEdgePaint('grass')).toBe(true)
     vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
       render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
     })
@@ -170,8 +171,38 @@ describe('race road ribbon culling', () => {
     renderRaceTrackGeometryBase(scene, geometry, false, 'grass')
     const yellow = Number.parseInt(roadColorsForEnvironment('street').stripe.slice(1), 16)
     const hasCentreMarkings = graphics.some(object => object.paints.some(([kind, , color]) => kind === 'stroke' && color === yellow))
-    expect(hasCentreMarkings).toBe(split)
+    expect(hasCentreMarkings).toBe(false)
   })
+
+  it.each(['grass', 'desert', 'cityscape', 'kids-room'] as const)(
+    'keeps %s centre marking policy aligned in the editor, vector fallback and race atlas', environment => {
+      const geometry = lineGeometry(200)
+      const stripe = Number.parseInt(roadColorsForEnvironment('street', environment).stripe.slice(1), 16)
+      const expected = environment !== 'grass' && environment !== 'desert'
+      const { color: edgeColor, alpha: edgeAlpha } = circuitEdgePaintStyle(false)
+      const hasCentre = (graphics: readonly RecordingGraphics[]) =>
+        graphics.some(object => object.paints.some(([kind, width, color]) =>
+          kind === 'stroke' && width === 2.2 && color === stripe))
+      const hasEdge = (graphics: readonly RecordingGraphics[]) =>
+        graphics.some(object => object.paints.some(([kind, color, alpha]) =>
+          kind === 'triangle' && color === edgeColor && alpha === edgeAlpha))
+      const editor = createRecordingScene()
+      renderTrackGeometryBase(editor.scene.add.graphics(), geometry, false, environment)
+      expect(hasCentre(editor.graphics)).toBe(expected)
+      expect(hasEdge(editor.graphics)).toBe(!expected)
+      const fallback = createRecordingScene()
+      renderRaceTrackGeometryBase(fallback.scene, geometry, false, environment)
+      expect(hasCentre(fallback.graphics)).toBe(expected)
+      expect(hasEdge(fallback.graphics)).toBe(!expected)
+      vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
+        render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
+      })
+      const atlas = createRecordingScene()
+      renderRaceTrackGeometryBase(atlas.scene, geometry, false, environment, { surface: 'snow' })
+      expect(hasCentre(atlas.graphics)).toBe(expected)
+      expect(hasEdge(atlas.graphics)).toBe(false) // Atlas owns edge paint, not a duplicate vector layer.
+    },
+  )
 
   it.each([120, 1800])('uses the complete road atlas without duplicate ribbon graphics (halfLength=%s)', halfLength => {
     const bitmap = { render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [] }
@@ -366,7 +397,7 @@ describe('race road ribbon culling', () => {
       render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
     })
     const { scene, graphics } = createRecordingScene()
-    const update = renderRaceTrackGeometryBase(scene, lineGeometry(1400), false)
+    const update = renderRaceTrackGeometryBase(scene, lineGeometry(1400), false, 'cityscape')
     const view = { centerX: -900, centerY: -240, width: 411, height: 891, zoom: 1.18, rotation: 0 }
     const dashes = () => graphics.filter(g => g.visible).flatMap(g => g.paints).filter(([kind, width]) => kind === 'stroke' && width === 2.2)
     const all = dashes()
@@ -384,7 +415,7 @@ describe('race road ribbon culling', () => {
     const bitmap = { render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [] }
     vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce(bitmap)
     const { scene, graphics } = createRecordingScene()
-    const update = renderRaceTrackGeometryBase(scene, lineGeometry(1400), false)
+    const update = renderRaceTrackGeometryBase(scene, lineGeometry(1400), false, 'cityscape')
     if (!update?.refresh) throw new Error('Expected precise atlas marking culling')
     const view = { centerX: 0, centerY: -240, width: 411, height: 891, zoom: 1.02, rotation: 0 }
     const dashes = () => graphics.filter(g => g.visible).flatMap(g => g.paints).filter(([kind, width]) => kind === 'stroke' && width === 2.2)
@@ -403,7 +434,7 @@ describe('race road ribbon culling', () => {
 
   it('culls distant markings and restores them when the camera moves', () => {
     const { scene, graphics } = createRecordingScene()
-    const update = renderRaceTrackGeometryBase(scene, lineGeometry(5000), false)
+    const update = renderRaceTrackGeometryBase(scene, lineGeometry(5000), false, 'cityscape')
     if (!update) throw new Error('Expected batched road markings')
     const strokes = (objects: readonly RecordingGraphics[]) => objects.reduce(
       (sum, object) => sum + object.paints.filter(([kind]) => kind === 'stroke').length, 0,
@@ -504,7 +535,7 @@ describe('race road ribbon culling', () => {
         index === 2 ? { ...point, decoration: 'cones-left' as const } : point,
     )
     const editor = createRecordingScene()
-    renderTrackGeometryBase(editor.scene.add.graphics(), geometry, false, 'grass', { points: paintedPoints })
+    renderTrackGeometryBase(editor.scene.add.graphics(), geometry, false, 'cityscape', { points: paintedPoints })
     const direct = editor.graphics[0]
     if (!direct) throw new Error('Expected a road layer')
     const findDash = (x: number) => direct.paints.some(([kind, width, , , command, start]) =>
@@ -529,7 +560,7 @@ describe('race road ribbon culling', () => {
     ])
 
     const { scene, graphics } = createRecordingScene()
-    const update = renderRaceTrackGeometryBase(scene, geometry, false, 'grass', { points: paintedPoints })
+    const update = renderRaceTrackGeometryBase(scene, geometry, false, 'cityscape', { points: paintedPoints })
     if (!update) throw new Error('Expected batched decorations')
     const decorationBatch = graphics.find(object => object.paints.some(command =>
       command.length === paint.length && command.every((value, index) => value === paint[index]),
@@ -561,7 +592,7 @@ describe('race road ribbon culling', () => {
   it('draws a small ribbon and its markings in one graphics object', () => {
     const { scene, graphics } = createRecordingScene()
     const geometry = lineGeometry(200)
-    expect(renderRaceTrackGeometryBase(scene, geometry, false)).toBeUndefined()
+    expect(renderRaceTrackGeometryBase(scene, geometry, false, 'cityscape')).toBeUndefined()
     expect(graphics).toHaveLength(1)
     expect(graphics[0]?.paints.some(([kind]) => kind === 'triangle')).toBe(true)
     expect(graphics[0]?.paints.some(([kind]) => kind === 'stroke')).toBe(true)
