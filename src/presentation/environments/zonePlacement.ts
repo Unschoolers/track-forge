@@ -47,6 +47,7 @@ const HASH_X = 73_856_093
 const HASH_Y = 19_349_663
 const HASH_SEED = 83_492_791
 const CROWD_ART_RADIUS = 0.44
+const MAX_CROWD_GROWTH = 1.28
 const OPEN_WATER_DENSITY = 0.25
 const HALF = 0.5
 const EMPTY_PLAN: readonly ZoneItem[] = []
@@ -155,6 +156,30 @@ function constrainCandidates(geometry: TrackGeometry, trees: readonly Vector2[],
   }
 }
 
+// Fit a larger group only after all positions have been decided. This keeps painted
+// anchors, nearby trees and rocks stable, even where there is no space to grow.
+function fitSpectators(winners: Candidate[], constrain: ReturnType<typeof constrainCandidates>, geometry: TrackGeometry): ZoneItem[] {
+  if (!winners.some(({ item }) => item.feature === 'crowd')) return winners.map(candidate => candidate.item)
+  const occupied = new ZonePointIndex<Candidate>()
+  for (const winner of winners) occupied.add(winner)
+  const sampleRoad = zoneRoadLookup(geometry.path)
+  return winners.map(candidate => {
+    const { item, spacing } = candidate
+    if (item.feature !== 'crowd') return item
+    const limit = (sampleRoad(item).distance - ZONE_ROAD_CLEARANCE) / CROWD_ART_RADIUS
+    let scale = Math.min(MAX_CROWD_GROWTH, limit / item.size)
+    for (const other of occupied.nearby(item, (spacing + MAX_SPACING_RADIUS) * scale)) {
+      if (other === candidate) continue
+      const gap = distance(item, other)
+      // Adjacent groups share the free space proportionally.
+      const room = other.item.feature === 'crowd' ? gap / (spacing + other.spacing) : (gap - other.spacing) / spacing
+      scale = Math.min(scale, room)
+    }
+    const larger = { ...item, size: item.size * scale }
+    return constrain({ ...candidate, item: larger })?.item ?? item
+  })
+}
+
 export function planZones(
   zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[],
 ): readonly ZoneItem[] {
@@ -176,6 +201,6 @@ export function planZones(
   }
   // Compete against nearby candidates directly so moving a priority winner
   // cannot start a chain of changes through otherwise untouched scenery.
-  return candidates.filter(candidate => survivesLocalSpacing(candidate, nearby))
-    .map(candidate => candidate.item).sort(comparePaintOrder)
+  const winners = candidates.filter(candidate => survivesLocalSpacing(candidate, nearby))
+  return fitSpectators(winners, constrain, geometry).sort(comparePaintOrder)
 }

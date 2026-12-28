@@ -5,14 +5,20 @@ import type { TerrainMap, Vector2 } from '@/domain/model'
 import { MAX_ZONE_CELLS, MAX_ZONE_DENSITY, type ZoneCell, type ZoneKind, ZONE_CELL_SIZE, ZONE_WORLD_LIMIT } from '@/domain/track/sceneryZones'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
+import { CROWD_ROAD_LIMIT, ZONE_ROAD_CLEARANCE, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
+import { requireFixture } from '../fixtures/requireFixture'
 import { splitStage } from '../fixtures/splitStage'
 
 const dry: TerrainMap = { cellSize: ZONE_CELL_SIZE, cells: [] }
 const empty = buildTrackGeometry({ points: [], terrain: dry })
-const straight = buildTrackGeometry({
-  routeKind: 'point-to-point', terrain: dry,
+const straightRoad = {
+  routeKind: 'point-to-point',
   points: [{ x: -2048, y: 0, surface: 'street' }, { x: 2048, y: 0, surface: 'street' }],
-})
+} as const
+const straight = buildTrackGeometry({ ...straightRoad, terrain: dry })
+const CROWD_GROWTH_LIMIT = 1.28
+const CROWD_SPACING_RATIO = 0.53
+const CROWD_ROAD_FOOTPRINT_RATIO = 0.44
 
 function grid(kind: ZoneKind, x: number, y: number, width: number, height: number): ZoneCell[] {
   return Array.from({ length: width * height }, (_, index) => ({
@@ -122,6 +128,76 @@ it('spaces crowd groups on both verges and turns them toward the nearest road', 
     expect(Math.cos(crowd.angle)).toBeCloseTo(Math.sign(crowd.y))
     expect(items.slice(index + 1).every(other => distance(crowd, other) > (crowd.size + other.size) / 2)).toBe(true)
   }
+})
+
+it('grows roomy crowds to the cap without moving the original painted artwork', () => {
+  const rock = grid('rocky', 2, 5, 1, 1)
+  const groups = [...grid('spectators', -3, 3, 1, 1), ...grid('spectators', 2, 3, 1, 1)]
+  const items = planZones([...groups, ...rock], straight, [], [])
+  // The original Meadow planner placed two groups and one boulder in this three-cell fixture.
+  expect(items).toHaveLength(3)
+  const baselineCrowds = [
+    { x: 68.2842, y: 98.5566, size: 76.4257 },
+    { x: -73.6272, y: 106.3651, size: 60.6185 },
+  ]
+  expect(items.filter(item => item.feature === 'crowd')).toMatchObject(baselineCrowds.map(({ x, y, size }) => ({
+    x: expect.closeTo(x, 3), y: expect.closeTo(y, 3), size: expect.closeTo(size * CROWD_GROWTH_LIMIT, 3),
+    kind: 'spectators', feature: 'crowd', variant: 2, angle: expect.closeTo(0),
+  })))
+  const neighbors = items.filter(item => item.feature !== 'crowd')
+  expect(neighbors).toMatchObject([{
+    kind: 'rocky', feature: 'boulder', x: expect.closeTo(82.8266, 3), y: expect.closeTo(180.4991, 3),
+    size: expect.closeTo(60.1784, 3), variant: 2,
+  }])
+  expect(neighbors).toEqual(planZones(rock, straight, [], []))
+})
+
+it('fits nearby groups inside their available spacing without losing either anchor', () => {
+  const firstCell = grid('spectators', -5, 3, 1, 1)
+  const secondCell = grid('spectators', -2, 3, 1, 1)
+  const isolated = [
+    requireFixture(planZones(firstCell, straight, [], [])[0]),
+    requireFixture(planZones(secondCell, straight, [], [])[0]),
+  ].sort((a, b) => a.y - b.y)
+  const paired = planZones([...firstCell, ...secondCell], straight, [], [])
+  expect(paired.map(({ x, y }) => ({ x, y }))).toEqual(isolated.map(({ x, y }) => ({ x, y })))
+  const first = requireFixture(paired[0])
+  const second = requireFixture(paired[1])
+  const gap = distance(first, second)
+  expect(gap).toBeLessThan(isolated.reduce((total, item) => total + item.size, 0) * CROWD_SPACING_RATIO)
+  expect(gap).toBeCloseTo((first.size + second.size) * CROWD_SPACING_RATIO, 6)
+})
+
+it('keeps enlarged groups clear of the main road and the bend on a split arm', () => {
+  const geometry = buildTrackGeometry(splitStage())
+  const arm = requireFixture(geometry.path.splits?.[0]?.path)
+  const mainDistance = zoneRoadLookup({ ...geometry.path, splits: [] })
+  const armDistance = zoneRoadLookup(arm)
+  const groups = planZones(grid('spectators', 9, -9, 26, 14), geometry, [], [])
+  const samples = groups.map(group => ({ group, main: mainDistance(group).distance, split: armDistance(group).distance }))
+  expect(samples.some(({ main, split }) => main < split)).toBe(true)
+  expect(samples.some(({ main, split }) => split < main)).toBe(true)
+  expect(samples.some(({ group }) => group.size > 80)).toBe(true)
+  for (const { group, main, split } of samples) {
+    const nearest = Math.min(main, split)
+    const clearance = ZONE_ROAD_CLEARANCE + group.size * CROWD_ROAD_FOOTPRINT_RATIO
+    expect(nearest + 0.000_001).toBeGreaterThanOrEqual(clearance)
+    expect(nearest).toBeLessThanOrEqual(CROWD_ROAD_LIMIT)
+  }
+})
+
+it('keeps the same group at its original size when water or a scaled prop stops growth', () => {
+  const cell = grid('spectators', 2, 3, 1, 1)
+  const open = requireFixture(planZones(cell, straight, [], [])[0])
+  const pond = buildTrackGeometry({ ...straightRoad, terrain: {
+    ...dry, cells: [{ column: 0, row: 4, kind: 'water' }],
+  } })
+  const prop = { x: 198, y: 99, kind: 'grass-log', scale: 1.5 }
+  // Both obstacles clear the original footprint but intersect its full growth.
+  const original = { ...open, size: expect.closeTo(76.4257, 3) }
+  expect(open.size).toBeCloseTo(76.4257 * CROWD_GROWTH_LIMIT, 3)
+  expect(planZones(cell, pond, [], [])).toEqual([original])
+  expect(planZones(cell, straight, [], [prop])).toEqual([original])
 })
 
 it('bounds the work and position even with widely separated cells at the coordinate limit', () => {
