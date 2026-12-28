@@ -1,3 +1,4 @@
+import { dressFrontage } from './streetFittings'
 import { drawDistrictLot } from './districtLots'
 import { DISTRICT_ATLAS, DISTRICT_LOTS, type DistrictFeature } from './districtSheet'
 import { districtSheet, SCENERY_SPRITE_SIZE } from './sceneryBitmapArt'
@@ -17,4 +18,5 @@ export function drawDistrict(ctx: CanvasRenderingContext2D, feature: DistrictFea
   drawDistrictLot(ctx, feature, variant, night)
   softArtShadow(ctx, { x: 0, y: CONTACT.y, rx: width * CONTACT.width, ry: CONTACT.depth }, night, CONTACT.alpha)
   ctx.drawImage(districtSheet(night), left, top, size, size, -width * HALF, entrance - depth, width, depth)
+  dressFrontage(ctx, feature, variant, night)
 }

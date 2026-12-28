@@ -17,6 +17,9 @@ vi.mock('@/presentation/environments/sceneryBitmapArt', async original => ({
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   createArtCanvas: () => ({ context: {
     drawImage: draw, fillRect: vi.fn(),
+    save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), fill: vi.fn(),
+    translate: vi.fn(), rotate: vi.fn(), ellipse: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+    createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     createLinearGradient: () => {
       const stops: [number, string][] = []
       masks.push(stops)
@@ -75,6 +78,33 @@ describe('Cityscape building sheets', () => {
       expect(stops.some(([, color]) => color === '#000')).toBe(true)
     }
     expect(context.globalCompositeOperation).toBe('source-over')
+  })
+
+  it.each([
+    ['old-town-block', '#ffac4cbc', 1],
+    ['downtown-block', '#64c9ffa6', 2],
+    ['freight-block', '#ff9e38a1', 2],
+  ] as const)('bakes the %s entrance lights into the night stamp only', (feature, spill, count) => {
+    const { context } = createArtCanvas(288)
+    const colors: string[] = []
+    const radial = vi.mocked(context.createRadialGradient)
+    radial.mockImplementation(() => ({ addColorStop: (_at, color) => colors.push(color) }))
+    drawDistrict(context, feature, 1, false)
+    expect(colors).toHaveLength(0)
+    drawDistrict(context, feature, 1, true)
+    expect(colors.filter(color => color === spill)).toHaveLength(count)
+    expect(colors.at(-1)).toMatch(/00$/)
+  })
+
+  it('limits cafe terraces to the shop, courtyard and terrace variants', () => {
+    const { context } = createArtCanvas(288)
+    const terraces: number[] = []
+    for (let i = 0; i < 8; i++) {
+      vi.clearAllMocks()
+      drawDistrict(context, 'old-town-block', i, false)
+      if (vi.mocked(context.rotate).mock.calls.length) terraces.push(i)
+    }
+    expect(terraces).toEqual([0, 4, 5])
   })
 
   it('lights actual panes and leaves equally amber masonry and roof tiles in shadow', () => {

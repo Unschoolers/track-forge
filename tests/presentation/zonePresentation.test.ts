@@ -39,12 +39,12 @@ const cells = Array.from({ length: 64 }, (_, index) => ({
 
 // Keep this list exhaustive. New art must join the normal-map audit or supply analytic relief.
 const coverage = {
-  pine: 'analytic', birch: 'analytic', outcrop: 'analytic',
+  pine: 'woodland', birch: 'woodland', outcrop: 'woodland',
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
   'old-town-block': 'districts', 'downtown-block': 'districts', 'freight-block': 'districts',
   'city-bench': 'analytic', 'city-festival': 'analytic',
-} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'districts' | 'analytic'>
+} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'districts' | 'woodland' | 'analytic'>
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
   const request = { kind, feature, variant, angle: 0 }
@@ -53,7 +53,7 @@ function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: nu
   const day = createZoneStamp(request, false, 0)
   expect(createZoneStamp(request, false, 0)).toBe(day)
   expect(createZoneStamp(request, true, 0)).not.toBe(day)
-  if (type === 'analytic' || type === 'districts') {
+  if (type === 'analytic' || type === 'districts' || type === 'woodland') {
     expect(drawZoneArt).toHaveBeenCalledWith(context, feature, variant, 0, true)
     expect(getSceneryBitmap).not.toHaveBeenCalled()
     return

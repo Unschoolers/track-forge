@@ -43,25 +43,26 @@ type ZoneSample = { readonly label: string; readonly specimens: readonly ZoneSpe
 
 const HALF = .5
 const BLOCK_SIZE = 116
-function blocks(feature: ZoneItem['feature'], names: readonly string[]): ZoneSpecimen[] {
-  return names.map((label, variant) => ({ label, feature, variant, size: BLOCK_SIZE }))
+const FOREST_SAMPLE = { birch: 76, pine: 100, outcrop: 92 }
+function specimens(feature: ZoneItem['feature'], names: readonly string[], size = BLOCK_SIZE): ZoneSpecimen[] {
+  return names.map((label, variant) => ({ label, feature, variant, size }))
 }
 
 // The sample sizes sit inside the production recipes' world-size ranges.
 const ZONE_SAMPLES = {
   forest: { label: 'Forest', specimens: [
-    { label: 'Birch', feature: 'birch', size: 76, variant: 1 },
+    ...specimens('birch', ['Silver birch', 'Golden birch', 'Green birch', 'Birch fringe'], FOREST_SAMPLE.birch),
     { label: 'Spring canopy', feature: 'tree', size: 84, variant: 3 },
     { label: 'Wildflowers', feature: 'flowers', size: 32, variant: 0 },
     { label: 'Fallen log', feature: 'log', size: 46, variant: 2 },
   ] },
   'dark-forest': { label: 'Dark forest', specimens: [
-    { label: 'Pine grove', feature: 'pine', size: 100, variant: 2 },
+    ...specimens('pine', ['Spruce', 'Blue spruce', 'Fir', 'Balsam fir'], FOREST_SAMPLE.pine),
     { label: 'Mature canopy', feature: 'tree', size: 94, variant: 2 },
     { label: 'Undergrowth', feature: 'shrub', size: 35, variant: 1 },
   ] },
   rocky: { label: 'Rocky wilderness', specimens: [
-    { label: 'Folded ridge', feature: 'outcrop', size: 92, variant: 2 },
+    ...specimens('outcrop', ['Slate ledge', 'Granite', 'Folded ridge', 'Boulders'], FOREST_SAMPLE.outcrop),
     { label: 'Mossy boulder', feature: 'boulder', size: 52, variant: 0 },
     { label: 'Loose stones', feature: 'stones', size: 28, variant: 1 },
   ] },
@@ -69,11 +70,11 @@ const ZONE_SAMPLES = {
     { label: 'Reeds', feature: 'reeds', size: 44, variant: 1 },
     { label: 'Lily pads', feature: 'lilies', size: 36, variant: 2 },
   ] },
-  'city-old-town': { label: 'Old town', specimens: blocks('old-town-block', [
+  'city-old-town': { label: 'Old town', specimens: specimens('old-town-block', [
     'Shopfront', 'Stepped pair', 'Turret', 'Mansard', 'Courtyard', 'Terrace', 'Tile pair', 'Garden house',
   ]) },
-  'city-downtown': { label: 'Commercial', specimens: blocks('downtown-block', ['Art Deco', 'Glass tower', 'Helipad', 'Courtyard']) },
-  'city-industrial': { label: 'Industrial', specimens: blocks('freight-block', ['Depot', 'Factory', 'Silos', 'Refinery']) },
+  'city-downtown': { label: 'Commercial', specimens: specimens('downtown-block', ['Art Deco', 'Glass tower', 'Helipad', 'Courtyard']) },
+  'city-industrial': { label: 'Industrial', specimens: specimens('freight-block', ['Depot', 'Factory', 'Silos', 'Refinery']) },
   'city-park': { label: 'Pocket park', specimens: [
     { label: 'Canopy', feature: 'tree', size: 90, variant: 3 },
     { label: 'Shrub', feature: 'shrub', size: 34, variant: 3 },

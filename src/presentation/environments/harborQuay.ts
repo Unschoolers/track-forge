@@ -4,36 +4,68 @@ import { colorFromHex } from './bitmapTerrainPalette'
 import { GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
 import { WATER_SHALLOW_RADIUS, type BankSegment } from './terrainBitmapPrimitives'
 
+const TIRE_CENTER_OFFSET = 4.45
+const BLOCK_TONES = 2
+const UNIT_DIAMETER = 2
+const FULL_TURN = Math.PI * UNIT_DIAMETER
+
 const COPING = {
-  width: 9, feather: 2, spacing: 24, jointWidth: 1.6, outerBevel: 6,
-  steelWidth: 2.8, steelBevel: 1.5, stoneLight: 0.62, grain: 0.24, jointShade: 0.66,
-  day: { stone: '#a79f8c', highlight: '#e7ddc1', shadow: '#52504a', steel: '#536872', metalLight: '#b5c5c9' },
-  night: { stone: '#515962', highlight: '#9b9f9a', shadow: '#23303c', steel: '#263c4d', metalLight: '#72939f' },
+  width: 9, feather: 0.9, spacing: 24, jointWidth: 1.65,
+  footStart: 6.1, footSlope: 1.9, footShade: 0.84,
+  steelWidth: 3.4, steelBevel: 1.7, wetWidth: 2.3, wetStrength: 0.64,
+  stoneLight: 0.59, grain: 0.25, blockVariation: 0.11, jointShade: 0.77,
+  day: { stone: '#9c856a', highlight: '#e9d9b5', shadow: '#534f46', steel: '#4c6469', wet: '#8dc1b6' },
+  night: { stone: '#665c55', highlight: '#aa9e88', shadow: '#2a3038', steel: '#264051', wet: '#56979c' },
 }
 const HARDWARE = {
   spacing: 96, phase: 32, endTolerance: 0.00001, lightInterval: 2,
-  cleat: { x: -4, y: -7, width: 8, height: 4, insetX: -3, insetY: -6, insetWidth: 6 },
-  fender: { x: -6, y: -1, width: 12, height: 5, insetX: -4, insetY: 1, insetWidth: 8 },
-  day: { cleat: '#263233', cleatEdge: '#9aaba9', fender: '#1b282e', fenderEdge: '#5b6665' },
-  night: { cleat: '#14222d', cleatEdge: '#718390', fender: '#111e2a', fenderEdge: '#3b5260' },
+  bollard: {
+    plate: { x: -0.4, y: -3.7, radiusX: 4.1, radiusY: 2.7 },
+    post: { x: -0.7, y: -4.8, radiusX: 2.8, radiusY: 2.3 },
+    collar: { x: -3.3, y: -4.7, width: 5.1, height: 1.25 },
+    cap: { x: -0.7, y: -5.6, radiusX: 2.6, radiusY: 1.5 },
+  },
+  tires: {
+    centers: [-TIRE_CENTER_OFFSET, TIRE_CENTER_OFFSET],
+    anchor: { y: 0, radiusX: 0.9, radiusY: 2.6 },
+    edge: { y: 2.7, radiusX: 3.65, radiusY: 2.8 },
+    rubber: { y: 3.4, radiusX: 3.55, radiusY: 2.55 },
+    opening: { y: 3.65, radiusX: 1.65, radiusY: 1.1 },
+  },
+  day: {
+    plate: '#514742', post: '#303538', postCap: '#4c5553', collar: '#baa166',
+    anchor: '#677477', tire: '#172127', tireEdge: '#677773', opening: '#234951',
+  },
+  night: {
+    plate: '#28313a', post: '#141e2a', postCap: '#344554', collar: '#84734f',
+    anchor: '#415d67', tire: '#0b1823', tireEdge: '#405966', opening: '#183947',
+  },
 }
 const AMBER = {
-  lens: { x: 4, y: -4, width: 3, height: 2, on: '#e8ab64', off: '#946340' },
-  color: '#f2b66d', edge: '#f2b66d00', peakOpacity: 0.43, depth: 30,
+  mount: { x: 6.1, y: -3, radiusX: 2.5, radiusY: 2.1 },
+  lens: { x: 6.1, y: -3.3, radiusX: 1.5, radiusY: 1.35, on: '#fff0bf', off: '#b38856' },
+  landPool: { x: 6.1, y: -3.3, radiusX: 7.8, radiusY: 5.5 },
+  waterPool: { x: 6.1, y: 1.8, radiusX: 13.3, radiusY: 16.5 },
+  landGlow: '#ffb255a6', waterGlow: '#f6b2636b', falloff: '#dda36135', edge: '#dda36100',
+  reflection: '#ffcd82', peakOpacity: 0.88, depth: 31,
   ripples: [
-    { x: 4, y: 5, width: 5, height: 1.3 },
-    { x: 5, y: 8, width: 7, height: 1.6 },
-    { x: 3, y: 12, width: 8, height: 1.5 },
-    { x: 6, y: 17, width: 9, height: 1.7 },
-    { x: 2, y: 23, width: 11, height: 1.3 },
+    { x: 6, y: 4, width: 5.4, height: 2 },
+    { x: 8, y: 7.7, width: 7.4, height: 1.7 },
+    { x: 5, y: 11.3, width: 9.3, height: 1.7 },
+    { x: 7, y: 16, width: 11, height: 2 },
+    { x: 3, y: 21.2, width: 9.8, height: 1.5 },
+    { x: 7, y: 26.2, width: 9.1, height: 1.3 },
   ],
 }
 const PIXEL = { blue: 2, alpha: 3, channels: 4, fullOpacity: 255 }
 const GRADIENT_MIDPOINT = 0.5
 
 type Color = ReturnType<typeof colorFromHex>
+type Oval = Vector2 & { readonly radiusX: number; readonly radiusY: number }
+type HardwareColors = (typeof HARDWARE)['day' | 'night']
 type QuayContext = Pick<CanvasRenderingContext2D, 'save' | 'restore' | 'translate' | 'rotate' |
-  'fillStyle' | 'fillRect' | 'globalAlpha' | 'createLinearGradient'>
+  'fillStyle' | 'fillRect' | 'globalAlpha' | 'createLinearGradient' | 'createRadialGradient' |
+  'scale' | 'beginPath' | 'ellipse' | 'fill'>
 
 function mixChannel(from: number, to: number, weight: number): number {
   return from + (to - from) * weight
@@ -50,18 +82,21 @@ export function harborCopingWriter(data: Uint8ClampedArray, night: boolean, alon
   const finish = COPING[night ? 'night' : 'day']
   const stone = colorFromHex(finish.stone), shadow = colorFromHex(finish.shadow)
   const highlight = frost ?? colorFromHex(finish.highlight)
-  const steel = colorFromHex(finish.steel), metalLight = colorFromHex(finish.metalLight)
+  const steel = colorFromHex(finish.steel), waterline = colorFromHex(finish.wet)
   return (offset: number, distance: number, variation: number): void => {
     if (distance >= COPING.width) return
     const sample = along[offset / PIXEL.channels] ?? 0
-    const jointDistance = Math.abs(sample - Math.round(sample / COPING.spacing) * COPING.spacing)
+    const block = Math.round(sample / COPING.spacing)
+    const jointDistance = Math.abs(sample - block * COPING.spacing)
     const joint = COPING.jointShade * clamp(1 - jointDistance / COPING.jointWidth, 0, 1)
-    const bevel = clamp((distance - COPING.outerBevel) / (COPING.width - COPING.outerBevel), 0, 1)
+    const foot = COPING.footShade * clamp((distance - COPING.footStart) / COPING.footSlope, 0, 1)
     const lip = clamp((COPING.steelWidth - distance) / COPING.steelBevel, 0, 1)
-    writeCopingColor(data, offset, stone, highlight, COPING.stoneLight + variation * COPING.grain)
+    const damp = COPING.wetStrength * clamp(1 - distance / COPING.wetWidth, 0, 1)
+    const brightness = COPING.stoneLight + variation * COPING.grain - Math.abs(block % BLOCK_TONES) * COPING.blockVariation
+    writeCopingColor(data, offset, stone, highlight, brightness)
     blendCopingColor(data, offset, steel, lip)
-    blendCopingColor(data, offset, metalLight, lip * (1 - lip))
-    blendCopingColor(data, offset, shadow, Math.max(joint, bevel))
+    blendCopingColor(data, offset, waterline, damp)
+    blendCopingColor(data, offset, shadow, Math.max(joint, foot))
     data[offset + PIXEL.alpha] = PIXEL.fullOpacity * clamp((COPING.width - distance) / COPING.feather, 0, 1)
   }
 }
@@ -118,46 +153,86 @@ function paintFitting(context: QuayContext, fitting: QuayFitting, paint: () => v
 
 export function paintHarborCleats(context: QuayContext, fittings: readonly QuayFitting[], night: boolean): void {
   const colors = HARDWARE[night ? 'night' : 'day']
-  const { cleat } = HARDWARE
-  const { lens } = AMBER
   for (const fitting of fittings) {
     paintFitting(context, fitting, () => {
-      context.fillStyle = colors.cleat
-      context.fillRect(cleat.x, cleat.y, cleat.width, cleat.height)
-      context.fillStyle = colors.cleatEdge
-      context.fillRect(cleat.insetX, cleat.insetY, cleat.insetWidth, 1)
-      if (!fitting.lamp) return
-      context.fillStyle = night ? lens.on : lens.off
-      context.fillRect(lens.x, lens.y, lens.width, lens.height)
+      paintBollard(context, colors)
+      if (fitting.lamp) paintLamp(context, night)
     })
   }
 }
 
+function fillOval(context: QuayContext, { x, y, radiusX, radiusY }: Oval, color: string): void {
+  context.fillStyle = color
+  context.beginPath()
+  context.ellipse(x, y, radiusX, radiusY, 0, 0, FULL_TURN)
+  context.fill()
+}
+
+function paintBollard(context: QuayContext, colors: HardwareColors): void {
+  const { plate, post, collar, cap } = HARDWARE.bollard
+  fillOval(context, plate, colors.plate)
+  fillOval(context, post, colors.post)
+  context.fillStyle = colors.collar
+  context.fillRect(collar.x, collar.y, collar.width, collar.height)
+  fillOval(context, cap, colors.postCap)
+}
+
+function paintLamp(context: QuayContext, night: boolean): void {
+  const { mount, lens, landPool, landGlow } = AMBER
+  fillOval(context, mount, HARDWARE[night ? 'night' : 'day'].post)
+  if (night) paintAmberPool(context, landPool, landGlow)
+  fillOval(context, lens, night ? lens.on : lens.off)
+}
+
+function paintAmberPool(context: QuayContext, { x, y, radiusX, radiusY }: Oval, center: string): void {
+  context.save()
+  context.translate(x, y)
+  context.scale(radiusX, radiusY)
+  const glow = context.createRadialGradient(0, 0, 0, 0, 0, 1)
+  glow.addColorStop(0, center)
+  glow.addColorStop(GRADIENT_MIDPOINT, AMBER.falloff)
+  glow.addColorStop(1, AMBER.edge)
+  context.fillStyle = glow
+  context.fillRect(-1, -1, UNIT_DIAMETER, UNIT_DIAMETER)
+  context.restore()
+}
+
 function paintAmberRipples(context: QuayContext): void {
+  context.save()
   for (const { x, y, width, height } of AMBER.ripples) {
     const left = x - width, right = x + width
     const light = context.createLinearGradient(left, y, right, y)
     light.addColorStop(0, AMBER.edge)
-    light.addColorStop(GRADIENT_MIDPOINT, AMBER.color)
+    light.addColorStop(GRADIENT_MIDPOINT, AMBER.reflection)
     light.addColorStop(1, AMBER.edge)
     context.fillStyle = light
     const falloff = 1 - y / AMBER.depth
     context.globalAlpha = AMBER.peakOpacity * falloff * falloff
     context.fillRect(left, y, right - left, height)
   }
+  context.restore()
+}
+
+function paintTires(context: QuayContext, colors: HardwareColors): void {
+  const { centers, anchor, edge, rubber, opening } = HARDWARE.tires
+  for (const x of centers) {
+    fillOval(context, { x, ...anchor }, colors.anchor)
+    fillOval(context, { x, ...edge }, colors.tireEdge)
+    fillOval(context, { x, ...rubber }, colors.tire)
+    fillOval(context, { x, ...opening }, colors.opening)
+  }
 }
 
 /** Paint inside the caller's water mask so islands and thin channels stay dry. */
 export function paintHarborFenders(context: QuayContext, fittings: readonly QuayFitting[], weather: { night: boolean; snow: boolean }): void {
   const colors = HARDWARE[weather.night ? 'night' : 'day']
-  const { fender } = HARDWARE
   for (const fitting of fittings) {
     paintFitting(context, fitting, () => {
-      context.fillStyle = colors.fender
-      context.fillRect(fender.x, fender.y, fender.width, fender.height)
-      context.fillStyle = colors.fenderEdge
-      context.fillRect(fender.insetX, fender.insetY, fender.insetWidth, 1)
-      if (fitting.lamp && weather.night && !weather.snow) paintAmberRipples(context)
+      if (fitting.lamp && weather.night && !weather.snow) {
+        paintAmberPool(context, AMBER.waterPool, AMBER.waterGlow)
+        paintAmberRipples(context)
+      }
+      paintTires(context, colors)
     })
   }
 }

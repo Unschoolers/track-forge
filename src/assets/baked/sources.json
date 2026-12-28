@@ -74,6 +74,11 @@
     "normal": "583ce16ea7e3066cabab3047e2c602b9bb38246d02024513dc5c2746e7dab06a",
     "source": "fc47ba41b5563ef9e519984d89d12893d9a80ea0da9f5524a3dee7e8ac152f78"
   },
+  "environments/scenery/woodland.webp": {
+    "baked": "3082307b8498f02c91289cfaf268eaf9033b2e8d83cd9bb3516d3e15b15bb810",
+    "normal": "fbcf42b1a93f78dfe18ceec1b0b9912c5c8b7bb9ba3fa7759e7ba6d83f857e0e",
+    "source": "e1dded47fbaf75bf59af2505866d5f2de467da5ea4c80b31f0421a5918d35c07"
+  },
   "environments/shoulders.webp": {
     "baked": "a731e0f048103a385ecf2f0dda68f81cf0c2d6e6526c6f84ff29619e2f8903bc",
     "normal": "210855f1c3500d36925600d621ef3f4f00349565cc0861dca621b4aa756bbc14",

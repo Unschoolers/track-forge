@@ -1,9 +1,9 @@
 # Normal-map lighting
 
 See [coverage by material](normal-map-coverage.md) for runtime bindings and
-intentional exceptions. The world set has 41 normal maps. Four ground maps,
+intentional exceptions. The world set has 42 normal maps. Four ground maps,
 four wet road maps and six brush materials use runtime lighting. Four legacy
-polish sheets are retained for tooling. The other 23 sheets use offline lighting.
+polish sheets are retained for tooling. The other 24 sheets use offline lighting.
 
 ## Rebuild and verify
 
@@ -35,7 +35,7 @@ lighting pass is needed. Changing the light model requires a new bake.
 
 ## Vehicle map additions
 
-The validator checks all 48 maps. It regenerates 41 world maps and five
+The validator checks all 49 maps. It regenerates 42 world maps and five
 vehicle maps. Monster Truck and Vintage retain their reviewed, authored
 outputs. The validator pins decoded RGB digests and source dimensions for
 these two maps. Review new silhouettes before updating the pins. Sleigh has

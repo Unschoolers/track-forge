@@ -87,7 +87,7 @@ def scenery_sheets() -> tuple[Sheet, ...]:
     # Row order follows sceneryBitmapArt.ts, including all directional views.
     layouts = (
         ("grass", 8, 2, .58), ("desert", 8, 2, .56), ("cityscape", 8, 2, .34),
-        ("districts", 4, 4, .34),
+        ("districts", 4, 4, .34), ("woodland", 4, 4, .58),
         ("kids-room", 8, 3, .4), ("shared", 8, 2, .58),
         ("house-views", 4, 3, .34), ("shelter-views", 4, 3, .34), ("tower-views", 4, 3, .34),
         ("bin-views", 4, 2, .34), ("toy-views", 4, 4, .4), ("block-views", 4, 3, .4),
