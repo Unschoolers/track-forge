@@ -83,11 +83,43 @@ function nextPaint(page) {
   return page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 }
 
-async function editorShot(page, output) {
+// Use the existing renderer's visible-only warmup in this temporary page.
+// Slow software rendering can consume the editor's entire upload budget.
+// Observe the actual viewport after Fit, then restore the method before racing.
+async function prepareEditorArtwork(page) {
+  return page.evaluate(async timeout => {
+    const { EditorTerrainPresentation } = await import('/src/phaser/rendering/editorTerrainPresentation.ts')
+    const original = EditorTerrainPresentation.prototype.renderBitmap
+    let bitmap
+    EditorTerrainPresentation.prototype.renderBitmap = function (view) {
+      original.call(this, view)
+      bitmap = this.bitmap
+    }
+    const deadline = performance.now() + timeout
+    const stride = 3 // requested, resident and cached counts per layer
+    try {
+      do {
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        if (!bitmap) continue
+        bitmap.warmVisible()
+        const coverage = bitmap.coverage()
+        if (coverage.every((wanted, i) => i % stride !== 0 || wanted === coverage[i + 1])) {
+          return coverage.filter((_, i) => i % stride === 0)
+        }
+      } while (performance.now() < deadline)
+      throw new Error('Visible editor tiles did not finish uploading')
+    } finally {
+      EditorTerrainPresentation.prototype.renderBitmap = original
+    }
+  }, TIMEOUT_MS)
+}
+
+async function editorShot(page, output, report) {
   const drawer = page.locator(`${EDITOR} .editor-view-drawer`)
   await drawer.locator('summary').click()
   await drawer.locator('[data-action="fit-track"]').click()
   if (await drawer.getAttribute('open') !== null) await drawer.locator('summary').click()
+  report.editorVisibleTilesByLayer = await prepareEditorArtwork(page)
   await nextPaint(page)
   const camera = await page.evaluate(() => window.__trackForgeQa.snapshot().camera)
   const screenshot = await page.screenshot({ animations: 'disabled', caret: 'hide' })
@@ -95,7 +127,7 @@ async function editorShot(page, output) {
   if (!camera || !isDeepStrictEqual(camera, after)) throw new Error('The editor camera changed during capture')
   const file = 'editor.png'
   await writeFile(join(output, file), screenshot)
-  return { file, camera }
+  return { file, camera, visibleTilesReady: true }
 }
 
 async function startRace(page, lighting, track) {
@@ -187,7 +219,7 @@ export async function captureScene(browser, options, content, report) {
     await page.goto(url.href)
     const { name, editableName } = await openTrack(page, content, options.lighting)
     report.scenario.track = name
-    if (options.view !== 'race') report.captures.editor = await editorShot(page, options.output)
+    if (options.view !== 'race') report.captures.editor = await editorShot(page, options.output, report)
     if (options.view !== 'editor') report.captures.race = await raceShot(page, options, editableName)
     if (options.measure) report.statistics = await raceStatistics(page)
     if (report.errors.length) throw new Error('The game reported browser errors')
