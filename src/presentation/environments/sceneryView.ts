@@ -1,9 +1,20 @@
 import { SCENERY_FACINGS } from '@/domain/track/sceneryTransform'
-import type { SceneryProp } from '@/domain/track/trackEnvironment'
+import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
 
 const QUARTER = Math.PI / 2
 const FULL = 2 * Math.PI
 const SWITCH_MARGIN = Math.PI / 36
+
+const QUARTER_TURN = 90
+const THREE_QUARTER_TURN = 270
+
+export function isMirroredAngle(angle: number): boolean {
+  return angle >= QUARTER_TURN && angle < THREE_QUARTER_TURN
+}
+
+export function hasDistinctSides(kind: SceneryPropKind): boolean {
+  return kind === 'city-house' || kind === 'city-bus-stop' || kind === 'city-building' || kind === 'kids-blocks'
+}
 
 /** Positive screen rotation carries a south-facing prop west. Leave five
  * degrees either side of a diagonal so steering corrections don't flicker. */

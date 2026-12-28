@@ -1,5 +1,3 @@
-import type { SceneryPropKind } from './trackEnvironment.js'
-
 /** Authored, renderer-independent scenery transforms. Missing values are legacy defaults. */
 export interface SceneryTransform {
   readonly rotation?: number
@@ -15,7 +13,7 @@ export type SceneryFacing = (typeof SCENERY_FACINGS)[number]
 
 export const DIRECTIONAL_PROP_KINDS = [
   'city-house', 'city-bus-stop', 'city-building', 'city-trash-bin', 'kids-teddy', 'kids-dinosaur', 'kids-blocks',
-] as const satisfies readonly SceneryPropKind[]
+] as const
 export type DirectionalPropKind = (typeof DIRECTIONAL_PROP_KINDS)[number]
 
 export function isDirectionalPropKind(kind: unknown): kind is DirectionalPropKind {

@@ -1,4 +1,5 @@
 import { sceneryRotation } from '@/domain/track/sceneryTransform'
+import { hasDistinctSides, isMirroredAngle } from './sceneryView'
 import type { PropSpriteKind, ScenerySpriteKind } from './sceneryBitmapArt'
 import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
 
@@ -19,17 +20,6 @@ export function canStandUpright(kind: SceneryPropKind): boolean {
 
 export function isUprightFrame(kind: SceneryPropKind, frame: ScenerySpriteKind): boolean {
   return artwork[kind] === true || artwork[kind] === frame
-}
-
-const QUARTER_TURN = 90
-const THREE_QUARTER_TURN = 270
-
-export function isMirroredAngle(angle: number): boolean {
-  return angle >= QUARTER_TURN && angle < THREE_QUARTER_TURN
-}
-
-export function hasDistinctSides(kind: SceneryPropKind): boolean {
-  return kind === 'city-house' || kind === 'city-bus-stop' || kind === 'city-building' || kind === 'kids-blocks'
 }
 
 export function usesMirroredSide(kind: SceneryPropKind, facing?: SceneryProp['facing']): boolean {
