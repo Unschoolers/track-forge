@@ -414,6 +414,8 @@ interface FlyoverRoadSampling {
 }
 
 const FLYOVER_ROAD_SECTION_TARGET = 1_200
+const FLYOVER_SECTION_MIDPOINT = .5
+const BLEND_SECTION_RESERVE = { sectionsPerSample: 2, maxBudgetShare: .5 }
 const NO_ROAD_BLENDS: ReadonlyMap<number, RoadSurfaceBlend> = new Map()
 
 function roadSectionCount(path: RoadPath): number {
@@ -457,7 +459,7 @@ function sampleFlyoverRoad(
     const a = points[start]
     const b = end === points.length ? seam : points[end]
     if (a && b && !flyoverSectionHidden(points, start, end, sampling.hidden)) {
-      const sample = detailed ? start : Math.floor((start + end - 1) / 2)
+      const sample = detailed ? start : Math.floor((start + end - 1) * FLYOVER_SECTION_MIDPOINT)
       sections.push({ a, b, start, end: end % points.length, sample })
     }
     start = end
@@ -469,8 +471,8 @@ function buildFlyoverRoadSections(path: RoadPath, sampling: FlyoverRoadSampling,
   const count = roadSectionCount(path)
   if (count <= budget) return sampleFlyoverRoad(path, sampling, 1, budget, true)
   // Leave room for exact blend sections when transitions are sparse.
-  const reserve = sampling.blends.size * 2
-  if (reserve <= budget / 2) {
+  const reserve = sampling.blends.size * BLEND_SECTION_RESERVE.sectionsPerSample
+  if (reserve <= budget * BLEND_SECTION_RESERVE.maxBudgetShare) {
     const detailed = sampleFlyoverRoad(path, sampling, Math.ceil(count / (budget - reserve)), budget, true)
     if (detailed.length <= budget) return detailed
   }
