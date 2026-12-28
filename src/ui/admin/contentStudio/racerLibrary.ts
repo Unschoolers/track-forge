@@ -1,3 +1,5 @@
+import { legendaryIdentity, racerIdentity, racerVersion } from './racerIdentity'
+import { createArtworkManager } from './artworkManager'
 import './racerLibrary.css'
 import { BUNDLED_RACERS, starterDrivers } from '@/domain/dialogue/identity'
 import { CAR_IDS, type CarId } from '@/domain/carId'
@@ -17,7 +19,7 @@ import { createRacerEditor } from './racerEditor'
 import type { createRacerRigEditor } from './racerRigEditor'
 import type { RacerClient } from './racerClient'
 
-type Entry = { label: string; avatar: RacerAvatar; portrait?: string | undefined; record?: RacerRecord; bundled?: CarId; suggestedCards?: RacerDefinition['cards'] }
+type Entry = { racerId?: string; label: string; avatar: RacerAvatar; portrait?: string | undefined; record?: RacerRecord; bundled?: CarId; suggestedCards?: RacerDefinition['cards'] }
 type Options = { client: RacerClient; addAvatar(): void; editing(value: boolean): void }
 const MAX_DIGEST_BYTES = 16
 
@@ -81,7 +83,7 @@ function catalog(records: readonly RacerRecord[], assets: readonly StudioSummary
       entries.set(id, saved ? { ...saved, bundled: entry.bundled } : entry)
     } else if (!saved && !usedAvatars.has(avatarKey(entry.avatar))) entries.set(id, entry)
   }
-  return [...entries.values()]
+  return [...entries].map(([racerId, entry]) => ({ ...entry, racerId }))
 }
 
 /** Suggest existing artwork only when one asset identity matches the exact name and tier.
@@ -114,7 +116,7 @@ function applyCardSuggestions(entries: readonly Entry[], records: readonly Racer
 
 async function definitionFor(entry: Entry): Promise<RacerDefinition> {
   if (entry.record) return entry.record.definition
-  const id = await stableId(entry.avatar)
+  const id = entry.racerId ?? await stableId(entry.avatar)
   const base = { id, label: entry.label, avatar: entry.avatar }
   const car = entry.bundled
   if (!car) return { ...base, cards: entry.suggestedCards ?? {} }
@@ -126,7 +128,8 @@ async function definitionFor(entry: Entry): Promise<RacerDefinition> {
 }
 
 function matchesRacer(entry: Entry, query: string): boolean {
-  if (entry.label.toLowerCase().includes(query)) return true
+  if (entry.label.toLowerCase().includes(query) || entry.racerId?.toLowerCase().includes(query)) return true
+  if (entry.record && [racerVersion(entry.record), legendaryIdentity(entry.record)].join(' ').toLowerCase().includes(query)) return true
   const car = entry.bundled
   return !!car && `${car} racer ${FORGE_PASS.title} Christmas`.toLowerCase().includes(query)
 }
@@ -157,6 +160,7 @@ function avatarTile(entry: Entry, choose: () => void) {
   art.setAttribute('aria-hidden', 'true')
   art.append(portraitStack(entry))
   tile.append(art, element('strong', '', entry.label))
+  if (entry.racerId) tile.append(element('span', 'racer-sets-label racer-id', entry.record ? racerVersion(entry.record) : racerIdentity({ id: entry.racerId })))
   if (entry.bundled) tile.append(element('span', 'racer-sets-label', `Cup · ${FORGE_PASS.title}`))
   tile.append(element('small', '', status))
   return tile
@@ -241,7 +245,7 @@ export function createRacerLibrary(options: Options) {
   })
 }
 
-function createLazyRigSection(client: RacerClient, host: HTMLElement) {
+function createLazyRigSection(client: RacerClient, host: HTMLElement, manage: (key: string) => void) {
   let editor: ReturnType<typeof createRacerRigEditor> | undefined
   let generation = 0
   const status = element('p', 'admin-status')
@@ -249,18 +253,18 @@ function createLazyRigSection(client: RacerClient, host: HTMLElement) {
   status.hidden = true
   host.append(status)
   function suspend() { generation++; editor?.suspend(); status.hidden = true }
-  async function refresh() {
-    if (editor) return editor.refresh()
+  async function refresh(key?: string) {
+    if (editor) return editor.refresh(key)
     const token = ++generation
     status.hidden = false
     status.textContent = 'Loading rig editor…'
     try {
       const { createRacerRigEditor } = await import('./racerRigEditor')
       if (token !== generation) return
-      editor = createRacerRigEditor(client)
+      editor = createRacerRigEditor(client, manage)
       host.append(editor)
       status.hidden = true
-      await editor.refresh()
+      await editor.refresh(key)
     } catch (error) {
       if (token === generation) status.textContent = error instanceof Error ? error.message : 'Could not open rig editor. Try again.'
     }
@@ -278,12 +282,14 @@ export function studioSections(client: RacerClient, library: import('./studioLib
   const tabs = createUiSurface('nav', 'studio-sections', 'dense'); tabs.setAttribute('aria-label', 'Content categories')
   const racers = createRacerLibrary({ client, addAvatar, editing: value => { tabs.hidden = value } })
   const categories = [
-    ['Racers', 'racers'], ['Racer rigs', 'racer-rigs'], ['Car skins', 'vehicle-skin'], ['Reactions', 'reaction'], ['Toppers', 'topper'],
+    ['Racers', 'racers'], ['Artwork & rigs', 'artwork'], ['Rig editor', 'racer-rigs'], ['Car skins', 'vehicle-skin'], ['Reactions', 'reaction'], ['Toppers', 'topper'],
     ['Backgrounds', 'card-background'], ['Racer artwork assets', 'legacy'],
   ] as const
   type Category = (typeof categories)[number][1]
   let selected: Category = 'racers'
-  const rigs = createLazyRigSection(client, root)
+  const rigs = createLazyRigSection(client, root, key => select('artwork', key))
+  const manager = createArtworkManager(client, key => select('racer-rigs', key), () => rigs.dirty())
+  manager.hidden = true
   const picker = element('select', 'studio-category-picker')
   picker.setAttribute('aria-label', 'Content category')
   for (const [label, value] of categories) picker.append(new Option(label, value))
@@ -298,31 +304,36 @@ export function studioSections(client: RacerClient, library: import('./studioLib
     desktop.append(control)
     return { control, value }
   })
-  const legacy = button('View racer artwork assets', 'studio-library-legacy', () => select('legacy'), 'tf-menu-action studio-legacy-link')
-  racers.querySelector('.racer-filters')?.insertAdjacentElement('afterend', legacy)
-  function select(value: Category) {
+  const legacy = button('Edit source files', 'studio-library-legacy', () => select('legacy'), 'tf-menu-action studio-legacy-link')
+  const manage = button('Manage artwork & rigs', 'manage-artwork', () => select('artwork'), 'tf-menu-action')
+  racers.querySelector('.racer-filters')?.insertAdjacentElement('afterend', manage)
+  manager.append(legacy)
+  function select(value: Category, key?: string) {
+    manager.hidden = value !== 'artwork'
+    manager.suspend()
     selected = value
     racers.hidden = value !== 'racers'
-    library.hidden = value === 'racers' || value === 'racer-rigs'
+    library.hidden = value === 'racers' || value === 'racer-rigs' || value === 'artwork'
     rigs.visible(value === 'racer-rigs')
     picker.value = value
     const activeButton = value === 'legacy' ? 'racers' : value
     for (const item of buttons) item.control.setAttribute('aria-pressed', String(item.value === activeButton))
     if (value !== 'racers') racers.suspend()
-    if (value === 'racers' || value === 'racer-rigs') library.suspend()
+    if (value === 'racers' || value === 'racer-rigs' || value === 'artwork') library.suspend()
     else library.setCategory(value)
-    void resume()
+    void resume(key)
   }
-  async function resume() {
+  async function resume(key?: string) {
+    if (selected === 'artwork') return manager.refresh(key)
     if (selected === 'racers') return racers.refresh()
-    if (selected === 'racer-rigs') return rigs.refresh()
+    if (selected === 'racer-rigs') return rigs.refresh(key)
     library.resume()
     return library.refresh()
   }
-  library.hidden = true; tabs.append(picker, desktop); root.append(tabs, library, racers)
+  library.hidden = true; tabs.append(picker, desktop); root.append(tabs, library, racers, manager)
   return Object.assign(root, {
     refresh: resume, dirty: () => racers.dirty() || rigs.dirty(),
-    suspend: () => { racers.suspend(); library.suspend(); rigs.suspend() },
-    dispose: () => { racers.dispose(); library.suspend(); rigs.dispose() },
+    suspend: () => { racers.suspend(); library.suspend(); rigs.suspend(); manager.suspend() },
+    dispose: () => { racers.dispose(); library.suspend(); rigs.dispose(); manager.suspend() },
   })
 }

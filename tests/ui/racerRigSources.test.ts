@@ -1,9 +1,10 @@
 import { expect, it, vi } from 'vitest'
 import type { StudioRecord, StudioSummary } from '@/domain/contentStudio/catalog'
+import type { AssetRef, RacerRecord } from '@/domain/contentStudio/racers'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
 import { racerRigs } from '@/presentation/racerMotion/rig'
-import { bundledRigArtwork, savedRigArtwork } from '@/ui/admin/contentStudio/racerRigSources'
+import { bundledRigArtwork, rigArtworkIdentifiers, savedRigArtwork } from '@/ui/admin/contentStudio/racerRigSources'
 
 const art = { type: 'upload', dataUrl: 'data:image/png;base64,example', width: 2, height: 1 } as const
 const thumbnail = { dataUrl: 'data:image/png;base64,thumbnail', width: 2, height: 1 }
@@ -34,6 +35,7 @@ it('retains independent saved revisions, lazily loading only the selected exact 
   const older = { ...withoutThumbnail, revision: 'b'.repeat(64), state: 'published', publishedAt: 1 } satisfies StudioSummary
   const client = {
     listAssets: vi.fn(async () => [summary, older, summary]),
+    listRacers: vi.fn(async () => []),
     readAsset: vi.fn(async () => makeRecord(older)),
   }
   const options = await savedRigArtwork(client)
@@ -50,9 +52,44 @@ it('retains independent saved revisions, lazily loading only the selected exact 
 it('rejects substituted or mismatched artwork', async () => {
   const client = {
     listAssets: vi.fn(async () => [summary]),
+    listRacers: vi.fn(async () => []),
     readAsset: vi.fn(async () => makeRecord({ ...summary, revision: 'b'.repeat(64) })),
   }
   const [choice] = await savedRigArtwork(client)
   if (!choice) throw new Error('Missing artwork choice')
   await expect(choice.load()).rejects.toThrow('Selected racer artwork is unavailable.')
+})
+
+function linkedRacer(id: string, ref: AssetRef): RacerRecord {
+  return { definition: { id, label: id, avatar: { starterId: 'starter:rebel' }, cards: { Legendary: ref } },
+    revision: 'c'.repeat(64), state: 'draft', updatedAt: 1 }
+}
+
+it('resolves all unique racer IDs by exact artwork identity without inferring links from names or revisions', async () => {
+  const ref = { id: summary.id, revision: summary.revision }
+  const older = { ...summary, revision: 'b'.repeat(64) }
+  const client = {
+    listAssets: vi.fn(async () => [summary, older]),
+    listRacers: vi.fn(async () => [
+      linkedRacer('speed', ref),
+      linkedRacer('sprint', ref),
+      linkedRacer('speed', ref),
+      linkedRacer('same-revision', { ...ref, id: 'different' }),
+    ]),
+    readAsset: vi.fn(async () => makeRecord(summary)),
+  }
+  const [current, previous] = await savedRigArtwork(client)
+  expect(rigArtworkIdentifiers(current)).toEqual(['Art ID aaaaaaaa', 'Racer ID speed', 'Racer ID sprint'])
+  expect(rigArtworkIdentifiers(previous)).toEqual(['Art ID bbbbbbbb', 'No racer linked'])
+  expect(client.readAsset).not.toHaveBeenCalled()
+})
+
+it('shows Art ID when racer links are unavailable', async () => {
+  const client = {
+    listAssets: vi.fn(async () => [summary]),
+    listRacers: vi.fn(async () => { throw new Error('Offline') }),
+    readAsset: vi.fn(async () => makeRecord(summary)),
+  }
+  const [option] = await savedRigArtwork(client)
+  expect(rigArtworkIdentifiers(option)).toEqual(['Art ID aaaaaaaa', 'Racer IDs unavailable'])
 })

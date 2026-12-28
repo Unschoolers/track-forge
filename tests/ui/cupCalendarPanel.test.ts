@@ -278,12 +278,15 @@ it('edits the racer only for an eligible future Cup with a confirmed revision', 
     const panel = createCupCalendarPanel(request, () => true, vi.fn(), apply, { racerClient: { listRacers: async () => [racer] } })
     await panel.refresh()
     expect(panel.element.textContent).toContain('Other racer cards')
-    const select = panel.element.querySelector<HTMLSelectElement>('[aria-label="Scheduled racer reward"]')
+    panel.element.querySelector<HTMLElement>('.admin-calendar-racer-editor > summary')?.click()
+    const select = panel.element.querySelector<HTMLSelectElement>('.admin-calendar-racer-editor select')
     if (!select) throw new Error('Missing racer selector')
     await vi.waitFor(() => expect(select.options).toHaveLength(3))
     select.value = `nova:${revision}`
     select.dispatchEvent(new Event('change'))
-    panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-racer"]')?.click()
+    const save = requireFixture(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-racer"]'))
+    await vi.waitFor(() => expect(save.disabled).toBe(false))
+    save.click()
     expect(apply).toHaveBeenCalledWith({ action: 'edit-racer-reward', week: week + 7, revision: 'a'.repeat(64), confirmed: true, expectedRacer: { id: 'other', label: 'Other', revision, avatar: { car: 'red', rarity: 'Common' } },
       racerReward: { id: 'nova', label: 'Nova', avatar: racer.definition.avatar, revision } })
   } finally { confirm.mockRestore() }

@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { bundledStudioSkins } from '../../../../src/domain/contentStudio/catalog.js'
-import { deleteStudio, listStudio, publishStudio, readStudio, saveStudio } from '../../src/admin/contentStudioStore.js'
+import { deleteStudio, listStudio, publishStudio, readStudio, saveStudio, setStudioArtworkLifecycle } from '../../src/admin/contentStudioStore.js'
 
 type Row = { id: string; _etag?: string; record: { content: { label: string }; state: string } }
 const db = vi.hoisted(() => ({ rows: new Map<string, Row>(), race: false, retryRead: false, ambiguousCreate: false, writes: 0, query: undefined as unknown, queryOptions: undefined as unknown }))
@@ -98,10 +98,42 @@ it('keeps an exact discarded asset reference usable by a linked racer', async ()
   const definition = { id: 'nova', label: 'Nova', avatar: { starterId: 'starter:rebel' }, cards: { Common: { id: asset.content.id, revision: asset.revision } } }
   const racer = await saveRacer(definition)
   await deleteStudio(asset.content.id, asset.revision)
-  expect(await readStudio(asset.content.id, asset.revision)).toEqual(asset)
+  expect(await readStudio(asset.content.id, asset.revision)).toEqual({ ...asset, lifecycle: 'archived' })
   expect(await saveRacer(definition)).toEqual(racer)
   expect((await publishRacer(racer.definition.id, racer.revision)).state).toBe('published')
   await expect(publishStudio(asset.content.id, asset.revision)).rejects.toMatchObject({ status: 409 })
+})
+
+it('keeps the original exact artwork and publication through archive, trash and restore', async () => {
+  const asset = await saveStudio({
+    id: 'avatar-art', kind: 'avatar', label: 'Portrait', rarity: 'Common', car: 'blue',
+    artwork: { type: 'upload', width: 2, height: 1, dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII=' },
+  })
+  const { id } = asset.content
+  const published = await publishStudio(id, asset.revision)
+  const assertUnused = vi.fn(async () => undefined)
+  const set = (action: 'archive' | 'restore' | 'trash') => setStudioArtworkLifecycle(id, asset.revision, action, assertUnused)
+  db.race = true
+  expect(await set('archive')).toEqual({ ...published, lifecycle: 'archived' })
+  const writes = db.writes
+  expect(await set('archive')).toEqual({ ...published, lifecycle: 'archived' })
+  expect(db.writes).toBe(writes)
+  expect(assertUnused).not.toHaveBeenCalled()
+  expect(await set('trash')).toEqual({ ...published, lifecycle: 'trashed' })
+  expect(assertUnused).toHaveBeenCalledExactlyOnceWith(published)
+  expect(await saveStudio(asset.content)).toEqual({ ...published, lifecycle: 'trashed' })
+  expect(await set('restore')).toEqual(published)
+  expect(db.rows.size).toBe(1)
+})
+
+it('keeps the active default and explicitly includes legacy discarded artwork when requested', async () => {
+  await listStudio(undefined, undefined, 'avatar')
+  expect(db.query).toMatchObject({ query: expect.stringContaining('NOT IS_DEFINED(c.artworkLifecycle)') })
+  expect(db.query).not.toMatchObject({ query: expect.stringContaining("c.artworkLifecycle = 'archived'") })
+  await listStudio('page2', undefined, 'avatar', 'all')
+  expect(db.query).toMatchObject({ query: expect.stringContaining("c.artworkLifecycle = 'archived'") })
+  expect(db.query).toMatchObject({ query: expect.stringContaining("c.artworkLifecycle = 'trashed'") })
+  expect(db.queryOptions).toMatchObject({ continuationToken: 'page2' })
 })
 
 it('applies asset kind and search within the paginated database query', async () => {

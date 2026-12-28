@@ -367,17 +367,26 @@ it('refreshes joint options when different saved profiles have the same joint co
   expect(jointOptions().map(option => option.value)).not.toContain('chest1')
 })
 
-it('uses a saved thumbnail in the gallery without fetching the full artwork until selected', async () => {
+it('finds artwork by either ID and shows both IDs in the gallery and workspace without fetching images during search', async () => {
   const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII='
   const thumbnail = { dataUrl, width: 2, height: 1 }
   const revision = 'a'.repeat(64)
   const identity = { id: 'racer-card:precision', label: 'Precision Racer', rarity: 'Legendary', car: 'blue', kind: 'racer-card' } as const
   const metadata = { revision, state: 'draft', updatedAt: 1 }
   const summary = { ...identity, ...metadata, thumbnail }
+  const previous = { ...summary, revision: 'b'.repeat(64) }
+  const racer = {
+    ...metadata,
+    definition: { id: 'apex-driver', label: 'Apex', avatar: { starterId: 'starter:rebel' }, cards: { Legendary: { id: identity.id, revision } } },
+  }
   const readAsset = vi.fn(async () => ({ record: {
     ...metadata, thumbnail, content: { ...identity, artwork: { type: 'upload', ...thumbnail } },
   } }))
-  const request = vi.fn(async (body?: Record<string, unknown>, route?: string) => route === 'racer-rigs' ? { record: null } : body ? readAsset() : { items: [summary] })
+  const request = vi.fn(async (body?: Record<string, unknown>, route?: string) => {
+    if (route === 'racer-rigs') return emptyRequest(body, route)
+    if (route === 'racers') return { items: [racer] }
+    return body ? readAsset() : { items: [summary, previous] }
+  })
 
   editor.dispose(); editor.remove()
   editor = createRacerRigEditor(createRacerClient(request))
@@ -386,12 +395,25 @@ it('uses a saved thumbnail in the gallery without fetching the full artwork unti
   await vi.waitFor(() => expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false))
   openGallery()
   const uploadedKey = `upload:${identity.id}@${revision}`
+  expect(artworkOption(uploadedKey).textContent).toContain('Art ID aaaaaaaa')
+  expect(artworkOption(uploadedKey).textContent).toContain('Racer ID apex-driver')
+  expect(artworkOption(`upload:${identity.id}@${previous.revision}`).textContent).toContain('No racer linked')
   expect(artworkOption(uploadedKey).querySelector('img')?.getAttribute('src')).toBe(dataUrl)
+  const search = control<HTMLInputElement>('input[aria-label="Search artwork"]')
+  for (const term of ['AAAAAAAA', 'racer id apex-driver']) {
+    search.value = term
+    search.dispatchEvent(new Event('input'))
+    expect(visibleArtworkOptions()).toEqual([artworkOption(uploadedKey)])
+  }
   expect(readAsset).not.toHaveBeenCalled()
 
   artworkOption(uploadedKey).click()
   await vi.waitFor(() => {
     expect(action('artwork-browser').textContent).toContain(identity.label)
+    expect(action('artwork-browser').textContent).toContain('Art ID aaaaaaaa')
+    expect(action('artwork-browser').textContent).toContain('Racer ID apex-driver')
+    expect(control<HTMLElement>('.racer-rig-editor-identity').textContent).toContain('Art ID aaaaaaaa')
+    expect(control<HTMLElement>('.racer-rig-editor-identity').textContent).toContain('Racer ID apex-driver')
     expect(control<HTMLElement>('.racer-rig-workspace').hidden).toBe(false)
     expect(control<HTMLImageElement>('.racer-rig-image').getAttribute('src')).toBe(dataUrl)
   })

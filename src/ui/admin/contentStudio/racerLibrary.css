@@ -48,3 +48,4 @@
 .racer-winter-set > span { font-size: .88rem; color: #c4d6eb; line-height: 1.4; }
 .racer-winter-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
 .admin .studio-panel .racer-winter-cards .tf-menu-action { min-width: 0; height: auto; display: flex; flex-direction: column; padding: .35rem; gap: .4rem; font-size: .85rem; }
+.racer-id { overflow-wrap: anywhere; white-space: normal; min-width: 0; }

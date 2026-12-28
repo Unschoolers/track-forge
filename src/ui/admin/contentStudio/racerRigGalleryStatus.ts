@@ -4,10 +4,12 @@ import type { RacerRigCloudMetadata, RacerRigStatusClient } from './racerRigClou
 import type { RigArtworkOption } from './racerRigSources'
 
 export type RigGalleryStatus =
-  | 'checking' | 'unknown' | 'none' | 'local' | 'database' | 'published'
+  | 'archived' | 'trashed' | 'checking' | 'unknown' | 'none' | 'local' | 'database' | 'published'
   | 'published-local' | 'published-database' | 'local-unknown'
 
 export const RIG_GALLERY_LABELS: Readonly<Record<RigGalleryStatus, string>> = {
+  archived: 'Rig archived',
+  trashed: 'Rig in trash',
   checking: 'Checking rig…',
   unknown: 'Status unavailable',
   none: 'No layered rig',
@@ -21,7 +23,7 @@ export const RIG_GALLERY_LABELS: Readonly<Record<RigGalleryStatus, string>> = {
 
 type CloudLookup = RacerRigCloudMetadata | undefined | 'unknown'
 
-async function exactRecord(option: RigArtworkOption, records: readonly RacerRigCloudMetadata[]): Promise<CloudLookup> {
+export async function exactRecord(option: RigArtworkOption, records: readonly RacerRigCloudMetadata[]): Promise<CloudLookup> {
   if (!records.length) return undefined
   // An uploaded asset key includes its immutable content revision.
   if (option.key.startsWith('upload:')) return records.length === 1 ? records[0] : 'unknown'
@@ -36,6 +38,7 @@ async function exactRecord(option: RigArtworkOption, records: readonly RacerRigC
 
 export function rigGalleryStatus(record: CloudLookup, local: boolean | undefined): RigGalleryStatus {
   if (record === 'unknown') return local ? 'local-unknown' : 'unknown'
+  if (record?.lifecycle) return record.lifecycle
   if (record?.publishedRevision) {
     if (local) return 'published-local'
     return record.state === 'draft' ? 'published-database' : 'published'
@@ -46,11 +49,9 @@ export function rigGalleryStatus(record: CloudLookup, local: boolean | undefined
 }
 
 /** Status reads only metadata and IndexedDB keys, never complete rig archives. */
-export async function loadRigGalleryStatuses(
-  client: RacerRigStatusClient, options: readonly RigArtworkOption[],
-): Promise<ReadonlyMap<string, RigGalleryStatus>> {
+export async function rigInventory(client: RacerRigStatusClient, keys: readonly string[]) {
   const [cloud, device] = await Promise.allSettled([
-    client.status(options.map(option => option.key)), listLayeredRigDraftKeys(),
+    client.status(keys), listLayeredRigDraftKeys(),
   ])
   const drafts = device.status === 'fulfilled' ? new Set(device.value) : undefined
   const byKey = new Map<string, RacerRigCloudMetadata[]>()
@@ -61,8 +62,15 @@ export async function loadRigGalleryStatuses(
       byKey.set(record.key, matches)
     }
   }
+  return { drafts, byKey, unavailable: cloud.status === 'rejected' }
+}
+
+export async function loadRigGalleryStatuses(
+  client: RacerRigStatusClient, options: readonly RigArtworkOption[],
+): Promise<ReadonlyMap<string, RigGalleryStatus>> {
+  const { drafts, byKey, unavailable } = await rigInventory(client, options.map(option => option.key))
   const statuses = await Promise.all(options.map(async option => {
-    const record = cloud.status === 'fulfilled' ? await exactRecord(option, byKey.get(option.key) ?? []) : 'unknown'
+    const record = !unavailable ? await exactRecord(option, byKey.get(option.key) ?? []) : 'unknown'
     return [option.key, rigGalleryStatus(record, drafts?.has(option.key))] as const
   }))
   return new Map(statuses)

@@ -1,5 +1,5 @@
 import { button, createUiSurface, element } from '@/ui/dom'
-import type { RigArtworkOption } from './racerRigSources'
+import { matchesRigArtwork, rigArtworkIdentifiers, type RigArtworkOption } from './racerRigSources'
 import { RIG_GALLERY_LABELS, type RigGalleryStatus } from './racerRigGalleryStatus'
 
 function thumbnail(option: RigArtworkOption | undefined) {
@@ -17,17 +17,29 @@ function statusLabel(status: RigGalleryStatus) {
   return badge
 }
 
+export function rigArtworkIdentityNodes(option: RigArtworkOption | undefined): HTMLElement[] {
+  const identifiers = rigArtworkIdentifiers(option)
+  if (!identifiers.length) return []
+  const content = element('span', 'racer-rig-artwork-identifiers')
+  content.append(...identifiers.map(label => element('span', '', label)))
+  return [content]
+}
+
+function artworkDescription(option: RigArtworkOption, status: RigGalleryStatus) {
+  return [...rigArtworkIdentifiers(option), RIG_GALLERY_LABELS[status]].join(' · ')
+}
+
 function updateTileStatus(tile: HTMLElement, option: RigArtworkOption, status: RigGalleryStatus) {
   tile.querySelector('.racer-rig-gallery-status')?.replaceWith(statusLabel(status))
-  tile.setAttribute('aria-label', `${option.label} · ${RIG_GALLERY_LABELS[status]}`)
+  tile.setAttribute('aria-label', `${option.label} · ${artworkDescription(option, status)}`)
 }
 
 function artworkTile(option: RigArtworkOption, selected: string, status: RigGalleryStatus, choose: (option: RigArtworkOption) => void) {
   const tile = button('', 'racer-rig-artwork-option', () => choose(option), 'tf-menu-action racer-rig-artwork-tile')
   tile.dataset.artworkKey = option.key
-  tile.setAttribute('aria-label', `${option.label} · ${RIG_GALLERY_LABELS[status]}`)
+  tile.setAttribute('aria-label', `${option.label} · ${artworkDescription(option, status)}`)
   tile.setAttribute('aria-pressed', String(option.key === selected))
-  tile.append(statusLabel(status), thumbnail(option), element('span', '', option.detail))
+  tile.append(statusLabel(status), thumbnail(option), element('span', '', option.detail), ...rigArtworkIdentityNodes(option))
   return tile
 }
 
@@ -55,7 +67,7 @@ export function createRigArtworkPicker(choose: (option: RigArtworkOption) => voi
   const gallery = createUiSurface('section', 'racer-rig-gallery')
   const search = element('input', 'admin-announcement-input')
   search.type = 'search'
-  search.placeholder = 'Search artwork'
+  search.placeholder = 'Search artwork, Art ID or Racer ID'
   search.setAttribute('aria-label', 'Search artwork')
   const groups = element('div', 'racer-rig-gallery-groups')
   let options: readonly RigArtworkOption[] = []
@@ -80,7 +92,7 @@ export function createRigArtworkPicker(choose: (option: RigArtworkOption) => voi
 
   function renderGallery() {
     const query = search.value.trim().toLowerCase()
-    const matches = options.filter(item => (!legendaryOnly || item.rarity === 'Legendary') && item.label.toLowerCase().includes(query))
+    const matches = options.filter(item => (!legendaryOnly || item.rarity === 'Legendary') && matchesRigArtwork(item, query))
     renderArtworkGroups(groups, matches, selected, statusFor, choose)
   }
   function renderSummary() {
@@ -89,8 +101,11 @@ export function createRigArtworkPicker(choose: (option: RigArtworkOption) => voi
     const description = element('span', 'racer-rig-artwork-description')
     description.append(title)
     if (active) {
-      description.append(statusLabel(statusFor(active.key)))
-      summary.setAttribute('aria-description', RIG_GALLERY_LABELS[statusFor(active.key)])
+      const status = statusFor(active.key)
+      description.append(...rigArtworkIdentityNodes(active), statusLabel(status))
+      summary.setAttribute('aria-description', artworkDescription(active, status))
+    } else {
+      summary.removeAttribute('aria-description')
     }
     summary.replaceChildren(thumbnail(active), description, element('span', 'racer-rig-artwork-change', open ? 'Close' : 'Change'))
     summary.setAttribute('aria-expanded', String(open))

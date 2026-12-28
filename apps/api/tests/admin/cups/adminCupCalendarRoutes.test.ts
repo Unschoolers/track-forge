@@ -109,9 +109,9 @@ it('shows the projected adjusted new-epoch calendar without resolving an unpubli
 })
 
 
-it('enables both prize editors for future unused Cups, including cars with only catalog skins', () => {
+it('enables the separate podium prize editor for future unused Cups', () => {
   expect(rewardEditActions(false)).toEqual({})
-  expect(rewardEditActions(true)).toEqual({ racerEditAvailable: true, rewardEditAvailable: true })
+  expect(rewardEditActions(true)).toEqual({ rewardEditAvailable: true })
 })
 
 it('labels scheduled Cups from published seasons by nominal ID', async () => {

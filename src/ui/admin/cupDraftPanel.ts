@@ -1,3 +1,4 @@
+import { racerIdentity, racerVersion } from './contentStudio/racerIdentity'
 import { populateRacerChoices } from './contentStudio/racerChoices'
 import { createBundledRacerPreview, createRacerEditorPreview, loadRacerPortrait } from './contentStudio/racerEditorArtwork'
 import { avatarAsset, cardAsset, decodeRacerRef, racerRef, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
@@ -16,6 +17,7 @@ import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupVerificationRecovery } from './operations/cupVerificationRecovery'
 import { createCupCalendarPanel } from './cupCalendarPanel'
+import type { CupArtworkClient } from './cupLegendaryArtwork'
 import { createDraftSchedule } from './cupDraftSchedule'
 import { draftArtwork } from './cupArtwork'
 import { CAR_IDS, isCarId } from '@/domain/carId'
@@ -26,8 +28,14 @@ import { createCupSkinChoices, type CupSkinChoices } from './contentStudio/cupSk
 import { button, createUiSurface, element } from '@/ui/dom'
 import './cupDraft.css'
 
-type CupClient = Pick<RacerClient, 'listRacers' | 'readAsset'> & Partial<Pick<RacerClient, 'listAssets'>>
+type CupClient = Pick<RacerClient, 'listRacers' | 'readAsset'> & Partial<Pick<RacerClient, 'listAssets' | 'readRacer'>>
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
+
+function cupArtworkClient(client?: CupClient): CupArtworkClient | undefined {
+  if (!client?.listAssets || !client.readRacer) return undefined
+  const { listAssets, listRacers, readAsset, readRacer } = client
+  return { listAssets, listRacers, readAsset, readRacer }
+}
 interface Summary {
   id: string
   definition: { title: string; date: string; id: string; car: string; roundSettings?: readonly CupRoundSettings[]; racerReward?: RacerRef; extraReward?: { skinId: string; topRank: number } }
@@ -63,6 +71,7 @@ function draftDetails(row: Summary, composer: ReturnType<typeof createCupDraftCo
     element('p', 'admin-muted', `${row.definition.car} · Cup ID date ${row.definition.date} UTC`),
     schedule.hint(row.definition.date),
     element('p', '', `${row.definition.racerReward ? `${row.definition.racerReward.label} racer cards` : 'Standard ranked racer cards · Top 3 Legendary'}${row.definition.extraReward ? ` · Top ${row.definition.extraReward.topRank}: ${skins.label(row.definition.extraReward.skinId)}` : ''}`))
+  if (row.definition.racerReward) detail.append(element('p', 'admin-muted racer-id', racerIdentity(row.definition.racerReward)))
   const list = element('ol', 'admin-cup-track-order')
   row.tracks.forEach((track, index) => {
     const item = element('li')
@@ -119,7 +128,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     wizard.show(0, false)
     navigation.element.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, body => applyCupPublication(context, body), { skins, onCalendar: composer.schedule.sync, preview: request, ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
+  }, body => applyCupPublication(context, body), { skins, onCalendar: composer.schedule.sync, preview: request,
+    artworkClient: cupArtworkClient(racerClient), ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
   const create = element('div', 'admin-cup-view')
   create.append(draftArtwork(title, car), form)
   const views = [create, ...(calendar ? [calendar.element] : []), historySection]
@@ -239,7 +249,7 @@ function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'rea
       const avatar = element('img')
       avatar.src = portrait
       avatar.alt = `${selected.definition.label} avatar`
-      identity.append(avatar, element('strong', '', selected.definition.label), element('small', '', 'Card + avatar'), element('small', 'admin-muted', 'Top 3 earn Legendary'))
+      identity.append(avatar, element('strong', '', selected.definition.label), element('small', 'racer-id', racerVersion(selected)), element('small', '', 'Card + avatar'), element('small', 'admin-muted', 'Top 3 earn Legendary'))
       racerPreview.replaceChildren(card, identity)
       racerPreview.hidden = false
       racerStatus.textContent = ''
@@ -327,6 +337,7 @@ function applyCupPublication(context: CupDraftContext, body: Record<string, unkn
   if (body.action === 'edit-racer-reward') { void editPublishedRacer(context, body); return }
   if (body.action === 'edit-podium-reward') { void editPublishedReward(context, body); return }
   if (body.action === 'rename-published') { void renamePublishedCup(context, body); return }
+  if (body.action === 'replace-legendary-artwork') { void replaceLegendaryArtwork(context, body); return }
   void run(async () => {
     const result = await request(body)
     if (!current()) return
@@ -343,6 +354,28 @@ function applyCupPublication(context: CupDraftContext, body: Record<string, unkn
   })
 }
 
+function confirmLegendaryArtwork(result: unknown, body: Record<string, unknown>): void {
+  const message = 'Legendary artwork update could not be verified. Refresh the calendar.'
+  if (!result || typeof result !== 'object' || !('revision' in result) || result.revision !== body.revision ||
+      !('week' in result) || result.week !== body.week || !('racerReward' in result)) throw new Error(message)
+  const expected = decodeRacerRef(body.expectedRacer)
+  const actual = decodeRacerRef(result.racerReward)
+  const identity = ({ id, label, avatar, avatarVariants }: RacerRef) => JSON.stringify({ id, label, avatar, avatarVariants })
+  if (actual.revision === expected.revision || identity(actual) !== identity(expected)) throw new Error(message)
+}
+
+async function replaceLegendaryArtwork(context: CupDraftContext, body: Record<string, unknown>) {
+  const { request, current, status, run, refreshCalendar } = context
+  await run(async () => {
+    try {
+      const result = await request(body)
+      if (!current()) return
+      confirmLegendaryArtwork(result, body)
+      confirmStatus(status, 'Legendary Cup art replaced.')
+    } finally { if (current()) await refreshCalendar() }
+  })
+}
+
 async function editPublishedRacer(context: CupDraftContext, body: Record<string, unknown>): Promise<void> {
   const { request, current, status, run, refreshCalendar } = context
   await run(async () => {
@@ -351,10 +384,16 @@ async function editPublishedRacer(context: CupDraftContext, body: Record<string,
       if (!current()) return
       if (!result || typeof result !== 'object' || !('revision' in result) || result.revision !== body.revision ||
           !('week' in result) || result.week !== body.week || !('racerReward' in result) ||
-          JSON.stringify(result.racerReward) !== JSON.stringify(body.racerReward)) throw new Error('Racer update could not be verified.')
-      confirmStatus(status, 'Cup racer reward updated.')
+          !sameRacerResponse(result.racerReward, body.racerReward)) throw new Error('Racer update could not be verified.')
+      confirmStatus(status, body.racerReward === null ? 'Cup now uses the featured vehicle racer.' : 'Cup racer reward updated.')
     } finally { if (current()) await refreshCalendar() }
   })
+}
+
+function sameRacerResponse(actual: unknown, expected: unknown): boolean {
+  if (actual === null || expected === null) return actual === expected
+  try { return JSON.stringify(decodeRacerRef(actual)) === JSON.stringify(decodeRacerRef(expected)) }
+  catch { return false }
 }
 
 function sameRewardResponse(actual: unknown, expected: unknown): boolean {

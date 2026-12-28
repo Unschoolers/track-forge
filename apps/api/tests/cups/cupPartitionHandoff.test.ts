@@ -21,7 +21,7 @@ import { CUP_SCHEDULE_LOCK_ID, readCupScheduleTail, withCupScheduleLock } from '
 import { executePartitionedCupAdvance, previewPartitionedCupAdvance } from '../../src/admin/cups/adminPartitionedCupAdvance.js'
 import { editPartitionedCupEnd } from '../../src/admin/cups/adminPartitionedCupEnd.js'
 import { publishedSeasons } from '../../src/admin/seasons/registry.js'
-import { openManifest } from '../../src/cups/cupManifestRecord.js'
+import { openManifest, type CupManifest } from '../../src/cups/cupManifestRecord.js'
 import { newSeason, winterSeason } from '../../../../src/domain/progression/seasonDefinition.js'
 import { newCupLifecycle, reserveCupProofWriter, decodeAdminEarlyAdvance, decodeEarlyAdvance } from '../../../../src/domain/race/cupLifecycle.js'
 import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -359,7 +359,7 @@ it('publishes the missing Blue successor before Red closes and exposes the next 
   await expect(maintainVerifiedCupFallback(config, () => boundary - 240_000)).resolves.toBe(nextWeek)
 
   const selected = await gate(nextWeek)
-  const { configuration, racerReward } = await partitionSelectionWithReward(repository(nextWeek), selected)
+  const { configuration, manifest: { racerReward } } = await partitionSelectionWithReward(repository(nextWeek), selected)
   expect(configuration.snapshot).toMatchObject({ week: nextWeek, car: 'blue', scoring: TUNED_CUP_SCORING })
   expect(configuration.snapshot.trackIds.every(id => /^official-event-[a-f0-9]{64}$/.test(id))).toBe(true)
   expect(configuration.snapshot.extraReward).toBeUndefined()
@@ -378,11 +378,36 @@ it('publishes the missing Blue successor before Red closes and exposes the next 
 
   const calendar = requireFixture(decodeAdminCupCalendar(await readAdminCupCalendar(config, boundary)))
   expect(calendar.currentWeek).toBe(nextWeek)
-  expect(calendar.slots[0]).toMatchObject({ admission: 'locked', configuration: { revision: configuration.revision } })
+  expect(calendar.slots[0]).toMatchObject({ admission: 'locked', racerEditAvailable: true, configuration: { revision: configuration.revision } })
+  expect(calendar.slots[0]?.rewardEditAvailable).toBeUndefined()
+  expect(calendar.previousSlot).toMatchObject({ admission: 'closed', racerEditAvailable: true, configuration: { snapshot: { week } } })
+  expect(calendar.previousSlot?.racerReward).toBeUndefined()
   expect(calendar.slots[1]).toMatchObject({ admission: 'unpublished', configuration: { snapshot: { week: nextWeek + 7 } } })
   expect(calendar.slots.at(-1)).toMatchObject({ admission: 'unpublished',
     configuration: { snapshot: { week: nextWeek + 7 * (calendar.slots.length - 1) } } })
   await expect(requireNaturalPublicationWindow(config, nextWeek + 7, boundary)).resolves.toEqual(naturalPartitionedWindow(nextWeek + 7))
+})
+
+it('exposes the most recently finished custom Cup separately and reports the distribution lock', async () => {
+  const store = repository(week)
+  const stored = requireFixture(await store.read<CupManifest>('manifest'))
+  const racerReward = { id: 'champion', label: 'Champion', revision: 'a'.repeat(64), avatar: { car: 'red', rarity: 'Common' } } as const
+  const pending: CupManifest = { ...stored.document, racerReward, racerAwardDistribution: 'pending' }
+  await store.commit([{ kind: 'replace', document: pending, etag: stored.etag }])
+  const boundary = currentWindow.endsAt
+  const calendar = requireFixture(decodeAdminCupCalendar(await readAdminCupCalendar(config, boundary)))
+  expect(calendar.currentWeek).toBe(nextWeek)
+  expect(calendar.slots).toHaveLength(8)
+  expect(calendar.previousSlot).toMatchObject({ admission: 'closed', racerReward, legendaryArtworkEditAvailable: true, racerEditAvailable: true,
+    configuration: { snapshot: { week } } })
+  const claimed: CupManifest = { ...pending, racerAwardDistribution: 'started' }
+  const updated = requireFixture(await store.read<CupManifest>('manifest'))
+  await store.commit([{ kind: 'replace', document: claimed, etag: updated.etag }])
+  const locked = requireFixture(decodeAdminCupCalendar(await readAdminCupCalendar(config, boundary)))
+  expect(locked.previousSlot?.racerEditAvailable).toBeUndefined()
+  expect(locked.previousSlot?.racerEditUnavailableReason).toMatch(/distribution has started/)
+  expect(locked.previousSlot?.legendaryArtworkEditAvailable).toBeUndefined()
+  expect(locked.previousSlot?.legendaryArtworkEditUnavailableReason).toMatch(/distribution has started/)
 })
 
 it('continues the default car rotation over successive weekly rollovers', async () => {
