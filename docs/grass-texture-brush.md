@@ -3,7 +3,10 @@
 Open Tools → Textures on a Grass track. Pick Dry grass, Soil, Gravel or Erase,
 choose S through XL and adjust opacity. Tap to dab or drag to paint. A second
 finger cancels uncommitted paint and starts camera navigation. Release commits
-one undo step. The eraser only affects paint. Expand moves paint with the
+one undo step. The entire context dock, including its padding, owns pointer
+input rather than letting taps pass through to the canvas. The native opacity
+slider updates its label while dragging and commits the brush setting on release.
+The eraser only affects paint. Expand moves paint with the
 course and rejects the entire edit if the result would exceed the limits.
 
 The brush affects exposed ground. Roads, water and raised terrain cover it.

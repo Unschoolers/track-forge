@@ -70,6 +70,46 @@ async function assertClearEditorControls(page, tool) {
   }
 }
 
+async function assertTextureDockTouch(page, context, testInfo) {
+  const editor = page.locator('[data-screen="editor"]')
+  await editor.locator('summary.editor-toolbox-summary').tap()
+  await editor.getByRole('button', { name: 'Paint textures' }).tap()
+  const dock = editor.locator('.editor-context-dock')
+  const slider = dock.getByRole('slider', { name: 'Brush opacity' })
+  const original = await page.evaluate(() => window.__trackForgeQa.snapshot().editor)
+  const pointer = await context.newCDPSession(page)
+  try {
+    for (const [width, height] of [[320, 568], [844, 390]]) {
+      await page.setViewportSize({ width, height })
+      await expect(dock).toBeVisible()
+      // Check the panel padding, not just the already-interactive buttons.
+      const bounds = await dock.boundingBox()
+      const padding = { x: bounds.x + bounds.width / 2, y: bounds.y + 3 }
+      expect(await dock.evaluate((element, point) =>
+        element.contains(document.elementFromPoint(point.x, point.y)), padding)).toBe(true)
+      await page.touchscreen.tap(padding.x, padding.y)
+      // Reset the native range with a touch, then drag its thumb left.
+      const range = await slider.boundingBox()
+      const right = contact(1, range.x + range.width - 8, range.y + range.height / 2)
+      const middle = contact(1, range.x + range.width * .45, right.y)
+      await page.touchscreen.tap(right.x, right.y)
+      await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThanOrEqual(90)
+      await touch(pointer, 'touchStart', [right])
+      await touch(pointer, 'touchMove', [middle])
+      await releaseTouches(pointer)
+      await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(70)
+      await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(20)
+      const value = await slider.inputValue()
+      await expect(dock.locator('.texture-opacity span')).toHaveText(`${value}%`)
+      expect(await page.evaluate(() => window.__trackForgeQa.snapshot().editor)).toEqual(original)
+      await testInfo.attach(`texture-opacity-${width}x${height}`, { body: await page.screenshot(), contentType: 'image/png' })
+    }
+  } finally {
+    await pointer.detach()
+    await page.setViewportSize({ width: 390, height: 720 })
+  }
+}
+
 test('mobile editor controls have vector icons, visible save and no overlapping dock', async ({ page, context }, testInfo) => {
   test.setTimeout(60_000)
   const errors = []
@@ -108,6 +148,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
     // Select by action so the assertion can inspect the now-hidden active control.
     await expect(editor.locator('[data-action="toggle-grid"]')).toHaveClass(/active/)
     await save.click()
+    await test.step('Texture dock shields canvas and accepts mobile opacity drags', () => assertTextureDockTouch(page, context, testInfo))
 
     await editor.locator('summary.editor-toolbox-summary').click()
     if (width === 390) {

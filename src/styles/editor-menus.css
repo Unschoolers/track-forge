@@ -11,7 +11,8 @@
   letter-spacing: 0;
 }
 .editor-screen :is(.start-control-help, .diagnostic-message) { color: var(--editor-menu-muted); }
-/* The canvas remains pointer-transparent except where an editor panel needs input. */
+/* The overlay stays transparent to input outside its interactive panels. */
+.editor-screen .editor-context-dock,
 .editor-screen .point-control { pointer-events: auto; }
 .editor-screen .point-tension-label input {
   width: 100%;
@@ -404,6 +405,7 @@
   min-width: 0;
   margin: 0;
   accent-color: var(--color-accent);
+  touch-action: none;
 }
 
 @media (orientation: landscape) and (min-width: 680px) {
