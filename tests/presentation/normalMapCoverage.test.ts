@@ -20,7 +20,7 @@ import { DISTRICT_ATLAS } from '@/presentation/environments/districtSheet'
 import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
 import { validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
-import { propSpriteKind, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, sceneryAtlasCell, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { propSpriteKind, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, sceneryAtlasCell, treeSpriteKind, WOODLAND_ATLAS } from '@/presentation/environments/sceneryBitmapArt'
 
 vi.mock('phaser', () => ({ default: { WEBGL: 2, Scene: class {} } }))
 
@@ -169,7 +169,11 @@ const district: Coverage = {
   diffuse: 'environments/scenery/districts.webp', status: 'offline bake', scale: .5, reason: 'Cityscape district fronts',
   diffuseLayout: size => expect(size).toEqual([DISTRICT_ATLAS.columns * SCENERY_SPRITE_SIZE, DISTRICT_ATLAS.rows * SCENERY_SPRITE_SIZE]),
 }
-const coverage = [...environments, ...brush, ...terrain, ...sceneryCoverage(), district]
+const woodland: Coverage = {
+  diffuse: 'environments/scenery/woodland.webp', status: 'offline bake', scale: .5, reason: 'Woodland scenery frames',
+  diffuseLayout: size => expect(size).toEqual([WOODLAND_ATLAS.columns * SCENERY_SPRITE_SIZE, WOODLAND_ATLAS.rows * SCENERY_SPRITE_SIZE]),
+}
+const coverage = [...environments, ...brush, ...terrain, ...sceneryCoverage(), district, woodland]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
 const digest = (path: string) => createHash('sha256').update(readFileSync(join(assets, path))).digest('hex')
 
@@ -214,6 +218,10 @@ describe('world normal map coverage', () => {
     }
     const trees = TREE_SEASONS.flatMap(season => SCENERY_VARIANTS.map(variant => treeSpriteKind(season, variant)))
     expect([...trees].sort()).toEqual([...(expected.get('shared') ?? [])].sort())
+  })
+
+  it('binds the woodland atlas to its offline normal bake', () => {
+    expect(WOODLAND_ATLAS.url.split('/baked/')[1]?.split('?')[0]).toBe(woodland.diffuse)
   })
 
   it.each(coverage)('$status · $diffuse', entry => {

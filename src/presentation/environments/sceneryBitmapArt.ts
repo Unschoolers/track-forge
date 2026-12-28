@@ -3,6 +3,7 @@ import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp, type SceneryPropKind } 
 import { isDirectionalPropKind, SCENERY_VARIANTS, type DirectionalPropKind, type SceneryFacing, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { Tree, Vector2 } from '@/domain/model'
+import woodlandUrl from '@/assets/baked/environments/scenery/woodland.webp?url&no-inline'
 import grassUrl from '@/assets/baked/environments/scenery/grass.webp?url&no-inline'
 import desertUrl from '@/assets/baked/environments/scenery/desert.webp?url&no-inline'
 import cityUrl from '@/assets/baked/environments/scenery/cityscape.webp?url&no-inline'
@@ -73,6 +74,7 @@ export function propSpriteVariants(kind: SceneryPropKind): readonly PropSpriteKi
 }
 export type SceneryBitmapResolver = (kind: ScenerySpriteKind, night: boolean) => HTMLCanvasElement | HTMLImageElement | undefined
 export const SCENERY_SPRITE_SIZE = 256
+export const WOODLAND_ATLAS = { id: 'woodland', url: woodlandUrl, columns: 4, rows: 4 } as const
 
 interface AtlasDefinition {
   readonly id: string
@@ -228,7 +230,7 @@ function restoreCityWindows(context: CanvasRenderingContext2D, image: HTMLImageE
   context.restore()
 }
 
-function loadAtlas(atlas: AtlasDefinition | typeof DISTRICT_ATLAS): Promise<HTMLImageElement> {
+function loadAtlas(atlas: AtlasDefinition | typeof DISTRICT_ATLAS | typeof WOODLAND_ATLAS): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => {
@@ -247,9 +249,15 @@ function loadAtlas(atlas: AtlasDefinition | typeof DISTRICT_ATLAS): Promise<HTML
  * the small compressed sheets once, but allocate tinted sheets and crops
  * only when a consumer actually uses them. */
 export function loadSceneryBitmapArt(): Promise<void> {
-  loading ??= Promise.all([...SCENERY_ATLASES, DISTRICT_ATLAS].map(async atlas => [atlas.id, await loadAtlas(atlas)] as const))
+  loading ??= Promise.all([...SCENERY_ATLASES, DISTRICT_ATLAS, WOODLAND_ATLAS].map(async atlas => [atlas.id, await loadAtlas(atlas)] as const))
     .then(entries => { artwork = new Map(entries) })
   return loading
+}
+
+export function woodlandSheet(): HTMLImageElement {
+  const sheet = artwork?.get(WOODLAND_ATLAS.id)
+  if (!sheet) throw new Error('Woodland artwork requires the loaded scenery atlas')
+  return sheet
 }
 
 export function districtSheet(night: boolean): HTMLImageElement | HTMLCanvasElement {
