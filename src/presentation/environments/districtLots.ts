@@ -2,19 +2,20 @@ import type { DistrictFeature } from './districtSheet'
 import { environmentPaintMaterial } from './grassPaintMaterials'
 import { createGroundTileRandom } from './groundTexture'
 import { getSceneryBitmap, propSpriteKind, treeSpriteKind, type ScenerySpriteKind } from './sceneryBitmapArt'
-import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import { softArtShadow } from './zoneArtMaterials'
 
 const HALF = .5
 const COURT = {
-  'old-town-block': { tile: 1, top: -57, color: '#413226', edge: '#b9a388' },
-  'downtown-block': { tile: 0, top: -59, color: '#313d48', edge: '#b6bcbc' },
-  'freight-block': { tile: 2, top: -55, color: '#252e33', edge: '#968971' },
+  'old-town-block': { tile: 1, color: '#674931', shade: '#18212b' },
+  'downtown-block': { tile: 0, color: '#646862', shade: '#111f35' },
+  'freight-block': { tile: 2, color: '#373b39', shade: '#101826' },
 } as const
 const SURFACE = {
-  left: -49, width: 98, bottom: 29, coping: 1.7, shade: 3, sample: 376, shift: 153,
-  day: .74, night: .28, blue: '#081630', nightEdge: '#505865', shadow: 'rgba(11,17,25,.52)',
+  edge: 74, top: -74, bottom: 33, sample: 522, shift: 153, day: .68, night: .21,
+  solid: .26, rear: .33, front: .90,
 }
+const CLEAR = 'rgba(0,0,0,0)'
 const BORDER = { x: 44, y: -48, width: 87, depth: 13, step: 10, min: 16, range: 12, jitter: 4, seed: 78131 }
 const GROVE = { x: 30, y: -43, size: 48, alternate: 32, offset: 8, flower: 17, front: 24, side: 43, corner: 15 }
 const PLAZA = { side: 42, size: 26, upper: -31, lower: 17, planter: 13, lamp: 3, trim: 1.3, span: 65 }
@@ -22,22 +23,40 @@ const SERVICE = { x: -43, y: -50, width: 86, depth: 7, hatch: 6, strip: 3, strip
 const SHADOW = { dx: 3, dy: 5, width: .57, height: .43, shade: .78 }
 const SIDES = [-1, 1]
 
+// First layer on the empty district stamp. Overlap neighboring yards
+// without leaving a hard rectangle where the street ends.
+function fadePaving(ctx: CanvasRenderingContext2D): void {
+  const { edge, top, bottom, solid, rear, front } = SURFACE
+  const across = ctx.createLinearGradient(-edge, 0, edge, 0)
+  const along = ctx.createLinearGradient(0, top, 0, bottom)
+  across.addColorStop(0, CLEAR)
+  across.addColorStop(solid, '#000')
+  across.addColorStop(1 - solid, '#000')
+  across.addColorStop(1, CLEAR)
+  along.addColorStop(0, CLEAR)
+  along.addColorStop(rear, '#000')
+  along.addColorStop(front, '#000')
+  along.addColorStop(1, CLEAR)
+  ctx.globalCompositeOperation = 'destination-in'
+  for (const mask of [across, along]) {
+    ctx.fillStyle = mask
+    ctx.fillRect(-edge, top, edge + edge, bottom - top)
+  }
+  ctx.globalCompositeOperation = 'source-over'
+}
+
 function paving(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant: number, night: boolean): void {
-  const { tile, top, color, edge } = COURT[feature]
-  const { left, width, bottom, coping, shade, sample, shift, day, night: dim, blue, nightEdge, shadow } = SURFACE
-  const height = bottom - top
-  ctx.fillStyle = shadow
-  ctx.fillRect(left + shade, top + shade, width, height)
-  ctx.fillStyle = night ? nightEdge : edge
-  ctx.fillRect(left, top, width, height)
-  ctx.fillStyle = night ? blue : color
-  const inset = [left + coping, top + coping, width - coping - coping, height - coping] as const
-  ctx.fillRect(...inset)
+  const { tile, color, shade } = COURT[feature]
+  const { edge, top, bottom, sample, shift, day, night: dim } = SURFACE
+  const area = [-edge, top, edge + edge, bottom - top] as const
+  ctx.fillStyle = night ? shade : color
+  ctx.fillRect(...area)
   const texture = environmentPaintMaterial(tile, false, 'cityscape')
   const offset = variant * shift % (texture.width - sample)
   ctx.globalAlpha = night ? dim : day
-  ctx.drawImage(texture, offset, offset, sample, sample, ...inset)
+  ctx.drawImage(texture, offset, offset, sample, sample, ...area)
   ctx.globalAlpha = 1
+  fadePaving(ctx)
 }
 
 function greenery(ctx: CanvasRenderingContext2D, frame: ScenerySpriteKind, night: boolean, [x, y, size]: readonly [number, number, number]): void {
@@ -46,6 +65,17 @@ function greenery(ctx: CanvasRenderingContext2D, frame: ScenerySpriteKind, night
   const shadow = { x: x + SHADOW.dx, y: y + SHADOW.dy, rx: size * SHADOW.width, ry: size * SHADOW.height }
   softArtShadow(ctx, shadow, night, SHADOW.shade)
   ctx.drawImage(image, x - size * HALF, y - size * HALF, size, size)
+}
+
+const HEDGE = { rear: -38, step: 13, drift: 5, size: 21, foot: 12, canopy: 34, x: 49 }
+
+function sideGarden(ctx: CanvasRenderingContext2D, sign: number, style: SceneryVariant, night: boolean): void {
+  const { rear, step, drift, size, foot, canopy, x } = HEDGE
+  const shrub = propSpriteKind('grass-shrub', style)
+  for (let y = rear; y < foot; y += step) {
+    greenery(ctx, shrub, night, [sign * GROVE.side + drift * Math.sin(y + style), y, size])
+  }
+  greenery(ctx, treeSpriteKind('summer', style), night, [sign * x, rear + step, canopy])
 }
 
 function garden(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
@@ -64,6 +94,7 @@ function garden(ctx: CanvasRenderingContext2D, variant: number, night: boolean):
   const style = SCENERY_VARIANTS[variant % SCENERY_VARIANTS.length] ?? 1
   greenery(ctx, treeSpriteKind(season, style), night, [side * (GROVE.x - offset), GROVE.y, GROVE.size + offset])
   greenery(ctx, treeSpriteKind('summer', style), night, [-side * GROVE.x, GROVE.y + offset, GROVE.alternate + offset])
+  if (style % SIDES.length === 0) sideGarden(ctx, style === SCENERY_VARIANTS.length ? 1 : -1, style, night)
   const corner = -side * GROVE.side
   greenery(ctx, propSpriteKind('grass-shrub', style), night, [corner, GROVE.front, GROVE.flower])
   greenery(ctx, propSpriteKind('grass-wildflowers', style), night, [corner, GROVE.front, GROVE.corner])

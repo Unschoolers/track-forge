@@ -5,14 +5,24 @@ import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { environmentPaintMaterial } from '@/presentation/environments/grassPaintMaterials'
 import { districtSheet, getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
 
-const { daySheet, nightSheet, draw } = vi.hoisted(() => ({ daySheet: {}, nightSheet: {}, draw: vi.fn() }))
+const { daySheet, nightSheet, draw, masks } = vi.hoisted(() => {
+  const masks: [number, string][][] = []
+  return { daySheet: {}, nightSheet: {}, draw: vi.fn(), masks }
+})
 vi.mock('@/presentation/environments/sceneryBitmapArt', async original => ({
   ...await original<typeof import('@/presentation/environments/sceneryBitmapArt')>(),
   getSceneryBitmap: vi.fn((frame: string, night: boolean) => ({ frame, night })),
   districtSheet: (night: boolean) => night ? nightSheet : daySheet,
 }))
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
-  createArtCanvas: () => ({ context: { drawImage: draw, fillRect: vi.fn() } }),
+  createArtCanvas: () => ({ context: {
+    drawImage: draw, fillRect: vi.fn(),
+    createLinearGradient: () => {
+      const stops: [number, string][] = []
+      masks.push(stops)
+      return { addColorStop: (at: number, color: string) => stops.push([at, color]) }
+    },
+  } }),
 }))
 vi.mock('@/presentation/environments/grassPaintMaterials', () => ({ environmentPaintMaterial: vi.fn(() => ({ width: 1024 })) }))
 vi.mock('@/presentation/environments/zoneArtMaterials', () => ({ softArtShadow: vi.fn() }))
@@ -52,6 +62,19 @@ describe('Cityscape building sheets', () => {
     draw.mockClear()
     drawDistrict(context, feature, 1, true)
     expect(draw.mock.calls).toEqual(first)
+  })
+
+  it('fades the pavement at all four edges without masking the building', () => {
+    const { context } = createArtCanvas(288)
+    masks.length = 0
+    drawDistrict(context, 'old-town-block', 0, false)
+    expect(masks).toHaveLength(2)
+    for (const stops of masks) {
+      expect(stops[0]).toEqual([0, 'rgba(0,0,0,0)'])
+      expect(stops.at(-1)).toEqual([1, 'rgba(0,0,0,0)'])
+      expect(stops.some(([, color]) => color === '#000')).toBe(true)
+    }
+    expect(context.globalCompositeOperation).toBe('source-over')
   })
 
   it('lights actual panes and leaves equally amber masonry and roof tiles in shadow', () => {
