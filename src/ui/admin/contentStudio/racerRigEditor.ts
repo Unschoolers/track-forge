@@ -4,7 +4,7 @@ import type { LayeredRigPackage } from '@/presentation/racerMotion/layeredRigFor
 import type { RacerClient } from './racerClient'
 import { bundledRigArtwork, savedRigArtwork, type RigArtworkOption } from './racerRigSources'
 import { createLegendaryArtworkExporter } from './racerArtworkExport'
-import { createRigArtworkPicker } from './racerRigArtworkPicker'
+import { createRigArtworkPicker, rigArtworkIdentityNodes } from './racerRigArtworkPicker'
 import { loadRigGalleryStatuses } from './racerRigGalleryStatus'
 import { firstRigKey, rigError } from './racerRigWorkspace'
 import { RacerRigWorkspaceHost } from './racerRigWorkspaceHost'
@@ -17,6 +17,7 @@ class RacerRigEditorController {
   private readonly retry = button('Reload artwork list', 'racer-rig-retry', () => { void this.refresh() }, 'tf-menu-action')
   private readonly workspace: RacerRigWorkspaceHost
   private readonly workArea = element('div', 'racer-rig-work-area')
+  private readonly artworkIdentity = element('div', 'racer-rig-editor-identity')
   private readonly picker = createRigArtworkPicker(option => this.selectArtwork(option), open => {
     this.workArea.hidden = open
     if (open) { this.workspace.stop(); void this.refreshStatuses() }
@@ -42,7 +43,7 @@ class RacerRigEditorController {
     this.artworkExport = createLegendaryArtworkExporter(client)
     this.loadStatus.setAttribute('role', 'status')
     this.retry.hidden = true
-    this.workArea.append(this.loadStatus, this.workspace.root)
+    this.workArea.append(this.artworkIdentity, this.loadStatus, this.workspace.root)
     if (manage) this.root.append(button('Manage artwork & rigs', 'manage-rig-art', () => manage(this.selected), 'tf-menu-action'))
     this.root.append(this.picker.root, this.importer.root, this.artworkExport.root, this.sourceStatus, this.retry, this.workArea)
     document.addEventListener('visibilitychange', this.visibilityChanged)
@@ -51,11 +52,16 @@ class RacerRigEditorController {
     if (this.workspace.busy()) return false
     return !this.workspace.dirty() || window.confirm('Discard unsaved rig changes?')
   }
+  private showSelectedArtwork() {
+    const active = this.options.find(option => option.key === this.selected)
+    this.artworkIdentity.replaceChildren(...rigArtworkIdentityNodes(active))
+    this.picker.populate(this.options, this.selected)
+  }
   private selectArtwork(option: RigArtworkOption) {
     if (option.key === this.selected && this.workspace.current === this.selected) { this.picker.setOpen(false); return }
     if (!this.canSwitch()) return
     this.selected = option.key
-    this.picker.populate(this.options, this.selected)
+    this.showSelectedArtwork()
     this.picker.setOpen(false)
     void this.choose(option)
   }
@@ -93,7 +99,7 @@ class RacerRigEditorController {
     const imported = await this.workspace.import(artwork, pkg, current)
     if (!imported || !current()) return false
     this.selected = option.key
-    this.picker.populate(this.options, this.selected)
+    this.showSelectedArtwork()
     this.picker.setOpen(false)
     this.loadStatus.textContent = ''
     return true
@@ -123,7 +129,7 @@ class RacerRigEditorController {
     this.active = true
     const listToken = ++this.listGeneration
     const previousKey = this.selected
-    this.picker.populate(this.options, this.selected)
+    this.showSelectedArtwork()
     const option = this.options.find(item => item.key === this.selected)
     if (!key && !this.workspace.current && option) void this.choose(option)
     this.sourceStatus.textContent = 'Loading saved artwork…'
@@ -132,7 +138,7 @@ class RacerRigEditorController {
       const uploaded = await savedRigArtwork(this.client)
       if (!this.active || listToken !== this.listGeneration) return
       this.updateOptions(uploaded)
-      this.picker.populate(this.options, this.selected)
+      this.showSelectedArtwork()
       void this.refreshStatuses()
       this.sourceStatus.textContent = ''
       const target = this.options.find(item => item.key === key)

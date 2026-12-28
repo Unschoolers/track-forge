@@ -64,7 +64,7 @@ export async function claimPartitionedPlacement(config: ApiConfig, ref: OrderedA
     const evidence = await preparePartitionedPlacement(config, ref, now)
     if (!evidence) return null
     const { repository, manifest, placement } = evidence
-    if (!manifest.racerReward || manifest.racerAwardDistribution === 'started') return placement
+    if (manifest.racerAwardDistribution === 'started') return placement
     const { _etag, ...document } = manifest
     const next: CupManifest = { ...document, racerAwardDistribution: 'started' }
     if (await repository.commit([{ kind: 'replace', etag: _etag, document: next }]))

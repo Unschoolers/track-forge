@@ -1,3 +1,4 @@
+import { racerIdentity } from './racerIdentity'
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import type { StudioRigUsage } from '@/domain/contentStudio/catalogLifecycle'
 import type { RacerRecord } from '@/domain/contentStudio/racers'
@@ -25,9 +26,10 @@ function identities(records: readonly RacerRecord[]) {
     const sources = [definition.avatar, ...Object.values(definition.avatarVariants ?? {}), ...Object.values(definition.cards)]
     for (const source of sources) {
       if (!source || !('id' in source)) continue
-      const names = labels.get(source.id) ?? new Set<string>()
-      names.add(definition.label)
-      labels.set(source.id, names)
+      const key = `${source.id}@${source.revision}`
+      const names = labels.get(key) ?? new Set<string>()
+      names.add(`${definition.label} · ${racerIdentity(definition)}`)
+      labels.set(key, names)
     }
   }
   return labels
@@ -37,7 +39,7 @@ function uploaded(items: StudioSummary[], records: readonly RacerRecord[]): Artw
   const names = identities(records)
   return items.map(art => ({
     art, key: `upload:${art.id}@${art.revision}`, thumbnail: art.thumbnail?.dataUrl,
-    racer: [...names.get(art.id) ?? []].join(' / ') || art.label,
+    racer: [...names.get(`${art.id}@${art.revision}`) ?? []].join(' / ') || art.label,
     title: art.kind === 'avatar' ? `Avatar · ${art.rarity}` : `${art.rarity} card`,
   }))
 }

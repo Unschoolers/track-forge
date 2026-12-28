@@ -378,7 +378,10 @@ it('publishes the missing Blue successor before Red closes and exposes the next 
 
   const calendar = requireFixture(decodeAdminCupCalendar(await readAdminCupCalendar(config, boundary)))
   expect(calendar.currentWeek).toBe(nextWeek)
-  expect(calendar.slots[0]).toMatchObject({ admission: 'locked', configuration: { revision: configuration.revision } })
+  expect(calendar.slots[0]).toMatchObject({ admission: 'locked', racerEditAvailable: true, configuration: { revision: configuration.revision } })
+  expect(calendar.slots[0]?.rewardEditAvailable).toBeUndefined()
+  expect(calendar.previousSlot).toMatchObject({ admission: 'closed', racerEditAvailable: true, configuration: { snapshot: { week } } })
+  expect(calendar.previousSlot?.racerReward).toBeUndefined()
   expect(calendar.slots[1]).toMatchObject({ admission: 'unpublished', configuration: { snapshot: { week: nextWeek + 7 } } })
   expect(calendar.slots.at(-1)).toMatchObject({ admission: 'unpublished',
     configuration: { snapshot: { week: nextWeek + 7 * (calendar.slots.length - 1) } } })
@@ -395,12 +398,14 @@ it('exposes the most recently finished custom Cup separately and reports the dis
   const calendar = requireFixture(decodeAdminCupCalendar(await readAdminCupCalendar(config, boundary)))
   expect(calendar.currentWeek).toBe(nextWeek)
   expect(calendar.slots).toHaveLength(8)
-  expect(calendar.previousSlot).toMatchObject({ admission: 'closed', racerReward, legendaryArtworkEditAvailable: true,
+  expect(calendar.previousSlot).toMatchObject({ admission: 'closed', racerReward, legendaryArtworkEditAvailable: true, racerEditAvailable: true,
     configuration: { snapshot: { week } } })
   const claimed: CupManifest = { ...pending, racerAwardDistribution: 'started' }
   const updated = requireFixture(await store.read<CupManifest>('manifest'))
   await store.commit([{ kind: 'replace', document: claimed, etag: updated.etag }])
   const locked = requireFixture(decodeAdminCupCalendar(await readAdminCupCalendar(config, boundary)))
+  expect(locked.previousSlot?.racerEditAvailable).toBeUndefined()
+  expect(locked.previousSlot?.racerEditUnavailableReason).toMatch(/distribution has started/)
   expect(locked.previousSlot?.legendaryArtworkEditAvailable).toBeUndefined()
   expect(locked.previousSlot?.legendaryArtworkEditUnavailableReason).toMatch(/distribution has started/)
 })

@@ -7,7 +7,7 @@ import { initializeAutomaticCup } from '../../../src/cups/automaticCupSchedule.j
 import { HttpError } from '../../../src/http/http.js'
 import { adminCupCoursePreviews } from '../../../src/admin/cups/adminCupCoursePreviews.js'
 import { cupTrackCatalog } from '../../../src/admin/cups/adminCupTrackCatalog.js'
-import { replaceCupLegendaryArtwork } from '../../../src/cups/cupLegendaryArtwork.js'
+import { editCupRacerReward, replaceCupLegendaryArtwork } from '../../../src/cups/cupRacerRewardEdit.js'
 import { openManifest } from '../../../src/cups/cupManifestRecord.js'
 import { WEEKLY_CUP_START, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 
@@ -18,7 +18,7 @@ vi.mock('../../../src/admin/cups/adminCupCoursePreviews.js', () => ({ adminCupCo
 vi.mock('../../../src/admin/cups/adminCupTrackCatalog.js', () => ({ cupTrackCatalog: vi.fn() }))
 vi.mock('../../../src/cups/automaticCupSchedule.js', () => ({ initializeAutomaticCup: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPublicationActions.js', () => ({ adminPublicationReadiness: vi.fn(), mutateCupPublication: vi.fn() }))
-vi.mock('../../../src/cups/cupLegendaryArtwork.js', () => ({ replaceCupLegendaryArtwork: vi.fn() }))
+vi.mock('../../../src/cups/cupRacerRewardEdit.js', () => ({ editCupRacerReward: vi.fn(), replaceCupLegendaryArtwork: vi.fn() }))
 
 const context = { error: vi.fn() } as unknown as InvocationContext
 const publication = { action: 'publish', id: 'a'.repeat(64) }
@@ -86,4 +86,19 @@ it('replaces exact Legendary artwork only after owner authorization', async () =
   const result = await adminCupDraftHandler(request(body), context)
   expect(result.status).toBe(200)
   expect(result.jsonBody).toEqual({ week: body.week, revision: body.revision, racerReward })
+})
+
+it('keeps the existing owner edit-racer action and null response when restoring the default racer', async () => {
+  const manifest = openManifest(weeklyCup(WEEKLY_CUP_START))
+  const expectedRacer = { id: 'champion', label: 'Champion', revision: 'a'.repeat(64), avatar: { car: 'yellow', rarity: 'Common' } } as const
+  const body = { action: 'edit-racer-reward', confirmed: true, week: manifest.snapshot.week, revision: manifest.revision,
+    expectedRacer, racerReward: null }
+  vi.mocked(editCupRacerReward).mockResolvedValue(manifest)
+  vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'Administrator access required.'))
+  expect((await adminCupDraftHandler(request(body), context)).status).toBe(403)
+  expect(editCupRacerReward).not.toHaveBeenCalled()
+  const result = await adminCupDraftHandler(request(body), context)
+  expect(result.status).toBe(200)
+  expect(editCupRacerReward).toHaveBeenCalledWith(expect.anything(), body)
+  expect(result.jsonBody).toEqual({ week: body.week, revision: body.revision, racerReward: null })
 })

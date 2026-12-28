@@ -1,6 +1,6 @@
 import { studioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import { checkPublishedPrize } from '../../src/cups/publishedSkin.js'
-import { hasReleasedRacer, releaseRacer, saveCupLegendaryArtwork } from '../../src/admin/racerStore.js'
+import { hasReleasedRacer, releaseRacer, requirePublishedRacer, saveCupLegendaryArtwork } from '../../src/admin/racerStore.js'
 import * as progressRepository from '../../src/progression/repository.js'
 import { createProgress, type PlayerProgress } from '../../src/progression/progress.js'
 import { FORGE_PASS, forgeLevel } from '../../../../src/domain/progression/forgePass.js'
@@ -19,7 +19,7 @@ import { cupRevision } from '../../src/cups/cupContentSafety.js'
 import { readReportedCupContent, hideReportedCupContent, readReportedCupReviewMetadata } from '../../src/cups/cupReportedContent.js'
 import { erasePartitionedCupStep } from '../../src/cups/cupPartitionErasure.js'
 import { claimPartitionedPlacement } from '../../src/cups/cupPartitionRewards.js'
-import { replaceCupLegendaryArtwork } from '../../src/cups/cupLegendaryArtwork.js'
+import { editCupRacerReward, replaceCupLegendaryArtwork } from '../../src/cups/cupRacerRewardEdit.js'
 import { prunePartitionedCupArtifactStep } from '../../src/cups/cupPartitionArtifactRetention.js'
 import { CUP_REPLAY_RETENTION_MS } from '../../src/cups/cupReplayRetentionPolicy.js'
 import { markCupOwnerErasure } from '../../src/cups/cupOwnerInventory.js'
@@ -51,7 +51,7 @@ import { VERIFIED_CUP_SCORING, TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, cup
 import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
 import { createCupRepository } from '../../src/cups/cupPartitionRepository.js'
-import { commitPartitionedCupMutation, editScheduledCupRacer, editScheduledCupReward, initializePartitionedCupSchedule, readPartitionedCupGate } from '../../src/cups/cupPartitionSchedule.js'
+import { commitPartitionedCupMutation, editScheduledCupReward, initializePartitionedCupSchedule, readPartitionedCupGate } from '../../src/cups/cupPartitionSchedule.js'
 import { CUP_SCHEDULE_LOCK_ID } from '../../src/cups/cupScheduleLock.js'
 import type { CupReward } from '../../../../src/domain/race/weeklyEvents.js'
 import { readCupManifest, renamePublishedCup } from '../../src/cups/weeklyCupManifestStore.js'
@@ -1016,17 +1016,21 @@ it('replans a stale recovery rotation without restoring a concurrently resolved 
   await expect(finalizePartitionedCup(config, week, clock)).resolves.toEqual([100, 200, 300])
 })
 
-it('edits a future racer under the same gate while preserving race identity and skin', async () => {
+it('assigns a scheduled racer, swaps the entire published racer, and restores the default after the Cup starts', async () => {
   const { manifest } = await scheduledRewardFixture(monster)
   const racerReward = { id: 'comet', label: 'Comet', revision: 'a'.repeat(64), avatar: { car: 'green', rarity: 'Common' } }
   const command = { action: 'edit-racer-reward', week, revision: manifest.revision, confirmed: true, expectedRacer: null, racerReward }
-  const updated = await editScheduledCupRacer(config, command, () => now)
+  const updated = await editCupRacerReward(config, command, () => now)
   expect(updated).toMatchObject({ racerReward, revision: manifest.revision, snapshot: manifest.snapshot })
   expect(cupExtraReward(updated)).toEqual(monster)
-  await expect(editScheduledCupRacer(config, command, () => now)).rejects.toMatchObject({ status: 409 })
-  await expect(editScheduledCupRacer(config, { ...command, expectedRacer: racerReward, racerReward: null }, () => effectiveWindow.startsAt)).rejects.toMatchObject({ status: 409 })
-  const removed = await editScheduledCupRacer(config, { ...command, expectedRacer: racerReward, racerReward: null }, () => now)
+  await expect(editCupRacerReward(config, command, () => now)).rejects.toMatchObject({ status: 409 })
+  const active = () => effectiveWindow.startsAt
+  await expect(editCupRacerReward(config, { ...command, expectedRacer: racerReward, racerReward: champion }, active))
+    .resolves.toMatchObject({ racerReward: champion, revision: manifest.revision, snapshot: manifest.snapshot })
+  const removed = await editCupRacerReward(config, { ...command, expectedRacer: champion, racerReward: null }, active)
   expect(removed.racerReward).toBeUndefined()
+  expect(removed.racerAwardDistribution).toBe('pending')
+  expect(cupExtraReward(removed)).toEqual(monster)
 })
 
 const champion = { id: 'champion', label: 'Champion', revision: 'a'.repeat(64), avatar: { car: 'green', rarity: 'Common' } } as const
@@ -1041,7 +1045,7 @@ async function legendaryReplacementFixture() {
 }
 
 const recentlyFinished = effectiveWindow.endsAt + 300_000
-async function finishLegendaryCup() {
+async function finishRewardCup() {
   const { proofRef } = await finishRound('222', 200_000, effectiveWindow.startsAt + 10_000)
   await commitPartitionedCupOutcome(config, proofRef)
   await finalizePartitionedCup(config, week, () => recentlyFinished)
@@ -1050,7 +1054,7 @@ async function finishLegendaryCup() {
 
 it.each([now, effectiveWindow.startsAt + 10_000, recentlyFinished])('updates Legendary art before distribution at %s without writing competition records', async time => {
   const { manifest, command } = await legendaryReplacementFixture()
-  if (time === recentlyFinished) await finishLegendaryCup()
+  if (time === recentlyFinished) await finishRewardCup()
   const competitionRows = new Map([...rows].filter(([id]) => id !== 'manifest'))
   await expect(replaceCupLegendaryArtwork(config, command, () => time)).resolves.toMatchObject({
     revision: manifest.revision, snapshot: manifest.snapshot, racerReward: newChampion })
@@ -1070,7 +1074,7 @@ it('rejects stale, unconfirmed and older-than-previous artwork changes', async (
 
 it('fails closed for previously distributed legacy selections without a per-Cup fence', async () => {
   const { command } = await legendaryReplacementFixture()
-  await finishLegendaryCup()
+  await finishRewardCup()
   const row = requireFixture(rows.get('manifest'))
   delete row.racerAwardDistribution
   vi.mocked(hasReleasedRacer).mockResolvedValue(true)
@@ -1080,7 +1084,7 @@ it('fails closed for previously distributed legacy selections without a per-Cup 
 
 it('rejects a replacement when settlement claims the old racer during asset preparation', async () => {
   const { command } = await legendaryReplacementFixture()
-  await finishLegendaryCup()
+  await finishRewardCup()
   vi.mocked(saveCupLegendaryArtwork).mockImplementationOnce(async () => {
     await expect(claimPartitionedPlacement(config, { userId: '222', week }, recentlyFinished)).resolves.toMatchObject({ racerReward: champion })
     return newChampion
@@ -1091,7 +1095,7 @@ it('rejects a replacement when settlement claims the old racer during asset prep
 
 it('retries settlement using the replacement when the artwork write wins the manifest CAS', async () => {
   const { command } = await legendaryReplacementFixture()
-  await finishLegendaryCup()
+  await finishRewardCup()
   const commit = requireFixture(batch.getMockImplementation())
   batch.mockImplementationOnce(async (operations, partition) => {
     await replaceCupLegendaryArtwork(config, command, () => recentlyFinished)
@@ -1099,6 +1103,57 @@ it('retries settlement using the replacement when the artwork write wins the man
   })
   await expect(claimPartitionedPlacement(config, { userId: '222', week }, recentlyFinished)).resolves.toMatchObject({ racerReward: newChampion })
   expect(await readCupManifest(config, week)).toMatchObject({ racerReward: newChampion, racerAwardDistribution: 'started' })
+})
+
+function assignChampion(revision: string) {
+  return { action: 'edit-racer-reward', confirmed: true, week, revision, expectedRacer: null, racerReward: champion }
+}
+
+it('pins an explicitly selected published racer revision for a recently finished default Cup before distribution', async () => {
+  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  await finishRewardCup()
+  const competitionRows = new Map([...rows].filter(([id]) => id !== 'manifest'))
+  const command = assignChampion(manifest.revision)
+  vi.mocked(requirePublishedRacer).mockRejectedValueOnce(new Error('Racer reference is not published.'))
+  await expect(editCupRacerReward(config, command, () => recentlyFinished)).rejects.toThrow('Racer reference is not published.')
+  await expect(editCupRacerReward(config, command, () => recentlyFinished)).resolves.toMatchObject({
+    revision: manifest.revision, snapshot: manifest.snapshot, racerReward: champion })
+  expect(requirePublishedRacer).toHaveBeenCalledWith(champion)
+  expect(new Map([...rows].filter(([id]) => id !== 'manifest'))).toEqual(competitionRows)
+  expect(releaseRacer).not.toHaveBeenCalled()
+})
+
+it('locks the default racer from the first placement claim', async () => {
+  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  await finishRewardCup()
+  const placement = requireFixture(await claimPartitionedPlacement(config, { userId: '222', week }, recentlyFinished))
+  expect(placement.racerReward).toBeUndefined()
+  expect(await readCupManifest(config, week)).toMatchObject({ racerAwardDistribution: 'started' })
+  await expect(editCupRacerReward(config, assignChampion(manifest.revision), () => recentlyFinished))
+    .rejects.toMatchObject({ status: 409, message: expect.stringMatching(/distribution has started/) })
+})
+
+it('preserves a default placement claimed while an owner prepares a change', async () => {
+  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  await finishRewardCup()
+  vi.mocked(requirePublishedRacer).mockImplementationOnce(async () => {
+    const placement = requireFixture(await claimPartitionedPlacement(config, { userId: '222', week }, recentlyFinished))
+    expect(placement.racerReward).toBeUndefined()
+    return { definition: { ...champion, cards: { Common: { car: 'green', rarity: 'Common' } } },
+      revision: champion.revision, state: 'published', updatedAt: now }
+  })
+  await expect(editCupRacerReward(config, assignChampion(manifest.revision), () => recentlyFinished)).rejects.toMatchObject({ status: 409 })
+  expect((await readCupManifest(config, week))?.racerReward).toBeUndefined()
+})
+
+it.each([true, false])('handles a pre-fence default Cup with or without frozen entrants (%s)', async hasEntrants => {
+  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  if (hasEntrants) await finishRewardCup()
+  else await finalizePartitionedCup(config, week, () => recentlyFinished)
+  delete requireFixture(rows.get('manifest')).racerAwardDistribution
+  const edit = editCupRacerReward(config, assignChampion(manifest.revision), () => recentlyFinished)
+  if (hasEntrants) await expect(edit).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/may have started/) })
+  else await expect(edit).resolves.toMatchObject({ racerReward: champion, racerAwardDistribution: 'pending' })
 })
 
 it('checks publication before replacing a scheduled prize and preserves the exact Studio revision in the manifest', async () => {

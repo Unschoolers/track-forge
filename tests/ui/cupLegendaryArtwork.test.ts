@@ -21,7 +21,7 @@ const source: RacerRecord = { definition: { ...assigned.definition, cards: { ...
 
 function slot(cupWeek: number, eligible: boolean): AdminCupCalendarSlot {
   return { admission: 'locked', configuration: { schemaVersion: 1, source: 'published', revision, snapshot: weeklyCup(cupWeek) },
-    racerReward: racer, legendaryArtworkEditAvailable: eligible, rewardEditAvailable: true, racerEditAvailable: true }
+    racerReward: racer, legendaryArtworkEditAvailable: eligible, rewardEditAvailable: true }
 }
 
 function calendar(active: AdminCupCalendarSlot = slot(week, true), previousSlot?: AdminCupCalendarSlot): AdminCupCalendar {

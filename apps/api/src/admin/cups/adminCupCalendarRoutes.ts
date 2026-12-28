@@ -8,6 +8,7 @@ import { defaultWeeklyCup, isWeeklyCupId, weeklyCup } from '../../../../../src/d
 import { readCupLifecycle } from '../../cups/cupLifecycleStore.js'
 import { adjustedCupWindow, type CupCalendarAdjustment } from '../../../../../src/domain/race/cupCalendarAdjustment.js'
 import { CUP_SNAPSHOT_VERSION, isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import type { CupLifecycle } from '../../../../../src/domain/race/cupLifecycle.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../adminIdentity.js'
 import { getConfig, type ApiConfig } from '../../infrastructure/config.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
@@ -20,18 +21,29 @@ import { readPartitionedCupGate, scheduledCupRewardEditable } from '../../cups/c
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { naturalPartitionedWindow, projectedPartitionedWindow } from '../../cups/cupPartitionCalendar.js'
 import { activeCupWeek, isAdvancedSelection, readCalendarAdjustments, withEffectiveCupWindow } from '../../cups/cupEffectiveSchedule.js'
-import { cupLegendaryArtworkEditStatus } from '../../cups/cupLegendaryArtwork.js'
+import { cupRacerRewardEditStatus } from '../../cups/cupRacerRewardEdit.js'
 
-async function verifiedStatus(config: ApiConfig, week: number, revision: string): Promise<NonNullable<AdminCupCalendarSlot['verification']>> {
+async function verifiedStatus(config: ApiConfig, week: number, revision: string) {
   // Read-only operator status is not a settlement or mutation authority.
   const partitioned = usesCupPartition(week)
   const state = (await readCupLifecycle(config, week, partitioned ? undefined : 'current'))?.state
   if (partitioned && !state) throw new Error('Missing partitioned Cup lifecycle.')
-  const identity = state?.finalization ?? state?.committed?.plan.previous
-  const frozen = state?.finalization?.frozenTimes ?? state?.committed?.frozenTimes
+  const { closure, hasFrozenEntrants } = verifiedClosure(state, revision)
+  const pending = state?.writers.filter(writer => writer.week === week && writer.proof).length ?? 0
+  return { verification: { pending, closure }, hasFrozenEntrants }
+}
+
+function verifiedClosure(state: CupLifecycle | undefined, revision: string) {
+  const finalization = state?.finalization
+  if (finalization) return closureStatus(finalization, finalization.frozenTimes, revision)
+  const committed = state?.committed
+  return closureStatus(committed?.plan.previous, committed?.frozenTimes, revision)
+}
+
+function closureStatus(identity: { revision: string } | undefined, frozen: readonly number[] | undefined, revision: string) {
   if (identity && identity.revision !== revision) throw new Error('Verified Cup closure revision changed.')
-  return { pending: state?.writers.filter(writer => writer.week === week && writer.proof).length ?? 0,
-    closure: frozen !== undefined ? 'frozen' : identity ? 'finalizing' : 'open' }
+  const closure: NonNullable<AdminCupCalendarSlot['verification']>['closure'] = frozen !== undefined ? 'frozen' : identity ? 'finalizing' : 'open'
+  return { closure, hasFrozenEntrants: Boolean(frozen?.length) }
 }
 
 function publishedCalendarConfiguration(config: ApiConfig, manifest: CupManifest) {
@@ -47,12 +59,12 @@ async function publishedSlot(config: ApiConfig, manifest: CupManifest, current: 
   const configuration = await publishedCalendarConfiguration(config, manifest)
   const locked = week === current && (partitioned || await isAdvancedSelection(config, week))
   const admission = publishedAdmission(manifest, current, locked)
-  const verification = isVerifiedCup(manifest.snapshot) ? await verifiedStatus(config, week, manifest.revision) : undefined
+  const status = isVerifiedCup(manifest.snapshot) ? await verifiedStatus(config, week, manifest.revision) : undefined
   const endsAt = configuration.effectiveWindow?.endsAt ?? manifest.snapshot.endsAt
-  const legendary = await cupLegendaryArtworkEditStatus(manifest, endsAt, verification?.closure === 'frozen', now)
-  const cancelAvailable = !partitioned && !verification && canCancelPublishedCup(manifest, current, admission)
+  const racer = await cupRacerRewardEditStatus(manifest, endsAt, status?.hasFrozenEntrants === true, now)
+  const cancelAvailable = !partitioned && !status && canCancelPublishedCup(manifest, current, admission)
   return { admission, ...(manifest.racerReward ? { racerReward: manifest.racerReward } : {}), cancelAvailable,
-    configuration, ...(verification ? { verification } : {}), ...legendary }
+    configuration, ...(status ? { verification: status.verification } : {}), ...racer }
 }
 
 function canCancelPublishedCup(manifest: CupManifest, current: number, admission: AdminCupCalendarSlot['admission']) {
@@ -65,11 +77,11 @@ function publishedAdmission(manifest: CupManifest, current: number, locked: bool
   return locked && manifest.admission === 'open' ? 'locked' : manifest.admission
 }
 
-async function previousRacerCup(config: ApiConfig, current: number, now: number) {
+async function previousPublishedCup(config: ApiConfig, current: number, now: number) {
   const week = current - CUP_WEEK_DAYS
   if (!usesCupPartition(week)) return
   const manifest = await readCupManifest(config, week)
-  if (manifest?.racerReward) return publishedSlot(config, manifest, current, now)
+  if (manifest) return publishedSlot(config, manifest, current, now)
 }
 
 async function calendarSlot(config: ApiConfig, week: number, current: number, adjustments: readonly CupCalendarAdjustment[], now: number): Promise<AdminCupCalendarSlot> {
@@ -112,7 +124,7 @@ async function rewardEditable(config: ApiConfig, slot: AdminCupCalendarSlot, now
 
 // The admin catalog supplies compatible options. Calendar authority depends only on the Cup gate.
 export function rewardEditActions(editable: boolean) {
-  return editable ? { racerEditAvailable: true, rewardEditAvailable: true } : {}
+  return editable ? { rewardEditAvailable: true } : {}
 }
 
 function seasonForCup(seasons: Awaited<ReturnType<typeof publishedSeasons>>, cup: number) {
@@ -127,7 +139,7 @@ export async function readAdminCupCalendar(config: ApiConfig, now: number): Prom
   const seasons = await publishedSeasons(config)
   const [selected, previousSlot] = await Promise.all([
     Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) => calendarSlot(config, currentWeek + index * CUP_WEEK_DAYS, currentWeek, adjustments, now))),
-    previousRacerCup(config, currentWeek, now),
+    previousPublishedCup(config, currentWeek, now),
   ])
   const slots = await Promise.all(selected.map(async (slot, index) => {
     const editable = index > 0 && await rewardEditable(config, slot, now)

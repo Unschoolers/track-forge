@@ -1,3 +1,4 @@
+import { legendaryIdentity, racerIdentity, racerVersion } from './racerIdentity'
 import { createArtworkManager } from './artworkManager'
 import './racerLibrary.css'
 import { BUNDLED_RACERS, starterDrivers } from '@/domain/dialogue/identity'
@@ -18,7 +19,7 @@ import { createRacerEditor } from './racerEditor'
 import type { createRacerRigEditor } from './racerRigEditor'
 import type { RacerClient } from './racerClient'
 
-type Entry = { label: string; avatar: RacerAvatar; portrait?: string | undefined; record?: RacerRecord; bundled?: CarId; suggestedCards?: RacerDefinition['cards'] }
+type Entry = { racerId?: string; label: string; avatar: RacerAvatar; portrait?: string | undefined; record?: RacerRecord; bundled?: CarId; suggestedCards?: RacerDefinition['cards'] }
 type Options = { client: RacerClient; addAvatar(): void; editing(value: boolean): void }
 const MAX_DIGEST_BYTES = 16
 
@@ -82,7 +83,7 @@ function catalog(records: readonly RacerRecord[], assets: readonly StudioSummary
       entries.set(id, saved ? { ...saved, bundled: entry.bundled } : entry)
     } else if (!saved && !usedAvatars.has(avatarKey(entry.avatar))) entries.set(id, entry)
   }
-  return [...entries.values()]
+  return [...entries].map(([racerId, entry]) => ({ ...entry, racerId }))
 }
 
 /** Suggest existing artwork only when one asset identity matches the exact name and tier.
@@ -115,7 +116,7 @@ function applyCardSuggestions(entries: readonly Entry[], records: readonly Racer
 
 async function definitionFor(entry: Entry): Promise<RacerDefinition> {
   if (entry.record) return entry.record.definition
-  const id = await stableId(entry.avatar)
+  const id = entry.racerId ?? await stableId(entry.avatar)
   const base = { id, label: entry.label, avatar: entry.avatar }
   const car = entry.bundled
   if (!car) return { ...base, cards: entry.suggestedCards ?? {} }
@@ -127,7 +128,8 @@ async function definitionFor(entry: Entry): Promise<RacerDefinition> {
 }
 
 function matchesRacer(entry: Entry, query: string): boolean {
-  if (entry.label.toLowerCase().includes(query)) return true
+  if (entry.label.toLowerCase().includes(query) || entry.racerId?.toLowerCase().includes(query)) return true
+  if (entry.record && [racerVersion(entry.record), legendaryIdentity(entry.record)].join(' ').toLowerCase().includes(query)) return true
   const car = entry.bundled
   return !!car && `${car} racer ${FORGE_PASS.title} Christmas`.toLowerCase().includes(query)
 }
@@ -158,6 +160,7 @@ function avatarTile(entry: Entry, choose: () => void) {
   art.setAttribute('aria-hidden', 'true')
   art.append(portraitStack(entry))
   tile.append(art, element('strong', '', entry.label))
+  if (entry.racerId) tile.append(element('span', 'racer-sets-label racer-id', entry.record ? racerVersion(entry.record) : racerIdentity({ id: entry.racerId })))
   if (entry.bundled) tile.append(element('span', 'racer-sets-label', `Cup · ${FORGE_PASS.title}`))
   tile.append(element('small', '', status))
   return tile

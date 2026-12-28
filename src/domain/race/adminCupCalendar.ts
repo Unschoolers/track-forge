@@ -21,6 +21,7 @@ export interface AdminCupCalendarSlot {
   readonly rescheduleAvailable?: boolean
   readonly rewardEditAvailable?: boolean
   readonly racerEditAvailable?: boolean
+  readonly racerEditUnavailableReason?: string
   readonly legendaryArtworkEditAvailable?: boolean
   readonly legendaryArtworkEditUnavailableReason?: string
   readonly verification?: { readonly pending: number; readonly closure: 'open' | 'finalizing' | 'frozen' }
@@ -49,20 +50,29 @@ function decodeVerification(value: unknown): AdminCupCalendarSlot['verification'
       (value.closure !== 'open' && value.closure !== 'finalizing' && value.closure !== 'frozen')) return
   return { pending: value.pending, closure: value.closure }
 }
-function decodeSlotActions(value: Record<string, unknown>): Pick<AdminCupCalendarSlot, 'cancelAvailable' | 'rescheduleAvailable' | 'rewardEditAvailable' | 'racerEditAvailable' | 'legendaryArtworkEditAvailable' | 'legendaryArtworkEditUnavailableReason'> | undefined {
-  if ([value.cancelAvailable, value.rescheduleAvailable, value.rewardEditAvailable, value.racerEditAvailable, value.legendaryArtworkEditAvailable].some(flag => flag !== undefined && typeof flag !== 'boolean')) return undefined
+function decodeSlotActions(value: Record<string, unknown>) {
+  if ([value.cancelAvailable, value.rescheduleAvailable, value.rewardEditAvailable, value.legendaryArtworkEditAvailable].some(flag => flag !== undefined && typeof flag !== 'boolean')) return undefined
+  const racerEdit = decodeRacerEdit(value.racerEditAvailable, value.racerEditUnavailableReason)
+  if (!racerEdit) return undefined
   const reason = value.legendaryArtworkEditUnavailableReason
-  if (reason !== undefined && !validLegendaryUnavailableReason(reason, value.legendaryArtworkEditAvailable)) return undefined
+  if (reason !== undefined && !validUnavailableReason(reason, value.legendaryArtworkEditAvailable)) return undefined
   return { ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}),
     ...(value.rescheduleAvailable === true ? { rescheduleAvailable: true } : {}),
     ...(value.rewardEditAvailable === true ? { rewardEditAvailable: true } : {}),
-    ...(value.racerEditAvailable === true ? { racerEditAvailable: true } : {}),
+    ...racerEdit,
     ...(value.legendaryArtworkEditAvailable === true ? { legendaryArtworkEditAvailable: true } : {}),
     ...(reason ? { legendaryArtworkEditUnavailableReason: reason } : {}) }
 }
 
-function validLegendaryUnavailableReason(reason: unknown, available: unknown): reason is string {
+function validUnavailableReason(reason: unknown, available: unknown): reason is string {
   return typeof reason === 'string' && !!reason.trim() && reason.length <= MAX_REASON_LENGTH && available !== true
+}
+
+function decodeRacerEdit(available: unknown, reason: unknown) {
+  if (available !== undefined && typeof available !== 'boolean') return undefined
+  if (reason !== undefined && !validUnavailableReason(reason, available)) return undefined
+  return { ...(available === true ? { racerEditAvailable: true } : {}),
+    ...(reason ? { racerEditUnavailableReason: reason } : {}) }
 }
 
 function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {

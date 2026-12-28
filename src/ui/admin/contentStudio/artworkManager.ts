@@ -1,7 +1,8 @@
+import { artIdentity } from './racerIdentity'
 import './artworkManager.css'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
-import { REVISION_PREFIX, artworkInventory, type ArtworkRow } from './artworkInventory'
+import { artworkInventory, type ArtworkRow } from './artworkInventory'
 import { artworkDetails } from './artworkDetails'
 import type { RacerClient } from './racerClient'
 
@@ -30,7 +31,7 @@ function entry(row: ArtworkRow, details: () => HTMLElement, expanded: boolean) {
   if (row.thumbnail) photo.src = row.thumbnail
   const text = element('span')
   text.append(element('strong', '', row.title))
-  if (row.art) text.append(element('small', '', `${row.art.lifecycle ? tabs[row.art.lifecycle] : row.art.state} · ${row.art.revision.slice(0, REVISION_PREFIX)}`))
+  if (row.art) text.append(element('small', '', `${row.art.lifecycle ? tabs[row.art.lifecycle] : row.art.state} · ${artIdentity(row.art)}`))
   text.append(element('small', '', animation(row)))
   const indicator = element('b', '', '+')
   indicator.setAttribute('aria-hidden', 'true')
@@ -66,7 +67,7 @@ export function createArtworkManager(client: RacerClient, open: (key: string) =>
   const root = createUiSurface('section', 'art-manager', 'dense')
   const nav = createUiSurface('nav', 'racer-filters', 'dense')
   const search = element('input', 'admin-announcement-input')
-  search.type = 'search'; search.placeholder = 'Search racer, rarity or revision'
+  search.type = 'search'; search.placeholder = 'Search racer, rarity or ID'
   search.setAttribute('aria-label', search.placeholder)
   const grid = element('div', 'art-manager')
   const status = element('p', 'admin-status')

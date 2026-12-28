@@ -14,8 +14,8 @@ import { adminPublicationReadiness, mutateCupPublication } from './adminCupPubli
 import { privatePracticeCourse } from './adminCupPublicationPreview.js'
 import { editCupDraftMetadata } from './adminCupDraftMetadata.js'
 import { adminCupCoursePreviews } from './adminCupCoursePreviews.js'
-import { editScheduledCupRacer, editScheduledCupReward } from '../../cups/cupPartitionSchedule.js'
-import { replaceCupLegendaryArtwork } from '../../cups/cupLegendaryArtwork.js'
+import { editScheduledCupReward } from '../../cups/cupPartitionSchedule.js'
+import { editCupRacerReward, replaceCupLegendaryArtwork } from '../../cups/cupRacerRewardEdit.js'
 import { cupExtraReward } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupTrackCatalog } from './adminCupTrackCatalog.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
@@ -34,7 +34,7 @@ export async function canPrepareActiveReplacement(config: ApiConfig, draft: unkn
 
 async function editScheduledReward(config: ApiConfig, body: Record<string, unknown>, origin: string) {
   if (body.action === 'edit-racer-reward' || body.action === 'replace-legendary-artwork') {
-    const manifest = body.action === 'replace-legendary-artwork' ? await replaceCupLegendaryArtwork(config, body) : await editScheduledCupRacer(config, body)
+    const manifest = body.action === 'replace-legendary-artwork' ? await replaceCupLegendaryArtwork(config, body) : await editCupRacerReward(config, body)
     return response(HTTP_STATUS.ok, { week: manifest.snapshot.week, revision: manifest.revision, racerReward: manifest.racerReward ?? null }, origin)
   }
   const manifest = await editScheduledCupReward(config, body)

@@ -1,3 +1,4 @@
+import { racerIdentity } from './racerIdentity'
 import { CUP_CALENDAR_DAY_MS } from '@/domain/race/cupEarlyAdvance'
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import type { StudioArtworkUsage, StudioLifecycleAction, StudioRigUsage } from '@/domain/contentStudio/catalogLifecycle'
@@ -19,7 +20,7 @@ function usageLabel(usage: StudioArtworkUsage) {
   if (!usage.racers.length) return 'No saved racer references.'
   return `Used by ${usage.racers.map(ref => {
     const cups = ref.cupWeeks.map(week => `Cup ${new Date(week * CUP_CALENDAR_DAY_MS).toISOString().split('T')[0]}`)
-    return [ref.label, ref.state, ref.revision.slice(0, REVISION_PREFIX), ...cups].join(' · ')
+    return [ref.label, ref.state, racerIdentity(ref), ...cups].join(' · ')
   }).join(' / ')}`
 }
 
@@ -34,9 +35,15 @@ function confirmChange(row: ArtworkRow, target: Target, action: StudioLifecycleA
   return window.confirm(`${verbs[action]} ${subject} for ${row.racer} · ${target.revision.slice(0, REVISION_PREFIX)}?\n${result[action]}`)
 }
 
+function lifecycleSubject(target: Target, usage: StudioArtworkUsage) {
+  if ('sourceSha256' in target) return 'rig only'
+  if (target.kind === 'avatar') return 'avatar'
+  return usage.rigs.some(rig => !rig.lifecycle) ? 'art & rig' : 'art'
+}
+
 function changeButtons(target: Target, usage: StudioArtworkUsage, change: (action: StudioLifecycleAction) => void) {
   const actions = element('div', 'art-buttons')
-  const noun = 'sourceSha256' in target ? 'rig' : target.kind === 'avatar' ? 'avatar' : 'art'
+  const noun = lifecycleSubject(target, usage)
   function add(action: StudioLifecycleAction) {
     const label = `${verbs[action]} ${noun}`
     actions.append(createMenuAction(label, `art-${action}`, () => change(action)))
@@ -76,7 +83,7 @@ export function artworkDetails(row: ArtworkRow, controls: Controls) {
     const title = isRig ? 'Home animation' : target.kind === 'avatar' ? 'Profile portrait' : 'Card artwork'
     root.append(element('strong', '', title))
     if (!isRig || !row.art) root.append(element('p', '', usageLabel(usage)))
-    if ((!isRig || !row.art) && !usage.canTrash && target.lifecycle !== 'trashed') root.append(element('p', 'admin-muted', 'Protected from deletion while in use.'))
+    if ((!isRig || !row.art) && !usage.canTrash && target.lifecycle !== 'trashed') root.append(element('p', 'admin-muted', 'Archive to hide this version while keeping existing uses intact.'))
     const onChange = (action: StudioLifecycleAction) => { void run(() => change(target, action)) }
     root.append(changeButtons(target, usage, onChange))
   }

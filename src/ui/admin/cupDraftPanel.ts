@@ -1,3 +1,4 @@
+import { racerIdentity, racerVersion } from './contentStudio/racerIdentity'
 import { populateRacerChoices } from './contentStudio/racerChoices'
 import { createBundledRacerPreview, createRacerEditorPreview, loadRacerPortrait } from './contentStudio/racerEditorArtwork'
 import { avatarAsset, cardAsset, decodeRacerRef, racerRef, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
@@ -70,6 +71,7 @@ function draftDetails(row: Summary, composer: ReturnType<typeof createCupDraftCo
     element('p', 'admin-muted', `${row.definition.car} · Cup ID date ${row.definition.date} UTC`),
     schedule.hint(row.definition.date),
     element('p', '', `${row.definition.racerReward ? `${row.definition.racerReward.label} racer cards` : 'Standard ranked racer cards · Top 3 Legendary'}${row.definition.extraReward ? ` · Top ${row.definition.extraReward.topRank}: ${skins.label(row.definition.extraReward.skinId)}` : ''}`))
+  if (row.definition.racerReward) detail.append(element('p', 'admin-muted racer-id', racerIdentity(row.definition.racerReward)))
   const list = element('ol', 'admin-cup-track-order')
   row.tracks.forEach((track, index) => {
     const item = element('li')
@@ -247,7 +249,7 @@ function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'rea
       const avatar = element('img')
       avatar.src = portrait
       avatar.alt = `${selected.definition.label} avatar`
-      identity.append(avatar, element('strong', '', selected.definition.label), element('small', '', 'Card + avatar'), element('small', 'admin-muted', 'Top 3 earn Legendary'))
+      identity.append(avatar, element('strong', '', selected.definition.label), element('small', 'racer-id', racerVersion(selected)), element('small', '', 'Card + avatar'), element('small', 'admin-muted', 'Top 3 earn Legendary'))
       racerPreview.replaceChildren(card, identity)
       racerPreview.hidden = false
       racerStatus.textContent = ''
@@ -382,10 +384,16 @@ async function editPublishedRacer(context: CupDraftContext, body: Record<string,
       if (!current()) return
       if (!result || typeof result !== 'object' || !('revision' in result) || result.revision !== body.revision ||
           !('week' in result) || result.week !== body.week || !('racerReward' in result) ||
-          JSON.stringify(result.racerReward) !== JSON.stringify(body.racerReward)) throw new Error('Racer update could not be verified.')
-      confirmStatus(status, 'Cup racer reward updated.')
+          !sameRacerResponse(result.racerReward, body.racerReward)) throw new Error('Racer update could not be verified.')
+      confirmStatus(status, body.racerReward === null ? 'Cup now uses the featured vehicle racer.' : 'Cup racer reward updated.')
     } finally { if (current()) await refreshCalendar() }
   })
+}
+
+function sameRacerResponse(actual: unknown, expected: unknown): boolean {
+  if (actual === null || expected === null) return actual === expected
+  try { return JSON.stringify(decodeRacerRef(actual)) === JSON.stringify(decodeRacerRef(expected)) }
+  catch { return false }
 }
 
 function sameRewardResponse(actual: unknown, expected: unknown): boolean {

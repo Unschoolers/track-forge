@@ -1,6 +1,5 @@
 import { checkPublishedPrize } from './publishedSkin.js'
-import { requirePublishedRacer } from '../admin/racerStore.js'
-import { decodeRacerRef, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
+import type { RacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -190,26 +189,6 @@ export async function editScheduledCupReward(config: ApiConfig, body: Record<str
   return editScheduledPrize(config, command, clock, previous => nextScheduledReward(previous, command))
 }
 
-function racerEditCommand(body: Record<string, unknown>) {
-  const { week, revision, expectedRacer, racerReward } = body
-  if (body.action !== 'edit-racer-reward' || body.confirmed !== true || !isWeeklyCupId(week) || !isDigest(revision) ||
-      expectedRacer === undefined || racerReward === undefined || !usesCupPartition(week))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Confirm the exact Cup revision and racer selections.')
-  try {
-    return { week, revision, expected: expectedRacer === null ? null : decodeRacerRef(expectedRacer),
-      reward: racerReward === null ? null : decodeRacerRef(racerReward) }
-  } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer selection.') }
-}
-
-function nextScheduledRacer(previous: CupManifest, command: ReturnType<typeof racerEditCommand>): CupManifest {
-  const { expected, reward } = command
-  if (JSON.stringify(previous.racerReward ?? null) !== JSON.stringify(expected))
-    throw new HttpError(HTTP_STATUS.conflict, 'Cup racer changed. Refresh the calendar.')
-  if (JSON.stringify(previous.racerReward ?? null) === JSON.stringify(reward)) return previous
-  const { racerReward: _old, racerAwardDistribution: _distribution, ...manifest } = previous
-  return { ...manifest, ...(reward ? { racerReward: reward, racerAwardDistribution: 'pending' as const } : {}) }
-}
-
 async function applyScheduledPrize(config: ApiConfig, command: { week: number; revision: string },
   clock: () => number, beforeWrite: () => void, update: (previous: CupManifest) => CupManifest): Promise<CupManifest | undefined> {
   const { week, revision } = command
@@ -245,19 +224,12 @@ async function editScheduledPrize(config: ApiConfig, command: { week: number; re
   return next
 }
 
-export async function editScheduledCupRacer(config: ApiConfig, body: Record<string, unknown>, clock = Date.now): Promise<CupManifest> {
-  const command = racerEditCommand(body)
-  if (command.reward) await requirePublishedRacer(command.reward)
-  return editScheduledPrize(config, command, clock, previous => nextScheduledRacer(previous, command))
-}
-
 /** Owner submissions still require certification and a future slot outside the buffer. */
 export async function initializePartitionedCupSchedule(config: ApiConfig, snapshot: CupSnapshot,
   effectiveWindow: CupEffectiveWindow, now: number, racerReward?: RacerRef): Promise<CupManifest> {
   if (!Number.isSafeInteger(now) || effectiveWindow.startsAt <= now + PARTITION_PUBLICATION_BUFFER_MS)
     throw new HttpError(HTTP_STATUS.conflict, 'Only a future certified Cup can initialize partitioned storage.')
-  return createSelection(config, { ...openManifest(snapshot, true),
-    ...(racerReward ? { racerReward, racerAwardDistribution: 'pending' as const } : {}) }, effectiveWindow, now)
+  return createSelection(config, { ...openManifest(snapshot, true), ...(racerReward ? { racerReward } : {}) }, effectiveWindow, now)
 }
 
 /** The scheduler can only stage built-in courses. No caller-supplied draft,
@@ -291,14 +263,15 @@ async function createSelection(config: ApiConfig, manifest: CupManifest, effecti
     throw new HttpError(HTTP_STATUS.conflict, 'Invalid verified Cup selection or effective window.')
   const gate: PartitionGate = { cupId: cupPartitionId(week), id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1,
     revision: manifest.revision, effectiveWindow, state: initialSelectionState(manifest, effectiveWindow.endsAt, now) }
+  const selected: CupManifest = { ...manifest, racerAwardDistribution: 'pending' }
   const repository = createCupRepository(config, week)
   beforeWrite?.()
   if (!await repository.commit([
-    { kind: 'create', document: manifest },
+    { kind: 'create', document: selected },
     { kind: 'create', document: cupRevisionRecord(manifest) },
     { kind: 'create', document: gate },
   ])) throw new HttpError(HTTP_STATUS.conflict, 'Partitioned Cup already exists. Reload its selection.')
-  return manifest
+  return selected
 }
 
 /** One gate CAS fences every participant mutation in the same transaction.
