@@ -1,7 +1,8 @@
 import {
   compareZoneCells, isZoneCellIndex, isZoneDensity, isZoneKind, isZoneSeed, MAX_ZONE_CELLS,
-  zoneCellKey, type SceneryZones, type ZoneCell,
+  zoneCellKey, zoneKindsForEnvironment, type SceneryZones, type ZoneCell,
 } from './sceneryZones.js'
+import type { TrackEnvironmentId } from './trackEnvironmentId.js'
 
 function hasZoneFields(value: object): value is Record<keyof ZoneCell, unknown> {
   return 'x' in value && 'y' in value && 'kind' in value && 'density' in value && 'seed' in value
@@ -16,12 +17,13 @@ function readZoneCell(value: unknown): ZoneCell | undefined {
 }
 
 /** Drop malformed cells and over-budget layers without discarding the playable course. */
-export function decodeSceneryZones(value: unknown): SceneryZones | undefined {
+export function decodeSceneryZones(value: unknown, environmentId: TrackEnvironmentId = 'grass'): SceneryZones | undefined {
   if (!Array.isArray(value) || value.length > MAX_ZONE_CELLS) return
+  const kinds = zoneKindsForEnvironment(environmentId)
   const cells = new Map<string, ZoneCell>()
   for (const entry of value) {
     const cell = readZoneCell(entry)
-    if (!cell) continue
+    if (!cell || !kinds.includes(cell.kind)) continue
     cells.set(zoneCellKey(cell.x, cell.y), cell)
   }
   return cells.size ? [...cells.values()].sort(compareZoneCells) : undefined

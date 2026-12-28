@@ -1,3 +1,4 @@
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TexturePaint } from '@/domain/track/texturePaint'
 import { createGroundCellArt } from '@/presentation/environments/groundCellArt'
 import { repaintGroundPaintTile } from '@/presentation/environments/groundPaintLayer'
@@ -25,6 +26,7 @@ interface PaintJob {
   readonly night: boolean
   readonly hd: boolean
   readonly wet: boolean
+  readonly environment?: TrackEnvironmentId
 }
 
 export interface PaintedGroundAtlas {
@@ -33,8 +35,8 @@ export interface PaintedGroundAtlas {
 }
 
 function* bakeGround(textures: RaceAtlasTextureManager, job: PaintJob, keys: string[]): Generator<number, PaintedGroundAtlas | undefined, void> {
-  const { night, hd, wet, paint } = job
-  const { cells, index } = createGroundCellArt(night, hd, wet)
+  const { night, hd, wet, paint, environment = 'grass' } = job
+  const { cells, index } = createGroundCellArt(night, hd, wet, environment)
   const variants: RacePageFrame[] = []
   const painted = new Map<string, RacePageFrame>()
   const cellPlan = planRaceAtlas(cells.length, CELL_BUDGET, { pageSize: PAGE_SIZE, maxResolution: GROUND_TILE_SIZE })
@@ -49,7 +51,7 @@ function* bakeGround(textures: RaceAtlasTextureManager, job: PaintJob, keys: str
     bake(chunk, size) {
       const cell = cells[index(chunk.x, chunk.y)]
       if (!cell) throw new Error('Missing decoration cell')
-      repaintGroundPaintTile(layer, { chunk, paint, night, wet })
+      repaintGroundPaintTile(layer, { chunk, paint, night, wet, environment })
       // The brush layer already contains the final premultiplied colour.
       // Place the clipped decoration underneath it in the same scratch buffer.
       layer.globalCompositeOperation = 'destination-over'
@@ -94,7 +96,7 @@ export function discardGroundPreview(textures: RaceAtlasTextureManager): void {
 function groundJob(textures: RaceAtlasTextureManager, options: PaintJob): Pending {
   const current = pending.get(textures)
   if (current && current.night === options.night && current.hd === options.hd &&
-    current.wet === options.wet && current.paint === options.paint) return current
+    current.wet === options.wet && current.paint === options.paint && current.environment === options.environment) return current
   discardGroundPreview(textures)
   const keys: string[] = []
   const job = { ...options, keys, work: bakeGround(textures, options, keys) }

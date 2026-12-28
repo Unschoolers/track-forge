@@ -31,3 +31,22 @@ Reuse the stroke, storage, placement constraints, renderer and controls. Registe
 Use the [art atlas and scene comparison](gameplay-qa.md#fast-art-and-scene-checks) to check artwork, scale, lighting, animation and placement before running a full race.
 
 Run `npm run verify:standards -- origin/main` and `npx vitest run sceneryZones editorZone zonePlacement zoneArt zonePresentation sceneryZoneRenderer normalMapCoverage raceFlyoverRenderer`. Build the API on both revisions and compare the packaged race verifiers byte for byte. For visual QA, test a wet shoreline, a split road and overlapping forests in daylight and at night, then reopen a saved track. Compare matched unpainted and painted races with the same viewport, quality, weather, inputs and roster. Record start-to-countdown separately from CPU frame time, render submissions, texture uploads and actual frame intervals. Software WebGL measurements cannot establish mobile refresh rate.
+
+### Cityscape districts and zone editing
+
+Cityscape uses the same deterministic painted cells and renderer, with Old
+Town, Downtown, Industrial/Harbor, Urban Park and Race Festival recipes.
+Only the active environment's paint and zone layer is visible. Switching
+between environments warns when hiding existing artwork; it never converts
+or deletes the other environment's artwork. The optional
+`cityscapeAppearance` field is independent of the legacy Meadow layers.
+Both zone layers retain the same 1,024-cell budget.
+
+Select a connected region with the Zone tool's **Select** mode; its density
+slider changes that region without repainting or reshuffling it. The editor
+shows stored cell tints, the selected footprint, used capacity and rejected
+brush previews. Props can be placed over zones: placement suppresses only
+conflicting generated objects near the prop, while compatible low vegetation
+can remain under a canopy. Removing the prop restores the deterministic
+scenery. These appearance changes do not alter track physics, replays or
+race signatures.

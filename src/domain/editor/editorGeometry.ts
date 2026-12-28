@@ -11,6 +11,7 @@ import type {
   Vector2,
 } from '@/domain/model'
 import { terrainCellKey } from '@/domain/terrain/terrainField'
+import { textureMaterialsForEnvironment } from '@/domain/track/texturePaint'
 import { supportsSceneryZones } from '@/domain/track/sceneryZones'
 
 export const EDITOR_SURFACES = ['street', 'dirt', 'ice', 'mixed'] as const
@@ -35,7 +36,7 @@ export const EDITOR_TOOLS = [
 export type EditorSurface = (typeof EDITOR_SURFACES)[number]
 export type EditorTool = (typeof EDITOR_TOOLS)[number]
 export function editorToolAvailable(tool: EditorTool, track: { environmentId: TrackEnvironmentId; routeKind: RouteKind }): boolean {
-  if (tool === 'texture') return track.environmentId === 'grass'
+  if (tool === 'texture') return textureMaterialsForEnvironment(track.environmentId).length > 0
   if (tool === 'zone') return supportsSceneryZones(track.environmentId)
   if (tool === 'start') return track.routeKind !== 'point-to-point'
   return true

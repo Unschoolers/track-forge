@@ -57,7 +57,7 @@ function sourceRevision(repo) {
   return { commit: runGit(['rev-parse', 'HEAD']), dirty: Boolean(runGit(['status', '--porcelain', '--', '.', ':(exclude,top)node_modules'])) }
 }
 
-async function startLocalServer(repo) {
+export async function startLocalServer(repo) {
   const server = await createServer({
     root: repo,
     server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false, watch: null, forwardConsole: false },
@@ -74,8 +74,7 @@ async function startLocalServer(repo) {
   }
 }
 
-async function run(options) {
-  const content = options.track ? await readFile(options.track) : lakesideExport()
+async function withSceneReport(options, content, capture) {
   const fingerprint = createHash('sha256').update(content).digest('hex')
   const report = {
     schemaVersion: 1, revision: sourceRevision(options.repo),
@@ -83,39 +82,59 @@ async function run(options) {
   }
   await mkdir(dirname(options.output), { recursive: true })
   await mkdir(options.output)
-  let server
-  let browser
   try {
-    const local = await startLocalServer(options.repo)
-    server = local.server
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH ?? process.env.TRACKFORGE_CHROMIUM_EXECUTABLE,
-      args: ['--enable-unsafe-swiftshader'],
-    })
-    report.browserVersion = browser.version()
-    await captureScene(browser, { ...options, url: local.url }, content.toString('utf8'), report)
+    await capture(report)
     console.log(`Scene capture saved to ${options.output}`)
+    return report
   } catch (error) {
     if (!report.errors.includes(error.message)) report.errors.push(error.message)
     throw error
   } finally {
+    await writeFile(join(options.output, 'report.json'), `${JSON.stringify(report, null, JSON_INDENT)}\n`)
+  }
+}
+
+export function launchSceneBrowser() {
+  return chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH ?? process.env.TRACKFORGE_CHROMIUM_EXECUTABLE,
+    args: ['--enable-unsafe-swiftshader'],
+  })
+}
+
+async function captureWithReport(browser, options, content, report) {
+  report.browserVersion = browser.version()
+  await captureScene(browser, options, content.toString('utf8'), report)
+}
+
+export function captureInDirectory(browser, options, content) {
+  return withSceneReport(options, content, report => captureWithReport(browser, options, content, report))
+}
+
+async function run(options) {
+  const content = options.track ? await readFile(options.track) : lakesideExport()
+  return withSceneReport(options, content, async report => {
+    const local = await startLocalServer(options.repo)
+    let browser
     try {
-      await writeFile(join(options.output, 'report.json'), `${JSON.stringify(report, null, JSON_INDENT)}\n`)
+      browser = await launchSceneBrowser()
+      await captureWithReport(browser, { ...options, url: local.url }, content, report)
     } finally {
       try {
         await browser?.close()
       } finally {
-        await server?.close()
+        await local.server.close()
       }
     }
-  }
+  })
 }
 
-try {
-  const options = parseOptions(process.argv.slice(ARGUMENTS))
-  if (options) await run(options)
-  else console.log(HELP)
-} catch (error) {
-  console.error(error.message)
-  process.exitCode = 1
+if (import.meta.main) {
+  try {
+    const options = parseOptions(process.argv.slice(ARGUMENTS))
+    if (options) await run(options)
+    else console.log(HELP)
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
 }

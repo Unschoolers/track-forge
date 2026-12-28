@@ -1,3 +1,4 @@
+import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import {
   TEXTURE_BOUNDS_REJECTION,
   TEXTURE_CAPACITY_REJECTION,
@@ -8,18 +9,23 @@ import {
 import { TextureStroke } from '@/domain/editor/textureBrush'
 import { ZoneStroke, type ZoneBrush } from '@/domain/editor/zoneBrush'
 import type { TextureBrush, TexturePaint } from '@/domain/track/texturePaint'
-import { supportsSceneryZones, type SceneryZones } from '@/domain/track/sceneryZones'
+import { ZONE_CELL_SIZE, supportsSceneryZones, type SceneryZones } from '@/domain/track/sceneryZones'
+import { connectedZoneAt } from '@/domain/editor/zoneSelection'
 import type { Vector2 } from '@/domain/model'
 import type { EditorRoadInput, PointerSample } from './editorRoadInput'
 
 export interface TextureBrushCursor {
   readonly position: Vector2
   readonly brush: TextureBrush | ZoneBrush
+  readonly rejected?: boolean
+  readonly selecting?: boolean
 }
 
 export interface EditorTextureInputDependencies extends Pick<EditorRoadInput, 'dispatch' | 'editor' | 'tool'> {
   readonly textureBrush?: () => TextureBrush | undefined
   readonly zoneBrush?: () => ZoneBrush | undefined
+  readonly zoneEditMode?: () => boolean
+  readonly onZoneSelected?: (target: Vector2 | null) => void
   readonly onRejected?: (rejection: EditorCommandRejection) => void
 }
 
@@ -35,6 +41,8 @@ const STROKE_REJECTIONS = {
 export class EditorTextureInput {
   private draft: Stroke | undefined
   private pointer: PointerSample | undefined
+  private selectionStart: PointerSample | undefined
+  private rejected = false
 
   constructor(
     private readonly dependencies: EditorTextureInputDependencies,
@@ -44,10 +52,16 @@ export class EditorTextureInput {
   start(pointer: PointerSample): void {
     const brush = this.brush()
     if (!brush) return
+    this.rejected = false
+    if ('kind' in brush && this.dependencies.zoneEditMode?.()) {
+      this.selectionStart = pointer
+      this.hover(pointer)
+      return
+    }
     const editor = this.dependencies.editor()
     this.draft = 'kind' in brush
-      ? { tool: 'zone', stroke: new ZoneStroke(brush, editor.sceneryZones), base: editor.sceneryZones }
-      : { tool: 'texture', stroke: new TextureStroke(brush, editor.texturePaint), base: editor.texturePaint }
+      ? { tool: 'zone', stroke: new ZoneStroke(brush, activeSceneryZones(editor)), base: activeSceneryZones(editor) }
+      : { tool: 'texture', stroke: new TextureStroke(brush, activeTexturePaint(editor)), base: activeTexturePaint(editor) }
     this.move(pointer)
   }
 
@@ -58,11 +72,17 @@ export class EditorTextureInput {
     const rejection = draft.stroke.add(this.worldPosition(pointer))
     if (rejection) {
       this.draft = undefined
+      this.rejected = true
       this.dependencies.onRejected?.(STROKE_REJECTIONS[draft.tool][rejection])
     }
   }
 
   finish(pointer: PointerSample): void {
+    if (this.selectionStart) {
+      this.finishSelection(pointer)
+      this.reset()
+      return
+    }
     this.move(pointer)
     const draft = this.activeDraft()
     this.reset()
@@ -75,7 +95,19 @@ export class EditorTextureInput {
     }
   }
 
+  private finishSelection(pointer: PointerSample): void {
+    const start = this.selectionStart
+    const tapTolerance = 8
+    if (!start || Math.hypot(pointer.x - start.x, pointer.y - start.y) > tapTolerance) return
+    const position = this.worldPosition(pointer)
+    const target = { x: Math.floor(position.x / ZONE_CELL_SIZE), y: Math.floor(position.y / ZONE_CELL_SIZE) }
+    const zones = activeSceneryZones(this.dependencies.editor())
+    this.dependencies.onZoneSelected?.(connectedZoneAt(zones, target).length ? target : null)
+  }
+
   reset(): void {
+    this.selectionStart = undefined
+    this.rejected = false
     this.draft = undefined
     this.clearCursor()
   }
@@ -94,7 +126,12 @@ export class EditorTextureInput {
 
   cursor(): TextureBrushCursor | undefined {
     const brush = this.activeDraft()?.stroke.brush ?? this.brush()
-    return brush && this.pointer ? { brush, position: this.worldPosition(this.pointer) } : undefined
+    if (!brush || !this.pointer) return undefined
+    return {
+      brush, position: this.worldPosition(this.pointer),
+      ...(this.rejected ? { rejected: true } : {}),
+      ...('kind' in brush && this.dependencies.zoneEditMode?.() ? { selecting: true } : {}),
+    }
   }
 
   hover(pointer: PointerSample): boolean {
@@ -113,7 +150,7 @@ export class EditorTextureInput {
     const draft = this.draft
     if (!draft || draft.tool !== this.dependencies.tool() || !this.brush()) return undefined
     const editor = this.dependencies.editor()
-    const base = draft.tool === 'zone' ? editor.sceneryZones : editor.texturePaint
+    const base = draft.tool === 'zone' ? activeSceneryZones(editor) : activeTexturePaint(editor)
     return draft.base === base ? draft : undefined
   }
 
@@ -121,7 +158,7 @@ export class EditorTextureInput {
     const { environmentId } = this.dependencies.editor()
     const tool = this.dependencies.tool()
     if (tool === 'zone' && supportsSceneryZones(environmentId)) return this.dependencies.zoneBrush?.()
-    if (tool === 'texture' && environmentId === 'grass') return this.dependencies.textureBrush?.()
+    if (tool === 'texture' && (environmentId === 'grass' || environmentId === 'cityscape')) return this.dependencies.textureBrush?.()
     return undefined
   }
 }

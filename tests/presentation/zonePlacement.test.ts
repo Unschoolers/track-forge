@@ -227,3 +227,73 @@ it('keeps open water sparser than equal areas close to the shore', () => {
   expect(openPlants.length).toBeGreaterThan(0)
   expect(openPlants.length).toBeLessThan(shorePlants.length / 2)
 })
+
+it('composes distinct urban districts with organized anchors and four deterministic variants', () => {
+  const recipes = {
+    'city-old-town': ['city-bin', 'city-house', 'city-planter'],
+    'city-downtown': ['city-bin', 'city-building', 'city-planter', 'city-shelter'],
+    'city-industrial': ['city-bin', 'city-container'],
+    'city-park': ['city-bench', 'city-planter', 'flowers', 'tree'],
+  } as const
+  for (const [kind, expected] of Object.entries(recipes)) {
+    const cells = grid(kind as keyof typeof recipes, -16, -16, 32, 32)
+    const items = planZones(cells, empty, [], [], 'cityscape')
+    expect(features(items)).toEqual(expected)
+    expect(planZones(cells.toReversed(), empty, [], [], 'cityscape')).toEqual(items)
+    expect(new Set(items.map(item => item.variant)).size).toBe(4)
+    // Large architecture can displace a few tiny furnishings. Density measures
+    // occupied visual area rather than claiming each additional feature survives.
+    const sparse = planZones(cells.map(cell => ({ ...cell, density: 20 })), empty, [], [], 'cityscape')
+    const area = (plan: readonly ZoneItem[]) => plan.reduce((total, item) => total + item.size ** 2, 0)
+    expect(area(sparse)).toBeLessThan(area(items))
+    const structures = items.filter(item => item.feature.startsWith('city-'))
+    expect(structures.every(item => {
+      const { x, y } = cellOf(item)
+      return Math.abs(item.x - (x + .5) * ZONE_CELL_SIZE) < 1.51 && Math.abs(item.y - (y + .5) * ZONE_CELL_SIZE) < 1.51
+    })).toBe(true)
+  }
+})
+
+it('clears roads, shorelines and manual city footprints without erasing the underlying authored cells', () => {
+  const cells = grid('city-downtown', -14, -14, 28, 28)
+  const pond = buildTrackGeometry({
+    ...straightRoad, terrain: {
+      ...dry, cells: grid('city-downtown', -8, 6, 16, 6).map(({ x, y }) => ({ column: x, row: y, kind: 'water' })),
+    },
+  })
+  const base = planZones(cells, pond, [], [], 'cityscape')
+  const manual = { x: 90, y: -140, kind: 'city-building', scale: 1.5 }
+  const protectedItems = planZones(cells, pond, [], [manual], 'cityscape')
+  const manualRadius = 58 * manual.scale
+  expect(protectedItems).not.toEqual(base)
+  const outside = (item: ZoneItem) => distance(item, manual) > 280
+  expect(protectedItems.filter(outside)).toEqual(base.filter(outside))
+  expect(protectedItems.every(item => distance(item, manual) >= manualRadius + item.size * Math.SQRT1_2)).toBe(true)
+  expect(protectedItems.every(item => pond.path.terrainSurface.materialAt(item) !== 'water')).toBe(true)
+  expect(protectedItems.every(item => Math.abs(item.y) >= ZONE_ROAD_CLEARANCE + item.size * Math.SQRT1_2)).toBe(true)
+  expect(planZones(cells, pond, [], [], 'cityscape')).toEqual(base)
+})
+
+it('adds only static hospitality accents to road-facing city crowds', () => {
+  const cells = grid('spectators', -24, -9, 48, 18)
+  const items = planZones(cells, straight, [], [], 'cityscape')
+  expect(features(items)).toEqual(['city-festival', 'crowd'])
+  expect(items.every(item => Math.abs(item.y) <= CROWD_ROAD_LIMIT)).toBe(true)
+  expect(planZones(cells, empty, [], [], 'cityscape')).toEqual([])
+  expect(planZones(cells, straight, [], []).every(item => item.feature === 'crowd')).toBe(true)
+})
+
+
+it('lets low Meadow growth remain underneath manual canopies while clearing trunks and preserving distant features', () => {
+  const cells = grid('forest', -12, -12, 24, 24)
+  const tree = { x: 0, y: 0, scale: 1.5 }
+  const baseline = planZones(cells, empty, [], [])
+  const overlaid = planZones(cells, empty, [tree], [])
+  const groundcover = overlaid.filter(item => item.feature === 'flowers' || item.feature === 'shrub')
+  const beneathCanopy = groundcover.filter(item => distance(item, tree) < 124 * Math.SQRT1_2 * tree.scale)
+  expect(beneathCanopy.length).toBeGreaterThan(0)
+  expect(groundcover.every(item => distance(item, tree) >= 124 * .13 * tree.scale + item.size * Math.SQRT1_2)).toBe(true)
+  const outside = (item: ZoneItem) => distance(item, tree) > 300
+  expect(overlaid.filter(outside)).toEqual(baseline.filter(outside))
+  expect(planZones(cells, empty, [], [])).toEqual(baseline)
+})

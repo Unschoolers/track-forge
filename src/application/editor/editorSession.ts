@@ -1,6 +1,7 @@
 import { mapPersistence, type Persistence, type TrackStore } from '@/application/ports/storage'
 import { applyEditorCommand, type EditorCommand, type EditorState } from '@/domain/editor/editorState'
 import type { Track, TrackId, Vector2 } from '@/domain/model'
+import { nonEmptyCityscapeAppearance } from '@/domain/track/environmentAppearance'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { isSharedTrack, SHARED_TRACK_READ_ONLY_MESSAGE } from '@/domain/track/trackAccess'
 
@@ -10,7 +11,7 @@ type EditorEdit =
 
 type EditableContent = Pick<EditorState,
   'points' | 'trees' | 'start' | 'terrain' | 'routeKind' | 'recoveryCheckpoints' |
-  'autoCheckpoints' | 'environmentId' | 'scenery' | 'splits' | 'texturePaint' | 'sceneryZones'>
+  'autoCheckpoints' | 'environmentId' | 'scenery' | 'splits' | 'texturePaint' | 'sceneryZones' | 'cityscapeAppearance'>
 
 // Undo and redo restore full snapshots. Ignore only cosmetic paint, including
 // on those paths, without relying on which editor command produced the points.
@@ -46,13 +47,18 @@ function raceGeometryChanged(previous: EditableContent, editor: EditableContent)
     editor.autoCheckpoints !== previous.autoCheckpoints
 }
 
+function cosmeticPaintChanged(previous: EditableContent, editor: EditableContent): boolean {
+  return editor.texturePaint !== previous.texturePaint || editor.sceneryZones !== previous.sceneryZones ||
+    editor.cityscapeAppearance !== previous.cityscapeAppearance
+}
+
 function editorContentChanges(previous: EditableContent, editor: EditableContent) {
   const environmentChanged = editor.environmentId !== previous.environmentId
   const sceneryChanged = environmentChanged || editor.scenery !== previous.scenery || editor.trees !== previous.trees
   const raceChanged = raceGeometryChanged(previous, editor) || (editor.recoveryCheckpoints.length > 0 &&
     (environmentChanged || placementsChanged(previous.scenery, editor.scenery)))
   return { contentChanged: raceChanged || sceneryChanged || editor.points !== previous.points ||
-    editor.texturePaint !== previous.texturePaint || editor.sceneryZones !== previous.sceneryZones, raceChanged }
+    cosmeticPaintChanged(previous, editor), raceChanged }
 }
 
 function projectEditableTrack(
@@ -63,6 +69,8 @@ function projectEditableTrack(
   if (editor.splits.length === 0) delete base.splits
   if (editor.texturePaint.length === 0) delete base.texturePaint
   if (editor.sceneryZones.length === 0) delete base.sceneryZones
+  delete base.cityscapeAppearance
+  const cityscapeAppearance = nonEmptyCityscapeAppearance(editor.cityscapeAppearance)
   return {
     ...base,
     ...(editor.splits.length > 0 ? { splits: editor.splits } : {}),
@@ -72,6 +80,7 @@ function projectEditableTrack(
     terrain: editor.terrain,
     ...(editor.texturePaint.length > 0 ? { texturePaint: editor.texturePaint } : {}),
     ...(editor.sceneryZones.length > 0 ? { sceneryZones: editor.sceneryZones } : {}),
+    ...(cityscapeAppearance ? { cityscapeAppearance } : {}),
     routeKind: editor.routeKind,
     recoveryCheckpoints: editor.recoveryCheckpoints,
     autoCheckpoints: editor.autoCheckpoints,
@@ -154,6 +163,7 @@ export class EditorSession {
         terrain: normalized.terrain,
         texturePaint: normalized.texturePaint,
         sceneryZones: normalized.sceneryZones,
+        cityscapeAppearance: normalized.cityscapeAppearance,
         routeKind: normalized.routeKind,
         recoveryCheckpoints: normalized.recoveryCheckpoints ?? [],
         autoCheckpoints: normalized.autoCheckpoints ?? false,

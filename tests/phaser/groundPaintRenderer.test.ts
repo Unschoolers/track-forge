@@ -84,6 +84,16 @@ describe('painted ground rendering', () => {
     expect(paint).toHaveBeenCalledTimes(2)
   })
 
+  it('switches material palettes without retaining old paint sprites', () => {
+    const { renderer, paint, sprites } = setup()
+    const data = [chunk(-1)]
+    renderer.render(view, false, 'grass', true, data)
+    const grass = requireFixture(sprites()[0])
+    renderer.render(view, false, 'cityscape', true, data)
+    expect(grass.destroy).toHaveBeenCalledOnce()
+    expect(paint).toHaveBeenLastCalledWith(expect.anything(), data[0], expect.any(Number), false, { paint: data, environment: 'cityscape' })
+  })
+
   it('refreshes changed tiles and facing borders, reuses their textures and releases erased and hidden paint', () => {
     const { renderer, paint, sprites, textures, clearRect } = setup()
     const first = chunk(-1)

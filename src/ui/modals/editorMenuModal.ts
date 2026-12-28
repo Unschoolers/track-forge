@@ -66,6 +66,7 @@ export function createEditorMenuModal(
     element('h3', 'results-heading', 'Track settings'),
     settingSelect('Environment', 'menu-environment', environmentId,
       ids.map(id => ({ value: id, label: getTrackEnvironment(id).label })), actions.setEnvironment),
+    element('p', 'editor-menu-environment-note', 'Changing environments hides other themes’ paint and zones. Switch back to restore them.'),
     settingSelect<RouteKind>('Route type', 'menu-route-kind', routeKind,
       [{ value: 'circuit', label: 'Circuit' }, { value: 'point-to-point', label: 'Point to point' }],
       actions.setRouteKind),

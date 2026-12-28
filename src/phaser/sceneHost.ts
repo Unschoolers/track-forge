@@ -1,3 +1,4 @@
+import { activeTexturePaint } from '@/domain/track/environmentAppearance'
 import Phaser from 'phaser'
 import type { AppMode, SceneHost } from '@/app/createApplication'
 import { BootScene } from '@/phaser/scenes/BootScene'
@@ -175,7 +176,7 @@ export class PhaserSceneHost implements SceneHost {
       normalizeTrackEnvironmentId(track.environmentId),
       lighting === 'night',
       game?.isRunning ? {
-        textures: game.textures, width: game.scale.width, height: game.scale.height, paint: track.texturePaint,
+        textures: game.textures, width: game.scale.width, height: game.scale.height, paint: activeTexturePaint(track),
         lowQuality: this.controller.snapshot().preferences?.graphicsQuality === 'low', atlasTextures: game.textures,
       } : undefined,
       surface,

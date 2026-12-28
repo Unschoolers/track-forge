@@ -4,6 +4,8 @@ import { bindHomeDialogue } from './screens/homeDialogue'
 import { bindHomeRacerMotion } from './screens/homeRacerMotion'
 import { bindHomeCupClock } from './screens/homePlay'
 import type { HomeMode } from './screens/homeActions'
+import { connectedZoneAt, withZoneDensity } from '@/domain/editor/zoneSelection'
+import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'
@@ -150,6 +152,14 @@ function createHostHomeScreen(
   return screen
 }
 
+function setSelectedZoneDensity(controller: ScreenContext['controller'], density: number): void {
+  const { editor, editorUi } = controller.snapshot()
+  if (!editorUi.zoneEditMode || !editorUi.selectedZone || editorUi.tool !== 'zone') return
+  const zones = activeSceneryZones(editor)
+  const changed = withZoneDensity(zones, connectedZoneAt(zones, editorUi.selectedZone), density)
+  if (changed !== zones) controller.dispatch({ type: 'editor', command: { type: 'set-scenery-zones', zones: changed } })
+}
+
 function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home: () => void, openLibrary: (purpose: 'edit' | 'race') => void): HTMLElement {
   const geometry = context.runtime.geometry.get({
     routeKind: state.editor.routeKind,
@@ -184,6 +194,8 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
           splitAction: (action) => context.controller.dispatch({ type: 'request-split-action', action }),
           texture: (brush) => context.controller.dispatch({ type: 'set-editor-texture', brush }),
           zone: (brush) => context.controller.dispatch({ type: 'set-editor-zone', brush }),
+          zoneEditMode: enabled => context.controller.dispatch({ type: 'set-editor-zone-edit-mode', enabled }),
+          zoneDensity: density => setSelectedZoneDensity(context.controller, density),
           decoration: (decoration) =>
             context.controller.dispatch({ type: 'set-editor-decoration', decoration }),
           structure: (structure) =>

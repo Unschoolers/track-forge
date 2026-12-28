@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { createServer } from 'vite'
+import { lakesideExport } from '../scene-check/fixture.mjs'
+import { checkReviewCaptures, parseReviewOptions } from './district-review.mjs'
+import { loadReviewRuntime, prepareReviewCourse } from './review-course.mjs'
+
+let server
+let runtime
+
+before(async () => {
+  server = await createServer({ logLevel: 'warn', server: { hmr: false, watch: null } })
+  runtime = await loadReviewRuntime(server)
+})
+
+after(async () => { await server?.close() })
+
+function cityCourse() {
+  const source = JSON.parse(lakesideExport().toString('utf8'))
+  source.track.environmentId = 'cityscape'
+  source.track.scenery = [{ kind: 'city-house', x: -220, y: -315, rotation: 0, scale: 1 }]
+  return source
+}
+
+const CITY_RECIPE = {
+  environment: 'cityscape',
+  paint: [
+    { material: 0, radius: 112, opacity: 1, points: [[-320, 250], [-430, 210]] },
+    { material: 1, radius: 64, opacity: 0.8, points: [[-220, 260]] },
+    { material: 2, radius: 64, opacity: 0.9, points: [[400, 210]] },
+  ],
+  zones: [
+    { kind: 'city-old-town', radius: 112, density: 80, seed: 5, points: [[-320, 300], [-450, 280]] },
+    { kind: 'spectators', radius: 48, density: 100, seed: 12, points: [[-130, 185]] },
+  ],
+}
+
+test('reuses real production brush and import contracts and preserves the hidden Meadow layer', async () => {
+  const source = cityCourse()
+  const content = JSON.stringify(source)
+  const first = await prepareReviewCourse(content, CITY_RECIPE, runtime)
+  const second = await prepareReviewCourse(content, CITY_RECIPE, runtime)
+  assert.deepEqual(first, second)
+  assert.deepEqual(first.source, source)
+  const { cityscapeAppearance, ...otherFields } = first.candidate.track
+  assert.deepEqual(otherFields, source.track)
+  assert.ok(cityscapeAppearance.texturePaint.length > 2)
+  assert.ok(cityscapeAppearance.sceneryZones.length > 1)
+  assert.deepEqual(new Set(cityscapeAppearance.sceneryZones.map(cell => cell.kind)), new Set(['city-old-town', 'spectators']))
+  const imported = runtime.parseTrackImport(JSON.stringify(first.candidate))
+  assert.ok(imported.ok)
+  assert.deepEqual(imported.track.cityscapeAppearance, cityscapeAppearance)
+  assert.deepEqual(JSON.parse(content), source)
+})
+
+test('paints Meadow with its existing fields, not the City palette', async () => {
+  const source = JSON.parse(lakesideExport().toString('utf8'))
+  const recipe = {
+    environment: 'grass',
+    paint: [{ material: 2, radius: 64, opacity: 1, points: [[-220, 300], [-120, 300]] }],
+    zones: [{ kind: 'rocky', density: 90, seed: 3, radius: 48, points: [[-100, 320]] }],
+  }
+  const { candidate } = await prepareReviewCourse(JSON.stringify(source), recipe, runtime)
+  assert.ok(candidate.track.texturePaint.length)
+  assert.ok(candidate.track.sceneryZones.some(cell => cell.kind === 'rocky'))
+  assert.ok(!candidate.track.cityscapeAppearance)
+})
+
+test('fails for mismatched environment, invalid kind, invalid material, path and zone capacity', async () => {
+  const content = JSON.stringify(cityCourse())
+  await assert.rejects(prepareReviewCourse(content, { ...CITY_RECIPE, environment: 'grass' }, runtime), /environment does not match/)
+  const invalidKind = { ...CITY_RECIPE.zones[0], kind: 'forest' }
+  await assert.rejects(prepareReviewCourse(content, { environment: 'cityscape', zones: [invalidKind] }, runtime), /Invalid zone kind/)
+  const invalidMaterial = { ...CITY_RECIPE.paint[0], material: 4 }
+  await assert.rejects(prepareReviewCourse(content, { environment: 'cityscape', paint: [invalidMaterial] }, runtime), /Invalid texture material/)
+  const invalidPath = { ...CITY_RECIPE.paint[0], points: [[null, 0]] }
+  await assert.rejects(prepareReviewCourse(content, { environment: 'cityscape', paint: [invalidPath] }, runtime), /Invalid radius or path/)
+  const oversized = Array.from({ length: 8 }, (_, i) => ({ ...CITY_RECIPE.zones[0], radius: 256, points: [[i * 600, 100]] }))
+  await assert.rejects(prepareReviewCourse(content, { environment: 'cityscape', zones: oversized }, runtime), /rejected: capacity/)
+})
+
+test('a valid signed course becomes a local unsigned review copy without changing the original payload', async () => {
+  const signed = await server.ssrLoadModule('/src/application/library/trackSignature.ts')
+  const keys = await signed.createTrackSigningKey()
+  const source = cityCourse()
+  const input = await signed.serializeSignedTrack(source.track, async () => keys)
+  const verified = await runtime.parseSharedTrackImport(input)
+  assert.ok(verified.ok)
+  const { candidate, source: local } = await prepareReviewCourse(input, CITY_RECIPE, runtime)
+  assert.deepEqual(local.track, source.track)
+  assert.ok(!('signature' in candidate))
+  assert.ok(!('signature' in local))
+  assert.ok((await runtime.parseSharedTrackImport(input)).ok)
+})
+
+test('requires both lighting reports, exact geometry metadata and the correct course fingerprint', () => {
+  const report = mode => ({
+    scenario: { trackFingerprint: 'painted', lighting: mode, track: 'Track', viewport: { width: 844, height: 390 } },
+    browserVersion: 'browser', revision: { commit: 'sha', dirty: true }, captures: { editor: { camera: { x: 4 } } }, errors: [],
+  })
+  const captures = ['day', 'night'].map(mode => ({ subject: 'painted', mode, report: report(mode), images: { editor: { sha256: mode } } }))
+  checkReviewCaptures(captures, { painted: 'painted' })
+  assert.throws(() => checkReviewCaptures(captures.slice(1), { painted: 'painted' }), /Missing day\/night pair/)
+  assert.throws(() => checkReviewCaptures(captures, { painted: 'wrong' }), /Unmatched scene/)
+  captures[1].images.editor.sha256 = 'day'
+  assert.throws(() => checkReviewCaptures(captures, { painted: 'painted' }), /Identical day\/night/)
+  captures[1].images.editor.sha256 = 'night'
+  captures[1].report.captures.editor.camera.x = 5
+  assert.throws(() => checkReviewCaptures(captures, { painted: 'painted' }), /Unmatched scene/)
+})
+
+test('review CLI requires source and recipe and rejects contradictory options', () => {
+  assert.throws(() => parseReviewOptions([]), /required/)
+  const args = ['--track', 'source.trackforge', '--recipe', 'recipe.json']
+  assert.throws(() => parseReviewOptions([...args, '--recipe-only', '--compare-source']), /requires scene capture/)
+  assert.throws(() => parseReviewOptions([...args, '--view', 'editor', '--measure']), /requires a race capture/)
+  const options = parseReviewOptions([...args, '--recipe-only', '--viewport', '390x844'])
+  assert.ok(options.recipeOnly)
+  assert.deepEqual(options.viewport, { width: 390, height: 844 })
+})

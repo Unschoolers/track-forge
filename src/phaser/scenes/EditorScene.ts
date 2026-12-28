@@ -1,3 +1,5 @@
+import { connectedZoneAt } from '@/domain/editor/zoneSelection'
+import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { editorIssues, openStrokeHint } from '@/application/editor/editorIssues'
 import { renderEditorIssues } from '@/phaser/rendering/editorIssues'
 import type { SceneControllerPort } from '@/phaser/sceneControllerPort'
@@ -8,7 +10,7 @@ import Phaser from 'phaser'
 import { normalizeEditorSceneryChoice, type AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
-import { DEFAULT_ZONE_BRUSH } from '@/domain/editor/zoneBrush'
+import { zoneBrushForEnvironment } from '@/domain/editor/zoneBrush'
 import { EditorZoneLayer } from '@/phaser/rendering/zoneSceneLayer'
 import { DEFAULT_TEXTURE_BRUSH } from '@/domain/track/texturePaint'
 import { listenToEditorCanvas, routeEditorCanvasPointer } from '@/phaser/input/editorCanvasPointer'
@@ -62,6 +64,7 @@ import { EditorWorldRaster } from '@/phaser/rendering/editorWorldRaster'
 import { terrainBrushKindForMode } from '@/domain/editor/terrainBrush'
 import {
   editorPointerRenderChanges,
+  gestureChanged,
   editorSnapshotRenderChanges,
   editorTreeRenderRequired,
   treePreviewRenderRequired,
@@ -97,22 +100,6 @@ const RASTER_THRESHOLD = { cells: 1_600, samples: 2_200 }
 function needsRoadRaster({ path }: TrackGeometry): boolean {
   return (path.terrainSurface.authoredCellCount ?? 0) >= RASTER_THRESHOLD.cells ||
     path.points.length >= RASTER_THRESHOLD.samples
-}
-
-function paintContextChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
-  if (next.editorUi.tool === 'zone') {
-    return previous.editorUi.zoneBrush !== next.editorUi.zoneBrush || previous.editor.sceneryZones !== next.editor.sceneryZones
-  }
-  return next.editorUi.tool === 'texture' &&
-    (previous.editorUi.textureBrush !== next.editorUi.textureBrush || previous.editor.texturePaint !== next.editor.texturePaint)
-}
-
-function gestureChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
-  return previous.mode !== next.mode || previous.overlay.type !== next.overlay.type ||
-    previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
-    previous.editorUi.decoration !== next.editorUi.decoration || previous.editorUi.sceneryChoice !== next.editorUi.sceneryChoice ||
-    previous.editorUi.sceneryVariant !== next.editorUi.sceneryVariant || previous.editorUi.sceneryCopy !== next.editorUi.sceneryCopy ||
-    previous.editor.environmentId !== next.editor.environmentId || paintContextChanged(previous, next)
 }
 
 export class EditorScene extends Phaser.Scene {
@@ -229,7 +216,9 @@ export class EditorScene extends Phaser.Scene {
       decoration: () => this.currentSnapshot?.editorUi.decoration ?? 'crosswalk',
       structure: () =>
         this.currentSnapshot?.editorUi.structure ?? 'overpass',
-      zoneBrush: () => this.currentSnapshot?.editorUi.zoneBrush ?? DEFAULT_ZONE_BRUSH,
+      zoneBrush: () => zoneBrushForEnvironment(this.currentSnapshot?.editorUi.zoneBrush, this.currentSnapshot?.editor.environmentId ?? 'grass'),
+      zoneEditMode: () => Boolean(this.currentSnapshot?.editorUi.zoneEditMode),
+      onZoneSelected: target => this.controller.dispatch({ type: 'select-editor-zone', target }),
       textureBrush: () => this.currentSnapshot?.editorUi.textureBrush ?? DEFAULT_TEXTURE_BRUSH,
       terrainBrush: () =>
         this.currentSnapshot
@@ -685,7 +674,7 @@ export class EditorScene extends Phaser.Scene {
       this.currentSnapshot.currentTrack?.lighting === 'night',
       this.currentSnapshot.editor.environmentId,
       this.currentSnapshot.preferences?.graphicsQuality === 'low',
-      this.editorInput?.texturePaintPreview() ?? this.currentSnapshot.editor.texturePaint,
+      this.editorInput?.texturePaintPreview() ?? activeTexturePaint(this.currentSnapshot.editor),
     )
   }
 
@@ -719,8 +708,10 @@ export class EditorScene extends Phaser.Scene {
     if (usesGroundBrush(this.currentSnapshot?.editorUi.tool)) {
       const snapshot = this.currentSnapshot
       if (snapshot?.editorUi.tool === 'zone') {
-        const saved = snapshot.editorUi.zoneBrush?.kind === 'erase' ? snapshot.editor.sceneryZones : undefined
-        renderZoneMask(graphics, this.editorInput?.sceneryZonesPreview() ?? saved)
+        const saved = activeSceneryZones(snapshot.editor)
+        const selected = snapshot.editorUi.selectedZone
+        renderZoneMask(graphics, this.editorInput?.sceneryZonesPreview() ?? saved,
+          selected ? connectedZoneAt(saved, selected) : undefined)
       }
       renderTextureBrushCursor(graphics, this.editorInput?.texture.cursor(), this.editorCamera.zoom)
     } else {

@@ -70,7 +70,7 @@ describe('immutable painted race ground', () => {
     preview.next()
     renderer.render(view, false, 'grass', false, paint)
     expect(preview.next().done).toBe(true)
-    expect(createGroundCellArt).toHaveBeenCalledExactlyOnceWith(false, true, true)
+    expect(createGroundCellArt).toHaveBeenCalledExactlyOnceWith(false, true, true, 'grass')
     expect(visibleGroundTilesForViewport(view)).toHaveLength(1)
     expect(add.image).toHaveBeenCalledTimes(2)
     const sprite = add.image.mock.results[1]?.value
@@ -88,7 +88,7 @@ describe('immutable painted race ground', () => {
     expect(base.setTexture).not.toHaveBeenCalled()
     expect(base.visible).toBe(sprite.visible)
     expect(repaintGroundPaintTile).toHaveBeenCalledTimes(paint.length)
-    expect(repaintGroundPaintTile).toHaveBeenCalledWith(expect.anything(), { chunk: paint[1], paint, night: false, wet: true })
+    expect(repaintGroundPaintTile).toHaveBeenCalledWith(expect.anything(), { chunk: paint[1], paint, night: false, wet: true, environment: 'grass' })
     expect(upload).toHaveBeenCalledTimes(2)
     expect(textures.addCanvas).toHaveBeenCalledTimes(1)
     renderer.destroy()
@@ -101,7 +101,7 @@ describe('immutable painted race ground', () => {
     const changed = [chunk(-1)]
     renderer.render(view, true, 'grass', true, changed)
     expect(textures.remove).toHaveBeenCalledTimes(2)
-    expect(createGroundCellArt).toHaveBeenLastCalledWith(true, false, true)
+    expect(createGroundCellArt).toHaveBeenLastCalledWith(true, false, true, 'grass')
     renderer.render(view, true, 'grass', true, [chunk(4)])
     expect(textures.remove).toHaveBeenCalledTimes(4)
     renderer.destroy()
