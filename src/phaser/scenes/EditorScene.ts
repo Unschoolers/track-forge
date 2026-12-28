@@ -775,7 +775,7 @@ export class EditorScene extends Phaser.Scene {
       this.overlayGraphics,
       snapshot.editor,
       geometry,
-      { selectedPoint: snapshot.editorUi.selectedPoint ?? undefined,
+      { tool: snapshot.editorUi.tool, selectedPoint: snapshot.editorUi.selectedPoint ?? undefined,
       selectedCrossing: snapshot.editorUi.selectedCrossing,
       zoom: this.editorCamera.zoom },
     )

@@ -20,6 +20,7 @@ import type {
 } from '@/domain/model'
 import {
   appendDrawPoint,
+  EDITOR_LIMITS,
   nearestControlPoint,
   nearestCheckpointMarker,
   nearestSegmentIndex,
@@ -55,8 +56,17 @@ import {
 export type { EditorTool } from '@/domain/editor/editorGeometry'
 
 const SELECTION_DRAG_SCREEN_PIXELS = 8
+const DRAW_DRAG_SCREEN_PIXELS = 4
 const ROAD_DECORATION_SAMPLES_PER_WIDTH = 4
 const ROAD_DECORATION_STROKE_STEP = ROAD_GEOMETRY.surfaceWidth / ROAD_DECORATION_SAMPLES_PER_WIDTH
+
+function crossesCircuitSnapBoundary(editor: EditorState, position: Vector2): boolean {
+  const [first] = editor.points
+  const last = editor.points.at(-1)
+  if (editor.routeKind !== 'circuit' || !first || !last || first === last) return false
+  const radius = EDITOR_LIMITS.closeDistance
+  return (distance(first, last) < radius) !== (distance(first, position) < radius)
+}
 
 function terrainCellMatchesBrush(
   cell: TerrainCell | undefined,
@@ -261,7 +271,7 @@ export class EditorInputController {
 
   private belowDragThreshold(pointer: PointerSample): boolean {
     const start = this.pendingDrawStart
-    if (start && Math.hypot(pointer.x - start.screen.x, pointer.y - start.screen.y) < 4) return true
+    if (start && distance(pointer, start.screen) < DRAW_DRAG_SCREEN_PIXELS) return true
     if (this.gestureTool === 'select' && this.selectedPoint >= 0 && !this.roadPreview) {
       const origin = this.selectionStart
       if (origin && Math.hypot(pointer.x - origin.x, pointer.y - origin.y) < SELECTION_DRAG_SCREEN_PIXELS) return true
@@ -324,6 +334,7 @@ export class EditorInputController {
 
   private finishActiveTool(pointer: PointerSample): void {
     if (this.sceneryGesture) this.updateSceneryGesture(pointer)
+    if (this.gestureTool === 'draw') this.finishDrawStroke(pointer)
     if (this.gestureTool === 'checkpoint') this.finishCheckpointGesture(pointer)
     if (this.gestureTool === 'select') this.finishRoadPointGesture(pointer)
     if (this.gestureTool === 'split') this.split.pointerUp(pointer)
@@ -420,7 +431,7 @@ export class EditorInputController {
       this.commitSceneryGesture(sceneryGesture)
     }
     if (tool === 'draw' && this.gestureTool === 'draw') {
-      this.commitPendingDrawStart()
+      this.commitPendingDrawStart('tap')
       this.dependencies.dispatch({
         type: 'finalize-draw',
         startIndex: this.drawStartIndex,
@@ -729,20 +740,31 @@ export class EditorInputController {
     this.dependencies.onRejected?.(rejection)
   }
 
-  private commitPendingDrawStart(): void {
+  private commitPendingDrawStart(phase: 'tap' | 'stroke' = 'stroke'): void {
     const start = this.pendingDrawStart
     if (!start) return
     this.pendingDrawStart = undefined
-    this.drawRoadAt(start.world)
+    this.drawRoadAt(start.world, phase)
   }
 
-  private drawRoadAt(world: Vector2): void {
+  private finishDrawStroke(pointer: PointerSample): void {
+    if (this.dependencies.tool() !== 'draw' || this.belowDragThreshold(pointer)) return
+    this.commitPendingDrawStart()
+    const world = this.worldPosition(pointer)
+    const crossedSnapBoundary = crossesCircuitSnapBoundary(this.dependencies.editor(), world)
+    if (crossedSnapBoundary || (this.lastScreen && distance(pointer, this.lastScreen) > 0)) {
+      this.drawRoadAt(world, 'stroke', crossedSnapBoundary)
+    }
+  }
+
+  private drawRoadAt(world: Vector2, phase: 'tap' | 'stroke' = 'stroke', includeEndpoint = false): void {
     const editor = this.dependencies.editor()
     const points = appendDrawPoint(
       editor.points,
       world,
       this.dependencies.surface(),
       this.dependencies.camera.zoom,
+      { keepLast: phase === 'stroke' && editor.points.length <= this.drawStartIndex, includeEndpoint },
     )
     if (points === editor.points) return
     const point = points.at(-1)

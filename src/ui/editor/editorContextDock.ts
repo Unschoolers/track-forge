@@ -16,6 +16,8 @@ import {
 } from '@/domain/editor/editorGeometry'
 import { SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
+import { SCENERY_SPRITE_SIZE, sceneryAtlasCell } from '@/presentation/environments/sceneryBitmapArt'
+import { editorIcon } from './editorIcons'
 import { button, element } from '@/ui/dom'
 
 interface SegmentedButtonChoice<Value extends string | number> {
@@ -23,6 +25,7 @@ interface SegmentedButtonChoice<Value extends string | number> {
   readonly label: string
   readonly action: string
   readonly pressed: boolean
+  readonly artwork?: HTMLElement | SVGSVGElement
   readonly ariaLabel?: string
   readonly data?: Readonly<Record<string, string | number>>
   readonly select: () => void
@@ -47,6 +50,7 @@ export function createSegmentedButtons<Value extends string | number>(
       choice.select,
       `editor-segmented-button${choice.pressed ? ' active' : ''}`,
     )
+    if (choice.artwork) control.prepend(choice.artwork)
     control.setAttribute('aria-pressed', String(choice.pressed))
     if (choice.ariaLabel) control.setAttribute('aria-label', choice.ariaLabel)
     for (const [name, value] of Object.entries(choice.data ?? {})) {
@@ -167,6 +171,18 @@ function createContextRow(content: HTMLElement): HTMLElement {
   return row
 }
 
+function brushArtwork(value: EditorSceneryChoice): HTMLElement | SVGSVGElement {
+  if (value === 'erase-scenery') return editorIcon('erase')
+  const { atlas, x, y } = sceneryAtlasCell(value)
+  const icon = element('span', 'editor-brush-art')
+  icon.setAttribute('aria-hidden', 'true')
+  icon.style.backgroundImage = `url("${atlas.url}")`
+  icon.style.setProperty('--columns', String(atlas.columns))
+  icon.style.setProperty('--column', String(x / SCENERY_SPRITE_SIZE))
+  icon.style.setProperty('--row', String(y / SCENERY_SPRITE_SIZE))
+  return icon
+}
+
 function sceneryChoice(
   value: EditorSceneryChoice,
   label: string,
@@ -180,6 +196,7 @@ function sceneryChoice(
     pressed: selected === value,
     ariaLabel: value === 'erase-scenery' ? 'Erase scenery' : label,
     data: { sceneryKind: value },
+    artwork: brushArtwork(value),
     select: () => select(value),
   }
 }

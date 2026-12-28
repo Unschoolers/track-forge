@@ -59,6 +59,19 @@ const analyzeTrack = (candidate: Track) =>
   analyzeTrackWithGeometry(candidate, geometry.get(candidate))
 
 describe('validateTrack', () => {
+  it('can race the shortest eligible two-stroke loop in automatic checkpoint mode', () => {
+    const corners = [[0, 0], [240, 0], [240, 240], [0, 240], [0, 0]] as const
+    let draft = createEditorState([], [], undefined, undefined, { autoCheckpoints: true })
+    for (const stroke of [corners.slice(0, 3), corners.slice(3)]) {
+      const startIndex = draft.points.length
+      for (const [x, y] of stroke) draft = reduceEditor(draft, { type: 'add-point', point: { x, y, surface: 'street' } })
+      draft = reduceEditor(draft, { type: 'finalize-draw', startIndex, zoom: 1 })
+      draft = reduceEditor(draft, { type: 'normalize-loop' })
+    }
+    expect(draft.points).toHaveLength(9)
+    expect(validateTrack({ ...track([...draft.points]), recoveryCheckpoints: draft.recoveryCheckpoints }).code).toBe('ready')
+  })
+
   it('requires an authored checkpoint on an otherwise valid road', () => {
     expect(validateTrack({ ...track(closedPoints()), recoveryCheckpoints: [] })).toMatchObject({
       ready: false, code: 'missing-checkpoints',

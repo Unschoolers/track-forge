@@ -190,6 +190,12 @@ export function createEditorStatus(
   camera: EditorFrameActions['camera'],
 ): HTMLElement {
   if (isSharedTrack(state.currentTrack)) return standardStatus(state)
+  if (state.editorUi?.tool === 'draw' && state.editor.points.length === 0 && !state.notice) {
+    const hint = state.editor.routeKind === 'circuit' ? 'Draw a loop back to the checkered marker' : 'Swipe to draw your first stretch of road'
+    const panel = element('div', 'status-pill', hint)
+    panel.setAttribute('role', 'status')
+    return panel
+  }
   const issues = editorIssues(state, geometry.path)
   const action = state.editorUi?.cameraRequest?.action
   if (issues.length) return issueStatus(issues, typeof action === 'object' ? action.issueIndex : 0, state.notice, camera)

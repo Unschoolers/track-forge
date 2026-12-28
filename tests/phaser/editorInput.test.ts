@@ -363,6 +363,52 @@ describe('EditorInputController', () => {
     })
   })
 
+  it('uses a fast lift to finish the first swipe and preserves its endpoint through a second swipe', () => {
+    const draft = drawingEditor()
+    draft.input.pointerDown({ id: 1, x: 0, y: 0 })
+    draft.input.pointerUp({ id: 1, x: 300, y: 0 })
+    const firstStroke = draft.editor()
+    expect(firstStroke.points.at(-1)).toMatchObject({ x: 300, y: 0 })
+    expect(draft.path().closed).toBe(false)
+
+    draft.input.pointerDown({ id: 2, x: 300, y: 0 })
+    draft.input.pointerMove({ id: 2, x: 425, y: 0 })
+    draft.input.pointerMove({ id: 2, x: 480, y: 130 })
+    draft.input.pointerMove({ id: 2, x: 365, y: 245 })
+    draft.input.pointerMove({ id: 2, x: 155, y: 225 })
+    draft.input.pointerMove({ id: 2, x: 0, y: 135 })
+    draft.input.pointerUp({ id: 2, x: 0, y: 0 })
+
+    const finished = draft.editor()
+    expect(finished.points.slice(0, firstStroke.points.length)).toEqual(firstStroke.points)
+    expect(finished.points.at(-1)).toMatchObject({ x: 0, y: 0 })
+    expect(draft.path().closed).toBe(true)
+    expect(finished.history).toHaveLength(2)
+    draft.dispatch({ type: 'undo' })
+    expect(draft.editor().points).toEqual(firstStroke.points)
+    expect(draft.path().closed).toBe(false)
+    draft.dispatch({ type: 'redo' })
+    expect(draft.editor().points).toEqual(finished.points)
+    expect(draft.path().closed).toBe(true)
+  })
+
+  it('uses an in-range release to snap even when it falls inside the drawing sample gap', () => {
+    const coordinates: readonly (readonly [number, number])[] = [
+      [0, 0], [140, 0], [260, 100], [260, 240], [120, 330],
+      [0, 330], [-115, 245], [-120, 125], [-90, 0],
+    ]
+    const points = coordinates.map(([x, y]) => ({ x, y, surface: 'street' as const }))
+    const draft = drawingEditor(points)
+    draft.input.pointerDown({ id: 1, x: -90, y: 0 })
+    draft.input.pointerMove({ id: 1, x: -78, y: 0 })
+    draft.input.pointerUp({ id: 1, x: -66, y: 0 })
+
+    expect(draft.editor().points.slice(0, points.length)).toEqual(points)
+    expect(draft.editor().points.at(-1)).toMatchObject({ x: 0, y: 0 })
+    expect(draft.path().closed).toBe(true)
+    expect(draft.editor().history).toHaveLength(1)
+  })
+
   it('pans and clamps zoom without emitting editor mutations', () => {
     const dispatch = vi.fn()
     const camera: EditorCamera = { x: 0, y: 0, zoom: 1 }
@@ -1051,6 +1097,17 @@ describe('EditorInputController', () => {
     expect(editor.history).toHaveLength(1)
   })
 })
+
+function drawingEditor(points: readonly TrackPoint[] = []) {
+  let editor = createEditorState(points)
+  const geometry = new TrackGeometryService()
+  const dispatch = (command: Parameters<typeof reduceEditor>[1]) => { editor = reduceEditor(editor, command) }
+  const input = new EditorInputController({
+    camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'draw', surface: () => 'street',
+    editor: () => editor, dispatch,
+  })
+  return { input, editor: () => editor, path: () => geometry.get(editor).path, dispatch }
+}
 
 
 it('drags a recovery checkpoint to the road and undoes the drag as one gesture', () => {

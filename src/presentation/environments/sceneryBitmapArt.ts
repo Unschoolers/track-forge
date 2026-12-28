@@ -65,6 +65,12 @@ for (const atlas of SCENERY_ATLASES) {
   })
 }
 
+export function sceneryAtlasCell(kind: ScenerySpriteKind): AtlasCell {
+  const cell = cells.get(kind)
+  if (!cell) throw new Error(`Missing scenery frame ${kind}`)
+  return cell
+}
+
 export function treeSpriteKind(season: TreeSeason | undefined): TreeSpriteKind {
   return TREE_CANOPIES[season ?? 'summer'][0]
 }
@@ -157,9 +163,9 @@ export interface SceneryAtlasSource {
 
 export function getSceneryAtlas(kind: ScenerySpriteKind, night: boolean): SceneryAtlasSource | undefined {
   if (!artwork) return undefined
-  const cell = cells.get(kind)
-  const image = cell && artwork.get(cell.atlas.id)
-  if (!cell || !image) throw new Error(`Missing scenery artwork for ${kind}`)
+  const cell = sceneryAtlasCell(kind)
+  const image = artwork.get(cell.atlas.id)
+  if (!image) throw new Error(`Missing scenery artwork for ${kind}`)
   const { atlas } = cell
   if (!night) return { ...atlas, source: image }
   let tinted = nightAtlases.get(atlas.id)

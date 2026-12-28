@@ -5,7 +5,7 @@ type GlassModule = Pick<typeof import('@/vendor/liquidglass/liquid-glass.js'), '
 // A disclosed panel owns one lens; its controls remain ordinary native
 // buttons. Absolute positioning and pointer ownership stay with editor CSS.
 const groups = '.editor-toolbox-items, .editor-view-items, .editor-context-dock, .point-control, .crossing-control, .start-control, .diagnostic-panel'
-const actions = '.topbar > button, .history-actions > button, .editor-toolbox-summary, .editor-view-summary, .editor-actions > button, .status-pill'
+const actions = '.topbar > button, .editor-quick-tool, .history-actions > button, .editor-toolbox-summary, .editor-view-summary, .editor-actions > button, .status-pill'
 
 function visibleEditorSurfaces(screen: HTMLElement) {
   const visible = (element: HTMLElement) => !element.closest('[hidden]') &&

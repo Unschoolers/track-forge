@@ -73,3 +73,15 @@ describe('editor mobile toolbox', () => {
     expect(race).toHaveBeenCalledOnce()
   })
 })
+
+it('switches directly between drawing and scenery without opening the toolbox', () => {
+  const tool = vi.fn()
+  for (const [active, next] of [['draw', 'tree'], ['tree', 'draw']] as const) {
+    const palette = createEditorToolPalette({ editor, editorUi: { ...editorUi, tool: active } }, { tool })
+    palette.querySelector<HTMLButtonElement>('[data-action="swap-road-props"]')?.click()
+    expect(tool).toHaveBeenLastCalledWith(next)
+    expect(palette.querySelector('details')?.open).toBe(false)
+  }
+  const split = createEditorToolPalette({ editor, editorUi: { ...editorUi, tool: 'split' } }, { tool })
+  expect(split.querySelector('[data-action="swap-road-props"]')).toBeNull()
+})

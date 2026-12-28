@@ -2,6 +2,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import {
   appendDrawPoint,
+  circuitWithinSnapRange,
   expandAroundBoundsCenter,
   finalizeDrawGesture,
   nearestControlPoint,
@@ -17,6 +18,13 @@ const segment = [
   { x: 0, y: 0, surface: 'street' as const, id: 'start' },
   { x: 100, y: 0, surface: 'street' as const, id: 'end' },
 ]
+
+it('keeps the finish target available before a circuit has enough points to snap', () => {
+  const corners = [[0, 0], [240, 0], [240, 240], [0, 240], [0, 40]] as const
+  const controls = corners.map(([x, y]) => ({ x, y, surface: 'street' as const }))
+  expect(circuitWithinSnapRange(controls)).toBe(false)
+  expect(circuitWithinSnapRange(finalizeDrawGesture(controls, 0, 1))).toBe(true)
+})
 
 describe('editor geometry', () => {
   it('simplifies a noisy straight gesture and normalizes long spacing', () => {

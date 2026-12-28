@@ -56,5 +56,12 @@ export function createEditorToolPalette(
   }
   drawer.append(summary, choices)
   palette.append(drawer)
+  if (active.id === 'draw' || active.id === 'tree') {
+    const next = active.id === 'draw' ? 'tree' : 'draw'
+    const label = next === 'tree' ? 'Props' : 'Road'
+    const swap = editorIconButton(next, 'swap-road-props', `Switch to ${label}`, () => actions.tool(next), 'icon-button editor-quick-tool')
+    swap.append(element('span', 'editor-action-label', label))
+    palette.append(swap)
+  }
   return palette
 }
