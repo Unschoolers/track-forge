@@ -227,6 +227,7 @@ describe('race flyover renderer', () => {
     const surfaces = ['street', 'dirt', 'ice'] as const
     const track = {
       ...base,
+      origin: 'seeded', // Isolate the measured draws from automatic roadside scenery.
       trees: [],
       environmentId: 'cityscape',
       routeKind: 'point-to-point',
@@ -333,10 +334,29 @@ describe('race flyover renderer', () => {
     expect(frame.methods.get('fill')).toHaveBeenCalled()
   })
 
+  it('shows the chosen shelter view alongside automatic Cityscape scenery', () => {
+    const base = createStarterTrack(asTrackId('flyover-directed-city'), 1)
+    const shelter = { kind: 'city-bus-stop', x: 110, y: -100, variant: 4, facing: 'south' } as const
+    const track = {
+      ...base, origin: 'local', environmentId: 'cityscape', routeKind: 'point-to-point', trees: [],
+      points: [0, 3600].map(x => ({ x, y: 0, surface: 'street' as const })), scenery: [shelter],
+    } as const
+    const source = document.createElement('canvas')
+    const atlas = vi.spyOn(sceneryArt, 'getSceneryAtlas').mockImplementation(frame => ({
+      ...sceneryArt.sceneryAtlasCell(frame).atlas, source,
+    }))
+    const render = createRaceFlyoverRenderer(new TrackGeometryService().get(track), track, 'day')
+    render(canvas().ctx, 1200, 350, { elapsedSeconds: 0, car: 'blue', ghost: true })
+    expect(atlas).toHaveBeenNthCalledWith(1, 'city-bus-stop-east-4', false)
+    expect(atlas.mock.calls.length).toBeGreaterThan(1)
+    expect(track.scenery).toEqual([shelter])
+  })
+
   it('keeps mirrored elevations vertical as the flyover camera yaws and lets flat props turn with the ground', () => {
     const base = createStarterTrack(asTrackId('upright-flyover'), 1)
     const track = {
       ...base,
+      origin: 'seeded', // Isolate the measured draws from automatic roadside scenery.
       routeKind: 'point-to-point', environmentId: 'desert', trees: [],
       points: [0, 600].map(x => ({ x, y: 0, surface: 'street' as const })),
       scenery: [{ kind: 'desert-cactus', x: 100, y: 90, rotation: 180 }, { kind: 'desert-boulder', x: 160, y: 90, rotation: 60 }],

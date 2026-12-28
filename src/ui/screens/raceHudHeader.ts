@@ -1,5 +1,6 @@
 import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
-import { createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
+import { editorIcon } from '@/ui/editor/editorIcons'
 import { formatRaceTime } from '@/ui/format'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
 import { createRaceHudGap, ghostGapTone } from './raceHudGap'
@@ -14,7 +15,7 @@ function isGhostRace(snapshot: RaceSessionSnapshot): boolean {
   return (setup?.mode === 'ghost' || setup?.showBestGhost === true || setup?.weeklyGhost != null) && snapshot.ghostTime !== undefined
 }
 
-export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void) {
+export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void, edit?: () => void) {
   const { hud, fps, minimap, pause } = createHudChrome(raceSession, pauseRace)
   const initial = raceSession.snapshot()
   const position = createUiSurface('div', 'hud-card race-position', 'live')
@@ -23,7 +24,7 @@ export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot
   const positionLabel = element('span', 'label', 'POSITION')
   const rank = element('div', 'race-rank')
   rank.append(positionLabel, positionValue.element)
-  position.append(rank)
+  position.append(edit ? editAction(edit) : rank)
 
   const timing = createUiSurface('div', 'hud-card race-timing', 'live')
   const lapLabel = element('span', 'label', 'LAP ')
@@ -42,9 +43,9 @@ export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot
   splitTime.dataset.raceSplit = ''
   const gap = createRaceHudGap()
   rank.append(gap.label)
-  timing.append(element('span', 'label', 'RACE TIME'), timeValue.element, lapTimes, splitTime)
+  timing.append(element('span', 'label', edit ? 'TEST DRIVE' : 'RACE TIME'), timeValue.element, lapTimes, splitTime)
   hud.append(position, timing, pause, minimap.element, fps, gap.cue)
-  const renderRacePosition = createPositionRenderer(positionValue, positionLabel, gap)
+  const renderRacePosition = edit ? () => undefined : createPositionRenderer(positionValue, positionLabel, gap)
   const timingRenderer = createTimingRenderer({ lapLabel, lapValue, meter, timeValue, lapTimes, splitTime })
   if (!initial.setup?.cupTraining) return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming: timingRenderer }
   const panel = createUiSurface('div', 'hud-card race-training', 'live')
@@ -55,6 +56,15 @@ export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot
     timingRenderer(snapshot)
     update(snapshot.telemetry)
   } }
+}
+
+function editAction(edit: () => void): HTMLButtonElement {
+  // Finish the tap before swapping screens. Pointer-down would deliver the
+  // release to Home underneath the new editor.
+  const control = button('Edit', 'test-drive-edit', edit, 'icon-button accent test-drive-edit')
+  control.setAttribute('aria-label', 'Back to editor')
+  control.prepend(editorIcon('draw'))
+  return control
 }
 
 function createHudChrome(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void) {

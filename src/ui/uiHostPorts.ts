@@ -50,6 +50,10 @@ export interface UiRuntime {
   readonly raceControls: RaceControlsPort
   readonly feedback: FeedbackPort
   readonly geometry: TrackGeometryService
+  readonly editorViewport?: {
+    readonly camera: () => { x: number; y: number; zoom: number } | null
+    readonly aim: (active: boolean) => void
+  }
   readonly prepareRace?: (track: Track, geometry: TrackGeometry, lighting: LightingMode, surface?: SurfaceWeathering) => () => void
   readonly previewAudioVolume?: (setting: AudioVolumeSetting, volume: number) => void
   readonly updateProvider?: UpdateProvider

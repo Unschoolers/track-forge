@@ -18,6 +18,8 @@ vi.mock('@/phaser/rendering/treeRenderer', () => ({
   destroyTreeSprites: destroySprites,
 }))
 
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { EditorScene } from '@/phaser/scenes/EditorScene'
 
 it('cancels a captured copy tap when an editor overlay opens', () => {
@@ -84,6 +86,8 @@ describe('editor tree drag preview', () => {
     const committedCanopy = { clear: vi.fn() }
     const previewShadow = { clear: vi.fn() }
     const previewCanopy = { clear: vi.fn() }
+    const geometry = buildTrackGeometry({ routeKind: 'point-to-point', terrain: EMPTY_TERRAIN,
+      points: [{ x: -500, y: -50, surface: 'dirt' }, { x: 500, y: -50, surface: 'dirt' }] })
     const authoredTrees = [{ x: 50, y: 50 }, { x: 180, y: 180 }]
     let preview: { type: 'tree'; index: number; position: { x: number; y: number } } | null = null
     const scene = new EditorScene({} as never, {} as never) as unknown as {
@@ -96,7 +100,7 @@ describe('editor tree drag preview', () => {
       cameras: { main: { width: number; height: number } }
       editorCamera: { x: number; y: number; zoom: number }
       pixelRatio: () => number
-      trackGeometry: () => { path: { terrainSurface: undefined } }
+      trackGeometry: () => typeof geometry
       refreshTreePreview: (previous: typeof preview) => void
     }
     Object.assign(scene, {
@@ -113,7 +117,7 @@ describe('editor tree drag preview', () => {
       cameras: { main: { width: 400, height: 300 } },
       editorCamera: { x: 0, y: 0, zoom: 1 },
       pixelRatio: () => 1,
-      trackGeometry: () => ({ path: { terrainSurface: undefined } }),
+      trackGeometry: () => geometry,
     })
 
     preview = { type: 'tree', index: 0, position: { x: 80, y: 80 } }

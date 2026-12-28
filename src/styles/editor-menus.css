@@ -106,7 +106,7 @@
 .editor-screen .editor-view-drawer { position: relative; grid-column: 1 / -1; }
 .editor-screen .editor-view-summary { justify-content: center; }
 .editor-screen .editor-view-items { top: calc(100% + .25rem); right: 0; width: 12.5rem; }
-.editor-screen .editor-actions .icon-button { width: 3.55rem; height: 3.55rem; }
+.editor-screen .editor-actions .icon-button { width: clamp(44px, 16.8vw, 3.55rem); height: 3.55rem; }
 /* Author styles must not override the browser's closed-details visibility. */
 .editor-screen .editor-toolbox-drawer:not([open]) > .editor-toolbox-items,
 .editor-screen .editor-view-drawer:not([open]) > .editor-view-items { display: none; }
@@ -362,3 +362,8 @@
   .editor-screen .editor-toolbox-summary-copy { display: none; }
 }
 .editor-screen .tool-rail:has(.editor-quick-tool) .editor-toolbox-summary-copy { display: none; }
+
+.editor-actions [data-action="editor-test-drive"] { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.drive-placement { position: absolute; inset: 50% auto auto 50%; z-index: 12; pointer-events: none; }
+.editor-screen[data-placing-drive] .editor-context-dock,
+.editor-screen[data-placing-drive] .editor-actions > :not([data-action="editor-test-drive"]) { visibility: hidden; pointer-events: none; }

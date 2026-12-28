@@ -105,7 +105,7 @@ export class AppController {
       queueMicrotask(() => this.refreshRehearsalPresentation())
     })
     this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => {
-      if (this.cupTraining.observe(snapshot) || this.race.observeShopTrial(snapshot)) return
+      if (this.race.observeEditorTestDrive(snapshot) || this.cupTraining.observe(snapshot) || this.race.observeShopTrial(snapshot)) return
       this.driver.observe(snapshot)
       if (!this.officialCup.observe(snapshot) && !this.cupPractice.observe(snapshot)) this.race.handleRaceSnapshot(snapshot)
     })
@@ -171,7 +171,7 @@ export class AppController {
     if (this.state.mode !== 'editor' || !this.state.editorUi.splitStatus?.draft) return false
     if (command.type === 'editor') return command.command.type !== 'add-split'
     return ['set-editor-tool', 'go-home', 'open-editor-menu', 'open-track-library', 'open-track-share',
-      'race-current-track', 'start-race', 'save-current-track', 'save-as-track', 'save-new-track'].includes(command.type)
+      'race-current-track', 'test-drive-editor', 'start-race', 'save-current-track', 'save-as-track', 'save-new-track'].includes(command.type)
   }
 
   private blockedBySession(command: AppCommand): boolean {
@@ -189,7 +189,7 @@ export class AppController {
       return
     }
     if (this.blockedBySession(command)) return
-    if (this.cupTraining.intercept(command) || this.race.dispatchShopTrial(command)) return
+    if (this.cupTraining.intercept(command) || this.race.dispatchEditorTestDrive(command) || this.race.dispatchShopTrial(command)) return
     if (!this.officialCup.dispatch(command) && !this.cupPractice.dispatch(command)) this.commandHandlers.some(handle => handle(command))
   }
 
@@ -344,21 +344,27 @@ export class AppController {
 
   private update(next: AppSnapshot): void {
     const training = this.dependencies.raceSession.snapshot()?.setup?.cupTraining === true
-    const state = this.cupTraining.interrupt(this.race.interruptShopTrial(next))
-    const track = state.currentTrack
-    const canonical = track?.inboxChallengeOrigin && (state.mode === 'editor' || (state.mode === 'home' && state.overlay.type === 'none'))
-      ? this.dependencies.trackStore.find(track.id) : undefined
-    const normalizedEditor = normalizeEditorPresentation(this.state, canonical ? { ...state, currentTrack: canonical } : state)
-    const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home' && !this.state.shopTrial && !training
+    const state = this.cupTraining.interrupt(this.race.interruptShopTrial(this.race.interruptEditorTestDrive(next)))
+    const normalizedEditor = this.editorPresentation(state)
+    const practice = this.state.shopTrial || this.state.editorTestDrive || training
+    const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home' && !practice
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
-    const closingNearby = leavingLobby || (leavingRace && !this.state.shopTrial && !training)
+    const closingNearby = leavingLobby || (leavingRace && !practice)
     const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
     const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation({ ...restoredTrack,
       careerRun: this.driver.status() }))
     this.state = this.attachMastery(this.cupFlow.projectMenu(normalized))
     this.retryCareerOnTransition(enteringHome)
     this.finishStateTransition(this.state, enteringHome, leavingRace, closingNearby)
+  }
+
+  private editorPresentation(state: AppSnapshot): AppSnapshot {
+    if (state.editorTestDrive || this.state.editorTestDrive) return state
+    const track = state.currentTrack
+    const canonical = track?.inboxChallengeOrigin && (state.mode === 'editor' || (state.mode === 'home' && state.overlay.type === 'none'))
+      ? this.dependencies.trackStore.find(track.id) : undefined
+    return normalizeEditorPresentation(this.state, canonical ? { ...state, currentTrack: canonical } : state)
   }
 
   private retryCareerOnTransition(enteringHome: boolean): void {

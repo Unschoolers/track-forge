@@ -4,8 +4,8 @@ import { circuitWithinSnapRange, type EditorCameraAction } from '@/domain/editor
 import { analyzeTrack } from '@/domain/track/trackDiagnostics'
 import type { TrackDiagnostic } from '@/domain/track/trackDiagnostics'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import { editorIssues } from '@/application/editor/editorIssues'
-import type { TrackIssue } from '@/domain/track/trackValidation'
+import { editorIssues, openStrokeHint } from '@/application/editor/editorIssues'
+import { MINIMUM_EDITOR_SPRINT_LENGTH, type TrackIssue } from '@/domain/track/trackValidation'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
@@ -13,6 +13,7 @@ import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
 export interface EditorFrameActions {
   readonly home: () => void
   readonly race: () => void
+  readonly testDrive: (startIndex?: number) => void
   readonly menu: () => void
   readonly save: () => void
   readonly load: () => void
@@ -186,12 +187,11 @@ function issueStatus(
 
 type EditorStatusState = Pick<AppSnapshot, 'currentTrack' | 'editor' | 'notice'> & Partial<Pick<AppSnapshot, 'editorUi'>>
 
-function drawingHint({ editor, editorUi, notice }: EditorStatusState): string | undefined {
+function drawingHint({ editor, editorUi, notice }: EditorStatusState, drivableStroke: boolean): string | undefined {
   if (editorUi?.tool !== 'draw' || notice) return
   if (!editor.points.length) return editor.routeKind === 'circuit' ? 'Draw your first turn' : 'Swipe to draw your first stretch of road'
-  if (editor.history.at(-1)?.points.length !== 0 || editor.routeKind !== 'circuit' || circuitWithinSnapRange(editor.points)) return
-  if (editor.splits.length || editor.points.some(point => point.structure)) return
-  return 'Continue the road to the checkered marker'
+  if (!drivableStroke || editor.history.at(-1)?.points.length !== 0 || circuitWithinSnapRange(editor.points)) return
+  return 'Drag Drive or draw to the checkered marker'
 }
 
 export function createEditorStatus(
@@ -200,7 +200,9 @@ export function createEditorStatus(
   camera: EditorFrameActions['camera'],
 ): HTMLElement {
   if (isSharedTrack(state.currentTrack)) return standardStatus(state)
-  const hint = drawingHint(state)
+  const stroke = openStrokeHint(state.editor, geometry.path)
+  const drivableStroke = Boolean(stroke) && geometry.path.totalLength >= MINIMUM_EDITOR_SPRINT_LENGTH
+  const hint = drawingHint(state, drivableStroke) ?? (stroke && (state.notice ?? stroke))
   if (hint) {
     const panel = element('div', 'status-pill', hint)
     panel.setAttribute('role', 'status')
@@ -212,6 +214,10 @@ export function createEditorStatus(
   return standardStatus(state)
 }
 
+function readyHint(state: EditorStatusState): string {
+  return state.editorUi && state.editor.points.length > 1 ? 'Tap Drive or drag it to your start' : 'Track ready'
+}
+
 function standardStatus(
   state: EditorStatusState,
 ): HTMLElement {
@@ -220,30 +226,35 @@ function standardStatus(
     'status-pill',
     (isSharedTrack(state.currentTrack) ? 'Shared original · read-only' : undefined) ??
       state.notice ?? (state.editorUi?.splitStatus?.draft ? 'Drawing split' : undefined) ??
-      (state.currentTrack ? 'Track ready' : `${state.editor.points.length} points · ${state.editor.trees.length} trees`),
+      (state.currentTrack ? readyHint(state) : `${state.editor.points.length} points · ${state.editor.trees.length} trees`),
   )
   status.setAttribute('role', 'status')
   return status
 }
 
 export function createEditorTrackActions(
-  actions: Pick<EditorFrameActions, 'save' | 'load' | 'race' | 'edit'>,
-  readOnly = false,
+  actions: Pick<EditorFrameActions, 'save' | 'load' | 'race' | 'edit' | 'testDrive'>,
+  readOnly: boolean,
+  hasRoad: boolean,
 ): HTMLElement {
   const editorActions = element('div', 'editor-actions')
-  const controls = [
-    editorIconButton('save', readOnly ? 'save-as-track' : 'save-track',
-      readOnly ? 'Save as new track' : 'Save track', actions.save),
-    ...(!readOnly ? [editorIconButton('clear', 'clear-track', 'Clear track',
-      () => actions.edit({ type: 'clear' }), 'icon-button danger')] : []),
-    editorIconButton('load', 'load-track', 'Load track', actions.load),
-    editorIconButton('race', 'editor-race', 'Race', actions.race, 'icon-button accent'),
-  ]
-  const labels = readOnly ? ['Save As', 'Open', 'Race'] : ['Save', 'Clear', 'Open', 'Race']
-  controls.forEach((control, index) => {
-    control.append(element('span', 'editor-action-label', labels[index] ?? ''))
+  const add = (control: HTMLButtonElement, label: string) => {
+    control.append(element('span', 'editor-action-label', label))
     editorActions.append(control)
-  })
+  }
+  add(editorIconButton('save', readOnly ? 'save-as-track' : 'save-track',
+    readOnly ? 'Save as new track' : 'Save track', actions.save), readOnly ? 'Save As' : 'Save')
+  if (!readOnly) add(editorIconButton('clear', 'clear-track', 'Clear track',
+    () => actions.edit({ type: 'clear' }), 'icon-button danger'), 'Clear')
+  add(editorIconButton('load', 'load-track', 'Load track', actions.load), 'Open')
+  add(editorIconButton('start', 'editor-race', 'Race', actions.race,
+    readOnly ? 'icon-button accent' : 'icon-button'), 'Race')
+  if (!readOnly) {
+    const drive = editorIconButton('race', 'editor-test-drive', 'Test drive', () => actions.testDrive(), 'icon-button accent')
+    drive.title = 'Tap to drive or drag onto the road to choose your start'
+    drive.disabled = !hasRoad
+    add(drive, 'Drive')
+  }
   return editorActions
 }
 

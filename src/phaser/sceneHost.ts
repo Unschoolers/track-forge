@@ -86,6 +86,7 @@ export class PhaserSceneHost implements SceneHost {
   private createGame(mode: AppMode): void {
     this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
     const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, this.renderPixelRatio)
+    const editor = new EditorScene(this.controller, this.geometry, () => this.renderPixelRatio)
     this.game = new Phaser.Game({
       type: Phaser.AUTO,
       parent: this.parent,
@@ -94,12 +95,12 @@ export class PhaserSceneHost implements SceneHost {
       backgroundColor: '#2d7344',
       scene: [
         new BootScene(),
-        new EditorScene(this.controller, this.geometry, () => this.renderPixelRatio),
+        editor,
         new RaceScene(
           this.controller,
           this.raceSession,
           this.raceControls,
-          { geometry: this.geometry,
+          { geometry: this.geometry, editorCamera: () => editor.cameraSnapshot(),
           racePerformance: this.racePerformance,
           frameDiagnostics: this.frameDiagnostics,
           renderPixelRatio: () => this.renderPixelRatio },
@@ -196,11 +197,18 @@ export class PhaserSceneHost implements SceneHost {
     this.racePreparation.setForeground(foreground)
   }
 
-  /** Read-only camera position for the browser gameplay harness. */
-  editorCameraSnapshot(): { x: number; y: number; zoom: number } | null {
-    if (!this.game?.scene.isActive('EditorScene')) return null
+  private activeEditor(): EditorScene | undefined {
+    if (!this.game?.scene.isActive('EditorScene')) return
     const scene = this.game.scene.getScene('EditorScene')
-    return scene instanceof EditorScene ? scene.cameraSnapshot() : null
+    return scene instanceof EditorScene ? scene : undefined
+  }
+
+  editorCameraSnapshot(): { x: number; y: number; zoom: number } | null {
+    return this.activeEditor()?.cameraSnapshot() ?? null
+  }
+
+  setDrivePreview(active: boolean): void {
+    this.activeEditor()?.setDrivePreview(active)
   }
 
   destroy(): void {
@@ -217,10 +225,12 @@ export class PhaserSceneHost implements SceneHost {
     if (this.mode === 'editor') {
       this.game.scene.stop('BootScene')
       this.game.scene.stop('RaceScene')
-      this.game.scene.start('EditorScene')
+      if (this.game.scene.isSleeping('EditorScene')) this.game.scene.wake('EditorScene')
+      else if (!this.game.scene.isActive('EditorScene')) this.game.scene.start('EditorScene')
     } else if (this.mode === 'race') {
       this.game.scene.stop('BootScene')
-      this.game.scene.stop('EditorScene')
+      // Keep the road visible until the race has loaded its artwork.
+      if (!this.controller.snapshot().editorTestDrive) this.game.scene.stop('EditorScene')
       this.game.scene.start('RaceScene')
     } else {
       this.game.scene.stop('EditorScene')

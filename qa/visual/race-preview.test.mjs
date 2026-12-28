@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { batchOptions, loadOptions, optionsFor } from './race-preview.mjs'
 
 test('fast defaults and mobile-first presets', () => {
@@ -94,6 +95,20 @@ test('rejects generated ID collisions, race-only editor fields and race baseline
   await assert.rejects(batchOptions({}, [{ ...editor, input: ['gamepad'] }]), /Invalid --input/)
   await assert.rejects(batchOptions({ weather: 'clear' }, [editor]), /Editor cases do not accept --weather/)
   await assert.rejects(batchOptions({ baseline: 'unused-baseline' }, [editor]), /Editor cases do not accept a race baseline/)
+})
+
+test('test-drive presets cover both road shapes with both input methods', async () => {
+  const batch = new URL('./editor-test-drive-cases.json', import.meta.url)
+  const { jobs } = await loadOptions(['--batch', fileURLToPath(batch)])
+  assert.deepEqual(jobs.map(({ testDrive, input, launch }) => [testDrive, input, launch]), [
+    ['partial', 'touch', 'tap'], ['partial', 'mouse', 'drag'], ['closed', 'touch', 'drag'], ['closed', 'mouse', 'tap'],
+  ])
+  const { jobs: savedRace } = await batchOptions({}, [{ id: 'builder', editor: 'grass' }])
+  assert.equal(savedRace[0].testDrive, undefined)
+  await assert.rejects(batchOptions({}, [{ id: 'builder', editor: 'grass', testDrive: 'invalid' }]), /choose partial, closed/)
+  await assert.rejects(batchOptions({}, [{ id: 'race', testDrive: 'closed' }]), /Invalid race field: testDrive/)
+  await assert.rejects(batchOptions({}, [{ id: 'builder', editor: 'grass', launch: 'drag' }]), /launch requires a testDrive case/)
+  await assert.rejects(batchOptions({}, [{ id: 'builder', editor: 'grass', testDrive: 'closed', launch: 'invalid' }]), /choose tap, drag/)
 })
 
 test('rejects unsafe case IDs, per-case destination settings and invalid worker limits', async () => {

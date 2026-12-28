@@ -14,6 +14,7 @@ const EDITOR_TIMEOUT_MS = 180_000
 const SOFTWARE_EDITOR_TIMEOUT_MS = 300_000
 const FAILURE_SCREENSHOT_TIMEOUT_MS = 5_000
 const RACE_LOAD_TIMEOUT_MS = 90_000
+const FRAME_FILENAME_DIGITS = 4
 const PATH_SAMPLE_SPACING = 6
 const MAX_LOOKAHEAD = 20
 const MIN_LOOKAHEAD = 10
@@ -276,7 +277,7 @@ async function recordTail(context, page, options, errors) {
       if (!frames.length) throw new Error('No compositor frames were recorded')
       const results = []
       for (const [index, frame] of frames.entries()) {
-        const filename = `frame-${String(index).padStart(4, '0')}.jpg`
+        const filename = `frame-${String(index).padStart(FRAME_FILENAME_DIGITS, '0')}.jpg`
         await writeFile(join(options.output, filename), Buffer.from(frame.data, 'base64'))
         results.push({ filename, timestamp: frame.timestamp })
       }
@@ -328,12 +329,17 @@ async function prepareEditorRace(page, name, target) {
   // Resolve the saved editor course before it starts advancing in live frames.
   const path = await previewGeometry(page, name)
   return async () => {
-    const stats = await drivePreview(page, path, target)
-    const { race } = await page.evaluate(SNAPSHOT)
-    if (!race?.paused || !targetReached(race, path, target)) throw new Error('Paused editor race missed the preview target')
+    const { race, stats } = await driveEditorRace(page, path, target)
     const { phase, elapsed, player } = race
     return { phase, elapsed, pathIndex: player.pathIndex, surface: player.surface, targetReached: true, ...stats }
   }
+}
+
+async function driveEditorRace(page, path, target) {
+  const stats = await drivePreview(page, path, target)
+  const { race } = await page.evaluate(SNAPSHOT)
+  if (!race?.paused || !targetReached(race, path, target)) throw new Error('Paused editor race missed the preview target')
+  return { race, stats }
 }
 
 // Chromium can stop acknowledging native touch events under GPU pressure.
@@ -345,7 +351,7 @@ async function previewEditor(page, options, errors) {
     timer = setTimeout(() => reject(new Error('Editor preview timed out. Inspect the last saved stage.')), timeout)
   })
   try {
-    const result = await Promise.race([captureEditor(page, options, prepareEditorRace), deadline])
+    const result = await Promise.race([captureEditor(page, options, prepareEditorRace, driveEditorRace), deadline])
     if (errors.length) throw new Error(errors.join('\n'))
     return result
   } catch (error) {

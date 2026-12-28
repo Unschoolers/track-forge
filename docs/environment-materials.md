@@ -19,6 +19,23 @@ Each environment should be identifiable from its material treatment at **driving
 - `createGroundTileRandom(variant, salt)` generates repeatable world-tile grain. Material tiles are baked once per environment, lighting and variant, rather than generated on every rendered frame.
 - Editor, race and flyover use the same base ground color. Preview/flyover retains its simplified hill rectangles; the race uses the authoritative terrain mesh and shading.
 
+## Automatic roadside scenery
+
+In a custom track, the editor adds a decorative verge after a drawing gesture.
+World coordinates seed small groups of flowers and shrubs, desert plants and
+stones, city buildings or toys. The layout follows the outside of bends,
+leaves gaps along the shoulder and respects water, ramps, the grid and authored
+objects. Placing a prop by hand clears space for it. Undo restores the layout.
+Generated Cityscape doors and shelter openings point toward the street on
+both verges, independent of driving direction. Official and starter tracks
+retain their authored scenery.
+
+The editor, flyover and race use the same presentation layer. Test drives use
+the draft's original geometry for scenery, even if the player chooses a new
+starting line. Generated objects come after authored indices and cannot be
+selected, hit, saved or exported. They are rebuilt on committed edits and
+race setup. Panning and race frames reuse the prepared layout.
+
 ## At-grade junction markings
 
 The road ribbon and bitmap atlas own the junction surface; a marking-layer
@@ -496,7 +513,7 @@ Medium and High draw the full ground tile every 256 world units. Race roads shar
 
 Existing tracks pick up the lighting pass automatically. At artwork load, each environment grades its daytime ground and road materials. Meadow combines cool moss and dry yellow grass on the ground. Water, sand and roads retain their separate finishes. The road shading goes across the strip so it follows bends without a seam at the end of a repeat. Night uses its existing tint over the new road finish. The Medium and High daytime race ground bake warms sun-facing normals and cools shaded ones.
 
-Phaser reuses the source silhouettes of all 160 scenery frames. Each environment and the shared trees get one lazy, softly filtered 40px mask per frame. All eleven sheets together use 1,000 KiB of raw RGBA pixels, excluding backing canvases and driver overhead. Two pooled quads per visible prop replace its daytime ellipse. Trees retain their existing terrain projection and separate static batch per 512 canopies in WebGL races. The restrained seasonal tint and the stable artwork choice remain independent. Each daylight crown shades the two corners facing away from the sun in world space, accounting for sprite rotation. Snow and night retain uniform corner colors. The selected frame is used for the canopy or prop, its matching shadow, weather and wet reflection. Because every family already has four distinct frames, snowfall now bakes a distinct deposit into each cell instead of replicating whole atlases four times. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview. Between changes of elevation, Phaser counter-rotates only the cached upright images and their daylight masks. Night contact shadows and the wet reflection bake remain in world space. Collisions and simulation RNG are unchanged. Original color sheets total 24 MiB of decoded RGBA. Only used sheets get GPU textures and baked lighting. Canvas crops are capped at 40 cells, and scene shutdown releases registered atlas textures.
+Phaser reuses the source silhouettes of all 160 scenery frames. Each environment and the shared trees get one lazy, softly filtered 40px mask per frame. All eleven sheets together use 1,000 KiB of raw RGBA pixels, excluding backing canvases and driver overhead. Two pooled quads per visible prop replace its daytime ellipse. Trees retain their existing terrain projection and separate static batch per 512 canopies in WebGL races. The restrained seasonal tint and the stable artwork choice remain independent. Each daylight crown shades the two corners facing away from the sun in world space, accounting for sprite rotation. Snow and night retain uniform corner colors. The selected frame is used for the canopy or prop, its matching shadow, weather and wet reflection. Because every family already has four distinct frames, snowfall now bakes a distinct deposit into each cell instead of replicating whole atlases four times. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview. Between changes of elevation, Phaser counter-rotates only the cached upright images and their daylight masks. Night contact shadows and the wet reflection bake remain in world space. Collisions and simulation RNG are unchanged. The 88 original cells take 22 MiB of decoded RGBA. The 72 new elevations add 18 MiB, for a total of 40 MiB. Only used sheets get GPU textures and baked lighting. Canvas crops are capped at 40 cells, and scene shutdown releases registered atlas textures.
 
 No new authored placements, physics, track fields or gameplay lights are required. Revert the presentation changes to roll back. Compare matched daytime races at Medium on a 120 Hz device, including sparse desert and dense city tracks. Inspect frame intervals during camera movement as well as first-load costs.
 

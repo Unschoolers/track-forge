@@ -3,7 +3,7 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import { DriverRaceJournal, careerDiagnosticFacts, type CareerDiagnosticFacts, type CareerDiagnosticStatus, type CareerRaceDiagnostics } from './driverRaceJournal'
 import type { CloudProgressPort } from './cloudProgress'
 import type { CareerRaceReceipt, CareerRaceStart, CareerRunStatus } from './driverRaceTransport'
-import { isVehicleTestDrive, type RaceSessionSnapshot } from '@/application/race/raceSessionTypes'
+import { isRaceTestDrive, type RaceSessionSnapshot } from '@/application/race/raceSessionTypes'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
 import { TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
@@ -25,7 +25,7 @@ interface Run {
 
 function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined {
   const { track, setup } = snapshot
-  if (!track || !setup || setup.cupPractice || setup.cupTraining || isVehicleTestDrive(setup)) return undefined
+  if (!track || !setup || setup.cupPractice || setup.cupTraining || isRaceTestDrive(setup)) return undefined
   const mode = setup.mode ?? 'normal'
   if (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') return undefined
   const { signedSource: _signedSource, signedChallengeSource: _signedChallengeSource, inboxCourse: _inboxCourse,

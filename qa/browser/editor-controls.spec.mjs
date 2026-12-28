@@ -58,7 +58,7 @@ async function assertClearEditorControls(page, tool) {
     expect(control.left, tool).toBeGreaterThanOrEqual(geometry.dock.left)
     expect(control.right, tool).toBeLessThanOrEqual(geometry.dock.right)
   }
-  expect(geometry.buttons).toHaveLength(4)
+  expect(geometry.buttons).toHaveLength(5)
   for (const button of geometry.buttons) {
     expect(button.right - button.left).toBeGreaterThanOrEqual(43)
     expect(button.bottom - button.top).toBeGreaterThanOrEqual(43)
@@ -92,6 +92,10 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
     if (width === 390) {
       // Assert the real compositing filter, not a rounded painted fallback.
       await expect(save).toHaveCSS('backdrop-filter', /url\(/)
+      const drive = editor.locator('[data-action="editor-test-drive"]')
+      await expect(drive).toHaveCSS('backdrop-filter', /url\(/)
+      // The first frame back from driving must not tween from the opaque button fill.
+      await expect(drive).not.toHaveCSS('transition-property', /background|all/)
       await expect(editor.locator('.editor-context-dock')).toHaveCSS('backdrop-filter', /url\(/)
       await expect(editor.locator('.editor-context-dock button').first()).toHaveCSS('backdrop-filter', 'none')
     }

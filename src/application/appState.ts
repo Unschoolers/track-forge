@@ -117,6 +117,8 @@ export interface AppSnapshot {
   readonly selectedSeasonBackground?: SeasonBackgroundAward | undefined
   readonly raceShopAppearances?: Readonly<Record<CarId, ShopAppearance>> | undefined
   readonly shopTrial?: true | undefined
+  /** Practice on the current editor draft, held only in memory. */
+  readonly editorTestDrive?: true | undefined
   readonly profileAvatarAccount?: string | undefined
   readonly rankedSetupAvailable?: boolean | undefined
   readonly rankedRun?: RankedRunStatus | undefined
@@ -244,6 +246,8 @@ export type AppCommand =
   | { readonly type: 'open-app-exit' }
   | { readonly type: 'open-editor' }
   | { readonly type: 'race-current-track' }
+  | { readonly type: 'test-drive-editor'; readonly startIndex?: number }
+  | { readonly type: 'exit-editor-test-drive' }
   | { readonly type: 'test-drive-skin'; readonly car: CarId; readonly skin: VehicleSkinId }
   | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator'; readonly setupMode?: Preferences['raceMode'] }
   | { readonly type: 'start-ranked-race' }

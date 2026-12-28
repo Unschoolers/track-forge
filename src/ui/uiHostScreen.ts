@@ -8,6 +8,7 @@ import type { AppSnapshot } from '@/application/appState'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'
 import type { CloudAccount, CloudSyncInfo } from '@/application/progression/cloudProgress'
+import { holdDriveMarker } from '@/ui/editor/drivePlacement'
 import { createRaceHud } from '@/ui/screens/raceHud'
 import { element } from '@/ui/dom'
 import { hasCloudSyncFailure, hasPendingCloudSync } from '@/ui/components/cloudSyncStatus'
@@ -17,7 +18,7 @@ import type { InboxIndicator } from '@/ui/components/inboxIndicator'
 
 interface ScreenContext {
   controller: Pick<UiControllerPort, 'snapshot' | 'dispatch' | 'selectSeasonBackground'>
-  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls' | 'readPoster' | 'homeDialogue'>
+  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls' | 'editorViewport' | 'readPoster' | 'homeDialogue'>
   lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
   availableUpdate: boolean
@@ -79,12 +80,16 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
       context.runtime.raceSession,
       context.runtime.raceControls,
       {
+        ...(state.editorTestDrive ? { edit: () => context.controller.dispatch({ type: 'exit-editor-test-drive' }) } : {}),
         pause: () =>
           context.controller.dispatch({
             type: state.paused ? 'resume-race' : 'pause-race',
           }),
       },
     )
+    if (state.editorTestDrive && context.runtime.editorViewport) {
+      holdDriveMarker(raceHud.element, state, context.runtime.raceSession.snapshot(), context.runtime.editorViewport.camera)
+    }
     context.setCleanup(() => raceHud.destroy())
     return raceHud.element
   }
@@ -156,6 +161,9 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
   return createEditorChrome(state, {
           home,
           race: () => openLibrary('race'),
+          testDrive: startIndex => context.controller.dispatch(startIndex === undefined
+            ? { type: 'test-drive-editor' } : { type: 'test-drive-editor', startIndex }),
+          editorViewport: context.runtime.editorViewport,
           menu: () =>
             context.controller.dispatch({ type: 'open-editor-menu' }),
           save: () =>

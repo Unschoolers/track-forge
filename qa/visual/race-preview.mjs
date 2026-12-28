@@ -18,7 +18,7 @@ const PROCESS_ARGUMENTS = 2
 const SCENARIO = ['track', 'file', 'lighting', 'weather', 'quality', 'seed', 'seconds', 'progress', 'frames', 'size']
 const FLAGS = [...SCENARIO, 'out', 'baseline', 'url', 'batch', 'workers']
 const MAX_WORKERS = 8
-const EDITOR_FIELDS = ['editor', 'surface', 'input', 'size', 'quality', 'seed']
+const EDITOR_FIELDS = ['editor', 'surface', 'input', 'size', 'quality', 'seed', 'testDrive', 'launch']
 const CASE_ID = /^[a-z0-9][a-z0-9_-]*$/i
 const OPTIONS = { ...Object.fromEntries(FLAGS.map(name => [name, { type: 'string' }])), software: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } }
 const USAGE = [
@@ -74,6 +74,16 @@ function timingFor(values, saved) {
   return { seconds: numberValue('seconds', values.seconds ?? saved.seconds ?? DEFAULTS.seconds, 1, LIMITS.secondsMax), progress: undefined }
 }
 
+function captureOptions(values, baseline, now) {
+  return {
+    frames: numberValue('frames', values.frames ?? baseline?.captureFrames ?? DEFAULTS.frames, 0, LIMITS.framesMax, true),
+    output: resolve(values.out ?? resolve(ROOT, 'qa/results/race-preview', now.toISOString().replace(/[:.]/g, '-'))),
+    baseline, baselineDirectory: values.baseline ? resolve(values.baseline) : undefined,
+    url: values.url ? localUrl(values.url) : undefined,
+    software: values.software ?? baseline?.software ?? false,
+  }
+}
+
 export function optionsFor(values, baseline, now = new Date()) {
   const saved = baseline?.scenario ?? {}
   const config = { ...DEFAULTS, ...saved, ...values }
@@ -88,11 +98,7 @@ export function optionsFor(values, baseline, now = new Date()) {
     seed: numberValue('seed', config.seed, 0, LIMITS.seedMax, true),
     viewport: viewportFor(values.size, saved.viewport),
     ...timingFor(values, saved),
-    frames: numberValue('frames', values.frames ?? baseline?.captureFrames ?? DEFAULTS.frames, 0, LIMITS.framesMax, true),
-    output: resolve(values.out ?? resolve(ROOT, 'qa/results/race-preview', now.toISOString().replace(/[:.]/g, '-'))),
-    baseline, baselineDirectory: values.baseline ? resolve(values.baseline) : undefined,
-    url: values.url ? localUrl(values.url) : undefined,
-    software: values.software ?? baseline?.software ?? false,
+    ...captureOptions(values, baseline, now),
   }
 }
 
@@ -124,11 +130,14 @@ function editorJob(entry, flags) {
   if (flags.baseline) throw new Error('Editor cases do not accept a race baseline')
   const raceFlag = SCENARIO.find(name => !EDITOR_FIELDS.includes(name) && flags[name] !== undefined)
   if (raceFlag) throw new Error(`Editor cases do not accept --${raceFlag}`)
+  if (entry.launch !== undefined && entry.testDrive === undefined) throw new Error('Editor launch requires a testDrive case')
   return {
     ...optionsFor(flags),
     editor: enumValue('editor', entry.editor, ['grass', 'desert', 'cityscape', 'kids-room']),
     input: enumValue('input', entry.input ?? 'touch', ['touch', 'mouse']),
     surface: enumValue('surface', entry.surface ?? 'street', ['street', 'dirt', 'ice', 'mixed']),
+    testDrive: entry.testDrive === undefined ? undefined : enumValue('testDrive', entry.testDrive, ['partial', 'closed']),
+    launch: entry.testDrive === undefined ? undefined : enumValue('launch', entry.launch ?? 'tap', ['tap', 'drag']),
   }
 }
 
@@ -176,7 +185,18 @@ function sourceRevision() {
 }
 
 async function captureCase(options, session) {
-  const { browser, url, revision, workers } = session
+  // A failed GPU process must not strand the rest of a batch. Share Vite,
+  // release the browser and its texture allocations after every case.
+  const args = options.software ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : []
+  const browser = await chromium.launch({ executablePath: process.env.TRACKFORGE_CHROMIUM_EXECUTABLE, args })
+  try {
+    await captureInBrowser(options, session, browser)
+  } finally {
+    await browser.close()
+  }
+}
+
+async function captureInBrowser(options, { url, revision, workers }, browser) {
   const capture = await captureRace(browser, { ...options, url, workers })
   const common = { revision, browserVersion: browser.version(), workers, software: options.software }
   if (options.editor) return writeEditorReport(options.output, {
@@ -205,12 +225,11 @@ async function captureBatch(options, session) {
 async function run(options) {
   await mkdir(dirname(options.output), { recursive: true })
   await mkdir(options.output)
-  let server, browser
+  let server
   try {
     const local = options.url ? { url: options.url } : await startServer()
     server = local.server
-    browser = await chromium.launch({ executablePath: process.env.TRACKFORGE_CHROMIUM_EXECUTABLE, args: options.software ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : [] })
-    const session = { browser, url: local.url, revision: server ? sourceRevision() : null, workers: options.workers ?? 1 }
+    const session = { url: local.url, revision: server ? sourceRevision() : null, workers: options.workers ?? 1 }
     if (options.jobs) await captureBatch(options, session)
     else await captureCase(options, session)
     console.log(`Race preview saved: ${resolve(options.output, 'index.html')}`)
@@ -218,7 +237,7 @@ async function run(options) {
     await writeFile(resolve(options.output, 'failure.txt'), `${error.stack ?? error}\n`)
     throw error
   } finally {
-    try { await browser?.close() } finally { await server?.close() }
+    await server?.close()
   }
 }
 
