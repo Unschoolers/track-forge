@@ -1,32 +1,62 @@
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
+import { createGroundTileRandom } from './groundTexture'
+import { fillArtEllipse, reliefFill } from './zoneArtMaterials'
 import { drawCityPlanter } from './zoneArtCity'
 import type { ZoneItem } from './zonePlacement'
 
 const HALF = .5
 const PLAN = {
-  'old-town-block': { width: 76, depth: 46, cast: 25, base: '#837e65', dark: '#263841' },
+  'old-town-block': { width: 76, depth: 46, cast: 25, base: '#565f3e', dark: '#263841' },
   'downtown-block': { width: 61, depth: 54, cast: 42, base: '#7c8487', dark: '#1d2b3a' },
   'freight-block': { width: 72, depth: 53, cast: 28, base: '#5e6261', dark: '#182432' },
 }
-const LOT = { unit: 100, left: -52, width: 104, back: -42, height: 84, opacity: .82, margin: 4, seam: .75 }
-const WALK = { left: -56, width: 112, top: 30, depth: 18, joint: 8, curb: 2, gutter: 3, entrance: 13 }
+const LOT = { unit: 100, core: 28, edge: 63, opacity: .88, seam: .75 }
+const WALK = { end: 54, top: 29, depth: 18, joints: 12, curb: 2, gutter: 3, entrance: 13 }
 const YARD = { first: -43, last: 43, bay: 12, top: 32, length: 10, stripe: 1.3, buffer: 4 }
 const TOPIARY = { x: 39, y: 33, scale: .18 }
 const PORCH = { radius: 27, center: 34, warm: 'rgba(255,168,67,.6)', fade: 'rgba(255,145,53,0)' }
 type Mass = (typeof PLAN)[keyof typeof PLAN]
 
-function footway(ctx: CanvasRenderingContext2D, night: boolean): void {
-  const { left, width, top, depth, joint, curb, gutter, entrance } = WALK
-  ctx.fillStyle = night ? '#495260' : '#b9b3a4'
-  ctx.fillRect(left, top, width, depth)
+// A bounded circular strip connects the pavement through a turn. Each slab
+// shares its radial seam with the next, even on the shorter inside edge.
+function edgePoint(ctx: CanvasRenderingContext2D, x: number, y: number, bend: number, start: boolean): void {
+  const turn = x * bend / WALK.end
+  const radius = bend ? WALK.end / bend : 0
+  const px = bend ? (radius - y) * Math.sin(turn) : x
+  const py = bend ? y + (radius - y) * (1 - Math.cos(turn)) : y
+  if (start) ctx.moveTo(px, py)
+  else ctx.lineTo(px, py)
+}
+
+function strip(ctx: CanvasRenderingContext2D, bend: number, top: number, height: number, color: string): void {
+  const { end, joints } = WALK
+  const step = (end + end) / joints
+  ctx.beginPath()
+  for (let i = 0; i <= joints; i++) edgePoint(ctx, i * step - end, top, bend, i === 0)
+  for (let i = joints; i >= 0; i--) edgePoint(ctx, i * step - end, top + height, bend, false)
+  ctx.closePath()
+  ctx.fillStyle = color
+  ctx.fill()
+}
+
+function footway(ctx: CanvasRenderingContext2D, night: boolean, bend: number): void {
+  const { end, top, depth, joints, curb, gutter, entrance } = WALK
+  const stone = night ? '#495260' : '#b9b3a4'
+  const seam = night ? '#28343f' : '#908f85'
+  strip(ctx, bend, top, depth, stone)
   ctx.fillRect(-entrance * HALF, top - entrance, entrance, entrance)
-  ctx.fillStyle = night ? '#28343f' : '#908f85'
-  for (let x = left; x < left + width; x += joint) ctx.fillRect(x, top, LOT.seam, depth)
-  ctx.fillRect(left, top + depth * HALF, width, LOT.seam)
-  ctx.fillStyle = night ? '#1a2430' : '#656969'
-  ctx.fillRect(left, top + depth, width, gutter)
-  ctx.fillStyle = night ? '#697482' : '#e0d8bd'
-  ctx.fillRect(left, top + depth - curb, width, curb)
+  ctx.beginPath()
+  for (let i = 1; i < joints; i++) {
+    const x = (end + end) * i / joints - end
+    edgePoint(ctx, x, top, bend, true)
+    edgePoint(ctx, x, top + depth, bend, false)
+  }
+  ctx.strokeStyle = seam
+  ctx.lineWidth = LOT.seam
+  ctx.stroke()
+  strip(ctx, bend, top + depth * HALF, LOT.seam, seam)
+  strip(ctx, bend, top + depth, gutter, night ? '#1a2430' : '#656969')
+  strip(ctx, bend, top + depth - curb, curb, night ? '#697482' : '#e0d8bd')
 }
 
 function yard(ctx: CanvasRenderingContext2D, night: boolean): void {
@@ -47,17 +77,33 @@ function spill(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(-radius, center - radius, radius + radius, radius + radius)
 }
 
+const BORDER = { first: -41, last: 41, y: -32, jitter: 5, pitch: 6, min: 4, range: 4, slope: .8, salt: 0x9e83 }
+const LEAVES = ['#48643b', '#5f793d', '#415c42', '#70864b'] as const
+
+function hedge(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
+  const { first, last, y, jitter, pitch, min, range, slope, salt } = BORDER
+  const random = createGroundTileRandom(item.variant, salt)
+  for (let x = first; x < last; x += pitch) {
+    const rx = min + random() * range
+    const leaf = { x, y: y + (random() - HALF) * jitter, rx, ry: rx * slope }
+    const albedo = LEAVES[Math.floor(random() * LEAVES.length)] ?? LEAVES[0]
+    fillArtEllipse(ctx, leaf, reliefFill(ctx, leaf, { albedo, finish: 'leaf' }, night))
+  }
+}
+
 function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, mass: Mass, night: boolean): void {
-  const { left, back, width, height, opacity, margin, seam } = LOT
+  const { core, edge, opacity } = LOT
+  const base = night ? mass.dark : mass.base
+  const contact = ctx.createRadialGradient(0, 0, core, 0, 0, edge)
+  contact.addColorStop(0, base)
+  contact.addColorStop(1, `${base}00`)
   ctx.globalAlpha = opacity
-  ctx.fillStyle = night ? mass.dark : mass.base
-  ctx.fillRect(left, back, width, height)
-  ctx.fillStyle = 'rgba(10,20,27,.44)'
-  ctx.fillRect(left, back, width, margin)
-  ctx.fillRect(left, back, seam, height)
+  ctx.fillStyle = contact
+  ctx.fillRect(-edge, -edge, edge + edge, edge + edge)
   ctx.globalAlpha = 1
+  if (item.feature === 'old-town-block') hedge(ctx, item, night)
   if (item.feature === 'freight-block') yard(ctx, night)
-  else footway(ctx, night)
+  else footway(ctx, night, item.bend ?? 0)
   if (night) spill(ctx)
   if (item.feature !== 'downtown-block') return
   for (const side of [-1, 1]) {
@@ -74,8 +120,8 @@ function castShadow(ctx: CanvasRenderingContext2D, mass: Mass, angle: number, ni
   const sun = WORLD_LIGHTING.sunShadowDirection
   const dx = mass.cast * (sun.x * Math.cos(angle) + sun.y * Math.sin(angle))
   const dy = mass.cast * (sun.y * Math.cos(angle) - sun.x * Math.sin(angle))
-  const x = Math.sign(dx) * mass.width * HALF
-  const y = Math.sign(dy) * mass.depth * HALF
+  const x = (dx < 0 ? -1 : 1) * mass.width * HALF
+  const y = (dy < 0 ? -1 : 1) * mass.depth * HALF
   ctx.fillStyle = night ? 'rgba(1,8,20,.59)' : 'rgba(31,36,51,.44)'
   ctx.beginPath()
   ctx.moveTo(-x, -y)

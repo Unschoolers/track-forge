@@ -18,6 +18,7 @@ interface Building extends Plan {
 }
 
 const HALF = .5
+const HIGH_RISE = { stretch: 1.19, lobby: 33 }
 const EAVE = { top: 1.25, corner: 2.7, exposure: .18 }
 const FRONT = { shade: .16, middle: .54 }
 const SHADOW = { x: 3, y: 4, spread: 5, cast: .12, alpha: .68 }
@@ -38,6 +39,8 @@ function roof(ctx: CanvasRenderingContext2D, plan: Plan, albedo: string, night: 
   const { x, y, w, h } = plan
   const gradient = reliefFill(ctx, { x: x + w * HALF, y: y + h * HALF, rx: w * HALF, ry: h * HALF }, { albedo, finish: 'stone' }, night)
   rect(ctx, plan, gradient)
+  rect(ctx, { x, y: y + h - EAVE.top, w, h: EAVE.top }, COLORS.shadow)
+  rect(ctx, { x, y, w: EAVE.top, h }, COLORS.sheen)
 }
 
 function shadow(ctx: CanvasRenderingContext2D, building: Building, night: boolean): void {
@@ -142,6 +145,13 @@ function curvedGlazing(ctx: CanvasRenderingContext2D, wall: Building, night: boo
   paint.addColorStop(center, flatArtColor(mid, night))
   paint.addColorStop(1, flatArtColor(dark, night))
   rect(ctx, { x, y, w, h: h + rise }, paint)
+  const sky = ctx.createLinearGradient(x, y, x + w, y + h)
+  sky.addColorStop(0, 'rgba(202,247,255,0)')
+  sky.addColorStop(glaze, 'rgba(202,247,255,.35)')
+  sky.addColorStop(HALF, 'rgba(202,247,255,.04)')
+  sky.addColorStop(center, 'rgba(32,48,83,.38)')
+  sky.addColorStop(1, 'rgba(32,48,83,.08)')
+  rect(ctx, { x, y, w, h: h + rise }, sky)
   ctx.globalAlpha *= EAVE.exposure + HALF
   windows(ctx, wall, { rows: GLASS_TOWER.floors, columns: GLASS_TOWER.columns }, night)
   ctx.restore()
@@ -296,10 +306,19 @@ function paintVessel(ctx: CanvasRenderingContext2D, body: Vessel, night: boolean
   paint.addColorStop(1, flatArtColor(COLORS.asphalt, night))
   fillArtEllipse(ctx, { x, y: y + rise, rx, ry }, paint)
   rect(ctx, { x: x - rx, y, w: rx + rx, h: rise }, paint)
-  rect(ctx, { x: x - rx, y: y + rise * HALF, w: rx + rx, h: VESSEL.seam }, COLORS.shadow)
   fillArtEllipse(ctx, body, reliefFill(ctx, body, { albedo, finish: 'stone' }, night))
+  for (const level of [VESSEL.glint, VESSEL.mid]) {
+    const band = { x, y: y + rise * level, rx, ry }
+    ctx.beginPath()
+    ctx.ellipse(band.x, band.y, rx, ry, 0, 0, Math.PI)
+    ctx.lineWidth = VESSEL.seam
+    ctx.strokeStyle = COLORS.shadow
+    ctx.stroke()
+  }
   const cap = { x, y, rx: rx * VESSEL.cap, ry: ry * VESSEL.cap }
   fillArtEllipse(ctx, cap, reliefFill(ctx, cap, { albedo: VESSEL.highlight, finish: 'matte' }, night))
+  const hatch = { x: x + rx * VESSEL.cap, y, rx: VESSEL.seam + VESSEL.seam, ry: VESSEL.seam }
+  fillArtEllipse(ctx, hatch, flatArtColor(COLORS.trim, night))
 }
 
 const SILOS = {
@@ -358,5 +377,10 @@ const SKYLINE: Record<SkylineFeature, readonly SkylinePainter[]> = {
 export function drawSkyline(ctx: CanvasRenderingContext2D, feature: SkylineFeature, variant: number, night: boolean): void {
   const painters = SKYLINE[feature]
   const paint = painters[variant % painters.length]
+  if (feature === 'downtown-block') {
+    // Keep the lobby on the pavement as the upper floors climb past the podium.
+    ctx.translate(0, HIGH_RISE.lobby * (1 - HIGH_RISE.stretch))
+    ctx.scale(1, HIGH_RISE.stretch)
+  }
   paint?.(ctx, night)
 }

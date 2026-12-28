@@ -6,7 +6,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createFlyoverZones, prepareSceneryZones } from '@/presentation/environments/zonePresentation'
-import { createZoneStamp, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
+import { createZoneStamp, flyoverPaving, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 import { getSceneryBitmap, sceneryAtlasCell } from '@/presentation/environments/sceneryBitmapArt'
 import { drawZoneArt } from '@/presentation/environments/zoneArt'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
@@ -16,6 +16,7 @@ const { context, art } = vi.hoisted(() => {
   const gradient = { addColorStop: vi.fn() }
   const context = {
     translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), save: vi.fn(), restore: vi.fn(),
+    moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(), stroke: vi.fn(),
     beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(),
     createRadialGradient: () => gradient, createLinearGradient: () => gradient,
   }
@@ -83,6 +84,18 @@ describe('zone presentation contracts', () => {
     expect(zoneSpriteRotation(rear)).toBe(rear.angle)
     expect(drawZoneArt).toHaveBeenCalledTimes(1)
     expect(drawZoneArt).toHaveBeenCalledWith(context, block.feature, block.variant, 0, false)
+  })
+
+  it('reuses flyover pavement between frames and changes it with the bend or light', () => {
+    const item: ZoneItem = {
+      kind: 'city-old-town', feature: 'old-town-block', variant: 1, x: 0, y: 0, size: 96, angle: .4, bend: .2, phase: 0,
+    }
+    const first = flyoverPaving(item, false)
+    vi.clearAllMocks()
+    expect(flyoverPaving({ ...item, x: 90 }, false)).toBe(first)
+    expect(context.moveTo).not.toHaveBeenCalled()
+    expect(flyoverPaving({ ...item, bend: -.2 }, false)).not.toBe(first)
+    expect(flyoverPaving(item, true)).not.toBe(first)
   })
 
   it('selects only the active district layer for editor and flyover', () => {

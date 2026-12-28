@@ -47,7 +47,7 @@ export const HABITAT_RULES = [
   ...OAK_GROVE, ...PINE_GROVE, ...BIRCH_GROVE, ...TALL_PINE_GROVE, ...DARK_OAK_GROVE, ...BIRCH_FRINGE, ...ROCK_FOOT, ...ROCK_SHELF,
 ]
 
-const GROVE = { scale: 6, birchBelow: .36, edgeBirchBelow: .52, pineAbove: .64, darkOakBelow: .40 }
+const GROVE = { scale: 6, scatter: .19, birchBelow: .36, edgeBirchBelow: .52, pineAbove: .64, darkOakBelow: .40 }
 const BEDROCK = { length: 13, width: 5, skew: .42, contour: .51, tolerance: .155 }
 const FIELD = { x: 73_856_093, y: 19_349_663, seed: 83_492_791, salt: 0x11f5e }
 
@@ -78,7 +78,8 @@ export function meadowHabitat(cell: ZoneCell, edge: boolean): readonly HabitatRu
   if (cell.kind === 'rocky') return rockyHabitat(cell)
   if (cell.kind !== 'forest' && cell.kind !== 'dark-forest') return EMPTY
 
-  const sample = habitatField(cell.x / GROVE.scale, cell.y / GROVE.scale, cell.seed)
+  const grove = habitatField(cell.x / GROVE.scale, cell.y / GROVE.scale, cell.seed)
+  const sample = mixDiffuse(grove, lattice(cell.x, cell.y, cell.seed), GROVE.scatter)
   if (cell.kind === 'dark-forest') {
     if (edge && sample < GROVE.birchBelow) return BIRCH_FRINGE
     return sample < GROVE.darkOakBelow ? DARK_OAK_GROVE : TALL_PINE_GROVE

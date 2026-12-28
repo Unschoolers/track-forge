@@ -1,3 +1,4 @@
+import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
@@ -149,7 +150,26 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
   const key = [item.kind, item.feature, item.variant, night, frame, turn].join(':')
   const cached = stamps.get(key)
   if (cached) return cached
-  const stamp = paintStamp(item, night, frame, turn * ROTATION_STEP)
+  return retainStamp(key, paintStamp(item, night, frame, turn * ROTATION_STEP))
+}
+
+const PAVING_PIXELS = 80
+
+/** Flyovers run at a lower zoom. Reuse the existing canvas budget for the
+ * curved pavement and projected shadow so neither is redrawn per frame. */
+export function flyoverPaving(item: ZoneItem, night: boolean): HTMLCanvasElement {
+  const key = ['ground', item.feature, item.variant, night, item.angle, item.bend].join(':')
+  const cached = stamps.get(key)
+  if (cached) return cached
+  const { context, canvas } = createArtCanvas(PAVING_PIXELS)
+  context.translate(PAVING_PIXELS * HALF, PAVING_PIXELS * HALF)
+  context.scale(PAVING_PIXELS / STAMP.size, PAVING_PIXELS / STAMP.size)
+  context.rotate(-item.angle)
+  drawBlockGround(context, { ...item, x: 0, y: 0, size: STAMP.subject }, night)
+  return retainStamp(key, canvas)
+}
+
+function retainStamp(key: string, stamp: HTMLCanvasElement): HTMLCanvasElement {
   cachedBytes += stamp.width * stamp.height * PIXEL_BYTES
   while (cachedBytes > CACHE_BYTES) {
     const oldest = stamps.entries().next().value

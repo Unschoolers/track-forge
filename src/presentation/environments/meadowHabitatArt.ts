@@ -108,8 +108,9 @@ function drawPine(ctx: CanvasRenderingContext2D, variant: number, night: boolean
 }
 
 const BIRCH = {
-  salt: 0x7019, drift: 5, crownDepth: .8, foliageClusters: 15, highlightCount: 90,
-  clumpSize: 3.4, clumpSpread: 4.7, foliageInset: .78, leafMin: .6, leafSize: 2.5, leafOpacity: .72,
+  salt: 0x7019, drift: 13, crownDepth: .67, foliageClusters: 19, highlightCount: 145,
+  size: .73, variation: .56, sparse: .22, warm: .55, fleckShade: '#233c21', shadeLimit: .35,
+  clumpSize: 2.5, clumpSpread: 5.3, foliageInset: .81, leafMin: .58, leafSize: 2.3, leafOpacity: .9,
   trunk: { x: 5, y: 20 }, elbow: { x: .36, y: .44, rise: 5 },
   branchWidth: 2.7, barkWidth: 4.1, twigWidth: .78, twigX: .18, twigY: .9,
   twigs: [{ x: -7, y: 10 }, { x: 3, y: 5 }, { x: 8, y: 10 }],
@@ -162,25 +163,31 @@ function leafClumps(ctx: CanvasRenderingContext2D, crown: Crown, random: Random,
 function paintLeafFlecks(ctx: CanvasRenderingContext2D, crown: Crown, random: Random, night: boolean): void {
   const highlight = flatArtColor(crown.highlight, night)
   const leafColor = flatArtColor(crown.leaf, night)
+  const shade = flatArtColor(BIRCH.fleckShade, night)
   ctx.globalAlpha *= BIRCH.leafOpacity
   for (let leaf = 0; leaf < BIRCH.highlightCount; leaf++) {
     const angle = random() * TAU
-    const reach = random()
+    const reach = Math.sqrt(random())
     const x = crown.x + Math.cos(angle) * reach * crown.rx
     const y = crown.y + Math.sin(angle) * reach * crown.ry
     const width = BIRCH.leafMin + random() * BIRCH.leafSize
+    const bright = x + y < crown.x + crown.y
+    const light = random() < (bright ? BIRCH.warm : BIRCH.shadeLimit)
+    const paint = light ? highlight : (random() < HALF ? shade : leafColor)
     polygon(ctx, [
       { x, y: y - width * HALF }, { x: x + width, y },
       { x: x + width * HALF, y: y + width }, { x: x - width * HALF, y: y + HALF },
-    ], x + y < crown.x + crown.y ? highlight : leafColor)
+    ], paint)
   }
   ctx.globalAlpha /= BIRCH.leafOpacity
 }
 
 function drawBirch(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const random = createGroundTileRandom(variant, BIRCH.salt)
-  const crowns = BIRCH.crowns.map(crown => ({
+  const crowns = BIRCH.crowns.filter(crown => crown.x < 0 || random() > BIRCH.sparse).map(crown => ({
     ...crown,
+    rx: crown.rx * (BIRCH.size + random() * BIRCH.variation),
+    ry: crown.ry * (BIRCH.size + random() * BIRCH.variation),
     x: crown.x + (random() - HALF) * BIRCH.drift,
     y: crown.y + (random() - HALF) * BIRCH.drift,
   }))

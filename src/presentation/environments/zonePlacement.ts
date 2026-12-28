@@ -1,6 +1,6 @@
 import { HABITAT_RULES, type HabitatFeature, meadowHabitat } from './meadowHabitat'
 import { type Frontage, frontageStyle, streetFrontages, HOUSE_STYLES } from './streetFrontages'
-import { distance } from '@/domain/geometry/math'
+import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
   MAX_ZONE_DENSITY, type SceneryZones, ZONE_CELL_SIZE, zoneCellKey, type ZoneCell, type ZoneKind,
@@ -22,6 +22,7 @@ export interface ZoneItem extends Vector2 {
   readonly angle: number
   readonly variant: number
   readonly phase: number
+  readonly bend?: number
 }
 
 type ZoneFeature = HabitatFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
@@ -204,9 +205,26 @@ function orientCityFeature(item: ZoneItem, road: DistanceSample): number {
   return Math.atan2(road.gradient.x, -road.gradient.y)
 }
 
-function orientCandidate(candidate: Candidate, road: DistanceSample): Candidate {
+type RoadSample = ReturnType<typeof zoneRoadLookup>
+const BEND_LIMIT = .42
+
+/** Sample the road at both ends of the frontage, limiting the turn at junctions. */
+function roadBend(item: ZoneItem, road: DistanceSample, sample: RoadSample): number {
+  if (!Number.isFinite(road.distance) || road.distance >= GRID_START) return 0
+  const dx = road.gradient.y * item.size * HALF
+  const dy = -road.gradient.x * item.size * HALF
+  const a = sample({ x: item.x - dx, y: item.y - dy }).distance
+  const b = sample({ x: item.x + dx, y: item.y + dy }).distance
+  if (!Number.isFinite(a + b)) return 0
+  return clamp((a + b - road.distance - road.distance) / (item.size * HALF), -BEND_LIMIT, BEND_LIMIT)
+}
+
+function orientCandidate(candidate: Candidate, road: DistanceSample, sample: RoadSample): Candidate {
   const { item } = candidate
   if (item.feature === 'crowd') return { ...candidate, item: { ...item, angle: Math.atan2(-road.gradient.x, road.gradient.y) } }
+  if (item.feature.endsWith('-block')) {
+    return { ...candidate, item: { ...item, angle: orientCityFeature(item, road), bend: roadBend(item, road, sample) } }
+  }
   if (FEATURE_LAYOUTS[item.feature].gridAligned) return { ...candidate, item: { ...item, angle: orientCityFeature(item, road) } }
   return candidate
 }
@@ -229,7 +247,7 @@ function constrainCandidates(geometry: TrackGeometry, trees: readonly Vector2[],
     const groundcover = item.feature === 'flowers' || item.feature === 'shrub'
     if (overlapsAuthoredZoneObstacle(obstacles, item, radius, groundcover)) return undefined
     if (item.feature === 'lilies' && candidate.densityRoll > OPEN_WATER_DENSITY && !nearZoneShore(terrain, item)) return undefined
-    return orientCandidate(candidate, road)
+    return orientCandidate(candidate, road, sampleRoad)
   }
 }
 
@@ -270,9 +288,8 @@ function inside({ x, y }: Vector2, bounds: WorldBounds | undefined): boolean {
 
 function streetLots(geometry: TrackGeometry) {
   const sampleRoad = zoneRoadLookup(geometry.path)
-  const lots = streetFrontages(geometry.path)
   return (cell: ZoneCell): Frontage | undefined | false => {
-    const lot = lots.get(zoneCellKey(cell.x, cell.y))
+    const lot = streetFrontages(geometry.path).get(zoneCellKey(cell.x, cell.y))
     if (lot) return lot
     const center = { x: (cell.x + HALF) * ZONE_CELL_SIZE, y: (cell.y + HALF) * ZONE_CELL_SIZE }
     // Beyond both built frontages the back streets are regular blocks.
