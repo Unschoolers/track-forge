@@ -120,8 +120,8 @@ const MOTION: Record<Pose, PoseMotion> = {
   },
   cheer: {
     lowered: [{ elbowX: -5.4, elbowY: 1.3, handX: -5, handY: 2.8 }, { elbowX: 5, elbowY: 1.6, handX: 4.2, handY: 3.35 }],
-    raised: [{ elbowX: -5.7, elbowY: -4.65, handX: -4.4, handY: -8.75 }, { elbowX: 6.1, elbowY: -4.45, handX: 5.6, handY: -8.47 }],
-    rise: .86,
+    raised: [{ elbowX: -6.25, elbowY: -2.9, handX: -5.4, handY: -4.15 }, { elbowX: 6.1, elbowY: -3.05, handX: 5.25, handY: -4.65 }],
+    rise: 0,
   },
   flag: {
     lowered: [FLAG_REST, { elbowX: 5.4, elbowY: -1.26, handX: 6.05, handY: -3.6 }],
@@ -148,6 +148,18 @@ const FLAG = {
 const CHEER = { stagger: 1.97, midpoint: .5, armLag: .57 }
 const CAST_SHADOW = { x: 3.95, y: 3.6, rx: 7.9, ry: 6.39, alpha: .39 }
 const CONTACT_SHADOW = { x: .61, y: 4.95, rx: 4.85, ry: 2.97, alpha: .38 }
+
+// Load, launch, apex and land. Torso compression reads as a knee bend on the ground.
+const CHEER_JUMP = [
+  { elevation: 0, torso: .56, arms: .59 },
+  { elevation: 2.25, torso: -.1, arms: 1 },
+  { elevation: 3.6, torso: 0, arms: .96 },
+  { elevation: 0, torso: .31, arms: .46 },
+] as const
+
+function crowdJumpPose(frame: number, phaseOffset: number) {
+  return CHEER_JUMP[(frame + phaseOffset) % ZONE_ANIMATION_FRAMES] ?? CHEER_JUMP[0]
+}
 
 function fanFootwear(ctx: CanvasRenderingContext2D, night: boolean): void {
   const denim = flatArtColor('#414958', night)
@@ -242,22 +254,34 @@ function crewFlag(ctx: CanvasRenderingContext2D, hand: Arm, albedo: string, flut
   ctx.restore()
 }
 
-function paintFan(ctx: CanvasRenderingContext2D, fan: Fan, phase: number, night: boolean): void {
-  const { lowered, raised = lowered, rise } = MOTION[fan.pose]
-  const lift = (1 + Math.sin(phase)) * CHEER.midpoint
-  const left = animatedArm(lowered[0], raised[0], (1 + Math.sin(phase + CHEER.armLag)) * CHEER.midpoint)
-  const right = animatedArm(lowered[1], raised[1], lift)
+function fanMotion(pose: Pose, frame: number, index: number) {
+  if (pose === 'cheer') {
+    const { elevation, torso, arms } = crowdJumpPose(frame, index)
+    return { elevation, torso, rightLift: arms, leftLift: arms, flutter: 0 }
+  }
+  const phase = frame * TAU / ZONE_ANIMATION_FRAMES + index * CHEER.stagger
+  const rightLift = (1 + Math.sin(phase)) * CHEER.midpoint
+  const leftLift = (1 + Math.sin(phase + CHEER.armLag)) * CHEER.midpoint
+  return { elevation: 0, torso: -MOTION[pose].rise * rightLift, rightLift, leftLift, flutter: Math.cos(phase) }
+}
+
+function paintFan(ctx: CanvasRenderingContext2D, fan: Fan, frame: number, index: number, night: boolean): void {
+  const { lowered, raised = lowered } = MOTION[fan.pose]
+  const { elevation, torso, leftLift, rightLift, flutter } = fanMotion(fan.pose, frame, index)
+  const left = animatedArm(lowered[0], raised[0], leftLift)
+  const right = animatedArm(lowered[1], raised[1], rightLift)
   ctx.save()
-  ctx.translate(fan.x, fan.y)
+  // Both feet rise along the same axis even when the fan is turned.
+  ctx.translate(fan.x, fan.y - elevation)
   ctx.rotate(fan.turn)
   ctx.scale(fan.size, fan.size)
   fanFootwear(ctx, night)
-  ctx.translate(0, -rise * lift)
+  ctx.translate(0, torso)
   fanArm(ctx, left, fan, night)
   fanArm(ctx, right, fan, night)
   fanTorso(ctx, fan, night)
   fanHead(ctx, fan, night)
-  if (fan.pose === 'flag') crewFlag(ctx, right, fan.x < 0 ? FLAG.colors.warm : FLAG.colors.cool, Math.cos(phase), night)
+  if (fan.pose === 'flag') crewFlag(ctx, right, fan.x < 0 ? FLAG.colors.warm : FLAG.colors.cool, flutter, night)
   ctx.restore()
 }
 
@@ -305,7 +329,7 @@ export function drawZoneCrowd(ctx: CanvasRenderingContext2D, variant: number, fr
     softArtShadow(ctx, { ...CONTACT_SHADOW, x: fan.x + CONTACT_SHADOW.x, y: fan.y + CONTACT_SHADOW.y }, night, CONTACT_SHADOW.alpha)
   }
   for (const [index, fan] of crowd.entries()) {
-    paintFan(ctx, fan, frame * TAU / ZONE_ANIMATION_FRAMES + index * CHEER.stagger, night)
+    paintFan(ctx, fan, frame, index, night)
   }
   crowdBarrier(ctx, variant, night)
 }
