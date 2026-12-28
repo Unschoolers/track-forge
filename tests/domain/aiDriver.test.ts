@@ -106,6 +106,27 @@ it('lets Hard Yellow carry more speed only on a controlled paved line', () => {
   }
 })
 
+it('shortens Hard Green pursuit near the road edge without shortening its centered line', () => {
+  const rival = cars()[1]
+  if (!rival) throw new Error('Missing AI fixture')
+  const greenDriver: RaceVehicle = { ...rival, car: 'green' }
+  const tuned = hardRivalProfiles().green
+  const baseline = { ...tuned, hardEdgeAvoidanceScale: CAR_DRIVING_PROFILES.green.hardEdgeAvoidanceScale }
+  const road = buildRoadPath(track.points.map(point => ({ ...point, surface: 'street' })), EMPTY_TERRAIN)
+  function pursuitSamples(lane: number, profile: CarDrivingProfile): number {
+    const driver = onPath(greenDriver, road, 30, lane, 260)
+    let samples: number | undefined
+    stepAiVehicle(driver, road, { ahead: null, nearby: [] }, 'hard', {
+      deltaSeconds: 1 / 60, hardProfileOverride: profile,
+      observeDecision: (_, decision) => { samples = decision.pursuitSamples },
+    })
+    if (samples === undefined) throw new Error('Missing Green pursuit plan')
+    return samples
+  }
+  expect(pursuitSamples(0, tuned)).toBe(pursuitSamples(0, baseline))
+  expect(pursuitSamples(40, tuned)).toBeLessThan(pursuitSamples(40, baseline))
+})
+
 describe('rival tendencies', () => {
   it('selects race-local driving and passing overrides only for their chassis', () => {
     const race = createRace({ path, playerCar: 'blue', difficulty: 'hard', laps: 1 })
