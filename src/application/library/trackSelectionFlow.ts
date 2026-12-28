@@ -1,5 +1,6 @@
 import { friendChallengeSetup } from '@/application/race/friendChallengeSetup'
 import type { AppSnapshot } from '@/application/appState'
+import { clearSceneryCopy } from '@/application/editor/editorUiReducer'
 import type { Track, TrackId } from '@/domain/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -46,6 +47,7 @@ export class TrackSelectionFlow {
     this.dependencies.update({
       ...this.state,
       currentTrack: track,
+      editorUi: clearSceneryCopy(this.state.editorUi),
       editor: createEditorState(
         track.points,
         track.trees,
@@ -74,6 +76,7 @@ export class TrackSelectionFlow {
       overlay: { type: 'none' },
       currentTrack: track,
       ...library,
+      editorUi: clearSceneryCopy(this.state.editorUi),
       editor: createEditorState(
         track.points,
         track.trees,

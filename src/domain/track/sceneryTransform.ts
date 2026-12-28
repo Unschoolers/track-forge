@@ -3,10 +3,13 @@ export interface SceneryTransform {
   readonly rotation?: number
   readonly scale?: number
   readonly variant?: SceneryVariant
+  readonly facing?: HouseFacing
 }
 
 export const SCENERY_VARIANTS = [1, 2, 3, 4] as const
 export type SceneryVariant = (typeof SCENERY_VARIANTS)[number]
+export const HOUSE_FACINGS = ['south', 'west', 'north', 'east'] as const
+export type HouseFacing = (typeof HOUSE_FACINGS)[number]
 
 export const GRASS_SHRUB_RADIUS = 31
 /** Default canopy width is twice the default shrub width. */
@@ -29,13 +32,21 @@ export function isSceneryVariant(value: unknown): value is SceneryVariant {
   return SCENERY_VARIANTS.some(variant => variant === value)
 }
 
+export function authoredHouseFacing(kind: unknown, value: unknown): HouseFacing | undefined {
+  return kind === 'city-house' ? HOUSE_FACINGS.find(facing => facing === value) : undefined
+}
+
 /** Validate editor commands while keeping appearance out of the replay decoder. */
-export function normalizeAuthoredSceneryTransform(item: Readonly<Partial<Record<keyof SceneryTransform, unknown>>>): SceneryTransform | undefined {
+export function normalizeAuthoredSceneryTransform(
+  item: Readonly<Partial<Record<keyof SceneryTransform, unknown>>>, kind?: string,
+): SceneryTransform | undefined {
   const transform = normalizeSceneryTransform(item)
   if (!transform) return undefined
   const { variant } = item
-  if (variant === undefined) return transform
-  return isSceneryVariant(variant) ? { ...transform, variant } : undefined
+  if (variant !== undefined && !isSceneryVariant(variant)) return undefined
+  const facing = authoredHouseFacing(kind, item.facing)
+  if (item.facing !== undefined && facing === undefined) return undefined
+  return { ...transform, ...(variant !== undefined ? { variant } : {}), ...(facing !== undefined ? { facing } : {}) }
 }
 
 export function sceneryScale(item: SceneryTransform): number {

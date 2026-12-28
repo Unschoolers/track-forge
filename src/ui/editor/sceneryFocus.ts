@@ -1,4 +1,4 @@
-const sceneryDock = '.scenery-brush, .scenery-control'
+const sceneryDock = '.scenery-brush, .scenery-control, .scenery-copy'
 
 /** Keep the tab stop when editor chrome is rebuilt after a scenery edit. */
 export function captureSceneryFocus(root: HTMLElement): string | undefined {
@@ -14,8 +14,9 @@ export function restoreSceneryFocus(screen: HTMLElement, action: string | undefi
   if (!dock) return
   const controls = [...dock.querySelectorAll<HTMLElement>('[data-action]:not(:disabled, [hidden])')]
   const replacement = controls.find(control => control.dataset.action === action)
-  const target = replacement ?? (action === 'close-scenery-control'
+  const exit = action === 'close-scenery-control' || action === 'scenery-copy-done'
+  const target = replacement ?? (exit
     ? dock.querySelector<HTMLElement>('[data-scenery-kind][aria-pressed="true"]')
-    : undefined)
+    : dock.querySelector<HTMLElement>('[data-action="scenery-copy-done"]'))
   target?.focus({ preventScroll: true })
 }

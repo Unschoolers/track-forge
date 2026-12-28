@@ -10,7 +10,7 @@ import { courseIdentity } from '@/domain/track/courseIdentity'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 
 const tree = { x: 38, y: 56, season: 'winter', variant: 2 } as const
-const prop = { kind: 'city-house', x: 100, y: 160, rotation: 180, scale: 1.15, variant: 4 } as const
+const prop = { kind: 'city-house', x: 100, y: 160, rotation: 180, scale: 1.15, variant: 4, facing: 'south' } as const
 const track: Track = {
   ...createStarterTrack(asTrackId('scenery-challenge'), 1),
   origin: 'local', environmentId: 'cityscape', trees: [tree], scenery: [prop], raceRevision: 42,
@@ -43,23 +43,23 @@ function savedChallenge(course: Track, source: Track, content: string) {
   }
 }
 
-describe('signed challenges with scenery variants', () => {
-  it('reopens the exact ghost of an owned course after a variant-only edit', async () => {
+describe('signed challenges with scenery appearance', () => {
+  it('reopens the signed appearance and ghost after a cosmetic edit to an owned course', async () => {
     const { source, signer, reply } = await signedChallenge()
-    const edited: Track = { ...track, scenery: [{ ...prop, variant: 1 }], trees: [{ ...tree, variant: 3 }] }
+    const edited: Track = { ...track, scenery: [{ ...prop, variant: 1, facing: 'west' }], trees: [{ ...tree, variant: 3 }] }
     const { race, store } = savedChallenge(edited, source, reply)
 
     const rematch = await restoreLastChallenge(race, edited, store, async () => signer)
     expect(rematch).toMatchObject({ id: edited.id, raceRevision: edited.raceRevision, creatorChallenge: ghost,
       signedSource: source.signedSource, signedChallengeSource: reply, trees: [tree], scenery: [prop] })
-    expect(edited).toMatchObject({ trees: [{ variant: 3 }], scenery: [{ variant: 1 }] })
+    expect(edited).toMatchObject({ trees: [{ variant: 3 }], scenery: [{ variant: 1, facing: 'west' }] })
     expect(await verifiedChallengeCourse(rematch)).toBeDefined()
     await expect(restoreLastChallenge(race, edited, store, async () => 'other-signer')).rejects.toThrow('Saved challenge course changed.')
     await expect(restoreLastChallenge(race, { ...edited, scenery: [{ ...prop, rotation: 0 }] }, store, async () => signer))
       .rejects.toThrow('Saved challenge course changed.')
   })
 
-  it('reuses a mixed-version import and restores its missing variants from the verified original', async () => {
+  it('reuses a mixed-version import when facing and variants can be restored from the verified original', async () => {
     const { source, reply, getKeys } = await signedChallenge()
     const legacy = await parseReplayTrackImport(reply)
     if (!legacy.ok || !legacy.signedSource) throw new Error('Expected a legacy signed projection')
@@ -75,14 +75,16 @@ describe('signed challenges with scenery variants', () => {
       signedChallengeSource: reply, trees: [tree], scenery: [prop] })
     expect(candidate.trees[0]?.variant).toBeUndefined()
     expect(candidate.scenery?.[0]?.variant).toBeUndefined()
+    expect(candidate.scenery?.[0]?.facing).toBeUndefined()
 
-    const revised = await serializeSignedTrack({ ...track, trees: [{ ...tree, variant: 1 }] }, getKeys)
+    const revised = await serializeSignedTrack({ ...track, trees: [{ ...tree, variant: 1 }], scenery: [{ ...prop, facing: 'north' }] }, getKeys)
     const parsed = await parseSharedTrackImport(revised)
     if (!parsed.ok || !parsed.signedSource) throw new Error('Expected revised signed track')
     const restyled = { ...parsed.track, signedSource: parsed.signedSource }
     expect(await findCanonicalChallengeTrack(restyled, [candidate])).toBe(candidate)
     expect(await canonicalInboxTrackId(restyled)).toBe(await canonicalInboxTrackId(source))
     expect(await findCanonicalChallengeTrack(source, [{ ...candidate, trees: [{ ...tree, variant: 1 }] }])).toBeUndefined()
+    expect(await findCanonicalChallengeTrack(source, [{ ...candidate, scenery: [{ ...prop, facing: 'west' }] }])).toBeUndefined()
     expect(await findCanonicalChallengeTrack(source, [{ ...candidate, scenery: [{ ...prop, x: prop.x + 1 }] }])).toBeUndefined()
   })
 })

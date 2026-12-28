@@ -18,7 +18,6 @@ import type { AppSnapshot } from '@/application/appState'
 import {
   NightBeamRenderer,
   createLampLayers,
-  type NightLampBatch,
 } from '@/phaser/rendering/nightRenderer'
 import {
   renderRaceTrackGeometryBase,
@@ -60,7 +59,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { buildTerrainPresentation, renderTerrainPrimitives } from '@/phaser/rendering/terrainRenderer'
-import { chunkRaceTerrain, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
+import { type StaticWorldBatch, chunkRaceTerrain, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
 import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
@@ -89,7 +88,7 @@ import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
-import { createRoadsideTurnSignBatches, type TurnSignBatch } from '@/phaser/rendering/roadsideTurnSignRenderer'
+import { createRoadsideTurnSignBatches } from '@/phaser/rendering/roadsideTurnSignRenderer'
 import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePointer'
 
 const MAX_RENDERED_SKIDS = 240
@@ -135,8 +134,8 @@ export class RaceScene extends Phaser.Scene {
   private nearbyFrames: readonly NearbyEffectPose[] = []
   private raceEffectLayers = DEFAULT_EFFECT_LAYERS
   private desertParticles = false
-  private lampGraphics: NightLampBatch[] = []
-  private turnSignGraphics: TurnSignBatch[] = []
+  private lampGraphics: StaticWorldBatch[] = []
+  private turnSignGraphics: StaticWorldBatch[] = []
   private bridgeGraphics: { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds; primitives: number }[] = []
   private staticGraphicsVisibilityBounds: WorldBounds | undefined
   private nightBeamRenderer: NightBeamRenderer | undefined
@@ -562,7 +561,7 @@ export class RaceScene extends Phaser.Scene {
 
   private beginVehicleFrame(race: RaceState, frameSeconds: number): void {
     const elapsed = race.paused ? 0 : frameSeconds
-    this.topperSprites?.beginFrame(elapsed)
+    this.topperSprites?.beginFrame(elapsed, race.vehicles, this.nearbyFrames)
     this.vehicleSprites?.beginFrame(elapsed, race.phase === 'running' && !race.paused)
   }
 
@@ -846,7 +845,7 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
-  private updateVisibleGraphics(items: readonly { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds }[], visibleInCamera: (bounds: WorldBounds) => boolean): void {
+  private updateVisibleGraphics(items: readonly StaticWorldBatch[], visibleInCamera: (bounds: WorldBounds) => boolean): void {
     for (const { graphics, bounds } of items) {
       const visible = visibleInCamera(bounds)
       if (graphics.visible !== visible) graphics.setVisible(visible)

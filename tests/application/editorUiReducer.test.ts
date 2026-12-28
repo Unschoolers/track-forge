@@ -3,6 +3,8 @@ import type { AppSnapshot, EditorUiState } from '@/application/appState'
 import { normalizeEditorPresentation } from '@/application/editor/editorCommandProjection'
 import { reduceEditorUi } from '@/application/editor/editorUiReducer'
 import { createEditorState } from '@/domain/editor/editorState'
+import { asTrackId } from '@/domain/model'
+import { splitStage } from '../fixtures/splitStage'
 
 const initial: EditorUiState = {
   tool: 'select', surface: 'street', structure: 'surface',
@@ -14,6 +16,13 @@ const initial: EditorUiState = {
 const edit = (
   state: EditorUiState, command: Parameters<typeof reduceEditorUi>[1],
 ) => reduceEditorUi(state, command, 'grass')
+
+const editorSnapshot = (editorUi: EditorUiState): AppSnapshot => ({
+  mode: 'editor', paused: false, overlay: { type: 'none' }, tracks: [], currentTrack: splitStage(),
+  editor: createEditorState(), editorUi,
+  preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
+  scoresByTrack: {}, notice: null,
+})
 
 describe('editor chrome transitions', () => {
   it('keeps point and crossing selections mutually exclusive and clears both on tool switch', () => {
@@ -80,18 +89,42 @@ describe('editor chrome transitions', () => {
   })
 
   it('resets a pinned tree appearance on environment changes even when Tree remains available', () => {
-    const before: AppSnapshot = {
-      mode: 'editor', paused: false, overlay: { type: 'none' }, tracks: [], currentTrack: null,
-      editor: createEditorState(),
-      editorUi: { ...initial, tool: 'tree', sceneryChoice: 'tree', sceneryVariant: 2 },
-      preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
-      scoresByTrack: {}, notice: null,
-    }
+    const before = editorSnapshot({ ...initial, tool: 'tree', sceneryChoice: 'tree', sceneryVariant: 2 })
     expect(normalizeEditorPresentation(before, before).editorUi.sceneryVariant).toBe(2)
     const switched = normalizeEditorPresentation(before, {
       ...before, editor: createEditorState([], [], undefined, undefined, { environmentId: 'desert' }),
     })
     expect(switched.editorUi.sceneryChoice).toBe('tree')
     expect(switched.editorUi).not.toHaveProperty('sceneryVariant')
+  })
+
+  it('starts copy mode from a selection and restores the pinned brush on Done', () => {
+    const selected: EditorUiState = {
+      ...initial, tool: 'tree', sceneryChoice: 'grass-shrub', sceneryVariant: 2, selectedScenery: { type: 'tree', index: 0 },
+    }
+    const tree = { x: 100, y: 120, season: 'autumn', variant: 3 } as const
+    const copying = edit(selected, { type: 'set-editor-scenery-copy', copy: tree })
+    expect(copying).toEqual({ ...selected, selectedScenery: null, sceneryCopy: tree })
+    const done = edit(copying, { type: 'set-editor-scenery-copy', copy: null })
+    expect(done).toEqual({ ...selected, selectedScenery: null })
+  })
+
+  it.each([
+    { type: 'set-editor-tool', tool: 'pan' },
+    { type: 'set-editor-scenery', choice: 'erase-scenery' },
+    { type: 'select-editor-scenery', target: { type: 'prop', index: 0 } },
+  ] as const)('exits copy mode on $type', command => {
+    const copying: EditorUiState = { ...initial, tool: 'tree', sceneryCopy: { x: 100, y: 120, variant: 3 } }
+    expect(edit(copying, command)).not.toHaveProperty('sceneryCopy')
+  })
+
+  it('clears copy mode when changing the track, environment or editor mode', () => {
+    const before = editorSnapshot({ ...initial, tool: 'tree', sceneryCopy: { x: 100, y: 120, variant: 3 } })
+    expect(normalizeEditorPresentation(before, before)).toBe(before)
+    const otherTrack = { ...splitStage(), id: asTrackId('other-track') }
+    const desert = createEditorState([], [], undefined, undefined, { environmentId: 'desert' })
+    expect(normalizeEditorPresentation(before, { ...before, currentTrack: otherTrack }).editorUi).not.toHaveProperty('sceneryCopy')
+    expect(normalizeEditorPresentation(before, { ...before, editor: desert }).editorUi).not.toHaveProperty('sceneryCopy')
+    expect(normalizeEditorPresentation(before, { ...before, mode: 'home' }).editorUi).not.toHaveProperty('sceneryCopy')
   })
 })

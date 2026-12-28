@@ -202,6 +202,7 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
             context.controller.dispatch({
               type: 'toggle-editor-grid',
             }),
+          copyScenery: copy => context.controller.dispatch({ type: 'set-editor-scenery-copy', copy }),
           dismissScenery: () =>
             context.controller.dispatch({ type: 'select-editor-scenery', target: null }),
           previewSceneryRotation: (target, rotation) =>

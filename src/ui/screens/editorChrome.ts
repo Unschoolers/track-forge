@@ -7,7 +7,9 @@ import type {
   EditorSurface,
   EditorTool,
 } from '@/domain/editor/editorGeometry'
-import type { RoadStructure } from '@/domain/model'
+import type { SceneryProp } from '@/domain/track/trackEnvironment'
+import { sceneryCopyDock } from '@/ui/editor/sceneryVariants'
+import type { RoadStructure, Tree } from '@/domain/model'
 import type { TerrainBrushMode } from '@/domain/editor/terrainBrush'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -26,6 +28,7 @@ import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
 import { element } from '@/ui/dom'
 
 export interface EditorChromeActions extends EditorFrameActions {
+  readonly copyScenery: (copy: Tree | SceneryProp | null) => void
   readonly dismissScenery: () => void
   readonly previewSceneryRotation?: (target: ScenerySelection, rotation: number | null) => void
   readonly tool: (tool: EditorTool) => void
@@ -67,7 +70,9 @@ export function createEditorChrome(
     screen.append(createEditorTrackActions(actions, true))
     return screen
   }
-  const dock = createSceneryInspector(state, actions) ?? createEditorContextDock(state, actions)
+  const dock = state.editorUi.sceneryCopy
+    ? sceneryCopyDock(state.editorUi.sceneryCopy, () => actions.copyScenery(null))
+    : createSceneryInspector(state, actions) ?? createEditorContextDock(state, actions)
   screen.dataset.editorDockLayout = dock.dataset.layout
   screen.append(dock, createEditorTrackActions(actions), ...createEditorSelectionPanels(state, actions, geometry))
   const diagnostics = createEditorDiagnostics(state, actions, geometry, diagnosticsMemo)

@@ -2,14 +2,9 @@ import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
+import { colorFromHex, type ShorelineDetailColors } from './bitmapTerrainPalette'
 import { shorelineVariation } from './shorelineMaterials'
 import type { BankSegment } from './terrainBitmapPrimitives'
-
-export interface ShorelineDetailColors {
-  readonly stone: readonly [shadow: string, face: string, light: string]
-  readonly reeds?: readonly [dark: string, light: string]
-  readonly frost?: boolean
-}
 
 interface ShoreDetail extends Vector2 {
   readonly radius: number
@@ -21,6 +16,7 @@ const DETAIL_CELL_SIZE = 11
 const DETAIL_REACH = 14
 const LAND_BANK_LIMIT = 7
 const WINTER_BANK_LIMIT = 5
+const LAND_DETAIL_DENSITY = { sparse: 0.30, patch: 0.54, frost: 0.42 }
 
 function nearContour(point: Vector2, { start, end }: BankSegment, limit: number): boolean {
   const dx = end.x - start.x, dy = end.y - start.y
@@ -39,7 +35,7 @@ function detailAt(column: number, row: number, segments: readonly BankSegment[],
   if (!segments.some(segment => nearContour(position, segment, limit))) return undefined
   const grain = random()
   const patch = shorelineVariation(position.x, position.y)
-  const density = frost ? 0.42 + patch * 0.42 : 0.64 + patch * 0.24
+  const density = frost ? LAND_DETAIL_DENSITY.frost * (1 + patch) : LAND_DETAIL_DENSITY.sparse + patch * patch * LAND_DETAIL_DENSITY.patch
   if (grain > density) return undefined
   const radius = frost ? 1.8 + grain * 6.3 : 2.2 + grain ** 1.4 * 5.7
   return { ...position, radius, angle: random() * Math.PI * 2, tuft: random() < 0.32 }
@@ -140,14 +136,15 @@ interface RimFinish {
   readonly jointStrength: number
 }
 
+const FROST_EDGE = { day: colorFromHex('#eff8ff'), night: colorFromHex('#a3bad2') }
 const BUILT_RIMS = {
   cityscape: {
-    day: { base: [159, 166, 158], edge: [224, 224, 209], shadow: [42, 50, 53], width: 9, jointSpacing: 21, jointStrength: 0.69 },
-    night: { base: [85, 105, 122], edge: [146, 177, 185], shadow: [16, 30, 49], width: 9, jointSpacing: 21, jointStrength: 0.69 },
+    day: { base: colorFromHex('#959d99'), edge: colorFromHex('#c6ccc3'), shadow: colorFromHex('#414b4f'), width: 7, jointSpacing: 24, jointStrength: 0.57 },
+    night: { base: colorFromHex('#4d5f6f'), edge: colorFromHex('#78919a'), shadow: colorFromHex('#192836'), width: 7, jointSpacing: 24, jointStrength: 0.57 },
   },
   'kids-room': {
-    day: { base: [55, 166, 174], edge: [155, 230, 203], shadow: [15, 73, 101], width: 9, jointSpacing: 34, jointStrength: 0.52 },
-    night: { base: [53, 108, 160], edge: [132, 201, 206], shadow: [25, 34, 91], width: 9, jointSpacing: 34, jointStrength: 0.52 },
+    day: { base: colorFromHex('#37a6ae'), edge: colorFromHex('#9be6cb'), shadow: colorFromHex('#0f4965'), width: 9, jointSpacing: 34, jointStrength: 0.52 },
+    night: { base: colorFromHex('#356ca0'), edge: colorFromHex('#84c9ce'), shadow: colorFromHex('#19225b'), width: 9, jointSpacing: 34, jointStrength: 0.52 },
   },
 } as const satisfies Record<'cityscape' | 'kids-room', Record<'day' | 'night', RimFinish>>
 
@@ -156,7 +153,7 @@ const BUILT_RIMS = {
 export function builtRimWriter(data: Uint8ClampedArray, environment: TrackEnvironmentId, { night, snow }: { night: boolean; snow: boolean }, along: Float32Array) {
   if (environment === 'grass' || environment === 'desert') return undefined
   const finish: RimFinish = BUILT_RIMS[environment][night ? 'night' : 'day']
-  const frost: RimColor = night ? [163, 186, 210] : [239, 248, 255]
+  const frost = night ? FROST_EDGE.night : FROST_EDGE.day
   const edge = snow ? frost : finish.edge
   return (offset: number, distance: number, variation: number): void => {
     if (distance >= finish.width + 2) return

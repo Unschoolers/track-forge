@@ -14,7 +14,7 @@ export function deferEditorDragChrome(previous: AppSnapshot | undefined, next: A
 }
 
 function sameEditorControls(a: EditorUiState, b: EditorUiState): boolean {
-  return a.sceneryChoice === b.sceneryChoice && a.sceneryVariant === b.sceneryVariant && a.surface === b.surface &&
+  return a.sceneryCopy === b.sceneryCopy && a.sceneryChoice === b.sceneryChoice && a.sceneryVariant === b.sceneryVariant && a.surface === b.surface &&
     a.structure === b.structure && a.terrainBrush === b.terrainBrush &&
     a.grid === b.grid && a.cameraRequest === b.cameraRequest &&
     a.selectedPoint === b.selectedPoint && a.selectedCrossing === b.selectedCrossing

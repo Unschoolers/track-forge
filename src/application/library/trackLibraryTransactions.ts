@@ -5,7 +5,9 @@ import type { Unsubscribe } from '@/application/eventBus'
 import type { RankedPublication } from '@/application/race/rankedRaceFlow'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { Persistence, Preferences, PreferencesStore, TrackStore } from '@/application/ports/storage'
-import type { Track, TrackId } from '@/domain/model'
+import type { Track, TrackId, Vector2 } from '@/domain/model'
+import type { SceneryTransform } from '@/domain/track/sceneryTransform'
+import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { isTrackShortCode } from '@/domain/track/trackDiscovery'
@@ -116,7 +118,7 @@ export class TrackLibraryTransactions {
     if (race) {
       this.dependencies.setRankedCandidate(publication && epoch !== undefined && cloud?.snapshot()?.rankedRacingAllowed
         ? { publication, localId: result.track.id, owner, epoch } : undefined)
-      this.dependencies.selectTrackForRace(result.track.id)
+      this.dependencies.selectSoloRaceTrack(result.track, this.state.preferences)
     } else this.dependencies.update({ ...this.state, ...this.dependencies.librarySnapshot() })
   }
 
@@ -244,13 +246,15 @@ export class TrackLibraryTransactions {
   }
 
   private prepareMarketplaceCopy(track: Track, { shortCode, race }: MarketplaceCopyOptions): Persistence<TrackMutationResult> {
+    const existing = this.dependencies.library.findMarketplaceCopy(track, shortCode)
     if (race) {
       if (!track.signedSource) return { ok: false, message: 'A community race requires a signed track.' }
-      const path = this.dependencies.geometry.get(track).path
-      const validation = validateTrack(track, path.totalLength, path)
+      const selected = existing ?? track
+      const path = this.dependencies.geometry.get(selected).path
+      const validation = validateTrack(selected, path.totalLength, path)
       if (!validation.ready) return { ok: false, message: validation.message }
+      if (existing) return { ok: true, track: restorePublicationSceneryAppearance(existing, track) }
     }
-    const existing = this.dependencies.library.findMarketplaceCopy(track, shortCode)
     return existing ? { ok: true, track: existing } : this.dependencies.library.importShared(track, shortCode)
   }
 
@@ -322,4 +326,33 @@ export class TrackLibraryTransactions {
       if (!this.dependencies.isDestroyed()) this.dependencies.update({ ...this.state, notice: 'Track library operation failed. Try again.' })
     })
   }
+}
+
+type SceneryItem = Vector2 & SceneryTransform & { readonly kind?: SceneryPropKind }
+
+function restoreSceneryItem<T extends SceneryItem>(stored: T, verified: T | undefined): T {
+  if (!verified || stored.kind !== verified.kind || stored.x !== verified.x || stored.y !== verified.y) return stored
+  const { variant = verified.variant, facing = verified.facing } = stored
+  if (variant === stored.variant && facing === stored.facing) return stored
+  return { ...stored, ...(variant === undefined ? {} : { variant }), ...(facing === undefined ? {} : { facing }) }
+}
+
+function restoreSceneryItems<T extends SceneryItem>(stored: readonly T[], verified: readonly T[]): readonly T[] {
+  if (stored.length !== verified.length) return stored
+  let restored: T[] | undefined
+  for (const [index, item] of stored.entries()) {
+    const next = restoreSceneryItem(item, verified[index])
+    if (next === item) continue
+    restored ??= [...stored]
+    restored[index] = next
+  }
+  return restored ?? stored
+}
+
+/** Restore missing appearance for this race from the exact verified publication. */
+function restorePublicationSceneryAppearance(stored: Track, verified: Track): Track {
+  const trees = restoreSceneryItems(stored.trees, verified.trees)
+  const scenery = stored.scenery && verified.scenery ? restoreSceneryItems(stored.scenery, verified.scenery) : stored.scenery
+  if (trees === stored.trees && scenery === stored.scenery) return stored
+  return { ...stored, trees, ...(scenery ? { scenery } : {}) }
 }

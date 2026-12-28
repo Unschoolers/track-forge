@@ -1,10 +1,10 @@
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
-import { decodeTrack } from '@/domain/track/trackCodec'
+import { decodeTrack, TRACK_EXPORT_FORMAT, TRACK_EXPORT_FORMAT_VERSION } from '@/domain/track/trackCodec'
 import { describe, expect, it } from 'vitest'
-import { createEditorState, reduceEditor } from '@/domain/editor/editorState'
-import { normalizeAuthoredSceneryTransform, normalizeSceneryTransform, SCENERY_VARIANTS, stepSceneryScale, scenerySquareContains, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
-import { normalizeSceneryProps } from '@/domain/track/trackEnvironment'
+import { applyEditorCommand, createEditorState, reduceEditor, type EditorCommand } from '@/domain/editor/editorState'
+import { HOUSE_FACINGS, normalizeAuthoredSceneryTransform, normalizeSceneryTransform, SCENERY_VARIANTS, stepSceneryScale, scenerySquareContains, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
+import { normalizeSceneryProps, type SceneryProp } from '@/domain/track/trackEnvironment'
 import { courseIdentity } from '@/domain/track/courseIdentity'
 import { parseReplayTrackImport, parseSharedTrackImport, parseTrackImport } from '@/application/library/trackImport'
 import { createTrackSigningKey, serializeSignedTrack } from '@/application/library/trackSignature'
@@ -169,5 +169,97 @@ describe('authored scenery variants', () => {
     if (!replay.ok) throw new Error(replay.message)
     expect(replay.track.trees).toEqual(legacyAppearanceTrack.trees)
     expect(replay.track.scenery).toEqual(legacyAppearanceTrack.scenery)
+  })
+})
+
+describe('authored house facing', () => {
+  const house = { kind: 'city-house', x: 130, y: 190, rotation: 135, scale: 0.85, variant: 4 } as const
+  const trashBin = { kind: 'city-trash-bin', x: 230, y: 270 } as const
+
+  it('accepts each house facing and rejects malformed editor values', () => {
+    for (const facing of HOUSE_FACINGS) {
+      expect(normalizeAuthoredSceneryTransform({ facing }, 'city-house')).toEqual({ facing })
+    }
+    for (const facing of ['random', 'North', '', 90, null]) {
+      expect(normalizeAuthoredSceneryTransform({ facing }, 'city-house')).toBeUndefined()
+    }
+    expect(normalizeAuthoredSceneryTransform({}, 'city-house')).toEqual({})
+  })
+
+  it('rejects facing on trees and other props for add and transform commands', () => {
+    const state = createEditorState([], [{ x: 110, y: 120 }], undefined, undefined, {
+      ...legacyAppearanceTrack, scenery: [trashBin],
+    })
+    const commands: readonly EditorCommand[] = [
+      { type: 'add-tree', tree: { x: 100, y: 125, facing: 'north' } },
+      { type: 'add-scenery-prop', prop: { ...trashBin, facing: 'east' } },
+      { type: 'transform-scenery', target: { type: 'tree', index: 0 }, transform: { facing: 'west' } },
+      { type: 'transform-scenery', target: { type: 'prop', index: 0 }, transform: { facing: 'south' } },
+    ]
+    for (const command of commands) {
+      const result = applyEditorCommand(state, command)
+      expect(result.state).toBe(state)
+      expect(result.rejection?.message).toContain('facing')
+    }
+  })
+
+  it('retains facing through placement and movement and records facing-only edits in history', () => {
+    const state = createEditorState([], [], undefined, undefined, { ...legacyAppearanceTrack, scenery: [] })
+    const placed = reduceEditor(state, { type: 'add-scenery-prop', prop: { ...house, facing: 'south' } })
+    expect(placed.scenery).toEqual([{ ...house, facing: 'south' }])
+    const position = { x: 170, y: 210, facing: 'east' }
+    const moved = reduceEditor(placed, { type: 'move-scenery-prop', index: 0, position })
+    const location = { ...house, x: position.x, y: position.y }
+    expect(moved.scenery).toEqual([{ ...location, facing: 'south' }])
+
+    const target = { type: 'prop', index: 0 } as const
+    const transform = { rotation: house.rotation, scale: house.scale, variant: house.variant }
+    const faced = reduceEditor(moved, { type: 'transform-scenery', target, transform: { ...transform, facing: 'west' } })
+    expect(faced.scenery).toEqual([{ ...location, facing: 'west' }])
+    expect(reduceEditor(faced, { type: 'transform-scenery', target, transform: { ...transform, facing: 'west' } })).toBe(faced)
+    const automatic = reduceEditor(faced, { type: 'transform-scenery', target, transform })
+    expect(automatic.scenery).toEqual([location])
+    const undone = reduceEditor(automatic, { type: 'undo' })
+    expect(undone.scenery).toEqual(faced.scenery)
+    expect(reduceEditor(undone, { type: 'redo' }).scenery).toEqual(automatic.scenery)
+  })
+
+  it('ignores malformed facing and keeps appearance aligned after dropping invalid private props', () => {
+    const raw = {
+      ...legacyAppearanceTrack,
+      trees: [{ x: 20, y: 25, facing: 'north', variant: 1 }],
+      scenery: [
+        { ...house, x: 5, scale: 500, facing: 'west' },
+        { ...house, facing: 'south' },
+        { ...house, x: 150, facing: 'invalid' },
+        { ...trashBin, facing: 'east' },
+      ],
+    }
+    const decoded = decodeTrack(raw, 1)
+    expect(decoded?.trees).toEqual([{ x: 20, y: 25, variant: 1 }])
+    expect(decoded?.scenery).toEqual([{ ...house, facing: 'south' }, { ...house, x: 150 }, trashBin])
+    const imported = parseTrackImport(JSON.stringify({
+      format: TRACK_EXPORT_FORMAT, formatVersion: TRACK_EXPORT_FORMAT_VERSION,
+      track: { ...raw, scenery: raw.scenery.slice(1) },
+    }))
+    expect(imported.ok && imported.track.trees).toEqual(decoded?.trees)
+    expect(imported.ok && imported.track.scenery).toEqual(decoded?.scenery)
+  })
+
+  it('round trips all four values in saved and shared tracks while keeping replay data stable', async () => {
+    const scenery: readonly SceneryProp[] = [...HOUSE_FACINGS.map((facing, index) => ({ ...house, x: house.x + index, facing })), house]
+    const track = { ...legacyAppearanceTrack, recoveryCheckpoints: [0.5], scenery }
+    const originalScenery = scenery.map(({ facing: _facing, ...prop }) => prop)
+    expect(decodeTrack(JSON.parse(JSON.stringify(track)), 1)?.scenery).toEqual(scenery)
+    const { content } = serializeTrack(track)
+    const imported = parseTrackImport(content)
+    expect(imported.ok && imported.track.scenery).toEqual(scenery)
+    const signed = await serializeSignedTrack(track, createTrackSigningKey)
+    const verified = await parseSharedTrackImport(signed)
+    expect(verified.ok && verified.track.scenery).toEqual(scenery)
+    await expect(parseSharedTrackImport(signed.replace('"facing":"south"', '"facing":"east"'))).resolves.toMatchObject({ ok: false })
+    const replayed = await parseReplayTrackImport(signed)
+    expect(replayed.ok && replayed.track.scenery).toEqual(originalScenery.map(({ variant: _variant, ...prop }) => prop))
+    expect(courseIdentity(track)).toBe(courseIdentity({ ...track, scenery: originalScenery }))
   })
 })

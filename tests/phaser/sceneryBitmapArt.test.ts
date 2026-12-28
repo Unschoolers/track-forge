@@ -66,16 +66,17 @@ describe('generated scenery artwork', () => {
     expect(pixels[lowerRight + 3]).toBe(210)
   })
 
-  it('maps four distinct frames per prop and tree season to unique eight-column atlas cells', () => {
+  it('maps four distinct frames per prop and tree season to unique atlas cells', () => {
     const kinds = (['grass', 'desert', 'cityscape', 'kids-room'] as const).flatMap(environment => SCENERY_KINDS_BY_ENVIRONMENT[environment])
     expect(kinds).toHaveLength(18)
     const frames = SCENERY_ATLASES.flatMap(atlas => [...atlas.kinds])
     expect(SCENERY_SPRITE_SIZE).toBe(256)
-    expect(SCENERY_ATLASES).toHaveLength(5)
-    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8])
-    expect(frames).toHaveLength(88)
-    expect(new Set(frames).size).toBe(88)
-    expect(frames).toEqual([...kinds.flatMap(kind => [kind, `${kind}-2`, `${kind}-3`, `${kind}-4`]), ...Object.values(treeVariants).flat()])
+    expect(SCENERY_ATLASES).toHaveLength(6)
+    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8, 4])
+    expect(frames).toHaveLength(96)
+    expect(new Set(frames).size).toBe(96)
+    expect(frames).toEqual([...kinds.flatMap(kind => [kind, `${kind}-2`, `${kind}-3`, `${kind}-4`]), ...Object.values(treeVariants).flat(),
+      ...['rear', 'side'].flatMap(view => SCENERY_VARIANTS.map(variant => `city-house-${view}-${variant}`))])
     expect(treeSpriteKind(undefined)).toBe('tree')
     expect(treeSpriteKind('summer')).toBe('tree')
     expect(treeSpriteKind('winter')).toBe('tree-winter')
@@ -230,6 +231,33 @@ describe('generated scenery artwork', () => {
     expect(plan.sprites[0]).toMatchObject({ x: prop.x, upright: true, rotation: 0, mirrored: true })
   })
 
+  it('warms both house sheets and masks before turning in a cached race window', () => {
+    const atlas = SCENERY_ATLASES.find(item => item.id === 'cityscape')
+    if (!atlas) throw new Error('Missing city atlas')
+    vi.spyOn(sceneryBitmapArt, 'getSceneryAtlas').mockReturnValue({ ...atlas, source: bitmap })
+    const register = vi.spyOn(atlasTexture, 'registerSceneryFrame').mockImplementation((_scene, frame) => ({ key: 'city', frame }))
+    const shadows = vi.spyOn(shadowAtlas, 'registerShadowAtlas').mockReturnValue('mask')
+    const scene = new Phaser.Scene()
+    const sprites = [pooledImage(), pooledImage(), pooledImage()]
+    const image = vi.fn()
+    for (const sprite of sprites) image.mockReturnValueOnce(sprite)
+    Object.assign(scene.add, { image })
+    const renderer = new SceneryRenderer(scene.add.graphics(), undefined, scene.add.graphics())
+    const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
+    const props: readonly SceneryProp[] = [{ kind: 'city-house', x: 0, y: 0, variant: 2, facing: 'south' }]
+    renderer.render(view, 'cityscape', props, false)
+    expect(register.mock.calls.map(call => call[1])).toEqual(['city-house', 'city-house-side-1', 'city-house-2'])
+    expect(shadows).toHaveBeenCalledTimes(3)
+    renderer.render({ ...view, rotation: -Math.PI / 2 }, 'cityscape', props, false)
+    expect(image).toHaveBeenCalledTimes(3)
+    expect(register).toHaveBeenCalledTimes(4)
+    for (const sprite of sprites) {
+      expect(sprite.setTexture.mock.calls.at(-1)?.[1]).toBe('city-house-side-2')
+      expect(sprite.setFlipX).toHaveBeenLastCalledWith(true)
+      expect(sprite.setRotation).toHaveBeenLastCalledWith(Math.PI / 2)
+    }
+  })
+
   it('counter-rotates bodies and both shadow quads in a cached window and resets reused images', () => {
     const atlas = SCENERY_ATLASES.find(item => item.id === 'desert')
     if (!atlas) throw new Error('Missing desert atlas')
@@ -367,10 +395,10 @@ it('routes only building bodies above ground vehicles, keeping contact shadows a
 
 describe('snow deposit variation', () => {
   it('varies rotation, local offset and opacity of the deposit without changing the object transform', () => {
-    const indices = Array.from({ length: 88 }, (_, index) => index)
+    const indices = Array.from({ length: 96 }, (_, index) => index)
     const transforms = indices.map(snowSceneryTransform)
-    expect(new Set(transforms.map(transform => transform.angle)).size).toBe(88)
-    expect(new Set(transforms.map(transform => transform.opacity)).size).toBe(88)
+    expect(new Set(transforms.map(transform => transform.angle)).size).toBe(96)
+    expect(new Set(transforms.map(transform => transform.opacity)).size).toBe(96)
     for (const transform of transforms) {
       expect(Math.abs(transform.offsetX)).toBeLessThanOrEqual(.13)
       expect(Math.abs(transform.offsetY)).toBeLessThanOrEqual(.13)

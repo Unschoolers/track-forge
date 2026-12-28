@@ -150,6 +150,29 @@ describe('editor gesture race revision', () => {
     expect(moved.creatorChallenge).toBeUndefined()
   })
 
+  it('saves a facing-only edit and preserves the original race revision and creator ghost', () => {
+    const original: Track = {
+      ...stored, environmentId: 'cityscape', scenery: [{ kind: 'city-house', x: 30, y: 25, facing: 'south' }],
+      recoveryCheckpoints: [0.5], raceRevision: 42,
+      creatorChallenge: { car: 'red', laps: 1, time: 1, frames: [
+        { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+        { t: 1, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+      ] },
+    }
+    const { open, persisted } = revisionFixture()
+    const draft = open(original)
+    const faced = draft.apply({ type: 'transform-scenery', target: { type: 'prop', index: 0 }, transform: { facing: 'east' } })
+    expect(editor.isDirty(faced, original)).toBe(true)
+    expect(faced.creatorChallenge).toBe(original.creatorChallenge)
+    expect(faced.raceRevision).toBe(42)
+    expect(editor.isDirty(draft.apply({ type: 'undo' }), original)).toBe(false)
+    expect(draft.apply({ type: 'redo' }).raceRevision).toBe(42)
+    expect(draft.save()).toBe(true)
+    const reopened = decodeTrack(persisted.get(original.id), 500)
+    expect(reopened?.scenery).toEqual([{ kind: 'city-house', x: 30, y: 25, facing: 'east' }])
+    expect(editor.isDirty(faced, reopened)).toBe(false)
+  })
+
   it('preserves the race revision and creator replay through decoration edits, undo and redo', () => {
     const original: Track = { ...stored, raceRevision: 42, creatorChallenge: { car: 'red', laps: 1, time: 1, frames: [
       { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },

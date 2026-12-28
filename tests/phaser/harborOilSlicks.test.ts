@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { harborOilSlicks } from '@/presentation/environments/harborOilSlicks'
+import { describe, expect, it, vi } from 'vitest'
+import { harborOilSlicks, paintHarborOilSlicks } from '@/presentation/environments/harborOilSlicks'
 import { GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
 import { CITY_TERRAIN_ART } from '@/presentation/environments/bitmapTerrainPalette'
 
@@ -37,5 +37,30 @@ describe('harbor oil artwork', () => {
   it('keeps oil detail enabled in both city lighting profiles', () => {
     expect(CITY_TERRAIN_ART.day.waterDetail).toBe('oil-slicks')
     expect(CITY_TERRAIN_ART.night.waterDetail).toBe('oil-slicks')
+  })
+
+  it('shows the surface through a single film shape per cluster', () => {
+    const strengths: number[] = []
+    const context = {
+      save: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), restore: vi.fn(),
+      fillStyle: '', globalAlpha: 1,
+      createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      fill: () => { strengths.push(context.globalAlpha) },
+    }
+    const tiles = [{ x: -2, y: -1 }, { x: 0, y: 0 }, { x: 5, y: 8 }]
+    vi.stubGlobal('Path2D', class {
+      moveTo = vi.fn()
+      bezierCurveTo = vi.fn()
+      closePath = vi.fn()
+    })
+    try {
+      for (const tile of tiles) paintHarborOilSlicks(context, tile)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    const expectedShapes = tiles.flatMap(harborOilSlicks).length
+    expect(expectedShapes).toBeGreaterThan(0)
+    expect(strengths).toHaveLength(expectedShapes)
+    expect(Math.max(...strengths)).toBeLessThanOrEqual(0.20)
   })
 })

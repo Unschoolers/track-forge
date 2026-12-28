@@ -1,7 +1,7 @@
 import { TREE_SIZE, sceneryScale, sceneryRotation, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
-import type { Tree } from '@/domain/model'
+import type { Tree, Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getMeadowBitmapArt, type MeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind, raceTreeSpriteKind, treeAppearanceRandom, type TreeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
@@ -12,6 +12,7 @@ import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
 import {
   projectSunShadow,
   projectSunShadowOntoTerrain,
+  WORLD_LIGHTING,
 } from '@/phaser/rendering/lighting'
 
 export type TreeLayer = 'shadow' | 'canopy' | 'highlight'
@@ -53,9 +54,11 @@ const TREE_COLORS = {
 } as const
 
 const NIGHT_PROJECTION = .45
+const DIAMETER = 2
 const CANOPY_DEPTH_OFFSET = .01
-const MASK_RADIUS = .48
-const SHADOW_OPACITY = { day: .38, night: .13, ellipse: .30 }
+const CANOPY_SHADOW_SCALE = .94
+const CANOPY_SHADOW_RELIEF = .25
+const SHADOW_OPACITY = { day: .35, night: .13, ellipse: .30 }
 const TREE_REFERENCE_SIZE = 34
 
 type TreeArtworkSelector = (tree: Tree) => TreeSpriteKind
@@ -74,9 +77,30 @@ function treeOrientation(tree: Tree, rotation: number, artworkFor?: TreeArtworkS
 }
 
 function treeShade(size: number, bitmap: boolean, night: boolean) {
-  if (bitmap && !night) return { radiusX: size * MASK_RADIUS, radiusY: size * MASK_RADIUS, alpha: SHADOW_OPACITY.day }
+  if (bitmap) {
+    const radius = size * CANOPY_SHADOW_SCALE / DIAMETER
+    return { radiusX: radius, radiusY: radius, alpha: SHADOW_OPACITY.day }
+  }
   const scale = size / TREE_REFERENCE_SIZE
   return { radiusX: 14 * scale, radiusY: 7 * scale, alpha: night ? SHADOW_OPACITY.night : SHADOW_OPACITY.ellipse }
+}
+
+function treeShadowCenter(
+  tree: Tree, height: number, baseHeight: number, terrain: TerrainSurface | undefined, projectionScale: number,
+): Vector2 {
+  return terrain
+    ? projectSunShadowOntoTerrain(tree, baseHeight + height, terrain, projectionScale).point
+    : projectSunShadow(tree, height, projectionScale)
+}
+
+function treeInView(
+  tree: Tree, shadow: Vector2, shade: Pick<TreePrimitive, 'radiusX' | 'radiusY'>, bounds: TreeViewBounds, bitmap: boolean,
+): boolean {
+  const extent = scenerySquareHalfExtent(TREE_SIZE / DIAMETER, tree)
+  const maskExtent = extent * CANOPY_SHADOW_SCALE
+  return intersectsEllipse(tree.x, tree.y, extent, extent, bounds) || intersectsEllipse(
+    shadow.x, shadow.y, bitmap ? maskExtent : shade.radiusX, bitmap ? maskExtent : shade.radiusY, bounds,
+  )
 }
 
 /**
@@ -94,6 +118,7 @@ export function buildTreePresentation(
 ): readonly TreePrimitive[] {
   const colors = night ? TREE_COLORS.night : TREE_COLORS.day
   const shadowScale = night ? NIGHT_PROJECTION : 1
+  const projectedBitmapShadow = bitmapShadow && !night
   const shadows: TreePrimitive[] = []
   const canopies: TreePrimitive[] = []
   const highlights: TreePrimitive[] = []
@@ -104,32 +129,12 @@ export function buildTreePresentation(
     const rotation = sceneryRotation(tree)
     const orientation = treeOrientation(tree, rotation, artworkFor)
     const baseHeight = terrainSurface?.heightAt(tree) ?? 0
-    const shadow = terrainSurface
-      ? projectSunShadowOntoTerrain(
-          tree,
-          baseHeight + TREE_CANOPY_HEIGHT * factor,
-          terrainSurface,
-          shadowScale,
-        ).point
-      : projectSunShadow(tree, TREE_CANOPY_HEIGHT * factor, shadowScale)
-    const shade = treeShade(size, bitmapShadow, night)
-    // Include the scaled canopy and projected shadow in the culling bounds.
-    const extent = scenerySquareHalfExtent(TREE_SIZE / 2, tree)
-    const canopyVisible = !viewBounds || intersectsEllipse(
-      tree.x,
-      tree.y,
-      extent,
-      extent,
-      viewBounds,
-    )
-    const shadowVisible = !viewBounds || intersectsEllipse(
-      shadow.x,
-      shadow.y,
-      shade.radiusX,
-      shade.radiusY,
-      viewBounds,
-    )
-    if (!canopyVisible && !shadowVisible) continue
+    // The opaque lower branches start close to the trunk, so the visible
+    // silhouette overlaps the crown footprint while casting down-sun.
+    const height = projectedBitmapShadow ? size * CANOPY_SHADOW_RELIEF : TREE_CANOPY_HEIGHT * factor
+    const shadow = treeShadowCenter(tree, height, baseHeight, terrainSurface, shadowScale)
+    const shade = treeShade(size, projectedBitmapShadow, night)
+    if (viewBounds && !treeInView(tree, shadow, shade, viewBounds, projectedBitmapShadow)) continue
     shadows.push({
       layer: 'shadow',
       x: shadow.x,
@@ -181,12 +186,14 @@ const MAX_GPU_TREE_BATCH = 512
 const ORIGINAL_CANOPY_TINT = 0xffffff
 const TREE_TINT_SALT = 0x7aee
 const LEAF_TINTS = {
-  spring: Object.values({ original: ORIGINAL_CANOPY_TINT, fresh: 0xf5fff0, pale: 0xe6f0e9, cool: 0xeef6ff, warm: 0xfff6e8 }),
-  summer: Object.values({ original: ORIGINAL_CANOPY_TINT, fresh: 0xefffed, olive: 0xe1ead8, cool: 0xd9f2f8, warm: 0xfff1dc, shade: 0xdce8d8 }),
-  autumn: Object.values({ original: ORIGINAL_CANOPY_TINT, gold: 0xffffe8, ember: 0xf1ded7, cool: 0xe6e6f5, warm: 0xffebdc }),
+  spring: Object.values({ original: ORIGINAL_CANOPY_TINT, fresh: 0xe5f7ea, pale: 0xe2e8cc, cool: 0xcfe5f2, warm: 0xffebce }),
+  summer: Object.values({ original: ORIGINAL_CANOPY_TINT, fresh: 0xe8f9e3, olive: 0xe6e4b9, cool: 0xc9e6f0, warm: 0xffebc9, shade: 0xd1ded4 }),
+  autumn: Object.values({ original: ORIGINAL_CANOPY_TINT, gold: 0xf6f3dd, ember: 0xe9d1c5, cool: 0xd9e3f2, warm: 0xf7e5d3 }),
   winter: Object.values({ original: ORIGINAL_CANOPY_TINT, cool: 0xf5f7fa, warm: 0xf3f1ee, shade: 0xeceff3 }),
 }
 const MUTED_TINTS = Object.values({ original: ORIGINAL_CANOPY_TINT, cool: 0xf7f9fb, warm: 0xf8f5f1, shade: 0xeff2f4 })
+const CHANNEL = { mask: 0xff, red: 16, green: 8 }
+const SHADED_FOLIAGE = { red: .20, green: .14, blue: .08 }
 
 /** World-anchored foliage grading, computed only while building race GPU
  * members. Restrained multiplication keeps the authored seasonal artwork,
@@ -200,9 +207,35 @@ export function raceTreeCanopyTint(
   return palette[Math.floor(treeAppearanceRandom(tree, TREE_TINT_SALT) * palette.length)] ?? ORIGINAL_CANOPY_TINT
 }
 
-/** SpriteGPULayer already packs these four tint values alongside each member. */
-function uniformCanopyTint(tint: number) {
-  return { tintTopLeft: tint, tintTopRight: tint, tintBottomLeft: tint, tintBottomRight: tint }
+type CanopyLighting = Pick<Phaser.Types.GameObjects.SpriteGPULayer.Member,
+  'tintTopLeft' | 'tintTopRight' | 'tintBottomLeft' | 'tintBottomRight'>
+
+function shadeCanopyTint(tint: number, projection: number): number {
+  const shade = Math.max(0, projection) / Math.SQRT2
+  const red = Math.round((tint >> CHANNEL.red) * (1 - SHADED_FOLIAGE.red * shade))
+  const green = Math.round(((tint >> CHANNEL.green) & CHANNEL.mask) * (1 - SHADED_FOLIAGE.green * shade))
+  const blue = Math.round((tint & CHANNEL.mask) * (1 - SHADED_FOLIAGE.blue * shade))
+  return (red << CHANNEL.red) | (green << CHANNEL.green) | blue
+}
+
+/** Shade the down-sun side, compensating for the authored sprite rotation.
+ * The native layer already stores four corner tints per member. */
+function raceTreeCanopyLighting(tree: TreePrimitive, night: boolean, material: SurfaceWeathering): CanopyLighting {
+  const tint = raceTreeCanopyTint(tree, night, material)
+  if (night || material === 'snow') {
+    return { tintTopLeft: tint, tintTopRight: tint, tintBottomLeft: tint, tintBottomRight: tint }
+  }
+  const angle = tree.rotation ?? 0
+  const { x, y } = WORLD_LIGHTING.sunShadowDirection
+  const cos = Math.cos(angle), sin = Math.sin(angle)
+  const localX = x * cos + y * sin
+  const localY = y * cos - x * sin
+  return {
+    tintTopLeft: shadeCanopyTint(tint, -localX - localY),
+    tintTopRight: shadeCanopyTint(tint, localX - localY),
+    tintBottomLeft: shadeCanopyTint(tint, -localX + localY),
+    tintBottomRight: shadeCanopyTint(tint, localX + localY),
+  }
 }
 
 /** Immutable race canopies: one native GPU batch per bounded chunk. */
@@ -210,12 +243,12 @@ export function renderStaticTreeCanopies(
   scene: Phaser.Scene,
   texture: string,
   width: number,
-  { height, depth, canopies, frameFor = () => '__BASE', tintFor }: {
+  { height, depth, canopies, frameFor = () => '__BASE', lightingFor }: {
     height: number
     depth: number
     canopies: readonly TreePrimitive[]
     frameFor?: ((tree: TreePrimitive) => string) | undefined
-    tintFor?: ((tree: TreePrimitive) => number) | undefined
+    lightingFor?: ((tree: TreePrimitive) => CanopyLighting) | undefined
   },
 ): void {
   for (let start = 0; start < canopies.length; start += MAX_GPU_TREE_BATCH) {
@@ -226,7 +259,7 @@ export function renderStaticTreeCanopies(
         x: tree.x, y: tree.y, frame: frameFor(tree),
         originX: 0.5, originY: 0.5, scaleX: tree.radiusX * 2 / width, scaleY: tree.radiusY * 2 / height,
         rotation: tree.rotation ?? 0, ...(tree.alpha === 1 ? {} : { alpha: tree.alpha }),
-        ...(tintFor ? uniformCanopyTint(tintFor(tree)) : {}),
+        ...lightingFor?.(tree),
       })
     }
   }
@@ -239,12 +272,12 @@ function renderStaticTreePresentation(
   graphics: Phaser.GameObjects.Graphics,
   canopyGraphics: Phaser.GameObjects.Graphics,
   texture: string,
-  { atlas, bitmap, primitives, frameFor, shadowTexture, tintFor }: {
+  { atlas, bitmap, primitives, frameFor, shadowTexture, lightingFor }: {
     atlas: SceneryAtlasSource | undefined
     bitmap: MeadowBitmapArt['tree'] | undefined
     primitives: readonly TreePrimitive[]
     frameFor: (item: TreePrimitive) => string
-    tintFor: (item: TreePrimitive) => number
+    lightingFor: (item: TreePrimitive) => CanopyLighting
     shadowTexture?: string | undefined
   },
 ): void {
@@ -262,7 +295,7 @@ function renderStaticTreePresentation(
   renderStaticTreeCanopies(graphics.scene, texture,
     atlas ? SCENERY_SPRITE_SIZE : bitmap?.width ?? SCENERY_SPRITE_SIZE,
     { height: atlas ? SCENERY_SPRITE_SIZE : bitmap?.height ?? SCENERY_SPRITE_SIZE,
-    depth: canopyGraphics.depth + CANOPY_DEPTH_OFFSET, canopies: primitives.filter(item => item.layer === 'canopy'), frameFor, tintFor })
+    depth: canopyGraphics.depth + CANOPY_DEPTH_OFFSET, canopies: primitives.filter(item => item.layer === 'canopy'), frameFor, lightingFor })
 }
 
 function renderDynamicTreePresentation(
@@ -346,15 +379,17 @@ function registerTreeTextures(
   return { texture, shadowTexture }
 }
 
-function legacyTreeBitmap(environment: TrackEnvironmentId, night: boolean) {
-  return environment === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
+function treeTextureSources(trees: readonly Tree[], environment: TrackEnvironmentId, night: boolean) {
+  const atlas = trees.length ? getSceneryAtlas('tree', night) : undefined
+  const bitmap = !atlas && environment === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
+  return { atlas, bitmap }
 }
 
 export function renderTrees(
   graphics: Phaser.GameObjects.Graphics,
   trees: readonly Tree[],
   night: boolean,
-  { terrainSurface, environment = 'grass', viewBounds, staticGpuBatch = false, canopyGraphics = graphics, material = 'none', artworkFor }: {
+  { terrainSurface, environment = 'grass', viewBounds, staticGpuBatch = false, canopyGraphics = graphics, material = 'none', artworkFor = raceTreeSpriteKind }: {
     terrainSurface?: TerrainSurface | undefined
     environment?: TrackEnvironmentId | undefined
     viewBounds?: TreeViewBounds | undefined
@@ -366,22 +401,17 @@ export function renderTrees(
 ): void {
   graphics.clear()
   if (canopyGraphics !== graphics) canopyGraphics.clear()
-  const atlas = trees.length ? getSceneryAtlas('tree', night) : undefined
-  const bitmap = atlas ? undefined : legacyTreeBitmap(environment, night)
-  const bitmapShadow = !night && !!atlas
-  const primitives = buildTreePresentation(trees, night, terrainSurface, viewBounds, {
-    bitmapShadow,
-    ...(atlas ? { artworkFor: artworkFor ?? raceTreeSpriteKind } : {}),
-  })
+  const { atlas, bitmap } = treeTextureSources(trees, environment, night)
+  const primitives = buildTreePresentation(trees, night, terrainSurface, viewBounds, atlas && { bitmapShadow: true, artworkFor })
   const hasCanopies = primitives.some(item => item.layer === 'canopy')
   const { texture, shadowTexture } = registerTreeTextures(graphics.scene, {
     hasCanopies, atlas, bitmap, night, material,
   })
-  const frameFor = (item: TreePrimitive) => atlas ? treeArtworkFor(item) : '__BASE'
+  const frameFor = atlas ? treeArtworkFor : () => '__BASE'
   if (texture && staticGpuBatch) {
     renderStaticTreePresentation(graphics, canopyGraphics, texture, {
       atlas, bitmap, primitives, frameFor, shadowTexture,
-      tintFor: item => raceTreeCanopyTint(item, night, material),
+      lightingFor: item => raceTreeCanopyLighting(item, night, material),
     })
     return
   }

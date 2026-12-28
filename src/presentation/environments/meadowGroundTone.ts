@@ -5,9 +5,9 @@ const OCTAVES = [
   { columns: 8, rows: 4, weight: .31, salt: 0x1d3b },
   { columns: 20, rows: 10, weight: .19, salt: 0x42a7 },
 ] as const
-const MOSS = { red: 42, green: 76, blue: 45, opacity: .50 } as const
-const DRY_GRASS = { red: 151, green: 149, blue: 87, opacity: .28 } as const
-const TONE_RANGE = { min: .23, max: .77 } as const
+const MOSS = { red: 19, green: 61, blue: 55, opacity: .50 } as const
+const DRY_GRASS = { red: 167, green: 150, blue: 86, opacity: .28 } as const
+const TONE_RANGE = { min: .19, max: .81 } as const
 
 /** Bake irregular soil/vegetation color differences into the existing ground
  * frames. The diffuse source supplies photographed grass detail; no fake

@@ -528,6 +528,19 @@ describe('automatic checkpoint authoring', () => {
     expect(restored.recoveryCheckpoints).toHaveLength(0)
   })
 
+  it('adds the first automatic checkpoint when stroke spacing crosses ten points at release', () => {
+    const sparse = square.map(point => ({ ...point, x: point.x * 3, y: point.y * 3 }))
+    const finish = (autoCheckpoints: boolean, recoveryCheckpoints: number[]) => {
+      const draft = createEditorState(sparse, [], undefined, EMPTY_TERRAIN, { autoCheckpoints, recoveryCheckpoints })
+      return reduceEditor(draft, { type: 'finalize-draw', startIndex: 0, zoom: 1 })
+    }
+    const automatic = finish(true, [])
+    expect(automatic.points.length).toBeGreaterThan(10)
+    expect(automatic.recoveryCheckpoints).toHaveLength(1)
+    expect(finish(false, []).recoveryCheckpoints).toEqual([])
+    expect(finish(true, [0.25]).recoveryCheckpoints).toEqual([0.25])
+  })
+
   it('keeps legacy tracks in manual mode unless auto checkpoint authoring is enabled', () => {
     let editor = createEditorState([], [], undefined, EMPTY_TERRAIN, { routeKind: 'point-to-point' })
     for (let index = 0; index < 20; index += 1) editor = reduceEditor(editor, { type: 'add-point', point: roadPoint(index) })

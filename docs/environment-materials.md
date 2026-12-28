@@ -29,6 +29,18 @@ path; bridges and authored timing markers are not suppressed. The mask
 omits whole decorative segments rather than clipping individual stroke
 fragments. No physics, track data or per-frame drawing work changes.
 
+### Paved circuit paint
+
+In clear and wet races, the road atlas bakes warm-white edge stripes along
+paved ground sections of closed Meadow and Desert circuits. The stripes join
+along the road ribbon, leave at-grade junctions clear, and sit below curbs and
+authored markings. Split tracks use the existing center markings throughout,
+including the main route, to keep overlapping forks clear of continuous paint.
+Open routes, snow races, city streets, toy roads, dirt and ice use center
+markings. The editor, flyover and vector fallback use their established paint.
+On atlas-backed races without splits, ordinary apex curbs use a darker bevel
+inside the original strip in the existing culled curb batches.
+
 ## Race material fidelity
 
 Base ground swatches are already baked at 256 pixels per 256 world units.
@@ -211,12 +223,11 @@ required.
 
 ### Generated scenery sprites
 
-Five locally bundled transparent WebP sheets contain 88 independently
-authored 256px cells: four appearances for each of the 18 scenery kinds,
-plus four canopies for each of the four tree seasons. Each prop's original
-artwork remains the first cell. The other three are distinct silhouettes,
-materials or construction, not palette swaps. All sheets use eight columns
-and transparent gutters. Boot validates dimensions before making artwork
+Six locally bundled transparent WebP sheets contain 96 authored 256px cells.
+Five eight-column sheets cover the four appearances of each of 18 prop kinds
+and four tree seasons. A four-column sheet adds rear and side elevations for
+each house. The two sides share a horizontally mirrored painting. Every
+cell includes a transparent gutter. Boot validates dimensions before making artwork
 available to the editor, race and flyover. Lossy RGB compression and full
 alpha preserve sharp edges while reducing the packaged atlas size.
 
@@ -228,14 +239,32 @@ edit it independently, including returning to Random. Tap empty ground or
 close to resume the brush. Reset restores size and orientation while keeping
 the appearance. Switching tree season uses the corresponding canopy number.
 
+The dashed outline and pin mark the variation a placed Random item is using.
+Tap it to keep that look when moving. **Copy** captures that exact artwork,
+direction, rotation, size and tree season without editing the source. Tap
+empty ground to stamp each copy in a separate undo step. Tap an existing item
+to inspect it, or choose **Done** to resume the previous brush. Copy mode is
+temporary and never goes into a saved track.
+
+New Random trees, shrubs and flowers vary from 90% to 110% size in 5% steps
+and tilt by up to 15 degrees. Random cacti vary in size and flip horizontally.
+These transforms use separate deterministic placement samples. They are
+authored once. Moving, pinning or changing the season keeps the transform.
+Fixed brushes and copies skip this step.
+
 The optional integer `variant` on an authored tree or prop ranges from 1 to 4.
 Random omits the field, so existing tracks keep their artwork selection.
-The authored decoder validates it separately from the race decoder. Missing
+A city house can also carry an optional `facing` of `north`, `east`, `south`
+or `west` for its front door. Other prop kinds ignore this field on import.
+The authored decoder validates appearance separately from the race decoder. Missing
 or malformed values use Random. Older clients can omit the field on resave.
 An appearance change preserves the creator ghost. Signed rematches display
 the signed artwork, including when the owner has since chosen another frame.
-Variant choices stay outside the existing inbox course ID. Signed bytes
-still cover the choice and an explicit imported variant must match them.
+Appearance stays outside the existing inbox course ID. Signed bytes
+still cover each choice and explicit imported values must match them.
+When racing an identical verified Discover publication saved by an older
+client, missing appearance is restored for the race without rewriting its
+read-only library entry.
 
 City props, cacti, rock spires, blocks, teddy bears, dinosaurs and the standing
 crayon set stay upright as the camera turns. **Flip** changes their horizontal
@@ -243,6 +272,15 @@ facing, stored as 0° or 180°. Existing rotations from 90° inclusive to 270°
 exclusive display mirrored without rewriting the saved angle. Overhead artwork
 including canopies, books and loose crayons keeps full rotation. Orientation
 uses the resolved frame, including a Random selection during a drag.
+
+For houses the camera button keeps the original always-front behavior.
+Door arrows anchor an entrance to a map direction. The editor uses north up.
+The race and flyover select the nearest elevation as the camera turns,
+with a five-degree margin on either side of a diagonal to suppress flicker.
+Only the arrows control left and right views. Flip mirrors front and rear art.
+The two lighting sheets and matching daylight masks are prepared on the
+first race render for tracks with directed houses. Static puddles reflect
+the authored map view throughout a race.
 
 Editor, race and flyover share the same visible-scenery render plan.
 Authored props and trees paint above the road surface and lane stripes, so
@@ -415,7 +453,7 @@ All materials together share a maximum of 48 active 256-world-unit chunks, at 25
 
 ## Automatic roadside turn signs
 
-Race scenes derive direction-specific warning boards from the canonical sampled road path at creation, replacing the previous DOM turn arrow. The presentation-only detector groups sustained heading changes of at least 30 degrees and classifies curves, corners, hairpins and closely spaced opposite turns. It tries positions before each bend on either verge, rejects road overlap (including disconnected road arms), sampled wet or elevated ground, authored scenery, trees, lamps and overlapping signs. If no location is available, omit the board. Boards are 40 world units wide, oriented with the approach tangent and painted once into culled static graphics batches. They do not alter track files, collision, scoring, replay, AI or multiplayer data. No sign is generated per frame. Device review must confirm readable arrows and sufficient approach distance on small mobile screens in both directions and at night. The placement is conservative and may omit signs on crowded or short approaches.
+Race scenes derive direction-specific warning boards from the canonical sampled road path at creation, replacing the previous DOM turn arrow. The presentation-only detector groups sustained heading changes of at least 30 degrees and classifies curves, corners, hairpins and closely spaced opposite turns. It tries positions before each bend on either verge, rejects road overlap (including disconnected road arms), sampled wet or elevated ground, authored scenery, trees, lamps and overlapping signs. If no location is available, omit the board. Boards are 40 world units wide and follow the approach tangent. A race with signs builds one padded 256 × 256 sheet of four arrows, mirrors each left turn and culls nearby images as a group. The scene releases the sheet at shutdown. They do not alter track files, collision, scoring, replay, AI or multiplayer data. No sign is generated per frame. Device review must confirm readable arrows and sufficient approach distance on small mobile screens in both directions and at night. The placement is conservative and may omit signs on crowded or short approaches.
 
 ## Ground and road artwork
 
@@ -425,9 +463,9 @@ Medium and High draw the full ground tile every 256 world units. Race roads shar
 
 ## Daylight and contact shadows
 
-Existing tracks pick up the lighting pass automatically. At artwork load, each environment grades its daytime ground and road materials. Meadow's ground uses a muted warm-neutral grade; water, sand and roads retain their separate finishes. The road shading goes across the strip so it follows bends without a seam at the end of a repeat. Night uses its existing tint over the new road finish. The Medium and High daytime race ground bake warms sun-facing normals and cools shaded ones.
+Existing tracks pick up the lighting pass automatically. At artwork load, each environment grades its daytime ground and road materials. Meadow combines cool moss and dry yellow grass on the ground. Water, sand and roads retain their separate finishes. The road shading goes across the strip so it follows bends without a seam at the end of a repeat. Night uses its existing tint over the new road finish. The Medium and High daytime race ground bake warms sun-facing normals and cools shaded ones.
 
-Phaser reuses the source silhouettes of all 88 scenery frames. Each environment and the shared trees get one lazy, softly filtered 48px mask per frame; all five sheets together use 792 KiB of raw RGBA pixels, excluding backing canvases and driver overhead. Two pooled quads per visible prop replace its daytime ellipse. Trees retain their existing terrain projection and separate static batch per 512 canopies in WebGL races. The restrained seasonal tint and the stable artwork choice remain independent. The selected frame is used for the canopy or prop, its matching shadow, weather and wet reflection. Because every family already has four distinct frames, snowfall now bakes a distinct deposit into each cell instead of replicating whole atlases four times. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview. When the heading changes, Phaser counter-rotates only the cached upright images and their daylight masks. This adds no draw calls. Night contact shadows and the wet reflection bake remain in world space. Collisions and simulation RNG are unchanged. Original color sheets total 22 MiB of decoded RGBA; only used sheets get GPU textures and baked lighting. Canvas crops are capped at 40 cells, and scene shutdown releases registered atlas textures.
+Phaser reuses the source silhouettes of all 96 scenery frames. Each environment and the shared trees get one lazy, softly filtered 48px mask per frame. All six sheets together use 864 KiB of raw RGBA pixels, excluding backing canvases and driver overhead. Two pooled quads per visible prop replace its daytime ellipse. Trees retain their existing terrain projection and separate static batch per 512 canopies in WebGL races. The restrained seasonal tint and the stable artwork choice remain independent. Each daylight crown shades the two corners facing away from the sun in world space, accounting for sprite rotation. Snow and night retain uniform corner colors. The selected frame is used for the canopy or prop, its matching shadow, weather and wet reflection. Because every family already has four distinct frames, snowfall now bakes a distinct deposit into each cell instead of replicating whole atlases four times. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview. Between changes of elevation, Phaser counter-rotates only the cached upright images and their daylight masks. Night contact shadows and the wet reflection bake remain in world space. Collisions and simulation RNG are unchanged. Original color sheets total 24 MiB of decoded RGBA. Only used sheets get GPU textures and baked lighting. Canvas crops are capped at 40 cells, and scene shutdown releases registered atlas textures.
 
 No new authored placements, physics, track fields or gameplay lights are required. Revert the presentation changes to roll back. Compare matched daytime races at Medium on a 120 Hz device, including sparse desert and dense city tracks. Inspect frame intervals during camera movement as well as first-load costs.
 

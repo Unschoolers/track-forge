@@ -523,6 +523,37 @@ describe('AppController', () => {
     expect(trackStore.save).toHaveBeenCalledOnce()
   })
 
+  it('opens a mixed-version marketplace copy with missing scenery appearance restored for the race', async () => {
+    const { controller, trackStore } = setupMarketplace()
+    onTestFinished(() => controller.destroy())
+    const tree = { x: 200, y: 230, season: 'winter', variant: 2 } as const
+    const house = { kind: 'city-house', x: 400, y: 430, facing: 'east', variant: 4, scale: 0.9 } as const
+    const source: Track = {
+      ...createStarterTrack(asTrackId('market-appearance'), 1),
+      environmentId: 'cityscape', trees: [tree], scenery: [house, { ...house, x: 600 }],
+      creatorChallenge: { car: 'blue', laps: 1, time: 5, frames: [
+        { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+        { t: 5, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+      ] },
+    }
+    const content = await nearbyTestSigner()(source)
+    const explicitHouse = { ...house, x: 600, variant: 1, facing: 'west' } as const
+    const stored: Track = {
+      ...source, id: asTrackId('installed-market-copy'), name: 'Existing copy', origin: 'imported',
+      signedSource: content, shortCode: 'A0Z19', raceRevision: 12, createdAt: 12, updatedAt: 20,
+      trees: [{ x: tree.x, y: tree.y, season: tree.season }],
+      scenery: [{ kind: house.kind, x: house.x, y: house.y, scale: house.scale }, explicitHouse],
+    }
+    trackStore.tracks.set(stored.id, stored)
+    controller.dispatch({ type: 'open-track-market' })
+    await controller.importMarketplaceTrack({ content, owner: 'market-owner', epoch: 4, isCurrent: () => true, shortCode: 'A0Z19', intent: 'race' })
+
+    expect(controller.snapshot().overlay.type).toBe('race-setup')
+    expect(controller.snapshot().currentTrack).toEqual({ ...stored, trees: [tree], scenery: [house, explicitHouse] })
+    expect(trackStore.find(stored.id)).toBe(stored)
+    expect(trackStore.save).not.toHaveBeenCalled()
+  })
+
   it('does not navigate into a community race after the marketplace closes during a save', async () => {
     const { controller, trackStore } = setupMarketplace()
     onTestFinished(() => controller.destroy())
@@ -2519,6 +2550,80 @@ describe('AppController', () => {
 })
 
 describe('scenery persistence', () => {
+  it('keeps the copy brush ephemeral while a stamped house participates in draft undo', () => {
+    const prop = { kind: 'city-house', x: 100, y: 100, facing: 'east', variant: 1 } as const
+    const original = {
+      ...createStarterTrack(asTrackId('copy-brush'), 1), environmentId: 'cityscape' as const, scenery: [prop],
+    }
+    const { controller, trackStore } = setup(original)
+    try {
+      controller.dispatch({ type: 'open-editor' })
+      controller.dispatch({ type: 'set-editor-tool', tool: 'tree' })
+      controller.dispatch({ type: 'select-editor-scenery', target: { type: 'prop', index: 0 } })
+      const beforeCopy = controller.snapshot()
+      controller.dispatch({ type: 'set-editor-scenery-copy', copy: prop })
+      expect(controller.snapshot().editorUi).toMatchObject({ selectedScenery: null, sceneryCopy: prop })
+      expect(controller.snapshot().editor).toBe(beforeCopy.editor)
+      expect(controller.snapshot().currentTrack).toBe(beforeCopy.currentTrack)
+      const stamped = { ...prop, x: 400, y: 400 }
+      controller.dispatch({ type: 'editor', command: { type: 'add-scenery-prop', prop: stamped } })
+      expect(controller.snapshot().currentTrack?.scenery).toEqual([prop, stamped])
+      controller.dispatch({ type: 'editor', command: { type: 'undo' } })
+      expect(controller.snapshot().currentTrack?.scenery).toEqual([prop])
+      controller.dispatch({ type: 'set-editor-scenery-copy', copy: null })
+      expect(controller.snapshot().editorUi).not.toHaveProperty('sceneryCopy')
+      expect(trackStore.save).not.toHaveBeenCalled()
+    } finally {
+      controller.destroy()
+    }
+  })
+
+  it('clears the copy brush only after confirming a draft discard', () => {
+    const prop = { kind: 'city-house', x: 100, y: 100, facing: 'east' } as const
+    const original = {
+      ...createStarterTrack(asTrackId('copy-brush-discard'), 1), environmentId: 'cityscape' as const, scenery: [],
+    }
+    const { controller, trackStore } = setup(original)
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'set-editor-tool', tool: 'tree' })
+    controller.dispatch({ type: 'set-editor-scenery', choice: 'city-house', variant: 2 })
+    controller.dispatch({ type: 'editor', command: { type: 'add-scenery-prop', prop } })
+    controller.dispatch({ type: 'select-editor-scenery', target: { type: 'prop', index: 0 } })
+    controller.dispatch({ type: 'set-editor-scenery-copy', copy: prop })
+
+    controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    expect(controller.snapshot().overlay.type).toBe('editor-exit')
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'cancel' })
+    expect(controller.snapshot().editorUi.sceneryCopy).toBe(prop)
+
+    controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'discard' })
+    expect(controller.snapshot()).toMatchObject({
+      currentTrack: { id: original.id, scenery: [] },
+      overlay: { type: 'track-library', purpose: 'edit' },
+      editorUi: { sceneryChoice: 'city-house', sceneryVariant: 2 },
+    })
+    expect(controller.snapshot().editorUi).not.toHaveProperty('sceneryCopy')
+    expect(trackStore.save).not.toHaveBeenCalled()
+  })
+
+  it('clears the copy brush when reopening the same saved track', () => {
+    const tree = { x: 100, y: 100, season: 'winter' } as const
+    const original = { ...createStarterTrack(asTrackId('copy-brush-reload'), 1), trees: [tree] }
+    const { controller } = setup(original)
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'set-editor-tool', tool: 'tree' })
+    controller.dispatch({ type: 'select-editor-scenery', target: { type: 'tree', index: 0 } })
+    controller.dispatch({ type: 'set-editor-scenery-copy', copy: tree })
+    controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    expect(controller.snapshot().editorUi.sceneryCopy).toBe(tree)
+    controller.dispatch({ type: 'select-track-for-edit', id: original.id })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', currentTrack: { id: original.id, trees: [tree] } })
+    expect(controller.snapshot().editorUi).not.toHaveProperty('sceneryCopy')
+  })
+
   it('preserves authored scenery through environment changes and undo/redo before an explicit save', () => {
     const original = createStarterTrack(asTrackId('theme-round-trip'), 1)
     const { controller, trackStore } = setup(original)

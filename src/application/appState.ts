@@ -17,7 +17,7 @@ import type { CarId } from '@/domain/model'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import type { ScenerySelection, SceneryVariant } from '@/domain/track/sceneryTransform'
 import { sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
-import type { SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import type { SceneryProp, SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TimeMedal } from '@/application/race/raceRecords'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { CircuitCup, CupProgress, CupMenuView } from '@/application/race/circuitCup'
@@ -31,7 +31,7 @@ import type {
 /** Application navigation state; host adapters consume this instead of owning it. */
 export type AppMode = 'home' | 'editor' | 'race'
 import type { WeatherId } from '@/domain/race/weather'
-import type { CreatorGhostChallenge, LightingMode, RoadStructure, Track, TrackId } from '@/domain/model'
+import type { CreatorGhostChallenge, LightingMode, RoadStructure, Track, TrackId, Tree } from '@/domain/model'
 import type {
   EditorCommandRejection,
 } from '@/domain/editor/editorConstraints'
@@ -189,6 +189,7 @@ export interface EditorUiState {
   readonly decoration?: RoadDecorationBrush
   readonly sceneryChoice?: EditorSceneryChoice
   readonly sceneryVariant?: SceneryVariant
+  readonly sceneryCopy?: Tree | SceneryProp
   readonly tool: EditorTool
   readonly surface: EditorSurface
   readonly structure: RoadStructure
@@ -318,6 +319,7 @@ export type AppCommand =
   | { readonly type: 'select-editor-scenery'; readonly target: ScenerySelection | null }
   | { readonly type: 'preview-scenery-rotation'; readonly target: ScenerySelection; readonly rotation: number | null }
   | { readonly type: 'set-editor-scenery'; readonly choice: EditorSceneryChoice; readonly variant?: SceneryVariant }
+  | { readonly type: 'set-editor-scenery-copy'; readonly copy: Tree | SceneryProp | null }
   | { readonly type: 'set-split-status'; readonly status: NonNullable<EditorUiState['splitStatus']> }
   | { readonly type: 'request-split-action'; readonly action: 'remove' | 'cancel' }
   | { readonly type: 'set-editor-tool'; readonly tool: EditorTool }

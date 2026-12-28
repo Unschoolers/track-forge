@@ -530,6 +530,25 @@ describe('DomUiHost', () => {
     expect(document.activeElement).toBe(focusVisible ? replacement : document.body)
   })
 
+  it('keeps keyboard focus on Done while stamping, then in the active brush', () => {
+    const { root, host, update } = setup('editor')
+    document.body.append(root)
+    onTestFinished(() => { host.destroy(); root.remove() })
+    const initial = snapshot('editor')
+    const tree = { x: 10, y: 30, variant: 3 } as const
+    const editorUi: AppSnapshot['editorUi'] = { ...initial.editorUi, tool: 'tree', sceneryChoice: 'tree' }
+    const state = { ...initial, editor: { ...initial.editor, trees: [tree] }, editorUi }
+    update({ ...state, editorUi: { ...editorUi, selectedScenery: { type: 'tree', index: 0 } } })
+    requireFixture(root.querySelector<HTMLButtonElement>('[data-action="scenery-copy"]')).focus()
+    const copying = { ...state, editorUi: { ...editorUi, sceneryCopy: tree } }
+    update(copying)
+    expect(document.activeElement).toBe(root.querySelector('[data-action="scenery-copy-done"]'))
+    update({ ...copying, editor: { ...state.editor, trees: [tree, { ...tree, x: 100 }] } })
+    expect(document.activeElement).toBe(root.querySelector('[data-action="scenery-copy-done"]'))
+    update(state)
+    expect(document.activeElement).toBe(root.querySelector('[data-action="scenery-tree"]'))
+  })
+
   it('returns focus to the placement brush after closing the scenery inspector with the keyboard', () => {
     const { root, host, port, update } = setup('editor')
     document.body.append(root)

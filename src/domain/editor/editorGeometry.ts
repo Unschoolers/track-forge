@@ -156,16 +156,17 @@ export function appendDrawPoint(
   position: Vector2,
   surface: EditorSurface,
   zoom: number,
+  options?: { readonly keepLast: boolean; readonly includeEndpoint: boolean },
 ): readonly TrackPoint[] {
   const safeZoom = Math.max(0.01, zoom)
   const last = points.at(-1)
   const nextSurface = surfaceForIndex(surface, points.length)
   if (!last) return [{ ...position, surface: nextSurface }]
   const minimumGap = EDITOR_LIMITS.drawGapScreenPixels / safeZoom
-  if (distance(position, last) <= minimumGap) return points
+  if (distance(position, last) <= (options?.includeEndpoint ? 0 : minimumGap)) return points
 
   const previous = points.at(-2)
-  if (previous) {
+  if (previous && !options?.keepLast) {
     const firstAngle = Math.atan2(
       last.y - previous.y,
       last.x - previous.x,
@@ -307,16 +308,21 @@ export function planPointInsertion(
   }
 }
 
+export function circuitWithinSnapRange(points: readonly TrackPoint[]): boolean {
+  const first = points[0]
+  const last = points.at(-1)
+  return points.length >= EDITOR_LIMITS.minimumPoints && Boolean(first && last && distance(first, last) < EDITOR_LIMITS.closeDistance)
+}
+
 export function normalizeClosedLoop(
   points: readonly TrackPoint[],
 ): readonly TrackPoint[] {
-  if (points.length < EDITOR_LIMITS.minimumPoints) return points
   const first = points[0]
   const last = points.at(-1)
   if (
     !first ||
     !last ||
-    distance(first, last) >= EDITOR_LIMITS.closeDistance ||
+    !circuitWithinSnapRange(points) ||
     (first.x === last.x && first.y === last.y)
   ) {
     return points

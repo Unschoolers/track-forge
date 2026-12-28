@@ -26,7 +26,7 @@ describe('daytime prop shadows', () => {
     expect(book.x).toBeLessThan(teddy.x)
   })
 
-  it('keeps all five shared RGBA shadow sheets under one MiB together', () => {
+  it('keeps all six shared RGBA shadow sheets under one MiB together', () => {
     const cells = SCENERY_ATLASES.reduce((count, atlas) =>
       count + atlas.columns * Math.ceil(atlas.kinds.length / atlas.columns), 0)
     expect(cells * SHADOW_FRAME_SIZE ** 2 * 4).toBeLessThan(1024 ** 2)
@@ -35,7 +35,7 @@ describe('daytime prop shadows', () => {
 
 describe('baked daytime material balance', () => {
   it.each([
-    ['grass', 'rgba(129,119,96,.30)'],
+    ['grass', 'rgba(67,107,102,.36)'],
     ['desert', 'rgba(255,184,100,.10)'],
     ['cityscape', 'rgba(147,164,183,.24)'],
     ['kids-room', 'rgba(22,29,75,.28)'],

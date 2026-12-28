@@ -1,3 +1,4 @@
+import { HouseView } from '@/presentation/environments/houseView'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Vector2 } from '@/domain/model'
@@ -29,17 +30,20 @@ function previewProps(props: readonly SceneryProp[], preview: SceneryPreview) {
 
 /** Caches an overscanned world-space window until its tile boundary changes. */
 export class SceneryRenderer {
+  private readonly houses = new HouseView()
   private key = ''
   private props: readonly SceneryProp[] | undefined
   private readonly shadows: Phaser.GameObjects.Image[] = []
   private readonly sprites: Phaser.GameObjects.Image[] = []
   private readonly uprightSprites: Phaser.GameObjects.Image[] = []
   private uprightRotation = 0
+  private warmedNight?: boolean
 
   constructor(private readonly graphics: Phaser.GameObjects.Graphics, private readonly resolveBitmap: SceneryBitmapResolver = resolveAtlas,
     private readonly foreground?: Phaser.GameObjects.Graphics, private readonly material: SurfaceWeathering = 'none') {}
 
-  render(view: GroundViewport, environmentId: TrackEnvironmentId, props: readonly SceneryProp[], night: boolean, preview?: SceneryPreview): void {
+  render(view: GroundViewport, environmentId: TrackEnvironmentId, source: readonly SceneryProp[], night: boolean, preview?: SceneryPreview): void {
+    const props = this.houses.project(source, view.rotation)
     const bounds = groundViewportBounds(view)
     const left = Math.floor(bounds.left / GROUND_TILE_SIZE) - 1
     const top = Math.floor(bounds.top / GROUND_TILE_SIZE) - 1
@@ -51,6 +55,7 @@ export class SceneryRenderer {
       this.updateUprightRotation(0 - view.rotation)
       return
     }
+    this.warmHouseViews(night)
     const { shown, appearanceFor } = preview ? previewProps(props, preview) : { shown: props, appearanceFor: sceneryPropSpriteKind }
     const silhouettes = !night && this.resolveBitmap === resolveAtlas
     const plan = buildSceneryRenderPlan(environmentId, shown, night ? 'night' : 'day', { bounds: {
@@ -68,6 +73,20 @@ export class SceneryRenderer {
     this.renderSprites(plan.sprites, night)
     this.key = key
     this.props = props
+  }
+
+  // Prepare both sheets during race setup, even if only the front is visible.
+  // Otherwise the first corner can trigger a synchronous lighting bake.
+  private warmHouseViews(night: boolean): void {
+    if (!this.foreground || !this.houses.hasDirections || this.warmedNight === night || this.resolveBitmap !== resolveAtlas) return
+    const scene = this.graphics.scene
+    for (const frame of ['city-house', 'city-house-side-1'] as const) {
+      const atlas = getSceneryAtlas(frame, night)
+      if (!atlas) return
+      registerSceneryFrame(scene, frame, night, this.material)
+      if (!night) registerShadowAtlas(scene, atlas)
+    }
+    this.warmedNight = night
   }
 
   private updateUprightRotation(rotation: number): void {

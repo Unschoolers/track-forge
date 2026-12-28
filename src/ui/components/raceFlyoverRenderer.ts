@@ -1,3 +1,4 @@
+import { HouseView } from '@/presentation/environments/houseView'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
@@ -314,6 +315,8 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
   const night = lighting === 'night'
   const treeFallback = environmentId === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
   const props = track.scenery ?? []
+  const houses = new HouseView()
+  let visibleProps = props
   let sceneryWindow = ''
   let scenery = buildSceneryRenderPlan(environmentId, [], lighting, { bounds: { left: 0, top: 0, right: 0, bottom: 0 } })
   const treeStride = Math.max(1, Math.ceil(track.trees.length / 350))
@@ -328,9 +331,11 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
     const top = Math.floor((player.y - radius) / GROUND_TILE_SIZE)
     const bottom = Math.ceil((player.y + radius) / GROUND_TILE_SIZE)
     const window = `${left}:${top}:${right}:${bottom}`
-    if (window !== sceneryWindow) {
+    const projected = houses.project(props, rotation)
+    if (window !== sceneryWindow || visibleProps !== projected) {
+      visibleProps = projected
       sceneryWindow = window
-      scenery = buildSceneryRenderPlan(environmentId, props, lighting, { bounds: {
+      scenery = buildSceneryRenderPlan(environmentId, projected, lighting, { bounds: {
         left: left * GROUND_TILE_SIZE, right: right * GROUND_TILE_SIZE,
         top: top * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
       }, resolveBitmap: undefined, isForeground: undefined, includeContactShadows: false })

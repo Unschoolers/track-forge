@@ -1,5 +1,6 @@
 import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot, type EditorUiState } from '@/application/appState'
 import type { EditorSession } from '@/application/editor/editorSession'
+import { clearSceneryCopy } from '@/application/editor/editorUiReducer'
 import type { EditorCommand } from '@/domain/editor/editorState'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
@@ -55,7 +56,7 @@ function isReadOnlyEditor(state: AppSnapshot): boolean {
   return state.mode === 'editor' && isSharedTrack(state.currentTrack)
 }
 
-function scenerySelectionUnavailable(previous: AppSnapshot, state: AppSnapshot, tool: EditorUiState['tool'], readOnly: boolean): boolean {
+function sceneryContextChanged(previous: AppSnapshot, state: AppSnapshot, tool: EditorUiState['tool'], readOnly: boolean): boolean {
   return state.mode !== 'editor' || tool !== 'tree' || readOnly ||
     state.currentTrack?.id !== previous.currentTrack?.id || state.editor.environmentId !== previous.editor.environmentId
 }
@@ -83,8 +84,9 @@ export function normalizeEditorPresentation(previous: AppSnapshot, state: AppSna
     (editorUi.tool === 'start' && state.editor.routeKind === 'point-to-point')) {
     editorUi = { ...editorUi, tool: 'draw' }
   }
-  if (editorUi.selectedScenery && scenerySelectionUnavailable(previous, state, editorUi.tool, readOnly)) {
-    editorUi = { ...editorUi, selectedScenery: null }
+  if (sceneryContextChanged(previous, state, editorUi.tool, readOnly)) {
+    editorUi = clearSceneryCopy(editorUi)
+    if (editorUi.selectedScenery) editorUi = { ...editorUi, selectedScenery: null }
   }
   editorUi = normalizeSceneryBrush(editorUi, previous.editor.environmentId, state.editor.environmentId)
   return editorUi === state.editorUi ? state : { ...state, editorUi }

@@ -1,10 +1,11 @@
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp, type SceneryPropKind } from '@/domain/track/trackEnvironment'
-import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
+import { SCENERY_VARIANTS, type HouseFacing, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { Tree, Vector2 } from '@/domain/model'
 import grassUrl from '@/assets/environments/scenery/grass.webp?url&no-inline'
 import desertUrl from '@/assets/environments/scenery/desert.webp?url&no-inline'
 import cityUrl from '@/assets/environments/scenery/cityscape.webp?url&no-inline'
+import housesUrl from '@/assets/environments/scenery/house-views.webp?url&no-inline'
 import kidsUrl from '@/assets/environments/scenery/kids-room.webp?url&no-inline'
 import sharedUrl from '@/assets/environments/scenery/shared.webp?url&no-inline'
 import { createArtCanvas } from './meadowBitmapArt'
@@ -25,10 +26,14 @@ const SCENERY_BITMAP_CACHE_LIMIT = 40
 
 export type TreeSpriteKind = (typeof TREE_CANOPIES)[TreeSeason][number]
 type ExtraPropVariant = Exclude<SceneryVariant, 1>
-export type PropSpriteKind = SceneryPropKind | `${SceneryPropKind}-${ExtraPropVariant}`
+type HouseSprite = `city-house-${'rear' | 'side'}-${SceneryVariant}`
+export type PropSpriteKind = HouseSprite | SceneryPropKind | `${SceneryPropKind}-${ExtraPropVariant}`
 export type ScenerySpriteKind = PropSpriteKind | TreeSpriteKind
 
-export function propSpriteKind(kind: SceneryPropKind, variant: SceneryVariant): PropSpriteKind {
+export function propSpriteKind(kind: SceneryPropKind, variant: SceneryVariant, facing?: HouseFacing): PropSpriteKind {
+  if (kind === 'city-house' && facing && facing !== 'south') {
+    return `city-house-${facing === 'north' ? 'rear' : 'side'}-${variant}`
+  }
   return variant === 1 ? kind : `${kind}-${variant}`
 }
 
@@ -53,6 +58,10 @@ export const SCENERY_ATLASES = [
   { id: 'cityscape', url: cityUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT.cityscape.flatMap(propSpriteVariants) },
   { id: 'kids-room', url: kidsUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT['kids-room'].flatMap(propSpriteVariants) },
   { id: 'shared', url: sharedUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: Object.values(TREE_CANOPIES).flat() },
+  { id: 'house-views', url: housesUrl, columns: SCENERY_VARIANTS.length, kinds: [
+    ...SCENERY_VARIANTS.map(variant => propSpriteKind('city-house', variant, 'north')),
+    ...SCENERY_VARIANTS.map(variant => propSpriteKind('city-house', variant, 'west')),
+  ] },
 ] as const satisfies readonly AtlasDefinition[]
 
 interface AtlasCell {
@@ -68,6 +77,12 @@ for (const atlas of SCENERY_ATLASES) {
   })
 }
 
+export function sceneryAtlasCell(kind: ScenerySpriteKind): AtlasCell {
+  const cell = cells.get(kind)
+  if (!cell) throw new Error(`Missing scenery frame ${kind}`)
+  return cell
+}
+
 export function treeSpriteKind(season: TreeSeason | undefined, variant: SceneryVariant = 1): TreeSpriteKind {
   const frames = TREE_CANOPIES[season ?? 'summer']
   return frames[variant - 1] ?? frames[0]
@@ -75,9 +90,7 @@ export function treeSpriteKind(season: TreeSeason | undefined, variant: SceneryV
 
 /** CSS crops use the same atlas cells as the runtime, without making thumbnail textures. */
 export function sceneryThumbnail(frame: ScenerySpriteKind) {
-  const cell = cells.get(frame)
-  if (!cell) throw new Error(`Missing scenery frame ${frame}`)
-  const { atlas, x, y } = cell
+  const { atlas, x, y } = sceneryAtlasCell(frame)
   const rows = Math.ceil(atlas.kinds.length / atlas.columns)
   const column = x / SCENERY_SPRITE_SIZE
   const row = y / SCENERY_SPRITE_SIZE
@@ -100,12 +113,16 @@ function randomVariant(position: Vector2, salt: number): SceneryVariant {
   return SCENERY_VARIANTS[Math.floor(treeAppearanceRandom(position, salt) * SCENERY_VARIANTS.length)] ?? 1
 }
 
-export function raceTreeSpriteKind(tree: Pick<Tree, 'x' | 'y' | 'season' | 'variant'>): TreeSpriteKind {
-  return treeSpriteKind(tree.season, tree.variant ?? randomVariant(tree, CANOPY_VARIANT_SALT))
+export function resolvedSceneryVariant(item: SceneryProp | Tree): SceneryVariant {
+  return item.variant ?? randomVariant(item, 'kind' in item ? PROP_VARIANT_SALT : CANOPY_VARIANT_SALT)
 }
 
-export function sceneryPropSpriteKind(prop: Pick<SceneryProp, 'kind' | 'x' | 'y' | 'variant'>): PropSpriteKind {
-  return propSpriteKind(prop.kind, prop.variant ?? randomVariant(prop, PROP_VARIANT_SALT))
+export function raceTreeSpriteKind(tree: Pick<Tree, 'x' | 'y' | 'season' | 'variant'>): TreeSpriteKind {
+  return treeSpriteKind(tree.season, resolvedSceneryVariant(tree))
+}
+
+export function sceneryPropSpriteKind(prop: SceneryProp): PropSpriteKind {
+  return propSpriteKind(prop.kind, resolvedSceneryVariant(prop), prop.facing)
 }
 
 let artwork: ReadonlyMap<string, HTMLImageElement> | undefined
@@ -133,11 +150,22 @@ const CITY_WINDOWS = [
   [1866, 300, 108, 29], [1850, 353, 137, 29], [1850, 399, 137, 33], [1884, 460, 69, 32],
 ] as const
 
-function restoreCityWindows(context: CanvasRenderingContext2D, image: HTMLImageElement): void {
+const HOUSE_WINDOWS = [
+  [70, 163, 17, 20], [121, 163, 16, 20], [172, 163, 17, 20],
+  [345, 113, 11, 14], [326, 161, 16, 20], [377, 161, 16, 20], [426, 161, 16, 20],
+  [586, 160, 15, 20], [633, 160, 16, 20], [683, 160, 15, 20],
+  [839, 160, 16, 20], [890, 160, 16, 20], [942, 160, 15, 20],
+  [100, 417, 19, 23], [168, 417, 19, 23],
+  [382, 362, 13, 16], [351, 411, 18, 24], [416, 411, 18, 24],
+  [640, 364, 14, 18], [607, 412, 18, 24], [671, 412, 18, 24],
+  [863, 412, 18, 24], [931, 412, 19, 24],
+] as const
+
+function restoreCityWindows(context: CanvasRenderingContext2D, image: HTMLImageElement, id: string): void {
   context.save()
   context.globalCompositeOperation = 'source-over'
   context.globalAlpha = CITY_WINDOW_EXPOSURE
-  for (const [x, y, width, height] of CITY_WINDOWS) {
+  for (const [x, y, width, height] of id === 'cityscape' ? CITY_WINDOWS : HOUSE_WINDOWS) {
     context.drawImage(image, x, y, width, height, x, y, width, height)
   }
   context.restore()
@@ -176,9 +204,9 @@ export interface SceneryAtlasSource {
 
 export function getSceneryAtlas(kind: ScenerySpriteKind, night: boolean): SceneryAtlasSource | undefined {
   if (!artwork) return undefined
-  const cell = cells.get(kind)
-  const image = cell && artwork.get(cell.atlas.id)
-  if (!cell || !image) throw new Error(`Missing scenery artwork for ${kind}`)
+  const cell = sceneryAtlasCell(kind)
+  const image = artwork.get(cell.atlas.id)
+  if (!image) throw new Error(`Missing scenery artwork for ${kind}`)
   const { atlas } = cell
   if (!night) return { ...atlas, source: image }
   let tinted = nightAtlases.get(atlas.id)
@@ -190,9 +218,10 @@ export function getSceneryAtlas(kind: ScenerySpriteKind, night: boolean): Scener
     if (!context) throw new Error(`Could not tint scenery atlas ${atlas.id}`)
     context.drawImage(image, 0, 0)
     context.globalCompositeOperation = 'source-atop'
-    context.fillStyle = atlas.id === 'cityscape' ? NIGHT_LIGHTING.cityscape.structureTint : 'rgba(8,24,39,0.54)'
+    const city = atlas.id === 'cityscape' || atlas.id === 'house-views'
+    context.fillStyle = city ? NIGHT_LIGHTING.cityscape.structureTint : 'rgba(8,24,39,0.54)'
     context.fillRect(0, 0, tinted.width, tinted.height)
-    if (atlas.id === 'cityscape') restoreCityWindows(context, image)
+    if (city) restoreCityWindows(context, image, atlas.id)
     nightAtlases.set(atlas.id, tinted)
   }
   return { ...atlas, source: tinted }

@@ -14,18 +14,20 @@ function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
 
-function withoutVariant<T extends SceneryTransform>({ variant: _variant, ...item }: T): Omit<T, 'variant'> {
+function withoutAppearance<T extends SceneryTransform>(
+  { variant: _variant, facing: _facing, ...item }: T,
+): Omit<T, 'variant' | 'facing'> {
   return item
 }
 
 // Preserve the established course ID across clients that do and don't store
-// variants. All prior layout fields, including scale and rotation, still count.
+// scenery appearance. All prior layout fields, including scale and rotation, still count.
 export function challengeCourseLayout(track: Track): string | undefined {
   const normalized = decodeTrack(track, 0)
   if (!normalized) return undefined
   const { points, routeKind, trees, terrain, start, recoveryCheckpoints, autoCheckpoints, lighting, environmentId, scenery, splits } = normalized
-  return JSON.stringify([points, routeKind, trees.map(withoutVariant), terrain, start, recoveryCheckpoints ?? [],
-    autoCheckpoints ?? null, lighting, environmentId, scenery?.map(withoutVariant),
+  return JSON.stringify([points, routeKind, trees.map(withoutAppearance), terrain, start, recoveryCheckpoints ?? [],
+    autoCheckpoints ?? null, lighting, environmentId, scenery?.map(withoutAppearance),
     ...(splits?.length ? [splits] : [])])
 }
 
@@ -37,14 +39,16 @@ function signedCourseIdentity(source: string, original: Track, layout: string): 
   return { signer: signature.publicKey, authoredId: authored.id, creatorId: original.creator?.id, layout }
 }
 
-// Old readers can lose this optional field. An explicit choice must match
+// Old readers can lose optional appearance fields. An explicit choice must match
 // the signed source, which supplies the session artwork in either case.
-function variantsMatch(items: readonly SceneryTransform[], signed: readonly SceneryTransform[]): boolean {
-  return items.every((item, index) => item.variant === undefined || item.variant === signed[index]?.variant)
+function appearanceMatches(items: readonly SceneryTransform[], signed: readonly SceneryTransform[]): boolean {
+  return items.every((item, index) =>
+    (item.variant === undefined || item.variant === signed[index]?.variant) &&
+    (item.facing === undefined || item.facing === signed[index]?.facing))
 }
 
 function verifiedLayout(track: Track, signed: Track): string | undefined {
-  if (!variantsMatch(track.trees, signed.trees) || !variantsMatch(track.scenery ?? [], signed.scenery ?? [])) return undefined
+  if (!appearanceMatches(track.trees, signed.trees) || !appearanceMatches(track.scenery ?? [], signed.scenery ?? [])) return undefined
   const layout = challengeCourseLayout(signed)
   return layout === challengeCourseLayout(track) ? layout : undefined
 }

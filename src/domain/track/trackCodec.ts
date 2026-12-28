@@ -1,6 +1,6 @@
 import { isRoadDecoration } from './roadDecoration'
 import { isTreeSeason } from '@/domain/track/treeSeason'
-import { isSceneryVariant, normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
+import { authoredHouseFacing, isSceneryVariant, normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
 import { MAX_SCENERY_PROPS, normalizeSceneryProps, normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { normalizeTrackCreator } from '@/domain/track/trackCreator'
 import { normalizeRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
@@ -389,14 +389,22 @@ function decorateSplitInteriors(splits: Track['splits'], raw: unknown): Track['s
   return decorated ?? splits
 }
 
-function withSceneryVariants<T extends SceneryTransform>(items: readonly T[], source: unknown): readonly T[] {
+function sceneryItemWithAppearance<T extends SceneryTransform>(item: T, source: unknown): T {
+  const raw = object(source)
+  const variant = isSceneryVariant(raw?.variant) ? raw.variant : item.variant
+  const facing = authoredHouseFacing('kind' in item ? item.kind : undefined, raw?.facing) ?? item.facing
+  if (variant === item.variant && facing === item.facing) return item
+  return { ...item, ...(variant !== undefined ? { variant } : {}), ...(facing !== undefined ? { facing } : {}) }
+}
+
+function withSceneryAppearance<T extends SceneryTransform>(items: readonly T[], source: unknown): readonly T[] {
   if (!Array.isArray(source)) return items
   let styled: T[] | undefined
   for (const [index, item] of items.entries()) {
-    const variant = object(source[index])?.variant
-    if (!isSceneryVariant(variant) || item.variant === variant) continue
+    const next = sceneryItemWithAppearance(item, source[index])
+    if (next === item) continue
     styled ??= [...items]
-    styled[index] = { ...item, variant }
+    styled[index] = next
   }
   return styled ?? items
 }
@@ -413,8 +421,8 @@ export function withTrackAppearance(track: Track, source: unknown): Track {
   const raw = object(source)
   const points = decoratedPoints(track.points, raw?.points)
   const splits = decorateSplitInteriors(track.splits, raw?.splits)
-  const trees = withSceneryVariants(track.trees, raw?.trees)
-  const scenery = track.scenery && withSceneryVariants(track.scenery, decodedPropSources(raw?.scenery, track.scenery.length))
+  const trees = withSceneryAppearance(track.trees, raw?.trees)
+  const scenery = track.scenery && withSceneryAppearance(track.scenery, decodedPropSources(raw?.scenery, track.scenery.length))
   if (points === track.points && splits === track.splits && trees === track.trees && scenery === track.scenery) return track
   return { ...track, points, trees, ...(splits ? { splits } : {}), ...(scenery ? { scenery } : {}) }
 }

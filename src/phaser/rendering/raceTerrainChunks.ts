@@ -13,6 +13,24 @@ export interface SpatialBatch<T> {
 	readonly bounds: WorldBounds
 }
 
+interface Visibility {
+  readonly visible: boolean
+  setVisible(visible: boolean): unknown
+}
+
+export interface StaticWorldBatch {
+  readonly graphics: Visibility
+  readonly bounds: WorldBounds
+}
+
+/** Adjacent sprites share the existing spatial window without a container. */
+export function batchVisibility(images: readonly Visibility[]): Visibility {
+  return {
+    get visible() { return images[0]?.visible ?? false },
+    setVisible(visible: boolean) { for (const image of images) image.setVisible(visible) },
+  }
+}
+
 /** Keep paint order while grouping static objects for cheap viewport culling. */
 export function chunkSpatialItems<T>(
 	items: readonly T[],

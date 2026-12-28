@@ -17,6 +17,7 @@ import {
 import { SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
 import type { SceneryVariant } from '@/domain/track/sceneryTransform'
+import { sceneryThumbnail } from '@/presentation/environments/sceneryBitmapArt'
 import { sceneryVariants } from './sceneryVariants'
 import { editorIconButton } from './editorIcons'
 import { button, element } from '@/ui/dom'
@@ -26,6 +27,7 @@ interface SegmentedButtonChoice<Value extends string | number> {
   readonly label: string
   readonly action: string
   readonly pressed: boolean
+  readonly artwork?: HTMLElement | SVGSVGElement
   readonly ariaLabel?: string
   readonly data?: Readonly<Record<string, string | number>>
   readonly select: () => void
@@ -50,6 +52,7 @@ export function createSegmentedButtons<Value extends string | number>(
       choice.select,
       `editor-segmented-button${choice.pressed ? ' active' : ''}`,
     )
+    if (choice.artwork) control.prepend(choice.artwork)
     control.setAttribute('aria-pressed', String(choice.pressed))
     if (choice.ariaLabel) control.setAttribute('aria-label', choice.ariaLabel)
     for (const [name, value] of Object.entries(choice.data ?? {})) {
@@ -181,13 +184,16 @@ const shortLabels: Partial<Record<EditorSceneryChoice, string>> = {
 }
 
 function sceneryChoice(
-  value: EditorSceneryChoice,
+  value: Exclude<EditorSceneryChoice, 'erase-scenery'>,
   label: string,
   selected: EditorSceneryChoice,
   select: (choice: EditorSceneryChoice) => void,
 ): SegmentedButtonChoice<EditorSceneryChoice> {
+  const artwork = element('span', 'editor-brush-art')
+  artwork.setAttribute('aria-hidden', 'true')
+  Object.assign(artwork.style, sceneryThumbnail(value))
   return {
-    value, label: shortLabels[value] ?? label, action: `scenery-${value}`,
+    artwork, value, label: shortLabels[value] ?? label, action: `scenery-${value}`,
     pressed: selected === value, ariaLabel: label, data: { sceneryKind: value },
     select: () => select(value),
   }

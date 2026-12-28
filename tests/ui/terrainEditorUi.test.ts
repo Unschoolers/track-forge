@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Preferences } from '@/application/ports/storage'
 import { createEditorState } from '@/domain/editor/editorState'
+import { resolvedSceneryVariant } from '@/presentation/environments/sceneryBitmapArt'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { DomUiHost, type UiControllerPort } from '@/ui/uiHost'
@@ -71,6 +72,48 @@ describe('scenery transformation controls', () => {
     expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-editor-scenery', choice: 'kids-book', variant: 4 })
     root.querySelector<HTMLButtonElement>('[data-action="scenery-variant-random"]')?.click()
     expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-editor-scenery', choice: 'kids-book' })
+    host.destroy()
+  })
+
+  it('marks the Random result and pins or copies its exact view at one tap', () => {
+    const base = terrainSnapshot()
+    const target = { type: 'prop' as const, index: 0 }
+    const house = { kind: 'city-house', x: 22, y: -9, facing: 'east', scale: 1.2 } as const
+    const variant = resolvedSceneryVariant(house)
+    const { root, port, host } = setup({
+      ...base,
+      editor: createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [house] }),
+      editorUi: { ...base.editorUi, tool: 'tree', selectedScenery: target },
+    })
+    const pin = root.querySelector<HTMLButtonElement>('.scenery-variant[aria-current="true"]')
+    expect(pin?.getAttribute('aria-pressed')).toBe('false')
+    expect(pin?.querySelector(`[data-frame="city-house-side-${variant}"].scenery-mirrored`)).not.toBeNull()
+    expect(root.querySelector('[data-action="scenery-flip"]')).toBeNull()
+    pin?.click()
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
+      type: 'transform-scenery', target, transform: { rotation: 0, scale: 1.2, facing: 'east', variant },
+    } })
+    root.querySelector<HTMLButtonElement>('[data-action="scenery-copy"]')?.click()
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-editor-scenery-copy', copy: { ...house, variant } })
+    host.destroy()
+  })
+
+  it('chooses a world direction independently of appearance and restores camera-facing mode', () => {
+    const base = terrainSnapshot()
+    const target = { type: 'prop' as const, index: 0 }
+    const house = { kind: 'city-house', x: 0, y: 0, facing: 'north', rotation: 180, variant: 3 } as const
+    const { root, port, host } = setup({
+      ...base, editor: createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [house] }),
+      editorUi: { ...base.editorUi, tool: 'tree', selectedScenery: target },
+    })
+    expect(root.querySelector('.scenery-variants [aria-current]')).toBeNull()
+    expect(root.querySelector('[aria-pressed="true"] [data-frame="city-house-rear-3"]')).not.toBeNull()
+    for (const direction of ['south', 'west', 'east', 'camera']) {
+      root.querySelector<HTMLButtonElement>(`[data-action="scenery-face-${direction}"]`)?.click()
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
+        type: 'transform-scenery', target, transform: { rotation: 180, scale: 1, variant: 3, ...(direction === 'camera' ? {} : { facing: direction }) },
+      } })
+    }
     host.destroy()
   })
 

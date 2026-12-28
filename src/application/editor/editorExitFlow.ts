@@ -1,6 +1,7 @@
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { EditorSession } from '@/application/editor/editorSession'
 import { requiresEditorExitConfirmation } from '@/application/editor/editorExitPolicy'
+import { clearSceneryCopy } from '@/application/editor/editorUiReducer'
 import type { TrackLibraryService, TrackMutationResult } from '@/application/library/trackLibraryService'
 import type { Persistence, TrackStore } from '@/application/ports/storage'
 import { createEditorState } from '@/domain/editor/editorState'
@@ -137,6 +138,7 @@ export class EditorExitFlow {
         ...this.state,
         ...this.dependencies.librarySnapshot(),
         currentTrack: saved ?? null,
+        editorUi: clearSceneryCopy(this.state.editorUi),
         editor: saved
           ? createEditorState(saved.points, saved.trees, saved.start, saved.terrain, saved)
           : createEditorState([], []),

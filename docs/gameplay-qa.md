@@ -44,7 +44,7 @@ navigation, audio, downloads, and responsive layout.
 
 - Home/Options, library filters/cards/scroll, race setup, and nearby lobby checks share their respective UI journeys. Favorite add/remove and search behavior are covered by DomUiHost component tests; exercise the one-card/search layout once and the empty/full layout at each viewport instead of replaying identical mutations at every width.
 - Audio Options slider commits, reopening Options, stable player identity and independent volume persistence are tested at the component/repository boundaries. The browser audio scenario retains real onboarding, Web Audio unlock, mute/unmute, soundtrack transitions, pause and foreground/background behavior without a second application boot. Other browser journeys still exercise reload and persisted onboarding. No browser-only audio assertions are replaced with a fake sound backend.
-- Run `npm run qa:mobile -- qa/browser/editor-controls.spec.mjs` for brush selection, changing and flipping a placed prop, dragging, saving, reopening and starting a night race. Inspect the attached brush and inspector screenshots in the Playwright report. Check that upright props stay level through a bend and that a book still rotates with the ground. Rally fit, pinch and camera restoration share a separate journey.
+- Run `npm run qa:mobile -- qa/browser/editor-controls.spec.mjs` for brush selection, changing and flipping a placed prop, dragging, saving, reopening and starting a night race. Inspect the attached brush and inspector screenshots in the Playwright report. Check that upright props stay level through a bend and that a book still rotates with the ground. In Cityscape, pin the highlighted Random variation, point its door at a street, Copy twice and undo once. Save and reopen, then check the same house in a turning race camera. Verify that Random trees vary a little in size and angle, a fixed tree stays at 100%, and copies retain season and size. Rally fit, pinch and camera restoration share a separate journey.
 - Onboarding and audio lifecycle, arcade driving/minimap/multitouch, Cup navigation/start, open-route checkpoint/results, storm rendering, and IndexedDB migration/recovery retain browser coverage.
 - The storm smoke checks the saved race through the browser storage adapter. The Race Again test in `uiHost.test.ts` starts a fresh controller, restores the setup from storage and checks the car, weather, lighting, difficulty, laps, mode and grid without rendering another race.
 - Nearby layout and Legendary paint load the real components and assets in lightweight browser pages. Chromium checks the glass filters, touch target sizes, lobby layout, image decoding and paint pixels. `nearbyLanJoinUi.test.ts` checks transport selection and diagnostics visibility.
@@ -166,6 +166,66 @@ diagnostic, use `--frames 0` on both runs and at least eight race seconds. Use
 
 Outputs default to ignored `qa/results/race-preview/` folders. Existing folders
 are never overwritten. A missed target or browser error exits nonzero. The
-fast tooling contracts run with `node --test qa/visual/race-preview*.test.mjs`.
+fast tooling contracts run with `node --test qa/visual/*.test.mjs`.
 No new mandatory browser or build step is added to CI. Full-race AI/physics and
 physical-device performance QA remain separate.
+
+### Parallel previews and track builder checks
+
+Each case runs in a fresh browser context with its own storage. Workers share
+one loopback server and Chromium process. Drafts stay in temporary browser
+storage. No personal profile or cloud account is used.
+
+```sh
+node qa/visual/race-preview.mjs --batch qa/visual/editor-cases.json --workers 2 --out qa/results/builder-first
+node --test qa/visual/*.test.mjs
+```
+
+Add `--software` for a CPU-only host. Open `index.html` for the gallery or
+read `batch.json` for results in manifest order. Use a new output directory.
+Each case keeps its own report, images and any failure details. A failed
+case does not cancel its siblings. The process exits nonzero if any fail.
+
+The four sample cases start from a blank draft, draw two halves of a loop
+with touch or mouse events, and verify closure, automatic checkpoints and
+one undo per stroke. They check redo, switch from Road to Props, select
+every available tool and place one themed prop. Each case saves the draft,
+starts the race and steers the saved route using the preview driver. Compare
+`blank.png`, `first-turn.png`, `circuit.png`, `props.png` and `final.png` to spot
+an unexpected grid, unfinished textures, clipped labels or an obscured car.
+Two strokes close the example circuit. Saving and starting a race still use
+the usual controls. The check exercises one placement per case.
+
+For a broader pass, save this array as JSON and pass it to `--batch`. It
+expands to 64 cases. Each array appends the chosen value to the ID in editor,
+surface, size and input order. One matrix can generate up to 96 cases.
+Use a unique ID for every resulting case.
+
+```json
+[
+  {
+    "id": "builder",
+    "editor": ["grass", "cityscape", "desert", "kids-room"],
+    "surface": ["street", "dirt", "ice", "mixed"],
+    "size": ["portrait", "phone"],
+    "input": ["touch", "mouse"]
+  }
+]
+```
+
+Use `"size": "hd"` for desktop. In a mixed batch, set track, file, lighting,
+weather, seconds, progress and frames on the individual race entries only.
+A racing-only manifest can use `--baseline` pointing to a previous batch with
+matching IDs. Editor cases do not accept race baselines.
+
+```json
+[
+  { "id": "grass-turn", "track": "Greenway GP", "progress": 0.45 },
+  { "id": "wet", "track": "Greenway GP", "weather": "thunderstorm", "lighting": "night" }
+]
+```
+
+The default cap is two workers. `--workers` accepts 1 through 8, capped by case
+count, allotted CPUs and available memory. HD cases reserve more memory. On a
+shared host, lower the limit to leave room for other browsers. Parallel jobs
+omit CPU timing. Use `--workers 1` on an idle host for timing comparisons.

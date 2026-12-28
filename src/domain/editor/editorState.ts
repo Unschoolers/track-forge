@@ -18,6 +18,7 @@ import type {
 } from '@/domain/model'
 import {
   allEditorRoadControls,
+  circuitWithinSnapRange,
   expandAroundBoundsCenter,
   finalizeDrawGesture,
   normalizeClosedLoop,
@@ -29,7 +30,7 @@ import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLengt
 import { buildRoadPath, trackPointSectionId } from '@/domain/track/pathBuilder'
 import { roadSplitValidationMessage } from '@/domain/track/roadSplits'
 import { materializeEditorRoadSections, splitSectionsChanged } from '@/domain/editor/editorRoadSplits'
-import { extendAutoRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
+import { AUTO_CHECKPOINT_POINT_INTERVAL, extendAutoRecoveryCheckpoints, resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { toggleAuthoredCheckpoint, moveAuthoredCheckpoint } from '@/domain/editor/checkpointEdits'
 import {
   EMPTY_TERRAIN,
@@ -221,6 +222,27 @@ function updateSectionStructures(
   return changed ? updated : points
 }
 
+const OPPOSITE_START = 0.5
+
+// The minimum circuit can close one point before the regular checkpoint interval.
+function shortLoopCheckpoint(state: EditorState, points: readonly TrackPoint[]): readonly number[] {
+  if (state.routeKind !== 'circuit' || !circuitWithinSnapRange(points)) return state.recoveryCheckpoints
+  const path = buildRoadPath(normalizeClosedLoop(points), state.terrain)
+  const candidate = [((state.start?.ratio ?? 0) + OPPOSITE_START) % 1]
+  return resolveRecoveryCheckpoints(path, candidate).length ? candidate : state.recoveryCheckpoints
+}
+
+/** Sparse swipes can cross the first automatic marker only when spacing is normalized. */
+function firstStrokeCheckpoint(state: EditorState, points: readonly TrackPoint[]): readonly number[] {
+  const interval = AUTO_CHECKPOINT_POINT_INTERVAL
+  if (!state.autoCheckpoints || state.recoveryCheckpoints.length || state.points.length >= interval) return state.recoveryCheckpoints
+  if (points.length < interval) return shortLoopCheckpoint(state, points)
+  const prefix = points.slice(0, interval)
+  const first = extendAutoRecoveryCheckpoints([], prefix, [], state.terrain, state.routeKind)
+  if (!first.length || points.length === interval) return first
+  return extendAutoRecoveryCheckpoints(prefix, points, first, state.terrain, state.routeKind)
+}
+
 export function patchEditorState(
   state: EditorState,
   patch: Partial<EditorSnapshot>,
@@ -246,18 +268,22 @@ export function patchEditorState(
   }
 }
 
-function validAuthoredSceneryTransform(command: EditorCommand): boolean {
+function validAuthoredSceneryTransform(state: EditorState, command: EditorCommand): boolean {
   switch (command.type) {
-    case 'transform-scenery': return Boolean(normalizeAuthoredSceneryTransform(command.transform))
+    case 'transform-scenery': {
+      const { target } = command
+      const kind = target.type === 'prop' ? state.scenery[target.index]?.kind : undefined
+      return Boolean(normalizeAuthoredSceneryTransform(command.transform, kind))
+    }
     case 'add-tree': return Boolean(normalizeAuthoredSceneryTransform(command.tree))
-    case 'add-scenery-prop': return Boolean(normalizeAuthoredSceneryTransform(command.prop))
+    case 'add-scenery-prop': return Boolean(normalizeAuthoredSceneryTransform(command.prop, command.prop.kind))
     default: return true
   }
 }
 
 function sameSceneryTransform(item: SceneryTransform, transform: SceneryTransform): boolean {
   return (item.rotation ?? 0) === (transform.rotation ?? 0) &&
-    (item.scale ?? 1) === (transform.scale ?? 1) && item.variant === transform.variant
+    (item.scale ?? 1) === (transform.scale ?? 1) && item.variant === transform.variant && item.facing === transform.facing
 }
 
 function validAuthoredTreeSeason(command: EditorCommand): boolean {
@@ -307,8 +333,8 @@ function validateSceneryPropCommand(state: EditorState, command: EditorCommand):
 }
 
 function validateSceneryCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
-  if (!validAuthoredSceneryTransform(command)) {
-    return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid scenery rotation, scale or variant.' } }
+  if (!validAuthoredSceneryTransform(state, command)) {
+    return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid scenery rotation, scale, variant or facing.' } }
   }
   if (!validAuthoredTreeSeason(command)) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid tree season.' } }
@@ -566,14 +592,14 @@ const editorCommandHandlers: EditorCommandHandlers = {
   },
   'transform-scenery'(state, command) {
     const { target } = command
-    const transform = normalizeAuthoredSceneryTransform(command.transform)
-    const item = target.type === 'tree' ? state.trees[target.index] : state.scenery[target.index]
+    const prop = target.type === 'prop' ? state.scenery[target.index] : undefined
+    const transform = normalizeAuthoredSceneryTransform(command.transform, prop?.kind)
+    const item = target.type === 'tree' ? state.trees[target.index] : prop
     if (!item || !transform || sameSceneryTransform(item, transform)) return state
     if (target.type === 'tree') {
       const trees = state.trees.map((tree, index) => index === target.index ? { x: tree.x, y: tree.y, ...transform, ...(tree.season ? { season: tree.season } : {}) } : tree)
       return patchEditorState(state, { trees })
     }
-    const prop = state.scenery[target.index]
     if (!prop || !sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)) return state
     const scenery = state.scenery.map((entry, index) => index === target.index ? { kind: entry.kind, x: entry.x, y: entry.y, ...transform } : entry)
     return patchEditorState(state, { scenery })
@@ -739,7 +765,10 @@ const editorCommandHandlers: EditorCommandHandlers = {
     )
     return points === state.points
       ? state
-      : patchEditorState(state, { points: assignRoadSectionIds(state, points) })
+      : patchEditorState(state, {
+          points: assignRoadSectionIds(state, points),
+          recoveryCheckpoints: firstStrokeCheckpoint(state, points),
+        })
   },
   'normalize-loop'(state) {
     if (state.routeKind !== 'circuit') return state

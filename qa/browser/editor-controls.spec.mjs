@@ -31,7 +31,7 @@ async function assertClearEditorControls(page, tool) {
     }
     return {
       dock: bounds('.editor-context-dock'),
-      appearances: [...document.querySelectorAll('.scenery-variants button')].map(el => {
+      appearances: [...document.querySelectorAll('.scenery-variants button, .house-facing button, .scenery-copy button')].map(el => {
         const { left, top, right, bottom } = el.getBoundingClientRect()
         return { left, top, right, bottom }
       }),
@@ -184,17 +184,36 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
       expect(moved[0].x - placed.x).toBeCloseTo((b.x - a.x) / camera.zoom, 1)
       expect(moved[0].y - placed.y).toBeCloseTo((b.y - a.y) / camera.zoom, 1)
 
+      await page.locator('[data-scenery-kind="city-house"]').tap()
+      const houseX = a.x - 88
+      const houseY = a.y - 70
+      await page.touchscreen.tap(houseX, houseY)
+      await expect.poll(async () => (await readDraft()).scenery).toHaveLength(2)
+      await page.touchscreen.tap(houseX, houseY)
+      const pin = inspector.getByRole('button', { name: /Pin current variation/ })
+      const selected = await pin.getAttribute('data-action')
+      await pin.tap()
+      await inspector.getByRole('button', { name: 'Face east' }).tap()
+      await assertClearEditorControls(page, 'house facing')
+      await inspector.getByRole('button', { name: 'Copy scenery' }).tap()
+      await page.touchscreen.tap(houseX, houseY + 128)
+      await page.getByRole('button', { name: 'Done', exact: true }).tap()
+      const finished = (await readDraft()).scenery
+      const pinned = { kind: 'city-house', facing: 'east', variant: Number(selected.split('-').at(-1)) }
+      expect(finished).toMatchObject([moved[0], pinned, pinned])
+      expect(finished[1].y).not.toBe(finished[2].y)
+
       // All in-editor changes must remain drafts until this explicit save.
       expect((await readTrack()).scenery).toEqual([])
       await page.getByRole('button', { name: 'Save track', exact: true }).click()
-      await expect.poll(async () => (await readTrack()).scenery).toEqual(moved)
+      await expect.poll(async () => (await readTrack()).scenery).toEqual(finished)
 
       await page.reload()
       await enterTrackForge(page)
       await openTrackCreator(page)
       await page.getByRole('button', { name: `Edit ${EDITOR_FIXTURE_NAME}`, exact: true }).click()
       await expect.poll(async () => (await readTrack()).environmentId).toBe('cityscape')
-      await expect.poll(async () => (await readDraft()).scenery).toEqual(moved)
+      await expect.poll(async () => (await readDraft()).scenery).toEqual(finished)
       await page.getByRole('button', { name: 'Race', exact: true }).click()
       const track = page.getByRole('button', { name: `Race ${EDITOR_FIXTURE_NAME}`, exact: true })
       // Biome identity is now a compact dot; map previews must remain transparent.

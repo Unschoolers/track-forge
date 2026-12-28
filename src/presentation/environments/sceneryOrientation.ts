@@ -1,5 +1,5 @@
 import { sceneryRotation } from '@/domain/track/sceneryTransform'
-import type { PropSpriteKind } from './sceneryBitmapArt'
+import type { PropSpriteKind, ScenerySpriteKind } from './sceneryBitmapArt'
 import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
 
 // A painted elevation has a top and a base. Only overhead artwork can turn
@@ -17,7 +17,7 @@ export function canStandUpright(kind: SceneryPropKind): boolean {
   return artwork[kind] !== false
 }
 
-export function isUprightFrame(kind: SceneryPropKind, frame: PropSpriteKind): boolean {
+export function isUprightFrame(kind: SceneryPropKind, frame: ScenerySpriteKind): boolean {
   return artwork[kind] === true || artwork[kind] === frame
 }
 
@@ -28,8 +28,13 @@ export function isMirroredAngle(angle: number): boolean {
   return angle >= QUARTER_TURN && angle < THREE_QUARTER_TURN
 }
 
+export function mirroredProp(angle: number, facing?: SceneryProp['facing']): boolean {
+  if (facing === 'west' || facing === 'east') return facing === 'east'
+  return isMirroredAngle(angle)
+}
+
 /** Interpret old angles as the nearest of the two facings without rewriting the track. */
 export function propOrientation(prop: SceneryProp, frame: PropSpriteKind) {
   const upright = isUprightFrame(prop.kind, frame)
-  return { upright, rotation: upright ? 0 : sceneryRotation(prop), mirrored: upright && isMirroredAngle(prop.rotation ?? 0) }
+  return { upright, rotation: upright ? 0 : sceneryRotation(prop), mirrored: upright && mirroredProp(prop.rotation ?? 0, prop.facing) }
 }

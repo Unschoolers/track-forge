@@ -2,6 +2,7 @@ import type { SurfaceWeathering } from '@/domain/race/weather'
 import Phaser from 'phaser'
 import { junctionMarkingMask } from '@/presentation/crossingPresentation'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { isGroundLevelAsphalt, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import { buildRoadDecorations, type DecorationMark, roadDecorationReplacesStripe } from '@/presentation/roadDecorations'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { RoadPath } from '@/domain/track/pathBuilder'
@@ -64,7 +65,7 @@ export function renderTrackStartGridPreview(
   graphics: Phaser.GameObjects.Graphics,
   geometry: TrackGeometry,
 ): void {
-  if (geometry.finish) return
+  if (geometry.finish || !geometry.path.closed) return
   renderStartGridPreview(graphics, geometry.path, {
     ratio: geometry.start.ratio,
     reversed: geometry.start.reversed,
@@ -131,8 +132,10 @@ const MAX_MARKING_BATCHES = 64
 const batchSize = (count: number, exactCull: boolean) => Math.max(exactCull ? MIN_EXACT_MARKINGS_PER_BATCH : MIN_MARKINGS_PER_BATCH, Math.ceil(count / MAX_MARKING_BATCHES))
 
 function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
-  night: boolean, environmentId: TrackEnvironmentId, bakeToyCurbs: boolean): void {
+  night: boolean, environmentId: TrackEnvironmentId, bitmapRoad: boolean): void {
   const { paddedBatches, addBatch, scene, markingsDepth, batchSize } = markings
+  const bakeToyCurbs = bitmapRoad && environmentId === 'kids-room'
+  const beveled = bitmapRoad && !geometry.path.splits?.length
   const staticCurbTextures: string[] = []
   let staticCurbTexturePixels = 0
   if (bakeToyCurbs) {
@@ -142,7 +145,7 @@ function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geome
   }
   const curbs = buildCurbSegments(geometry.path)
   const renderCurbBatch = (batch: typeof curbs) => {
-    addBatch(batch, curb => [curb.start, curb.end], graphics => renderCurbSegments(graphics, batch, night, environmentId), bakeToyCurbs)
+    addBatch(batch, curb => [curb.start, curb.end], graphics => renderCurbSegments(graphics, batch, night, environmentId, beveled), bakeToyCurbs)
   }
   const curbBatchSize = bakeToyCurbs ? 16 : batchSize(curbs.length)
   for (let i = 0; i < curbs.length; i += curbBatchSize) {
@@ -206,8 +209,9 @@ export function renderRaceTrackGeometryBase(
 
   // Preserve paint order while keeping off-screen markings out of the draw list.
   const markings = createMarkingBatches(scene, markingsDepth, bitmap !== undefined)
-  addCurbBatches(markings, geometry, night, environmentId, bitmap !== undefined && environmentId === 'kids-room')
-  addRoadPaintBatches(markings, geometry, points, night, environmentId)
+  addCurbBatches(markings, geometry, night, environmentId, bitmap !== undefined)
+  const circuitPaint = bitmap !== undefined && usesCircuitEdgePaint(geometry.path, environmentId, surface === 'snow')
+  addRoadPaintBatches(markings, geometry, points, { night, environmentId, circuitPaint })
   const graphics = scene.add.graphics().setDepth(markingsDepth)
   renderTrackMarkers(graphics, geometry, night)
   addRoadTransitionBatches(markings, geometry.path, night)
@@ -236,9 +240,10 @@ export function renderRaceTrackGeometryBase(
 }
 
 function addRoadPaintBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
-  points: readonly TrackPoint[], night: boolean, environmentId: TrackEnvironmentId): void {
+  points: readonly TrackPoint[], { night, environmentId, circuitPaint }: { night: boolean; environmentId: TrackEnvironmentId; circuitPaint: boolean }): void {
   const { addBatch, batchSize } = markings
-  const stripes = buildRoadStripes(geometry.path, points)
+  const defaultStripes = buildRoadStripes(geometry.path, points)
+  const stripes = circuitPaint ? defaultStripes.filter(({ previous }) => !isGroundLevelAsphalt(previous)) : defaultStripes
   const stripeBatchSize = batchSize(stripes.length)
   for (let i = 0; i < stripes.length; i += stripeBatchSize) {
     const batch = stripes.slice(i, i + stripeBatchSize)

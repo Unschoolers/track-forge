@@ -94,9 +94,10 @@ function needsRoadRaster({ path }: TrackGeometry): boolean {
 }
 
 function gestureChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
-  return previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
+  return previous.mode !== next.mode || previous.overlay.type !== next.overlay.type ||
+    previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
     previous.editorUi.decoration !== next.editorUi.decoration || previous.editorUi.sceneryChoice !== next.editorUi.sceneryChoice ||
-    previous.editorUi.sceneryVariant !== next.editorUi.sceneryVariant ||
+    previous.editorUi.sceneryVariant !== next.editorUi.sceneryVariant || previous.editorUi.sceneryCopy !== next.editorUi.sceneryCopy ||
     previous.editor.environmentId !== next.editor.environmentId
 }
 
@@ -208,6 +209,7 @@ export class EditorScene extends Phaser.Scene {
       sceneryChoice: () => normalizeEditorSceneryChoice(this.currentSnapshot?.editorUi.sceneryChoice, this.currentSnapshot?.editor.environmentId ?? 'grass'),
       inspectingScenery: () => Boolean(this.currentSnapshot?.editorUi.selectedScenery),
       sceneryVariant: () => this.currentSnapshot?.editorUi.sceneryVariant,
+      sceneryCopy: () => this.currentSnapshot?.editorUi.sceneryCopy,
       surface: () => this.currentSnapshot?.editorUi.surface ?? 'street',
       decoration: () => this.currentSnapshot?.editorUi.decoration ?? 'crosswalk',
       structure: () =>
@@ -319,7 +321,7 @@ export class EditorScene extends Phaser.Scene {
     if (!input) return
     const canvas = this.game.canvas
     if (event.type === 'pointerdown') {
-      if (event.button !== 0) return
+      if (event.button !== 0 || this.currentSnapshot?.overlay.type !== 'none') return
       canvas.setPointerCapture(event.pointerId)
     } else if (event.type === 'pointermove' && !canvas.hasPointerCapture(event.pointerId)) {
       return
@@ -783,7 +785,7 @@ export class EditorScene extends Phaser.Scene {
       this.overlayGraphics,
       snapshot.editor,
       geometry,
-      { selectedPoint: snapshot.editorUi.selectedPoint ?? undefined,
+      { tool: snapshot.editorUi.tool, selectedPoint: snapshot.editorUi.selectedPoint ?? undefined,
       selectedCrossing: snapshot.editorUi.selectedCrossing,
       zoom: this.editorCamera.zoom },
     )

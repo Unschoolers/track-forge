@@ -116,7 +116,7 @@ describe('night preview / gameplay lighting parity', () => {
   })
 
   it.each([
-    ['wet', 0.52, 3], // Phaser SCREEN
+    ['wet', 0.39, 3], // Phaser SCREEN
     ['snow', 0.54, 1], // Phaser ADD
   ] as const)('applies %s storm exposure and compositing to both beam paths', (weather, alpha, blendMode) => {
     const image = graphicsImage()

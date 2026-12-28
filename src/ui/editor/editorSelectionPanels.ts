@@ -1,5 +1,5 @@
 import { TREE_SEASONS, type TreeSeason } from '@/domain/track/treeSeason'
-import { MAX_SCENERY_SCALE, MIN_SCENERY_SCALE, sceneryScale, SCENERY_SCALE_STEP, type ScenerySelection, type SceneryVariant } from '@/domain/track/sceneryTransform'
+import { MAX_SCENERY_SCALE, MIN_SCENERY_SCALE, sceneryScale, SCENERY_SCALE_STEP, type ScenerySelection, type SceneryTransform } from '@/domain/track/sceneryTransform'
 import type { Tree } from '@/domain/model'
 import type { SceneryProp } from '@/domain/track/trackEnvironment'
 import type { AppSnapshot } from '@/application/appState'
@@ -9,13 +9,14 @@ import type { TrackCrossing } from '@/domain/track/crossings'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { button, element } from '@/ui/dom'
 import { getTrackEnvironment } from '@/presentation/environments'
-import { sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { resolvedSceneryVariant, sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { propOrientation } from '@/presentation/environments/sceneryOrientation'
-import { sceneryVariants } from './sceneryVariants'
+import { houseFacing, sceneryAppearance, sceneryVariants } from './sceneryVariants'
 import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
 
 interface SelectionActions {
   readonly edit: (command: EditorCommand) => void
+  readonly copyScenery: (copy: Tree | SceneryProp) => void
   readonly dismissScenery: () => void
   readonly previewSceneryRotation?: (target: ScenerySelection, rotation: number | null) => void
 }
@@ -69,11 +70,17 @@ export function createSceneryInspector(state: AppSnapshot, actions: SelectionAct
   if (!target || state.editorUi.tool !== 'tree' || state.editor.gestureStart) return undefined
   const item = target.type === 'tree' ? state.editor.trees[target.index] : state.editor.scenery[target.index]
   if (!item) return undefined
+  return sceneryPanel(state, actions, target, item)
+}
+
+function sceneryPanel(state: AppSnapshot, actions: SelectionActions, target: ScenerySelection, item: Tree | SceneryProp) {
   const angle = item.rotation ?? 0
   const scale = sceneryScale(item)
-  const commit = (rotation: number, size: number, variant: SceneryVariant | undefined) => actions.edit({
-    type: 'transform-scenery', target, transform: { rotation, scale: size, ...(variant ? { variant } : {}) },
-  })
+  const current = resolvedSceneryVariant(item)
+  const commit = (transform: SceneryTransform) => actions.edit({ type: 'transform-scenery', target, transform })
+  const variant = item.variant ? { variant: item.variant } : {}
+  const facing = item.facing ? { facing: item.facing } : {}
+  const transform = { rotation: angle, scale, ...variant, ...facing }
   const panel = element('footer', 'editor-context-dock scenery-control')
   panel.dataset.editorContextDock = ''
   panel.dataset.layout = 'scenery-inspector'
@@ -83,27 +90,40 @@ export function createSceneryInspector(state: AppSnapshot, actions: SelectionAct
   header.append(inspectorTitle(state, item, target.index, actions.edit))
   const orientation = 'kind' in item ? propOrientation(item, sceneryPropSpriteKind(item)) : undefined
   if (orientation?.upright) {
-    const mirrored = orientation.mirrored
-    const flip = button('Flip', 'scenery-flip', () => commit(mirrored ? 0 : 180, scale, item.variant), 'point-choice')
-    flip.prepend(editorIcon('flip'))
-    flip.setAttribute('aria-label', 'Flip horizontally')
-    flip.setAttribute('aria-pressed', String(mirrored))
-    header.append(flip)
-    panel.dataset.layout = 'scenery-upright'
+    if (item.facing !== 'west' && item.facing !== 'east') header.append(flipControl(transform, orientation.mirrored, commit))
+    if ('kind' in item && item.kind === 'city-house') {
+      options.append(houseFacing(item.facing, direction => commit({
+        rotation: angle, scale, ...variant, ...(direction ? { facing: direction } : {}),
+      })))
+    } else panel.dataset.layout = 'scenery-upright'
   } else {
-    options.append(rotationControl(target, angle, value => commit(value, scale, item.variant), actions.previewSceneryRotation))
+    options.append(rotationControl(target, angle, rotation => commit({ ...transform, rotation }), actions.previewSceneryRotation))
   }
+  const copy = button('Copy', 'scenery-copy', () => actions.copyScenery({ ...item, variant: current }), 'point-insert')
+  copy.prepend(editorIcon('copy'))
+  copy.setAttribute('aria-label', 'Copy scenery')
+  copy.title = 'Duplicate scenery'
   header.append(
-    button('Reset', 'scenery-transform-reset', () => commit(0, 1, item.variant), 'point-insert'),
+    copy,
+    editorIconButton('reset', 'scenery-transform-reset', 'Reset size and orientation', () => commit({ rotation: 0, scale: 1, ...variant })),
     editorIconButton('close', 'close-scenery-control', 'Close scenery transformation', actions.dismissScenery),
   )
-  options.append(sizeControl(scale, value => commit(angle, value, item.variant)))
+  options.append(sizeControl(scale, size => commit({ ...transform, scale: size })))
   const variants = sceneryVariants({
-    kind: 'kind' in item ? item.kind : 'tree', season: 'season' in item ? item.season : undefined,
-    rotation: angle, selected: item.variant, choose: variant => commit(angle, scale, variant),
+    ...sceneryAppearance(item), current, selected: item.variant,
+    choose: next => commit({ rotation: angle, scale, ...facing, ...(next ? { variant: next } : {}) }),
   })
   panel.append(header, variants, options)
   return panel
+}
+
+function flipControl(transform: SceneryTransform, mirrored: boolean, commit: (transform: SceneryTransform) => void) {
+  const flip = editorIconButton('flip', 'scenery-flip', 'Flip horizontally', () => {
+    commit({ ...transform, rotation: mirrored ? 0 : 180 })
+  }, 'point-choice')
+  flip.append(element('span', 'flip-caption', 'Flip'))
+  flip.setAttribute('aria-pressed', String(mirrored))
+  return flip
 }
 
 function rotationControl(
@@ -313,7 +333,7 @@ function createTreeSeasonControl(index: number, currentSeason: TreeSeason | unde
     const value = TREE_SEASONS[Number(season.value)]
     if (!value) return
     const name = value.charAt(0).toUpperCase() + value.slice(1)
-    seasonText.textContent = `Season: ${name}`
+    seasonText.textContent = name
     season.setAttribute('aria-valuetext', name)
   }
   showSeason()
