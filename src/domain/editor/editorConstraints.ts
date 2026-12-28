@@ -10,8 +10,12 @@ export type EditorRejectionCode =
   | 'tree-in-water'
   | 'terrain-coordinate-bounds'
   | 'terrain-capacity'
+  | 'texture-capacity'
+  | 'texture-bounds'
   | 'expand-terrain-bounds'
   | 'expand-terrain-capacity'
+  | 'expand-texture-bounds'
+  | 'expand-texture-capacity'
 
 export interface EditorCommandRejection {
   readonly code: EditorRejectionCode
@@ -72,4 +76,25 @@ export const INVALID_SCENERY_POSITION_REJECTION: EditorCommandRejection = {
 export const SCENERY_CAPACITY_REJECTION: EditorCommandRejection = {
   code: 'scenery-capacity',
   message: 'The map cannot exceed 256 scenery items.',
+}
+
+
+export const TEXTURE_CAPACITY_REJECTION: EditorCommandRejection = {
+  code: 'texture-capacity',
+  message: 'Texture stroke cancelled. Erase some existing texture before painting a new area.',
+}
+
+export const TEXTURE_BOUNDS_REJECTION: EditorCommandRejection = {
+  code: 'texture-bounds',
+  message: 'Texture stroke cancelled because the brush crossed the map boundary.',
+}
+
+export const EXPAND_TEXTURE_CAPACITY_REJECTION: EditorCommandRejection = {
+  code: 'expand-texture-capacity',
+  message: 'Expand cancelled. Erase some texture before expanding the track.',
+}
+
+export const EXPAND_TEXTURE_BOUNDS_REJECTION: EditorCommandRejection = {
+  code: 'expand-texture-bounds',
+  message: 'Expand cancelled because the texture would cross the map boundary.',
 }

@@ -57,6 +57,19 @@ describe('editor chrome transitions', () => {
     expect(edit(paintTool, { type: 'set-editor-surface', surface: 'mixed' })).toMatchObject({ tool: 'paint', surface: 'mixed' })
   })
 
+  it('keeps the brush separate from terrain and exits the tool outside Grass', () => {
+    const brush = { material: 2, radius: 112, opacity: .65 } as const
+    const active = edit(initial, { type: 'set-editor-tool', tool: 'texture' })
+    const state = edit(active, { type: 'set-editor-texture', brush })
+    expect(state).toEqual({ ...active, textureBrush: brush })
+    const before = editorSnapshot(state)
+    const next = normalizeEditorPresentation(before, {
+      ...before, editor: { ...before.editor, environmentId: 'desert' },
+    })
+    expect(next.editorUi.tool).toBe('draw')
+    expect(next.editorUi.terrainBrush).toBe(initial.terrainBrush)
+  })
+
   it('keeps the decoration independent from the construction and surface brushes', () => {
     const state = edit(initial, { type: 'set-editor-tool', tool: 'decorate' })
     const selected = edit(state, { type: 'set-editor-decoration', decoration: 'cones-right' })

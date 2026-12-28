@@ -14,6 +14,8 @@ import { ATLAS_GUTTER, drawAtlasTile, registerRaceAtlasFrames, type RaceAtlasTex
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { SNOW_REPEAT_WORLD_SIZE } from '@/presentation/environments/snowGround'
 import { raceTileVisibility } from './raceTileVisibility'
+import type { TexturePaint } from '@/domain/track/texturePaint'
+import { GroundPaintRenderer } from './groundPaintRenderer'
 
 export type GroundTextureManager = Pick<Phaser.Textures.TextureManager, 'exists' | 'addCanvas'>
 
@@ -122,6 +124,7 @@ function groundAtlasKey(textures: GroundAtlasTextures, environment: TrackEnviron
 export class GroundTextureRenderer {
   private key: string | undefined
   private activeSheet: string | undefined
+  private paintRenderer: GroundPaintRenderer | undefined
   private readonly images: Phaser.GameObjects.Image[] = []
   private readonly baseImages: Phaser.GameObjects.Image[] = []
 
@@ -134,6 +137,7 @@ export class GroundTextureRenderer {
 
   destroy(): void {
     this.overview?.destroy()
+    this.paintRenderer?.destroy()
     if (!this.atlasTextures || !this.activeSheet) return
     if (idleSheets.has(this.atlasTextures)) this.atlasTextures.remove(this.activeSheet)
     else idleSheets.set(this.atlasTextures, this.activeSheet)
@@ -152,11 +156,12 @@ export class GroundTextureRenderer {
     return key
   }
 
-  render(view: GroundViewport, night: boolean, environmentId: TrackEnvironmentId = 'grass', lowQuality = false): void {
+  render(view: GroundViewport, night: boolean, environmentId: TrackEnvironmentId = 'grass', lowQuality = false, paint?: TexturePaint): void {
     if (this.surface === 'snow') {
       this.overview?.render(view, environmentId, night, undefined, { canvas: getSnowGroundArt(night), worldSize: SNOW_REPEAT_WORLD_SIZE })
       return
     }
+    this.renderPaint(view, night, environmentId, paint)
     const tiles = visibleGroundTilesForViewport(view)
     const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
     if (tiles.length === 0 && this.overview) {
@@ -168,6 +173,17 @@ export class GroundTextureRenderer {
     if (this.atlasTextures && tiles.length) {
       this.cullRaceTiles(view, tiles.length, Boolean(base))
     }
+  }
+
+  private renderPaint(view: GroundViewport, night: boolean, environmentId: TrackEnvironmentId, paint: TexturePaint | undefined): void {
+    if (environmentId === 'grass' && paint?.length) {
+      this.paintRenderer ??= new GroundPaintRenderer(this.scene, this.surface === 'wet')
+      this.paintRenderer.render(view, paint, night)
+      return
+    }
+    if (!this.paintRenderer) return
+    this.paintRenderer.destroy()
+    this.paintRenderer = undefined
   }
 
   private cullRaceTiles(view: GroundViewport, count: number, base: boolean): void {

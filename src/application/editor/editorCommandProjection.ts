@@ -1,3 +1,4 @@
+import { editorToolAvailable } from '@/domain/editor/editorGeometry'
 import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot, type EditorUiState } from '@/application/appState'
 import type { EditorSession } from '@/application/editor/editorSession'
 import { clearSceneryCopy } from '@/application/editor/editorUiReducer'
@@ -81,7 +82,7 @@ export function normalizeEditorPresentation(previous: AppSnapshot, state: AppSna
   if (readOnly && editorUi.tool !== 'pan') {
     editorUi = { ...editorUi, tool: 'pan' }
   } else if ((leavingPreview && editorUi.tool === 'pan') ||
-    (editorUi.tool === 'start' && state.editor.routeKind === 'point-to-point')) {
+    !editorToolAvailable(editorUi.tool, state.editor)) {
     editorUi = { ...editorUi, tool: 'draw' }
   }
   if (sceneryContextChanged(previous, state, editorUi.tool, readOnly)) {

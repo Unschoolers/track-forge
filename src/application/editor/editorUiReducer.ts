@@ -10,7 +10,7 @@ const editorActions = [
   'set-split-status', 'request-split-action',
   'set-editor-scenery', 'set-editor-scenery-copy', 'select-editor-scenery', 'set-editor-tool', 'select-editor-crossing',
   'select-editor-point', 'set-editor-surface', 'set-editor-decoration', 'set-editor-structure',
-  'set-editor-terrain-mode', 'set-editor-terrain-radius', 'toggle-editor-grid', 'request-editor-camera',
+  'set-editor-texture', 'set-editor-terrain-mode', 'set-editor-terrain-radius', 'toggle-editor-grid', 'request-editor-camera',
 ] as const satisfies readonly AppCommand['type'][]
 
 export type EditorUiCommand = Extract<AppCommand, { readonly type: typeof editorActions[number] }>
@@ -111,6 +111,8 @@ function reduceEditorControls(state: EditorUiState, command: ControlCommand): Ed
   switch (command.type) {
     case 'set-editor-surface':
       return { ...state, surface: command.surface }
+    case 'set-editor-texture':
+      return { ...state, textureBrush: command.brush }
     case 'set-editor-decoration':
       return { ...state, decoration: command.decoration }
     case 'set-editor-structure':

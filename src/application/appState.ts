@@ -1,3 +1,4 @@
+import type { TextureBrush } from '@/domain/track/texturePaint'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import type { SeasonBackgroundAward } from '@/domain/progression/seasonBackground'
@@ -188,6 +189,7 @@ export function normalizeEditorSceneryChoice(choice: EditorSceneryChoice | undef
 }
 
 export interface EditorUiState {
+  readonly textureBrush?: TextureBrush
   readonly decoration?: RoadDecorationBrush
   readonly sceneryChoice?: EditorSceneryChoice
   readonly sceneryVariant?: SceneryVariant
@@ -331,6 +333,7 @@ export type AppCommand =
       readonly type: 'set-editor-surface'
       readonly surface: EditorSurface
     }
+  | { readonly type: 'set-editor-texture'; readonly brush: TextureBrush }
   | { readonly type: 'set-editor-decoration'; readonly decoration: RoadDecorationBrush }
   | {
       readonly type: 'set-editor-structure'

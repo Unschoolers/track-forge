@@ -1,5 +1,6 @@
 export { CAR_IDS, isCarId, type CarId } from './carId.js'
 import type { RoadDecoration } from './track/roadDecoration.js'
+import type { TexturePaint } from './track/texturePaint.js'
 import type { TreeSeason } from './track/treeSeason.js'
 import type { SceneryTransform } from './track/sceneryTransform.js'
 import type { SceneryProp, TrackEnvironmentId } from './track/trackEnvironment.js'
@@ -108,6 +109,8 @@ export interface Track {
   readonly routeKind?: RouteKind
   readonly trees: readonly Tree[]
   readonly terrain: TerrainMap
+  /** World-aligned grass artwork, independent of terrain elevation and grip. */
+  readonly texturePaint?: TexturePaint
   readonly start?: TrackStart
   readonly recoveryCheckpoints?: readonly number[]
   /** New tracks add a checkpoint roughly every ten authored road points. */

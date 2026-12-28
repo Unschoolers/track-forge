@@ -1,5 +1,5 @@
 import type { AppSnapshot } from '@/application/appState'
-import type { EditorTool } from '@/domain/editor/editorGeometry'
+import { editorToolAvailable, type EditorTool } from '@/domain/editor/editorGeometry'
 import { element } from '@/ui/dom'
 import { editorIcon, editorIconButton, type EditorIcon } from '@/ui/editor/editorIcons'
 
@@ -19,6 +19,7 @@ const tools: readonly {
   { id: 'decorate', icon: 'decorate', label: 'Decorate road', shortLabel: 'Decorate' },
   { id: 'structure', icon: 'structure', label: 'Paint structure', shortLabel: 'Structure' },
   { id: 'terrain', icon: 'terrain', label: 'Paint terrain', shortLabel: 'Terrain' },
+  { id: 'texture', icon: 'texture', label: 'Paint textures', shortLabel: 'Textures' },
   { id: 'pan', icon: 'pan', label: 'Pan map', shortLabel: 'Pan' },
   { id: 'tree', icon: 'tree', label: 'Scenery', shortLabel: 'Props' },
   { id: 'erase', icon: 'erase', label: 'Erase', shortLabel: 'Erase' },
@@ -41,7 +42,7 @@ export function createEditorToolPalette(
   )
   const choices = element('div', 'editor-toolbox-items')
   for (const definition of tools) {
-    if (definition.id === 'start' && state.editor.routeKind === 'point-to-point') continue
+    if (!editorToolAvailable(definition.id, state.editor)) continue
     const tool = editorIconButton(
       definition.icon,
       definition.id,

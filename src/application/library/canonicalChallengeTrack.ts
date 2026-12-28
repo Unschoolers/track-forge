@@ -31,9 +31,11 @@ export function selectReceivedChallenge(canonical: Track, source: Track, origin:
   // An owned or older copy can have different artwork. Use the signed
   // appearance for this race without changing the local course or its ID.
   const selected = { ...canonical, trees: source.trees, scenery: source.scenery ?? [] }
+  delete selected.texturePaint
   delete selected.signedChallengeSource
   delete selected.inboxCourse
   return { ...selected, origin: 'imported', creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,
+    ...(source.texturePaint ? { texturePaint: source.texturePaint } : {}),
     ...(source.signedChallengeSource ? { signedChallengeSource: source.signedChallengeSource } : {}), inboxChallengeOrigin: origin }
 }
 

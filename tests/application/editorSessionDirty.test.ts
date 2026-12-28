@@ -5,6 +5,7 @@ import type { AppSnapshot, EditorUiState } from '@/application/appState'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { createStarterTrack } from '@/domain/track/starterTrack'
+import { PAINT_GRID } from '@/domain/track/texturePaint'
 import { createEditorState, type EditorCommand } from '@/domain/editor/editorState'
 import { splitStage } from '../fixtures/splitStage'
 
@@ -188,6 +189,31 @@ describe('editor gesture race revision', () => {
     const dirt = draft.apply({ type: 'paint-point', index: 1, surface: 'dirt' })
     expect(dirt.raceRevision).toBeGreaterThan(42)
     expect(dirt.creatorChallenge).toBeUndefined()
+  })
+
+  it('commits a texture stroke as one undo item and keeps the creator replay when erasing paint', () => {
+    const original: Track = { ...stored, raceRevision: 42, creatorChallenge: { car: 'red', laps: 1, time: 1, frames: [
+      { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+      { t: 1, x: 1, y: 0, angle: 0, z: 0, structureRunId: null },
+    ] } }
+    const { open, persisted } = revisionFixture()
+    const draft = open(original)
+    const data = 'B'.padEnd(PAINT_GRID ** 2, 'A')
+    const paint = [{ x: 0, y: 1, data }, { x: 1, y: 1, data }]
+    const painted = draft.apply({ type: 'set-texture-paint', paint })
+    expect(painted.texturePaint).toEqual(paint)
+    expect(painted.creatorChallenge).toBe(original.creatorChallenge)
+    expect(painted.raceRevision).toBe(42)
+    expect(editor.isDirty(painted, original)).toBe(true)
+    expect(draft.apply({ type: 'set-texture-paint', paint: paint.map(chunk => ({ ...chunk })) })).toBe(painted)
+    expect(editor.isDirty(draft.apply({ type: 'undo' }), original)).toBe(false)
+    expect(draft.apply({ type: 'redo' }).texturePaint).toEqual(paint)
+    expect(draft.save()).toBe(true)
+    expect(decodeTrack(persisted.get(original.id), 500)?.texturePaint).toEqual(paint)
+    const erased = draft.apply({ type: 'set-texture-paint', paint: [] })
+    expect(erased).not.toHaveProperty('texturePaint')
+    expect(erased.creatorChallenge).toBe(original.creatorChallenge)
+    expect(erased.raceRevision).toBe(42)
   })
 
   it('keeps committed revisions independent across tracks', () => {

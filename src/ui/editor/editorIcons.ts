@@ -26,6 +26,7 @@ const paths = {
   decorate: 'M6 3 2 21 M18 3l4 18 M12 3v3 M12 10v4 M12 18v3 M5 9h14 M4 14h16',
   paint: 'm12 3 9 9-9 9-9-9z M3 12h18',
   structure: 'M3 21h18 M5 18V8 M19 18V8 M5 10c4-6 10-6 14 0 M9 18v-7 M15 18v-7',
+  texture: 'M9 14 18 3a2 2 0 0 1 3 3L10 16 M10 16c0 6-6 5-8 4 4-1 1-7 7-6z',
   terrain: 'M2 20 9 9l5 7 3-4 5 8z M3 5h4 M5 3v4',
   pan: 'M12 2v20 M2 12h20 M12 2 9 5 M12 2l3 3 M12 22l-3-3 M12 22l3-3 M2 12l3-3 M2 12l3 3 M22 12l-3-3 M22 12l-3 3',
   tree: 'M12 22v-7 M7 15h10l-3-4h2l-4-8-4 8h2z',

@@ -24,6 +24,22 @@ it('validates an actual exported race track with the same bundled game codec', a
   expect(result.preview.points.length).toBeLessThanOrEqual(128)
 })
 
+it('preserves bounded grass paint in an authored export without changing Career course identity', async () => {
+  const { prepareOwnedCupTrack, validateCareerTrack, validatePublication } = await import(compiled)
+  const { MAX_PAINT_CHUNKS, PAINT_GRID } = await import('../../../../src/domain/track/texturePaint.js')
+  const raw = JSON.parse(await readFile(source('desertSandAi.trackforge.json'), 'utf8'))
+  const track = { ...(raw.track ?? raw), id: 'grass-painted-circuit', origin: 'local', environmentId: 'grass' }
+  const data = 'B'.padEnd(PAINT_GRID ** 2, 'A')
+  const texturePaint = Array.from({ length: MAX_PAINT_CHUNKS }, (_, x) => ({ x, y: 0, data }))
+  const released = await prepareOwnedCupTrack(JSON.stringify({ ...track, texturePaint }), track.id)
+  if (!released) throw new Error('Unable to export the painted circuit.')
+  expect(JSON.parse(released.content).track.texturePaint).toEqual(texturePaint)
+  expect(await validatePublication(released.content)).toMatchObject({ valid: true })
+  const plain = await prepareOwnedCupTrack(JSON.stringify(track), track.id)
+  if (!plain) throw new Error('Unable to export the unpainted circuit.')
+  expect(await validateCareerTrack(released.content)).toEqual(await validateCareerTrack(plain.content))
+})
+
 it('rejects a published track and Cup course whose only checkpoint resolves to the start line', async () => {
   const { validatePublication, prepareCupCourse } = await import(compiled)
   const { asTrackId } = await import('../../../../src/domain/model.js')

@@ -875,7 +875,7 @@ export class RaceScene extends Phaser.Scene {
         minimumZoom: RACE_CAMERA_TUNING.minimumZoom,
       }
     const environmentId = normalizeTrackEnvironmentId(track.environmentId)
-    this.groundRenderer?.render(view, night, environmentId, this.snapshot?.preferences?.graphicsQuality === 'low')
+    this.groundRenderer?.render(view, night, environmentId, this.snapshot?.preferences?.graphicsQuality === 'low', track.texturePaint)
     const viewport = groundViewportBounds(view)
     this.effectViewport = viewport
     // Padded windows cover pending camera movement.

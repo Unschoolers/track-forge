@@ -10,7 +10,7 @@ type EditorEdit =
 
 type EditableContent = Pick<EditorState,
   'points' | 'trees' | 'start' | 'terrain' | 'routeKind' | 'recoveryCheckpoints' |
-  'autoCheckpoints' | 'environmentId' | 'scenery' | 'splits'>
+  'autoCheckpoints' | 'environmentId' | 'scenery' | 'splits' | 'texturePaint'>
 
 // Undo and redo restore full snapshots. Ignore only cosmetic paint, including
 // on those paths, without relying on which editor command produced the points.
@@ -51,7 +51,8 @@ function editorContentChanges(previous: EditableContent, editor: EditableContent
   const sceneryChanged = environmentChanged || editor.scenery !== previous.scenery || editor.trees !== previous.trees
   const raceChanged = raceGeometryChanged(previous, editor) || (editor.recoveryCheckpoints.length > 0 &&
     (environmentChanged || placementsChanged(previous.scenery, editor.scenery)))
-  return { contentChanged: raceChanged || sceneryChanged || editor.points !== previous.points, raceChanged }
+  return { contentChanged: raceChanged || sceneryChanged || editor.points !== previous.points ||
+    editor.texturePaint !== previous.texturePaint, raceChanged }
 }
 
 function projectEditableTrack(
@@ -60,6 +61,7 @@ function projectEditableTrack(
   const base = { ...track }
   if (update.raceChanged) delete base.creatorChallenge
   if (editor.splits.length === 0) delete base.splits
+  if (editor.texturePaint.length === 0) delete base.texturePaint
   return {
     ...base,
     ...(editor.splits.length > 0 ? { splits: editor.splits } : {}),
@@ -67,6 +69,7 @@ function projectEditableTrack(
     trees: editor.trees,
     start: editor.start ?? { ratio: 0, reversed: false },
     terrain: editor.terrain,
+    ...(editor.texturePaint.length > 0 ? { texturePaint: editor.texturePaint } : {}),
     routeKind: editor.routeKind,
     recoveryCheckpoints: editor.recoveryCheckpoints,
     autoCheckpoints: editor.autoCheckpoints,
@@ -147,6 +150,7 @@ export class EditorSession {
         trees: normalized.trees,
         start: normalized.start,
         terrain: normalized.terrain,
+        texturePaint: normalized.texturePaint,
         routeKind: normalized.routeKind,
         recoveryCheckpoints: normalized.recoveryCheckpoints ?? [],
         autoCheckpoints: normalized.autoCheckpoints ?? false,
