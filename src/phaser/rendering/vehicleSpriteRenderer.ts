@@ -16,6 +16,10 @@ import { equippedVehicleSkin, isStudioSkinId, matchesVehicleSkin, MONSTER_TRUCK_
 import { MonsterTruckTreads } from './monsterTruckTreads'
 import { createGhostVehicleArtwork } from './ghostVehicleArtwork'
 
+const REFLECTION_DEPTH_RANGE = 0.1
+const REFLECTION_ORDINAL_OFFSET = 0.5
+const HALF_BODY_WIDTH = 0.5
+
 /** A test drive only changes this scene's staged body. The next race reads ownership again. */
 export function racePlayerSkin(car: CarId, ownership: VehicleSkinOwnership | undefined, trial?: VehicleSkinId): VehicleSkinId | undefined {
   return matchesVehicleSkin(trial, car) ? trial : equippedVehicleSkin(ownership, car)
@@ -358,12 +362,12 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private drawBodyEffects(sprite: Phaser.GameObjects.Image, key: string, bounds: ReturnType<typeof vehicleBitmapBounds>, options: VehicleBodyOptions, opacity: number): void {
     const { angle, scaleX, scaleY, depth, skin, neon, moving, treadSpeed } = options
     if (skin?.id === MONSTER_TRUCK_SKIN_ID && treadSpeed !== undefined) this.treads?.draw(sprite, key, treadSpeed)
-    this.reflections?.draw(key, sprite, depth - 0.1 / (this.bodyOrdinal + 0.5), opacity)
+    this.reflections?.draw(key, sprite, depth - REFLECTION_DEPTH_RANGE / (this.bodyOrdinal + REFLECTION_ORDINAL_OFFSET), opacity)
     if (!skin && !neon) return
-    const centerOffset = (bounds.x + bounds.width / 2) * scaleX
+    const centerOffset = (bounds.x + bounds.width * HALF_BODY_WIDTH) * scaleX
     const effectPose: PaintEffectPose = {
       x: sprite.x + Math.cos(angle) * centerOffset, y: sprite.y + Math.sin(angle) * centerOffset,
-      angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX / 2, depth,
+      angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX * HALF_BODY_WIDTH, depth,
     }
     if (skin) this.rarityEffects?.drawLegendarySkin(effectPose, Boolean(moving), skin.id)
     if (neon) this.rarityEffects?.drawNeon(effectPose, neon)

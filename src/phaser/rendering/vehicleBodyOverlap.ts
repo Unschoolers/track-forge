@@ -12,6 +12,7 @@ export interface VehicleOverlapBody {
 const BODY_HALF = 0.5
 const FULL_FADE_PENETRATION = 0.65
 const MAX_SHARED_SURFACE_HEIGHT_GAP = 6
+const SMOOTHSTEP_COEFFICIENTS = { quadratic: 3, cubicMagnitude: 2 }
 
 function horizontalReach({ bounds, scale }: VehicleOverlapBody): number {
   // A conservative bound along either world axis, including the art's offset.
@@ -52,5 +53,5 @@ export function vehicleBodyOverlap(a: VehicleOverlapBody, b: VehicleOverlapBody)
   if (Math.max(Math.abs(dx), Math.abs(dy)) >= horizontalReach(a) + horizontalReach(b)) return 0
   const penetration = (1 - projectedSeparation(a, b, dx, dy)) / FULL_FADE_PENETRATION
   const strength = clamp(Math.min(penetration, 1 - height), 0, 1)
-  return strength * strength * (3 - 2 * strength)
+  return strength * strength * (SMOOTHSTEP_COEFFICIENTS.quadratic - SMOOTHSTEP_COEFFICIENTS.cubicMagnitude * strength)
 }

@@ -637,7 +637,10 @@ function createEditorRoadLayers(scene: Phaser.Scene, scheduler: BitmapTileUpload
     const next = new Map<string, BitmapTileRenderer>()
     const reconcile = (key: string, tiles: BitmapTiles | undefined, depth: number, order: number): void => {
       if (!tiles) return
-      const renderer = roadLayers.get(key) ?? new BitmapTileRenderer(scene, scheduler, tiles, { depth, layerOrder: order })
+      // Stay on the complete vector road until its detailed replacement is ready.
+      const renderer = roadLayers.get(key) ?? new BitmapTileRenderer(scene, scheduler, tiles, {
+        depth, layerOrder: order, coherentWindow: true,
+      })
       renderer.replaceTiles(tiles)
       renderer.setSuspended(false)
       next.set(key, renderer)

@@ -48,6 +48,8 @@ const VEHICLE_SHADOW_BODY_HEIGHT = { blue: 5, red: 5.5, green: 6.5, yellow: 8 } 
 const BODY_SHADOW_PROJECTION_SCALE = 0.3
 const VEHICLE_SHADOW_OPACITY = { night: { base: .24, falloff: .07 }, day: { base: .29, falloff: .10 } } as const
 const BODY_OUTLINE_WIDTH = 1.4
+const VECTOR_TAILLIGHT_COLOR = { braking: 0xff3038, idle: 0x5b1620 }
+const PLAYER_ART_MOTION_THRESHOLD = 5
 
 export function getVehicleGeometry(car: CarId): VehicleGeometry {
   return getVehicleArtwork(car)
@@ -189,7 +191,7 @@ function drawVehicleBody(
   }
   graphics.fillStyle(0xeaf7ff, 0.95 * alpha)
   for (const lamp of artwork.headlights) graphics.fillCircle(lamp.x, lamp.y, 1.7)
-  graphics.fillStyle(braking ? 0xff3038 : 0x5b1620, braking ? Math.max(MIN_BRAKE_LENS_OPACITY, alpha) : alpha)
+  graphics.fillStyle(braking ? VECTOR_TAILLIGHT_COLOR.braking : VECTOR_TAILLIGHT_COLOR.idle, braking ? Math.max(MIN_BRAKE_LENS_OPACITY, alpha) : alpha)
   for (const lamp of artwork.taillights) graphics.fillCircle(lamp.x, lamp.y, braking ? 2.1 : 1.5)
 }
 
@@ -267,7 +269,7 @@ function overlapBody(vehicle: RaceVehicle, scale: Vector2, skin?: VehicleSkinId)
 function rivalBodyOpacity(
   vehicle: RaceVehicle, scale: Vector2, vehicles: readonly RaceVehicle[], index: number, player: VehicleOverlapBody | undefined,
 ): number {
-  if (vehicle.player || !vehicle.grounded || vehicles.length < 2) return 1
+  if (vehicle.player || !vehicle.grounded || vehicles.length <= 1) return 1
   const body = overlapBody(vehicle, scale)
   if (!body) return 1
   let fade = player ? vehicleBodyOverlap(body, player) * PLAYER_OVERLAP_FADE : 0
@@ -296,7 +298,7 @@ export function renderVehicles(
     const opacity = rivalBodyOpacity(vehicle, scale, vehicles, index, playerBody)
     const pose = { angle: vehicle.angle, scaleX: scale.x, scaleY: scale.y, depth: graphics.depth }
     const painted = vehicle.player && painter?.drawPlayer
-      ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, { ...pose, moving: Math.abs(vehicle.speed) > 5, speed: vehicle.speed })
+      ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, { ...pose, moving: Math.abs(vehicle.speed) > PLAYER_ART_MOTION_THRESHOLD, speed: vehicle.speed })
       : painter?.draw(vehicle.car, vehicle.x, vehicle.y, opacity < 1 ? { ...pose, opacity } : pose)
     if (painted && !vehicle.braking) return
     graphics.save()

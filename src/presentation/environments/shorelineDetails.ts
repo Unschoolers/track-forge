@@ -2,15 +2,9 @@ import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
-import { colorFromHex } from './bitmapTerrainPalette'
+import { colorFromHex, type ShorelineDetailColors } from './bitmapTerrainPalette'
 import { shorelineVariation } from './shorelineMaterials'
 import type { BankSegment } from './terrainBitmapPrimitives'
-
-export interface ShorelineDetailColors {
-  readonly stone: readonly [shadow: string, face: string, light: string]
-  readonly reeds?: readonly [dark: string, light: string]
-  readonly frost?: boolean
-}
 
 interface ShoreDetail extends Vector2 {
   readonly radius: number

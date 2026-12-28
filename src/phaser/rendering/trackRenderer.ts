@@ -65,7 +65,7 @@ export function renderTrackStartGridPreview(
   graphics: Phaser.GameObjects.Graphics,
   geometry: TrackGeometry,
 ): void {
-  if (geometry.finish) return
+  if (geometry.finish || !geometry.path.closed) return
   renderStartGridPreview(graphics, geometry.path, {
     ratio: geometry.start.ratio,
     reversed: geometry.start.reversed,

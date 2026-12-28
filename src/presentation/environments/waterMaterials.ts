@@ -1,11 +1,11 @@
 import { winterShoreWriter } from './winterShore'
 import { clamp } from '@/domain/geometry/math'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import { colorFromHex, type BitmapTerrainPalette } from './bitmapTerrainPalette'
+import { colorFromHex, type BitmapTerrainPalette, type ShorelineDetailColors } from './bitmapTerrainPalette'
 import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
 import { paintHarborOilSlicks } from './harborOilSlicks'
 import { createArtCanvas, type EnvironmentBitmapArt } from './meadowBitmapArt'
-import { builtRimWriter, paintShorelineDetails, type ShorelineDetailColors } from './shorelineDetails'
+import { builtRimWriter, paintShorelineDetails } from './shorelineDetails'
 import { shorelineVariation } from './shorelineMaterials'
 import { type BankSegment, type TerrainBitmapItem, WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS, appendTriangle, repeatPattern } from './terrainBitmapPrimitives'
 

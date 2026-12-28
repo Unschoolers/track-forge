@@ -1,5 +1,10 @@
 import type { ElevationShading } from './elevationMaterials'
-import type { ShorelineDetailColors } from './shorelineDetails'
+
+export interface ShorelineDetailColors {
+  readonly stone: readonly [shadow: string, face: string, light: string]
+  readonly reeds?: readonly [dark: string, light: string]
+  readonly frost?: boolean
+}
 
 const RGB = { radix: 16, redShift: 16, greenShift: 8, mask: 255 }
 

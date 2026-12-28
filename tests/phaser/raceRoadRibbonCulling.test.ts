@@ -14,6 +14,7 @@ import { splitStage } from '../fixtures/splitStage'
 import {
   renderRaceTrackGeometryBase,
   renderTrackGeometryBase,
+  renderTrackStartGridPreview,
 } from '@/phaser/rendering/trackRenderer'
 
 vi.mock('phaser', () => ({
@@ -452,6 +453,17 @@ describe('race road ribbon culling', () => {
     expect(cues.every(({ visible }) => !visible)).toBe(true)
     update(firstView)
     expect(cues.filter(({ visible }) => visible)).toEqual(firstVisible)
+  })
+
+  it('leaves blank and open circuit drafts free of starting boxes', () => {
+    const recording = createRecordingScene()
+    const layer = recording.scene.add.graphics()
+    const points = [{ x: 0, y: 0, surface: 'street' }, { x: 600, y: 0, surface: 'street' }] as const
+    for (const draft of [[], points]) {
+      const geometry = buildTrackGeometry({ points: draft, terrain: EMPTY_TERRAIN, routeKind: 'circuit' })
+      renderTrackStartGridPreview(layer, geometry)
+    }
+    expect(recording.graphics[0]?.paints).toEqual([])
   })
 
   it('paints updated section decorations against the same geometry and culls the race batches', () => {
