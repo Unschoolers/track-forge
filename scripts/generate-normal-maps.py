@@ -8,6 +8,7 @@ independent procedural geometry, not color brightness.
 """
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 import argparse
 import math
 
@@ -16,6 +17,10 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 ENVIRONMENTS = ("meadow", "desert", "cityscape", "kids-room")
 SLEIGH_SOURCE = "seasonal/winter-legends-2026/car/santas-sleigh.webp"
+Wrap = bool | tuple[bool, bool]
+Relief = Literal["luminance", "detail", "wave"]
+NEUTRAL = (128, 128, 255)
+DETAIL_RADIUS = 4
 
 
 @dataclass(frozen=True)
@@ -25,10 +30,18 @@ class Sheet:
     rows: int
     max_cell: int
     strengths: tuple[float, ...]
-    wrap: tuple[bool, ...]
+    wrap: tuple[Wrap, ...]
+    source_cell: tuple[int, int] | None = None
+    relief: Relief = "luminance"
 
 
 def source_sheets() -> tuple[Sheet, ...]:
+    vehicles = tuple(Sheet(f"vehicles/{name}.webp", 1, 1, 384, (0.65,), (False,))
+                     for name in ("blue", "red", "green", "yellow"))
+    return (*world_sheets(), *vehicles, Sheet(SLEIGH_SOURCE, 1, 1, 384, (0.65,), (False,)))
+
+
+def world_sheets() -> tuple[Sheet, ...]:
     sheets = []
     ground_strength = (1.3, 1.6, 0.8, 0.45)
     for environment, strength in zip(ENVIRONMENTS, ground_strength, strict=True):
@@ -41,17 +54,46 @@ def source_sheets() -> tuple[Sheet, ...]:
                   (0.3, 1.4, 0.3 if environment == "kids-room" else 0.7, 0.9),
                   (True, True, False, True)),
         ))
-    for name, columns, rows in (("grass", 2, 2), ("desert", 2, 2), ("cityscape", 2, 2),
-                                ("kids-room", 3, 2), ("shared", 2, 3)):
-        count = columns * rows
-        sheets.append(Sheet(f"environments/scenery/{name}.webp", columns, rows,
-                            128, (0.7,) * count, (False,) * count))
-    for name in ("blue", "red", "green", "yellow", "yellow-vintage"):
-        sheets.append(Sheet(f"vehicles/{name}.webp", 1, 1, 384,
-                            (0.65,), (False,)))
-    sheets.append(Sheet(SLEIGH_SOURCE, 1, 1, 384, (0.65,), (False,)))
-    sheets.extend(grass_paint_sheets())
-    return tuple(sheets)
+    return (*sheets, *grass_paint_sheets(), *terrain_sheets(), *scenery_sheets())
+
+
+def detail_sheet(source: str, columns: int, rows: int, source_cell: tuple[int, int],
+                 max_cell: int, strength: float, wrap: Wrap, relief: Relief = "detail") -> Sheet:
+    count = columns * rows
+    return Sheet(f"{source}.webp", columns, rows, max_cell, (strength,) * count, (wrap,) * count,
+                 source_cell, relief)
+
+
+def terrain_sheets() -> tuple[Sheet, ...]:
+    terrain = "environments/terrain"
+    meadow = "environments/meadow"
+    return (
+        detail_sheet(f"{terrain}/water", 2, 2, (512, 512), 256, .4, True, "wave"),
+        detail_sheet(f"{terrain}/slopes", 2, 2, (512, 512), 256, .32, True),
+        detail_sheet(f"{terrain}/summits", 2, 2, (512, 512), 256, .33, True),
+        detail_sheet(f"{terrain}/bridges", 2, 2, (256, 256), 256, .27, True),
+        detail_sheet(f"{terrain}/patches", 2, 2, (256, 256), 256, .42, False),
+        detail_sheet(f"{meadow}/water", 1, 1, (1024, 1024), 512, .35, True, "wave"),
+        detail_sheet(f"{meadow}/materials", 2, 2, (96, 96), 96, .40, True),
+        detail_sheet(f"{meadow}/patches", 2, 2, (64, 64), 64, .35, False),
+        # Each environment has two directional strips that repeat along the road.
+        detail_sheet("environments/shoulders", 8, 1, (64, 1024), 512, .32, (False, True)),
+        detail_sheet("weather/snow-ground", 1, 1, (1024, 1024), 512, .48, True),
+        detail_sheet("weather/snow-piles", 4, 4, (128, 128), 64, .32, False),
+    )
+
+
+def scenery_sheets() -> tuple[Sheet, ...]:
+    # Row order follows sceneryBitmapArt.ts, including all directional views.
+    layouts = (
+        ("grass", 8, 2, .58), ("desert", 8, 2, .56), ("cityscape", 8, 2, .34),
+        ("kids-room", 8, 3, .4), ("shared", 8, 2, .58),
+        ("house-views", 4, 3, .34), ("shelter-views", 4, 3, .34), ("tower-views", 4, 3, .34),
+        ("bin-views", 4, 2, .34), ("toy-views", 4, 4, .4), ("block-views", 4, 3, .4),
+    )
+    return tuple(detail_sheet(f"environments/scenery/{name}", columns, rows, (256, 256), 128,
+                              strength, False)
+                 for name, columns, rows, strength in layouts)
 
 
 def grass_paint_sheets() -> tuple[Sheet, ...]:
@@ -68,35 +110,46 @@ def encode_normal(dx: float, dy: float) -> tuple[int, int, int]:
                  for component in (x, y, 1))
 
 
-def normal_cell(source: Image.Image, strength: float, wrap: bool) -> Image.Image:
+def wrap_axes(wrap: Wrap) -> tuple[bool, bool]:
+    return (wrap, wrap) if isinstance(wrap, bool) else wrap
+
+
+def normal_cell(source: Image.Image, strength: float, wrap: Wrap, *, fine_detail: bool = False) -> Image.Image:
     if not math.isfinite(strength) or strength < 0:
         raise ValueError("Invalid normal-map strength")
     rgba = source.convert("RGBA")
     width, height = rgba.size
-    pixels = list(rgba.getdata())
+    wrap_x, wrap_y = wrap_axes(wrap)
+    pixels = rgba.tobytes()
+    opacity = pixels[3::4]
     # Keep transparent RGB out of the height field. A transparent neighbor
     # uses the center height, rather than introducing a silhouette cliff.
     luminance = [(.2126 * r + .7152 * g + .0722 * b) / 255
-                 for r, g, b, _ in pixels]
+                 for r, g, b in zip(pixels[0::4], pixels[1::4], pixels[2::4], strict=True)]
 
     def sample(x: int, y: int, center: float) -> float:
-        if wrap:
-            x, y = x % width, y % height
-        else:
-            x = min(width - 1, max(0, x))
-            y = min(height - 1, max(0, y))
+        x = x % width if wrap_x else min(width - 1, max(0, x))
+        y = y % height if wrap_y else min(height - 1, max(0, y))
         index = y * width + x
-        alpha = pixels[index][3] / 255
+        alpha = opacity[index] / 255
         return center + (luminance[index] - center) * alpha
 
     output = []
     for y in range(height):
         for x in range(width):
             index = y * width + x
-            alpha = pixels[index][3] / 255
+            alpha = opacity[index] / 255
+            if alpha == 0:
+                output.append(NEUTRAL)
+                continue
             center = luminance[index]
-            dx = (sample(x + 1, y, center) - sample(x - 1, y, center))
-            dy = (sample(x, y + 1, center) - sample(x, y - 1, center))
+            dx = sample(x + 1, y, center) - sample(x - 1, y, center)
+            dy = sample(x, y + 1, center) - sample(x, y - 1, center)
+            if fine_detail:
+                # Remove the broad illumination trend. Surface shape comes from authored geometry.
+                radius = DETAIL_RADIUS
+                dx -= (sample(x + radius, y, center) - sample(x - radius, y, center)) / radius
+                dy -= (sample(x, y + radius, center) - sample(x, y - radius, center)) / radius
             output.append(encode_normal(dx * strength * alpha, dy * strength * alpha))
     result = Image.new("RGB", rgba.size)
     result.putdata(output)
@@ -132,7 +185,6 @@ VEHICLE_PROFILES = {
     "red": (.42, .90, .72),
     "green": (.52, .86, .70),
     "yellow": (.34, .94, .85),
-    "yellow-vintage": (.30, .92, .88),
     # Conservative broad curvature across the visible sleigh and rail envelope.
     "santas-sleigh": (.24, .74, .81),
 }
@@ -160,12 +212,12 @@ def vehicle_normal_cell(source: Image.Image, car: str, strength: float) -> Image
 
 
 def material_normal_cell(cell: Image.Image, sheet: Sheet, index: int,
-                         strength: float, wrap: bool) -> Image.Image:
+                         strength: float, wrap: Wrap) -> Image.Image:
     if sheet.source.startswith("vehicles/") or sheet.source == SLEIGH_SOURCE:
         return vehicle_normal_cell(cell, Path(sheet.source).stem, strength)
-    if sheet.source.endswith("/polish.webp") and index == 0:
+    if sheet.relief == "wave" or (sheet.source.endswith("/polish.webp") and index == 0):
         return wave_normal_cell(cell, strength)
-    return normal_cell(cell, strength, wrap)
+    return normal_cell(cell, strength, wrap, fine_detail=sheet.relief == "detail")
 
 
 def build_sheet(source: Image.Image, sheet: Sheet) -> Image.Image:
@@ -173,6 +225,8 @@ def build_sheet(source: Image.Image, sheet: Sheet) -> Image.Image:
     if width % sheet.columns or height % sheet.rows:
         raise ValueError(f"Invalid atlas dimensions: {sheet.source}")
     cell_width, cell_height = width // sheet.columns, height // sheet.rows
+    if sheet.source_cell is not None and (cell_width, cell_height) != sheet.source_cell:
+        raise ValueError(f"Unexpected source cell dimensions: {sheet.source}")
     scale = min(1, sheet.max_cell / max(cell_width, cell_height))
     size = (max(1, round(cell_width * scale)), max(1, round(cell_height * scale)))
     output = Image.new("RGB", (size[0] * sheet.columns, size[1] * sheet.rows))
@@ -200,9 +254,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, default=ROOT / "src/assets")
     parser.add_argument("--output", type=Path, default=ROOT / "src/assets/normal-maps")
-    parser.add_argument("--grass-paint", action="store_true", help="Generate only Grass brush maps")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--grass-paint", action="store_true", help="Generate only Grass brush maps")
+    scope.add_argument("--world", action="store_true", help="Generate all environment and weather maps")
     args = parser.parse_args()
-    generate(args.assets, args.output, grass_paint_sheets() if args.grass_paint else source_sheets())
+    sheets = source_sheets()
+    if args.grass_paint:
+        sheets = grass_paint_sheets()
+    elif args.world:
+        sheets = world_sheets()
+    generate(args.assets, args.output, sheets)
 
 
 if __name__ == "__main__":

@@ -17,11 +17,12 @@ const TAU = Math.PI + Math.PI
 type Random = () => number
 type Point = { x: number; y: number }
 type StampPainter = (context: CanvasRenderingContext2D, random: Random, index: number) => void
+type PatchNoise = { salt: number; broadCells: number; fringeCells: number; fringeBlend: number }
 
 const GROUND_ART = {
   0: { red: 146, green: 114, blue: 65, shade: 25, grain: 15 },
   1: { red: 108, green: 77, blue: 52, shade: 20, grain: 24 },
-  2: { red: 102, green: 96, blue: 82, shade: 20, grain: 15 },
+  2: { red: 102, green: 92, blue: 77, shade: 20, grain: 15 },
 } as const satisfies Record<GrassMaterial, Record<'red' | 'green' | 'blue' | 'shade' | 'grain', number>>
 
 const GROUND_NOISE = {
@@ -90,6 +91,13 @@ function cyclicNoise(cells: number, random: Random) {
   }
 }
 
+function periodicPatches(id: GrassMaterial, { salt, broadCells, fringeCells, fringeBlend }: PatchNoise) {
+  const random = createGroundTileRandom(id, salt)
+  const broad = cyclicNoise(broadCells, random)
+  const fringe = cyclicNoise(fringeCells, random)
+  return (x: number, y: number) => mixDiffuse(broad(x, y), fringe(x, y), fringeBlend)
+}
+
 function paintGround(context: CanvasRenderingContext2D, id: GrassMaterial, random: Random): void {
   const image = context.createImageData(TILE, TILE)
   const noise = GROUND_NOISE
@@ -145,6 +153,7 @@ interface Scatter {
   count: number
   min: number
   range: number
+  density?: (point: Point) => number
 }
 
 const SCATTER_SIZE_BIAS = 2
@@ -152,6 +161,7 @@ const SCATTER_SIZE_BIAS = 2
 function scatter(context: CanvasRenderingContext2D, atlas: HTMLCanvasElement, random: Random, layer: Scatter): void {
   for (let i = 0; i < layer.count; i++) {
     const center = { x: random() * TILE, y: random() * TILE }
+    if (layer.density && random() >= layer.density(center)) continue
     const size = layer.min + random() ** SCATTER_SIZE_BIAS * layer.range
     drawStamp(context, atlas, Math.floor(random() * STAMP_COUNT), center, size)
   }
@@ -216,6 +226,34 @@ function wrap(position: number): number {
 const STRAW_ART = {
   scatteredTufts: { count: 7_500, min: 13, range: 32 },
   patches: { count: 88, tufts: 28, aspect: 0.8, spread: { min: 22, range: 62 }, size: { min: 18, range: 27 } },
+  mottling: {
+    salt: 0x9d45a1,
+    broadCells: 8,
+    fringeCells: 21,
+    fringeBlend: 0.31,
+    amber: { red: 37, green: 16, blue: -8 },
+    olive: { red: -59, green: 6, blue: -10 },
+  },
+}
+
+function tintStraw(context: CanvasRenderingContext2D): void {
+  const { amber, olive } = STRAW_ART.mottling
+  const patches = periodicPatches(0, STRAW_ART.mottling)
+  const image = context.getImageData(0, 0, TILE, TILE)
+  const { data } = image
+  let offset = 0
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const tone = patches(x, y)
+      const gold = Math.max(0, tone)
+      const green = Math.max(0, -tone)
+      data[offset] = (data[offset] ?? 0) + gold * amber.red + green * olive.red
+      data[offset + RGBA.green] = (data[offset + RGBA.green] ?? 0) + gold * amber.green + green * olive.green
+      data[offset + RGBA.blue] = (data[offset + RGBA.blue] ?? 0) + gold * amber.blue + green * olive.blue
+      offset += RGBA.stride
+    }
+  }
+  context.putImageData(image, 0, 0)
 }
 
 function paintStraw(context: CanvasRenderingContext2D, random: Random): void {
@@ -233,6 +271,7 @@ function paintStraw(context: CanvasRenderingContext2D, random: Random): void {
       drawStamp(context, tufts, Math.floor(random() * STAMP_COUNT), { x, y }, size)
     }
   }
+  tintStraw(context)
 }
 
 function polygon(context: CanvasRenderingContext2D, first: Point, ...rest: Point[]): void {
@@ -291,6 +330,23 @@ function paintStone(context: CanvasRenderingContext2D, random: Random, index: nu
   polygon(context, west, northwest, northeast, chip, ridge)
 }
 
+const GRAVEL_ART = {
+  material: 2,
+  beds: { salt: 0x78bda2, broadCells: 8, fringeCells: 23, fringeBlend: 0.37, low: -0.19, high: 0.2, minimum: 0.04 },
+  chips: { count: 8_200, min: 5, range: 17 },
+  pebbles: { count: 3_300, min: 12, range: 21 },
+} as const
+
+function gravelDensity() {
+  const { low, high, minimum } = GRAVEL_ART.beds
+  const patches = periodicPatches(GRAVEL_ART.material, GRAVEL_ART.beds)
+  return (point: Point): number => {
+    const bed = patches(Math.floor(point.x), Math.floor(point.y))
+    const density = Math.max(0, Math.min(1, (bed - low) / (high - low)))
+    return mixDiffuse(minimum, 1, smoothDiffuse(density))
+  }
+}
+
 function paintDetails(context: CanvasRenderingContext2D, id: GrassMaterial, random: Random): void {
   if (id === 0) {
     paintStraw(context, random)
@@ -303,8 +359,9 @@ function paintDetails(context: CanvasRenderingContext2D, id: GrassMaterial, rand
     scatter(context, stones, random, { count: 1_400, min: 7, range: 24 })
     return
   }
-  scatter(context, stones, random, { count: 4_800, min: 8, range: 17 })
-  scatter(context, stones, random, { count: 1_900, min: 14, range: 24 })
+  const density = gravelDensity()
+  scatter(context, stones, random, { ...GRAVEL_ART.chips, density })
+  scatter(context, stones, random, { ...GRAVEL_ART.pebbles, density })
 }
 
 /** Offline periodic art at four pixels per world unit. */

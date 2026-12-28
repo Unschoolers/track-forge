@@ -41,15 +41,24 @@ export function groundTileVariant(x: number, y: number): number {
   return (hash >>> 0) % GROUND_TILE_VARIANTS
 }
 
+const EMPTY_TILES: readonly GroundTile[] = []
+
+function sameWindow(tiles: readonly GroundTile[], left: number, top: number, right: number, bottom: number) {
+  const first = tiles[0]
+  const last = tiles.at(-1)
+  return first?.x === left && first.y === top && last?.x === right && last.y === bottom
+}
+
 /** Empty means the window is too large to texture and should use the base fill. */
-export function visibleGroundTiles(bounds: WorldBounds, maxTiles = COMPACT_TILE_BUDGET): GroundTile[] {
-  if (![bounds.left, bounds.top, bounds.right, bounds.bottom].every(Number.isFinite) || bounds.right < bounds.left || bounds.bottom < bounds.top) return []
+export function visibleGroundTiles(bounds: WorldBounds, maxTiles = COMPACT_TILE_BUDGET, previous?: readonly GroundTile[]): readonly GroundTile[] {
+  if (![bounds.left, bounds.top, bounds.right, bounds.bottom].every(Number.isFinite) || bounds.right < bounds.left || bounds.bottom < bounds.top) return EMPTY_TILES
   const left = Math.floor(bounds.left / GROUND_TILE_SIZE)
   const right = Math.floor(bounds.right / GROUND_TILE_SIZE)
   const top = Math.floor(bounds.top / GROUND_TILE_SIZE)
   const bottom = Math.floor(bounds.bottom / GROUND_TILE_SIZE)
-  if (![left, right, top, bottom].every(Number.isSafeInteger)) return []
-  if ((right - left + 1) * (bottom - top + 1) > maxTiles) return []
+  if (![left, right, top, bottom].every(Number.isSafeInteger)) return EMPTY_TILES
+  if ((right - left + 1) * (bottom - top + 1) > maxTiles) return EMPTY_TILES
+  if (previous && sameWindow(previous, left, top, right, bottom)) return previous
   const tiles: GroundTile[] = []
   for (let y = top; y <= bottom; y++) {
     for (let x = left; x <= right; x++) {
@@ -74,12 +83,14 @@ export function groundViewportBounds(view: GroundViewport, bounds = { left: 0, t
 
 /** Choose overview fallback from viewport size alone, so panning or rotation
  * cannot make ground details blink in and out around the tile budget. */
-export function visibleGroundTilesForViewport(view: GroundViewport): readonly GroundTile[] {
+export function visibleGroundTilesForViewport(
+  view: GroundViewport, previous?: readonly GroundTile[], bounds?: WorldBounds,
+): readonly GroundTile[] {
   const budgetZoom = Math.min(view.zoom, view.minimumZoom ?? view.zoom)
   if (
     ![view.centerX, view.centerY, view.width, view.height, view.zoom, view.rotation, budgetZoom].every(Number.isFinite) ||
     view.width <= 0 || view.height <= 0 || budgetZoom <= 0
-  ) return []
+  ) return EMPTY_TILES
   const maxTiles = view.width * view.height >= LARGE_VIEW_PIXEL_AREA
     ? LARGE_VIEW_TILE_BUDGET
     : COMPACT_TILE_BUDGET
@@ -89,8 +100,8 @@ export function visibleGroundTilesForViewport(view: GroundViewport): readonly Gr
   // per axis so the overview decision cannot flicker as the camera moves.
   const rotatedSpan = (view.width + view.height) / Math.SQRT2 / budgetZoom + 2 * VIEW_MARGIN
   const maxAxisTiles = Math.ceil(rotatedSpan / GROUND_TILE_SIZE) + 1
-  if (maxAxisTiles * maxAxisTiles > maxTiles) return []
-  return visibleGroundTiles(groundViewportBounds(view), maxTiles)
+  if (maxAxisTiles * maxAxisTiles > maxTiles) return EMPTY_TILES
+  return visibleGroundTiles(groundViewportBounds(view, bounds), maxTiles, previous)
 }
 
 /** Stable per-variant noise for cached ground art. Never use Math.random() here:

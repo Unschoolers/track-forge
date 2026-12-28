@@ -1,0 +1,12 @@
+// Offline relief replaces the original sheets in the web and native bundles.
+export { default as shoulders } from '@/assets/baked/environments/shoulders.webp?url&no-inline'
+export { default as snowGround } from '@/assets/baked/weather/snow-ground.webp?url&no-inline'
+export { default as snow } from '@/assets/baked/weather/snow-piles.webp?url&no-inline'
+export { default as materials } from '@/assets/baked/environments/meadow/materials.webp?url&no-inline'
+export { default as patches } from '@/assets/baked/environments/meadow/patches.webp?url&no-inline'
+export { default as water } from '@/assets/baked/environments/terrain/water.webp?url&no-inline'
+export { default as meadowWater } from '@/assets/baked/environments/meadow/water.webp?url&no-inline'
+export { default as slopes } from '@/assets/baked/environments/terrain/slopes.webp?url&no-inline'
+export { default as summits } from '@/assets/baked/environments/terrain/summits.webp?url&no-inline'
+export { default as bridges } from '@/assets/baked/environments/terrain/bridges.webp?url&no-inline'
+export { default as groundPatches } from '@/assets/baked/environments/terrain/patches.webp?url&no-inline'

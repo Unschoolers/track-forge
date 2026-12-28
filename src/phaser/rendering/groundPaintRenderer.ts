@@ -1,3 +1,4 @@
+import { registerCanvasFrame } from './canvasFrame'
 import type Phaser from 'phaser'
 import { PAINT_TILE_SIZE, type TexturePaint } from '@/domain/track/texturePaint'
 import { createGroundPaintTile, GroundPaintVisibility, repaintGroundPaintTile, type GroundPaintTile } from '@/presentation/environments/groundPaintLayer'
@@ -76,18 +77,12 @@ export class GroundPaintRenderer {
 
   private createSprite(tile: GroundPaintTile, cacheKey: PaintSprite['cacheKey']): PaintSprite {
     const key = `trackforge-painted-ground-${nextTexture++}`
-    // The editor only writes to the canvas. A CanvasTexture would read back
-    // and retain a second copy of every RGBA pixel for unused pixel queries.
     const context = createGroundPaintTile(tile)
-    const { canvas } = context
-    const texture = this.scene.textures.create(key, canvas)
-    if (!texture) throw new Error('Cannot register painted ground tile')
+    const { source } = registerCanvasFrame(this.scene.textures, key, context.canvas)
     try {
-      const frame = texture.add('__BASE', 0, 0, 0, canvas.width, canvas.height)
-      if (!frame) throw new Error('Cannot register painted ground frame')
       const image = this.scene.add.image(tile.chunk.x * PAINT_TILE_SIZE, tile.chunk.y * PAINT_TILE_SIZE, key)
         .setOrigin(0).setDepth(WORLD_RENDER_DEPTH.ground + 1).setDisplaySize(PAINT_TILE_SIZE, PAINT_TILE_SIZE)
-      return { image, key, source: frame.source, context, cacheKey }
+      return { image, key, source, context, cacheKey }
     } catch (error) {
       this.scene.textures.remove(key)
       throw error

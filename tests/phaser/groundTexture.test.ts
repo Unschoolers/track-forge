@@ -148,3 +148,19 @@ describe('world ground texture', () => {
   })
 
 })
+
+it('reuses an unchanged tile window and invalidates both axes and the viewport budget', () => {
+  const view = { width: 100, height: 100, centerX: -128, centerY: 128, zoom: 1, rotation: 0 }
+  const first = visibleGroundTilesForViewport(view)
+  expect(first).toHaveLength(1)
+  const bounds = { left: 0, top: 0, right: 0, bottom: 0 }
+  const moved = { ...view, centerX: -127, rotation: .01 }
+  expect(visibleGroundTilesForViewport(moved, first, bounds)).toBe(first)
+  expect(bounds).toEqual(groundViewportBounds(moved))
+  for (const change of [{ centerX: -160 }, { centerY: 180 }, { width: 4000 }, { minimumZoom: .01 }]) {
+    const next = { ...view, ...change }
+    const result = visibleGroundTilesForViewport(next, first, bounds)
+    expect(result).not.toBe(first)
+    expect(result).toEqual(visibleGroundTilesForViewport(next))
+  }
+})

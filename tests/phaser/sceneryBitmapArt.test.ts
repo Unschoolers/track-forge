@@ -1,4 +1,5 @@
-import { registerAtlasFrames, registerSceneryAtlas, shadeSceneryPixels, snowSceneryTransform } from '@/phaser/rendering/sceneryAtlasTexture'
+// @vitest-environment jsdom
+import { registerAtlasFrames, registerSceneryAtlas, snowSceneryTransform } from '@/phaser/rendering/sceneryAtlasTexture'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Phaser from 'phaser'
 import { DIRECTIONAL_PROP_KINDS, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
@@ -49,21 +50,16 @@ function pooledImage() {
 describe('generated scenery artwork', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('bakes an upper-left warm rim and opposing cool crevice while preserving alpha', () => {
-    const pixels = new Uint8ClampedArray(12 * 12 * 4)
-    for (let y = 3; y < 9; y++) {
-      for (let x = 3; x < 9; x++) {
-        const index = (y * 12 + x) * 4
-        pixels.set([100, 100, 100, 210], index)
-      }
-    }
-    const upperLeft = (4 * 12 + 4) * 4
-    const lowerRight = (7 * 12 + 7) * 4
-    shadeSceneryPixels(pixels, 12, 12, 12)
-    expect(pixels[upperLeft]).toBeGreaterThan(pixels[upperLeft + 2] ?? 0)
-    expect(pixels[lowerRight]).toBeLessThan(pixels[lowerRight + 2] ?? 0)
-    expect(pixels[upperLeft + 3]).toBe(210)
-    expect(pixels[lowerRight + 3]).toBe(210)
+  it('uploads the shipped daylight image directly without a canvas readback', () => {
+    const definition = SCENERY_ATLASES.find(atlas => atlas.id === 'shared')
+    if (!definition) throw new Error('Missing tree sheet')
+    const source = document.createElement('img')
+    const addImage = vi.fn(() => ({ add: vi.fn(() => ({})) }))
+    const scene = Object.assign(new Phaser.Scene(), {
+      textures: { exists: () => false, addImage }, events: { once: vi.fn() },
+    })
+    registerSceneryAtlas(scene, { ...definition, source }, false)
+    expect(addImage).toHaveBeenCalledExactlyOnceWith('trackforge-scenery-atlas-shared-day', source)
   })
 
   it('maps four distinct frames per prop and tree season to unique atlas cells', () => {
@@ -134,15 +130,6 @@ describe('generated scenery artwork', () => {
   })
 
   it('registers named Phaser frames once per atlas and lighting and releases them on scene shutdown', () => {
-    vi.stubGlobal('document', { createElement: () => ({
-      width: 0,
-      height: 0,
-      getContext: () => ({
-        drawImage: vi.fn(),
-        getImageData: (_x: number, _y: number, width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
-        putImageData: vi.fn(),
-      }),
-    }) })
     const registered = new Set<string>()
     const add = vi.fn(() => ({}))
     const addCanvas = vi.fn((key: string) => { registered.add(key); return { add } })

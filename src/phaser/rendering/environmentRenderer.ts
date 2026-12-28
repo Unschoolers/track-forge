@@ -134,7 +134,8 @@ function groundAtlasKey(textures: GroundAtlasTextures, environment: TrackEnviron
 
 /** Reuses a bounded pool of sprites backed by shared baked tile textures. */
 export class GroundTextureRenderer {
-  private key: string | undefined
+  private readonly bounds = { left: 0, top: 0, right: 0, bottom: 0 }
+  private binding: { tiles: readonly GroundTile[]; environmentId: TrackEnvironmentId; night: boolean; base: boolean } | undefined
   private activeSheet: string | undefined
   private racePaint: { source: TexturePaint; atlas: PaintedGroundAtlas; night: boolean; lowQuality: boolean } | undefined
   private paintRenderer: GroundPaintRenderer | undefined
@@ -177,7 +178,7 @@ export class GroundTextureRenderer {
       return
     }
     this.updatePaint(view, environmentId, night, lowQuality, paint)
-    const tiles = visibleGroundTilesForViewport(view)
+    const tiles = this.visibleTiles(view)
     const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
     if (tiles.length === 0 && this.overview) {
       this.overview.render(view, environmentId, night, base)
@@ -190,6 +191,10 @@ export class GroundTextureRenderer {
     }
   }
 
+  private visibleTiles(view: GroundViewport) {
+    return visibleGroundTilesForViewport(view, this.binding?.tiles, this.bounds)
+  }
+
   private updatePaint(view: GroundViewport, environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean, paint?: TexturePaint): void {
     const activePaint = environmentId === 'grass' && paint?.length ? paint : undefined
     if (this.atlasTextures) this.bindRacePaint(this.atlasTextures, activePaint, night, lowQuality)
@@ -200,7 +205,7 @@ export class GroundTextureRenderer {
     const bound = this.racePaint
     if (!paint && !bound) return
     if (bound && bound.source === paint && bound.night === night && bound.lowQuality === lowQuality) return
-    this.key = undefined
+    this.binding = undefined
     bound?.atlas.destroy()
     this.racePaint = undefined
     if (paint) {
@@ -222,17 +227,24 @@ export class GroundTextureRenderer {
   }
 
   private cullRaceTiles(view: GroundViewport, count: number, base: boolean): void {
-    const visible = raceTileVisibility(view, GROUND_TILE_SIZE)
-    this.cullImages(this.images, count, this.racePaint ? visible : raceTileVisibility(view, VARIANT_SIZE))
-    if (base) this.cullImages(this.baseImages, count, visible)
+    if (this.racePaint) {
+      // The baked decoration and its base have exactly the same footprint.
+      this.cullImages(this.images, count, raceTileVisibility(view, GROUND_TILE_SIZE), base ? this.baseImages : undefined)
+      return
+    }
+    this.cullImages(this.images, count, raceTileVisibility(view, VARIANT_SIZE))
+    if (base) this.cullImages(this.baseImages, count, raceTileVisibility(view, GROUND_TILE_SIZE))
   }
 
-  private cullImages(images: readonly Phaser.GameObjects.Image[], count: number, inView: (x: number, y: number) => boolean): void {
+  private cullImages(images: readonly Phaser.GameObjects.Image[], count: number,
+    inView: (x: number, y: number) => boolean, paired?: readonly Phaser.GameObjects.Image[]): void {
     for (let index = 0; index < count; index++) {
       const image = images[index]
       if (!image) continue
       const visible = inView(image.x, image.y)
       if (visible !== image.visible) image.setVisible(visible)
+      const base = paired?.[index]
+      if (base && visible !== base.visible) base.setVisible(visible)
     }
   }
 
@@ -244,8 +256,8 @@ export class GroundTextureRenderer {
       ground = this.scene.add.image(0, 0, renderedKey).setOrigin(0).setDepth(WORLD_RENDER_DEPTH.ground - 1)
       this.baseImages.push(ground)
     }
-    ground.setTexture(renderedKey)
-    ground.setDisplaySize(GROUND_TILE_SIZE, GROUND_TILE_SIZE)
+    if (ground.texture.key !== renderedKey) ground.setTexture(renderedKey)
+    if (ground.displayWidth !== GROUND_TILE_SIZE) ground.setDisplaySize(GROUND_TILE_SIZE, GROUND_TILE_SIZE)
     ground.setPosition(tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE)
     if (!this.atlasTextures) ground.setVisible(true)
   }
@@ -257,11 +269,9 @@ export class GroundTextureRenderer {
   }
 
   private renderGroundTiles(tiles: readonly GroundTile[], environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean, base: boolean): void {
-    const first = tiles[0]
-    const last = tiles.at(-1)
-    const key = first && last ? `${environmentId}:${night}:${base}:${first.x},${first.y}:${last.x},${last.y}` : `${environmentId}:${night}:fallback`
-    if (this.key === key) return
-    const sheet = first && this.bindGroundSheet(environmentId, night, lowQuality)
+    const bound = this.binding
+    if (bound?.tiles === tiles && bound.environmentId === environmentId && bound.night === night && bound.base === base) return
+    const sheet = tiles[0] && this.bindGroundSheet(environmentId, night, lowQuality)
     tiles.forEach((tile, index) => {
       const painted = this.racePaint?.atlas.frame(tile)
       const { texture: textureKey, frame } = painted ?? this.standardFrame(tile, environmentId, night, lowQuality, sheet)
@@ -284,6 +294,6 @@ export class GroundTextureRenderer {
     for (let i = base ? tiles.length : 0; i < this.baseImages.length; i++) this.baseImages[i]?.setVisible(false)
     // Commit only after all textures and images were updated. If a GPU or
     // texture failure interrupts rendering, retry the same window next frame.
-    this.key = key
+    this.binding = { tiles, environmentId, night, base }
   }
 }

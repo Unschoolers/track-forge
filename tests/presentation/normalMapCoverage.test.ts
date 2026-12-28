@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +16,7 @@ import { RaceSun } from '@/phaser/rendering/raceSun'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
 import { grassPaintMaterial, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
+import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
 import { validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
 import { propSpriteKind, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, sceneryAtlasCell, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
@@ -22,7 +24,7 @@ import { propSpriteKind, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, sceneryAtlasCell,
 vi.mock('phaser', () => ({ default: { WEBGL: 2, Scene: class {} } }))
 
 const assets = resolve(dirname(fileURLToPath(import.meta.url)), '../../src/assets')
-const textureScopes = ['environments', 'weather', 'normal-maps/environments', 'normal-maps/weather']
+const textureScopes = ['baked/environments', 'baked/weather', 'environments', 'weather', 'normal-maps/environments', 'normal-maps/weather']
 const files = new Set(textureScopes.flatMap(scope => {
   const directory = join(assets, scope)
   if (!existsSync(directory)) return []
@@ -50,7 +52,7 @@ const directions = {
 } as const
 
 type Dimensions = readonly [width: number, height: number]
-type State = 'runtime' | 'file only' | 'stale layout' | 'missing' | 'intentional exception'
+type State = 'offline bake' | 'runtime' | 'file only' | 'stale layout' | 'missing' | 'intentional exception'
 interface Coverage {
   readonly diffuse: string
   readonly status: State
@@ -90,6 +92,10 @@ function inspectNormal(entry: Coverage) {
   if (!matchingSize(normal, expected)) {
     return { status: 'stale layout', reason: `${path} is ${normal.join('×')}, expected ${expected.join('×')}` }
   }
+  if (entry.status === 'offline bake') {
+    expect(imageSize(`baked/${entry.diffuse}`), entry.diffuse).toEqual(diffuse)
+    return { status: 'offline bake', reason: path }
+  }
   return { status: entry.consumer ? 'runtime' : 'file only', reason: path }
 }
 
@@ -110,17 +116,17 @@ const brush: Coverage[] = GRASS_MATERIALS.map(({ id }) => ({
 }))
 
 const terrain: Coverage[] = [
-  { diffuse: 'environments/terrain/water.webp', status: 'missing', reason: 'Current shared water sheet', diffuseLayout: size => validatePolishAtlas('water', ...size) },
-  { diffuse: 'environments/terrain/slopes.webp', status: 'missing', reason: 'Slope artwork. Use authored geometry for large-scale elevation normals.', diffuseLayout: size => validatePolishAtlas('slope', ...size) },
-  { diffuse: 'environments/terrain/summits.webp', status: 'missing', reason: 'Summit artwork. Use authored geometry for large-scale elevation normals.', diffuseLayout: size => validatePolishAtlas('summit', ...size) },
-  { diffuse: 'environments/terrain/bridges.webp', status: 'missing', reason: 'Current shared bridge material sheet', diffuseLayout: size => validatePolishAtlas('bridge', ...size) },
-  { diffuse: 'environments/terrain/patches.webp', status: 'missing', reason: 'Current shared terrain patch material sheet', diffuseLayout: size => validatePolishAtlas('patch', ...size) },
-  { diffuse: 'environments/meadow/water.webp', status: 'missing', reason: 'Meadow uses its own tileable water surface', diffuseLayout: size => validateMeadowWaterDimensions(...size) },
-  { diffuse: 'environments/meadow/materials.webp', status: 'missing', reason: 'Legacy sheet still provides Meadow sand' },
-  { diffuse: 'environments/meadow/patches.webp', status: 'missing', reason: 'Meadow patch and fallback tree sheet' },
-  { diffuse: 'environments/shoulders.webp', status: 'missing', reason: 'Shared road shoulder artwork, not part of the road normal sheet' },
-  { diffuse: 'weather/snow-ground.webp', status: 'missing', reason: 'Repeating snow ground material' },
-  { diffuse: 'weather/snow-piles.webp', status: 'missing', reason: 'Snow deposit artwork used on road and scenery' },
+  { diffuse: 'environments/terrain/water.webp', scale: .5, status: 'offline bake', reason: 'Current shared water sheet', diffuseLayout: size => validatePolishAtlas('water', ...size) },
+  { diffuse: 'environments/terrain/slopes.webp', scale: .5, status: 'offline bake', reason: 'Slope artwork. Use authored geometry for large-scale elevation normals.', diffuseLayout: size => validatePolishAtlas('slope', ...size) },
+  { diffuse: 'environments/terrain/summits.webp', scale: .5, status: 'offline bake', reason: 'Summit artwork. Use authored geometry for large-scale elevation normals.', diffuseLayout: size => validatePolishAtlas('summit', ...size) },
+  { diffuse: 'environments/terrain/bridges.webp', status: 'offline bake', reason: 'Current shared bridge material sheet', diffuseLayout: size => validatePolishAtlas('bridge', ...size) },
+  { diffuse: 'environments/terrain/patches.webp', status: 'offline bake', reason: 'Current shared terrain patch material sheet', diffuseLayout: size => validatePolishAtlas('patch', ...size) },
+  { diffuse: 'environments/meadow/water.webp', scale: .5, status: 'offline bake', reason: 'Meadow uses its own tileable water surface', diffuseLayout: size => validateMeadowWaterDimensions(...size) },
+  { diffuse: 'environments/meadow/materials.webp', status: 'offline bake', reason: 'Legacy sheet still provides Meadow sand' },
+  { diffuse: 'environments/meadow/patches.webp', status: 'offline bake', reason: 'Meadow patch and fallback tree sheet' },
+  { diffuse: 'environments/shoulders.webp', scale: .5, status: 'offline bake', reason: 'Shared road shoulder artwork, not part of the road normal sheet' },
+  { diffuse: 'weather/snow-ground.webp', scale: .5, status: 'offline bake', reason: 'Repeating snow ground material' },
+  { diffuse: 'weather/snow-piles.webp', scale: .5, status: 'offline bake', reason: 'Snow deposit artwork used on road and scenery' },
   { diffuse: 'environments/daylight.webp', status: 'intentional exception', reason: 'Projected color and exposure mask' },
   { diffuse: 'environments/meadow/terrain.webp', status: 'intentional exception', reason: 'Unused legacy terrain sheet' },
   { diffuse: 'environments/desert/materials.webp', status: 'intentional exception', reason: 'Unused legacy material sheet' },
@@ -132,7 +138,7 @@ const terrain: Coverage[] = [
 function sceneryCoverage(): Coverage[] {
   return SCENERY_ATLASES.map(atlas => ({
     diffuse: `environments/scenery/${atlas.id}.webp`,
-    status: atlas.id in directions ? 'missing' : 'stale layout',
+    status: 'offline bake',
     reason: `Current named frames: ${atlas.kinds.join(', ')}`,
     scale: .5,
     diffuseLayout: size => expect(size).toEqual([
@@ -157,12 +163,28 @@ function atlasNames() {
 }
 
 const coverage = [...environments, ...brush, ...terrain, ...sceneryCoverage()]
+const baked = coverage.filter(entry => entry.status === 'offline bake')
+const digest = (path: string) => createHash('sha256').update(readFileSync(join(assets, path))).digest('hex')
 
 describe('world normal map coverage', () => {
   it('classifies every world image and every existing environment normal on disk', () => {
     const classified = new Set(coverage.flatMap(entry => [entry.diffuse, normalPath(entry.diffuse)]))
+    for (const entry of baked) classified.add(`baked/${entry.diffuse}`)
     expect([...files].filter(path => !classified.has(path)).sort(), 'Assign a coverage status to these world assets').toEqual([])
     expect(coverage.filter(entry => !files.has(entry.diffuse)).map(entry => entry.diffuse), 'Remove obsolete entries or restore the assets').toEqual([])
+  })
+
+  it('binds every baked derivative to the exact source pixels and normals used by the art pipeline', () => {
+    const expected = Object.fromEntries(baked.map(({ diffuse }) => [diffuse, {
+      source: digest(diffuse), normal: digest(normalPath(diffuse)), baked: digest(`baked/${diffuse}`),
+    }]))
+    expect(JSON.parse(readFileSync(join(assets, 'baked/sources.json'), 'utf8')),
+      'Regenerate world art with scripts/bake-world-lighting.py').toEqual(expected)
+  })
+
+  it('uses every terrain and weather bake in the runtime artwork registry', () => {
+    const urls = Object.values(terrainArt).map(url => url.split('/baked/')[1]?.split('?')[0])
+    expect(urls.sort()).toEqual(terrain.filter(entry => entry.status === 'offline bake').map(entry => entry.diffuse).sort())
   })
 
   it('classifies the actual atlas slots for all props, directional views, and seasonal trees', () => {
@@ -171,7 +193,7 @@ describe('world normal map coverage', () => {
     expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual(Object.values(directions).flatMap(kinds => Object.keys(kinds)).sort())
     expect(SCENERY_ATLASES.map(atlas => atlas.id).sort()).toEqual([...expected.keys()].sort())
     for (const atlas of SCENERY_ATLASES) {
-      expect(atlas.url, atlas.id).toMatch(new RegExp(`/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))
+      expect(atlas.url, atlas.id).toMatch(new RegExp(`/baked/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))
       expect(atlas.kinds, atlas.id).toEqual(expected.get(atlas.id))
     }
     for (const kind of DIRECTIONAL_PROP_KINDS) {

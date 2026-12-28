@@ -1,0 +1,112 @@
+{
+  "environments/meadow/materials.webp": {
+    "baked": "aa9296b70c4aa0448e4d08d58c7ba6b43c2beeffbb23e964f245e4ae962b9a66",
+    "normal": "f44a1b0dd88f74b0d6d9fc42efc2d7c66f1b18f8179abc68fbd90f1948a9f18a",
+    "source": "196c4dd85ba85ab083d1cbd8b4acc6f3021e752ec6f2737e05b68b9a84a623e6"
+  },
+  "environments/meadow/patches.webp": {
+    "baked": "fd4f3a97a202016a741ab46b24aaeb6a8797af0341e9640670d007e13adcf5cd",
+    "normal": "867fae3860ec10b4dfbace1cadadad39cdbf29c40766a841316af8a88e40141d",
+    "source": "d1f99cfe1eb4717d3694445a2d92a6e0b606a984f5a548994e8edd1819d7e728"
+  },
+  "environments/meadow/water.webp": {
+    "baked": "adc81a755ea28d45412a77a46685ad960ccc8f46124d34cee9f578ab249b1925",
+    "normal": "c05d99e905019579d64655e5b64e90b8a9486701c12ea900bdbde7efc974a604",
+    "source": "f0e16fd9803b46eda33753c32b7be2b57a5b7eb768c210a761c3758bfc0369aa"
+  },
+  "environments/scenery/bin-views.webp": {
+    "baked": "e1dee9a77a95c1a4cb058e27510ce97fd82bfe896336330c4d13c5af89a309c1",
+    "normal": "2d5655cb4e06a4d8df9e279ea03532b4948a2046719671f9c78825511558a044",
+    "source": "00e51f95d3dccd2ec28e6be72792cc78562150010e22e927911f99532f3651c3"
+  },
+  "environments/scenery/block-views.webp": {
+    "baked": "a032d6729d7fa7ad55b097086982df9449f77e942ce65898116a1d43bc8ab903",
+    "normal": "ec61938adc097b0e27739f8e45b2ea1cbdce8430c4f54859c517fae35305e425",
+    "source": "7243c39df08a4715af81e643da104022495e8eab461a05dc9d1dfd74119e4da6"
+  },
+  "environments/scenery/cityscape.webp": {
+    "baked": "9bd387bc28df493acb3ca08ca4ce95da37a33b9fe4a5f98b97ded5293ea39f27",
+    "normal": "83815d2195c51f7b7b3983ca26c26abea2fe7effc4011f9156b2fe56f641f4d7",
+    "source": "5ff849d0f87a311f9d5c1b8b03abc8df2c2f46d23722c6cb5cc00c663257aa28"
+  },
+  "environments/scenery/desert.webp": {
+    "baked": "fa66b1bb256f929c32ff8c409ba460c366adcb8e982516cc60ff2f0fdc89896c",
+    "normal": "e8eef4646b2b80730268883d85856a657452821070b2bced9c9a13f7745503b2",
+    "source": "9aa7c426543d10c0302b6ad5ebc54842b140a1cb08141b68dba6ff79de138f39"
+  },
+  "environments/scenery/grass.webp": {
+    "baked": "9968be08f7383089d74d3997a20498247510649565cf00fe622f6639b4b7e9db",
+    "normal": "e80ce43b94037b068841d14f28a0edeff7954a06822e49ce2eb828c3f9f736a5",
+    "source": "263acfdaad8c4cbdea1f5de4ee949953373a4ac727f1bcf9f695f6b79d0932d8"
+  },
+  "environments/scenery/house-views.webp": {
+    "baked": "96f8245a79e94c3df9b37907e394d18f9dfc56516597b41e51e8397206eaa167",
+    "normal": "85946c96d460f81d3cf9e4dd52adb789a50182aa414f7b847ca6ac718165b832",
+    "source": "7dd27d89381a8db5cba527146eae3253aaa012ca8135eaccd44dd21d0a67751c"
+  },
+  "environments/scenery/kids-room.webp": {
+    "baked": "f99e3034acb199052dce622f77eb70ec85f5d3d640faeb8658d42f752b28b31d",
+    "normal": "26ceff8b1378d9bf382f89a4474e37aeae4417f0033a4b4c91e124b8ed6b94d8",
+    "source": "e313d51d969a2a03fd51639d71cab104f11216e727232e253b18e0761badd42d"
+  },
+  "environments/scenery/shared.webp": {
+    "baked": "a9429ed95bb03b44ede94dc77779ad866ce2352d2bd4130a68e9c2dd8c415ef3",
+    "normal": "95bff0b8da5da0d309b1cda4dd3a4de6cf94fc810af656fd3c4184e9f92520f6",
+    "source": "1816d95052b6c35d69547bb4c178fb55e49ac152b0840affea0f6efd534c74f4"
+  },
+  "environments/scenery/shelter-views.webp": {
+    "baked": "9d4cd17ab4466fc99549e4a3639eb57ef97041650f4db6443b5754e69a538846",
+    "normal": "f2a1effd9f824349504da72f1939a554c3b492e8f18e3c4730a9120cc060a94f",
+    "source": "1e2222caab30550dbc24286ade573d2399d3cc61643bc8b05d12159682d6d5dd"
+  },
+  "environments/scenery/tower-views.webp": {
+    "baked": "67dc5a0fa2d71a0d945d2ce7d7fdb9acf04fb47591f6419ede3cc905a89c1572",
+    "normal": "2d813398f08026720be99eeacb4a28c7c7ca76acd0a8ddac42e135010c4baaaa",
+    "source": "aadcebf0295e12ecb43ffd09c63ca5c978a5a3e9d3b2ece8125e75e4fb83f214"
+  },
+  "environments/scenery/toy-views.webp": {
+    "baked": "2ce588e96005041d2789203796929f4c8d56332ca917f16039cccda0121c14a6",
+    "normal": "583ce16ea7e3066cabab3047e2c602b9bb38246d02024513dc5c2746e7dab06a",
+    "source": "fc47ba41b5563ef9e519984d89d12893d9a80ea0da9f5524a3dee7e8ac152f78"
+  },
+  "environments/shoulders.webp": {
+    "baked": "a731e0f048103a385ecf2f0dda68f81cf0c2d6e6526c6f84ff29619e2f8903bc",
+    "normal": "210855f1c3500d36925600d621ef3f4f00349565cc0861dca621b4aa756bbc14",
+    "source": "b02bfe12b6c3d6bbf8f070b31cb594d570d129ced9ec18a4e99e6f1907440b19"
+  },
+  "environments/terrain/bridges.webp": {
+    "baked": "c19ec853cae2f266140f1d004d7e96b949850256d83b45c74d2607ab0d030635",
+    "normal": "245fc9b338d1d7803e9de698ec477f07a9b78b584249595bd413bff2422c304d",
+    "source": "151e8aff59b1a18d6206f6278e5e42c18981297170ad460e596a10ac22b80222"
+  },
+  "environments/terrain/patches.webp": {
+    "baked": "861a891dac3c4912b4ba4c48b243e778fb70da2dc921690828175808c757053a",
+    "normal": "b9100673937a4589e7125dae0f94046f834236f9c73a42df43d414fccc70c66d",
+    "source": "539760468a5ce0c9c622d9836e5fed9387652981cb82ba392ae0c5cc82d5fe8b"
+  },
+  "environments/terrain/slopes.webp": {
+    "baked": "d8d329627022ab1bb1c97df58d485eade0c5f9f23e3477245c4e33166a53df60",
+    "normal": "368d776b91db0671d409fa26a36fdf7c62be498c853264f111fe78a0d3132859",
+    "source": "7d6373218b84b0a8fb7ee02fcb047a9e7da028546a30619b6d989b7254080a9a"
+  },
+  "environments/terrain/summits.webp": {
+    "baked": "cd2f148b8c90899ec15b4af55a0d450deeaa53588c362d7bf0163e168fbf85df",
+    "normal": "22ba02569dfec713f4e0c4e84770eda0917382eba2cf8b209718162cdddc45a5",
+    "source": "16cc2a040f50d754f3912f1d2c25a069cb63cc9864227724fcbc46f00b0022a7"
+  },
+  "environments/terrain/water.webp": {
+    "baked": "792868b005b23d6afe436b6bfc23340a479af5f527838612490ba64aa0eaadf0",
+    "normal": "e1dc01ffb2b4c3eec29b3103a4bd1e18151afdead268a4228fd6208d0b9f34e8",
+    "source": "8fe8cdcc53f07e3689e5fcf2ebdd9c5dd26f84137c6293dd9742cbf59f522b8d"
+  },
+  "weather/snow-ground.webp": {
+    "baked": "6c6cbac0c42e4e8356f49667de4eaacc4c7e9106574566e0da16a246100c8165",
+    "normal": "dc9b905c6f4c759dde9783bab9307a3d442f374557e5b0fe69a79b93b12fc316",
+    "source": "db9fbe020b54d18cee77ab62ed93ee89981b5064ebc6896727a95950c3f855b8"
+  },
+  "weather/snow-piles.webp": {
+    "baked": "cfd17a430817abe7c50d216ae6113f74b18d435dd7c2b0e35c0c6379ef06d2f0",
+    "normal": "630607d5114ceed5b2c291608cbab3be2c675db17d8fda1abad1ddc2847b4c84",
+    "source": "53e44f8c6b0fdf17d5a3a277b7157dda5e14ba04dfc2359d057457b6db6689e9"
+  }
+}

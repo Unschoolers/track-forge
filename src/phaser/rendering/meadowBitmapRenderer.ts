@@ -22,6 +22,18 @@ const MAX_FRAME_INTERVAL_MS = 1000 / 60
 const HEADING_BUCKETS = 24
 let nextRenderer = 0
 
+/** Each editor bitmap contains a unique patch of road or terrain. A repeating
+ * sampler would bleed its opposite edge into the grass at fractional zoom.
+ * Set noRepeat on the first upload. Phaser's setWrap reuploads the pixels. */
+function registerBitmapTile(scene: Phaser.Scene, key: string, canvas: HTMLCanvasElement) {
+  const { renderer } = scene.game
+  if (!renderer || !('createCanvasTexture' in renderer)) return scene.textures.addCanvas(key, canvas)
+  const source = renderer.createCanvasTexture(canvas, true)
+  const texture = scene.textures.addGLTexture(key, source)
+  if (!texture) renderer.deleteTexture(source)
+  return texture
+}
+
 interface CachedImage {
   readonly image: Phaser.GameObjects.Image
   readonly texture: string
@@ -149,22 +161,22 @@ export class BitmapTileUploadScheduler {
       this.prepared = undefined
       return
     }
+    const next = this.prioritizePending(best)
+    const canvas = this.takePrepared(next)
+    if (!canvas || next.owner.isPrepared?.(next.tile) === false) {
+      this.prepared = { request: next, canvas: this.measure(next, 'prepare', () => next.owner.prepare(next.tile)) }
+      return
+    }
+    this.requests.delete(this.requestId(next))
+    this.measure(next, 'upload', () => next.owner.upload(next.tile, next.key, canvas))
+  }
+
+  private prioritizePending(best: UploadRequest): UploadRequest {
     // Finish prepared visible work even if distance priorities moved slightly.
     // A new visible request may displace speculative prepared work.
     const pending = this.prepared
     const live = pending && this.requests.get(this.requestId(pending.request))
-    const next = live?.owner.wants(live.key) && live.priority <= best.priority ? live : best
-    const canvas = this.takePrepared(next)
-    if (canvas) {
-      if (next.owner.isPrepared?.(next.tile) === false) {
-        this.prepared = { request: next, canvas: this.measure(next, 'prepare', () => next.owner.prepare(next.tile)) }
-        return
-      }
-      this.requests.delete(this.requestId(next))
-      this.measure(next, 'upload', () => next.owner.upload(next.tile, next.key, canvas))
-    } else {
-      this.prepared = { request: next, canvas: this.measure(next, 'prepare', () => next.owner.prepare(next.tile)) }
-    }
+    return live?.owner.wants(live.key) && live.priority <= best.priority ? live : best
   }
 
   private measure<T>(request: UploadRequest, operation: BitmapWorkSample['operation'], work: () => T): T {
@@ -316,7 +328,10 @@ export class BitmapTileRenderer {
     for (const tile of candidates) this.wanted.add(tileKey(tile))
 
     this.updateResidentVisibility()
+    this.queueUploads(view, currentTiles, candidates)
+  }
 
+  private queueUploads(view: GroundViewport, currentTiles: readonly GroundTile[], candidates: readonly GroundTile[]): void {
     const requests: UploadRequest[] = []
     const addRequest = (tile: GroundTile, priority: number) => {
       const key = tileKey(tile)
@@ -414,7 +429,7 @@ export class BitmapTileRenderer {
     this.ensureCapacity()
     if (this.images.size >= this.tileLimit) return
     const texture = `meadow-layer-${this.order}:${key}`
-    const registered = this.scene.textures.addCanvas(texture, canvas)
+    const registered = registerBitmapTile(this.scene, texture, canvas)
     if (!registered) throw new Error('Could not register Meadow bitmap tile')
     try {
       const size = tileWorldSize(tile)

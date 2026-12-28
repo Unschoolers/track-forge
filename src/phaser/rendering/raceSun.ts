@@ -1,3 +1,4 @@
+import { registerCanvasFrame } from './canvasFrame'
 import { filterStaticWorldTexture } from './staticWorldFiltering'
 import { filterVehicleArt } from './vehicleFiltering'
 import type Phaser from 'phaser'
@@ -112,10 +113,9 @@ export class RaceSun {
     }
     if (normal === 'ground') {
       const canvas = bakeGroundSun(source, normalImage, this.config)
-      const texture = this.scene.textures.addCanvas(key, canvas)
-      if (!texture) throw new Error(`Could not register sunlit ground: ${key}`)
-      filterStaticWorldTexture(texture)
+      const { texture } = registerCanvasFrame(this.scene.textures, key, canvas)
       this.litKeys.add(key)
+      filterStaticWorldTexture(texture)
       return key
     }
     const texture = source instanceof HTMLImageElement
