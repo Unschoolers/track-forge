@@ -1,0 +1,153 @@
+import { expect, it } from 'vitest'
+import { ROAD_GEOMETRY } from '@/domain/config'
+import { distance } from '@/domain/geometry/math'
+import type { TerrainMap, Vector2 } from '@/domain/model'
+import { MAX_ZONE_CELLS, MAX_ZONE_DENSITY, type ZoneCell, type ZoneKind, ZONE_CELL_SIZE, ZONE_WORLD_LIMIT } from '@/domain/track/sceneryZones'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
+import { splitStage } from '../fixtures/splitStage'
+
+const dry: TerrainMap = { cellSize: ZONE_CELL_SIZE, cells: [] }
+const empty = buildTrackGeometry({ points: [], terrain: dry })
+const straight = buildTrackGeometry({
+  routeKind: 'point-to-point', terrain: dry,
+  points: [{ x: -2048, y: 0, surface: 'street' }, { x: 2048, y: 0, surface: 'street' }],
+})
+
+function grid(kind: ZoneKind, x: number, y: number, width: number, height: number): ZoneCell[] {
+  return Array.from({ length: width * height }, (_, index) => ({
+    x: x + index % width, y: y + Math.floor(index / width), kind, density: MAX_ZONE_DENSITY, seed: 73,
+  }))
+}
+
+function cellOf(item: Vector2): Vector2 {
+  return { x: Math.floor(item.x / ZONE_CELL_SIZE), y: Math.floor(item.y / ZONE_CELL_SIZE) }
+}
+
+function features(items: readonly ZoneItem[]): string[] {
+  return [...new Set(items.map(item => item.feature))].sort()
+}
+
+it('skips missing zones and deterministically composes layers on signed grid coordinates', () => {
+  const cells = grid('forest', -16, -16, 16, 16)
+  const a = planZones(cells, empty, [], [])
+  expect(planZones([], empty, [], [])).toEqual([])
+  expect(planZones(cells.toReversed(), empty, [], [])).toEqual(a)
+  expect(features(a)).toEqual(['flowers', 'log', 'shrub', 'tree'])
+  expect(a.every(item => item.x < 0 && item.y < 0 && item.variant >= 0 && item.variant < 4 && item.phase >= 0 && item.phase < 1)).toBe(true)
+  expect(a.every(item => cells.some(cell => distance(cell, cellOf(item)) === 0))).toBe(true)
+  expect(a.at(-1)?.feature).toBe('tree')
+  expect(planZones(cells.map(cell => ({ ...cell, seed: 74 })), empty, [], [])).not.toEqual(a)
+})
+
+it('makes dark woodland taller and denser, with fewer flowers', () => {
+  const forest = planZones(grid('forest', 0, 0, 16, 16), empty, [], [])
+  const dark = planZones(grid('dark-forest', 0, 0, 16, 16), empty, [], [])
+  const forestTrees = forest.filter(item => item.feature === 'tree')
+  const darkTrees = dark.filter(item => item.feature === 'tree')
+  const mean = (items: readonly ZoneItem[]) => items.reduce((total, item) => total + item.size, 0) / items.length
+  expect(darkTrees.length).toBeGreaterThan(forestTrees.length)
+  expect(mean(darkTrees)).toBeGreaterThan(mean(forestTrees))
+  expect(dark.filter(item => item.feature === 'flowers').length).toBeLessThan(forest.filter(item => item.feature === 'flowers').length)
+})
+
+it('composes boulders and stones, respects density, and limits the reach of a cell edit', () => {
+  const cells = grid('rocky', -10, -10, 20, 20)
+  const baseline = planZones(cells, empty, [], [])
+  const light = planZones(cells.map(cell => ({ ...cell, density: 20 })), empty, [], [])
+  expect(features(baseline)).toEqual(['boulder', 'stones'])
+  expect(light.length).toBeLessThan(baseline.length / 2)
+  expect(new Set(baseline.filter(item => item.feature === 'boulder').map(item => Math.round(item.size))).size).toBeGreaterThan(30)
+  const edited = planZones(cells.map(cell => cell.x === 0 && cell.y === 0 ? { ...cell, seed: 19, kind: 'forest' } : cell), empty, [], [])
+  expect(edited).not.toEqual(baseline)
+  const beyondLocal = (item: ZoneItem) => distance(item, { x: 16, y: 16 }) > 150
+  expect(edited.filter(beyondLocal)).toEqual(baseline.filter(beyondLocal))
+})
+
+it('keeps scenery footprints clear of the main road and alternate arm', () => {
+  const geometry = buildTrackGeometry(splitStage())
+  const arm = geometry.path.splits?.[0]?.path
+  if (!arm) throw new Error('Missing test branch')
+  const cells = grid('forest', -6, -10, 32, 29)
+  const baseline = planZones(cells, empty, [], [])
+  const cleared = planZones(cells, geometry, [], [])
+  expect(cleared.length).toBeLessThan(baseline.length)
+  const points = [...geometry.path.points, ...arm.points]
+  for (const item of cleared) {
+    const radius = ROAD_GEOMETRY.edgeWidth / 2 + item.size * Math.SQRT1_2
+    expect(points.every(point => distance(point, item) >= radius)).toBe(true)
+  }
+})
+
+it('leaves authored tree and prop artwork clear, including scaled objects', () => {
+  const cells = grid('rocky', -10, -10, 20, 20)
+  const trees = [{ x: 0, y: 0, scale: 1.5 }]
+  const props = [{ x: 135, y: 115, kind: 'grass-log', scale: 1.5 }]
+  const protectedItems = planZones(cells, empty, trees, props)
+  expect(protectedItems.length).toBeLessThan(planZones(cells, empty, [], []).length)
+  expect(protectedItems.every(item => distance(item, { x: 0, y: 0 }) > 131 + item.size * Math.SQRT1_2)).toBe(true)
+  expect(protectedItems.every(item => distance(item, { x: 135, y: 115 }) > 91 + item.size * Math.SQRT1_2)).toBe(true)
+})
+
+it('anchors reeds to the shoreline and lilies in actual water', () => {
+  const cells = grid('wetlands', -9, -9, 18, 18)
+  const pond = buildTrackGeometry({ points: [], terrain: { cellSize: ZONE_CELL_SIZE,
+    cells: grid('wetlands', -5, -5, 10, 10).map(({ x, y }) => ({ column: x, row: y, kind: 'water' })),
+  } })
+  const surface = pond.path.terrainSurface
+  const items = planZones(cells, pond, [], [])
+  expect(planZones(cells, empty, [], [])).toEqual([])
+  expect(features(items)).toEqual(['lilies', 'reeds'])
+  for (const item of items) {
+    if (item.feature === 'reeds') {
+      expect(Math.min(Math.abs(Math.abs(item.x) - 160), Math.abs(Math.abs(item.y) - 160))).toBeLessThan(17)
+    } else {
+      expect(surface.materialAt(item)).toBe('water')
+      expect(surface.materialAt({ x: item.x + item.size / 2, y: item.y })).toBe('water')
+      expect(surface.materialAt({ x: item.x - item.size / 2, y: item.y })).toBe('water')
+    }
+  }
+})
+
+it('spaces crowd groups on both verges and turns them toward the nearest road', () => {
+  const cells = grid('spectators', -24, -9, 48, 18)
+  const items = planZones(cells, straight, [], [])
+  expect(planZones(cells, empty, [], [])).toEqual([])
+  expect(items.some(item => item.y > 0)).toBe(true)
+  expect(items.some(item => item.y < 0)).toBe(true)
+  for (const [index, crowd] of items.entries()) {
+    expect(crowd.feature).toBe('crowd')
+    expect(Math.abs(crowd.y)).toBeLessThanOrEqual(116)
+    expect(Math.abs(crowd.y)).toBeGreaterThan(ROAD_GEOMETRY.edgeWidth / 2 + crowd.size * 0.44)
+    expect(Math.cos(crowd.angle)).toBeCloseTo(Math.sign(crowd.y))
+    expect(items.slice(index + 1).every(other => distance(crowd, other) > (crowd.size + other.size) / 2)).toBe(true)
+  }
+})
+
+it('bounds the work and position even with widely separated cells at the coordinate limit', () => {
+  const limit = ZONE_WORLD_LIMIT / ZONE_CELL_SIZE
+  const nearby = buildTrackGeometry({ routeKind: 'point-to-point', terrain: dry, points: [
+    { x: -ZONE_WORLD_LIMIT, y: 96, surface: 'street' }, { x: -ZONE_WORLD_LIMIT + 2048, y: 96, surface: 'street' },
+  ] })
+  const cells = grid('rocky', -limit, -16, 32, 32)
+  const wide = cells.map(cell => ({ ...cell, x: cell.y % 2 ? limit - 1 - 2 * (cell.x + limit) : cell.x }))
+  const items = planZones([...wide, ...grid('rocky', 0, 0, 32, 32)], nearby, [], [])
+  expect(wide).toHaveLength(MAX_ZONE_CELLS)
+  expect(items.length).toBeGreaterThan(0)
+  expect(items.length).toBeLessThanOrEqual(MAX_ZONE_CELLS * 2)
+  expect(items.every(item => Math.abs(item.x) <= ZONE_WORLD_LIMIT && Math.abs(item.x) > ZONE_WORLD_LIMIT - 2048)).toBe(true)
+  expect(items.filter(item => item.x < 0).every(item => Math.abs(item.y - 96) > ROAD_GEOMETRY.edgeWidth / 2)).toBe(true)
+})
+
+it('keeps open water sparser than equal areas close to the shore', () => {
+  const pond = buildTrackGeometry({ points: [], terrain: { cellSize: ZONE_CELL_SIZE,
+    cells: grid('wetlands', 0, 0, 36, 36).map(({ x, y }) => ({ column: x, row: y, kind: 'water' })),
+  } })
+  const beach = grid('wetlands', 1, 4, 2, 28)
+  const centre = grid('wetlands', 14, 4, 2, 28)
+  const shorePlants = planZones(beach, pond, [], []).filter(item => item.feature === 'lilies')
+  const openPlants = planZones(centre, pond, [], []).filter(item => item.feature === 'lilies')
+  expect(shorePlants.length).toBeGreaterThan(10)
+  expect(openPlants.length).toBeGreaterThan(0)
+  expect(openPlants.length).toBeLessThan(shorePlants.length / 2)
+})

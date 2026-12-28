@@ -1,4 +1,4 @@
-const editorDock = '.scenery-brush, .scenery-control, .scenery-copy, .texture-brush'
+const editorDock = '.scenery-brush, .scenery-control, .scenery-copy, .texture-brush, .zone-brush'
 
 /** Keep the tab stop when editor chrome is rebuilt after a brush or scenery edit. */
 export function captureEditorDockFocus(root: HTMLElement): string | undefined {

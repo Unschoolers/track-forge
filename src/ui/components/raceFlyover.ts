@@ -29,10 +29,9 @@ export function createRaceFlyover(
   { lighting, ghost, playback, ...appearance }: FlyoverOptions & { playback: RaceFlyoverPlayback },
 ) {
   const panel = createUiSurface('div', 'race-flyover-panel', 'live')
-  const canvas = element('canvas', 'race-flyover')
+  const canvas = createFlyoverCanvas(track, car, lighting)
   const overview = createFlyoverOverview(track, geometry)
   let live = false
-  canvas.hidden = true
   const viewToggle = button('View live', 'toggle-race-preview-view', () => {
     live = !live
     canvas.hidden = !live
@@ -46,9 +45,7 @@ export function createRaceFlyover(
     refresh()
   }, 'race-preview-view-toggle')
   viewToggle.setAttribute('aria-label', 'Show live track preview')
-  canvas.setAttribute('role', 'img')
-  setFlyoverCanvasPresentation(canvas, track, car, lighting)
-  const renderers = createFlyoverRendererCache(geometry, track)
+  let paint: ReturnType<typeof createRaceFlyoverRenderer> | undefined
   const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   let speed: PlaybackSpeed = playback.speed ?? (motion?.matches ? 0 : DEFAULT_SPEED)
   const toggle = button('', 'toggle-race-flyover', () => {
@@ -63,7 +60,10 @@ export function createRaceFlyover(
   const animation = createFlyoverAnimation(canvas, playback, {
     live: () => live,
     speed: () => speed,
-    paint: (context, width, height) => renderers.get(lighting)(context, width, height, { elapsedSeconds: playback.elapsedSeconds, car, ghost, ...appearance }),
+    paint: (context, width, height) => {
+      paint ??= createRaceFlyoverRenderer(geometry, track, lighting)
+      paint(context, width, height, { elapsedSeconds: playback.elapsedSeconds, car, ghost, ...appearance })
+    },
   })
   const refresh = animation.refresh
 
@@ -88,6 +88,7 @@ export function createRaceFlyover(
   return {
     element: panel,
     setPresentation(nextCar: CarId, nextLighting: LightingMode, nextGhost: boolean, nextAppearance: FlyoverAppearance = {}): void {
+      if (lighting !== nextLighting) paint = undefined
       car = nextCar
       lighting = nextLighting
       ghost = nextGhost
@@ -100,7 +101,7 @@ export function createRaceFlyover(
       animation.destroy()
       overview.gestures.destroy()
       cleanup()
-      renderers.clear()
+      paint = undefined
     },
   }
 }
@@ -193,25 +194,18 @@ function createFlyoverOverview(track: Track, geometry: TrackGeometry) {
   return { shell: overviewShell, legend, fit, gestures }
 }
 
+function createFlyoverCanvas(track: Track, car: CarId, lighting: LightingMode): HTMLCanvasElement {
+  const canvas = element('canvas', 'race-flyover')
+  canvas.hidden = true
+  canvas.setAttribute('role', 'img')
+  setFlyoverCanvasPresentation(canvas, track, car, lighting)
+  return canvas
+}
+
 function setFlyoverCanvasPresentation(canvas: HTMLCanvasElement, track: Track, car: CarId, lighting: LightingMode): void {
   canvas.setAttribute('aria-label', `${lighting === 'night' ? 'Nighttime' : 'Daytime'} flyover of ${track.name}`)
   canvas.dataset.car = car
   canvas.dataset.lighting = lighting
-}
-
-function createFlyoverRendererCache(geometry: TrackGeometry, track: Track) {
-  const renderers = new Map<LightingMode, ReturnType<typeof createRaceFlyoverRenderer>>()
-  return {
-    get(lighting: LightingMode) {
-      let paint = renderers.get(lighting)
-      if (!paint) {
-        paint = createRaceFlyoverRenderer(geometry, track, lighting)
-        renderers.set(lighting, paint)
-      }
-      return paint
-    },
-    clear: () => renderers.clear(),
-  }
 }
 
 function createFlyoverAnimation(canvas: HTMLCanvasElement, playback: RaceFlyoverPlayback, actions: {

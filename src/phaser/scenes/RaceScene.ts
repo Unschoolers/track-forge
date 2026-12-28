@@ -1,3 +1,4 @@
+import { raceZones } from '@/phaser/rendering/zoneSceneLayer'
 import { hideCoveredRacePresentation } from '@/phaser/rendering/raceResultsPresentation'
 import { VehicleShadowRenderer } from '@/phaser/rendering/vehicleShadowRenderer'
 import { VehicleLightRenderer } from '@/phaser/rendering/vehicleLightRenderer'
@@ -83,6 +84,7 @@ const MAX_RENDERED_SKIDS = 240
 const MAX_RENDERED_PARTICLES = 180
 const LOW_RENDERED_PARTICLES = 90
 const BOOST_FLAME_PULSE_RADIANS_PER_SECOND = 102
+const MILLISECONDS_PER_SECOND = 1000
 const EMPTY_SCENERY = [] as const
 const DEFAULT_EFFECT_LAYERS: readonly [RaceEffectLayer, RaceEffectLayer] = [{}, { raised: true }]
 const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
@@ -92,6 +94,7 @@ export class RaceScene extends Phaser.Scene {
   private raceSun: RaceSun | undefined
   private waterGlints: WaterGlints | undefined
   private raceWeather: RaceWeatherRenderer | undefined
+  private zoneRenderer: ReturnType<typeof raceZones>
   private environmentSceneryRenderer: SceneryRenderer | undefined
   private terrainChunks: { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds; hill: boolean; primitives: number }[] = []
   // Updated only when the culling window changes, not for every display frame.
@@ -204,6 +207,7 @@ export class RaceScene extends Phaser.Scene {
     const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
     this.createEffectLayers(night, this.snapshot, tireColors)
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
+    if (this.snapshot.editorTestDrive && this.game.scene.isActive('EditorScene')) this.game.scene.sleep('EditorScene')
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
     this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
@@ -334,7 +338,6 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private bindRaceSceneLifecycle(): void {
-    if (this.snapshot?.editorTestDrive && this.game.scene.isActive('EditorScene')) this.game.scene.sleep('EditorScene')
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     this.pointerBinding = bindRacePointer(
@@ -362,6 +365,7 @@ export class RaceScene extends Phaser.Scene {
     )
     const bitmap = this.updateRoadRibbonVisibility?.bitmap
     this.createTerrainChunks(geometry.path.terrainSurface, bitmap !== undefined, night, palette)
+    this.zoneRenderer = raceZones(this, track, geometry, night, !this.reducedMotion && this.snapshot?.preferences.graphicsQuality !== 'low')
     this.renderTrackTrees(track, geometry, night)
     if (bitmap && this.raceCamera) this.renderRaceBitmap(bitmap)
     return bitmap !== undefined
@@ -463,7 +467,7 @@ export class RaceScene extends Phaser.Scene {
     this.beginRaceUpdate(benchmark)
     // Use one real display-frame delta for physics accumulation and camera
     // following. Phaser's smoothed scene delta can diverge at high refresh.
-    const frameSeconds = Math.max(0, this.game.loop.rawDelta / 1000)
+    const frameSeconds = Math.max(0, this.game.loop.rawDelta / MILLISECONDS_PER_SECOND)
     const sessionBeforeAdvance = this.raceSession.snapshot()
     const boostPractice = this.advanceRaceSimulation(frameSeconds, sessionBeforeAdvance)
     benchmark?.endSimulation()
@@ -484,7 +488,6 @@ export class RaceScene extends Phaser.Scene {
     const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time, cameraRotation)
     const lights = this.renderNightVehicleLights(race, visibleVehicles)
     this.updateWeather(race, cameraRotation, frameSeconds, lights)
-
     benchmark?.endUpdate()
     this.frameDiagnostics?.endUpdate()
     this.recordFramePresentation(cameraRotation)
@@ -509,6 +512,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private updateWeather(race: RaceState, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
+    this.zoneRenderer?.update(race.elapsed * MILLISECONDS_PER_SECOND)
     this.waterGlints?.render(race.elapsed)
     this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), { rotation, deltaSeconds: race.paused ? 0 : deltaSeconds, lights, vehicles: race.vehicles, running: race.phase === 'running' })
   }
@@ -825,6 +829,7 @@ export class RaceScene extends Phaser.Scene {
   private updateStaticTerrainVisibility(window: WorldBounds): void {
     this.staticGraphicsVisibilityBounds = window
     this.waterGlints?.updateWindow(window)
+    this.zoneRenderer?.updateWindow(window)
     this.lampBatches = this.bridgeBatches = this.bridgePrimitives = 0
     this.updateVisibleGraphics(this.checkpointGraphics, bounds => terrainChunkVisible(bounds, window))
     for (const { graphics, bounds } of this.lampGraphics) {
@@ -977,6 +982,8 @@ export class RaceScene extends Phaser.Scene {
     this.bridgeGraphics = []
     this.groundRenderer?.destroy()
     this.groundRenderer = undefined
+    this.zoneRenderer?.destroy()
+    this.zoneRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined
     this.waterGlints?.destroy()

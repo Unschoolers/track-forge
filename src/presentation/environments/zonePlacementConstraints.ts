@@ -1,0 +1,155 @@
+import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
+import { distance } from '@/domain/geometry/math'
+import type { Vector2 } from '@/domain/geometry/vector2'
+import { createBucketDistanceLookup, type DistanceSample, type RoadSegment } from '@/domain/terrain/terrainDistanceLookup'
+import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
+import type { RoadPath } from '@/domain/track/roadPathTypes'
+import { MAX_SCENERY_SCALE, MIN_SCENERY_SCALE, TREE_SIZE } from '@/domain/track/sceneryTransform'
+import { isSceneryPosition, SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
+import { zoneCellKey } from '@/domain/track/sceneryZones'
+import { GRASS_SCENERY } from './grass'
+
+const ROAD_BUCKET_SIZE = 192
+const POINT_BUCKET_SIZE = 64
+const SQRT_HALF = Math.SQRT1_2
+const HALF_WIDTH_RATIO = 0.5
+const SHOULDER_GAP = 10
+// Include the wider bridge rims and a gap between artwork and the shoulder.
+export const ZONE_ROAD_CLEARANCE = ROAD_GEOMETRY.edgeWidth * HALF_WIDTH_RATIO + SHOULDER_GAP
+export const CROWD_ROAD_LIMIT = 116
+const SHORE_REACH = 16
+const SHORE_PROBE_CELL_COUNT = 3
+const MAX_SHORE_PROBE_REACH = 110
+const SHORE_BAND_PROBES = [
+  ...Array.from({ length: SHORE_PROBE_CELL_COUNT }, (_, index) => (index + 1) * WORLD_ELEVATION.cellSize),
+  MAX_SHORE_PROBE_REACH,
+]
+const WATER_DIRECTIONS: readonly Vector2[] = [
+  { x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 },
+  { x: -SQRT_HALF, y: -SQRT_HALF }, { x: SQRT_HALF, y: -SQRT_HALF },
+  { x: -SQRT_HALF, y: SQRT_HALF }, { x: SQRT_HALF, y: SQRT_HALF },
+]
+
+type RoadLookup = (position: Vector2) => DistanceSample
+const roadLookups = new WeakMap<RoadPath, RoadLookup>()
+
+function append<T>(buckets: Map<string, T[]>, column: number, row: number, item: T): void {
+  const key = zoneCellKey(column, row)
+  const bucket = buckets.get(key)
+  if (bucket) bucket.push(item)
+  else buckets.set(key, [item])
+}
+
+function indexRoadSegment(buckets: Map<string, RoadSegment[]>, segment: RoadSegment): void {
+  const { start, end } = segment
+  const left = Math.floor(Math.min(start.x, end.x) / ROAD_BUCKET_SIZE)
+  const right = Math.floor(Math.max(start.x, end.x) / ROAD_BUCKET_SIZE)
+  const top = Math.floor(Math.min(start.y, end.y) / ROAD_BUCKET_SIZE)
+  const bottom = Math.floor(Math.max(start.y, end.y) / ROAD_BUCKET_SIZE)
+  for (let row = top; row <= bottom; row += 1) {
+    for (let column = left; column <= right; column += 1) append(buckets, column, row, segment)
+  }
+}
+
+function indexRoadPath(buckets: Map<string, RoadSegment[]>, { points, closed }: RoadPath): void {
+  const count = closed ? points.length : points.length - 1
+  for (let index = 0; index < count; index += 1) {
+    const start = points[index]
+    const end = points[(index + 1) % points.length]
+    if (start && end) indexRoadSegment(buckets, { start, end })
+  }
+}
+
+export function zoneRoadLookup(path: RoadPath): RoadLookup {
+  const cached = roadLookups.get(path)
+  if (cached) return cached
+  const buckets = new Map<string, RoadSegment[]>()
+  indexRoadPath(buckets, path)
+  for (const split of path.splits ?? []) indexRoadPath(buckets, split.path)
+  const sample = createBucketDistanceLookup(buckets)
+  const lookup: RoadLookup = position => sample(position, {
+    column: Math.floor(position.x / ROAD_BUCKET_SIZE),
+    row: Math.floor(position.y / ROAD_BUCKET_SIZE),
+  }, 1)
+  roadLookups.set(path, lookup)
+  return lookup
+}
+
+export class ZonePointIndex<T extends Vector2> {
+  private readonly buckets = new Map<string, T[]>()
+
+  add(point: T): void {
+    append(this.buckets, Math.floor(point.x / POINT_BUCKET_SIZE), Math.floor(point.y / POINT_BUCKET_SIZE), point)
+  }
+
+  *nearby({ x, y }: Vector2, reach: number): Iterable<T> {
+    if (this.buckets.size === 0) return
+    const left = Math.floor((x - reach) / POINT_BUCKET_SIZE)
+    const right = Math.floor((x + reach) / POINT_BUCKET_SIZE)
+    const top = Math.floor((y - reach) / POINT_BUCKET_SIZE)
+    const bottom = Math.floor((y + reach) / POINT_BUCKET_SIZE)
+    for (let row = top; row <= bottom; row += 1) {
+      for (let column = left; column <= right; column += 1) {
+        const bucket = this.buckets.get(zoneCellKey(column, row))
+        if (bucket) yield* bucket
+      }
+    }
+  }
+}
+
+interface AuthoredObstacle extends Vector2 {
+  readonly radius: number
+}
+
+const MAX_PROP_RADIUS = GRASS_SCENERY['grass-log'].radius
+const MAX_OBSTACLE_RADIUS = Math.max(TREE_SIZE * SQRT_HALF, MAX_PROP_RADIUS * Math.SQRT2) * MAX_SCENERY_SCALE
+
+function obstacleScale(point: Vector2): number {
+  if (!('scale' in point) || typeof point.scale !== 'number' || !Number.isFinite(point.scale)) return 1
+  return Math.max(MIN_SCENERY_SCALE, Math.min(MAX_SCENERY_SCALE, point.scale))
+}
+
+function propRadius(point: Vector2): number {
+  const kind = 'kind' in point ? SCENERY_KINDS_BY_ENVIRONMENT.grass.find(name => name === point.kind) : undefined
+  return kind ? GRASS_SCENERY[kind].radius : MAX_PROP_RADIUS
+}
+
+export function authoredZoneObstacles(trees: readonly Vector2[], scenery: readonly Vector2[]): ZonePointIndex<AuthoredObstacle> {
+  const obstacles = new ZonePointIndex<AuthoredObstacle>()
+  for (const tree of trees) {
+    if (isSceneryPosition(tree)) obstacles.add({ x: tree.x, y: tree.y, radius: TREE_SIZE * SQRT_HALF * obstacleScale(tree) })
+  }
+  for (const prop of scenery) {
+    if (isSceneryPosition(prop)) obstacles.add({ x: prop.x, y: prop.y, radius: propRadius(prop) * Math.SQRT2 * obstacleScale(prop) })
+  }
+  return obstacles
+}
+
+export function overlapsAuthoredZoneObstacle(
+  obstacles: ZonePointIndex<AuthoredObstacle>, position: Vector2, radius: number,
+): boolean {
+  for (const obstacle of obstacles.nearby(position, radius + MAX_OBSTACLE_RADIUS)) {
+    if (distance(position, obstacle) < radius + obstacle.radius) return true
+  }
+  return false
+}
+
+export type ZoneSurface = 'land' | 'water' | 'shore'
+
+function hasMaterialAtReach(terrain: TerrainSurface, position: Vector2, reach: number, water: boolean): boolean {
+  return WATER_DIRECTIONS.some(direction => {
+    const sample = { x: position.x + direction.x * reach, y: position.y + direction.y * reach }
+    return (terrain.materialAt(sample) === 'water') === water
+  })
+}
+
+export function allowsZoneSurface(terrain: TerrainSurface, position: Vector2, surface: ZoneSurface, reach: number): boolean {
+  const water = terrain.materialAt(position) === 'water'
+  if (surface === 'shore') return hasMaterialAtReach(terrain, position, SHORE_REACH, !water)
+  return water === (surface === 'water') && !hasMaterialAtReach(terrain, position, reach, !water)
+}
+
+/** Probe the compiled shoreline at terrain-cell intervals without scanning a whole pond. */
+export function nearZoneShore(terrain: TerrainSurface, position: Vector2): boolean {
+  return SHORE_BAND_PROBES.some(reach => hasMaterialAtReach(terrain, position, reach, false))
+}

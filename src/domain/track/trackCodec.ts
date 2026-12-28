@@ -25,6 +25,7 @@ import { splitSectionReferencesValid } from './roadSplits'
 import { MAX_ROAD_CONTROLS, MAX_ROAD_SPLITS } from './roadSplitLimits'
 import { unpackStoredCourse } from './splitStorage'
 import { decodeTexturePaint } from './texturePaintCodec'
+import { decodeSceneryZones } from './sceneryZonesCodec'
 
 export const TRACK_EXPORT_FORMAT = 'trackforge-track'
 export const TRACK_EXPORT_FORMAT_VERSION = 1
@@ -431,7 +432,9 @@ export function withTrackAppearance(track: Track, source: unknown): Track {
   const raw = object(source)
   const styled = withRoadSceneryAppearance(track, raw)
   const texturePaint = decodeTexturePaint(raw?.texturePaint)
-  return texturePaint ? { ...styled, texturePaint } : styled
+  const sceneryZones = decodeSceneryZones(raw?.sceneryZones)
+  if (!texturePaint && !sceneryZones) return styled
+  return { ...styled, ...(texturePaint ? { texturePaint } : {}), ...(sceneryZones ? { sceneryZones } : {}) }
 }
 
 function decodeAuthoredTrack(value: unknown, now: number): Track | undefined {

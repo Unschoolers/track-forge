@@ -183,6 +183,7 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
             }),
           splitAction: (action) => context.controller.dispatch({ type: 'request-split-action', action }),
           texture: (brush) => context.controller.dispatch({ type: 'set-editor-texture', brush }),
+          zone: (brush) => context.controller.dispatch({ type: 'set-editor-zone', brush }),
           decoration: (decoration) =>
             context.controller.dispatch({ type: 'set-editor-decoration', decoration }),
           structure: (structure) =>

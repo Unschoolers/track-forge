@@ -20,6 +20,7 @@ const tools: readonly {
   { id: 'structure', icon: 'structure', label: 'Paint structure', shortLabel: 'Structure' },
   { id: 'terrain', icon: 'terrain', label: 'Paint terrain', shortLabel: 'Terrain' },
   { id: 'texture', icon: 'texture', label: 'Paint textures', shortLabel: 'Textures' },
+  { id: 'zone', icon: 'zone', label: 'Paint scenery zones', shortLabel: 'Zones' },
   { id: 'pan', icon: 'pan', label: 'Pan map', shortLabel: 'Pan' },
   { id: 'tree', icon: 'tree', label: 'Scenery', shortLabel: 'Props' },
   { id: 'erase', icon: 'erase', label: 'Erase', shortLabel: 'Erase' },

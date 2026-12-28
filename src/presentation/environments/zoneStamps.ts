@@ -1,0 +1,163 @@
+import { TAU } from '@/domain/config'
+import type { ZoneKind } from '@/domain/track/sceneryZones'
+import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
+import { createGroundTileRandom } from './groundTexture'
+import { createArtCanvas } from './meadowBitmapArt'
+import { getSceneryBitmap, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
+import { drawZoneArt } from './zoneArt'
+import type { ZoneItem } from './zonePlacement'
+
+/** Leave room for the tall tree's cast shadow outside the foliage. */
+export const ZONE_STAMP_SCALE = 1.5
+const ANGLE_STEPS = 16
+const ROTATION_STEP = TAU / ANGLE_STEPS
+const STAMP = { size: 150, half: 75, subject: 100, center: 50, small: 144, large: 192, canopy: 288 }
+const PREVIEW = { size: 80, offset: -20, width: 120 }
+const HALF = 0.5
+const CANOPY_SHADE = { core: 8, edge: 72, falloff: .62, depth: 1.15 }
+const TINT = { x: 30, y: 42, midpoint: .55, reach: 110 }
+const CACHE_BYTES = 10_485_760 // 10 MiB
+const PIXEL_BYTES = 4
+const stamps = new Map<string, HTMLCanvasElement>()
+let cachedBytes = 0
+
+const ART = {
+  shrub: 'grass-shrub', boulder: 'grass-boulder', log: 'grass-log', flowers: 'grass-wildflowers',
+} as const
+const HEIGHT = { tree: 24, shrub: 10, flowers: 5, boulder: 14, log: 6 }
+const THUMBNAILS = {
+  forest: 'tree', 'dark-forest': 'tree', rocky: 'boulder', wetlands: 'lilies', spectators: 'crowd',
+} as const satisfies Record<ZoneKind, ZoneItem['feature']>
+
+type BakedFeature = keyof typeof HEIGHT
+type Stamp = Pick<ZoneItem, 'kind' | 'feature' | 'variant' | 'angle'>
+
+function drawFoliageShade(ctx: CanvasRenderingContext2D, dark: boolean): void {
+  const { core, edge, falloff } = CANOPY_SHADE
+  const shade = ctx.createRadialGradient(0, 0, core, 0, 0, edge)
+  shade.addColorStop(0, dark ? 'rgba(0,20,27,.94)' : 'rgba(23,41,6,.75)')
+  shade.addColorStop(falloff, dark ? 'rgba(2,33,34,.69)' : 'rgba(21,47,12,.34)')
+  shade.addColorStop(1, 'rgba(5,28,24,0)')
+  ctx.fillStyle = shade
+  ctx.fillRect(-edge, -edge, edge + edge, edge + edge)
+}
+
+const SCREE = {
+  count: 52, seed: 0x7a51, inner: 36, spread: 31, scale: 1.8, rim: 0.55, depth: 0.68,
+  day: ['#312818', '#928368', '#b7a88b'], night: ['#05111e', '#324443', '#4d5d5d'],
+} as const
+
+/** The contact patch and small fragments soften the cutout where rock meets grass. */
+function drawScree(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const random = createGroundTileRandom(variant, SCREE.seed)
+  const palette = night ? SCREE.night : SCREE.day
+  const dust = ctx.createRadialGradient(0, 0, SCREE.inner, 0, 0, SCREE.inner + SCREE.spread)
+  dust.addColorStop(0, night ? 'rgba(8,17,28,.8)' : 'rgba(48,40,23,.83)')
+  dust.addColorStop(1, 'rgba(80,59,35,0)')
+  ctx.save()
+  for (let index = 0; index < SCREE.count; index++) {
+    const angle = random() * TAU
+    const radius = SCREE.inner + SCREE.spread * random()
+    const size = SCREE.rim + random() * random() * SCREE.scale
+    ctx.fillStyle = palette[index % palette.length] ?? palette[0]
+    ctx.beginPath()
+    ctx.ellipse(radius * Math.cos(angle), radius * Math.sin(angle), size, size * SCREE.depth, angle, 0, TAU)
+    ctx.fill()
+  }
+  ctx.fillStyle = dust
+  ctx.fillRect(-STAMP.half, -STAMP.half, STAMP.size, STAMP.size)
+  ctx.restore()
+}
+
+function coolCanopy(ctx: CanvasRenderingContext2D): void {
+  const { x, y, reach, midpoint } = TINT
+  const tint = ctx.createLinearGradient(-x, -y, x, y)
+  tint.addColorStop(0, 'rgba(2,49,61,.29)')
+  tint.addColorStop(midpoint, 'rgba(1,44,55,.56)')
+  tint.addColorStop(1, 'rgba(4,21,38,.78)')
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.fillStyle = tint
+  ctx.fillRect(-reach, -reach, reach + reach, reach + reach)
+}
+
+/** Project the actual cutout. The normal-lit sheet supplies the leaf and stone relief. */
+function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: Stamp, night: boolean, rotation: number): void {
+  const variant = SCENERY_VARIANTS[item.variant] ?? 1
+  const dark = item.kind === 'dark-forest'
+  const season = !dark && variant === SCENERY_VARIANTS.length ? 'spring' : 'summer'
+  const sprite = feature === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(ART[feature], variant)
+  const art = getSceneryBitmap(sprite, night)
+  if (!art) throw new Error('Zone artwork requires the loaded scenery atlas')
+  const sun = WORLD_LIGHTING.sunShadowDirection
+  const length = HEIGHT[feature] * (dark ? CANOPY_SHADE.depth : 1)
+  ctx.save()
+  ctx.translate(sun.x * length, sun.y * length)
+  ctx.rotate(rotation)
+  ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
+  ctx.restore()
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = night ? 'rgba(2,9,17,.48)' : 'rgba(10,21,11,.4)'
+  ctx.fillRect(-STAMP.half, -STAMP.half, STAMP.size, STAMP.size)
+  ctx.globalCompositeOperation = 'destination-over'
+  if (feature === 'tree') drawFoliageShade(ctx, dark)
+  if (feature === 'boulder') drawScree(ctx, variant, night)
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.rotate(rotation)
+  ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
+  if (dark) coolCanopy(ctx)
+}
+
+function stampPixels(feature: ZoneItem['feature']): number {
+  if (feature === 'tree') return STAMP.canopy
+  if (feature === 'crowd' || feature === 'boulder') return STAMP.large
+  return STAMP.small
+}
+
+export function zoneSpriteRotation(item: Stamp): number {
+  // Hold long cast shadows in world space. Rotate small details in the compositor.
+  return item.feature === 'tree' || item.feature === 'boulder' || item.feature === 'log' ? 0 : item.angle
+}
+
+function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number): HTMLCanvasElement {
+  const pixels = stampPixels(item.feature)
+  const { canvas, context } = createArtCanvas(pixels)
+  context.translate(pixels * HALF, pixels * HALF)
+  context.scale(pixels / STAMP.size, pixels / STAMP.size)
+  const { feature, variant } = item
+  switch (feature) {
+    case 'tree': case 'shrub': case 'flowers': case 'boulder': case 'log':
+      drawBaked(context, feature, item, night, rotation)
+      break
+    default:
+      context.rotate(rotation)
+      drawZoneArt(context, feature, variant, frame, night)
+  }
+  return canvas
+}
+
+/** Bound CPU-side canvas storage independently of track footprint and scene texture lifetime. */
+export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTMLCanvasElement {
+  const turn = Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
+  const key = [item.kind, item.feature, item.variant, night, frame, turn].join(':')
+  const cached = stamps.get(key)
+  if (cached) return cached
+  const stamp = paintStamp(item, night, frame, turn * ROTATION_STEP)
+  cachedBytes += stamp.width * stamp.height * PIXEL_BYTES
+  while (cachedBytes > CACHE_BYTES) {
+    const oldest = stamps.entries().next().value
+    if (!oldest) break
+    cachedBytes -= oldest[1].width * oldest[1].height * PIXEL_BYTES
+    stamps.delete(oldest[0])
+  }
+  stamps.set(key, stamp)
+  return stamp
+}
+
+export function zoneThumbnail(kind: ZoneKind): HTMLCanvasElement {
+  const { canvas, context } = createArtCanvas(PREVIEW.size)
+  const stamp = createZoneStamp({ kind, feature: THUMBNAILS[kind], variant: kind === 'forest' ? 1 : 0, angle: 0 }, false, 0)
+  context.drawImage(stamp, PREVIEW.offset, PREVIEW.offset, PREVIEW.width, PREVIEW.width)
+  canvas.setAttribute('aria-hidden', 'true')
+  return canvas
+}

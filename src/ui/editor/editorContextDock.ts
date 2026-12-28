@@ -1,5 +1,8 @@
 import { DEFAULT_TEXTURE_BRUSH, ERASE_TEXTURE, GRASS_MATERIALS, TEXTURE_SIZES, type TextureBrush } from '@/domain/track/texturePaint'
+import { DEFAULT_ZONE_BRUSH, type ZoneBrush } from '@/domain/editor/zoneBrush'
+import { MAX_ZONE_DENSITY, MAX_ZONE_SEED, MIN_ZONE_DENSITY, ZONE_KINDS } from '@/domain/track/sceneryZones'
 import { textureSwatch } from '@/presentation/environments/texturePaint'
+import { zoneThumbnail } from '@/presentation/environments/zoneStamps'
 import type { RoadDecoration, RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import {
   type AppSnapshot,
@@ -31,6 +34,7 @@ interface SegmentedButtonChoice<Value extends string | number> {
   readonly pressed: boolean
   readonly artwork?: HTMLElement | SVGSVGElement
   readonly ariaLabel?: string
+  readonly title?: string
   readonly data?: Readonly<Record<string, string | number>>
   readonly select: () => void
 }
@@ -57,6 +61,7 @@ export function createSegmentedButtons<Value extends string | number>(
     if (choice.artwork) control.prepend(choice.artwork)
     control.setAttribute('aria-pressed', String(choice.pressed))
     if (choice.ariaLabel) control.setAttribute('aria-label', choice.ariaLabel)
+    if (choice.title) control.title = choice.title
     for (const [name, value] of Object.entries(choice.data ?? {})) {
       control.dataset[name] = String(value)
     }
@@ -72,6 +77,7 @@ export function createEditorContextDock(
     readonly surface: (surface: EditorSurface) => void
     readonly splitAction?: (action: 'cancel' | 'remove') => void
     readonly texture: (brush: TextureBrush) => void
+    readonly zone: (brush: ZoneBrush) => void
     readonly decoration: (decoration: RoadDecorationBrush) => void
     readonly structure: (structure: RoadStructure) => void
     readonly terrainMode: (mode: TerrainBrushMode) => void
@@ -86,6 +92,12 @@ export function createEditorContextDock(
   if (state.editorUi.tool === 'texture') {
     dock.dataset.layout = 'two-row'
     appendTextureControls(dock, state.editorUi.textureBrush, actions.texture)
+    return dock
+  }
+
+  if (state.editorUi.tool === 'zone') {
+    dock.dataset.layout = 'two-row'
+    appendZoneControls(dock, state.editorUi.zoneBrush, actions.zone)
     return dock
   }
 
@@ -404,4 +416,77 @@ function appendTextureControls(
   label.append('Opacity', value, input)
   controls.append(label)
   dock.append(createContextRow(materials), controls)
+}
+
+const ZONE_LABELS: Record<ZoneBrush['kind'], { short: string; full: string }> = {
+  forest: { short: 'Forest', full: 'Forest' },
+  'dark-forest': { short: 'Dark', full: 'Dark Forest' },
+  rocky: { short: 'Rocks', full: 'Rocky Wilderness' },
+  wetlands: { short: 'Marsh', full: 'Wetlands' },
+  spectators: { short: 'Fans', full: 'Spectators' },
+  erase: { short: 'Erase', full: 'Erase zones' },
+}
+
+const ZONE_SIZES = [
+  { radius: 48, label: 'S', name: 'Small' },
+  { radius: DEFAULT_ZONE_BRUSH.radius, label: 'M', name: 'Medium' },
+  { radius: 176, label: 'L', name: 'Large' },
+  { radius: 256, label: 'XL', name: 'Extra large' },
+]
+
+function zoneKindChoices(brush: ZoneBrush, select: (brush: ZoneBrush) => void): HTMLElement {
+  const kinds: readonly ZoneBrush['kind'][] = [...ZONE_KINDS, 'erase']
+  const choices = createSegmentedButtons('Scenery zone', kinds.map(kind => {
+    const { short, full } = ZONE_LABELS[kind]
+    const artwork = kind === 'erase' ? editorIcon('erase') : zoneThumbnail(kind)
+    artwork.setAttribute('aria-hidden', 'true')
+    return {
+      value: kind, label: short, ariaLabel: full, title: full, artwork,
+      action: `zone-kind-${kind}`, pressed: brush.kind === kind,
+      select: () => select({ ...brush, kind }),
+    }
+  }))
+  choices.classList.add('zone-kinds')
+  return choices
+}
+
+function zoneDensityControl(brush: ZoneBrush, select: (brush: ZoneBrush) => void): HTMLElement {
+  const label = element('label', 'texture-opacity zone-density')
+  const input = element('input')
+  input.type = 'range'
+  input.min = String(MIN_ZONE_DENSITY)
+  input.max = String(MAX_ZONE_DENSITY)
+  input.value = String(brush.density)
+  input.dataset.action = 'zone-density'
+  input.setAttribute('aria-label', 'Zone density')
+  input.setAttribute('aria-valuetext', `${input.value}%`)
+  input.disabled = brush.kind === 'erase'
+  const name = element('span', 'zone-density-name', 'Density')
+  const value = element('span', 'zone-density-value', `${input.value}%`)
+  input.addEventListener('input', () => {
+    value.textContent = `${input.value}%`
+    input.setAttribute('aria-valuetext', value.textContent)
+  })
+  input.addEventListener('change', () => select({ ...brush, density: input.valueAsNumber }))
+  label.append(name, value, input)
+  return label
+}
+
+function appendZoneControls(
+  dock: HTMLElement, brush: ZoneBrush = DEFAULT_ZONE_BRUSH, select: (brush: ZoneBrush) => void,
+): void {
+  dock.classList.add('zone-brush')
+  const sizes = createSegmentedButtons('Zone brush size', ZONE_SIZES.map(({ radius, label, name }) => ({
+    value: radius, label, ariaLabel: `${name} zone brush`, title: name, action: `zone-radius-${radius}`,
+    pressed: brush.radius === radius, select: () => select({ ...brush, radius }),
+  })))
+  const shuffle = editorIconButton('shuffle', 'zone-shuffle', 'Shuffle zone seed', () => {
+    const offset = 1 + Math.floor(Math.random() * MAX_ZONE_SEED)
+    select({ ...brush, seed: (brush.seed + offset) % (MAX_ZONE_SEED + 1) })
+  }, 'icon-button zone-shuffle')
+  shuffle.disabled = brush.kind === 'erase'
+  const controls = createContextRow(sizes)
+  controls.classList.add('zone-controls')
+  controls.append(zoneDensityControl(brush, select), shuffle)
+  dock.append(createContextRow(zoneKindChoices(brush, select)), controls)
 }

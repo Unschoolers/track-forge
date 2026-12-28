@@ -1,0 +1,60 @@
+import type { TrackEnvironmentId } from './trackEnvironmentId.js'
+
+/** An optional cosmetic layer stored in world-aligned, 32-unit cells. */
+export const ZONE_KINDS = ['forest', 'dark-forest', 'rocky', 'wetlands', 'spectators'] as const
+export type ZoneKind = (typeof ZONE_KINDS)[number]
+export const ZONE_CELL_SIZE = 32
+export const MAX_ZONE_CELLS = 1024
+export const MIN_ZONE_DENSITY = 1
+export const MAX_ZONE_DENSITY = 100
+export const MAX_ZONE_SEED = 255
+export const ZONE_WORLD_LIMIT = 10_000_000
+const CELL_CENTER_RATIO = 0.5
+export const ZONE_CELL_HALF_SIZE = ZONE_CELL_SIZE * CELL_CENTER_RATIO
+
+export interface ZoneCell {
+  readonly x: number
+  readonly y: number
+  readonly kind: ZoneKind
+  readonly density: number
+  readonly seed: number
+}
+
+export type SceneryZones = readonly ZoneCell[]
+
+export function supportsSceneryZones(environmentId: TrackEnvironmentId | undefined): boolean {
+  return environmentId === 'grass'
+}
+
+export function isZoneKind(kind: unknown): kind is ZoneKind {
+  return ZONE_KINDS.some(allowed => allowed === kind)
+}
+
+export function isZoneCellIndex(index: unknown): index is number {
+  const limit = ZONE_WORLD_LIMIT / ZONE_CELL_SIZE
+  return typeof index === 'number' && Number.isInteger(index) && index >= -limit && index < limit
+}
+
+export function isZoneDensity(density: unknown): density is number {
+  return typeof density === 'number' && Number.isInteger(density) && density >= MIN_ZONE_DENSITY && density <= MAX_ZONE_DENSITY
+}
+
+export function isZoneSeed(seed: unknown): seed is number {
+  return typeof seed === 'number' && Number.isInteger(seed) && seed >= 0 && seed <= MAX_ZONE_SEED
+}
+
+export function zoneCellKey(x: number, y: number): string {
+  return `${x}:${y}`
+}
+
+export function compareZoneCells(a: ZoneCell, b: ZoneCell): number {
+  return a.y - b.y || a.x - b.x
+}
+
+export function sameZoneCell(first: ZoneCell, second: ZoneCell): boolean {
+  return first.x === second.x && first.y === second.y && sameZoneStyle(first, second)
+}
+
+export function sameZoneStyle(first: Pick<ZoneCell, 'kind' | 'density' | 'seed'>, second: Pick<ZoneCell, 'kind' | 'density' | 'seed'>): boolean {
+  return first.kind === second.kind && first.density === second.density && first.seed === second.seed
+}

@@ -16,6 +16,11 @@ export type EditorRejectionCode =
   | 'expand-terrain-capacity'
   | 'expand-texture-bounds'
   | 'expand-texture-capacity'
+  | 'zone-capacity'
+  | 'zone-bounds'
+  | 'invalid-zones'
+  | 'expand-zone-bounds'
+  | 'expand-zone-capacity'
 
 export interface EditorCommandRejection {
   readonly code: EditorRejectionCode
@@ -97,4 +102,29 @@ export const EXPAND_TEXTURE_CAPACITY_REJECTION: EditorCommandRejection = {
 export const EXPAND_TEXTURE_BOUNDS_REJECTION: EditorCommandRejection = {
   code: 'expand-texture-bounds',
   message: 'Expand cancelled because the texture would cross the map boundary.',
+}
+
+export const ZONE_CAPACITY_REJECTION: EditorCommandRejection = {
+  code: 'zone-capacity',
+  message: 'Scenery zone stroke cancelled. Erase part of a zone before painting a new area.',
+}
+
+export const ZONE_BOUNDS_REJECTION: EditorCommandRejection = {
+  code: 'zone-bounds',
+  message: 'Scenery zone stroke cancelled because the brush crossed the map boundary.',
+}
+
+export const INVALID_ZONES_REJECTION: EditorCommandRejection = {
+  code: 'invalid-zones',
+  message: 'Scenery zone stroke cancelled because it contains invalid cells.',
+}
+
+export const EXPAND_ZONE_CAPACITY_REJECTION: EditorCommandRejection = {
+  code: 'expand-zone-capacity',
+  message: 'Expand cancelled. Erase part of a scenery zone before expanding the track.',
+}
+
+export const EXPAND_ZONE_BOUNDS_REJECTION: EditorCommandRejection = {
+  code: 'expand-zone-bounds',
+  message: 'Expand cancelled because the scenery zones would cross the map boundary.',
 }

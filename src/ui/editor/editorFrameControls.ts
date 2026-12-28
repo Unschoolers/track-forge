@@ -1,5 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
 import type { EditorCommand } from '@/domain/editor/editorState'
+import { DEFAULT_ZONE_BRUSH, type ZoneBrush } from '@/domain/editor/zoneBrush'
 import { circuitWithinSnapRange, type EditorCameraAction } from '@/domain/editor/editorGeometry'
 import { analyzeTrack } from '@/domain/track/trackDiagnostics'
 import type { TrackDiagnostic } from '@/domain/track/trackDiagnostics'
@@ -194,15 +195,19 @@ function drawingHint({ editor, editorUi, notice }: EditorStatusState, drivableSt
   return 'Drag Drive or draw to the checkered marker'
 }
 
+function draftHint(state: EditorStatusState, path: TrackGeometry['path']): string | undefined {
+  const stroke = openStrokeHint(state.editor, path)
+  const drivable = Boolean(stroke) && path.totalLength >= MINIMUM_EDITOR_SPRINT_LENGTH
+  return drawingHint(state, drivable) ?? (stroke && (state.notice ?? (drivable ? zoneHint(state) : undefined) ?? stroke))
+}
+
 export function createEditorStatus(
   state: EditorStatusState,
   geometry: TrackGeometry,
   camera: EditorFrameActions['camera'],
 ): HTMLElement {
   if (isSharedTrack(state.currentTrack)) return standardStatus(state)
-  const stroke = openStrokeHint(state.editor, geometry.path)
-  const drivableStroke = Boolean(stroke) && geometry.path.totalLength >= MINIMUM_EDITOR_SPRINT_LENGTH
-  const hint = drawingHint(state, drivableStroke) ?? (stroke && (state.notice ?? stroke))
+  const hint = draftHint(state, geometry.path)
   if (hint) {
     const panel = element('div', 'status-pill', hint)
     panel.setAttribute('role', 'status')
@@ -212,6 +217,19 @@ export function createEditorStatus(
   const action = state.editorUi?.cameraRequest?.action
   if (issues.length) return issueStatus(issues, typeof action === 'object' ? action.issueIndex : 0, state.notice, camera)
   return standardStatus(state)
+}
+
+const ZONE_HINTS: Record<ZoneBrush['kind'], string> = {
+  forest: 'Forest · Paint on land',
+  'dark-forest': 'Dark Forest · Paint on land',
+  rocky: 'Rocky Wilderness · Paint on land',
+  wetlands: 'Wetlands · Paint along water',
+  spectators: 'Spectators · Paint beside a road',
+  erase: 'Erase zones · Brush over paint',
+}
+
+function zoneHint({ editorUi }: EditorStatusState): string | undefined {
+  if (editorUi?.tool === 'zone') return ZONE_HINTS[(editorUi.zoneBrush ?? DEFAULT_ZONE_BRUSH).kind]
 }
 
 function readyHint(state: EditorStatusState): string {
@@ -226,6 +244,7 @@ function standardStatus(
     'status-pill',
     (isSharedTrack(state.currentTrack) ? 'Shared original · read-only' : undefined) ??
       state.notice ?? (state.editorUi?.splitStatus?.draft ? 'Drawing split' : undefined) ??
+      zoneHint(state) ??
       (state.currentTrack ? readyHint(state) : `${state.editor.points.length} points · ${state.editor.trees.length} trees`),
   )
   status.setAttribute('role', 'status')

@@ -369,7 +369,7 @@
 .editor-screen[data-placing-drive] .editor-context-dock,
 .editor-screen[data-placing-drive] .editor-actions > :not([data-action="editor-test-drive"]) { visibility: hidden; pointer-events: none; }
 
-.editor-screen .texture-materials .editor-segmented-button {
+.editor-screen :is(.texture-materials, .zone-kinds) .editor-segmented-button {
   display: grid;
   justify-items: center;
   align-content: center;
@@ -378,6 +378,9 @@
 }
 .texture-materials canvas { width: 90%; height: 21px; border-radius: 4px; }
 .editor-screen .texture-materials svg { width: 21px; height: 21px; }
+.editor-screen .zone-kinds { grid-auto-columns: minmax(var(--editor-control-size), 1fr); gap: .2rem; }
+.editor-screen .zone-kinds .editor-segmented-button { padding-inline: 0; }
+.editor-screen .zone-kinds :is(canvas, svg) { width: 26px; height: 21px; object-fit: contain; }
 .editor-screen .texture-controls {
   width: min(34rem, 100%);
   justify-self: center;
@@ -385,6 +388,14 @@
   gap: .6rem;
 }
 .texture-controls .editor-segmented-buttons { gap: 2px; }
+.editor-screen .zone-controls {
+  width: min(34rem, 100%);
+  justify-self: center;
+  grid-template-columns: minmax(calc(4 * var(--editor-control-size) + 6px), 3fr) minmax(0, 2fr) var(--editor-control-size);
+  gap: .25rem;
+}
+.zone-controls .editor-segmented-buttons { gap: 2px; }
+.editor-screen .zone-shuffle { width: var(--editor-control-size); height: var(--editor-control-size); }
 .texture-opacity {
   position: relative;
   display: grid;
@@ -407,6 +418,13 @@
   accent-color: var(--color-accent);
   touch-action: none;
 }
+.zone-density-value { text-align: end; }
+.zone-density:has(input:disabled) { opacity: .6; }
+
+@media (max-width: 359px) {
+  .zone-density-name { display: none; }
+  .zone-density-value { grid-column: 1 / -1; text-align: center; }
+}
 
 @media (orientation: landscape) and (min-width: 680px) {
   .editor-screen[data-editor-tool='texture'] .editor-context-dock {
@@ -414,7 +432,12 @@
     width: min(42vw, 24rem);
     min-width: 19rem;
   }
-  .editor-screen[data-editor-tool='texture'] .editor-actions {
+  .editor-screen[data-editor-tool='zone'] .editor-context-dock {
+    left: auto;
+    width: min(46vw, 26rem);
+    min-width: 20rem;
+  }
+  .editor-screen:is([data-editor-tool='texture'], [data-editor-tool='zone']) .editor-actions {
     left: max(.75rem, env(safe-area-inset-left));
     right: auto;
     bottom: var(--editor-context-dock-inset);

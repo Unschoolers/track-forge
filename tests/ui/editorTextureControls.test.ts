@@ -29,7 +29,7 @@ describe('texture tool', () => {
   it('keeps the keyboard on the same control across consecutive dock updates', () => {
     const root = document.body.appendChild(document.createElement('div'))
     const mount = () => root.replaceChildren(createEditorContextDock({ editorUi, editor: createEditorState() }, {
-      texture: vi.fn(), surface: vi.fn(), decoration: vi.fn(), structure: vi.fn(), terrainMode: vi.fn(),
+      texture: vi.fn(), zone: vi.fn(), surface: vi.fn(), decoration: vi.fn(), structure: vi.fn(), terrainMode: vi.fn(),
       terrainRadius: vi.fn(), scenery: vi.fn(),
     }))
     try {
@@ -50,7 +50,7 @@ describe('texture tool', () => {
   it('changes only the selected property and commits opacity once on release', () => {
     const texture = vi.fn()
     const dock = createEditorContextDock({ editorUi, editor: createEditorState() }, {
-      texture, surface: vi.fn(), decoration: vi.fn(), structure: vi.fn(), terrainMode: vi.fn(),
+      texture, zone: vi.fn(), surface: vi.fn(), decoration: vi.fn(), structure: vi.fn(), terrainMode: vi.fn(),
       terrainRadius: vi.fn(), scenery: vi.fn(),
     })
     expect(dock.querySelectorAll('canvas')).toHaveLength(GRASS_MATERIALS.length)

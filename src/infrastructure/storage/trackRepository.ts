@@ -157,6 +157,7 @@ export class BrowserTrackRepository implements TrackStore {
         cells: track.terrain.cells.map((cell) => ({ ...cell })),
       },
       ...(track.texturePaint ? { texturePaint: track.texturePaint.map(chunk => ({ ...chunk })) } : {}),
+      ...(track.sceneryZones ? { sceneryZones: track.sceneryZones.map(cell => ({ ...cell })) } : {}),
       ...(track.start ? { start: { ...track.start } } : {}),
       ...(track.recoveryCheckpoints
         ? { recoveryCheckpoints: [...track.recoveryCheckpoints] }
