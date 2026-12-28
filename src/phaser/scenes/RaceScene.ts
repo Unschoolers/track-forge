@@ -33,7 +33,7 @@ import type { RaceControlsPort } from '@/application/ports/input'
 import {
   advanceRaceCamera,
   createRaceCamera,
-  raceCameraView,
+  raceCameraView, raceCameraRotation,
   RACE_CAMERA_TUNING,
   type RaceCameraState,
 } from '@/phaser/camera/raceCamera'
@@ -413,7 +413,7 @@ export class RaceScene extends Phaser.Scene {
       centerX: camera.x, centerY: camera.y,
       ...this.logicalCameraViewport(),
       zoom: camera.zoom,
-      rotation: camera.rotation ?? -this.raceCamera.angle - Math.PI / 2,
+      rotation: camera.rotation ?? raceCameraRotation(this.raceCamera.angle),
       minimumZoom: RACE_CAMERA_TUNING.minimumZoom,
     }
     const bounds = terrainVisibilityWindow(groundViewportBounds(view))
@@ -544,7 +544,7 @@ export class RaceScene extends Phaser.Scene {
       const view = this.cameraView(this.raceCamera, race.countdown, player)
       this.cameras.main.centerOn(view.x + this.raceCamera.shake.x, view.y + this.raceCamera.shake.y)
       this.cameras.main.setZoom(view.zoom * this.renderPixelRatio())
-      cameraRotation = view.rotation ?? -this.raceCamera.angle - Math.PI / 2
+      cameraRotation = view.rotation ?? raceCameraRotation(this.raceCamera.angle)
       this.cameras.main.setRotation(cameraRotation)
     }
     this.frameDiagnostics?.beginGround()
@@ -816,7 +816,7 @@ export class RaceScene extends Phaser.Scene {
       countdown: preview ? 0 : countdown,
     })
     if (!preview || countdown <= 0 || !this.editorCamera || !allowDriveApproach(preferences, this.reducedMotion)) return view
-    return driveApproach(this.editorCamera(), player, view, -camera.angle - Math.PI / 2, 1 - countdown)
+    return driveApproach(this.editorCamera(), player, view, raceCameraRotation(camera.angle), 1 - countdown)
   }
 
   private updateTerrainVisibility(viewport: WorldBounds): void {
