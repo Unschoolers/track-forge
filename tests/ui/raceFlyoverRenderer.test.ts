@@ -7,6 +7,7 @@ import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { getTrackEnvironment } from '@/presentation/environments'
+import * as sceneryArt from '@/presentation/environments/sceneryBitmapArt'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { buildRoadDecorations } from '@/presentation/roadDecorations'
 import { createRaceFlyoverRenderer } from '@/ui/components/raceFlyoverRenderer'
@@ -245,6 +246,41 @@ describe('race flyover renderer', () => {
     createRaceFlyoverRenderer(geometry, track, 'night')(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
     expect(frame.colors[0]).toBe(getTrackEnvironment(environmentId).night.flyoverGround)
     expect(frame.methods.get('fill')).toHaveBeenCalled()
+  })
+
+  it('keeps mirrored elevations vertical as the flyover camera yaws and lets flat props turn with the ground', () => {
+    const base = createStarterTrack(asTrackId('upright-flyover'), 1)
+    const track = {
+      ...base,
+      routeKind: 'point-to-point', environmentId: 'desert', trees: [],
+      points: [0, 600].map(x => ({ x, y: 0, surface: 'street' as const })),
+      scenery: [{ kind: 'desert-cactus', x: 100, y: 90, rotation: 180 }, { kind: 'desert-boulder', x: 160, y: 90, rotation: 60 }],
+    } as const
+    const cactus = document.createElement('canvas')
+    const boulder = document.createElement('canvas')
+    const bitmap = vi.spyOn(sceneryArt, 'getSceneryBitmap').mockImplementation(kind => kind.startsWith('desert-cactus') ? cactus : boulder)
+    const geometry = new TrackGeometryService().get(track)
+    const render = createRaceFlyoverRenderer(geometry, track, 'night')
+    const headings = []
+    for (const elapsedSeconds of [0, .1]) {
+      const frame = canvas()
+      render(frame.ctx, 320, 150, { elapsedSeconds, car: 'blue', ghost: true })
+      const rotate = requireFixture(frame.methods.get('rotate')).mock
+      const heading = requireFixture(rotate.calls[0])[0]
+      headings.push(heading)
+      expect(requireFixture(rotate.calls[1])[0] + heading).toBeCloseTo(0)
+      expect(rotate.calls[2]).toEqual([Math.PI / 3])
+      const draw = requireFixture(frame.methods.get('drawImage')).mock
+      const mirror = requireFixture(frame.methods.get('scale')).mock
+      const mirrorIndex = mirror.calls.findIndex(([x, y]) => x === -1 && y === 1)
+      const cactusIndex = draw.calls.findIndex(([image]) => image === cactus)
+      const boulderIndex = draw.calls.findIndex(([image]) => image === boulder)
+      expect(mirror.calls.filter(([x, y]) => x === -1 && y === 1)).toHaveLength(1)
+      expect(mirror.invocationCallOrder[mirrorIndex]).toBeLessThan(requireFixture(draw.invocationCallOrder[cactusIndex]))
+      expect(draw.invocationCallOrder[cactusIndex]).toBeLessThan(requireFixture(draw.invocationCallOrder[boulderIndex]))
+    }
+    expect(headings[0]).not.toBe(headings[1])
+    expect(bitmap).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the camera continuous across the closed route seam', () => {

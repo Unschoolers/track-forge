@@ -1,4 +1,5 @@
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp, type SceneryPropKind } from '@/domain/track/trackEnvironment'
+import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { Tree, Vector2 } from '@/domain/model'
 import grassUrl from '@/assets/environments/scenery/grass.webp?url&no-inline'
@@ -23,14 +24,16 @@ const SCENERY_ATLAS_COLUMNS = 8
 const SCENERY_BITMAP_CACHE_LIMIT = 40
 
 export type TreeSpriteKind = (typeof TREE_CANOPIES)[TreeSeason][number]
-const EXTRA_PROP_VARIANTS = [2, 3, 4] as const
-const PROP_VARIANT_COUNT = EXTRA_PROP_VARIANTS.length + 1
-type ExtraPropVariant = (typeof EXTRA_PROP_VARIANTS)[number]
+type ExtraPropVariant = Exclude<SceneryVariant, 1>
 export type PropSpriteKind = SceneryPropKind | `${SceneryPropKind}-${ExtraPropVariant}`
 export type ScenerySpriteKind = PropSpriteKind | TreeSpriteKind
 
+export function propSpriteKind(kind: SceneryPropKind, variant: SceneryVariant): PropSpriteKind {
+  return variant === 1 ? kind : `${kind}-${variant}`
+}
+
 export function propSpriteVariants(kind: SceneryPropKind): readonly PropSpriteKind[] {
-  return [kind, `${kind}-2`, `${kind}-3`, `${kind}-4`]
+  return SCENERY_VARIANTS.map(variant => propSpriteKind(kind, variant))
 }
 export type SceneryBitmapResolver = (kind: ScenerySpriteKind, night: boolean) => HTMLCanvasElement | HTMLImageElement | undefined
 export const SCENERY_SPRITE_SIZE = 256
@@ -65,8 +68,24 @@ for (const atlas of SCENERY_ATLASES) {
   })
 }
 
-export function treeSpriteKind(season: TreeSeason | undefined): TreeSpriteKind {
-  return TREE_CANOPIES[season ?? 'summer'][0]
+export function treeSpriteKind(season: TreeSeason | undefined, variant: SceneryVariant = 1): TreeSpriteKind {
+  const frames = TREE_CANOPIES[season ?? 'summer']
+  return frames[variant - 1] ?? frames[0]
+}
+
+/** CSS crops use the same atlas cells as the runtime, without making thumbnail textures. */
+export function sceneryThumbnail(frame: ScenerySpriteKind) {
+  const cell = cells.get(frame)
+  if (!cell) throw new Error(`Missing scenery frame ${frame}`)
+  const { atlas, x, y } = cell
+  const rows = Math.ceil(atlas.kinds.length / atlas.columns)
+  const column = x / SCENERY_SPRITE_SIZE
+  const row = y / SCENERY_SPRITE_SIZE
+  return {
+    backgroundImage: `url("${atlas.url}")`,
+    backgroundSize: `${100 * atlas.columns}% ${100 * rows}%`,
+    backgroundPosition: `${100 * column / (atlas.columns - 1)}% ${100 * row / (rows - 1)}%`,
+  }
 }
 
 /** World-anchored choices shared by the race canopy, its shadow and reflection. */
@@ -76,17 +95,17 @@ export function treeAppearanceRandom(position: Vector2, salt: number): number {
   return createGroundTileRandom(seed, salt)()
 }
 
-export function raceTreeSpriteKind(tree: Pick<Tree, 'x' | 'y' | 'season'>): TreeSpriteKind {
-  const variants = TREE_CANOPIES[tree.season ?? 'summer']
-  const index = Math.floor(treeAppearanceRandom(tree, CANOPY_VARIANT_SALT) * variants.length)
-  return variants[index] ?? variants[0]
+/** Random remains stable at a given position, independent of simulation RNG. */
+function randomVariant(position: Vector2, salt: number): SceneryVariant {
+  return SCENERY_VARIANTS[Math.floor(treeAppearanceRandom(position, salt) * SCENERY_VARIANTS.length)] ?? 1
 }
 
-/** The chosen artwork never becomes part of the saved track or race RNG. */
-export function sceneryPropSpriteKind(prop: Pick<SceneryProp, 'kind' | 'x' | 'y'>): PropSpriteKind {
-  const index = Math.floor(treeAppearanceRandom(prop, PROP_VARIANT_SALT) * PROP_VARIANT_COUNT)
-  const variant = EXTRA_PROP_VARIANTS[index - 1]
-  return variant === undefined ? prop.kind : `${prop.kind}-${variant}`
+export function raceTreeSpriteKind(tree: Pick<Tree, 'x' | 'y' | 'season' | 'variant'>): TreeSpriteKind {
+  return treeSpriteKind(tree.season, tree.variant ?? randomVariant(tree, CANOPY_VARIANT_SALT))
+}
+
+export function sceneryPropSpriteKind(prop: Pick<SceneryProp, 'kind' | 'x' | 'y' | 'variant'>): PropSpriteKind {
+  return propSpriteKind(prop.kind, prop.variant ?? randomVariant(prop, PROP_VARIANT_SALT))
 }
 
 let artwork: ReadonlyMap<string, HTMLImageElement> | undefined

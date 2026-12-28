@@ -1,0 +1,35 @@
+import { sceneryRotation } from '@/domain/track/sceneryTransform'
+import type { PropSpriteKind } from './sceneryBitmapArt'
+import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
+
+// A painted elevation has a top and a base. Only overhead artwork can turn
+// with the ground without tipping over as the race camera follows a bend.
+const artwork = {
+  'grass-shrub': false, 'grass-wildflowers': false, 'grass-boulder': false, 'grass-log': false,
+  'city-trash-bin': true, 'city-bus-stop': true, 'city-house': true, 'city-building': true,
+  'desert-cactus': true, 'desert-boulder': false, 'desert-rock-cluster': false, 'desert-rock-spire': true,
+  'kids-blocks': true, 'kids-teddy': true, 'kids-crayons': 'kids-crayons-4', 'kids-book': false,
+  'kids-dinosaur': true, 'kids-top': false,
+} satisfies Record<SceneryPropKind, boolean | PropSpriteKind>
+
+/** Mixed sets need conservative culling before we resolve the visible frames. */
+export function canStandUpright(kind: SceneryPropKind): boolean {
+  return artwork[kind] !== false
+}
+
+export function isUprightFrame(kind: SceneryPropKind, frame: PropSpriteKind): boolean {
+  return artwork[kind] === true || artwork[kind] === frame
+}
+
+const QUARTER_TURN = 90
+const THREE_QUARTER_TURN = 270
+
+export function isMirroredAngle(angle: number): boolean {
+  return angle >= QUARTER_TURN && angle < THREE_QUARTER_TURN
+}
+
+/** Interpret old angles as the nearest of the two facings without rewriting the track. */
+export function propOrientation(prop: SceneryProp, frame: PropSpriteKind) {
+  const upright = isUprightFrame(prop.kind, frame)
+  return { upright, rotation: upright ? 0 : sceneryRotation(prop), mirrored: upright && isMirroredAngle(prop.rotation ?? 0) }
+}
