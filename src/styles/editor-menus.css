@@ -367,3 +367,55 @@
 .drive-placement { position: absolute; inset: 50% auto auto 50%; z-index: 12; pointer-events: none; }
 .editor-screen[data-placing-drive] .editor-context-dock,
 .editor-screen[data-placing-drive] .editor-actions > :not([data-action="editor-test-drive"]) { visibility: hidden; pointer-events: none; }
+
+.editor-screen .texture-materials .editor-segmented-button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  letter-spacing: 0;
+}
+.texture-materials canvas { width: 90%; height: 21px; border-radius: 4px; }
+.editor-screen .texture-materials svg { width: 21px; height: 21px; }
+.editor-screen .texture-controls {
+  width: min(34rem, 100%);
+  justify-self: center;
+  grid-template-columns: minmax(calc(4 * var(--editor-control-size) + 6px), 3fr) minmax(0, 2fr);
+  gap: .6rem;
+}
+.texture-controls .editor-segmented-buttons { gap: 2px; }
+.texture-opacity {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: start;
+  padding-top: .2rem;
+  font-size: .72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.editor-screen .texture-opacity input {
+  position: absolute;
+  left: 0;
+  bottom: -.375rem;
+  height: var(--editor-control-size);
+  padding: 0;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+@media (orientation: landscape) and (min-width: 680px) {
+  .editor-screen[data-editor-tool='texture'] .editor-context-dock {
+    left: auto;
+    width: min(42vw, 24rem);
+    min-width: 19rem;
+  }
+  .editor-screen[data-editor-tool='texture'] .editor-actions {
+    left: max(.75rem, env(safe-area-inset-left));
+    right: auto;
+    bottom: var(--editor-context-dock-inset);
+    translate: none;
+  }
+}

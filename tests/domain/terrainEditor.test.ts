@@ -10,6 +10,7 @@ import {
   paintTerrain,
 } from '@/domain/terrain/terrainField'
 import { TERRAIN_LIMITS } from '@/domain/config'
+import { MAX_PAINT_CHUNKS, MAX_PAINT_TILE_INDEX, PAINT_GRID } from '@/domain/track/texturePaint'
 
 describe('terrain editor transactions', () => {
   it('accepts terrain as the fourth create-state argument', () => {
@@ -119,6 +120,41 @@ describe('terrain editor transactions', () => {
       { column: -1, row: -1, kind: 'hill' },
     ])
     expect(reduceEditor(expanded, { type: 'undo' }).terrain).toEqual(terrain)
+  })
+
+  it('expands paint around the same fractional tile pivot as the road and undoes it together', () => {
+    const oneSample = (index: number) => `${'A'.repeat(index)}R`.padEnd(PAINT_GRID ** 2, 'A')
+    const texturePaint = [{ x: 0, y: 0, data: oneSample(0) }]
+    const state = createEditorState([
+      { x: -10, y: -10, surface: 'street' },
+      { x: 22, y: 22, surface: 'street' },
+    ], [], undefined, EMPTY_TERRAIN, { texturePaint })
+    const expanded = reduceEditor(state, { type: 'expand', factor: 2 })
+    expect(expanded.points[0]).toMatchObject({ x: -26, y: -26 })
+    expect(expanded.texturePaint).toEqual([
+      { x: -1, y: -1, data: oneSample(PAINT_GRID ** 2 - 1) },
+      { x: 0, y: -1, data: oneSample(PAINT_GRID * (PAINT_GRID - 1)) },
+      { x: -1, y: 0, data: oneSample(PAINT_GRID - 1) },
+      { x: 0, y: 0, data: oneSample(0) },
+    ])
+    const restored = reduceEditor(expanded, { type: 'undo' })
+    expect(restored.points).toBe(state.points)
+    expect(restored.texturePaint).toBe(texturePaint)
+    expect(reduceEditor(restored, { type: 'redo' }).texturePaint).toBe(expanded.texturePaint)
+  })
+
+  it.each(['capacity', 'bounds'] as const)('rejects a paint expansion past its %s before changing road or history', reason => {
+    const data = 'R'.repeat(PAINT_GRID ** 2)
+    const texturePaint = reason === 'capacity'
+      ? Array.from({ length: MAX_PAINT_CHUNKS / 4 + 1 }, (_, x) => ({ x, y: 0, data }))
+      : [{ x: MAX_PAINT_TILE_INDEX, y: 0, data }]
+    const state = createEditorState([
+      { x: -32, y: 0, surface: 'street' },
+      { x: 32, y: 0, surface: 'street' },
+    ], [], undefined, EMPTY_TERRAIN, { texturePaint })
+    const result = applyEditorCommand(state, { type: 'expand', factor: 2 })
+    expect(result.state).toBe(state)
+    expect(result.rejection?.code).toBe(`expand-texture-${reason}`)
   })
 
   it('refuses expansion atomically when transformed terrain exceeds bounds', () => {

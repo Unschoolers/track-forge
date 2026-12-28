@@ -10,9 +10,12 @@ import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 export const RACE_ATLAS_BUDGET = 128 * 1024 * 1024
 const PAGE_SIZE = 1024
+const PIXEL_BYTES = 4
+const MIN_PAGE_BYTES = 36
+const GUTTER_SIDES = 2
 export const ATLAS_GUTTER = 1
 // Two frames per axis, including gutters, on a full page.
-export const MAX_RACE_TILE_RESOLUTION = PAGE_SIZE / 2 - 2 * ATLAS_GUTTER
+export const MAX_RACE_TILE_RESOLUTION = PAGE_SIZE / 2 - GUTTER_SIDES * ATLAS_GUTTER
 let nextAtlas = 0
 
 interface AtlasPage {
@@ -29,17 +32,23 @@ export interface RaceAtlasPlan {
   readonly bytes: number
 }
 
+function validatePlan(count: number, budget: number, pageSize: number, maxResolution: number): void {
+  if (!Number.isSafeInteger(count) || count < 0 || !Number.isSafeInteger(budget) || budget < MIN_PAGE_BYTES) {
+    throw new RangeError('Invalid race atlas budget or tile count')
+  }
+  if (!Number.isSafeInteger(pageSize) || !Number.isSafeInteger(maxResolution)) throw new RangeError('Invalid atlas dimensions')
+}
+
 /** Bound actual RGBA page allocation, including edge gutters and the last row.
  * Small tracks can bake close to 2x world resolution; large tracks use the
  * highest uniform resolution that fits. No on-race allocation or eviction. */
-export function planRaceAtlas(count: number, budget = RACE_ATLAS_BUDGET): RaceAtlasPlan {
-  if (!Number.isSafeInteger(count) || count < 0 || !Number.isSafeInteger(budget) || budget < 36) {
-    throw new RangeError('Invalid race atlas budget or tile count')
-  }
-  const start = Math.min(MAX_RACE_TILE_RESOLUTION, Math.floor(Math.sqrt(budget / (4 * Math.max(1, count)))) - 2 * ATLAS_GUTTER)
+export function planRaceAtlas(count: number, budget = RACE_ATLAS_BUDGET,
+  { pageSize = PAGE_SIZE, maxResolution = MAX_RACE_TILE_RESOLUTION } = {}): RaceAtlasPlan {
+  validatePlan(count, budget, pageSize, maxResolution)
+  const start = Math.min(maxResolution, pageSize - GUTTER_SIDES * ATLAS_GUTTER, Math.floor(Math.sqrt(budget / (PIXEL_BYTES * Math.max(1, count)))) - GUTTER_SIDES * ATLAS_GUTTER)
   for (let resolution = start; resolution >= 1; resolution--) {
-    const stride = resolution + 2 * ATLAS_GUTTER
-    const columns = Math.floor(PAGE_SIZE / stride)
+    const stride = resolution + GUTTER_SIDES * ATLAS_GUTTER
+    const columns = Math.floor(pageSize / stride)
     const capacity = columns * columns
     const pages: AtlasPage[] = []
     let bytes = 0
@@ -47,7 +56,7 @@ export function planRaceAtlas(count: number, budget = RACE_ATLAS_BUDGET): RaceAt
       const entries = Math.min(remaining, capacity)
       const width = Math.min(columns, entries) * stride
       const height = Math.ceil(entries / columns) * stride
-      bytes += width * height * 4
+      bytes += width * height * PIXEL_BYTES
       pages.push({ count: entries, columns, width, height })
     }
     if (bytes <= budget) return { resolution, stride, pages, bytes }
@@ -91,7 +100,7 @@ export function registerRaceAtlasFrames(
 ): void {
   const sheet = textures.addSpriteSheet('', texture, {
     frameWidth: resolution, frameHeight: resolution,
-    margin: ATLAS_GUTTER, spacing: 2 * ATLAS_GUTTER, endFrame: count - 1,
+    margin: ATLAS_GUTTER, spacing: GUTTER_SIDES * ATLAS_GUTTER, endFrame: count - 1,
   })
   if (!sheet) throw new Error('Could not register race atlas sprite sheet')
   for (let frame = 0; frame < count; frame++) {
@@ -168,7 +177,7 @@ class AtlasLayer {
   }
 }
 
-export type RaceAtlasTextureManager = Pick<Phaser.Textures.TextureManager, 'addCanvas' | 'addSpriteSheet' | 'remove'>
+export type RaceAtlasTextureManager = Pick<Phaser.Textures.TextureManager, 'create' | 'addSpriteSheet' | 'remove'>
 
 interface PreparedFrame extends AtlasFrame {
   readonly layer: number
@@ -209,7 +218,29 @@ function* bakeAtlas(job: AtlasJob): Generator<number, boolean, void> {
   ordered.forEach((source, layer) => {
     if (source) for (const tile of source.all()) entries.push({ tile, source, layer })
   })
-  const plan = planRaceAtlas(entries.length)
+  yield* bakeRacePages({
+    textures: job.textures, keys: job.keys, entries, plan: planRaceAtlas(entries.length),
+    bake: (entry, size) => entry.source.bake(entry.tile, size),
+    register: (entry, frame) => job.frames.push({ layer: entry.layer, tile: entry.tile, ...frame }),
+  })
+  return true
+}
+
+export type RacePageFrame = Pick<AtlasFrame, 'texture' | 'frame'>
+
+interface RacePages<T> {
+  readonly entries: readonly T[]
+  readonly plan: RaceAtlasPlan
+  readonly textures: RaceAtlasTextureManager
+  readonly keys: string[]
+  bake(entry: T, resolution: number): HTMLCanvasElement
+  register(entry: T, frame: RacePageFrame): void
+}
+
+/** Shared, resumable upload. The owner retains each key before frame
+ * registration so even a partially failed page can be released. */
+export function* bakeRacePages<T>(job: RacePages<T>): Generator<number, void, void> {
+  const { plan, entries } = job
   const total = entries.length + plan.pages.length
   const prefix = `race-atlas-${++nextAtlas}`
   let offset = 0
@@ -225,21 +256,22 @@ function* bakeAtlas(job: AtlasJob): Generator<number, boolean, void> {
     for (const [i, entry] of pageEntries.entries()) {
       const x = (i % page.columns) * plan.stride + ATLAS_GUTTER
       const y = Math.floor(i / page.columns) * plan.stride + ATLAS_GUTTER
-      drawAtlasTile(context, entry.source.bake(entry.tile, plan.resolution), x, y, plan.resolution)
+      drawAtlasTile(context, job.bake(entry, plan.resolution), x, y, plan.resolution)
       yield ++completed / total
     }
     const key = `${prefix}:${pageIndex}`
-    const texture = job.textures.addCanvas(key, canvas)
+    // Immutable sprite sheets never query pixels. CanvasTexture would read
+    // back and retain a redundant RGBA array for every page.
+    const texture = job.textures.create(key, canvas)
     if (!texture) throw new Error('Could not register race atlas')
     job.keys.push(key)
     registerRaceAtlasFrames(job.textures, texture, plan.resolution, page.count)
     for (const [i, entry] of pageEntries.entries()) {
-      job.frames.push({ layer: entry.layer, tile: entry.tile, texture: key, frame: String(i) })
+      job.register(entry, { texture: key, frame: String(i) })
     }
     offset += page.count
     yield ++completed / total
   }
-  return true
 }
 
 function atlasJob(textures: RaceAtlasTextureManager, geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, surface: SurfaceWeathering): AtlasJob {

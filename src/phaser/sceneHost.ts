@@ -59,19 +59,11 @@ export class PhaserSceneHost implements SceneHost {
   }
 
   start(mode: AppMode): void {
-    if (mode === 'race') this.racePreparation.cancel()
+    if (mode === 'race') this.racePreparation.handoff()
     const modeChanged = this.mode !== mode
     this.mode = mode
     if (!this.game) { this.createGame(mode); return }
-    const trackId = mode === 'race' ? this.controller.snapshot().currentTrack?.id : undefined
-    const race = mode === 'race' ? this.raceSession.snapshot() : undefined
-    const lighting = race?.setup?.lighting
-    // A new run of the same circuit needs a fresh scene so Nearby can arm its countdown.
-    const sceneChanged = mode === 'race' && (trackId !== this.raceTrackId ||
-      lighting !== this.raceLighting || race?.runId !== this.raceRunId)
-    this.raceLighting = lighting
-    this.raceTrackId = trackId
-    this.raceRunId = race?.runId
+    const sceneChanged = this.updateRaceIdentity(mode)
     if (modeChanged || sceneChanged) {
       this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
       this.resizeCanvas()
@@ -81,6 +73,20 @@ export class PhaserSceneHost implements SceneHost {
       this.game.scene.stop('RaceScene')
       this.game.scene.start('RaceScene')
     }
+  }
+
+  private updateRaceIdentity(mode: AppMode): boolean {
+    const racing = mode === 'race'
+    const trackId = racing ? this.controller.snapshot().currentTrack?.id : undefined
+    const race = racing ? this.raceSession.snapshot() : undefined
+    const lighting = race?.setup?.lighting
+    // A new run of the same circuit needs a fresh scene so Nearby can arm its countdown.
+    const sceneChanged = racing && (trackId !== this.raceTrackId ||
+      lighting !== this.raceLighting || race?.runId !== this.raceRunId)
+    this.raceLighting = lighting
+    this.raceTrackId = trackId
+    this.raceRunId = race?.runId
+    return sceneChanged
   }
 
   private createGame(mode: AppMode): void {
@@ -164,13 +170,20 @@ export class PhaserSceneHost implements SceneHost {
 
   prepareRace(track: Track, geometry: TrackGeometry, lighting: LightingMode, surface: SurfaceWeathering = 'none'): () => void {
     const game = this.game
-    return this.racePreparation.prepare(
+    const cancel = this.racePreparation.prepare(
       geometry,
       normalizeTrackEnvironmentId(track.environmentId),
       lighting === 'night',
-      game?.isRunning ? { textures: game.textures, width: game.scale.width, height: game.scale.height, lowQuality: this.controller.snapshot().preferences?.graphicsQuality === 'low', atlasTextures: game.textures } : undefined,
+      game?.isRunning ? {
+        textures: game.textures, width: game.scale.width, height: game.scale.height, paint: track.texturePaint,
+        lowQuality: this.controller.snapshot().preferences?.graphicsQuality === 'low', atlasTextures: game.textures,
+      } : undefined,
       surface,
     )
+    // UI and scene subscribers can observe the same launch in either order.
+    return () => {
+      if (this.controller.snapshot().mode !== 'race') cancel()
+    }
   }
 
   async prepareStartupRace(track: Track, lighting: LightingMode, report: (progress: number) => void, surface: SurfaceWeathering = 'none'): Promise<void> {

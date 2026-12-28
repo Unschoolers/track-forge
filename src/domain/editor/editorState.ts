@@ -19,6 +19,7 @@ import type {
 import {
   allEditorRoadControls,
   circuitWithinSnapRange,
+  editorExpansionCenter,
   expandAroundBoundsCenter,
   finalizeDrawGesture,
   normalizeClosedLoop,
@@ -26,10 +27,12 @@ import {
 } from '@/domain/editor/editorGeometry'
 import type { TrackRepair } from '@/domain/track/trackDiagnostics'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
+import type { TexturePaint } from '@/domain/track/texturePaint'
 import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLength } from '@/domain/track/roadLength'
 import { buildRoadPath, trackPointSectionId } from '@/domain/track/pathBuilder'
 import { roadSplitValidationMessage } from '@/domain/track/roadSplits'
 import { materializeEditorRoadSections, splitSectionsChanged } from '@/domain/editor/editorRoadSplits'
+import { planTextureExpansion } from '@/domain/editor/textureExpansion'
 import { AUTO_CHECKPOINT_POINT_INTERVAL, extendAutoRecoveryCheckpoints, resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { toggleAuthoredCheckpoint, moveAuthoredCheckpoint } from '@/domain/editor/checkpointEdits'
 import {
@@ -41,6 +44,8 @@ import {
 import {
   EXPAND_TERRAIN_BOUNDS_REJECTION,
   EXPAND_TERRAIN_CAPACITY_REJECTION,
+  EXPAND_TEXTURE_BOUNDS_REJECTION,
+  EXPAND_TEXTURE_CAPACITY_REJECTION,
   INVALID_SCENERY_POSITION_REJECTION,
   ROAD_LENGTH_REJECTION,
   SCENERY_CAPACITY_REJECTION,
@@ -61,6 +66,7 @@ export interface EditorSnapshot {
   readonly trees: readonly Tree[]
   readonly start?: TrackStart
   readonly terrain: TerrainMap
+  readonly texturePaint: TexturePaint
 }
 
 export interface EditorState extends EditorSnapshot {
@@ -105,6 +111,7 @@ export type EditorCommand =
       readonly cells: readonly TerrainCellCoordinate[]
       readonly kind: TerrainBrushKind
     }
+  | { readonly type: 'set-texture-paint'; readonly paint: TexturePaint }
   | { readonly type: 'erase-point'; readonly index: number }
   | {
       readonly type: 'set-point-curve'
@@ -165,7 +172,7 @@ export function createEditorState(
   trees: readonly Tree[] = [],
   start: TrackStart = { ratio: 0, reversed: false },
   terrain: TerrainMap = EMPTY_TERRAIN,
-  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints' | 'splits'> = {},
+  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints' | 'splits' | 'texturePaint'> = {},
 ): EditorState {
   return {
     routeKind: normalizeRouteKind(appearance.routeKind),
@@ -178,6 +185,7 @@ export function createEditorState(
     trees: [...trees],
     start,
     terrain,
+    texturePaint: appearance.texturePaint ?? [],
     history: [],
     future: [],
     gestureStart: null,
@@ -197,6 +205,7 @@ function snapshot(state: EditorState): EditorSnapshot {
     trees: state.trees,
     ...(state.start ? { start: state.start } : {}),
     terrain: state.terrain,
+    texturePaint: state.texturePaint,
   }
 }
 
@@ -358,25 +367,26 @@ function applyTerrainPaint(state: EditorState, command: Extract<EditorCommand, {
   return validateEditorChange(state, next, command.type)
 }
 
-function validateExpansion(state: EditorState, command: Extract<EditorCommand, { type: 'expand' }>): EditorCommandResult | undefined {
-  const plan = planTerrainExpansionAroundBoundsCenter(
-    allEditorRoadControls(state.points, state.splits),
-    state.trees,
-    state.terrain,
-    command.factor,
-    state.scenery,
-  )
+function applyExpansion(state: EditorState, command: Extract<EditorCommand, { type: 'expand' }>): EditorCommandResult {
+  const road = allEditorRoadControls(state.points, state.splits)
+  const terrain = planTerrainExpansionAroundBoundsCenter(road, state.trees, state.terrain, command.factor, state.scenery)
   const expanded = expandAroundBoundsCenter(state.points, state.trees, command.factor, state.scenery, state.splits)
   if (!expanded.scenery.every(isSceneryPosition)) return { state, rejection: EXPAND_TERRAIN_BOUNDS_REJECTION }
-  if (!plan.ok) {
+  if (!terrain.ok) {
     return {
       state,
-      rejection:
-        plan.reason === 'coordinate-bounds'
-          ? EXPAND_TERRAIN_BOUNDS_REJECTION
-          : EXPAND_TERRAIN_CAPACITY_REJECTION,
+      rejection: terrain.reason === 'coordinate-bounds' ? EXPAND_TERRAIN_BOUNDS_REJECTION : EXPAND_TERRAIN_CAPACITY_REJECTION,
     }
   }
+  const texture = planTextureExpansion(state.texturePaint, editorExpansionCenter(road, state.trees, state.scenery))
+  if (!texture.ok) {
+    return {
+      state,
+      rejection: texture.reason === 'bounds' ? EXPAND_TEXTURE_BOUNDS_REJECTION : EXPAND_TEXTURE_CAPACITY_REJECTION,
+    }
+  }
+  const next = patchEditorState(state, { ...expanded, terrain: terrain.terrain, texturePaint: texture.paint })
+  return validateEditorChange(state, next, command.type)
 }
 
 export function applyEditorCommand(
@@ -388,10 +398,7 @@ export function applyEditorCommand(
   if (command.type === 'paint-terrain') {
     return applyTerrainPaint(state, command)
   }
-  if (command.type === 'expand') {
-    const rejected = validateExpansion(state, command)
-    if (rejected) return rejected
-  }
+  if (command.type === 'expand') return applyExpansion(state, command)
   return validateEditorChange(state, reduceEditorUnchecked(state, command), command.type)
 }
 
@@ -447,9 +454,10 @@ export function reduceEditor(
   return applyEditorCommand(state, command).state
 }
 
-type CommandsByType = { [Kind in EditorCommand['type']]: Extract<EditorCommand, { type: Kind }> }
+type UncheckedCommandType = Exclude<EditorCommand['type'], 'expand'>
+type CommandsByType = { [Kind in UncheckedCommandType]: Extract<EditorCommand, { type: Kind }> }
 type EditorCommandHandlers = {
-  [Kind in EditorCommand['type']]: (state: EditorState, command: CommandsByType[Kind]) => EditorState
+  [Kind in UncheckedCommandType]: (state: EditorState, command: CommandsByType[Kind]) => EditorState
 }
 
 const editorCommandHandlers: EditorCommandHandlers = {
@@ -552,6 +560,14 @@ const editorCommandHandlers: EditorCommandHandlers = {
   'paint-terrain'(state, command) {
     const terrain = paintTerrain(state.terrain, command.cells, command.kind)
     return terrain === state.terrain ? state : patchEditorState(state, { terrain })
+  },
+  'set-texture-paint'(state, { paint }) {
+    const prior = state.texturePaint
+    const unchanged = paint.length === prior.length && paint.every(({ x, y, data }, index) => {
+      const chunk = prior[index]
+      return chunk !== undefined && chunk.x === x && chunk.y === y && chunk.data === data
+    })
+    return unchanged ? state : patchEditorState(state, { texturePaint: paint })
   },
   'erase-point'(state, command) {
     return state.points[command.index]
@@ -755,6 +771,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
       scenery: [],
       recoveryCheckpoints: [],
       terrain: EMPTY_TERRAIN,
+      texturePaint: [],
     })
   },
   'finalize-draw'(state, command) {
@@ -776,29 +793,6 @@ const editorCommandHandlers: EditorCommandHandlers = {
     return points === state.points
       ? state
       : patchEditorState(state, { points })
-  },
-  'expand'(state, command) {
-    const terrain = planTerrainExpansionAroundBoundsCenter(
-      allEditorRoadControls(state.points, state.splits),
-      state.trees,
-      state.terrain,
-      command.factor,
-      state.scenery,
-    )
-    if (!terrain.ok) return state
-    return patchEditorState(
-      state,
-      {
-        ...expandAroundBoundsCenter(
-          state.points,
-          state.trees,
-          command.factor,
-          state.scenery,
-          state.splits,
-        ),
-        terrain: terrain.terrain,
-      },
-    )
   },
   'cancel-gesture'(state) {
     // A second finger turns the active edit into a navigation gesture.
@@ -862,7 +856,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
   },
 }
 
-function reduceEditorUnchecked<Kind extends EditorCommand['type']>(
+function reduceEditorUnchecked<Kind extends UncheckedCommandType>(
   state: EditorState,
   command: CommandsByType[Kind] & { readonly type: Kind },
 ): EditorState {

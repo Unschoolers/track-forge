@@ -1,8 +1,9 @@
-import type { SceneryProp } from '@/domain/track/trackEnvironment'
+import type { SceneryProp, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { TERRAIN_LIMITS, WORLD_ELEVATION } from '@/domain/config'
 import { distance, wrapAngleRadians } from '@/domain/geometry/math'
 import type {
   RoadSplit,
+  RouteKind,
   SurfaceId,
   TerrainMap,
   TrackPoint,
@@ -24,12 +25,19 @@ export const EDITOR_TOOLS = [
   'decorate',
   'structure',
   'terrain',
+  'texture',
   'pan',
   'tree',
   'erase',
 ] as const
 export type EditorSurface = (typeof EDITOR_SURFACES)[number]
 export type EditorTool = (typeof EDITOR_TOOLS)[number]
+export function editorToolAvailable(tool: EditorTool, track: { environmentId: TrackEnvironmentId; routeKind: RouteKind }): boolean {
+  if (tool === 'texture') return track.environmentId === 'grass'
+  if (tool === 'start') return track.routeKind !== 'point-to-point'
+  return true
+}
+
 export type EditorCameraAction = 'zoom-in' | 'zoom-out' | 'fit'
   | { readonly issueIndex: number; readonly position?: Vector2 }
 
@@ -340,9 +348,8 @@ export function expandAroundBoundsCenter(
   scenery: readonly SceneryProp[] = [],
   splits: readonly RoadSplit[] = [],
 ): { readonly points: readonly TrackPoint[]; readonly trees: readonly Tree[]; readonly scenery: readonly SceneryProp[]; readonly splits: readonly RoadSplit[] } {
-  const content = expansionContent(allEditorRoadControls(points, splits), trees, scenery)
-  if (content.length === 0) return { points, trees, scenery, splits }
-  const center = boundsCenter(content)
+  const center = editorExpansionCenter(allEditorRoadControls(points, splits), trees, scenery)
+  if (!center) return { points, trees, scenery, splits }
   const expand = <T extends Vector2>(item: T): T => ({
     ...item,
     x: center.x + (item.x - center.x) * factor,
@@ -360,8 +367,9 @@ export function allEditorRoadControls(points: readonly TrackPoint[], splits: rea
   return splits.length ? [...points, ...splits.flatMap(split => split.interior)] : points
 }
 
-function expansionContent(points: readonly TrackPoint[], trees: readonly Tree[], scenery: readonly SceneryProp[]): readonly Vector2[] {
-  return points.length || trees.length ? [...points, ...trees] : scenery
+export function editorExpansionCenter(points: readonly TrackPoint[], trees: readonly Tree[], scenery: readonly SceneryProp[]): Vector2 | undefined {
+  const content = points.length || trees.length ? [...points, ...trees] : scenery
+  return content.length ? boundsCenter(content) : undefined
 }
 
 export type TerrainExpansionPlan =
@@ -378,12 +386,9 @@ export function planTerrainExpansionAroundBoundsCenter(
   factor: 2,
   scenery: readonly SceneryProp[] = [],
 ): TerrainExpansionPlan {
-  const content = expansionContent(points, trees, scenery)
-  if (content.length === 0 || terrain.cells.length === 0) {
-    return { ok: true, terrain }
-  }
-
-  const center = boundsCenter(content)
+  if (terrain.cells.length === 0) return { ok: true, terrain }
+  const center = editorExpansionCenter(points, trees, scenery)
+  if (!center) return { ok: true, terrain }
   const source = terrain
   const cellSize = source.cellSize
   const cellsByKey = new Map<string, TerrainMap['cells'][number]>()

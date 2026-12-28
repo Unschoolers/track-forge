@@ -1,16 +1,16 @@
-const sceneryDock = '.scenery-brush, .scenery-control, .scenery-copy'
+const editorDock = '.scenery-brush, .scenery-control, .scenery-copy, .texture-brush'
 
-/** Keep the tab stop when editor chrome is rebuilt after a scenery edit. */
-export function captureSceneryFocus(root: HTMLElement): string | undefined {
+/** Keep the tab stop when editor chrome is rebuilt after a brush or scenery edit. */
+export function captureEditorDockFocus(root: HTMLElement): string | undefined {
   const control = root.ownerDocument.activeElement
   if (!(control instanceof HTMLElement) || !root.contains(control) ||
-      !control.matches(':focus-visible') || !control.closest(sceneryDock)) return undefined
+      !control.matches(':focus-visible') || !control.closest(editorDock)) return undefined
   return control.dataset.action
 }
 
-export function restoreSceneryFocus(screen: HTMLElement, action: string | undefined): void {
+export function restoreEditorDockFocus(screen: HTMLElement, action: string | undefined): void {
   if (!action) return
-  const dock = screen.querySelector(sceneryDock)
+  const dock = screen.querySelector(editorDock)
   if (!dock) return
   const controls = [...dock.querySelectorAll<HTMLElement>('[data-action]:not(:disabled, [hidden])')]
   const replacement = controls.find(control => control.dataset.action === action)

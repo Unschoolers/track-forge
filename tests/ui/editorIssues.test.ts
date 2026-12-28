@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { asTrackId, type Track } from '@/domain/model'
-import type { EditorState } from '@/domain/editor/editorState'
+import { createEditorState } from '@/domain/editor/editorState'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createEditorStatus } from '@/ui/editor/editorFrameControls'
@@ -17,10 +17,7 @@ const currentTrack: Track = {
     { x: 1400, y: 0, surface: 'street' },
   ],
 }
-const editor: EditorState = {
-  ...currentTrack, environmentId: 'grass', routeKind: 'point-to-point', scenery: [], splits: [],
-  recoveryCheckpoints: [], autoCheckpoints: false, history: [], future: [], gestureStart: null, gestureChanged: false,
-}
+const editor = createEditorState(currentTrack.points, currentTrack.trees, currentTrack.start, currentTrack.terrain, currentTrack)
 
 it('locates the short ramp, cycles to a global issue and clears after a draft edit', () => {
   const camera = vi.fn()

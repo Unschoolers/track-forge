@@ -1,3 +1,8 @@
+import { WORLD_LIGHTING } from './lighting'
+
+const { x, y } = WORLD_LIGHTING.sunShadowDirection
+export const DEFAULT_GROUND_SUN = { intensity: 1.3, ambient: .50, angle: Math.atan2(-y, -x) } as const
+
 /** Fixed sun shading in texture space; flat normals preserve the diffuse color.
  * +X right, +Y up. The world-space angle uses screen Y down. */
 export interface GroundSunConfig {

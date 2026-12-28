@@ -16,7 +16,7 @@ vi.mock('@/presentation/environments/meadowBitmapTiles', () => ({
 function fixture() {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as never)
   const texture = { has: () => true } as unknown as Phaser.Textures.Texture
-  const textures = { addCanvas: vi.fn(() => texture), addSpriteSheet: vi.fn(() => texture), remove: vi.fn() }
+  const textures = { create: vi.fn(() => texture), addSpriteSheet: vi.fn(() => texture), remove: vi.fn() }
   const scene = { textures, events: { once: vi.fn(), off: vi.fn() } } as unknown as Phaser.Scene
   return { scene, textures, geometry: {} as TrackGeometry }
 }
@@ -33,12 +33,12 @@ describe('race atlas preparation', () => {
     const renderer = createRaceBitmapAtlas(scene, geometry, false, 'grass')
     expect(renderer).toBeDefined()
     expect(bake).toHaveBeenCalledTimes(2)
-    expect(textures.addCanvas).toHaveBeenCalledTimes(1)
+    expect(textures.create).toHaveBeenCalledTimes(1)
     renderer?.destroy()
     expect(textures.remove).not.toHaveBeenCalled()
     const restarted = createRaceBitmapAtlas(scene, geometry, false, 'grass')
     expect(bake).toHaveBeenCalledTimes(2)
-    expect(textures.addCanvas).toHaveBeenCalledTimes(1)
+    expect(textures.create).toHaveBeenCalledTimes(1)
     restarted?.destroy()
     // A different lighting variant replaces the idle cached atlas.
     expect(Array.from(prepareRaceAtlas(textures as never, geometry, true, 'grass'))).toEqual([1 / 3, 2 / 3, 1])
@@ -84,7 +84,7 @@ describe('race atlas preparation', () => {
       renderer?.destroy()
     }
     expect(bake).toHaveBeenCalledTimes(6)
-    expect(textures.addCanvas).toHaveBeenCalledTimes(3)
+    expect(textures.create).toHaveBeenCalledTimes(3)
   })
 
   it('retires summer terrain when snow starts and reuses snowy terrain on restart', () => {

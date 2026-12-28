@@ -1,3 +1,5 @@
+import { DEFAULT_TEXTURE_BRUSH, ERASE_TEXTURE, GRASS_MATERIALS, TEXTURE_SIZES, type TextureBrush } from '@/domain/track/texturePaint'
+import { textureSwatch } from '@/presentation/environments/texturePaint'
 import type { RoadDecoration, RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import {
   type AppSnapshot,
@@ -19,7 +21,7 @@ import { getTrackEnvironment } from '@/presentation/environments'
 import type { SceneryVariant } from '@/domain/track/sceneryTransform'
 import { sceneryThumbnail } from '@/presentation/environments/sceneryBitmapArt'
 import { sceneryVariants } from './sceneryVariants'
-import { editorIconButton } from './editorIcons'
+import { editorIcon, editorIconButton } from './editorIcons'
 import { button, element } from '@/ui/dom'
 
 interface SegmentedButtonChoice<Value extends string | number> {
@@ -69,6 +71,7 @@ export function createEditorContextDock(
   actions: {
     readonly surface: (surface: EditorSurface) => void
     readonly splitAction?: (action: 'cancel' | 'remove') => void
+    readonly texture: (brush: TextureBrush) => void
     readonly decoration: (decoration: RoadDecorationBrush) => void
     readonly structure: (structure: RoadStructure) => void
     readonly terrainMode: (mode: TerrainBrushMode) => void
@@ -79,6 +82,12 @@ export function createEditorContextDock(
   const dock = element('footer', 'editor-context-dock')
   dock.dataset.editorContextDock = ''
   dock.dataset.layout = state.editorUi.tool === 'terrain' ? 'two-row' : 'one-row'
+
+  if (state.editorUi.tool === 'texture') {
+    dock.dataset.layout = 'two-row'
+    appendTextureControls(dock, state.editorUi.textureBrush, actions.texture)
+    return dock
+  }
 
   if (state.editorUi.tool === 'split') {
     dock.append(splitControls(state.editorUi, actions.splitAction))
@@ -359,4 +368,40 @@ function appendSceneryChoices(dock: HTMLElement, state: Pick<AppSnapshot, 'edito
     : sceneryVariants({ kind: selected, selected: state.editorUi.sceneryVariant, choose: variant => actions.scenery(selected, variant) })
   row.append(options, erase)
   dock.append(createContextRow(group), row)
+}
+
+function appendTextureControls(
+  dock: HTMLElement, brush: TextureBrush = DEFAULT_TEXTURE_BRUSH, select: (brush: TextureBrush) => void,
+) {
+  dock.classList.add('texture-brush')
+  const tools = [...GRASS_MATERIALS, { id: ERASE_TEXTURE, label: 'Erase' } as const]
+  const choices = tools.map(({ id, label }) => ({
+    value: id, label, artwork: id === ERASE_TEXTURE ? editorIcon('erase') : textureSwatch(id),
+    action: `texture-material-${id}`, pressed: brush.material === id,
+    select: () => select({ ...brush, material: id }),
+  }))
+  const materials = createSegmentedButtons('Ground texture', choices)
+  materials.classList.add('texture-materials')
+  const sizes = createSegmentedButtons('Brush size', TEXTURE_SIZES.map(({ radius, label }) => ({
+    value: radius, label, action: `texture-radius-${radius}`,
+    pressed: brush.radius === radius, select: () => select({ ...brush, radius }),
+  })))
+  const controls = createContextRow(sizes)
+  controls.classList.add('texture-controls')
+  const percent = 100
+  const label = element('label', 'texture-opacity')
+  const input = element('input')
+  input.type = 'range'
+  input.min = '10'
+  input.max = '100'
+  input.step = '5'
+  input.value = String(Math.round(brush.opacity * percent))
+  input.dataset.action = 'texture-opacity'
+  input.setAttribute('aria-label', 'Brush opacity')
+  const value = element('span', '', `${input.value}%`)
+  input.addEventListener('input', () => { value.textContent = `${input.value}%` })
+  input.addEventListener('change', () => select({ ...brush, opacity: input.valueAsNumber / percent }))
+  label.append('Opacity', value, input)
+  controls.append(label)
+  dock.append(createContextRow(materials), controls)
 }

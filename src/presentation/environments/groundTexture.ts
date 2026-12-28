@@ -59,13 +59,17 @@ export function visibleGroundTiles(bounds: WorldBounds, maxTiles = COMPACT_TILE_
   return tiles
 }
 
-export function groundViewportBounds(view: GroundViewport): WorldBounds {
+export function groundViewportBounds(view: GroundViewport, bounds = { left: 0, top: 0, right: 0, bottom: 0 }): WorldBounds {
   const zoom = Math.max(Math.abs(view.zoom), 0.000001)
   const cos = Math.abs(Math.cos(view.rotation))
   const sin = Math.abs(Math.sin(view.rotation))
   const halfWidth = (view.width * cos + view.height * sin) / (2 * zoom) + VIEW_MARGIN
   const halfHeight = (view.width * sin + view.height * cos) / (2 * zoom) + VIEW_MARGIN
-  return { left: view.centerX - halfWidth, right: view.centerX + halfWidth, top: view.centerY - halfHeight, bottom: view.centerY + halfHeight }
+  bounds.left = view.centerX - halfWidth
+  bounds.right = view.centerX + halfWidth
+  bounds.top = view.centerY - halfHeight
+  bounds.bottom = view.centerY + halfHeight
+  return bounds
 }
 
 /** Choose overview fallback from viewport size alone, so panning or rotation

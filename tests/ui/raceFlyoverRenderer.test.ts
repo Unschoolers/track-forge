@@ -19,14 +19,17 @@ import { createRaceFlyover, type RaceFlyoverPlayback } from '@/ui/components/rac
 import * as vehicleBitmaps from '@/presentation/vehicleBitmapArt'
 import * as vehiclePaint from '@/presentation/vehiclePaintArt'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
+import { PAINT_GRID, PAINT_TILE_SIZE } from '@/domain/track/texturePaint'
+import * as paintArt from '@/presentation/environments/texturePaint'
 
-function canvas() {
+function canvas(surface?: HTMLCanvasElement) {
   const colors: string[] = []
   const strokeColors: string[] = []
   const gradient = { addColorStop: vi.fn() }
   const methods = new Map<string, ReturnType<typeof vi.fn>>()
   const ctx = new Proxy({}, {
     get(_target, property) {
+      if (property === 'canvas') return surface
       if (property === 'createLinearGradient' || property === 'createRadialGradient') return () => gradient
       if (property === 'createImageData') return (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4), colorSpace: 'srgb' })
       const key = String(property)
@@ -167,6 +170,34 @@ describe('race flyover renderer', () => {
     expect(frame.methods.get('drawImage')).toHaveBeenCalled()
     expect(frame.methods.get('drawImage')?.mock.invocationCallOrder[0])
       .toBeLessThan(frame.methods.get('stroke')?.mock.invocationCallOrder[0] ?? 0)
+  })
+
+  it('bakes authored Meadow paint once, culls distant tiles and draws the nearby paint below the road', () => {
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(function (this: HTMLCanvasElement) {
+      return canvas(this).ctx
+    })
+    const paint = vi.spyOn(paintArt, 'paintTextureChunk').mockImplementation(() => {})
+    const base = createStarterTrack(asTrackId('painted-flyover'), 1)
+    const start = requireFixture(base.points[0])
+    const near = { x: Math.floor(start.x / PAINT_TILE_SIZE), y: Math.floor(start.y / PAINT_TILE_SIZE), data: 'B'.repeat(PAINT_GRID ** 2) }
+    const far = { ...near, x: near.x + 50 }
+    const track = { ...base, texturePaint: [near, far] }
+    const geometry = new TrackGeometryService().get(track)
+    const draw = createRaceFlyoverRenderer(geometry, track, 'night')
+    const nearImage = requireFixture(paint.mock.calls[0]?.[0].canvas)
+    const farImage = requireFixture(paint.mock.calls[1]?.[0].canvas)
+    const frame = canvas()
+    const appearance = { elapsedSeconds: 0, car: 'blue', ghost: true } as const
+    draw(frame.ctx, 320, 150, appearance)
+    const drawImage = requireFixture(frame.methods.get('drawImage'))
+    const paintIndex = drawImage.mock.calls.findIndex(([image]) => image === nearImage)
+    expect(paintIndex).toBeGreaterThan(0)
+    expect(drawImage.mock.calls[paintIndex]).toEqual([nearImage, near.x * 256, near.y * 256, 256, 256])
+    expect(drawImage.mock.calls.some(([image]) => image === farImage)).toBe(false)
+    expect(drawImage.mock.invocationCallOrder[paintIndex]).toBeLessThan(requireFixture(frame.methods.get('stroke')).mock.invocationCallOrder[0] ?? 0)
+    draw(frame.ctx, 320, 150, { ...appearance, elapsedSeconds: 1 })
+    expect(paint).toHaveBeenCalledTimes(2)
+    expect(paint).toHaveBeenCalledWith(expect.anything(), near, nearImage.width, true, track.texturePaint)
   })
 
   it.each(['grass', 'desert', 'cityscape', 'kids-room'] as const)('preserves the island in %s water using the actual shoreline', environmentId => {

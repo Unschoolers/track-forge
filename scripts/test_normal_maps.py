@@ -101,7 +101,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_all_environments_and_shared_artwork_are_covered(self):
         sheets = maps.source_sheets()
-        self.assertEqual(len(sheets), 23)
+        self.assertEqual(len(sheets), 26)
         self.assertEqual(len({sheet.source for sheet in sheets}), len(sheets))
         for environment in maps.ENVIRONMENTS:
             for material in ("ground", "roads", "polish"):
@@ -111,6 +111,16 @@ class NormalMapTests(unittest.TestCase):
             self.assertEqual(len(sheet.strengths), sheet.columns * sheet.rows)
             self.assertEqual(len(sheet.wrap), sheet.columns * sheet.rows)
             self.assertLessEqual(sheet.max_cell, 512)
+
+    def test_grass_paint_sheets_are_wrapped_and_bounded(self):
+        sheets = maps.grass_paint_sheets()
+        self.assertEqual({sheet.source for sheet in sheets}, {
+            f"environments/meadow/{name}.webp" for name in ("dry-grass", "soil", "gravel")
+        })
+        for sheet in sheets:
+            self.assertIn(sheet, maps.source_sheets())
+            self.assertEqual((sheet.columns, sheet.rows, sheet.max_cell), (1, 1, 512))
+            self.assertEqual(sheet.wrap, (True,))
 
     def test_shared_tree_atlas_has_three_complete_rows(self):
         sheet = next(s for s in maps.source_sheets() if s.source == "environments/scenery/shared.webp")

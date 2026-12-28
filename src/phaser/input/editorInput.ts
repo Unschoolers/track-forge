@@ -1,4 +1,6 @@
 import type { EditorRoadInput, PointerSample } from './editorRoadInput'
+import { EditorTextureInput, type EditorTextureInputDependencies } from './editorTextureInput'
+import { indexTerrainCells, terrainPreviewBucketKey, type TerrainCellPreview, type TerrainImpactPreview, type TerrainStroke } from './editorTerrainPreview'
 import type { ScenerySelection, SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { EditorState } from '@/domain/editor/editorState'
 import type { EditorSceneryChoice, EditorUiState } from '@/application/appState'
@@ -43,7 +45,7 @@ import {
   terrainCellKey,
   type TerrainCellCoordinate,
 } from '@/domain/terrain/terrainField'
-import type { TerrainCell, TerrainMap } from '@/domain/model'
+import type { TerrainCell } from '@/domain/model'
 
 type RoadCrossing = NonNullable<RoadPath['crossings']>[number]
 import {
@@ -83,49 +85,11 @@ function terrainCellMatchesBrush(
 export type { EditorCamera } from '@/phaser/camera/editorCamera'
 
 export type { PointerSample } from './editorRoadInput'
+export { TERRAIN_PREVIEW_BUCKET_SPAN, terrainPreviewBucketKey, type TerrainCellPreview, type TerrainImpactPreview } from './editorTerrainPreview'
 
 export interface TerrainBrush {
   readonly kind: TerrainBrushKind
   readonly radius: TerrainBrushRadius
-}
-
-export interface TerrainCellPreview {
-  readonly revision: number
-  readonly position: Vector2
-  readonly radius: TerrainBrushRadius
-  readonly cells: readonly TerrainCellCoordinate[]
-  readonly dirtyCells: readonly TerrainCellCoordinate[]
-  readonly kind: TerrainBrushKind
-}
-
-type TerrainPreviewDraft = Omit<TerrainCellPreview, 'cells'>
-
-export interface TerrainImpactPreview extends TerrainCellPreview {
-  readonly baseTerrain: TerrainMap
-  readonly baseCellsByBucket: ReadonlyMap<string, readonly TerrainCell[]>
-  readonly changedCellsByBucket: ReadonlyMap<string, readonly TerrainCellCoordinate[]>
-}
-
-export const TERRAIN_PREVIEW_BUCKET_SPAN = 8
-
-export function terrainPreviewBucketKey(column: number, row: number): string {
-  return `${Math.floor(column / TERRAIN_PREVIEW_BUCKET_SPAN)}:${Math.floor(row / TERRAIN_PREVIEW_BUCKET_SPAN)}`
-}
-
-interface TerrainStroke {
-  readonly kind: TerrainBrushKind
-  readonly radius: TerrainBrushRadius
-  readonly baseTerrain: TerrainMap
-  readonly baseCellsByKey: ReadonlyMap<string, TerrainCell>
-  baseCellsByBucket: ReadonlyMap<string, readonly TerrainCell[]> | undefined
-  readonly cellsByKey: Map<string, TerrainCellCoordinate>
-  readonly changedCellsByBucket: Map<string, TerrainCellCoordinate[]>
-  candidateCellCount: number
-  lastWorld: Vector2 | undefined
-  revision: number
-  rejected: boolean
-  sparseCells: { readonly revision: number; readonly cells: readonly TerrainCellCoordinate[] } | undefined
-  preview: TerrainPreviewDraft | undefined
 }
 
 interface DecorationStroke {
@@ -135,7 +99,7 @@ interface DecorationStroke {
   lastWorld?: Vector2
 }
 
-export interface EditorInputDependencies extends EditorRoadInput {
+export interface EditorInputDependencies extends EditorRoadInput, EditorTextureInputDependencies {
   readonly decoration?: () => RoadDecorationBrush
   readonly structure?: () => RoadStructure
   readonly terrainBrush?: () => TerrainBrush
@@ -150,7 +114,6 @@ export interface EditorInputDependencies extends EditorRoadInput {
   readonly onCrossingSelected?: (key: string | null) => void
   readonly onPointSelected?: (index: number | null) => void
   readonly onScenerySelected?: (target: ScenerySelection | null) => void
-  readonly onRejected?: (rejection: EditorCommandRejection) => void
 }
 
 function pointInPolygon(
@@ -197,21 +160,12 @@ export class EditorInputController {
   private terrainPreviewRevision = 0
   private terrainStroke: TerrainStroke | undefined
   private decorationStroke: DecorationStroke | undefined
-  private indexTerrainCells(cells: readonly TerrainCell[]): ReadonlyMap<string, readonly TerrainCell[]> {
-    const buckets = new Map<string, TerrainCell[]>()
-    for (const cell of cells) {
-      const key = terrainPreviewBucketKey(cell.column, cell.row)
-      const bucket = buckets.get(key)
-      if (bucket) bucket.push(cell)
-      else buckets.set(key, [cell])
-    }
-    return buckets
-  }
-
   private readonly split: EditorSplitInput
+  readonly texture: EditorTextureInput
 
   constructor(private readonly dependencies: EditorInputDependencies) {
     this.split = new EditorSplitInput(dependencies, pointer => this.worldPosition(pointer))
+    this.texture = new EditorTextureInput(dependencies, pointer => this.worldPosition(pointer))
   }
 
   hasSplitDraft() { return this.split.hasSplitDraft() }
@@ -219,13 +173,12 @@ export class EditorInputController {
   splitPreview() { return this.split.splitPreview() }
   splitHandles() { return this.split.splitHandles() }
   removeSplit() { this.split.removeSplit() }
+  texturePaintPreview() { return this.texture.preview() }
 
   pointerDown(pointer: PointerSample): void {
     this.pointers.set(pointer.id, pointer)
     if (this.pointers.size >= 2) {
-      if (!this.navigating && this.activePointer !== undefined) {
-        this.abortGesture()
-      }
+      if (!this.navigating) this.abortGesture()
       this.navigating = true
       this.navAnchor = this.pinchSample()
       return
@@ -238,6 +191,10 @@ export class EditorInputController {
     this.roadPreview = undefined
     this.lastScreen = pointer
     this.drawStartIndex = this.dependencies.editor().points.length
+    if (this.gestureTool === 'texture') {
+      this.texture.start(pointer)
+      return
+    }
     if (this.gestureTool === 'split') {
       this.split.pointerDown(pointer)
       return
@@ -275,6 +232,10 @@ export class EditorInputController {
     if (pointer.id !== this.activePointer) return
     if (this.gestureTool !== this.dependencies.tool()) {
       this.abortGesture()
+      return
+    }
+    if (this.gestureTool === 'texture') {
+      this.texture.move(pointer)
       return
     }
     if (this.gestureTool === 'split') {
@@ -324,6 +285,7 @@ export class EditorInputController {
     if (this.gestureTool === 'checkpoint') this.finishCheckpointGesture(pointer)
     if (this.gestureTool === 'select') this.finishRoadPointGesture(pointer)
     if (this.gestureTool === 'split') this.split.pointerUp(pointer)
+    if (this.gestureTool === 'texture') this.texture.finish(pointer)
     if (this.gestureTool !== 'decorate') return
     if (this.dependencies.tool() === 'decorate') this.paintDecorationAt(this.worldPosition(pointer))
     else this.abortGesture()
@@ -349,6 +311,7 @@ export class EditorInputController {
 
   cancelActiveGesture(): void {
     this.abortGesture()
+    this.texture.clearCursor()
     this.pointers.clear()
     this.navigating = false
     this.navAnchor = undefined
@@ -373,6 +336,7 @@ export class EditorInputController {
   private abortGesture(): void {
     if (this.activePointer === undefined) return
     this.split.abort()
+    this.texture.reset()
     this.terrainStroke = undefined
     this.decorationStroke = undefined
     this.sceneryGesture = undefined
@@ -587,7 +551,7 @@ export class EditorInputController {
     const stroke = this.terrainStroke
     const preview = stroke?.preview
     if (!stroke || !preview) return null
-    stroke.baseCellsByBucket ??= this.indexTerrainCells(stroke.baseTerrain.cells)
+    stroke.baseCellsByBucket ??= indexTerrainCells(stroke.baseTerrain.cells)
     return {
       ...preview,
       cells: this.terrainStrokeCells(stroke),

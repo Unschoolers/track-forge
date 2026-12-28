@@ -189,3 +189,13 @@ it('compiles a paired road in the packaged verifier and rejects a shortcut acros
   const invalid = serializeTrack({ ...stage, recoveryCheckpoints: [0.5] })
   expect(await simulateReplay(invalid.content, setup, inputs)).toMatchObject({ finished: false })
 })
+
+it('keeps cosmetic paint and editor brush presets out of the packaged physics verifier', async () => {
+  const verifier = await readFile(new URL(engine), 'utf8')
+  const { GRASS_MATERIALS, TEXTURE_SIZES } = await import('../../../../src/domain/track/texturePaint.js')
+  expect(verifier).not.toMatch(/texturePaint|textureBrush|textureExpansion/)
+  for (const { label } of GRASS_MATERIALS) expect(verifier).not.toContain(JSON.stringify(label))
+  for (const { radius, label } of TEXTURE_SIZES) {
+    expect(verifier).not.toMatch(new RegExp(`radius:\\s*${radius},\\s*label:\\s*"${label}"`))
+  }
+})

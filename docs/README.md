@@ -30,6 +30,8 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [Night presentation](night-presentation.md) | Preview/race lighting parity and rendering budget |
 | [Kids' Room environment](kids-room-environment.md) | Toy props, carpet hills, juice spills and visual-only road skins |
 | [Environment material presentation](environment-materials.md) | Ground, road and terrain styling, visual parity, caching, and performance limits |
+| [World normal-map coverage](normal-map-coverage.md) | Runtime bindings, unpaired artwork and stale prop layouts |
+| [Grass texture brush](grass-texture-brush.md) | Brush controls, cosmetic save contract, tile baking and regression checks |
 | [Terrain elevation](terrain-elevation.md) | Ground and two hill levels, editor, surfaces, track compatibility, and future bridges |
 | [Menu design system](menu-design-system.md) | Content-first layout, optical navigation, accessible primitives and screen-by-screen migration |
 | [Player reward history](reward-history.md) | Read-only paint, collectible and progression receipt history; legacy timestamp and retention limits |

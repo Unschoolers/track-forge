@@ -30,6 +30,7 @@ import { buildSceneryRenderPlan } from '@/presentation/environments/sceneryPrese
 import { getSceneryAtlas, getSceneryBitmap, raceTreeSpriteKind, sceneryAtlasCell, SCENERY_SPRITE_SIZE, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
+import { createCanvasGroundPaint } from '@/presentation/environments/groundPaintLayer'
 import {
   GROUND_TILE_SIZE,
   groundViewportBounds,
@@ -97,6 +98,7 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
   const palette = getTrackEnvironment(environmentId)[lighting]
   const { pointAt, position } = createFlyoverRoute(geometry)
   const drawCar = createFlyoverCarPainter(night)
+  const drawPaint = environmentId === 'grass' ? createCanvasGroundPaint(track.texturePaint, night) : undefined
   const drawTerrain = createFlyoverTerrainPainter(path, track, lighting, environmentId)
   const drawRoad = createFlyoverRoadPainter(geometry, track.points, environmentId, night)
   const drawScenery = createFlyoverSceneryPainter(track, environmentId, lighting)
@@ -143,6 +145,7 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
       minimumZoom: baseScale * (1 - 0.035),
     }
     drawGroundTexture(ctx, worldView, night, environmentId)
+    drawPaint?.(ctx, worldView)
 
     drawTerrain(ctx, player, radius)
     drawRoad(ctx, visible, worldView)

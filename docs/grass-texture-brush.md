@@ -1,0 +1,90 @@
+# Grass texture brush
+
+Open Tools → Textures on a Grass track. Pick Dry grass, Soil, Gravel or Erase,
+choose S through XL and adjust opacity. Tap to dab or drag to paint. A second
+finger cancels uncommitted paint and starts camera navigation. Release commits
+one undo step. The eraser only affects paint. Expand moves paint with the
+course and rejects the entire edit if the result would exceed the limits.
+
+The brush affects exposed ground. Roads, water and raised terrain cover it.
+Changing environments hides Grass paint and switching back reveals it.
+Snow covers the layer. Day, night and wet races use the same authored mask.
+Surface grip, hazards, elevation, AI, checkpoints and timing stay unchanged.
+
+## Extension contracts
+
+- The wire format lives in `src/domain/track/texturePaint.ts`. Optional
+  `Track.texturePaint` stores at most 128 unique signed 256-unit tiles. Each
+  `{ x, y, data }` holds 32 × 32 row-major samples, eight world units each.
+  A sample indexes the declared alphabet. The low four bits hold coverage.
+  Upper bits select Dry grass (0), Soil (1) or Gravel (2). A is empty.
+  Erase (3) is an input operation only. Keep IDs and alphabet stable.
+- `TextureStroke` sweeps between samples, interpolates a feathered edge and
+  retains maximum coverage per gesture. One material per sample bounds
+  storage. Partial overpainting uses deterministic world-coordinate dithering.
+  Immutable snapshots share unchanged tiles. Do not store pointer history.
+- Extend the typed material catalog and its artwork together. The present
+  three-material encoding is Grass-specific. A larger palette needs an explicit
+  encoding review before assigning more IDs. No other environments are enabled.
+- `decodeTexturePaint` discards malformed or duplicate chunks, empty chunks
+  and over-budget layers. No migration or version bump is required. Old
+  readers can drop paint when resaving. Keep an exported copy before rollback.
+  Existing transfer and private sync payload limits still apply.
+- Authoring, local storage, signed imports, challenge replies and Nearby
+  restore appearance outside the core decoder. Saving cosmetic edits keeps
+  the race revision and creator ghost. Frozen Cup publication retains its
+  existing field list. Compare generated race-verifier bytes to the base
+  with the same dependencies after any codec or domain import change.
+
+## Presentation and verification
+
+Each brush uses a 1024 × 1024 seamless color tile and a 512 × 512 tangent
+normal. The shared daytime material uses Meadow’s default sunlight once on
+first use. Night shades the diffuse separately. The mask filter samples two
+rows or columns from each adjoining chunk and handles negative coordinates.
+A 3 × 3 binomial filter smooths the stored dither. The 64 × 64 output mask
+has a one-sample gutter, a small world-space ripple, and zero coverage at
+missing outer edges. Rounded contributions preserve the total opacity.
+
+The editor keeps editable, clamped textures. Only changed masks and affected
+neighbors refresh within a size tier. The flyover uses a smaller Canvas
+cache. Races build immutable atlas pages during setup and finish any pending
+pages before the countdown. All immutable race pages use static textures
+so the engine does not read back or retain a second RGBA pixel array. Each 256-unit decoration cell includes the
+overlapping parts of its eight neighbors, in painter order. Paint is composited
+over that cell. The race reuses the normal ground sprite pool and keeps the
+sunlit HD base separate. Camera movement can rebind frames and cull sprites.
+It must never create a paint sprite, filter a mask or upload a new paint page.
+An unpainted race uses its existing shared ground sheet. Changing masks,
+quality, lighting or weather invalidates the applicable preparation job.
+
+| Layer | Maximum tile side | Raw RGBA budget |
+| --- | ---: | ---: |
+| Editor | 510 px | 48 MiB |
+| Flyover | 382 px | 16 MiB |
+| Medium and High race | 680 px | 48 MiB |
+| Low race | 382 px | 24 MiB |
+| Shared decoration variants in painted races | 256 px | 10 MiB |
+
+The race planner accounts for atlas gutters, unused cells and partial pages.
+Resolution adapts to the authored tile count. These caps apply to individual
+layers. Source artwork, the HD base, scratch canvases, backing copies and
+driver memory are additional. The three diffuse and three normal files load
+with environment art. Revisit that startup policy before adding more themes.
+
+Regenerate only the Grass material pairs with
+`node scripts/generate-grass-art.mjs` using Playwright Chromium and Pillow.
+Validate the three maps with
+`python scripts/validate-normal-maps.py --grass-paint --output /tmp/grass-maps`.
+See [world normal-map coverage](normal-map-coverage.md) for the per-asset
+contract and inherited gaps.
+
+Run `node qa/perf/texture-brush.mjs` for host CPU and serialized sizes.
+It samples 50 strokes of 96 events per radius after five warmups. Gzip is a
+size comparison only. The ordinary track JSON contains the uncompressed layer.
+Use the built-in race profiler on matched clean and painted copies. Compare
+frame intervals, CPU, startup and memory separately. Review mobile layouts
+and cross-tile edges in game, including negative coordinates and rotated
+cameras. Validate the 8.33 ms target on a Galaxy S25 at Medium before claiming
+120 FPS. The focused input, persistence, expansion, render, UI and API contract
+tests cover the independent boundaries above.

@@ -24,6 +24,7 @@ import { isTrackShortCode, normalizeTrackTags } from '@/domain/track/trackDiscov
 import { splitSectionReferencesValid } from './roadSplits'
 import { MAX_ROAD_CONTROLS, MAX_ROAD_SPLITS } from './roadSplitLimits'
 import { unpackStoredCourse } from './splitStorage'
+import { decodeTexturePaint } from './texturePaintCodec'
 
 export const TRACK_EXPORT_FORMAT = 'trackforge-track'
 export const TRACK_EXPORT_FORMAT_VERSION = 1
@@ -417,14 +418,20 @@ function decodedPropSources(raw: unknown, decodedCount: number): readonly unknow
   return decodedCount === source.length ? source : source.filter(entry => normalizeSceneryProps([entry]).length > 0)
 }
 
-export function withTrackAppearance(track: Track, source: unknown): Track {
-  const raw = object(source)
+function withRoadSceneryAppearance(track: Track, raw: Record<string, unknown> | undefined): Track {
   const points = decoratedPoints(track.points, raw?.points)
   const splits = decorateSplitInteriors(track.splits, raw?.splits)
   const trees = withSceneryAppearance(track.trees, raw?.trees)
   const scenery = track.scenery && withSceneryAppearance(track.scenery, decodedPropSources(raw?.scenery, track.scenery.length))
   if (points === track.points && splits === track.splits && trees === track.trees && scenery === track.scenery) return track
   return { ...track, points, trees, ...(splits ? { splits } : {}), ...(scenery ? { scenery } : {}) }
+}
+
+export function withTrackAppearance(track: Track, source: unknown): Track {
+  const raw = object(source)
+  const styled = withRoadSceneryAppearance(track, raw)
+  const texturePaint = decodeTexturePaint(raw?.texturePaint)
+  return texturePaint ? { ...styled, texturePaint } : styled
 }
 
 function decodeAuthoredTrack(value: unknown, now: number): Track | undefined {

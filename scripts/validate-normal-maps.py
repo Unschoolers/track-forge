@@ -102,19 +102,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, default=maps.ROOT / "src/assets")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--grass-paint", action="store_true", help="Validate only the Grass brush materials")
     args = parser.parse_args()
     root = args.assets / "normal-maps"
-    expected = {Path(sheet.source).with_suffix(".png") for sheet in maps.source_sheets()}
-    if {p.relative_to(root) for p in root.rglob("*.png")} != expected:
-        raise ValueError("Missing or unexpected normal-map files")
-    entries = [inspect_sheet(args.assets, root, sheet) for sheet in maps.source_sheets()]
+    sheets = maps.grass_paint_sheets() if args.grass_paint else maps.source_sheets()
+    expected = {Path(sheet.source).with_suffix(".png") for sheet in sheets}
+    actual = {p.relative_to(root) for p in root.rglob("*.png")}
+    missing = sorted(map(str, expected - actual))
+    unexpected = [] if args.grass_paint else sorted(map(str, actual - expected))
+    if missing or unexpected:
+        raise ValueError(f"Normal-map inventory mismatch. Missing {missing}, unexpected {unexpected}")
+    entries = [inspect_sheet(args.assets, root, sheet) for sheet in sheets]
     args.output.mkdir(parents=True, exist_ok=True)
     report = {"sheets": len(entries), "png_bytes": sum(e[0]["png_bytes"] for e in entries),
               "rgba_bytes": sum(e[0]["rgba_bytes"] for e in entries),
               "maps": [e[0] for e in entries]}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    montage(entries[:12], args.output / "materials.jpg")
-    montage(entries[12:], args.output / "scenery-vehicles.jpg")
+    materials = []
+    sprites = []
+    for entry in entries:
+        source = entry[0]["source"]
+        target = materials if source.startswith("environments/") and "/scenery/" not in source else sprites
+        target.append(entry)
+    montage(materials, args.output / "materials.jpg")
+    if sprites:
+        montage(sprites, args.output / "scenery-vehicles.jpg")
     print(json.dumps(report))
 
 

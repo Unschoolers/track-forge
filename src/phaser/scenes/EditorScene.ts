@@ -8,6 +8,9 @@ import Phaser from 'phaser'
 import { normalizeEditorSceneryChoice, type AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
+import { DEFAULT_TEXTURE_BRUSH } from '@/domain/track/texturePaint'
+import { listenToEditorCanvas, routeEditorCanvasPointer } from '@/phaser/input/editorCanvasPointer'
+import { renderTextureBrushCursor } from '@/phaser/rendering/textureBrushCursor'
 import type { TerrainCell, TrackId, Tree } from '@/domain/model'
 import {
   renderEditorGrid,
@@ -33,6 +36,7 @@ import {
   EditorInputController,
   type EditorCamera,
   type PointerSample,
+  type TerrainImpactPreview,
 } from '@/phaser/input/editorInput'
 import { applyEditorCameraAction, editorScreenToWorld, revealEditorSelection, type EditorViewport } from '@/phaser/camera/editorCamera'
 import { destroyTreeSprites, renderTrees } from '@/phaser/rendering/treeRenderer'
@@ -93,12 +97,17 @@ function needsRoadRaster({ path }: TrackGeometry): boolean {
     path.points.length >= RASTER_THRESHOLD.samples
 }
 
+function textureContextChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
+  return next.editorUi.tool === 'texture' &&
+    (previous.editorUi.textureBrush !== next.editorUi.textureBrush || previous.editor.texturePaint !== next.editor.texturePaint)
+}
+
 function gestureChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
   return previous.mode !== next.mode || previous.overlay.type !== next.overlay.type ||
     previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
     previous.editorUi.decoration !== next.editorUi.decoration || previous.editorUi.sceneryChoice !== next.editorUi.sceneryChoice ||
     previous.editorUi.sceneryVariant !== next.editorUi.sceneryVariant || previous.editorUi.sceneryCopy !== next.editorUi.sceneryCopy ||
-    previous.editor.environmentId !== next.editor.environmentId
+    previous.editor.environmentId !== next.editor.environmentId || textureContextChanged(previous, next)
 }
 
 export class EditorScene extends Phaser.Scene {
@@ -214,6 +223,7 @@ export class EditorScene extends Phaser.Scene {
       decoration: () => this.currentSnapshot?.editorUi.decoration ?? 'crosswalk',
       structure: () =>
         this.currentSnapshot?.editorUi.structure ?? 'overpass',
+      textureBrush: () => this.currentSnapshot?.editorUi.textureBrush ?? DEFAULT_TEXTURE_BRUSH,
       terrainBrush: () =>
         this.currentSnapshot
           ? {
@@ -268,14 +278,7 @@ export class EditorScene extends Phaser.Scene {
 
     this.pointerListeners = new AbortController()
     const { signal } = this.pointerListeners
-    // Canvas gestures need capture across the HTML controls. Phaser's touch
-    // hit test stops delivering moves as soon as a finger covers a button.
-    const canvas = this.game.canvas
-    canvas.addEventListener('pointerdown', this.onPointerEvent, { signal })
-    canvas.addEventListener('pointermove', this.onPointerEvent, { signal })
-    canvas.addEventListener('pointerup', this.onPointerEvent, { signal })
-    canvas.addEventListener('pointercancel', this.onPointerEvent, { signal })
-    canvas.addEventListener('lostpointercapture', this.onPointerEvent, { signal })
+    listenToEditorCanvas(this.game.canvas, signal, this.onPointerEvent)
     window.addEventListener('blur', this.cancelPointerGesture, { signal })
     this.input.on('wheel', this.onWheel, this)
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onEditorResize, this)
@@ -286,6 +289,7 @@ export class EditorScene extends Phaser.Scene {
   setDrivePreview(active: boolean): void {
     this.overlayGraphics?.setVisible(!active)
     this.gridGraphics?.setVisible(!active)
+    this.terrainPreviewGraphics?.setVisible(!active)
   }
 
   /** Logical coordinates shared by car placement and gameplay QA. */
@@ -303,6 +307,19 @@ export class EditorScene extends Phaser.Scene {
     this.renderRoadDragPreview()
     const { width, height } = this.viewport()
     this.terrainPresentation?.renderRaster(this.editorCamera, width, height, this.rasterizeWorld)
+    this.renderRoadRasters(width, height)
+    this.terrainPresentation?.renderBitmap({
+      centerX: this.editorCamera.x, centerY: this.editorCamera.y,
+      width, height, zoom: this.editorCamera.zoom, rotation: 0,
+    })
+    this.renderGroundPresentation()
+    this.renderSceneryPresentation(this.sceneryRotationRenderPending)
+    if (!this.previewRenderPending) return
+    this.previewRenderPending = false
+    this.renderBrushPreview()
+  }
+
+  private renderRoadRasters(width: number, height: number): void {
     if (this.terrainPresentation?.hasRoadLayers()) {
       this.roadRaster?.render(this.editorCamera, width, height, false)
       this.bitmapRoadRaster?.render(this.editorCamera, width, height, this.rasterizeWorld)
@@ -312,32 +329,23 @@ export class EditorScene extends Phaser.Scene {
       this.bitmapMarkingRaster?.render(this.editorCamera, width, height, false)
       this.roadRaster?.render(this.editorCamera, width, height, this.rasterizeWorld && !this.currentRenderState?.roadDrag)
     }
-    this.terrainPresentation?.renderBitmap({
-      centerX: this.editorCamera.x, centerY: this.editorCamera.y,
-      width, height, zoom: this.editorCamera.zoom, rotation: 0,
-    })
-    this.renderGroundPresentation()
-    this.renderSceneryPresentation(this.sceneryRotationRenderPending)
-    if (!this.previewRenderPending) return
-    this.previewRenderPending = false
-    this.renderTerrainPreviewPresentation()
   }
 
   private readonly onPointerEvent = (event: PointerEvent): void => {
     if (this.controller.snapshot().mode !== 'editor') return
     const input = this.editorInput
     if (!input) return
-    const canvas = this.game.canvas
-    if (event.type === 'pointerdown') {
-      if (event.button !== 0 || this.currentSnapshot?.overlay.type !== 'none') return
-      canvas.setPointerCapture(event.pointerId)
-    } else if (event.type === 'pointermove' && !canvas.hasPointerCapture(event.pointerId)) {
+    const previousPreview = input.sceneryPreview()
+    const canStart = this.currentSnapshot?.overlay.type === 'none'
+    const textureTool = this.currentSnapshot?.editorUi.tool === 'texture'
+    if (!routeEditorCanvasPointer(this.game.canvas, event, {
+      input, sample: event => this.pointerSample(event), canStart, canHover: canStart && textureTool,
+    })) return
+    if (textureTool) {
+      this.previewRenderPending = true
       return
     }
-
     const changes = this.pointerRenderChanges()
-    const previousPreview = input.sceneryPreview()
-    this.routePointer(input, event)
     this.refreshSplitOverlay(input)
     const currentPreview = input.sceneryPreview()
     const movingTree = previousPreview?.type === 'tree' && currentPreview?.type === 'tree'
@@ -350,34 +358,13 @@ export class EditorScene extends Phaser.Scene {
     if (this.currentSnapshot?.editorUi.tool === 'select' && this.currentSnapshot.editor.splits.length) this.overlayRenderPending = true
   }
 
-  private routePointer(input: EditorInputController, event: PointerEvent): void {
-    switch (event.type) {
-      case 'pointerdown':
-        input.pointerDown(this.pointerSample(event))
-        break
-      case 'pointermove':
-        if (!input.navigationActive() && document.elementFromPoint(event.clientX, event.clientY) !== this.game.canvas) {
-          input.cancelActiveGesture()
-        } else {
-          input.pointerMove(this.pointerSample(event))
-        }
-        break
-      case 'pointerup':
-        input.pointerUp(this.pointerSample(event))
-        break
-      case 'pointercancel':
-      case 'lostpointercapture':
-        input.pointerCancel(event.pointerId)
-        break
-    }
-  }
-
   private readonly cancelPointerGesture = (): void => {
     if (!this.sys.isActive()) return
     const changes = this.pointerRenderChanges()
     const previousPreview = this.editorInput?.sceneryPreview() ?? null
     this.editorInput?.cancelActiveGesture()
     this.renderChanges(changes)
+    this.previewRenderPending ||= this.currentSnapshot?.editorUi.tool === 'texture'
     this.refreshTreePreview(previousPreview)
   }
 
@@ -409,6 +396,7 @@ export class EditorScene extends Phaser.Scene {
     const gestureContextChanged = oldSnapshot && gestureChanged(oldSnapshot, snapshot)
     if (gestureContextChanged) {
       this.editorInput?.cancelActiveGesture()
+      this.previewRenderPending = true
     }
     const cameraChanged = this.updateCameraForSnapshot(snapshot, previousRenderState)
     this.renderSnapshotChanges(snapshot, previousRenderState, cameraChanged, { gestureContextChanged, previousPreview, oldSnapshot })
@@ -685,6 +673,7 @@ export class EditorScene extends Phaser.Scene {
       this.currentSnapshot.currentTrack?.lighting === 'night',
       this.currentSnapshot.editor.environmentId,
       this.currentSnapshot.preferences?.graphicsQuality === 'low',
+      this.editorInput?.texturePaintPreview() ?? this.currentSnapshot.editor.texturePaint,
     )
   }
 
@@ -711,67 +700,57 @@ export class EditorScene extends Phaser.Scene {
     }
   }
 
-  private renderTerrainPreviewPresentation(): void {
-    if (!this.terrainPreviewGraphics || !this.currentSnapshot) return
-    const night = this.currentSnapshot.currentTrack?.lighting === 'night'
-    const environment = getTrackEnvironment(this.currentSnapshot.editor.environmentId)
-    const palette = night ? environment.night : environment.day
-    this.terrainPreviewGraphics.clear()
-    if (terrainDetailForView(this.currentSnapshot.editor.terrain.cells.length, this.editorCamera.zoom) === 'overview') {
-      this.compiledTerrainPreviewRevision = undefined
-      this.terrainPreviewImpacts = []
-      renderTerrainPreview(this.terrainPreviewGraphics, this.editorInput?.terrainCellPreview() ?? null, night, palette)
-      return
+  private renderBrushPreview(): void {
+    const graphics = this.terrainPreviewGraphics
+    if (!graphics) return
+    graphics.clear()
+    if (this.currentSnapshot?.editorUi.tool === 'texture') {
+      renderTextureBrushCursor(graphics, this.editorInput?.texture.cursor(), this.editorCamera.zoom)
+    } else {
+      this.renderTerrainPreviewPresentation(graphics)
     }
-    const preview = this.editorInput?.terrainImpactPreview() ?? null
+  }
+
+  private renderTerrainPreviewPresentation(graphics: Phaser.GameObjects.Graphics): void {
+    const { currentSnapshot: snapshot, editorInput: input } = this
+    if (!snapshot || !input) return
+    const night = snapshot.currentTrack?.lighting === 'night'
+    const environment = getTrackEnvironment(snapshot.editor.environmentId)
+    const palette = night ? environment.night : environment.day
+    const overview = terrainDetailForView(snapshot.editor.terrain.cells.length, this.editorCamera.zoom) === 'overview'
+    const preview = overview ? null : input.terrainImpactPreview()
     if (!preview) {
       this.compiledTerrainPreviewRevision = undefined
       this.terrainPreviewImpacts = []
-      return
-    }
-    if (
-      terrainPreviewCompileRequired(
-        this.compiledTerrainPreviewRevision,
-        preview,
-      )
-    ) {
-      const committed = this.trackGeometry().path
-      const snapshot = this.currentSnapshot
-      const regions = buildTerrainPreviewRegions(preview)
-      if (regions.length === 0) {
-        this.terrainPreviewImpacts = []
-      } else {
-        const candidateCells = collectTerrainPreviewCells(regions)
-        const candidate = this.geometry.get({
-          routeKind: snapshot.editor.routeKind,
-          points: snapshot.editor.points,
-          terrain: { cellSize: preview.baseTerrain.cellSize, cells: [...candidateCells.values()] },
-          ...(snapshot.editor.start ? { start: snapshot.editor.start } : {}),
-        }).path
-        this.terrainPreviewImpacts = regions.map((region): TerrainPreviewImpact => ({
-          surface: candidate.terrainSurface,
-          bounds: region.bounds,
-          roadSegments: buildTerrainPreviewRoadSegments(committed, candidate, region.bounds),
-        }))
-      }
-      this.compiledTerrainPreviewRevision = preview.revision
+    } else if (terrainPreviewCompileRequired(this.compiledTerrainPreviewRevision, preview)) {
+      this.compileTerrainPreview(snapshot, preview)
     }
     for (const impact of this.terrainPreviewImpacts) {
-      renderTerrainImpactPreview(
-        this.terrainPreviewGraphics,
-        impact.surface,
-        impact.roadSegments,
-        { night,
-        bounds: impact.bounds,
-        palette },
-      )
+      renderTerrainImpactPreview(graphics, impact.surface, impact.roadSegments, {
+        night, bounds: impact.bounds, palette,
+      })
     }
-    renderTerrainPreview(
-      this.terrainPreviewGraphics,
-      this.editorInput?.terrainCellPreview() ?? null,
-      night,
-      palette,
-    )
+    renderTerrainPreview(graphics, input.terrainCellPreview(), night, palette)
+  }
+
+  private compileTerrainPreview(snapshot: AppSnapshot, preview: TerrainImpactPreview): void {
+    this.compiledTerrainPreviewRevision = preview.revision
+    const regions = buildTerrainPreviewRegions(preview)
+    this.terrainPreviewImpacts = []
+    if (regions.length === 0) return
+    const committed = this.trackGeometry().path
+    const candidateCells = collectTerrainPreviewCells(regions)
+    const candidate = this.geometry.get({
+      routeKind: snapshot.editor.routeKind,
+      points: snapshot.editor.points,
+      terrain: { cellSize: preview.baseTerrain.cellSize, cells: [...candidateCells.values()] },
+      ...(snapshot.editor.start ? { start: snapshot.editor.start } : {}),
+    }).path
+    this.terrainPreviewImpacts = regions.map((region): TerrainPreviewImpact => ({
+      surface: candidate.terrainSurface,
+      bounds: region.bounds,
+      roadSegments: buildTerrainPreviewRoadSegments(committed, candidate, region.bounds),
+    }))
   }
 
   private renderRoadDragPreview(): void {
@@ -943,6 +922,7 @@ export class EditorScene extends Phaser.Scene {
   private applyCamera(): void {
     this.cameras.main.setZoom(this.editorCamera.zoom * this.pixelRatio())
     this.cameras.main.centerOn(this.editorCamera.x, this.editorCamera.y)
+    this.previewRenderPending ||= this.currentSnapshot?.editorUi.tool === 'texture'
   }
 
   private readonly invalidateRasters = (): void => {
