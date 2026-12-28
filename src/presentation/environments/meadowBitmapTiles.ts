@@ -3,6 +3,7 @@ import { appendTriangle, paintHillContact, repeatPattern, WATER_SHALLOW_RADIUS, 
 export { WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS } from './terrainBitmapPrimitives'
 import { lightSurface } from './daylightArt'
 import { fillRoadPolygon, paintGradeShoulder, paintRoadShoulders, shoulderLandClip } from './roadShoulder'
+import { createCircuitEdgePainter, usesCircuitEdgePaint } from './circuitEdgePaint'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import type { SurfaceId, Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -359,6 +360,9 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
   const index = indexBitmapItems(quads, quad => quad.edge, complete ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
+  const paintCircuitEdges = complete && usesCircuitEdgePaint(geometry.path, environment, theme.snow)
+    ? createCircuitEdgePainter(geometry.path, night)
+    : undefined
   const identity = `road:${environment}:${mode}:${night}:${repeat}`
   const tileIdentity = (key: string) => {
     const shore = shoreline?.get(key)
@@ -370,6 +374,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
     for (const quad of items) if (quad.terrainHeight) paintGradeShoulder(context, quad, environment, night)
     const paint = roadPatternPainter(context, art, repeat, night)
     for (const quad of items) paint(quad)
+    paintCircuitEdges?.(context, items)
     if (daylight) lightSurface(context, daylight, tile)
   }, BITMAP_TILE_LIMIT, MIN_ROAD_ZOOM, tileIdentity)
 }

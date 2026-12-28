@@ -18,7 +18,7 @@ import {
   paintTerrain,
 } from '@/domain/terrain/terrainField'
 import { compileTerrainSurface } from '@/domain/terrain/terrainSurface'
-import { WORLD_ELEVATION } from '@/domain/config'
+import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import {
@@ -26,10 +26,11 @@ import {
   WORLD_LIGHTING,
 } from '@/phaser/rendering/lighting'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
-import { ROAD_BITMAP_DEPTH, ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
+import { BRIDGE_APPROACH_BITMAP_DEPTH, BRIDGE_DECK_BITMAP_DEPTH, ROAD_BITMAP_DEPTH, ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import { createRaceCheckpointBatches, renderRoadTransitions, renderRecoveryCheckpoints } from '@/phaser/rendering/trackCues'
 import { terrainChunkVisible } from '@/phaser/rendering/raceTerrainChunks'
 import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
+import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
 
 function shadowRace(id: string) {
   const track = createStarterTrack(asTrackId(id), 1)
@@ -45,6 +46,15 @@ function hillSurface() {
     row: Math.floor(index / 10),
   })), 'hill')
   return compileTerrainSurface(terrain, [])
+}
+
+function checkpointGraphics() {
+  const graphics = {
+    setDepth: vi.fn(), clear: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn(),
+    strokeCircle: vi.fn(), fillStyle: vi.fn(), fillCircle: vi.fn(),
+  }
+  graphics.setDepth.mockReturnValue(graphics)
+  return graphics
 }
 
 describe('race rendering contracts', () => {
@@ -129,48 +139,36 @@ describe('race rendering contracts', () => {
     expect(new Set(colors).size).toBeGreaterThan(1)
   })
 
-  it('emphasizes only the active authoritative timing gate', () => {
+  it('paints the exact timing gate geometry and preserves the zoom-scaled editor handles', () => {
     const track = createStarterTrack(asTrackId('next-gate-cue'), 1)
     const path = buildRoadPath(track.points, track.terrain)
-    const widths: number[] = []
-    const graphics = {
-      lineStyle: (width: number) => { widths.push(width) },
-      beginPath: () => undefined,
-      moveTo: () => undefined,
-      lineTo: () => undefined,
-      strokePath: () => undefined,
-      strokeCircle: () => undefined,
-      fillStyle: () => undefined,
-      fillCircle: () => undefined,
-    }
-    const checkpoints = [4, 12]
-    renderRecoveryCheckpoints(graphics as never, path, checkpoints, undefined, 12)
+    const gateIndex = 12.5
+    const gate = roadGateGeometry(path, gateIndex)
+    if (!gate) throw new Error('Missing timing gate geometry')
+    const { center, tangent } = gate
+    const span = roadGateSpan(path, gateIndex, ROAD_GEOMETRY.checkpointHalfWidth)
+    const endpoints = [center.x - tangent.y * span.min, center.y + tangent.x * span.min,
+      center.x - tangent.y * span.max, center.y + tangent.x * span.max]
 
-    expect(widths).toEqual([3, 7])
-    widths.length = 0
-    renderRecoveryCheckpoints(graphics as never, path, checkpoints, 2, 12)
-    expect(widths.filter((_, index) => index % 2 === 0)).toEqual([3, 3])
+    const race = checkpointGraphics()
+    renderRecoveryCheckpoints(race as never, path, [gateIndex], undefined, gateIndex)
+    // The strip footprint and thin timing stripe lie on the same gate plane.
+    expect(race.lineBetween.mock.calls).toEqual([endpoints, endpoints])
+    expect(race.fillCircle).toHaveBeenCalledTimes(4)
+    expect(race.strokeCircle).not.toHaveBeenCalled()
+
+    const editor = checkpointGraphics()
+    renderRecoveryCheckpoints(editor as never, path, [gateIndex], 2)
+    expect(editor.lineBetween.mock.calls).toEqual([endpoints])
+    expect(editor.lineStyle.mock.calls.map(([width]) => width)).toEqual([3, 1])
+    expect(editor.strokeCircle).toHaveBeenCalledWith(center.x, center.y, 4)
+    expect(editor.fillCircle).toHaveBeenLastCalledWith(center.x, center.y, 1.75)
   })
 
   it('keeps independently culled checkpoint geometry and redraws only on active changes', () => {
     const track = createStarterTrack(asTrackId('checkpoint-batches'), 1)
     const path = buildRoadPath(track.points, track.terrain)
     const objects: ReturnType<typeof checkpointGraphics>[] = []
-    function checkpointGraphics() {
-      const graphics = {
-        setDepth: vi.fn(),
-        clear: vi.fn(),
-        lineStyle: vi.fn(),
-        beginPath: vi.fn(),
-        moveTo: vi.fn(),
-        lineTo: vi.fn(),
-        strokePath: vi.fn(),
-        fillStyle: vi.fn(),
-        fillCircle: vi.fn(),
-      }
-      graphics.setDepth.mockReturnValue(graphics)
-      return graphics
-    }
     const scene = { add: { graphics: () => {
       const graphics = checkpointGraphics()
       objects.push(graphics)
@@ -182,9 +180,10 @@ describe('race rendering contracts', () => {
     const graphics = objects[0]
     const second = objects[1]
     if (!first || !graphics || !second) throw new Error('Missing checkpoint batches')
-    expect(graphics.setDepth).toHaveBeenCalledWith(WORLD_RENDER_DEPTH.lamp)
-    expect(graphics.lineStyle).toHaveBeenLastCalledWith(3, 0x38a5c4, 0.46)
-    expect(second.lineStyle).toHaveBeenLastCalledWith(7, 0x79efff, 0.94)
+    const inactiveLine = [1.35, 0x58c7de, .47]
+    const activeLine = [2.2, 0x91f2ff, .94]
+    expect(graphics.lineStyle).toHaveBeenLastCalledWith(...inactiveLine)
+    expect(second.lineStyle).toHaveBeenLastCalledWith(...activeLine)
     const bounds = first.bounds
     const offscreen = { left: bounds.right + 100, right: bounds.right + 200, top: bounds.top, bottom: bounds.bottom }
     expect(terrainChunkVisible(bounds, offscreen)).toBe(false)
@@ -192,9 +191,8 @@ describe('race rendering contracts', () => {
     expect(graphics.clear).not.toHaveBeenCalled()
     first.setActive(true)
     expect(graphics.clear).toHaveBeenCalledOnce()
-    expect(graphics.lineStyle).toHaveBeenLastCalledWith(7, 0x79efff, 0.94)
-    for (const [x, y, radius] of graphics.fillCircle.mock.calls.slice(-2)) {
-      expect(radius).toBe(5)
+    expect(graphics.lineStyle).toHaveBeenLastCalledWith(...activeLine)
+    for (const [x, y, radius] of graphics.fillCircle.mock.calls.slice(-4)) {
       expect(bounds.left).toBeLessThanOrEqual(x - radius)
       expect(bounds.right).toBeGreaterThanOrEqual(x + radius)
       expect(bounds.top).toBeLessThanOrEqual(y - radius)
@@ -205,10 +203,42 @@ describe('race rendering contracts', () => {
     expect(graphics.clear).toHaveBeenCalledOnce()
     first.setActive(false)
     expect(graphics.clear).toHaveBeenCalledTimes(2)
-    expect(graphics.lineStyle).toHaveBeenLastCalledWith(3, 0x38a5c4, 0.46)
+    expect(graphics.lineStyle).toHaveBeenLastCalledWith(...inactiveLine)
     expect(second.clear).not.toHaveBeenCalled()
     expect(createRaceCheckpointBatches(scene as never, path, Array(MAX_RECOVERY_CHECKPOINTS + 1).fill(4)))
       .toHaveLength(MAX_RECOVERY_CHECKPOINTS)
+  })
+
+  it('paints fractional gates above the road they belong to and below the vehicles on it', () => {
+    const path = buildRoadPath([
+      { x: -120, y: -100, surface: 'street' }, { x: 120, y: 100, surface: 'street' },
+      { x: -120, y: 100, surface: 'street', structure: 'overpass' }, { x: 120, y: -100, surface: 'street' },
+      { x: -120, y: -100, surface: 'street' },
+    ], EMPTY_TERRAIN)
+    const crossing = path.crossings.find(item => item.upperPathIndex !== null)
+    const foot = path.points.findIndex(point => point.structure === 'overpass')
+    if (!crossing || crossing.upperPathIndex === null || foot < 0) throw new Error('Missing bridge crossing fixture')
+    const rampIndex = foot + .5
+    const ramp = roadGateGeometry(path, rampIndex)
+    if (!ramp) throw new Error('Missing fractional approach fixture')
+    expect(path.roadSurface.at(foot).structureHeight).toBe(0)
+    expect(path.roadSurface.at(foot, ramp.center).structureHeight).toBeGreaterThan(0)
+
+    const depths: number[] = []
+    const scene = { add: { graphics: () => {
+      const graphics = checkpointGraphics()
+      graphics.setDepth.mockImplementation((depth: number) => { depths.push(depth); return graphics })
+      return graphics
+    } } }
+    const lower = crossing.upperPathIndex === crossing.firstPathIndex ? crossing.secondPathIndex : crossing.firstPathIndex
+    createRaceCheckpointBatches(scene as never, path, [lower + .5, rampIndex, crossing.upperPathIndex + .5])
+    expect(depths).toHaveLength(3)
+    expect(depths[0]).toBeGreaterThan(ROAD_MARKINGS_DEPTH)
+    expect(depths[0]).toBeLessThan(WORLD_RENDER_DEPTH.structureUnderlay)
+    expect(depths[1]).toBeGreaterThan(BRIDGE_APPROACH_BITMAP_DEPTH)
+    expect(depths[1]).toBeLessThan(WORLD_RENDER_DEPTH.vehicleShadow)
+    expect(depths[2]).toBeGreaterThan(BRIDGE_DECK_BITMAP_DEPTH)
+    expect(depths[2]).toBeLessThan(WORLD_RENDER_DEPTH.structureWall)
   })
 
   it('separates and softens a vehicle shadow as airborne clearance increases', () => {

@@ -1,10 +1,10 @@
 import type Phaser from 'phaser'
-import { ROAD_GEOMETRY } from '@/domain/config'
+import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
-import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
+import { BRIDGE_APPROACH_BITMAP_DEPTH, BRIDGE_DECK_BITMAP_DEPTH, ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 
 export interface RoadTransitionCue {
@@ -17,10 +17,24 @@ export interface RoadTransitionCue {
   readonly night: boolean
 }
 
-const ACTIVE_CHECKPOINT = { width: 7, line: 0x79efff, alpha: 0.94, dot: 0xffdf68, dotAlpha: 1, radius: 5 }
-const INACTIVE_CHECKPOINT = { width: 3, line: 0x38a5c4, alpha: 0.46, dot: 0x9bdbe8, dotAlpha: 0.62, radius: 3 }
+const ACTIVE_CHECKPOINT = {
+  stripWidth: 7, strip: 0x4ac4d8, stripAlpha: .19,
+  lineWidth: 2.2, line: 0x91f2ff, lineAlpha: .94,
+  studRadius: 1.95, rimRadius: 3.15, stud: 0xffd475, studAlpha: .95, rimAlpha: .88,
+}
+const INACTIVE_CHECKPOINT = {
+  stripWidth: 5, strip: 0x357c91, stripAlpha: .13,
+  lineWidth: 1.35, line: 0x58c7de, lineAlpha: .47,
+  studRadius: 1.55, rimRadius: 2.6, stud: 0xffcc77, studAlpha: .58, rimAlpha: .66,
+}
+const STUD_RIM_COLOR = 0x172228
+const CHECKPOINT_CULL_PADDING = 5
+const CHECKPOINT_PAINT_DEPTH_OFFSET = .1
+const BRIDGE_DECK_CLEARANCE = ROAD_GEOMETRY.bridgeWallClearance * WORLD_ELEVATION.levelHeight
+const EDITOR_GATE_COLOR = 0x66d9ff
 
 interface CheckpointGate {
+  readonly lower: number
   readonly center: Vector2
   readonly left: Vector2
   readonly right: Vector2
@@ -29,42 +43,39 @@ interface CheckpointGate {
 function checkpointGate(path: RoadPath, index: number): CheckpointGate | undefined {
   const gate = roadGateGeometry(path, index)
   if (!gate) return undefined
-  const { center, tangent } = gate
+  const { lower, center, tangent } = gate
   const span = roadGateSpan(path, index, ROAD_GEOMETRY.checkpointHalfWidth)
   return {
-    center,
+    lower, center,
     left: { x: center.x - tangent.y * span.min, y: center.y + tangent.x * span.min },
     right: { x: center.x - tangent.y * span.max, y: center.y + tangent.x * span.max },
   }
 }
 
-function paintCheckpoint(
-  graphics: Phaser.GameObjects.Graphics,
-  gate: CheckpointGate,
-  active: boolean,
-  editorZoom?: number,
-): void {
-  const { center: point, left, right } = gate
+function paintRaceCheckpoint(graphics: Phaser.GameObjects.Graphics, { left, right }: CheckpointGate, active: boolean): void {
   const style = active ? ACTIVE_CHECKPOINT : INACTIVE_CHECKPOINT
-  if (editorZoom) graphics.lineStyle(6 / editorZoom, 0x66d9ff, 1)
-  else graphics.lineStyle(style.width, style.line, style.alpha)
-  graphics.beginPath()
-  graphics.moveTo(left.x, left.y)
-  graphics.lineTo(right.x, right.y)
-  graphics.strokePath()
-  if (!editorZoom) {
-    graphics.fillStyle(style.dot, style.dotAlpha)
-    graphics.fillCircle(left.x, left.y, style.radius)
-    graphics.fillCircle(right.x, right.y, style.radius)
-    return
+  graphics.lineStyle(style.stripWidth, style.strip, style.stripAlpha)
+  graphics.lineBetween(left.x, left.y, right.x, right.y)
+  graphics.lineStyle(style.lineWidth, style.line, style.lineAlpha)
+  graphics.lineBetween(left.x, left.y, right.x, right.y)
+  for (const edge of [left, right]) {
+    graphics.fillStyle(STUD_RIM_COLOR, style.rimAlpha)
+    graphics.fillCircle(edge.x, edge.y, style.rimRadius)
+    graphics.fillStyle(style.stud, style.studAlpha)
+    graphics.fillCircle(edge.x, edge.y, style.studRadius)
   }
+}
+
+function paintEditorCheckpoint(graphics: Phaser.GameObjects.Graphics, { center, left, right }: CheckpointGate, editorZoom: number): void {
+  graphics.lineStyle(6 / editorZoom, EDITOR_GATE_COLOR, 1)
+  graphics.lineBetween(left.x, left.y, right.x, right.y)
   const scale = 1 / Math.max(0.01, editorZoom)
   graphics.fillStyle(0x112c3d, 1)
-  graphics.fillCircle(point.x, point.y, 8 * scale)
-  graphics.lineStyle(2 * scale, 0x66d9ff, 1)
-  graphics.strokeCircle(point.x, point.y, 8 * scale)
+  graphics.fillCircle(center.x, center.y, 8 * scale)
+  graphics.lineStyle(2 * scale, EDITOR_GATE_COLOR, 1)
+  graphics.strokeCircle(center.x, center.y, 8 * scale)
   graphics.fillStyle(0xf4f7fb, 1)
-  graphics.fillCircle(point.x, point.y, 3.5 * scale)
+  graphics.fillCircle(center.x, center.y, 3.5 * scale)
 }
 
 /** Player recovery markers use the same geometry as the timing gates. */
@@ -78,7 +89,8 @@ export function renderRecoveryCheckpoints(
   for (const index of checkpoints) {
     const gate = checkpointGate(path, index)
     if (!gate) continue
-    paintCheckpoint(graphics, gate, index === nextCheckpoint, editorZoom)
+    if (editorZoom) paintEditorCheckpoint(graphics, gate, editorZoom)
+    else paintRaceCheckpoint(graphics, gate, index === nextCheckpoint)
   }
 }
 
@@ -90,7 +102,7 @@ export interface RaceCheckpointBatch {
 }
 
 function checkpointBounds({ left, right }: CheckpointGate): WorldBounds {
-  const padding = ACTIVE_CHECKPOINT.radius
+  const padding = CHECKPOINT_CULL_PADDING
   return {
     left: Math.min(left.x, right.x) - padding,
     top: Math.min(left.y, right.y) - padding,
@@ -99,15 +111,30 @@ function checkpointBounds({ left, right }: CheckpointGate): WorldBounds {
   }
 }
 
+function checkpointSurfaceDepth(path: RoadPath, { lower, center }: CheckpointGate): number {
+  const { structureHeight } = path.roadSurface.at(lower, center)
+  if (structureHeight <= 0) return ROAD_MARKINGS_DEPTH
+  // Bridge art paints the full section as an approach when either end falls
+  // below deck clearance. Jumps use the ramp side of the lip for that end.
+  const start = path.roadSurface.at(lower)
+  const end = path.points[lower]?.structure === 'jump'
+    ? path.roadSurface.atSegmentEnd(lower)
+    : path.roadSurface.at(lower + 1)
+  const clearance = Math.min(structureHeight, start.structureHeight, end.structureHeight)
+  return clearance >= BRIDGE_DECK_CLEARANCE ? BRIDGE_DECK_BITMAP_DEPTH : BRIDGE_APPROACH_BITMAP_DEPTH
+}
+
 function createCheckpointBatch(
   scene: Phaser.Scene,
+  path: RoadPath,
   gate: CheckpointGate,
   index: number,
   initiallyActive: boolean,
 ): RaceCheckpointBatch {
-  const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
+  const depth = checkpointSurfaceDepth(path, gate) + CHECKPOINT_PAINT_DEPTH_OFFSET
+  const graphics = scene.add.graphics().setDepth(depth)
   let active = initiallyActive
-  paintCheckpoint(graphics, gate, active)
+  paintRaceCheckpoint(graphics, gate, active)
   return {
     graphics,
     bounds: checkpointBounds(gate),
@@ -116,7 +143,7 @@ function createCheckpointBatch(
       if (active === nextActive) return
       active = nextActive
       graphics.clear()
-      paintCheckpoint(graphics, gate, active)
+      paintRaceCheckpoint(graphics, gate, active)
     },
   }
 }
@@ -132,7 +159,7 @@ export function createRaceCheckpointBatches(
   for (const index of checkpoints) {
     if (batches.length === MAX_RECOVERY_CHECKPOINTS) break
     const gate = checkpointGate(path, index)
-    if (gate) batches.push(createCheckpointBatch(scene, gate, index, index === nextCheckpoint))
+    if (gate) batches.push(createCheckpointBatch(scene, path, gate, index, index === nextCheckpoint))
   }
   return batches
 }

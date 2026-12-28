@@ -24,6 +24,11 @@ const CURB_COLORS = {
   day: { red: 0xd94141, white: 0xf6f2e8 },
   night: { red: 0x9f3338, white: 0xbfc4c7 },
 } as const
+const BEVELED_CURB_COLORS = {
+  day: { red: 0xbd403b, white: 0xe5dfcb, redEdge: 0x812e2b, whiteEdge: 0x999486 },
+  night: { red: 0x8f3438, white: 0xb3b8b9, redEdge: 0x642832, whiteEdge: 0x767d84 },
+} as const
+const KERB_BEVEL = .78
 
 export function buildCurbSegments(path: RoadPath): readonly CurbSegment[] {
   if (path.points.length < 5) return []
@@ -135,11 +140,16 @@ export function renderCurbSegments(
   curbs: readonly CurbSegment[],
   night: boolean,
   environment: TrackEnvironmentId = 'grass',
+  beveled = false,
 ): void {
   const palette = night ? CURB_COLORS.night : CURB_COLORS.day
   for (const curb of curbs) {
     if (environment === 'kids-room') {
       renderToyCurb(graphics, curb, night)
+      continue
+    }
+    if (beveled) {
+      renderBeveledCurb(graphics, curb, night)
       continue
     }
     graphics.lineStyle(curb.width, palette[curb.color], 1)
@@ -148,6 +158,14 @@ export function renderCurbSegments(
     graphics.lineTo(curb.end.x, curb.end.y)
     graphics.strokePath()
   }
+}
+
+function renderBeveledCurb(graphics: Phaser.GameObjects.Graphics, { start, end, width, color }: CurbSegment, night: boolean): void {
+  const palette = night ? BEVELED_CURB_COLORS.night : BEVELED_CURB_COLORS.day
+  graphics.lineStyle(width, color === 'red' ? palette.redEdge : palette.whiteEdge, 1)
+  graphics.lineBetween(start.x, start.y, end.x, end.y)
+  graphics.lineStyle(width * KERB_BEVEL, palette[color], 1)
+  graphics.lineBetween(start.x, start.y, end.x, end.y)
 }
 
 export function renderStartLine(

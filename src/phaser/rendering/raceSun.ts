@@ -1,3 +1,4 @@
+import { filterStaticWorldTexture } from './staticWorldFiltering'
 import { filterVehicleArt } from './vehicleFiltering'
 import type Phaser from 'phaser'
 import type { Vector2 } from '@/domain/model'
@@ -113,7 +114,9 @@ export class RaceSun {
     }
     if (normal === 'ground') {
       const canvas = bakeGroundSun(source, normalImage, this.config)
-      if (!this.scene.textures.addCanvas(key, canvas)) throw new Error(`Could not register sunlit ground: ${key}`)
+      const texture = this.scene.textures.addCanvas(key, canvas)
+      if (!texture) throw new Error(`Could not register sunlit ground: ${key}`)
+      filterStaticWorldTexture(texture)
       this.litKeys.add(key)
       return key
     }

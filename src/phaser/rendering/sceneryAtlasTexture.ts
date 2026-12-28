@@ -1,3 +1,4 @@
+import { filterStaticWorldTexture } from './staticWorldFiltering'
 import type Phaser from 'phaser'
 import { getSnowDepositArt } from '@/presentation/environments/meadowBitmapArt'
 import type { SurfaceWeathering } from '@/domain/race/weather'
@@ -104,6 +105,7 @@ export function registerAtlasFrames(scene: Phaser.Scene, atlas: SceneryAtlasSour
     : scene.textures.addCanvas(key, source)
   if (!texture) throw new Error(`Could not register scenery atlas ${atlas.id}`)
   try {
+    if (size === SCENERY_SPRITE_SIZE) filterStaticWorldTexture(texture)
     atlas.kinds.forEach((kind, index) => {
       if (!texture.add(kind, 0, index % atlas.columns * size, Math.floor(index / atlas.columns) * size, size, size)) {
         throw new Error(`Could not register scenery frame ${kind}`)

@@ -7,7 +7,7 @@ import type { VehicleLightTransform } from '@/phaser/rendering/vehicleRenderer'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { buildLampPosts, renderLampPosts, prepareRaceLampBody, createRaceLampPostBatch, buildLampLights, LAMP_LIGHT_PROFILE, type LampLight, type LampPost } from '@/phaser/rendering/lampPostRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
-import { chunkRaceLampPosts } from '@/phaser/rendering/raceTerrainChunks'
+import { chunkRaceLampPosts, type StaticWorldBatch } from '@/phaser/rendering/raceTerrainChunks'
 import { getNightHeadlightBeam, NIGHT_HEADLIGHT, NIGHT_LIGHTING } from '@/presentation/nightLighting'
 import { buildHeadlightMesh, RACE_BEAM_SCALE, type HeadlightBlocker, type HeadlightMesh } from './headlightOcclusion'
 
@@ -208,11 +208,6 @@ function registerLampFrames(scene: Phaser.Scene, key: string, canvas: HTMLCanvas
   }
 }
 
-export interface NightLampBatch {
-  readonly graphics: { readonly visible: boolean; setVisible(visible: boolean): unknown }
-  readonly bounds: WorldBounds
-}
-
 function lampSpriteBounds(lamp: LampLight, width: number, height: number, fixtureSize: number): WorldBounds {
   const cos = Math.cos(lamp.angle), sin = Math.sin(lamp.angle)
   const extentX = Math.hypot(cos * width, sin * height) * MIDPOINT
@@ -251,7 +246,7 @@ export function createNightLampSprites(
   blendMode: number,
   environment: TrackEnvironmentId = 'grass',
   options: LampSpriteOptions = {},
-): NightLampBatch[] {
+): StaticWorldBatch[] {
   if (!lamps.length) return []
   const { webgl = true } = options
   const profile = NIGHT_LIGHTING[environment]
@@ -302,9 +297,9 @@ export function renderNightLights(
 }
 
 export function createLampLayers(scene: Phaser.Scene, geometry: TrackGeometry, environment: TrackEnvironmentId,
-  { night, blend, webgl, stormDay = false, stormNight }: LampSpriteOptions & { night: boolean; blend: number; webgl: boolean }): NightLampBatch[] {
+  { night, blend, webgl, stormDay = false, stormNight }: LampSpriteOptions & { night: boolean; blend: number; webgl: boolean }): StaticWorldBatch[] {
   const lamps = buildLampPosts(geometry)
-  const batches: NightLampBatch[] = []
+  const batches: StaticWorldBatch[] = []
   const options = { webgl, stormDay, stormNight: night ? stormNight : undefined }
   const tint = lampAtmosphere(environment, options).colors.lampFixture
   const lit = night || stormDay

@@ -35,7 +35,7 @@ describe('daytime prop shadows', () => {
 
 describe('baked daytime material balance', () => {
   it.each([
-    ['grass', 'rgba(129,119,96,.30)'],
+    ['grass', 'rgba(67,107,102,.36)'],
     ['desert', 'rgba(255,184,100,.10)'],
     ['cityscape', 'rgba(147,164,183,.24)'],
     ['kids-room', 'rgba(22,29,75,.28)'],

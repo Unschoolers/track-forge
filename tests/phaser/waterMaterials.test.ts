@@ -1,7 +1,7 @@
 import { winterShoreWriter } from '@/presentation/environments/winterShore'
 import { describe, expect, it } from 'vitest'
 import { GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
-import { waterShoreDistanceField } from '@/presentation/environments/waterMaterials'
+import { waterShallowWriter, waterShoreDistanceField } from '@/presentation/environments/waterMaterials'
 import { WATER_SHALLOW_RADIUS } from '@/presentation/environments/terrainBitmapPrimitives'
 import { shorelineVariation } from '@/presentation/environments/shorelineMaterials'
 import { builtRimWriter, shorelineDetails } from '@/presentation/environments/shorelineDetails'
@@ -51,6 +51,21 @@ describe('bitmap water material field', () => {
     const first = along[15 * size + 1] ?? 0
     const next = along[11 * size + 5] ?? 0
     expect(next - first).toBeCloseTo(8 * Math.SQRT2)
+  })
+
+  it.each([MEADOW_TERRAIN_ART.day, DESERT_TERRAIN_ART.day])('grades natural shelves from silt into clear water', palette => {
+    const data = new Uint8ClampedArray(16)
+    const write = waterShallowWriter(data, palette)
+    write(0, 4, 0.5, 0, 4)
+    write(4, 12, 0.5, 0, 12)
+    write(8, 22, 0.5, 0, 22)
+    write(12, WATER_SHALLOW_RADIUS, 0.5, 0, WATER_SHALLOW_RADIUS)
+
+    expect(data[3]).toBeGreaterThan(data[7] ?? 0)
+    expect(data[7]).toBeGreaterThan(60)
+    expect(data[11]).toBeLessThan(20)
+    expect(data[15]).toBe(0)
+    expect(data[0]).toBeGreaterThan(data[4] ?? 0)
   })
 })
 

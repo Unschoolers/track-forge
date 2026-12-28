@@ -1,3 +1,4 @@
+import { filterStaticWorldTexture } from './staticWorldFiltering'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { paintWetGround } from '@/presentation/environments/wetGroundArt'
 import { groundFrame } from '@/presentation/environments/daylightArt'
@@ -23,7 +24,10 @@ function baseTextureKey(environmentId: TrackEnvironmentId, night: boolean): stri
 function ensureBase(textures: GroundTextureManager, environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean) {
   const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
   const key = baseTextureKey(environmentId, night)
-  if (base && !textures.exists(key)) textures.addCanvas(key, base)
+  if (base && !textures.exists(key)) {
+    const texture = textures.addCanvas(key, base)
+    if (night) filterStaticWorldTexture(texture)
+  }
   return Boolean(base)
 }
 

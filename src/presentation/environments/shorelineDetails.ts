@@ -21,6 +21,7 @@ const DETAIL_CELL_SIZE = 11
 const DETAIL_REACH = 14
 const LAND_BANK_LIMIT = 7
 const WINTER_BANK_LIMIT = 5
+const LAND_DETAIL_DENSITY = { sparse: 0.30, patch: 0.54 }
 
 function nearContour(point: Vector2, { start, end }: BankSegment, limit: number): boolean {
   const dx = end.x - start.x, dy = end.y - start.y
@@ -39,7 +40,7 @@ function detailAt(column: number, row: number, segments: readonly BankSegment[],
   if (!segments.some(segment => nearContour(position, segment, limit))) return undefined
   const grain = random()
   const patch = shorelineVariation(position.x, position.y)
-  const density = frost ? 0.42 + patch * 0.42 : 0.64 + patch * 0.24
+  const density = frost ? 0.42 + patch * 0.42 : LAND_DETAIL_DENSITY.sparse + patch * patch * LAND_DETAIL_DENSITY.patch
   if (grain > density) return undefined
   const radius = frost ? 1.8 + grain * 6.3 : 2.2 + grain ** 1.4 * 5.7
   return { ...position, radius, angle: random() * Math.PI * 2, tuft: random() < 0.32 }

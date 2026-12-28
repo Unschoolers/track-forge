@@ -4,7 +4,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 // Calm the repeating texture underneath the car. Keep a different asphalt
 // undertone in each environment, especially the blue felt of the toy track.
 const DAYLIGHT = {
-  grass: { ground: 'rgba(129,119,96,.30)', street: 'rgba(32,36,55,.28)' },
+  grass: { ground: 'rgba(67,107,102,.36)', street: 'rgba(32,36,55,.28)' },
   desert: { ground: 'rgba(255,184,100,.10)', street: 'rgba(42,39,49,.32)' },
   cityscape: { ground: 'rgba(147,164,183,.24)', street: 'rgba(22,29,49,.30)' },
   'kids-room': { ground: 'rgba(22,29,75,.28)', street: 'rgba(35,43,68,.28)' },

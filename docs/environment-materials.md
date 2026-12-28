@@ -29,6 +29,18 @@ path; bridges and authored timing markers are not suppressed. The mask
 omits whole decorative segments rather than clipping individual stroke
 fragments. No physics, track data or per-frame drawing work changes.
 
+### Paved circuit paint
+
+In clear and wet races, the road atlas bakes warm-white edge stripes along
+paved ground sections of closed Meadow and Desert circuits. The stripes join
+along the road ribbon, leave at-grade junctions clear, and sit below curbs and
+authored markings. Split tracks use the existing center markings throughout,
+including the main route, to keep overlapping forks clear of continuous paint.
+Open routes, snow races, city streets, toy roads, dirt and ice use center
+markings. The editor, flyover and vector fallback use their established paint.
+On atlas-backed races without splits, ordinary apex curbs use a darker bevel
+inside the original strip in the existing culled curb batches.
+
 ## Race material fidelity
 
 Base ground swatches are already baked at 256 pixels per 256 world units.
