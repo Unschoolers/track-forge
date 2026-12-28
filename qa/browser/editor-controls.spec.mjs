@@ -82,6 +82,10 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
     if (width === 390) {
       // Assert the real compositing filter, not a rounded painted fallback.
       await expect(save).toHaveCSS('backdrop-filter', /url\(/)
+      const drive = editor.locator('[data-action="editor-test-drive"]')
+      await expect(drive).toHaveCSS('backdrop-filter', /url\(/)
+      // The first frame back from driving must not tween from the opaque button fill.
+      await expect(drive).not.toHaveCSS('transition-property', /background|all/)
       await expect(editor.locator('.editor-context-dock')).toHaveCSS('backdrop-filter', /url\(/)
       await expect(editor.locator('.editor-context-dock button').first()).toHaveCSS('backdrop-filter', 'none')
     }

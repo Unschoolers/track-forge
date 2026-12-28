@@ -6,6 +6,7 @@ import { ROAD_GEOMETRY, TAU } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import { nearestPathPoint } from '@/domain/track/pathBuilder'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import { driveMarkerScale } from '@/presentation/editorDriveScale'
 import { drawVehicleArtworkOnCanvas, VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { getVehicleBodyBitmap, vehicleSkinBounds } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
@@ -38,14 +39,18 @@ export function driveTarget(geometry: TrackGeometry, camera: Camera, offset: Vec
 }
 
 // Paint once per drag. Pointer movement only translates and rotates this artwork.
-function driveMarker(state: AppSnapshot): HTMLCanvasElement {
+function driveMarker(state: AppSnapshot, zoom: number): HTMLCanvasElement {
+  const scale = driveMarkerScale(zoom)
   const marker = element('canvas', 'drive-placement')
   marker.dataset.drivePreview = ''
   marker.setAttribute('aria-hidden', 'true')
-  marker.width = marker.height = MARKER_SIZE * PIXEL_SCALE
+  const size = MARKER_SIZE * scale.ring
+  marker.style.width = marker.style.height = `${size}px`
+  marker.width = marker.height = Math.ceil(size * PIXEL_SCALE)
   const ctx = marker.getContext('2d')
   if (!ctx) throw new Error('Unable to draw the test drive marker')
-  ctx.scale(PIXEL_SCALE, PIXEL_SCALE)
+  const pixels = marker.width / MARKER_SIZE
+  ctx.scale(pixels, pixels)
   ctx.translate(MARKER_SIZE * HALF, MARKER_SIZE * HALF)
   ctx.shadowBlur = 6
   ctx.shadowColor = '#12131c'
@@ -70,7 +75,8 @@ function driveMarker(state: AppSnapshot): HTMLCanvasElement {
   const bitmap = source && (paint !== 'factory' || finish !== 'matte')
     ? createPaintedVehicleBitmap(source, appearance, { night: state.currentTrack?.lighting === 'night' }) : undefined
   const bounds = vehicleSkinBounds(car, skin)
-  ctx.scale(VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE)
+  const bodyScale = VEHICLE_VISUAL_SCALE * scale.car
+  ctx.scale(bodyScale, bodyScale)
   drawVehicleArtworkOnCanvas(ctx, car, false, skin, bitmap ? { bitmap, bounds } : undefined)
   return marker
 }
@@ -92,7 +98,7 @@ export function holdDriveMarker(screen: HTMLElement, state: AppSnapshot, race: R
   const view = camera()
   const player = race.state?.vehicles.find(vehicle => vehicle.player)
   if (!view || !player) return
-  const marker = driveMarker(state)
+  const marker = driveMarker(state, view.zoom)
   showTarget(marker, { ...player, index: player.pathIndex }, view)
   screen.append(marker)
   const release = () => {
@@ -150,7 +156,7 @@ export function bindDrivePlacement(context: Placement): void {
     hint(Boolean(spawn))
     if (spawn) {
       if (!marker) {
-        marker = driveMarker(context.state)
+        marker = driveMarker(context.state, camera.zoom)
         screen.append(marker)
       }
       showTarget(marker, spawn, camera)

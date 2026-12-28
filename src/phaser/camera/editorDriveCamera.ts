@@ -2,9 +2,9 @@ import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
 import type { EditorCamera } from './editorCamera'
 import type { Preferences } from '@/application/ports/storage'
+import { driveStartZoom } from '@/presentation/editorDriveScale'
 import { smoothstep } from './raceCamera'
 
-const MINIMUM_APPROACH_ZOOM = .5
 const APPROACH_END = .88
 
 export function allowDriveApproach(preferences: Pick<Preferences, 'dynamicZoomEnabled' | 'comfortCameraEnabled'> | undefined, reducedMotion: boolean): boolean {
@@ -17,7 +17,7 @@ export function driveApproach(editor: EditorCamera, player: Vector2, target: Edi
   const turn = Math.atan2(Math.sin(rotation), Math.cos(rotation))
   const progress = clamp(fraction / APPROACH_END, 0, 1)
   const eased = smoothstep(progress)
-  const startZoom = Math.max(editor.zoom, MINIMUM_APPROACH_ZOOM)
+  const startZoom = driveStartZoom(editor.zoom)
   const zoom = startZoom + (target.zoom - startZoom) * eased
   const angle = turn * eased
   const source = (1 - eased) * editor.zoom
