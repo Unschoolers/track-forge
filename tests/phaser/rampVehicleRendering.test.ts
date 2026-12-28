@@ -15,6 +15,7 @@ import { isVehicleAboveStructures, renderVehicles, renderVehicleShadows, project
 import { VEHICLE_VISUAL_SCALE, vehiclePaintColor } from '@/presentation/vehicleArtwork'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
 import type { VehicleShadow } from '@/phaser/rendering/vehicleRenderer'
+import type { VehicleBodyPainter } from '@/phaser/rendering/vehicleSpriteRenderer'
 
 vi.mock('phaser', () => ({ default: { Scene: class {} } }))
 
@@ -43,6 +44,7 @@ const BODY_PAINT_COLORS = new Set(CAR_IDS.map(car => vehiclePaintColor(car, 'bod
 class Graphics {
 	readonly depth = 5
 	readonly fillColors: number[] = []
+	readonly fillOpacities: number[] = []
 	readonly bodies: { x: number; y: number }[] = []
 	readonly scales: { x: number; y: number }[] = []
 	readonly outlines: { x: number; y: number }[] = []
@@ -52,6 +54,7 @@ class Graphics {
 	clear() {
 		this.bodies.length = 0
 		this.fillColors.length = 0
+		this.fillOpacities.length = 0
 		this.scales.length = 0
 		this.outlines.length = 0
 		this.strokes = 0
@@ -66,8 +69,9 @@ class Graphics {
 	scaleCanvas(x: number, y: number) {
 		this.scales.push({ x, y })
 	}
-	fillStyle(color: number) {
+	fillStyle(color: number, opacity = 1) {
 		this.fillColors.push(color)
+		this.fillOpacities.push(opacity)
 		if (BODY_PAINT_COLORS.has(color)) this.bodies.push({ ...this.position })
 	}
 	beginPath() {}
@@ -499,10 +503,19 @@ it('retains braking lens artwork beyond the stock quad and tests each AI shadow 
     z: 0, grounded: true, braking: true, landingIntensity: 0, suspensionCompression: 0 }
   const viewport = { left: -100, right: 0, top: 0, bottom: 100 }
   const graphics = new Graphics()
+  const renderBodies = renderVehicles.bind(undefined, graphics as never)
   const draw = vi.fn(() => true)
-  renderVehicles(graphics as never, [ai], path, { draw, skipStockBody: vi.fn() }, { viewport })
+  renderBodies([ai], path, { draw, skipStockBody: vi.fn() }, { viewport })
   expect(draw).toHaveBeenCalledOnce()
   expect(graphics.fillColors).toContain(0xff1629)
+  expect(graphics.fillOpacities).toEqual([1, 1])
+  graphics.clear()
+  renderBodies([ai, { ...ai, player: true, braking: false }], path, { draw })
+  expect(graphics.fillColors).toEqual([0xff1629, 0xffc5ac])
+  expect(graphics.fillOpacities).toEqual([0.72, 0.72])
+  const drawRival = vi.fn<VehicleBodyPainter['draw']>(() => true)
+  renderBodies([ai, { ...ai, car: 'red' }], path, { draw: drawRival })
+  expect(drawRival.mock.calls.map(([car, , , pose]) => [car, pose.opacity ?? 1])).toEqual([['blue', 1], ['red', 0.65]])
   const shadowDraw = vi.fn<(shadow: VehicleShadow, raised: boolean, bounds?: typeof viewport) => void>()
   renderVehicleShadows({ draw: shadowDraw }, [{ ...ai, player: true }, ai], path, false, viewport)
   expect(shadowDraw.mock.calls.map(call => call[2])).toEqual([undefined, undefined, viewport, viewport])
@@ -515,9 +528,9 @@ it('scales player, AI, ghost and nearby body art at level two without shifting t
   const scale = elevationVisualScale(48)
   const draw = vi.fn(() => true)
   const drawPlayer = vi.fn(() => true)
-  renderVehicles(new Graphics() as never, [car, { ...car, player: false }], path, { draw, drawPlayer })
+  renderVehicles(new Graphics() as never, [{ ...car, player: false }, car], path, { draw, drawPlayer })
   expect(drawPlayer).toHaveBeenCalledWith(car.car, car.x, car.y, { angle: car.angle, scaleX: scale, scaleY: scale, depth: 5, moving: Math.abs(car.speed) > 5, speed: car.speed })
-  expect(draw).toHaveBeenCalledWith(car.car, car.x, car.y, { angle: car.angle, scaleX: scale, scaleY: scale, depth: 5 })
+  expect(draw).toHaveBeenCalledWith(car.car, car.x, car.y, { angle: car.angle, scaleX: scale, scaleY: scale, depth: 5, opacity: 0.48 })
   const ghost = { car: car.car, x: car.x, y: car.y, z: car.z, angle: car.angle, t: 0, structureRunId: null }
   const graphics = new Graphics()
   renderGhostVehicle(graphics as never, ghost)

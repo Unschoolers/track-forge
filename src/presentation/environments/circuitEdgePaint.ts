@@ -12,6 +12,7 @@ const MIDPOINT = INSET + WIDTH * HALF
 const PAINT = {
   day: 'rgba(244,237,215,.84)',
   night: 'rgba(181,193,194,.60)',
+  wetNight: 'rgba(181,193,194,.88)',
 } as const
 
 export function usesCircuitEdgePaint(path: RoadPath, environment: TrackEnvironmentId, snow = false): boolean {
@@ -65,9 +66,10 @@ function appendCircuitEdges(target: CanvasRenderingContext2D, strips: readonly C
   }
 }
 
-export function createCircuitEdgePainter(path: RoadPath, night: boolean) {
+export function createCircuitEdgePainter(path: RoadPath, night: boolean, wet = false) {
   const strips = circuitEdgeStrips(path)
-  const color = night ? PAINT.night : PAINT.day
+  // Keep the stripe visible through the wet overlay without redrawing it over reflections.
+  const color = night && wet ? PAINT.wetNight : night ? PAINT.night : PAINT.day
   return (context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[]): void => {
     // Adjacent strips share one fill so they do not antialias separately.
     context.beginPath()

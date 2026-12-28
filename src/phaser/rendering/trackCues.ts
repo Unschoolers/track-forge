@@ -1,9 +1,10 @@
 import type Phaser from 'phaser'
-import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
+import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
+import { bridgeSectionLayer } from '@/phaser/rendering/bridgeRenderer'
 import { BRIDGE_APPROACH_BITMAP_DEPTH, BRIDGE_DECK_BITMAP_DEPTH, ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 
@@ -30,7 +31,6 @@ const INACTIVE_CHECKPOINT = {
 const STUD_RIM_COLOR = 0x172228
 const CHECKPOINT_CULL_PADDING = 5
 const CHECKPOINT_PAINT_DEPTH_OFFSET = .1
-const BRIDGE_DECK_CLEARANCE = ROAD_GEOMETRY.bridgeWallClearance * WORLD_ELEVATION.levelHeight
 const EDITOR_GATE = { color: 0x66d9ff, width: 6, radius: 8, border: 2, dot: 3.5 }
 
 interface CheckpointGate {
@@ -111,17 +111,25 @@ function checkpointBounds({ left, right }: CheckpointGate): WorldBounds {
   }
 }
 
-function checkpointSurfaceDepth(path: RoadPath, { lower, center }: CheckpointGate): number {
-  const { structureHeight } = path.roadSurface.at(lower, center)
-  if (structureHeight <= 0) return ROAD_MARKINGS_DEPTH
-  // Bridge art paints the full section as an approach when either end falls
-  // below deck clearance. Jumps use the ramp side of the lip for that end.
-  const start = path.roadSurface.at(lower)
-  const end = path.points[lower]?.structure === 'jump'
-    ? path.roadSurface.atSegmentEnd(lower)
-    : path.roadSurface.at(lower + 1)
-  const clearance = Math.min(structureHeight, start.structureHeight, end.structureHeight)
-  return clearance >= BRIDGE_DECK_CLEARANCE ? BRIDGE_DECK_BITMAP_DEPTH : BRIDGE_APPROACH_BITMAP_DEPTH
+function checkpointSurfaceDepth(path: RoadPath, index: number, { lower, center }: CheckpointGate): number {
+  const section = path.closed && index === path.points.length ? 0 : lower
+  const layer = bridgeSectionLayer(path, section)
+  // At a jump lip, retain the depth of the road that owns wheel contact.
+  if (layer && path.points[section]?.structure === 'jump' &&
+    path.roadSurface.at(section, center).structureHeight <= 0) return ROAD_MARKINGS_DEPTH
+  if (layer === 'deck') return BRIDGE_DECK_BITMAP_DEPTH
+  if (layer === 'approach') return BRIDGE_APPROACH_BITMAP_DEPTH
+  return checkpointGroundDepth(path, index)
+}
+
+function checkpointGroundDepth(path: RoadPath, index: number): number {
+  if (!Number.isInteger(index) || (!path.closed && index === 0)) return ROAD_MARKINGS_DEPTH
+
+  // The last stripe on a ramp shares an edge with the adjoining ground road.
+  const previous = (index - 1 + path.points.length) % path.points.length
+  return path.points[previous]?.structure === 'overpass' && bridgeSectionLayer(path, previous) === 'approach'
+    ? BRIDGE_APPROACH_BITMAP_DEPTH
+    : ROAD_MARKINGS_DEPTH
 }
 
 function createCheckpointBatch(
@@ -131,7 +139,7 @@ function createCheckpointBatch(
   index: number,
   initiallyActive: boolean,
 ): RaceCheckpointBatch {
-  const depth = checkpointSurfaceDepth(path, gate) + CHECKPOINT_PAINT_DEPTH_OFFSET
+  const depth = checkpointSurfaceDepth(path, index, gate) + CHECKPOINT_PAINT_DEPTH_OFFSET
   const graphics = scene.add.graphics().setDepth(depth)
   let active = initiallyActive
   paintRaceCheckpoint(graphics, gate, active)

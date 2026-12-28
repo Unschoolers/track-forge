@@ -10,7 +10,8 @@ vi.mock('phaser', () => ({
     Scenes: { Events: { SHUTDOWN: 'shutdown' } },
   },
 }))
-vi.mock('@/phaser/rendering/bridgeRenderer', () => ({
+vi.mock(import('@/phaser/rendering/bridgeRenderer'), async importOriginal => ({
+  ...await importOriginal(),
   buildBridgePresentation: () => [],
   bridgeRenderPasses: () => ({ underlay: [], rampApproach: [], deck: [], walls: [] }),
   chunkBridgePrimitives: () => [],

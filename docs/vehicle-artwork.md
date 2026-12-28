@@ -140,3 +140,12 @@ smoke, neon and skid marks. The same skin-aware anchors drive the static
 Shop preview and on-track rendering, including Test Drive and Nearby peers.
 The race effect uses bounded time-based history, resets on recovery and
 scene changes, and does not change physics, collision or race timing.
+
+### Overlapping cars
+
+Arcade is a non-contact race. A grounded AI body fades smoothly when its
+drawn footprint overlaps the player on the same road layer. For two AI cars
+only the one drawn later fades. The player's body remains opaque. Artwork
+scale, rotation and elevation determine the overlap. Airborne cars, Nearby
+poses and replay ghosts keep their existing treatment. No position, depth,
+collision or replay data changes.

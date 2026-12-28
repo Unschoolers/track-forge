@@ -209,7 +209,7 @@ describe('race rendering contracts', () => {
       .toHaveLength(MAX_RECOVERY_CHECKPOINTS)
   })
 
-  it('paints fractional gates above the road they belong to and below the vehicles on it', () => {
+  it('paints gates above their road section, including both zero-height bridge feet', () => {
     const path = buildRoadPath([
       { x: -120, y: -100, surface: 'street' }, { x: 120, y: 100, surface: 'street' },
       { x: -120, y: 100, surface: 'street', structure: 'overpass' }, { x: 120, y: -100, surface: 'street' },
@@ -217,11 +217,13 @@ describe('race rendering contracts', () => {
     ], EMPTY_TERRAIN)
     const crossing = path.crossings.find(item => item.upperPathIndex !== null)
     const foot = path.points.findIndex(point => point.structure === 'overpass')
-    if (!crossing || crossing.upperPathIndex === null || foot < 0) throw new Error('Missing bridge crossing fixture')
+    const exitFoot = path.points.findIndex((point, index) => index > foot && point.structure !== 'overpass')
+    if (!crossing || crossing.upperPathIndex === null || foot < 0 || exitFoot < 0) throw new Error('Missing bridge crossing fixture')
     const rampIndex = foot + .5
     const ramp = roadGateGeometry(path, rampIndex)
     if (!ramp) throw new Error('Missing fractional approach fixture')
     expect(path.roadSurface.at(foot).structureHeight).toBe(0)
+    expect(path.roadSurface.at(exitFoot).structureHeight).toBe(0)
     expect(path.roadSurface.at(foot, ramp.center).structureHeight).toBeGreaterThan(0)
 
     const depths: number[] = []
@@ -231,14 +233,17 @@ describe('race rendering contracts', () => {
       return graphics
     } } }
     const lower = crossing.upperPathIndex === crossing.firstPathIndex ? crossing.secondPathIndex : crossing.firstPathIndex
-    createRaceCheckpointBatches(scene as never, path, [lower + .5, rampIndex, crossing.upperPathIndex + .5])
-    expect(depths).toHaveLength(3)
-    expect(depths[0]).toBeGreaterThan(ROAD_MARKINGS_DEPTH)
-    expect(depths[0]).toBeLessThan(WORLD_RENDER_DEPTH.structureUnderlay)
-    expect(depths[1]).toBeGreaterThan(BRIDGE_APPROACH_BITMAP_DEPTH)
-    expect(depths[1]).toBeLessThan(WORLD_RENDER_DEPTH.vehicleShadow)
-    expect(depths[2]).toBeGreaterThan(BRIDGE_DECK_BITMAP_DEPTH)
-    expect(depths[2]).toBeLessThan(WORLD_RENDER_DEPTH.structureWall)
+    createRaceCheckpointBatches(scene as never, path, [lower + .5, crossing.upperPathIndex + .5, rampIndex, foot, exitFoot])
+    const [ground, deck, ...approaches] = depths
+    expect(ground).toBeGreaterThan(ROAD_MARKINGS_DEPTH)
+    expect(ground).toBeLessThan(WORLD_RENDER_DEPTH.structureUnderlay)
+    expect(deck).toBeGreaterThan(BRIDGE_DECK_BITMAP_DEPTH)
+    expect(deck).toBeLessThan(WORLD_RENDER_DEPTH.structureWall)
+    expect(approaches).toHaveLength(3)
+    for (const depth of approaches) {
+      expect(depth).toBeGreaterThan(BRIDGE_APPROACH_BITMAP_DEPTH)
+      expect(depth).toBeLessThan(WORLD_RENDER_DEPTH.vehicleShadow)
+    }
   })
 
   it('separates and softens a vehicle shadow as airborne clearance increases', () => {

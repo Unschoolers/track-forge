@@ -90,11 +90,12 @@ is a correctness diagnostic, not a Galaxy S25 frame-rate measurement.
   translucent film leave the wave pattern visible at the quay. Frozen water
   skips the extra wave sample, film and glints.
 - Race checkpoint strips and studs use the road, approach or deck height
-  directly below the timing gate. Vehicles pass above the strip. Fractional
-  gates on sloped approaches use the clearance at both ends of the segment.
+  directly below the timing gate. Vehicles pass above the strip. Both bridge feet and fractional
+  gates on ramps use the clearance at both ends of the segment.
 - Storm races use a lower beam opacity and shorter wet headlight reflections.
   The night road shader compresses overlapping highlights together. Both
   the clipped headlight mesh and the ordinary sprite get the same opacity.
+  At night, a denser stripe under the wet overlay keeps circuit edges visible.
 
 ### Filtering and cost
 

@@ -361,7 +361,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
   const paintCircuitEdges = complete && usesCircuitEdgePaint(geometry.path, environment, theme.snow)
-    ? createCircuitEdgePainter(geometry.path, night)
+    ? createCircuitEdgePainter(geometry.path, night, theme.wet)
     : undefined
   const identity = `road:${environment}:${mode}:${night}:${repeat}`
   const tileIdentity = (key: string) => {
