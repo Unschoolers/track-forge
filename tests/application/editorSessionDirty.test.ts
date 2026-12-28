@@ -127,6 +127,29 @@ describe('editor gesture race revision', () => {
     })
   })
 
+  it.each(['tree', 'prop'] as const)('saves a %s appearance without invalidating the creator ghost', type => {
+    const original: Track = {
+      ...stored, trees: [{ x: 0, y: 0 }], scenery: [{ kind: 'grass-log', x: 30, y: 25 }],
+      recoveryCheckpoints: [0.5], raceRevision: 42,
+      creatorChallenge: { car: 'red', laps: 1, time: 1, frames: [
+        { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+        { t: 1, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+      ] },
+    }
+    const { open, persisted } = revisionFixture()
+    const draft = open(original)
+    const changed = draft.apply({ type: 'transform-scenery', target: { type, index: 0 }, transform: { variant: 3 } })
+    expect(editor.isDirty(changed, original)).toBe(true)
+    expect(changed.creatorChallenge).toBe(original.creatorChallenge)
+    expect(editor.isDirty(draft.apply({ type: 'undo' }), original)).toBe(false)
+    expect(draft.apply({ type: 'redo' }).raceRevision).toBe(42)
+    expect(draft.save()).toBe(true)
+    expect(persisted.get(original.id)?.[type === 'tree' ? 'trees' : 'scenery']?.[0]?.variant).toBe(3)
+    const moved = draft.apply({ type: type === 'tree' ? 'move-tree' : 'move-scenery-prop', index: 0, position: { x: 150, y: 150 } })
+    expect(moved.raceRevision).toBeGreaterThan(42)
+    expect(moved.creatorChallenge).toBeUndefined()
+  })
+
   it('preserves the race revision and creator replay through decoration edits, undo and redo', () => {
     const original: Track = { ...stored, raceRevision: 42, creatorChallenge: { car: 'red', laps: 1, time: 1, frames: [
       { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },

@@ -1,10 +1,27 @@
-import { asTrackId } from '@/domain/model'
+import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { describe, expect, it } from 'vitest'
 import { createEditorState, reduceEditor } from '@/domain/editor/editorState'
-import { normalizeSceneryTransform, stepSceneryScale, scenerySquareContains, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
+import { normalizeAuthoredSceneryTransform, normalizeSceneryTransform, SCENERY_VARIANTS, stepSceneryScale, scenerySquareContains, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
 import { normalizeSceneryProps } from '@/domain/track/trackEnvironment'
+import { courseIdentity } from '@/domain/track/courseIdentity'
+import { parseReplayTrackImport, parseSharedTrackImport, parseTrackImport } from '@/application/library/trackImport'
+import { createTrackSigningKey, serializeSignedTrack } from '@/application/library/trackSignature'
+import { serializeTrack } from '@/infrastructure/export/trackExport'
+
+const legacyAppearanceTrack: Track = {
+  ...createStarterTrack(asTrackId('scenery-appearance'), 1),
+  environmentId: 'cityscape',
+  trees: [{ x: 20, y: 25, rotation: 30, scale: 1.25, season: 'winter' }],
+  scenery: [{ kind: 'city-house', x: 120, y: 180, rotation: 135, scale: 0.85 }],
+}
+
+const appearanceTrack: Track = {
+  ...legacyAppearanceTrack,
+  trees: legacyAppearanceTrack.trees.map(tree => ({ ...tree, variant: 2 })),
+  scenery: legacyAppearanceTrack.scenery?.map(prop => ({ ...prop, variant: 4 })) ?? [],
+}
 
 describe('authored scenery transforms', () => {
   it('keeps legacy defaults, canonicalizes a full turn and rejects unsafe sizes', () => {
@@ -69,5 +86,88 @@ describe('authored scenery transforms', () => {
     expect(reduceEditor(moved, { type: 'undo' }).trees).toEqual(changed.trees)
     expect(reduceEditor(reduceEditor(moved, { type: 'undo' }), { type: 'redo' }).trees).toEqual(moved.trees)
     expect(reduceEditor(changed, { type: 'transform-scenery', target: { type: 'tree', index: 0 }, transform: {} }).trees).toEqual(original.trees)
+  })
+})
+
+describe('authored scenery variants', () => {
+  it('normalizes the supported variants and rejects invalid editor values', () => {
+    expect(normalizeAuthoredSceneryTransform({ rotation: 360, scale: 1 })).toEqual({})
+    for (const variant of SCENERY_VARIANTS) {
+      expect(normalizeAuthoredSceneryTransform({ rotation: 360, scale: 1, variant })).toEqual({ variant })
+    }
+    for (const variant of [0, 5, 1.5, '2', null, NaN]) {
+      expect(normalizeAuthoredSceneryTransform({ variant })).toBeUndefined()
+    }
+  })
+
+  it('copies only coordinates when a move supplies extra fields', () => {
+    const original = createEditorState([], appearanceTrack.trees, undefined, undefined, appearanceTrack)
+    const position = { x: 400, y: 600, variant: 5, rotation: -10 }
+    const tree = reduceEditor(original, { type: 'move-tree', index: 0, position })
+    const both = reduceEditor(tree, { type: 'move-scenery-prop', index: 0, position })
+    expect(both.trees[0]).toEqual({ ...original.trees[0], x: 400, y: 600 })
+    expect(both.scenery[0]).toEqual({ ...original.scenery[0], x: 400, y: 600 })
+  })
+
+  it('keeps variants through moves and season edits and restores Random through undo and redo', () => {
+    const original = createEditorState([], appearanceTrack.trees, undefined, undefined, appearanceTrack)
+    const season = reduceEditor(original, { type: 'set-tree-season', index: 0, season: 'autumn' })
+    const movedTree = reduceEditor(season, { type: 'move-tree', index: 0, position: { x: 40, y: 50 } })
+    const movedProp = reduceEditor(movedTree, { type: 'move-scenery-prop', index: 0, position: { x: 130, y: 190 } })
+    expect(movedProp.trees[0]).toEqual({ x: 40, y: 50, rotation: 30, scale: 1.25, season: 'autumn', variant: 2 })
+    expect(movedProp.scenery[0]).toEqual({ kind: 'city-house', x: 130, y: 190, rotation: 135, scale: 0.85, variant: 4 })
+
+    const changed = reduceEditor(movedProp, {
+      type: 'transform-scenery', target: { type: 'prop', index: 0 }, transform: { rotation: 135, scale: 0.85, variant: 1 },
+    })
+    const auto = reduceEditor(changed, {
+      type: 'transform-scenery', target: { type: 'prop', index: 0 }, transform: { rotation: 135, scale: 0.85 },
+    })
+    expect(changed.scenery[0]?.variant).toBe(1)
+    expect(auto.scenery[0]).toEqual({ kind: 'city-house', x: 130, y: 190, rotation: 135, scale: 0.85 })
+    const undone = reduceEditor(auto, { type: 'undo' })
+    expect(undone.scenery).toEqual(changed.scenery)
+    expect(reduceEditor(undone, { type: 'redo' }).scenery).toEqual(auto.scenery)
+  })
+
+  it('keeps the variants of surviving props aligned and treats malformed variants as Random', () => {
+    const raw = {
+      ...legacyAppearanceTrack,
+      trees: [{ x: 20, y: 25, variant: null }],
+      scenery: [
+        { kind: 'city-house', x: 1, y: 1, scale: 500, variant: 3 },
+        { kind: 'city-house', x: 30, y: 40, variant: 2 },
+        { kind: 'city-trash-bin', x: 60, y: 70, variant: '4' },
+      ],
+    }
+    const decoded = decodeTrack(raw, 1)
+    expect(decoded?.trees).toEqual([{ x: 20, y: 25 }])
+    expect(decoded?.scenery).toEqual([
+      { kind: 'city-house', x: 30, y: 40, variant: 2 },
+      { kind: 'city-trash-bin', x: 60, y: 70 },
+    ])
+  })
+
+  it('restores variants when reopening stored or unsigned tracks with the same course identity', () => {
+    const appearance = { trees: appearanceTrack.trees, scenery: appearanceTrack.scenery }
+    expect(decodeTrack(JSON.parse(JSON.stringify(appearanceTrack)), 1)).toMatchObject(appearance)
+    const { content } = serializeTrack(appearanceTrack)
+    expect(JSON.parse(content)).toMatchObject({ formatVersion: 1 })
+    expect(parseTrackImport(content)).toMatchObject({ ok: true, track: appearance })
+    expect(courseIdentity(appearanceTrack)).toBe(courseIdentity(legacyAppearanceTrack))
+  })
+
+  it('preserves signed appearance for players and leaves replay data unchanged', async () => {
+    const content = await serializeSignedTrack(appearanceTrack, createTrackSigningKey)
+    expect(JSON.parse(content)).toMatchObject({ formatVersion: 2 })
+    await expect(parseSharedTrackImport(content)).resolves.toMatchObject({
+      ok: true, signedSource: content,
+      track: { trees: appearanceTrack.trees, scenery: appearanceTrack.scenery },
+    })
+    const replay = await parseReplayTrackImport(content)
+    expect(replay).toMatchObject({ ok: true })
+    if (!replay.ok) throw new Error(replay.message)
+    expect(replay.track.trees).toEqual(legacyAppearanceTrack.trees)
+    expect(replay.track.scenery).toEqual(legacyAppearanceTrack.scenery)
   })
 })

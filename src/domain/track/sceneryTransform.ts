@@ -2,7 +2,11 @@
 export interface SceneryTransform {
   readonly rotation?: number
   readonly scale?: number
+  readonly variant?: SceneryVariant
 }
+
+export const SCENERY_VARIANTS = [1, 2, 3, 4] as const
+export type SceneryVariant = (typeof SCENERY_VARIANTS)[number]
 
 export const GRASS_SHRUB_RADIUS = 31
 /** Default canopy width is twice the default shrub width. */
@@ -19,6 +23,19 @@ export function normalizeSceneryTransform(item: { readonly rotation?: unknown; r
     ...(rotation && rotation !== 360 ? { rotation } : {}),
     ...(scale !== undefined && scale !== 1 ? { scale } : {}),
   }
+}
+
+export function isSceneryVariant(value: unknown): value is SceneryVariant {
+  return SCENERY_VARIANTS.some(variant => variant === value)
+}
+
+/** Validate editor commands while keeping appearance out of the replay decoder. */
+export function normalizeAuthoredSceneryTransform(item: Readonly<Partial<Record<keyof SceneryTransform, unknown>>>): SceneryTransform | undefined {
+  const transform = normalizeSceneryTransform(item)
+  if (!transform) return undefined
+  const { variant } = item
+  if (variant === undefined) return transform
+  return isSceneryVariant(variant) ? { ...transform, variant } : undefined
 }
 
 export function sceneryScale(item: SceneryTransform): number {
