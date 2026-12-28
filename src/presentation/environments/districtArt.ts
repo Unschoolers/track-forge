@@ -1,3 +1,4 @@
+import { drawDistrictLot } from './districtLots'
 import { DISTRICT_ATLAS, DISTRICT_LOTS, type DistrictFeature } from './districtSheet'
 import { districtSheet, SCENERY_SPRITE_SIZE } from './sceneryBitmapArt'
 import { softArtShadow } from './zoneArtMaterials'
@@ -13,7 +14,7 @@ export function drawDistrict(ctx: CanvasRenderingContext2D, feature: DistrictFea
   const size = SCENERY_SPRITE_SIZE
   const left = cell % DISTRICT_ATLAS.columns * size
   const top = Math.floor(cell / DISTRICT_ATLAS.columns) * size
+  drawDistrictLot(ctx, feature, variant, night)
   softArtShadow(ctx, { x: 0, y: CONTACT.y, rx: width * CONTACT.width, ry: CONTACT.depth }, night, CONTACT.alpha)
-  ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(districtSheet(night), left, top, size, size, -width * HALF, entrance - depth, width, depth)
 }

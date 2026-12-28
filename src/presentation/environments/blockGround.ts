@@ -95,7 +95,7 @@ function castShadow(ctx: CanvasRenderingContext2D, mass: Mass, angle: number, ni
   const dy = mass.cast * (sun.y * Math.cos(angle) - sun.x * Math.sin(angle))
   const x = (dx < 0 ? -1 : 1) * mass.width * HALF
   const y = (dy < 0 ? -1 : 1) * mass.depth * HALF
-  ctx.fillStyle = night ? 'rgba(1,8,20,.59)' : 'rgba(31,36,51,.44)'
+  ctx.fillStyle = night ? 'rgba(1,8,20,.35)' : 'rgba(31,36,51,.38)'
   ctx.beginPath()
   ctx.moveTo(-x, -y)
   ctx.lineTo(x, -y)

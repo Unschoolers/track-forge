@@ -54,6 +54,8 @@ Town, Downtown, Industrial/Harbor, Urban Park and Race Festival recipes.
 | Urban Park | Canopy trees, shrubs, benches and flowers |
 | Race Festival | Spectators and flags close to the road |
 
+Each district draws its buildings from the same [normal-lit sheet](normal-map-lighting.md). The sixteen designs occupy four rows of four cells. Old Town takes the first two rows, Downtown the third and Industrial the fourth. The game warms the amber windows when preparing the night sheet. Brick courtyards, planted plazas and service yards reuse the Cityscape brush textures. Their greenery comes from the shared Meadow and seasonal tree artwork. The editor, flyover and race cache each complete lot by design and lighting.
+
 Paint a broad band along the road. Building centers follow two rows offset by 125 and 240 world units on each side of the road and its splits. Spacing follows the length of each offset curve so the outside of a turn fits additional addresses. Farther from the road, buildings use a regular grid. Manual scenery takes priority. Bins and shelters are available as manual props. Cityscape shorelines have a stone quay with steel edging and fenders. The marker lights reflect at night on open water.
 
 Only the active environment's paint and zone layer is visible. Switching
