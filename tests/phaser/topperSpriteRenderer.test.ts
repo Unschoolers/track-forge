@@ -112,6 +112,31 @@ describe('topper sprites', () => {
     else expect(x).toBeLessThan(-5)
   })
 
+  it('keeps the selected emblem on its own car through a side-by-side pass', () => {
+    const { scene, graphics, images } = fixture()
+    const renderer = new TopperSpriteRenderer(scene)
+    const identity = { icon: 'flag', color: 'cyan' } as const
+    const car = { x: 0, y: 0, angle: 0, z: 0 }
+    const other = { x: -3, y: -19, z: 0 }
+    const draw = () => {
+      renderer.draw(graphics, car, { x: 1, y: 1 }, 0, identity)
+      renderer.endFrame()
+      return images[0]
+    }
+    renderer.beginFrame(0, [car, other])
+    expect(draw()?.setPosition).toHaveBeenLastCalledWith(-3, -1)
+    expect(graphics.lineBetween).not.toHaveBeenCalled()
+    renderer.beginFrame(0, [car], [{ pose: { ...other, x: 28 } }])
+    expect(draw()?.setPosition).toHaveBeenLastCalledWith(-3, -10)
+    renderer.beginFrame(0, [car, { ...other, z: 20 }, { ...other, finishedAt: 0 }])
+    expect(draw()?.setPosition).toHaveBeenLastCalledWith(-3, -19)
+    renderer.beginFrame(0, [car], [{ pose: other }])
+    expect(draw()?.setPosition).toHaveBeenLastCalledWith(-3, -1)
+    renderer.beginFrame(0, [car])
+    expect(draw()?.setDisplaySize).toHaveBeenLastCalledWith(17, 17)
+    expect(images).toHaveLength(1)
+  })
+
   it('draws a marker when the atlas is unavailable', () => {
     const { scene, graphics, images } = fixture(false)
     const renderer = new TopperSpriteRenderer(scene)

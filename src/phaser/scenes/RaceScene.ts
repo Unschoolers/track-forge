@@ -561,7 +561,7 @@ export class RaceScene extends Phaser.Scene {
 
   private beginVehicleFrame(race: RaceState, frameSeconds: number): void {
     const elapsed = race.paused ? 0 : frameSeconds
-    this.topperSprites?.beginFrame(elapsed)
+    this.topperSprites?.beginFrame(elapsed, race.vehicles, this.nearbyFrames)
     this.vehicleSprites?.beginFrame(elapsed, race.phase === 'running' && !race.paused)
   }
 

@@ -7,8 +7,8 @@ import type { RoadRibbonQuad } from './roadRibbonQuads'
 
 const WIDTH = 1.65
 const INSET = 1.25
-const MIDPOINT = INSET + WIDTH / 2
-const SIDES = [[0, 1, 3, 2], [3, 2, 0, 1]] as const
+const HALF = .5
+const MIDPOINT = INSET + WIDTH * HALF
 const PAINT = {
   day: 'rgba(244,237,215,.84)',
   night: 'rgba(181,193,194,.60)',
@@ -29,9 +29,10 @@ function fromEdge(outer: Vector2, opposite: Vector2, offset: number): Vector2 {
 
 type CircuitEdgeStrip = RoadRibbonQuad['road']
 
-function buildStrip(road: RoadRibbonQuad['road'], [a, b, c, d]: typeof SIDES[number], blocked: ReturnType<typeof junctionMarkingMask>): CircuitEdgeStrip | undefined {
-  const start = road[a], end = road[b]
-  const oppositeStart = road[c], oppositeEnd = road[d]
+function buildStrip(road: RoadRibbonQuad['road'], left: boolean, blocked: ReturnType<typeof junctionMarkingMask>): CircuitEdgeStrip | undefined {
+  const [leftStart, leftEnd, rightEnd, rightStart] = road
+  const start = left ? leftStart : rightStart, end = left ? leftEnd : rightEnd
+  const oppositeStart = left ? rightStart : leftStart, oppositeEnd = left ? rightEnd : leftEnd
   if (blocked(fromEdge(start, oppositeStart, MIDPOINT), fromEdge(end, oppositeEnd, MIDPOINT), WIDTH)) return undefined
   return [
     fromEdge(start, oppositeStart, INSET),
@@ -46,8 +47,8 @@ export function circuitEdgeStrips(path: RoadPath) {
   const blocked = junctionMarkingMask(path)
   return (quad: RoadRibbonQuad): readonly CircuitEdgeStrip[] => {
     if (!isGroundLevelAsphalt(quad.from) || quad.to.structure !== 'surface') return []
-    const left = buildStrip(quad.road, SIDES[0], blocked)
-    const right = buildStrip(quad.road, SIDES[1], blocked)
+    const left = buildStrip(quad.road, true, blocked)
+    const right = buildStrip(quad.road, false, blocked)
     if (left && right) return [left, right]
     if (left) return [left]
     return right ? [right] : []

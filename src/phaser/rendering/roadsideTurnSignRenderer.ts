@@ -11,8 +11,27 @@ import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 const SIGN_KEY = 'race-turn-signs'
 const CELL = 128
-const DISPLAY = 2 * TURN_SIGN_HALF_SIZE + 8
+const ATLAS_CELLS_PER_SIDE = 2
+const HALVES_PER_WHOLE = 2
+const DISPLAY_PADDING = 8
+const DISPLAY = HALVES_PER_WHOLE * TURN_SIGN_HALF_SIZE + DISPLAY_PADDING
+const MIN_SIGNS_PER_BATCH = 2
+const MAX_SIGN_BATCHES = 128
 const INK = '#192428'
+const PLATE = {
+  cornerRadius: 5,
+  shadow: { offset: 2.6, color: '#121a1a4a' },
+  backOffset: 1.2,
+  rim: { width: 1.1, color: '#ffe68f' },
+  enamelInset: 2.8,
+}
+const ENAMEL = {
+  halfHeight: 18,
+  middleStop: .55,
+  day: { top: '#ffdf66', middle: '#ffbf27', bottom: '#eda51d' },
+  night: { top: '#fff4ae', middle: '#ffcf57', bottom: '#ffba34' },
+}
+const ARROW_STROKE_WIDTH = 4.4
 const ARROWS: Record<TurnSignKind, { route: string; head: string }> = {
   curve: { route: 'M-9 12 V6 Q-9 -8 5 -8 H6', head: 'M4 -14 L14 -8 L4 -2Z' },
   corner: { route: 'M-9 12 V-8 H6', head: 'M4 -14 L14 -8 L4 -2Z' },
@@ -21,24 +40,26 @@ const ARROWS: Record<TurnSignKind, { route: string; head: string }> = {
 }
 
 function plate(ctx: CanvasRenderingContext2D, offset: number, inset: number, fill: string | CanvasGradient) {
-  const r = TURN_SIGN_HALF_SIZE - inset
+  const halfSize = TURN_SIGN_HALF_SIZE - inset
+  const size = HALVES_PER_WHOLE * halfSize
   ctx.fillStyle = fill
   ctx.beginPath()
-  ctx.roundRect(-r, offset - r, 2 * r, 2 * r, 5 - inset)
+  ctx.roundRect(-halfSize, offset - halfSize, size, size, PLATE.cornerRadius - inset)
   ctx.fill()
 }
 
 function paintSign(ctx: CanvasRenderingContext2D, kind: TurnSignKind, night: boolean) {
-  const enamel = ctx.createLinearGradient(0, -18, 0, 18)
-  enamel.addColorStop(0, night ? '#fff4ae' : '#ffdf66')
-  enamel.addColorStop(.55, night ? '#ffcf57' : '#ffbf27')
-  enamel.addColorStop(1, night ? '#ffba34' : '#eda51d')
-  plate(ctx, 2.6, 0, '#121a1a4a')
-  plate(ctx, 1.2, 0, INK)
-  plate(ctx, 0, 0, '#ffe68f')
-  plate(ctx, 0, 1.1, INK)
-  plate(ctx, 0, 2.8, enamel)
-  ctx.lineWidth = 4.4
+  const colors = night ? ENAMEL.night : ENAMEL.day
+  const enamel = ctx.createLinearGradient(0, -ENAMEL.halfHeight, 0, ENAMEL.halfHeight)
+  enamel.addColorStop(0, colors.top)
+  enamel.addColorStop(ENAMEL.middleStop, colors.middle)
+  enamel.addColorStop(1, colors.bottom)
+  plate(ctx, PLATE.shadow.offset, 0, PLATE.shadow.color)
+  plate(ctx, PLATE.backOffset, 0, INK)
+  plate(ctx, 0, 0, PLATE.rim.color)
+  plate(ctx, 0, PLATE.rim.width, INK)
+  plate(ctx, 0, PLATE.enamelInset, enamel)
+  ctx.lineWidth = ARROW_STROKE_WIDTH
   ctx.lineJoin = 'round'
   ctx.strokeStyle = INK
   ctx.stroke(new Path2D(ARROWS[kind].route))
@@ -48,15 +69,17 @@ function paintSign(ctx: CanvasRenderingContext2D, kind: TurnSignKind, night: boo
 
 /** Four padded signs on one sheet. Mirror the finished glyphs for left bends. */
 function prepareSigns(scene: Phaser.Scene, night: boolean) {
-  const sheet = scene.textures.createCanvas(SIGN_KEY, CELL * 2, CELL * 2)
+  const sheetSize = CELL * ATLAS_CELLS_PER_SIDE
+  const cellCenter = CELL / HALVES_PER_WHOLE
+  const sheet = scene.textures.createCanvas(SIGN_KEY, sheetSize, sheetSize)
   if (!sheet) throw new Error('Could not create race turn sign atlas')
   scene.events.once('shutdown', () => scene.textures.remove(SIGN_KEY))
   const ctx = sheet.getContext()
   const kinds: readonly TurnSignKind[] = ['curve', 'corner', 'hairpin', 'chicane']
   for (const [i, kind] of kinds.entries()) {
-    const x = i % 2 * CELL, y = Math.floor(i / 2) * CELL
+    const x = i % ATLAS_CELLS_PER_SIDE * CELL, y = Math.floor(i / ATLAS_CELLS_PER_SIDE) * CELL
     ctx.save()
-    ctx.translate(x + CELL / 2, y + CELL / 2)
+    ctx.translate(x + cellCenter, y + cellCenter)
     ctx.scale(CELL / DISPLAY, CELL / DISPLAY)
     paintSign(ctx, kind, night)
     ctx.restore()
@@ -90,7 +113,7 @@ export function createRoadsideTurnSignBatches(
   const signs = buildRoadsideTurnSigns(geometry.path, reversed, obstructionTest(track, geometry))
   if (!signs.length) return []
   prepareSigns(scene, night)
-  const batchSize = Math.max(2, Math.ceil(signs.length / 128))
+  const batchSize = Math.max(MIN_SIGNS_PER_BATCH, Math.ceil(signs.length / MAX_SIGN_BATCHES))
   return chunkSpatialItems(signs, sign => [sign.position], batchSize, TURN_SIGN_RADIUS).map(batch => {
     const graphics = batchVisibility(batch.items.map(sign => signImage(scene, sign)))
     return { graphics, bounds: batch.bounds }

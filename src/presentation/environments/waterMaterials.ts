@@ -1,7 +1,7 @@
 import { winterShoreWriter } from './winterShore'
 import { clamp } from '@/domain/geometry/math'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import type { BitmapTerrainPalette } from './bitmapTerrainPalette'
+import { colorFromHex, type BitmapTerrainPalette } from './bitmapTerrainPalette'
 import { createGroundTileRandom, GROUND_TILE_SIZE, type GroundTile } from './groundTexture'
 import { paintHarborOilSlicks } from './harborOilSlicks'
 import { createArtCanvas, type EnvironmentBitmapArt } from './meadowBitmapArt'
@@ -28,11 +28,12 @@ const SHALLOW = {
 }
 const SUBMERGED_SAND_OPACITY = 0.18
 const WATER_WORLD_UNIT_PER_TEXEL = .5
-const SWELL = { angle: 0.37, size: 0.76, opacity: 0.43 }
+const SWELL = { angle: 0.37, size: 0.76 }
 const SWELL_COS = Math.cos(SWELL.angle) * SWELL.size
 const SWELL_SIN = Math.sin(SWELL.angle) * SWELL.size
 
 type WaterArt = Pick<EnvironmentBitmapArt, 'terrainPalette' | 'sand' | 'water'>
+type WaterFaces = readonly Extract<TerrainBitmapItem, { kind: 'water' }>[]
 type Color = readonly [number, number, number]
 type FieldOrigin = { readonly x: number; readonly y: number }
 interface ShoreWeather {
@@ -101,11 +102,6 @@ export function waterShoreDistanceField(segments: readonly BankSegment[], tile: 
 function smoothUnit(value: number): number {
   const t = clamp(value, 0, 1)
   return t * t * (3 - 2 * t)
-}
-
-function colorFromHex(hex: string): Color {
-  const color = Number.parseInt(hex.slice(1), 16)
-  return [(color >> 16) & 255, (color >> 8) & 255, color & 255]
 }
 
 function mixPixel(data: Uint8ClampedArray, offset: number, from: Color, to: Color, mix: number): void {
@@ -218,14 +214,27 @@ function paintShallows(target: CanvasRenderingContext2D, field: Float32Array, or
   drawShoreMask(target, shallow.canvas, origin)
 }
 
-function paintBuiltRim(context: CanvasRenderingContext2D, field: Float32Array, tile: GroundTile, { environment, night, snow, along }: ShoreFinish & { along: Float32Array }): void {
+function paintBuiltRim(context: CanvasRenderingContext2D, field: Float32Array, tile: GroundTile, water: WaterFaces,
+  { environment, night, snow, along }: ShoreFinish & { along: Float32Array }): void {
   const rim = getShoreCanvas()
   const write = builtRimWriter(rim.image.data, environment, { night, snow }, along)
   if (!write) return
   const origin = fieldOrigin(tile)
   paintFieldPixels(field, origin, rim.image, write)
   rim.context.putImageData(rim.image, 0, 0)
+  context.save()
+  if (environment === 'cityscape') clipHarborCoping(context, tile, water)
   drawShoreMask(context, rim.canvas, origin)
+  context.restore()
+}
+
+/** The coping ends at the exact hazard contour. The underwater contact
+ * remains visible immediately below the concrete lip. */
+function clipHarborCoping(context: CanvasRenderingContext2D, tile: GroundTile, water: WaterFaces): void {
+  context.beginPath()
+  context.rect(tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE, GROUND_TILE_SIZE, GROUND_TILE_SIZE)
+  for (const item of water) appendTriangle(context, item.triangle)
+  context.clip('evenodd')
 }
 
 function paintGlint(context: CanvasRenderingContext2D, point: FieldOrigin & { angle: number }, length: number, opacity: number, color: string): void {
@@ -279,7 +288,7 @@ export function paintWaterAndBanks(context: CanvasRenderingContext2D, items: rea
   if (water.length) paintWater(context, water, art, tile, { ...weather, field })
 
   if (shoreDetails) paintShorelineDetails(context, banks, tile, naturalShoreColors(shoreDetails, weather))
-  else if (field && along) paintBuiltRim(context, field, tile, { ...weather, along })
+  else if (field && along) paintBuiltRim(context, field, tile, water, { ...weather, along })
 }
 
 function naturalShoreColors(colors: ShorelineDetailColors, { environment, snow, night }: ShoreFinish): ShorelineDetailColors {
@@ -295,7 +304,7 @@ export function waterSurfacePattern(context: Pick<CanvasRenderingContext2D, 'cre
   return pattern
 }
 
-function paintWater(context: CanvasRenderingContext2D, water: readonly Extract<TerrainBitmapItem, { kind: 'water' }>[], art: WaterArt, tile: GroundTile,
+function paintWater(context: CanvasRenderingContext2D, water: WaterFaces, art: WaterArt, tile: GroundTile,
   { snow, night, field }: ShoreWeather & { field: Float32Array | undefined }): void {
   context.save()
   context.beginPath()
@@ -315,13 +324,14 @@ function paintWater(context: CanvasRenderingContext2D, water: readonly Extract<T
 function paintWaterSurface(context: CanvasRenderingContext2D, art: WaterArt, frozen: boolean): void {
   context.fillStyle = waterSurfacePattern(context, art.water)
   context.fill()
-  if (frozen || art.terrainPalette.waterDetail !== 'cross-swell') return
+  const { crossSwellOpacity } = art.terrainPalette
+  if (frozen || !crossSwellOpacity) return
   // A second, world-aligned phase breaks the repeated bright patches in the
-  // desert swatch using the same source and destination canvases.
+  // surface swatch using the same source and destination canvases.
   const swell = repeatPattern(context, art.water)
   swell.setTransform({ a: SWELL_COS, b: SWELL_SIN, c: -SWELL_SIN, d: SWELL_COS })
   context.save()
-  context.globalAlpha = SWELL.opacity
+  context.globalAlpha = crossSwellOpacity
   context.fillStyle = swell
   context.fill()
   context.restore()

@@ -54,6 +54,7 @@ const TREE_COLORS = {
 } as const
 
 const NIGHT_PROJECTION = .45
+const DIAMETER = 2
 const CANOPY_DEPTH_OFFSET = .01
 const CANOPY_SHADOW_SCALE = .94
 const CANOPY_SHADOW_RELIEF = .25
@@ -77,7 +78,7 @@ function treeOrientation(tree: Tree, rotation: number, artworkFor?: TreeArtworkS
 
 function treeShade(size: number, bitmap: boolean, night: boolean) {
   if (bitmap) {
-    const radius = size * CANOPY_SHADOW_SCALE / 2
+    const radius = size * CANOPY_SHADOW_SCALE / DIAMETER
     return { radiusX: radius, radiusY: radius, alpha: SHADOW_OPACITY.day }
   }
   const scale = size / TREE_REFERENCE_SIZE
@@ -95,7 +96,7 @@ function treeShadowCenter(
 function treeInView(
   tree: Tree, shadow: Vector2, shade: Pick<TreePrimitive, 'radiusX' | 'radiusY'>, bounds: TreeViewBounds, bitmap: boolean,
 ): boolean {
-  const extent = scenerySquareHalfExtent(TREE_SIZE / 2, tree)
+  const extent = scenerySquareHalfExtent(TREE_SIZE / DIAMETER, tree)
   const maskExtent = extent * CANOPY_SHADOW_SCALE
   return intersectsEllipse(tree.x, tree.y, extent, extent, bounds) || intersectsEllipse(
     shadow.x, shadow.y, bitmap ? maskExtent : shade.radiusX, bitmap ? maskExtent : shade.radiusY, bounds,
@@ -191,7 +192,7 @@ const LEAF_TINTS = {
   winter: Object.values({ original: ORIGINAL_CANOPY_TINT, cool: 0xf5f7fa, warm: 0xf3f1ee, shade: 0xeceff3 }),
 }
 const MUTED_TINTS = Object.values({ original: ORIGINAL_CANOPY_TINT, cool: 0xf7f9fb, warm: 0xf8f5f1, shade: 0xeff2f4 })
-const CHANNEL_MASK = 0xff
+const CHANNEL = { mask: 0xff, red: 16, green: 8 }
 const SHADED_FOLIAGE = { red: .20, green: .14, blue: .08 }
 
 /** World-anchored foliage grading, computed only while building race GPU
@@ -211,10 +212,10 @@ type CanopyLighting = Pick<Phaser.Types.GameObjects.SpriteGPULayer.Member,
 
 function shadeCanopyTint(tint: number, projection: number): number {
   const shade = Math.max(0, projection) / Math.SQRT2
-  const red = Math.round((tint >> 16) * (1 - SHADED_FOLIAGE.red * shade))
-  const green = Math.round(((tint >> 8) & CHANNEL_MASK) * (1 - SHADED_FOLIAGE.green * shade))
-  const blue = Math.round((tint & CHANNEL_MASK) * (1 - SHADED_FOLIAGE.blue * shade))
-  return (red << 16) | (green << 8) | blue
+  const red = Math.round((tint >> CHANNEL.red) * (1 - SHADED_FOLIAGE.red * shade))
+  const green = Math.round(((tint >> CHANNEL.green) & CHANNEL.mask) * (1 - SHADED_FOLIAGE.green * shade))
+  const blue = Math.round((tint & CHANNEL.mask) * (1 - SHADED_FOLIAGE.blue * shade))
+  return (red << CHANNEL.red) | (green << CHANNEL.green) | blue
 }
 
 /** Shade the down-sun side, compensating for the authored sprite rotation.

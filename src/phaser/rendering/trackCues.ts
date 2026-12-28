@@ -31,7 +31,7 @@ const STUD_RIM_COLOR = 0x172228
 const CHECKPOINT_CULL_PADDING = 5
 const CHECKPOINT_PAINT_DEPTH_OFFSET = .1
 const BRIDGE_DECK_CLEARANCE = ROAD_GEOMETRY.bridgeWallClearance * WORLD_ELEVATION.levelHeight
-const EDITOR_GATE_COLOR = 0x66d9ff
+const EDITOR_GATE = { color: 0x66d9ff, width: 6, radius: 8, border: 2, dot: 3.5 }
 
 interface CheckpointGate {
   readonly lower: number
@@ -67,15 +67,15 @@ function paintRaceCheckpoint(graphics: Phaser.GameObjects.Graphics, { left, righ
 }
 
 function paintEditorCheckpoint(graphics: Phaser.GameObjects.Graphics, { center, left, right }: CheckpointGate, editorZoom: number): void {
-  graphics.lineStyle(6 / editorZoom, EDITOR_GATE_COLOR, 1)
+  graphics.lineStyle(EDITOR_GATE.width / editorZoom, EDITOR_GATE.color, 1)
   graphics.lineBetween(left.x, left.y, right.x, right.y)
   const scale = 1 / Math.max(0.01, editorZoom)
   graphics.fillStyle(0x112c3d, 1)
-  graphics.fillCircle(center.x, center.y, 8 * scale)
-  graphics.lineStyle(2 * scale, EDITOR_GATE_COLOR, 1)
-  graphics.strokeCircle(center.x, center.y, 8 * scale)
+  graphics.fillCircle(center.x, center.y, EDITOR_GATE.radius * scale)
+  graphics.lineStyle(EDITOR_GATE.border * scale, EDITOR_GATE.color, 1)
+  graphics.strokeCircle(center.x, center.y, EDITOR_GATE.radius * scale)
   graphics.fillStyle(0xf4f7fb, 1)
-  graphics.fillCircle(center.x, center.y, 3.5 * scale)
+  graphics.fillCircle(center.x, center.y, EDITOR_GATE.dot * scale)
 }
 
 /** Player recovery markers use the same geometry as the timing gates. */

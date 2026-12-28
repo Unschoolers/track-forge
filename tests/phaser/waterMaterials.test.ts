@@ -141,4 +141,19 @@ describe('built shoreline coping', () => {
     builtRimWriter(data, 'kids-room', weather, along)?.(0, 3, .5)
     expect(data[0]).toBeLessThan(cityRed)
   })
+
+  it('keeps a narrow concrete lip above a visibly submerged harbor wall', () => {
+    const data = new Uint8ClampedArray(12)
+    const along = new Float32Array([8])
+    const rim = builtRimWriter(data, 'cityscape', { night: false, snow: false }, along)
+    if (!rim) throw new Error('Missing harbor coping')
+    rim(0, 9, 0.5)
+    expect(data[3]).toBe(0)
+
+    const shallows = waterShallowWriter(data, CITY_TERRAIN_ART.day)
+    shallows(4, 9, 0.5, 0, 9)
+    shallows(8, 20, 0.5, 0, 20)
+    expect(data[7]).toBeGreaterThan(50)
+    expect(data[11]).toBeLessThan(5)
+  })
 })

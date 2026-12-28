@@ -179,7 +179,13 @@ export function buildLampLights(
 
 const LIT_POST = { base: 0x68757a, opacity: .62, radius: 1.45, width: 2.2, steel: 0x7b8790 }
 const DAY_POST = { base: 0x202c32, opacity: 1, radius: 2.75, width: 2.6, steel: 0x34424c }
-const BRACKET = { width: 4.6, span: 3.8, bezel: 0x1a252d, panel: 0x52616d, rim: 0xa2b2b7 } as const
+const POST_HIGHLIGHT = { width: .95, offset: .48, color: 0xb3c0c6, alpha: .9 }
+const FLOODLIGHT = {
+  crossbar: { width: 4.6, halfSpan: 3.8, color: 0x1a252d },
+  panel: { innerOffset: .4, outerInset: .48, widthInset: 1.2, color: 0x52616d },
+  rim: { width: 1.35, rise: 1, color: 0xa2b2b7 },
+  lens: { defaultTint: 0xffe4a3, defaultRadius: 3.2, tintedRadius: 2.6 },
+}
 
 const POST_SHADOW = { color: 0x17201c, alpha: .24, width: 3.2 } as const
 const BODY_TEXTURE = 'trackforge-race-lamp-body'
@@ -192,16 +198,16 @@ const BODY_DENSITY = 16
 // The centre stays registered with the night halo and wet-road reflection.
 function paintFloodlight(graphics: Phaser.GameObjects.Graphics, top: Vector2): void {
   const { x, y } = top
-  const { width, span, bezel, panel, rim } = BRACKET
-  graphics.lineStyle(width, bezel)
-  graphics.lineBetween(x - span, y, x + span, y)
+  const { crossbar, panel, rim } = FLOODLIGHT
+  graphics.lineStyle(crossbar.width, crossbar.color)
+  graphics.lineBetween(x - crossbar.halfSpan, y, x + crossbar.halfSpan, y)
   for (const side of [-1, 1]) {
-    const start = x + side * .4
-    const end = x + side * (span - .48)
-    graphics.lineStyle(width - 1.2, panel)
+    const start = x + side * panel.innerOffset
+    const end = x + side * (crossbar.halfSpan - panel.outerInset)
+    graphics.lineStyle(crossbar.width - panel.widthInset, panel.color)
     graphics.lineBetween(start, y, end, y)
-    graphics.lineStyle(1.35, rim)
-    graphics.lineBetween(start, y - 1, end, y - 1)
+    graphics.lineStyle(rim.width, rim.color)
+    graphics.lineBetween(start, y - rim.rise, end, y - rim.rise)
   }
 }
 
@@ -213,12 +219,14 @@ function renderLampBody(graphics: Phaser.GameObjects.Graphics, position: Vector2
   graphics.fillCircle(position.x, position.y, style.radius)
   graphics.lineStyle(style.width, style.steel, 1)
   graphics.lineBetween(position.x, position.y, top.x, top.y)
-  graphics.lineStyle(.95, 0xb3c0c6, .9)
-  graphics.lineBetween(position.x + .48, position.y - .48, top.x + .48, top.y - .48)
+  const { width, offset, color, alpha } = POST_HIGHLIGHT
+  graphics.lineStyle(width, color, alpha)
+  graphics.lineBetween(position.x + offset, position.y - offset, top.x + offset, top.y - offset)
   paintFloodlight(graphics, top)
   if (night) {
-    graphics.fillStyle(fixtureTint ?? 0xffe4a3, 1)
-    graphics.fillCircle(top.x, top.y, fixtureTint === undefined ? 3.2 : 2.6)
+    const { defaultTint, defaultRadius, tintedRadius } = FLOODLIGHT.lens
+    graphics.fillStyle(fixtureTint ?? defaultTint, 1)
+    graphics.fillCircle(top.x, top.y, fixtureTint === undefined ? defaultRadius : tintedRadius)
   }
 }
 

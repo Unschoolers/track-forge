@@ -32,9 +32,10 @@ applied during the tile bake. A slope mask reveals cliff detail along
 steep edges while the plateau stays clear. The water mask preserves land
 holes. Meadow uses a supplementary 1024 × 1024 periodic swatch composed
 offline from the original water cell and an irregular emerald depth field.
-Its repeat spans 512 world units at the existing texel density. The other
-water cells and masks are unchanged. Light streaks use the existing pool
-below the road.
+Its repeat spans 512 world units at the existing texel density. Desert and Cityscape blend in a rotated second sample of the same water
+cell when unfrozen. All samples use world coordinates so the waves meet at
+tile boundaries. The water mask still follows the authored terrain. Light
+streaks use the existing pool below the road.
 
 Bridge rims extend 12 world units outward from the lane on the raised
 deck. The road keeps its original surface and markings. Approach textures
@@ -78,3 +79,35 @@ texture now uses a continuous, feathered density field for dust and tire smoke.
 Review using the local race preview's matched route-position captures; compare
 mobile day and wet night, and HD/4K camera coverage. Browser software rendering
 is a correctness diagnostic, not a Galaxy S25 frame-rate measurement.
+
+## Race detail and motion
+
+- Meadow places uneven groups of leaves and flowers into the existing eight
+  padded ground images. They sit below the road and terrain. These plants
+  have no colliders. The shore uses a sand texture under the shallows and
+  clusters of stones and reeds along the bank.
+- Harbor walls end at the water contour. A darker submerged band and a
+  translucent film leave the wave pattern visible at the quay. Frozen water
+  skips the extra wave sample, film and glints.
+- Race checkpoint strips and studs use the road, approach or deck height
+  directly below the timing gate. Vehicles pass above the strip. Fractional
+  gates on sloped approaches use the clearance at both ends of the segment.
+- Storm races use a lower beam opacity and shorter wet headlight reflections.
+  The night road shader compresses overlapping highlights together. Both
+  the clipped headlight mesh and the ordinary sprite get the same opacity.
+
+### Filtering and cost
+
+Only static power-of-two ground, scenery, sign and lamp textures opt into
+trilinear minification. The sampler is set once per uploaded texture and its
+previous WebGL binding is restored. Phaser retains the filter for context
+restoration. The packed road, terrain and bridge pages keep their filters and
+128 MiB budget. A 1024 × 1024 ground image or 2048 × 512 scenery sheet adds
+about 1.33 MiB of RGBA mip levels while resident. The two 256 × 256 textures
+add about 85 KiB each in mip levels. The sign sheet itself uses 256 KiB
+before filtering. The 2048 × 768 toy sheet keeps its original filtering.
+
+Compare the same seeded grid at a fixed frame interval. Check the player
+emblem when cars draw alongside, road visibility in headlight overlap,
+shoreline seams, and tree and grass shimmer while rotating. Check frame
+pacing, first-load latency and texture residency on physical Android.

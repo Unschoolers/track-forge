@@ -3,7 +3,12 @@
 The four vehicles are the same gameplay cars. This is strictly a visual redesign:
 no physics, collision bounds, car ratings, AI, replay format or multiplayer
 protocol changes. The shared race and flyover artwork renders at 88% of its
-authored size. Existing light, shadow, topper and ghost geometry is retained.
+authored size. The roof mount stays fixed. When another car is close to the antenna tip
+at the same elevation, the race renderer shortens the apparent mast and
+draws the selected ornament closer to its own roof. Its normal size and
+spring motion return continuously as the cars separate. This works for
+local opponents and Nearby racers. Finished opponents and replay ghosts
+do not displace the ornament. No identity or loadout changes are saved.
 
 - `src/assets/vehicles/` contains four individually generated, transparent,
   cropped WebP images (768 px wide, approximately 255 KiB combined). The blue

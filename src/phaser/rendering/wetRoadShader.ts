@@ -64,7 +64,7 @@ vec3 nightReflection(vec4 source, vec2 world, vec2 tangent, vec2 grain, float br
   vec2 across = vec2(-tangent.y, tangent.x);
   float along = abs(dot(delta, tangent)) / radius;
   float side = abs(dot(delta, across) + dot(grain, across) * 8.0) / radius;
-  float edge = 1.0 - smoothstep(.28, .87, along);
+  float edge = 1.0 - smoothstep(.24, .71, along);
   float width = mix(.20, .11, along);
   float spread = 1.0 - smoothstep(width * .38, width, side);
   float core = 1.0 - smoothstep(.014, width * .56, side);
@@ -139,6 +139,15 @@ ${lights}
 `
 }
 
+/** Roll off overlapping wet-night highlights without changing their hue.
+ * Daylight retains its existing light energy calculation. */
+function reflectionExposure(night: boolean): string {
+  return `
+  float peak = max(max(reflections.r, reflections.g), reflections.b);
+  ${night ? 'reflections /= 1.0 + .52 * peak;' : ''}
+  float lightEnergy = min(peak, 1.0);`
+}
+
 export function wetRoadFragment(high: boolean, lightCount: number, scenery = false, environment: TrackEnvironmentId = 'grass',
   { night = false, lampReflection = false }: { night?: boolean; lampReflection?: boolean } = {}): string {
   const day = DAY_WET_ROAD[environment]
@@ -196,9 +205,7 @@ export function wetRoadFragment(high: boolean, lightCount: number, scenery = fal
   reflections += ${lampReflectionTint(environment)} * lampEnergy * breakup;
   ` : ''}
   ${contributions}
-  // Preserve dry-road detail away from lights, but let illuminated wet patches
-  // carry stronger contrast rather than dimming all highlights equally.
-  float lightEnergy = clamp(max(max(reflections.r, reflections.g), reflections.b), 0.0, 1.0);
+  ${reflectionExposure(night)}
   vec3 reflectedBase = mix(dayReflection, nightBase, night);
   float sceneryWeight = 0.0;
   ${scenery ? `

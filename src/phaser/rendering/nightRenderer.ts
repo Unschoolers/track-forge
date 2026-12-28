@@ -15,7 +15,7 @@ import { buildHeadlightMesh, RACE_BEAM_SCALE, type HeadlightBlocker, type Headli
 // retain a lower exposure than the flyover without changing the shared texture.
 type NightStorm = Exclude<SurfaceWeathering, 'none'>
 
-const RACE_BEAM_ALPHA = { clear: 0.67, wet: 0.52, snow: 0.54 } as const
+const RACE_BEAM_ALPHA = { clear: 0.67, wet: 0.39, snow: 0.54 } as const
 const MIDPOINT = 0.5
 
 const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v5'
