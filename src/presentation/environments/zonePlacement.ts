@@ -1,13 +1,13 @@
 import { distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
-  compareZoneCells, MAX_ZONE_CELLS, MAX_ZONE_DENSITY, type SceneryZones,
-  ZONE_CELL_SIZE, zoneCellKey, type ZoneCell, type ZoneKind,
+  MAX_ZONE_DENSITY, type SceneryZones, ZONE_CELL_SIZE, type ZoneCell, type ZoneKind,
 } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { DistanceSample } from '@/domain/terrain/terrainDistanceLookup'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
-import { createGroundTileRandom } from './groundTexture'
+import { createGroundTileRandom, type WorldBounds } from './groundTexture'
+import { zoneCellIndex, type ZoneCellIndex } from './zoneCellIndex'
 import {
   allowsZoneSurface, authoredZoneObstacles, CROWD_ROAD_LIMIT, nearZoneShore, overlapsAuthoredZoneObstacle,
   ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup, type ZoneSurface,
@@ -133,6 +133,10 @@ const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
   'city-festival': { spacing: .41, surface: 'land', surfaceReach: .48, rotation: 0, priority: 0, gridAligned: true },
 }
 
+const ALL_ZONE_RULES = [...Object.values(ZONE_RULES).flat(), ...CITY_SPECTATORS]
+export const MAX_ZONE_ITEM_SIZE = Math.max(...ALL_ZONE_RULES.map(rule =>
+  rule.maxSize * (rule.feature === 'crowd' ? MAX_CROWD_GROWTH : 1)))
+
 function maxSpacingRadius(rules: readonly ZoneRule[]): number {
   return Math.max(...rules.map(rule => rule.maxSize * FEATURE_LAYOUTS[rule.feature].spacing))
 }
@@ -150,8 +154,8 @@ interface Candidate extends Vector2 {
   readonly densityRoll: number
 }
 
-function isZoneEdge(cell: ZoneCell, index: ReadonlyMap<string, ZoneKind>): boolean {
-  return CARDINAL_CELLS.some(offset => index.get(zoneCellKey(cell.x + offset.x, cell.y + offset.y)) !== cell.kind)
+function isZoneEdge(cell: ZoneCell, index: ZoneCellIndex): boolean {
+  return CARDINAL_CELLS.some(offset => index.kindAt(cell.x + offset.x, cell.y + offset.y) !== cell.kind)
 }
 
 function lotAllows(cell: ZoneCell, rule: ZoneRule): boolean {
@@ -235,12 +239,15 @@ function constrainCandidates(geometry: TrackGeometry, trees: readonly Vector2[],
 
 // Fit a larger group only after all positions have been decided. This keeps painted
 // anchors, nearby trees and rocks stable, even where there is no space to grow.
-function fitSpectators(winners: Candidate[], constrain: ReturnType<typeof constrainCandidates>, geometry: TrackGeometry, maxSpacing: number): ZoneItem[] {
-  if (!winners.some(({ item }) => item.feature === 'crowd')) return winners.map(candidate => candidate.item)
+function fitSpectators(
+  visible: readonly Candidate[], winners: readonly Candidate[], constrain: ReturnType<typeof constrainCandidates>,
+  geometry: TrackGeometry, maxSpacing: number,
+): ZoneItem[] {
+  if (!visible.some(({ item }) => item.feature === 'crowd')) return visible.map(candidate => candidate.item)
   const occupied = new ZonePointIndex<Candidate>()
   for (const winner of winners) occupied.add(winner)
   const sampleRoad = zoneRoadLookup(geometry.path)
-  return winners.map(candidate => {
+  return visible.map(candidate => {
     const { item, spacing } = candidate
     if (item.feature !== 'crowd') return item
     const limit = (sampleRoad(item).distance - ZONE_ROAD_CLEARANCE) / CROWD_ART_RADIUS
@@ -257,30 +264,68 @@ function fitSpectators(winners: Candidate[], constrain: ReturnType<typeof constr
   })
 }
 
-export function planZones(
-  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId = 'grass',
-): readonly ZoneItem[] {
-  if (zones.length === 0) return EMPTY_PLAN
-  const cells = zones.slice(0, MAX_ZONE_CELLS).sort(compareZoneCells)
-  const kindByCell = new Map(cells.map(cell => [zoneCellKey(cell.x, cell.y), cell.kind]))
-  const city = environmentId === 'cityscape'
-  const maxSpacing = city ? CITY_MAX_SPACING : MEADOW_MAX_SPACING
-  const constrain = constrainCandidates(geometry, trees, scenery, environmentId)
+function outset(bounds: WorldBounds, margin: number): WorldBounds {
+  return { left: bounds.left - margin, top: bounds.top - margin, right: bounds.right + margin, bottom: bounds.bottom + margin }
+}
+
+function inside({ x, y }: Vector2, bounds: WorldBounds | undefined): boolean {
+  return !bounds || (x >= bounds.left && y >= bounds.top && x <= bounds.right && y <= bounds.bottom)
+}
+
+function collectCandidates(
+  index: ZoneCellIndex, cells: Iterable<ZoneCell>, constrain: ReturnType<typeof constrainCandidates>, city: boolean,
+) {
   const nearby = new ZonePointIndex<Candidate>()
   const candidates: Candidate[] = []
   for (const cell of cells) {
-    const edge = isZoneEdge(cell, kindByCell)
+    const edge = isZoneEdge(cell, index)
     const rules = city && cell.kind === 'spectators' ? CITY_SPECTATORS : ZONE_RULES[cell.kind]
-    rules.forEach((rule, index) => {
-      const sample = makeCandidate(cell, rule, index, edge)
+    rules.forEach((rule, ruleIndex) => {
+      const sample = makeCandidate(cell, rule, ruleIndex, edge)
       const candidate = sample && constrain(sample)
       if (!candidate) return
       candidates.push(candidate)
       nearby.add(candidate)
     })
   }
-  // Compete against nearby candidates directly so moving a priority winner
-  // cannot start a chain of changes through otherwise untouched scenery.
-  const winners = candidates.filter(candidate => survivesLocalSpacing(candidate, nearby, maxSpacing))
-  return fitSpectators(winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
+  return { nearby, candidates }
+}
+
+export interface ZonePlacement {
+  itemsIn(bounds: WorldBounds): readonly ZoneItem[]
+  all(): readonly ZoneItem[]
+}
+
+function createZonePlanner(
+  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId,
+) {
+  const index = zoneCellIndex(zones)
+  const city = environmentId === 'cityscape'
+  const maxSpacing = city ? CITY_MAX_SPACING : MEADOW_MAX_SPACING
+  const winnerReach = maxSpacing + maxSpacing
+  const crowdNeighborReach = winnerReach * MAX_CROWD_GROWTH
+  const constrain = constrainCandidates(geometry, trees, scenery, environmentId)
+  return (bounds?: WorldBounds): readonly ZoneItem[] => {
+    // An item competes only with nearby candidates. Crowd scaling additionally
+    // queries nearby winners, whose own placement needs a second margin.
+    const winnerBounds = bounds && outset(bounds, crowdNeighborReach)
+    const cells = winnerBounds ? index.inBounds(outset(winnerBounds, winnerReach)) : index.cells
+    const { nearby, candidates } = collectCandidates(index, cells, constrain, city)
+    const winners = candidates.filter(candidate => inside(candidate, winnerBounds) && survivesLocalSpacing(candidate, nearby, maxSpacing))
+    const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
+    return fitSpectators(visible, winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
+  }
+}
+
+export function createZonePlacement(
+  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId = 'grass',
+): ZonePlacement {
+  const plan = createZonePlanner(zones, geometry, trees, scenery, environmentId)
+  return { itemsIn: plan, all: () => plan() }
+}
+
+export function planZones(
+  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId = 'grass',
+): readonly ZoneItem[] {
+  return zones.length ? createZonePlacement(zones, geometry, trees, scenery, environmentId).all() : EMPTY_PLAN
 }

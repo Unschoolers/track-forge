@@ -106,7 +106,7 @@ export const EXPAND_TEXTURE_BOUNDS_REJECTION: EditorCommandRejection = {
 
 export const ZONE_CAPACITY_REJECTION: EditorCommandRejection = {
   code: 'zone-capacity',
-  message: 'Zone area full. Paint over existing cells or erase some area first.',
+  message: 'Zone capacity reached. New cells are skipped; existing paint is kept.',
 }
 
 export const ZONE_BOUNDS_REJECTION: EditorCommandRejection = {

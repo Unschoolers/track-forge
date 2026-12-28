@@ -1,5 +1,9 @@
+import { connectedZoneAt } from '@/domain/editor/zoneSelection'
+import type { Vector2 } from '@/domain/geometry/vector2'
 import { ZONE_CELL_SIZE, type SceneryZones } from '@/domain/track/sceneryZones'
 import type Phaser from 'phaser'
+import type { WorldBounds } from '@/presentation/environments/groundTexture'
+import { zoneCellIndex } from '@/presentation/environments/zoneCellIndex'
 import type { TextureBrushCursor } from '@/phaser/input/editorTextureInput'
 
 const BRUSH_OUTLINE = 0x202120
@@ -41,18 +45,30 @@ export function renderTextureBrushCursor(
 
 const MASK_ALPHA = 0.12
 const SELECTED_ALPHA = 0.45
+const selections = new WeakMap<SceneryZones, { anchor: Vector2; cells: SceneryZones }>()
+
+export function zoneMaskSelection(zones: SceneryZones, anchor: Vector2 | null | undefined): SceneryZones | undefined {
+  if (!anchor) return
+  const cached = selections.get(zones)
+  if (cached?.anchor.x === anchor.x && cached.anchor.y === anchor.y) return cached.cells
+  const cells = connectedZoneAt(zones, anchor)
+  selections.set(zones, { anchor, cells })
+  return cells
+}
 
 /** Suitability can change with later terrain or road edits. Reveal dormant cells during
  * a stroke and when erasing so every saved part of the mask remains discoverable. */
-export function renderZoneMask(graphics: Phaser.GameObjects.Graphics, cells: SceneryZones | undefined, selection?: SceneryZones): void {
+export function renderZoneMask(
+  graphics: Phaser.GameObjects.Graphics, cells: SceneryZones | undefined, bounds: WorldBounds, selection?: SceneryZones,
+): void {
   if (!cells) return
-  for (const { x, y, kind } of cells) {
+  for (const { x, y, kind } of zoneCellIndex(cells).inBounds(bounds)) {
     graphics.fillStyle(ZONE_BRUSH_COLORS[kind], MASK_ALPHA)
     graphics.fillRect(x * ZONE_CELL_SIZE, y * ZONE_CELL_SIZE, ZONE_CELL_SIZE, ZONE_CELL_SIZE)
   }
   if (!selection?.length) return
   graphics.fillStyle(0xffcf75, SELECTED_ALPHA)
-  for (const { x, y } of selection) {
+  for (const { x, y } of zoneCellIndex(selection).inBounds(bounds)) {
     graphics.fillRect(x * ZONE_CELL_SIZE, y * ZONE_CELL_SIZE, ZONE_CELL_SIZE, ZONE_CELL_SIZE)
   }
 }

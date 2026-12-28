@@ -90,8 +90,8 @@ describe('zone presentation contracts', () => {
       ...track, sceneryZones: cells,
       cityscapeAppearance: { sceneryZones: city },
     }
-    const meadow = requireFixture(prepareSceneryZones(painted, geometry))
-    const district = requireFixture(prepareSceneryZones({ ...painted, environmentId: 'cityscape' }, geometry))
+    const meadow = requireFixture(prepareSceneryZones(painted, geometry)).all()
+    const district = requireFixture(prepareSceneryZones({ ...painted, environmentId: 'cityscape' }, geometry)).all()
     expect(meadow.every(item => item.kind === 'rocky')).toBe(true)
     expect(district.length).toBeGreaterThan(0)
     expect(district.every(item => item.kind === 'city-industrial')).toBe(true)
@@ -116,22 +116,23 @@ describe('zone presentation contracts', () => {
     }
     expect(getSceneryBitmap).not.toHaveBeenCalled()
     expect(drawZoneArt).not.toHaveBeenCalled()
-    expect(prepareSceneryZones(painted, geometry)).toEqual(prepareSceneryZones(track, geometry, cells))
+    expect(prepareSceneryZones(painted, geometry)?.all()).toEqual(prepareSceneryZones(track, geometry, cells)?.all())
     const painter = requireFixture(createFlyoverZones(painted, geometry, false))
-    painter(createArtCanvas(1).context, () => false)
+    painter(createArtCanvas(1).context, { centerX: 0, centerY: 0, width: 1, height: 1, zoom: 1, rotation: 0 })
     expect(getSceneryBitmap).not.toHaveBeenCalled()
     expect(drawZoneArt).not.toHaveBeenCalled()
   })
 
   it('draws the current shared cutout after cache eviction', () => {
     const painted = { ...track, sceneryZones: cells }
-    const item = requireFixture(prepareSceneryZones(painted, geometry)?.[0])
+    const item = requireFixture(prepareSceneryZones(painted, geometry)?.all()[0])
     const painter = requireFixture(createFlyoverZones(painted, geometry, false))
     const canvas = createArtCanvas(1)
-    const visible = (x: number, y: number) => x === item.x && y === item.y
+    const view = { centerX: item.x, centerY: item.y, width: 1, height: 1, zoom: 1, rotation: 0 }
     const original = createZoneStamp(item, false, 0)
-    painter(canvas.context, visible)
-    expect(context.drawImage.mock.lastCall?.[0]).toBe(original)
+    context.drawImage.mockClear()
+    painter(canvas.context, view)
+    expect(context.drawImage.mock.calls.some(([image]) => image === original)).toBe(true)
 
     // Across four variants and four frames, four distinct baked orientations
     // of the largest cutout push the original past the shared cache budget.
@@ -144,7 +145,9 @@ describe('zone presentation contracts', () => {
     }
     const regenerated = createZoneStamp(item, false, 0)
     expect(regenerated).not.toBe(original)
-    painter(canvas.context, visible)
-    expect(context.drawImage.mock.lastCall?.[0]).toBe(regenerated)
+    context.drawImage.mockClear()
+    painter(canvas.context, view)
+    expect(context.drawImage.mock.calls.some(([image]) => image === regenerated)).toBe(true)
+    expect(context.drawImage.mock.calls.some(([image]) => image === original)).toBe(false)
   })
 })

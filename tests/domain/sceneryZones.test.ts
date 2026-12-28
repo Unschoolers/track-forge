@@ -44,20 +44,38 @@ describe('scenery zone strokes', () => {
     expect(base).toEqual([zone, other])
   })
 
-  it('discards all preview changes when a later sample crosses bounds or exceeds capacity', () => {
+  it('keeps accepted painting and skips only new cells after reaching capacity', () => {
     const full = Array.from({ length: MAX_ZONE_CELLS }, (_, x) => ({ ...zone, x }))
     const paint = new ZoneStroke({ ...brush, kind: 'spectators' }, full)
     paint.add({ x: 16, y: 16 })
     expect(paint.preview()?.[0]?.kind).toBe('spectators')
     expect(paint.add({ x: -16, y: 16 })).toBe('capacity')
-    expect(paint.preview()).toBeUndefined()
+    expect(paint.preview()).toHaveLength(MAX_ZONE_CELLS)
+    expect(paint.preview()?.[0]?.kind).toBe('spectators')
     expect(paint.add({ x: 16, y: 16 })).toBe('capacity')
     expect(full[0]?.kind).toBe('forest')
+
+    const almostFull = Array.from({ length: MAX_ZONE_CELLS - 1 }, (_, x) => ({ ...zone, x }))
+    const clipped = new ZoneStroke({ ...brush, kind: 'spectators' }, almostFull)
+    clipped.add({ x: 16, y: 16 })
+    expect(clipped.add({ x: -16, y: 16 })).toBeUndefined()
+    expect(clipped.add({ x: -48, y: 16 })).toBe('capacity')
+    expect(clipped.preview()).toHaveLength(MAX_ZONE_CELLS)
+    expect(clipped.preview()?.[0]).toEqual({ ...zone, x: -1, kind: 'spectators' })
 
     const boundary = new ZoneStroke(brush, [])
     boundary.add({ x: 16, y: 16 })
     expect(boundary.add({ x: ZONE_WORLD_LIMIT, y: 16 })).toBe('bounds')
     expect(boundary.preview()).toBeUndefined()
+  })
+
+  it('repaints covered existing cells without scanning a sparse sweep after capacity', () => {
+    const full = Array.from({ length: MAX_ZONE_CELLS }, (_, x) => ({ ...zone, x }))
+    const paint = new ZoneStroke({ ...brush, kind: 'spectators' }, full)
+    paint.add({ x: -16, y: 16 })
+    expect(paint.add({ x: (MAX_ZONE_CELLS - 1) * ZONE_CELL_SIZE + 16, y: 16 })).toBe('capacity')
+    expect(paint.preview()).toHaveLength(MAX_ZONE_CELLS)
+    expect(paint.preview()?.every(cell => cell.kind === 'spectators')).toBe(true)
   })
 })
 

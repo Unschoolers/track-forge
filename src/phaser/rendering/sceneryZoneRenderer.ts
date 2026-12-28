@@ -1,16 +1,18 @@
 import type Phaser from 'phaser'
+import { ZONE_WORLD_LIMIT, zoneCellKey } from '@/domain/track/sceneryZones'
 import type { GroundViewport, WorldBounds } from '@/presentation/environments/groundTexture'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { drawZoneArt } from '@/presentation/environments/zoneArt'
 import { ZONE_ANIMATION_FRAMES } from '@/presentation/environments/zoneMotion'
-import type { ZoneItem } from '@/presentation/environments/zonePlacement'
+import type { ZoneItem, ZonePlacement } from '@/presentation/environments/zonePlacement'
 import { zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
+import { sameZoneWindow, ZONE_CHUNK_SIZE, zoneChunkWindow, zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 import { terrainChunkVisible } from './raceTerrainChunks'
 import { raceBoundsVisibility } from './raceTileVisibility'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import {
   bakeZoneChunk, chooseZoneChunkDivisor, planZoneChunks,
-  type ZoneChunk, ZONE_CHUNK_GUTTER, zoneChunkTextureBounds, zoneStampBounds,
+  type ZoneChunk, ZONE_CHUNK_GUTTER, zoneChunkTextureBounds,
 } from './sceneryZoneRendererChunks'
 
 const ANIMATION_FRAME_MS = 180
@@ -23,17 +25,20 @@ const ANIMATION_PADDING = 2
 const ANIMATION_STRIDE = ANIMATION_SIZE + ANIMATION_PADDING
 const ATLAS_COLUMNS = 6
 const CHUNK_FRAME = 'zone'
+const CROWD_DEPTH_OFFSET = 0.125
+const CROWD_DEPTH_BASE = WORLD_RENDER_DEPTH.environmentScenery + CROWD_DEPTH_OFFSET
 const HALF = 0.5
 let nextRenderer = 0
 
 type ZoneCamera = Pick<Phaser.Cameras.Scene2D.Camera, 'scrollX' | 'scrollY' | 'width' | 'height' | 'zoom'>
 
 interface ZoneSprite {
-  readonly visible: boolean
+  setTexture(key: string, frame: string): ZoneSprite
+  setPosition(x: number, y: number): ZoneSprite
+  setVisible(visible: boolean): ZoneSprite
   setDisplaySize(width: number, height: number): ZoneSprite
   setRotation(rotation: number): ZoneSprite
   setDepth(depth: number): ZoneSprite
-  setVisible(visible: boolean): unknown
   setFrame(frame: string, updateSize: boolean, updateOrigin: boolean): unknown
   destroy(): void
 }
@@ -52,7 +57,7 @@ interface ChunkImage {
   readonly key: string
   readonly signature: string
   readonly bounds: WorldBounds
-  readonly image: ZoneSprite
+  image?: ZoneSprite
 }
 
 interface AnimatedImage {
@@ -105,49 +110,75 @@ function cameraViewport(camera: ZoneCamera): GroundViewport {
   return { centerX: scrollX + width * HALF, centerY: scrollY + height * HALF, width, height, zoom, rotation }
 }
 
-function setZoneVisibility(window: WorldBounds, object: Pick<ChunkImage, 'image' | 'bounds'>): void {
-  const { image, bounds } = object
-  const visible = terrainChunkVisible(bounds, window)
-  if (visible !== image.visible) image.setVisible(visible)
+function* tileKeys({ left, right, top, bottom }: WorldBounds): Iterable<string> {
+  if (![left, right, top, bottom].every(Number.isFinite)) return
+  for (let y = top / ZONE_CHUNK_SIZE; y < bottom / ZONE_CHUNK_SIZE; y++) {
+    for (let x = left / ZONE_CHUNK_SIZE; x < right / ZONE_CHUNK_SIZE; x++) yield zoneCellKey(x, y)
+  }
+}
+
+function crowdTiles(items: readonly ZoneItem[]): Map<string, ZoneItem[]> {
+  const tiles = new Map<string, ZoneItem[]>()
+  for (const item of items) {
+    const id = zoneCellKey(Math.floor(item.x / ZONE_CHUNK_SIZE), Math.floor(item.y / ZONE_CHUNK_SIZE))
+    const tile = tiles.get(id)
+    if (tile) tile.push(item)
+    else tiles.set(id, [item])
+  }
+  return tiles
 }
 
 export class SceneryZoneRenderer {
   private readonly prefix = `scenery-zone-${++nextRenderer}`
   private readonly chunks = new Map<string, ChunkImage>()
-  private readonly animations: AnimatedImage[] = []
+  private activeChunks = new Set<ChunkImage>()
+  private readonly spareChunks: ZoneSprite[] = []
+  private readonly animations = new Map<ZoneItem, AnimatedImage>()
+  private crowdByTile = new Map<string, ZoneItem[]>()
   private animationTexture: string | undefined
-  private source: readonly ZoneItem[] | undefined
+  private source: readonly ZoneItem[] | Pick<ZonePlacement, 'itemsIn'> | undefined
   private night = false
   private animate = false
   private tick = -1
-  private visibleWindow: WorldBounds | undefined
+  private renderedWindow: WorldBounds | undefined
 
   constructor(private readonly scene: ZoneScene) {}
 
+  /** Bake every race tile before the countdown so driving only binds ready artwork. */
   render(items: readonly ZoneItem[], night: boolean, animate: boolean): void {
     if (this.source === items && this.night === night && this.animate === animate) return
     this.source = undefined
-    const window = this.visibleWindow
-    this.visibleWindow = undefined
-    const moving = animate ? items.filter(item => item.feature === 'crowd') : []
-    const statics = moving.length ? items.filter(item => item.feature !== 'crowd') : items
-    this.renderChunks(statics, night)
-    this.clearAnimations()
-    if (moving.length) this.renderAnimations(moving, night)
-    if (window) this.updateWindow(window)
-    this.source = items
     this.night = night
     this.animate = animate
+    this.renderedWindow = undefined
+    const moving = animate ? items.filter(item => item.feature === 'crowd') : []
+    this.renderChunks(planZoneChunks(moving.length ? items.filter(item => item.feature !== 'crowd') : items))
+    this.clearAnimations()
+    if (moving.length) this.prepareAnimations(moving)
+    this.source = items
+  }
+
+  /** Editor changes bake only intersecting tiles. A pan does not rethink the full track. */
+  renderPlacement(source: Pick<ZonePlacement, 'itemsIn'>, night: boolean, window: WorldBounds): void {
+    const tiles = zoneChunkWindow(window)
+    if (this.source === source && this.night === night && sameZoneWindow(this.renderedWindow, tiles)) return
+    const items = source.itemsIn(zoneItemWindow(tiles))
+    this.night = night
+    this.renderChunks(planZoneChunks(items, tiles))
+    this.bindChunks(new Set(this.chunks.values()))
+    this.source = source
+    this.renderedWindow = tiles
   }
 
   update(elapsedMs: number): void {
-    if (this.animations.length === 0 || !Number.isFinite(elapsedMs)) return
+    if (!this.animate || !Number.isFinite(elapsedMs)) return
     const tick = Math.floor(Math.max(0, elapsedMs) / ANIMATION_FRAME_MS)
     if (tick === this.tick) return
     this.tick = tick
+    if (!this.animations.size) return
     const visible = raceBoundsVisibility(cameraViewport(this.scene.cameras.main))
-    for (const sprite of this.animations) {
-      if (!sprite.image.visible || !visible(sprite.bounds)) continue
+    for (const sprite of this.animations.values()) {
+      if (!visible(sprite.bounds)) continue
       const frame = frameAt(sprite.item.phase, tick)
       if (sprite.frame === frame) continue
       sprite.image.setFrame(crowdFrameKey(sprite.item.variant, frame), false, false)
@@ -157,79 +188,128 @@ export class SceneryZoneRenderer {
 
   destroy(): void {
     for (const [id, chunk] of this.chunks) this.removeChunk(id, chunk)
+    this.activeChunks.clear()
+    for (const sprite of this.spareChunks.splice(0)) sprite.destroy()
     this.clearAnimations()
     this.source = undefined
-    this.visibleWindow = undefined
+    this.renderedWindow = undefined
   }
 
   /** Share the race's padded, rotation-aware terrain window. */
   updateWindow(window: WorldBounds): void {
-    const previous = this.visibleWindow
-    if (previous && previous.left === window.left && previous.right === window.right &&
-      previous.top === window.top && previous.bottom === window.bottom) return
-    this.visibleWindow = window
-    for (const chunk of this.chunks.values()) setZoneVisibility(window, chunk)
-    for (const sprite of this.animations) setZoneVisibility(window, sprite)
+    if (sameZoneWindow(this.renderedWindow, window)) return
+    const visible = new Set<ChunkImage>()
+    for (const key of tileKeys(zoneChunkWindow(window))) {
+      const chunk = this.chunks.get(key)
+      if (chunk && terrainChunkVisible(chunk.bounds, window)) visible.add(chunk)
+    }
+    this.bindChunks(visible)
+    this.bindAnimations(window)
+    this.renderedWindow = window
   }
 
-  private renderChunks(items: readonly ZoneItem[], night: boolean): void {
-    const plan = planZoneChunks(items)
+  private bindChunks(visible: Set<ChunkImage>): void {
+    for (const chunk of this.activeChunks) {
+      if (visible.has(chunk)) continue
+      if (!chunk.image) continue
+      this.spareChunks.push(chunk.image.setVisible(false))
+      delete chunk.image
+    }
+    for (const chunk of visible) {
+      chunk.image ??= this.createChunkImage(chunk)
+    }
+    this.activeChunks = visible
+  }
+
+  private renderChunks(plan: ReadonlyMap<string, ZoneChunk>): void {
     const divisor = chooseZoneChunkDivisor(plan)
-    const signatures = new Map([...plan].map(([id, chunk]) => [id, chunkSignature(chunk, divisor, night)]))
+    const signatures = new Map([...plan].map(([id, chunk]) => [id, chunkSignature(chunk, divisor, this.night)]))
     for (const [id, chunk] of this.chunks) {
       if (chunk.signature !== signatures.get(id)) this.removeChunk(id, chunk)
     }
     for (const [id, chunk] of plan) {
       const signature = signatures.get(id)
-      if (signature !== undefined && !this.chunks.has(id)) this.renderChunk(id, signature, chunk, divisor, night)
+      if (signature !== undefined && !this.chunks.has(id)) this.renderChunk(id, signature, chunk, divisor)
     }
   }
 
-  private renderChunk(id: string, signature: string, chunk: ZoneChunk, divisor: number, night: boolean): void {
+  private renderChunk(id: string, signature: string, chunk: ZoneChunk, divisor: number): void {
     const bounds = zoneChunkTextureBounds(chunk.bounds, divisor)
-    const canvas = bakeZoneChunk(chunk, bounds, divisor, night)
+    const canvas = bakeZoneChunk(chunk, bounds, divisor, this.night)
     const key = `${this.prefix}:${id}`
     const texture = this.scene.textures.create(key, canvas)
     if (!texture) throw new Error(`Could not register scenery zone tile ${id}`)
     const w = bounds.right - bounds.left
     const h = bounds.bottom - bounds.top
-    let image: ZoneSprite | undefined
     try {
       if (!texture.add(CHUNK_FRAME, 0, ZONE_CHUNK_GUTTER, ZONE_CHUNK_GUTTER, Math.round(w / divisor), Math.round(h / divisor))) {
         throw new Error(`Could not register scenery zone tile frame ${id}`)
       }
-      image = this.scene.add.image(bounds.left + w * HALF, bounds.top + h * HALF, key, CHUNK_FRAME)
-      image.setDisplaySize(w, h).setDepth(WORLD_RENDER_DEPTH.environmentScenery)
-      this.chunks.set(id, { key, signature, image, bounds })
+      this.chunks.set(id, { key, signature, bounds })
     } catch (error) {
-      image?.destroy()
       this.scene.textures.remove(key)
       throw error
     }
   }
 
+  private createChunkImage({ key, bounds }: ChunkImage): ZoneSprite {
+    const w = bounds.right - bounds.left
+    const h = bounds.bottom - bounds.top
+    const x = bounds.left + w * HALF
+    const y = bounds.top + h * HALF
+    const spare = this.spareChunks.pop()
+    const image = spare
+      ? spare.setTexture(key, CHUNK_FRAME).setPosition(x, y)
+      : this.scene.add.image(x, y, key, CHUNK_FRAME).setDepth(WORLD_RENDER_DEPTH.environmentScenery)
+    return image.setDisplaySize(w, h).setVisible(true)
+  }
+
   private removeChunk(id: string, chunk: ChunkImage): void {
-    chunk.image.destroy()
+    this.activeChunks.delete(chunk)
+    chunk.image?.destroy()
     this.scene.textures.remove(chunk.key)
     this.chunks.delete(id)
   }
 
-  private renderAnimations(items: readonly ZoneItem[], night: boolean): void {
+  private prepareAnimations(items: readonly ZoneItem[]): void {
     const key = `${this.prefix}:motion`
-    zoneAnimationAtlas(this.scene, key, items, night)
+    zoneAnimationAtlas(this.scene, key, items, this.night)
     this.animationTexture = key
-    for (const item of items) {
-      const size = item.size * ANIMATION_SPRITE_SCALE
-      const frame = frameAt(item.phase, 0)
-      const image = this.scene.add.image(item.x, item.y, key, crowdFrameKey(item.variant, frame))
-        .setDisplaySize(size, size).setRotation(zoneSpriteRotation(item)).setDepth(WORLD_RENDER_DEPTH.environmentScenery)
-      this.animations.push({ bounds: zoneStampBounds(item), image, item, frame })
+    this.crowdByTile = crowdTiles(items)
+  }
+
+  private bindAnimations(window: WorldBounds): void {
+    const key = this.animationTexture
+    if (!key) return
+    const wanted = new Set<ZoneItem>()
+    for (const id of tileKeys(zoneChunkWindow(zoneItemWindow(window)))) {
+      for (const item of this.crowdByTile.get(id) ?? []) {
+        if (terrainChunkVisible(zoneStampBounds(item), window)) wanted.add(item)
+      }
+    }
+    for (const [item, sprite] of this.animations) {
+      if (wanted.has(item)) continue
+      sprite.image.destroy()
+      this.animations.delete(item)
+    }
+    for (const item of wanted) {
+      if (!this.animations.has(item)) this.animations.set(item, this.createAnimation(key, item))
     }
   }
 
+  private createAnimation(key: string, item: ZoneItem): AnimatedImage {
+    const size = item.size * ANIMATION_SPRITE_SCALE
+    const frame = frameAt(item.phase, Math.max(0, this.tick))
+    const depth = CROWD_DEPTH_BASE + item.y / ZONE_WORLD_LIMIT * CROWD_DEPTH_OFFSET
+    const image = this.scene.add.image(item.x, item.y, key, crowdFrameKey(item.variant, frame))
+      .setDisplaySize(size, size).setRotation(zoneSpriteRotation(item)).setDepth(depth)
+    return { bounds: zoneStampBounds(item), image, item, frame }
+  }
+
   private clearAnimations(): void {
-    for (const sprite of this.animations) sprite.image.destroy()
-    this.animations.length = 0
+    for (const sprite of this.animations.values()) sprite.image.destroy()
+    this.animations.clear()
+    this.crowdByTile.clear()
     if (this.animationTexture) this.scene.textures.remove(this.animationTexture)
     this.animationTexture = undefined
     this.tick = -1

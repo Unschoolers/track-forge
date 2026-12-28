@@ -131,6 +131,21 @@ describe('scenery copy brush input', () => {
   })
 })
 
+describe('Scenery over painted zones', () => {
+  it('places a manual prop on a painted cell without removing its zone or using zone capacity', () => {
+    const sceneryZones = [{ x: 3, y: 3, kind: 'forest', density: 100, seed: 7 }] as const
+    const brush = sceneryEditor(createEditorState([], [], undefined, undefined, { sceneryZones }))
+    brush.edit({ type: 'set-editor-scenery', choice: 'grass-boulder' })
+    brush.tap(112, 112)
+    expect(brush.editor().scenery).toMatchObject([{ kind: 'grass-boulder', x: 112, y: 112 }])
+    expect(brush.editor().sceneryZones).toEqual(sceneryZones)
+    expect(brush.onRejected).not.toHaveBeenCalled()
+    brush.dispatch({ type: 'undo' })
+    expect(brush.editor().scenery).toEqual([])
+    expect(brush.editor().sceneryZones).toEqual(sceneryZones)
+  })
+})
+
 describe('Random scenery brush input', () => {
   it('authors a natural transform only when adding a new Random placement', () => {
     const brush = sceneryEditor(createEditorState())

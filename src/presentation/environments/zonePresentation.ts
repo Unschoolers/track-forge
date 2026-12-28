@@ -3,8 +3,11 @@ import type { Track } from '@/domain/model'
 import { supportsSceneryZones, type SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import { planZones } from './zonePlacement'
+import { groundViewportBounds, type GroundViewport, type WorldBounds } from './groundTexture'
+import { createZonePlacement, type ZoneItem } from './zonePlacement'
 import { createZoneStamp, zoneSpriteRotation, ZONE_STAMP_SCALE } from './zoneStamps'
+
+import { sameZoneWindow, zoneChunkWindow, zoneItemWindow, zoneStampBounds } from './zoneViewBounds'
 
 const HALF = 0.5
 
@@ -12,26 +15,39 @@ type ZoneSource = Pick<Track, 'environmentId' | 'sceneryZones' | 'cityscapeAppea
 
 /** Only the authored layer is persisted. Every view uses the same placement constraints. */
 export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = activeSceneryZones(track)) {
-  if (!zones?.length || !supportsSceneryZones(normalizeTrackEnvironmentId(track.environmentId))) return
-  return planZones(zones, geometry, track.trees, track.scenery ?? [], normalizeTrackEnvironmentId(track.environmentId))
+  const environmentId = normalizeTrackEnvironmentId(track.environmentId)
+  if (!zones?.length || !supportsSceneryZones(environmentId)) return
+  return createZonePlacement(zones, geometry, track.trees, track.scenery ?? [], environmentId)
+}
+
+function drawFlyoverZone(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
+  const width = ZONE_STAMP_SCALE * item.size
+  const stamp = createZoneStamp(item, night, 0)
+  ctx.save()
+  ctx.translate(item.x, item.y)
+  ctx.rotate(zoneSpriteRotation(item))
+  ctx.drawImage(stamp, -width * HALF, -width * HALF, width, width)
+  ctx.restore()
+}
+
+function intersects(first: WorldBounds, second: WorldBounds): boolean {
+  return first.left <= second.right && first.right >= second.left && first.top <= second.bottom && first.bottom >= second.top
 }
 
 export function createFlyoverZones(track: Track, geometry: TrackGeometry, night: boolean) {
-  const items = prepareSceneryZones(track, geometry)
-  if (!items?.length) return
-  const prepared = items.map(item => ({
-    item, width: ZONE_STAMP_SCALE * item.size, rotation: zoneSpriteRotation(item),
-  }))
-  return (ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean) => {
-    for (const { item, width, rotation } of prepared) {
-      if (!visible(item.x, item.y)) continue
-      // Resolve cutouts through the shared cache without retaining evicted canvases.
-      const stamp = createZoneStamp(item, night, 0)
-      ctx.save()
-      ctx.translate(item.x, item.y)
-      ctx.rotate(rotation)
-      ctx.drawImage(stamp, -width * HALF, -width * HALF, width, width)
-      ctx.restore()
+  const placement = prepareSceneryZones(track, geometry)
+  if (!placement) return
+  let previous: WorldBounds | undefined
+  let prepared: { item: ZoneItem; bounds: WorldBounds }[] = []
+  return (ctx: CanvasRenderingContext2D, viewport: GroundViewport) => {
+    const bounds = groundViewportBounds(viewport)
+    const window = zoneChunkWindow(bounds)
+    if (!sameZoneWindow(previous, window)) {
+      prepared = placement.itemsIn(zoneItemWindow(window)).map(item => ({ item, bounds: zoneStampBounds(item) }))
+      previous = window
+    }
+    for (const { item, bounds: stampBounds } of prepared) {
+      if (intersects(stampBounds, bounds)) drawFlyoverZone(ctx, item, night)
     }
   }
 }

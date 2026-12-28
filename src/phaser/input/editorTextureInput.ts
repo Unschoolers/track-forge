@@ -43,6 +43,7 @@ export class EditorTextureInput {
   private pointer: PointerSample | undefined
   private selectionStart: PointerSample | undefined
   private rejected = false
+  private capacityNotified = false
 
   constructor(
     private readonly dependencies: EditorTextureInputDependencies,
@@ -53,6 +54,7 @@ export class EditorTextureInput {
     const brush = this.brush()
     if (!brush) return
     this.rejected = false
+    this.capacityNotified = false
     if ('kind' in brush && this.dependencies.zoneEditMode?.()) {
       this.selectionStart = pointer
       this.hover(pointer)
@@ -71,6 +73,14 @@ export class EditorTextureInput {
     if (!draft) return
     const rejection = draft.stroke.add(this.worldPosition(pointer))
     if (rejection) {
+      if (draft.tool === 'zone' && rejection === 'capacity') {
+        this.rejected = true
+        if (!this.capacityNotified) {
+          this.capacityNotified = true
+          this.dependencies.onRejected?.(STROKE_REJECTIONS.zone.capacity)
+        }
+        return
+      }
       this.draft = undefined
       this.rejected = true
       this.dependencies.onRejected?.(STROKE_REJECTIONS[draft.tool][rejection])
@@ -108,6 +118,7 @@ export class EditorTextureInput {
   reset(): void {
     this.selectionStart = undefined
     this.rejected = false
+    this.capacityNotified = false
     this.draft = undefined
     this.clearCursor()
   }
