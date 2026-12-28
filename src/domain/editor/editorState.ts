@@ -37,7 +37,7 @@ import { materializeEditorRoadSections, splitSectionsChanged } from '@/domain/ed
 import { planTextureExpansion } from '@/domain/editor/textureExpansion'
 import { planZoneExpansion } from '@/domain/editor/zoneExpansion'
 import { AUTO_CHECKPOINT_POINT_INTERVAL, extendAutoRecoveryCheckpoints, resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
-import { toggleAuthoredCheckpoint, moveAuthoredCheckpoint } from '@/domain/editor/checkpointEdits'
+import { toggleAuthoredCheckpoint, moveAuthoredCheckpoint, relocateSplitCheckpoints } from '@/domain/editor/checkpointEdits'
 import {
   EMPTY_TERRAIN,
   paintTerrain,
@@ -443,20 +443,37 @@ function validateEditorChange(state: EditorState, next: EditorState, kind: Edito
   if (invalidRoadLength(state, next, kind)) {
     return { state, rejection: ROAD_LENGTH_REJECTION }
   }
-  const splitRejection = invalidRoadSplit(state, next, kind)
-  if (splitRejection) return { state, rejection: { code: 'invalid-split', message: splitRejection } }
-  return { state: next, rejection: null }
+  return validateSplitChange(state, next, kind)
 }
 
 const uncheckedSplitEdits = new Set<EditorCommand['type']>([
   'undo', 'redo', 'cancel-gesture', 'remove-split', 'paint-section-decoration', 'paint-point',
 ])
 
-function invalidRoadSplit(previous: EditorState, next: EditorState, kind: EditorCommand['type']): string | undefined {
-  if (next.splits.length === 0 || uncheckedSplitEdits.has(kind) || !splitInputsChanged(previous, next)) return undefined
+function rejectSplitEdit(state: EditorState, message: string): EditorCommandResult {
+  return { state, rejection: { code: 'invalid-split', message } }
+}
+
+function needsSplitValidation(previous: EditorState, next: EditorState, kind: EditorCommand['type']): boolean {
+  return next.splits.length > 0 && !uncheckedSplitEdits.has(kind) && splitInputsChanged(previous, next)
+}
+
+function validateSplitChange(previous: EditorState, next: EditorState, kind: EditorCommand['type']): EditorCommandResult {
+  if (!needsSplitValidation(previous, next, kind)) {
+    return { state: next, rejection: null }
+  }
   const path = buildRoadPath(next.points, next.terrain, undefined, next.routeKind, next.start?.reversed)
-  if (next.routeKind === 'circuit' && !path.closed) return 'Keep the circuit closed while it has a split.'
-  return changedAnchorSections(previous, next, path) ?? roadSplitValidationMessage(next, path)
+  if (next.routeKind === 'circuit' && !path.closed) {
+    return rejectSplitEdit(previous, 'Keep the circuit closed while it has a split.')
+  }
+  const changed = changedAnchorSections(previous, next, path)
+  if (changed) return rejectSplitEdit(previous, changed)
+  const added = kind === 'add-split' ? next.splits.at(-1) : undefined
+  const checkpoints = added ? relocateSplitCheckpoints(previous, path, added) : next.recoveryCheckpoints
+  if (!checkpoints) return rejectSplitEdit(previous, 'Leave room for the checkpoints after the split rejoins the road.')
+  const candidate = checkpoints === next.recoveryCheckpoints ? next : { ...next, recoveryCheckpoints: checkpoints }
+  const message = roadSplitValidationMessage(candidate, path)
+  return message ? rejectSplitEdit(previous, message) : { state: candidate, rejection: null }
 }
 
 function splitInputsChanged(previous: EditorState, next: EditorState): boolean {

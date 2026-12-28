@@ -22,8 +22,7 @@ interface SplitRoad {
 
 interface SplitDraft {
   readonly road: SplitRoad
-  readonly entry: EditorSplitHit
-  readonly reversed: boolean
+  readonly start: EditorSplitHit
   readonly rejectExit: (index: number) => string | undefined
   readonly maximumDraftPoints: number
   readonly points: readonly TrackPoint[]
@@ -106,7 +105,8 @@ export class EditorSplitInput {
     const stroke = this.splitStroke
     if (draft && stroke) return { points: stroke.previewPoints, target: stroke.target?.point, message: stroke.message }
     if (draft) return { points: draft.points, message: draft.message }
-    return this.selectedSplitPreview() ?? (this.splitMessage ? { points: [], message: this.splitMessage } : undefined)
+    if (this.selectedSplit) return this.selectedSplitPreview()
+    return this.splitMessage ? { points: [], message: this.splitMessage } : undefined
   }
 
   private selectPreview(): EditorSplitPreview | undefined {
@@ -121,7 +121,11 @@ export class EditorSplitInput {
     const handle = this.splitHandles().find(handle => handle.id === split.id)
     if (!handle) return undefined
     const alternate = this.splitHandleCache?.path.splits?.find(record => record.id === split.id)
-    return { points: alternate?.path.points ?? [handle.entry, ...split.interior, handle.exit], selectedId: split.id }
+    return {
+      points: alternate?.path.points ?? [handle.entry, ...split.interior, handle.exit],
+      selectedId: split.id,
+      message: this.splitMessage,
+    }
   }
 
   splitHandles(): readonly EditorSplitHandle[] {
@@ -143,6 +147,7 @@ export class EditorSplitInput {
     if (this.selectedSplit === undefined) return
     this.dependencies.dispatch({ type: 'remove-split', id: this.selectedSplit })
     this.selectedSplit = undefined
+    this.splitMessage = undefined
   }
 
   private splitRoad(): SplitRoad | undefined {
@@ -166,7 +171,7 @@ export class EditorSplitInput {
     }
     const last = draft.points.at(-1)
     if (!last || distance(last, this.worldPosition(pointer)) > editorSplitSnapRadius(this.dependencies.camera.zoom)) {
-      this.splitDraft = { ...draft, message: 'Continue from the end of the dashed road.' }
+      this.splitDraft = { ...draft, message: draft.message ?? 'Continue from the end of the dashed road.' }
       return
     }
     this.splitStroke = { origin: pointer, points: [last], previewPoints: draft.points }
@@ -205,7 +210,7 @@ export class EditorSplitInput {
     const fixedEnd = end === 'entry' ? 'exit' : 'entry'
     this.anchorGesture = {
       split, end, road, origin: world, original: handle[end], fixed: handle[fixedEnd],
-      reject: splitExitRejection(state, road.path, resolveSplitAnchor(road.path, split[fixedEnd]), end === 'entry', split.id),
+      reject: splitExitRejection(state, road.path, resolveSplitAnchor(road.path, split[fixedEnd]), { end, id: split.id }),
     }
     return true
   }
@@ -335,32 +340,40 @@ export class EditorSplitInput {
     return selected
   }
 
-  private beginSplitDraft(editor: EditorState, road: SplitRoad, entry: EditorSplitHit): void {
+  private beginSplitDraft(editor: EditorState, road: SplitRoad, start: EditorSplitHit): void {
     const existingControls = editor.splits.reduce((count, split) => count + split.interior.length, editor.points.length)
     if (existingControls >= MAX_ROAD_CONTROLS) {
       this.splitMessage = SPLIT_CONTROL_LIMIT_MESSAGE
       return
     }
-    const reversed = editor.routeKind === 'circuit' && editor.start?.reversed === true
     this.splitDraft = {
-      road, entry, reversed, points: [entry.point],
+      road, start, points: [start.point],
       maximumDraftPoints: MAX_ROAD_CONTROLS - existingControls + 2,
-      rejectExit: splitExitRejection(editor, road.path, entry.index, reversed),
+      rejectExit: splitExitRejection(editor, road.path, start.index),
     }
   }
 
   private finishSplitStroke(draft: SplitDraft, stroke: SplitStroke, world: Vector2, pointer: PointerSample): void {
     if (stroke.points.length === 1 && distance(pointer, stroke.origin) < SPLIT_DRAG_SCREEN_PIXELS) return
-    const zoom = this.dependencies.camera.zoom
-    const target = stroke.target
-    if (target && distance(world, target.point) <= editorSplitSnapRadius(zoom)) {
-      const snapped = completeSplitStroke(draft.points, stroke.points, target.point, zoom, true)
-      const rejection = this.commitSplit(draft, target, snapped)
-      if (rejection === undefined) return
-      this.keepUnsnappedStroke(draft, stroke, world, rejection)
+    if (stroke.message === SPLIT_CONTROL_LIMIT_MESSAGE) {
+      this.keepUnsnappedStroke(draft, stroke, world, stroke.message)
       return
     }
-    this.keepUnsnappedStroke(draft, stroke, world, stroke.message ?? 'Continue drawing to a highlighted return.')
+    const zoom = this.dependencies.camera.zoom
+    const choice = draft.road.pick(world, zoom, draft.rejectExit, stroke.target?.index)
+    const target = choice && 'hit' in choice ? choice.hit : undefined
+    if (target && target.distance <= editorSplitSnapRadius(zoom)) {
+      this.finishSnappedStroke(draft, stroke, world, target, zoom)
+      return
+    }
+    const message = choice && 'message' in choice ? choice.message : stroke.message
+    this.keepUnsnappedStroke(draft, stroke, world, message ?? 'Continue drawing to a highlighted return.')
+  }
+
+  private finishSnappedStroke(draft: SplitDraft, stroke: SplitStroke, world: Vector2, target: EditorSplitHit, zoom: number): void {
+    const snapped = completeSplitStroke(draft.points, stroke.points, target.point, zoom, true)
+    const rejection = this.commitSplit(draft, target, snapped)
+    if (rejection !== undefined) this.keepUnsnappedStroke(draft, stroke, world, rejection)
   }
 
   private keepUnsnappedStroke(draft: SplitDraft, stroke: SplitStroke, world: Vector2, message: string): void {
@@ -375,26 +388,36 @@ export class EditorSplitInput {
   private commitSplit(draft: SplitDraft, target: EditorSplitHit, points: readonly TrackPoint[]): string | undefined {
     const state = this.dependencies.editor()
     if (state.points !== draft.road.controls) return 'The main road changed. Cancel this draft and start a new split.'
-    const first = splitAnchorAtSample(draft.road.path, draft.entry.index)
+    const first = splitAnchorAtSample(draft.road.path, draft.start.index)
     const second = splitAnchorAtSample(draft.road.path, target.index)
     if (!first || !second) return 'Choose a return on the main road.'
+    const reverseStroke = target.index < draft.start.index
     const interior = points.slice(1, -1)
     const split = {
       id: nextSplitId(state.splits),
-      entry: draft.reversed ? second : first,
-      exit: draft.reversed ? first : second,
-      interior: draft.reversed ? interior.reverse() : interior,
+      entry: reverseStroke ? second : first,
+      exit: reverseStroke ? first : second,
+      interior: reverseStroke ? interior.reverse() : interior,
     }
     const command = { type: 'add-split', split } as const
     this.splitDraft = undefined
     this.dependencies.dispatch(command)
-    if (this.dependencies.editor().splits.some(record => record.id === split.id)) {
+    const committed = this.dependencies.editor()
+    if (committed.splits.some(record => record.id === split.id)) {
       this.selectedSplit = split.id
+      this.splitMessage = movedCheckpointMessage(state.recoveryCheckpoints, committed.recoveryCheckpoints)
       return undefined
     }
     return applyEditorCommand(state, command).rejection?.message ?? 'Choose another return for this split.'
   }
 
+}
+
+function movedCheckpointMessage(before: readonly number[], after: readonly number[]): string | undefined {
+  if (before === after) return
+  const moved = before.filter(ratio => !after.includes(ratio)).length
+  if (moved === 1) return 'Checkpoint moved after the split.'
+  if (moved > 1) return 'Checkpoints moved after the split.'
 }
 
 function draggedPoint(gesture: { readonly origin: Vector2; readonly original: Vector2 }, world: Vector2): Vector2 {
@@ -438,16 +461,21 @@ function splitDepartureMessage(path: RoadPath, kind: EditorState['routeKind'], i
   if (sample.structure !== 'surface' || path.roadSurface.at(index).height > 0) return 'Start the split on level ground.'
 }
 
-function splitExitRejection(state: EditorState, path: RoadPath, entry: number, reversed: boolean, excludeId?: string) {
-  const existing = state.splits.filter(split => split.id !== excludeId)
+function splitExitRejection(
+  state: EditorState, path: RoadPath, fixed: number, moving?: { readonly end: 'entry' | 'exit'; readonly id: string },
+) {
+  const existing = state.splits.filter(split => split.id !== moving?.id)
     .map(split => ({ entry: resolveSplitAnchor(path, split.entry), exit: resolveSplitAnchor(path, split.exit) }))
+  // New splits can relocate bypassed gates on commit. Moving a junction preserves its gates.
+  const gates = moving ? state : { ...state, recoveryCheckpoints: [] }
   const reasons = new Map<number, string | undefined>()
-  return (exit: number): string | undefined => {
-    if (reasons.has(exit)) return reasons.get(exit)
-    const first = reversed ? exit : entry
-    const second = reversed ? entry : exit
-    const message = first >= second ? 'Rejoin after the split.' : splitIntervalRejection(state, path, first, second, existing)
-    reasons.set(exit, message)
+  return (index: number): string | undefined => {
+    if (reasons.has(index)) return reasons.get(index)
+    const before = moving ? moving.end === 'entry' : index < fixed
+    const first = before ? index : fixed
+    const second = before ? fixed : index
+    const message = splitIntervalRejection(gates, path, first, second, existing)
+    reasons.set(index, message)
     return message
   }
 }
@@ -455,6 +483,7 @@ function splitExitRejection(state: EditorState, path: RoadPath, entry: number, r
 function splitIntervalRejection(
   state: EditorState, path: RoadPath, first: number, second: number, existing: readonly { entry: number; exit: number }[],
 ): string | undefined {
+  if (first >= second) return 'Rejoin after the split.'
   const firstPoint = path.points[first]
   const secondPoint = path.points[second]
   if (!firstPoint || !secondPoint || secondPoint.distance - firstPoint.distance < ROAD_GEOMETRY.surfaceWidth) return 'Rejoin farther along the road.'
