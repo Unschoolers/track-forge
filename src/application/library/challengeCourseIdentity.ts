@@ -18,18 +18,15 @@ function withoutVariant<T extends SceneryTransform>({ variant: _variant, ...item
   return item
 }
 
-function courseLayout(track: Track, includeVariants: boolean): string | undefined {
+// Preserve the established course ID across clients that do and don't store
+// variants. All prior layout fields, including scale and rotation, still count.
+export function challengeCourseLayout(track: Track): string | undefined {
   const normalized = decodeTrack(track, 0)
   if (!normalized) return undefined
   const { points, routeKind, trees, terrain, start, recoveryCheckpoints, autoCheckpoints, lighting, environmentId, scenery, splits } = normalized
-  return JSON.stringify([points, routeKind, includeVariants ? trees : trees.map(withoutVariant), terrain, start,
-    recoveryCheckpoints ?? [], autoCheckpoints ?? null, lighting, environmentId, includeVariants ? scenery : scenery?.map(withoutVariant),
+  return JSON.stringify([points, routeKind, trees.map(withoutVariant), terrain, start, recoveryCheckpoints ?? [],
+    autoCheckpoints ?? null, lighting, environmentId, scenery?.map(withoutVariant),
     ...(splits?.length ? [splits] : [])])
-}
-
-/** Exact normalized authored content, not a display name or a score hash. */
-export function challengeCourseLayout(track: Track): string | undefined {
-  return courseLayout(track, true)
 }
 
 function signedCourseIdentity(source: string, original: Track, layout: string): AuthoredCourse | undefined {
@@ -40,44 +37,27 @@ function signedCourseIdentity(source: string, original: Track, layout: string): 
   return { signer: signature.publicKey, authoredId: authored.id, creatorId: original.creator?.id, layout }
 }
 
-async function verifiedChallengeSource(track: Track): Promise<{ readonly course: AuthoredCourse; readonly original: Track } | undefined> {
+// Old readers can lose this optional field. An explicit choice must match
+// the signed source, which supplies the session artwork in either case.
+function variantsMatch(items: readonly SceneryTransform[], signed: readonly SceneryTransform[]): boolean {
+  return items.every((item, index) => item.variant === undefined || item.variant === signed[index]?.variant)
+}
+
+function verifiedLayout(track: Track, signed: Track): string | undefined {
+  if (!variantsMatch(track.trees, signed.trees) || !variantsMatch(track.scenery ?? [], signed.scenery ?? [])) return undefined
+  const layout = challengeCourseLayout(signed)
+  return layout === challengeCourseLayout(track) ? layout : undefined
+}
+
+/** Verify both the signed original and any reply before using authored identity. */
+export async function verifiedChallengeCourse(track: Track): Promise<AuthoredCourse | undefined> {
   const source = track.signedSource
   if (!source) return undefined
   const parsed = await parseSharedTrackImport(track.signedChallengeSource ?? source)
   if (!parsed.ok || parsed.signedSource !== source) return undefined
   if (track.inboxChallengeOrigin && (!track.creatorChallenge || JSON.stringify(parsed.track.creatorChallenge) !== JSON.stringify(track.creatorChallenge))) return undefined
-  const layout = challengeCourseLayout(parsed.track)
-  const course = layout && signedCourseIdentity(source, parsed.track, layout)
-  return course ? { course, original: parsed.track } : undefined
-}
-
-/** Verify both the signed original and any reply before using authored identity. */
-export async function verifiedChallengeCourse(track: Track): Promise<AuthoredCourse | undefined> {
-  const verified = await verifiedChallengeSource(track)
-  return verified && verified.course.layout === challengeCourseLayout(track) ? verified.course : undefined
-}
-
-function restoreMissingVariants<T extends SceneryTransform>(items: readonly T[], original: readonly SceneryTransform[]): readonly T[] {
-  let restored: T[] | undefined
-  for (const [index, item] of items.entries()) {
-    const variant = original[index]?.variant
-    if (item.variant !== undefined || variant === undefined) continue
-    restored ??= [...items]
-    restored[index] = { ...item, variant }
-  }
-  return restored ?? items
-}
-
-/** Older readers can retain the signed bytes while dropping variants. Only
- * fill missing variants and require the complete layout to match afterward. */
-export async function restoreVerifiedChallengeAppearance(track: Track): Promise<{ readonly course: AuthoredCourse; readonly track: Track } | undefined> {
-  if (track.origin !== 'imported') return undefined
-  const verified = await verifiedChallengeSource(track)
-  if (!verified) return undefined
-  const trees = restoreMissingVariants(track.trees, verified.original.trees)
-  const scenery = track.scenery && restoreMissingVariants(track.scenery, verified.original.scenery ?? [])
-  const restored = trees === track.trees && scenery === track.scenery ? track : { ...track, trees, ...(scenery ? { scenery } : {}) }
-  return challengeCourseLayout(restored) === verified.course.layout ? { course: verified.course, track: restored } : undefined
+  const layout = verifiedLayout(track, parsed.track)
+  return layout ? signedCourseIdentity(source, parsed.track, layout) : undefined
 }
 
 export function sameSignedChallengeCourse(left: AuthoredCourse, right: AuthoredCourse): boolean {
@@ -87,19 +67,9 @@ export function sameSignedChallengeCourse(left: AuthoredCourse, right: AuthoredC
 /** Local ownership must be independently established by the installation's signing key.
  * Creator credit alone is not an authorization or ownership proof. */
 export function matchesLocalChallengeCourse(course: AuthoredCourse, track: Track, localSigner: string | undefined): boolean {
-  return ownsChallengeCourse(course, track, localSigner) && challengeCourseLayout(track) === course.layout
-}
-
-function ownsChallengeCourse(course: AuthoredCourse, track: Track, localSigner: string | undefined): boolean {
   return Boolean(localSigner && localSigner === course.signer && track.origin !== 'imported' &&
-    track.id === course.authoredId && course.creatorId === track.creator?.id)
-}
-
-/** An owned track's chosen sprite frame can change after a replay was sent. */
-export function matchesLocalChallengeReplay(course: AuthoredCourse, source: Track, track: Track, localSigner: string | undefined): boolean {
-  if (!ownsChallengeCourse(course, track, localSigner)) return false
-  const signedLayout = courseLayout(source, false)
-  return signedLayout !== undefined && courseLayout(track, false) === signedLayout
+    track.id === course.authoredId && course.creatorId === track.creator?.id &&
+    challengeCourseLayout(track) === course.layout)
 }
 
 export async function hashCourseLayout(layout: string): Promise<string> {

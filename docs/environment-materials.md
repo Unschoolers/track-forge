@@ -234,6 +234,8 @@ The authored decoder validates it separately from the race decoder. Missing
 or malformed values use Random. Older clients can omit the field on resave.
 An appearance change preserves the creator ghost. Signed rematches display
 the signed artwork, including when the owner has since chosen another frame.
+Variant choices stay outside the existing inbox course ID. Signed bytes
+still cover the choice and an explicit imported variant must match them.
 
 City props, cacti, rock spires, blocks, teddy bears, dinosaurs and the standing
 crayon set stay upright as the camera turns. **Flip** changes their horizontal

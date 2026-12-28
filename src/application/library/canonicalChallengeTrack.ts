@@ -1,6 +1,6 @@
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import type { InboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
-import { matchesLocalChallengeReplay, restoreVerifiedChallengeAppearance, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from './challengeCourseIdentity'
+import { matchesLocalChallengeCourse, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from './challengeCourseIdentity'
 
 /** The signed original remains available for provenance; the selected replay is session-only. */
 export function canonicalChallengeTrack(track: Track): Track {
@@ -15,11 +15,12 @@ export async function findCanonicalChallengeTrack(source: Track, tracks: readonl
   const identity = await verifiedChallengeCourse(source)
   if (!identity) throw new Error('Challenge course signature is invalid.')
   const sorted = [...tracks].sort((a, b) => Number(!!b.shortCode) - Number(!!a.shortCode) || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-  const owned = sorted.find(track => matchesLocalChallengeReplay(identity, source, track, signer))
+  const owned = sorted.find(track => matchesLocalChallengeCourse(identity, track, signer))
   if (owned) return owned
   for (const track of sorted) {
-    const candidate = await restoreVerifiedChallengeAppearance(track)
-    if (candidate && sameSignedChallengeCourse(identity, candidate.course)) return candidate.track
+    if (track.origin !== 'imported' || !track.signedSource) continue
+    const candidate = await verifiedChallengeCourse(track)
+    if (candidate && sameSignedChallengeCourse(identity, candidate)) return track
   }
   return undefined
 }
@@ -27,10 +28,9 @@ export async function findCanonicalChallengeTrack(source: Track, tracks: readonl
 /** An ephemeral projection retains the canonical ID but binds the exact target and reply. Never save it. */
 export function selectReceivedChallenge(canonical: Track, source: Track, origin: InboxChallengeOrigin): Track {
   if (!source.creatorChallenge || !source.signedSource) throw new Error('Challenge replay unavailable.')
-  // An owned copy can have newer variants. Play the appearance bound to the replay.
-  const selected = canonical.origin === 'imported'
-    ? { ...canonical }
-    : { ...canonical, trees: source.trees, scenery: source.scenery ?? [] }
+  // An owned or older copy can have different artwork. Use the signed
+  // appearance for this race without changing the local course or its ID.
+  const selected = { ...canonical, trees: source.trees, scenery: source.scenery ?? [] }
   delete selected.signedChallengeSource
   delete selected.inboxCourse
   return { ...selected, origin: 'imported', creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,

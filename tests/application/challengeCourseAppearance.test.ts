@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { canonicalChallengeTrack, findCanonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
-import { verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { canonicalChallengeTrack, canonicalInboxTrackId, findCanonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
+import { challengeCourseLayout, matchingChallengeCourse, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import { parseReplayTrackImport, parseSharedTrackImport } from '@/application/library/trackImport'
 import { createTrackSigningKey, serializeSignedTrack, serializeSignedTrackReply } from '@/application/library/trackSignature'
 import { friendChallengeSetup } from '@/application/race/friendChallengeSetup'
@@ -66,7 +66,10 @@ describe('signed challenges with scenery variants', () => {
     const id = asTrackId('legacy-copy')
     const candidate = canonicalChallengeTrack({ ...legacy.track, id, signedSource: legacy.signedSource, raceRevision: 6 })
     const found = await findCanonicalChallengeTrack(source, [candidate])
-    expect(found).toMatchObject({ id, raceRevision: 6, signedSource: legacy.signedSource, trees: [tree], scenery: [prop] })
+    expect(found).toBe(candidate)
+    expect(challengeCourseLayout(source)).toBe(challengeCourseLayout(legacy.track))
+    expect(await canonicalInboxTrackId(source)).toBe(await canonicalInboxTrackId(candidate))
+    expect(await matchingChallengeCourse(source, candidate)).toBeDefined()
     const { race, store } = savedChallenge(candidate, source, reply)
     await expect(restoreLastChallenge(race, candidate, store)).resolves.toMatchObject({ id, creatorChallenge: ghost,
       signedChallengeSource: reply, trees: [tree], scenery: [prop] })
@@ -76,7 +79,9 @@ describe('signed challenges with scenery variants', () => {
     const revised = await serializeSignedTrack({ ...track, trees: [{ ...tree, variant: 1 }] }, getKeys)
     const parsed = await parseSharedTrackImport(revised)
     if (!parsed.ok || !parsed.signedSource) throw new Error('Expected revised signed track')
-    expect(await findCanonicalChallengeTrack({ ...parsed.track, signedSource: parsed.signedSource }, [candidate])).toBeUndefined()
+    const restyled = { ...parsed.track, signedSource: parsed.signedSource }
+    expect(await findCanonicalChallengeTrack(restyled, [candidate])).toBe(candidate)
+    expect(await canonicalInboxTrackId(restyled)).toBe(await canonicalInboxTrackId(source))
     expect(await findCanonicalChallengeTrack(source, [{ ...candidate, trees: [{ ...tree, variant: 1 }] }])).toBeUndefined()
     expect(await findCanonicalChallengeTrack(source, [{ ...candidate, scenery: [{ ...prop, x: prop.x + 1 }] }])).toBeUndefined()
   })
