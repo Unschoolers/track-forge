@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Wheeligans · Scene review</title>
+<style>
+  :root { color-scheme:dark; --gold:#ffa33c; --muted:#acbbcb; font:15px system-ui,sans-serif; background:#101419; color:#f4f6fa }
+  body { margin:3vh auto; width:min(96%,1050px); font-variant-numeric:tabular-nums }
+  header,nav,footer { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+  header,footer { justify-content:space-between }
+  nav { margin:16px 0 8px }
+  h1 { margin:3px 0; font-size:clamp(21px,4vw,32px); overflow-wrap:anywhere }
+  strong { color:var(--gold); font-size:12px; letter-spacing:.12em }
+  p,footer { color:var(--muted); margin:6px 0 10px; font-size:14px }
+  button { border:1px solid #414b58; border-radius:8px; padding:0 13px; background:#1b222c; font:600 14px system-ui; height:44px; cursor:pointer; color:inherit; text-transform:capitalize }
+  button[aria-pressed=true] { color:#16191f; background:var(--gold); border-color:var(--gold) }
+  button:hover { border-color:var(--gold) }
+  figure { position:relative; margin:0 auto; overflow:hidden; touch-action:pan-y; cursor:ew-resize; user-select:none; border-radius:9px }
+  img,canvas { display:block; width:100%; pointer-events:none }
+  #before,canvas,i { position:absolute; inset:0 }
+  #before { clip-path:inset(0 calc(100% - var(--split)) 0 0) }
+  i { width:2px; left:var(--split); background:#fff; box-shadow:0 0 5px #111 }
+  input { display:block; width:100%; margin:0; height:40px; accent-color:var(--gold); cursor:ew-resize }
+  [hidden] { display:none }
+  table { border-collapse:collapse; width:100%; margin:16px 0; text-align:right }
+  td,th { border-bottom:1px solid #34404f; padding:8px 4px }
+  td:first-child, th:first-child { text-align:left }
+  @media(max-width:520px){ button { font-size:13px; padding:0 8px } footer { font-size:12px } }
+</style>
+<header>
+  <div><strong>WHEELIGANS / SCENE REVIEW</strong><h1>Track comparison</h1><p id="setup"></p></div>
+  <nav id="views" aria-label="Capture"></nav>
+</header>
+<nav id="modes" aria-label="Comparison"></nav>
+<figure>
+  <img id="after" alt="Candidate capture"><img id="before" alt="Baseline capture">
+  <i></i><canvas hidden></canvas>
+</figure>
+<input type="range" aria-label="Baseline visible percentage" value="50">
+<footer><span id="base"></span><span id="current"></span></footer>
+<p id="hint" role="status"></p>
+<section hidden>
+  <table><thead><tr><th>Race measurement</th><th>Before</th><th>After</th></tr></thead><tbody></tbody></table>
+  <p id="device"></p>
+</section>
+<script id="captures" type="application/json">"__SCENES__"</script>
+<script>
+  const el = selector => document.querySelector(selector)
+  const { before, after, scenario, views } = JSON.parse(el('#captures').textContent)
+  const figure = el('figure'), slider = el('input'), canvas = el('canvas')
+  const { width, height } = scenario.viewport
+  el('h1').textContent = scenario.track
+  el('#setup').textContent = [`${width} × ${height}`, scenario.graphicsQuality, scenario.lighting, scenario.weather].join('   ·   ')
+  el('#base').textContent = `Before · ${before.label}`
+  el('#current').textContent = `After · ${after.label}`
+  figure.style.maxWidth = `${Math.round(width * 1.25)}px`
+  function buttons(id, choices, select) {
+    const group = el(`#${id}`)
+    for (const name of choices) {
+      const button = document.createElement('button')
+      button.textContent = name
+      button.onclick = () => select(name)
+      group.append(button)
+    }
+  }
+  function active(id, name) {
+    for (const button of el(`#${id}`).children) button.setAttribute('aria-pressed', String(button.textContent === name))
+  }
+  function difference() {
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d', { willReadFrequently:true })
+    function pixels(id) {
+      const image = el(id)
+      if (image.naturalWidth !== width || image.naturalHeight !== height) throw new Error('Unexpected screenshot size')
+      ctx.drawImage(image, 0, 0)
+      return ctx.getImageData(0, 0, width, height)
+    }
+    const old = pixels('#before').data, next = pixels('#after')
+    const data = next.data
+    let count = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const delta = Math.max(Math.abs(old[i]-data[i]), Math.abs(old[i+1]-data[i+1]), Math.abs(old[i+2]-data[i+2]))
+      if (delta > 16) {
+        data[i] = 255; data[i+1] = 150; data[i+2] = 33
+        count++
+      } else {
+        data[i] = data[i+1] = data[i+2] = (data[i] + data[i+1] + data[i+2]) / 6
+      }
+    }
+    ctx.putImageData(next, 0, 0)
+    return `${(100 * count / (width * height)).toFixed(2)}% changed by more than 16 levels in at least one RGB channel. Animation can contribute.`
+  }
+  let mode = 'split', revision = 0
+  function show(name) {
+    mode = name
+    active('modes', name)
+    canvas.hidden = name !== 'changes'
+    el('i').hidden = name !== 'split'
+    figure.style.setProperty('--split', `${name === 'before' ? 100 : name === 'after' ? 0 : slider.value}%`)
+    el('#hint').textContent = name === 'changes' ? difference() : 'Drag across the image or use the slider to compare.'
+  }
+  async function load(view) {
+    const token = ++revision
+    active('views', view)
+    el('#modes').inert = true
+    el('#before').src = `data:image/png;base64,${before.images[view]}`
+    el('#after').src = `data:image/png;base64,${after.images[view]}`
+    try {
+      await Promise.all([el('#before').decode(), el('#after').decode()])
+      if (revision === token) { el('#modes').inert = false; show(mode) }
+    } catch (error) {
+      if (revision === token) el('#hint').textContent = error.message
+    }
+  }
+  function drag(event) {
+    const bounds = figure.getBoundingClientRect()
+    slider.value = 100 * (event.clientX - bounds.left) / bounds.width
+    show('split')
+  }
+  slider.oninput = () => show('split')
+  figure.onpointerdown = event => { figure.setPointerCapture(event.pointerId); drag(event) }
+  figure.onpointermove = event => { if (figure.hasPointerCapture(event.pointerId)) drag(event) }
+  buttons('views', views, load)
+  buttons('modes', ['before', 'split', 'after', 'changes'], show)
+  load(views[0])
+  const a = before.metrics, b = after.metrics
+  if (a && b && a.renderer === b.renderer && a.frames === b.frames) {
+    el('section').hidden = false
+    const rows = [['CPU frame p50 (ms)', 'cpu'], ['Render submission p50 (ms)', 'render'], ['Draws / frame', 'draws'], ['Texture uploads', 'uploads']]
+    for (const [label, key] of rows) {
+      const row = el('tbody').insertRow()
+      for (const value of [label, a[key], b[key]]) row.insertCell().textContent = typeof value === 'number' ? value.toFixed(2) : value
+    }
+    el('#device').textContent = `WebGL uses a separate live sample of ${a.frames} frames per run. Race positions may differ. · ${a.renderer}`
+  }
+</script>
+</html>

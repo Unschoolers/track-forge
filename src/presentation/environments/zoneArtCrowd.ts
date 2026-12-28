@@ -9,6 +9,8 @@ interface Fan {
   readonly y: number
   readonly turn: number
   readonly shirt: string
+  readonly trim: string
+  readonly pennant: string
   readonly skin: string
   readonly head: string
   readonly cap: boolean
@@ -19,54 +21,42 @@ interface Fan {
 type Place = Pick<Fan, 'x' | 'y' | 'turn' | 'pose'>
 const ROWS = [
   [
-    { x: -31, y: 4, turn: -.12, pose: 'lean' },
-    { x: -16, y: 0, turn: .10, pose: 'cheer' },
-    { x: 1, y: 1, turn: -.12, pose: 'flag' },
-    { x: 17, y: .1, turn: .16, pose: 'wave' },
-    { x: 32, y: 5, turn: -.23, pose: 'cheer' },
-    { x: -24, y: 18, turn: -.25, pose: 'wave' },
-    { x: -7, y: 15, turn: .18, pose: 'lean' },
-    { x: 12, y: 18, turn: .07, pose: 'cheer' },
-    { x: 28, y: 21, turn: -.16, pose: 'flag' },
+    { x: -29, y: -7, turn: -.08, pose: 'cheer' },
+    { x: -2, y: -10, turn: .02, pose: 'lean' },
+    { x: 26, y: -3.5, turn: -.08, pose: 'flag' },
+    { x: -17, y: 21.5, turn: .12, pose: 'cheer' },
+    { x: 6, y: 24, turn: -.09, pose: 'wave' },
   ],
   [
-    { x: -34, y: 5, turn: .29, pose: 'wave' },
-    { x: -20, y: 1, turn: .16, pose: 'flag' },
-    { x: -5, y: 4, turn: -.14, pose: 'lean' },
-    { x: 13, y: 1, turn: -.18, pose: 'cheer' },
-    { x: 29, y: 2, turn: -.35, pose: 'wave' },
-    { x: -22, y: 18, turn: .2, pose: 'cheer' },
-    { x: -1, y: 20, turn: -.07, pose: 'flag' },
-    { x: 21, y: 17, turn: -.23, pose: 'lean' },
+    { x: -30, y: -9, turn: .08, pose: 'cheer' },
+    { x: -5.5, y: -3, turn: .05, pose: 'flag' },
+    { x: 28, y: -8, turn: -.14, pose: 'cheer' },
+    { x: -29, y: 19, turn: .05, pose: 'wave' },
+    { x: 2, y: 22, turn: -.12, pose: 'lean' },
+    { x: 29, y: 18, turn: -.13, pose: 'lean' },
   ],
   [
-    { x: -31, y: 3, turn: .11, pose: 'cheer' },
-    { x: -15, y: -1, turn: -.09, pose: 'wave' },
-    { x: 4, y: 0, turn: .24, pose: 'flag' },
-    { x: 18, y: 4, turn: -.19, pose: 'lean' },
-    { x: 33, y: 3, turn: -.08, pose: 'wave' },
-    { x: -23, y: 19, turn: .13, pose: 'lean' },
-    { x: -6, y: 17, turn: -.2, pose: 'cheer' },
-    { x: 13, y: 21, turn: .12, pose: 'wave' },
+    { x: -29, y: -8, turn: -.04, pose: 'lean' },
+    { x: 0, y: -10, turn: .09, pose: 'cheer' },
+    { x: 27, y: -2.5, turn: -.12, pose: 'flag' },
+    { x: -14, y: 22.5, turn: .12, pose: 'cheer' },
+    { x: 10, y: 25, turn: -.11, pose: 'wave' },
   ],
   [
-    { x: -34, y: 1, turn: .35, pose: 'wave' },
-    { x: -18, y: 4, turn: -.13, pose: 'cheer' },
-    { x: -1, y: .5, turn: -.03, pose: 'lean' },
-    { x: 15, y: 1, turn: .05, pose: 'flag' },
-    { x: 31, y: 4, turn: -.34, pose: 'cheer' },
-    { x: -19, y: 19, turn: .17, pose: 'flag' },
-    { x: 0, y: 16, turn: -.16, pose: 'wave' },
-    { x: 18, y: 19, turn: -.11, pose: 'lean' },
-    { x: 34, y: 19, turn: -.34, pose: 'wave' },
+    { x: -30, y: -9, turn: -.05, pose: 'cheer' },
+    { x: -4.5, y: -5, turn: .04, pose: 'flag' },
+    { x: 29, y: -9, turn: -.12, pose: 'cheer' },
+    { x: -30, y: 19, turn: .10, pose: 'lean' },
+    { x: -10.5, y: 26, turn: -.06, pose: 'wave' },
+    { x: 27, y: 18, turn: -.13, pose: 'lean' },
   ],
 ] as const satisfies readonly (readonly Place[])[]
 
 const WARDROBES = [
-  ['#c35736', '#dfb256', '#397d86', '#e4d7ad', '#9a5b56', '#526f97', '#6b8761', '#b47941', '#c97155'],
-  ['#48918d', '#d68046', '#4c648c', '#e1c878', '#b55b57', '#c4c2a4', '#a9746f', '#617b5d', '#cb8860'],
-  ['#cc8661', '#607996', '#d3ab4d', '#d3c9a6', '#9b5e5f', '#4b8580', '#b57b51', '#644e6b', '#72884f'],
-  ['#977393', '#deae69', '#517d7b', '#d27148', '#c0bd9d', '#4f6991', '#ac5658', '#62836b', '#d29a62'],
+  { shirts: ['#d9543e', '#ba5146', '#e66c38', '#d64b49', '#526b95'], trim: '#ffe8a5', pennant: '#ffd05c' },
+  { shirts: ['#2788a8', '#3595bb', '#1f6f9d', '#43678c', '#307d9e', '#67a9ad'], trim: '#d8f4ec', pennant: '#55d3ed' },
+  { shirts: ['#8b62af', '#9a58bc', '#bc5e96', '#8955b3', '#686aa5'], trim: '#ffe3a2', pennant: '#ef97cb' },
+  { shirts: ['#d18835', '#eca441', '#d78425', '#876ea2', '#d6a255', '#c7703f'], trim: '#f9f0bf', pennant: '#f7ba58' },
 ] as const
 
 const HEADS = [
@@ -82,13 +72,17 @@ const HEADS = [
 ] as const
 
 const HEAD_PALETTE_SHIFT = 2
+const FAN_SIZE_SCALE = 1.85
 
 function crowdFans(variant: number): Fan[] {
   const places = ROWS[variant] ?? ROWS[0]
   const wardrobe = WARDROBES[variant] ?? WARDROBES[0]
   return places.map((place, i) => {
     const person = HEADS[(i + variant * HEAD_PALETTE_SHIFT) % HEADS.length] ?? HEADS[0]
-    return { ...person, ...place, shirt: wardrobe[i] ?? wardrobe[0] }
+    return {
+      ...person, ...place, size: person.size * FAN_SIZE_SCALE,
+      shirt: wardrobe.shirts[i] ?? wardrobe.shirts[0], trim: wardrobe.trim, pennant: wardrobe.pennant,
+    }
   })
 }
 
@@ -131,6 +125,7 @@ const MOTION: Record<Pose, PoseMotion> = {
 }
 
 const SHIRT_OUTLINE = 'M-4.1 -.32 Q-3.28 -2.32 0 -1.7 Q3.75 -2.16 4.36 -.33 Q4.56 1.34 3.25 3.78 Q0 4.77 -3.1 3.5 Q-4.7 1.79 -4.1 -.32Z'
+const JERSEY_STRIPE = 'M-3.35 1.34 Q0 2.08 3.57 1.34 L3.22 2.67 Q0 3.42 -3.19 2.68Z'
 const SHIRT_SEAMS = 'M-3.34 .66 Q-2.91 1.8 -2.57 2.55 M2.62 2.6 Q3.15 1.6 3.39 .7'
 const HAIR_PART = 'M-1.96 -2.57 Q-1.87 -3.98 -.48 -4.24'
 const FLAGPOLE = 'M0 1.3 L0 -7.45'
@@ -143,11 +138,10 @@ const FLAG = {
   trail: { x: 6.72, y: -5.91, lift: 1.92, fold: 1.22 },
   hem: { upperY: -8.2, upperFlex: 1.13, lowerY: -4.01, lowerFlex: 1.32 },
   stripe: { y: -6.27, flex: .62, end: .47 },
-  colors: { warm: '#f2a953', cool: '#6ac3d9' },
 }
 const CHEER = { stagger: 1.97, midpoint: .5, armLag: .57 }
-const CAST_SHADOW = { x: 3.95, y: 3.6, rx: 7.9, ry: 6.39, alpha: .39 }
-const CONTACT_SHADOW = { x: .61, y: 4.95, rx: 4.85, ry: 2.97, alpha: .38 }
+const CAST_SHADOW = { x: 4.4, y: 5.1, rx: 9.8, ry: 7.2, alpha: .43 }
+const CONTACT_SHADOW = { x: .87, y: 8.6, rx: 8.1, ry: 3.24, alpha: .52 }
 
 // Load, launch, apex and land. Torso compression reads as a knee bend on the ground.
 const CHEER_JUMP = [
@@ -205,6 +199,8 @@ function fanTorso(ctx: CanvasRenderingContext2D, fan: Fan, night: boolean): void
   const outline = new Path2D(SHIRT_OUTLINE)
   ctx.fillStyle = reliefFill(ctx, shoulders, { albedo: fan.shirt, finish: 'cloth' }, night)
   ctx.fill(outline)
+  ctx.fillStyle = flatArtColor(fan.trim, night)
+  ctx.fill(new Path2D(JERSEY_STRIPE))
   ctx.strokeStyle = flatArtColor('#51493e', night)
   ctx.lineWidth = .59
   ctx.stroke(outline)
@@ -257,7 +253,7 @@ function crewFlag(ctx: CanvasRenderingContext2D, hand: Arm, albedo: string, flut
 function fanMotion(pose: Pose, frame: number, index: number) {
   if (pose === 'cheer') {
     const { elevation, torso, arms } = crowdJumpPose(frame, index)
-    return { elevation, torso, rightLift: arms, leftLift: arms, flutter: 0 }
+    return { elevation: elevation * FAN_SIZE_SCALE, torso, rightLift: arms, leftLift: arms, flutter: 0 }
   }
   const phase = frame * TAU / ZONE_ANIMATION_FRAMES + index * CHEER.stagger
   const rightLift = (1 + Math.sin(phase)) * CHEER.midpoint
@@ -281,15 +277,15 @@ function paintFan(ctx: CanvasRenderingContext2D, fan: Fan, frame: number, index:
   fanArm(ctx, right, fan, night)
   fanTorso(ctx, fan, night)
   fanHead(ctx, fan, night)
-  if (fan.pose === 'flag') crewFlag(ctx, right, fan.x < 0 ? FLAG.colors.warm : FLAG.colors.cool, flutter, night)
+  if (fan.pose === 'flag') crewFlag(ctx, right, fan.pennant, flutter, night)
   ctx.restore()
 }
 
 const RAIL_SEGMENTS = [
-  { left: -39, right: 31, y: -10.4, tilt: .81 },
-  { left: -36, right: 32, y: -10.9, tilt: -1.35 },
-  { left: -31, right: 38, y: -10.6, tilt: .9 },
-  { left: -38, right: 36, y: -11.3, tilt: 1.1 },
+  { left: -43, right: 45, y: -37, tilt: .81 },
+  { left: -44, right: 43, y: -36.2, tilt: -.9 },
+  { left: -43, right: 44, y: -36.8, tilt: .9 },
+  { left: -45, right: 44, y: -37, tilt: .65 },
 ] as const
 const SAFETY_TAPE = { lowerEdge: .9, stripeLength: 4 }
 const RAIL_POSTS = { left: 0, near: .34, far: .66, right: 1 }
