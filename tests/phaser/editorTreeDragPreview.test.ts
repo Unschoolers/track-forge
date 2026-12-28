@@ -27,6 +27,8 @@ describe('editor tree drag preview', () => {
     const previewCanopy = { clear: vi.fn() }
     const geometry = buildTrackGeometry({ routeKind: 'point-to-point', terrain: EMPTY_TERRAIN,
       points: [{ x: -500, y: -50, surface: 'dirt' }, { x: 500, y: -50, surface: 'dirt' }] })
+    const renderProps = vi.fn()
+    const props = [{ kind: 'desert-cactus', x: 20, y: 130 }] as const
     const authoredTrees = [{ x: 50, y: 50 }, { x: 180, y: 180 }]
     let preview: { type: 'tree'; index: number; position: { x: number; y: number } } | null = null
     const scene = new EditorScene({} as never, {} as never) as unknown as {
@@ -43,12 +45,13 @@ describe('editor tree drag preview', () => {
       refreshTreePreview: (previous: typeof preview) => void
     }
     Object.assign(scene, {
+      environmentSceneryRenderer: { render: renderProps },
       sceneryGraphics: committedShadow,
       treeCanopyGraphics: committedCanopy,
       treePreviewGraphics: previewShadow,
       treePreviewCanopyGraphics: previewCanopy,
       currentSnapshot: {
-        editor: { trees: authoredTrees, scenery: [], environmentId: 'desert' },
+        editor: { trees: authoredTrees, scenery: props, environmentId: 'desert' },
         currentTrack: null,
         sceneryRotationPreview: undefined,
       },
@@ -75,6 +78,7 @@ describe('editor tree drag preview', () => {
     const lastPreview = preview
     preview = null
     scene.refreshTreePreview(lastPreview)
+    expect(renderProps.mock.lastCall?.[2]).toEqual(props)
     expect(treeRenderCalls).toHaveLength(4)
     expect(treeRenderCalls[3]).toMatchObject({ graphics: committedShadow, trees: authoredTrees, canopy: committedCanopy })
     expect(destroySprites).toHaveBeenCalledWith(previewShadow)

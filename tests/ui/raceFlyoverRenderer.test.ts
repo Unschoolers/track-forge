@@ -6,6 +6,7 @@ import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import * as sceneryPresentation from '@/presentation/environments/sceneryPresentation'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { buildRoadDecorations } from '@/presentation/roadDecorations'
@@ -235,6 +236,7 @@ describe('race flyover renderer', () => {
   })
 
   it.each(['cityscape', 'desert'] as const)('uses the %s night palette and draws authored scenery', (environmentId) => {
+    const plan = vi.spyOn(sceneryPresentation, 'buildSceneryRenderPlan')
     const base = createStarterTrack(asTrackId('themed'), 1)
     const [start] = base.points
     if (!start) throw new Error('Starter track has no road points')
@@ -243,6 +245,7 @@ describe('race flyover renderer', () => {
     const geometry = new TrackGeometryService().get(track)
     const frame = canvas()
     createRaceFlyoverRenderer(geometry, track, 'night')(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
+    expect(plan.mock.lastCall?.[1]).toEqual(track.scenery)
     expect(frame.colors[0]).toBe(getTrackEnvironment(environmentId).night.flyoverGround)
     expect(frame.methods.get('fill')).toHaveBeenCalled()
   })
