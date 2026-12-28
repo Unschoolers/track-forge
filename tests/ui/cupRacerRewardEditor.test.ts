@@ -78,6 +78,7 @@ it('replaces the active full reward after comparing the pinned and selected Lege
     await vi.waitFor(() => expect(editor.textContent).toContain('Blue Santa · Art ID cccccccc'))
     await vi.waitFor(() => expect(save.disabled).toBe(false))
     expect(editor.textContent).toContain('Selected: Racer ID champion · Version eeeeeeee')
+    expect(editor.textContent).toContain('Current: Racer ID champion · Version bbbbbbbb · Art ID dddddddd')
     save.click()
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Art ID cccccccc'))
     expect(apply).not.toHaveBeenCalled()

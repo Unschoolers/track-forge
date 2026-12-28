@@ -246,8 +246,9 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
     version.textContent = record ? racerVersion(record) : racerIdentity(definition)
     deleteDraft.hidden = !record || published
     deleteDraft.disabled = draft.busy
-    publish.textContent = published && !dirty ? 'Published' : 'Publish'
-    save.disabled = blocked || !name.value.trim() || published && !dirty
+    const publishedVersion = published && !dirty
+    publish.textContent = publishedVersion ? 'Published' : 'Publish'
+    save.disabled = blocked || !name.value.trim() || publishedVersion
     publish.disabled = save.disabled || !definition.cards.Common || !record || dirty || published
   }
   function renderControls() {

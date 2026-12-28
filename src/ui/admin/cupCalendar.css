@@ -77,8 +77,16 @@
 .admin .admin-calendar .admin-calendar-overview { margin: 0; color: var(--tf-muted); font-size: .9rem; font-weight: 600; }
 .admin .admin-calendar-slot > p { margin-bottom: .65rem; font-size: .86rem; }
 .admin .admin-calendar-racer-lock > p { margin-block-start: .4rem; font-size: .85rem; }
-.admin-calendar-racer-editor .admin-cup-art-preview { max-inline-size: 13rem; margin-block: .55rem; }
-.admin-calendar-racer-editor > p:empty { display: none; }
+.admin-calendar-racer-content { display: grid; gap: .55rem; align-items: start; }
+.admin-calendar-racer-fields { display: grid; gap: .45rem; }
+.admin-calendar-racer-content .admin-calendar-racer-preview { max-inline-size: 13rem; width: 100%; }
+.admin-calendar-racer-content :is(p:empty, [hidden]) { display: none; }
+.admin-calendar-racer-content .admin-announcement-field { margin: 0; }
+.admin-calendar-racer-content > .tf-menu-action { justify-self: start; }
+@media (min-width: 35rem) {
+  .admin-calendar-racer-content { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .admin-calendar-racer-content .admin-calendar-racer-preview { grid-column: 2; grid-row: 1 / span 3; }
+}
 .admin-calendar-date { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: start; gap: .4rem; }
 .admin-calendar-date > .admin-kicker { padding-top: .65rem; font-size: .7rem; }
 .admin-week-heading { display: flex; justify-content: space-between; gap: .5rem; align-items: center; }

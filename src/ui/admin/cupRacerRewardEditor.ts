@@ -1,8 +1,8 @@
-import { cardAsset, racerRef, type RacerCardSource, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
+import { cardAsset, racerRef, type AssetRef, type RacerCardSource, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
 import type { AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { button, element } from '@/ui/dom'
 import { populateRacerChoices } from './contentStudio/racerChoices'
-import { racerIdentity } from './contentStudio/racerIdentity'
+import { artIdentity, racerIdentity } from './contentStudio/racerIdentity'
 import type { RacerClient } from './contentStudio/racerClient'
 import { createCupArtworkPreview, readCupArtworkPreview } from './cupRewardArtworkPreview'
 
@@ -40,20 +40,22 @@ function racerRewardPreview(slot: AdminCupCalendarSlot, client: CupRacerRewardCl
     return exact ? cardAsset(exact.definition, 'Legendary') : undefined
   }
 
-  async function show(pinned: RacerRef | null, selected?: RacerRecord) {
+  async function show(pinned: RacerRef | null, selected?: RacerRecord, identify?: (artwork: AssetRef) => void) {
     const token = ++generation
+    const latest = () => current() && token === generation
     preview.figure.hidden = false
     preview.clear('Loading artwork…')
     try {
       const source = await resolveSource(pinned, selected)
-      if (!current() || token !== generation) return false
+      if (source && 'id' in source && current()) identify?.(source)
+      if (!latest()) return false
       if (!source) throw new Error('Artwork preview unavailable.')
       const artwork = await readCupArtworkPreview(source, client.readAsset ? { readAsset: client.readAsset } : undefined)
-      if (current() && token === generation) preview.show(artwork.src, artwork.label, artwork.revision)
+      if (latest()) preview.show(artwork.src, artwork.label, artwork.revision)
     } catch (error) {
-      if (current() && token === generation) preview.clear(error instanceof Error ? error.message : 'Artwork preview unavailable.')
+      if (latest()) preview.clear(error instanceof Error ? error.message : 'Artwork preview unavailable.')
     }
-    return current() && token === generation
+    return latest()
   }
   return { figure: preview.figure, show }
 }
@@ -87,15 +89,23 @@ function racerRewardEditor(slot: AdminCupCalendarSlot, apply: (body: Record<stri
   function selectedRacer() {
     return racers.find(item => `${item.definition.id}:${item.revision}` === select.value)
   }
+  function identifyCurrentArtwork(artwork: AssetRef) {
+    if (expectedRacer) currentRacer.textContent = `Current: ${racerIdentity(expectedRacer)} · ${artIdentity(artwork)}`
+  }
   function updateSelection() {
     const changed = !select.disabled && select.value !== expectedKey
     save.disabled = true
     const selected = selectedRacer()
     selectedIdentity.textContent = selected && changed ? `Selected: ${racerIdentity(racerRef(selected))}` : ''
-    void preview.show(select.value ? expectedRacer : null, selected).then(latest => { if (latest) save.disabled = !changed })
+    const identify = changed ? undefined : identifyCurrentArtwork
+    void preview.show(select.value ? expectedRacer : null, selected, identify).then(latest => { if (latest) save.disabled = !changed })
   }
   select.addEventListener('change', updateSelection)
-  details.append(element('summary', '', editorLabel), currentRacer, element('p', 'admin-muted', impact), field, selectedIdentity, preview.figure, status, save)
+  const fields = element('div', 'admin-calendar-racer-fields')
+  fields.append(currentRacer, element('p', 'admin-muted', impact), field, selectedIdentity)
+  const content = element('div', 'admin-calendar-racer-content')
+  content.append(fields, preview.figure, status, save)
+  details.append(element('summary', '', editorLabel), content)
 
   async function load() {
     if (!details.open || !select.disabled || !current() || loading) return
