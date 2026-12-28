@@ -1,16 +1,28 @@
 import { TREE_SEASONS, type TreeSeason } from '@/domain/track/treeSeason'
-import { MAX_SCENERY_SCALE, MIN_SCENERY_SCALE, sceneryScale, SCENERY_SCALE_STEP, type ScenerySelection, type SceneryTransform } from '@/domain/track/sceneryTransform'
+import { MAX_SCENERY_SCALE, MIN_SCENERY_SCALE, sceneryScale, SCENERY_SCALE_STEP, type ScenerySelection, type SceneryVariant } from '@/domain/track/sceneryTransform'
+import type { Tree } from '@/domain/model'
+import type { SceneryProp } from '@/domain/track/trackEnvironment'
 import type { AppSnapshot } from '@/application/appState'
 import type { EditorCommand } from '@/domain/editor/editorState'
 import { planPointInsertion } from '@/domain/editor/editorGeometry'
 import type { TrackCrossing } from '@/domain/track/crossings'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { button, element } from '@/ui/dom'
-import { editorIconButton } from '@/ui/editor/editorIcons'
+import { getTrackEnvironment } from '@/presentation/environments'
+import { sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { propOrientation } from '@/presentation/environments/sceneryOrientation'
+import { sceneryVariants } from './sceneryVariants'
+import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
+
+interface SelectionActions {
+  readonly edit: (command: EditorCommand) => void
+  readonly dismissScenery: () => void
+  readonly previewSceneryRotation?: (target: ScenerySelection, rotation: number | null) => void
+}
 
 export function createEditorSelectionPanels(
   state: AppSnapshot,
-  actions: { readonly edit: (command: EditorCommand) => void; readonly dismissScenery: () => void; readonly previewSceneryRotation?: (target: ScenerySelection, rotation: number | null) => void },
+  actions: Pick<SelectionActions, 'edit'>,
   geometry: TrackGeometry,
 ): readonly HTMLElement[] {
   const panels: HTMLElement[] = []
@@ -40,39 +52,66 @@ export function createEditorSelectionPanels(
     )
   }
 
-  const target = state.editorUi.selectedScenery
-  if (gestureFinished && state.editorUi.tool === 'tree' && target) {
-    const item = target.type === 'tree' ? state.editor.trees[target.index] : state.editor.scenery[target.index]
-    if (item) panels.push(createSceneryControl(target, item, actions.edit, actions.dismissScenery, actions.previewSceneryRotation))
-  }
-
   if (state.editorUi.tool === 'start' && state.editor.routeKind === 'circuit') {
     panels.push(createStartControl(state, actions.edit))
   }
   return panels
 }
 
-function createSceneryControl(
-  target: ScenerySelection,
-  item: SceneryTransform & { readonly season?: TreeSeason },
-  edit: (command: EditorCommand) => void,
-  dismiss: () => void,
-  preview?: (target: ScenerySelection, rotation: number | null) => void,
-): HTMLElement {
-  const panel = element('aside', 'point-control scenery-control')
-  panel.setAttribute('aria-label', 'Scenery transformation')
-  const header = element('div', 'scenery-control-header')
-  header.append(
-    element('strong', 'point-control-title', 'Scenery transformation'),
-    editorIconButton('close', 'close-scenery-control', 'Close scenery transformation', dismiss, 'icon-button scenery-control-close'),
-  )
-  panel.append(header)
-  if (target.type === 'tree') panel.append(createTreeSeasonControl(target.index, item.season, edit))
-  const update = (rotation: number, scale: number) => edit({
-    type: 'transform-scenery', target, transform: { rotation, scale },
-  })
+function inspectorTitle(state: AppSnapshot, item: Tree | SceneryProp, index: number, edit: SelectionActions['edit']): HTMLElement {
+  if (!('kind' in item)) return createTreeSeasonControl(index, item.season, edit)
+  const label = getTrackEnvironment(state.editor.environmentId).scenery[item.kind]?.label
+  return element('strong', 'point-control-title', label)
+}
+
+export function createSceneryInspector(state: AppSnapshot, actions: SelectionActions): HTMLElement | undefined {
+  const target = state.editorUi.selectedScenery
+  if (!target || state.editorUi.tool !== 'tree' || state.editor.gestureStart) return undefined
+  const item = target.type === 'tree' ? state.editor.trees[target.index] : state.editor.scenery[target.index]
+  if (!item) return undefined
   const angle = item.rotation ?? 0
   const scale = sceneryScale(item)
+  const commit = (rotation: number, size: number, variant: SceneryVariant | undefined) => actions.edit({
+    type: 'transform-scenery', target, transform: { rotation, scale: size, ...(variant ? { variant } : {}) },
+  })
+  const panel = element('footer', 'editor-context-dock scenery-control')
+  panel.dataset.editorContextDock = ''
+  panel.dataset.layout = 'scenery-inspector'
+  panel.setAttribute('aria-label', 'Scenery transformation')
+  const header = element('div', 'scenery-control-header')
+  const options = element('div', 'scenery-adjustments')
+  header.append(inspectorTitle(state, item, target.index, actions.edit))
+  const orientation = 'kind' in item ? propOrientation(item, sceneryPropSpriteKind(item)) : undefined
+  if (orientation?.upright) {
+    const mirrored = orientation.mirrored
+    const flip = button('Flip', 'scenery-flip', () => commit(mirrored ? 0 : 180, scale, item.variant), 'point-choice')
+    flip.prepend(editorIcon('flip'))
+    flip.setAttribute('aria-label', 'Flip horizontally')
+    flip.setAttribute('aria-pressed', String(mirrored))
+    header.append(flip)
+    panel.dataset.layout = 'scenery-upright'
+  } else {
+    options.append(rotationControl(target, angle, value => commit(value, scale, item.variant), actions.previewSceneryRotation))
+  }
+  header.append(
+    button('Reset', 'scenery-transform-reset', () => commit(0, 1, item.variant), 'point-insert'),
+    editorIconButton('close', 'close-scenery-control', 'Close scenery transformation', actions.dismissScenery),
+  )
+  options.append(sizeControl(scale, value => commit(angle, value, item.variant)))
+  const variants = sceneryVariants({
+    kind: 'kind' in item ? item.kind : 'tree', season: 'season' in item ? item.season : undefined,
+    rotation: angle, selected: item.variant, choose: variant => commit(angle, scale, variant),
+  })
+  panel.append(header, variants, options)
+  return panel
+}
+
+function rotationControl(
+  target: ScenerySelection,
+  angle: number,
+  update: (value: number) => void,
+  preview?: (target: ScenerySelection, rotation: number | null) => void,
+): HTMLElement {
   const rotationLabel = element('label', 'point-tension-label')
   const rotationText = element('span', '', `Rotation: ${angle}°`)
   rotationLabel.append(rotationText)
@@ -96,13 +135,17 @@ function createSceneryControl(
   rotation.addEventListener('blur', cancelPreview)
   rotation.addEventListener('change', () => {
     const value = Number(rotation.value) % 360
-    update(value, scale)
+    update(value)
     // A no-op commit (e.g. 360° from 0°) must also clear the preview.
     preview?.(target, null)
     rotation.value = String(value)
     rotationText.textContent = `Rotation: ${value}°`
   })
   rotationLabel.append(rotation)
+  return rotationLabel
+}
+
+function sizeControl(scale: number, update: (value: number) => void): HTMLElement {
   const sizeLabel = element('label', 'point-tension-label scenery-size-label')
   const sizeText = element('span', '', `Size: ${Math.round(scale * 100)}%`)
   const size = document.createElement('input')
@@ -118,10 +161,9 @@ function createSceneryControl(
     sizeText.textContent = `Size: ${size.value}%`
     size.setAttribute('aria-valuetext', `${size.value}%`)
   })
-  size.addEventListener('change', () => update(angle, Number(size.value) / 100))
+  size.addEventListener('change', () => update(Number(size.value) / 100))
   sizeLabel.append(sizeText, size)
-  panel.append(rotationLabel, sizeLabel, button('Reset', 'scenery-transform-reset', () => update(0, 1), 'point-insert'))
-  return panel
+  return sizeLabel
 }
 
 function createStartControl(

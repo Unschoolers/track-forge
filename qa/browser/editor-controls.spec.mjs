@@ -31,6 +31,10 @@ async function assertClearEditorControls(page, tool) {
     }
     return {
       dock: bounds('.editor-context-dock'),
+      appearances: [...document.querySelectorAll('.scenery-variants button')].map(el => {
+        const { left, top, right, bottom } = el.getBoundingClientRect()
+        return { left, top, right, bottom }
+      }),
       actions: bounds('.editor-actions'),
       leftRail: bounds('.tool-rail'),
       rightRail: bounds('.history-actions'),
@@ -42,12 +46,18 @@ async function assertClearEditorControls(page, tool) {
     }
   })
   for (const [name, region] of Object.entries(geometry)) {
-    if (name === 'buttons') continue
+    if (name === 'buttons' || name === 'appearances') continue
     expect(intersects(region, geometry.actions), `${tool}: ${name} overlaps editor actions`).toBe(name === 'actions')
   }
   expect(geometry.actions.bottom).toBeLessThanOrEqual(geometry.dock.top + 1)
   expect(intersects(geometry.status, geometry.leftRail), `${tool}: status overlaps tool rail`).toBe(false)
   expect(intersects(geometry.status, geometry.rightRail), `${tool}: status overlaps history rail`).toBe(false)
+  for (const control of geometry.appearances) {
+    expect(control.right - control.left, tool).toBeGreaterThanOrEqual(43)
+    expect(control.bottom - control.top, tool).toBeGreaterThanOrEqual(43)
+    expect(control.left, tool).toBeGreaterThanOrEqual(geometry.dock.left)
+    expect(control.right, tool).toBeLessThanOrEqual(geometry.dock.right)
+  }
   expect(geometry.buttons).toHaveLength(4)
   for (const button of geometry.buttons) {
     expect(button.right - button.left).toBeGreaterThanOrEqual(43)
@@ -60,7 +70,7 @@ async function assertClearEditorControls(page, tool) {
   }
 }
 
-test('mobile editor controls have vector icons, visible save and no overlapping dock', async ({ page, context }) => {
+test('mobile editor controls have vector icons, visible save and no overlapping dock', async ({ page, context }, testInfo) => {
   test.setTimeout(60_000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -134,6 +144,11 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
   const readDraft = () => page.evaluate(() => window.__trackForgeQa.snapshot().editor)
   await test.step('Place, drag, save, reopen and race a themed track', async () => {
     await page.locator('[data-scenery-kind="city-bus-stop"]').click()
+    const variation = number => page.locator(`[data-action="scenery-variant-${number}"]`)
+    await expect(variation('random')).toHaveAttribute('aria-pressed', 'true')
+    await variation(2).tap()
+    await expect(variation(2)).toHaveAttribute('aria-pressed', 'true')
+    await testInfo.attach('scenery-brush', { body: await page.screenshot(), contentType: 'image/png' })
     const viewport = await page.locator('#game-container canvas').boundingBox()
     expect(viewport).not.toBeNull()
     const camera = await page.evaluate(() => window.__trackForgeQa.snapshot().camera)
@@ -145,13 +160,27 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
       await releaseTouches(pointer)
       await expect.poll(async () => (await readDraft()).scenery).toHaveLength(1)
       const [placed] = (await readDraft()).scenery
-      expect(placed.kind).toBe('city-bus-stop')
+      expect(placed).toMatchObject({ kind: 'city-bus-stop', variant: 2 })
+      await touch(pointer, 'touchStart', [a])
+      await releaseTouches(pointer)
+      const inspector = page.locator('.scenery-control')
+      await expect(inspector).toHaveCSS('backdrop-filter', /url\(/)
+      await expect(inspector.locator('[data-action="scenery-rotation"]')).toHaveCount(0)
+      await expect(variation(2)).toHaveAttribute('aria-pressed', 'true')
+      await variation(4).tap()
+      await inspector.getByRole('button', { name: 'Flip horizontally' }).tap()
+      await expect.poll(async () => (await readDraft()).scenery[0]).toMatchObject({ variant: 4, rotation: 180 })
+      await assertClearEditorControls(page, 'bus stop inspector')
+      await testInfo.attach('scenery-inspector', { body: await page.screenshot(), contentType: 'image/png' })
+      await inspector.locator('[data-action="close-scenery-control"]').tap()
+      await expect(variation(2)).toHaveAttribute('aria-pressed', 'true')
       await touch(pointer, 'touchStart', [a])
       await touch(pointer, 'touchMove', [b])
       await releaseTouches(pointer)
       await expect.poll(async () => (await readDraft()).scenery[0]?.x).not.toBe(placed.x)
       const moved = (await readDraft()).scenery
       expect(moved).toHaveLength(1)
+      expect(moved[0]).toMatchObject({ variant: 4, rotation: 180 })
       expect(moved[0].x - placed.x).toBeCloseTo((b.x - a.x) / camera.zoom, 1)
       expect(moved[0].y - placed.y).toBeCloseTo((b.y - a.y) / camera.zoom, 1)
 

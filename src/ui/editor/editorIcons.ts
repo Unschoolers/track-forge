@@ -29,6 +29,8 @@ const paths = {
   terrain: 'M2 20 9 9l5 7 3-4 5 8z M3 5h4 M5 3v4',
   pan: 'M12 2v20 M2 12h20 M12 2 9 5 M12 2l3 3 M12 22l-3-3 M12 22l3-3 M2 12l3-3 M2 12l3 3 M22 12l-3-3 M22 12l-3 3',
   tree: 'M12 22v-7 M7 15h10l-3-4h2l-4-8-4 8h2z',
+  shuffle: 'M3 6h3c5 0 7 12 12 12h3 M18 15l3 3-3 3 M3 18h3c1.6 0 3-1.3 4.3-3.2 M14 9c1.3-1.9 2.6-3 4-3h3 M18 3l3 3-3 3',
+  flip: 'M12 3v18 M8 6v12H2z M16 6v12h6z',
   erase: 'm3 16 10-11a3 3 0 0 1 4 0l4 4-10 11H7z M10 9l8 8 M11 20h10',
 } as const
 

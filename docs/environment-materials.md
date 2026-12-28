@@ -220,11 +220,27 @@ and transparent gutters. Boot validates dimensions before making artwork
 available to the editor, race and flyover. Lossy RGB compression and full
 alpha preserve sharp edges while reducing the packaged atlas size.
 
-A presentation-only coordinate hash picks the frame consistently in all
-three views. Rotation and scaling do not affect selection; dragging a prop
-or tree holds its original frame until the position is committed. Moving
-an object can select a new appearance. There is no variant field in the
-track format, and the picker still exposes the original prop families.
+The Props tool starts on **Random**. A coordinate hash selects the same
+appearance at the same position in the editor, race and flyover. A drag
+keeps that frame until release. Choosing one of four artwork previews pins
+the frame for subsequent placements of that family. Tap a placed item to
+edit it independently, including returning to Random. Tap empty ground or
+close to resume the brush. Reset restores size and orientation while keeping
+the appearance. Switching tree season uses the corresponding canopy number.
+
+The optional integer `variant` on an authored tree or prop ranges from 1 to 4.
+Random omits the field, so existing tracks keep their artwork selection.
+The authored decoder validates it separately from the race decoder. Missing
+or malformed values use Random. Older clients can omit the field on resave.
+An appearance change preserves the creator ghost. Signed rematches display
+the signed artwork, including when the owner has since chosen another frame.
+
+City props, cacti, rock spires, blocks, teddy bears, dinosaurs and the standing
+crayon set stay upright as the camera turns. **Flip** changes their horizontal
+facing, stored as 0° or 180°. Existing rotations from 90° inclusive to 270°
+exclusive display mirrored without rewriting the saved angle. Overhead artwork
+including canopies, books and loose crayons keeps full rotation. Orientation
+uses the resolved frame, including a Random selection during a drag.
 
 Editor, race and flyover share the same visible-scenery render plan.
 Authored props and trees paint above the road surface and lane stripes, so
@@ -235,10 +251,10 @@ selection/drag/undo semantics and terrain physics are preserved. The
 shared tree retains the existing canopy size and terrain-projected shadow.
 Phaser registers one named-frame texture per used atlas and lighting,
 reuses live visible sprite objects, and releases the sheets at scene shutdown. Canvas flyover draws the same cells with the same size. Vector
-art is retained for pre-boot/component-test presentation. The scenery
-picker continues using its existing labels/icons. No new prop types or
-serialized fields are introduced. Actual in-game art review and Android
-frame pacing remain validation requirements.
+art is retained for pre-boot/component-test presentation. The editor
+previews crop the same sheets without extra texture uploads. On selection,
+the camera uses measured HUD bounds to reveal occluded objects at the current
+zoom. Check mobile portrait and landscape views and Android frame pacing.
 
 
 ### Themed bridge materials
@@ -409,7 +425,7 @@ Medium and High draw the full ground tile every 256 world units. Race roads shar
 
 Existing tracks pick up the lighting pass automatically. At artwork load, each environment grades its daytime ground and road materials. Meadow's ground uses a muted warm-neutral grade; water, sand and roads retain their separate finishes. The road shading goes across the strip so it follows bends without a seam at the end of a repeat. Night uses its existing tint over the new road finish. The Medium and High daytime race ground bake warms sun-facing normals and cools shaded ones.
 
-Phaser reuses the source silhouettes of all 88 scenery frames. Each environment and the shared trees get one lazy, softly filtered 48px mask per frame; all five sheets together use 792 KiB of raw RGBA pixels, excluding backing canvases and driver overhead. Two pooled quads per visible prop replace its daytime ellipse. Trees retain their existing terrain projection and separate static batch per 512 canopies in WebGL races. The restrained seasonal tint and the stable artwork choice remain independent. The selected frame is used for the canopy or prop, its matching shadow, weather and wet reflection. Because every family already has four distinct frames, snowfall now bakes a distinct deposit into each cell instead of replicating whole atlases four times. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview. No additional scenery draw calls or per-frame updates are introduced; authored transforms, collisions and simulation RNG are unchanged. Original color sheets total 22 MiB of decoded RGBA; only used sheets get GPU textures and baked lighting. Canvas crops are capped at 40 cells, and scene shutdown releases registered atlas textures.
+Phaser reuses the source silhouettes of all 88 scenery frames. Each environment and the shared trees get one lazy, softly filtered 48px mask per frame; all five sheets together use 792 KiB of raw RGBA pixels, excluding backing canvases and driver overhead. Two pooled quads per visible prop replace its daytime ellipse. Trees retain their existing terrain projection and separate static batch per 512 canopies in WebGL races. The restrained seasonal tint and the stable artwork choice remain independent. The selected frame is used for the canopy or prop, its matching shadow, weather and wet reflection. Because every family already has four distinct frames, snowfall now bakes a distinct deposit into each cell instead of replicating whole atlases four times. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview. When the heading changes, Phaser counter-rotates only the cached upright images and their daylight masks. This adds no draw calls. Night contact shadows and the wet reflection bake remain in world space. Collisions and simulation RNG are unchanged. Original color sheets total 22 MiB of decoded RGBA; only used sheets get GPU textures and baked lighting. Canvas crops are capped at 40 cells, and scene shutdown releases registered atlas textures.
 
 No new authored placements, physics, track fields or gameplay lights are required. Revert the presentation changes to roll back. Compare matched daytime races at Medium on a 120 Hz device, including sparse desert and dense city tracks. Inspect frame intervals during camera movement as well as first-load costs.
 

@@ -191,8 +191,8 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
               type: 'set-editor-terrain-radius',
               radius,
             }),
-          scenery: (choice) =>
-            context.controller.dispatch({ type: 'set-editor-scenery', choice }),
+          scenery: (choice, variant) =>
+            context.controller.dispatch({ type: 'set-editor-scenery', choice, ...(variant === undefined ? {} : { variant }) }),
           camera: (action) =>
             context.controller.dispatch({
               type: 'request-editor-camera',

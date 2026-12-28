@@ -174,42 +174,84 @@
 .editor-menu-select:focus-visible { outline: 2px solid var(--menu-ink); outline-offset: 2px; }
 
 
-/* Compact, non-modal scenery inspector: keep the glass background transparent
-   to canvas gestures, but reserve native input hit areas for the controls. */
+/* The placement brush and the selected item take turns in one live glass dock. */
+.editor-screen .scenery-brush,
 .editor-screen .scenery-control {
-  left: 0;
-  right: 0;
   margin-inline: auto;
-  translate: none;
-  box-sizing: border-box;
-  width: min(22rem, calc(100% - 2rem));
-  min-width: 0;
-  gap: .2rem;
-  padding: .5rem .7rem;
-  pointer-events: none;
-}
-.editor-screen .scenery-control .point-tension-label {
-  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
-  gap: .5rem;
-}
-.editor-screen .scenery-control input {
-  min-width: 0;
+  max-inline-size: 36rem;
   pointer-events: auto;
 }
-.editor-screen .scenery-control .point-insert {
-  pointer-events: auto;
-}
-
-.editor-screen .scenery-control-header {
+.scenery-brush-options {
   display: grid;
+  width: min(34rem, 100%);
+  justify-self: center;
   grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: var(--editor-context-dock-gap);
+}
+.editor-screen .scenery-brush-options .icon-button,
+.editor-screen .scenery-control-header .icon-button { width: 44px; height: 44px; }
+.editor-screen .scenery-brush-options .label { text-align: center; }
+.scenery-variants {
+  grid-template-columns: minmax(56px, 1.25fr) repeat(4, minmax(44px, 1fr));
+  gap: .2rem;
+}
+.editor-screen .scenery-variants .editor-segmented-button {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  height: 44px;
+  padding: 0;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.scenery-variants .scenery-random { font-size: .68rem; }
+.scenery-random .editor-icon { width: 20px; height: 20px; }
+.scenery-thumbnail { width: 40px; height: 40px; background-repeat: no-repeat; }
+.scenery-thumbnail.scenery-mirrored { scale: -1 1; }
+.editor-screen[data-editor-dock-layout='scenery-inspector'] {
+  --editor-context-dock-reserved-height: calc(4 * var(--editor-control-size) + 2 * var(--editor-context-dock-gap) + .7rem + 2px);
+}
+.editor-screen[data-editor-dock-layout='scenery-upright'] {
+  --editor-context-dock-reserved-height: calc(3 * var(--editor-control-size) + 2 * var(--editor-context-dock-gap) + .7rem + 2px);
+}
+.scenery-control-header {
+  display: flex;
   align-items: center;
   gap: .35rem;
 }
-.editor-screen .scenery-control-close {
-  width: 44px;
-  height: 44px;
-  pointer-events: auto;
+.scenery-control-header > :first-child { flex: 1; min-width: 0; }
+.scenery-control-header .point-control-title {
+  font-size: .86rem;
+  text-align: start;
+  text-transform: none;
+  padding-inline-start: .5rem;
+}
+.scenery-control-header :is(.point-insert, .point-choice) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  padding-inline: .6rem;
+  min-width: 44px;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+}
+.scenery-control-header .editor-icon { width: 20px; height: 20px; }
+.scenery-adjustments { display: grid; align-items: center; padding-inline: .5rem; }
+.scenery-control .point-tension-label { grid-template-columns: 7rem minmax(0, 1fr); gap: .3rem; }
+.editor-screen .scenery-control input { min-width: 0; }
+.scenery-control .scenery-season-label { grid-template-columns: minmax(4.6rem, auto) minmax(4rem, 1fr); }
+@media (min-width: 560px) {
+  .editor-screen:is([data-editor-dock-layout='scenery-inspector'], [data-editor-dock-layout='scenery-upright']) {
+    --editor-context-dock-reserved-height: calc(2 * var(--editor-control-size) + var(--editor-context-dock-gap) + .7rem + 2px);
+  }
+  .editor-screen .scenery-control {
+    max-inline-size: 42rem;
+    grid-template-columns: minmax(16rem, 1fr) 1fr;
+  }
+  .scenery-control .scenery-adjustments { grid-area: 1 / 2 / 3 / 3; }
 }
 
 .editor-screen .status-pill.editor-issue {

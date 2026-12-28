@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { EditorUiState } from '@/application/appState'
+import type { AppSnapshot, EditorUiState } from '@/application/appState'
+import { normalizeEditorPresentation } from '@/application/editor/editorCommandProjection'
 import { reduceEditorUi } from '@/application/editor/editorUiReducer'
+import { createEditorState } from '@/domain/editor/editorState'
 
 const initial: EditorUiState = {
   tool: 'select', surface: 'street', structure: 'surface',
@@ -61,5 +63,35 @@ describe('editor chrome transitions', () => {
     expect(invalid.sceneryChoice).toBe('tree')
     const erase = reduceEditorUi(invalid, { type: 'set-editor-scenery', choice: 'erase-scenery' }, 'cityscape')
     expect(erase.sceneryChoice).toBe('erase-scenery')
+  })
+
+  it('pins an appearance only for a valid placeable family and resets it on family or erase selection', () => {
+    const selected: EditorUiState = { ...initial, tool: 'tree', selectedScenery: { type: 'tree', index: 0 } }
+    const pinned = edit(selected, { type: 'set-editor-scenery', choice: 'grass-shrub', variant: 3 })
+    expect(pinned).toMatchObject({ sceneryChoice: 'grass-shrub', sceneryVariant: 3, selectedScenery: null })
+    expect(edit(pinned, { type: 'set-editor-scenery', choice: 'grass-shrub' })).not.toHaveProperty('sceneryVariant')
+    expect(edit(pinned, { type: 'set-editor-scenery', choice: 'tree' })).not.toHaveProperty('sceneryVariant')
+    const erase = edit(pinned, { type: 'set-editor-scenery', choice: 'erase-scenery', variant: 4 })
+    expect(erase.sceneryChoice).toBe('erase-scenery')
+    expect(erase).not.toHaveProperty('sceneryVariant')
+    const unavailable = edit(pinned, { type: 'set-editor-scenery', choice: 'desert-cactus', variant: 2 })
+    expect(unavailable.sceneryChoice).toBe('tree')
+    expect(unavailable).not.toHaveProperty('sceneryVariant')
+  })
+
+  it('resets a pinned tree appearance on environment changes even when Tree remains available', () => {
+    const before: AppSnapshot = {
+      mode: 'editor', paused: false, overlay: { type: 'none' }, tracks: [], currentTrack: null,
+      editor: createEditorState(),
+      editorUi: { ...initial, tool: 'tree', sceneryChoice: 'tree', sceneryVariant: 2 },
+      preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
+      scoresByTrack: {}, notice: null,
+    }
+    expect(normalizeEditorPresentation(before, before).editorUi.sceneryVariant).toBe(2)
+    const switched = normalizeEditorPresentation(before, {
+      ...before, editor: createEditorState([], [], undefined, undefined, { environmentId: 'desert' }),
+    })
+    expect(switched.editorUi.sceneryChoice).toBe('tree')
+    expect(switched.editorUi).not.toHaveProperty('sceneryVariant')
   })
 })

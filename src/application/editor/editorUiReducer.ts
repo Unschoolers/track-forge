@@ -23,6 +23,20 @@ function clearScenerySelection(state: EditorUiState, keep = false): Pick<EditorU
   return keep || !state.selectedScenery ? {} : { selectedScenery: null }
 }
 
+function setSceneryBrush(
+  state: EditorUiState,
+  command: Extract<EditorUiCommand, { type: 'set-editor-scenery' }>,
+  environmentId: TrackEnvironmentId,
+): EditorUiState {
+  const { sceneryVariant: _previousVariant, ...rest } = state
+  const sceneryChoice = normalizeEditorSceneryChoice(command.choice, environmentId)
+  const variant = sceneryChoice === command.choice && sceneryChoice !== 'erase-scenery' ? command.variant : undefined
+  return {
+    ...rest, sceneryChoice, ...clearScenerySelection(state),
+    ...(variant === undefined ? {} : { sceneryVariant: variant }),
+  }
+}
+
 /** Pure editor chrome transitions. The controller owns publishing and saving. */
 export function reduceEditorUi(
   state: EditorUiState,
@@ -37,7 +51,7 @@ export function reduceEditorUi(
     case 'select-editor-scenery':
       return state.tool === 'tree' ? { ...state, selectedScenery: command.target } : state
     case 'set-editor-scenery':
-      return { ...state, sceneryChoice: normalizeEditorSceneryChoice(command.choice, environmentId), ...clearScenerySelection(state) }
+      return setSceneryBrush(state, command, environmentId)
     case 'set-editor-tool':
       return {
         ...state, tool: command.tool,

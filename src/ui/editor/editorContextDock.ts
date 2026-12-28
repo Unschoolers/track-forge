@@ -16,6 +16,9 @@ import {
 } from '@/domain/editor/editorGeometry'
 import { SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
+import type { SceneryVariant } from '@/domain/track/sceneryTransform'
+import { sceneryVariants } from './sceneryVariants'
+import { editorIconButton } from './editorIcons'
 import { button, element } from '@/ui/dom'
 
 interface SegmentedButtonChoice<Value extends string | number> {
@@ -67,7 +70,7 @@ export function createEditorContextDock(
     readonly structure: (structure: RoadStructure) => void
     readonly terrainMode: (mode: TerrainBrushMode) => void
     readonly terrainRadius: (radius: TerrainBrushRadius) => void
-    readonly scenery: (choice: EditorSceneryChoice) => void
+    readonly scenery: (choice: EditorSceneryChoice, variant?: SceneryVariant) => void
   },
 ): HTMLElement {
   const dock = element('footer', 'editor-context-dock')
@@ -167,6 +170,16 @@ function createContextRow(content: HTMLElement): HTMLElement {
   return row
 }
 
+// Short labels keep every family visible on a phone. Assistive labels
+// retain the full names from the environment catalog.
+const shortLabels: Partial<Record<EditorSceneryChoice, string>> = {
+  'grass-wildflowers': 'Flowers', 'grass-boulder': 'Rock', 'grass-log': 'Log',
+  'city-trash-bin': 'Bin', 'city-building': 'Tower',
+  'desert-rock-cluster': 'Rocks', 'desert-rock-spire': 'Spire',
+  'kids-blocks': 'Blocks', 'kids-teddy': 'Bear', 'kids-book': 'Book',
+  'kids-dinosaur': 'Dino', 'kids-top': 'Top',
+}
+
 function sceneryChoice(
   value: EditorSceneryChoice,
   label: string,
@@ -174,12 +187,8 @@ function sceneryChoice(
   select: (choice: EditorSceneryChoice) => void,
 ): SegmentedButtonChoice<EditorSceneryChoice> {
   return {
-    value,
-    label,
-    action: value === 'erase-scenery' ? value : `scenery-${value}`,
-    pressed: selected === value,
-    ariaLabel: value === 'erase-scenery' ? 'Erase scenery' : label,
-    data: { sceneryKind: value },
+    value, label: shortLabels[value] ?? label, action: `scenery-${value}`,
+    pressed: selected === value, ariaLabel: label, data: { sceneryKind: value },
     select: () => select(value),
   }
 }
@@ -328,13 +337,20 @@ function appendSceneryChoices(dock: HTMLElement, state: Pick<AppSnapshot, 'edito
       const prop = environment.scenery[kind]
       return prop ? [sceneryChoice(kind, prop.label, selected, actions.scenery)] : []
     }),
-    sceneryChoice('erase-scenery', 'Erase', selected, actions.scenery),
   ]
   const group = createSegmentedButtons('Scenery', choices)
-  if (choices.length > 3) {
-    group.classList.add('editor-scenery-choices')
-    if (environmentId === 'kids-room') group.classList.add('editor-scenery-choices-kids-room')
-    dock.dataset.layout = 'two-row'
-  }
-  dock.append(createContextRow(group))
+  group.classList.add('editor-scenery-choices')
+  if (environmentId === 'kids-room') group.classList.add('editor-scenery-choices-kids-room')
+  dock.dataset.layout = 'two-row'
+  dock.classList.add('scenery-brush')
+  const row = element('div', 'scenery-brush-options')
+  const erase = editorIconButton('erase', 'erase-scenery', 'Erase scenery',
+    () => actions.scenery('erase-scenery'), 'icon-button')
+  erase.dataset.sceneryKind = 'erase-scenery'
+  erase.setAttribute('aria-pressed', String(selected === 'erase-scenery'))
+  const options = selected === 'erase-scenery'
+    ? element('span', 'label', 'Tap scenery to remove it.')
+    : sceneryVariants({ kind: selected, selected: state.editorUi.sceneryVariant, choose: variant => actions.scenery(selected, variant) })
+  row.append(options, erase)
+  dock.append(createContextRow(group), row)
 }

@@ -497,6 +497,57 @@ describe('DomUiHost', () => {
     host.destroy()
   })
 
+  it.each([
+    { view: 'brush', selected: false, focusVisible: true },
+    { view: 'inspector', selected: true, focusVisible: true },
+    { view: 'pointer', selected: false, focusVisible: false },
+  ])('updates scenery appearance and preserves keyboard focus in the $view case', ({ selected, focusVisible }) => {
+    const { root, host, port, update } = setup('editor')
+    document.body.append(root)
+    onTestFinished(() => { host.destroy(); root.remove() })
+    const initial = snapshot('editor')
+    const target = { type: 'prop', index: 0 } as const
+    const state: AppSnapshot = {
+      ...initial,
+      editor: { ...initial.editor, environmentId: 'kids-room', scenery: [{ kind: 'kids-book', x: 0, y: 0 }] },
+      editorUi: { ...initial.editorUi, tool: 'tree', sceneryChoice: 'kids-book', selectedScenery: selected ? target : null },
+    }
+    const next: AppSnapshot = selected ? {
+      ...state,
+      editor: reduceEditor(state.editor, { type: 'transform-scenery', target, transform: { variant: 3 } }),
+    } : { ...state, editorUi: { ...state.editorUi, sceneryVariant: 3 } }
+    update(state)
+    const selector = '[data-action="scenery-variant-3"]'
+    const choice = requireFixture(root.querySelector<HTMLButtonElement>(selector))
+    choice.focus()
+    // jsdom gives programmatically focused controls keyboard focus styling.
+    if (!focusVisible) vi.spyOn(choice, 'matches').mockReturnValue(false)
+    vi.mocked(port.dispatch).mockImplementationOnce(() => update(next))
+    choice.click()
+    const replacement = requireFixture(root.querySelector<HTMLButtonElement>(selector))
+    expect(replacement).not.toBe(choice)
+    expect(replacement.getAttribute('aria-pressed')).toBe('true')
+    expect(document.activeElement).toBe(focusVisible ? replacement : document.body)
+  })
+
+  it('returns focus to the placement brush after closing the scenery inspector with the keyboard', () => {
+    const { root, host, port, update } = setup('editor')
+    document.body.append(root)
+    onTestFinished(() => { host.destroy(); root.remove() })
+    const initial = snapshot('editor')
+    const editorUi: AppSnapshot['editorUi'] = { ...initial.editorUi, tool: 'tree', sceneryChoice: 'tree' }
+    update({
+      ...initial,
+      editor: { ...initial.editor, trees: [{ x: 0, y: 0 }] },
+      editorUi: { ...editorUi, selectedScenery: { type: 'tree', index: 0 } },
+    })
+    const close = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="close-scenery-control"]'))
+    close.focus()
+    vi.mocked(port.dispatch).mockImplementationOnce(() => update({ ...initial, editorUi }))
+    close.click()
+    expect(document.activeElement).toBe(root.querySelector('[data-action="scenery-tree"]'))
+  })
+
   it('does not defer a notice or menu during a point drag', () => {
     const { root, host, update } = setup('editor')
     const initial = snapshot('editor')

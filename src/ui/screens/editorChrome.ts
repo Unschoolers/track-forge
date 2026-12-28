@@ -1,5 +1,5 @@
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
-import type { ScenerySelection } from '@/domain/track/sceneryTransform'
+import type { ScenerySelection, SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { AppSnapshot, EditorSceneryChoice } from '@/application/appState'
 import type { TerrainBrushRadius } from '@/domain/config'
 import type {
@@ -21,7 +21,7 @@ import {
   type EditorDiagnosticsMemo,
   type EditorFrameActions,
 } from '@/ui/editor/editorFrameControls'
-import { createEditorSelectionPanels } from '@/ui/editor/editorSelectionPanels'
+import { createEditorSelectionPanels, createSceneryInspector } from '@/ui/editor/editorSelectionPanels'
 import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
 import { element } from '@/ui/dom'
 
@@ -35,7 +35,7 @@ export interface EditorChromeActions extends EditorFrameActions {
   readonly structure: (structure: RoadStructure) => void
   readonly terrainMode: (mode: TerrainBrushMode) => void
   readonly terrainRadius: (radius: TerrainBrushRadius) => void
-  readonly scenery: (choice: EditorSceneryChoice) => void
+  readonly scenery: (choice: EditorSceneryChoice, variant?: SceneryVariant) => void
   readonly camera: (action: EditorCameraAction) => void
 }
 
@@ -67,7 +67,7 @@ export function createEditorChrome(
     screen.append(createEditorTrackActions(actions, true))
     return screen
   }
-  const dock = createEditorContextDock(state, actions)
+  const dock = createSceneryInspector(state, actions) ?? createEditorContextDock(state, actions)
   screen.dataset.editorDockLayout = dock.dataset.layout
   screen.append(dock, createEditorTrackActions(actions), ...createEditorSelectionPanels(state, actions, geometry))
   const diagnostics = createEditorDiagnostics(state, actions, geometry, diagnosticsMemo)

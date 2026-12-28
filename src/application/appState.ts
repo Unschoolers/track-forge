@@ -15,7 +15,7 @@ import type { QuestClaim, QuestPeriod } from '@/domain/progression/quests'
 import type { PaintChoice, PaintColor, PaintReward } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
 import type { QuestSnapshot } from '@/application/progression/questService'
-import type { ScenerySelection } from '@/domain/track/sceneryTransform'
+import type { ScenerySelection, SceneryVariant } from '@/domain/track/sceneryTransform'
 import { sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
 import type { SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TimeMedal } from '@/application/race/raceRecords'
@@ -188,6 +188,7 @@ export function normalizeEditorSceneryChoice(choice: EditorSceneryChoice | undef
 export interface EditorUiState {
   readonly decoration?: RoadDecorationBrush
   readonly sceneryChoice?: EditorSceneryChoice
+  readonly sceneryVariant?: SceneryVariant
   readonly tool: EditorTool
   readonly surface: EditorSurface
   readonly structure: RoadStructure
@@ -316,7 +317,7 @@ export type AppCommand =
   | { readonly type: 'resolve-editor-exit'; readonly choice: 'save' | 'save-as' | 'discard' | 'cancel' }
   | { readonly type: 'select-editor-scenery'; readonly target: ScenerySelection | null }
   | { readonly type: 'preview-scenery-rotation'; readonly target: ScenerySelection; readonly rotation: number | null }
-  | { readonly type: 'set-editor-scenery'; readonly choice: EditorSceneryChoice }
+  | { readonly type: 'set-editor-scenery'; readonly choice: EditorSceneryChoice; readonly variant?: SceneryVariant }
   | { readonly type: 'set-split-status'; readonly status: NonNullable<EditorUiState['splitStatus']> }
   | { readonly type: 'request-split-action'; readonly action: 'remove' | 'cancel' }
   | { readonly type: 'set-editor-tool'; readonly tool: EditorTool }
