@@ -8,6 +8,14 @@ import { driftCue } from '@/ui/screens/driftCue'
 import { RaceHudAnnouncements } from '@/ui/screens/raceHudAnnouncements'
 import { raceActionButton, setAttributeIfChanged, setDisabledIfChanged, setHiddenIfChanged, setTextIfChanged } from './raceHudDom'
 
+const GO_SIGNAL_SECONDS = .7
+
+function countdownLabel(telemetry: RaceSessionSnapshot['telemetry']): string {
+  if (telemetry.waitingForStart) return 'WAIT'
+  if (telemetry.phase === 'countdown') return String(countdownCue(telemetry.countdown)).toUpperCase()
+  return telemetry.phase === 'running' && telemetry.elapsed < GO_SIGNAL_SECONDS ? 'GO' : ''
+}
+
 export function createRaceHudCountdown(state: AppSnapshot) {
   const countdown = element('div', 'race-countdown')
   const countdownLights = element('div', 'countdown-lights')
@@ -32,14 +40,7 @@ export function createRaceHudCountdown(state: AppSnapshot) {
   countdown.append(countdownLights, countdownValue)
   const renderCountdown = (snapshot: RaceSessionSnapshot): void => {
     const { telemetry } = snapshot
-    const countdownText =
-      telemetry.waitingForStart
-        ? 'WAIT'
-        : telemetry.phase === 'countdown'
-          ? String(countdownCue(telemetry.countdown)).toUpperCase()
-        : telemetry.phase === 'running' && telemetry.elapsed < 0.7
-          ? 'GO'
-          : ''
+    const countdownText = snapshot.setup?.editorTestDrive ? '' : countdownLabel(telemetry)
     if (countdownValue.textContent !== countdownText) countdownValue.textContent = countdownText
     setAttributeIfChanged(countdown, 'data-signal', countdownText === 'GO' ? 'green' : countdownText === '3' ? 'red' : countdownText ? 'yellow' : '')
     countdown.classList.toggle('visible', countdownText !== '')
@@ -106,7 +107,7 @@ export function createRaceHudFeedback() {
   const updateAnnouncement = (snapshot: RaceSessionSnapshot, now: number, checkpointHasPriority: boolean): void => {
     const announcement = announcements.update(snapshot, now)
     if (announcement) announce(announcement)
-    const racing = snapshot.telemetry.phase === 'running' && snapshot.state?.paused !== true && snapshot.telemetry.elapsed >= 0.7
+    const racing = snapshot.telemetry.phase === 'running' && snapshot.state?.paused !== true && snapshot.telemetry.elapsed >= GO_SIGNAL_SECONDS
     const showBanner = racing && announcements.isActive(now) && !checkpointHasPriority
     setHiddenIfChanged(raceBanner, checkpointHasPriority)
     raceBanner.classList.toggle('visible', showBanner)

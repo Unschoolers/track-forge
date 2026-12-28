@@ -15,10 +15,15 @@ export interface RaceHudMount {
   destroy(): void
 }
 
-function createRaceHudView(state: AppSnapshot, raceSession: RaceSessionPort, controls: RaceControlsPort, pause: () => void) {
+interface RaceHudActions {
+  readonly pause: () => void
+  readonly edit?: () => void
+}
+
+function createRaceHudView(state: AppSnapshot, raceSession: RaceSessionPort, controls: RaceControlsPort, actions: RaceHudActions) {
   const screen = element('section', 'screen race-screen')
   screen.dataset.screen = 'race'
-  const header = createRaceHudHeader(raceSession, pause)
+  const header = createRaceHudHeader(raceSession, actions.pause, actions.edit)
   const countdown = createRaceHudCountdown(state)
   const feedback = createRaceHudFeedback()
   const recoverPlayer = (): void => {
@@ -43,9 +48,9 @@ export function createRaceHud(
   state: AppSnapshot,
   raceSession: RaceSessionPort,
   controls: RaceControlsPort,
-  actions: { readonly pause: () => void },
+  actions: RaceHudActions,
 ): RaceHudMount {
-  const { screen, header, countdown, feedback, controlView, checkpoint, input, fps } = createRaceHudView(state, raceSession, controls, actions.pause)
+  const { screen, header, countdown, feedback, controlView, checkpoint, input, fps } = createRaceHudView(state, raceSession, controls, actions)
   const onBlur = (): void => { controls.reset(); input.update() }
   const onVisibility = (): void => {
     if (document.hidden) onBlur()

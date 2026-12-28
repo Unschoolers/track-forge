@@ -4,7 +4,7 @@ import { rankVehicles } from '@/domain/race/ranking'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { raceCategory, sameCategory } from '@/application/race/raceRecords'
 import type { ScoreEntry, ScoreStore } from '@/application/ports/storage'
-import { isVehicleTestDrive, type RaceResult, type RaceSetup, type RaceSplit, type RaceStanding } from '@/application/race/raceSessionTypes'
+import { isRaceTestDrive, type RaceResult, type RaceSetup, type RaceSplit, type RaceStanding } from '@/application/race/raceSessionTypes'
 
 export interface RaceResultInput {
   readonly state: RaceState
@@ -72,7 +72,7 @@ function raceResultTiming(track: Track, state: RaceState, splits: readonly RaceS
 }
 
 function isPracticeOnlySetup(setup: RaceSetup): boolean {
-  return Boolean(setup.cupTraining || setup.cupPractice || isVehicleTestDrive(setup))
+  return Boolean(setup.cupTraining || setup.cupPractice || isRaceTestDrive(setup))
 }
 
 /** Record a completed race once, preserving category matching and write failures. */

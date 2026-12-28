@@ -48,7 +48,7 @@ async function assertClearEditorControls(page, tool) {
   expect(geometry.actions.bottom).toBeLessThanOrEqual(geometry.dock.top + 1)
   expect(intersects(geometry.status, geometry.leftRail), `${tool}: status overlaps tool rail`).toBe(false)
   expect(intersects(geometry.status, geometry.rightRail), `${tool}: status overlaps history rail`).toBe(false)
-  expect(geometry.buttons).toHaveLength(4)
+  expect(geometry.buttons).toHaveLength(5)
   for (const button of geometry.buttons) {
     expect(button.right - button.left).toBeGreaterThanOrEqual(43)
     expect(button.bottom - button.top).toBeGreaterThanOrEqual(43)

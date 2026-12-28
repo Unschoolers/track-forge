@@ -918,12 +918,17 @@ export class DomUiHost implements UiHost {
         nearby ? () => this.downloadNearbyDiagnostics(nearby, true) : undefined,
       )
     }
-    const actions = this.pauseActions()
-    if (race.setup?.cupTraining) {
-      return createPauseModal({ ...actions, cupTraining: true, abandon: () => this.controller.dispatch({ type: 'go-home' }) })
+    if (state.editorTestDrive) {
+      return createPauseModal({ ...this.pauseActions(), editorTestDrive: true, abandon: () => this.controller.dispatch({ type: 'exit-editor-test-drive' }) })
     }
+    if (race.setup?.cupTraining) {
+      return createPauseModal({ ...this.pauseActions(), cupTraining: true, abandon: () => this.controller.dispatch({ type: 'go-home' }) })
+    }
+    return this.renderStandardPause(state, race)
+  }
+  private renderStandardPause(state: AppSnapshot, race: ReturnType<UiRuntime['raceSession']['snapshot']>): HTMLElement {
     return createPauseModal({
-      ...actions,
+      ...this.pauseActions(),
       shopTrial: Boolean(race.setup?.shopTrial),
       cupRestart: state.cupPractice?.competitive ? { remaining: state.cupPractice.remainingRestarts ?? 0,
         busy: state.cupPractice.status === 'loading' } : undefined,

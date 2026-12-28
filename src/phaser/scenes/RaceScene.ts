@@ -15,26 +15,14 @@ import { canRequestManualRecovery } from '@/application/race/manualRecoveryAvail
 import { manualRecoverySignal } from '@/application/race/racePresentation'
 import Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
+import { allowDriveApproach, driveApproach } from '@/phaser/camera/editorDriveCamera'
+import type { EditorCamera } from '@/phaser/camera/editorCamera'
+import { NightBeamRenderer, createLampLayers } from '@/phaser/rendering/nightRenderer'
+import { renderRaceTrackGeometryBase, type RaceTrackVisibility } from '@/phaser/rendering/trackRenderer'
 import {
-  NightBeamRenderer,
-  createLampLayers,
-} from '@/phaser/rendering/nightRenderer'
-import {
-  renderRaceTrackGeometryBase,
-  type RaceTrackVisibility,
-} from '@/phaser/rendering/trackRenderer'
-import {
-  renderVehicleShadows,
-  renderVehicles,
-  renderGhostVehicle,
-  renderNearbyVehicle,
-  renderBoostFlames,
-  renderCoveredPlayerOutline,
-  isVehicleAboveStructures,
-  transformVehicleLights,
-  type VehicleLightTransform,
-  vehicleScaleOnPath,
-  elevationVisualScale,
+  renderVehicleShadows, renderVehicles, renderGhostVehicle, renderNearbyVehicle,
+  renderBoostFlames, renderCoveredPlayerOutline, isVehicleAboveStructures, transformVehicleLights,
+  type VehicleLightTransform, vehicleScaleOnPath, elevationVisualScale,
 } from '@/phaser/rendering/vehicleRenderer'
 import type { SceneControllerPort } from '@/phaser/scenes/EditorScene'
 import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
@@ -86,6 +74,7 @@ import { WaterGlints } from '@/phaser/rendering/waterGlints'
 import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { trackForView } from '@/presentation/environments/trackLandscape'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
 import { createRoadsideTurnSignBatches } from '@/phaser/rendering/roadsideTurnSignRenderer'
@@ -95,7 +84,6 @@ const MAX_RENDERED_SKIDS = 240
 const MAX_RENDERED_PARTICLES = 180
 const LOW_RENDERED_PARTICLES = 90
 const BOOST_FLAME_PULSE_RADIANS_PER_SECOND = 102
-const EMPTY_SCENERY = [] as const
 const DEFAULT_EFFECT_LAYERS: readonly [RaceEffectLayer, RaceEffectLayer] = [{}, { raised: true }]
 const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
 
@@ -143,6 +131,7 @@ export class RaceScene extends Phaser.Scene {
   private checkpointGraphics: RaceCheckpointBatch[] = []
   private renderedNextCheckpoint: number | undefined
   private snapshot: AppSnapshot | undefined
+  private scenery: AppSnapshot['editor']['scenery'] = []
   private raceCamera: RaceCameraState | undefined
   private pointerBinding: RacePointerBinding | undefined
   private boostRequestPending = false
@@ -156,12 +145,14 @@ export class RaceScene extends Phaser.Scene {
   private readonly racePerformance: RacePerformance | undefined
   private readonly frameDiagnostics: RaceFrameDiagnostics | undefined
   private readonly renderPixelRatio: () => number
+  private readonly editorCamera: (() => EditorCamera) | undefined
 
   constructor(
     private readonly controller: SceneControllerPort,
     private readonly raceSession: RaceSessionPort,
     private readonly controls: RaceControlsPort,
-    { geometry, racePerformance, frameDiagnostics, renderPixelRatio = () => 1 }: {
+    { geometry, racePerformance, frameDiagnostics, editorCamera, renderPixelRatio = () => 1 }: {
+      editorCamera?: () => EditorCamera
       geometry: TrackGeometryService
       racePerformance?: RacePerformance | undefined
       frameDiagnostics?: RaceFrameDiagnostics | undefined
@@ -173,6 +164,7 @@ export class RaceScene extends Phaser.Scene {
     this.racePerformance = racePerformance
     this.frameDiagnostics = frameDiagnostics
     this.renderPixelRatio = renderPixelRatio
+    this.editorCamera = editorCamera
   }
 
   preload(): void {
@@ -209,17 +201,18 @@ export class RaceScene extends Phaser.Scene {
     const environment = getTrackEnvironment(track.environmentId)
     const palette = night ? environment.night : environment.day
     const geometry = this.geometry.get(track)
+    const view = trackForView(track, this.snapshot.editorTestDrive ? this.geometry.get(this.snapshot.editor) : geometry)
+    this.scenery = view.scenery ?? []
     this.createGroundLayers(geometry, night, palette)
     const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
     this.createEffectLayers(night, this.snapshot, tireColors)
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
-    this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
-    this.createWeather(geometry, night)
+    this.turnSignGraphics = createRoadsideTurnSignBatches(this, view, geometry, initialRace.reversed, night)
+    this.createWeather(geometry, night, view)
     this.createCheckpointLayers(geometry, initialRace, initialPlayer)
-    // The initial ground pass happens before lamp batches exist; force their
-    // first visibility update to use the race camera's actual viewport.
+    // Force the newly created lamps to use the real race viewport.
     this.staticGraphicsVisibilityBounds = undefined
     this.bindRaceSceneLifecycle()
   }
@@ -319,7 +312,7 @@ export class RaceScene extends Phaser.Scene {
       skin: racePlayerSkin(car, snapshot.quests, skinTrial), wallet: undefined })
   }
 
-  private createWeather(geometry: TrackGeometry, night: boolean): void {
+  private createWeather(geometry: TrackGeometry, night: boolean, track: NonNullable<AppSnapshot['currentTrack']>): void {
     const weather = this.raceSession.snapshot().setup?.weather
     const surface = weatherDefinition(weather).surfaceWeathering
     const environment = normalizeTrackEnvironmentId(this.snapshot?.currentTrack?.environmentId)
@@ -331,8 +324,7 @@ export class RaceScene extends Phaser.Scene {
     this.createWaterEffects(geometry, surface, night)
     this.raceWeather = createRaceWeather(this, weather, geometry, {
       night, quality: this.snapshot?.preferences.graphicsQuality ?? 'medium',
-      environment, reducedMotion: this.reducedMotion,
-      track: this.snapshot?.currentTrack ?? undefined,
+      environment, reducedMotion: this.reducedMotion, track,
     })
   }
 
@@ -345,6 +337,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private bindRaceSceneLifecycle(): void {
+    if (this.snapshot?.editorTestDrive && this.game.scene.isActive('EditorScene')) this.game.scene.sleep('EditorScene')
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     this.pointerBinding = bindRacePointer(
@@ -420,7 +413,7 @@ export class RaceScene extends Phaser.Scene {
       centerX: camera.x, centerY: camera.y,
       ...this.logicalCameraViewport(),
       zoom: camera.zoom,
-      rotation: -this.raceCamera.angle - Math.PI / 2,
+      rotation: camera.rotation ?? -this.raceCamera.angle - Math.PI / 2,
       minimumZoom: RACE_CAMERA_TUNING.minimumZoom,
     }
     const bounds = terrainVisibilityWindow(groundViewportBounds(view))
@@ -535,6 +528,7 @@ export class RaceScene extends Phaser.Scene {
       this.renderedNextCheckpoint = nextCheckpoint
       for (const gate of this.checkpointGraphics) gate.setActive(gate.index === nextCheckpoint)
     }
+    let cameraRotation = 0
     if (player && this.raceCamera) {
       this.raceCamera = advanceRaceCamera(
         this.raceCamera,
@@ -550,9 +544,9 @@ export class RaceScene extends Phaser.Scene {
       const view = this.cameraView(this.raceCamera, race.countdown, player)
       this.cameras.main.centerOn(view.x + this.raceCamera.shake.x, view.y + this.raceCamera.shake.y)
       this.cameras.main.setZoom(view.zoom * this.renderPixelRatio())
-      this.cameras.main.setRotation(-this.raceCamera.angle - Math.PI / 2)
+      cameraRotation = view.rotation ?? -this.raceCamera.angle - Math.PI / 2
+      this.cameras.main.setRotation(cameraRotation)
     }
-    const cameraRotation = this.raceCamera ? -this.raceCamera.angle - Math.PI / 2 : 0
     this.frameDiagnostics?.beginGround()
     this.renderGroundPresentation(this.raceSession.snapshot().setup?.lighting === 'night', cameraRotation)
     this.frameDiagnostics?.endGround()
@@ -813,13 +807,16 @@ export class RaceScene extends Phaser.Scene {
 
   private cameraView(camera: RaceCameraState, countdown: number, player: Vector2 = camera) {
     const preferences = this.snapshot?.preferences
-    return raceCameraView(camera, player, {
+    const preview = this.snapshot?.editorTestDrive
+    const view: EditorCamera & { rotation?: number } = raceCameraView(camera, player, {
       ...this.logicalCameraViewport(),
       dynamicZoom: preferences?.dynamicZoomEnabled === true,
       comfortMode: preferences?.comfortCameraEnabled === true,
       reducedMotion: this.reducedMotion,
-      countdown,
+      countdown: preview ? 0 : countdown,
     })
+    if (!preview || countdown <= 0 || !this.editorCamera || !allowDriveApproach(preferences, this.reducedMotion)) return view
+    return driveApproach(this.editorCamera(), player, view, -camera.angle - Math.PI / 2, 1 - countdown)
   }
 
   private updateTerrainVisibility(viewport: WorldBounds): void {
@@ -884,8 +881,7 @@ export class RaceScene extends Phaser.Scene {
     this.groundRenderer?.render(view, night, environmentId, this.snapshot?.preferences?.graphicsQuality === 'low')
     const viewport = groundViewportBounds(view)
     this.effectViewport = viewport
-    // Chunk visibility only needs updating when the viewport exits a padded
-    // coverage window; all geometry entering the camera is already visible.
+    // Padded windows cover pending camera movement.
     this.updateTerrainVisibility(viewport)
     this.updateVisibleGraphics(this.turnSignGraphics, raceBoundsVisibility(view))
     // Atlas tile and fallback ribbon coverage use the padded window. Static
@@ -900,16 +896,16 @@ export class RaceScene extends Phaser.Scene {
         this.updateRoadRibbonVisibility.refresh?.(view, this.roadVisibilityBounds)
       }
     }
-    this.environmentSceneryRenderer?.render(view, environmentId, track.scenery ?? EMPTY_SCENERY, night)
+    this.environmentSceneryRenderer?.render(view, environmentId, this.scenery, night)
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return
     if (event.key === 'Escape') {
-      this.controller.dispatch({ type: 'pause-race' })
+      this.controller.dispatch({ type: this.controller.snapshot().editorTestDrive ? 'exit-editor-test-drive' : 'pause-race' })
       return
     }
-    if (event.key.toLowerCase() === 'r' && !event.repeat) {
+    if (event.key.toLowerCase() === 'r') {
       if (this.controller.snapshot().paused || !canRequestManualRecovery(this.raceSession.snapshot())) return
       this.controls.reset()
       this.boostRequestPending = false
@@ -986,6 +982,7 @@ export class RaceScene extends Phaser.Scene {
     this.groundRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined
+    this.scenery = []
     this.waterGlints?.destroy()
     this.waterGlints = undefined
     this.raceWeather?.destroy()

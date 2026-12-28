@@ -50,6 +50,17 @@ test('touch stroke ends the CDP contact and detaches after a failed move', async
   assert.deepEqual(types, ['touchStart', 'touchMove', 'touchEnd', 'detach'])
 })
 
+test('touch releases a held drag after capturing its preview', async () => {
+  const steps = []
+  const session = {
+    async send(_method, { type }) { steps.push(type) },
+    async detach() { steps.push('detach') },
+  }
+  const page = { context: () => ({ newCDPSession: async () => session }) }
+  await drawStroke(page, 'touch', [{ x: 10, y: 20 }, { x: 30, y: 40 }], () => { steps.push('preview') })
+  assert.deepEqual(steps, ['touchStart', 'touchMove', 'preview', 'touchEnd', 'detach'])
+})
+
 test('mouse tap moves to the prop before pressing and releasing', async () => {
   const actions = []
   const page = { mouse: {

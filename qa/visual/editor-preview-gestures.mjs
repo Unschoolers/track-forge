@@ -23,13 +23,14 @@ export function circuitStrokes({ width, height }) {
   }))
 }
 
-async function drawTouchStroke(page, start, moves) {
+async function drawTouchStroke(page, start, moves, whileHeld) {
   const session = await page.context().newCDPSession(page)
   try {
     await touch(session, 'touchStart', [contact(DRAW_CONTACT_ID, start.x, start.y)])
     for (const { x, y } of moves) {
       await touch(session, 'touchMove', [contact(DRAW_CONTACT_ID, x, y)])
     }
+    await whileHeld?.()
   } finally {
     try {
       await releaseTouches(session)
@@ -39,14 +40,15 @@ async function drawTouchStroke(page, start, moves) {
   }
 }
 
-export async function drawStroke(page, input, points) {
+export async function drawStroke(page, input, points, whileHeld) {
   const [start, ...moves] = points
   if (!start) return
-  if (input === 'touch') return drawTouchStroke(page, start, moves)
+  if (input === 'touch') return drawTouchStroke(page, start, moves, whileHeld)
   await page.mouse.move(start.x, start.y)
   await page.mouse.down()
   try {
     for (const { x, y } of moves) await page.mouse.move(x, y)
+    await whileHeld?.()
   } finally {
     await page.mouse.up()
   }
