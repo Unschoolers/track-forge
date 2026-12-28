@@ -225,6 +225,17 @@ function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: read
   }
 }
 
+const APPROACH_PAINT = { center: 0.5, width: 4.5 }
+
+// The flat approach sits between the last curb and the first raised rail.
+// Carry both road edges through the transition without laying paint across the lane.
+function paintApproachEdges(quad: RoadRibbonQuad, color: number, line: BridgeLinePainter): void {
+  const { center, width } = APPROACH_PAINT
+  for (const [a, b, c, d] of bridgeRimPolygons(quad, false)) {
+    line(lerp(a, d, center), lerp(b, c, center), width, color)
+  }
+}
+
 function appendBridgeSurface(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, style: BridgePolygonStyle,
   commands: BridgePaintCommand[], line: BridgeLinePainter): void {
   const { palette, spec, environment, night, bitmapSurface, loopLength } = style
@@ -233,7 +244,11 @@ function appendBridgeSurface(primitive: Extract<BridgePrimitive, { polygon: read
     commands.push({ kind: 'fill', polygon: primitive.polygon, color: hex(night ? spec.nightRoad : spec.road), alpha: 1 })
     if (quad) appendVectorRoadDetails(commands, primitive.polygon, quad, { environment, night, loopLength })
   }
-  if (!quad || primitive.rampApproach || primitive.jump) return
+  if (!quad || primitive.jump) return
+  if (primitive.rampApproach) {
+    paintApproachEdges(quad, hex(night ? spec.nightEdge : spec.edge), line)
+    return
+  }
   for (const polygon of bridgeRimPolygons(quad)) {
     if (!bitmapSurface) commands.push({ kind: 'fill', polygon, color: palette.edge, alpha: 1 })
     const [innerStart, innerEnd] = polygon
