@@ -1,3 +1,4 @@
+import { activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { raceZones } from '@/phaser/rendering/zoneSceneLayer'
 import { hideCoveredRacePresentation } from '@/phaser/rendering/raceResultsPresentation'
 import { VehicleShadowRenderer } from '@/phaser/rendering/vehicleShadowRenderer'
@@ -880,7 +881,7 @@ export class RaceScene extends Phaser.Scene {
         minimumZoom: RACE_CAMERA_TUNING.minimumZoom,
       }
     const environmentId = normalizeTrackEnvironmentId(track.environmentId)
-    this.groundRenderer?.render(view, night, environmentId, this.snapshot?.preferences?.graphicsQuality === 'low', track.texturePaint)
+    this.groundRenderer?.render(view, night, environmentId, this.snapshot?.preferences?.graphicsQuality === 'low', activeTexturePaint(track))
     const viewport = groundViewportBounds(view)
     this.effectViewport = viewport
     // Padded windows cover pending camera movement.

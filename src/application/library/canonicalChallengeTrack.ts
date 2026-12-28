@@ -33,11 +33,13 @@ export function selectReceivedChallenge(canonical: Track, source: Track, origin:
   const selected = { ...canonical, trees: source.trees, scenery: source.scenery ?? [] }
   delete selected.texturePaint
   delete selected.sceneryZones
+  delete selected.cityscapeAppearance
   delete selected.signedChallengeSource
   delete selected.inboxCourse
   return { ...selected, origin: 'imported', creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,
     ...(source.texturePaint ? { texturePaint: source.texturePaint } : {}),
     ...(source.sceneryZones ? { sceneryZones: source.sceneryZones } : {}),
+    ...(source.cityscapeAppearance ? { cityscapeAppearance: source.cityscapeAppearance } : {}),
     ...(source.signedChallengeSource ? { signedChallengeSource: source.signedChallengeSource } : {}), inboxChallengeOrigin: origin }
 }
 

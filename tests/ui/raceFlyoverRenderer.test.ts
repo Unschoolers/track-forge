@@ -182,7 +182,7 @@ describe('race flyover renderer', () => {
       .toBeLessThan(frame.methods.get('stroke')?.mock.invocationCallOrder[0] ?? 0)
   })
 
-  it('bakes authored Meadow paint once, culls distant tiles and draws the nearby paint below the road', () => {
+  it.each(['grass', 'cityscape'] as const)('bakes authored %s paint once, culls distant tiles and draws the nearby paint below the road', environment => {
     vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(function (this: HTMLCanvasElement) {
       return canvas(this).ctx
     })
@@ -191,7 +191,8 @@ describe('race flyover renderer', () => {
     const start = requireFixture(base.points[0])
     const near = { x: Math.floor(start.x / PAINT_TILE_SIZE), y: Math.floor(start.y / PAINT_TILE_SIZE), data: 'B'.repeat(PAINT_GRID ** 2) }
     const far = { ...near, x: near.x + 50 }
-    const track = { ...base, texturePaint: [near, far] }
+    const paintData = [near, far]
+    const track = { ...base, environmentId: environment, ...(environment === 'grass' ? { texturePaint: paintData } : { cityscapeAppearance: { texturePaint: paintData } }) }
     const geometry = new TrackGeometryService().get(track)
     const draw = createRaceFlyoverRenderer(geometry, track, 'night')
     const nearImage = requireFixture(paint.mock.calls[0]?.[0].canvas)
@@ -207,7 +208,7 @@ describe('race flyover renderer', () => {
     expect(drawImage.mock.invocationCallOrder[paintIndex]).toBeLessThan(requireFixture(frame.methods.get('stroke')).mock.invocationCallOrder[0] ?? 0)
     draw(frame.ctx, 320, 150, { ...appearance, elapsedSeconds: 1 })
     expect(paint).toHaveBeenCalledTimes(2)
-    expect(paint).toHaveBeenCalledWith(expect.anything(), near, nearImage.width, true, track.texturePaint)
+    expect(paint).toHaveBeenCalledWith(expect.anything(), near, nearImage.width, true, { paint: paintData, environment })
   })
 
   it.each(['grass', 'desert', 'cityscape', 'kids-room'] as const)('preserves the island in %s water using the actual shoreline', environmentId => {

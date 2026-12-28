@@ -143,12 +143,15 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--grass-paint", action="store_true", help="Validate only the Grass brush materials")
+    scope.add_argument("--city-paint", action="store_true", help="Validate only Cityscape brush materials")
     scope.add_argument("--world", action="store_true", help="Validate only environment and weather maps")
     args = parser.parse_args()
     root = args.assets / "normal-maps"
     actual = {p.relative_to(root) for p in root.rglob("*.png")}
     if args.grass_paint:
         sheets = maps.grass_paint_sheets()
+    elif args.city_paint:
+        sheets = maps.city_paint_sheets()
     elif args.world:
         sheets = maps.world_sheets()
         actual = {p for p in actual if p.parts[0] in WORLD_DIRECTORIES}
@@ -158,7 +161,7 @@ def main():
         sheets = (*maps.source_sheets(), *authored)
     expected = {Path(sheet.source).with_suffix(".png") for sheet in sheets}
     missing = sorted(map(str, expected - actual))
-    unexpected = [] if args.grass_paint else sorted(map(str, actual - expected))
+    unexpected = [] if args.grass_paint or args.city_paint else sorted(map(str, actual - expected))
     if missing or unexpected:
         raise ValueError(f"Normal-map inventory mismatch. Missing {missing}, unexpected {unexpected}")
     entries = [inspect_sheet(args.assets, root, sheet) for sheet in sheets]

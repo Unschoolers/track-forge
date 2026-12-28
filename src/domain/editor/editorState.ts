@@ -27,15 +27,15 @@ import {
 } from '@/domain/editor/editorGeometry'
 import type { TrackRepair } from '@/domain/track/trackDiagnostics'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
-import type { TexturePaint } from '@/domain/track/texturePaint'
+import { textureMaterialsForEnvironment, type TexturePaint } from '@/domain/track/texturePaint'
+import { activeSceneryZones, activeTexturePaint, type CityscapeAppearance } from '@/domain/track/environmentAppearance'
 import { MAX_ZONE_CELLS, sameZoneCell, type SceneryZones } from '@/domain/track/sceneryZones'
 import { decodeSceneryZones } from '@/domain/track/sceneryZonesCodec'
 import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLength } from '@/domain/track/roadLength'
 import { buildRoadPath, trackPointSectionId } from '@/domain/track/pathBuilder'
 import { roadSplitValidationMessage } from '@/domain/track/roadSplits'
 import { materializeEditorRoadSections, splitSectionsChanged } from '@/domain/editor/editorRoadSplits'
-import { planTextureExpansion } from '@/domain/editor/textureExpansion'
-import { planZoneExpansion } from '@/domain/editor/zoneExpansion'
+import { planAppearanceExpansion } from '@/domain/editor/appearanceExpansion'
 import { AUTO_CHECKPOINT_POINT_INTERVAL, extendAutoRecoveryCheckpoints, resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { toggleAuthoredCheckpoint, moveAuthoredCheckpoint } from '@/domain/editor/checkpointEdits'
 import {
@@ -47,10 +47,6 @@ import {
 import {
   EXPAND_TERRAIN_BOUNDS_REJECTION,
   EXPAND_TERRAIN_CAPACITY_REJECTION,
-  EXPAND_TEXTURE_BOUNDS_REJECTION,
-  EXPAND_TEXTURE_CAPACITY_REJECTION,
-  EXPAND_ZONE_BOUNDS_REJECTION,
-  EXPAND_ZONE_CAPACITY_REJECTION,
   INVALID_ZONES_REJECTION,
   INVALID_SCENERY_POSITION_REJECTION,
   ROAD_LENGTH_REJECTION,
@@ -75,6 +71,7 @@ export interface EditorSnapshot {
   readonly terrain: TerrainMap
   readonly texturePaint: TexturePaint
   readonly sceneryZones: SceneryZones
+  readonly cityscapeAppearance?: CityscapeAppearance
 }
 
 export interface EditorState extends EditorSnapshot {
@@ -176,12 +173,16 @@ export interface EditorCommandResult {
   readonly rejection: EditorCommandRejection | null
 }
 
+function editorCityscapeLayer(source: Pick<Track, 'cityscapeAppearance'>): Pick<EditorSnapshot, 'cityscapeAppearance'> {
+  return source.cityscapeAppearance ? { cityscapeAppearance: source.cityscapeAppearance } : {}
+}
+
 export function createEditorState(
   points: readonly TrackPoint[] = [],
   trees: readonly Tree[] = [],
   start: TrackStart = { ratio: 0, reversed: false },
   terrain: TerrainMap = EMPTY_TERRAIN,
-  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints' | 'splits' | 'texturePaint' | 'sceneryZones'> = {},
+  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints' | 'splits' | 'texturePaint' | 'sceneryZones' | 'cityscapeAppearance'> = {},
 ): EditorState {
   return {
     routeKind: normalizeRouteKind(appearance.routeKind),
@@ -196,6 +197,7 @@ export function createEditorState(
     terrain,
     texturePaint: appearance.texturePaint ?? [],
     sceneryZones: appearance.sceneryZones ?? [],
+    ...editorCityscapeLayer(appearance),
     history: [],
     future: [],
     gestureStart: null,
@@ -217,6 +219,7 @@ function snapshot(state: EditorState): EditorSnapshot {
     terrain: state.terrain,
     texturePaint: state.texturePaint,
     sceneryZones: state.sceneryZones,
+    ...editorCityscapeLayer(state),
   }
 }
 
@@ -390,39 +393,34 @@ function applyExpansion(state: EditorState, command: Extract<EditorCommand, { ty
     }
   }
   const center = editorExpansionCenter(road, state.trees, state.scenery)
-  const texture = planTextureExpansion(state.texturePaint, center)
-  if (!texture.ok) {
-    return {
-      state,
-      rejection: texture.reason === 'bounds' ? EXPAND_TEXTURE_BOUNDS_REJECTION : EXPAND_TEXTURE_CAPACITY_REJECTION,
-    }
-  }
-  const zones = planZoneExpansion(state.sceneryZones, center)
-  if (!zones.ok) {
-    return {
-      state,
-      rejection: zones.reason === 'bounds' ? EXPAND_ZONE_BOUNDS_REJECTION : EXPAND_ZONE_CAPACITY_REJECTION,
-    }
-  }
+  const meadow = planAppearanceExpansion(state.texturePaint, state.sceneryZones, center)
+  if (!meadow.ok) return { state, rejection: meadow.rejection }
+  const city = state.cityscapeAppearance
+  const expandedCity = city && planAppearanceExpansion(city.texturePaint ?? [], city.sceneryZones ?? [], center)
+  if (expandedCity && !expandedCity.ok) return { state, rejection: expandedCity.rejection }
   const next = patchEditorState(state, {
     ...expanded,
     terrain: terrain.terrain,
-    texturePaint: texture.paint,
-    sceneryZones: zones.zones,
+    texturePaint: meadow.texturePaint,
+    sceneryZones: meadow.sceneryZones,
+    ...(expandedCity ? { cityscapeAppearance: { texturePaint: expandedCity.texturePaint, sceneryZones: expandedCity.sceneryZones } } : {}),
   })
   return validateEditorChange(state, next, command.type)
 }
 
 function applySceneryZones(state: EditorState, zones: SceneryZones): EditorCommandResult {
   if (zones.length > MAX_ZONE_CELLS) return { state, rejection: ZONE_CAPACITY_REJECTION }
-  const normalized = decodeSceneryZones(zones) ?? []
+  const normalized = decodeSceneryZones(zones, state.environmentId) ?? []
   if (normalized.length !== zones.length) return { state, rejection: INVALID_ZONES_REJECTION }
-  const prior = state.sceneryZones
+  const prior = activeSceneryZones(state)
   const unchanged = prior.length === normalized.length && prior.every((cell, index) => {
     const next = normalized[index]
     return next !== undefined && sameZoneCell(cell, next)
   })
-  return { state: unchanged ? state : patchEditorState(state, { sceneryZones: normalized }), rejection: null }
+  const patch = state.environmentId === 'cityscape'
+    ? { cityscapeAppearance: { ...state.cityscapeAppearance, sceneryZones: normalized } }
+    : { sceneryZones: normalized }
+  return { state: unchanged ? state : patchEditorState(state, patch), rejection: null }
 }
 
 export function applyEditorCommand(
@@ -599,12 +597,16 @@ const editorCommandHandlers: EditorCommandHandlers = {
     return terrain === state.terrain ? state : patchEditorState(state, { terrain })
   },
   'set-texture-paint'(state, { paint }) {
-    const prior = state.texturePaint
+    if (!textureMaterialsForEnvironment(state.environmentId).length) return state
+    const prior = activeTexturePaint(state)
     const unchanged = paint.length === prior.length && paint.every(({ x, y, data }, index) => {
       const chunk = prior[index]
       return chunk !== undefined && chunk.x === x && chunk.y === y && chunk.data === data
     })
-    return unchanged ? state : patchEditorState(state, { texturePaint: paint })
+    const patch = state.environmentId === 'cityscape'
+      ? { cityscapeAppearance: { ...state.cityscapeAppearance, texturePaint: paint } }
+      : { texturePaint: paint }
+    return unchanged ? state : patchEditorState(state, patch)
   },
   'erase-point'(state, command) {
     return state.points[command.index]
@@ -810,6 +812,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
       terrain: EMPTY_TERRAIN,
       texturePaint: [],
       sceneryZones: [],
+      ...(state.cityscapeAppearance ? { cityscapeAppearance: {} } : {}),
     })
   },
   'finalize-draw'(state, command) {

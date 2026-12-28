@@ -103,3 +103,13 @@ and cross-tile edges in game, including negative coordinates and rotated
 cameras. Validate the 8.33 ms target on a Galaxy S25 at Medium before claiming
 120 FPS. The focused input, persistence, expansion, render, UI and API contract
 tests cover the independent boundaries above.
+
+### Cityscape textures
+
+Cityscape reuses the cosmetic brush and painted-ground compositing path with
+three separate material IDs: concrete, brick paving and service asphalt.
+Use `python scripts/generate-city-paint.py` for deterministic offline diffuse
+and normal generation, then
+`python scripts/validate-normal-maps.py --city-paint --output /tmp/city-maps`.
+The city layer is stored in optional `cityscapeAppearance` and the existing
+Meadow layer remains intact on environment changes.

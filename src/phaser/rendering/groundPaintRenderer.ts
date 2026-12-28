@@ -1,5 +1,6 @@
 import { registerCanvasFrame } from './canvasFrame'
 import type Phaser from 'phaser'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { PAINT_TILE_SIZE, type TexturePaint } from '@/domain/track/texturePaint'
 import { createGroundPaintTile, GroundPaintVisibility, repaintGroundPaintTile, type GroundPaintTile } from '@/presentation/environments/groundPaintLayer'
 import type { GroundViewport } from '@/presentation/environments/groundTexture'
@@ -25,11 +26,12 @@ export class GroundPaintRenderer {
   private source: TexturePaint | undefined
   private night = false
   private resolution = 0
+  private environment: TrackEnvironmentId = 'grass'
 
   constructor(private readonly scene: Phaser.Scene, private readonly wet: boolean) {}
 
-  render(view: GroundViewport, paint: TexturePaint, night: boolean): void {
-    if (this.source !== paint || this.night !== night) this.synchronize(paint, night)
+  render(view: GroundViewport, paint: TexturePaint, night: boolean, environment: TrackEnvironmentId = 'grass'): void {
+    if (this.source !== paint || this.night !== night || this.environment !== environment) this.synchronize(paint, night, environment)
     this.visibility.update(view)
     for (let i = 0; i < this.visibleCandidates.length; i++) {
       const sprite = this.visibleCandidates[i]
@@ -47,15 +49,15 @@ export class GroundPaintRenderer {
     this.source = undefined
   }
 
-  private synchronize(paint: TexturePaint, night: boolean): void {
+  private synchronize(paint: TexturePaint, night: boolean, environment: TrackEnvironmentId): void {
     const resolution = paintTileResolution(paint.length)
-    if (this.resolution !== resolution) this.destroy()
+    if (this.resolution !== resolution || this.environment !== environment) this.destroy()
     this.resolution = resolution
     const keys = new Set<string>()
     for (const chunk of paint) {
       const position = `${chunk.x}:${chunk.y}`
       keys.add(position)
-      const tile = { chunk, paint, night, wet: this.wet }
+      const tile = { chunk, paint, night, wet: this.wet, environment }
       const cacheKey = textureChunkCacheKey(chunk, paint)
       const current = this.sprites.get(position)
       if (!current) this.sprites.set(position, this.createSprite(tile, cacheKey))
@@ -73,6 +75,7 @@ export class GroundPaintRenderer {
     this.visibleCandidates = Array.from(this.sprites.values())
     this.source = paint
     this.night = night
+    this.environment = environment
   }
 
   private createSprite(tile: GroundPaintTile, cacheKey: PaintSprite['cacheKey']): PaintSprite {

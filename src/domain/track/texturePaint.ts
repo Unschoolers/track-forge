@@ -1,3 +1,5 @@
+import type { TrackEnvironmentId } from './trackEnvironmentId.js'
+
 /** Stable wire contract. Each sample holds a material in bits 4–5 and coverage
  * in bits 0–3. Zero has one canonical representation, A. Row-major, top first. */
 export const PAINT_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
@@ -7,6 +9,19 @@ export const PAINT_TILE_SIZE = 256
 export const GRASS_MATERIALS = [
   { id: 0, label: 'Dry grass' }, { id: 1, label: 'Soil' }, { id: 2, label: 'Gravel' },
 ] as const
+export const CITY_TEXTURE_MATERIALS = [
+  { id: 0, label: 'Concrete' }, { id: 1, label: 'Brick paving' }, { id: 2, label: 'Weathered asphalt' },
+] as const
+
+type TextureMaterialChoice = { readonly id: GrassMaterial; readonly label: string }
+const NO_TEXTURE_MATERIALS: readonly TextureMaterialChoice[] = []
+
+export function textureMaterialsForEnvironment(environmentId: TrackEnvironmentId | undefined): readonly TextureMaterialChoice[] {
+  if (environmentId === 'grass') return GRASS_MATERIALS
+  if (environmentId === 'cityscape') return CITY_TEXTURE_MATERIALS
+  return NO_TEXTURE_MATERIALS
+}
+
 export const ERASE_TEXTURE = 3
 const DEFAULT_RADIUS = 64
 export const TEXTURE_SIZES = [
@@ -25,7 +40,7 @@ export interface TextureChunk {
 }
 export type TexturePaint = readonly TextureChunk[]
 export interface TextureBrush {
-  /** 0 dry grass, 1 exposed soil, 2 gravel, 3 erase. */
+  /** Material IDs 0–2 belong to the selected environment; 3 always erases. */
   readonly material: GrassMaterial | typeof ERASE_TEXTURE
   readonly radius: number
   readonly opacity: number

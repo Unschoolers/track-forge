@@ -1,3 +1,4 @@
+import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type { Track } from '@/domain/model'
 import { supportsSceneryZones, type SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -7,12 +8,12 @@ import { createZoneStamp, zoneSpriteRotation, ZONE_STAMP_SCALE } from './zoneSta
 
 const HALF = 0.5
 
-type ZoneSource = Pick<Track, 'environmentId' | 'sceneryZones' | 'trees' | 'scenery'>
+type ZoneSource = Pick<Track, 'environmentId' | 'sceneryZones' | 'cityscapeAppearance' | 'trees' | 'scenery'>
 
 /** Only the authored layer is persisted. Every view uses the same placement constraints. */
-export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = track.sceneryZones) {
+export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = activeSceneryZones(track)) {
   if (!zones?.length || !supportsSceneryZones(normalizeTrackEnvironmentId(track.environmentId))) return
-  return planZones(zones, geometry, track.trees, track.scenery ?? [])
+  return planZones(zones, geometry, track.trees, track.scenery ?? [], normalizeTrackEnvironmentId(track.environmentId))
 }
 
 export function createFlyoverZones(track: Track, geometry: TrackGeometry, night: boolean) {

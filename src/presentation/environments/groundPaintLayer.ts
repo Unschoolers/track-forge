@@ -1,4 +1,5 @@
 import { PAINT_TILE_SIZE, type TextureChunk, type TexturePaint } from '@/domain/track/texturePaint'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { groundFrame } from './daylightArt'
 import { groundTileVariant, groundViewportBounds, type GroundViewport } from './groundTexture'
 import { paintTileResolution, paintTextureChunk, paintSurface } from './texturePaint'
@@ -10,6 +11,7 @@ export interface GroundPaintTile {
   readonly paint: TexturePaint
   readonly night: boolean
   readonly wet?: boolean
+  readonly environment?: TrackEnvironmentId
 }
 
 export function createGroundPaintTile(tile: GroundPaintTile): CanvasRenderingContext2D {
@@ -18,17 +20,17 @@ export function createGroundPaintTile(tile: GroundPaintTile): CanvasRenderingCon
   return context
 }
 
-export function repaintGroundPaintTile(context: CanvasRenderingContext2D, { chunk, paint, night, wet }: GroundPaintTile): void {
+export function repaintGroundPaintTile(context: CanvasRenderingContext2D, { chunk, paint, night, wet, environment = 'grass' }: GroundPaintTile): void {
   const size = context.canvas.width
   context.clearRect(0, 0, size, size)
-  paintTextureChunk(context, chunk, size, night, paint)
+  paintTextureChunk(context, chunk, size, night, { paint, environment })
   if (!wet) return
   const variant = groundFrame({ ...chunk, variant: groundTileVariant(chunk.x, chunk.y) }, night)
   const scale = size / PAINT_TILE_SIZE
   context.save()
   context.scale(scale, scale)
   context.globalCompositeOperation = 'source-atop'
-  paintWetGround(context, { environment: 'grass', variant, night, left: 0, top: 0 })
+  paintWetGround(context, { environment, variant, night, left: 0, top: 0 })
   context.restore()
 }
 
@@ -46,12 +48,12 @@ export class GroundPaintVisibility {
   }
 }
 
-export function createCanvasGroundPaint(paint: TexturePaint | undefined, night: boolean) {
+export function createCanvasGroundPaint(paint: TexturePaint | undefined, night: boolean, environment: TrackEnvironmentId = 'grass') {
   if (!paint?.length) return undefined
   const size = paintTileResolution(paint.length, true)
   const tiles = paint.map(chunk => {
     const context = paintSurface(size)
-    repaintGroundPaintTile(context, { chunk, paint, night })
+    repaintGroundPaintTile(context, { chunk, paint, night, environment })
     return { image: context.canvas, left: chunk.x * PAINT_TILE_SIZE, top: chunk.y * PAINT_TILE_SIZE }
   })
   const visibility = new GroundPaintVisibility()

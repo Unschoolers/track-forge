@@ -5,9 +5,10 @@ import { createBucketDistanceLookup, type DistanceSample, type RoadSegment } fro
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
 import { MAX_SCENERY_SCALE, MIN_SCENERY_SCALE, TREE_SIZE } from '@/domain/track/sceneryTransform'
-import { isSceneryPosition, SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
+import { isSceneryPosition, SCENERY_KINDS_BY_ENVIRONMENT, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { zoneCellKey } from '@/domain/track/sceneryZones'
 import { GRASS_SCENERY } from './grass'
+import { CITYSCAPE_ENVIRONMENT } from './cityscape'
 
 const ROAD_BUCKET_SIZE = 192
 const POINT_BUCKET_SIZE = 64
@@ -99,37 +100,47 @@ export class ZonePointIndex<T extends Vector2> {
 
 interface AuthoredObstacle extends Vector2 {
   readonly radius: number
+  readonly rootRadius?: number
 }
 
+const TREE_ROOT_RATIO = .13
 const MAX_PROP_RADIUS = GRASS_SCENERY['grass-log'].radius
-const MAX_OBSTACLE_RADIUS = Math.max(TREE_SIZE * SQRT_HALF, MAX_PROP_RADIUS * Math.SQRT2) * MAX_SCENERY_SCALE
+const MAX_CITY_PROP_RADIUS = Math.max(...Object.values(CITYSCAPE_ENVIRONMENT.scenery).map(art => art.radius))
+const MAX_OBSTACLE_RADIUS = Math.max(TREE_SIZE * SQRT_HALF, MAX_PROP_RADIUS * Math.SQRT2, MAX_CITY_PROP_RADIUS * Math.SQRT2) * MAX_SCENERY_SCALE
 
 function obstacleScale(point: Vector2): number {
   if (!('scale' in point) || typeof point.scale !== 'number' || !Number.isFinite(point.scale)) return 1
   return Math.max(MIN_SCENERY_SCALE, Math.min(MAX_SCENERY_SCALE, point.scale))
 }
 
-function propRadius(point: Vector2): number {
+function propRadius(point: Vector2, environmentId: TrackEnvironmentId): number {
+  if (environmentId === 'cityscape' && 'kind' in point) {
+    const kind = SCENERY_KINDS_BY_ENVIRONMENT.cityscape.find(name => name === point.kind)
+    if (kind) return CITYSCAPE_ENVIRONMENT.scenery[kind]?.radius ?? MAX_CITY_PROP_RADIUS
+  }
   const kind = 'kind' in point ? SCENERY_KINDS_BY_ENVIRONMENT.grass.find(name => name === point.kind) : undefined
   return kind ? GRASS_SCENERY[kind].radius : MAX_PROP_RADIUS
 }
 
-export function authoredZoneObstacles(trees: readonly Vector2[], scenery: readonly Vector2[]): ZonePointIndex<AuthoredObstacle> {
+export function authoredZoneObstacles(trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId = 'grass'): ZonePointIndex<AuthoredObstacle> {
   const obstacles = new ZonePointIndex<AuthoredObstacle>()
   for (const tree of trees) {
-    if (isSceneryPosition(tree)) obstacles.add({ x: tree.x, y: tree.y, radius: TREE_SIZE * SQRT_HALF * obstacleScale(tree) })
+    if (!isSceneryPosition(tree)) continue
+    const scale = obstacleScale(tree)
+    obstacles.add({ x: tree.x, y: tree.y, radius: TREE_SIZE * SQRT_HALF * scale, rootRadius: TREE_SIZE * TREE_ROOT_RATIO * scale })
   }
   for (const prop of scenery) {
-    if (isSceneryPosition(prop)) obstacles.add({ x: prop.x, y: prop.y, radius: propRadius(prop) * Math.SQRT2 * obstacleScale(prop) })
+    if (isSceneryPosition(prop)) obstacles.add({ x: prop.x, y: prop.y, radius: propRadius(prop, environmentId) * (environmentId === 'cityscape' ? 1 : Math.SQRT2) * obstacleScale(prop) })
   }
   return obstacles
 }
 
 export function overlapsAuthoredZoneObstacle(
-  obstacles: ZonePointIndex<AuthoredObstacle>, position: Vector2, radius: number,
+  obstacles: ZonePointIndex<AuthoredObstacle>, position: Vector2, radius: number, groundcover = false,
 ): boolean {
   for (const obstacle of obstacles.nearby(position, radius + MAX_OBSTACLE_RADIUS)) {
-    if (distance(position, obstacle) < radius + obstacle.radius) return true
+    const occupied = groundcover ? obstacle.rootRadius ?? obstacle.radius : obstacle.radius
+    if (distance(position, obstacle) < radius + occupied) return true
   }
   return false
 }

@@ -10,7 +10,7 @@ const editorActions = [
   'set-split-status', 'request-split-action',
   'set-editor-scenery', 'set-editor-scenery-copy', 'select-editor-scenery', 'set-editor-tool', 'select-editor-crossing',
   'select-editor-point', 'set-editor-surface', 'set-editor-decoration', 'set-editor-structure',
-  'set-editor-zone', 'set-editor-texture', 'set-editor-terrain-mode', 'set-editor-terrain-radius', 'toggle-editor-grid', 'request-editor-camera',
+  'set-editor-zone', 'set-editor-zone-edit-mode', 'select-editor-zone', 'set-editor-texture', 'set-editor-terrain-mode', 'set-editor-terrain-radius', 'toggle-editor-grid', 'request-editor-camera',
 ] as const satisfies readonly AppCommand['type'][]
 
 export type EditorUiCommand = Extract<AppCommand, { readonly type: typeof editorActions[number] }>
@@ -64,6 +64,7 @@ function setEditorTool(state: EditorUiState, tool: EditorUiState['tool']): Edito
     ...(tool === state.tool ? state : clearSceneryCopy(state)), tool,
     ...clearScenerySelection(state, tool === 'tree'),
     ...(tool === 'select' ? {} : { selectedCrossing: null, selectedPoint: null }),
+    ...(tool !== 'zone' && state.zoneEditMode ? { zoneEditMode: false, selectedZone: null } : {}),
   }
 }
 
@@ -92,6 +93,10 @@ export function reduceEditorUi(
         selectedCrossing: command.key,
         selectedPoint: command.key === null ? state.selectedPoint : null,
       }
+    case 'set-editor-zone':
+    case 'set-editor-zone-edit-mode':
+    case 'select-editor-zone':
+      return reduceZoneUi(state, command)
     case 'select-editor-point':
       return {
         ...state,
@@ -104,15 +109,13 @@ export function reduceEditorUi(
 }
 
 type ControlCommand = Exclude<EditorUiCommand, {
-  type: 'set-split-status' | 'request-split-action' | 'set-editor-tool' | 'set-editor-scenery' | 'set-editor-scenery-copy' | 'select-editor-scenery' | 'select-editor-crossing' | 'select-editor-point'
+  type: 'set-editor-zone' | 'set-editor-zone-edit-mode' | 'select-editor-zone' | 'set-split-status' | 'request-split-action' | 'set-editor-tool' | 'set-editor-scenery' | 'set-editor-scenery-copy' | 'select-editor-scenery' | 'select-editor-crossing' | 'select-editor-point'
 }>
 
 function reduceEditorControls(state: EditorUiState, command: ControlCommand): EditorUiState {
   switch (command.type) {
     case 'set-editor-surface':
       return { ...state, surface: command.surface }
-    case 'set-editor-zone':
-      return { ...state, zoneBrush: command.brush }
     case 'set-editor-texture':
       return { ...state, textureBrush: command.brush }
     case 'set-editor-decoration':
@@ -133,6 +136,19 @@ function reduceEditorControls(state: EditorUiState, command: ControlCommand): Ed
           action: command.action,
         },
       }
+  }
+}
+
+type ZoneUiCommand = Extract<EditorUiCommand, { type: 'set-editor-zone' | 'set-editor-zone-edit-mode' | 'select-editor-zone' }>
+
+function reduceZoneUi(state: EditorUiState, command: ZoneUiCommand): EditorUiState {
+  switch (command.type) {
+    case 'set-editor-zone':
+      return { ...state, zoneBrush: command.brush, ...(state.zoneEditMode ? { zoneEditMode: false, selectedZone: null } : {}) }
+    case 'set-editor-zone-edit-mode':
+      return { ...state, zoneEditMode: command.enabled, selectedZone: null }
+    case 'select-editor-zone':
+      return state.zoneEditMode ? { ...state, selectedZone: command.target } : state
   }
 }
 
