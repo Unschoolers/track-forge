@@ -91,7 +91,7 @@ function prepareSigns(scene: Phaser.Scene, night: boolean) {
 
 function signImage(scene: Phaser.Scene, { position, tangent, kind, direction }: RoadsideTurnSign) {
   return scene.add.image(position.x, position.y, SIGN_KEY, kind)
-    .setDisplaySize(DISPLAY, DISPLAY).setDepth(WORLD_RENDER_DEPTH.environmentScenery)
+    .setDisplaySize(DISPLAY, DISPLAY).setDepth(WORLD_RENDER_DEPTH.turnSign)
     .setRotation(Math.atan2(tangent.x, -tangent.y)).setFlipX(direction === 'left')
 }
 

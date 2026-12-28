@@ -75,7 +75,8 @@ test('fails for mismatched environment, invalid kind, invalid material, path and
   await assert.rejects(prepareReviewCourse(content, { environment: 'cityscape', paint: [invalidMaterial] }, runtime), /Invalid texture material/)
   const invalidPath = { ...CITY_RECIPE.paint[0], points: [[null, 0]] }
   await assert.rejects(prepareReviewCourse(content, { environment: 'cityscape', paint: [invalidPath] }, runtime), /Invalid radius or path/)
-  const oversized = Array.from({ length: 8 }, (_, i) => ({ ...CITY_RECIPE.zones[0], radius: 256, points: [[i * 600, 100]] }))
+  const { MAX_ZONE_CELLS, ZONE_CELL_SIZE } = await server.ssrLoadModule('/src/domain/track/sceneryZones.ts')
+  const oversized = [{ ...CITY_RECIPE.zones[0], radius: ZONE_CELL_SIZE, points: [[0, 0], [MAX_ZONE_CELLS * ZONE_CELL_SIZE, 0]] }]
   await assert.rejects(prepareReviewCourse(content, { environment: 'cityscape', zones: oversized }, runtime), /rejected: capacity/)
 })
 

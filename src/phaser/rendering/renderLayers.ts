@@ -11,6 +11,7 @@ export const WORLD_RENDER_DEPTH = {
   // Above road bitmap and markings (+0.2/+0.4), below raised structures and cars.
   environmentScenery: 1,
   scenery: 1.5,
+  turnSign: 1.75,
   structureUnderlay: 2,
   vehicleShadow: 4,
   lowerVehicle: 5,

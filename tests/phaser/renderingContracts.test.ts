@@ -66,6 +66,7 @@ describe('race rendering contracts', () => {
       ROAD_MARKINGS_DEPTH,
       WORLD_RENDER_DEPTH.environmentScenery,
       WORLD_RENDER_DEPTH.scenery,
+      WORLD_RENDER_DEPTH.turnSign,
       WORLD_RENDER_DEPTH.structureUnderlay,
       WORLD_RENDER_DEPTH.vehicleShadow,
       WORLD_RENDER_DEPTH.lowerVehicle,

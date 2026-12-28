@@ -10,7 +10,7 @@ const ROWS = [
   { setback: 240, pitch: 123, phase: .25 },
 ] as const
 const SIDES = [-1, 1]
-const HOUSE_STYLES = 8
+export const HOUSE_STYLES = 8
 export interface Frontage extends Vector2 {
   readonly setback: number
   readonly style: number

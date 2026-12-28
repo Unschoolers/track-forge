@@ -40,8 +40,8 @@ const cells = Array.from({ length: 64 }, (_, index) => ({
 const coverage = {
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
-  'city-house': 'cityscape', 'city-building': 'cityscape', 'city-bin': 'cityscape', 'city-shelter': 'cityscape',
-  'city-container': 'analytic', 'city-planter': 'analytic', 'city-bench': 'analytic', 'city-festival': 'analytic',
+  'old-town-block': 'analytic', 'downtown-block': 'analytic', 'freight-block': 'analytic',
+  'city-bench': 'analytic', 'city-festival': 'analytic',
 } as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'cityscape' | 'analytic'>
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
@@ -67,21 +67,21 @@ describe('zone presentation contracts', () => {
   it('binds every zone variant to audited relief in daylight and at night', () => {
     const features = Object.keys(coverage).filter((feature): feature is ZoneItem['feature'] => feature in coverage)
     for (const feature of features) {
-      for (let variant = 0; variant < 4; variant++) checkLighting(feature, 'forest', variant)
+      const variants = feature === 'old-town-block' ? 8 : 4
+      for (let variant = 0; variant < variants; variant++) checkLighting(feature, 'forest', variant)
     }
     checkLighting('tree', 'dark-forest', 3)
   })
 
-  it('reuses normal-lit directional city artwork without rotating its cast shadow', () => {
-    const house = { kind: 'city-old-town', feature: 'city-house', variant: 0 } as const
+  it('shares procedural block stamps across headings and rotates them in world space', () => {
+    const block = { kind: 'city-old-town', feature: 'old-town-block', variant: 5 } as const
     vi.clearAllMocks()
-    const front = createZoneStamp({ ...house, angle: 0 }, false, 0)
-    const rear = { ...house, angle: TAU / 2 }
-    const rotated = createZoneStamp(rear, false, 0)
-    expect(rotated).not.toBe(front)
-    expect(getSceneryBitmap).toHaveBeenLastCalledWith('city-house-rear-1', false)
-    expect(zoneSpriteRotation(rear)).toBe(0)
-    expect(createZoneStamp(rear, false, 0)).toBe(rotated)
+    const front = createZoneStamp({ ...block, angle: 0 }, false, 0)
+    const rear = { ...block, angle: TAU / 2 }
+    expect(createZoneStamp(rear, false, 0)).toBe(front)
+    expect(zoneSpriteRotation(rear)).toBe(rear.angle)
+    expect(drawZoneArt).toHaveBeenCalledTimes(1)
+    expect(drawZoneArt).toHaveBeenCalledWith(context, block.feature, block.variant, 0, false)
   })
 
   it('selects only the active district layer for editor and flyover', () => {

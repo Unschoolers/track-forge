@@ -24,7 +24,7 @@ vi.mock('@/presentation/environments/zoneArt', () => ({ drawZoneArt: drawArt }))
 vi.mock('@/presentation/environments/zoneStamps', () => ({
   ZONE_STAMP_SCALE: 1.5,
   createZoneStamp: createStamp,
-  zoneSpriteRotation: (item: ZoneItem) => item.feature === 'crowd' ? item.angle : 0,
+  zoneSpriteRotation: (item: ZoneItem) => item.feature === 'crowd' || item.feature.endsWith('-block') ? item.angle : 0,
 }))
 
 const fern: ZoneItem = { x: 128, y: 128, size: 34, kind: 'forest', feature: 'shrub', phase: 0, variant: 0, angle: 0 }
@@ -170,6 +170,16 @@ it('draws shared poses directly to the atlas and skips updates offscreen without
   expect(images.every(image => image.destroy.mock.calls.length === 1)).toBe(true)
 })
 
+it('rotates procedural city blocks in the compositor while sharing their stamp', () => {
+  const { renderer, render } = rendererFixture()
+  const block: ZoneItem = { ...fern, kind: 'city-old-town', feature: 'old-town-block', variant: 3, angle: Math.PI / 2 }
+  render([block], false, false)
+  expect(createStamp).toHaveBeenCalledExactlyOnceWith(block, false, 0)
+  expect(canvasContext.translate).toHaveBeenCalledWith(block.x, block.y)
+  expect(canvasContext.rotate).toHaveBeenCalledWith(block.angle)
+  renderer.destroy()
+})
+
 it('keeps runtime-oriented art at its fixed heading when animation is disabled', () => {
   const { renderer, render, textures, images } = rendererFixture()
   render([crowd], true, false)
@@ -245,7 +255,7 @@ it('releases an incomplete texture and can retry the same zone plan', () => {
 })
 
 it('includes maximum-sized downtown cutouts crossing a signed tile boundary', () => {
-  const building: ZoneItem = { ...fern, x: -84, y: 128, size: MAX_ZONE_ITEM_SIZE, kind: 'city-downtown', feature: 'city-building' }
+  const building: ZoneItem = { ...fern, x: -84, y: 128, size: MAX_ZONE_ITEM_SIZE, kind: 'city-downtown', feature: 'downtown-block' }
   const tile = { left: 0, top: 0, right: 256, bottom: 256 }
   expect(MAX_ZONE_ITEM_SIZE).toBeGreaterThan(108)
   expect(zoneStampBounds(building).right).toBeGreaterThan(tile.left)

@@ -226,8 +226,8 @@ const ZONE_HINTS: Record<ZoneBrush['kind'], string> = {
   wetlands: 'Wetlands · Paint along water',
   spectators: 'Spectators · Paint beside a road',
   'city-old-town': 'Old Town · Paint a residential district',
-  'city-downtown': 'Downtown · Paint a city block',
-  'city-industrial': 'Industrial & Harbor · Paint a yard',
+  'city-downtown': 'Downtown · Paint commercial towers',
+  'city-industrial': 'Industrial & Harbor · Paint factories and silos',
   'city-park': 'Urban Park · Paint on land',
   erase: 'Erase zones · Brush over paint',
 }
