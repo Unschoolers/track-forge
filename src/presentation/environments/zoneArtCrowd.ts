@@ -1,4 +1,5 @@
 import { TAU } from '@/domain/config'
+import { ZONE_ANIMATION_FRAMES } from './zoneMotion'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from './zoneArtMaterials'
 
 type Pose = 'cheer' | 'wave' | 'lean' | 'flag'
@@ -98,11 +99,35 @@ interface Arm {
   readonly handY: number
 }
 
-const ARMS: Record<Pose, readonly [Arm, Arm]> = {
-  lean: [{ elbowX: -4.4, elbowY: -.9, handX: -4.6, handY: -2.8 }, { elbowX: 4.4, elbowY: -.8, handX: 3.5, handY: -3.1 }],
-  wave: [{ elbowX: -4.5, elbowY: .5, handX: -4.25, handY: -2.09 }, { elbowX: 5.7, elbowY: -3.4, handX: 5.2, handY: -6.6 }],
-  cheer: [{ elbowX: -5.6, elbowY: -3.45, handX: -5.1, handY: -6.15 }, { elbowX: 5.8, elbowY: -3.1, handX: 6, handY: -5.72 }],
-  flag: [{ elbowX: -4.6, elbowY: -.45, handX: -4.89, handY: -2.7 }, { elbowX: 5.3, elbowY: -2.17, handX: 4.7, handY: -4.6 }],
+type ArmPair = readonly [Arm, Arm]
+interface PoseMotion {
+  readonly lowered: ArmPair
+  readonly raised?: ArmPair
+  readonly rise: number
+}
+
+const WAVE_REST = { elbowX: -4.5, elbowY: .5, handX: -4.25, handY: -2.09 }
+const FLAG_REST = { elbowX: -4.6, elbowY: -.45, handX: -4.89, handY: -2.7 }
+const MOTION: Record<Pose, PoseMotion> = {
+  lean: {
+    lowered: [{ elbowX: -4.4, elbowY: -.9, handX: -4.6, handY: -2.8 }, { elbowX: 4.4, elbowY: -.8, handX: 3.5, handY: -3.1 }],
+    rise: 0,
+  },
+  wave: {
+    lowered: [WAVE_REST, { elbowX: 5.85, elbowY: -1, handX: 7.6, handY: -1.42 }],
+    raised: [WAVE_REST, { elbowX: 5, elbowY: -3.8, handX: 4.15, handY: -8.15 }],
+    rise: .43,
+  },
+  cheer: {
+    lowered: [{ elbowX: -5.4, elbowY: 1.3, handX: -5, handY: 2.8 }, { elbowX: 5, elbowY: 1.6, handX: 4.2, handY: 3.35 }],
+    raised: [{ elbowX: -5.7, elbowY: -4.65, handX: -4.4, handY: -8.75 }, { elbowX: 6.1, elbowY: -4.45, handX: 5.6, handY: -8.47 }],
+    rise: .86,
+  },
+  flag: {
+    lowered: [FLAG_REST, { elbowX: 5.4, elbowY: -1.26, handX: 6.05, handY: -3.6 }],
+    raised: [FLAG_REST, { elbowX: 4.79, elbowY: -3.3, handX: 4.99, handY: -6.17 }],
+    rise: .28,
+  },
 }
 
 const SHIRT_OUTLINE = 'M-4.1 -.32 Q-3.28 -2.32 0 -1.7 Q3.75 -2.16 4.36 -.33 Q4.56 1.34 3.25 3.78 Q0 4.77 -3.1 3.5 Q-4.7 1.79 -4.1 -.32Z'
@@ -114,11 +139,13 @@ const ARM_PROFILE = {
 }
 const HEAD_PROFILE = { capRadius: 2.58, hairRadius: 2.51 }
 const FLAG = {
-  hand: ARMS.flag[1], restingAngle: -.15, swayAngle: .13,
-  hem: { upperY: -8.12, upperFlex: .8, lowerY: -4, lowerFlex: .64 },
-  stripe: { y: -6.47, flex: .76 },
+  restingAngle: -.15, swayAngle: .24,
+  trail: { x: 6.72, y: -5.91, lift: 1.92, fold: 1.22 },
+  hem: { upperY: -8.2, upperFlex: 1.13, lowerY: -4.01, lowerFlex: 1.32 },
+  stripe: { y: -6.27, flex: .62, end: .47 },
+  colors: { warm: '#f2a953', cool: '#6ac3d9' },
 }
-const CHEER = { frames: 4, stagger: .75, wave: .8, oppositeArm: -.52 }
+const CHEER = { stagger: 1.97, midpoint: .5, armLag: .57 }
 const CAST_SHADOW = { x: 3.95, y: 3.6, rx: 7.9, ry: 6.39, alpha: .39 }
 const CONTACT_SHADOW = { x: .61, y: 4.95, rx: 4.85, ry: 2.97, alpha: .38 }
 
@@ -131,7 +158,16 @@ function fanFootwear(ctx: CanvasRenderingContext2D, night: boolean): void {
   fillArtEllipse(ctx, { x: 2.65, y: 5.93, rx: 1.09, ry: 1.05 }, trainers)
 }
 
-function fanArm(ctx: CanvasRenderingContext2D, arm: Arm, fan: Fan, swing: number, night: boolean): void {
+function animatedArm(lowered: Arm, raised: Arm, lift: number): Arm {
+  return {
+    elbowX: lowered.elbowX + (raised.elbowX - lowered.elbowX) * lift,
+    elbowY: lowered.elbowY + (raised.elbowY - lowered.elbowY) * lift,
+    handX: lowered.handX + (raised.handX - lowered.handX) * lift,
+    handY: lowered.handY + (raised.handY - lowered.handY) * lift,
+  }
+}
+
+function fanArm(ctx: CanvasRenderingContext2D, arm: Arm, fan: Fan, night: boolean): void {
   const { elbowX, elbowY, handX, handY } = arm
   const side = Math.sign(elbowX)
   const { shoulder, cuff, handCurve, handTop } = ARM_PROFILE
@@ -142,14 +178,14 @@ function fanArm(ctx: CanvasRenderingContext2D, arm: Arm, fan: Fan, swing: number
   ctx.beginPath()
   ctx.moveTo(side * shoulder.x, shoulder.y)
   ctx.lineTo(elbowX, elbowY)
-  ctx.quadraticCurveTo(handX + side * handCurve, handY + 1, handX + swing, handY)
+  ctx.quadraticCurveTo(handX + side * handCurve, handY + 1, handX, handY)
   ctx.stroke()
   ctx.strokeStyle = flatArtColor(fan.skin, night)
   ctx.lineWidth = 1.8
   ctx.stroke()
   const sleeve = { ...cuff, x: side * cuff.x }
   fillArtEllipse(ctx, sleeve, reliefFill(ctx, sleeve, { albedo: fan.shirt, finish: 'cloth' }, night))
-  fillArtEllipse(ctx, { x: handX + swing, y: handY - handTop, rx: 1.02, ry: 1.19 }, flatArtColor(fan.skin, night))
+  fillArtEllipse(ctx, { x: handX, y: handY - handTop, rx: 1.02, ry: 1.19 }, flatArtColor(fan.skin, night))
 }
 
 function fanTorso(ctx: CanvasRenderingContext2D, fan: Fan, night: boolean): void {
@@ -185,39 +221,43 @@ function fanHead(ctx: CanvasRenderingContext2D, fan: Fan, night: boolean): void 
   ctx.stroke(new Path2D(HAIR_PART))
 }
 
-function crewFlag(ctx: CanvasRenderingContext2D, fan: Fan, swing: number, night: boolean): void {
-  const { hand, hem, stripe } = FLAG
+function crewFlag(ctx: CanvasRenderingContext2D, hand: Arm, albedo: string, flutter: number, night: boolean): void {
+  const { hem, stripe, trail } = FLAG
   ctx.save()
-  ctx.translate(hand.handX + swing, hand.handY)
-  ctx.rotate(FLAG.restingAngle + swing * FLAG.swayAngle)
+  ctx.translate(hand.handX, hand.handY)
+  ctx.rotate(FLAG.restingAngle + flutter * FLAG.swayAngle)
   ctx.strokeStyle = flatArtColor('#b8b59f', night)
   ctx.lineWidth = .62
   ctx.stroke(new Path2D(FLAGPOLE))
   const flag = { x: 3.11, y: -5.15, rx: 3.3, ry: 2.25 }
-  ctx.fillStyle = reliefFill(ctx, flag, { albedo: fan.shirt, finish: 'cloth' }, night)
-  const cloth = new Path2D(`M0 -7.45 Q3 ${hem.upperY + swing * hem.upperFlex} 6.38 -6.68
-    L6.32 -2.85 Q2.74 ${hem.lowerY + swing * hem.lowerFlex} 0 -3.52`)
+  ctx.fillStyle = reliefFill(ctx, flag, { albedo, finish: 'cloth' }, night)
+  const tipX = trail.x - Math.abs(flutter) * trail.fold
+  const tipY = trail.y + flutter * trail.lift
+  const cloth = new Path2D(`M0 -7.45 Q3 ${hem.upperY + flutter * hem.upperFlex} ${tipX} ${tipY}
+    Q2.74 ${hem.lowerY + flutter * hem.lowerFlex} 0 -3.52Z`)
   ctx.fill(cloth)
   ctx.strokeStyle = flatArtColor('#e7dcbc', night)
   ctx.lineWidth = .92
-  ctx.stroke(new Path2D(`M1.24 -6.2 Q3.45 ${stripe.y + swing * stripe.flex} 5.49 -5.73`))
+  ctx.stroke(new Path2D(`M1.24 -6.2 Q3.45 ${stripe.y + flutter * stripe.flex} ${tipX - 1} ${tipY + stripe.end}`))
   ctx.restore()
 }
 
 function paintFan(ctx: CanvasRenderingContext2D, fan: Fan, phase: number, night: boolean): void {
-  const movement = Math.sin(phase)
-  const swing = fan.pose === 'lean' ? 0 : movement * CHEER.wave
+  const { lowered, raised = lowered, rise } = MOTION[fan.pose]
+  const lift = (1 + Math.sin(phase)) * CHEER.midpoint
+  const left = animatedArm(lowered[0], raised[0], (1 + Math.sin(phase + CHEER.armLag)) * CHEER.midpoint)
+  const right = animatedArm(lowered[1], raised[1], lift)
   ctx.save()
   ctx.translate(fan.x, fan.y)
   ctx.rotate(fan.turn)
   ctx.scale(fan.size, fan.size)
   fanFootwear(ctx, night)
-  const [left, right] = ARMS[fan.pose]
-  fanArm(ctx, left, fan, swing * CHEER.oppositeArm, night)
-  fanArm(ctx, right, fan, swing, night)
+  ctx.translate(0, -rise * lift)
+  fanArm(ctx, left, fan, night)
+  fanArm(ctx, right, fan, night)
   fanTorso(ctx, fan, night)
   fanHead(ctx, fan, night)
-  if (fan.pose === 'flag') crewFlag(ctx, fan, swing, night)
+  if (fan.pose === 'flag') crewFlag(ctx, right, fan.x < 0 ? FLAG.colors.warm : FLAG.colors.cool, Math.cos(phase), night)
   ctx.restore()
 }
 
@@ -265,7 +305,7 @@ export function drawZoneCrowd(ctx: CanvasRenderingContext2D, variant: number, fr
     softArtShadow(ctx, { ...CONTACT_SHADOW, x: fan.x + CONTACT_SHADOW.x, y: fan.y + CONTACT_SHADOW.y }, night, CONTACT_SHADOW.alpha)
   }
   for (const [index, fan] of crowd.entries()) {
-    paintFan(ctx, fan, frame * TAU / CHEER.frames + index * CHEER.stagger, night)
+    paintFan(ctx, fan, frame * TAU / ZONE_ANIMATION_FRAMES + index * CHEER.stagger, night)
   }
   crowdBarrier(ctx, variant, night)
 }

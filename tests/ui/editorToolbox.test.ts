@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
+import { DEFAULT_ZONE_BRUSH } from '@/domain/editor/zoneBrush'
 import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createEditorHistoryActions, createEditorTrackActions, createEditorStatus } from '@/ui/editor/editorFrameControls'
@@ -38,7 +39,7 @@ describe('editor mobile toolbox', () => {
     const controls = palette.querySelectorAll<HTMLButtonElement>('.tool-button')
     expect([...controls].map(control => control.dataset.tool)).toEqual([
       'draw', 'split', 'select', 'insert', 'start', 'checkpoint', 'paint', 'decorate',
-      'structure', 'terrain', 'texture', 'pan', 'tree', 'erase',
+      'structure', 'terrain', 'texture', 'zone', 'pan', 'tree', 'erase',
     ])
     palette.querySelector<HTMLButtonElement>('[data-tool="texture"]')?.click()
     expect(onTool).toHaveBeenCalledWith('texture')
@@ -55,6 +56,15 @@ describe('editor mobile toolbox', () => {
     expect(onTool).toHaveBeenCalledWith('insert')
     palette.querySelector<HTMLButtonElement>('[data-tool="tree"]')?.click()
     expect(onTool).toHaveBeenCalledWith('tree')
+  })
+
+  it('replaces the ready hint with guidance for the active zone and preserves notices', () => {
+    const stroke = createEditorState([{ x: 0, y: 0, surface: 'street' }, { x: 350, y: 120, surface: 'street' }])
+    const zoneUi: AppSnapshot['editorUi'] = { ...editorUi, tool: 'zone', zoneBrush: { ...DEFAULT_ZONE_BRUSH, kind: 'wetlands' } }
+    const state = { currentTrack: null, editor: stroke, editorUi: zoneUi, notice: null }
+    const geometry = buildTrackGeometry(stroke)
+    expect(createEditorStatus(state, geometry, vi.fn()).textContent).toBe('Wetlands · Paint along water')
+    expect(createEditorStatus({ ...state, notice: 'Zone limit reached' }, geometry, vi.fn()).textContent).toBe('Zone limit reached')
   })
 
   it('retains undo/redo and groups view commands in a discoverable menu', () => {

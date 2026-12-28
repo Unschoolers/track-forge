@@ -8,9 +8,11 @@ import Phaser from 'phaser'
 import { normalizeEditorSceneryChoice, type AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
+import { DEFAULT_ZONE_BRUSH } from '@/domain/editor/zoneBrush'
+import { EditorZoneLayer } from '@/phaser/rendering/zoneSceneLayer'
 import { DEFAULT_TEXTURE_BRUSH } from '@/domain/track/texturePaint'
 import { listenToEditorCanvas, routeEditorCanvasPointer } from '@/phaser/input/editorCanvasPointer'
-import { renderTextureBrushCursor } from '@/phaser/rendering/textureBrushCursor'
+import { renderTextureBrushCursor, renderZoneMask } from '@/phaser/rendering/textureBrushCursor'
 import type { TerrainCell, TrackId, Tree } from '@/domain/model'
 import {
   renderEditorGrid,
@@ -33,7 +35,7 @@ import { previewRoadPointMove } from '@/domain/track/pathBuilder'
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
 import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import {
-  EditorInputController,
+  EditorInputController, usesGroundBrush,
   type EditorCamera,
   type PointerSample,
   type TerrainImpactPreview,
@@ -97,7 +99,10 @@ function needsRoadRaster({ path }: TrackGeometry): boolean {
     path.points.length >= RASTER_THRESHOLD.samples
 }
 
-function textureContextChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
+function paintContextChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
+  if (next.editorUi.tool === 'zone') {
+    return previous.editorUi.zoneBrush !== next.editorUi.zoneBrush || previous.editor.sceneryZones !== next.editor.sceneryZones
+  }
   return next.editorUi.tool === 'texture' &&
     (previous.editorUi.textureBrush !== next.editorUi.textureBrush || previous.editor.texturePaint !== next.editor.texturePaint)
 }
@@ -107,10 +112,11 @@ function gestureChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
     previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
     previous.editorUi.decoration !== next.editorUi.decoration || previous.editorUi.sceneryChoice !== next.editorUi.sceneryChoice ||
     previous.editorUi.sceneryVariant !== next.editorUi.sceneryVariant || previous.editorUi.sceneryCopy !== next.editorUi.sceneryCopy ||
-    previous.editor.environmentId !== next.editor.environmentId || textureContextChanged(previous, next)
+    previous.editor.environmentId !== next.editor.environmentId || paintContextChanged(previous, next)
 }
 
 export class EditorScene extends Phaser.Scene {
+  private readonly zones = new EditorZoneLayer(this, () => this.trackGeometry())
   private groundRenderer: GroundTextureRenderer | undefined
   private environmentSceneryRenderer: SceneryRenderer | undefined
   private gridGraphics?: Phaser.GameObjects.Graphics
@@ -223,6 +229,7 @@ export class EditorScene extends Phaser.Scene {
       decoration: () => this.currentSnapshot?.editorUi.decoration ?? 'crosswalk',
       structure: () =>
         this.currentSnapshot?.editorUi.structure ?? 'overpass',
+      zoneBrush: () => this.currentSnapshot?.editorUi.zoneBrush ?? DEFAULT_ZONE_BRUSH,
       textureBrush: () => this.currentSnapshot?.editorUi.textureBrush ?? DEFAULT_TEXTURE_BRUSH,
       terrainBrush: () =>
         this.currentSnapshot
@@ -283,6 +290,7 @@ export class EditorScene extends Phaser.Scene {
     this.input.on('wheel', this.onWheel, this)
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onEditorResize, this)
     this.game.renderer?.on(Phaser.Renderer.Events.RESTORE_WEBGL, this.invalidateRasters)
+    this.events.on(Phaser.Scenes.Events.SLEEP, this.suspendZonePresentation)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.dispose, this)
   }
 
@@ -304,6 +312,7 @@ export class EditorScene extends Phaser.Scene {
   override update(): void {
     if (this.revealSceneryPending) this.revealScenery()
     this.renderPendingGeometry()
+    if (this.currentSnapshot && !this.currentRenderState?.roadDrag) this.zones.render(this.currentSnapshot)
     this.renderRoadDragPreview()
     const { width, height } = this.viewport()
     this.terrainPresentation?.renderRaster(this.editorCamera, width, height, this.rasterizeWorld)
@@ -337,11 +346,11 @@ export class EditorScene extends Phaser.Scene {
     if (!input) return
     const previousPreview = input.sceneryPreview()
     const canStart = this.currentSnapshot?.overlay.type === 'none'
-    const textureTool = this.currentSnapshot?.editorUi.tool === 'texture'
+    const paintTool = usesGroundBrush(this.currentSnapshot?.editorUi.tool)
     if (!routeEditorCanvasPointer(this.game.canvas, event, {
-      input, sample: event => this.pointerSample(event), canStart, canHover: canStart && textureTool,
+      input, sample: event => this.pointerSample(event), canStart, canHover: canStart && paintTool,
     })) return
-    if (textureTool) {
+    if (paintTool) {
       this.previewRenderPending = true
       return
     }
@@ -364,7 +373,7 @@ export class EditorScene extends Phaser.Scene {
     const previousPreview = this.editorInput?.sceneryPreview() ?? null
     this.editorInput?.cancelActiveGesture()
     this.renderChanges(changes)
-    this.previewRenderPending ||= this.currentSnapshot?.editorUi.tool === 'texture'
+    this.previewRenderPending ||= usesGroundBrush(this.currentSnapshot?.editorUi.tool)
     this.refreshTreePreview(previousPreview)
   }
 
@@ -508,7 +517,10 @@ export class EditorScene extends Phaser.Scene {
     // A touch release can append, simplify and close a stroke in one frame.
     this.worldRenderPending ||= changes.world
     this.overlayRenderPending ||= changes.overlay
-    if (changes.appearance || changes.world) this.renderSceneryPresentation()
+    if (changes.appearance || changes.world) {
+      this.zones.invalidate()
+      this.renderSceneryPresentation()
+    }
     if (changes.grid) this.renderGridPresentation()
     if (changes.preview) this.previewRenderPending = true
   }
@@ -704,7 +716,12 @@ export class EditorScene extends Phaser.Scene {
     const graphics = this.terrainPreviewGraphics
     if (!graphics) return
     graphics.clear()
-    if (this.currentSnapshot?.editorUi.tool === 'texture') {
+    if (usesGroundBrush(this.currentSnapshot?.editorUi.tool)) {
+      const snapshot = this.currentSnapshot
+      if (snapshot?.editorUi.tool === 'zone') {
+        const saved = snapshot.editorUi.zoneBrush?.kind === 'erase' ? snapshot.editor.sceneryZones : undefined
+        renderZoneMask(graphics, this.editorInput?.sceneryZonesPreview() ?? saved)
+      }
       renderTextureBrushCursor(graphics, this.editorInput?.texture.cursor(), this.editorCamera.zoom)
     } else {
       this.renderTerrainPreviewPresentation(graphics)
@@ -922,7 +939,7 @@ export class EditorScene extends Phaser.Scene {
   private applyCamera(): void {
     this.cameras.main.setZoom(this.editorCamera.zoom * this.pixelRatio())
     this.cameras.main.centerOn(this.editorCamera.x, this.editorCamera.y)
-    this.previewRenderPending ||= this.currentSnapshot?.editorUi.tool === 'texture'
+    this.previewRenderPending ||= usesGroundBrush(this.currentSnapshot?.editorUi.tool)
   }
 
   private readonly invalidateRasters = (): void => {
@@ -930,6 +947,12 @@ export class EditorScene extends Phaser.Scene {
     this.roadRaster?.invalidate()
     this.bitmapRoadRaster?.invalidate()
     this.bitmapMarkingRaster?.invalidate()
+  }
+
+  private readonly suspendZonePresentation = (): void => {
+    this.editorInput?.cancelActiveGesture()
+    this.previewRenderPending = true
+    this.zones.destroy()
   }
 
   private dispose(): void {
@@ -946,6 +969,8 @@ export class EditorScene extends Phaser.Scene {
     this.input.off('wheel', this.onWheel, this)
     this.scale.off(Phaser.Scale.Events.RESIZE, this.onEditorResize, this)
     this.game.renderer?.off(Phaser.Renderer.Events.RESTORE_WEBGL, this.invalidateRasters)
+    this.events.off(Phaser.Scenes.Events.SLEEP, this.suspendZonePresentation)
+    this.zones.destroy()
     this.groundRenderer?.destroy()
     this.groundRenderer = undefined
     this.environmentSceneryRenderer?.destroy()

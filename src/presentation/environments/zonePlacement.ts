@@ -20,7 +20,7 @@ export interface ZoneItem extends Vector2 {
   readonly phase: number
 }
 
-type ZoneFeature = 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'fish' | 'crowd'
+type ZoneFeature = 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
 
 interface ZoneRule {
   readonly feature: ZoneFeature
@@ -72,7 +72,6 @@ const ZONE_RULES: Readonly<Record<ZoneKind, readonly ZoneRule[]>> = {
   wetlands: [
     { feature: 'reeds', chance: 0.94, minSize: 32, maxSize: 56 },
     { feature: 'lilies', chance: 0.63, minSize: 24, maxSize: 42 },
-    { feature: 'fish', chance: 0.30, minSize: 32, maxSize: 50 },
   ],
   spectators: [{ feature: 'crowd', chance: 0.87, minSize: 60, maxSize: 80 }],
 }
@@ -88,7 +87,6 @@ const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
   stones: { spacing: 0.22, surface: 'land', surfaceReach: 0.34, rotation: FULL_ROTATION_RANGE, priority: 0 },
   reeds: { spacing: 0.32, surface: 'shore', surfaceReach: 0, rotation: 0.66, priority: 1 },
   lilies: { spacing: 0.34, surface: 'water', surfaceReach: 0.50, rotation: FULL_ROTATION_RANGE, priority: 1 },
-  fish: { spacing: 0.25, surface: 'water', surfaceReach: 0.66, rotation: FULL_ROTATION_RANGE, priority: 0 },
   crowd: { spacing: 0.53, surface: 'land', surfaceReach: 0.58, rotation: 0, priority: 2 },
 }
 

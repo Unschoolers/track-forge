@@ -15,7 +15,6 @@ const FINISH = {
   skin: { diffuse: .31, sheen: .07 },
   leaf: { diffuse: .53, sheen: .06 },
   stone: { diffuse: .45, sheen: .025 },
-  scale: { diffuse: .35, sheen: .09 },
 }
 
 const ART_GRADE = {

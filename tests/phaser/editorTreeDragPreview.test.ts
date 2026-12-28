@@ -9,7 +9,7 @@ const { treeRenderCalls, destroySprites } = vi.hoisted(() => ({
 }))
 
 vi.mock('phaser', () => ({ default: {
-  Scene: class {}, Scale: { Events: { RESIZE: 'resize' } }, Scenes: { Events: { SHUTDOWN: 'shutdown' } },
+  Scene: class {}, Scale: { Events: { RESIZE: 'resize' } }, Scenes: { Events: { SLEEP: 'sleep', SHUTDOWN: 'shutdown' } },
 } }))
 vi.mock('@/phaser/rendering/treeRenderer', () => ({
   renderTrees: (graphics: object, trees: readonly object[], _night: boolean, options: { canopyGraphics: object }) => {
@@ -22,18 +22,7 @@ import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { EditorScene } from '@/phaser/scenes/EditorScene'
 
-it('cancels a captured copy tap when an editor overlay opens', () => {
-  const tree = { x: 50, y: 50 }
-  const editor = createEditorState([], [tree])
-  const snapshot: AppSnapshot = {
-    mode: 'editor', paused: false, overlay: { type: 'none' }, tracks: [], currentTrack: null, editor,
-    editorUi: {
-      tool: 'tree', sceneryChoice: 'tree', sceneryCopy: tree, surface: 'street', structure: 'surface',
-      terrainBrush: { mode: 'raise', radius: 48 }, grid: true, cameraRequest: null, selectedCrossing: null, selectedPoint: null,
-    },
-    preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
-    scoresByTrack: {}, notice: null,
-  }
+function editorPointerFixture(snapshot: AppSnapshot) {
   const dispatch = vi.fn()
   const subscriptions = new Set<(state: AppSnapshot) => void>()
   const scene = new EditorScene({
@@ -44,20 +33,45 @@ it('cancels a captured copy tap when an editor overlay opens', () => {
     },
   }, new TrackGeometryService())
   const canvas = Object.assign(new EventTarget(), { setPointerCapture: vi.fn() })
+  const events = { on: vi.fn<(event: string, handler: () => void) => void>(), once: vi.fn() }
   vi.stubGlobal('window', new EventTarget())
   onTestFinished(() => { vi.unstubAllGlobals() })
   Object.assign(scene, {
     createRenderResources: vi.fn(), updateCameraForSnapshot: () => false,
     renderSnapshotChanges: vi.fn(), renderChanges: vi.fn(),
-    game: { canvas }, input: { on: vi.fn() }, events: { once: vi.fn() },
+    game: { canvas }, input: { on: vi.fn() }, events,
     scale: { on: vi.fn(), transformX: (x: number) => x, transformY: (y: number) => y },
     cameras: { main: { width: 400, height: 400 } },
   })
   scene.create()
   const publish = (state: AppSnapshot) => { for (const listener of subscriptions) listener(state) }
   const touch = (type: 'pointerdown' | 'pointerup') => canvas.dispatchEvent(Object.assign(new Event(type), {
-    pointerId: 1, button: 0, pageX: 400, pageY: 400,
+    pointerId: 1, pointerType: 'touch', button: 0, pageX: 400, pageY: 400,
   }))
+  const sleep = () => {
+    const handler = events.on.mock.calls.find(([event]) => event === 'sleep')?.[1]
+    if (!handler) throw new Error('Editor did not subscribe to scene sleep')
+    handler()
+  }
+  return { canvas, dispatch, publish, sleep, touch }
+}
+
+function editorSnapshot(tree: { x: number; y: number }): AppSnapshot {
+  return {
+    mode: 'editor', paused: false, overlay: { type: 'none' }, tracks: [], currentTrack: null,
+    editor: createEditorState([], [tree]),
+    editorUi: {
+      tool: 'tree', sceneryChoice: 'tree', sceneryCopy: tree, surface: 'street', structure: 'surface',
+      terrainBrush: { mode: 'raise', radius: 48 }, grid: true, cameraRequest: null, selectedCrossing: null, selectedPoint: null,
+    },
+    preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
+    scoresByTrack: {}, notice: null,
+  }
+}
+
+it('cancels a captured copy tap when an editor overlay opens', () => {
+  const snapshot = editorSnapshot({ x: 50, y: 50 })
+  const { canvas, dispatch, publish, touch } = editorPointerFixture(snapshot)
 
   touch('pointerdown')
   publish({ ...snapshot, overlay: { type: 'editor-menu' } })
@@ -76,6 +90,21 @@ it('cancels a captured copy tap when an editor overlay opens', () => {
   touch('pointerup')
   expect(dispatch).toHaveBeenCalledOnce()
   expect(dispatch).toHaveBeenCalledWith({ type: 'editor', command: { type: 'add-tree', tree: { x: 200, y: 200 } } })
+})
+
+it('discards a captured zone stroke while Drive has the editor asleep', () => {
+  const snapshot = editorSnapshot({ x: 50, y: 50 })
+  const { dispatch, sleep, touch } = editorPointerFixture({ ...snapshot, editorUi: { ...snapshot.editorUi, tool: 'zone' } })
+  touch('pointerdown')
+  sleep()
+  touch('pointerup')
+  expect(dispatch).not.toHaveBeenCalled()
+
+  touch('pointerdown')
+  touch('pointerup')
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+    type: 'editor', command: { type: 'set-scenery-zones', zones: expect.any(Array) },
+  })
 })
 
 describe('editor tree drag preview', () => {

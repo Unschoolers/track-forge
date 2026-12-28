@@ -115,7 +115,7 @@ describe('race flyover renderer', () => {
     }
   })
 
-  it('reuses prepared terrain on car and mode changes and when returning to a lighting mode', () => {
+  it('reuses prepared terrain for the active lighting and rebuilds it after a lighting switch', () => {
     let scheduled: FrameRequestCallback | undefined
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { scheduled = callback; return 1 })
     vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => { scheduled = undefined })
@@ -136,8 +136,9 @@ describe('race flyover renderer', () => {
         scheduled = undefined
         callback(0)
       }
+      const viewToggle = requireFixture(view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-preview-view]'))
       expect(scheduled).toBeUndefined()
-      requireFixture(view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-preview-view]')).click()
+      viewToggle.click()
       frame()
       expect(readCells).toHaveBeenCalled()
       readCells.mockClear()
@@ -150,8 +151,17 @@ describe('race flyover renderer', () => {
       readCells.mockClear()
       view.setPresentation('green', 'day', false)
       frame()
-      expect(readCells).not.toHaveBeenCalled()
+      expect(readCells).toHaveBeenCalled()
       expect(preview.dataset.car).toBe('green')
+      readCells.mockClear()
+      viewToggle.click()
+      view.setPresentation('green', 'night', false)
+      view.setPresentation('green', 'day', false)
+      expect(scheduled).toBeUndefined()
+      expect(readCells).not.toHaveBeenCalled()
+      viewToggle.click()
+      frame()
+      expect(readCells).toHaveBeenCalled()
     } finally {
       view.destroy()
       view.element.remove()

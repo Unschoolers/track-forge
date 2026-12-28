@@ -29,6 +29,7 @@ vi.mock('@/phaser/rendering/treeRenderer', () => ({ renderTrees: vi.fn() }))
 vi.mock('@/phaser/rendering/terrainRenderer', () => ({ buildTerrainPresentation: vi.fn(() => []), renderTerrainPrimitives: vi.fn() }))
 vi.mock('@/phaser/rendering/environmentRenderer', () => ({ GroundTextureRenderer: class { render() {} destroy() {} } }))
 vi.mock('@/phaser/rendering/sceneryRenderer', () => ({ SceneryRenderer: class { render() {} destroy() {} } }))
+vi.mock('@/phaser/rendering/zoneSceneLayer', () => ({ raceZones: vi.fn() }))
 vi.mock('@/phaser/rendering/vehicleShadowRenderer', () => ({
   VehicleShadowRenderer: class {
     draw() {}
@@ -42,6 +43,7 @@ import { RaceScene } from '@/phaser/scenes/RaceScene'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
+import { raceZones } from '@/phaser/rendering/zoneSceneLayer'
 import { RaceSession, type RaceSessionPort } from '@/application/race/raceSession'
 import type { RaceStep } from '@/domain/race/raceEngine'
 import { asTrackId } from '@/domain/model'
@@ -84,13 +86,13 @@ function signAtlasFixture() {
   return { textures, sheet, image }
 }
 
-function createScene(controls: RaceInputController, session: Pick<RaceSessionPort, 'snapshot'>, steeringSensitivity?: 0.75 | 1 | 1.5, pixelRatio = 1) {
+function createScene(controls: RaceInputController, session: Pick<RaceSessionPort, 'snapshot'>, steeringSensitivity?: 0.75 | 1 | 1.5, pixelRatio = 1, editorTestDrive?: true) {
   const canvas = document.createElement('canvas')
   canvas.width = 2000
   canvas.style.width = '500px'
   document.body.append(canvas)
   const track = { ...createStarterTrack(asTrackId('steering-fixture'), 1), trees: [] }
-  const controller = { snapshot: () => ({ currentTrack: track, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
+  const controller = { snapshot: () => ({ currentTrack: track, editorTestDrive, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
   const trackGeometry = buildTrackGeometry(track)
   const geometry = { get: () => trackGeometry }
   // Exercise the real sign renderer and scene lifecycle without a WebGL context.
@@ -115,9 +117,10 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
     setZoom(zoom: number) { this.zoom = zoom },
   }
   const shutdown: (() => void)[] = []
+  const editorSleep = vi.fn()
   const scene = new RaceScene(controller as never, session as never, controls, { geometry: geometry as never, racePerformance: undefined, frameDiagnostics: undefined, renderPixelRatio: () => pixelRatio })
   Object.assign(scene, {
-    game: { canvas },
+    game: { canvas, scene: { isActive: () => true, sleep: editorSleep } },
     textures: signs.textures,
     add: { graphics: createGraphics, image: signs.image },
     cameras: { main: camera },
@@ -126,7 +129,7 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
     scale: { width: 2000 },
   })
   scene.create()
-  return { canvas, camera, scene, signs, shutdown: () => { for (const close of shutdown.splice(0)) close() } }
+  return { canvas, camera, scene, signs, editorSleep, shutdown: () => { for (const close of shutdown.splice(0)) close() } }
 }
 
 function recoverySession() {
@@ -150,6 +153,19 @@ function recoverySession() {
   session.start(createStarterTrack(asTrackId('keyboard-recovery'), 1), { car: 'blue', difficulty: 'normal', laps: 3 })
   return { session, finish: () => { finishing = true } }
 }
+
+it('sleeps the editor before preparing the test drive zone layer', () => {
+  const { session } = recoverySession()
+  vi.mocked(raceZones).mockClear()
+  const { editorSleep, shutdown } = createScene(new RaceInputController(), session, undefined, 1, true)
+  try {
+    expect(editorSleep).toHaveBeenCalledExactlyOnceWith('EditorScene')
+    expect(raceZones).toHaveBeenCalledOnce()
+    expect(editorSleep).toHaveBeenCalledBefore(vi.mocked(raceZones))
+  } finally {
+    shutdown()
+  }
+})
 
 describe('race canvas steering', () => {
   it('shows the FPS readout only when enabled and the race is running', () => {

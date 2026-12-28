@@ -1,0 +1,122 @@
+import { describe, expect, it, vi } from 'vitest'
+import { TAU } from '@/domain/config'
+import { asTrackId } from '@/domain/model'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { createStarterTrack } from '@/domain/track/starterTrack'
+import type { ZoneKind } from '@/domain/track/sceneryZones'
+import type { ZoneItem } from '@/presentation/environments/zonePlacement'
+import { createFlyoverZones, prepareSceneryZones } from '@/presentation/environments/zonePresentation'
+import { createZoneStamp, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
+import { getSceneryBitmap, sceneryAtlasCell } from '@/presentation/environments/sceneryBitmapArt'
+import { drawZoneArt } from '@/presentation/environments/zoneArt'
+import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
+import { requireFixture } from '../fixtures/requireFixture'
+
+const { context, art } = vi.hoisted(() => {
+  const gradient = { addColorStop: vi.fn() }
+  const context = {
+    translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), save: vi.fn(), restore: vi.fn(),
+    beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(),
+    createRadialGradient: () => gradient, createLinearGradient: () => gradient,
+  }
+  return { context, art: vi.fn(() => ({})) }
+})
+
+vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
+  createArtCanvas: (width: number) => ({ canvas: { width, height: width }, context }),
+}))
+vi.mock('@/presentation/environments/zoneArt', () => ({ drawZoneArt: vi.fn() }))
+vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
+  ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), getSceneryBitmap: art,
+}))
+
+const track = createStarterTrack(asTrackId('zone-review'), 1)
+const geometry = buildTrackGeometry(track)
+const cells = Array.from({ length: 64 }, (_, index) => ({
+  x: 20 + index % 8, y: Math.floor(index / 8), density: 100, seed: 5, kind: 'rocky' as const,
+}))
+
+// Keep this list exhaustive. New art must join the normal-map audit or supply analytic relief.
+const coverage = {
+  tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
+  lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
+} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'analytic'>
+
+function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
+  const request = { kind, feature, variant, angle: 0 }
+  const type = coverage[feature]
+  vi.clearAllMocks()
+  const day = createZoneStamp(request, false, 0)
+  expect(createZoneStamp(request, false, 0)).toBe(day)
+  expect(createZoneStamp(request, true, 0)).not.toBe(day)
+  if (type === 'analytic') {
+    expect(drawZoneArt).toHaveBeenCalledWith(context, feature, variant, 0, true)
+    expect(getSceneryBitmap).not.toHaveBeenCalled()
+    return
+  }
+  expect(getSceneryBitmap).toHaveBeenCalledTimes(2)
+  for (const [frame] of vi.mocked(getSceneryBitmap).mock.calls) {
+    expect(sceneryAtlasCell(frame).atlas.id).toBe(type)
+  }
+  expect(drawZoneArt).not.toHaveBeenCalled()
+}
+
+describe('zone presentation contracts', () => {
+  it('binds every zone variant to audited relief in daylight and at night', () => {
+    const features = Object.keys(coverage).filter((feature): feature is ZoneItem['feature'] => feature in coverage)
+    for (const feature of features) {
+      for (let variant = 0; variant < 4; variant++) checkLighting(feature, 'forest', variant)
+    }
+    checkLighting('tree', 'dark-forest', 3)
+  })
+
+  it('shares a motion frame across arbitrary headings and keeps its rotation in world space', () => {
+    const crowd = { feature: 'crowd', kind: 'spectators', variant: 2, angle: 0 } as const
+    const facing = { ...crowd, angle: 1.234 }
+    const frame = createZoneStamp(crowd, false, 1)
+    expect(createZoneStamp(facing, false, 1)).toBe(frame)
+    expect(createZoneStamp(facing, false, 2)).not.toBe(frame)
+    expect(zoneSpriteRotation(facing)).toBe(facing.angle)
+  })
+
+  it('skips old tracks and dormant environments without allocating flyover artwork', () => {
+    vi.clearAllMocks()
+    expect(createFlyoverZones(track, geometry, false)).toBeUndefined()
+    const painted = { ...track, sceneryZones: cells }
+    for (const environmentId of ['desert', 'kids-room', 'cityscape'] as const) {
+      expect(createFlyoverZones({ ...painted, environmentId }, geometry, true)).toBeUndefined()
+    }
+    expect(getSceneryBitmap).not.toHaveBeenCalled()
+    expect(drawZoneArt).not.toHaveBeenCalled()
+    expect(prepareSceneryZones(painted, geometry)).toEqual(prepareSceneryZones(track, geometry, cells))
+    const painter = requireFixture(createFlyoverZones(painted, geometry, false))
+    painter(createArtCanvas(1).context, () => false)
+    expect(getSceneryBitmap).not.toHaveBeenCalled()
+    expect(drawZoneArt).not.toHaveBeenCalled()
+  })
+
+  it('draws the current shared cutout after cache eviction', () => {
+    const painted = { ...track, sceneryZones: cells }
+    const item = requireFixture(prepareSceneryZones(painted, geometry)?.[0])
+    const painter = requireFixture(createFlyoverZones(painted, geometry, false))
+    const canvas = createArtCanvas(1)
+    const visible = (x: number, y: number) => x === item.x && y === item.y
+    const original = createZoneStamp(item, false, 0)
+    painter(canvas.context, visible)
+    expect(context.drawImage.mock.lastCall?.[0]).toBe(original)
+
+    // Across four variants and four frames, four distinct baked orientations
+    // of the largest cutout push the original past the shared cache budget.
+    for (let variant = 0; variant < 4; variant++) {
+      for (let frame = 0; frame < 4; frame++) {
+        for (const angle of [0, TAU / 4, TAU / 2, -TAU / 4]) {
+          createZoneStamp({ kind: 'dark-forest', feature: 'tree', variant, angle }, true, frame)
+        }
+      }
+    }
+    const regenerated = createZoneStamp(item, false, 0)
+    expect(regenerated).not.toBe(original)
+    painter(canvas.context, visible)
+    expect(context.drawImage.mock.lastCall?.[0]).toBe(regenerated)
+  })
+})

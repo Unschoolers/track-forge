@@ -1,3 +1,4 @@
+import type { ZoneBrush } from '@/domain/editor/zoneBrush'
 import type { TextureBrush } from '@/domain/track/texturePaint'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import type { ScenerySelection, SceneryVariant } from '@/domain/track/sceneryTransform'
@@ -39,6 +40,7 @@ export interface EditorChromeActions extends EditorFrameActions {
   readonly surface: (surface: EditorSurface) => void
   readonly splitAction?: (action: 'cancel' | 'remove') => void
   readonly texture: (brush: TextureBrush) => void
+  readonly zone: (brush: ZoneBrush) => void
   readonly decoration: (decoration: RoadDecorationBrush) => void
   readonly structure: (structure: RoadStructure) => void
   readonly terrainMode: (mode: TerrainBrushMode) => void

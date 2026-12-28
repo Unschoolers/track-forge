@@ -30,6 +30,7 @@ import { buildSceneryRenderPlan } from '@/presentation/environments/sceneryPrese
 import { getSceneryAtlas, getSceneryBitmap, raceTreeSpriteKind, sceneryAtlasCell, SCENERY_SPRITE_SIZE, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
+import { createFlyoverZones } from '@/presentation/environments/zonePresentation'
 import { createCanvasGroundPaint } from '@/presentation/environments/groundPaintLayer'
 import {
   GROUND_TILE_SIZE,
@@ -99,6 +100,8 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
   const { pointAt, position } = createFlyoverRoute(geometry)
   const drawCar = createFlyoverCarPainter(night)
   const drawPaint = environmentId === 'grass' ? createCanvasGroundPaint(track.texturePaint, night) : undefined
+  const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
+  const drawZones = createFlyoverZones(track, geometry, night)
   const drawTerrain = createFlyoverTerrainPainter(path, track, lighting, environmentId)
   const drawRoad = createFlyoverRoadPainter(geometry, track.points, environmentId, night)
   const drawScenery = createFlyoverSceneryPainter(track, environmentId, lighting)
@@ -107,7 +110,6 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
     const { elapsedSeconds, car, ghost } = frame
     if (width <= 0 || height <= 0) return
     const travel = 45 + Math.max(0, elapsedSeconds) * 70
-    const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
     const distance = geometry.start.distance + direction * (!path.closed && routeLength > 0 ? travel % routeLength : travel)
     const player = position(distance)
     const ahead = position(distance + direction * 75)
@@ -148,6 +150,7 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
     drawPaint?.(ctx, worldView)
 
     drawTerrain(ctx, player, radius)
+    drawZones?.(ctx, visible)
     drawRoad(ctx, visible, worldView)
     drawScenery(ctx, player, radius, visible, rotation)
     drawLandmarks(ctx, visible)

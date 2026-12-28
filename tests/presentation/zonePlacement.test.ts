@@ -89,7 +89,7 @@ it('leaves authored tree and prop artwork clear, including scaled objects', () =
   expect(protectedItems.every(item => distance(item, { x: 135, y: 115 }) > 91 + item.size * Math.SQRT1_2)).toBe(true)
 })
 
-it('anchors wetland plants to the shoreline and lilies and fish in actual water', () => {
+it('anchors reeds to the shoreline and lilies in actual water', () => {
   const cells = grid('wetlands', -9, -9, 18, 18)
   const pond = buildTrackGeometry({ points: [], terrain: { cellSize: ZONE_CELL_SIZE,
     cells: grid('wetlands', -5, -5, 10, 10).map(({ x, y }) => ({ column: x, row: y, kind: 'water' })),
@@ -97,7 +97,7 @@ it('anchors wetland plants to the shoreline and lilies and fish in actual water'
   const surface = pond.path.terrainSurface
   const items = planZones(cells, pond, [], [])
   expect(planZones(cells, empty, [], [])).toEqual([])
-  expect(features(items)).toEqual(['fish', 'lilies', 'reeds'])
+  expect(features(items)).toEqual(['lilies', 'reeds'])
   for (const item of items) {
     if (item.feature === 'reeds') {
       expect(Math.min(Math.abs(Math.abs(item.x) - 160), Math.abs(Math.abs(item.y) - 160))).toBeLessThan(17)
