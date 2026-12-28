@@ -3,10 +3,12 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { adminContentStudioHandler } from '../../src/admin/contentStudioRoutes.js'
 import { deleteStudio, listStudio, readStudio, saveStudio } from '../../src/admin/contentStudioStore.js'
+import { changeArtworkLifecycle, studioArtworkUsage } from '../../src/admin/studioArtworkLifecycle.js'
 import { HttpError } from '../../src/http/http.js'
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/admin/adminIdentity.js', async original => ({ ...(await original<typeof import('../../src/admin/adminIdentity.js')>()), authorizeModerator: vi.fn() }))
 vi.mock('../../src/admin/contentStudioStore.js', () => ({ deleteStudio: vi.fn(), listStudio: vi.fn(), readStudio: vi.fn(), saveStudio: vi.fn(), publishStudio: vi.fn() }))
+vi.mock('../../src/admin/studioArtworkLifecycle.js', () => ({ changeArtworkLifecycle: vi.fn(), studioArtworkUsage: vi.fn() }))
 const context = { error: vi.fn() } as unknown as InvocationContext
 const request = (method: string, body: unknown = {}, origin = ADMIN_ORIGIN) => ({ method, headers: new Headers({ origin }), query: new URLSearchParams(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
 afterEach(() => vi.clearAllMocks())
@@ -66,4 +68,24 @@ it('validates asset kind and forwards it with search and continuation', async ()
     expect(await adminContentStudioHandler(invalid, context)).toMatchObject({ status: 400 })
   }
   expect(listStudio).toHaveBeenCalledTimes(1)
+})
+
+it('gates lifecycle mutations on owner authorization and validates filtering and exact fields', async () => {
+  const asset = { id: 'nova', revision: 'a'.repeat(64) }
+  const action = { ...asset, action: 'trash' }
+  vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'Forbidden'))
+  expect(await adminContentStudioHandler(request('POST', action), context)).toMatchObject({ status: 403 })
+  expect(await adminContentStudioHandler(request('POST', { ...action, confirmed: true }), context)).toMatchObject({ status: 400 })
+  expect(changeArtworkLifecycle).not.toHaveBeenCalled()
+  vi.mocked(changeArtworkLifecycle).mockRejectedValueOnce(new HttpError(409, 'Artwork is used.'))
+  expect(await adminContentStudioHandler(request('POST', action), context)).toMatchObject({ status: 409 })
+  expect(changeArtworkLifecycle).toHaveBeenCalledExactlyOnceWith(asset.id, asset.revision, 'trash')
+  const browse = request('GET')
+  browse.query.set('lifecycle', 'all')
+  await adminContentStudioHandler(browse, context)
+  expect(listStudio).toHaveBeenCalledExactlyOnceWith(undefined, undefined, undefined, 'all')
+  browse.query.append('lifecycle', 'archived')
+  expect(await adminContentStudioHandler(browse, context)).toMatchObject({ status: 400 })
+  await adminContentStudioHandler(request('POST', { ...asset, action: 'usage' }), context)
+  expect(studioArtworkUsage).toHaveBeenCalledExactlyOnceWith(asset.id, asset.revision)
 })

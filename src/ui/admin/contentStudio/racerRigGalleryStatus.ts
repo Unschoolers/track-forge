@@ -4,10 +4,12 @@ import type { RacerRigCloudMetadata, RacerRigStatusClient } from './racerRigClou
 import type { RigArtworkOption } from './racerRigSources'
 
 export type RigGalleryStatus =
-  | 'checking' | 'unknown' | 'none' | 'local' | 'database' | 'published'
+  | 'archived' | 'trashed' | 'checking' | 'unknown' | 'none' | 'local' | 'database' | 'published'
   | 'published-local' | 'published-database' | 'local-unknown'
 
 export const RIG_GALLERY_LABELS: Readonly<Record<RigGalleryStatus, string>> = {
+  archived: 'Rig archived',
+  trashed: 'Rig in trash',
   checking: 'Checking rig…',
   unknown: 'Status unavailable',
   none: 'No layered rig',
@@ -36,6 +38,7 @@ async function exactRecord(option: RigArtworkOption, records: readonly RacerRigC
 
 export function rigGalleryStatus(record: CloudLookup, local: boolean | undefined): RigGalleryStatus {
   if (record === 'unknown') return local ? 'local-unknown' : 'unknown'
+  if (record?.lifecycle) return record.lifecycle
   if (record?.publishedRevision) {
     if (local) return 'published-local'
     return record.state === 'draft' ? 'published-database' : 'published'

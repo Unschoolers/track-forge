@@ -17,7 +17,7 @@ import { podiumOutfit } from '../../../../src/domain/progression/outfits.js'
 import { awardOutfit } from '../../../../src/domain/progression/racerCards.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
 import { partitionedNaturalWeekAt } from '../../src/cups/cupPartitionCalendar.js'
-import { readPartitionedPlacement, reconcilePartitionedCompletions } from '../../src/cups/cupPartitionRewards.js'
+import { claimPartitionedPlacement, reconcilePartitionedCompletions } from '../../src/cups/cupPartitionRewards.js'
 import { cupOwnerRewardFence } from '../../src/cups/cupOwnerInventory.js'
 import { CupFinalizingError } from '../../src/cups/cupEffectiveSchedule.js'
 import { PODIUM_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -27,7 +27,7 @@ vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn(
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/progression/repository.js', () => ({ changeProgress: vi.fn(), changeFencedProgress: vi.fn() }))
-vi.mock('../../src/cups/cupPartitionRewards.js', () => ({ readPartitionedPlacement: vi.fn(), reconcilePartitionedCompletions: vi.fn() }))
+vi.mock('../../src/cups/cupPartitionRewards.js', () => ({ claimPartitionedPlacement: vi.fn(), reconcilePartitionedCompletions: vi.fn() }))
 vi.mock('../../src/cups/cupOwnerInventory.js', () => ({ cupOwnerRewardFence: vi.fn() }))
 vi.mock('../../src/cups/cupPartitionCalendar.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/cups/cupPartitionCalendar.js')>(), partitionedNaturalWeekAt: vi.fn(),
@@ -60,7 +60,7 @@ beforeEach(() => {
   records.clear(); players.clear(); grants.clear(); awards.clear()
   vi.mocked(reconcilePartitionedCompletions).mockResolvedValue({ recovered: 0, more: false })
   vi.mocked(partitionedNaturalWeekAt).mockResolvedValue(undefined)
-  vi.mocked(readPartitionedPlacement).mockResolvedValue(null)
+  vi.mocked(claimPartitionedPlacement).mockResolvedValue(null)
   vi.mocked(changeFencedProgress).mockImplementation(async (_config, owner, fn, fence) => { await fence(); return fn({ userId: owner } as Parameters<typeof fn>[0]) })
   vi.mocked(cosmosContainer).mockImplementation((_config, name) => {
     const rows = name === 'records' ? records : players
@@ -351,7 +351,7 @@ it('rotates 25 blocked candidates so a newer eligible reward is not starved', as
   const id = digest(JSON.stringify(['casual-cup-best', boardId, owner]))
   records.set(key(boardId, id), { id, kind: 'casual-cup-best', leaderboardId: boardId, timeMs: 200, car: weeklyCup(newest).car })
   const now = weeklyCup(newest).endsAt + 300000
-  vi.mocked(readPartitionedPlacement).mockImplementation(async (_config, ref) => {
+  vi.mocked(claimPartitionedPlacement).mockImplementation(async (_config, ref) => {
     if (ref.week < newest) throw new CupFinalizingError()
     return { configuration: { schemaVersion: 1, source: 'published', snapshot: { ...weeklyCup(newest), scoring: VERIFIED_CUP_SCORING },
       revision: cupSnapshotRevision({ ...weeklyCup(newest), scoring: VERIFIED_CUP_SCORING }) }, frozenTimes: [200], timeMs: 200 }
@@ -465,7 +465,7 @@ it('uses the existing placement reward rules under the dedicated owner fence', a
   const snapshot = { ...weeklyCup(next), scoring: VERIFIED_CUP_SCORING }
   const ref = { userId: '111', week: next }
   const now = snapshot.endsAt + 300000
-  vi.mocked(readPartitionedPlacement).mockResolvedValue({ configuration: { schemaVersion: 1, source: 'published', snapshot,
+  vi.mocked(claimPartitionedPlacement).mockResolvedValue({ configuration: { schemaVersion: 1, source: 'published', snapshot,
     revision: cupSnapshotRevision(snapshot) }, frozenTimes: [100, 200, 200, 300], timeMs: 200 })
   await expect(settlePodium(config, ref.userId, next, 'normal', now)).resolves.toBe(`${snapshot.car}:s1-legendary`)
   expect(cupOwnerRewardFence).toHaveBeenCalledWith(config, ref)
@@ -480,11 +480,11 @@ it('settles the amended dedicated Cup skin without changing its certified revisi
   const revision = cupSnapshotRevision(snapshot)
   const configuration = { schemaVersion: 1 as const, source: 'published' as const, snapshot, revision,
     rewardOverride: { skinId: 'green:monster-truck' as const, topRank: 3 as const } }
-  vi.mocked(readPartitionedPlacement).mockResolvedValue({ configuration, frozenTimes: [100, 200, 300, 400], timeMs: 100 })
+  vi.mocked(claimPartitionedPlacement).mockResolvedValue({ configuration, frozenTimes: [100, 200, 300, 400], timeMs: 100 })
   await settlePodium(config, '111', next, 'normal', snapshot.endsAt + 300000)
   expect(grants.has('111:green:monster-truck')).toBe(true)
   expect(awards.get('111')).toMatchObject({ cupRevision: revision })
-  vi.mocked(readPartitionedPlacement).mockResolvedValue({ configuration: { ...configuration, rewardOverride: null },
+  vi.mocked(claimPartitionedPlacement).mockResolvedValue({ configuration: { ...configuration, rewardOverride: null },
     frozenTimes: [100, 200, 300, 400], timeMs: 200 })
   await settlePodium(config, '222', next, 'normal', snapshot.endsAt + 300000)
   expect(grants.has('222:green:monster-truck')).toBe(false)
@@ -497,7 +497,7 @@ it('settles only the pinned Studio skin revision at or above its configured podi
   const configuration = { schemaVersion: 1 as const, source: 'published' as const, snapshot, revision: cupSnapshotRevision(snapshot),
     rewardOverride: { skinId, topRank: 1 as const } }
   for (const timeMs of [100, 200]) {
-    vi.mocked(readPartitionedPlacement).mockResolvedValue({ configuration, frozenTimes: [100, 200, 300, 400], timeMs })
+    vi.mocked(claimPartitionedPlacement).mockResolvedValue({ configuration, frozenTimes: [100, 200, 300, 400], timeMs })
     await settlePodium(config, String(timeMs), next, 'normal', snapshot.endsAt + 300000)
   }
   expect(grants.has(`100:${skinId}`)).toBe(true)

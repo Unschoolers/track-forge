@@ -79,6 +79,25 @@ Use **New season** or **Duplicate**, choose a theme and consecutive Cup windows,
 
 ## Layered racer rigs
 
-In **Content Studio → Racer rigs**, choose **Import rig or ZIP**. A kit ZIP saves all new rigs as local drafts and keeps existing drafts. The artwork tiles and selected artwork display published, local draft, combined draft/publication, no layered rig or unavailable status. A published status refers to the database revision, not reward ownership or release. A single .wheelrig opens the matching illustration for editing. Use **Move**, **Skeleton** and **Animate** to place layers, adjust joints and preview idle and tap motion. The two chest anchors have independent settings. **Undo** and **Redo** cover whole gestures. Mesh editing, export, reset and discard are under **Advanced**.
+In **Content Studio → Rig editor**, choose **Import rig or ZIP**. A kit ZIP saves all new rigs as local drafts and keeps existing drafts. The artwork tiles and selected artwork display published, local draft, combined draft/publication, no layered rig or unavailable status. A published status refers to the database revision, not reward ownership or release. A single .wheelrig opens the matching illustration for editing. Use **Move**, **Skeleton** and **Animate** to place layers, adjust joints and preview idle and tap motion. The two chest anchors have independent settings. **Undo** and **Redo** cover whole gestures. Mesh editing, export, reset and discard are under **Advanced**.
 
 **Save draft** stores the layered package locally in this browser. Only **Publish** sends the current package to the owner database after confirmation. A local save is optional before publication. The editor can still load legacy database drafts. Publishing makes the matching Legendary outfit eligible for layered Home animation once the artwork has been released. It does not change racing, rewards or the original artwork. Single-image profiles stay local. See [Racer motion previews](racer-motion.md#layered-rig-workflow-wheelrig) for the import, validation and recovery contract. Deploy the compatible API before the game and admin site. Rolling back the UI must preserve rig records and player data.
+
+## Managing artwork and rigs
+
+Open **Content Studio → Artwork & rigs** or choose **Manage artwork & rigs** from Racers or the Rig editor. The avatar is a profile portrait. Card art is a static image for a rarity. The Home rig animates an exact artwork revision. Publishing a rig does not change the Cup card.
+
+Expand a thumbnail to see its saved racer references and Cup dates. Match the revision prefix under the thumbnail when several versions share the same name.
+
+- **Archive art** hides that version and its associated rig from new selections. Existing references remain readable. **Archive rig** manages the animation independently.
+- **Delete** moves an unused version to **Trash**. The server rechecks usage. Protected revisions can be archived instead. Open **Archived** or **Trash** to restore a version. Restore the parent artwork first if both were archived separately.
+- **Delete device draft** removes only the exact browser copy after confirmation. This is irreversible. Export a backup first if needed.
+- On Android, save a rig kit ZIP to Downloads and select it directly in **Rig editor → Import rig or ZIP**. Keep the ZIP intact. Select its matching artwork and preview before publishing.
+
+## Correcting a Legendary Cup image
+
+In the Cup calendar open **Replace Legendary art** for a verified custom Cup with an assigned racer. Choose saved Legendary artwork for that racer and compare both thumbnails. Confirming creates a Cup-specific version. The avatar, other rarities, standings, attempts and award eligibility stay the same. Check the replacement before archiving the previous image.
+
+This applies to scheduled Cups, the current Cup and the most recently finished Cup on dedicated storage. Distribution locks the selection before the first placement grant. A concurrent edit must reload if the assignment changes. Older finalized Cups without a distribution marker are protected if the assigned racer has already been released. This action does not rewrite past grants or change the default racer catalog.
+
+Deploy the API before the admin client. Test with a private fixture. No player migration or live artwork edits are required on deployment.

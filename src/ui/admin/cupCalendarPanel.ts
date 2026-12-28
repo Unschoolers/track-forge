@@ -10,6 +10,7 @@ import { confirmCupRelease, releasePolicyLabel } from './cupPublicationPreview'
 import { createCupAdvancePanel, type CupAdvanceRequest } from './cupAdvancePanel'
 import type { CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { createCupScheduleArt } from './cupScheduleArt'
+import { createCupLegendaryArtwork, type CupArtworkClient } from './cupLegendaryArtwork'
 import { cupScheduleSummary, scheduleState } from './cupScheduleSummary'
 import { createCupRoutes, type PreviewRequest } from './homeCoursePreviews'
 import { createCupSkinChoices, type CupSkinChoices, type SkinChoice } from './contentStudio/cupSkinChoices'
@@ -81,6 +82,7 @@ type CalendarOptions = {
   skins?: CupSkinChoices
   advance?: CupAdvanceRequest
   racerClient?: Pick<RacerClient, 'listRacers'> & Partial<Pick<RacerClient, 'readAsset'>>
+  artworkClient?: CupArtworkClient | undefined
   preview?: PreviewRequest
   onCalendar?: (calendar?: AdminCupCalendar) => void
 }
@@ -262,6 +264,49 @@ function showAdvance(calendar: AdminCupCalendar) {
     calendar.slots[1]?.admission === 'open' && !calendar.endEditAvailable)
 }
 
+function renderScheduleActions(calendar: AdminCupCalendar, setup: HTMLElement, actions: {
+  advance: CupAdvanceRequest | undefined
+  cancel: ((body: Record<string, unknown>) => void) | undefined
+  current: () => boolean
+  calendarCurrent: () => boolean
+  completed: (message: string) => Promise<void>
+}) {
+  const { advance, cancel, current, completed } = actions
+  const [active, upcoming] = calendar.slots
+  if (advance && active && calendar.endEditAvailable) {
+    setup.append(createCupEndEditor(active.configuration, upcoming?.configuration, calendar.endEditPolicy, { request: advance, current, completed }))
+  }
+  if (advance && showAdvance(calendar)) {
+    setup.append(createCupAdvancePanel(advance, current, calendar.currentWeek, completed))
+  }
+  if (upcoming?.admission === 'automatic' && calendar.releasePolicy && cancel) {
+    setup.append(automaticRotationControl(upcoming, calendar.releasePolicy, actions.calendarCurrent, cancel))
+  }
+}
+
+function previousCalendarEntry(host: HTMLElement, selectWeek: (week: number) => void) {
+  let expanded = false
+  let card: HTMLDetailsElement | undefined
+  return {
+    reset() {
+      expanded = card?.open ?? expanded
+      card = undefined
+      host.replaceChildren()
+    },
+    render(next: HTMLDetailsElement) {
+      card = next
+      card.open = expanded
+      host.append(element('h3', '', 'Previous Cup'), card)
+    },
+    reveal(week: number) {
+      if (card?.dataset.week !== String(week)) { selectWeek(week); return }
+      card.open = true
+      card.querySelector('summary')?.focus({ preventScroll: true })
+      card.scrollIntoView({ block: 'nearest' })
+    },
+  }
+}
+
 function calendarLayout() {
   const panel = createUiSurface('section', 'admin-cup-section admin-calendar', 'dense')
   const status = element('p', 'admin-muted', 'Loading calendar…')
@@ -274,37 +319,35 @@ function calendarLayout() {
   const weeks = cupWeekPicker(grid)
   const { summary } = weeks
   const guidance = element('p', 'admin-muted')
-  panel.append(weeks.header, status, weeks.nav, grid, guidance, operations)
-  return { panel, status, operations, setup, weeks, summary, guidance }
+  const previous = element('div', 'admin-calendar-previous')
+  panel.append(weeks.header, status, weeks.nav, grid, previous, guidance, operations)
+  return { panel, status, operations, setup, weeks, summary, guidance, previous }
 }
 
 export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void, options: CalendarOptions = {}) {
   const { advance, racerClient, skins = createCupSkinChoices() } = options
-  const { panel, status, operations, setup, weeks, summary, guidance } = calendarLayout()
+  const { panel, status, operations, setup, weeks, summary, guidance, previous } = calendarLayout()
+  const previousEntry = previousCalendarEntry(previous, weeks.reveal)
   let generation = 0
   async function completed(message: string) {
     await refresh()
     if (current()) status.textContent = message
-  }
-  function renderScheduleActions(calendar: AdminCupCalendar) {
-    const upcoming = calendar.slots[1]
-    const active = calendar.slots[0]
-    if (advance && active && calendar.endEditAvailable) {
-      setup.append(createCupEndEditor(active.configuration, upcoming?.configuration, calendar.endEditPolicy, { request: advance, current, completed }))
-    }
-    if (advance && showAdvance(calendar)) {
-      setup.append(createCupAdvancePanel(advance, current, calendar.currentWeek, completed))
-    }
-    if (upcoming?.admission === 'automatic' && calendar.releasePolicy && cancel) {
-      const token = generation
-      setup.append(automaticRotationControl(upcoming, calendar.releasePolicy, () => current() && generation === token, cancel))
-    }
   }
   function calendarCards(calendar: AdminCupCalendar, token: number) {
     let racerList: ReturnType<RacerClient['listRacers']> | undefined
     const racers = racerClient ? { listRacers: () => racerList ??= racerClient.listRacers() } : undefined
     const art = createCupScheduleArt(racerClient?.readAsset ? { readAsset: racerClient.readAsset } : undefined)
     const valid = () => current() && token === generation
+    function legendaryArtwork(card: HTMLElement, slot: AdminCupCalendarSlot) {
+      const editor = cancel && createCupLegendaryArtwork(slot, options.artworkClient, cancel, valid)
+      if (editor) card.append(editor)
+    }
+    if (calendar.previousSlot) {
+      const slot = calendar.previousSlot
+      const card = slotCard(slot, false, false, art(slot), { selectDate, skins, preview: options.preview, cancel: undefined })
+      legendaryArtwork(card, slot)
+      previousEntry.render(card)
+    }
     function rewards(card: HTMLElement, slot: AdminCupCalendarSlot) {
       if (!cancel || slot.admission !== 'open') return
       if (slot.rewardEditAvailable) appendRewardEditor(card, slot, cancel, valid, skins.forCar(slot.configuration.snapshot.car))
@@ -317,6 +360,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
         { selectDate, skins, preview: options.preview, cancel: cancellationAction(slot, calendar.releasePolicy, cancel) })
       const rename = index === 0 && slot.verification && slot.configuration.calendarAdjusted ? undefined : renameEditor(slot, cancel)
       if (rename) card.append(rename)
+      legendaryArtwork(card, slot)
       if (index > 0) rewards(card, slot)
       if (slot.rescheduleAvailable && previous && calendar.endEditPolicy && advance)
         card.append(createCupRescheduleEditor(slot, previous, calendar.endEditPolicy, advance, completed))
@@ -329,6 +373,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
     weeks.reset()
     summary.textContent = guidance.textContent = ''
     setup.replaceChildren()
+    previousEntry.reset()
     operations.hidden = true
     operations.open = false
     status.textContent = 'Loading calendar…'
@@ -338,7 +383,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       if (!current() || token !== generation) return
       weeks.render(calendar, calendarCards(calendar, token))
       options.onCalendar?.(calendar)
-      renderScheduleActions(calendar)
+      renderScheduleActions(calendar, setup, { advance, cancel, current, calendarCurrent: () => current() && token === generation, completed })
       operations.hidden = !setup.childElementCount
       summary.textContent = calendarSummary(calendar)
       guidance.textContent = 'Private drafts won’t change the live schedule. Custom Cup publication requires verified practice.'
@@ -347,5 +392,5 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       if (current() && token === generation) status.textContent = error instanceof Error ? error.message : 'Calendar unavailable.'
     }
   }
-  return { element: panel, refresh, revealWeek: weeks.reveal }
+  return { element: panel, refresh, revealWeek: previousEntry.reveal }
 }

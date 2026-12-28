@@ -206,8 +206,8 @@ function nextScheduledRacer(previous: CupManifest, command: ReturnType<typeof ra
   if (JSON.stringify(previous.racerReward ?? null) !== JSON.stringify(expected))
     throw new HttpError(HTTP_STATUS.conflict, 'Cup racer changed. Refresh the calendar.')
   if (JSON.stringify(previous.racerReward ?? null) === JSON.stringify(reward)) return previous
-  const { racerReward: _old, ...manifest } = previous
-  return { ...manifest, ...(reward ? { racerReward: reward } : {}) }
+  const { racerReward: _old, racerAwardDistribution: _distribution, ...manifest } = previous
+  return { ...manifest, ...(reward ? { racerReward: reward, racerAwardDistribution: 'pending' as const } : {}) }
 }
 
 async function applyScheduledPrize(config: ApiConfig, command: { week: number; revision: string },
@@ -256,7 +256,8 @@ export async function initializePartitionedCupSchedule(config: ApiConfig, snapsh
   effectiveWindow: CupEffectiveWindow, now: number, racerReward?: RacerRef): Promise<CupManifest> {
   if (!Number.isSafeInteger(now) || effectiveWindow.startsAt <= now + PARTITION_PUBLICATION_BUFFER_MS)
     throw new HttpError(HTTP_STATUS.conflict, 'Only a future certified Cup can initialize partitioned storage.')
-  return createSelection(config, { ...openManifest(snapshot, true), ...(racerReward ? { racerReward } : {}) }, effectiveWindow, now)
+  return createSelection(config, { ...openManifest(snapshot, true),
+    ...(racerReward ? { racerReward, racerAwardDistribution: 'pending' as const } : {}) }, effectiveWindow, now)
 }
 
 /** The scheduler can only stage built-in courses. No caller-supplied draft,

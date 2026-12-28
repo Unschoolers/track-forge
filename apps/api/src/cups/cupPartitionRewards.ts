@@ -7,7 +7,7 @@ import { eligibleSeason } from '../billing/season.js'
 import { acceptedCupSeason, cupHasSeason } from './cupSeasonEntitlement.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { createCupRepository } from './cupPartitionRepository.js'
-import { partitionSelectionWithReward, requirePartitionGate } from './cupPartitionParticipant.js'
+import { PARTITION_RETRIES, partitionSelectionWithReward, requirePartitionGate } from './cupPartitionParticipant.js'
 import { completionId, type CompletionIntent } from './cupCompletionIntent.js'
 import { verifiedCupScoreAddress, type ScoreAddress } from './cupBoardIdentity.js'
 import type { StoredScore } from './cupVerifiedScoreRetirement.js'
@@ -19,11 +19,13 @@ import { changeFencedProgress } from '../progression/repository.js'
 import { grantWeeklyCupRewards } from './weeklyCupXp.js'
 import { usesCupPartition } from './cupStorageLocation.js'
 import type { OrderedAttemptRef } from './cupOrderedAttempt.js'
+import type { CupManifest } from './cupManifestRecord.js'
+import type { ObservedCupGate } from './cupPartitionSchedule.js'
 
 async function rewardEvidence(config: ApiConfig, ref: OrderedAttemptRef) {
   const repository = createCupRepository(config, ref.week)
   const gate = await requirePartitionGate(repository, ref.week)
-  const { configuration: selection, racerReward } = await partitionSelectionWithReward(repository, gate)
+  const { configuration: selection, manifest } = await partitionSelectionWithReward(repository, gate)
   if (!isVerifiedCup(selection.snapshot)) throw new Error('Invalid Cup reward selection.')
   const id = completionId(ref)
   const intent = (await repository.read<CompletionIntent>(id, gate.sessionToken))?.document
@@ -31,26 +33,44 @@ async function rewardEvidence(config: ApiConfig, ref: OrderedAttemptRef) {
       intent.userId !== ref.userId || intent.week !== ref.week || intent.revision !== selection.revision ||
       !isDigest(intent.projectionId))) throw new Error('Invalid Cup completion entitlement.')
   const forgeSeason = intent ? await eligibleSeason(config, ref.userId, await acceptedCupSeason(config, intent)) : undefined
-  return { repository, gate, selection, intent, racerReward, forgeSeason }
+  return { repository, gate, selection, intent, manifest, forgeSeason }
 }
 
 /** Frozen gate and score read share the gate's session token. A withdrawn
  * rank can settle; an erased rank and an unfinished attempt cannot. */
-export async function readPartitionedPlacement(config: ApiConfig, ref: OrderedAttemptRef, now: number) {
-  const { repository, gate, selection, intent, racerReward, forgeSeason } = await rewardEvidence(config, ref)
-  const finalization = gate.document.state.finalization
-  if (!finalization || finalization.frozenTimes === undefined ||
-      now < gate.document.effectiveWindow.endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new CupFinalizingError()
-  if (finalization.revision !== selection.revision || finalization.endsAt !== gate.document.effectiveWindow.endsAt)
-    throw new Error('Cup settlement identity conflicts.')
+async function preparePartitionedPlacement(config: ApiConfig, ref: OrderedAttemptRef, now: number) {
+  const { repository, gate, selection, intent, manifest, forgeSeason } = await rewardEvidence(config, ref)
+  const frozenTimes = settlementTimes(gate, selection.revision, now)
   const address = verifiedCupScoreAddress(ref.userId, ref.week)
   const score = (await repository.read<StoredScore>(address.id, gate.sessionToken))?.document
   if (!score || score.kind === UNRANKED_CUP_RETIREMENT || score.erased) return null
   if (!intent) throw new Error('Missing Cup completion entitlement.')
   const timeMs = placementTime(score, address, ref, selection)
-  return { configuration: selection, timeMs, frozenTimes: finalization.frozenTimes, racerReward,
+  return { repository, manifest, placement: { configuration: selection, timeMs, frozenTimes, racerReward: manifest.racerReward,
     ...(intent.forgeAcceptedAt === undefined ? {} : { forgeAcceptedAt: intent.forgeAcceptedAt }),
-    ...(forgeSeason ? { forgeSeason } : {}) }
+    ...(forgeSeason ? { forgeSeason } : {}) } }
+}
+
+function settlementTimes(gate: ObservedCupGate, revision: string, now: number) {
+  const { effectiveWindow: { endsAt }, state: { finalization } } = gate.document
+  if (finalization?.frozenTimes === undefined || now < endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new CupFinalizingError()
+  if (finalization.revision !== revision || finalization.endsAt !== endsAt) throw new Error('Cup settlement identity conflicts.')
+  return finalization.frozenTimes
+}
+
+/** Pin the exact selection before releasing artwork or writing any placement award. */
+export async function claimPartitionedPlacement(config: ApiConfig, ref: OrderedAttemptRef, now: number) {
+  for (let retry = 0; retry < PARTITION_RETRIES; retry++) {
+    const evidence = await preparePartitionedPlacement(config, ref, now)
+    if (!evidence) return null
+    const { repository, manifest, placement } = evidence
+    if (!manifest.racerReward || manifest.racerAwardDistribution === 'started') return placement
+    const { _etag, ...document } = manifest
+    const next: CupManifest = { ...document, racerAwardDistribution: 'started' }
+    if (await repository.commit([{ kind: 'replace', etag: _etag, document: next }]))
+      return placement
+  }
+  throw new CupFinalizingError()
 }
 
 function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAttemptRef,

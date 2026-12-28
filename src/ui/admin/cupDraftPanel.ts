@@ -16,6 +16,7 @@ import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupVerificationRecovery } from './operations/cupVerificationRecovery'
 import { createCupCalendarPanel } from './cupCalendarPanel'
+import type { CupArtworkClient } from './cupLegendaryArtwork'
 import { createDraftSchedule } from './cupDraftSchedule'
 import { draftArtwork } from './cupArtwork'
 import { CAR_IDS, isCarId } from '@/domain/carId'
@@ -26,8 +27,14 @@ import { createCupSkinChoices, type CupSkinChoices } from './contentStudio/cupSk
 import { button, createUiSurface, element } from '@/ui/dom'
 import './cupDraft.css'
 
-type CupClient = Pick<RacerClient, 'listRacers' | 'readAsset'> & Partial<Pick<RacerClient, 'listAssets'>>
+type CupClient = Pick<RacerClient, 'listRacers' | 'readAsset'> & Partial<Pick<RacerClient, 'listAssets' | 'readRacer'>>
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
+
+function cupArtworkClient(client?: CupClient): CupArtworkClient | undefined {
+  if (!client?.listAssets || !client.readRacer) return undefined
+  const { listAssets, listRacers, readAsset, readRacer } = client
+  return { listAssets, listRacers, readAsset, readRacer }
+}
 interface Summary {
   id: string
   definition: { title: string; date: string; id: string; car: string; roundSettings?: readonly CupRoundSettings[]; racerReward?: RacerRef; extraReward?: { skinId: string; topRank: number } }
@@ -119,7 +126,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     wizard.show(0, false)
     navigation.element.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, body => applyCupPublication(context, body), { skins, onCalendar: composer.schedule.sync, preview: request, ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
+  }, body => applyCupPublication(context, body), { skins, onCalendar: composer.schedule.sync, preview: request,
+    artworkClient: cupArtworkClient(racerClient), ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
   const create = element('div', 'admin-cup-view')
   create.append(draftArtwork(title, car), form)
   const views = [create, ...(calendar ? [calendar.element] : []), historySection]
@@ -327,6 +335,7 @@ function applyCupPublication(context: CupDraftContext, body: Record<string, unkn
   if (body.action === 'edit-racer-reward') { void editPublishedRacer(context, body); return }
   if (body.action === 'edit-podium-reward') { void editPublishedReward(context, body); return }
   if (body.action === 'rename-published') { void renamePublishedCup(context, body); return }
+  if (body.action === 'replace-legendary-artwork') { void replaceLegendaryArtwork(context, body); return }
   void run(async () => {
     const result = await request(body)
     if (!current()) return
@@ -340,6 +349,28 @@ function applyCupPublication(context: CupDraftContext, body: Record<string, unkn
     confirmStatus(status, body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
       body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.')
     await Promise.all([load(), refreshCalendar()])
+  })
+}
+
+function confirmLegendaryArtwork(result: unknown, body: Record<string, unknown>): void {
+  const message = 'Legendary artwork update could not be verified. Refresh the calendar.'
+  if (!result || typeof result !== 'object' || !('revision' in result) || result.revision !== body.revision ||
+      !('week' in result) || result.week !== body.week || !('racerReward' in result)) throw new Error(message)
+  const expected = decodeRacerRef(body.expectedRacer)
+  const actual = decodeRacerRef(result.racerReward)
+  const identity = ({ id, label, avatar, avatarVariants }: RacerRef) => JSON.stringify({ id, label, avatar, avatarVariants })
+  if (actual.revision === expected.revision || identity(actual) !== identity(expected)) throw new Error(message)
+}
+
+async function replaceLegendaryArtwork(context: CupDraftContext, body: Record<string, unknown>) {
+  const { request, current, status, run, refreshCalendar } = context
+  await run(async () => {
+    try {
+      const result = await request(body)
+      if (!current()) return
+      confirmLegendaryArtwork(result, body)
+      confirmStatus(status, 'Legendary Cup art replaced.')
+    } finally { if (current()) await refreshCalendar() }
   })
 }
 

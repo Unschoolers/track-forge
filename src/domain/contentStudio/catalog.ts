@@ -1,3 +1,4 @@
+import { decodeStudioLifecycle, type StudioLifecycle } from './catalogLifecycle.js'
 import { bundledStudioCosmetics } from './bundledCosmetics.js'
 import { pngDimensions, webpDimensions } from './raster.js'
 import { isCarId, type CarId } from '../carId.js'
@@ -12,7 +13,7 @@ export type StudioLightAnchors = { readonly headlights: readonly [StudioPoint, S
 export type StudioArtwork = { readonly type: 'bundled' } | { readonly type: 'upload'; readonly paintMask?: string; readonly dataUrl: string; readonly width: number; readonly height: number }
 export type StudioContent = { readonly id: string; readonly kind: StudioKind; readonly label: string; readonly rarity: StudioRarity; readonly car: CarId; readonly artwork: StudioArtwork; readonly lights?: StudioLightAnchors; readonly frames?: number; readonly columns?: number; readonly fps?: number }
 export type StudioThumbnail = { readonly dataUrl: string; readonly width: number; readonly height: number }
-export type StudioRecord = { readonly thumbnail?: StudioThumbnail;  readonly content: StudioContent; readonly revision: string; readonly state: 'draft' | 'published'; readonly updatedAt: number; readonly publishedAt?: number }
+export type StudioRecord = { readonly thumbnail?: StudioThumbnail; readonly lifecycle?: StudioLifecycle; readonly content: StudioContent; readonly revision: string; readonly state: 'draft' | 'published'; readonly updatedAt: number; readonly publishedAt?: number }
 
 export const STUDIO_THUMBNAIL_DIMENSION = 512
 export const STUDIO_THUMBNAIL_DATA_LIMIT = 128 * 1024
@@ -99,7 +100,7 @@ export function bundledStudioSkins(): readonly StudioContent[] {
   return (Object.keys(VEHICLE_SKINS) as BundledVehicleSkinId[]).map(id => ({ id, kind: 'vehicle-skin', label: VEHICLE_SKINS[id].label, rarity: 'Legendary', car: VEHICLE_SKINS[id].car, artwork: { type: 'bundled' } }))
 }
 type StudioIdentity = Pick<StudioContent, 'id' | 'kind' | 'label' | 'rarity' | 'car'>
-export type StudioSummary = StudioIdentity & Pick<StudioRecord, 'revision' | 'state' | 'updatedAt' | 'publishedAt' | 'thumbnail'>
+export type StudioSummary = StudioIdentity & Pick<StudioRecord, 'revision' | 'state' | 'updatedAt' | 'publishedAt' | 'thumbnail' | 'lifecycle'>
 function identity(value: Record<string, unknown>): StudioIdentity {
   if (typeof value.kind !== 'string' || !STUDIO_KINDS.some(kind => kind === value.kind)) throw new Error('Invalid kind')
   if (typeof value.rarity !== 'string' || !STUDIO_RARITIES.some(rarity => rarity === value.rarity)) throw new Error('Invalid rarity')
@@ -111,13 +112,14 @@ function identity(value: Record<string, unknown>): StudioIdentity {
   if (builtIn && (value.kind !== builtIn.kind || value.car !== builtIn.car)) throw new Error('Invalid bundled identity')
   return { id: value.id, kind: value.kind as StudioKind, label: value.label, rarity: value.rarity as StudioRarity, car: value.car }
 }
-function metadata(value: Record<string, unknown>): Pick<StudioRecord, 'revision' | 'state' | 'updatedAt' | 'publishedAt'> {
+function metadata(value: Record<string, unknown>): Pick<StudioRecord, 'revision' | 'state' | 'updatedAt' | 'publishedAt' | 'lifecycle'> {
   if (typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision)) throw new Error('Invalid revision')
   if (value.state !== 'draft' && value.state !== 'published') throw new Error('Invalid state')
   const updatedAt = integer(value.updatedAt, 0, Number.MAX_SAFE_INTEGER, 'updatedAt')
   const publishedAt = value.publishedAt === undefined ? undefined : integer(value.publishedAt, 0, Number.MAX_SAFE_INTEGER, 'publishedAt')
   if (value.state === 'published' && publishedAt === undefined) throw new Error('Published record requires publishedAt')
-  return { revision: value.revision, state: value.state, updatedAt, ...(publishedAt === undefined ? {} : { publishedAt }) }
+  const lifecycle = decodeStudioLifecycle(value.lifecycle)
+  return { revision: value.revision, state: value.state, updatedAt, ...(publishedAt === undefined ? {} : { publishedAt }), ...(lifecycle ? { lifecycle } : {}) }
 }
 function validateContentFields(base: StudioIdentity, image: StudioArtwork, value: Record<string, unknown>): void {
   const builtIn = [...bundledStudioSkins(), ...bundledStudioCosmetics()].some(skin => skin.id === base.id)
@@ -142,10 +144,10 @@ export function decodeStudioContent(raw: unknown): StudioContent {
     ...(value.fps === undefined ? {} : { fps: integer(value.fps, 1, MAX_FPS, 'fps') }) }
 }
 export function decodeStudioSummary(raw: unknown): StudioSummary {
-  const value = object(raw, ['id', 'kind', 'label', 'rarity', 'car', 'revision', 'state', 'updatedAt', 'publishedAt', 'thumbnail'], 'summary')
+  const value = object(raw, ['id', 'kind', 'label', 'rarity', 'car', 'revision', 'state', 'updatedAt', 'publishedAt', 'thumbnail', 'lifecycle'], 'summary')
   return { ...identity(value), ...metadata(value), ...(value.thumbnail === undefined ? {} : { thumbnail: decodeStudioThumbnail(value.thumbnail) }) }
 }
 export function decodeStudioRecord(raw: unknown): StudioRecord {
-  const value = object(raw, ['content', 'revision', 'state', 'updatedAt', 'publishedAt', 'thumbnail'], 'record')
+  const value = object(raw, ['content', 'revision', 'state', 'updatedAt', 'publishedAt', 'thumbnail', 'lifecycle'], 'record')
   return { content: decodeStudioContent(value.content), ...metadata(value), ...(value.thumbnail === undefined ? {} : { thumbnail: decodeStudioThumbnail(value.thumbnail) }) }
 }

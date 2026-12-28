@@ -4,7 +4,7 @@ import { releaseRacer } from '../admin/racerStore.js'
 import type { OperationInput } from '@azure/cosmos'
 import { FIRST_PARTITIONED_CUP_START } from './cupPartitionCalendar.js'
 import { usesCupPartition } from './cupStorageLocation.js'
-import { readPartitionedPlacement, reconcilePartitionedCompletions } from './cupPartitionRewards.js'
+import { claimPartitionedPlacement, reconcilePartitionedCompletions } from './cupPartitionRewards.js'
 import { cupOwnerRewardFence } from './cupOwnerInventory.js'
 import { cupExtraReward, isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
@@ -135,7 +135,7 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
 }
 
 async function settlePartitionedPodium(config: ApiConfig, ref: { userId: string; week: number }, now: number) {
-  const placement = await readPartitionedPlacement(config, ref, now)
+  const placement = await claimPartitionedPlacement(config, ref, now)
   if (!placement) return null
   const { configuration, frozenTimes, timeMs, racerReward, forgeAcceptedAt, forgeSeason } = placement
   const { entrants, faster } = frozenCupCounts(frozenTimes, timeMs)

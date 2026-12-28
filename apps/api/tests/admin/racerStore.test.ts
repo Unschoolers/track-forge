@@ -1,7 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { racerRef } from '../../../../src/domain/contentStudio/racers.js'
-import { deleteRacer, readRacer, publishRacer, releaseRacer, releasedArtwork, releasedLegendaryArtwork, releasedScenes, requirePublishedRacer, saveRacer } from '../../src/admin/racerStore.js'
+import { publishedRacerScenes, racerRef } from '../../../../src/domain/contentStudio/racers.js'
+import { deleteRacer, readRacer, publishRacer, releaseRacer, releasedArtwork, releasedLegendaryArtwork, releasedScenes, requirePublishedRacer, saveRacer,
+  publishedCupRacerArtwork, saveCupLegendaryArtwork } from '../../src/admin/racerStore.js'
 import { readStudio } from '../../src/admin/contentStudioStore.js'
+import type { StudioRecord } from '../../../../src/domain/contentStudio/catalog.js'
+import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 const db = vi.hoisted(() => new Map<string, Record<string, unknown>>())
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 vi.mock('../../src/admin/contentStudioStore.js', () => ({ readStudio: vi.fn() }))
@@ -118,4 +121,47 @@ it('does not return a Common fallback or bundled artwork as a Legendary upload',
   const bundled = await publishRacer(bundledDraft.definition.id, bundledDraft.revision)
   await releaseRacer(racerRef(bundled))
   await expect(releasedLegendaryArtwork(bundledDraft.definition.id, bundledDraft.revision)).rejects.toMatchObject({ status: 404 })
+})
+
+const santa = { id: 'blue-santa', revision: 'b'.repeat(64) }
+const santaImage = 'data:image/png;base64,ZGVm'
+function santaAsset(patch: Partial<StudioRecord> = {}): StudioRecord {
+  return { content: { id: santa.id, kind: 'racer-card', label: 'Blue Santa', rarity: 'Legendary', car: 'yellow',
+    artwork: { type: 'upload', dataUrl: santaImage, width: 1, height: 1 } }, state: 'draft', revision: santa.revision, updatedAt: 1, ...patch }
+}
+
+it('pins only an exact Legendary upload linked to the same racer and preserves all other resolved artwork and scenes', async () => {
+  const input = { ...definition, cards: { ...definition.cards, Rare: { car: 'yellow', rarity: 'Common' } },
+    avatarVariants: { Legendary: { car: 'yellow', rarity: 'Legendary' } },
+    scenes: { Common: { background: 'circuit', framing: { x: 0.1, y: 0, scale: 1.2 } } } }
+  const draft = await saveRacer(input)
+  const original = await publishRacer(draft.definition.id, draft.revision)
+  vi.mocked(readStudio).mockResolvedValueOnce(santaAsset()).mockResolvedValueOnce(santaAsset()).mockResolvedValueOnce(santaAsset())
+  const source = await saveRacer({ ...definition, label: 'Draft alternate', cards: { ...definition.cards, Legendary: santa } })
+  const updated = await saveCupLegendaryArtwork(WEEKLY_CUP_START, racerRef(original), santa, source.revision)
+  const variant = await requirePublishedRacer(updated)
+  expect(variant.definition).toMatchObject({ ...input, cards: { ...input.cards, Legendary: santa } })
+  expect(publishedRacerScenes(variant.definition)).toEqual(publishedRacerScenes(original.definition))
+  expect(await readRacer(original.definition.id, original.revision)).toEqual(original)
+  expect(await readRacer(source.definition.id, source.revision)).toEqual(source)
+  expect([...db.values()].filter(row => row.kind === 'racer')).toHaveLength(2)
+  await expect(releasedArtwork(updated.id, updated.revision, 'legendary')).rejects.toMatchObject({ status: 404 })
+  vi.mocked(readStudio).mockResolvedValueOnce(santaAsset())
+  expect(await publishedCupRacerArtwork(updated, 'legendary')).toBe(santaImage)
+  await releaseRacer(updated)
+  vi.mocked(readStudio).mockResolvedValueOnce(santaAsset())
+  expect(await releasedArtwork(updated.id, updated.revision, 'legendary')).toBe(santaImage)
+})
+
+it('rejects another racer’s art, mismatched rarity and inactive assets', async () => {
+  const draft = await saveRacer(definition)
+  const original = await publishRacer(draft.definition.id, draft.revision)
+  const base = racerRef(original)
+  await expect(saveCupLegendaryArtwork(WEEKLY_CUP_START, base, santa)).rejects.toMatchObject({ status: 400 })
+  const canonical = { ...santa, id: `racer-card:${base.id}-legendary` }
+  await expect(saveCupLegendaryArtwork(WEEKLY_CUP_START, base, canonical)).rejects.toMatchObject({ status: 400 })
+  for (const lifecycle of ['archived', 'trashed'] as const) {
+    vi.mocked(readStudio).mockResolvedValueOnce(santaAsset({ lifecycle }))
+    await expect(saveCupLegendaryArtwork(WEEKLY_CUP_START, base, canonical)).rejects.toMatchObject({ status: 409 })
+  }
 })

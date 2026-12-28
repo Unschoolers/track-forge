@@ -37,12 +37,13 @@ class RacerRigEditorController {
   private statusGeneration = 0
   private readonly visibilityChanged = () => { if (document.hidden) this.workspace.stop() }
 
-  constructor(private readonly client: RacerClient) {
+  constructor(private readonly client: RacerClient, manage?: (key: string) => void) {
     this.workspace = new RacerRigWorkspaceHost(client.rigs, undefined, () => { void this.refreshStatuses() })
     this.artworkExport = createLegendaryArtworkExporter(client)
     this.loadStatus.setAttribute('role', 'status')
     this.retry.hidden = true
     this.workArea.append(this.loadStatus, this.workspace.root)
+    if (manage) this.root.append(button('Manage artwork & rigs', 'manage-rig-art', () => manage(this.selected), 'tf-menu-action'))
     this.root.append(this.picker.root, this.importer.root, this.artworkExport.root, this.sourceStatus, this.retry, this.workArea)
     document.addEventListener('visibilitychange', this.visibilityChanged)
   }
@@ -104,23 +105,40 @@ class RacerRigEditorController {
     const statuses = await loadRigGalleryStatuses(this.client.rigs, this.options)
     if (this.active && token === this.statusGeneration) this.picker.setStatuses(statuses)
   }
-  async refresh() {
+  private updateOptions(uploaded: readonly RigArtworkOption[]) {
+    const keys = new Set([...this.builtIn, ...uploaded].map(item => item.key))
+    if (!keys.has(this.selected) && !this.workspace.dirty()) {
+      this.generation++
+      this.workspace.clear()
+      this.selected = firstRigKey
+    }
+    const retained = this.options.filter(item => item.key === this.selected && !keys.has(item.key))
+    this.options = [...this.builtIn, ...uploaded, ...retained]
+  }
+  private loadSelected() {
+    const selected = this.options.find(item => item.key === this.selected)
+    if (selected) void this.choose(selected)
+  }
+  async refresh(key?: string) {
     this.active = true
     const listToken = ++this.listGeneration
+    const previousKey = this.selected
     this.picker.populate(this.options, this.selected)
     const option = this.options.find(item => item.key === this.selected)
-    if (!this.workspace.current && option) void this.choose(option)
+    if (!key && !this.workspace.current && option) void this.choose(option)
     this.sourceStatus.textContent = 'Loading saved artwork…'
     this.retry.hidden = true
     try {
       const uploaded = await savedRigArtwork(this.client)
       if (!this.active || listToken !== this.listGeneration) return
-      const keys = new Set([...this.builtIn, ...uploaded].map(item => item.key))
-      const retained = this.options.filter(item => item.key === this.selected && !keys.has(item.key))
-      this.options = [...this.builtIn, ...uploaded, ...retained]
+      this.updateOptions(uploaded)
       this.picker.populate(this.options, this.selected)
       void this.refreshStatuses()
       this.sourceStatus.textContent = ''
+      const target = this.options.find(item => item.key === key)
+      if (target) this.selectArtwork(target)
+      else if (key) this.sourceStatus.textContent = 'Artwork unavailable. Refresh the artwork list.'
+      else if (previousKey !== this.selected) this.loadSelected()
     } catch (error) {
       if (!this.active || listToken !== this.listGeneration) return
       this.sourceStatus.textContent = rigError(error, 'Could not list saved artwork.')
@@ -143,7 +161,7 @@ class RacerRigEditorController {
     this.workspace.dispose()
   }
 }
-export function createRacerRigEditor(client: RacerClient) {
-  const editor = new RacerRigEditorController(client)
-  return Object.assign(editor.root, { refresh: () => editor.refresh(), dirty: () => editor.dirty(), suspend: () => editor.suspend(), dispose: () => editor.dispose() })
+export function createRacerRigEditor(client: RacerClient, manage?: (key: string) => void) {
+  const editor = new RacerRigEditorController(client, manage)
+  return Object.assign(editor.root, { refresh: (key?: string) => editor.refresh(key), dirty: () => editor.dirty(), suspend: () => editor.suspend(), dispose: () => editor.dispose() })
 }

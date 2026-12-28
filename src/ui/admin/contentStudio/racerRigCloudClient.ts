@@ -1,3 +1,4 @@
+import { decodeStudioLifecycle, type StudioLifecycle } from '@/domain/contentStudio/catalogLifecycle'
 import { MAX_LAYERED_RIG_BYTES, validLayeredRigSourceKey } from '@/presentation/racerMotion/layeredRigFormat'
 
 type Request = (body?: Record<string, unknown>, route?: string) => Promise<unknown>
@@ -8,6 +9,7 @@ export interface RacerRigCloudMetadata {
   readonly revision: string
   readonly state: 'draft' | 'published'
   readonly updatedAt: number
+  readonly lifecycle?: StudioLifecycle
   readonly publishedRevision?: string
 }
 
@@ -105,7 +107,8 @@ function metadata(record: Record<string, unknown>, key: string, sourceSha256: st
   if ((state === 'published') !== (currentRevision === publishedRevision)) {
     throw new Error('Invalid published rig revision.')
   }
-  return { key, sourceSha256, revision: currentRevision, state, updatedAt, ...(publishedRevision ? { publishedRevision } : {}) }
+  const lifecycle = decodeStudioLifecycle(record.lifecycle)
+  return { key, sourceSha256, ...(lifecycle ? { lifecycle } : {}), revision: currentRevision, state, updatedAt, ...(publishedRevision ? { publishedRevision } : {}) }
 }
 
 function expectRevision(record: RacerRigCloudMetadata, expectedRevision: string): RacerRigCloudMetadata {
@@ -113,7 +116,7 @@ function expectRevision(record: RacerRigCloudMetadata, expectedRevision: string)
   return record
 }
 
-function requiredMetadata(value: unknown, key: string, sourceSha256: string): RacerRigCloudMetadata {
+export function requiredMetadata(value: unknown, key: string, sourceSha256: string): RacerRigCloudMetadata {
   const record = responseRecord(value)
   if (!record) throw new Error('Missing saved rig.')
   return metadata(record, key, sourceSha256)

@@ -15,6 +15,7 @@ import { privatePracticeCourse } from './adminCupPublicationPreview.js'
 import { editCupDraftMetadata } from './adminCupDraftMetadata.js'
 import { adminCupCoursePreviews } from './adminCupCoursePreviews.js'
 import { editScheduledCupRacer, editScheduledCupReward } from '../../cups/cupPartitionSchedule.js'
+import { replaceCupLegendaryArtwork } from '../../cups/cupLegendaryArtwork.js'
 import { cupExtraReward } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupTrackCatalog } from './adminCupTrackCatalog.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
@@ -32,8 +33,8 @@ export async function canPrepareActiveReplacement(config: ApiConfig, draft: unkn
 }
 
 async function editScheduledReward(config: ApiConfig, body: Record<string, unknown>, origin: string) {
-  if (body.action === 'edit-racer-reward') {
-    const manifest = await editScheduledCupRacer(config, body)
+  if (body.action === 'edit-racer-reward' || body.action === 'replace-legendary-artwork') {
+    const manifest = body.action === 'replace-legendary-artwork' ? await replaceCupLegendaryArtwork(config, body) : await editScheduledCupRacer(config, body)
     return response(HTTP_STATUS.ok, { week: manifest.snapshot.week, revision: manifest.revision, racerReward: manifest.racerReward ?? null }, origin)
   }
   const manifest = await editScheduledCupReward(config, body)
@@ -42,7 +43,7 @@ async function editScheduledReward(config: ApiConfig, body: Record<string, unkno
 
 async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin: string, context: InvocationContext) {
   const body = await readBody(request, MAX_CUP_DRAFT_BYTES + 4096)
-  if (body.action === 'edit-racer-reward' || body.action === 'edit-podium-reward')
+  if (body.action === 'edit-racer-reward' || body.action === 'edit-podium-reward' || body.action === 'replace-legendary-artwork')
     return editScheduledReward(config, body, origin)
   if (body.action === 'course-previews')
     return response(HTTP_STATUS.ok, await adminCupCoursePreviews(config, body, Date.now()), origin)
@@ -55,6 +56,10 @@ async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin
   if (['publish', 'cancel-scheduled', 'rename-published'].some(action => action === body.action)) {
     return response(HTTP_STATUS.ok, await mutateCupPublication(config, body), origin)
   }
+  return handleDraftRecordAction(config, body, origin)
+}
+
+async function handleDraftRecordAction(config: ApiConfig, body: Record<string, unknown>, origin: string) {
   if (body.action === 'publication-preview' || body.action === 'practice-course') {
     const draft = await readCupDraft(config, body.id)
     const result = body.action === 'publication-preview' ? await adminPublicationReadiness(config, draft, Date.now()) :
