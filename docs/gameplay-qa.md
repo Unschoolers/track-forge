@@ -131,6 +131,28 @@ Casual circuit races support one through ten laps using the shared `raceLaps.ts`
 
 Button steering uses twice the previous height (capped at 40% of the small viewport height for unusually short screens) and 12.5% more width for Standard and Large. Both buttons remain bottom-aligned and mirror with the existing steering-hand preference. Manual pedal fitting reserves the new button width. The paint-only live HUD material and all input bindings remain unchanged. Browser geometry checks cover the enlarged upper hit region and manual-pedal separation at 320px, 390px and short landscape. Physical Android ergonomic review remains required.
 
+## Fast art and scene checks
+
+Use Node 26, the repo dependencies and Playwright Chromium. Set `TRACKFORGE_CHROMIUM_EXECUTABLE` or `CHROMIUM_PATH` to use another local Chromium. Results go into new ignored folders under `qa/results/` by default. These commands use local code and temporary browser profiles. No QA assets or telemetry ship in the game.
+
+| What to check | Command |
+| --- | --- |
+| Day/night art, scale and animation without starting the game | `node qa/visual/atlas.mjs` |
+| Editor and grid screenshots on the built-in Lakeside circuit | `node qa/scene-check/run.mjs` |
+| One exported track in portrait at night | `node qa/scene-check/run.mjs --track course.trackforge --night --viewport 390x844` |
+| A track still missing checkpoints | `node qa/scene-check/run.mjs --track course.trackforge --view editor` |
+| Current working tree against local origin/main, including race measurements | `node qa/visual/compare.mjs --base origin/main --measure --out qa/results/review` |
+| Capture only the new version after the next edit | `node qa/visual/compare.mjs --before qa/results/review/before --measure` |
+| Rebuild an offline report from saved captures without launching a browser | `node qa/visual/compare.mjs --before qa/results/review/before --after qa/results/review/after` |
+
+**Art.** Open `atlas.png` for 1× world scale, a car reference and enlarged cutouts. `atlas.json` records bounds, opaque area, frame hashes and timing. The catalog samples all five Meadow zones and two placed props. The command rejects empty, edge-touching or identical day/night frames. Animated strips must repeat after four distinct poses. The crowd size contract uses opaque world area so a larger transparent texture cannot pass by itself. Add samples in `qa/visual/atlasCatalog.ts`. The normal map coverage tests still verify the source of lighting.
+
+**Scenes.** Use `--track`, `--night`, `--viewport WIDTHxHEIGHT` and `--view race|editor|both` with either capture or comparison. Track imports go through the game’s parser and a temporary editable copy. External HTTP requests are blocked. Default captures use an 844×390 touch viewport, DPR 1, Medium quality, clear weather and a seeded four-car start. The tool checks the fitted editor camera and starting grid while taking screenshots. Use the route preview below for other weather, later track positions and driving.
+
+**Compare.** Use a trusted local Git revision. The runner pins its commit, opens a disposable detached worktree and shares installed dependencies only for identical lockfiles. For different lockfiles, capture each checkout with its own installed dependencies via `--repo PATH` and compare the saved folders. Supply matching scene arguments when reusing just the baseline. A failed capture, mismatched export fingerprint, browser, scene settings, camera or starting grid blocks the comparison. Open `index.html` to drag across the scene, switch views or highlight pixel changes. The overlay ignores RGB differences up to 16 per channel and includes live animation. Review those differences visually.
+
+**Timing.** `--measure` keeps the race running and stores the game’s CPU timings followed by a separate 60-frame WebGL draw and upload sample in `report.json`. The report includes elapsed race time and player coordinates at both ends of that live sample. Race positions can differ. Timing varies with host load and capture cadence. Repeat in both orders. The viewer shows paired metrics only for the same renderer and sample frame count. Software rendering cannot establish a device frame rate.
+
 ## Local race preview loop
 
 Use the local visual preview runner rather than rebuilding, publishing, or

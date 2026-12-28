@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Wheeligans visual atlas</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font: 14px/1.5 system-ui, sans-serif;
+        background: #101318;
+        color: #edf0f5;
+      }
+      body { margin: 0; padding: 42px 48px 52px; }
+      main { max-width: 1400px; margin: auto; }
+      h1, h2, h3, p, figure { margin: 0; }
+      h1 { font-size: 34px; font-weight: 650; letter-spacing: -.035em; }
+      main > header { margin-bottom: 30px; }
+      main > header p { color: #aeb7c4; margin-top: 4px; }
+      .group + .group { margin-top: 26px; }
+      .columns { display: grid; grid-template-columns: 146px repeat(2, minmax(0, 1fr)); gap: 14px; }
+      .group > header { align-items: baseline; padding: 0 0 8px; }
+      .group > header span { padding-left: 11px; font-size: 12px; font-weight: 650; color: #b4c5d8; }
+      h2 { font-size: 15px; font-weight: 680; }
+      h3 { font-size: 13px; font-weight: 620; color: #cbd3de; }
+      .asset-row { padding: 10px 0; border-top: 1px solid #2a303a; }
+      .asset-row h3 { padding-top: 6px; }
+      .lighting { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+      figure { display: grid; justify-items: center; align-items: center; align-content: end; gap: 3px; }
+      canvas { display: block; border-radius: 5px; }
+      .game-scale { background: #354939; }
+      .night .game-scale { background: #172b25; }
+      .closeup { background: #212730; margin-top: 3px; }
+      .night .closeup { background: #171c24; }
+      figcaption { color: #aeb7c4; font-size: 11px; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Wheeligans visual atlas</h1>
+        <p>Game scale above each closeup. Spectator poses share the game-scale view with a stock blue car.</p>
+      </header>
+    </main>
+    <script id="atlas-report" type="application/json"></script>
+    <script type="module" src="./atlasClient.ts"></script>
+  </body>
+</html>

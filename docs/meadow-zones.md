@@ -28,4 +28,6 @@ Reuse the stroke, storage, placement constraints, renderer and controls. Registe
 
 ## Verification
 
+Use the [art atlas and scene comparison](gameplay-qa.md#fast-art-and-scene-checks) to check artwork, scale, lighting, animation and placement before running a full race.
+
 Run `npm run verify:standards -- origin/main` and `npx vitest run sceneryZones editorZone zonePlacement zoneArt zonePresentation sceneryZoneRenderer normalMapCoverage raceFlyoverRenderer`. Build the API on both revisions and compare the packaged race verifiers byte for byte. For visual QA, test a wet shoreline, a split road and overlapping forests in daylight and at night, then reopen a saved track. Compare matched unpainted and painted races with the same viewport, quality, weather, inputs and roster. Record start-to-countdown separately from CPU frame time, render submissions, texture uploads and actual frame intervals. Software WebGL measurements cannot establish mobile refresh rate.
