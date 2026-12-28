@@ -1,7 +1,4 @@
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
-import { createGroundTileRandom } from './groundTexture'
-import { fillArtEllipse, reliefFill } from './zoneArtMaterials'
-import { drawCityPlanter } from './zoneArtCity'
 import type { ZoneItem } from './zonePlacement'
 
 const HALF = .5
@@ -13,7 +10,6 @@ const PLAN = {
 const LOT = { unit: 100, core: 28, edge: 63, opacity: .88, seam: .75 }
 const WALK = { end: 54, top: 29, depth: 18, joints: 12, curb: 2, gutter: 3, entrance: 13 }
 const YARD = { first: -43, last: 43, bay: 12, top: 32, length: 10, stripe: 1.3, buffer: 4 }
-const TOPIARY = { x: 39, y: 33, scale: .18 }
 const PORCH = { radius: 27, center: 34, warm: 'rgba(255,168,67,.6)', fade: 'rgba(255,145,53,0)' }
 type Mass = (typeof PLAN)[keyof typeof PLAN]
 
@@ -77,20 +73,6 @@ function spill(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(-radius, center - radius, radius + radius, radius + radius)
 }
 
-const BORDER = { first: -41, last: 41, y: -32, jitter: 5, pitch: 6, min: 4, range: 4, slope: .8, salt: 0x9e83 }
-const LEAVES = ['#48643b', '#5f793d', '#415c42', '#70864b'] as const
-
-function hedge(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
-  const { first, last, y, jitter, pitch, min, range, slope, salt } = BORDER
-  const random = createGroundTileRandom(item.variant, salt)
-  for (let x = first; x < last; x += pitch) {
-    const rx = min + random() * range
-    const leaf = { x, y: y + (random() - HALF) * jitter, rx, ry: rx * slope }
-    const albedo = LEAVES[Math.floor(random() * LEAVES.length)] ?? LEAVES[0]
-    fillArtEllipse(ctx, leaf, reliefFill(ctx, leaf, { albedo, finish: 'leaf' }, night))
-  }
-}
-
 function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, mass: Mass, night: boolean): void {
   const { core, edge, opacity } = LOT
   const base = night ? mass.dark : mass.base
@@ -101,18 +83,9 @@ function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, mass: Mass, nig
   ctx.fillStyle = contact
   ctx.fillRect(-edge, -edge, edge + edge, edge + edge)
   ctx.globalAlpha = 1
-  if (item.feature === 'old-town-block') hedge(ctx, item, night)
   if (item.feature === 'freight-block') yard(ctx, night)
   else footway(ctx, night, item.bend ?? 0)
   if (night) spill(ctx)
-  if (item.feature !== 'downtown-block') return
-  for (const side of [-1, 1]) {
-    ctx.save()
-    ctx.translate(side * TOPIARY.x, TOPIARY.y)
-    ctx.scale(TOPIARY.scale, TOPIARY.scale)
-    drawCityPlanter(ctx, item.variant, night)
-    ctx.restore()
-  }
 }
 
 /** Project the footprint in the same world-space sun direction at every street heading. */

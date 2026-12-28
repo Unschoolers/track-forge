@@ -1,3 +1,4 @@
+import { createGroundTileRandom } from './groundTexture'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from './zoneArtMaterials'
 
 interface Point {
@@ -323,10 +324,25 @@ function drawGarden(ctx: CanvasRenderingContext2D, garden: Garden, night: boolea
   }
 }
 
+const BORDER = { first: -41, last: 41, y: -32, jitter: 5, pitch: 6, min: 4, range: 4, slope: .8, salt: 0x9e83 }
+const LEAVES = ['#48643b', '#5f793d', '#415c42', '#70864b'] as const
+
+function hedge(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const { first, last, y, jitter, pitch, min, range, slope, salt } = BORDER
+  const random = createGroundTileRandom(variant, salt)
+  for (let x = first; x < last; x += pitch) {
+    const rx = min + random() * range
+    const leaf = { x, y: y + (random() - HALF) * jitter, rx, ry: rx * slope }
+    const albedo = LEAVES[Math.floor(random() * LEAVES.length)] ?? LEAVES[0]
+    fillArtEllipse(ctx, leaf, reliefFill(ctx, leaf, { albedo, finish: 'leaf' }, night))
+  }
+}
+
 export function drawFrontage(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const lot = LOTS[variant % LOTS.length] ?? LOTS[0]
   const shadow = { x: 3, y: 13, rx: 43, ry: 20, alpha: .75, width: 1.15, depth: 1.14 }
   ctx.save()
+  hedge(ctx, variant, night)
   ctx.scale(shadow.width, shadow.depth)
   softArtShadow(ctx, shadow, night, shadow.alpha)
   if (lot.court) drawPaving(ctx, lot.court, night)

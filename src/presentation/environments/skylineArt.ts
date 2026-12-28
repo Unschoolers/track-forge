@@ -1,4 +1,4 @@
-import { drawCityContainer } from './zoneArtCity'
+import { drawCityContainer, drawCityPlanter } from './zoneArtCity'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from './zoneArtMaterials'
 
 type SkylineFeature = 'downtown-block' | 'freight-block'
@@ -18,6 +18,7 @@ interface Building extends Plan {
 }
 
 const HALF = .5
+const TOPIARY = { x: 39, y: 33, scale: .18 }
 const HIGH_RISE = { stretch: 1.19, lobby: 33 }
 const EAVE = { top: 1.25, corner: 2.7, exposure: .18 }
 const FRONT = { shade: .16, middle: .54 }
@@ -368,6 +369,16 @@ function drawRefinery(ctx: CanvasRenderingContext2D, night: boolean): void {
   paintVessel(ctx, tank, night)
 }
 
+function drawEntrance(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  for (const side of [-1, 1]) {
+    ctx.save()
+    ctx.translate(side * TOPIARY.x, TOPIARY.y)
+    ctx.scale(TOPIARY.scale, TOPIARY.scale)
+    drawCityPlanter(ctx, variant, night)
+    ctx.restore()
+  }
+}
+
 const SKYLINE: Record<SkylineFeature, readonly SkylinePainter[]> = {
   'downtown-block': [drawArtDeco, drawGlassTower, drawHelipad, drawCourtyard],
   'freight-block': [drawDepot, drawFactory, drawSilos, drawRefinery],
@@ -378,6 +389,7 @@ export function drawSkyline(ctx: CanvasRenderingContext2D, feature: SkylineFeatu
   const painters = SKYLINE[feature]
   const paint = painters[variant % painters.length]
   if (feature === 'downtown-block') {
+    drawEntrance(ctx, variant, night)
     // Keep the lobby on the pavement as the upper floors climb past the podium.
     ctx.translate(0, HIGH_RISE.lobby * (1 - HIGH_RISE.stretch))
     ctx.scale(1, HIGH_RISE.stretch)
