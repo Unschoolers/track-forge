@@ -49,6 +49,11 @@ lane count before adding materials. Two scales of deterministic variation
 The 64 × 64 mask shares a one-sample gutter with its neighbors. Coverage
 fades to zero at missing edges. Cumulative rounding preserves opacity.
 
+The first material goes straight onto the cleared tile. Later contributions
+use a shared scratch layer and additive premultiplied blending. Limit each
+draw to the nonempty alpha bounds plus a bilinear sampling margin. The full
+tile still controls UVs at every resolution.
+
 The editor keeps editable, clamped textures. Only changed masks and affected
 neighbors refresh within a size tier. The flyover uses a smaller Canvas
 cache. Races build immutable atlas pages during setup and finish any pending

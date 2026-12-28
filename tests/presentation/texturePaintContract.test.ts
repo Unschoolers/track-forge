@@ -19,8 +19,8 @@ it('aligns paint with world tiles, avoids Phaser REPEAT and bounds raw GPU paylo
     expect(plan.resolution).toBeGreaterThan(GROUND_TILE_SIZE)
     expect(paintAtlasPlan(count, false).bytes).toBeLessThanOrEqual(24 * 1024 ** 2)
   }
-  expect(paintAtlasPlan(21, true).resolution).toBeGreaterThanOrEqual(680)
-  expect(paintTileResolution(21)).toBeGreaterThanOrEqual(510)
+  expect(paintAtlasPlan(24, true).resolution).toBeGreaterThanOrEqual(680)
+  expect(paintTileResolution(24)).toBeGreaterThanOrEqual(510)
 })
 
 it('includes facing corners in cache keys even at negative tile coordinates', () => {

@@ -11,6 +11,7 @@ const RESOLUTION = { large: 510, medium: 382, compact: 310, preview: 254, overvi
 const EDITOR_LEVELS = [RESOLUTION.large, RESOLUTION.medium, RESOLUTION.compact]
 const FLYOVER_LEVELS = [RESOLUTION.medium, RESOLUTION.preview, RESOLUTION.overview]
 const RGBA = 4
+const ALPHA = RGBA - 1
 const KIB = 1024
 const MIB = KIB * KIB
 const LAYER_MIB = { editor: 48, flyover: 16 }
@@ -41,21 +42,53 @@ export function textureSwatch(material: GrassMaterial) {
   return ctx.canvas
 }
 
-// A bounded pair of scratch canvases serves every tile. Composite the
-// independently filtered, premultiplied contributions on transparent black.
+// Keep one transparent mask texel beyond the occupied samples. Clipping
+// changes only the work area. Scaling and UVs stay aligned to the full tile.
+export function paintMaskBounds(pixels: Uint8ClampedArray, size: number) {
+  let left = MASK_SIDE, top = MASK_SIDE, right = -1, bottom = -1
+  for (let y = 0; y < MASK_SIDE; y++) {
+    for (let x = 0; x < MASK_SIDE; x++) {
+      if (!pixels[(y * MASK_SIDE + x) * RGBA + ALPHA]) continue
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = y
+    }
+  }
+  if (right < left) return undefined
+  const scale = size / MASK_GRID
+  const start = (v: number) => Math.max(0, Math.floor((v - MASK_PADDING - 1) * scale))
+  const end = (v: number) => Math.min(size, Math.ceil((v - MASK_PADDING + 1) * scale))
+  const x = start(left)
+  const y = start(top)
+  return { x, y, width: end(right + 1) - x, height: end(bottom + 1) - y }
+}
+
+// Start on the caller's cleared tile. Each subsequent contribution needs
+// its own mask before we add its premultiplied color to the accumulated tile.
 let scratch: { mask: CanvasRenderingContext2D; layer: CanvasRenderingContext2D } | undefined
 export function paintTextureChunk(
   ctx: CanvasRenderingContext2D, chunk: TextureChunk, size: number, night = false, paint: TexturePaint = [chunk],
 ) {
   scratch ??= { mask: paintSurface(MASK_SIDE), layer: paintSurface(size) }
-  const { mask, layer } = scratch
-  if (layer.canvas.width !== size) layer.canvas.width = layer.canvas.height = size
+  const { mask, layer: mix } = scratch
+  let first = true
+  if (mix.canvas.width !== size) mix.canvas.width = mix.canvas.height = size
   ctx.save()
   ctx.globalCompositeOperation = 'lighter'
   for (const [id, image] of coverage(chunk, paint)) {
+    const region = paintMaskBounds(image.data, size)
+    if (!region) continue
+    const { x, y, width, height } = region
+    const material = grassPaintMaterial(id, !night)
     mask.putImageData(image, 0, 0)
+    const layer = first ? ctx : mix
+    layer.save()
+    layer.beginPath()
+    layer.rect(x, y, width, height)
+    layer.clip()
     layer.globalCompositeOperation = 'copy'
-    layer.drawImage(grassPaintMaterial(id, !night), 0, 0, size, size)
+    layer.drawImage(material, 0, 0, size, size)
     if (night) {
       layer.globalCompositeOperation = 'multiply'
       layer.fillStyle = '#526696'
@@ -64,7 +97,9 @@ export function paintTextureChunk(
     layer.globalCompositeOperation = 'destination-in'
     const pad = size * MASK_PADDING / MASK_GRID
     layer.drawImage(mask.canvas, -pad, -pad, size + BORDER_SIDES * pad, size + BORDER_SIDES * pad)
-    ctx.drawImage(layer.canvas, 0, 0)
+    layer.restore()
+    if (!first) ctx.drawImage(layer.canvas, x, y, width, height, x, y, width, height)
+    first = false
   }
   ctx.restore()
 }

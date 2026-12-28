@@ -161,22 +161,22 @@ export class BitmapTileUploadScheduler {
       this.prepared = undefined
       return
     }
+    const next = this.prioritizePending(best)
+    const canvas = this.takePrepared(next)
+    if (!canvas || next.owner.isPrepared?.(next.tile) === false) {
+      this.prepared = { request: next, canvas: this.measure(next, 'prepare', () => next.owner.prepare(next.tile)) }
+      return
+    }
+    this.requests.delete(this.requestId(next))
+    this.measure(next, 'upload', () => next.owner.upload(next.tile, next.key, canvas))
+  }
+
+  private prioritizePending(best: UploadRequest): UploadRequest {
     // Finish prepared visible work even if distance priorities moved slightly.
     // A new visible request may displace speculative prepared work.
     const pending = this.prepared
     const live = pending && this.requests.get(this.requestId(pending.request))
-    const next = live?.owner.wants(live.key) && live.priority <= best.priority ? live : best
-    const canvas = this.takePrepared(next)
-    if (canvas) {
-      if (next.owner.isPrepared?.(next.tile) === false) {
-        this.prepared = { request: next, canvas: this.measure(next, 'prepare', () => next.owner.prepare(next.tile)) }
-        return
-      }
-      this.requests.delete(this.requestId(next))
-      this.measure(next, 'upload', () => next.owner.upload(next.tile, next.key, canvas))
-    } else {
-      this.prepared = { request: next, canvas: this.measure(next, 'prepare', () => next.owner.prepare(next.tile)) }
-    }
+    return live?.owner.wants(live.key) && live.priority <= best.priority ? live : best
   }
 
   private measure<T>(request: UploadRequest, operation: BitmapWorkSample['operation'], work: () => T): T {
@@ -328,7 +328,10 @@ export class BitmapTileRenderer {
     for (const tile of candidates) this.wanted.add(tileKey(tile))
 
     this.updateResidentVisibility()
+    this.queueUploads(view, currentTiles, candidates)
+  }
 
+  private queueUploads(view: GroundViewport, currentTiles: readonly GroundTile[], candidates: readonly GroundTile[]): void {
     const requests: UploadRequest[] = []
     const addRequest = (tile: GroundTile, priority: number) => {
       const key = tileKey(tile)
