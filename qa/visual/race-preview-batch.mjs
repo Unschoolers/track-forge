@@ -12,7 +12,7 @@ export function workerCount(jobs, requested, resources = {
   parallelism: availableParallelism(),
   availableMemoryBytes: process.availableMemory(),
 }) {
-  // Leave headroom for the shared browser and Vite. Size a mixed batch for
+  // Leave headroom for Vite and browser startup. Size a mixed batch for
   // its largest viewport because the workers can pick up any case.
   const hasLargeViewport = jobs.some(({ viewport }) => viewport.width * viewport.height > LARGE_VIEWPORT_PIXELS)
   const memoryPerWorker = hasLargeViewport ? HD_MEMORY_PER_WORKER : PHONE_MEMORY_PER_WORKER

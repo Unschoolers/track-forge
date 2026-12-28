@@ -92,6 +92,13 @@ interface RaceCameraViewOptions extends Pick<RaceCameraOptions, 'dynamicZoom' | 
   readonly reducedMotion?: boolean
 }
 
+const HALF = .5
+
+/** Vehicles point along local +X. Follow the car with its nose facing the top of the screen. */
+export function raceCameraRotation(heading: number): number {
+  return -heading - Math.PI * HALF
+}
+
 export function smoothstep(fraction: number): number {
   return fraction * fraction * (3 - 2 * fraction)
 }
@@ -118,7 +125,7 @@ export function raceCameraView(
   // Replace only the forward part of the smoothed preview. Keep its lateral
   // movement through bends and use the displayed zoom to hold a steady anchor.
   const along = (camera.x - player.x) * forwardX + (camera.y - player.y) * forwardY
-  const offset = (RACE_CAMERA_TUNING.playerScreenY - 0.5) * options.height / zoom - along
+  const offset = (RACE_CAMERA_TUNING.playerScreenY - HALF) * options.height / zoom - along
   return { x: camera.x + forwardX * offset, y: camera.y + forwardY * offset, zoom }
 }
 

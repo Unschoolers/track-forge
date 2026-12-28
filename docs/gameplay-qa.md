@@ -172,9 +172,10 @@ physical-device performance QA remain separate.
 
 ### Parallel previews and track builder checks
 
-Each case runs in a fresh browser context with its own storage. Workers share
-one loopback server and Chromium process. Drafts stay in temporary browser
-storage. No personal profile or cloud account is used.
+Workers share one loopback server. Each case launches a fresh Chromium process
+and releases it on completion or failure. If a renderer crashes, the remaining
+cases can still run. Drafts stay in temporary browser storage. No personal
+profile or cloud account is used.
 
 ```sh
 node qa/visual/race-preview.mjs --batch qa/visual/editor-cases.json --workers 2 --out qa/results/builder-first

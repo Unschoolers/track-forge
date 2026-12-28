@@ -185,7 +185,18 @@ function sourceRevision() {
 }
 
 async function captureCase(options, session) {
-  const { browser, url, revision, workers } = session
+  // A failed GPU process must not strand the rest of a batch. Share Vite,
+  // release the browser and its texture allocations after every case.
+  const args = options.software ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : []
+  const browser = await chromium.launch({ executablePath: process.env.TRACKFORGE_CHROMIUM_EXECUTABLE, args })
+  try {
+    await captureInBrowser(options, session, browser)
+  } finally {
+    await browser.close()
+  }
+}
+
+async function captureInBrowser(options, { url, revision, workers }, browser) {
   const capture = await captureRace(browser, { ...options, url, workers })
   const common = { revision, browserVersion: browser.version(), workers, software: options.software }
   if (options.editor) return writeEditorReport(options.output, {
@@ -214,12 +225,11 @@ async function captureBatch(options, session) {
 async function run(options) {
   await mkdir(dirname(options.output), { recursive: true })
   await mkdir(options.output)
-  let server, browser
+  let server
   try {
     const local = options.url ? { url: options.url } : await startServer()
     server = local.server
-    browser = await chromium.launch({ executablePath: process.env.TRACKFORGE_CHROMIUM_EXECUTABLE, args: options.software ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : [] })
-    const session = { browser, url: local.url, revision: server ? sourceRevision() : null, workers: options.workers ?? 1 }
+    const session = { url: local.url, revision: server ? sourceRevision() : null, workers: options.workers ?? 1 }
     if (options.jobs) await captureBatch(options, session)
     else await captureCase(options, session)
     console.log(`Race preview saved: ${resolve(options.output, 'index.html')}`)
@@ -227,7 +237,7 @@ async function run(options) {
     await writeFile(resolve(options.output, 'failure.txt'), `${error.stack ?? error}\n`)
     throw error
   } finally {
-    try { await browser?.close() } finally { await server?.close() }
+    await server?.close()
   }
 }
 
