@@ -64,6 +64,10 @@ const DRAW_DRAG_SCREEN_PIXELS = 4
 const ROAD_DECORATION_SAMPLES_PER_WIDTH = 4
 const ROAD_DECORATION_STROKE_STEP = ROAD_GEOMETRY.surfaceWidth / ROAD_DECORATION_SAMPLES_PER_WIDTH
 
+export function usesGroundBrush(tool: EditorTool | undefined): boolean {
+  return tool === 'texture' || tool === 'zone'
+}
+
 function crossesCircuitSnapBoundary(editor: EditorState, position: Vector2): boolean {
   const [first] = editor.points
   const last = editor.points.at(-1)
@@ -174,6 +178,7 @@ export class EditorInputController {
   splitHandles() { return this.split.splitHandles() }
   removeSplit() { this.split.removeSplit() }
   texturePaintPreview() { return this.texture.preview() }
+  sceneryZonesPreview() { return this.texture.zonesPreview() }
 
   pointerDown(pointer: PointerSample): void {
     this.pointers.set(pointer.id, pointer)
@@ -191,7 +196,7 @@ export class EditorInputController {
     this.roadPreview = undefined
     this.lastScreen = pointer
     this.drawStartIndex = this.dependencies.editor().points.length
-    if (this.gestureTool === 'texture') {
+    if (usesGroundBrush(this.gestureTool)) {
       this.texture.start(pointer)
       return
     }
@@ -234,7 +239,7 @@ export class EditorInputController {
       this.abortGesture()
       return
     }
-    if (this.gestureTool === 'texture') {
+    if (usesGroundBrush(this.gestureTool)) {
       this.texture.move(pointer)
       return
     }
@@ -285,7 +290,7 @@ export class EditorInputController {
     if (this.gestureTool === 'checkpoint') this.finishCheckpointGesture(pointer)
     if (this.gestureTool === 'select') this.finishRoadPointGesture(pointer)
     if (this.gestureTool === 'split') this.split.pointerUp(pointer)
-    if (this.gestureTool === 'texture') this.texture.finish(pointer)
+    if (usesGroundBrush(this.gestureTool)) this.texture.finish(pointer)
     if (this.gestureTool !== 'decorate') return
     if (this.dependencies.tool() === 'decorate') this.paintDecorationAt(this.worldPosition(pointer))
     else this.abortGesture()

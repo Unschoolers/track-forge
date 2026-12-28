@@ -1,3 +1,4 @@
+import type { ZoneBrush } from '@/domain/editor/zoneBrush'
 import type { TextureBrush } from '@/domain/track/texturePaint'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
@@ -189,6 +190,7 @@ export function normalizeEditorSceneryChoice(choice: EditorSceneryChoice | undef
 }
 
 export interface EditorUiState {
+  readonly zoneBrush?: ZoneBrush
   readonly textureBrush?: TextureBrush
   readonly decoration?: RoadDecorationBrush
   readonly sceneryChoice?: EditorSceneryChoice
@@ -333,6 +335,7 @@ export type AppCommand =
       readonly type: 'set-editor-surface'
       readonly surface: EditorSurface
     }
+  | { readonly type: 'set-editor-zone'; readonly brush: ZoneBrush }
   | { readonly type: 'set-editor-texture'; readonly brush: TextureBrush }
   | { readonly type: 'set-editor-decoration'; readonly decoration: RoadDecorationBrush }
   | {

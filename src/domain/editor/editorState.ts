@@ -28,11 +28,14 @@ import {
 import type { TrackRepair } from '@/domain/track/trackDiagnostics'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import type { TexturePaint } from '@/domain/track/texturePaint'
+import { MAX_ZONE_CELLS, sameZoneCell, type SceneryZones } from '@/domain/track/sceneryZones'
+import { decodeSceneryZones } from '@/domain/track/sceneryZonesCodec'
 import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLength } from '@/domain/track/roadLength'
 import { buildRoadPath, trackPointSectionId } from '@/domain/track/pathBuilder'
 import { roadSplitValidationMessage } from '@/domain/track/roadSplits'
 import { materializeEditorRoadSections, splitSectionsChanged } from '@/domain/editor/editorRoadSplits'
 import { planTextureExpansion } from '@/domain/editor/textureExpansion'
+import { planZoneExpansion } from '@/domain/editor/zoneExpansion'
 import { AUTO_CHECKPOINT_POINT_INTERVAL, extendAutoRecoveryCheckpoints, resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { toggleAuthoredCheckpoint, moveAuthoredCheckpoint } from '@/domain/editor/checkpointEdits'
 import {
@@ -46,11 +49,15 @@ import {
   EXPAND_TERRAIN_CAPACITY_REJECTION,
   EXPAND_TEXTURE_BOUNDS_REJECTION,
   EXPAND_TEXTURE_CAPACITY_REJECTION,
+  EXPAND_ZONE_BOUNDS_REJECTION,
+  EXPAND_ZONE_CAPACITY_REJECTION,
+  INVALID_ZONES_REJECTION,
   INVALID_SCENERY_POSITION_REJECTION,
   ROAD_LENGTH_REJECTION,
   SCENERY_CAPACITY_REJECTION,
   TERRAIN_CAPACITY_REJECTION,
   TERRAIN_COORDINATE_BOUNDS_REJECTION,
+  ZONE_CAPACITY_REJECTION,
   treePlacementRejection,
   type EditorCommandRejection,
 } from '@/domain/editor/editorConstraints'
@@ -67,6 +74,7 @@ export interface EditorSnapshot {
   readonly start?: TrackStart
   readonly terrain: TerrainMap
   readonly texturePaint: TexturePaint
+  readonly sceneryZones: SceneryZones
 }
 
 export interface EditorState extends EditorSnapshot {
@@ -112,6 +120,7 @@ export type EditorCommand =
       readonly kind: TerrainBrushKind
     }
   | { readonly type: 'set-texture-paint'; readonly paint: TexturePaint }
+  | { readonly type: 'set-scenery-zones'; readonly zones: SceneryZones }
   | { readonly type: 'erase-point'; readonly index: number }
   | {
       readonly type: 'set-point-curve'
@@ -172,7 +181,7 @@ export function createEditorState(
   trees: readonly Tree[] = [],
   start: TrackStart = { ratio: 0, reversed: false },
   terrain: TerrainMap = EMPTY_TERRAIN,
-  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints' | 'splits' | 'texturePaint'> = {},
+  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints' | 'splits' | 'texturePaint' | 'sceneryZones'> = {},
 ): EditorState {
   return {
     routeKind: normalizeRouteKind(appearance.routeKind),
@@ -186,6 +195,7 @@ export function createEditorState(
     start,
     terrain,
     texturePaint: appearance.texturePaint ?? [],
+    sceneryZones: appearance.sceneryZones ?? [],
     history: [],
     future: [],
     gestureStart: null,
@@ -206,6 +216,7 @@ function snapshot(state: EditorState): EditorSnapshot {
     ...(state.start ? { start: state.start } : {}),
     terrain: state.terrain,
     texturePaint: state.texturePaint,
+    sceneryZones: state.sceneryZones,
   }
 }
 
@@ -378,15 +389,40 @@ function applyExpansion(state: EditorState, command: Extract<EditorCommand, { ty
       rejection: terrain.reason === 'coordinate-bounds' ? EXPAND_TERRAIN_BOUNDS_REJECTION : EXPAND_TERRAIN_CAPACITY_REJECTION,
     }
   }
-  const texture = planTextureExpansion(state.texturePaint, editorExpansionCenter(road, state.trees, state.scenery))
+  const center = editorExpansionCenter(road, state.trees, state.scenery)
+  const texture = planTextureExpansion(state.texturePaint, center)
   if (!texture.ok) {
     return {
       state,
       rejection: texture.reason === 'bounds' ? EXPAND_TEXTURE_BOUNDS_REJECTION : EXPAND_TEXTURE_CAPACITY_REJECTION,
     }
   }
-  const next = patchEditorState(state, { ...expanded, terrain: terrain.terrain, texturePaint: texture.paint })
+  const zones = planZoneExpansion(state.sceneryZones, center)
+  if (!zones.ok) {
+    return {
+      state,
+      rejection: zones.reason === 'bounds' ? EXPAND_ZONE_BOUNDS_REJECTION : EXPAND_ZONE_CAPACITY_REJECTION,
+    }
+  }
+  const next = patchEditorState(state, {
+    ...expanded,
+    terrain: terrain.terrain,
+    texturePaint: texture.paint,
+    sceneryZones: zones.zones,
+  })
   return validateEditorChange(state, next, command.type)
+}
+
+function applySceneryZones(state: EditorState, zones: SceneryZones): EditorCommandResult {
+  if (zones.length > MAX_ZONE_CELLS) return { state, rejection: ZONE_CAPACITY_REJECTION }
+  const normalized = decodeSceneryZones(zones) ?? []
+  if (normalized.length !== zones.length) return { state, rejection: INVALID_ZONES_REJECTION }
+  const prior = state.sceneryZones
+  const unchanged = prior.length === normalized.length && prior.every((cell, index) => {
+    const next = normalized[index]
+    return next !== undefined && sameZoneCell(cell, next)
+  })
+  return { state: unchanged ? state : patchEditorState(state, { sceneryZones: normalized }), rejection: null }
 }
 
 export function applyEditorCommand(
@@ -399,6 +435,7 @@ export function applyEditorCommand(
     return applyTerrainPaint(state, command)
   }
   if (command.type === 'expand') return applyExpansion(state, command)
+  if (command.type === 'set-scenery-zones') return applySceneryZones(state, command.zones)
   return validateEditorChange(state, reduceEditorUnchecked(state, command), command.type)
 }
 
@@ -454,7 +491,7 @@ export function reduceEditor(
   return applyEditorCommand(state, command).state
 }
 
-type UncheckedCommandType = Exclude<EditorCommand['type'], 'expand'>
+type UncheckedCommandType = Exclude<EditorCommand['type'], 'expand' | 'set-scenery-zones'>
 type CommandsByType = { [Kind in UncheckedCommandType]: Extract<EditorCommand, { type: Kind }> }
 type EditorCommandHandlers = {
   [Kind in UncheckedCommandType]: (state: EditorState, command: CommandsByType[Kind]) => EditorState
@@ -772,6 +809,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
       recoveryCheckpoints: [],
       terrain: EMPTY_TERRAIN,
       texturePaint: [],
+      sceneryZones: [],
     })
   },
   'finalize-draw'(state, command) {

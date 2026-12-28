@@ -1,0 +1,103 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest'
+import { createEditorState, reduceEditor, type EditorCommand } from '@/domain/editor/editorState'
+import { DEFAULT_ZONE_BRUSH, type ZoneBrush } from '@/domain/editor/zoneBrush'
+import { MAX_ZONE_CELLS, ZONE_WORLD_LIMIT } from '@/domain/track/sceneryZones'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { routeEditorCanvasPointer } from '@/phaser/input/editorCanvasPointer'
+import { EditorInputController, type EditorTool } from '@/phaser/input/editorInput'
+
+const dab = { id: 1, x: 16, y: 16 }
+const brush: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, radius: 16 }
+const zone = { x: 0, y: 0, kind: 'forest', density: 80, seed: 0 } as const
+
+function fixture(environmentId: TrackEnvironmentId = 'grass') {
+  let editor = createEditorState([], [], undefined, undefined, { environmentId })
+  let tool: EditorTool = 'zone'
+  const dispatch = vi.fn((command: EditorCommand) => { editor = reduceEditor(editor, command) })
+  const onRejected = vi.fn()
+  const input = new EditorInputController({
+    tool: () => tool, surface: () => 'street', zoneBrush: () => brush, editor: () => editor,
+    camera: { x: 0, y: 0, zoom: 1 }, dispatch, onRejected,
+  })
+  return { input, editor: () => editor, dispatch, onRejected, setTool: (next: EditorTool) => { tool = next } }
+}
+
+describe('editor scenery zone pointer gestures', () => {
+  it('previews an uncommitted sweep and adds the release endpoint in one undo step', () => {
+    const { input, editor, dispatch } = fixture()
+    input.pointerDown(dab)
+    input.pointerMove({ ...dab, x: 48 })
+    expect(input.sceneryZonesPreview()).toEqual([zone, { ...zone, x: 1 }])
+    expect(input.texturePaintPreview()).toBeUndefined()
+    expect(editor().sceneryZones).toEqual([])
+    expect(dispatch).not.toHaveBeenCalled()
+
+    input.pointerUp({ ...dab, x: 112 })
+    const committed = editor().sceneryZones
+    expect(committed).toEqual(Array.from({ length: 4 }, (_, x) => ({ ...zone, x })))
+    expect(input.sceneryZonesPreview()).toBeUndefined()
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'set-scenery-zones', zones: committed })
+    expect(editor().history).toHaveLength(1)
+    input.pointerDown(dab)
+    input.pointerUp(dab)
+    expect(editor().history).toHaveLength(1)
+    dispatch({ type: 'undo' })
+    expect(editor().sceneryZones).toEqual([])
+    dispatch({ type: 'redo' })
+    expect(editor().sceneryZones).toBe(committed)
+  })
+
+  it('discards a preview on pinch, pointer cancellation or leaving the tool before release', () => {
+    const { input, dispatch, setTool } = fixture()
+    const second = { id: 2, x: 72, y: 72 }
+    input.pointerDown(dab)
+    expect(input.sceneryZonesPreview()).toBeDefined()
+    input.pointerDown(second)
+    expect(input.navigationActive()).toBe(true)
+    expect(input.sceneryZonesPreview()).toBeUndefined()
+    expect(input.texture.cursor()).toBeUndefined()
+    input.pointerUp(second)
+    input.pointerUp(dab)
+    input.pointerDown(dab)
+    input.pointerCancel(dab.id)
+    input.pointerDown(dab)
+    setTool('select')
+    input.pointerUp(dab)
+    expect(input.sceneryZonesPreview()).toBeUndefined()
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it.each(['capacity', 'bounds'] as const)('rejects a stroke at %s once and preserves the previously authored cells', reason => {
+    const { input, editor, dispatch, onRejected } = fixture()
+    const base = Array.from({ length: MAX_ZONE_CELLS }, (_, x) => ({ ...zone, x, kind: 'rocky' as const }))
+    dispatch({ type: 'set-scenery-zones', zones: base })
+    dispatch.mockClear()
+    input.pointerDown(dab)
+    expect(input.sceneryZonesPreview()?.[0]).toEqual(zone)
+    const invalid = { ...dab, x: reason === 'capacity' ? -16 : ZONE_WORLD_LIMIT }
+    input.pointerMove(invalid)
+    input.pointerMove(dab)
+    input.pointerUp(dab)
+    expect(onRejected).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: `zone-${reason}` }))
+    expect(editor().sceneryZones).toEqual(base)
+    expect(input.sceneryZonesPreview()).toBeUndefined()
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('routes desktop hover to the zone brush and disables authoring in another environment', () => {
+    const { input, dispatch } = fixture()
+    const canvas = Object.assign(document.createElement('canvas'), { hasPointerCapture: () => false })
+    const move = new PointerEvent('pointermove', { pointerType: 'mouse' })
+    expect(routeEditorCanvasPointer(canvas, move, { input, sample: () => dab, canStart: true, canHover: true })).toBe(true)
+    expect(input.texture.cursor()).toEqual({ brush, position: { x: dab.x, y: dab.y } })
+    expect(dispatch).not.toHaveBeenCalled()
+
+    const disabled = fixture('desert')
+    expect(disabled.input.texture.hover(dab)).toBe(false)
+    disabled.input.pointerDown(dab)
+    disabled.input.pointerUp(dab)
+    expect(disabled.input.sceneryZonesPreview()).toBeUndefined()
+    expect(disabled.dispatch).not.toHaveBeenCalled()
+  })
+})

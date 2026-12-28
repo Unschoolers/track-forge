@@ -32,10 +32,12 @@ export function selectReceivedChallenge(canonical: Track, source: Track, origin:
   // appearance for this race without changing the local course or its ID.
   const selected = { ...canonical, trees: source.trees, scenery: source.scenery ?? [] }
   delete selected.texturePaint
+  delete selected.sceneryZones
   delete selected.signedChallengeSource
   delete selected.inboxCourse
   return { ...selected, origin: 'imported', creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,
     ...(source.texturePaint ? { texturePaint: source.texturePaint } : {}),
+    ...(source.sceneryZones ? { sceneryZones: source.sceneryZones } : {}),
     ...(source.signedChallengeSource ? { signedChallengeSource: source.signedChallengeSource } : {}), inboxChallengeOrigin: origin }
 }
 

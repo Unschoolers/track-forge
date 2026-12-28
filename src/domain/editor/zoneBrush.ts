@@ -1,0 +1,140 @@
+import { clamp } from '@/domain/geometry/math'
+import type { Vector2 } from '@/domain/model'
+import {
+  compareZoneCells, isZoneDensity, isZoneSeed, MAX_ZONE_CELLS, sameZoneStyle, ZONE_CELL_HALF_SIZE,
+  ZONE_CELL_SIZE, ZONE_WORLD_LIMIT, zoneCellKey, type SceneryZones, type ZoneCell, type ZoneKind,
+} from '@/domain/track/sceneryZones'
+
+export interface ZoneBrush {
+  readonly kind: ZoneKind | 'erase'
+  readonly radius: number
+  readonly density: number
+  readonly seed: number
+}
+
+export const DEFAULT_ZONE_BRUSH: ZoneBrush = { kind: 'forest', radius: 112, density: 80, seed: 0 }
+
+type ZoneStyle = Pick<ZoneCell, 'kind' | 'density' | 'seed'>
+type ZoneStrokeRejection = 'bounds' | 'capacity'
+
+interface Sweep {
+  readonly start: Vector2
+  readonly dx: number
+  readonly dy: number
+  readonly radius: number
+  readonly inverseLengthSquared: number
+}
+
+function zoneSweep(start: Vector2, end: Vector2, radius: number): Sweep {
+  const dx = end.x - start.x
+  const dy = end.y - start.y
+  const lengthSquared = dx * dx + dy * dy
+  return { start, dx, dy, radius, inverseLengthSquared: lengthSquared ? 1 / lengthSquared : 0 }
+}
+
+function brushWithinBounds(position: Vector2, radius: number): boolean {
+  return radius > 0 && Math.abs(position.x) + radius <= ZONE_WORLD_LIMIT &&
+    Math.abs(position.y) + radius <= ZONE_WORLD_LIMIT
+}
+
+function coversCell(sweep: Sweep, x: number, y: number): boolean {
+  const offsetX = x * ZONE_CELL_SIZE + ZONE_CELL_HALF_SIZE - sweep.start.x
+  const offsetY = y * ZONE_CELL_SIZE + ZONE_CELL_HALF_SIZE - sweep.start.y
+  const t = clamp((offsetX * sweep.dx + offsetY * sweep.dy) * sweep.inverseLengthSquared, 0, 1)
+  const distanceX = offsetX - t * sweep.dx
+  const distanceY = offsetY - t * sweep.dy
+  return distanceX * distanceX + distanceY * distanceY <= sweep.radius * sweep.radius
+}
+
+function firstCell(edge: number): number {
+  return Math.ceil((edge - ZONE_CELL_HALF_SIZE) / ZONE_CELL_SIZE) || 0
+}
+
+function lastCell(edge: number): number {
+  return Math.floor((edge - ZONE_CELL_HALF_SIZE) / ZONE_CELL_SIZE)
+}
+
+/** Consider only the part of the segment within one radius of this row. */
+function sweptColumns(sweep: Sweep, row: number): readonly [number, number] {
+  const offset = row * ZONE_CELL_SIZE + ZONE_CELL_HALF_SIZE - sweep.start.y
+  const from = sweep.dy ? clamp((offset - sweep.radius) / sweep.dy, 0, 1) : 0
+  const to = sweep.dy ? clamp((offset + sweep.radius) / sweep.dy, 0, 1) : 1
+  const a = sweep.start.x + sweep.dx * from
+  const b = sweep.start.x + sweep.dx * to
+  return [firstCell(Math.min(a, b) - sweep.radius), lastCell(Math.max(a, b) + sweep.radius)]
+}
+
+export class ZoneStroke {
+  private readonly cells: Map<string, ZoneCell>
+  private changed = false
+  private cached: SceneryZones | undefined
+  private last: Vector2 | undefined
+  private rejection: ZoneStrokeRejection | undefined
+
+  constructor(readonly brush: ZoneBrush, base: SceneryZones) {
+    this.cells = new Map(base.map(cell => [zoneCellKey(cell.x, cell.y), cell]))
+  }
+
+  add(position: Vector2): ZoneStrokeRejection | undefined {
+    if (this.rejection) return this.rejection
+    if (this.last?.x === position.x && this.last.y === position.y) return
+    const { kind, radius, density, seed } = this.brush
+    if (!brushWithinBounds(position, radius) || !isZoneDensity(density) || !isZoneSeed(seed)) {
+      this.rejection = 'bounds'
+      return this.rejection
+    }
+    const sweep = zoneSweep(this.last ?? position, position, radius)
+    this.last = position
+    if (kind === 'erase') this.erase(sweep)
+    else if (!this.paint(sweep, { kind, density, seed })) this.rejection = 'capacity'
+    return this.rejection
+  }
+
+  preview(): SceneryZones | undefined {
+    if (this.rejection || !this.changed) return undefined
+    this.cached ??= [...this.cells.values()].sort(compareZoneCells)
+    return this.cached
+  }
+
+  private erase(sweep: Sweep): void {
+    for (const [key, cell] of this.cells) {
+      if (!coversCell(sweep, cell.x, cell.y)) continue
+      this.cells.delete(key)
+      this.invalidatePreview()
+    }
+  }
+
+  private paint(sweep: Sweep, style: ZoneStyle): boolean {
+    const endY = sweep.start.y + sweep.dy
+    const first = firstCell(Math.min(sweep.start.y, endY) - sweep.radius)
+    const last = lastCell(Math.max(sweep.start.y, endY) + sweep.radius)
+    for (let y = first; y <= last; y += 1) {
+      if (!this.paintRow(sweep, y, style)) return false
+    }
+    return true
+  }
+
+  private paintRow(sweep: Sweep, y: number, style: ZoneStyle): boolean {
+    const [first, last] = sweptColumns(sweep, y)
+    for (let x = first; x <= last; x += 1) {
+      if (!coversCell(sweep, x, y)) continue
+      if (!this.setCell(x, y, style)) return false
+    }
+    return true
+  }
+
+  private setCell(x: number, y: number, style: ZoneStyle): boolean {
+    const key = zoneCellKey(x, y)
+    const cell = this.cells.get(key)
+    if (cell && sameZoneStyle(cell, style)) return true
+    if (!cell && this.cells.size >= MAX_ZONE_CELLS) return false
+    this.cells.set(key, { x, y, ...style })
+    this.invalidatePreview()
+    return true
+  }
+
+  private invalidatePreview(): void {
+    this.changed = true
+    this.cached = undefined
+  }
+}
