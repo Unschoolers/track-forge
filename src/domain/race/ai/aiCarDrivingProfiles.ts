@@ -115,6 +115,8 @@ export function hardRivalProfiles(): Readonly<Record<CarId, CarDrivingProfile>> 
     ...CAR_DRIVING_PROFILES,
     green: {
       ...CAR_DRIVING_PROFILES.green,
+      // Shorten pursuit a little sooner as projected lateral motion reaches the verge.
+      hardEdgeAvoidanceScale: 0.17,
       technicalCornerActivation: 0.95,
       technicalCornerPaceByDifficulty: { hard: 0.6 },
     },

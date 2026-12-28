@@ -55,6 +55,36 @@ traffic together when adjusting this balance.
 
 Run the [recorded-input diagnostic](race-diagnostics.md#reproduce-a-race-against-the-recorded-player) before comparing seeded solo and traffic runs.
 
+### Hard Green edge pursuit — December 28, 2026
+
+A Canyon Fun race export showed substantial corner-braking and off-road time,
+including an uncontested slow Red lap. Full AI-to-AI passing was not the
+primary cause. Hard and Normal retain their existing compact rival clearance.
+The live Hard Green profile now uses `hardEdgeAvoidanceScale: 0.17` instead of
+0.1: the existing pursuit planner shortens its target slightly more near the
+projected road edge, leaving centered steering and physics unchanged.
+
+Matched fixed-step simulator runs (seeds 1 and 4331; four cars, solo and
+four-car traffic on Canyon, Pine, Meadow, Kids Room, Figure-eight, Desert
+Reverse, Émile and both jump study courses) covered 144 races / 360 driver
+finishes. Canyon Green solo improved 80.796 → 74.240 s; the matching
+Green-led AI grid's Green rival improved 74.834 → 72.455 s. Across the whole
+matrix all races finished, recoveries fell from 12 to 8, and off-road time
+fell from 240.63 to 191.73 s. No matched driver added a recovery or regressed
+by more than the greater of 1 second and 2%. Canyon Normal Green solo (75.627 s) is 1.87% longer than matched Hard. Small pace
+tradeoffs remain on other courses; no track identity selects this profile.
+
+The recorded human input did not finish in the current replay simulator; the
+measurements are current-engine, same-geometry stock AI comparisons, not an
+exact reenactment of the upgraded player's race. A separate fixed-input
+surrogate used the exported garage build and identical 4,175 simulated player
+control ticks: the player finished in 69.575 s in both runs; Green improved
+76.577 → 73.268 s, with no recoveries before the player finish (two seeds).
+More aggressive Green, Red and Blue candidates were rejected for new recoveries or pace regressions.
+Keep this calibration in `hardRivalProfiles()` and compare the verifier bundle
+bytes before release. `tests/domain/aiDriver.test.ts` directly checks centered
+and near-edge pursuit, alongside the existing seeded race safety tests.
+
 ### Recovery-first technical-corner tuning (#315)
 
 `technicalCornerPaceScale` and `technicalCornerPursuitScale` are optional per-car driver-policy reserves for all difficulties. They smoothly fade in on local curvature, default to 1 (unchanged), and do not modify the chassis or gates. Use `node qa/optimization/reliability.mjs` to screen the expanded 48-case Hairpin matrix against its frozen starting profiles, then validate the combined candidate across all six study courses. The report preserves each failure, and candidate selection cannot introduce new recovery, timeout, or unrelated engine error debt in any compared case. No track-specific production rules are allowed. Do not copy a proposed profile into production until combined validation is clean.
