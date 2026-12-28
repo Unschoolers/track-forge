@@ -1,0 +1,183 @@
+import { distance } from '@/domain/geometry/math'
+import type { Vector2 } from '@/domain/geometry/vector2'
+import {
+  compareZoneCells, MAX_ZONE_CELLS, MAX_ZONE_DENSITY, type SceneryZones,
+  ZONE_CELL_SIZE, zoneCellKey, type ZoneCell, type ZoneKind,
+} from '@/domain/track/sceneryZones'
+import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import { createGroundTileRandom } from './groundTexture'
+import {
+  allowsZoneSurface, authoredZoneObstacles, CROWD_ROAD_LIMIT, nearZoneShore, overlapsAuthoredZoneObstacle,
+  ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup, type ZoneSurface,
+} from './zonePlacementConstraints'
+
+export interface ZoneItem extends Vector2 {
+  readonly kind: ZoneKind
+  readonly feature: ZoneFeature
+  readonly size: number
+  readonly angle: number
+  readonly variant: number
+  readonly phase: number
+}
+
+type ZoneFeature = 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'fish' | 'crowd'
+
+interface ZoneRule {
+  readonly feature: ZoneFeature
+  readonly chance: number
+  readonly edgeChance?: number
+  readonly minSize: number
+  readonly maxSize: number
+  readonly spacing?: number
+}
+
+interface FeatureLayout {
+  readonly spacing: number
+  readonly surface: ZoneSurface
+  readonly surfaceReach: number
+  readonly rotation: number
+  readonly priority: number
+}
+
+const FULL_ROTATION_RANGE = Math.PI
+const CELL_INSET = 2
+const CELL_INTERIOR = ZONE_CELL_SIZE - CELL_INSET - CELL_INSET
+const ATLAS_VARIANTS = 4
+const HASH_X = 73_856_093
+const HASH_Y = 19_349_663
+const HASH_SEED = 83_492_791
+const CROWD_ART_RADIUS = 0.44
+const OPEN_WATER_DENSITY = 0.25
+const HALF = 0.5
+const EMPTY_PLAN: readonly ZoneItem[] = []
+const CARDINAL_CELLS: readonly Vector2[] = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }]
+
+const ZONE_RULES: Readonly<Record<ZoneKind, readonly ZoneRule[]>> = {
+  forest: [
+    { feature: 'tree', chance: 0.65, edgeChance: 0.39, minSize: 65, maxSize: 98 },
+    { feature: 'shrub', chance: 0.66, edgeChance: 0.78, minSize: 29, maxSize: 48 },
+    { feature: 'flowers', chance: 0.28, edgeChance: 0.69, minSize: 19, maxSize: 38 },
+    { feature: 'log', chance: 0.12, minSize: 35, maxSize: 55 },
+  ],
+  'dark-forest': [
+    { feature: 'tree', chance: 0.92, edgeChance: 0.64, minSize: 78, maxSize: 108, spacing: 0.18 },
+    { feature: 'shrub', chance: 0.67, edgeChance: 0.76, minSize: 28, maxSize: 42 },
+    { feature: 'flowers', chance: 0.08, edgeChance: 0.22, minSize: 17, maxSize: 31 },
+    { feature: 'log', chance: 0.21, minSize: 35, maxSize: 54 },
+  ],
+  rocky: [
+    { feature: 'boulder', chance: 0.72, minSize: 20, maxSize: 64 },
+    { feature: 'stones', chance: 0.90, minSize: 15, maxSize: 35 },
+  ],
+  wetlands: [
+    { feature: 'reeds', chance: 0.94, minSize: 32, maxSize: 56 },
+    { feature: 'lilies', chance: 0.63, minSize: 24, maxSize: 42 },
+    { feature: 'fish', chance: 0.30, minSize: 32, maxSize: 50 },
+  ],
+  spectators: [{ feature: 'crowd', chance: 0.87, minSize: 60, maxSize: 80 }],
+}
+
+// Spacing represents the occupied ground footprint. Canopies and low plants can
+// interleave without putting trunks, roots or rock bases on the same point.
+const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
+  tree: { spacing: 0.24, surface: 'land', surfaceReach: 0.13, rotation: 0.28, priority: 2 },
+  shrub: { spacing: 0.24, surface: 'land', surfaceReach: 0.29, rotation: 0.52, priority: 1 },
+  flowers: { spacing: 0.18, surface: 'land', surfaceReach: 0.30, rotation: 0.7, priority: 0 },
+  log: { spacing: 0.23, surface: 'land', surfaceReach: 0.37, rotation: FULL_ROTATION_RANGE, priority: 1 },
+  boulder: { spacing: 0.36, surface: 'land', surfaceReach: 0.38, rotation: FULL_ROTATION_RANGE, priority: 2 },
+  stones: { spacing: 0.22, surface: 'land', surfaceReach: 0.34, rotation: FULL_ROTATION_RANGE, priority: 0 },
+  reeds: { spacing: 0.32, surface: 'shore', surfaceReach: 0, rotation: 0.66, priority: 1 },
+  lilies: { spacing: 0.34, surface: 'water', surfaceReach: 0.50, rotation: FULL_ROTATION_RANGE, priority: 1 },
+  fish: { spacing: 0.25, surface: 'water', surfaceReach: 0.66, rotation: FULL_ROTATION_RANGE, priority: 0 },
+  crowd: { spacing: 0.53, surface: 'land', surfaceReach: 0.58, rotation: 0, priority: 2 },
+}
+
+const MAX_SPACING_RADIUS = Math.max(...Object.values(ZONE_RULES).flat().map(rule => rule.maxSize * FEATURE_LAYOUTS[rule.feature].spacing))
+
+interface Candidate extends Vector2 {
+  readonly item: ZoneItem
+  readonly spacing: number
+  readonly priority: number
+  readonly densityRoll: number
+}
+
+function isZoneEdge(cell: ZoneCell, index: ReadonlyMap<string, ZoneKind>): boolean {
+  return CARDINAL_CELLS.some(offset => index.get(zoneCellKey(cell.x + offset.x, cell.y + offset.y)) !== cell.kind)
+}
+
+function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean): Candidate | undefined {
+  const salt = Math.imul(cell.x, HASH_X) ^ Math.imul(cell.y, HASH_Y) ^ Math.imul(cell.seed, HASH_SEED)
+  const random = createGroundTileRandom(ruleIndex, salt)
+  const chance = edge ? rule.edgeChance ?? rule.chance : rule.chance
+  const densityRoll = random() * MAX_ZONE_DENSITY / (chance * cell.density)
+  if (densityRoll >= 1) return undefined
+  const { feature } = rule
+  const { spacing, rotation, priority } = FEATURE_LAYOUTS[feature]
+  const x = cell.x * ZONE_CELL_SIZE + CELL_INSET + random() * CELL_INTERIOR
+  const y = cell.y * ZONE_CELL_SIZE + CELL_INSET + random() * CELL_INTERIOR
+  const size = rule.minSize + random() * (rule.maxSize - rule.minSize)
+  const angle = (random() - HALF) * (rotation + rotation)
+  const variant = Math.floor(random() * ATLAS_VARIANTS)
+  const phase = random()
+  return { x, y, item: { x, y, kind: cell.kind, feature, size, angle, variant, phase }, spacing: size * (rule.spacing ?? spacing), priority: priority + random(), densityRoll }
+}
+
+function compareCandidate(a: Candidate, b: Candidate): number {
+  return b.priority - a.priority || a.y - b.y || a.x - b.x
+}
+
+function survivesLocalSpacing(candidate: Candidate, nearby: ZonePointIndex<Candidate>): boolean {
+  for (const blocker of nearby.nearby(candidate, candidate.spacing + MAX_SPACING_RADIUS)) {
+    if (compareCandidate(blocker, candidate) < 0 && distance(blocker, candidate) < blocker.spacing + candidate.spacing) return false
+  }
+  return true
+}
+
+function comparePaintOrder(a: ZoneItem, b: ZoneItem): number {
+  return FEATURE_LAYOUTS[a.feature].priority - FEATURE_LAYOUTS[b.feature].priority || a.y - b.y || a.x - b.x
+}
+
+function constrainCandidates(geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[]) {
+  const sampleRoad = zoneRoadLookup(geometry.path)
+  const obstacles = authoredZoneObstacles(trees, scenery)
+  const terrain = geometry.path.terrainSurface
+  return (candidate: Candidate): Candidate | undefined => {
+    const { item } = candidate
+    const { surface, surfaceReach } = FEATURE_LAYOUTS[item.feature]
+    const crowd = item.feature === 'crowd'
+    const radius = item.size * (crowd ? CROWD_ART_RADIUS : Math.SQRT1_2)
+    const road = sampleRoad(item)
+    if (road.distance < ZONE_ROAD_CLEARANCE + radius) return undefined
+    if (crowd && road.distance > CROWD_ROAD_LIMIT) return undefined
+    if (!allowsZoneSurface(terrain, item, surface, surfaceReach * item.size)) return undefined
+    if (overlapsAuthoredZoneObstacle(obstacles, item, radius)) return undefined
+    if (item.feature === 'lilies' && candidate.densityRoll > OPEN_WATER_DENSITY && !nearZoneShore(terrain, item)) return undefined
+    if (!crowd) return candidate
+    return { ...candidate, item: { ...item, angle: Math.atan2(-road.gradient.x, road.gradient.y) } }
+  }
+}
+
+export function planZones(
+  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[],
+): readonly ZoneItem[] {
+  if (zones.length === 0) return EMPTY_PLAN
+  const cells = zones.slice(0, MAX_ZONE_CELLS).sort(compareZoneCells)
+  const kindByCell = new Map(cells.map(cell => [zoneCellKey(cell.x, cell.y), cell.kind]))
+  const constrain = constrainCandidates(geometry, trees, scenery)
+  const nearby = new ZonePointIndex<Candidate>()
+  const candidates: Candidate[] = []
+  for (const cell of cells) {
+    const edge = isZoneEdge(cell, kindByCell)
+    ZONE_RULES[cell.kind].forEach((rule, index) => {
+      const sample = makeCandidate(cell, rule, index, edge)
+      const candidate = sample && constrain(sample)
+      if (!candidate) return
+      candidates.push(candidate)
+      nearby.add(candidate)
+    })
+  }
+  // Compete against nearby candidates directly so moving a priority winner
+  // cannot start a chain of changes through otherwise untouched scenery.
+  return candidates.filter(candidate => survivesLocalSpacing(candidate, nearby))
+    .map(candidate => candidate.item).sort(comparePaintOrder)
+}

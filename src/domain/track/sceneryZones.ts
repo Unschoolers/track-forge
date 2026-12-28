@@ -9,7 +9,8 @@ export const MIN_ZONE_DENSITY = 1
 export const MAX_ZONE_DENSITY = 100
 export const MAX_ZONE_SEED = 255
 export const ZONE_WORLD_LIMIT = 10_000_000
-export const ZONE_CELL_HALF_SIZE = ZONE_CELL_SIZE / 2
+const CELL_CENTER_RATIO = 0.5
+export const ZONE_CELL_HALF_SIZE = ZONE_CELL_SIZE * CELL_CENTER_RATIO
 
 export interface ZoneCell {
   readonly x: number
