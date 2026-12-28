@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createEditorState, reduceEditor, type EditorCommand } from '@/domain/editor/editorState'
 import { DEFAULT_ZONE_BRUSH, type ZoneBrush } from '@/domain/editor/zoneBrush'
 import { activeSceneryZones } from '@/domain/track/environmentAppearance'
-import { MAX_ZONE_CELLS, ZONE_WORLD_LIMIT } from '@/domain/track/sceneryZones'
+import { MAX_ZONE_CELLS, ZONE_WORLD_LIMIT, type ZoneCell } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { routeEditorCanvasPointer } from '@/phaser/input/editorCanvasPointer'
 import { EditorInputController, type EditorTool } from '@/phaser/input/editorInput'
@@ -75,7 +75,7 @@ describe('editor scenery zone pointer gestures', () => {
     const { input, editor, dispatch, onRejected } = fixture(environmentId)
     const originalKind = environmentId === 'cityscape' ? 'city-old-town' : 'rocky'
     const paintedKind = environmentId === 'cityscape' ? 'city-park' : 'forest'
-    const base = Array.from({ length: MAX_ZONE_CELLS }, (_, x) => ({ ...zone, x, kind: originalKind, density: 31 }))
+    const base = Array.from({ length: MAX_ZONE_CELLS }, (_, x): ZoneCell => ({ ...zone, x, kind: originalKind, density: 31 }))
     dispatch({ type: 'set-scenery-zones', zones: base })
     const historyBefore = editor().history.length
     dispatch.mockClear()

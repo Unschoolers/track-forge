@@ -47,7 +47,7 @@ const MASK_ALPHA = 0.12
 const SELECTED_ALPHA = 0.45
 const selections = new WeakMap<SceneryZones, { anchor: Vector2; cells: SceneryZones }>()
 
-export function zoneMaskSelection(zones: SceneryZones, anchor: Vector2 | undefined): SceneryZones | undefined {
+export function zoneMaskSelection(zones: SceneryZones, anchor: Vector2 | null | undefined): SceneryZones | undefined {
   if (!anchor) return
   const cached = selections.get(zones)
   if (cached?.anchor.x === anchor.x && cached.anchor.y === anchor.y) return cached.cells
