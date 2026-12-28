@@ -3,7 +3,7 @@ import { logBackendException } from '../../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { publishedSeasons } from '../seasons/registry.js'
-import { ADMIN_CUP_CALENDAR_WEEKS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../../../src/domain/race/adminCupCalendar.js'
+import { ADMIN_CUP_CALENDAR_WEEKS, CUP_WEEK_DAYS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../../../src/domain/race/adminCupCalendar.js'
 import { defaultWeeklyCup, isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { readCupLifecycle } from '../../cups/cupLifecycleStore.js'
 import { adjustedCupWindow, type CupCalendarAdjustment } from '../../../../../src/domain/race/cupCalendarAdjustment.js'
@@ -66,7 +66,7 @@ function publishedAdmission(manifest: CupManifest, current: number, locked: bool
 }
 
 async function previousRacerCup(config: ApiConfig, current: number, now: number) {
-  const week = current - 7
+  const week = current - CUP_WEEK_DAYS
   if (!usesCupPartition(week)) return
   const manifest = await readCupManifest(config, week)
   if (manifest?.racerReward) return publishedSlot(config, manifest, current, now)
@@ -98,7 +98,7 @@ function canEditDedicatedEnd(active: AdminCupCalendarSlot | undefined, next: Adm
 
 function canReschedule(slot: AdminCupCalendarSlot, previous: AdminCupCalendarSlot | undefined, now: number, index: number): boolean {
   const start = previous?.configuration.effectiveWindow?.startsAt
-  return index >= 2 && usesCupPartition(slot.configuration.snapshot.week - 7) && slot.admission === 'open' &&
+  return index >= 2 && usesCupPartition(slot.configuration.snapshot.week - CUP_WEEK_DAYS) && slot.admission === 'open' &&
     previous?.admission === 'open' && slot.verification?.closure === 'open' && previous.verification?.closure === 'open' &&
     start !== undefined && start > now + 300_000
 }
@@ -126,7 +126,7 @@ export async function readAdminCupCalendar(config: ApiConfig, now: number): Prom
   const adjustments = usesCupPartition(currentWeek) ? [] : await readCalendarAdjustments(config)
   const seasons = await publishedSeasons(config)
   const [selected, previousSlot] = await Promise.all([
-    Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) => calendarSlot(config, currentWeek + index * 7, currentWeek, adjustments, now))),
+    Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) => calendarSlot(config, currentWeek + index * CUP_WEEK_DAYS, currentWeek, adjustments, now))),
     previousRacerCup(config, currentWeek, now),
   ])
   const slots = await Promise.all(selected.map(async (slot, index) => {
@@ -151,7 +151,7 @@ function calendarScheduleActions(currentWeek: number, slots: readonly AdminCupCa
 }
 
 function canEditLegacyEnd(currentWeek: number, active: AdminCupCalendarSlot | undefined, now: number) {
-  return Boolean(!usesCupPartition(currentWeek + 7) && active?.configuration.effectiveWindow && active.admission !== 'legacy' &&
+  return Boolean(!usesCupPartition(currentWeek + CUP_WEEK_DAYS) && active?.configuration.effectiveWindow && active.admission !== 'legacy' &&
     (active.configuration.calendarAdjusted || now < active.configuration.snapshot.startsAt))
 }
 

@@ -1,3 +1,4 @@
+import { CUP_WEEK_DAYS } from '../../../../src/domain/race/adminCupCalendar.js'
 import { decodeAssetRef } from '../../../../src/domain/contentStudio/cardBackground.js'
 import { decodeRacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import { isWeeklyCupId, PODIUM_SETTLEMENT_GRACE_MS } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -14,7 +15,6 @@ import { cupConflict, readPartitionedSelectionManifest, requirePartitionGate } f
 import { createCupRepository } from './cupPartitionRepository.js'
 import { usesCupPartition } from './cupStorageLocation.js'
 
-const DAYS_PER_WEEK = 7
 
 function replacementCommand(body: Record<string, unknown>) {
   const { week, revision, sourceRacerRevision } = body
@@ -44,7 +44,7 @@ async function racerDistributionStarted(manifest: CupManifest, endsAt: number, f
 }
 
 async function requireRecentCup(config: ApiConfig, week: number, now: number): Promise<void> {
-  if (!usesCupPartition(week) || week < await activeCupWeek(config, now) - DAYS_PER_WEEK)
+  if (!usesCupPartition(week) || week < await activeCupWeek(config, now) - CUP_WEEK_DAYS)
     cupConflict('Choose a scheduled, active or most recently finished Cup.')
 }
 

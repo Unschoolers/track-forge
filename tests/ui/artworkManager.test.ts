@@ -78,3 +78,32 @@ it('validates rig identity and checks server usage before showing destructive ac
   expect(request).toHaveBeenCalledWith({ action: 'usage', id: card.id, revision: card.revision }, 'content-studio')
   await expect(client.artwork.change(rig, 'archive')).rejects.toThrow('Unexpected rig artwork identity')
 })
+
+it('keeps the card available when only the matching Home rig is in Trash', async () => {
+  const { root, click, change, client } = setup([card])
+  const trashed = { ...rig, lifecycle: 'trashed' } as const
+  vi.spyOn(client.rigs, 'status').mockResolvedValue([trashed])
+  await root.refresh()
+  expect(root.textContent).toContain('Rig · Trash')
+  click('art-trashed')
+  click('art-details')
+  await vi.waitFor(() => expect(root.textContent).toContain('Restore rig'))
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const restore = root.querySelector<HTMLButtonElement>('[data-action=art-restore]')
+  restore?.click()
+  expect(change).toHaveBeenCalledWith(trashed, 'restore')
+})
+
+it('only trashes the selected unused revision after confirmation', async () => {
+  const { root, click, change, client } = setup([card])
+  vi.spyOn(client.artwork, 'usage').mockResolvedValue({ ...usage, racers: [], canTrash: true })
+  await root.refresh(key)
+  await vi.waitFor(() => expect(root.textContent).toContain('Delete art'))
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  click('art-trash')
+  expect(change).not.toHaveBeenCalled()
+  await vi.waitFor(() => expect(root.querySelector('.art-details')).toBeTruthy())
+  click('art-trash')
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(change).toHaveBeenCalledExactlyOnceWith(card, 'trash')
+})

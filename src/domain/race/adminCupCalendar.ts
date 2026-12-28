@@ -3,6 +3,8 @@ import { decodeCupPublicationPolicy, type CupPublicationPolicy } from './cupPubl
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from './weeklyCupConfiguration.js'
 
 export const ADMIN_CUP_CALENDAR_WEEKS = 8
+export const CUP_WEEK_DAYS = 7
+const MAX_REASON_LENGTH = 120
 const admissions = ['legacy', 'automatic', 'unpublished', 'open', 'locked', 'closed'] as const
 export type AdminCupAdmission = (typeof admissions)[number]
 export interface AdminCupSeasonSummary {
@@ -60,7 +62,7 @@ function decodeSlotActions(value: Record<string, unknown>): Pick<AdminCupCalenda
 }
 
 function validLegendaryUnavailableReason(reason: unknown, available: unknown): reason is string {
-  return typeof reason === 'string' && !!reason.trim() && reason.length <= 120 && available !== true
+  return typeof reason === 'string' && !!reason.trim() && reason.length <= MAX_REASON_LENGTH && available !== true
 }
 
 function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
@@ -88,7 +90,7 @@ function decodeCalendarSlots(currentWeek: number, values: readonly unknown[]) {
   const slots: AdminCupCalendarSlot[] = []
   for (const [index, raw] of values.entries()) {
     const slot = decodeSlot(raw)
-    if (!slot || slot.configuration.snapshot.week !== currentWeek + index * 7) return undefined
+    if (!slot || slot.configuration.snapshot.week !== currentWeek + index * CUP_WEEK_DAYS) return undefined
     slots.push(slot)
   }
   return slots
@@ -112,6 +114,6 @@ export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undef
   const actions = decodeCalendarActions(value)
   if (!slots || !actions) return undefined
   const previousSlot = decodeSlot(value.previousSlot)
-  if (value.previousSlot !== undefined && (previousSlot?.configuration.snapshot.week !== currentWeek - 7 || previousSlot.admission !== 'closed')) return undefined
+  if (value.previousSlot !== undefined && (previousSlot?.configuration.snapshot.week !== currentWeek - CUP_WEEK_DAYS || previousSlot.admission !== 'closed')) return undefined
   return { currentWeek, slots, ...(previousSlot ? { previousSlot } : {}), ...actions }
 }

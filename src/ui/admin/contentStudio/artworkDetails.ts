@@ -1,3 +1,4 @@
+import { CUP_CALENDAR_DAY_MS } from '@/domain/race/cupEarlyAdvance'
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import type { StudioArtworkUsage, StudioLifecycleAction, StudioRigUsage } from '@/domain/contentStudio/catalogLifecycle'
 import { createLayeredRigDraftStore } from '@/infrastructure/storage/layeredRigDraftStore'
@@ -17,7 +18,7 @@ interface Controls {
 function usageLabel(usage: StudioArtworkUsage) {
   if (!usage.racers.length) return 'No saved racer references.'
   return `Used by ${usage.racers.map(ref => {
-    const cups = ref.cupWeeks.map(week => `Cup ${new Date(week * 86_400_000).toISOString().slice(0, 10)}`)
+    const cups = ref.cupWeeks.map(week => `Cup ${new Date(week * CUP_CALENDAR_DAY_MS).toISOString().split('T')[0]}`)
     return [ref.label, ref.state, ref.revision.slice(0, REVISION_PREFIX), ...cups].join(' · ')
   }).join(' / ')}`
 }

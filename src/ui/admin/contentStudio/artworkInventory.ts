@@ -1,9 +1,9 @@
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import type { StudioRigUsage } from '@/domain/contentStudio/catalogLifecycle'
 import type { RacerRecord } from '@/domain/contentStudio/racers'
-import { listLayeredRigDraftKeys } from '@/infrastructure/storage/layeredRigDraftStore'
+import { exactRecord, rigInventory } from './racerRigGalleryStatus'
 import type { RacerClient } from './racerClient'
-import { bundledRigArtwork } from './racerRigSources'
+import { bundledRigArtwork, type RigArtworkOption } from './racerRigSources'
 
 export const REVISION_PREFIX = 8
 
@@ -13,6 +13,7 @@ export interface ArtworkRow {
   title: string
   thumbnail?: string | undefined
   art?: StudioSummary
+  source?: RigArtworkOption
   rig?: StudioRigUsage
   local?: boolean
   unavailable?: boolean
@@ -42,8 +43,8 @@ function uploaded(items: StudioSummary[], records: readonly RacerRecord[]): Artw
 }
 
 function bundled(): ArtworkRow[] {
-  return bundledRigArtwork().map(({ key, thumbnail, group, detail }) => ({
-    key, thumbnail, racer: group, title: `${detail} · Built-in`,
+  return bundledRigArtwork().map(source => ({
+    source, key: source.key, thumbnail: source.thumbnail, racer: source.group, title: `${source.detail} · Built-in`,
   }))
 }
 
@@ -51,14 +52,18 @@ export async function artworkInventory(client: RacerClient) {
   const [avatars, cards, racers] = await Promise.all([client.listArtwork('avatar'), client.listArtwork('racer-card'), client.listRacers()])
   const rows = [...uploaded([...avatars, ...cards], racers), ...bundled()]
   const keys = rows.filter(row => row.art?.kind !== 'avatar').map(row => row.key)
-  const [remote, local] = await Promise.allSettled([client.rigs.status(keys), listLayeredRigDraftKeys()])
-  const drafts = new Set(local.status === 'fulfilled' ? local.value : [])
-  for (const row of rows) {
-    if (row.art?.kind === 'avatar') continue
-    row.local = drafts.has(row.key)
-    const matches = remote.status === 'fulfilled' ? remote.value.filter(rig => rig.key === row.key) : []
-    row.unavailable = remote.status === 'rejected' || matches.length > 1
-    if (matches[0] && !row.unavailable) row.rig = matches[0]
-  }
+  const { byKey, drafts, unavailable } = await rigInventory(client.rigs, keys)
+  await Promise.all(rows.map(async row => {
+    if (row.art?.kind === 'avatar') return
+    row.local = drafts?.has(row.key) ?? false
+    const matches = byKey.get(row.key) ?? []
+    const rig = row.source ? await exactRecord(row.source, matches) : uploadedRig(matches)
+    row.unavailable = unavailable || rig === 'unknown'
+    if (rig && rig !== 'unknown') row.rig = rig
+  }))
   return rows.filter(row => row.art || row.rig || row.local)
+}
+
+function uploadedRig(matches: readonly StudioRigUsage[]) {
+  return matches.length > 1 ? 'unknown' : matches[0]
 }
