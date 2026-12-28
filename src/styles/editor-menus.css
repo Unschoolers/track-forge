@@ -25,6 +25,12 @@
   color: var(--editor-menu-ink);
   font-family: var(--menu-control-font);
 }
+.editor-screen .status-pill:not(.editor-issue) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  text-align: center;
+}
 .editor-screen .topbar-title { color: var(--editor-menu-ink); text-shadow: 0 1px 4px #000, 0 1px 8px #000; }
 .editor-screen :is(button, input):focus-visible,
 .modal-overlay .editor-segmented-button:focus-visible { outline: 2px solid #edf2f8; outline-offset: 3px; }
@@ -118,7 +124,8 @@
 @media (max-width: 520px) {
   .editor-screen .status-pill {
     top: calc(12rem + env(safe-area-inset-top));
-    max-width: min(16rem, calc(100% - 2rem));
+    width: max-content;
+    max-width: min(24rem, calc(100% - 2rem));
   }
   .editor-screen { --editor-diagnostic-top: calc(14.8rem + env(safe-area-inset-top)); }
 }

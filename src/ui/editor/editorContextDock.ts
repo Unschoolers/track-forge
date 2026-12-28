@@ -340,7 +340,7 @@ function appendTerrainControls(
 
 function splitControls(editorUi: AppSnapshot['editorUi'], actionHandler: Parameters<typeof createEditorContextDock>[1]['splitAction']) {
   const status = editorUi.splitStatus
-  const hint = status?.hint || 'Draw from the road and snap back farther along.'
+  const hint = status?.hint || 'Draw between two points on the main road.'
   const row = createContextRow(element('span', 'label', hint))
   row.classList.add('editor-split-row')
   row.setAttribute('aria-live', 'polite')

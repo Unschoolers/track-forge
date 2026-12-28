@@ -2,15 +2,15 @@
 
 ## Building a bypass
 
-Choose **Split** and drag from an existing road. You can also tap to place the orange handle first. Follow the direction of travel. Leave enough room between the roads for a car to choose either one. The dashed line is a draft. Lift in open space and continue drawing from its tip, or tap **Cancel** to discard it. A mint check marks a possible return. Release to validate the whole curve and join the roads.
+Choose **Split** and drag from an existing road. You can also tap to place the orange handle first. Draw in either direction; the editor writes the pair in the main road's authored order. Leave enough room between the roads for a car to choose either one. The dashed line is a draft. Lift in open space and continue drawing from its tip, or tap **Cancel** to discard it. A mint check marks a possible return. Release to validate the whole curve and join the roads.
 
-Use **Select** to move a gold point or slide a junction along the original road. In **Split**, tap either junction and choose **Remove split** to remove the second road. Undo and redo treat each completed edit as one operation. Save, export and racing use completed pairs only.
+Use **Select** to move a gold point or slide a junction along the original road. In **Split**, tap either junction and choose **Remove split** to remove the second road. If a new split bypasses a checkpoint, the editor moves only the bypassed markers onto the first available safe common stretch after the merge in the current driving direction. If there is no legal room, the draft stays uncommitted and the editor explains why. Undo and redo treat the new road and relocated checkpoints as one operation. Save, export and racing use completed pairs only.
 
 ## Geometry and limits
 
 The main road retains its authored order. Each pair has a stable ID, entry and exit references to retained main-road sections, and interior controls for its second road. An anchor fraction measures sampled arc length within a section. The endpoints follow the original curve. On a reversed circuit the driver meets the saved exit first. The persisted record stays in authored order.
 
-A track supports up to eight independent pairs and 2,000 controls in total. Keep each interval at ground level, clear of the start, finish and checkpoints, and within one continuous range of authored samples. A pair cannot straddle sample zero. No nested pairs, crossing alternate roads, or merges onto another alternate. Geometry and validation budget both arms. An invalid pair rejects the edit.
+A track supports up to eight independent pairs and 2,000 controls in total. Keep each completed interval at ground level, clear of the start, finish and checkpoints, and within one continuous range of authored samples. Existing tracks are not rewritten on load; automatic checkpoint relocation only happens when committing a new split. A pair cannot straddle sample zero. No nested pairs, crossing alternate roads, or merges onto another alternate. Geometry and validation budget both arms. An invalid pair rejects the edit.
 
 ## Race and replay
 
