@@ -5,7 +5,7 @@ import { TAU } from '@/domain/config'
 import { pavementPoint } from './streetJoins'
 import { districtRoof, type DistrictFeature } from './districtSheet'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
-import type { ZoneItem } from './zonePlacement'
+import { CURB_ACCESS, type ZoneItem } from './zoneItem'
 
 const HALF = .5
 const PLAN = {
@@ -13,7 +13,7 @@ const PLAN = {
   'downtown-block': { base: '#7c8487', dark: '#1d2b3a' },
   'freight-block': { base: '#5e6261', dark: '#182432' },
 }
-const LOT = { unit: 100, core: 28, edge: 63, opacity: .88, seam: .75 }
+const LOT = { core: 28, edge: 63, opacity: .88, seam: .75 }
 const WALK = { top: 28, depth: 19, joints: 6, curb: 2, gutter: 3, entrance: 13, overlap: .012 }
 const YARD = { top: 31, apron: 17, length: 11, stripe: 1.1, curb: 1.8, spacing: .43, diagonal: .09 }
 const RAIL = { rear: -49, width: 7, gap: 3.8, highlight: .8, curb: 1.35 }
@@ -95,6 +95,56 @@ function footway(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem):
   strip(ctx, item, top + depth - curb - trim, lip, edge)
   strip(ctx, item, top + depth, gutter, night ? '#121f30' : '#555a5b')
   strip(ctx, item, top + depth - curb, curb, edge)
+}
+
+// Align to the bottom house step, lobby threshold and side drive in the lot stamp.
+const ACCESS = {
+  porch: { y: 30, width: 20 }, lobby: { y: 31, width: 26 },
+  drive: { x: 31, y: 27, width: 26 }, joint: 9,
+}
+
+function accessDepth(depth: number, bend: number, x: number): number {
+  // Use the frontage's road curvature to turn the end of the approach
+  // along the sidewalk, especially where the driveway runs off-center.
+  return Math.min(depth + bend * x * x / (CURB_ACCESS.unit * HALF), CURB_ACCESS.maxDepth)
+}
+
+function accessStrip(
+  ctx: CanvasRenderingContext2D,
+  strip: { x: number; y: number; width: number; depth: number; bend: number },
+  [stone, seam]: readonly [string, string],
+): void {
+  const { x, y, width, depth, bend } = strip
+  const left = x - width * HALF
+  const right = x + width * HALF
+  const leftEnd = accessDepth(depth, bend, left)
+  const rightEnd = accessDepth(depth, bend, right)
+  ctx.beginPath()
+  ctx.moveTo(left, y)
+  ctx.lineTo(right, y)
+  ctx.lineTo(right, rightEnd)
+  ctx.lineTo(x, accessDepth(depth, bend, x))
+  ctx.lineTo(left, leftEnd)
+  ctx.closePath()
+  ctx.fillStyle = stone
+  ctx.fill()
+  ctx.fillStyle = seam
+  for (let at = y + ACCESS.joint; at < Math.min(leftEnd, rightEnd) - LOT.seam; at += ACCESS.joint) {
+    ctx.fillRect(left, at, width, LOT.seam)
+  }
+}
+
+function walkToCurb(ctx: CanvasRenderingContext2D, item: ZoneItem, depth: number, night: boolean): void {
+  const town = item.feature === 'old-town-block'
+  const roof = districtRoof(town ? 'old-town-block' : 'downtown-block', item.variant)
+  const entry = town ? ACCESS.porch : ACCESS.lobby
+  const palette = town ? PLINTH.warm : PLINTH.cool
+  const [stone, seam] = night ? palette.night : palette.day
+  const bend = item.bend ?? 0
+  accessStrip(ctx, { ...entry, x: roof.x, depth, bend }, [stone, seam])
+  if (roof.drive) {
+    accessStrip(ctx, { ...ACCESS.drive, depth, bend }, night ? ['#394151', '#152135'] : ['#aaa295', '#786e61'])
+  }
 }
 
 function serviceRail(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
@@ -180,7 +230,8 @@ function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: keyof 
   if (item.feature === 'freight-block') yard(ctx, night, item)
   else {
     sharedCourt(ctx, item, night)
-    footway(ctx, night, item)
+    if (item.curbAccess === undefined) footway(ctx, night, item)
+    else walkToCurb(ctx, item, item.curbAccess, night)
   }
   drawStreetConnections(ctx, item, night)
 }
@@ -233,7 +284,7 @@ export function drawBlockGround(ctx: CanvasRenderingContext2D, item: ZoneItem, n
   ctx.save()
   ctx.translate(item.x, item.y)
   ctx.rotate(item.angle)
-  ctx.scale(item.size / LOT.unit, item.size / LOT.unit)
+  ctx.scale(item.size / CURB_ACCESS.unit, item.size / CURB_ACCESS.unit)
   pavedLot(ctx, item, feature, night)
   castShadow(ctx, item, feature, night)
   if (night) spill(ctx, feature, item)

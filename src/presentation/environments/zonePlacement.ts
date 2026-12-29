@@ -1,11 +1,12 @@
-import type { ZoneItem, ZoneFeature } from './zoneItem'
+import { CURB_ACCESS, type ZoneItem, type ZoneFeature } from './zoneItem'
+import { ROAD_GEOMETRY } from '@/domain/config'
 import { DISTRICT_COUNTS, DISTRICT_FINISHES, freightVariantFitsCrane } from './districtCatalog'
 import type { CitySheetFeature } from './districtSheet'
 import { gridPavement, joinCityPavements } from './streetJoins'
 import { MARINA } from './marinaLayout'
 import { marinaCandidates } from './marinaPlacement'
 import { HABITAT_RULES, meadowHabitat } from './meadowHabitat'
-import { type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
+import { CITY_WALK_WIDTH, type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
@@ -276,11 +277,23 @@ function roadBend(item: ZoneItem, road: DistanceSample, sample: RoadSample): num
   return clamp((a + b - road.distance - road.distance) / (item.size * HALF), -BEND_LIMIT, BEND_LIMIT)
 }
 
+// A back-row address inside a bend may face a different, closer part of the road.
+function curbAccess(item: ZoneItem, road: DistanceSample): number | undefined {
+  if (item.feature === 'freight-block') return
+  const backOfWalk = ROAD_GEOMETRY.edgeWidth * HALF + CITY_WALK_WIDTH
+  const depth = (road.distance - backOfWalk + CURB_ACCESS.overlap) * CURB_ACCESS.unit / item.size
+  return depth <= CURB_ACCESS.maxDepth ? depth : undefined
+}
+
 function orientCandidate(candidate: Candidate, road: DistanceSample, sample: RoadSample): Candidate {
   const { item } = candidate
   if (item.feature === 'crowd') return { ...candidate, item: { ...item, angle: Math.atan2(-road.gradient.x, road.gradient.y) } }
   if (item.feature.endsWith('-block')) {
-    return { ...candidate, item: { ...item, angle: orientCityFeature(item, road), bend: roadBend(item, road, sample) } }
+    const access = curbAccess(item, road)
+    return { ...candidate, item: {
+      ...item, angle: orientCityFeature(item, road), bend: roadBend(item, road, sample),
+      ...(access !== undefined && { curbAccess: access }),
+    } }
   }
   if (FEATURE_LAYOUTS[item.feature].gridAligned) return { ...candidate, item: { ...item, angle: orientCityFeature(item, road) } }
   return candidate

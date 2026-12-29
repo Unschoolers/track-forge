@@ -141,6 +141,7 @@ export function drawStreetConnections(ctx: CanvasRenderingContext2D, item: ZoneI
   if (freight) serviceRun(ctx, item, PIPE.center, night)
   if (item.feature === 'old-town-block') serviceRun(ctx, item, PIPE.garden, night)
   if (item.feature === 'downtown-block') garage(ctx, item, night)
+  if (item.curbAccess !== undefined) return
   for (const side of SIDES) {
     const next = neighbor(item, side)
     if (next === item.feature) continue

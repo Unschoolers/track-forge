@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { requireFixture } from '../fixtures/requireFixture'
+import { ROAD_GEOMETRY } from '@/domain/config'
+import { MAX_ZONE_DENSITY, ZONE_CELL_SIZE } from '@/domain/track/sceneryZones'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { drawBlockGround } from '@/presentation/environments/blockGround'
+import { CITY_WALK_WIDTH } from '@/presentation/environments/streetFrontages'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
 import { drawDistrict } from '@/presentation/environments/districtArt'
 import { DISTRICT_CELL } from '@/presentation/environments/districtCatalog'
@@ -9,6 +13,7 @@ import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { environmentPaintMaterial } from '@/presentation/environments/grassPaintMaterials'
 import { getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
 import { drawCityDetail } from '@/presentation/environments/zoneArtCity'
+import { planZones } from '@/presentation/environments/zonePlacement'
 
 const { cell, mix, draw, masks } = vi.hoisted(() => {
   const cell = {}
@@ -201,6 +206,47 @@ describe('Cityscape building sheets', () => {
     drawBlockGround(context, { ...item, kind: 'city-industrial', feature: 'freight-block', variant: 9 }, false)
     drawBlockGround(context, { ...item, kind: 'city-old-town', feature: 'old-town-block', variant: 9 }, false)
     expect(context.ellipse).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['city-old-town', 'old-town-block', true],
+    ['city-downtown', 'downtown-block', true],
+    ['city-industrial', 'freight-block', false],
+  ] as const)('connects only front-row residential and office lots in %s to the curb', (kind, feature, paved) => {
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: -900, y: 0, surface: 'street' }, { x: 900, y: 0, surface: 'street' }],
+      terrain: { cellSize: ZONE_CELL_SIZE, cells: [] },
+    })
+    const cells = Array.from({ length: 16 * 32 }, (_, i) => ({
+      x: i % 32 - 16, y: Math.floor(i / 32), kind, seed: 73, density: MAX_ZONE_DENSITY,
+    }))
+    const blocks = planZones(cells, geometry, [], [], 'cityscape').filter(item => item.feature === feature)
+    const front = blocks.filter(item => item.y < 200)
+    const back = blocks.filter(item => item.y > 200)
+    expect(front.length).toBeGreaterThan(0)
+    expect(back.length).toBeGreaterThan(0)
+    expect(back.every(item => item.curbAccess === undefined)).toBe(true)
+    const curbBack = ROAD_GEOMETRY.edgeWidth / 2 + CITY_WALK_WIDTH
+    for (const block of front) {
+      if (paved) {
+        const end = block.y - requireFixture(block.curbAccess) * block.size / 100
+        expect(end).toBeLessThan(curbBack)
+        expect(end).toBeGreaterThan(curbBack - 3)
+      } else expect(block.curbAccess).toBeUndefined()
+    }
+  })
+
+  it('starts the curb approach at the offset house steps and extends the side drive separately', () => {
+    const { context } = createArtCanvas(288)
+    drawBlockGround(context, {
+      kind: 'city-old-town', feature: 'old-town-block', angle: 0, size: 100, x: 0, y: 0,
+      phase: 0, variant: 3, bend: .2, curbAccess: 67,
+    }, false)
+    expect(vi.mocked(context.moveTo).mock.calls.slice(0, 2)).toEqual([[-21, 30], [18, 27]])
+    const approachEdge = vi.mocked(context.lineTo).mock.calls.slice(0, 8)
+    expect(approachEdge).toContainEqual([44, 73])
+    expect(approachEdge).not.toContainEqual([44, 67])
   })
 
   it('keeps the dark house window, entry and lantern off together', () => {

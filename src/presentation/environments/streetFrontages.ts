@@ -4,9 +4,12 @@ import { tangentAt } from '@/domain/track/pathBuilder'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
 import { ZONE_CELL_SIZE, zoneCellKey } from '@/domain/track/sceneryZones'
 
+export const FRONT_ROW_SETBACK = 125
+export const CITY_WALK_WIDTH = 20
+
 /** Measure on the offset curve itself. The outside of a bend has room for more façades. */
 const ROWS = [
-  { setback: 125, pitch: 99, phase: .5, parityOffset: 0 },
+  { setback: FRONT_ROW_SETBACK, pitch: 99, phase: .5, parityOffset: 0 },
   { setback: 240, pitch: 123, phase: .25, parityOffset: 1 },
 ] as const
 // Include sub-unit roundoff in the offset curve but exclude the 128-unit grid.

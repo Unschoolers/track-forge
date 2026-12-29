@@ -7,6 +7,9 @@ import { VINTAGE_SKIN_ID, matchesVehicleSkin, type VehicleSkinId } from '@/domai
 import { TREE_SIZE, sceneryScale, sceneryRotation } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { citySidewalks } from '@/presentation/environments/citySidewalk'
+import { CITY_WALK_WIDTH } from '@/presentation/environments/streetFrontages'
+import { shoulderLandClip } from '@/presentation/environments/roadShoulder'
 import { districtRoadColor, districtRoadStyles } from '@/presentation/environments/districtRoad'
 import { circuitEdgePaintColor, circuitEdgePaintMouths, circuitEdgeStrips, isGroundLevelAsphalt, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import { junctionMarkingMask } from '@/presentation/crossingPresentation'
@@ -500,6 +503,7 @@ function buildFlyoverRoadSections(path: RoadPath, sampling: FlyoverRoadSampling,
 interface FlyoverRoadTheme {
   readonly environment: TrackEnvironmentId
   readonly night: boolean
+  readonly walks: ReturnType<typeof citySidewalks>
   readonly roadStyles: ReturnType<typeof districtRoadStyles>
   readonly edgeStrips: ReturnType<typeof circuitEdgeStrips> | undefined
   readonly junctionMask: ReturnType<typeof junctionMarkingMask>
@@ -611,13 +615,14 @@ function prepareFlyoverRoad(
     colors: flyoverRoadColors(section, path, theme, blends),
     ...(polygonFills && ribbon ? { polygons: flyoverRoadPolygons(section, ribbon, path.closed) } : {}),
   }))
+  const walks = ribbon && theme.walks ? prepareWalks(sections, ribbon, theme.walks, theme.night) : []
   const stripeSections = hidden ? buildFlyoverRoadSections(path, { ...sampling, hidden }, budget) : sections
   const stripes = prepareFlyoverCenterPaint(stripeSections, path, theme)
   const strips = theme.edgeStrips
   const edges = ribbon && strips
     ? sections.map(section => prepareFlyoverEdgePaint(section, path, ribbon, theme)).filter(edge => edge.polygons.length)
     : []
-  return { fills, stripes, edges }
+  return { fills, stripes, edges, walks }
 }
 
 const RGB = { redShift: 16, greenShift: 8, mask: 0xff, radix: 16, digits: 6 }
@@ -677,12 +682,39 @@ function drawFlyoverEdgePaint(
   ctx.fill()
 }
 
+function prepareWalks(sections: readonly FlyoverRoadSection[], ribbon: readonly RoadRibbonSample[], walks: NonNullable<FlyoverRoadTheme['walks']>, night: boolean) {
+  return sections.flatMap(section => {
+    const from = ribbon[section.start], to = ribbon[section.end]
+    if (!from || !to) return []
+    const edge = [from.edgeLeft, to.edgeLeft, to.edgeRight, from.edgeRight] as const
+    const strips = walks.overview({ from: from.center, to: to.center, edge }, night)
+    return strips.length ? [{ section, strips }] : []
+  })
+}
+
+function drawWalks(ctx: CanvasRenderingContext2D, walks: ReturnType<typeof prepareWalks>, visible: (x: number, y: number) => boolean, land?: Path2D) {
+  if (!walks.length) return
+  ctx.save()
+  if (land) ctx.clip(land, 'evenodd')
+  for (const { section, strips } of walks) {
+    if (!isRoadSectionVisible(section, visible)) continue
+    for (const { points, fill } of strips) {
+      ctx.fillStyle = fill
+      ctx.beginPath()
+      traceClosedPolygon(ctx, points)
+      ctx.fill()
+    }
+  }
+  ctx.restore()
+}
+
 function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environment: TrackEnvironmentId, night: boolean) {
   const points = track.points
   const path = geometry.path
+  const zones = environment === 'cityscape' ? activeSceneryZones(track) : undefined
   const theme: FlyoverRoadTheme = {
     environment, night,
-    roadStyles: environment === 'cityscape' ? districtRoadStyles(activeSceneryZones(track)) : undefined,
+    roadStyles: districtRoadStyles(zones), walks: citySidewalks(zones),
     edgeStrips: usesCircuitEdgePaint(environment) ? circuitEdgeStrips(path) : undefined,
     junctionMask: junctionMarkingMask(path),
     splitMouths: circuitEdgePaintMouths(path),
@@ -699,6 +731,8 @@ function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environ
     const budget = total <= FLYOVER_ROAD_SECTION_TARGET ? count : 1 + Math.floor(count / total * sharedBudget)
     return prepareFlyoverRoad(arm, theme, budget, index === 0 ? geometry.ribbon : undefined, index === 0 ? hidden : undefined)
   })
+  const walks = roads.flatMap(road => road.walks)
+  const land = walks.length ? shoulderLandClip(geometry, CITY_WALK_WIDTH) : undefined
   const fills = roads.flatMap(road => road.fills)
   const stripes = roads.flatMap(road => road.stripes)
   const edges = roads.flatMap(road => road.edges)
@@ -707,6 +741,7 @@ function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environ
   return (ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean, view: GroundViewport): void => {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
+    drawWalks(ctx, walks, visible, land)
     for (const pass of ['edge', 'road'] as const) {
       ctx.lineWidth = pass === 'edge' ? ROAD_GEOMETRY.edgeWidth : ROAD_GEOMETRY.surfaceWidth
       for (const fill of fills) {

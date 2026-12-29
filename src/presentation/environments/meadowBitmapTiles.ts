@@ -1,3 +1,5 @@
+import { citySidewalks } from './citySidewalk'
+import { CITY_WALK_WIDTH } from './streetFrontages'
 import { districtRoadPaint } from './districtRoadPaint'
 import type { SceneryZones } from '@/domain/track/sceneryZones'
 import type { SurfaceWeathering } from '@/domain/race/weather'
@@ -363,16 +365,24 @@ function paintThemedRoadBase(context: CanvasRenderingContext2D, items: readonly 
   }
 }
 
+type RoadTileMode = 'editor' | 'overlay' | 'race'
+
+function roadTileIndex(geometry: TrackGeometry, quads: readonly RoadRibbonQuad[], mode: RoadTileMode, daylight: boolean, walks: boolean) {
+  const padding = mode === 'race' ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0
+  const land = daylight || walks ? shoulderLandClip(geometry, walks ? CITY_WALK_WIDTH : undefined) : undefined
+  const shoreline = land && mode === 'editor' ? editorWaterIndex(geometry) : undefined
+  const reach = walks ? Math.max(padding, CITY_WALK_WIDTH + 1) : padding
+  return { land, shoreline, index: indexBitmapItems(quads, quad => quad.edge, reach) }
+}
+
 /** Every textured scene shares the opaque road base, texture and markings.
  * Editor and flyover still stream bounded tiles over their vector underlay. */
-function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme, mode: 'editor' | 'overlay' | 'race', zones?: SceneryZones): BakeableBitmapTiles {
+function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme, mode: RoadTileMode, zones?: SceneryZones): BakeableBitmapTiles {
   const { night, environment } = theme
-  const complete = mode === 'race'
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   const { daylight } = art
-  const land = daylight ? shoulderLandClip(geometry) : undefined
-  const shoreline = land && mode === 'editor' ? editorWaterIndex(geometry) : undefined
-  const index = indexBitmapItems(quads, quad => quad.edge, complete ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0)
+  const walks = environment === 'cityscape' ? citySidewalks(zones) : undefined
+  const { land, index, shoreline } = roadTileIndex(geometry, quads, mode, Boolean(daylight), Boolean(walks))
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const blendPattern = roadBlendPainter(repeat)
   const district = environment === 'cityscape' ? districtRoadPaint(zones, art.districtStrips) : undefined
@@ -385,9 +395,11 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
     const shore = shoreline?.get(key)
     // Junction or fork edits can change the markings of otherwise identical quads.
     const strips = edgeStrips && index.get(key)?.flatMap(edgeStrips)
-    return `${identity}:${JSON.stringify(shore)}:${JSON.stringify(strips)}${district?.key(index.get(key) ?? []) ?? ''}`
+    const items = index.get(key) ?? []
+    return `${identity}:${JSON.stringify(shore)}:${JSON.stringify(strips)}${district?.key(items) ?? ''}${walks?.key(items) ?? ''}`
   }
   return new CachedBitmapTiles(index, (context, items, tile) => {
+    walks?.paint(context, items, night, land)
     paintThemedRoadBase(context, items, geometry, theme)
     if (daylight) paintRoadShoulders(context, items, daylight.shoulder, loopLength, land)
     for (const quad of items) if (quad.terrainHeight) paintGradeShoulder(context, quad, environment, night)
