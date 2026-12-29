@@ -33,7 +33,7 @@ describe('texture tool', () => {
       terrainRadius: vi.fn(), scenery: vi.fn(),
     })
     expect([...dock.querySelectorAll('.texture-materials button')].map(control => control.getAttribute('aria-label'))).toEqual([
-      'Concrete', 'Brick paving', 'Weathered asphalt', 'Erase',
+      'Concrete', 'Old stone', 'Weathered asphalt', 'Erase',
     ])
     requireFixture(dock.querySelector<HTMLButtonElement>('[data-action="texture-material-2"]')).click()
     expect(texture).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_TEXTURE_BRUSH, material: 2 })

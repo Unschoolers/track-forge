@@ -107,7 +107,9 @@ tests cover the independent boundaries above.
 ### Cityscape textures
 
 Cityscape reuses the cosmetic brush and painted-ground compositing path with
-three separate material IDs: concrete, brick paving and service asphalt.
+three separate material IDs: cracked concrete, old stone with grass in the joints and patched asphalt with faded parking bays.
+The old stone keeps the original brick-paving asset paths and material ID 1.
+Parking stripes are baked into the ground artwork and have no gameplay effect.
 Use `python scripts/generate-city-paint.py` for deterministic offline diffuse
 and normal generation, then
 `python scripts/validate-normal-maps.py --city-paint --output /tmp/city-maps`.
