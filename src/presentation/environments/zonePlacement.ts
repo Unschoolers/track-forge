@@ -22,6 +22,7 @@ import {
 } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { DistanceSample } from '@/domain/terrain/terrainDistanceLookup'
+import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { createGroundTileRandom, type WorldBounds } from './groundTexture'
 import { zoneCellIndex, type ZoneCellIndex } from '@/domain/track/zoneCellIndex'
@@ -29,9 +30,11 @@ import {
   allowsZoneSurface, authoredZoneObstacles, CROWD_ROAD_LIMIT, nearZoneShore, overlapsAuthoredZoneObstacle,
   ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup,
 } from './zonePlacementConstraints'
+import { rejectZoneCell, type ZoneRejection, type ZoneRejectionSink } from './zonePlacementReview'
 
 export { MAX_ZONE_ITEM_SIZE } from './zones'
 export type { ZoneItem } from './zoneItem'
+export type { ZoneRejection } from './zonePlacementReview'
 
 const CELL_INSET = 2
 const CELL_INTERIOR = ZONE_CELL_SIZE - CELL_INSET - CELL_INSET
@@ -162,13 +165,13 @@ function candidateSize(rule: ZoneRule, lot: Frontage | undefined, roll: number):
   return scale * (rule.minSize + roll * (rule.maxSize - rule.minSize))
 }
 
-function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean, lot?: Frontage): Candidate | undefined {
+function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean, lot?: Frontage): Candidate | 'density' | undefined {
   if (!lot && !lotAllows(cell, rule)) return undefined
   const salt = Math.imul(cell.x, HASH_X) ^ Math.imul(cell.y, HASH_Y) ^ Math.imul(cell.seed, HASH_SEED)
   const random = createGroundTileRandom(ruleIndex, salt)
   const chance = edge ? rule.edgeChance ?? rule.chance : rule.chance
   const densityRoll = random() * MAX_ZONE_DENSITY / (chance * cell.density)
-  if (densityRoll >= 1) return undefined
+  if (densityRoll >= 1) return 'density'
   const { feature } = rule
   const { spacing, rotation, priority } = FEATURE_LAYOUTS[feature]
   const { x, y } = lot ?? locationInCell(cell, rule, random)
@@ -306,22 +309,35 @@ function orientCandidate(candidate: Candidate, road: DistanceSample, sample: Roa
   return candidate
 }
 
-function constrainCandidates(geometry: TrackGeometry, obstacles: ReturnType<typeof authoredZoneObstacles>) {
+type ZoneObstacles = ReturnType<typeof authoredZoneObstacles>
+
+function constraintFailure(
+  candidate: Candidate, terrain: TerrainSurface, obstacles: ZoneObstacles, road: DistanceSample, radius: number,
+): ZoneRejection['reason'] | undefined {
+  const { item } = candidate
+  const { surface, surfaceReach } = FEATURE_LAYOUTS[item.feature]
+  if (road.distance < ZONE_ROAD_CLEARANCE + radius) return 'road'
+  if (road.distance > audienceRoadLimit(item)) return 'distance'
+  if (!allowsZoneSurface(terrain, item, surface, surfaceReach * item.size)) return 'surface'
+  // Low vegetation may coexist below a manually placed canopy; its actual
+  // trunk and all solid ground footprints still win over generated features.
+  const groundcover = item.feature === 'flowers' || item.feature === 'shrub'
+  if (overlapsAuthoredZoneObstacle(obstacles, item, radius, groundcover)) return 'obstacle'
+  if (item.feature === 'lilies' && candidate.densityRoll > OPEN_WATER_DENSITY && !nearZoneShore(terrain, item)) return 'surface'
+}
+
+function constrainCandidates(geometry: TrackGeometry, obstacles: ZoneObstacles) {
   const sampleRoad = zoneRoadLookup(geometry.path)
   const terrain = geometry.path.terrainSurface
-  return (candidate: Candidate): Candidate | undefined => {
+  return (candidate: Candidate, reject?: ZoneRejectionSink): Candidate | undefined => {
     const { item } = candidate
-    const { surface, surfaceReach } = FEATURE_LAYOUTS[item.feature]
     const radius = artworkRadius(item)
     const road = sampleRoad(item, villageLot(item.feature) ? GRID_START : undefined)
-    if (road.distance < ZONE_ROAD_CLEARANCE + radius) return undefined
-    if (road.distance > audienceRoadLimit(item)) return undefined
-    if (!allowsZoneSurface(terrain, item, surface, surfaceReach * item.size)) return undefined
-    // Low vegetation may coexist below a manually placed canopy; its actual
-    // trunk and all solid ground footprints still win over generated features.
-    const groundcover = item.feature === 'flowers' || item.feature === 'shrub'
-    if (overlapsAuthoredZoneObstacle(obstacles, item, radius, groundcover)) return undefined
-    if (item.feature === 'lilies' && candidate.densityRoll > OPEN_WATER_DENSITY && !nearZoneShore(terrain, item)) return undefined
+    const reason = constraintFailure(candidate, terrain, obstacles, road, radius)
+    if (reason) {
+      reject?.({ kind: item.kind, feature: item.feature, x: item.x, y: item.y, reason })
+      return
+    }
     return orientCandidate(candidate, road, sampleRoad)
   }
 }
@@ -395,13 +411,13 @@ function inside({ x, y }: Vector2, bounds: WorldBounds | undefined): boolean {
 
 function streetLots(geometry: TrackGeometry) {
   const sampleRoad = zoneRoadLookup(geometry.path)
-  return (cell: ZoneCell, rule: ZoneRule): Frontage | undefined | false => {
+  return (cell: ZoneCell, rule: ZoneRule): Frontage | undefined | false | 'site' => {
     const lot = streetFrontages(geometry.path, rule.wideFrontage).get(zoneCellKey(cell.x, cell.y))
     if (lot) return lot
     if (!lotAllows(cell, rule)) return false
     const center = { x: (cell.x + HALF) * ZONE_CELL_SIZE, y: (cell.y + HALF) * ZONE_CELL_SIZE }
     // Beyond both built frontages the back streets are regular blocks.
-    return sampleRoad(center, villageLot(rule.feature) ? GRID_START : undefined).distance >= GRID_START ? undefined : false
+    return sampleRoad(center, villageLot(rule.feature) ? GRID_START : undefined).distance >= GRID_START ? undefined : 'site'
   }
 }
 
@@ -411,17 +427,31 @@ interface PlacementContext {
   readonly constrain: ReturnType<typeof constrainCandidates>
   readonly marina: ReturnType<typeof marinaCandidates>
   readonly farm: (cell: ZoneCell) => Candidate | undefined
+  readonly reject?: ZoneRejectionSink
 }
 
-function regularCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, boundary: ZoneBoundary, { lots, constrain }: PlacementContext): Candidate | undefined {
+function acceptedCandidate(candidate: Candidate, cell: ZoneCell, rule: ZoneRule, lot?: Frontage): Candidate {
+  if (lot || !rule.gridPeriod || !rule.feature.endsWith('-block')) return candidate
+  return { ...candidate, item: gridPavement(candidate.item, cell, rule.gridPeriod) }
+}
+
+function regularCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, boundary: ZoneBoundary, context: PlacementContext): Candidate | undefined {
+  const { lots, constrain, reject } = context
   const lot = rule.gridPeriod && FEATURE_LAYOUTS[rule.feature].gridAligned ? lots?.(cell, rule) : undefined
   if (lot === false) return
+  if (lot === 'site') {
+    if (reject) rejectZoneCell(reject, cell, rule.feature, lot)
+    return
+  }
   const sample = makeCandidate(cell, rule, ruleIndex, boundary.edge, lot)
+  if (sample === 'density') {
+    if (reject) rejectZoneCell(reject, cell, rule.feature, sample, lot)
+    return
+  }
   if (!sample) return
   const item = featherZoneFringe(sample.item, cell, boundary.shared)
-  const candidate = constrain(item === sample.item ? sample : { ...sample, x: item.x, y: item.y, item })
-  if (!candidate || lot || !rule.gridPeriod || !rule.feature.endsWith('-block')) return candidate
-  return { ...candidate, item: gridPavement(candidate.item, cell, rule.gridPeriod) }
+  const candidate = constrain(item === sample.item ? sample : { ...sample, x: item.x, y: item.y, item }, reject)
+  return candidate && acceptedCandidate(candidate, cell, rule, lot)
 }
 
 function* collectCandidates(index: ZoneCellIndex, cells: Iterable<ZoneCell>, context: PlacementContext) {
@@ -466,8 +496,49 @@ export interface ZonePlacement {
   steps(bounds?: WorldBounds): Generator<void, readonly ZoneItem[], void>
 }
 
+interface ZonePlacementInput {
+  readonly zones: SceneryZones
+  readonly geometry: TrackGeometry
+  readonly trees: readonly Vector2[]
+  readonly scenery: readonly Vector2[]
+  readonly environmentId: TrackEnvironmentId
+}
+
+function farmCandidate(cell: ZoneCell): Candidate | undefined {
+  const { rule, index } = PASTURE_FARMSTEAD
+  const candidate = makeCandidate({ ...cell, density: MAX_ZONE_DENSITY }, rule, index, false)
+  return candidate === 'density' ? undefined : candidate
+}
+
+function observedContext(
+  index: ZoneCellIndex, context: PlacementContext, reject: ZoneRejectionSink, bounds?: WorldBounds,
+): PlacementContext {
+  const report: ZoneRejectionSink = bounds ? event => { if (inside(event, bounds)) reject(event) } : reject
+  // Re-run the cached site search for each review so its observations belong to this pass.
+  const farm = farmsteadPlacement(index, farmCandidate, candidate => context.constrain(candidate, report), report)
+  return { ...context, farm, reject: report }
+}
+
+function* winningCandidates(
+  candidates: readonly Candidate[], fits: (candidate: Candidate) => boolean, bounds?: WorldBounds, reject?: ZoneRejectionSink,
+) {
+  const winners: Candidate[] = []
+  let visited = 0
+  for (const candidate of candidates) {
+    visited++
+    if (visited % CANDIDATES_PER_SLICE === 0) yield
+    if (!inside(candidate, bounds)) continue
+    if (fits(candidate)) winners.push(candidate)
+    else if (reject) {
+      const { kind, feature, x, y } = candidate.item
+      reject({ kind, feature, x, y, reason: 'spacing' })
+    }
+  }
+  return winners
+}
+
 function createZonePlanner(
-  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId,
+  { zones, geometry, trees, scenery, environmentId }: ZonePlacementInput, reject?: ZoneRejectionSink,
 ): ZonePlacement['steps'] | undefined {
   const catalog = ZONE_CATALOGS[environmentId]
   if (!catalog) return
@@ -483,24 +554,18 @@ function createZonePlanner(
   const obstacles = authoredZoneObstacles(trees, scenery, environmentId)
   const constrain = constrainCandidates(geometry, obstacles)
   const marina = city ? marinaCandidates(geometry.path, obstacles) : undefined
-  const farm = farmsteadPlacement(index, cell =>
-    makeCandidate({ ...cell, density: MAX_ZONE_DENSITY }, PASTURE_FARMSTEAD.rule, PASTURE_FARMSTEAD.index, false), constrain)
-  const context = { definitions, lots, constrain, marina, farm }
+  const farm = farmsteadPlacement(index, farmCandidate, constrain)
+  const context: PlacementContext = { definitions, lots, constrain, marina, farm }
   return function* (bounds?: WorldBounds) {
     // An item competes only with nearby candidates. Crowd scaling and street joins
     // query nearby winners, whose own placement needs a second margin.
     const winnerBounds = bounds && outset(bounds, neighborReach)
     const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
-    const { nearby, candidates, largest } = yield* collectCandidates(index, cells, context)
+    const pass = reject ? observedContext(index, context, reject, bounds) : context
+    const { nearby, candidates, largest } = yield* collectCandidates(index, cells, pass)
     const fits = fillLots ? yield* streetSpacing(candidates, nearby, largest)
       : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, largest)
-    const winners: Candidate[] = []
-    let visited = 0
-    for (const candidate of candidates) {
-      visited++
-      if (visited % CANDIDATES_PER_SLICE === 0) yield
-      if (inside(candidate, winnerBounds) && fits(candidate)) winners.push(candidate)
-    }
+    const winners = yield* winningCandidates(candidates, fits, winnerBounds, pass.reject)
     const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
     const items = fitSpectators(visible, winners, constrain, geometry, largest).sort(comparePaintOrder)
     if (environmentId === 'desert') return dressDesert(items, winners, geometry)
@@ -508,10 +573,8 @@ function createZonePlanner(
   }
 }
 
-export function createZonePlacement(
-  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId = 'grass',
-): ZonePlacement {
-  const plan = createZonePlanner(zones, geometry, trees, scenery, environmentId)
+function createPlacement(input: ZonePlacementInput, reject?: ZoneRejectionSink): ZonePlacement {
+  const plan = createZonePlanner(input, reject)
   const finish = (bounds?: WorldBounds): readonly ZoneItem[] => {
     if (!plan) return EMPTY_PLAN
     const work = plan(bounds)
@@ -523,6 +586,17 @@ export function createZonePlacement(
     itemsIn: finish, all: () => finish(),
     *steps(bounds) { return plan ? yield* plan(bounds) : EMPTY_PLAN },
   }
+}
+
+export function createZonePlacement(
+  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId = 'grass',
+): ZonePlacement {
+  return createPlacement({ zones, geometry, trees, scenery, environmentId })
+}
+
+/** Observe failed placement trials in the same world window as the plan. */
+export function createReviewedZonePlacement(input: ZonePlacementInput, reject: ZoneRejectionSink): ZonePlacement {
+  return createPlacement(input, reject)
 }
 
 export function planZones(
