@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { wetRoadMaskPaint } from '@/phaser/rendering/wetRoadMaterial'
+import { WetRoadMaterial, wetRoadMaskPaint } from '@/phaser/rendering/wetRoadMaterial'
 import { groundedRoadQuads, wetRoadQuads } from '@/presentation/wetRoadMask'
 import { requireFixture } from '../fixtures/requireFixture'
 
-vi.mock('phaser', () => ({ default: {} }))
+vi.mock('phaser', () => ({ default: { WEBGL: 2 } }))
 
 const geometry = buildTrackGeometry({
   routeKind: 'point-to-point', terrain: EMPTY_TERRAIN,
@@ -17,6 +17,29 @@ const geometry = buildTrackGeometry({
 })
 
 describe('wet road mask joins', () => {
+  it('uses the existing static wet finish if WebGL could not load the road normal', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const image = { setDisplaySize: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(), setAlpha: vi.fn().mockReturnThis(), destroy: vi.fn() }
+    const context = {
+      setTransform: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(), fill: vi.fn(),
+      save: vi.fn(), restore: vi.fn(), createLinearGradient: () => ({ addColorStop: vi.fn() }),
+    }
+    const scene = {
+      game: { renderer: { type: 2 } }, add: { image: () => image },
+      textures: { exists: () => false, createCanvas: () => ({ context, refresh: vi.fn() }), remove: vi.fn() },
+    }
+    try {
+      const material = new WetRoadMaterial(scene as never, geometry, 'cityscape', { quality: 'medium', night: true, wetness: 1 })
+      expect(image.setAlpha).toHaveBeenCalledWith(.3)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('cityscape'))
+      material.destroy()
+      expect(image.destroy).toHaveBeenCalledOnce()
+      expect(scene.textures.remove).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('keeps the native asphalt and dirt IDs and fades both to zero coverage at their shared edge', () => {
     const quads = groundedRoadQuads(geometry)
     const dirt = requireFixture(quads.find(quad => quad.blend?.before === 'street' && quad.blend.offset === 0))

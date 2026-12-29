@@ -2,8 +2,9 @@ import type { DistrictStrips } from './districtRoadPaint'
 import * as terrainArt from './bakedTerrainArt'
 import { environmentPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials, loadKidsRoomPaintMaterials } from './grassPaintMaterials'
 import daylightUrl from '@/assets/environments/daylight.webp?url&no-inline'
-import { daylightArt, lightGround, type DaylightArt } from './daylightArt'
+import { daylightArt, lightGround, validateDaylightSheets, type DaylightArt } from './daylightArt'
 import type { SurfaceId } from '@/domain/model'
+import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { CITY_TERRAIN_ART, DESERT_TERRAIN_ART, KIDS_ROOM_TERRAIN_ART, MEADOW_TERRAIN_ART, type BitmapTerrainPalette } from './bitmapTerrainPalette'
 import meadowGroundUrl from '@/assets/environments/meadow/ground.webp?url&no-inline'
@@ -46,13 +47,24 @@ export interface MeadowBitmapArt extends EnvironmentBitmapArt {
   readonly tree: HTMLCanvasElement
 }
 
-let artwork: Readonly<Record<'day' | 'night', MeadowBitmapArt>> | undefined
-let desertArtwork: Readonly<Record<'day' | 'night', EnvironmentBitmapArt>> | undefined
-let cityArtwork: Readonly<Record<'day' | 'night', EnvironmentBitmapArt>> | undefined
-let kidsArtwork: Readonly<Record<'day' | 'night', EnvironmentBitmapArt>> | undefined
+type LightingPair<T> = Readonly<Record<'day' | 'night', T>>
+type EnvironmentArtwork = {
+  readonly [K in TrackEnvironmentId]: LightingPair<K extends 'grass' ? MeadowBitmapArt : EnvironmentBitmapArt>
+}
+
+function lightingPair<T>(build: (night: boolean) => T): LightingPair<T> {
+  let day: T | undefined
+  let night: T | undefined
+  return {
+    get day() { day ??= build(false); return day },
+    get night() { night ??= build(true); return night },
+  }
+}
+
+let artwork: EnvironmentArtwork | undefined
 let loading: Promise<void> | undefined
 let snowArtwork: HTMLImageElement | undefined
-let snowGroundArtwork: Readonly<Record<'day' | 'night', HTMLCanvasElement>> | undefined
+let snowGroundArtwork: LightingPair<HTMLCanvasElement> | undefined
 
 export function getSnowGroundArt(night: boolean): HTMLCanvasElement {
   if (!snowGroundArtwork) throw new Error('Snow ground artwork is not loaded')
@@ -131,7 +143,7 @@ function elevationArtwork(
   return createElevationMaterials(ground, ...hillMaterialsForEnvironment(environment, swatches, raised, night))
 }
 
-/** Bake once at boot. The road and ground source scale remains independent. */
+/** Bake once per requested environment and surface. The ground source scale remains independent. */
 function roadStrip(source: HTMLCanvasElement, environment: TrackEnvironmentId, surface: SurfaceId): HTMLCanvasElement {
   const sourceContext = source.getContext('2d')
   if (!sourceContext) throw new Error('Canvas 2D is unavailable for road artwork')
@@ -139,7 +151,7 @@ function roadStrip(source: HTMLCanvasElement, environment: TrackEnvironmentId, s
   const { canvas, context } = createArtCanvas(size, size * ROAD_TEXTURE_VARIANTS)
   const pixels = sourceContext.getImageData(0, 0, size, size)
   const strip = context.createImageData(canvas.width, canvas.height)
-  strip.data.set(buildRoadTextureStrip(pixels.data, size))
+  buildRoadTextureStrip(pixels.data, size, strip.data)
   if (surface === 'street' && environment !== 'kids-room') applyAsphaltWear(strip.data, strip.width, strip.height)
   context.putImageData(strip, 0, 0)
   finishRoadMaterial(context, environment, surface)
@@ -160,7 +172,7 @@ function industrialStreet(street: HTMLCanvasElement): HTMLCanvasElement {
   return canvas
 }
 
-function cityStreetMaterials(stone: HTMLImageElement, street: HTMLCanvasElement) {
+function cityStreetMaterials(stone: HTMLImageElement, roads: EnvironmentBitmapArt['road']) {
   let day: DistrictStrips | undefined
   let night: DistrictStrips | undefined
   const swatch = (source: HTMLImageElement | HTMLCanvasElement, color: string) => {
@@ -173,7 +185,7 @@ function cityStreetMaterials(stone: HTMLImageElement, street: HTMLCanvasElement)
   const daytime = () => day ??= {
     stone: swatch(stone, 'rgba(26,27,31,.12)'),
     commercial: swatch(environmentPaintMaterial(0, false, 'cityscape'), 'rgba(19,36,55,.62)'),
-    docks: industrialStreet(street),
+    docks: industrialStreet(roads.street),
   }
   const shade = (source: HTMLCanvasElement) => tint(source, NIGHT_LIGHTING.cityscape.roadTint)
   return {
@@ -182,14 +194,23 @@ function cityStreetMaterials(stone: HTMLImageElement, street: HTMLCanvasElement)
   }
 }
 
-function roadAtlas(image: HTMLImageElement, environment: TrackEnvironmentId): Readonly<Record<'day' | 'night', EnvironmentBitmapArt['road']>> {
+function roadSurfaces(build: (surface: SurfaceId) => HTMLCanvasElement): EnvironmentBitmapArt['road'] {
+  let street: HTMLCanvasElement | undefined
+  let dirt: HTMLCanvasElement | undefined
+  let ice: HTMLCanvasElement | undefined
+  return {
+    get street() { street ??= build('street'); return street },
+    get dirt() { dirt ??= build('dirt'); return dirt },
+    get ice() { ice ??= build('ice'); return ice },
+  }
+}
+
+function roadAtlas(image: HTMLImageElement, environment: TrackEnvironmentId): LightingPair<EnvironmentBitmapArt['road']> {
   validateRoadAtlasDimensions(image.naturalWidth, image.naturalHeight)
-  const cell = (surface: SurfaceId) => roadStrip(extract(image, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES.indexOf(surface), 0), environment, surface)
-  const day = { street: cell('street'), dirt: cell('dirt'), ice: cell('ice') }
+  const day = roadSurfaces(surface => roadStrip(extract(image, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES.indexOf(surface), 0), environment, surface))
   // Bake the costly three-variant strip only once per surface. Night
   // lighting is a single color pass over the same finished strip.
-  const shade = (surface: SurfaceId) => tint(day[surface], NIGHT_LIGHTING[environment].roadTint)
-  return { day, night: { street: shade('street'), dirt: shade('dirt'), ice: shade('ice') } }
+  return { day, night: roadSurfaces(surface => tint(day[surface], NIGHT_LIGHTING[environment].roadTint)) }
 }
 
 async function loadMaterial(kind: MaterialSheet, url: string): Promise<HTMLImageElement> {
@@ -283,12 +304,27 @@ function buildKids(
 }
 
 function loadSnowArt(snow: HTMLImageElement, snowGround: HTMLImageElement): void {
-  if (snowGround.naturalWidth !== 1024 || snowGround.naturalHeight !== 1024) throw new Error('Unexpected snow ground dimensions')
-  snowGroundArtwork = { day: extract(snowGround, 1024, 0, 0), night: extract(snowGround, 1024, 0, 0, 'rgba(8, 24, 39, 0.54)') }
+  if (snowGround.naturalWidth !== GROUND_ART_SIZE || snowGround.naturalHeight !== GROUND_ART_SIZE) throw new Error('Unexpected snow ground dimensions')
   if (snow.naturalWidth !== 512 || snow.naturalHeight !== 512) throw new Error('Unexpected snow atlas dimensions')
+  snowGroundArtwork = lightingPair(night => extract(snowGround, GROUND_ART_SIZE, 0, 0, night ? 'rgba(8, 24, 39, 0.54)' : undefined))
   snowArtwork = snow
 }
 
+/** Both lighting modes share water, hills and the original bridge and patch cutouts. */
+function themeArtwork<T extends EnvironmentBitmapArt>(
+  environment: TrackEnvironmentId, terrain: (id: TrackEnvironmentId) => TerrainDetail,
+  light: HTMLImageElement, shoulders: HTMLImageElement, build: (night: boolean, detail: TerrainDetail) => T,
+): LightingPair<T> {
+  let detail: TerrainDetail | undefined
+  return lightingPair(night => {
+    detail ??= terrain(environment)
+    const art = build(night, detail)
+    return night ? art : { ...art, daylight: daylightArt(environment, light, shoulders) }
+  })
+}
+
+/** Retain validated image sources for offline switches. Defer canvas production
+ * to the selected theme; direct editor and flyover reads use the same cache. */
 export function loadEnvironmentBitmapArt(): Promise<void> {
   loading ??= Promise.all([
     loadImage(terrainArt.materials), loadImage(terrainArt.patches), loadImage(daylightUrl), loadImage(terrainArt.shoulders),
@@ -298,7 +334,7 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     loadGrassPaintMaterials(loadImage), loadCityPaintMaterials(loadImage), loadDesertPaintMaterials(loadImage), loadKidsRoomPaintMaterials(loadImage),
   ]).then(([materials, patches, light, shoulders, meadowGround, desertGround, cityGround, kidsGround,
     meadowRoad, desertRoad, cityRoad, kidsRoad, terrain, snow, snowGround, stone]) => {
-    loadSnowArt(snow, snowGround)
+    validateDaylightSheets(light, shoulders)
     for (const [name, image] of [['Meadow', meadowGround], ['Desert', desertGround], ['Cityscape', cityGround], ['Kids’ Room', kidsGround]] as const) {
       if (image.naturalWidth !== GROUND_ART_SIZE || image.naturalHeight !== GROUND_ART_SIZE) {
         throw new Error(`Unexpected ${name} ground artwork dimensions`)
@@ -308,15 +344,14 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
       patches.naturalWidth !== 128 || patches.naturalHeight !== 128) {
       throw new Error('Unexpected Meadow artwork atlas dimensions')
     }
-    const meadowPolish = terrain('grass'), desertPolish = terrain('desert')
-    const cityPolish = terrain('cityscape'), kidsPolish = terrain('kids-room')
     const meadowRoads = roadAtlas(meadowRoad, 'grass')
     const desertRoads = roadAtlas(desertRoad, 'desert')
     if (stone.naturalWidth !== ROAD_TEXTURE_SIZE || stone.naturalHeight !== ROAD_TEXTURE_SIZE) throw new Error('Unexpected sett texture size')
     const cityRoads = roadAtlas(cityRoad, 'cityscape')
-    const districts = cityStreetMaterials(stone, cityRoads.day.street)
+    const districts = cityStreetMaterials(stone, cityRoads.day)
     const kidsRoads = roadAtlas(kidsRoad, 'kids-room')
-    const build = (night: boolean): MeadowBitmapArt => {
+    loadSnowArt(snow, snowGround)
+    const build = (night: boolean, meadowPolish: TerrainDetail): MeadowBitmapArt => {
       const highResolutionGround = groundArtwork(meadowGround, 'grass', night)
       const ground = groundMaterial(highResolutionGround)
       const detail = litTerrain(meadowPolish, 'grass', night)
@@ -334,37 +369,46 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
       }
     }
     // The hill painter applies the existing night shade to these swatches.
-    const bookTable = bakeBookTableArt(createArtCanvas, environmentPaintMaterial(0, false, 'kids-room'))
-    kidsArtwork = {
-      day: { ...buildKids(false, kidsGround, kidsPolish, kidsRoads, bookTable), daylight: daylightArt('kids-room', light, shoulders) },
-      night: buildKids(true, kidsGround, kidsPolish, kidsRoads, bookTable),
-    }
-    cityArtwork = {
-      day: { ...buildCity(false, cityGround, cityPolish, cityRoads), districtStrips: districts.day, daylight: daylightArt('cityscape', light, shoulders) },
-      night: { ...buildCity(true, cityGround, cityPolish, cityRoads), districtStrips: districts.night },
-    }
+    let bookTable: KidsRoomHillSwatches<HTMLCanvasElement> | undefined
     artwork = {
-      day: { ...build(false), daylight: daylightArt('grass', light, shoulders) },
-      night: build(true),
-    }
-    desertArtwork = {
-      day: { ...buildDesert(false, desertGround, desertPolish, desertRoads), daylight: daylightArt('desert', light, shoulders) },
-      night: buildDesert(true, desertGround, desertPolish, desertRoads),
+      grass: themeArtwork('grass', terrain, light, shoulders, build),
+      desert: themeArtwork('desert', terrain, light, shoulders, (night, detail) => buildDesert(night, desertGround, detail, desertRoads)),
+      cityscape: themeArtwork('cityscape', terrain, light, shoulders, (night, detail) => ({
+        ...buildCity(night, cityGround, detail, cityRoads), districtStrips: districts[night ? 'night' : 'day'],
+      })),
+      'kids-room': themeArtwork('kids-room', terrain, light, shoulders, (night, detail) => {
+        bookTable ??= bakeBookTableArt(createArtCanvas, environmentPaintMaterial(0, false, 'kids-room'))
+        return buildKids(night, kidsGround, detail, kidsRoads, bookTable)
+      }),
     }
   })
   return loading
 }
 
 export function getMeadowBitmapArt(night: boolean): MeadowBitmapArt | undefined {
-  return artwork?.[night ? 'night' : 'day']
+  return artwork?.grass[night ? 'night' : 'day']
 }
 
 export function getEnvironmentBitmapArt(environment: TrackEnvironmentId, night: boolean): EnvironmentBitmapArt | undefined {
-  if (environment === 'grass') return getMeadowBitmapArt(night)
-  if (environment === 'desert') return desertArtwork?.[night ? 'night' : 'day']
-  if (environment === 'cityscape') return cityArtwork?.[night ? 'night' : 'day']
-  if (environment === 'kids-room') return kidsArtwork?.[night ? 'night' : 'day']
-  return undefined
+  return artwork?.[environment]?.[night ? 'night' : 'day']
+}
+
+/** One road strip per step, so an interrupted preview never repeats a pixel
+ * pass when startup, setup or the live race takes over the same materials. */
+export function* prepareEnvironmentBitmapArt(
+  environment: TrackEnvironmentId, night: boolean, surface: SurfaceWeathering = 'none',
+): Generator<void, void, void> {
+  const art = getEnvironmentBitmapArt(environment, night)
+  if (!art) return
+  yield
+  for (const kind of ROAD_TEXTURE_SURFACES) {
+    void art.road[kind]
+    yield
+  }
+  if (surface === 'snow') {
+    getSnowGroundArt(night)
+    yield
+  }
 }
 
 /** Same base repeat phase in every world tile; variation lives in the

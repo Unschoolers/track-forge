@@ -27,12 +27,16 @@ export interface DaylightArt {
   readonly groundDiffuse?: HTMLCanvasElement
 }
 
-export function daylightArt(environment: TrackEnvironmentId, light: HTMLImageElement, strips: HTMLImageElement): DaylightArt {
+export function validateDaylightSheets(light: HTMLImageElement, strips: HTMLImageElement): void {
   const count = Object.keys(INDEX).length
   if (light.naturalWidth !== MASK_WIDTH || light.naturalHeight !== MASK_HEIGHT * count ||
     strips.naturalWidth !== STRIP_WIDTH * count || strips.naturalHeight !== STRIP_HEIGHT) {
     throw new Error('Unexpected daylight material sheet dimensions')
   }
+}
+
+export function daylightArt(environment: TrackEnvironmentId, light: HTMLImageElement, strips: HTMLImageElement): DaylightArt {
+  validateDaylightSheets(light, strips)
   const row = INDEX[environment]
   const shoulder = document.createElement('canvas')
   shoulder.width = STRIP_WIDTH

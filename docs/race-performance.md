@@ -99,6 +99,12 @@ Menu/editor updates remain unchanged. The HUD counts actual race submissions.
 No verifier, gameplay tick, replay or track format changes. The update-only
 prefix mirrors the pinned Phaser Game.step; recheck it on Phaser upgrades.
 
+Home and a paused solo race hold the last submitted frame once the target
+scene is active. Phaser still processes updates, audio, input and scene
+transitions. Resize, context restoration, returning to the foreground,
+changing paused preferences and taking a snapshot can request a fresh
+frame. Nearby's pause menu keeps the shared race live.
+
 Compare 30/60/120 on 60 Hz and 120 Hz Android devices, with the same track,
 quality, weather and inputs; inspect frame interval percentiles and CPU/GPU
 cost. Synthetic pacing tests are not physical-device performance evidence.
@@ -152,12 +158,29 @@ on a fresh installation). The percentage is weighted by startup phase,
 then counts completed atlas tiles and registered pages; it is not an ETA.
 The title action is hidden until completion. Errors retain the retry path.
 
+Shared source images still load and validate at boot for offline use.
+Each selected environment builds its own ground, lighting and road materials
+on demand. The editor, flyover and race share these cached surfaces. The
+immutable ground base and sprite sheet use Phaser textures without retaining
+an additional CPU pixel array for queries.
+
 The race atlas uses one resumable preparation slot per texture manager.
-Startup and race setup's flyover yield between tiles/pages; starting a race
-early finishes the remaining work synchronously, without repainting completed
-tiles. Registered pages survive scene shutdown for a same-geometry and
-lighting restart. Geometry identity, environment or lighting changes retire
-the old slot; its pages are removed after the last scene releases them.
+The flyover prioritizes the atlas at background priority with a 3 ms budget.
+Title loading and local race preload check an 8 ms budget between steps.
+A single tile or texture upload can exceed the budget. During loading,
+the HUD shows the atlas percentage separately from live countdown cues.
+Phaser waits for the remaining work and image files before creating the
+scene. Shutdown cancels outstanding work. Nearby and editor test drives
+retain their original start paths.
+
+If a lighting normal map cannot load after the title is ready, the race
+logs a warning and uses diffuse daylight or the static wet-road finish
+for that run. The next preload retries the missing image. Graphics
+preferences and Content Studio's strict sunlight validation are unchanged.
+
+Registered pages survive scene shutdown for a same-geometry and lighting
+restart. Geometry identity, environment or lighting changes retire the old
+slot. Its pages are removed after the last scene releases them.
 The existing 128 MiB per-atlas page budget and resolution policy are unchanged.
 Do not eagerly bake every saved circuit or both lighting variants.
 
@@ -170,8 +193,11 @@ geometry, obstacle or active-zone change invalidates its work.
 
 Reopening a saved track can return a new array of the same roadside cells.
 All four environments reuse partial or complete road pages when geometry
-identity, lighting, environment, weather surface and the ordered output of
-`roadsideZones` match. Compare position, kind, density and seed for each cell.
+identity, lighting, environment, baked weather effects and the ordered output
+of `roadsideZones` match. Compare position, kind, density and seed for each
+cell. At night flat circuits without painted edge lines share road pages
+between wet and dry weather. Ground texture, bridge tint and reflections
+still follow the selected weather.
 In the two-tile Cityscape and Kids’ Room tests, preparing and reopening the
 track took two tile bakes in total, down from four after a complete preview
 and three after an interrupted preview. A changed roadside retires the old
@@ -310,14 +336,64 @@ runs to compare against the performance targets.
 | `simulationMs` | Time around input preparation and the race session advance, including fixed steps and synchronous subscriber work |
 | `renderSubmissionMs` | Time from Phaser pre-render to post-render, including scene drawing and renderer submission |
 | `cpuFrameMs` | Sum of race update and render submission for each recorded frame; excludes asynchronous GPU execution and work outside these stages |
+| `cpuIntervalMs` | CPU time for the submitted frame plus race updates that ran since the preceding submission |
+| `skippedUpdateCount`, `skippedUpdateMs`, `skippedSimulationMs` | Count and cumulative CPU times for updates without a draw during sampled intervals |
 
 The sampled fields give nearest-rank p50, p95 and p99 in milliseconds.
-`cpuFrameMs` also gives the mean. Rank the paired sums, rather than adding
-independent percentiles; simulation is already included in race update. The
+Both CPU fields also give the mean. Rank the paired sums. Race update
+already includes simulation. In frame diagnostics, `skippedUpdates` aligns
+with `frames`. Each entry is null or a count, update time and simulation
+time in the order given by `skippedUpdateColumns`. The downsampled report's
+`frameSummary` includes totals for all recorded intervals. The
 sample starts after the first running frame and spans five seconds or 2,048
 samples, whichever comes first. Rendering timings are on the WebView thread.
 On physical Android, aim for warm Start → countdown under 500 ms. On a 60 Hz
 device, aim for frame p95 below 20 ms and frame p99 below 33 ms.
+
+## Mobile launch and idle checks, December 2026
+
+Compared with `53f982fae` on the same Windows host using production bundles,
+Chromium 159 with SwiftShader, Pixel 7 emulation at 844 × 390, 1× density,
+Medium graphics, Harbor Grid and four cars. The same seed and two-lap
+normal setup were used for each run.
+
+| Check | Before | After |
+| --- | ---: | ---: |
+| Title ready, median of 6 and 7 fresh contexts respectively | 2,718 ms | 1,989 ms |
+| Longest startup task, median | 419 ms | 262 ms |
+| Immediate night storm Start to countdown, median of 3 | 926 ms | 801 ms |
+| Longest task starting between the tap and first countdown frame, median of 3 | 785 ms | 196 ms |
+| Home draws / clears over 3 s | 181 / 181 | 0 / 0 |
+| Solo pause draws / clears over 3 s, clear day | 1,419 / 129 | 0 / 0 |
+| Solo pause draws / clears over 3 s, night storm | 2,280 / 95 | 0 / 0 |
+
+Three additional fresh runs after the offline fallback and countdown
+handoff changes confirmed a median 1,995 ms to title, 799 ms from Start
+to countdown and a 198 ms longest launch task. The median storm frame
+interval p95 remained 50.1 ms on this software renderer.
+
+Tap Start as soon as the flyover controls appear after changing the
+lighting and weather. Observe browser long tasks alongside
+`startToCountdownMs`. For idle checks, count calls only on the Phaser
+canvas after a one-second settling period. Active race controls recorded
+2,407 daytime and 2,578 storm draw calls in three seconds. After five
+seconds of preview, warm rematch spot checks took 149 ms (day) and 52 ms
+(storm). Physical Android frame pacing, GPU time and power still need
+device measurements.
+
+The HD base and sheet no longer cause 1024² and 1544 × 772 setup readbacks,
+avoiding 8.55 MiB of duplicate RGBA arrays. The separate sun bake still
+reads two images. Daytime ground and road material canvases for a single
+theme represent 6.25 MiB at startup, down from 58 MiB for all variants
+including snow. These are calculated pixel sizes. Source downloads remain
+unchanged and these figures do not measure total memory.
+
+In Node 26.14.0, 100 saved circuits with five scores each plus eight
+official circuits took one storage read per library snapshot instead of
+108. Median time over 11 timed pairs after two warmups fell from 29.11 ms
+to 0.74 ms with in-memory storage. A synthetic 30 FPS cap on a 60 Hz
+clock recorded all 600 ms of assigned simulation work across 150
+intervals, with 150 ms on drawn updates and 450 ms on skipped updates.
 
 ## Sandy Beach terrain culling comparison
 

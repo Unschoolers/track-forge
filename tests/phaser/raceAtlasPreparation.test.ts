@@ -6,6 +6,10 @@ import type { SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { createRaceBitmapAtlas, prepareRaceAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { createRaceBitmapLayers } from '@/presentation/environments/meadowBitmapTiles'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { asTrackId } from '@/domain/model'
+import { createStarterTrack } from '@/domain/track/starterTrack'
+import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 
 const { bake } = vi.hoisted(() => ({ bake: vi.fn(() => document.createElement('canvas')) }))
 vi.mock('@/presentation/environments/meadowBitmapTiles', () => ({
@@ -105,6 +109,35 @@ describe('race atlas preparation', () => {
     }
     expect(bake).toHaveBeenCalledTimes(6)
     expect(textures.create).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['cityscape', 'kids-room'] as const)('keeps the partial flat %s night atlas across rain changes', environment => {
+    const { scene, textures } = fixture()
+    const geometry = buildTrackGeometry({ ...createStarterTrack(asTrackId('flat'), 0), terrain: EMPTY_TERRAIN })
+    const work = prepareRaceAtlas(textures, geometry, true, environment)
+    work.next()
+    work.return()
+    const wet = createRaceBitmapAtlas(scene, geometry, true, environment, { surface: 'wet' })
+    wet?.destroy()
+    const dry = createRaceBitmapAtlas(scene, geometry, true, environment)
+    dry?.destroy()
+    expect(bake).toHaveBeenCalledTimes(2)
+    expect(textures.create).toHaveBeenCalledOnce()
+    expect(textures.remove).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['grass', true, false], ['desert', true, false], ['cityscape', false, false], ['cityscape', true, true],
+  ] as const)('repaints weather-sensitive %s tiles with night=%s and hills=%s', (environment, night, hills) => {
+    const { textures } = fixture()
+    const geometry = buildTrackGeometry({
+      ...createStarterTrack(asTrackId('hill'), 0),
+      terrain: hills ? { ...EMPTY_TERRAIN, cells: [{ column: 0, row: 0, kind: 'hill' }] } : EMPTY_TERRAIN,
+    })
+    Array.from(prepareRaceAtlas(textures, geometry, night, environment))
+    Array.from(prepareRaceAtlas(textures, geometry, night, environment, { surface: 'wet' }))
+    expect(textures.create).toHaveBeenCalledTimes(2)
+    expect(textures.remove).toHaveBeenCalledOnce()
   })
 
   it('retires summer terrain when snow starts and reuses snowy terrain on restart', () => {

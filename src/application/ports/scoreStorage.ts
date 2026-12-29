@@ -21,6 +21,8 @@ export interface ScoreEntry {
 
 export interface ScoreStore {
   forTrack(trackId: TrackId): readonly ScoreEntry[]
+  /** One display snapshot. Missing IDs have no visible scores. Sync uses its own checked reads. */
+  forTracks?(trackIds: readonly TrackId[]): ReadonlyMap<TrackId, readonly ScoreEntry[]>
   record(trackId: TrackId, score: ScoreEntry): boolean
   removeTrack(trackId: TrackId): boolean
 }

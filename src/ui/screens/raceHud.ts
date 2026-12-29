@@ -9,6 +9,7 @@ import { createRaceHudCountdown, createRaceHudCheckpoint, createRaceHudFeedback 
 import { createRaceHudControls, bindRaceHudControls, updateRaceHudControlAvailability, updateRaceHudBoost } from './raceHudControls'
 import { createRaceHudFps } from './raceHudFps'
 import { setDisabledIfChanged } from './raceHudDom'
+import { raceLoadProgress } from '@/presentation/raceLoadProgress'
 
 export interface RaceHudMount {
   readonly element: HTMLElement
@@ -60,6 +61,7 @@ export function createRaceHud(
   document.addEventListener('visibilitychange', onVisibility)
 
   let lastRunId = raceSession.snapshot().runId
+  const progress = raceLoadProgress(raceSession)
   let previousPaused: boolean | undefined
   let previousPhase: RaceSessionSnapshot['telemetry']['phase'] | undefined
   const update = (snapshot: RaceSessionSnapshot): void => {
@@ -85,14 +87,16 @@ export function createRaceHud(
     feedback.updateAnnouncement(snapshot, performance.now(), !checkpoint.element.hidden)
     header.renderRacePosition(snapshot)
     header.renderRaceTiming(snapshot)
-    countdown.update(snapshot)
+    countdown.update(snapshot, progress.current)
   }
+  const stopProgress = progress.subscribe(() => countdown.update(raceSession.snapshot(), progress.current))
   update(raceSession.snapshot())
   let unsubscribe: Unsubscribe | undefined = raceSession.subscribe(update)
 
   return {
     element: screen,
     destroy() {
+      stopProgress()
       unsubscribe?.()
       unsubscribe = undefined
       fps.destroy()

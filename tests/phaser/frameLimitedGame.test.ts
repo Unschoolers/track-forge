@@ -10,13 +10,19 @@ vi.mock('phaser', () => ({
       isPaused = false
       loop = { rawDelta: 1000 / 120 }
       events = { emit: (event: string) => trace.push(event) }
-      scene = { update: () => trace.push('update') }
+      renderer = { snapshotState: { callback: undefined } }
+      scene = {
+        isActive: vi.fn(() => true),
+        isProcessing: false,
+        update: () => { this.scene.isProcessing = true; trace.push('update') },
+      }
       step() {
         if (this.isPaused) return
         this.events.emit('pre')
         this.events.emit('step')
         this.scene.update()
         this.events.emit('post')
+        this.scene.isProcessing = false
         trace.push('draw')
       }
       destroy() { trace.push('destroy') }
@@ -39,6 +45,7 @@ describe('render-only Phaser frame limiting', () => {
         const time = frame * 1000 / 120
         const start = trace.length
         game.step(time, 16)
+        expect(game.scene.isProcessing).toBe(false)
         const steps = trace.slice(start)
         expect(steps.slice(0, 4)).toEqual(['pre', 'step', 'update', 'post'])
         if (game.presentationSeconds !== undefined) {
@@ -51,6 +58,48 @@ describe('render-only Phaser frame limiting', () => {
       expect(trace.filter(event => event === 'update')).toHaveLength(120)
       expect(deltas.slice(1).every(delta => Math.abs(delta - 1 / limit) < 0.000001)).toBe(true)
     } finally { unsubscribe() }
+  })
+
+  it.each(['BootScene', 'RaceScene'] as const)('holds one ready %s frame but keeps input, audio and updates alive', scene => {
+    trace.length = 0
+    const game = new FrameLimitedGame()
+    const limit = scene === 'RaceScene' ? 30 : undefined
+    game.configureRaceRendering(limit, false, true, scene)
+    vi.mocked(game.scene.isActive).mockReturnValueOnce(false)
+    game.step(0, 8) // Still loading
+    game.step(8, 8) // First fully prepared frame
+    expect(trace.filter(event => event === 'draw')).toHaveLength(2)
+    game.configureRaceRendering(limit, false, false, scene)
+    trace.length = 0
+    for (let frame = 2; frame < 120; frame++) {
+      game.step(frame * 8, 8)
+      expect(game.presentationSeconds).toBeUndefined()
+      expect(game.scene.isProcessing).toBe(false)
+    }
+    expect(trace).toEqual(Array.from({ length: 118 }, () => ['pre', 'step', 'update', 'post']).flat())
+    game.requestRedraw()
+    game.step(960, 8)
+    game.step(968, 8)
+    expect(trace.filter(event => event === 'draw')).toHaveLength(1)
+    game.configureRaceRendering(limit, false)
+    game.step(976, 8)
+    expect(game.presentationSeconds).toBeCloseTo(1 / 120)
+    expect(trace.filter(event => event === 'draw')).toHaveLength(2)
+  })
+
+  it('honors pending renderer snapshots and redraw requests made during a held scene update', () => {
+    trace.length = 0
+    const game = new FrameLimitedGame()
+    game.configureRaceRendering(undefined, false, true, 'BootScene')
+    game.step(0, 8)
+    vi.spyOn(game.scene, 'update').mockImplementationOnce(() => game.requestRedraw())
+    game.step(8, 8)
+    game.step(16, 8)
+    game.step(24, 8)
+    expect(trace.filter(event => event === 'draw')).toHaveLength(2)
+    game.renderer.snapshotState.callback = vi.fn()
+    game.step(32, 8)
+    expect(trace.filter(event => event === 'draw')).toHaveLength(3)
   })
 
   it('applies changes immediately, restores ordinary menu rendering and honors pause/destroy', () => {

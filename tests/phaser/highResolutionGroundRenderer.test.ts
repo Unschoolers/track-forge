@@ -77,23 +77,28 @@ describe('race ground texture sheet', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never)
     const registered = new Set<string>()
     const base = document.createElement('canvas')
+    base.width = base.height = 1024
     vi.mocked(getEnvironmentBitmapArt).mockReturnValue({ highResolutionGround: base } as EnvironmentBitmapArt)
     const art = document.createElement('canvas')
     art.width = art.height = 384
     vi.mocked(getEnvironmentTileImage).mockReturnValue(art)
-    const texture = { has: () => true } as unknown as Phaser.Textures.Texture
-    const addCanvas = vi.fn((key: string, _canvas: HTMLCanvasElement) => { registered.add(key); return texture })
+    const add = vi.fn(() => ({ source: {} }))
+    const texture = { has: () => true, add }
+    const create = vi.fn((key: string, _canvas: HTMLCanvasElement) => { registered.add(key); return texture })
+    const addCanvas = vi.fn((key: string) => { registered.add(key); return texture })
     const addSpriteSheet = vi.fn(() => texture)
     const remove = vi.fn((key: string) => registered.delete(key))
-    const textures = { exists: (key: string) => registered.has(key), addCanvas, addSpriteSheet, remove } as unknown as GroundAtlasTextures
-    return { textures, addCanvas, addSpriteSheet, drawImage, remove }
+    const textures = { exists: (key: string) => registered.has(key), create, addCanvas, addSpriteSheet, remove } as unknown as GroundAtlasTextures
+    return { textures, create, add, addCanvas, addSpriteSheet, drawImage, remove }
   }
 
   it('slices all eight padded variants and draws the prepared frames in tile order on a separate layer', () => {
-    const { textures, addCanvas, addSpriteSheet, drawImage } = fixture()
+    const { textures, create, add, addCanvas, addSpriteSheet, drawImage } = fixture()
     expect(Array.from(prepareGroundAtlas(textures, 'grass', false))).toHaveLength(8)
-    expect(addCanvas).toHaveBeenCalledTimes(2)
-    const [key, sheet] = addCanvas.mock.calls[1] ?? []
+    expect(addCanvas).not.toHaveBeenCalled()
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(add).toHaveBeenCalledExactlyOnceWith('__BASE', 0, 0, 0, 1024, 1024)
+    const [key, sheet] = create.mock.calls[1] ?? []
     expect(sheet).toMatchObject({ width: 1544, height: 772 })
     expect(drawImage).toHaveBeenCalledWith(expect.anything(), 1159, 387, 384, 384)
     expect(addSpriteSheet).toHaveBeenCalledWith('', expect.anything(), {
@@ -112,7 +117,8 @@ describe('race ground texture sheet', () => {
     renderer.render(view, false)
     expect(frames).toEqual(visibleGroundTilesForViewport(view).map(tile => String((tile.y & 1) * 4 + (tile.x & 3))))
     expect(frames.length).toBeGreaterThan(1)
-    expect(addCanvas).toHaveBeenCalledTimes(2)
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(addCanvas).not.toHaveBeenCalled()
     expect(addSpriteSheet).toHaveBeenCalledOnce()
     renderer.destroy()
     expect(Array.from(prepareGroundAtlas(textures, 'grass', false))).toHaveLength(0)
@@ -159,17 +165,28 @@ describe('race ground texture sheet', () => {
   })
 
   it('replaces the cached sheet when switching environments and keeps an interrupted bake private', () => {
-    const { textures, addCanvas, remove } = fixture()
+    const { textures, create, addCanvas, remove } = fixture()
     const partial = prepareGroundAtlas(textures, 'grass', false, true)
     partial.next()
     partial.return('cancelled')
     expect(addCanvas).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
     for (const environment of ['grass', 'desert', 'cityscape', 'kids-room', 'grass'] as const) {
       expect(Array.from(prepareGroundAtlas(textures, environment, false, true))).toHaveLength(8)
       expect(getEnvironmentTileImage).toHaveBeenLastCalledWith(environment, 7, false, false)
     }
-    expect(addCanvas).toHaveBeenCalledTimes(5)
+    expect(create).toHaveBeenCalledTimes(5)
+    expect(addCanvas).not.toHaveBeenCalled()
     expect(remove).toHaveBeenCalledTimes(4)
+  })
+
+  it('releases a base that failed to bind and retries before preparing the sheet', () => {
+    const { textures, add, remove } = fixture()
+    add.mockImplementationOnce(() => { throw new Error('Base registration failed') })
+    expect(() => Array.from(prepareGroundAtlas(textures, 'grass', true))).toThrow('Base registration failed')
+    expect(remove).toHaveBeenCalledExactlyOnceWith('trackforge-grass-hd-base-night')
+    expect(Array.from(prepareGroundAtlas(textures, 'grass', true))).toHaveLength(8)
+    expect(add).toHaveBeenCalledTimes(2)
   })
 
   it('retries failed frame registration and keeps low-quality and night artwork separate', () => {

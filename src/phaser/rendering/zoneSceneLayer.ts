@@ -107,6 +107,7 @@ function* advancePreview(scene: ZoneScene, job: ZoneBake) {
 
 function zoneBake(scene: ZoneScene, source: RaceZoneSource) {
   const old = previews.get(scene)
+  if (old && matches(old, source)) return old
   if (old) discardPreview(scene, old)
   const renderer = new SceneryZoneRenderer(scene)
   const job: ZoneBake = { ...source, renderer, work: bakeZones(renderer, source) }
@@ -142,7 +143,7 @@ export function raceZones(scene: ZoneScene, track: Track, geometry: TrackGeometr
     return
   }
   const source = { track, geometry, night, animate }
-  const job = current && matches(current, source) ? current : zoneBake(scene, source)
+  const job = zoneBake(scene, source)
   for (const _step of advancePreview(scene, job)) { /* Finish only missing work. */ }
   previews.delete(scene)
   return job.ready ? job.renderer : undefined

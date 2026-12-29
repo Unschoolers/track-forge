@@ -19,6 +19,7 @@ vi.mock('@/presentation/environments/groundCellArt', () => ({
 }))
 vi.mock('@/presentation/environments/groundPaintLayer', () => ({ repaintGroundPaintTile: vi.fn() }))
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
+  prepareEnvironmentBitmapArt: function* () {},
   getEnvironmentBitmapArt: () => ({ highResolutionGround: document.createElement('canvas') }),
 }))
 
@@ -43,7 +44,7 @@ function fixture() {
     return context
   })
   const pages = new Set<string>()
-  const sheet = { has: () => true }
+  const sheet = { has: () => true, add: vi.fn(() => ({ source: {} })) }
   const upload = vi.fn((key: string) => { pages.add(key); return sheet })
   const textures = {
     addCanvas: vi.fn((key: string) => { pages.add(key); return sheet }),
@@ -77,10 +78,11 @@ describe('immutable painted race ground', () => {
     expect(sprite.setDepth).toHaveBeenCalledWith(WORLD_RENDER_DEPTH.ground)
     expect(sprite.setDisplaySize).toHaveBeenCalledWith(256, 256)
     expect(sprite).toMatchObject({ x: -256, y: 0 })
-    const paintedPage = upload.mock.calls[1]?.[0]
+    const [baseTexture, variantPage, paintedPage] = upload.mock.calls.map(([key]) => key)
+    expect(baseTexture).toBe('trackforge-grass-hd-base-day')
     expect(sprite.setTexture).toHaveBeenLastCalledWith(paintedPage, '0')
     renderer.render({ ...view, centerX: 128 }, false, 'grass', false, paint)
-    expect(sprite.setTexture).toHaveBeenLastCalledWith(upload.mock.calls[0]?.[0], '0')
+    expect(sprite.setTexture).toHaveBeenLastCalledWith(variantPage, '0')
     renderer.render({ ...view, centerX: 1152 }, false, 'grass', false, paint)
     expect(sprite.setTexture).toHaveBeenLastCalledWith(paintedPage, '1')
     for (let i = 0; i < 100; i++) renderer.render({ ...view, centerX: i * 12, rotation: i / 10 }, false, 'grass', false, paint)
@@ -89,8 +91,9 @@ describe('immutable painted race ground', () => {
     expect(base.visible).toBe(sprite.visible)
     expect(repaintGroundPaintTile).toHaveBeenCalledTimes(paint.length)
     expect(repaintGroundPaintTile).toHaveBeenCalledWith(expect.anything(), { chunk: paint[1], paint, night: false, wet: true, environment: 'grass' })
-    expect(upload).toHaveBeenCalledTimes(2)
-    expect(textures.addCanvas).toHaveBeenCalledTimes(1)
+    expect(upload).toHaveBeenCalledTimes(3)
+    expect(textures.addSpriteSheet).toHaveBeenCalledTimes(2)
+    expect(textures.addCanvas).not.toHaveBeenCalled()
     renderer.destroy()
     expect(pages).toEqual(new Set(['trackforge-grass-hd-base-day']))
   })
@@ -140,7 +143,7 @@ function schedulePreview(completed: boolean) {
 describe('paint preview ownership', () => {
   it.each([true, false])('releases the uploaded pages when setup closes (completed=%s)', completed => {
     const { cancel, queue, pages, upload } = schedulePreview(completed)
-    expect(upload).toHaveBeenCalledTimes(completed ? 2 : 1)
+    expect(upload).toHaveBeenCalledTimes(completed ? 3 : 2)
     cancel()
     queue.shift()?.()
     expect(pages).toEqual(new Set(['trackforge-grass-hd-base-day']))
@@ -158,7 +161,7 @@ describe('paint preview ownership', () => {
     preparation.handoff()
     cancel()
     renderer.render(view, false, 'grass', false, paint)
-    expect(upload).toHaveBeenCalledTimes(2)
+    expect(upload).toHaveBeenCalledTimes(3)
     expect(createGroundCellArt).toHaveBeenCalledTimes(1)
     renderer.destroy()
     expect(pages.size).toBe(1)

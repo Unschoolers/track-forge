@@ -36,6 +36,25 @@ describe('race sun', () => {
     expect(raceSunConfig('?qa&raceSun=1&sunSelfShadow=1', false, false)?.selfShadow).toBe(true)
   })
 
+  it('allows local play without a missing normal map and keeps strict preview validation', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const enable = vi.fn()
+    const scene = {
+      textures: { exists: (key: string) => key !== 'race-sun-normal-ground' },
+      load: { image: vi.fn() }, lights: { enable },
+    }
+    const sun = new RaceSun(scene as unknown as Phaser.Scene, 'grass', { ...RACE_SUN_DEFAULTS, selfShadow: false })
+    try {
+      sun.preload()
+      expect(sun.startIfReady([])).toBeUndefined()
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('race-sun-normal-ground'))
+      expect(enable).not.toHaveBeenCalled()
+      expect(() => sun.start([])).toThrow('Missing race sun normal map')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('bounds tuning parameters and handles malformed values', () => {
     expect(raceSunConfig('?qa&raceSun=1&sunAngle=90&sunIntensity=99&sunAmbient=-4', false, false))
       .toEqual({ angle: Math.PI / 2, intensity: 4, ambient: .1, selfShadow: false })
