@@ -11,15 +11,19 @@ async function storagePage(page) {
   await page.goto('/storage-regression')
 }
 
-test('stores versioned scenery rows and restores both environment layers after reload', async ({ page }) => {
+test('stores versioned scenery rows and restores all four environment layers after reload', async ({ page }) => {
+  const layers = [['forest', 'B'], ['city-park', 'R'], ['desert-strip', 'v'], ['kids-crafts', 'Z']]
   await storagePage(page)
-  const saved = await page.evaluate(async () => {
+  const saved = await page.evaluate(async layers => {
     const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
     const { splitStage } = await import('/tests/fixtures/splitStage.ts')
     const { zoneLayer } = await import('/tests/fixtures/sceneryZoneLayers.ts')
+    const { PAINT_SAMPLES } = await import('/src/domain/track/texturePaint.ts')
     const repository = await IndexedDbTrackRepository.open()
-    const track = { ...splitStage(), sceneryZones: zoneLayer('forest'),
-      cityscapeAppearance: { sceneryZones: zoneLayer('city-park') } }
+    const [meadow, cityscapeAppearance, desertAppearance, kidsRoomAppearance] = layers.map(([kind, sample], x) => ({
+      sceneryZones: zoneLayer(kind), texturePaint: [{ x, y: 0, data: sample.repeat(PAINT_SAMPLES) }],
+    }))
+    const track = { ...splitStage(), environmentId: 'kids-room', ...meadow, cityscapeAppearance, desertAppearance, kidsRoomAppearance }
     const success = await repository.save(track)
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open('trackforge-track-library', 1)
@@ -32,21 +36,25 @@ test('stores versioned scenery rows and restores both environment layers after r
       request.onerror = () => reject(request.error)
     })
     db.close()
-    return { success, road: stored.roadLayout.version, meadow: stored.sceneryZones.version,
-      city: stored.cityscapeAppearance.sceneryZones.version }
-  })
-  expect(saved).toEqual({ success: true, road: 1, meadow: 1, city: 1 })
+    const appearances = [stored, stored.cityscapeAppearance, stored.desertAppearance, stored.kidsRoomAppearance]
+    return { success, road: stored.roadLayout.version, versions: appearances.map(appearance => appearance.sceneryZones.version) }
+  }, layers)
+  expect(saved).toEqual({ success: true, road: 1, versions: [1, 1, 1, 1] })
   await page.reload()
-  const restored = await page.evaluate(async () => {
+  const restored = await page.evaluate(async layers => {
     const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
     const { splitStage } = await import('/tests/fixtures/splitStage.ts')
-    const { LARGE_ZONE_LAYER_CELLS } = await import('/tests/fixtures/sceneryZoneLayers.ts')
+    const { zoneLayer } = await import('/tests/fixtures/sceneryZoneLayers.ts')
+    const { PAINT_SAMPLES } = await import('/src/domain/track/texturePaint.ts')
     const track = (await IndexedDbTrackRepository.open()).find(splitStage().id)
-    return track?.sceneryZones?.length === LARGE_ZONE_LAYER_CELLS &&
-      track?.cityscapeAppearance?.sceneryZones?.length === LARGE_ZONE_LAYER_CELLS &&
-      track.sceneryZones.at(-1)?.kind === 'forest' && track.cityscapeAppearance.sceneryZones.at(-1)?.kind === 'city-park'
-  })
-  expect(restored).toBe(true)
+    const appearances = [track, track?.cityscapeAppearance, track?.desertAppearance, track?.kidsRoomAppearance]
+    return { environmentId: track?.environmentId, layers: layers.map(([kind, sample], x) => ({
+      kind,
+      zonesMatch: JSON.stringify(appearances[x]?.sceneryZones) === JSON.stringify(zoneLayer(kind)),
+      paintMatches: JSON.stringify(appearances[x]?.texturePaint) === JSON.stringify([{ x, y: 0, data: sample.repeat(PAINT_SAMPLES) }]),
+    })) }
+  }, layers)
+  expect(restored).toEqual({ environmentId: 'kids-room', layers: layers.map(([kind]) => ({ kind, zonesMatch: true, paintMatches: true })) })
 })
 
 test('migrates large legacy tracks, exceeds the old quota and preserves committed records on reload', async ({ page }) => {

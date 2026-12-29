@@ -9,9 +9,8 @@ import type { TrackCrossing } from '@/domain/track/crossings'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { button, element } from '@/ui/dom'
 import { getTrackEnvironment } from '@/presentation/environments'
-import { resolvedSceneryVariant, sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
-import { propOrientation, usesMirroredSide } from '@/presentation/environments/sceneryOrientation'
-import { isOverheadCityProp } from '@/presentation/environments/sceneryView'
+import { resolvedSceneryVariant } from '@/presentation/environments/sceneryBitmapArt'
+import { propOrientation } from '@/presentation/environments/sceneryOrientation'
 import { sceneryFacing, sceneryAppearance, sceneryVariants } from './sceneryVariants'
 import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
 
@@ -90,10 +89,10 @@ function sceneryPanel(state: AppSnapshot, actions: SelectionActions, target: Sce
   const options = element('div', 'scenery-adjustments')
   header.append(inspectorTitle(state, item, target.index, actions.edit))
   const prop = 'kind' in item ? item : undefined
-  const orientation = prop && propOrientation(prop, sceneryPropSpriteKind(prop))
-  if (prop && orientation?.upright) {
-    if (!usesMirroredSide(prop.kind, prop.facing)) header.append(flipControl(transform, orientation.mirrored, commit))
-    if (!isDirectionalPropKind(prop.kind)) panel.dataset.layout = 'scenery-upright'
+  const orientation = prop && propOrientation(prop)
+  if (orientation?.upright) {
+    header.append(flipControl(transform, orientation.mirrored, commit))
+    panel.dataset.layout = 'scenery-upright'
   } else {
     options.append(rotationControl(target, angle, rotation => commit({ ...transform, rotation }), actions.previewSceneryRotation))
   }
@@ -121,7 +120,7 @@ function addSceneryFacing(
   prop: SceneryProp, { facing, ...transform }: SceneryTransform, commit: (transform: SceneryTransform) => void,
 ): void {
   if (!isDirectionalPropKind(prop.kind)) return
-  if (isOverheadCityProp(prop.kind)) panel.dataset.layout = 'scenery-roof'
+  panel.dataset.layout = 'scenery-roof'
   options.append(sceneryFacing(prop.kind, facing, direction => commit({
     ...transform, ...(direction ? { facing: direction } : {}),
   })))

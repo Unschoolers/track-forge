@@ -225,16 +225,16 @@ export class SceneryZoneRenderer {
     this.renderedWindow = window
   }
 
-  /** Keep padded tiles bound for turns, but submit only visible sprites. */
-  cull(visible: (bounds: WorldBounds) => boolean): void {
-    for (const { bounds, image } of this.activeChunks) {
+  /** Keep padded chunks bound so a turn can reveal them without any uploads. */
+  cullChunks(inView: (bounds: WorldBounds) => boolean): void {
+    for (const { image, bounds } of this.activeChunks) {
       if (!image) continue
-      const inView = visible(bounds)
-      if (image.visible !== inView) image.setVisible(inView)
+      const visible = inView(bounds)
+      if (image.visible !== visible) image.setVisible(visible)
     }
-    for (const { bounds, image } of this.animations.values()) {
-      const inView = visible(bounds)
-      if (image.visible !== inView) image.setVisible(inView)
+    for (const { image, bounds } of this.animations.values()) {
+      const visible = inView(bounds)
+      if (image.visible !== visible) image.setVisible(visible)
     }
   }
 

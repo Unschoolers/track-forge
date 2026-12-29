@@ -2,7 +2,8 @@ import { DESERT_SHEETS, OUTPOST_PALETTE, outpostPigment, paintOutpost } from '@/
 import { DISTRICT_FINISHES } from '@/presentation/environments/districtCatalog'
 import { districtPigment, paintDistrictPixels } from '@/presentation/environments/districtPaint'
 import { CITY_SHEETS, type CitySheetFeature } from '@/presentation/environments/districtSheet'
-import { SCENERY_ATLASES, SCENERY_SPRITE_SIZE, WOODLAND_ATLAS } from '@/presentation/environments/sceneryBitmapArt'
+import { paintPlushPixels, PLUSH_FINISHES, plushFinishName } from '@/presentation/environments/kidsRoom/plushPaint'
+import { BEDROOM_ATLAS, PLUSH_ATLAS, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, WOODLAND_ATLAS } from '@/presentation/environments/sceneryBitmapArt'
 import { HALF_SCALE, type NormalPolicy } from './normalCheck'
 import type { PaintPolicy } from './paintCheck'
 
@@ -47,6 +48,7 @@ const fixedTerrain = [
   ]),
   ...fixedFiles(['meadow/dry-grass', 'meadow/gravel', 'meadow/soil', 'cityscape/brick-paving', 'cityscape/concrete', 'cityscape/service-asphalt'], HALF),
   ...fixedFiles(['desert/sandstone', 'desert/oasis', 'desert/terrazzo'], HALF),
+  ...fixedFiles(['kids-room/hardwood', 'kids-room/knitted-wool', 'kids-room/quilt'], HALF, { columns: 1, rows: 1, cell: 512 }),
   ...fixedFiles(['shoulders'], HALF, { columns: 8, rows: 1 }, true),
   ...fixedFiles(['meadow/patches', 'meadow/materials', 'terrain/bridges', 'terrain/patches'], FULL, FOUR, true),
   ...fixedFiles(['terrain/slopes', 'terrain/summits'], HALF, FOUR, true),
@@ -56,7 +58,7 @@ const fixedTerrain = [
 ]
 
 const spritePolicies = {
-  grass: FIXED, cityscape: FIXED, shared: FIXED, desert: FIXED, 'kids-room': FIXED, 'toy-views': FIXED, 'block-views': FIXED,
+  grass: FIXED, cityscape: FIXED, shared: FIXED, desert: FIXED, 'kids-room': FIXED,
 } satisfies Record<(typeof SCENERY_ATLASES)[number]['id'], PaintPolicy>
 
 // Archived directional views still live in the art pipeline.
@@ -67,12 +69,24 @@ const fixedScenery: PaintAsset[] = [
     path: `scenery/${id}.webp`, baked: url, normal: HALF, policy: spritePolicies[id],
     grid: { cell: SCENERY_SPRITE_SIZE, columns, rows: Math.ceil(kinds.length / columns) },
   })),
+  ...[WOODLAND_ATLAS, BEDROOM_ATLAS].map(({ id, url, columns, rows }) => ({
+    path: `scenery/${id}.webp`, baked: url, normal: HALF, policy: FIXED,
+    grid: { columns, rows, cell: SCENERY_SPRITE_SIZE },
+  })),
   ...[DESERT_SHEETS.habitat, DESERT_SHEETS.strip].map(sheet => ({
     path: `scenery/${sheet.id}.webp`, baked: sheet.url, grid: sheet, policy: FIXED, normal: HALF,
   })),
-  { path: `scenery/${WOODLAND_ATLAS.id}.webp`, baked: WOODLAND_ATLAS.url, normal: HALF, policy: FIXED,
-    grid: { ...WOODLAND_ATLAS, cell: SCENERY_SPRITE_SIZE } },
 ]
+
+const plush: PaintAsset = {
+  feature: 'kids-teddy', path: `scenery/${PLUSH_ATLAS.id}.webp`, baked: PLUSH_ATLAS.url, normal: HALF,
+  grid: { columns: PLUSH_ATLAS.columns, rows: PLUSH_ATLAS.rows, cell: SCENERY_SPRITE_SIZE },
+  policy: {
+    mode: 'magenta', finishCount: PLUSH_FINISHES,
+    name: (_variant, finish) => plushFinishName(finish),
+    apply: (pixels, _variant, finish) => paintPlushPixels(pixels, finish),
+  },
+}
 
 function district(feature: CitySheetFeature): PaintAsset {
   const sheet = CITY_SHEETS[feature]
@@ -104,5 +118,5 @@ const outposts: PaintAsset = {
   },
 }
 
-export const PAINT_ASSETS: readonly PaintAsset[] = [...fixedTerrain, ...fixedScenery, ...Object.values(districtAssets), outposts]
+export const PAINT_ASSETS: readonly PaintAsset[] = [...fixedTerrain, ...fixedScenery, plush, ...Object.values(districtAssets), outposts]
 export const PAINT_FEATURES = new Set(PAINT_ASSETS.flatMap(asset => asset.feature ? [asset.feature] : []))

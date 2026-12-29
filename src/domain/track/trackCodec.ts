@@ -444,12 +444,14 @@ export function withTrackAppearance(track: Track, source: unknown): Track {
   const meadow = decodeEnvironmentAppearance(raw, 'grass')
   const cityscapeAppearance = decodeEnvironmentAppearance(raw?.cityscapeAppearance, 'cityscape')
   const desertAppearance = decodeEnvironmentAppearance(raw?.desertAppearance, 'desert')
-  if (!meadow && !cityscapeAppearance && !desertAppearance) return styled
+  const kidsRoomAppearance = decodeEnvironmentAppearance(raw?.kidsRoomAppearance, 'kids-room')
+  if (!meadow && !cityscapeAppearance && !desertAppearance && !kidsRoomAppearance) return styled
   return {
     ...styled,
     ...meadow,
     ...(cityscapeAppearance ? { cityscapeAppearance } : {}),
     ...(desertAppearance ? { desertAppearance } : {}),
+    ...(kidsRoomAppearance ? { kidsRoomAppearance } : {}),
   }
 }
 

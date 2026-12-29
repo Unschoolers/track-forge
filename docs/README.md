@@ -28,7 +28,7 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [Race performance](race-performance.md) | Repeatable Chromium/Android measurements |
 | [Race weather](race-weather.md) | Independent weather selection, reusable profiles, storm rendering and compatibility |
 | [Night presentation](night-presentation.md) | Preview/race lighting parity and rendering budget |
-| [Kids' Room environment](kids-room-environment.md) | Toy props, carpet hills, juice spills and visual-only road skins |
+| [Kids' Room environment](kids-room-environment.md) | Texture brushes, toy zones, glow-in-the-dark stars, notebook hills and adaptive roads |
 | [Environment authoring](environment-authoring.md) | Per-theme paint and zone contracts, synthetic courses, art checks and day/night reviews |
 | [Environment material presentation](environment-materials.md) | Ground, road and terrain styling, visual parity, caching, and performance limits |
 | [World normal-map coverage](normal-map-coverage.md) | Runtime bindings, unpaired artwork and stale prop layouts |

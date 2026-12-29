@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { CITY_SHEETS } from '@/presentation/environments/districtSheet'
 import { DISTRICT_FINISHES } from '@/presentation/environments/districtCatalog'
+import { PLUSH_FINISHES } from '@/presentation/environments/kidsRoom/plushPaint'
 import { inventoryIssues, staleBakes } from '../../qa/visual/paintInventory'
 import { PAINT_ASSETS, PAINT_FEATURES } from '../../qa/visual/paintCatalog'
 
@@ -17,8 +18,12 @@ it('rejects missing declarations and duplicate registrations', () => {
   expect(inventoryIssues([...PAINT_ASSETS, ...PAINT_ASSETS.slice(0, 1)]).join()).toContain('duplicate asset')
 })
 
-it('keeps all district sheets paintable and hand-placed props and woodland fixed', () => {
+it('keeps district and plush sheets paintable and hand-placed props and woodland fixed', () => {
   for (const feature of Object.keys(CITY_SHEETS)) expect(PAINT_FEATURES.has(feature), feature).toBe(true)
+  expect(PAINT_ASSETS.find(asset => asset.path === 'scenery/plush.webp')).toMatchObject({
+    feature: 'kids-teddy', policy: { mode: 'magenta', finishCount: PLUSH_FINISHES },
+    grid: { columns: 4, rows: 1, cell: 256 }, normal: { kind: 'height', scale: .5 },
+  })
   for (const asset of PAINT_ASSETS) {
     if (asset.feature) {
       expect(asset.policy.mode).toBe('magenta')

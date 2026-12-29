@@ -8,7 +8,7 @@ import { buildRoadRibbonQuads } from '@/presentation/environments/roadRibbonQuad
 import { indexBitmapItems, roadBitmapTransform } from '@/presentation/environments/meadowBitmapTiles'
 import { buildRoadTextureStrip, ROAD_TEXTURE_VARIANTS, roadTextureRepeat, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES, validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
 import * as bitmapArt from '@/presentation/environments/meadowBitmapArt'
-import { createEditorRoadBitmapLayers, createRaceBitmapLayers } from '@/presentation/environments/meadowBitmapTiles'
+import { createEditorRoadBitmapLayers, createKidsRoomFlyoverRoadTiles, createRaceBitmapLayers } from '@/presentation/environments/meadowBitmapTiles'
 import { circuitEdgePaintColor } from '@/presentation/environments/circuitEdgePaint'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -19,8 +19,13 @@ function recordingRoadCanvas() {
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 1,
+    globalCompositeOperation: 'source-over',
+    globalAlpha: 1,
     scale: vi.fn(), translate: vi.fn(), save: vi.fn(), restore: vi.fn(),
     createPattern: () => pattern,
+    createLinearGradient: () => ({ addColorStop: vi.fn() }),
+    clip: vi.fn(), drawImage: vi.fn(), clearRect: vi.fn(),
+    fillRect() { commands.push(['fillRect', this.globalCompositeOperation, this.globalAlpha]) },
     beginPath: () => commands.push(['begin']),
     moveTo: (x: number, y: number) => commands.push(['move', x, y]),
     lineTo: (x: number, y: number) => commands.push(['line', x, y]),
@@ -30,7 +35,7 @@ function recordingRoadCanvas() {
   }
   const canvas = document.createElement('canvas')
   Object.defineProperty(canvas, 'getContext', { value: () => ctx })
-  return { canvas, context: requireFixture(canvas.getContext('2d')), commands }
+  return { canvas, context: requireFixture(canvas.getContext('2d')), commands, ctx }
 }
 
 describe('shared editor and race road painting', () => {
@@ -48,19 +53,24 @@ describe('shared editor and race road painting', () => {
         points: [{ x: 80, y, surface: 'street' }, { x: 180, y, surface: 'street' }],
         terrain: EMPTY_TERRAIN,
       })
-      const canvas = document.createElement('canvas')
-      canvas.width = 256
-      canvas.height = 768
+      const swatch = () => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 256
+        canvas.height = 768
+        return canvas
+      }
       const art = vi.spyOn(bitmapArt, 'getEnvironmentBitmapArt').mockReturnValue({
-        road: { street: canvas, dirt: canvas, ice: canvas },
+        road: { street: swatch(), dirt: swatch(), ice: swatch() },
       } as bitmapArt.EnvironmentBitmapArt)
       const editorCanvas = recordingRoadCanvas()
       const raceCanvas = recordingRoadCanvas()
-      const create = vi.spyOn(bitmapArt, 'createArtCanvas')
-        .mockReturnValueOnce(editorCanvas).mockReturnValueOnce(raceCanvas)
+      const flyoverCanvas = recordingRoadCanvas()
+      const create = vi.spyOn(bitmapArt, 'createArtCanvas').mockImplementation(recordingRoadCanvas)
       try {
         const editor = requireFixture(createEditorRoadBitmapLayers(geometry, night, environment, 'local-ground', zones))
         const race = requireFixture(createRaceBitmapLayers(geometry, night, environment, 'none', zones))
+        const flyover = environment === 'kids-room' ? requireFixture(createKidsRoomFlyoverRoadTiles(geometry, night)) : undefined
+        create.mockReturnValueOnce(editorCanvas).mockReturnValueOnce(raceCanvas).mockReturnValueOnce(flyoverCanvas)
         const tile = requireFixture(editor.road.all().find(item => item.x === 0 && item.y === Number(night)))
         editor.road.bake(tile, 256)
         race.road.bake(tile, 256)
@@ -69,6 +79,12 @@ describe('shared editor and race road painting', () => {
         expect(editorCanvas.commands.some(([kind]) => kind === 'pattern')).toBe(true)
         expect(editorCanvas.commands.some(([kind, fill]) => kind === 'fill' && fill === circuitEdgePaintColor(false)))
           .toBe(environment === 'grass' || environment === 'desert')
+        if (flyover) {
+          flyover.bake(tile, 256)
+          expect(flyoverCanvas.commands).toEqual(raceCanvas.commands)
+          expect(editorCanvas.ctx.clearRect).toHaveBeenCalled()
+          expect(editorCanvas.commands.some(([kind, composite]) => kind === 'fillRect' && composite === 'lighter')).toBe(true)
+        }
       } finally {
         create.mockRestore()
         art.mockRestore()

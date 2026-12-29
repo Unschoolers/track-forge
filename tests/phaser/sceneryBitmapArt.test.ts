@@ -2,7 +2,7 @@
 import { registerAtlasFrames, registerSceneryAtlas, snowSceneryTransform } from '@/phaser/rendering/sceneryAtlasTexture'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Phaser from 'phaser'
-import { DIRECTIONAL_PROP_KINDS, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
 import { TREE_SEASONS } from '@/domain/track/treeSeason'
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
@@ -67,14 +67,9 @@ describe('generated scenery artwork', () => {
     expect(kinds).toHaveLength(18)
     const frames = SCENERY_ATLASES.flatMap(atlas => [...atlas.kinds])
     expect(SCENERY_SPRITE_SIZE).toBe(256)
-    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8, 4, 4])
-    const directional = DIRECTIONAL_PROP_KINDS.filter(kind => kind.startsWith('kids-')).flatMap(kind => {
-      const views = ['rear', 'side']
-      if (kind === 'kids-blocks') views.push('east')
-      return views.flatMap(view => SCENERY_VARIANTS.map(variant => `${kind}-${view}-${variant}`))
-    })
+    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8])
     expect(new Set(frames).size).toBe(frames.length)
-    expect(frames).toEqual([...kinds.flatMap(kind => [kind, `${kind}-2`, `${kind}-3`, `${kind}-4`]), ...Object.values(treeVariants).flat(), ...directional])
+    expect(frames).toEqual([...kinds.flatMap(kind => [kind, `${kind}-2`, `${kind}-3`, `${kind}-4`]), ...Object.values(treeVariants).flat()])
     expect(treeSpriteKind(undefined)).toBe('tree')
     expect(treeSpriteKind('summer')).toBe('tree')
     expect(treeSpriteKind('winter')).toBe('tree-winter')
@@ -100,19 +95,12 @@ describe('generated scenery artwork', () => {
     }
   })
 
-  it.each(SCENERY_VARIANTS)('keeps the raised peg of spinning top %i above its base on a half turn', variant => {
-    const prop: SceneryProp = { kind: 'kids-top', x: 0, y: 0, rotation: 180, variant }
-    const plan = buildSceneryRenderPlan('kids-room', [prop], 'day', { bounds, resolveBitmap: () => bitmap })
-    expect(plan.sprites[0]).toMatchObject({ upright: true, mirrored: true, rotation: 0 })
-  })
-
-  it('uses the actual frame for standing crayons, including a drag preview of a Random prop', () => {
+  it('keeps the random crayon drag preview on its original frame while rotating it in the world', () => {
     const prop = { kind: 'kids-crayons' as const, x: 0, y: 0, rotation: 120 }
-    const render = (frame: 'kids-crayons-3' | 'kids-crayons-4') => buildSceneryRenderPlan('kids-room', [prop], 'day', {
-      bounds, resolveBitmap: () => bitmap, appearanceFor: () => frame,
-    }).sprites[0]
-    expect(render('kids-crayons-3')).toMatchObject({ upright: false, mirrored: false, rotation: 2 * Math.PI / 3 })
-    expect(render('kids-crayons-4')).toMatchObject({ upright: true, mirrored: true, rotation: 0 })
+    const plan = buildSceneryRenderPlan('kids-room', [prop], 'day', {
+      bounds, resolveBitmap: () => bitmap, appearanceFor: () => 'kids-crayons-4',
+    })
+    expect(plan.sprites[0]).toMatchObject({ frame: 'kids-crayons-4', upright: false, mirrored: false, rotation: 2 * Math.PI / 3 })
   })
 
   it('uses identical implicit and explicit summer appearance', () => {
@@ -226,34 +214,37 @@ describe('generated scenery artwork', () => {
     expect(plan.sprites[0]).toMatchObject({ x: prop.x, upright: true, rotation: 0, mirrored: true })
   })
 
-  it('keeps the same world-aligned roof and shadow quads while the race camera turns', () => {
-    const atlas = SCENERY_ATLASES.find(item => item.id === 'cityscape')
-    if (!atlas) throw new Error('Missing city atlas')
-    vi.spyOn(sceneryBitmapArt, 'getSceneryAtlas').mockReturnValue({ ...atlas, source: bitmap })
-    const register = vi.spyOn(atlasTexture, 'registerSceneryFrame').mockImplementation((_scene, frame) => ({ key: 'city', frame }))
-    const shadows = vi.spyOn(shadowAtlas, 'registerShadowAtlas').mockReturnValue('mask')
-    const scene = new Phaser.Scene()
-    const sprites = [pooledImage(), pooledImage(), pooledImage()]
-    const image = vi.fn()
-    for (const sprite of sprites) image.mockReturnValueOnce(sprite)
-    Object.assign(scene.add, { image })
-    const renderer = new SceneryRenderer(scene.add.graphics(), undefined, scene.add.graphics())
-    const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
-    const props: readonly SceneryProp[] = [{ kind: 'city-house', x: 0, y: 0, variant: 2, facing: 'west', rotation: 30 }]
-    renderer.render(view, 'cityscape', props, false)
-    expect(register.mock.calls.map(call => call[1])).toEqual(['city-house-2'])
-    expect(shadows).toHaveBeenCalledTimes(1)
-    renderer.render({ ...view, rotation: -Math.PI / 2 }, 'cityscape', props, false)
-    expect(image).toHaveBeenCalledTimes(3)
-    expect(register).toHaveBeenCalledTimes(1)
-    for (const sprite of sprites) {
-      expect(sprite.setTexture.mock.calls.at(-1)?.[1]).toBe('city-house-2')
-      expect(sprite.setFlipX).toHaveBeenLastCalledWith(false)
-      expect(sprite.setRotation).toHaveBeenCalledExactlyOnceWith(2 * Math.PI / 3)
-    }
-  })
+  it.each([['cityscape', 'city-house'], ['kids-room', 'kids-blocks']] as const)(
+    'keeps the %s prop and its shadow quads world-aligned while the camera turns', (environment, kind) => {
+      const atlas = SCENERY_ATLASES.find(item => item.id === environment)
+      if (!atlas) throw new Error('Missing prop atlas')
+      const frameName = `${kind}-2`
+      vi.spyOn(sceneryBitmapArt, 'getSceneryAtlas').mockReturnValue({ ...atlas, source: bitmap })
+      const register = vi.spyOn(atlasTexture, 'registerSceneryFrame').mockImplementation((_scene, frame) => ({ key: 'city', frame }))
+      const shadows = vi.spyOn(shadowAtlas, 'registerShadowAtlas').mockReturnValue('mask')
+      const scene = new Phaser.Scene()
+      const sprites = [pooledImage(), pooledImage(), pooledImage()]
+      const image = vi.fn()
+      for (const sprite of sprites) image.mockReturnValueOnce(sprite)
+      Object.assign(scene.add, { image })
+      const renderer = new SceneryRenderer(scene.add.graphics(), undefined, scene.add.graphics())
+      const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
+      const props: readonly SceneryProp[] = [{ kind, x: 0, y: 0, variant: 2, facing: 'west', rotation: 30 }]
+      renderer.render(view, environment, props, false)
+      expect(register.mock.calls.map(call => call[1])).toEqual([frameName])
+      expect(shadows).toHaveBeenCalledTimes(1)
+      renderer.render({ ...view, rotation: -Math.PI / 2 }, environment, props, false)
+      expect(image).toHaveBeenCalledTimes(3)
+      expect(register).toHaveBeenCalledTimes(1)
+      for (const sprite of sprites) {
+        expect(sprite.setTexture.mock.calls.at(-1)?.[1]).toBe(frameName)
+        expect(sprite.setFlipX).toHaveBeenLastCalledWith(false)
+        expect(sprite.setRotation).toHaveBeenCalledExactlyOnceWith(2 * Math.PI / 3)
+      }
+    },
+  )
 
-  it('prepares toy elevations once and skips offscreen Cityscape props', () => {
+  it('skips offscreen Kids’ Room and Cityscape props when the camera turns', () => {
     const scene = new Phaser.Scene()
     const renderer = new SceneryRenderer(scene.add.graphics(), undefined, scene.add.graphics())
     const register = vi.spyOn(atlasTexture, 'registerSceneryFrame').mockImplementation((_scene, frame) => ({ key: 'test', frame }))
@@ -267,9 +258,10 @@ describe('generated scenery artwork', () => {
     renderer.render(view, 'cityscape', props, true)
     renderer.render({ ...view, rotation: Math.PI }, 'cityscape', props, true)
     expect(register).not.toHaveBeenCalled()
-    register.mockClear()
-    renderer.render(view, 'kids-room', [{ ...distant, kind: 'kids-teddy' }, { ...distant, kind: 'kids-dinosaur' }], true)
-    expect(register.mock.calls.map(call => call[1])).toEqual(['kids-teddy', 'kids-teddy-side-1'])
+    const toys = [{ ...distant, kind: 'kids-teddy' }, { ...distant, kind: 'kids-dinosaur' }] as const
+    renderer.render(view, 'kids-room', toys, true)
+    renderer.render({ ...view, rotation: Math.PI }, 'kids-room', toys, true)
+    expect(register).not.toHaveBeenCalled()
   })
 
   it('counter-rotates bodies and both shadow quads in a cached window and resets reused images', () => {

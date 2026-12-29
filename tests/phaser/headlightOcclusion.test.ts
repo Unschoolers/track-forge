@@ -17,6 +17,9 @@ describe('headlight occlusion', () => {
     expect(buildHeadlightMesh(result, origin, 0, [])).toBe(false)
     expect(buildHeadlightMesh(result, origin, 0, [{ ...car, x: -80 }, { ...car, x: 300 }, { ...car, y: 200 }])).toBe(false)
     expect(result.vertices).toEqual([])
+    expect(buildHeadlightMesh(result, origin, 0, [{ ...car, y: 58 }])).toBe(false)
+    expect(result.vertices).toEqual([])
+    expect(result.indices).toEqual([])
   })
 
   it('clips only obstructed rays and preserves the original texture UVs', () => {

@@ -1,6 +1,6 @@
 import type { DistrictStrips } from './districtRoadPaint'
 import * as terrainArt from './bakedTerrainArt'
-import { environmentPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials } from './grassPaintMaterials'
+import { environmentPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials, loadKidsRoomPaintMaterials } from './grassPaintMaterials'
 import daylightUrl from '@/assets/environments/daylight.webp?url&no-inline'
 import { daylightArt, lightGround, type DaylightArt } from './daylightArt'
 import type { SurfaceId } from '@/domain/model'
@@ -21,7 +21,8 @@ import { finishRoadMaterial, gradeDayGround } from './daylightMaterials'
 import { applyAsphaltWear } from './asphaltWear'
 import { paintOrganicGround, type OrganicGroundTheme } from './organicGroundDetails'
 import { createElevationMaterials, elevationMaterialForLevel, type ElevationMaterials } from './elevationMaterials'
-import { hillMaterialsForEnvironment } from './hillMaterialProfiles'
+import { hillMaterialsForEnvironment, kidsRoomHillMaterials, type KidsRoomHillSwatches } from './hillMaterialProfiles'
+import { bakeBookTableArt } from './kidsRoom/bookTable'
 import { NIGHT_LIGHTING } from '../nightLighting'
 
 export const GROUND_ART_SIZE = 1024
@@ -121,9 +122,9 @@ function tint(source: HTMLCanvasElement, color: string): HTMLCanvasElement {
 type TerrainDetail = Readonly<Record<MaterialSheet, HTMLCanvasElement>>
 
 function elevationArtwork(
-  environment: TrackEnvironmentId, ground: HTMLCanvasElement, detail: TerrainDetail, night: boolean,
+  environment: Exclude<TrackEnvironmentId, 'kids-room'>, ground: HTMLCanvasElement, detail: TerrainDetail, night: boolean,
 ): ElevationMaterials<HTMLCanvasElement> {
-  const terrain = { grass: MEADOW_TERRAIN_ART, desert: DESERT_TERRAIN_ART, cityscape: CITY_TERRAIN_ART, 'kids-room': KIDS_ROOM_TERRAIN_ART }
+  const terrain = { grass: MEADOW_TERRAIN_ART, desert: DESERT_TERRAIN_ART, cityscape: CITY_TERRAIN_ART }
   const swatches = { ground, face: detail.slope, summit: detail.summit }
   const { raised } = terrain[environment][night ? 'night' : 'day']
   return createElevationMaterials(ground, ...hillMaterialsForEnvironment(environment, swatches, raised, night))
@@ -253,13 +254,17 @@ function buildCity(night: boolean, cityGround: HTMLImageElement, cityPolish: Ter
   }
 }
 
-function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: TerrainDetail, kidsRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
+function buildKids(
+  night: boolean, kidsGround: HTMLImageElement, kidsPolish: TerrainDetail, kidsRoads: ReturnType<typeof roadAtlas>,
+  bookTable: KidsRoomHillSwatches<HTMLCanvasElement>,
+): EnvironmentBitmapArt {
   const detail = litTerrain(kidsPolish, 'kids-room', night)
   // The new source is already royal blue; preserve its original fiber detail.
   const highResolutionGround = groundArtwork(kidsGround, 'kids-room', night)
   const ground = groundMaterial(highResolutionGround)
+  const terrainPalette = KIDS_ROOM_TERRAIN_ART[night ? 'night' : 'day']
   return {
-    elevationMaterials: elevationArtwork('kids-room', ground, detail, night),
+    elevationMaterials: createElevationMaterials(ground, ...kidsRoomHillMaterials(bookTable, terrainPalette.raised, night)),
     highResolutionGround,
     road: kidsRoads[night ? 'night' : 'day'],
     water: detail.water,
@@ -267,7 +272,7 @@ function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: Ter
     sand: tint(ground, night ? 'rgba(15,37,71,0.52)' : 'rgba(26,77,139,0.40)'),
     patches: [],
     organicGround: { theme: 'kids-room', patch: detail.patch },
-    terrainPalette: KIDS_ROOM_TERRAIN_ART[night ? 'night' : 'day'],
+    terrainPalette,
   }
 }
 
@@ -283,10 +288,10 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     loadImage(terrainArt.materials), loadImage(terrainArt.patches), loadImage(daylightUrl), loadImage(terrainArt.shoulders),
     loadImage(meadowGroundUrl), loadImage(desertGroundUrl), loadImage(cityGroundUrl), loadImage(kidsGroundUrl),
     loadImage(meadowRoadUrl), loadImage(desertRoadUrl), loadImage(cityRoadUrl), loadImage(kidsRoadUrl),
-    loadTerrainSheets(), loadImage(terrainArt.snow), loadImage(terrainArt.snowGround), loadGrassPaintMaterials(loadImage), loadCityPaintMaterials(loadImage), loadImage(terrainArt.setts),
-    loadDesertPaintMaterials(loadImage),
+    loadTerrainSheets(), loadImage(terrainArt.snow), loadImage(terrainArt.snowGround), loadImage(terrainArt.setts),
+    loadGrassPaintMaterials(loadImage), loadCityPaintMaterials(loadImage), loadDesertPaintMaterials(loadImage), loadKidsRoomPaintMaterials(loadImage),
   ]).then(([materials, patches, light, shoulders, meadowGround, desertGround, cityGround, kidsGround,
-    meadowRoad, desertRoad, cityRoad, kidsRoad, terrain, snow, snowGround, , , stone]) => {
+    meadowRoad, desertRoad, cityRoad, kidsRoad, terrain, snow, snowGround, stone]) => {
     loadSnowArt(snow, snowGround)
     for (const [name, image] of [['Meadow', meadowGround], ['Desert', desertGround], ['Cityscape', cityGround], ['Kids’ Room', kidsGround]] as const) {
       if (image.naturalWidth !== GROUND_ART_SIZE || image.naturalHeight !== GROUND_ART_SIZE) {
@@ -322,9 +327,11 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
         sand: tint(extract(materials, 96, 0, 1, shade), night ? 'rgba(107, 108, 79, 0.45)' : 'rgba(222, 198, 143, 0.48)'),
       }
     }
+    // The hill painter applies the existing night shade to these swatches.
+    const bookTable = bakeBookTableArt(createArtCanvas, environmentPaintMaterial(0, false, 'kids-room'))
     kidsArtwork = {
-      day: { ...buildKids(false, kidsGround, kidsPolish, kidsRoads), daylight: daylightArt('kids-room', light, shoulders) },
-      night: buildKids(true, kidsGround, kidsPolish, kidsRoads),
+      day: { ...buildKids(false, kidsGround, kidsPolish, kidsRoads, bookTable), daylight: daylightArt('kids-room', light, shoulders) },
+      night: buildKids(true, kidsGround, kidsPolish, kidsRoads, bookTable),
     }
     cityArtwork = {
       day: { ...buildCity(false, cityGround, cityPolish, cityRoads), districtStrips: districts.day, daylight: daylightArt('cityscape', light, shoulders) },

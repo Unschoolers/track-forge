@@ -7,7 +7,7 @@ import type { SurfaceWeathering } from '@/domain/race/weather'
 import { appendTriangle, paintHillContact, repeatPattern, WATER_SHALLOW_RADIUS, type BankSegment, type ElevationFace, type TerrainBitmapItem } from './terrainBitmapPrimitives'
 export { WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS } from './terrainBitmapPrimitives'
 import { lightSurface } from './daylightArt'
-import { fillRoadPolygon, paintGradeShoulder, paintRoadShoulders, roadEdgeStyle, shoulderLandClip } from './roadShoulder'
+import { fillRoadPolygon, paintGradeShoulder, paintRoadShoulders, replaceRoadPolygon, roadEdgeStyle, shoulderLandClip } from './roadShoulder'
 import { circuitEdgeStrips, createCircuitEdgePainter, usesCircuitEdgePaint } from './circuitEdgePaint'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import type { SurfaceId, Vector2 } from '@/domain/model'
@@ -28,6 +28,7 @@ import { buildBridgePresentation, bridgeRenderPasses, type BridgePrimitive } fro
 import { projectSunShadow, terrainRoadShadowAlpha, type TrackShadowMode } from '@/phaser/rendering/lighting'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
+import { kidsRoomRoadStrip } from './kidsRoomRoadArt'
 import { roadGradeLight } from './roadGradeTreatment'
 import { BRIDGE_THEMES, bridgePaintCommands, bridgeRimPolygons, paintBridgeCanvas } from './bridgeMaterials'
 import { BRIDGE_PIER_FOOT_RADIUS } from './bridgePrimitives'
@@ -284,14 +285,14 @@ class CachedBitmapTiles<T> implements BakeableBitmapTiles {
 
 /** Tile x is across the road; tile y follows the local tangent. Longitudinal
  * phase depends on canonical path distance, not a world chunk or camera. */
-export function roadBitmapTransform(quad: RoadRibbonQuad, repeat: number, size: number, variants = 1): DOMMatrix2DInit | undefined {
+export function roadBitmapTransform(quad: RoadRibbonQuad, repeat: number, size: number, variants = 1,
+  width = ROAD_GEOMETRY.surfaceWidth): DOMMatrix2DInit | undefined {
   const dx = quad.to.x - quad.from.x
   const dy = quad.to.y - quad.from.y
   const length = Math.hypot(dx, dy)
   if (!(length > 0.001)) return undefined
   const tx = dx / length, ty = dy / length
   const nx = -ty, ny = tx
-  const width = ROAD_GEOMETRY.surfaceWidth
   const stripLength = repeat * variants
   const longitudinalRepeat = quad.blend ? BLEND_PATCH_LENGTH : repeat
   const phase = quad.blend ? quad.blend.offset + BLEND_PATCH_LENGTH / 2
@@ -328,16 +329,20 @@ function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentB
     context.fillStyle = pattern
     fillRoadPolygon(context, quad.road, quad)
     finish?.(quad, transform)
-    const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night, quad.terrainHeight)
-    if (alpha > 0) {
-      context.fillStyle = `rgba(${color >> 16},${(color >> 8) & 255},${color & 255},${alpha})`
-      fillRoadPolygon(context, quad.road)
-    }
-    const shadow = terrainRoadShadowAlpha(quad.terrainShadow ?? 0, night)
-    if (shadow > 0) {
-      context.fillStyle = `rgba(8,18,13,${shadow})`
-      fillRoadPolygon(context, quad.road)
-    }
+    paintRoadGrade(context, quad, night)
+  }
+}
+
+function paintRoadGrade(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, night: boolean): void {
+  const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night, quad.terrainHeight)
+  if (alpha > 0) {
+    context.fillStyle = `rgba(${color >> 16},${(color >> 8) & 255},${color & 255},${alpha})`
+    fillRoadPolygon(context, quad.road)
+  }
+  const shadow = terrainRoadShadowAlpha(quad.terrainShadow ?? 0, night)
+  if (shadow > 0) {
+    context.fillStyle = `rgba(8,18,13,${shadow})`
+    fillRoadPolygon(context, quad.road)
   }
 }
 
@@ -360,10 +365,50 @@ function paintThemedRoadBase(context: CanvasRenderingContext2D, items: readonly 
     context.fillStyle = pass === 'edge' ? roadEdgeStyle(context, quad, theme.environment, theme.night) : roadBaseColor(quad, theme)
     fillRoadPolygon(context, quad[pass], quad)
   }
-  const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
+  paintRoadDetails(context, items, theme, geometry.path.closed ? geometry.path.totalLength : undefined)
+}
+
+function paintRoadDetails(context: CanvasRenderingContext2D, items: readonly RoadRibbonQuad[], theme: RacePaintTheme, loopLength?: number): void {
   for (const quad of items) for (const stroke of environmentRoadStrokes(theme.environment, quad.surface, quad.from, { to: quad.to, night: theme.night, loopLength })) {
     paintBridgeCanvas(context, [{ kind: 'line', ...stroke }])
   }
+}
+
+function kidsRoomRoadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme): BakeableBitmapTiles {
+  const { night } = theme
+  const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
+  const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
+  const blendPattern = roadBlendPainter(repeat, true)
+  const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
+  const strips = {
+    street: kidsRoomRoadStrip(art.road.street, 'street', night),
+    dirt: kidsRoomRoadStrip(art.road.dirt, 'dirt', night),
+    ice: kidsRoomRoadStrip(art.road.ice, 'ice', night),
+  }
+  const index = indexBitmapItems(quads, quad => quad.edge, RACE_ROAD_PADDING)
+  return new CachedBitmapTiles(index, (context, items, tile) => {
+    const patterns = {
+      street: repeatPattern(context, strips.street),
+      dirt: repeatPattern(context, strips.dirt),
+      ice: repeatPattern(context, strips.ice),
+    }
+    const origin = { x: tile.x * TILE, y: tile.y * TILE }
+    for (const quad of items) {
+      const source = strips[quad.surface]
+      const transform = roadBitmapTransform(quad, repeat, source.width, source.height / source.width, ROAD_GEOMETRY.edgeWidth)
+      if (!transform) continue
+      const pattern = quad.blend ? blendPattern(patterns, quad.blend, quad.from.distance) : patterns[quad.surface]
+      pattern.setTransform(transform)
+      context.fillStyle = pattern
+      replaceRoadPolygon(context, quad, origin, TILE)
+    }
+    context.save()
+    context.globalCompositeOperation = 'source-atop'
+    for (const quad of items) paintRoadGrade(context, quad, night)
+    context.restore()
+    paintRoadDetails(context, items, theme, loopLength)
+    if (art.daylight) lightSurface(context, art.daylight, tile)
+  }, BITMAP_TILE_LIMIT, MIN_ROAD_ZOOM, `adaptive-road:${night}:${repeat}`)
 }
 
 type RoadTileMode = 'editor' | 'overlay' | 'race'
@@ -376,10 +421,10 @@ function roadTileIndex(geometry: TrackGeometry, quads: readonly RoadRibbonQuad[]
   return { land, shoreline, index: indexBitmapItems(quads, quad => quad.edge, reach) }
 }
 
-/** Every textured scene shares the opaque road base, texture and markings.
- * Editor and flyover still stream bounded tiles over their vector underlay. */
+/** Every textured scene shares the road material bakes. */
 function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme, mode: RoadTileMode, zones?: SceneryZones): BakeableBitmapTiles {
   const { night, environment } = theme
+  if (environment === 'kids-room') return kidsRoomRoadTiles(geometry, art, theme)
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   const { daylight } = art
   const walks = citySidewalks(roadsideZones(environment, zones), geometry.path)
@@ -409,6 +454,12 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
     paintCircuitEdges?.(context, items)
     if (daylight) lightSurface(context, daylight, tile)
   }, BITMAP_TILE_LIMIT, MIN_ROAD_ZOOM, tileIdentity)
+}
+
+export function createKidsRoomFlyoverRoadTiles(geometry: TrackGeometry, night: boolean): BakeableBitmapTiles | undefined {
+  const environment = 'kids-room'
+  const art = getEnvironmentBitmapArt(environment, night)
+  return art && kidsRoomRoadTiles(geometry, art, { environment, night })
 }
 
 /** Only the deck surface, markings and rails need a bitmap overlay.
@@ -761,8 +812,7 @@ export function createMeadowBitmapLayers(geometry: TrackGeometry, night: boolean
   }
 }
 
-/** Complete immutable race passes; streaming/editor/flyover keep their
- * original overlay sources and vector fallback. Walls keep their own depth. */
+/** Complete immutable race passes. Walls keep their own depth. */
 export interface RaceBitmapLayers extends EnvironmentBitmapLayers {
   readonly bridgeWalls: BakeableBitmapTiles | undefined
 }

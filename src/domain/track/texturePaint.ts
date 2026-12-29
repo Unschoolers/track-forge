@@ -16,6 +16,10 @@ export const DESERT_TEXTURE_MATERIALS = [
   { id: 0, label: 'Red sandstone' }, { id: 1, label: 'Oasis grass' }, { id: 2, label: 'Casino terrazzo' },
 ] as const
 
+export const KIDS_TEXTURE_MATERIALS = [
+  { id: 0, label: 'Hardwood' }, { id: 1, label: 'Wool' }, { id: 2, label: 'Quilt' },
+] as const
+
 type TextureMaterialChoice = { readonly id: GrassMaterial; readonly label: string }
 const NO_TEXTURE_MATERIALS: readonly TextureMaterialChoice[] = []
 
@@ -23,6 +27,7 @@ export function textureMaterialsForEnvironment(environmentId: TrackEnvironmentId
   if (environmentId === 'grass') return GRASS_MATERIALS
   if (environmentId === 'cityscape') return CITY_TEXTURE_MATERIALS
   if (environmentId === 'desert') return DESERT_TEXTURE_MATERIALS
+  if (environmentId === 'kids-room') return KIDS_TEXTURE_MATERIALS
   return NO_TEXTURE_MATERIALS
 }
 

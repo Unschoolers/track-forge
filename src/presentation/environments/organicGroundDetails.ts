@@ -16,7 +16,7 @@ interface GroundDetailPatch {
  * Day and night share the exact geometry. Keep the entire rotated image
  * within the central tile to avoid drawing over a neighboring tile. */
 export function groundDetailPatches(theme: OrganicGroundTheme, variant: number): readonly GroundDetailPatch[] {
-  // The woven star is reserved for a future decorative texture brush.
+  // The phosphorescent layer is baked separately, only at night.
   // Never stamp recognizable carpet motifs automatically.
   if (theme === 'kids-room') return []
   const random = createGroundTileRandom(variant, salts[theme])

@@ -65,6 +65,24 @@ const FESTIVAL_SAMPLE_SIZE = 48
 
 // The sample sizes sit inside the production recipes' world-size ranges.
 const ZONE_SAMPLES = {
+  'kids-laundry': { label: 'Laundry pile', specimens: [
+    ...specimens('kids-sock', ['Candy stripe', 'Ocean stripe', 'Fair Isle', 'Starry'], 120),
+    ...specimens('kids-yarn', ['Coral', 'Saffron', 'Teal', 'Lilac'], 48),
+  ] },
+  'kids-cozy': { label: 'Cozy corner', specimens: specimens('kids-teddy', ['Bear', 'Rabbit', 'Kitten', 'Puppy'], 82) },
+  'kids-bricks': { label: 'Building blocks', specimens: [
+    ...specimens('kids-bricks', ['Pyramid', 'Fort', 'Spaceship', 'Stack'], 110),
+    ...specimens('kids-blocks', ['Alphabet', 'Shapes'], 60),
+  ] },
+  'kids-crafts': { label: 'Arts & crafts', specimens: specimens('kids-crayons', ['Box', 'Fan', 'Bundle'], 52) },
+  'kids-toys': { label: 'Toy box', specimens: [
+    ...specimens('kids-dinosaur', ['Rex', 'Triceratops', 'Stegosaurus', 'Longneck'], 83),
+    ...specimens('kids-top', ['Spinning top'], 40),
+  ] },
+  'kids-bedtime': { label: 'Bedtime', specimens: [
+    ...specimens('kids-pillow', ['Stars', 'Gingham', 'Moon', 'Spots'], 102),
+    ...specimens('kids-book', ['Rocket', 'Whale', 'Fox', 'Dragon'], 62),
+  ] },
   forest: { label: 'Forest', specimens: [
     ...specimens('birch', ['Silver birch', 'Golden birch', 'Green birch', 'Birch fringe'], FOREST_SAMPLE.birch),
     { label: 'Spring canopy', feature: 'tree', size: 84, variant: 3 },
@@ -269,6 +287,10 @@ function zoneRows({ zones, environment }: Catalog) {
     label: 'Rally Camp', distinct: true, day: zoneStrips('spectators', DESERT_PADDOCK_SAMPLE, false), night: zoneStrips('spectators', DESERT_PADDOCK_SAMPLE, true),
   }]
   const rows = staticZoneRows(zones)
+  if (environment === 'kids-room') {
+    const fans = [...specimens('kids-teddy', ['Bear', 'Rabbit'], 57), ...specimens('kids-dinosaur', ['Rex'], 54)]
+    rows.push({ label: 'Toy spectators', day: zoneStrips('spectators', fans, false), night: zoneStrips('spectators', fans, true) })
+  }
   if (environment === 'cityscape') {
     rows.push({ label: 'Harbor', day: zoneStrips('city-industrial', MARINA_SAMPLE, false), night: zoneStrips('city-industrial', MARINA_SAMPLE, true) })
     rows.push({ label: 'Race festival', day: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, false), night: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, true) })
@@ -282,7 +304,7 @@ export async function loadAtlasCatalog(id?: string): Promise<{ readonly groups: 
   if (contract) {
     const rows = [...environmentRows(contract), ...materialRows(contract), ...zoneRows(contract)]
     const groups: AtlasGroup[] = [{ label: contract.environment, rows }]
-    if (contract.zones.includes('spectators')) groups.push(spectatorGroup())
+    if (contract.environment !== 'kids-room' && contract.zones.includes('spectators')) groups.push(spectatorGroup())
     return { car, groups }
   }
   const city = environmentContract('cityscape')

@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { type LampPost, renderLampPosts } from '@/phaser/rendering/lampPostRenderer'
 import { createNightLampSprites, nightRainLampTint } from '@/phaser/rendering/nightRenderer'
-import { terrainChunkVisible } from '@/phaser/rendering/raceTerrainChunks'
+import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
+import { collectNearbyBatches, type StaticWorldBatch, terrainChunkVisible, updateVisibleGraphics } from '@/phaser/rendering/raceTerrainChunks'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
 const post = (bridge: boolean, x: number): LampPost => ({
@@ -44,6 +45,24 @@ function lampScene() {
   const scene = { textures, add: { image: addImage } } as unknown as Phaser.Scene
   return { scene, textures, texture, context, gradient, images, addImage }
 }
+
+it('retains a pool at the screen edge and retires both sprites when its padded window moves away', () => {
+  const { scene, images } = lampScene()
+  const lamps = createNightLampSprites(scene, [post(false, 0), post(false, 800)], 1, 'kids-room')
+  const nearby: StaticWorldBatch[] = []
+  collectNearbyBatches(lamps, { left: -200, top: -200, right: 200, bottom: 200 }, nearby)
+  expect(nearby).toEqual([lamps[0]])
+  expect(images.map(image => image.visible)).toEqual([true, true, false, false])
+  const view = { centerX: 140, centerY: 40, width: 140, height: 20, zoom: 1, rotation: 0 }
+  expect(updateVisibleGraphics(nearby, raceBoundsVisibility(view))).toBe(1)
+  expect(updateVisibleGraphics(nearby, raceBoundsVisibility({ ...view, rotation: Math.PI / 2 }))).toBe(0)
+  expect(images.every(image => !image.visible)).toBe(true)
+  expect(updateVisibleGraphics(nearby, raceBoundsVisibility(view))).toBe(1)
+  expect(images.map(image => image.visible)).toEqual([true, true, false, false])
+  collectNearbyBatches(lamps, { left: 600, top: -200, right: 1000, bottom: 200 }, nearby)
+  expect(nearby).toEqual([lamps[1]])
+  expect(images.slice(0, 2).every(image => !image.visible)).toBe(true)
+})
 
 it('bakes shared additive artwork once, submits two sprites per lamp and culls both together', () => {
   const { scene, textures, texture, context, gradient, images, addImage } = lampScene()

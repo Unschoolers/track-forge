@@ -1,5 +1,6 @@
 import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { EditorCamera } from '@/phaser/input/editorInput'
 import {
@@ -137,6 +138,10 @@ export class EditorTerrainPresentation {
 
 	hasRoadLayers(): boolean {
 		return this.bitmap.hasRoadLayers()
+	}
+
+	hasReadyRoadWindow(environment?: TrackEnvironmentId): boolean {
+		return environment === 'kids-room' && this.bitmap.hasReadyRoadWindow()
 	}
 
 	invalidateRaster(): void {

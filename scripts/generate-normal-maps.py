@@ -54,7 +54,8 @@ def world_sheets() -> tuple[Sheet, ...]:
                   (0.3, 1.4, 0.3 if environment == "kids-room" else 0.7, 0.9),
                   (True, True, False, True)),
         ))
-    return (*sheets, *grass_paint_sheets(), *city_brush_sheets(), *desert_brush_sheets(), *terrain_sheets(), *scenery_sheets())
+    return (*sheets, *grass_paint_sheets(), *city_brush_sheets(), *desert_brush_sheets(),
+            *kids_room_paint_sheets(), *terrain_sheets(), *scenery_sheets())
 
 
 def detail_sheet(source: str, columns: int, rows: int, source_cell: tuple[int, int],
@@ -92,9 +93,9 @@ def scenery_sheets() -> tuple[Sheet, ...]:
         ("park", 4, 1, .34), ("festival", 4, 1, .34),
         ("woodland", 4, 4, .58),
         ("desert-habitat", 4, 4, .58), ("desert-strip", 4, 2, .34), ("desert-outposts", 4, 6, .34),
-        ("kids-room", 8, 3, .4), ("shared", 8, 2, .58),
+        ("kids-room", 8, 3, .4), ("bedroom", 4, 4, .4), ("plush", 4, 1, .4), ("shared", 8, 2, .58),
         ("house-views", 4, 3, .34), ("shelter-views", 4, 3, .34), ("tower-views", 4, 3, .34),
-        ("bin-views", 4, 2, .34), ("toy-views", 4, 4, .4), ("block-views", 4, 3, .4),
+        ("bin-views", 4, 2, .34),
     )
     return tuple(detail_sheet(f"environments/scenery/{name}", columns, rows,
                               (192, 192) if name in {"old-town", "downtown", "docks"} else
@@ -125,6 +126,12 @@ def city_brush_sheets() -> tuple[Sheet, ...]:
 def desert_brush_sheets() -> tuple[Sheet, ...]:
     return tuple(Sheet(f"environments/desert/{name}.webp", 1, 1, 512, (strength,), (True,))
                  for name, strength in (("sandstone", 1.35), ("oasis", 1.15), ("terrazzo", .8)))
+
+
+def kids_room_paint_sheets() -> tuple[Sheet, ...]:
+    return tuple(detail_sheet(f"environments/kids-room/{name}", 1, 1, (512, 512), 256,
+                              strength, True, "luminance")
+                 for name, strength in (("hardwood", .82), ("knitted-wool", .55), ("quilt", .63)))
 
 
 def encode_normal(dx: float, dy: float) -> tuple[int, int, int]:

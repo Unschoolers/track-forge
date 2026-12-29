@@ -11,7 +11,7 @@ import { sameZoneWindow, zoneChunkWindow, zoneItemWindow, zoneStampBounds } from
 
 const HALF = 0.5
 
-type ZoneSource = Pick<Track, 'environmentId' | 'sceneryZones' | 'cityscapeAppearance' | 'desertAppearance' | 'trees' | 'scenery'>
+type ZoneSource = Pick<Track, 'environmentId' | 'sceneryZones' | 'cityscapeAppearance' | 'desertAppearance' | 'kidsRoomAppearance' | 'trees' | 'scenery'>
 
 /** Only the authored layer is persisted. Every view uses the same placement constraints. */
 export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = activeSceneryZones(track)) {

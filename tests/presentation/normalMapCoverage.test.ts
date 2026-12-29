@@ -7,7 +7,7 @@ import Phaser from 'phaser'
 import { bakeDigests } from '../../qa/visual/paintInventory'
 import { describe, expect, it, vi } from 'vitest'
 import { pngDimensions, webpDimensions } from '@/domain/contentStudio/raster'
-import { DIRECTIONAL_PROP_KINDS, SCENERY_FACINGS, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { DIRECTIONAL_PROP_KINDS, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
 import { GRASS_MATERIALS, type GrassMaterial } from '@/domain/track/texturePaint'
 import { normalizeTrackEnvironmentId, SCENERY_KINDS_BY_ENVIRONMENT, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { TREE_SEASONS } from '@/domain/track/treeSeason'
@@ -15,13 +15,13 @@ import * as groundSun from '@/phaser/rendering/groundSunBake'
 import { RaceSun } from '@/phaser/rendering/raceSun'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
-import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
 import { DESERT_SHEETS } from '@/presentation/environments/desert/sheets'
+import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials, loadKidsRoomPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
 import { CITY_DETAIL_ATLASES, DISTRICT_ATLASES } from '@/presentation/environments/districtSheet'
 import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
 import { validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
-import { propSpriteKind, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, sceneryAtlasCell, treeSpriteKind, WOODLAND_ATLAS } from '@/presentation/environments/sceneryBitmapArt'
+import { BEDROOM_ATLAS, PLUSH_ATLAS, propSpriteKind, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, sceneryAtlasCell, treeSpriteKind, WOODLAND_ATLAS } from '@/presentation/environments/sceneryBitmapArt'
 
 vi.mock('phaser', () => ({ default: { WEBGL: 2, Scene: class {} } }))
 
@@ -39,17 +39,15 @@ const environmentDirectories = {
 } as const satisfies Record<TrackEnvironmentId, string>
 const brushTextures = { 0: 'dry-grass', 1: 'soil', 2: 'gravel' } as const satisfies Record<GrassMaterial, string>
 const cityTextures = { 0: 'concrete', 1: 'brick-paving', 2: 'service-asphalt' } as const satisfies Record<GrassMaterial, string>
+const desertTextures = { 0: 'sandstone', 1: 'oasis', 2: 'terrazzo' } as const satisfies Record<GrassMaterial, string>
+const kidsRoomTextures = { 0: 'hardwood', 1: 'knitted-wool', 2: 'quilt' } as const satisfies Record<GrassMaterial, string>
 const expectedProps = {
   grass: ['grass-shrub', 'grass-wildflowers', 'grass-boulder', 'grass-log'],
   desert: ['desert-cactus', 'desert-boulder', 'desert-rock-cluster', 'desert-rock-spire'],
   cityscape: ['city-trash-bin', 'city-bus-stop', 'city-house', 'city-building'],
   'kids-room': ['kids-blocks', 'kids-teddy', 'kids-crayons', 'kids-book', 'kids-dinosaur', 'kids-top'],
 } as const
-const directions = {
-  'toy-views': { 'kids-teddy': ['rear', 'side'], 'kids-dinosaur': ['rear', 'side'] },
-  'block-views': { 'kids-blocks': ['rear', 'side', 'east'] },
-} as const
-const runtimeDirectionalKinds = ['kids-teddy', 'kids-dinosaur', 'kids-blocks'] as const
+const rotatableToys = ['kids-teddy', 'kids-dinosaur', 'kids-blocks'] as const
 const archivedDirectionSheets = ['house-views', 'shelter-views', 'tower-views', 'bin-views'] as const
 
 type Dimensions = readonly [width: number, height: number]
@@ -111,11 +109,15 @@ const environments: Coverage[] = Object.values(environmentDirectories).flatMap(d
   ]
 })
 
-const desertTextures = { 0: 'sandstone', 1: 'oasis', 2: 'terrazzo' } as const satisfies Record<GrassMaterial, string>
-const brushSets = [['meadow', brushTextures], ['cityscape', cityTextures], ['desert', desertTextures]] as const
-const brush: Coverage[] = brushSets.flatMap(([directory, names]) => GRASS_MATERIALS.map(({ id }) => ({
+const brushSets = [
+  { directory: 'meadow', names: brushTextures, environment: 'grass', load: loadGrassPaintMaterials, size: GROUND_ART_SIZE },
+  { directory: 'cityscape', names: cityTextures, environment: 'cityscape', load: loadCityPaintMaterials, size: GROUND_ART_SIZE },
+  { directory: 'desert', names: desertTextures, environment: 'desert', load: loadDesertPaintMaterials, size: GROUND_ART_SIZE },
+  { directory: 'kids-room', names: kidsRoomTextures, environment: 'kids-room', load: loadKidsRoomPaintMaterials, size: 512 },
+] as const
+const brush: Coverage[] = brushSets.flatMap(({ directory, names, size }) => GRASS_MATERIALS.map(({ id }) => ({
   diffuse: `environments/${directory}/${names[id]}.webp`, status: 'runtime', reason: 'Shared daytime brush material bake', consumer: 'brush bake', scale: .5,
-  diffuseLayout: ([width, height]) => { expect(width).toBe(height); expect(width).toBe(GROUND_ART_SIZE) },
+  diffuseLayout: dimensions => expect(dimensions).toEqual([size, size]),
 })))
 
 const terrain: Coverage[] = [
@@ -155,15 +157,12 @@ function atlasNames() {
   const base = Object.entries(expectedProps).map(([atlas, kinds]) => [atlas,
     kinds.flatMap(kind => SCENERY_VARIANTS.map(variant => variant === 1 ? kind : `${kind}-${variant}`)),
   ] as const)
-  const directional = Object.entries(directions).map(([atlas, kinds]) => [atlas,
-    Object.entries<readonly string[]>(kinds).flatMap(([kind, views]) => views.flatMap(view => SCENERY_VARIANTS.map(variant => `${kind}-${view}-${variant}`))),
-  ] as const)
   const seasons = ['summer', 'spring', 'autumn', 'winter'] as const
   const trees = seasons.flatMap(season => SCENERY_VARIANTS.map(variant => {
     const base = season === 'summer' && variant === 1 ? 'tree' : `tree-${season}`
     return variant === 1 ? base : `${base}-${variant}`
   }))
-  return new Map<string, readonly string[]>([...base, ...directional, ['shared', trees]])
+  return new Map<string, readonly string[]>([...base, ['shared', trees]])
 }
 
 const district: Coverage[] = Object.values(DISTRICT_ATLASES).map(atlas => ({
@@ -180,16 +179,22 @@ const woodland: Coverage = {
   diffuse: 'environments/scenery/woodland.webp', status: 'offline bake', scale: .5, reason: 'Woodland scenery frames',
   diffuseLayout: size => expect(size).toEqual([WOODLAND_ATLAS.columns * SCENERY_SPRITE_SIZE, WOODLAND_ATLAS.rows * SCENERY_SPRITE_SIZE]),
 }
+const bedroomAtlases = [BEDROOM_ATLAS, PLUSH_ATLAS] as const
+const bedroom: Coverage[] = bedroomAtlases.map(({ id, columns, rows }) => ({
+  diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Bedroom scenery zone frames',
+  diffuseLayout: size => expect(size).toEqual([columns * SCENERY_SPRITE_SIZE, rows * SCENERY_SPRITE_SIZE]),
+}))
 // Retain the original direction sheets in the source archive without loading them at runtime.
 const archived: Coverage[] = archivedDirectionSheets.map(id => ({
   diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Archived directional views',
 }))
-const desert: Coverage[] = Object.values(DESERT_SHEETS).map(sheet => ({
+const desertAtlases = Object.values(DESERT_SHEETS)
+const desert: Coverage[] = desertAtlases.map(sheet => ({
   diffuse: `environments/scenery/${sheet.id}.webp`, status: 'offline bake', scale: .5, reason: 'Desert zone atlas',
   diffuseLayout: size => expect(size).toEqual([sheet.columns * sheet.cell, sheet.rows * sheet.cell]),
 }))
 
-const coverage = [...desert, ...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland]
+const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland, ...bedroom, ...desert]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
 
 describe('world normal map coverage', () => {
@@ -211,7 +216,7 @@ describe('world normal map coverage', () => {
     expect(urls.sort()).toEqual(terrain.filter(entry => entry.status === 'offline bake').map(entry => entry.diffuse).sort())
   })
 
-  it('classifies the actual atlas slots for all props, directional views, and seasonal trees', () => {
+  it('classifies the actual atlas slots for all props and seasonal trees', () => {
     expect(DISTRICT_ATLASES).toMatchObject({
       'old-town-block': { id: 'old-town', columns: 4, rows: 3 },
       'downtown-block': { id: 'downtown', columns: 4, rows: 2 },
@@ -232,19 +237,18 @@ describe('world normal map coverage', () => {
     const expected = atlasNames()
     expect(SCENERY_KINDS_BY_ENVIRONMENT).toEqual(expectedProps)
     expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual([
-      'city-house', 'city-bus-stop', 'city-building', 'city-trash-bin', ...runtimeDirectionalKinds,
+      'city-house', 'city-bus-stop', 'city-building', 'city-trash-bin', ...rotatableToys,
     ].sort())
     expect(SCENERY_ATLASES.map(atlas => atlas.id).sort()).toEqual([...expected.keys()].sort())
     for (const atlas of SCENERY_ATLASES) {
       expect(atlas.url, atlas.id).toMatch(new RegExp(`/baked/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))
       expect(atlas.kinds, atlas.id).toEqual(expected.get(atlas.id))
     }
-    for (const kind of runtimeDirectionalKinds) {
-      for (const facing of SCENERY_FACINGS) {
-        for (const variant of SCENERY_VARIANTS) {
-          const sprite = propSpriteKind(kind, variant, facing)
-          expect(expected.get(sceneryAtlasCell(sprite).atlas.id)).toContain(sprite)
-        }
+    for (const kind of rotatableToys) {
+      for (const variant of SCENERY_VARIANTS) {
+        const sprite = propSpriteKind(kind, variant)
+        expect(sceneryAtlasCell(sprite).atlas.id).toBe('kids-room')
+        expect(expected.get('kids-room')).toContain(sprite)
       }
     }
     const trees = TREE_SEASONS.flatMap(season => SCENERY_VARIANTS.map(variant => treeSpriteKind(season, variant)))
@@ -259,8 +263,10 @@ describe('world normal map coverage', () => {
     }
   })
 
-  it('binds the woodland atlas to its offline normal bake', () => {
+  it('binds the woodland, bedroom and desert zone atlases to their offline normal bakes', () => {
     expect(WOODLAND_ATLAS.url.split('/baked/')[1]?.split('?')[0]).toBe(woodland.diffuse)
+    expect(bedroomAtlases.map(atlas => atlas.url.split('/baked/')[1]?.split('?')[0])).toEqual(bedroom.map(entry => entry.diffuse))
+    expect(desertAtlases.map(atlas => atlas.url.split('/baked/')[1]?.split('?')[0])).toEqual(desert.map(entry => entry.diffuse))
   })
 
   it.each(coverage)('$status · $diffuse', entry => {
@@ -281,7 +287,7 @@ describe('world normal map coverage', () => {
     }
   })
 
-  it('loads the normal for every brush material and uses it once for the shared daylight bake', async () => {
+  it.each(brushSets)('loads and caches the $environment brush normals for daytime lighting', async ({ directory, environment, load, names }) => {
     const bake = vi.spyOn(groundSun, 'bakeGroundSun').mockImplementation(() => document.createElement('canvas'))
     const loadImage = vi.fn(async (url: string) => {
       const image = document.createElement('img')
@@ -289,33 +295,19 @@ describe('world normal map coverage', () => {
       return image
     })
     try {
-      await loadGrassPaintMaterials(loadImage)
+      await load(loadImage)
       for (const { id } of GRASS_MATERIALS) {
-        const stem = brushTextures[id]
-        const daylight = grassPaintMaterial(id, true)
-        expect(grassPaintMaterial(id, true)).toBe(daylight)
+        const stem = names[id]
+        const daylight = environmentPaintMaterial(id, true, environment)
+        expect(environmentPaintMaterial(id, true, environment)).toBe(daylight)
         const [diffuse, normal] = bake.mock.lastCall ?? []
-        expect(grassPaintMaterial(id, false)).toBe(diffuse)
-        expect(diffuse?.dataset.asset).toContain(`/assets/environments/meadow/${stem}.webp`)
-        expect(normal?.dataset.asset).toContain(`/assets/normal-maps/environments/meadow/${stem}.png`)
+        expect(environmentPaintMaterial(id, false, environment)).toBe(diffuse)
+        if (environment === 'grass') expect(grassPaintMaterial(id, false)).toBe(diffuse)
+        expect(diffuse?.dataset.asset).toContain(`/assets/environments/${directory}/${stem}.webp`)
+        expect(normal?.dataset.asset).toContain(`/assets/normal-maps/environments/${directory}/${stem}.png`)
       }
       expect(loadImage).toHaveBeenCalledTimes(GRASS_MATERIALS.length * 2)
       expect(bake).toHaveBeenCalledTimes(GRASS_MATERIALS.length)
-      for (const [environment, textures, load] of [
-        ['cityscape', cityTextures, loadCityPaintMaterials], ['desert', desertTextures, loadDesertPaintMaterials],
-      ] as const) {
-        await load(loadImage)
-        for (const { id } of GRASS_MATERIALS) {
-          const stem = textures[id]
-          const daylight = environmentPaintMaterial(id, true, environment)
-          expect(environmentPaintMaterial(id, true, environment)).toBe(daylight)
-          const [diffuse, normal] = bake.mock.lastCall ?? []
-          expect(environmentPaintMaterial(id, false, environment)).toBe(diffuse)
-          expect(diffuse?.dataset.asset).toContain(`/assets/environments/${environment}/${stem}.webp`)
-          expect(normal?.dataset.asset).toContain(`/assets/normal-maps/environments/${environment}/${stem}.png`)
-        }
-      }
-      expect(bake).toHaveBeenCalledTimes(GRASS_MATERIALS.length * brushSets.length)
     } finally {
       bake.mockRestore()
     }

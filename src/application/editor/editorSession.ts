@@ -1,7 +1,7 @@
 import { mapPersistence, type Persistence, type TrackStore } from '@/application/ports/storage'
 import { applyEditorCommand, type EditorCommand, type EditorState } from '@/domain/editor/editorState'
 import type { Track, TrackId, Vector2 } from '@/domain/model'
-import { NESTED_APPEARANCE_KEYS, nonEmptyAppearance, type NestedAppearanceLayers } from '@/domain/track/environmentAppearance'
+import { NESTED_APPEARANCE_KEYS, nestedAppearances, nonEmptyAppearance, type NestedAppearanceLayers } from '@/domain/track/environmentAppearance'
 import { trackFileContent } from '@/domain/track/trackFile'
 import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { decodeTrack, MAX_TRACK_EXPORT_CHARS } from '@/domain/track/trackCodec'
@@ -51,7 +51,7 @@ function raceGeometryChanged(previous: EditableContent, editor: EditableContent)
 
 function cosmeticPaintChanged(previous: EditableContent, editor: EditableContent): boolean {
   return editor.texturePaint !== previous.texturePaint || editor.sceneryZones !== previous.sceneryZones ||
-    editor.cityscapeAppearance !== previous.cityscapeAppearance || editor.desertAppearance !== previous.desertAppearance
+    NESTED_APPEARANCE_KEYS.some(key => editor[key] !== previous[key])
 }
 
 function editorContentChanges(previous: EditableContent, editor: EditableContent) {
@@ -71,10 +71,7 @@ function projectEditableTrack(
   if (editor.splits.length === 0) delete base.splits
   if (editor.texturePaint.length === 0) delete base.texturePaint
   if (editor.sceneryZones.length === 0) delete base.sceneryZones
-  delete base.cityscapeAppearance
-  delete base.desertAppearance
-  const cityscapeAppearance = nonEmptyAppearance(editor.cityscapeAppearance)
-  const desertAppearance = nonEmptyAppearance(editor.desertAppearance)
+  for (const key of NESTED_APPEARANCE_KEYS) delete base[key]
   return {
     ...base,
     ...(editor.splits.length > 0 ? { splits: editor.splits } : {}),
@@ -84,8 +81,7 @@ function projectEditableTrack(
     terrain: editor.terrain,
     ...(editor.texturePaint.length > 0 ? { texturePaint: editor.texturePaint } : {}),
     ...(editor.sceneryZones.length > 0 ? { sceneryZones: editor.sceneryZones } : {}),
-    ...(cityscapeAppearance ? { cityscapeAppearance } : {}),
-    ...(desertAppearance ? { desertAppearance } : {}),
+    ...nestedAppearances(editor, nonEmptyAppearance),
     routeKind: editor.routeKind,
     recoveryCheckpoints: editor.recoveryCheckpoints,
     autoCheckpoints: editor.autoCheckpoints,
@@ -184,8 +180,7 @@ export class EditorSession {
         terrain: normalized.terrain,
         texturePaint: normalized.texturePaint,
         sceneryZones: normalized.sceneryZones,
-        cityscapeAppearance: normalized.cityscapeAppearance,
-        desertAppearance: normalized.desertAppearance,
+        ...nestedAppearances(normalized),
         routeKind: normalized.routeKind,
         recoveryCheckpoints: normalized.recoveryCheckpoints ?? [],
         autoCheckpoints: normalized.autoCheckpoints ?? false,

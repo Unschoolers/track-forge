@@ -37,12 +37,12 @@ function zoneDock(brush: ZoneBrush = DEFAULT_ZONE_BRUSH, options: {
 }
 
 describe('environment zone controls', () => {
-  it('offers a dedicated tool after Textures in Meadow, Cityscape and Desert', () => {
+  it('offers a dedicated tool after Textures in every environment', () => {
     const editor = createEditorState()
     for (const environmentId of ['grass', 'cityscape', 'kids-room', 'desert'] as const) {
       const palette = createEditorToolPalette({ editorUi, editor: { ...editor, environmentId } }, { tool: vi.fn() })
       const tool = palette.querySelector('[data-tool="zone"]')
-      expect(Boolean(tool)).toBe(environmentId !== 'kids-room')
+      expect(tool).not.toBeNull()
       if (!tool) continue
       expect(tool.previousElementSibling?.getAttribute('data-tool')).toBe('texture')
       expect(tool.textContent).toBe('Zones')
@@ -62,6 +62,17 @@ describe('environment zone controls', () => {
     expect(zone).toHaveBeenCalledWith({ ...DEFAULT_ZONE_BRUSH, kind: 'wetlands' })
     click('zone-radius-256')
     expect(zone).toHaveBeenCalledWith({ ...DEFAULT_ZONE_BRUSH, radius: 256 })
+  })
+
+  it('selects each Kids’ Room zone without changing the brush settings', () => {
+    const { dock, click, zone } = zoneDock(DEFAULT_ZONE_BRUSH, { editor: { environmentId: 'kids-room' } })
+    expect([...dock.querySelectorAll('.zone-kinds button')].map(kind => kind.getAttribute('aria-label'))).toEqual([
+      'Laundry Pile', 'Cozy Corner', 'Building Blocks', 'Arts & Crafts', 'Toy Box', 'Bedtime', 'Toy Spectators', 'Erase zones',
+    ])
+    for (const kind of ['kids-laundry', 'kids-cozy', 'kids-bricks', 'kids-crafts', 'kids-toys', 'kids-bedtime', 'spectators', 'erase']) {
+      click(`zone-kind-${kind}`)
+      expect(zone).toHaveBeenLastCalledWith({ ...DEFAULT_ZONE_BRUSH, kind })
+    }
   })
 
   it('offers Cityscape kinds with a dedicated density row and no cell meter', () => {

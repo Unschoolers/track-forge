@@ -3,7 +3,12 @@ import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 import { environmentCourse } from './environment-course.mjs'
 
-const APPEARANCE_FIELDS = ['texturePaint', 'sceneryZones', 'cityscapeAppearance', 'desertAppearance']
+const APPEARANCE_FIELDS = {
+  grass: ['texturePaint', 'sceneryZones'],
+  cityscape: ['cityscapeAppearance'],
+  desert: ['desertAppearance'],
+  'kids-room': ['kidsRoomAppearance'],
+}
 let server
 let catalogs
 
@@ -23,7 +28,7 @@ after(async () => { await server?.close() })
 
 function withoutAppearance(track) {
   const base = { ...track }
-  for (const key of APPEARANCE_FIELDS) delete base[key]
+  for (const key of Object.values(APPEARANCE_FIELDS).flat()) delete base[key]
   return base
 }
 
@@ -38,6 +43,8 @@ function assertCourse(environment, fixture) {
   assert.ok(summary.shorelineCells > 0)
   assert.deepEqual(Object.keys(summary.terraces), ['1', '2'])
   assert.deepEqual(withoutAppearance(candidate.track), source.track)
+  assert.deepEqual(Object.values(APPEARANCE_FIELDS).flat().filter(key => Object.hasOwn(candidate.track, key)),
+    APPEARANCE_FIELDS[environment])
   return imported.track
 }
 
@@ -54,48 +61,36 @@ function assertBrushCoverage(environment, { recipe, summary }, track) {
   assert.ok(summary.textureSeamRows > 0)
   assert.ok(summary.textureMixedSeamRows > 0)
   assert.deepEqual(new Set(Object.keys(summary.placementsByKind)), new Set(kinds))
-  assert.ok(summary.placementsByFeature.crowd > 0)
+  if (environment === 'kids-room') {
+    assert.equal(summary.placementsByFeature.crowd, undefined)
+    assert.ok(summary.placementsByFeature['kids-teddy'] > 0)
+  } else assert.ok(summary.placementsByFeature.crowd > 0)
 }
 
-for (const environment of ['grass', 'cityscape', 'desert']) {
+for (const environment of Object.keys(APPEARANCE_FIELDS)) {
   test(`${environment} fixture uses every authored brush and produces matching signed placement windows`, async () => {
     const fixture = await environmentCourse(server, environment)
     const imported = assertCourse(environment, fixture)
     assert.deepEqual(fixture, await environmentCourse(server, environment))
     assertBrushCoverage(environment, fixture, imported)
     if (environment === 'grass') {
-      assert.ok(Object.hasOwn(fixture.candidate.track, 'texturePaint'))
-      assert.ok(Object.hasOwn(fixture.candidate.track, 'sceneryZones'))
-      assert.ok(!Object.hasOwn(fixture.candidate.track, 'cityscapeAppearance'))
       assert.ok(fixture.summary.placementsByFeature.reeds > 0)
       assert.ok(fixture.summary.placementsByFeature.lilies > 0)
+    } else if (environment === 'kids-room') {
+      for (const kind of ['kids-sock', 'kids-bricks', 'kids-pillow', 'kids-yarn']) {
+        assert.ok(fixture.summary.placementsByFeature[kind] > 0)
+        assert.equal(fixture.summary.propsByKind[kind], undefined)
+      }
     } else if (environment === 'cityscape') {
-      assert.ok(!Object.hasOwn(fixture.candidate.track, 'texturePaint'))
-      assert.ok(!Object.hasOwn(fixture.candidate.track, 'sceneryZones'))
-      assert.ok(Object.hasOwn(fixture.candidate.track, 'cityscapeAppearance'))
       assert.ok(fixture.summary.placementsByFeature['city-marina'] > 0)
       assert.ok(fixture.summary.placementsByFeature['city-festival'] > 0)
     } else {
-      assert.ok(!Object.hasOwn(fixture.candidate.track, 'texturePaint'))
-      assert.ok(!Object.hasOwn(fixture.candidate.track, 'sceneryZones'))
-      assert.ok(!Object.hasOwn(fixture.candidate.track, 'cityscapeAppearance'))
-      assert.ok(Object.hasOwn(fixture.candidate.track, 'desertAppearance'))
       for (const feature of ['mesa', 'palm', 'roadhouse', 'frontier', 'casino', 'hangar', 'paddock']) {
         assert.ok(fixture.summary.placementsByFeature[feature] > 0, feature)
       }
     }
   })
 }
-
-test('Kids’ Room fixture has all registered props and no brush layers', async () => {
-  const fixture = await environmentCourse(server, 'kids-room')
-  assertCourse('kids-room', fixture)
-  assert.equal(fixture.candidate, fixture.source)
-  assert.equal(fixture.recipe, null)
-  assert.equal(fixture.summary.textureChunks, 0)
-  assert.equal(fixture.summary.zoneCells, 0)
-  assert.deepEqual(fixture.summary.placementsByKind, {})
-})
 
 test('rejects unknown environments including inherited object properties', async () => {
   for (const environment of ['unknown', '__proto__', 'constructor', 'toString']) {

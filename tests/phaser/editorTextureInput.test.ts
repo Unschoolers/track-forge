@@ -21,6 +21,16 @@ function fixture(environmentId: TrackEnvironmentId = 'grass', appearance: Parame
 }
 
 describe('editor texture pointer gestures', () => {
+  it('commits a touch stroke to the Kids’ Room layer and leaves Meadow alone', () => {
+    const { input, editor, dispatch } = fixture('kids-room')
+    input.pointerDown({ id: 1, x: 40, y: 40 })
+    input.pointerUp({ id: 1, x: 150, y: 40 })
+    expect(editor().kidsRoomAppearance?.texturePaint?.length).toBeGreaterThan(0)
+    expect(editor().texturePaint).toEqual([])
+    dispatch({ type: 'undo' })
+    expect(editor().kidsRoomAppearance).toBeUndefined()
+  })
+
   it('previews a drag and commits its release endpoint in one undo step', () => {
     const { input, editor, dispatch } = fixture()
     input.pointerDown({ id: 1, x: 0, y: 0 })
@@ -104,15 +114,9 @@ describe('editor texture pointer gestures', () => {
     expect(editor().texturePaint).toBe(paint)
   })
 
-  it('checks Grass availability and maps both mouse and touch cursors through the camera', () => {
-    const disabled = fixture('kids-room')
+  it.each(['grass', 'cityscape', 'desert', 'kids-room'] as const)('maps mouse and touch texture painting through the %s camera', environmentId => {
+    const { camera, input, editor, dispatch } = fixture(environmentId)
     const pointer = { id: 1, x: 100, y: 120 }
-    expect(disabled.input.texture.hover(pointer)).toBe(false)
-    disabled.input.pointerDown(pointer)
-    disabled.input.pointerUp(pointer)
-    expect(disabled.dispatch).not.toHaveBeenCalled()
-
-    const { camera, input, dispatch } = fixture()
     camera.zoom = 2
     expect(input.texture.hover(pointer)).toBe(true)
     expect(input.texture.cursor()?.position).toEqual({ x: 50, y: 60 })
@@ -123,6 +127,19 @@ describe('editor texture pointer gestures', () => {
     expect(input.texture.cursor()?.position).toEqual({ x: 50, y: 60 })
     input.pointerUp(pointer)
     expect(input.texture.cursor()).toBeUndefined()
+    const paint = activeTexturePaint(editor())
+    expect(paint.length).toBeGreaterThan(0)
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'set-texture-paint', paint })
+  })
+
+  it('leaves texture paint untouched while panning', () => {
+    const { input, dispatch, setTool } = fixture('kids-room')
+    const pointer = { id: 1, x: 100, y: 120 }
+    setTool('pan')
+    expect(input.texture.hover(pointer)).toBe(false)
+    input.pointerDown(pointer)
+    input.pointerUp(pointer)
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('routes only supported canvas hover events without starting a gesture', () => {
