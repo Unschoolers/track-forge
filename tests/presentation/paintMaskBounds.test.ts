@@ -39,3 +39,11 @@ it('retains both contributing corners when a full tile is needed', () => {
   mask[offset(0, SIDE - 1)] = 255
   expect(paintMaskBounds(mask, 680)).toEqual({ x: 0, y: 0, width: 680, height: 680 })
 })
+
+it('retains separated islands in a row and ignores transparent rows between them', () => {
+  const mask = data()
+  mask[offset(5, 9)] = 1
+  mask[offset(44, 9)] = 1
+  mask[offset(15, 35)] = 1
+  expect(paintMaskBounds(mask, MASK_GRID)).toEqual({ x: 3, y: 7, width: 42, height: 29 })
+})

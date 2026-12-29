@@ -16,9 +16,9 @@ Y, X = np.mgrid[:SIZE, :SIZE]
 RNG = np.random.default_rng(31283)
 
 
-def periodic_noise(span: int) -> np.ndarray:
+def periodic_noise(span: int, rng: np.random.Generator = RNG) -> np.ndarray:
     """Bilinear toroidal value noise (continuous at every tile edge)."""
-    grid = RNG.normal(0, 1, (span, span))
+    grid = rng.normal(0, 1, (span, span))
     step = SIZE / span
     x, y = X / step, Y / step
     ix, iy = x.astype(int), y.astype(int)
@@ -49,14 +49,22 @@ def fractures() -> np.ndarray:
 
 
 def concrete() -> Image.Image:
-    joint = np.minimum(joint_distance(warp(X, .16) + 64, 256), joint_distance(warp(Y, .16) + 64, 256))
+    joint = np.minimum(joint_distance(warp(X, .34) + 64, 256), joint_distance(warp(Y, .34) + 64, 256))
     slab = RNG.normal(0, 5, (4, 4))[((Y + 64) % SIZE) // 256, ((X + 64) % SIZE) // 256]
     wear = periodic_noise(8) * 6 + periodic_noise(40) * 4 + periodic_noise(192) * 4
-    aggregate = RNG.normal(0, 6, X.shape)
+    aggregate = RNG.normal(0, 5.3, X.shape)
     chips = np.maximum(0, periodic_noise(105) * 4 + aggregate * .32)
     seam = -62 * np.exp(-joint / (3 + chips)) - 18 * np.exp(-joint / 36)
     pits = np.clip(periodic_noise(320) - 1.2, 0, 1) * 27
-    return finish((155, 149, 137), wear + slab + aggregate + seam - 72 * fractures() - pits)
+    crack = fractures()
+    concrete = finish((155, 149, 137), wear + slab + aggregate + seam - 65 * crack - pits)
+    vegetation = np.random.default_rng(813)
+    damp = periodic_noise(12, vegetation) + .54 * periodic_noise(55, vegetation) + .25 * periodic_noise(240, vegetation)
+    crevice = np.maximum(np.exp(-joint / 12), crack)
+    moss = np.clip((damp + .22) * crevice * 1.35, 0, .88)
+    leaves = np.array([80, 94, 44]) + (periodic_noise(194, vegetation) * 18 + aggregate * 2)[:, :, None]
+    rgb = np.asarray(concrete) * (1 - moss[:, :, None]) + leaves * moss[:, :, None]
+    return Image.fromarray(np.uint8(np.clip(rgb, 0, 255)), "RGB")
 
 
 def flagstones() -> tuple[np.ndarray, np.ndarray]:
@@ -97,26 +105,31 @@ def stone() -> Image.Image:
 
 def parking_lines() -> np.ndarray:
     """Nominal 25.6 x 45 world-unit bays per row, with a turning aisle between rows."""
-    x = X + 37
-    y = (Y + 84) % (SIZE // 2) - 256
+    x = X + SIZE / 20
+    y = Y % (SIZE // 2) - 256
     # Two back-to-back rows share a curb line. Leave one double-width bay per side.
     divider = joint_distance(x, SIZE / 10)
     stall = np.rint(x * 10 / SIZE).astype(int) % 10
-    wide = np.where(y < 0, stall == 3, stall == 8)
+    gaps = np.array([4, 8, 2, 6])
+    wide = stall == gaps[Y // 256]
     line = (divider < 2.8) & (np.abs(y) <= 180) & ~wide
     return line | (np.abs(y) < 2.8)
 
 
 def asphalt() -> Image.Image:
     grain = RNG.normal(0, 10, X.shape) + periodic_noise(220) * 6
-    stains = periodic_noise(6) * 6 + periodic_noise(38) * 4
-    repair = np.clip((periodic_noise(9) + periodic_noise(96) * .09 - .94) * 16, 0, 1)
+    stains = periodic_noise(10) * 4 + periodic_noise(52) * 4
+    repair = np.clip((periodic_noise(14) + periodic_noise(120) * .12 - 1.1) * 9, 0, 1)
     stripe = parking_lines()
     chalk = np.clip(.68 + periodic_noise(28) * .24 + periodic_noise(196) * .27 + grain * .026, 0, 1)
-    paint = stripe * chalk * (1 - repair)
+    wear = np.clip(.76 + periodic_noise(9) * .27 + periodic_noise(106) * .12, .05, 1)
+    paint = stripe * chalk * wear * (1 - repair)
     chips = np.clip(periodic_noise(370) - 1.1, 0, 1) * 22
-    base = stains + grain + chips - 19 * repair - 65 * fractures()
+    crack = fractures()
+    base = stains + grain + chips - 8 * repair - 52 * crack
     rgb = np.array([88, 89, 89]) + base[:, :, None] + paint[:, :, None] * [142, 132, 106]
+    weeds = np.clip((periodic_noise(31) + periodic_noise(160) * .45 - .48) * crack * 2, 0, 1)
+    rgb += weeds[:, :, None] * [34, 54, 9]
     return Image.fromarray(np.uint8(np.clip(rgb, 0, 255)), "RGB")
 
 

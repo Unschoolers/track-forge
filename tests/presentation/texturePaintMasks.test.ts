@@ -184,3 +184,23 @@ it('keys only the rows and columns needed by the filter and the presence of the 
   const eastInterior = tile(east.x, east.y, (x, y) => x === 4 && y === 4 ? OPAQUE_SOIL : 'A')
   expect(textureChunkCacheKey(center, [center, eastInterior])).not.toBe(textureChunkCacheKey(center, [center]))
 })
+
+it('chips City joins without changing total opacity, adding a third material or opening a seam', () => {
+  const left = tile(-1, -1, HALF_DRY)
+  const right = tile(0, -1, OPAQUE_GRAVEL)
+  const paint = [left, right]
+  const base = coverage(left, paint)
+  const city = coverage(left, paint, 'cityscape')
+  const neighbor = coverage(right, paint.toReversed(), 'cityscape')
+  const edge: number[] = []
+  for (let y = 0; y < MASK_SIDE; y++) {
+    const x = MASK_GRID
+    const [slab, stone, tar] = materialAlphas(city, x, y)
+    expect(stone).toBe(0)
+    expect(alpha(city, 0, x, y) + alpha(city, 2, x, y)).toBe(alpha(base, 0, x, y) + alpha(base, 2, x, y))
+    expect([slab, stone, tar]).toEqual(materialAlphas(neighbor, 0, y))
+    if (y > 3 && y < MASK_GRID - 3) edge.push(alpha(city, 2, x, y))
+  }
+  expect(Math.max(...edge) - Math.min(...edge)).toBeGreaterThan(30)
+  expect(materialAlphas(city, MID, MID)).toEqual([136, 0, 0])
+})
