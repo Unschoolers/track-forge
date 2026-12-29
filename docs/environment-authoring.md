@@ -9,7 +9,7 @@ required. Run from the repository root with Node 26 and installed dependencies.
 | Goal | Command |
 | --- | --- |
 | Validate the catalogs, build a course and inspect counts without a browser | `node qa/visual/district-review.mjs --environment grass --recipe-only` |
-| Audit fixed colors, magenta masks and every finish | `node qa/visual/paint-review.mjs` |
+| Check paint masks, finishes, normal maps and directional lighting | `node qa/visual/paint-review.mjs` |
 | Inspect ground, roads, manual props, brush samples and zone art at game scale | `node qa/visual/atlas.mjs --environment cityscape` |
 | See day and night in the editor and on the grid with a race sample | `node qa/visual/district-review.mjs --environment cityscape --measure` |
 | Check a portrait layout and compare the unpainted course | `node qa/visual/district-review.mjs --environment grass --viewport 390x844 --compare-source` |
@@ -55,13 +55,50 @@ counts. JSON and errors use zero-based indices, while gallery numbers start at
 one. The optional summaries include track names. Keep private reports local.
 The tool never writes back to a track or exports the course, challenge or ghost.
 
+### Paint and lighting in one review
+
+Open **Directional lighting** to compare the source, tangent-space normal and
+two opposite lights. Each preview uses the unpainted diffuse, before the
+lighting bake. The diagnostic lights emphasize small slopes and preserve
+transparency. They do not simulate the race renderer. Use **Paint finishes**
+to compare masks and colors. **Fixed artwork** names any normal-map exceptions.
+
+Every entry in `qa/visual/paintCatalog.ts` requires both a color policy and a
+normal policy. Fixed colors still need lighting. Declare the number of rows and
+columns for an atlas, and use one of these normal policies.
+
+| Policy | Authoring rule |
+| --- | --- |
+| `height` | Pair the diffuse with the matching PNG under `src/assets/normal-maps/environments`. Declare full or half scale. Red slopes follow decreasing image brightness to the right. Green slopes follow increasing brightness down the image, since tangent Y points up. |
+| `wave` | Use for water generated from the periodic wave field. The check uses the two dominant wave components independently of color. Use `cells` in row order for mixed atlases. |
+| `none` | Give a reason. Only unbaked fixed artwork such as a daylight exposure mask or retired art may opt out. |
+
+The command checks the disk inventory and verifies the source, normal and
+baked hashes in `src/assets/baked/sources.json`. The browser decodes the pixels
+and checks **each cell**. A strong neighbor cannot hide a broken sprite.
+`paint.json` reports each cell's kind, visible samples, slope spread and X/Y
+alignment. Errors identify the sheet, zero-based cell and affected channel.
+
+- Check every normal pixel for opacity, forward-facing Z and unit length
+  within 0.008, the generator's RGB quantization tolerance.
+- Check slopes on the visible interior (alpha at least 128), excluding a
+  one-pixel perimeter so derivatives never sample an adjacent cell. Combined
+  X/Y standard deviation below one 8-bit channel step indicates a flat field.
+- Require a normalized dot product of at least 0.2 per axis with a nonzero
+  reference gradient. This catches reversed red or green channels and many
+  shifted maps. It cannot prove that every local slope is correct.
+
+Use the [lighting generator and exact verifier](normal-map-lighting.md) when
+changing a source or normal. The [coverage tests](normal-map-coverage.md)
+also check runtime bindings. No audit code runs in the game.
+
 ### Adding artwork
 
 1. Declare each diffuse sheet under `src/assets/environments` in
    `qa/visual/paintCatalog.ts`. Include its actual baked URL when available.
    Reuse the renderer's cell layout and palette. The inventory test compares
    both directories with the declarations so an omitted or duplicate path fails.
-   [Normal maps](normal-map-coverage.md) are checked separately.
+   Include the normal policy and grid used by the lighting generator.
 2. Choose `fixed` for authored colors, including Meadow flowers and manual
    scenery. Every inspected sheet or cell must contain visible art. Strong
    visible magenta is reserved. Fixed art fails for a keyed pixel where
@@ -124,7 +161,7 @@ The CLI and the browser test use the same audit. A failed audit exits nonzero.
 
 ```sh
 node --test qa/visual/paint-review.test.mjs qa/visual/atlas.test.mjs qa/visual/district-review.test.mjs qa/visual/environment-course.test.mjs
-npx vitest run environmentAuthoring paintCatalog paintCheck paintReference districtPaint paintMaterialIsolation zonePlacement zonePresentation editorZoneControls normalMapCoverage raceFlyoverRenderer
+npx vitest run environmentAuthoring paintCatalog paintCheck paintReference normalCheck normalLight districtPaint paintMaterialIsolation zonePlacement zonePresentation editorZoneControls normalMapCoverage raceFlyoverRenderer
 ```
 
 The course covers street, dirt, ice, two hill levels, water and each manual

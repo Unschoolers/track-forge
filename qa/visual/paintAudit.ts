@@ -1,33 +1,9 @@
+import { decode, surface, thumbnail } from './artPixels'
+import { auditNormals } from './normalAudit'
 import { PAINT_ASSETS, type PaintAsset } from './paintCatalog'
 import { checkFixedCell, checkPaintCell } from './paintCheck'
 
-const THUMBNAIL_SIZE = 320
 const ROOT = '/src/assets/environments/'
-
-async function decode(url: string) {
-  const image = new Image()
-  image.src = url
-  await image.decode()
-  return image
-}
-
-function surface(width: number, height: number) {
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d', { willReadFrequently: true })
-  if (!context) throw new Error('A 2D canvas is required for pixel checks')
-  return context
-}
-
-function thumbnail(image: HTMLImageElement) {
-  const scale = Math.min(1, THUMBNAIL_SIZE / Math.max(image.width, image.height))
-  const ctx = surface(Math.round(image.width * scale), Math.round(image.height * scale))
-  ctx.drawImage(image, 0, 0, ctx.canvas.width, ctx.canvas.height)
-  const encoded = ctx.canvas.toDataURL()
-  ctx.canvas.width = 0
-  return encoded
-}
 
 function pixels(ctx: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number) {
   const { width, height } = ctx.canvas
@@ -55,10 +31,10 @@ function inspectCell(asset: PaintAsset, variant: number, source: Uint8ClampedArr
 
 function layout(asset: PaintAsset, source: HTMLImageElement, baked: HTMLImageElement) {
   const { grid, path } = asset
-  const width = grid?.cell ?? source.width
-  const height = grid?.cell ?? source.height
-  const columns = grid?.columns ?? 1
-  const rows = grid?.rows ?? 1
+  const { columns = 1, rows = 1, cell } = grid ?? {}
+  const width = cell ?? source.width / columns
+  const height = cell ?? source.height / rows
+  if (!Number.isInteger(width) || !Number.isInteger(height)) throw new Error(`Partial sheet cell: ${path}`)
   for (const image of [source, baked]) {
     if (image.width !== width * columns || image.height !== height * rows) throw new Error(`Invalid sheet geometry: ${path}`)
   }
@@ -69,11 +45,13 @@ async function inspectAsset(asset: PaintAsset, preview: boolean) {
   const { policy, path, feature } = asset
   const source = await decode(ROOT + path)
   const baked = asset.baked ? await decode(asset.baked) : source
-  const { width, height, columns, count } = layout(asset, source, baked)
+  const geometry = layout(asset, source, baked)
+  const { width, height, columns, count } = geometry
+  const normal = await auditNormals(asset, source, geometry, preview)
   const ctx = surface(width, height)
   const previewContext = preview ? ctx : undefined
   const cells = []
-  const issues: string[] = []
+  const issues = [...normal.issues]
   for (let variant = 0; variant < count; variant++) {
     const x = variant % columns * width, y = Math.floor(variant / columns) * height
     const raw = pixels(ctx, source, x, y)
@@ -85,18 +63,21 @@ async function inspectAsset(asset: PaintAsset, preview: boolean) {
   }
   const sample = preview && policy.mode === 'fixed' ? thumbnail(baked) : undefined
   ctx.canvas.width = 0
-  return { path, feature, mode: policy.mode, hasBake: source !== baked, count, cells, sample, issues }
+  return { path, feature, mode: policy.mode, hasBake: source !== baked, count, cells, normal, sample, issues }
 }
 
 type AuditAsset = Awaited<ReturnType<typeof inspectAsset>>
 
 /** Stream previews by asset. Keep the browser's status report free of image data. */
 export async function auditPaint(emit?: (asset: AuditAsset) => Promise<void>) {
-  const counts = { sources: 0, bakes: 0, fixed: 0, paintable: 0, finishes: 0 }
+  const counts = { sources: 0, bakes: 0, fixed: 0, paintable: 0, finishes: 0, normals: 0, normalCells: 0, exempt: 0 }
   const issues: string[] = []
   for (const asset of PAINT_ASSETS) {
     const result = await inspectAsset(asset, emit !== undefined)
     counts.sources++
+    if (result.normal.kind === 'none') counts.exempt++
+    else counts.normals++
+    counts.normalCells += result.normal.cells.length
     if (result.hasBake) counts.bakes++
     if (result.mode === 'fixed') counts.fixed++
     counts.paintable += result.cells.length

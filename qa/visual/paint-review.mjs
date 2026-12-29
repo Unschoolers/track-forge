@@ -38,10 +38,14 @@ export function verifyReferences(assets, references) {
 async function review(tracks, output) {
   const local = await startLocalServer(ROOT)
   try {
+    const { inventoryIssues, staleBakes } = await local.server.ssrLoadModule('/qa/visual/paintInventory.ts')
+    const issues = inventoryIssues()
+    if (issues.length) throw new Error(issues.join('\n'))
     const { paintReference } = await local.server.ssrLoadModule('/qa/visual/paintReference.ts')
     const references = []
     for (const path of tracks) references.push(await paintReference(await readFile(path, 'utf8')))
     const report = await capture(local.url)
+    report.issues.push(...staleBakes())
     verifyReferences(report.assets, references)
     const html = paintGallery(report, references)
     const metadata = JSON.stringify({ ...report, references }, (key, value) =>

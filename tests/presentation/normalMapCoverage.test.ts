@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Phaser from 'phaser'
+import { bakeDigests } from '../../qa/visual/paintInventory'
 import { describe, expect, it, vi } from 'vitest'
 import { pngDimensions, webpDimensions } from '@/domain/contentStudio/raster'
 import { DIRECTIONAL_PROP_KINDS, SCENERY_FACINGS, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
@@ -184,7 +184,6 @@ const archived: Coverage[] = archivedDirectionSheets.map(id => ({
 }))
 const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
-const digest = (path: string) => createHash('sha256').update(readFileSync(join(assets, path))).digest('hex')
 
 describe('world normal map coverage', () => {
   it('classifies every world image and every existing environment normal on disk', () => {
@@ -195,9 +194,7 @@ describe('world normal map coverage', () => {
   })
 
   it('binds every baked derivative to the exact source pixels and normals used by the art pipeline', () => {
-    const expected = Object.fromEntries(baked.map(({ diffuse }) => [diffuse, {
-      source: digest(diffuse), normal: digest(normalPath(diffuse)), baked: digest(`baked/${diffuse}`),
-    }]))
+    const expected = Object.fromEntries(baked.map(({ diffuse }) => [diffuse, bakeDigests(diffuse)]))
     expect(JSON.parse(readFileSync(join(assets, 'baked/sources.json'), 'utf8')),
       'Regenerate world art with scripts/bake-world-lighting.py').toEqual(expected)
   })

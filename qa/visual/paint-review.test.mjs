@@ -8,11 +8,15 @@ const cell = {
   variant: 0, coverage: .25, bakedCoverage: .25, overlap: 1, finishes: ['Red', 'Slate'],
   artwork: { source: 'original', baked: 'baked', mask: 'mask', colors: ['red', 'slate'] },
 }
+const normal = {
+  kind: 'height', path: 'roof.png', width: 96, height: 96, cells: [{ issues: [] }],
+  artwork: { source: 'diffuse', normal: 'normal', northwest: 'northwest', southeast: 'southeast' },
+}
 const report = {
-  counts: { sources: 2, bakes: 1, paintable: 1, finishes: 2 }, issues: [],
+  counts: { sources: 2, bakes: 1, paintable: 1, finishes: 2, normals: 1, normalCells: 1, exempt: 1 }, issues: [],
   assets: [
-    { mode: 'magenta', path: 'roof.webp', feature, cells: [cell] },
-    { mode: 'fixed', path: 'flowers.webp', sample: 'flowers', cells: [] },
+    { mode: 'magenta', path: 'roof.webp', feature, normal, cells: [cell] },
+    { mode: 'fixed', path: 'flowers.webp', sample: 'flowers', normal: { kind: 'none', reason: 'Retired' }, cells: [] },
   ],
 }
 const placement = { feature, variant: 0, finish: 1, count: 2 }
@@ -24,7 +28,9 @@ const track = {
 test('the review shows source, bake, mask, every finish and fixed art without a track', () => {
   const html = paintGallery(report, [])
   assert.deepEqual([...html.matchAll(/<img loading="lazy" src="([^"]+)"/g)].map(match => match[1]),
-    ['original', 'baked', 'mask', 'red', 'slate', 'flowers'])
+    ['diffuse', 'normal', 'northwest', 'southeast', 'original', 'baked', 'mask', 'red', 'slate', 'flowers'])
+  assert.match(html, /roof.png · 96 × 96/)
+  assert.match(html, /No normal map · Retired/)
   assert.match(html, /100\.0% mask overlap/)
   assert.doesNotMatch(html, /<article>/)
 })
