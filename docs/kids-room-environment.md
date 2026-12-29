@@ -37,12 +37,16 @@ Zone items are decorative. Placement respects the road, water and hand-placed ob
 
 ## Persistence and cost
 
-The optional `kidsRoomAppearance` contains `texturePaint` and `sceneryZones`. Slot 0 is hardwood, 1 wool and 2 quilt. The existing chunk and signed row codecs apply. Meadow retains the root fields and Cityscape retains `cityscapeAppearance`. Changing themes hides inactive layers. Clearing or exporting empty layers omits them. There is no automatic painting or migration. Preserve the original before editing a decorated track with a client that predates this field.
+The optional `kidsRoomAppearance` contains `texturePaint` and `sceneryZones`. Slot 0 is hardwood, 1 wool and 2 quilt. The existing chunk and signed row codecs apply. Meadow retains the root fields. Cityscape uses `cityscapeAppearance` and Desert uses `desertAppearance`. The editor snapshots and saves all three nested layers in a stable order. Changing themes hides inactive layers. Clearing or exporting empty layers omits them. There is no automatic painting or migration. Preserve the original before editing a decorated track with a client that predates this field.
 
 Ground and paint use the same world-aligned night tile variant. Stars are drawn during tile creation. Plush recoloring occurs when caching a sprite. Road strips and hill swatches are prepared outside the frame loop. The manual, bedroom and plush atlases use the normal-map and paint checks in [environment authoring](environment-authoring.md).
+
+During a race the padded camera window keeps nearby lamp batches and zone textures resident. The renderer checks those candidates against the rotated camera before submitting sprites, including the complete light pool and its fixture. A turn can reveal the same sprites immediately. Headlight shadows retain all 32 strips and only build a mesh when a car actually blocks a ray.
 
 ## Verification
 
 Run `node qa/visual/district-review.mjs --environment kids-room --measure` for a disposable course with every brush, both light settings and race samples. Use `node qa/visual/paint-review.mjs` to audit the shipped art. Review touch targets and roadway contrast at driving zoom. Verify the replay bundle against the base revision before shipping.
+
+The four-environment regression in `tests/application/cityscapeAppearancePersistence.test.ts` draws a disposable circuit, paints a distinct texture and zone in every environment, switches through all four, saves, opens a fresh editor, exports and imports into separate storage. The browser check in `qa/browser/indexeddb-track-library.spec.mjs` reloads four packed layers and compares every zone cell and paint sample.
 
 The domain regression tests cover layer isolation, empty omission, expansion and packing. Application tests cover local storage, import, sharing, challenge projection and undo. Placement tests compare full and windowed planning, clearance, orientation and stable variants.

@@ -23,6 +23,28 @@ export interface StaticWorldBatch {
   readonly bounds: WorldBounds
 }
 
+/** Keep the broad, padded window for residency. Only nearby batches need
+ * the precise rotated camera test between window changes. */
+export function collectNearbyBatches(
+  batches: readonly StaticWorldBatch[], window: WorldBounds, nearby: StaticWorldBatch[],
+): void {
+  nearby.length = 0
+  for (const batch of batches) {
+    if (terrainChunkVisible(batch.bounds, window)) nearby.push(batch)
+    else if (batch.graphics.visible) batch.graphics.setVisible(false)
+  }
+}
+
+export function updateVisibleGraphics(items: readonly StaticWorldBatch[], visibleInCamera: (bounds: WorldBounds) => boolean): number {
+  let count = 0
+  for (const { graphics, bounds } of items) {
+    const visible = visibleInCamera(bounds)
+    if (graphics.visible !== visible) graphics.setVisible(visible)
+    if (visible) count++
+  }
+  return count
+}
+
 /** Adjacent sprites share the existing spatial window without a container. */
 export function batchVisibility(images: readonly Visibility[]): Visibility {
   return {

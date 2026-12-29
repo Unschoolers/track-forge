@@ -4,6 +4,7 @@ import { createEditorState } from '@/domain/editor/editorState'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { zoneRaceCoverage } from '@/phaser/rendering/sceneryZoneRaceCoverage'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
+import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { chooseZoneChunkDivisor, planZoneChunks, zoneChunkTextureBounds } from '@/phaser/rendering/sceneryZoneRendererChunks'
 import { zoneMaskSelection } from '@/phaser/rendering/textureBrushCursor'
@@ -215,6 +216,25 @@ it('keeps wetlands static and wraps each spectator variant after four 180 ms pos
   }
   expect(drawArt).toHaveBeenCalledTimes(16)
   expect(textures.create).toHaveBeenCalledTimes(2)
+})
+
+it('reuses a resident toy chunk when rotation brings it back into view inside the same window', () => {
+  const { renderer, textures, images, camera, view } = rendererFixture()
+  renderer.render([{ ...fern, kind: 'kids-laundry', feature: 'kids-sock', x: 190, y: 130, size: 24 }], true, false)
+  renderer.updateWindow({ left: -100, top: -100, right: 300, bottom: 300 })
+  const sprite = images[0]
+  if (!sprite) throw new Error('Expected a resident toy chunk')
+  renderer.cullChunks(raceBoundsVisibility(view()))
+  expect(sprite.visible).toBe(true)
+  camera.rotation = Math.PI / 2
+  renderer.cullChunks(raceBoundsVisibility(view()))
+  expect(sprite.visible).toBe(false)
+  camera.rotation = 0
+  renderer.cullChunks(raceBoundsVisibility(view()))
+  expect(sprite.visible).toBe(true)
+  expect(images).toHaveLength(1)
+  expect(textures.create).toHaveBeenCalledOnce()
+  expect(textures.remove).not.toHaveBeenCalled()
 })
 
 it('binds only nearby static chunks with no new uploads as a rotated race camera moves', () => {

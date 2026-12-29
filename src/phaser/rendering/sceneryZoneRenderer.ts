@@ -35,6 +35,7 @@ let nextRenderer = 0
 type ZoneCamera = Pick<Phaser.Cameras.Scene2D.Camera, 'scrollX' | 'scrollY' | 'width' | 'height' | 'zoom'>
 
 interface ZoneSprite {
+  readonly visible: boolean
   setTexture(key: string, frame: string): ZoneSprite
   setPosition(x: number, y: number): ZoneSprite
   setVisible(visible: boolean): ZoneSprite
@@ -217,6 +218,15 @@ export class SceneryZoneRenderer {
     this.bindChunks(visible)
     this.bindAnimations(window)
     this.renderedWindow = window
+  }
+
+  /** Keep padded chunks bound so a turn can reveal them without any uploads. */
+  cullChunks(inView: (bounds: WorldBounds) => boolean): void {
+    for (const { image, bounds } of this.activeChunks) {
+      if (!image) continue
+      const visible = inView(bounds)
+      if (image.visible !== visible) image.setVisible(visible)
+    }
   }
 
   private bindChunks(visible: Set<ChunkImage>): void {
