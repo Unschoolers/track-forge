@@ -72,7 +72,7 @@ function assertBrushCoverage(environment, { recipe, summary }, track) {
   assert.deepEqual(track.points.flatMap(point => point.decoration ? [point.decoration] : []), roadDecorations)
   assert.deepEqual(Object.keys(summary.roadDecorations), roadDecorations)
   assert.ok(Object.values(summary.roadDecorations).every(style => style.day > 0 && style.night > 0))
-  assert.deepEqual(summary.artwork.newConflicts, [])
+  assert.deepEqual(summary.artwork.conflicts, [])
   if (environment === 'kids-room') {
     assert.equal(summary.placementsByFeature.crowd, undefined)
     assert.ok(summary.placementsByFeature['kids-teddy'] > 0)

@@ -21,6 +21,7 @@ import type { ScenerySelection, SceneryVariant } from '@/domain/track/sceneryTra
 import { sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
 import type { SceneryProp, SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TimeMedal } from '@/application/race/raceRecords'
+import type { TrainingSetupComparison } from '@/application/race/trainingSetupComparison'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { CircuitCup, CupProgress, CupMenuView } from '@/application/race/circuitCup'
 import type { Preferences } from '@/application/ports/storage'
@@ -110,7 +111,7 @@ export type AppOverlay =
   | { readonly type: 'editor-exit' }
   | OptionsOverlay
   | { readonly type: 'pause' }
-  | { readonly type: 'results' }
+  | { readonly type: 'results'; readonly trainingSetupComparison?: TrainingSetupComparison }
   | { readonly type: 'cup-final' }
 
 export interface AppSnapshot {
@@ -299,6 +300,8 @@ export type AppCommand =
   | { readonly type: 'abandon-race' }
   | { readonly type: 'resume-race' }
   | { readonly type: 'restart-race' }
+  | { readonly type: 'practice-sector'; readonly gate: number }
+  | { readonly type: 'return-to-full-race' }
   | { readonly type: 'race-best-ghost' }
   | { readonly type: 'select-track'; readonly id: TrackId }
   | {

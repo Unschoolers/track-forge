@@ -1,3 +1,4 @@
+import { trainingPreview, sectorResultPreview } from './analysis'
 import type { AppSnapshot } from '@/application/appState'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -110,6 +111,8 @@ export const coreMenus = {
   workshop: () => library('edit'), 'race-setup': raceSetup,
   pause: () => createPauseModal({ resume: noop, restart: noop, garage: noop, options: noop, abandon: noop, exportRace: noop }),
   results, 'race-details': () => activate(results(), 'race-details'),
+  'sector-practice': () => trainingPreview(true, noop), 'sector-result': sectorResultPreview,
+  'training-results': () => trainingPreview(false), 'race-analysis': () => trainingPreview(true),
   'editor-menu': () => createEditorMenuModal(track.name, track.environmentId ?? 'grass', 'circuit', {
     close: noop, share: noop, publish: noop, save: noop, race: noop, saveAs: noop, rename: noop, home: noop,
     setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),

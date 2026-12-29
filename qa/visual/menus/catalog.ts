@@ -84,6 +84,12 @@ function collection(): HTMLElement {
   return createRacerCollectionModal(quests, { close: noop, outfit: noop, revealCard: noop })
 }
 
+function garageTuningDraft(): HTMLElement {
+  const root = garage('performance')
+  activate(root, 'garage-minus-braking')
+  return activate(root, 'garage-plus-speed')
+}
+
 function shop(item: ShopItemId, startInExchange = false): HTMLElement {
   let dispose = noop
   const root = createShopModal({ car: 'blue', item, ledger, wallet, config, now: NOW, revision: 1, startInExchange }, {
@@ -104,6 +110,7 @@ export const catalogMenus = {
   'garage-cup': () => createGarageModal(undefined, 'red', { close: noop, save: () => false }, { rematch: 'weekly-cup-tuned', initialPaint: quests }),
   'garage-reactions': () => activate(garage('performance'), 'garage-reactions-tab'),
   'garage-tune': () => garage('performance'),
+  'garage-tune-draft': garageTuningDraft,
   'garage-appearance': () => garage('paint'),
   'garage-racers': () => garage('racers'),
   'garage-paints': () => activate(garage('paint'), 'garage-collection-tab'),

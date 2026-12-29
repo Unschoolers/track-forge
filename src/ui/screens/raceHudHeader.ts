@@ -86,7 +86,8 @@ function createPositionRenderer(positionValue: ReturnType<typeof createHudNumber
     const nearby = mode === 'nearby'
     const ghostRace = isGhostRace(snapshot)
     const timeTrial = mode === 'time-trial'
-    const positionText = nearby && !telemetry.positionKnown ? 'LIVE' : ghostRace
+    const sector = setup?.sectorPractice
+    const positionText = sector ? `S${sector.gate}` : nearby && !telemetry.positionKnown ? 'LIVE' : ghostRace
       ? formatRaceTime(snapshot.ghostTime ?? 0)
       : timeTrial ? 'SOLO'
       : `${telemetry.position}/${Math.max(telemetry.position, telemetry.vehicleCount)}`
@@ -138,7 +139,19 @@ function createHudNumber(className: string, initial: string, suffix: string) {
   } }
 }
 
-function updateProgress({ telemetry }: RaceSessionSnapshot, label: HTMLElement, value: HTMLElement, meter: HTMLElement): void {
+function updateProgress({ telemetry, setup }: RaceSessionSnapshot, label: HTMLElement, value: HTMLElement, meter: HTMLElement): void {
+  if (setup?.sectorPractice) {
+    const gate = setup.sectorPractice.gate
+    setTextIfChanged(label, 'TO ')
+    setTextIfChanged(value, gate === telemetry.finishGate ? 'FINISH' : `CP ${gate}`)
+    setHiddenIfChanged(meter, true)
+    return
+  }
+  if (meter.hidden) setHiddenIfChanged(meter, false)
+  updateRaceProgress(telemetry, label, value, meter)
+}
+
+function updateRaceProgress(telemetry: RaceSessionSnapshot['telemetry'], label: HTMLElement, value: HTMLElement, meter: HTMLElement): void {
   const byDistance = telemetry.routeKind === 'point-to-point' || telemetry.totalLaps === 1
   const current = Math.min(telemetry.lap + 1, telemetry.totalLaps)
   const fraction = Math.max(0, Math.min(1, telemetry.routeProgress ?? 0))
@@ -146,11 +159,7 @@ function updateProgress({ telemetry }: RaceSessionSnapshot, label: HTMLElement, 
   const text = byDistance ? `${percent}%` : `${current}/${telemetry.totalLaps}`
   setTextIfChanged(label, byDistance ? 'PROGRESS ' : 'LAP ')
   if (byDistance) {
-    if (value.textContent === text && meter.childElementCount) return
-    setTextIfChanged(value, text)
-    if (meter.childElementCount !== 1) meter.replaceChildren(element('i', 'complete'))
-    const fill = meter.firstElementChild
-    if (fill instanceof HTMLElement) fill.style.width = text
+    updateDistanceMeter(value, meter, text)
     return
   }
   const fill = `${percent}%`
@@ -159,6 +168,14 @@ function updateProgress({ telemetry }: RaceSessionSnapshot, label: HTMLElement, 
   setTextIfChanged(value, text)
   meter.replaceChildren(...Array.from({ length: telemetry.totalLaps }, (_, index) =>
     element('i', index + 1 === current ? 'current' : index < current ? 'complete' : 'pending')))
+}
+
+function updateDistanceMeter(value: HTMLElement, meter: HTMLElement, text: string) {
+  if (value.textContent === text && meter.childElementCount) return
+  setTextIfChanged(value, text)
+  if (meter.childElementCount !== 1) meter.replaceChildren(element('i', 'complete'))
+  const fill = meter.firstElementChild
+  if (fill instanceof HTMLElement) fill.style.width = text
 }
 
 function latestSplitLabel(snapshot: RaceSessionSnapshot, openRoute: boolean): string {
@@ -171,8 +188,11 @@ function latestSplitLabel(snapshot: RaceSessionSnapshot, openRoute: boolean): st
 }
 
 function racePositionLabel(snapshot: RaceSessionSnapshot): string {
-  if (snapshot.setup?.skinTrial || snapshot.setup?.shopTrial) return 'TEST DRIVE'
-  if (snapshot.setup?.mode === 'nearby') return 'NEARBY'
-  if (isGhostRace(snapshot)) return snapshot.setup?.weeklyGhostName ?? 'GHOST TARGET'
-  return snapshot.setup?.mode === 'time-trial' ? 'TIME TRIAL' : 'POSITION'
+  const { setup } = snapshot
+  if (!setup) return 'POSITION'
+  if (setup.sectorPractice) return 'PRACTICE'
+  if (setup.skinTrial || setup.shopTrial) return 'TEST DRIVE'
+  if (setup.mode === 'nearby') return 'NEARBY'
+  if (isGhostRace(snapshot)) return setup.weeklyGhostName ?? 'GHOST TARGET'
+  return setup.mode === 'time-trial' ? 'TIME TRIAL' : 'POSITION'
 }

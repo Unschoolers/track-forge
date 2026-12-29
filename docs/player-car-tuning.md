@@ -162,6 +162,12 @@ layout remains unchanged. Values are shipped as provisional and can be character
 Garage Physics Lab (`npm run qa:garage`); human playtesting determines fun and
 competitive balance. No automated point-weight changes are made.
 
+While editing, a signed delta beside each changed stat compares the draft with
+the saved setup for that car. Numeric details show the saved and draft point
+allocations and configured parameter values, with a description of the effect.
+A failed Save keeps the draft and its deltas. A successful Save advances the
+baseline for subsequent edits.
+
 ### Blue braking on asphalt
 
 Blue uses the same pavement brake multiplier for players and AI. It sits
@@ -214,3 +220,10 @@ through the protected promotion flow. Until then automatic scheduling preserves
 the stock contract rather than locking out existing clients. Owner-only draft
 certification remains stock and noncompetitive. No stored preference migration,
 player economy change or new reward path.
+
+Tuned Cup Training compares a completed run's elapsed time with the most recent
+completed run on a different build under the same round settings. Results show
+the measured time difference, and Race analysis lists the changed allocations.
+The comparison stays available on same-build retries. The app keeps two distinct
+setups per round in memory, scoped to the active Cup revision and profile.
+Account changes, a different Cup or revision, and rehearsal clear the history.

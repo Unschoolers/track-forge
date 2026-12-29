@@ -81,9 +81,11 @@
   padding-block: .32rem;
   border-bottom: 1px solid var(--color-line);
 }
-.garage-rematch-tune .garage-stat-label {
+.garage-rematch-tune .garage-stat-heading {
   grid-column: 1;
   align-self: end;
+}
+.garage-rematch-tune .garage-stat-label {
   font: italic 750 .95rem/1.1 var(--menu-control-font);
 }
 .garage-rematch-tune .garage-stat-meter {

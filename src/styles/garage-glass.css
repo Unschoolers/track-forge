@@ -233,9 +233,11 @@
 #app .garage-modal .paint-convert-controls .button { min-width: 44px; min-height: 44px; padding: 0 .5rem; }
 
 /* Tune remains a compact workbench; configured values sit behind a disclosure. */
+.garage-stat-heading { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: .05rem .3rem; }
 .garage-stat-label { min-width: 0; overflow-wrap: normal; }
+.garage-stat-delta { color: var(--menu-accent); font: 750 .72rem/1.2 var(--menu-control-font); font-variant-numeric: tabular-nums; }
 .garage-tune-details { padding-top: .35rem; border-top: 1px solid #a8c9e238; color: #c5d7e7; font-size: .72rem; }
-.garage-tune-details summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; }
+.garage-tune-details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 .garage-tune-detail { margin: .2rem 0; font-variant-numeric: tabular-nums; }
 .garage-meter-legend { margin: 0; color: #aebfd0; font-size: .65rem; text-align: center; }
 .garage-equipped-avatar { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: .5rem; padding: .65rem 0 0; border-top: 1px solid #a8c9e238; }

@@ -6,6 +6,8 @@ import { MAX_ZONE_CELLS, MAX_ZONE_DENSITY, type ZoneCell, type ZoneKind, ZONE_CE
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { DISTRICT_COUNTS, DISTRICT_FINISHES } from '@/presentation/environments/districtCatalog'
 import { lotsOverlap } from '@/presentation/environments/desert/lotSpacing'
+import { zoneCellIndex } from '@/domain/track/zoneCellIndex'
+import { featherZoneFringe, zoneBoundary, ZONE_FRINGE_REACH } from '@/presentation/environments/zoneFringe'
 import { createZonePlacement, planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { CROWD_ROAD_LIMIT, ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -65,6 +67,55 @@ it('makes dark woodland taller and denser, with fewer flowers', () => {
   expect(darkTrees.length).toBeGreaterThan(forestTrees.length)
   expect(mean(darkTrees)).toBeGreaterThan(mean(forestTrees))
   expect(dark.filter(item => item.feature === 'flowers').length).toBeLessThan(forest.filter(item => item.feature === 'flowers').length)
+})
+
+it('places a car-scale farm on a roomy pasture between the old farm grid lines', () => {
+  const cells = grid('pasture', -5, 5, 5, 7).map(cell => ({ ...cell, density: 55 }))
+  const placement = createZonePlacement(cells, straight, [], [])
+  const farms = placement.all().filter(item => item.feature === 'farmstead')
+  expect(farms).toHaveLength(1)
+  const [farm] = farms
+  if (!farm) throw new Error('Expected a farmstead')
+  expect(farm.size).toBeGreaterThanOrEqual(140)
+  expect(farm.y).toBeGreaterThan(ZONE_ROAD_CLEARANCE + farm.size * Math.SQRT1_2)
+  expect(placement.itemsIn({ left: farm.x - 1, right: farm.x + 1, top: farm.y - 1, bottom: farm.y + 1 })).toEqual(farms)
+  expect(createZonePlacement(cells.toReversed(), straight, [], []).all()).toEqual(placement.all())
+})
+
+it('keeps farms out of narrow strokes, low-density pasture, obstacles and water', () => {
+  const cells = grid('pasture', 3, 6, 6, 6)
+  const trees = [{ x: 192, y: 288, scale: 2 }]
+  const flooded = buildTrackGeometry({ ...straightRoad, terrain: { cellSize: ZONE_CELL_SIZE,
+    cells: cells.map(({ x, y }) => ({ column: x, row: y, kind: 'water' })),
+  } })
+  const farmFeatures = (items: readonly ZoneItem[]) => items.filter(({ feature }) => feature === 'farmstead')
+  expect(farmFeatures(planZones(cells, straight, [], []))).toHaveLength(1)
+  expect(farmFeatures(planZones(cells.filter(cell => cell.x === 6), straight, [], []))).toEqual([])
+  expect(farmFeatures(planZones(cells.map(cell => ({ ...cell, density: 10 })), straight, [], []))).toEqual([])
+  expect(farmFeatures(planZones(cells, straight, trees, []))).toEqual([])
+  expect(farmFeatures(planZones(cells, flooded, [], []))).toEqual([])
+})
+
+it.each([
+  ['forest', 'pasture', 'flowers'],
+  ['city-park', 'city-old-town', 'shrub'],
+  ['desert-canyon', 'desert-oasis', 'stones'],
+  ['kids-cozy', 'kids-bricks', 'kids-yarn'],
+] as const)('feathers the %s edge into %s with its own small scenery', (kind, neighbor, feature) => {
+  const [left] = grid(kind, -1, 0, 1, 1)
+  const [right] = grid(neighbor, 0, 0, 1, 1)
+  if (!left || !right) throw new Error('Expected an adjacent brush cell')
+  const boundary = zoneBoundary(zoneCellIndex([left, right]), left)
+  const item = { kind, feature, x: -3, y: 16, size: 30, angle: 0, phase: .92, variant: 1 }
+  const blended = featherZoneFringe(item, left, boundary.shared)
+  expect(blended.x).toBeGreaterThan(0)
+  expect(blended.x - item.x).toBeLessThanOrEqual(ZONE_FRINGE_REACH)
+  expect(blended.y).toBe(item.y)
+  expect(blended.size).toBeLessThan(item.size)
+  expect(blended.kind).toBe(kind)
+  expect(featherZoneFringe(item, left, zoneBoundary(zoneCellIndex([left]), left).shared)).toBe(item)
+  const landmark: ZoneItem = { ...item, feature: 'farmstead' }
+  expect(featherZoneFringe(landmark, left, boundary.shared)).toBe(landmark)
 })
 
 it('composes boulders and stones, respects density, and limits the reach of a cell edit', () => {

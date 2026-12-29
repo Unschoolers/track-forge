@@ -13,6 +13,7 @@ import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weekly
 import { activeOfficialCupAttempt, decodeOfficialAttempt, decodeOfficialRival, savedOfficialCupTuning } from './officialCupTransport'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { activeWeeklyCup } from './weeklyCupMenuCache'
+import { TrainingSetupHistory } from './trainingSetupComparison'
 
 type TrainCommand = Extract<AppCommand, { type: 'train-cup-round' }>
 type CupOverlay = Extract<AppSnapshot['overlay'], { type: 'cup' }>
@@ -35,6 +36,7 @@ interface Dependencies {
 }
 interface TrainingContext {
   readonly profile: Profile
+  readonly comparisonScope: string | undefined
   readonly overlay: CupOverlay
   readonly previousTrack: Track | null
   readonly previousNotice: string | null
@@ -68,6 +70,7 @@ function resolveRound(state: AppSnapshot, command: TrainCommand, now: number): T
 
 /** Local training with the frozen run build and an optional read-only verified rival. */
 export class CupTrainingFlow {
+  private readonly setupHistory = new TrainingSetupHistory()
   private pending: { readonly abort: AbortController; readonly context: TrainingContext } | undefined
   private context: TrainingContext | undefined
   constructor(private readonly dependencies: Dependencies) {}
@@ -92,6 +95,7 @@ export class CupTrainingFlow {
 
   destroy(): void {
     this.cancelPending()
+    this.setupHistory.setScope(undefined)
   }
 
   private cancelPending(): void {
@@ -109,7 +113,7 @@ export class CupTrainingFlow {
       this.dependencies.update({ ...state, notice: 'This Cup round is unavailable. Refresh the Weekly Cup and try again.' })
       return
     }
-    const context = { profile: this.profile(), overlay, previousTrack: state.currentTrack,
+    const context = { profile: this.profile(), comparisonScope: this.syncComparisonScope(state), overlay, previousTrack: state.currentTrack,
       previousNotice: state.notice, previousMedal: state.newTimeMedal, previousPaused: state.paused }
     const preparation = this.prepareTraining(round, state, context.profile)
     if (preparation.readFrozen || preparation.fetchRival) {
@@ -241,9 +245,30 @@ export class CupTrainingFlow {
       return true
     }
     if (context && snapshot.result && this.state.mode === 'race' && this.state.overlay.type !== 'results') {
-      this.dependencies.update({ ...this.state, paused: true, overlay: { type: 'results' }, newTimeMedal: null })
+      this.showResults(snapshot, context)
     }
     return true
+  }
+
+  private showResults(snapshot: RaceSessionSnapshot, context: TrainingContext): void {
+    const state = this.state
+    const scope = this.syncComparisonScope(state)
+    const comparison = scope === context.comparisonScope ? this.setupHistory.finish(snapshot) : undefined
+    this.dependencies.update({ ...state, paused: true, newTimeMedal: null,
+      overlay: { type: 'results', ...(comparison ? { trainingSetupComparison: comparison } : {}) } })
+  }
+
+  private syncComparisonScope(state: AppSnapshot): string | undefined {
+    const menu = state.weeklyCupMenu
+    if (menu?.status !== 'ready' || !activeWeeklyCup(menu.configuration, this.dependencies.now()) ||
+        this.dependencies.cloud?.rehearsalKey?.()) {
+      this.setupHistory.setScope(undefined)
+      return undefined
+    }
+    const { owner, epoch } = this.profile()
+    const scope = JSON.stringify([owner, epoch, menu.week, menu.configuration.revision])
+    this.setupHistory.setScope(scope)
+    return scope
   }
 
   /** Once begun, block stale Cup/ordinary race commands and all mutations. */
@@ -289,6 +314,7 @@ export class CupTrainingFlow {
 
   /** Restore the local presentation on navigation/account changes, not stale cloud data. */
   interrupt(state: AppSnapshot): AppSnapshot {
+    this.syncComparisonScope(state)
     const pending = this.pending
     if (pending && (state.overlay !== pending.context.overlay || state.mode !== 'home' || !this.sameProfile(pending.context))) {
       this.cancelPending()
