@@ -59,12 +59,21 @@ export interface GhostStore {
 
 export const MAX_GHOST_FRAMES = 3000 // Long runs compact older samples.
 
+export function ghostTrackPrefix(track: Track): string {
+  return normalizeRouteKind(track.routeKind) === 'point-to-point' ? `point-to-point|${track.id}` : track.id
+}
+
+/** Read from the right because a legacy track ID can itself contain separators. */
+export function ghostTrackPrefixFromKey(key: string): string {
+  const suffixFields = 5 // revision, start ratio, direction, car and laps
+  return key.split('|').slice(0, -suffixFields).join('|')
+}
+
 /** Track edits and a changed race setup must never reuse a stale ghost. */
 export function ghostRaceKey(track: Track, setup: GhostSetup): string {
   const open = normalizeRouteKind(track.routeKind) === 'point-to-point'
   return [
-    ...(open ? ['point-to-point'] : []),
-    track.id, track.raceRevision ?? track.updatedAt, open ? 0 : track.start?.ratio ?? 0,
+    ghostTrackPrefix(track), track.raceRevision ?? track.updatedAt, open ? 0 : track.start?.ratio ?? 0,
     !open && track.start?.reversed ? 'reverse' : 'forward',
     setup.car, setup.laps,
   ].join('|')

@@ -5,7 +5,7 @@ import type { CircuitCup, CupProgress } from '@/application/race/circuitCup'
 import type { CupStore, KeyValueStore, LastRaceStore, PreferencesStore } from '@/application/ports/storage'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import type { Track, TrackId } from '@/domain/model'
-import { createInboxRetirement, saveInboxRetirements } from '@/application/library/inboxTrackRetirements'
+import { belongsToOtherInboxOwner, createInboxRetirement, saveInboxRetirements } from '@/application/library/inboxTrackRetirements'
 import type { InboxChallengeMigrationPort } from './migration_inbox_challenge_tracks_v1'
 
 interface Dependencies {
@@ -41,8 +41,9 @@ async function storeReceived(deps: Dependencies, source: Track, target: Track): 
   await deps.received.put({ owner: origin.owner, trackId: target.id, messageId: origin.id, content })
 }
 
-async function verifiedLegacyTracks(deps: Dependencies): Promise<Track[]> {
-  const legacy = deps.tracks.list().filter(track => track.inboxChallengeOrigin)
+async function verifiedLegacyTracks(deps: Dependencies, syncOwner: string | undefined): Promise<Track[]> {
+  // Canonicalizing a remaining legacy row also removes its private owner marker.
+  const legacy = deps.tracks.list().filter(track => track.inboxChallengeOrigin && !belongsToOtherInboxOwner(track, syncOwner))
   const verified: Track[] = []
   for (const track of legacy) {
     if (await verifiedChallengeCourse(track)) verified.push(track)
@@ -56,7 +57,7 @@ export function localInboxConsolidation(deps: Dependencies): InboxChallengeMigra
     const entries = await Promise.all(merges.map(async ({ duplicate, canonical }) =>
       [duplicate.id, await createInboxRetirement(duplicate, canonical, syncOwner)] as const))
     const targets = new Map(merges.map(merge => [merge.duplicate.id, merge.canonical]))
-    const verified = await verifiedLegacyTracks(deps)
+    const verified = await verifiedLegacyTracks(deps, syncOwner)
     const map = (id: string): string => targets.get(id as TrackId)?.id ?? id
     // Oldest to newest ensures the bounded cache retains the latest challenges.
     verified.sort((a, b) => (a.inboxChallengeOrigin?.id ?? '').localeCompare(b.inboxChallengeOrigin?.id ?? ''))

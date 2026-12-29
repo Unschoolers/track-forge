@@ -82,6 +82,11 @@ in-flight send, at most one pending replacement, a 100 ms change cadence and
 the same order. The host's view can precede a guest's receipt by transit time;
 this is not a claim of instantaneous agreement. Local physics remain local.
 
+For each peer, the host sends a racer's finish before announcing that racer's
+departure. If the finish cannot be delivered after retries, the room requires
+reconnection instead of awarding a different winner. A guest who has already
+finished can settle the round when the host disconnects during the race.
+
 ## Validation
 
 CI: JavaScript transport-selection/component regression tests, TypeScript/lint, Android native unit/compile, Windows Rust release compile and executable upload. A manual end-to-end acceptance matrix is needed to confirm radio discovery, firewall prompts and real race feel:

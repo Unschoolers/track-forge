@@ -12,7 +12,7 @@ import { courseIdentity } from '@/application/race/raceRecords'
 import { findCanonicalChallengeTrack, canonicalChallengeTrack, canonicalInboxTrackId, selectReceivedChallenge } from '@/application/library/canonicalChallengeTrack'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
-import { INBOX_CHALLENGE_MIGRATION_MARKER, migrateInboxChallengeTracksV1, planInboxChallengeTrackMigration } from '@/migrations/migration_inbox_challenge_tracks_v1'
+import { INBOX_CHALLENGE_MIGRATION_MARKER, migrateInboxChallengeTracksV1, planInboxChallengeTrackMigration, reconcileRestoredInboxTracks } from '@/migrations/migration_inbox_challenge_tracks_v1'
 
 const original = { ...createStarterTrack(asTrackId('original'), 1), origin: 'local' as const, creator: { id: 'creator-123', name: 'Racer' } }
 const ghost = { car: 'blue' as const, laps: 1 as const, time: 5, frames: [
@@ -81,6 +81,72 @@ function memoryStorage() {
     set: (key: string, value: string) => { values.set(key, value); return true },
     remove: (key: string) => { values.delete(key); return true } }
 }
+
+function reconciliationFixture(tracks: readonly Track[]) {
+  const storage = memoryStorage()
+  const scores = new BrowserScoreRepository(storage)
+  const rows = new Map(tracks.map(track => [track.id, track]))
+  const received: string[] = []
+  const port = localInboxConsolidation({
+    storage, scores, ghosts: new BrowserGhostRepository(storage),
+    tracks: {
+      list: () => [...rows.values()],
+      async consolidateInboxTracks(rewrites, retired) {
+        for (const track of retired) rows.delete(track.id)
+        for (const track of rewrites) rows.set(track.id, track)
+        return true
+      },
+    },
+    received: { put: async ghost => { received.push(ghost.messageId) }, list: async () => [] },
+    preferences: {
+      load: () => ({ car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }),
+      save: () => true,
+    },
+    lastRace: { load: () => null, save: () => true },
+    cups: { load: () => ({ checkpoint: null, bestPlacement: null }), save: () => true },
+  })
+  return { storage, scores, rows, received, port }
+}
+
+it('never converts a different account’s lone restored challenge into an unrestricted course', async () => {
+  const { tracks } = await fixtures()
+  const privateTrack = requireFixture(tracks[0])
+  const { rows, received, port } = reconciliationFixture([privateTrack])
+  await reconcileRestoredInboxTracks(port, undefined, 'other')
+  expect(rows.get(privateTrack.id)).toEqual(privateTrack)
+  expect(received).toEqual([])
+})
+
+it('rejects a matching private destination from another account when proving a scoped retirement', async () => {
+  const { tracks } = await fixtures()
+  const first = requireFixture(tracks[0])
+  const second = requireFixture(tracks[1])
+  const foreign = { ...first, inboxChallengeOrigin: { ...requireFixture(first.inboxChallengeOrigin), owner: 'other' } }
+  await expect(createInboxRetirement(second, foreign, 'account')).rejects.toThrow('unverified course')
+  // The one-time device migration still separates each signed replay by its original account.
+  expect(await createInboxRetirement(second, foreign)).toMatchObject({ owner: 'account', canonicalId: first.id })
+})
+
+it('excludes other players’ private challenges from both sides of a restore merge', async () => {
+  const { tracks } = await fixtures()
+  const first = requireFixture(tracks[0])
+  const second = requireFixture(tracks[1])
+  const third = requireFixture(tracks[2])
+  const privateTrack = { ...first, inboxChallengeOrigin: { ...requireFixture(first.inboxChallengeOrigin), owner: 'other' } }
+  const { rows, storage, received, scores, port } = reconciliationFixture([privateTrack, second, third])
+  const best = { car: 'blue' as const, difficulty: 'normal' as const, time: 8, recordedAt: 1 }
+  expect(scores.record(third.id, best)).toBe(true)
+  const merges = await reconcileRestoredInboxTracks(port, undefined, 'account', new Set([privateTrack.id]))
+  expect(merges.map(({ canonical, duplicate }) => [canonical.id, duplicate.id])).toEqual([['b', 'c']])
+  expect(rows.get(privateTrack.id)).toEqual(privateTrack)
+  expect(rows.get(second.id)).toEqual(canonicalChallengeTrack(second))
+  expect(rows.has(third.id)).toBe(false)
+  expect(received).toEqual([second.inboxChallengeOrigin?.id, third.inboxChallengeOrigin?.id])
+  expect(scores.forTrack(second.id)).toEqual([best])
+  expect(scores.forTrack(privateTrack.id)).toEqual([])
+  expect(readAccountInboxRetirements(storage, 'account')[third.id]?.canonicalId).toBe(second.id)
+  expect(await planInboxChallengeTrackMigration([second, third, privateTrack], undefined, 'other')).toEqual([])
+})
 
 it('consolidates real score and ghost banks before deleting the source track rows', async () => {
   const { tracks } = await fixtures()
@@ -218,6 +284,24 @@ it('stores new retirements once per owner while preserving legacy journals', asy
   expect(readAccountInboxRetirements(storage, 'account').previous).toEqual(local)
   expect(JSON.parse(requireFixture(storage.get(INBOX_RETIREMENTS_KEY)))).toEqual({ previous: local })
 })
+
+it.each([INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey('account')])(
+  'preserves retired challenge aliases when %s is temporarily unreadable', async failedKey => {
+    const { tracks } = await fixtures()
+    const original = await createInboxRetirement(requireFixture(tracks[0]), requireFixture(tracks[1]))
+    const storage = memoryStorage()
+    storage.set(failedKey, JSON.stringify({ previous: original }))
+    const unreadable = {
+      ...storage,
+      get: (key: string) => key === failedKey ? null : storage.get(key),
+      getChecked: (key: string) => key === failedKey
+        ? { ok: false as const } : { ok: true as const, value: storage.get(key) },
+    }
+    expect(() => saveInboxRetirements(unreadable, [['next', original]])).toThrow(/retirement journal/i)
+    expect(readAccountInboxRetirements(storage, 'account')).toEqual({ previous: original })
+    saveInboxRetirements(storage, [['next', original]])
+    expect(readAccountInboxRetirements(storage, 'account')).toEqual({ previous: original, next: original })
+  })
 
 it('will not create a retirement proof for identical geometry signed by an unrelated author', async () => {
   const { tracks } = await fixtures()

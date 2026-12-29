@@ -32,7 +32,7 @@ import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import type { CupBoard, CupEntryModeration, CupRankResponse, CupSubmission, SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
-import { credentialExpiry, abortableCredential } from './cloudCredentialSupport'
+import { credentialExpiry, abortableCredential, emailAuthentication } from './cloudCredentialSupport'
 import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
 import { backgroundCapablePath, isLiveEventRoute, preserveProtocolError, accountFailureDetail, exposesDomainError } from './cloudProgressRequestPolicy'
@@ -50,12 +50,6 @@ import { buildCloudAccount, decodeAccountResponse, object, decodeLiveEventList, 
 
 export type { VehicleSkinCatalogItem, CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
-
-function emailAuthentication(identity: PlayerAuthenticationPort) {
-  const request = identity.requestEmailCode?.bind(identity)
-  const verify = identity.verifyEmailCodeCredential?.bind(identity)
-  return request && verify ? { request, verify } : undefined
-}
 
 const INVENTORY_FRESH_MS = 5 * 60_000
 
@@ -95,6 +89,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private guestOperation = false
   private linkingToken: string | undefined
   private restoring: Promise<CloudAccount | undefined> | undefined
+  private signingOut: Promise<void> | undefined
   private automaticRestoreBlocked: string | undefined
   private credentialRequest: { owner?: string; promise: Promise<string> } | undefined
   private readonly accountAccess: CloudAccountAccess = {
@@ -249,8 +244,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   async signIn(): Promise<CloudAccount> {
     if (this.pendingRemembered) return this.retryRememberedAccount()
-    if (this.credentialRequest || this.guestOperation) throw new Error('A sign-in request is already in progress.')
-    this.automaticRestoreBlocked = undefined
+    if (this.signingOut !== undefined || this.credentialRequest || this.guestOperation) throw new Error('An account request is already in progress.')
     if (this.account?.accountKind === 'guest') {
       if (!this.linkGuest) throw new Error('Guest account linking is unavailable.')
       return this.linkGuest()
@@ -286,7 +280,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (this.pendingRemembered) return this.retryRememberedAccount()
     const expected = this.remembered?.read()
     if (!expected) return this.signIn()
-    if (this.credentialRequest || this.restoring !== undefined) throw new Error('A sign-in request is already in progress.')
+    if (this.signingOut !== undefined || this.credentialRequest || this.restoring !== undefined) throw new Error('An account request is already in progress.')
     this.automaticRestoreBlocked = undefined
     const retry = this.retryCredential(expected)
     return this.connect(async () => {
@@ -434,6 +428,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   private async connect(credentialProvider: () => Promise<string>, expected?: string, signal?: AbortSignal, expectedKind?: CloudAccount['accountKind']): Promise<CloudAccount> {
+    if (this.signingOut !== undefined) throw new Error('Sign-out in progress. Try again in a moment.')
     const generation = this.advanceGeneration(expected === undefined)
     this.restoring = undefined
     this.token = undefined
@@ -476,7 +471,12 @@ export class CloudProgressClient implements CloudProgressPort {
     return error instanceof TemporaryAccountFailure
   }
 
-  async signOut(): Promise<void> {
+  signOut(): Promise<void> {
+    this.signingOut ??= this.disconnect().finally(() => { this.signingOut = undefined })
+    return this.signingOut
+  }
+
+  private async disconnect(): Promise<void> {
     const pushCleanup = this.pushNotifications?.disconnectCurrent()
     this.advanceGeneration(true)
     this.pendingRemembered = undefined
@@ -489,12 +489,13 @@ export class CloudProgressClient implements CloudProgressPort {
     this.lastCredentialMs = null
     this.lastInventoryReadAt = null
     this.lastInventoryReadMs = null
-    this.automaticRestoreBlocked = undefined
     if (this.credentialRequest) delete this.credentialRequest.owner
-    const cleared = !this.remembered || this.remembered.clear()
+    // Home sync must not reopen the old account if storage refused to forget it.
+    const failure = this.remembered && !this.remembered.clear() ? 'Could not remove the remembered account from this device.' : undefined
+    this.automaticRestoreBlocked = failure
     try { if (pushCleanup !== undefined) await pushCleanup }
     finally { await this.identity.clearCredentialState() }
-    if (!cleared) throw new Error('Could not remove the remembered account from this device.')
+    if (failure) throw new Error(failure)
   }
 
   async refresh(signal?: AbortSignal, allowCredentialRequest = true): Promise<CloudAccount> {

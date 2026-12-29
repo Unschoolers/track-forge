@@ -48,6 +48,21 @@ async function startPairInRace(host: NearbyRace, guest: NearbyRace): Promise<voi
   await vi.waitFor(() => expect(host.snapshot().phase).toBe('racing'), { interval: 5 })
 }
 
+async function startFinalCupRound(host: NearbyRace, guests: readonly NearbyRace[]): Promise<void> {
+  host.hostCup([track], 'blue', 1)
+  await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+  for (const guest of guests) {
+    await joinRaceRoom(guest)
+    await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+  }
+  await readyEveryone(host, guests)
+  for (const device of [host, ...guests]) {
+    await vi.waitFor(() => expect(device.snapshot().phase).toBe('staging'), { interval: 5 })
+    device.sceneReady()
+  }
+  await vi.waitFor(() => expect(host.snapshot().phase).toBe('racing'), { interval: 5 })
+}
+
 describe('Nearby Arcade', () => {
   it('keeps both devices staged while a start message is delayed and schedules a fresh shared GO', async () => {
     let time = 1000
@@ -244,6 +259,70 @@ describe('Nearby Arcade', () => {
       for (const device of devices) device.destroy()
     }
   }, 7000)
+
+  it.each(['retrying', 'exhausted'] as const)('avoids a false Cup victory when the winner leaves and their finish relay is %s', async status => {
+    let time = 1000
+    let attempts = 0
+    const network = new NearbyNetwork(undefined, async (sender, recipient, bytes) => {
+      const message = decodeControl(bytes)
+      if (sender === 'host' && recipient === 'guest-b' && message?.type === 'finish' && message.slot === 1) {
+        attempts++
+        if (attempts === 1 || status === 'exhausted') throw new Error('relay failed')
+      }
+    })
+    const host = new NearbyRace(network.endpoint('host'), () => true, () => time)
+    const winner = new NearbyRace(network.endpoint('guest-a'), () => true, () => time)
+    const second = new NearbyRace(network.endpoint('guest-b'), () => true, () => time)
+    try {
+      await startFinalCupRound(host, [winner, second])
+      time += 50_000
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      winner.finish(39)
+      second.finish(40)
+      host.finish(41)
+      await vi.advanceTimersByTimeAsync(status === 'exhausted' ? 1000 : 0)
+      expect(attempts).toBe(status === 'exhausted' ? 3 : 1)
+      winner.close()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(second.snapshot().cup?.finished).toBe(false)
+      if (status === 'exhausted') {
+        expect(host.snapshot().error).toContain('Reconnect')
+        second.close()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(host.snapshot().error).toBeNull()
+        return
+      }
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(second.standings()[0]).toMatchObject({ slot: 1, time: 39, left: true })
+      expect(second.cupStandings()).toEqual([
+        { slot: 1, points: 10 }, { slot: 2, points: 6 }, { slot: 0, points: 4 },
+      ])
+      expect(host.cupStandings()).toEqual(second.cupStandings())
+    } finally {
+      host.destroy(); winner.destroy(); second.destroy(); vi.useRealTimers()
+    }
+  })
+
+  it('settles the final Cup scores when the unfinished host disconnects after the guest finishes', async () => {
+    let time = 1000
+    const network = new NearbyNetwork()
+    const host = new NearbyRace(network.endpoint('host'), () => true, () => time)
+    const guest = new NearbyRace(network.endpoint('guest'), () => true, () => time)
+    try {
+      await startFinalCupRound(host, [guest])
+      time += 50_000
+      guest.finish(39)
+      await vi.waitFor(() => expect(host.standings()[0]?.time).toBe(39), { interval: 5 })
+      expect(guest.snapshot().cup?.finished).toBe(false)
+      host.close()
+      await vi.waitFor(() => expect(guest.standings()[1]?.left).toBe(true), { interval: 5 })
+      expect(guest.snapshot().cup).toMatchObject({
+        finished: true, standings: [{ slot: 1, points: 10 }, { slot: 0, points: 0 }],
+      })
+    } finally {
+      host.destroy(); guest.destroy()
+    }
+  })
 
   it('reports exhausted result delivery and keeps the host from rematching', async () => {
     let attempts = 0

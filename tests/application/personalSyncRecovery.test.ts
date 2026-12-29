@@ -11,6 +11,8 @@ import type { ScoreEntry } from '@/application/ports/storage'
 import { ghostRaceKey, type GhostRun } from '@/application/race/ghostReplay'
 import type { SyncGhostStore } from '@/application/progression/personalSyncReconciliation'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
+import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
+import type { SyncScoreStore } from '@/application/progression/personalSyncRun'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
@@ -88,7 +90,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', email
     cloudRun: (key: string): GhostRun | null => key === ghostKey && (recordKind === 'ghost' || recordKind === 'both') ? structuredClone(ghost) : null,
     mergeCloudRun: vi.fn(() => true) }
   const received: ReceivedChallengeGhostStore & { syncRevision(): number } = { syncRevision: () => 0, put: vi.fn(async () => undefined), list: async () => [] }
-  const reopen = (ghostStore: SyncGhostStore = ghosts) => new PersonalSync(cloud, storage, tracks, { scores, ghosts: ghostStore, canApply: () => true, reconcileInboxTracks: undefined, receivedGhosts: received })
+  const reopen = (ghostStore: SyncGhostStore = ghosts, scoreStore: SyncScoreStore = scores) => new PersonalSync(cloud, storage, tracks, { scores: scoreStore, ghosts: ghostStore, canApply: () => true, reconcileInboxTracks: undefined, receivedGhosts: received })
   return { reopen, storage, tracks, put, uploadPersonal, downloadPersonal, downloadReceivedReplay, listPersonal, scores, ghosts, ghostKey, values, received,
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
     setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track; trackRevision++ }, addTrack: (track: Track) => { additional.push(track); trackRevision++ },
@@ -97,6 +99,58 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', email
 }
 
 const ghostSetup = { car: 'blue' as const, laps: 1 }
+
+it('merges previously seen cloud records before replacing them after local score loss', async () => {
+  const f = fixture(base, 'score')
+  const first = new BrowserScoreRepository(f.storage)
+  const best: ScoreEntry = { car: 'blue', difficulty: 'normal', time: 42, recordedAt: 100 }
+  expect(first.record(id, best)).toBe(true)
+  await f.reopen(undefined, first).sync(true)
+  expect(first.removeTrack(id)).toBe(true)
+  const reopened = new BrowserScoreRepository(f.storage)
+  const slower = { ...best, time: 58, recordedAt: 200 }
+  expect(reopened.record(id, slower)).toBe(true)
+  f.uploadPersonal.mockClear()
+  await f.reopen(undefined, reopened).sync()
+  expect(reopened.forTrack(id)).toEqual([best, slower])
+  expect(f.uploadPersonal).toHaveBeenCalledWith('score', id, JSON.stringify(reopened.forTrack(id)), undefined, expect.any(String))
+
+  f.downloadPersonal.mockClear()
+  await f.reopen(undefined, reopened).sync()
+  expect(f.downloadPersonal).not.toHaveBeenCalled()
+})
+
+it('does not report a clean library when score storage is unreadable', async () => {
+  const f = fixture(base, 'score')
+  const sync = f.reopen(undefined, { ...f.scores, forSync() { throw new Error('Scores unavailable') } })
+  await expect(sync.sync(true)).rejects.toThrow('Scores unavailable')
+  expect(sync.needsSync()).toBe(true)
+  expect(f.uploadPersonal.mock.calls.some(([kind]) => kind === 'score')).toBe(false)
+})
+
+it('rechecks the actual score upload if a different tab writes during another download', async () => {
+  const f = fixture(base, 'score')
+  const first = new BrowserScoreRepository(f.storage)
+  const second = new BrowserScoreRepository(f.storage)
+  const best: ScoreEntry = { car: 'blue', difficulty: 'normal', time: 42, recordedAt: 100 }
+  expect(first.record(id, best)).toBe(true)
+  await f.reopen(undefined, first).sync(true)
+  expect(second.removeTrack(id)).toBe(true)
+  const other = await f.put('[]', 'score', 'other-track')
+  const slower = { ...best, time: 58, recordedAt: 200 }
+  f.downloadPersonal.mockImplementationOnce(async () => other)
+  const sync = f.reopen(undefined, first)
+  let written = false
+  await sync.sync(false, false, undefined, (_fraction, label) => {
+    if (!written && label.startsWith('Checking records ·')) {
+      written = true
+      expect(second.record(id, slower)).toBe(true)
+    }
+  })
+  expect(written).toBe(true)
+  expect(second.forTrack(id)).toEqual([best, slower])
+  expect(f.uploadPersonal).toHaveBeenLastCalledWith('score', id, JSON.stringify(second.forTrack(id)), undefined, expect.any(String))
+})
 
 it('synchronizes splitter geometry under a versioned layout and acknowledges the restored copy', async () => {
   const split = requireFixture(decodeTrack({ ...splitStage(), id, origin: 'local' }, 100))
@@ -463,6 +517,55 @@ it('does not upload another account’s legacy private challenge', async () => {
   f.changeOwner('other')
   await f.reopen().sync(true)
   expect(f.uploadPersonal).not.toHaveBeenCalled()
+})
+
+it('keeps scores and replays for another account’s private challenge out of sync', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const f = fixture(legacy, 'both')
+  const ghosts = new BrowserGhostRepository(f.storage)
+  const stage = { ...legacy, id: asTrackId('private|stage'), routeKind: 'point-to-point' as const }
+  const unrelated = { ...base, id: asTrackId(`${id}-other`) }
+  f.addTrack(stage)
+  f.addTrack(unrelated)
+  for (const track of [legacy, stage, unrelated]) {
+    expect(ghosts.record(track, ghostSetup, 42, ghostFrames(42))).toBe(true)
+  }
+  f.changeOwner('other')
+  await f.reopen(ghosts).sync(true)
+  expect(f.uploadPersonal.mock.calls.map(([kind, key]) => [kind, key])).toEqual([
+    ['track', unrelated.id], ['ghost', ghostRaceKey(unrelated, ghostSetup)],
+  ])
+  f.changeOwner('player')
+  f.uploadPersonal.mockClear()
+  await f.reopen(ghosts).sync(true)
+  expect(f.uploadPersonal.mock.calls.map(([kind, key]) => [kind, key])).toEqual(expect.arrayContaining([
+    ['score', id], ['ghost', ghostRaceKey(legacy, ghostSetup)], ['ghost', ghostRaceKey(stage, ghostSetup)],
+  ]))
+})
+
+it('does not merge private records into another player’s challenge during recovery', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const f = fixture(legacy, 'both')
+  await f.put('[]', 'score', legacy.id)
+  await f.put(JSON.stringify(Object.values(f.ghosts.cloudRuns())[0]), 'ghost', ghostRaceKey(legacy, ghostSetup))
+  f.changeOwner('other')
+  await f.reopen().sync(true, true)
+  expect(f.scores.mergeCloudScores).not.toHaveBeenCalled()
+  expect(f.ghosts.mergeCloudRun).not.toHaveBeenCalled()
+})
+
+it.each(['local', 'cloud'])('does not route records through a %s alias to a private track owned by someone else', async source => {
+  const legacy = await legacyChallengeForRecovery()
+  const target = { ...legacy, id: asTrackId('shared-id') }
+  const alias = await createInboxRetirement(legacy, target)
+  const foreign = { ...target, inboxChallengeOrigin: { ...requireFixture(legacy.inboxChallengeOrigin), owner: 'other' } }
+  const f = fixture(foreign, 'score')
+  if (source === 'local') f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [id]: alias }))
+  else f.setRemoteRetirements([{ key: id, retirement: alias, sourceHash: await personalHash(JSON.stringify(legacy)), migrated: true }])
+  await f.put('[]', 'score', id)
+  await f.reopen().sync(true, true)
+  expect(f.scores.mergeCloudScores).not.toHaveBeenCalledWith(foreign.id, expect.anything())
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(id, [])
 })
 
 it('preserves the cloud legacy snapshot during normal sync after local canonicalization', async () => {

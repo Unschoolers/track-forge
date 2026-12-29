@@ -12,6 +12,8 @@ interface ResultDeliveryTask {
   readonly slot: number
   readonly peer: string
   readonly message: Extract<Control, { type: 'finish' | 'left' }>
+  deferredLeave?: Extract<Control, { type: 'left' }>
+  failed?: true
   attempt: number
   deadlineCancel: (() => void) | null
   backoffTimer: ReturnType<typeof setTimeout> | null
@@ -33,28 +35,36 @@ interface ResultDeliveryPorts {
 export class NearbyResultDelivery {
   private readonly resultDeliveries = new Map<number, ResultDeliveryTask>()
   private nextResultDeliveryId = 0
-  private readonly failedResultPeers = new Set<string>()
 
   constructor(private readonly ports: ResultDeliveryPorts) {}
 
   blocksRematch(round: number): boolean {
-    return this.failedResultPeers.size > 0 || [...this.resultDeliveries.values()].some(task => task.round === round)
+    return [...this.resultDeliveries.values()].some(task => task.failed || task.round === round)
   }
 
   reset(): void {
     this.cancel()
-    this.failedResultPeers.clear()
   }
 
   disconnect(peer: string): boolean {
     this.cancel(peer)
-    this.failedResultPeers.delete(peer)
-    return this.failedResultPeers.size === 0
+    return ![...this.resultDeliveries.values()].some(task => task.failed)
   }
 
   deliver(id: string, message: Extract<Control, { type: 'finish' | 'left' }>, attempt: number): void {
+    const round = message.round ?? this.ports.round()
+    // A departure is terminal on the receiver. Keep it behind this racer's
+    // finish retries for this peer, without delaying anyone else's results.
+    if (message.type === 'left') {
+      const finish = [...this.resultDeliveries.values()].find(task =>
+        task.type === 'finish' && task.peer === id && task.round === round && task.slot === message.slot)
+      if (finish) {
+        finish.deferredLeave = message
+        return
+      }
+    }
     const task: ResultDeliveryTask = {
-      id: ++this.nextResultDeliveryId, generation: this.ports.generation(), round: message.round ?? this.ports.round(), type: message.type,
+      id: ++this.nextResultDeliveryId, generation: this.ports.generation(), round, type: message.type,
       slot: message.slot, peer: id, message, attempt, deadlineCancel: null, backoffTimer: null,
     }
     this.resultDeliveries.set(task.id, task)
@@ -81,6 +91,7 @@ export class NearbyResultDelivery {
         cancelDeadline()
         if (!stillRelevant()) return
         this.resultDeliveries.delete(task.id)
+        if (task.deferredLeave) this.deliver(task.peer, task.deferredLeave, 0)
         this.ports.record('result_delivery', { kind: task.type, result: 'succeeded', attempt: task.attempt + 1 })
         this.ports.changed()
       }).catch((error: unknown) => {
@@ -97,8 +108,9 @@ export class NearbyResultDelivery {
           }, delay)
           return
         }
-        this.resultDeliveries.delete(task.id)
-        this.failedResultPeers.add(task.peer)
+        // Retain the failed slot until peer or room teardown. Otherwise a
+        // later departure could falsely settle this peer's missing finish.
+        task.failed = true
         this.ports.failed()
         this.ports.changed()
       })

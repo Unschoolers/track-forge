@@ -1,5 +1,5 @@
 import { AccountSyncFlight, type AccountSyncScope } from './accountSyncFlight'
-import type { KeyValueStore } from '@/application/ports/storage'
+import { readStorageValue, type KeyValueStore } from '@/application/ports/storage'
 import type { CasualActivity, CloudProgressPort } from './cloudProgress'
 import { periodIds, type QuestEvent } from '@/domain/progression/quests'
 
@@ -17,8 +17,9 @@ export class CloudActivityQueue {
   constructor(private readonly storage: KeyValueStore, private readonly createId: () => string = () => crypto.randomUUID()) {}
   private key(userId: string) { return `trackforge-cloud-activity-v2:${userId}` }
   private read(userId: string): CasualActivity[] {
-    const raw = this.storage.get(this.key(userId))
-    if (!raw) return []
+    const raw = readStorageValue(this.storage, this.key(userId))
+    if (raw === undefined) throw new Error('Could not read pending cloud activities.')
+    if (raw === null) return []
     const entries: unknown = JSON.parse(raw)
     if (!Array.isArray(entries)) throw new Error('Invalid pending cloud activity storage.')
     return entries as CasualActivity[]

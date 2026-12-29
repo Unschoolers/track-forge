@@ -855,10 +855,14 @@ export class NearbyRace {
     const racer = this.racers.get(slot)
     if (!racer || racer.time !== undefined || racer.left) return false
     racer.time = time
+    this.publishStandings()
+    return true
+  }
+
+  private publishStandings(): void {
     this.publishRanking()
     this.cup.score(this.standings())
     this.changed()
-    return true
   }
 
   private canRecordFinish(slot: number): boolean {
@@ -897,7 +901,7 @@ export class NearbyRace {
     for (const [slot, racer] of this.racers) {
       if (slot !== this.slot && racer.time === undefined) racer.left = true
     }
-    this.changed()
+    this.publishStandings()
   }
 
   private lobbyGuestDisconnected(id: string): void {
@@ -911,7 +915,9 @@ export class NearbyRace {
 
   private markLeft(slot: number): void {
     const racer = this.racers.get(slot)
-    if (racer) { racer.left = true; this.publishRanking(); this.cup.score(this.standings()); this.changed() }
+    if (!racer) return
+    racer.left = true
+    this.publishStandings()
   }
 
   private sendControl(ids: string[], message: Control): void { this.controlDelivery.send(ids, message) }

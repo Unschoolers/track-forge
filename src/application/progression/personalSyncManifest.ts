@@ -1,10 +1,10 @@
-import type { KeyValueStore } from '@/application/ports/storage'
+import { readStorageValue, type KeyValueStore } from '@/application/ports/storage'
 import type { PersonalSyncKind, PersonalSyncItem, PersonalSyncDiagnostics } from './cloudProgressWire'
 import { readProtectedVersions } from './personalSyncReconciliation'
 
 type PendingWrites = Partial<Record<PersonalSyncKind, Record<string, string>>>
 
-function decodeManifest(raw: string | null | undefined): Manifest {
+function decodeManifest(raw: string | null): Manifest {
   const manifest: Manifest = JSON.parse(raw ?? '{"seen":[],"tracks":{}}')
   if (!manifest || !Array.isArray(manifest.seen) || !manifest.seen.every(id => typeof id === 'string') ||
       !manifest.tracks || typeof manifest.tracks !== 'object' ||
@@ -37,7 +37,9 @@ function readHashes(value: unknown): Map<string, string> {
 /** One account-scoped manifest owner; checkpoint before network mutations and after authoritative reconciliation. */
 export function openPersonalSyncManifest(storage: KeyValueStore, owner: string, diagnostics: PersonalSyncDiagnostics, check: () => void) {
   const key = `trackforge-personal-sync-manifest-v1:${owner}`
-  const manifest = decodeManifest(storage.get(key))
+  const raw = readStorageValue(storage, key)
+  if (raw === undefined) throw new Error('Could not read sync checkpoint. Local data kept.')
+  const manifest = decodeManifest(raw)
   const seen = new Set(manifest.seen)
   const baseline = readHashes(manifest.tracks)
   const pending: Record<PersonalSyncKind, Map<string, string>> = {

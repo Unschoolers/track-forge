@@ -1,4 +1,10 @@
-import { object } from './cloudProgressWire'
+import { object, type PlayerAuthenticationPort } from './cloudProgressWire'
+
+export function emailAuthentication(identity: PlayerAuthenticationPort) {
+  const request = identity.requestEmailCode?.bind(identity)
+  const verify = identity.verifyEmailCodeCredential?.bind(identity)
+  return request && verify ? { request, verify } : undefined
+}
 
 // Unverified JWT metadata is only a scheduling hint; the API still verifies the token.
 export function credentialExpiry(token: string): number | null {

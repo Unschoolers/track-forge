@@ -14,6 +14,13 @@ export interface KeyValueStore {
   remove(key: string): boolean
 }
 
+/** Only null proves absence. An unavailable read must never trigger a migration or replacement write. */
+export function readStorageValue(storage: KeyValueStore, key: string): string | null | undefined {
+  if (!storage.getChecked) return storage.get(key)
+  const result = storage.getChecked(key)
+  return result.ok ? result.value : undefined
+}
+
 /** Legacy and in-memory writes are synchronous; IndexedDB writes wait for commit. */
 export type Persistence<T> = T | Promise<T>
 
