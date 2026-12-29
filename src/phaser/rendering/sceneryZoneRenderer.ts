@@ -13,11 +13,12 @@ import { zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 import { sameZoneWindow, ZONE_CHUNK_SIZE, zoneChunkWindow, zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 import { terrainChunkVisible } from './raceTerrainChunks'
 import { raceBoundsVisibility } from './raceTileVisibility'
+import { packMotionSheet } from './zoneMotionAtlas'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import type { ZoneRaceCoverage } from './sceneryZoneRaceCoverage'
 import {
   bakeZoneChunk, chooseZoneChunkDivisor, planRaceZoneDivisors, planZoneChunks,
-  type ZoneChunk, ZONE_CHUNK_GUTTER, zoneChunkTextureBounds,
+  type ZoneChunk, ZONE_CHUNK_GUTTER,
 } from './sceneryZoneRendererChunks'
 
 const ANIMATION_FRAME_MS = 180
@@ -51,8 +52,12 @@ interface ZoneSprite {
   destroy(): void
 }
 
+interface ZoneFrame {
+  setTrim(...args: Parameters<Phaser.Textures.Frame['setTrim']>): void
+}
+
 interface ZoneTexture {
-  add(...args: Parameters<Phaser.Textures.Texture['add']>): unknown
+  add(...args: Parameters<Phaser.Textures.Texture['add']>): ZoneFrame | null
 }
 
 export interface ZoneScene {
@@ -127,16 +132,20 @@ function* zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly Zone
       const scale = size / focus.span
       context.setTransform(scale, 0, 0, scale, x + size * HALF - focus.x * scale, y + size * HALF - focus.y * scale)
       paintPose(context, item, frame, night)
-      frames.push({ key: motionKey(item, frame), ...cell })
+      frames.push({ key: motionKey(item, frame), feature: item.feature, ...cell })
       yield
     }
   }
-  const texture = scene.textures.create(key, canvas)
+  const packed = packMotionSheet(canvas, frames)
+  const texture = scene.textures.create(key, packed.canvas)
   if (!texture) throw new Error('Could not register scenery zone animation atlas')
-  for (const frame of frames) {
-    if (texture.add(frame.key, 0, frame.x, frame.y, frame.size, frame.size)) continue
-    scene.textures.remove(key)
-    throw new Error(`Could not register scenery zone frame ${frame.key}`)
+  for (const { key: name, size, x, y, width, height, left, top } of packed.frames) {
+    const frame = texture.add(name, 0, x, y, width, height)
+    if (!frame) {
+      scene.textures.remove(key)
+      throw new Error(`Could not register scenery zone frame ${name}`)
+    }
+    if (width !== size || height !== size) frame.setTrim(size, size, left, top, width, height)
   }
 }
 
@@ -201,7 +210,7 @@ export class SceneryZoneRenderer {
     const staticItems = moving.length ? items.filter(item => item.feature !== 'crowd') : items
     const allowedTiles = coverage?.restrictToRoute ? coverage.distanceByTile : undefined
     const chunks = planZoneChunks(staticItems, undefined, allowedTiles, scenes)
-    yield* this.renderChunks(chunks, coverage)
+    yield* this.renderChunks(chunks, !coverage, coverage)
     this.coverage = coverage
     this.clearAnimations()
     if (moving.length) yield* this.prepareAnimations(moving)
@@ -214,7 +223,7 @@ export class SceneryZoneRenderer {
     if (this.source === source && this.night === night && sameZoneWindow(this.renderedWindow, tiles)) return
     const items = source.itemsIn(zoneItemWindow(tiles))
     this.night = night
-    for (const _step of this.renderChunks(planZoneChunks(items, tiles, undefined, source.scenes))) { /* Editor updates are synchronous. */ }
+    for (const _step of this.renderChunks(planZoneChunks(items, tiles, undefined, source.scenes), false)) { /* Editor updates are synchronous. */ }
     this.bindChunks(new Set(this.chunks.values()))
     this.source = source
     this.renderedWindow = tiles
@@ -285,7 +294,7 @@ export class SceneryZoneRenderer {
     this.activeChunks = visible
   }
 
-  private *renderChunks(plan: ReadonlyMap<string, ZoneChunk>, coverage?: ZoneRaceCoverage) {
+  private *renderChunks(plan: ReadonlyMap<string, ZoneChunk>, trim: boolean, coverage?: ZoneRaceCoverage) {
     const divisors = coverage ? planRaceZoneDivisors(plan, coverage) : undefined
     const uniformDivisor = divisors ? undefined : chooseZoneChunkDivisor(plan)
     const desired = new Map<string, { chunk: ZoneChunk; divisor: number; signature: string }>()
@@ -298,14 +307,15 @@ export class SceneryZoneRenderer {
     }
     for (const [id, { chunk, divisor, signature }] of desired) {
       if (this.chunks.has(id)) continue
-      this.renderChunk(id, signature, chunk, divisor)
+      this.renderChunk(id, signature, chunk, divisor, trim)
       yield
     }
   }
 
-  private renderChunk(id: string, signature: string, chunk: ZoneChunk, divisor: number): void {
-    const bounds = zoneChunkTextureBounds(chunk.bounds, divisor)
-    const canvas = bakeZoneChunk(chunk, bounds, divisor, this.night)
+  private renderChunk(id: string, signature: string, chunk: ZoneChunk, divisor: number, trim: boolean): void {
+    const tile = bakeZoneChunk(chunk, divisor, this.night, trim)
+    if (!tile) return
+    const { bounds, canvas } = tile
     const key = `${this.prefix}:${id}`
     const texture = this.scene.textures.create(key, canvas)
     if (!texture) throw new Error(`Could not register scenery zone tile ${id}`)

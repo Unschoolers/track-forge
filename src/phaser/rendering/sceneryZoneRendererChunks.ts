@@ -1,3 +1,5 @@
+import { isDesertFeature } from '@/presentation/environments/desert/catalog'
+import { trimZoneTile } from './zoneTileTrim'
 import type { SceneTile, SceneTiles } from '@/presentation/environments/kidsRoom/roomScenes'
 import { drawBlockGround } from '@/presentation/environments/blockGround'
 import { zoneCellKey } from '@/domain/track/sceneryZones'
@@ -180,8 +182,12 @@ function drawZoneStamp(context: CanvasRenderingContext2D, item: ZoneItem, night:
   context.restore()
 }
 
-export function bakeZoneChunk(chunk: ZoneChunk, bounds: WorldBounds, divisor: number, night: boolean): HTMLCanvasElement {
-  const { canvas, context } = createArtCanvas(zoneChunkPixels(bounds.right - bounds.left, divisor), zoneChunkPixels(bounds.bottom - bounds.top, divisor))
+export function bakeZoneChunk(chunk: ZoneChunk, divisor: number, night: boolean, trimDesert: boolean) {
+  const bounds = zoneChunkTextureBounds(chunk.bounds, divisor)
+  const trim = trimDesert && chunk.items.some(item => isDesertFeature(item.feature))
+  const width = zoneChunkPixels(bounds.right - bounds.left, divisor)
+  const height = zoneChunkPixels(bounds.bottom - bounds.top, divisor)
+  const { canvas, context } = createArtCanvas(width, height, trim ? { willReadFrequently: true } : undefined)
   const scale = 1 / divisor
   context.setTransform(scale, 0, 0, scale, ZONE_CHUNK_GUTTER - bounds.left * scale, ZONE_CHUNK_GUTTER - bounds.top * scale)
   chunk.scene?.paint(context, night)
@@ -190,5 +196,5 @@ export function bakeZoneChunk(chunk: ZoneChunk, bounds: WorldBounds, divisor: nu
     drawZoneStamp(context, item, night)
     if (item.crane) drawCraneStamp(context, item, night)
   }
-  return canvas
+  return trim ? trimZoneTile(context, bounds, divisor, ZONE_CHUNK_GUTTER) : { canvas, bounds }
 }

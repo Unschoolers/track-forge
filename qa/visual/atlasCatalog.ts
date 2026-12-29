@@ -1,3 +1,4 @@
+import { verifyDesertMotionCrops } from './desertMotionCrops'
 import { TextureStroke } from '@/domain/editor/textureBrush'
 import { KIDS_ZONE_KINDS, ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
 import { PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint'
@@ -243,7 +244,10 @@ function crowdStrips(night: boolean): AtlasStrip[] {
     } },
     textures: {
       create: (_key, canvas) => ({
-        add: (...[name, _sourceIndex, x, y, width, height]) => bitmaps.set(String(name), sliceFrame(canvas, x, y, width, height)),
+        add: (...[name, _sourceIndex, x, y, width, height]) => {
+          bitmaps.set(String(name), sliceFrame(canvas, x, y, width, height))
+          return { setTrim() { throw new Error('Unexpected trimmed crowd frame') } }
+        },
       }),
       remove: () => bitmaps.clear(),
     },
@@ -341,6 +345,7 @@ export async function loadAtlasCatalog(id?: string): Promise<{ readonly groups: 
   const contract = id === undefined ? undefined : environmentContract(id)
   const [, car] = await Promise.all([loadSceneryBitmapArt(), scaleCar(), contract ? loadEnvironmentBitmapArt() : loadCityPaintMaterials(loadImage)])
   if (contract) {
+    if (contract.environment === 'desert') verifyDesertMotionCrops()
     const rows = [...environmentRows(contract), ...materialRows(contract), ...zoneRows(contract)]
     const groups: AtlasGroup[] = [{ label: contract.environment, rows }]
     if (contract.environment !== 'kids-room' && contract.zones.includes('spectators')) groups.push(spectatorGroup())
